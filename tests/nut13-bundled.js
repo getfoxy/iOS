@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* nut13-bundled.js — Foxy's bundled bip39.js and cashu-ts.js, loaded into a
  * JSDOM page the way foxy-wallet.js finds them, for the NUT-13 checks:
  * tests/nut13-vectors.js and tools/gen-nut13-cross.js. One loader, so the

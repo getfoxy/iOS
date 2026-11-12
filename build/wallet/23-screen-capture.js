@@ -51,7 +51,7 @@
     notify: function (kind) {
       var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
       if (!mh || (kind !== 'sent' && kind !== 'received')) return false;
-      mh.postMessage({ action: 'notify', id: 'n' + Date.now(), kind: kind });
+      FoxyStore.post({ action: 'notify', id: 'n' + Date.now(), kind: kind });
       return true;
     },
 
@@ -61,7 +61,7 @@
       var r = el.getBoundingClientRect();
       if (r.width < 40 || r.height < 40) return false;
       FoxyWallet._onLive = onCode || null;
-      mh.postMessage({
+      FoxyStore.post({
         action: 'previewStart', id: 'p' + Date.now(),
         x: Math.round(r.left), y: Math.round(r.top),
         w: Math.round(r.width), h: Math.round(r.height),
@@ -72,7 +72,7 @@
     stopPreview: function () {
       var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
       FoxyWallet._onLive = null;
-      if (mh) mh.postMessage({ action: 'previewStop', id: 'p' + Date.now() });
+      if (mh) FoxyStore.post({ action: 'previewStop', id: 'p' + Date.now() });
     },
 
     /** @type {?function(string): void} */
@@ -101,7 +101,7 @@
       var r = el.getBoundingClientRect();
       if (r.width < 30 || r.height < 20) return false;
       FoxyWallet._onPaste = onText || null;
-      mh.postMessage({
+      FoxyStore.post({
         action: 'pasteStart', id: 'b' + Date.now(),
         x: Math.round(r.left), y: Math.round(r.top),
         w: Math.round(r.width), h: Math.round(r.height),
@@ -112,7 +112,7 @@
     stopPasteButton: function () {
       var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
       FoxyWallet._onPaste = null;
-      if (mh) mh.postMessage({ action: 'pasteStop', id: 'b' + Date.now() });
+      if (mh) FoxyStore.post({ action: 'pasteStop', id: 'b' + Date.now() });
     },
 
     /** @type {?function(string): void} */

@@ -1,4 +1,5 @@
 'use strict';
+const { storeSettled } = require('./page-store');   // a payment's answer leaves a commit later once the file is the truth
 /* till-wallet.js — point of sale, the wallet's half (build/wallet/08d-till.js).
  *
  *     node tests/till-wallet.js
@@ -234,7 +235,7 @@ async function run() {
   const proofs21 = proofsOf(P, send21.token);
   ok(proofs21.every((pr) => lockOf(pr) === req.lockTo), 'the payer’s ecash is locked to the request’s key');
   relay = [];
-  await C.W._requestPaid(bodyFor(req.id, proofs21), 'a1', '');
+  await C.W._requestPaid(bodyFor(req.id, proofs21), 'a1', ''); await storeSettled(C);
   const ans1 = C.said.answers.find((a) => a.answer === 'a1') || {};
   ok(ans1.status === 200, 'an exact locked payment is answered 200', JSON.stringify(ans1));
   ok(paidSaid.some((x) => x.stage === 'paid' && x.amount === 21 && x.purpose === 'till'), 'and the screen is told paid, 21', JSON.stringify(paidSaid.map((x) => x.stage)));
@@ -261,7 +262,7 @@ async function run() {
   // the same payment again, to a new request
   const req2 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
   ok(req2.lockTo && req2.lockTo !== req.lockTo, 'the next request has a key of its own');
-  await C.W._requestPaid(bodyFor(req2.id, proofs21), 'a2', '');
+  await C.W._requestPaid(bodyFor(req2.id, proofs21), 'a2', ''); await storeSettled(C);
   const ans2 = C.said.answers.find((a) => a.answer === 'a2') || {};
   ok(ans2.status === 422 && /locked to another payment/.test(ans2.text) && C.store('foxy.till.outbox', []).length === 1,
     'the same ecash at another request is refused: it is locked to the first request’s key', JSON.stringify(ans2));
@@ -271,7 +272,7 @@ async function run() {
   const n0 = outN();
   const plain = await P.W.sendToken(21, { unit: 'sat' });
   const req3 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
-  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, plain.token)), 'a3', '');
+  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, plain.token)), 'a3', ''); await storeSettled(C);
   const ans3 = C.said.answers.find((a) => a.answer === 'a3') || {};
   ok(ans3.status === 422 && /not locked to the keeper/.test(ans3.text), 'unlocked ecash is refused', JSON.stringify(ans3));
   ok(paidSaid.some((x) => x.stage === 'failed' && x.id === req3.id && /not locked/.test(x.refused || '')), 'and the screen is told it failed');
@@ -279,25 +280,25 @@ async function run() {
   const own = P.W.decodeRequest(P.W.paymentRequest(21, { purpose: 'receive' })) || {};
   ok(!!own.lockTo && own.lockTo !== pass.lock, 'the payer has a key of its own');
   const elsewhere = await P.W.sendToken(21, { unit: 'sat', lockTo: own.lockTo });
-  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, elsewhere.token)), 'a4', '');
+  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, elsewhere.token)), 'a4', ''); await storeSettled(C);
   const ans4 = C.said.answers.find((a) => a.answer === 'a4') || {};
   ok(ans4.status === 422 && /locked to another payment/.test(ans4.text), 'ecash locked to another key is refused', JSON.stringify(ans4));
   // and ecash locked to the code's own key, which no request carries: the one thing a payer could hand to two tills
   const atRoot = await P.W.sendToken(21, { unit: 'sat', lockTo: pass.lock });
-  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, atRoot.token)), 'a4r', '');
+  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, atRoot.token)), 'a4r', ''); await storeSettled(C);
   const ans4r = C.said.answers.find((a) => a.answer === 'a4r') || {};
   ok(ans4r.status === 422 && /locked to another payment/.test(ans4r.text), 'ecash locked to the code’s own key is refused at a request', JSON.stringify(ans4r));
 
   const send25 = await P.W.sendToken(25, { unit: 'sat' });
   const p25 = proofsOf(P, send25.token);
-  await C.W._requestPaid(bodyFor(req3.id, p25), 'a5', '');
+  await C.W._requestPaid(bodyFor(req3.id, p25), 'a5', ''); await storeSettled(C);
   const ans5 = C.said.answers.find((a) => a.answer === 'a5') || {};
   ok(ans5.status === 422 && /cannot give change/.test(ans5.text), 'a plain over-payment the payer did not mark is refused, still the payer’s', JSON.stringify(ans5));
 
   C.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
   const send21b = await P.W.sendToken(21, { unit: 'sat', lockTo: req3.lockTo });
   const p21b = proofsOf(P, send21b.token);
-  await C.W._requestPaid(bodyFor(req3.id, p21b), 'a6', '');
+  await C.W._requestPaid(bodyFor(req3.id, p21b), 'a6', ''); await storeSettled(C);
   const ans6 = C.said.answers.find((a) => a.answer === 'a6') || {};
   ok(ans6.status === 422 && /needs a connection/.test(ans6.text), 'with no route, a till takes nothing', JSON.stringify(ans6));
   C.W._privacy({ tor: 'up', progress: 100, everUp: true });
@@ -307,7 +308,7 @@ async function run() {
   const n3 = (C.store('foxy.req.open', {})[req3.id] || {}).tillNonce;
   ok((await K.W._tillArrived(pass.id, bodyFor('till:' + pass.id + ':h', proofsOf(P, send21c.token), { n: n3 }))) === 'taken', '(set-up) the keeper takes it in first');
   ok(!!K.store('foxy.req.lockkeys', {})['till-' + pass.id], 'a payment to a sale of a code’s, taken in, leaves the code’s lock row');
-  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, send21c.token)), 'a7', '');
+  await C.W._requestPaid(bodyFor(req3.id, proofsOf(P, send21c.token)), 'a7', ''); await storeSettled(C);
   const ans7 = C.said.answers.find((a) => a.answer === 'a7') || {};
   ok(ans7.status === 409 && /spent/.test(ans7.text), 'ecash already spent is refused, as not confirmed (409)', JSON.stringify(ans7));
   ok(outN() === n0, 'none of those refusals put anything in the outbox', outN() + ' vs ' + n0);
@@ -316,7 +317,7 @@ async function run() {
    * whole into the outbox, its row saying what came, as the keeper's own till takes one at another mint (below). */
   const reqOver = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
   const lock25 = proofsOf(P, (await P.W.sendToken(25, { unit: 'sat', lockTo: reqOver.lockTo })).token);
-  await C.W._requestPaid(bodyFor(reqOver.id, lock25), 'a5l', '');
+  await C.W._requestPaid(bodyFor(reqOver.id, lock25), 'a5l', ''); await storeSettled(C);
   const ans5l = C.said.answers.find((a) => a.answer === 'a5l') || {};
   const rowOverC = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + reqOver.id) || {};
   ok(ans5l.status === 200 && rowOverC.amount === 25 && outN() === n0 + 1,
@@ -324,7 +325,7 @@ async function run() {
 
   // the over-payment, marked: taken, no change
   const p25m = proofsOf(P, (await P.W.sendToken(25, { unit: 'sat', lockTo: req3.lockTo })).token);
-  await C.W._requestPaid(bodyFor(req3.id, p25m, { overpaid: true }), 'a8', '');
+  await C.W._requestPaid(bodyFor(req3.id, p25m, { overpaid: true }), 'a8', ''); await storeSettled(C);
   const ans8 = C.said.answers.find((a) => a.answer === 'a8') || {};
   ok(ans8.status === 200 && outN() === n0 + 2, 'an over-payment the payer marked is taken, whole', JSON.stringify(ans8));
   await wait(60);
@@ -333,7 +334,7 @@ async function run() {
   relayDown = true;
   const req4 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
   const p21d = proofsOf(P, (await P.W.sendToken(21, { unit: 'sat', lockTo: req4.lockTo })).token);
-  await C.W._requestPaid(bodyFor(req4.id, p21d), 'a9', '');
+  await C.W._requestPaid(bodyFor(req4.id, p21d), 'a9', ''); await storeSettled(C);
   await wait(30);
   let row4 = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + req4.id) || {};
   ok(row4.amount === 21 && !row4.sentAt && Number(row4.tries) >= 1, 'a send no relay took is not marked sent, and counts a try', JSON.stringify({ s: row4.sentAt, t: row4.tries }));
@@ -521,7 +522,7 @@ async function run() {
   relayDown = true;
   const req5 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
   const send21d = await P.W.sendToken(21, { unit: 'sat', lockTo: req5.lockTo });
-  await C.W._requestPaid(bodyFor(req5.id, proofsOf(P, send21d.token)), 'a10', '');
+  await C.W._requestPaid(bodyFor(req5.id, proofsOf(P, send21d.token)), 'a10', ''); await storeSettled(C);
   await wait(30);
   const left = await C.W.tillLeave();
   ok(left.left === true && C.W.mintUrl === HOME, 'leaving takes the cashier home', C.W.mintUrl);
@@ -544,6 +545,7 @@ async function run() {
   const twin = proofsOf(P, (await P.W.sendToken(21, { unit: 'sat', lockTo: wr1.lockTo })).token);
   const outW = outN();
   await Promise.all([C.W._requestPaid(bodyFor(wr1.id, twin), 'w1a', ''), C.W._requestPaid(bodyFor(wr2.id, twin), 'w1b', '')]);
+  await storeSettled(C);
   const wst = ['w1a', 'w1b'].map((n) => (C.said.answers.find((a) => a.answer === n) || {}).status);
   ok(wst[0] === 200 && (wst[1] === 409 || wst[1] === 422) && outN() === outW + 1, 'the same ecash at two requests at once: one 200, one refused, one outbox row',
     JSON.stringify(wst) + ', outbox +' + (outN() - outW));
@@ -563,8 +565,23 @@ async function run() {
   const wr4 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
   const tw21 = proofsOf(P, (await P.W.sendToken(21, { unit: 'sat', lockTo: wr4.lockTo })).token);
   const relayW = relay.length;
-  await C.W._requestPaid(bodyFor(wr4.id, tw21), 'w6', '');
-  C.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
+  /* The route goes as the payment's outbox row lands, before the send that follows it (`tillDeliverSoon`) can start:
+   * once the file is the truth the payment's answer waits for the write to be on disk, and the send must not go
+   * in that wait. */
+  const SPw = C.window.Storage.prototype, setW = SPw.setItem;
+  let shutAtRow = false;
+  SPw.setItem = function (k, v) {
+    const r = setW.call(this, k, v);
+    if (!shutAtRow && String(k) === 'foxy.till.outbox' && String(v).indexOf('till-' + wr4.id) >= 0) {
+      shutAtRow = true;
+      C.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
+    }
+    return r;
+  };
+  await C.W._requestPaid(bodyFor(wr4.id, tw21), 'w6', ''); await storeSettled(C);
+  SPw.setItem = setW;
+  ok(shutAtRow && (C.said.answers.find((a) => a.answer === 'w6') || {}).status === 200, 'the payment is taken, and the route goes as its row lands',
+    JSON.stringify(C.said.answers.find((a) => a.answer === 'w6')));
   await wait(150);
   let rowW6 = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + wr4.id) || {};
   ok(!rowW6.sentAt && Number(rowW6.tries) >= 2 && relay.length === relayW, 'with no route a send counts a try, and is tried again by itself',
@@ -584,9 +601,9 @@ async function run() {
   const wr5 = C.W.decodeRequest(C.W.paymentRequest(21, { unit: 'sat', lockPub: pass.lock })) || {};
   const plainOver = proofsOf(P, (await P.W.sendToken(21, { unit: 'sat' })).token);
   const payerKey = (P.W.decodeRequest(P.W.paymentRequest(1, { purpose: 'receive' })) || {}).lockTo;
-  await C.W._requestPaid(bodyFor(wr5.id, plainOver, { changeTo: payerKey }), 'w7a', '');
+  await C.W._requestPaid(bodyFor(wr5.id, plainOver, { changeTo: payerKey }), 'w7a', ''); await storeSettled(C);
   ok(dueCalls === 0, 'a refusal that came over a relay sends nothing back');
-  await C.W._requestPaid(bodyFor(wr5.id, plainOver, { changeTo: payerKey }), 'w7b', 'tap');
+  await C.W._requestPaid(bodyFor(wr5.id, plainOver, { changeTo: payerKey }), 'w7b', 'tap'); await storeSettled(C);
   ok(dueCalls === 1 && (C.said.answers.find((a) => a.answer === 'w7b') || {}).status === 422,
     'a till refusal over a tap starts the refund to the payer (refundRefused)', String(dueCalls));
   await wait(150);
@@ -707,6 +724,7 @@ async function run() {
   pr.forEach((r) => { if (r.id === fresh1.id) r.exp = sNow() - 8 * 86400; });
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   K.W.tillPasses();
+  await storeSettled(K);
   ok(!K.store('foxy.till.passes', []).some((r) => r.id === fresh1.id) && K.said.keyDrop.indexOf(fresh1.id) >= 0, 'a code ended over a week ago is dropped with its key');
 
   /* ---- a dollar code ------------------------------------------------------ */
@@ -793,7 +811,7 @@ async function run() {
   const kHome0 = K.W.balanceAt(HOME), kMint0 = await K.W.balanceSats();
   const paidK = [];
   K.W.onRequestPaid((x) => paidK.push(x));
-  await K.W._requestPaid(JSON.stringify({ id: kReq.id, mint: HOME, unit: 'sat', proofs: atHome }), 'k1', '');
+  await K.W._requestPaid(JSON.stringify({ id: kReq.id, mint: HOME, unit: 'sat', proofs: atHome }), 'k1', ''); await storeSettled(K);
   await until(() => K.W.balanceAt(HOME) > kHome0);
   const ansK1 = K.said.answers.find((a) => a.answer === 'k1') || {};
   ok(ansK1.status === 200 && paidK.some((x) => x.stage === 'paid' && x.id === kReq.id && x.amount === 30), 'a payment at HOME is answered 200 and told paid, 30', JSON.stringify(ansK1));
@@ -805,7 +823,7 @@ async function run() {
 
   // at a mint the request does not name: refused; and one naming a single mint is answered only there
   const kReq2 = K.W.decodeRequest(K.W.paymentRequest(30, { unit: 'sat', mints: [MINT, HOME] })) || {};
-  await K.W._requestPaid(JSON.stringify({ id: kReq2.id, mint: USDM, unit: 'sat', proofs: atHome }), 'k2', '');
+  await K.W._requestPaid(JSON.stringify({ id: kReq2.id, mint: USDM, unit: 'sat', proofs: atHome }), 'k2', ''); await storeSettled(K);
   ok((K.said.answers.find((a) => a.answer === 'k2') || {}).status === 422 && /not at the mint the request named/.test((K.said.answers.find((a) => a.answer === 'k2') || {}).text),
     'a payment at a third mint is refused');
   const rpNo = (b) => { try { K.W.readPayment(b); return ''; } catch (e) { return e.message; } };
@@ -819,12 +837,12 @@ async function run() {
    * over-payment no change can be made for is at the mint the phone is on (review). */
   const kReqP = K.W.decodeRequest(K.W.paymentRequest(30, { unit: 'sat', mints: [MINT, HOME] })) || {};
   const plain35 = proofsOf(P, (await P.W.sendToken(35, { unit: 'sat' })).token);
-  await K.W._requestPaid(JSON.stringify({ id: kReqP.id, mint: HOME, unit: 'sat', proofs: plain35 }), 'k3p', 'tap');
+  await K.W._requestPaid(JSON.stringify({ id: kReqP.id, mint: HOME, unit: 'sat', proofs: plain35 }), 'k3p', 'tap'); await storeSettled(K);
   ok((K.said.answers.find((a) => a.answer === 'k3p') || {}).status === 422 && /cannot give change at home\.test/.test((K.said.answers.find((a) => a.answer === 'k3p') || {}).text),
     'a plain over-payment at another mint is refused: no change can be made there, and the ecash is still the payer’s');
   const hOver = K.W.balanceAt(HOME);
   const over35 = proofsOf(P, (await P.W.sendToken(35, { unit: 'sat', lockTo: kReq2.lockTo })).token);
-  await K.W._requestPaid(JSON.stringify({ id: kReq2.id, mint: HOME, unit: 'sat', proofs: over35 }), 'k3', 'tap');
+  await K.W._requestPaid(JSON.stringify({ id: kReq2.id, mint: HOME, unit: 'sat', proofs: over35 }), 'k3', 'tap'); await storeSettled(K);
   await until(() => K.W.balanceAt(HOME) > hOver);
   const rowOver = K.store('foxy.cashu.log', []).find((e) => e.hash === 'req-' + kReq2.id) || {};
   ok((K.said.answers.find((a) => a.answer === 'k3') || {}).status === 200 && K.W.balanceAt(HOME) === hOver + 35 && rowOver.sats === 35
@@ -837,11 +855,11 @@ async function run() {
   const lock20 = proofsOf(P, (await P.W.sendToken(20, { unit: 'sat', lockTo: kReq3.lockTo })).token);
   const plain20 = proofsOf(P, (await P.W.sendToken(20, { unit: 'sat' })).token);
   K.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
-  await K.W._requestPaid(JSON.stringify({ id: kReq3.id, mint: HOME, unit: 'sat', proofs: plain20 }), 'k4', 'tap');
+  await K.W._requestPaid(JSON.stringify({ id: kReq3.id, mint: HOME, unit: 'sat', proofs: plain20 }), 'k4', 'tap'); await storeSettled(K);
   ok((K.said.answers.find((a) => a.answer === 'k4') || {}).status === 422 && /offline/.test((K.said.answers.find((a) => a.answer === 'k4') || {}).text),
     'with no route, plain ecash at another mint is refused', JSON.stringify(K.said.answers.find((a) => a.answer === 'k4')));
   const kHome1 = K.W.balanceAt(HOME);
-  await K.W._requestPaid(JSON.stringify({ id: kReq3.id, mint: HOME, unit: 'sat', proofs: lock20 }), 'k5', 'tap');
+  await K.W._requestPaid(JSON.stringify({ id: kReq3.id, mint: HOME, unit: 'sat', proofs: lock20 }), 'k5', 'tap'); await storeSettled(K);
   await wait(60);
   const unc = K.store('foxy.req.unclaimed', {})[kReq3.id] || {};
   ok((K.said.answers.find((a) => a.answer === 'k5') || {}).status === 200 && String(unc.mint).replace(/\/+$/, '') === HOME && unc.away === true && unc.amount === 20,
@@ -872,7 +890,9 @@ async function run() {
   const usdPass = usdCode.text ? K.W.tillDecode(usdCode.text) : null;
   ok(!!usdPass && usdPass.unit === 'usd' && JSON.stringify(usdPass.mints) === JSON.stringify([USDM, HOME]),
     'a dollar code for the set is made: its default issues dollars, and HOME may issue sats alone', usdCode.no || JSON.stringify(usdPass));
-  const bothCode = await K.W.tillPassMake({ unit: 'both' }).then((c) => c, (e) => ({ no: e.message }));
+  // (tips to one ID, so a sale may carry a tip: any valid-shaped ID, none of these tips is passed on here)
+  const bothTips = { on: true, to: 'one', ids: [{ id: '02' + crypto.randomBytes(32).toString('hex'), nostr: crypto.randomBytes(32).toString('hex'), name: 'Staff' }] };
+  const bothCode = await K.W.tillPassMake({ unit: 'both', tips: bothTips }).then((c) => c, (e) => ({ no: e.message }));
   const bothPass = bothCode.text ? K.W.tillDecode(bothCode.text) : null;
   ok(!!bothPass && bothPass.unit === 'both' && bothCode.id !== usdCode.id && JSON.stringify(bothPass.mints) === JSON.stringify([USDM, HOME]),
     'a code for both at a default issuing both is a code of its own, unit both, at the set', bothCode.no || JSON.stringify(bothPass));
@@ -910,14 +930,14 @@ async function run() {
     'a pair is made: a sat request and a dollar one, each naming the other, each locked to this phone', JSON.stringify([openK()[kpSat.id], openK()[kpUsd.id]]));
   const kU0 = K.W.balanceOf('usd'), kS0 = K.W.balanceOf('sat');
   const payUsd = proofsOf(P, (await P.W.sendToken(150, { unit: 'usd', lockTo: kpUsd.lockTo })).token);
-  await K.W._requestPaid(JSON.stringify({ id: kpUsd.id, mint: USDM, unit: 'usd', proofs: payUsd }), 'kp1', '');
+  await K.W._requestPaid(JSON.stringify({ id: kpUsd.id, mint: USDM, unit: 'usd', proofs: payUsd }), 'kp1', ''); await storeSettled(K);
   await until(() => K.W.balanceOf('usd') >= kU0 + 150);
   const ansKp = (k) => K.said.answers.find((a) => a.answer === k) || {};
   ok(ansKp('kp1').status === 200 && K.W.balanceOf('usd') === kU0 + 150 && K.W.balanceOf('sat') === kS0,
     'a dollar payment to the pair lands in dollars, the sats as they were', JSON.stringify([ansKp('kp1'), K.W.balanceOf('usd') - kU0, K.W.balanceOf('sat') - kS0]));
   ok(openK()[kpSat.id] && openK()[kpSat.id].twinPaid === kpUsd.id && !openK()[kpUsd.id], 'and its sat twin is closed, the dollar one gone as paid', JSON.stringify(openK()[kpSat.id]));
   const paySat = proofsOf(P, (await P.W.sendToken(30, { unit: 'sat', lockTo: kpSat.lockTo })).token);
-  await K.W._requestPaid(JSON.stringify({ id: kpSat.id, mint: USDM, unit: 'sat', proofs: paySat }), 'kp2', '');
+  await K.W._requestPaid(JSON.stringify({ id: kpSat.id, mint: USDM, unit: 'sat', proofs: paySat }), 'kp2', ''); await storeSettled(K);
   await wait(150);
   ok(ansKp('kp2').status === 422 && /already been paid/.test(ansKp('kp2').text) && K.W.balanceOf('sat') === kS0,
     'a second payment, to the closed twin, is refused as already paid, and nothing taken', JSON.stringify([ansKp('kp2'), K.W.balanceOf('sat') - kS0]));
@@ -928,12 +948,12 @@ async function run() {
   const kS1 = K.W.balanceOf('sat'), kU1 = K.W.balanceOf('usd');
   await P.W.claim((await P.W.invoice(200, '')).hash);
   const paySat2 = proofsOf(P, (await P.W.sendToken(25, { unit: 'sat', lockTo: kqSat.lockTo })).token);
-  await K.W._requestPaid(JSON.stringify({ id: kqSat.id, mint: USDM, unit: 'sat', proofs: paySat2 }), 'kp3', '');
+  await K.W._requestPaid(JSON.stringify({ id: kqSat.id, mint: USDM, unit: 'sat', proofs: paySat2 }), 'kp3', ''); await storeSettled(K);
   await until(() => K.W.balanceOf('sat') >= kS1 + 25);
   ok(ansKp('kp3').status === 200 && K.W.balanceOf('sat') === kS1 + 25 && K.W.balanceOf('usd') === kU1 && openK()[kqUsd.id] && openK()[kqUsd.id].twinPaid === kqSat.id,
     'a sat payment to a pair (paired by id) lands in sats, and its dollar twin is closed', JSON.stringify([ansKp('kp3'), K.W.balanceOf('sat') - kS1, openK()[kqUsd.id]]));
   const payUsd2 = proofsOf(P, (await P.W.sendToken(120, { unit: 'usd', lockTo: kqUsd.lockTo })).token);
-  await K.W._requestPaid(JSON.stringify({ id: kqUsd.id, mint: USDM, unit: 'usd', proofs: payUsd2 }), 'kp4', '');
+  await K.W._requestPaid(JSON.stringify({ id: kqUsd.id, mint: USDM, unit: 'usd', proofs: payUsd2 }), 'kp4', ''); await storeSettled(K);
   await wait(150);
   ok(ansKp('kp4').status === 422 && K.W.balanceOf('usd') === kU1, 'and dollars sent to it after are refused', JSON.stringify(ansKp('kp4')));
   // nothing pairs a request that is not open here, nor one with itself
@@ -959,8 +979,8 @@ async function run() {
   const pbSat = proofsOf(P, (await P.W.sendToken(30, { unit: 'sat', lockTo: cbSat.lockTo })).token);
   const pbUsd = proofsOf(P, (await P.W.sendToken(150, { unit: 'usd', lockTo: cbUsd.lockTo })).token);
   relay = [];
-  await C.W._requestPaid(JSON.stringify({ id: cbSat.id, mint: USDM, unit: 'sat', proofs: pbSat }), 'cb1', '');
-  await C.W._requestPaid(JSON.stringify({ id: cbUsd.id, mint: USDM, unit: 'usd', proofs: pbUsd }), 'cb2', '');
+  await C.W._requestPaid(JSON.stringify({ id: cbSat.id, mint: USDM, unit: 'sat', proofs: pbSat }), 'cb1', ''); await storeSettled(C);
+  await C.W._requestPaid(JSON.stringify({ id: cbUsd.id, mint: USDM, unit: 'usd', proofs: pbUsd }), 'cb2', ''); await storeSettled(C);
   const ansB = (k) => C.said.answers.find((a) => a.answer === k) || {};
   ok(ansB('cb1').status === 200 && ansB('cb2').status === 200, 'the cashier takes a sat payment and a dollar one on the one code', JSON.stringify([ansB('cb1'), ansB('cb2')]));
   const obSat = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + cbSat.id) || {};
@@ -989,14 +1009,208 @@ async function run() {
   ok(cpSat.lockTo === saleKeyOf(cpSat) && cpUsd.lockTo === saleKeyOf(cpUsd) && cpSat.lockTo !== cpUsd.lockTo && openC()[cpSat.id].twin === cpUsd.id && openC()[cpUsd.id].twin === cpSat.id,
     'a cashier’s pair: each locked to a key of its own, each naming the other', JSON.stringify([cpSat.lockTo, cpUsd.lockTo]));
   const cpPayUsd = proofsOf(P, (await P.W.sendToken(100, { unit: 'usd', lockTo: cpUsd.lockTo })).token);
-  await C.W._requestPaid(JSON.stringify({ id: cpUsd.id, mint: USDM, unit: 'usd', proofs: cpPayUsd }), 'cp1', '');
+  await C.W._requestPaid(JSON.stringify({ id: cpUsd.id, mint: USDM, unit: 'usd', proofs: cpPayUsd }), 'cp1', ''); await storeSettled(C);
   const obCp = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + cpUsd.id) || {};
   ok(ansB('cp1').status === 200 && obCp.unit === 'usd' && obCp.amount === 100 && openC()[cpSat.id] && openC()[cpSat.id].twinPaid === cpUsd.id,
     'its dollar half paid: into the outbox in dollars, for the keeper, and the sat half closed', JSON.stringify([ansB('cp1'), obCp.unit, obCp.amount, openC()[cpSat.id]]));
   const cpPaySat = proofsOf(P, (await P.W.sendToken(20, { unit: 'sat', lockTo: cpSat.lockTo })).token);
-  await C.W._requestPaid(JSON.stringify({ id: cpSat.id, mint: USDM, unit: 'sat', proofs: cpPaySat }), 'cp2', '');
+  await C.W._requestPaid(JSON.stringify({ id: cpSat.id, mint: USDM, unit: 'sat', proofs: cpPaySat }), 'cp2', ''); await storeSettled(C);
   ok(ansB('cp2').status === 422 && /already been paid/.test(ansB('cp2').text) && !C.store('foxy.till.outbox', []).some((r) => r.hash === 'till-' + cpSat.id),
     'a payment to the closed sat half after: refused as already paid, nothing in the outbox', JSON.stringify(ansB('cp2')));
+  /* ---- one payment pays a sale: in its own unit at face, or in the other unit its code takes at what it is worth at the
+   * till's fresh bitcoin price, rounded down. Payments are never added up. One that does not pay the sale (short, at a
+   * mint it did not name, with no fresh price, the other unit toward a sale with no amount) is locked to the keeper and
+   * nobody else could ever spend it, so it is taken for the keeper; but it counts nothing, carries no tip, is marked no
+   * sale for the keeper to give back, and the sale stays open asking its whole price. Open or closed, by post or scan. ---- */
+  await P.W.claim((await P.W.invoice(70000, '')).hash);
+  await P.W.claim((await P.W.invoice(1500, '', { unit: 'usd' })).hash);
+  const issuedOf = (rq) => (C.store('foxy.till.issued', []) || []).find((x) => x.k === rq.lockTo) || {};
+  const outOf = (h) => (C.store('foxy.till.outbox', []) || []).find((r) => r.hash === h) || {};
+  const takeT = (t) => C.W.tillTakeToken(t).then((r) => r, (e) => ({ no: e.message }));
+  const priceAt = (rate, at) => { C.W._rate = rate; C.W._rateAt = at; };
+  const bodyOf = (n) => { const r = relay.find((x) => { try { return JSON.parse(x.body).id === 'till:' + bothPass.id + ':' + n; } catch (e) { return false; } }); return r ? r.body : ''; };
+  const arrive = async (row) => {
+    await until(() => !!bodyOf(row.n), 3000);
+    const body = bodyOf(row.n);
+    const got = body ? await K.W._tillArrived(bothPass.id, body) : 'no body';
+    return { got, body: body ? JSON.parse(body) : {} };
+  };
+  priceAt(100000, Date.now());   // a bitcoin at $100,000: 1,000 sats are $1.00
+  const wuReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const wsReq = C.W.decodeRequest(C.W.paymentRequest(1000, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  ok(JSON.stringify(issuedOf(wuReq).mints) === JSON.stringify([USDM]) && issuedOf(wuReq).unit === 'usd' && !('mints' in issuedOf(wsReq)) && issuedOf(wsReq).unit === 'sat',
+    'a sale’s note keeps its unit, and the mints it named where they are not the code’s own', JSON.stringify([issuedOf(wuReq), issuedOf(wsReq)]));
+  relay = [];
+  // the same number in the other unit: 500 sats for a $5.00 sale are worth $0.50 here, and pay nothing
+  const wuTok = await P.W.sendToken(500, { unit: 'sat', lockTo: wuReq.lockTo });
+  const wuTook = await takeT(wuTok.token);
+  ok(wuTook.unit === 'sat' && wuTook.amount === 500 && wuTook.short === true && wuTook.value === 50 && wuTook.asked === 500
+     && wuTook.notFor === 'That payment is ₿ 500, worth $ 0.50 at this till’s bitcoin price, and this sale is $ 5.00.'
+     && (wuReq.id in openC()) && !issuedOf(wuReq).paidAt && !issuedOf(wuReq).got,
+    '500 sats locked to a $5.00 sale, a bitcoin at $100,000: worth $0.50, taken for the keeper as sats, the sale not paid and still open', JSON.stringify([wuTook, issuedOf(wuReq)]));
+  const wuRow = outOf(wuTook.hash);
+  ok(wuRow.unit === 'sat' && wuRow.amount === 500 && !wuRow.tip && wuRow.notSale === true && !wuRow.forUnit && wuRow.nonce === issuedOf(wuReq).n,
+    'into the outbox in sats, with its key’s nonce, no tip, marked no sale', JSON.stringify(wuRow));
+  const kWu = K.W.balanceOf('sat');
+  const wuArr = await arrive(wuRow);
+  ok(wuArr.got === 'taken' && wuArr.body.notSale === true && K.W.balanceOf('sat') === kWu + 500,
+    'and the keeper takes it into sats, its own money, told it is no sale', wuArr.got + ' ' + JSON.stringify(wuArr.body.notSale) + ' ' + (K.W.balanceOf('sat') - kWu));
+  const kNo = (K.store('foxy.cashu.log', []) || []).filter((e) => e && e.dir === 'in' && e.till && e.tillNotSale);
+  ok(kNo.length === 1 && kNo[0].sats === 500 && !kNo[0].tillFor, 'the keeper’s row of it says no sale, to give back', JSON.stringify(kNo.map((e) => [e.sats, e.tillNotSale])));
+  const cNo = (C.store('foxy.cashu.log', []) || []).find((e) => e && e.hash === wuTook.hash) || {};
+  ok(cNo.tillNotSale === true && cNo.forKeeper === true, 'and so does the cashier’s', JSON.stringify(cNo));
+  // short by a rounding: 4,999 sats are $4.999, counted as $4.99, rounded down, never up
+  const wu4999 = await takeT((await P.W.sendToken(4999, { unit: 'sat', lockTo: wuReq.lockTo })).token);
+  ok(wu4999.short === true && wu4999.value === 499 && /worth \$ 4\.99/.test(wu4999.notFor) && (wuReq.id in openC()) && !issuedOf(wuReq).paidAt,
+    '4,999 sats are counted as $4.99, rounded down: short, the sale still open', JSON.stringify(wu4999));
+  // one payment worth the price pays it, in its own unit
+  const wuPay = await takeT((await P.W.sendToken(5000, { unit: 'sat', lockTo: wuReq.lockTo })).token);
+  const wuIss = issuedOf(wuReq);
+  ok(wuPay.unit === 'sat' && wuPay.amount === 5000 && !wuPay.short && !wuPay.notFor && wuPay.value === 500 && wuPay.forUnit === 'usd' && wuPay.rate === 100000
+     && !(wuReq.id in openC()) && wuIss.paidAt > 0,
+    '5,000 sats, worth $5.00, pay the $5.00 sale and close it, the payments before it counting nothing', JSON.stringify([wuPay, wuIss]));
+  ok(wuIss.got === 500 && wuIss.gotUnit === 'sat' && wuIss.gotAmount === 5000 && wuIss.rate === 100000,
+    'the sale’s note says what paid it: $5.00, as 5,000 sats at $100,000', JSON.stringify(wuIss));
+  const wuPayRow = outOf(wuPay.hash);
+  ok(wuPayRow.unit === 'sat' && wuPayRow.amount === 5000 && wuPayRow.forUnit === 'usd' && wuPayRow.value === 500 && wuPayRow.rate === 100000 && !wuPayRow.notSale,
+    'its outbox row is in sats, and says the sale’s unit, what it counted as there and the price', JSON.stringify(wuPayRow));
+  const kPay0 = K.W.balanceOf('sat'), kPayU = K.W.balanceOf('usd');
+  const wuPayArr = await arrive(wuPayRow);
+  ok(wuPayArr.got === 'taken' && wuPayArr.body.forUnit === 'usd' && wuPayArr.body.value === 500 && wuPayArr.body.rate === 100000 && !wuPayArr.body.notSale
+     && K.W.balanceOf('sat') === kPay0 + 5000 && K.W.balanceOf('usd') === kPayU,
+    'the keeper gets the 5,000 sats as sats, nothing turned into dollars', JSON.stringify([wuPayArr.got, wuPayArr.body.forUnit, K.W.balanceOf('sat') - kPay0, K.W.balanceOf('usd') - kPayU]));
+  const kFor = (K.store('foxy.cashu.log', []) || []).filter((e) => e && e.dir === 'in' && e.till && e.tillFor === 'usd');
+  ok(kFor.length === 1 && kFor[0].sats === 5000 && kFor[0].tillValue === 500 && kFor[0].tillRate === 100000 && !kFor[0].tillNotSale,
+    'and the keeper’s row says it paid a $5.00 sale at $100,000', JSON.stringify(kFor));
+  // one more to the paid key: extra, no sale, whatever its unit
+  const wuExtra = await takeT((await P.W.sendToken(40, { unit: 'usd', lockTo: wuReq.lockTo })).token);
+  ok(wuExtra.extra === true && !wuExtra.notFor && outOf(wuExtra.hash).notSale === true && !outOf(wuExtra.hash).tip,
+    'a payment to a sale paid already is extra, taken for the keeper and marked no sale', JSON.stringify([wuExtra, outOf(wuExtra.hash)]));
+  // the other way round: dollars to a sale asked in sats, at the same price
+  const ws99 = await takeT((await P.W.sendToken(99, { unit: 'usd', lockTo: wsReq.lockTo })).token);
+  ok(ws99.unit === 'usd' && ws99.short === true && ws99.value === 990 && ws99.notFor === 'That payment is $ 0.99, worth ₿ 990 at this till’s bitcoin price, and this sale is ₿ 1,000.'
+     && (wsReq.id in openC()) && !issuedOf(wsReq).paidAt,
+    '99 cents to a 1,000-sat sale are worth 990 sats: short, still open', JSON.stringify(ws99));
+  const wsPay = await takeT((await P.W.sendToken(100, { unit: 'usd', lockTo: wsReq.lockTo })).token);
+  ok(wsPay.unit === 'usd' && !wsPay.short && wsPay.value === 1000 && wsPay.forUnit === 'sat' && !(wsReq.id in openC()) && issuedOf(wsReq).paidAt > 0 && issuedOf(wsReq).got === 1000,
+    'and $1.00 to it, worth 1,000 sats, pays it', JSON.stringify([wsPay, issuedOf(wsReq)]));
+  // no fresh price: a price over a day old, or none, counts nothing in the other unit
+  const stReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  priceAt(100000, Date.now() - 25 * 3600 * 1000);
+  const stOld = await takeT((await P.W.sendToken(6000, { unit: 'sat', lockTo: stReq.lockTo })).token);
+  ok(stOld.notFor === 'This till has no fresh bitcoin price, so it can’t count sats toward a sale in dollars.' && stOld.short === true && stOld.value === 0
+     && (stReq.id in openC()) && !issuedOf(stReq).paidAt && outOf(stOld.hash).notSale === true && !outOf(stOld.hash).forUnit,
+    'a price a day and more old: 6,000 sats to a $5.00 sale are taken for the keeper and count nothing', JSON.stringify(stOld));
+  priceAt(null, 0);
+  const stNone = await takeT((await P.W.sendToken(6000, { unit: 'sat', lockTo: stReq.lockTo })).token);
+  ok(/no fresh bitcoin price/.test(stNone.notFor) && (stReq.id in openC()) && !issuedOf(stReq).paidAt, 'no price at all: the same', JSON.stringify(stNone));
+  const stUsd = await takeT((await P.W.sendToken(500, { unit: 'usd', lockTo: stReq.lockTo })).token);
+  ok(!stUsd.notFor && !stUsd.short && issuedOf(stReq).paidAt > 0, 'its own unit needs no price: $5.00 pays it', JSON.stringify(stUsd));
+  priceAt(100000, Date.now());
+  // a sale with no amount on it (asked in dollars with no route, its sats left open): the other unit closes it no more
+  const wzReq = C.W.decodeRequest(C.W.paymentRequest(0, { usd: 90, lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const wzTook = await takeT((await P.W.sendToken(25, { unit: 'usd', lockTo: wzReq.lockTo })).token);
+  ok(wzReq.unit === 'sat' && !(wzReq.amount > 0) && wzTook.notFor === 'That payment is not in sats.' && wzTook.short === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
+    '25 cents locked to a sale with no amount, asked in sats: taken, not paid, still open', JSON.stringify([wzReq.unit, wzReq.amount, wzTook]));
+  // by post: the request's own check holds the other unit to its worth the same way
+  const poReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const post = async (n, k) => {
+    const pr = proofsOf(P, (await P.W.sendToken(n, { unit: 'sat', lockTo: poReq.lockTo })).token);
+    await C.W._requestPaid(JSON.stringify({ id: poReq.id, mint: USDM, unit: 'sat', proofs: pr }), k, ''); await storeSettled(C);
+    return ansB(k);
+  };
+  // asked first over a tap: the same worth, before the payer makes anything
+  const askT = (amount, unit) => {
+    let out = null;
+    const keep = C.W.tapTerms;
+    C.W.tapTerms = (b) => { out = JSON.parse(b); return Promise.resolve('ok'); };
+    C.W._tapQuote(JSON.stringify({ intend: { id: poReq.id, unit: unit || 'sat', amount, mint: USDM, locked: true } }));
+    C.W.tapTerms = keep;
+    return out || {};
+  };
+  const in4 = askT(4000), in5 = askT(5000);
+  ok(in4.go === false && in4.why === 'That payment would be ₿ 4,000, worth $ 4.00 at this till’s bitcoin price. The request is for $ 5.00.' && in5.go === true,
+    'a tap asking first: 4,000 sats for $5.00 told no, with their worth, before anything is made; 5,000 told go', JSON.stringify([in4, in5]));
+  priceAt(100000, Date.now() - 25 * 3600 * 1000);
+  const inOld = askT(9000);
+  priceAt(100000, Date.now());
+  ok(inOld.go === false && /no fresh bitcoin price/.test(inOld.why), 'and with a price over a day old, told no', JSON.stringify(inOld));
+  // ecash that is not locked to the keeper is refused for that, whatever it is worth (a till makes no change)
+  const poPlain = proofsOf(P, (await P.W.sendToken(5000, { unit: 'sat' })).token);
+  await C.W._requestPaid(JSON.stringify({ id: poReq.id, mint: USDM, unit: 'sat', proofs: poPlain }), 'poP', ''); await storeSettled(C);
+  ok(ansB('poP').status === 422 && /not locked to the keeper/.test(ansB('poP').text) && (poReq.id in openC()),
+    '5,000 sats not locked to the keeper, posted to a $5.00 sale: refused as not locked, not as change', JSON.stringify(ansB('poP')));
+  const po4 = await post(4000, 'po4');
+  ok(po4.status === 422 && po4.text === 'That payment is ₿ 4,000, worth $ 4.00 at this till’s bitcoin price. The request was for $ 5.00.' && (poReq.id in openC()),
+    '4,000 sats posted to a $5.00 sale: refused, saying what they are worth', JSON.stringify(po4));
+  priceAt(100000, Date.now() - 25 * 3600 * 1000);
+  const poOld = await post(6000, 'po6');
+  ok(poOld.status === 422 && /no fresh bitcoin price/.test(poOld.text) && (poReq.id in openC()), 'with a price over a day old: refused', JSON.stringify(poOld));
+  priceAt(100000, Date.now());
+  const po5 = await post(5000, 'po5');
+  const poRow = outOf('till-' + poReq.id);
+  ok(po5.status === 200 && !(poReq.id in openC()) && poRow.unit === 'sat' && poRow.amount === 5000 && poRow.forUnit === 'usd' && poRow.value === 500 && poRow.rate === 100000
+     && issuedOf(poReq).paidAt > 0 && issuedOf(poReq).got === 500 && issuedOf(poReq).gotUnit === 'sat',
+    '5,000 sats posted to it pay it, in sats, with what they counted as and the price', JSON.stringify([po5, poRow, issuedOf(poReq)]));
+  // a post in sats that pays a dollar sale with a tip: the tip goes in sats, at the price
+  const ptReq = C.W.decodeRequest(C.W.paymentRequest(600, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till', tillTip: 100 })) || {};
+  const ptPay = proofsOf(P, (await P.W.sendToken(6000, { unit: 'sat', lockTo: ptReq.lockTo })).token);
+  await C.W._requestPaid(JSON.stringify({ id: ptReq.id, mint: USDM, unit: 'sat', proofs: ptPay }), 'pt6', ''); await storeSettled(C);
+  const ptRow = outOf('till-' + ptReq.id);
+  ok(ansB('pt6').status === 200 && ptRow.unit === 'sat' && ptRow.amount === 6000 && ptRow.tip === 1000 && ptRow.base === 5000 && ptRow.value === 600,
+    '6,000 sats posted to a $6.00 sale with $1.00 of tip: the tip goes as 1,000 sats', JSON.stringify([ansB('pt6'), ptRow.tip, ptRow.base]));
+  // and a request that is not a till's still takes its own unit only
+  const plainReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lock: false })) || {};
+  let plainNo = '';
+  if (plainReq.id) {
+    try { C.W.readPayment(JSON.stringify({ id: plainReq.id, mint: USDM, unit: 'sat', proofs: proofsOf(P, (await P.W.sendToken(9000, { unit: 'sat' })).token) })); }
+    catch (e) { plainNo = e.message; }
+  }
+  ok(!!plainReq.id && plainNo === 'That payment is not in dollars.', 'a request that is not a till’s refuses the other unit, whatever it is worth', plainNo);
+  // closed: the key's own note holds it the same
+  const wiReq = C.W.decodeRequest(C.W.paymentRequest(130, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const wiSat = await P.W.sendToken(130, { unit: 'sat', lockTo: wiReq.lockTo });
+  const wiUsd = await P.W.sendToken(130, { unit: 'usd', lockTo: wiReq.lockTo });
+  const wtReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const wtSat = await P.W.sendToken(5000, { unit: 'sat', lockTo: wtReq.lockTo });
+  const wmReq = C.W.decodeRequest(C.W.paymentRequest(40, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  await P.W.connect(HOME, { remember: true });
+  await P.W.claim((await P.W.invoice(200, '')).hash);
+  const wmHome = await P.W.sendToken(40, { unit: 'sat', lockTo: wmReq.lockTo });
+  const wmHome2 = await P.W.sendToken(40, { unit: 'sat', lockTo: wmReq.lockTo });
+  await P.W.connect(USDM, { remember: true });
+  const nowW = C.window.Date.now;
+  C.window.Date.now = () => nowW.call(C.window.Date) + 2 * 3600 * 1000;
+  try {
+    C.W.paymentRequest(5, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' });
+    ok(!(wiReq.id in openC()) && !(wmReq.id in openC()) && !(wtReq.id in openC()), '(set-up) two hours on, those requests have closed');
+    const wiNo = await takeT(wiSat.token);
+    ok(wiNo.notFor === 'That payment is ₿ 130, worth $ 0.13 at this till’s bitcoin price, and this sale is $ 1.30.' && wiNo.amount === 130 && !issuedOf(wiReq).paidAt && !issuedOf(wiReq).got,
+      'a closed $1.30 sale: 130 sats locked to its key are worth $0.13, taken for the keeper, and pay nothing', JSON.stringify([wiNo, issuedOf(wiReq)]));
+    const wiOk = await takeT(wiUsd.token);
+    ok(wiOk.unit === 'usd' && !wiOk.notFor && !wiOk.short && issuedOf(wiReq).paidAt > 0, 'and $1.30 in dollars to it pays it', JSON.stringify(wiOk));
+    // a closed sale with a $1.00 tip in it, paid in sats: the tip rides on the paying payment, in sats, at the price
+    const tRows = C.store('foxy.till.issued', []);
+    tRows.forEach((x) => { if (x.k === wtReq.lockTo) x.tip = 100; });
+    C.storage.setItem('foxy.till.issued', JSON.stringify(tRows));
+    const wtOk = await takeT(wtSat.token);
+    const wtRow = outOf(wtOk.hash);
+    ok(!wtOk.notFor && wtOk.value === 500 && issuedOf(wtReq).paidAt > 0 && wtRow.tip === 1000 && wtRow.base === 4000 && wtRow.unit === 'sat',
+      'a closed $5.00 sale with $1.00 of tip, paid with 5,000 sats: the tip goes as 1,000 sats, the sale as 4,000', JSON.stringify([wtOk, wtRow.tip, wtRow.base]));
+    // a note naming the default alone: a sat token at HOME, the code's other mint, pays nothing toward it
+    const rows = C.store('foxy.till.issued', []);
+    rows.forEach((x) => { if (x.k === wmReq.lockTo) x.mints = [USDM]; });
+    C.storage.setItem('foxy.till.issued', JSON.stringify(rows));
+    const wmNo = await takeT(wmHome.token);
+    ok(wmNo.notFor === 'That payment is not at the mint the request named.' && wmNo.amount === 40 && String(wmNo.mint).replace(/\/+$/, '') === HOME && !issuedOf(wmReq).paidAt,
+      'a sat token at a mint its sale did not name: taken for the keeper there, and pays nothing', JSON.stringify(wmNo));
+    // and one whose note names both (none written: the code's own) is paid there
+    rows.forEach((x) => { if (x.k === wmReq.lockTo) delete x.mints; });
+    C.storage.setItem('foxy.till.issued', JSON.stringify(rows));
+    const wmOk = await takeT(wmHome2.token);
+    ok(!wmOk.notFor && !wmOk.short && issuedOf(wmReq).paidAt > 0, 'with no mints on its note, the code’s own: the same token pays it', JSON.stringify(wmOk));
+  } finally { C.window.Date.now = nowW; }
+
   await C.W.tillLeave();
   ok(C.W.mintUrl === HOME && C.W.tillCashier() === null, 'the cashier leaves for home', C.W.mintUrl);
   // (and forgets the dollar mint's keys, for the join below that finds a mint it never saw)
@@ -1033,7 +1247,7 @@ async function run() {
   const cHome = proofsOf(P, (await P.W.sendToken(30, { unit: 'sat', lockTo: cReq.lockTo })).token);
   relay = [];
   const cPile = await C.W.balanceSats();
-  await C.W._requestPaid(JSON.stringify({ id: cReq.id, mint: HOME, unit: 'sat', proofs: cHome }), 'c1', '');
+  await C.W._requestPaid(JSON.stringify({ id: cReq.id, mint: HOME, unit: 'sat', proofs: cHome }), 'c1', ''); await storeSettled(C);
   await until(() => relay.length > 0);
   ok((C.said.answers.find((a) => a.answer === 'c1') || {}).status === 200, 'a HOME payment to the cashier is answered 200', JSON.stringify(C.said.answers.find((a) => a.answer === 'c1')));
   const cRow = C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + cReq.id) || {};
@@ -1055,6 +1269,39 @@ async function run() {
   const kTill = K.store('foxy.cashu.log', []).filter((e) => e.till === true && String(e.mint).replace(/\/+$/, '') === HOME);
   ok(kTill.length >= 1 && kTill.some((e) => e.sats === 30 && e.who === 'cashier'), 'with a till row at HOME', JSON.stringify(kTill.map((e) => [e.sats, e.mint])));
   ok((await K.W._tillArrived(pass2.id, JSON.stringify(Object.assign(JSON.parse(forK.body), { mint: USDM })))) === 'refused', 'a delivery naming a mint the code does not take is refused');
+
+  /* ---- one till at a time: a code that has not ended is not put over by another ---------------------------------- */
+  // a sale asked for under the code worked now, its token not shown yet (a payer who could not deliver shows it later)
+  const heldTok = await saleTok(11, pass2);
+  const otherJoin = await C.W.tillJoin(made.text).then(() => '', (e) => String(e.message) + (e.tillOther ? ' [other]' : ''));
+  const heldRow = C.W.tillCashier();
+  ok(/another till/.test(otherJoin) && / \[other\]$/.test(otherJoin) && !!heldRow && heldRow.pass.id === pass2.id,
+    'a second code while the one worked has not ended is refused, marked, and the till worked stays as it was', otherJoin + ' / ' + (heldRow && heldRow.pass.id));
+  const otherText = await C.W.tillJoin(pass).then(() => '', (e) => String(e.message));
+  ok(/another till/.test(otherText) && C.W.tillCashier().pass.id === pass2.id, 'by the decoded code as by its text', otherText);
+  // said before any other mint of the new code is asked for: with no route, the words are still about the till worked
+  C.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
+  const otherFar = await C.W.tillJoin(Object.assign({}, pass, { mints: [MINT, 'https://x7.test'] })).then(() => '', (e) => String(e.message));
+  C.W._privacy({ tor: 'up', progress: 100, everUp: true });
+  ok(/another till/.test(otherFar) && C.W.tillCashier().pass.id === pass2.id, 'refused for the till worked before a mint the new code names is asked', otherFar);
+  const heldTook = await C.W.tillTakeToken(heldTok.token).then((r) => r, (e) => ({ no: e.message }));
+  ok(heldTook.till === true && heldTook.amount === 11, 'and a token to a sale under it is still taken for its keeper', JSON.stringify(heldTook));
+  const sameAgain = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+  ok(sameAgain === pass2.id && C.W.tillCashier().pass.id === pass2.id, 'the same code again is joined as before', sameAgain);
+  // a code that has ended holds nothing: another is joined over it
+  const endedRow = C.store('foxy.till.cashier', null);
+  C.storage.setItem('foxy.till.cashier', JSON.stringify(Object.assign({}, endedRow, { pass: Object.assign({}, endedRow.pass, { exp: Math.floor(Date.now() / 1000) - 5 }) })));
+  const overEnded = await C.W.tillJoin(pass).then((r) => r.pass.id, (e) => e.message);
+  ok(overEnded === pass.id && C.W.tillCashier().pass.id === pass.id, 'a code that has ended is no hold: the next is joined', overEnded);
+  await C.W.tillLeave();
+  /* two codes joined at once: the one-mint code is written while the two-mint code still loads its other mint's keys,
+   * and that one, coming to write after it, is refused rather than put over it */
+  const both2 = await Promise.all([C.W.tillJoin(code2.text), C.W.tillJoin(pass)].map((j) => j.then((r) => r.pass.id, (e) => 'no: ' + e.message)));
+  ok(both2[1] === pass.id && /^no: .*another till/.test(both2[0]) && C.W.tillCashier().pass.id === pass.id,
+    'two codes joined at once: one is worked, the other refused, never one silently over the other', JSON.stringify(both2));
+  await C.W.tillLeave();
+  const backTo2 = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+  ok(backTo2 === pass2.id && C.W.mintUrl === MINT, '(set-up) the cashier back on the two-mint code', backTo2 + ' at ' + C.W.mintUrl);
 
   /* ---- a till's mints keep their keys, and fetch them again when they have gone (review, cache-evict) -------------- */
   const CACHE = 'foxy.cashu.mint.cache';
@@ -1112,7 +1359,7 @@ async function run() {
   const pay25 = proofsOf(P, (await P.W.sendToken(25, { unit: 'sat', lockTo: kReq4.lockTo })).token);
   dropKeys(K, HOME);
   const h25 = K.W.balanceAt(HOME);
-  await K.W._requestPaid(JSON.stringify({ id: kReq4.id, mint: HOME, unit: 'sat', proofs: pay25 }), 'k6', 'tap');
+  await K.W._requestPaid(JSON.stringify({ id: kReq4.id, mint: HOME, unit: 'sat', proofs: pay25 }), 'k6', 'tap'); await storeSettled(K);
   await until(() => K.W.balanceAt(HOME) > h25);
   ok((K.said.answers.find((a) => a.answer === 'k6') || {}).status === 200 && K.W.balanceAt(HOME) === h25 + 25 && !!K.store(CACHE, {})[HOME],
     'a payment at HOME to the keeper’s request, HOME’s keys gone: the keys asked for once, the payment read again and taken',
@@ -1121,7 +1368,7 @@ async function run() {
   const cReq5 = C.W.decodeRequest(C.W.paymentRequest(15, { unit: 'sat', lockPub: pass2.lock, purpose: 'till' })) || {};
   const pay15 = proofsOf(P, (await P.W.sendToken(15, { unit: 'sat', lockTo: cReq5.lockTo })).token);
   dropKeys(C, HOME);
-  await C.W._requestPaid(JSON.stringify({ id: cReq5.id, mint: HOME, unit: 'sat', proofs: pay15 }), 'c5', '');
+  await C.W._requestPaid(JSON.stringify({ id: cReq5.id, mint: HOME, unit: 'sat', proofs: pay15 }), 'c5', ''); await storeSettled(C);
   await until(() => (C.said.answers.find((a) => a.answer === 'c5') || {}).status > 0);
   ok((C.said.answers.find((a) => a.answer === 'c5') || {}).status === 200 && !!C.store('foxy.till.outbox', []).find((r) => r.hash === 'till-' + cReq5.id),
     'and the cashier’s, the same: taken for the keeper, into the outbox', JSON.stringify(C.said.answers.find((a) => a.answer === 'c5')));
@@ -1171,9 +1418,9 @@ async function run() {
   const pA = proofsOf(P, tokA.token);
   relay = [];
   const kA0 = K.W.balanceAt(MINT);
-  await C.W._requestPaid(bodyFor(rA.id, pA), 'rp1', '');
+  await C.W._requestPaid(bodyFor(rA.id, pA), 'rp1', ''); await storeSettled(C);
   const rA2 = C2.W.decodeRequest(C2.W.paymentRequest(40, { unit: 'sat', lockPub: passA.lock, purpose: 'till' })) || {};
-  await C2.W._requestPaid(bodyFor(rA2.id, pA), 'rp2', '');
+  await C2.W._requestPaid(bodyFor(rA2.id, pA), 'rp2', ''); await storeSettled(C2);
   const scan2 = await C2.W.tillTakeToken(tokA.token).then((x) => 'taken ' + x.amount, (e) => e.message);
   const ansR = (k, ctx) => (ctx.said.answers.find((a) => a.answer === k) || {});
   ok(ansR('rp1', C).status === 200, 'till 1 takes the payment to its request', JSON.stringify(ansR('rp1', C)));
@@ -1184,7 +1431,7 @@ async function run() {
   await C2.W.tillLeave();
   await C2.W.tillJoin(passB);
   const rB = C2.W.decodeRequest(C2.W.paymentRequest(40, { unit: 'sat', lockPub: passB.lock, purpose: 'till' })) || {};
-  await C2.W._requestPaid(JSON.stringify({ id: rB.id, mint: MINT, unit: 'sat', proofs: pA }), 'rp3', '');
+  await C2.W._requestPaid(JSON.stringify({ id: rB.id, mint: MINT, unit: 'sat', proofs: pA }), 'rp3', ''); await storeSettled(C2);
   const scan3 = await C2.W.tillTakeToken(tokA.token).then((x) => 'taken ' + x.amount, (e) => e.message);
   ok(ansR('rp3', C2).status === 422 && !/^taken/.test(scan3) && C2.store('foxy.till.outbox', []).length === 0,
     'at a till on another code: refused by request and by scan', JSON.stringify([ansR('rp3', C2).status, scan3]));
@@ -1236,7 +1483,7 @@ async function run() {
   const tookF = await C.W.tillTakeToken(tokF.token).then((x) => 'taken ' + x.amount, (e) => e.message);
   const rF2 = C.W.decodeRequest(C.W.paymentRequest(31, { unit: 'sat', lockPub: passA.lock, purpose: 'till' })) || {};
   const pF2 = proofsOf(P, (await P.W.sendToken(31, { unit: 'sat', lockTo: flip(rF2.lockTo) })).token);
-  await C.W._requestPaid(bodyFor(rF2.id, pF2), 'flip2', '');
+  await C.W._requestPaid(bodyFor(rF2.id, pF2), 'flip2', ''); await storeSettled(C);
   ok(tookF === 'taken 30' && ansR('flip2', C).status === 200, 'a token and a post locked to the request’s key with the other prefix are taken', JSON.stringify([tookF, ansR('flip2', C)]));
   const flipBodies = () => relay.filter((x) => x.target === passA.to).map((x) => x.body)
     .filter((b) => [30, 31].indexOf(sumOf(JSON.parse(b).proofs)) >= 0);
@@ -1249,21 +1496,29 @@ async function run() {
   for (const b of relay.filter((x) => x.target === passA.to).map((x) => x.body)) await K.W._tillArrived(passA.id, b);
   ok(Object.keys(K.store('foxy.till.sales', {})).length === 0, 'each sale’s note goes once its swap lands', JSON.stringify(Object.keys(K.store('foxy.till.sales', {}))));
 
-  /* ---- a token short of its request: taken (locked to the keeper, a refusal would strand it), but it closes nothing ---- */
+  /* ---- a token short of its request: taken (locked to the keeper, a refusal would strand it), but it closes nothing, and
+   * short ones never add up: one payment pays a sale ---- */
   const rS = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'sat', lockPub: passA.lock, purpose: 'till' })) || {};
   const tokS = await P.W.sendToken(1, { unit: 'sat', lockTo: rS.lockTo });
   const tookS = await C.W.tillTakeToken(tokS.token).then((x) => x, (e) => ({ no: e.message }));
-  ok(tookS.amount === 1 && tookS.short === true && (rS.id in C.store('foxy.req.open', {})), 'a 1-sat token for a 500-sat request is taken as 1 sat, and the request stays open for the rest', JSON.stringify(tookS));
-  ok(tookS.soFar === 1 && tookS.asked === 500, 'its answer says 1 of 500 so far, for the screen', JSON.stringify([tookS.soFar, tookS.asked]));
+  ok(tookS.amount === 1 && tookS.short === true && (rS.id in C.store('foxy.req.open', {})), 'a 1-sat token for a 500-sat request is taken as 1 sat, and the request stays open', JSON.stringify(tookS));
+  ok(tookS.notFor === 'That payment is ₿ 1, and this sale is ₿ 500.' && tookS.asked === 500, 'its answer says what it is against the price, for the screen', JSON.stringify([tookS.notFor, tookS.asked]));
   const tokS2 = await P.W.sendToken(300, { unit: 'sat', lockTo: rS.lockTo });
   const tookS2 = await C.W.tillTakeToken(tokS2.token).then((x) => x, (e) => ({ no: e.message }));
-  ok(tookS2.amount === 300 && tookS2.short === true && tookS2.soFar === 301 && (rS.id in C.store('foxy.req.open', {})), 'short tokens add up: 301 of 500, still open', JSON.stringify(tookS2));
+  ok(tookS2.amount === 300 && tookS2.short === true && tookS2.value === 300 && (rS.id in C.store('foxy.req.open', {})), 'short tokens do not add up: 300 is short of 500 by itself, still open', JSON.stringify(tookS2));
+  // (a running total an older build wrote on the note is not added to either)
+  { const rowsS = C.store('foxy.till.issued', []); rowsS.forEach((x) => { if (x.k === rS.lockTo) x.got = 301; }); C.storage.setItem('foxy.till.issued', JSON.stringify(rowsS)); }
   const tokS3 = await P.W.sendToken(199, { unit: 'sat', lockTo: rS.lockTo });
   const tookS3 = await C.W.tillTakeToken(tokS3.token).then((x) => x, (e) => ({ no: e.message }));
-  ok(tookS3.amount === 199 && !tookS3.short && tookS3.soFar === 500 && !(rS.id in C.store('foxy.req.open', {})),
-    'and the one that brings them to the price closes the request', JSON.stringify(tookS3));
+  ok(tookS3.amount === 199 && tookS3.short === true && (rS.id in C.store('foxy.req.open', {})),
+    'nor does the one that would have brought them to the price close it', JSON.stringify(tookS3));
+  const shortRows = (C.store('foxy.till.outbox', []) || []).filter((r) => [tookS.hash, tookS2.hash, tookS3.hash].indexOf(r.hash) >= 0);
+  ok(shortRows.length === 3 && shortRows.every((r) => r.notSale === true && !r.tip), 'each is in the outbox for the keeper, marked no sale', JSON.stringify(shortRows.map((r) => [r.amount, r.notSale])));
+  const tokS4 = await P.W.sendToken(500, { unit: 'sat', lockTo: rS.lockTo });
+  const tookS4 = await C.W.tillTakeToken(tokS4.token).then((x) => x, (e) => ({ no: e.message }));
+  ok(tookS4.amount === 500 && !tookS4.short && !(rS.id in C.store('foxy.req.open', {})), 'one payment of the whole price closes it', JSON.stringify(tookS4));
   const iS = (C.store('foxy.till.issued', []) || []).find((x) => x.k === rS.lockTo) || {};
-  ok(iS.got === 500 && iS.paidAt > 0, 'its key paid, with 500 counted', JSON.stringify({ got: iS.got, paid: !!iS.paidAt }));
+  ok(iS.got === 500 && iS.paidAt > 0 && !iS.gotUnit, 'its key paid, with 500 counted', JSON.stringify(iS));
 
   /* ---- the issued keys: past five thousand, only those paid or of a code that has ended go; a live code's unpaid key never ---- */
   const nowS9 = Math.floor(Date.now() / 1000);

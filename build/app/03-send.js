@@ -99,20 +99,26 @@
    * null when it asks nothing.
    *
    *   an invoice ............ { key, inv }         the mint's fee quote on it
+   *   one with no amount .... { key, inv, sats }   the mint's fee quote on it,
+   *                           for the sats typed (`pay` sends that amount)
    *   a lightning address ... { key, addr, sats }  an invoice from the address
    *                           for these sats, then the fee quote on that
    *
    * `key` names the question, so another invoice, another address or another
-   * amount is a new one. An invoice that names no amount cannot be quoted
-   * without one (`pay` quotes it with the amount typed, at SEND), so it asks
-   * nothing; an address waits for its amount, which typed in dollars is not
-   * known until two price sources have agreed on it (`checkSendPrice`). */
+   * amount is a new one. An invoice with no amount and an address both wait
+   * for their amount, which typed in dollars is not known until two price
+   * sources have agreed on it (`checkSendPrice`). Not from a card, which pays
+   * no invoice that names no amount (12-receive.js). */
   sendAsk() {
     const W = window.FoxyWallet;
     const s = this.state;
     const raw = String(s.recipient || '');
     if (!W || !raw) return null;
-    if (s.recipientKind === 'invoice') return (W.amountOf && W.amountOf(raw)) ? { key: raw, inv: raw } : null;
+    if (s.recipientKind === 'invoice') {
+      if (W.amountOf && W.amountOf(raw)) return { key: raw, inv: raw };
+      const typed = (this.cardSendNow && this.cardSendNow()) ? 0 : this.typedSats();
+      return typed > 0 ? { key: raw + '|' + typed, inv: raw, sats: typed } : null;
+    }
     const addr = raw.trim().replace(/^lightning:/i, '');
     if (s.recipientKind === 'email' && W.lookupLnurl && W.classify && W.classify(addr) === 'lnurl') {
       const sats = this.typedSats();
@@ -223,12 +229,14 @@
       if (ask.addr) this._found = found;
       /* This mint's quotes asked on PAY FROM for this very invoice are taken as they are, not asked again (`pfPre`): the
        * confirmation would otherwise say CHECKING for the seconds it took to ask what PAY FROM had just been told. */
-      const pre = (!cardOut && this.pfPre) ? this.pfPre(found.pr) : null;
+      // (PAY FROM asks nothing of an invoice that names no amount: its quote is asked here, for the sats typed)
+      const none = !!(ask.inv && ask.sats);
+      const pre = (!cardOut && !none && this.pfPre) ? this.pfPre(found.pr) : null;
       if (pre && two && pre.sat && pre.usd) return { sat: pre.sat, usd: pre.usd };
       if (pre && !two && !cardUnit && pre.sat) return pre.sat;
       // a quote not yet in when PAY is pressed is asked no more (`feeQuotesLeft`): `stale` stops its askings again
-      return two ? W.quoteFeeBoth(found.pr, (unit, q) => stale() || this.feeQuoteIn(unit, q), stale)
-        : cardUnit ? W.quoteFee(found.pr, { unit: cardUnit }) : W.quoteFee(found.pr);
+      return two ? W.quoteFeeBoth(found.pr, (unit, q) => stale() || this.feeQuoteIn(unit, q), stale, none ? ask.sats : 0)
+        : cardUnit ? W.quoteFee(found.pr, { unit: cardUnit }) : W.quoteFee(found.pr, none ? { sats: ask.sats } : undefined);
     }).then(q => {
       if (stale()) return;
       if (two) { this.feeQuotesIn(q || {}); return; }
@@ -360,7 +368,8 @@
     this._feeQuotes = kept;
     console.log('[foxy] two balances: back on the confirmation, asking again for the ' + left.join(' and ') + ' quote dropped at PAY');
     left.forEach(u => {
-      Promise.resolve().then(() => W.quoteFee(inv, { unit: u, stop: stale })).then(q => q, () => null)
+      Promise.resolve().then(() => W.quoteFee(inv, Object.assign({ unit: u, stop: stale }, ask.inv && ask.sats ? { sats: ask.sats } : {})))
+        .then(q => q, () => null)
         .then(q => { if (!stale()) this.feeQuoteIn(u, q); });
     });
   }
@@ -665,11 +674,16 @@
       : away ? away.shown(to)
       : two ? unitQuote(to)
       : (this._feeQuote && this._feeQuote.bolt11 === to) ? this._feeQuote : null;
+    /* Pressed on this confirmation, which asks the mint what the payment costs (`sendAsk`): `pay` holds it to the figure
+     * shown, and where none was (FEE UNKNOWN) it shows the one it is given before paying anything. A card's payment is
+     * held to what the card was charged for. */
+    const confirmed = (!card && asked) ? { confirmed: true } : {};
     const pays = () => (W.classify(to) === 'lnurl'
       ? W.payLnurl(to, card ? (found ? found.sats : typed) : typed, '', onStage,
-                   (found || card) ? Object.assign({ found: found, quote: kept }, fromCard, inUnit) : ((two || away) ? inUnit : undefined))
+                   (found || card) ? Object.assign({ found: found, quote: kept }, fromCard, inUnit, confirmed)
+                     : ((two || away || asked) ? Object.assign({}, inUnit, confirmed) : undefined))
       : W.pay(to, onStage, Object.assign(W.amountOf(to) ? {} : { sats: typed },
-                                         invQuote ? { quote: invQuote } : {}, inUnit, fromCard)));
+                                         invQuote ? { quote: invQuote } : {}, inUnit, fromCard, confirmed)));
     if (away) {
       console.log('[foxy] send: paying from ' + away.mint + ' in ' + away.unit + ', on a visit; home to ' + away.home + ' after');
       // never over a home already set: that trip's home is this one's too
@@ -775,16 +789,15 @@
       /* Home first from a payment made on a visit, whatever became of it (PAY FROM, 26l-pay-from.js): the visit was this
        * payment's, and a refusal there leaves nothing at that mint for the person to look at that home does not show. */
       if (away) this.crossComeHome();
-      /* The mint's price for a dollar payment moved past the one confirmed.
-       * The wallet stopped before anything moved (`pay`, e.repriced), so
-       * this is not a failure: back to CONFIRM PAYMENT, which asks the mint
-       * again and shows the new TOTAL to be confirmed. */
+      /* The mint's price for a dollar payment, or its fee for one in sats, moved past the one confirmed, or the
+       * confirmation showed none. The wallet stopped before anything moved (`pay`, e.repriced), so this is not a
+       * failure: back to CONFIRM PAYMENT, which asks the mint again and shows the new TOTAL to be confirmed. */
       if (e && e.repriced) {
         console.warn('[foxy] send: the price moved, asking again:', W.reason ? W.reason(e) : e);
         if (P) P.end();
         this.toConfirm();
         this._quotedFor = null;
-        this.toast('The price moved. Check the new total.', true);
+        this.toast(inUnit.unit === 'usd' ? 'The price moved. Check the new total.' : 'The fee changed. Check the new total.', true);
         // (from another mint, that mint asked again: `quoteSendFee` asks only this one)
         if (away && this.pfRequote) this.pfRequote(); else this.quoteSendFee();
         return;

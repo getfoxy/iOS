@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* confirm-screens.js — the confirmations and PAY FROM as the keeper drew them on 2026-11-06 (1k, 1l, 1m, 1p).
  *
  *     node tests/confirm-screens.js

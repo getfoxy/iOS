@@ -210,7 +210,7 @@
       return s;
     },
 
-    splitClear: function () { try { localStorage.removeItem(K.split); } catch (e) {} },
+    splitClear: function () { try { FoxyStore.removeItem(K.split); } catch (e) {} },
 
     /* Has the seed been written down and checked?
      *
@@ -227,7 +227,7 @@
     /* Its token on its note first (`noteLastToken`), so that letting the slot go never lets the only copy go; where the
      * note cannot be written, the slot stays. */
     clearLastToken: function () {
-      try { noteLastToken(); localStorage.removeItem(K.outtok); }
+      try { noteLastToken(); FoxyStore.removeItem(K.outtok); }
       catch (e) { console.warn('[foxy] the last token is kept: it could not be put on its note first'); }
     },
 
@@ -2022,6 +2022,142 @@
           .concat((plan.denominations || []).map(function (d) { return { amount: d, id: input.id, secret: '', C: '' }; }));
       }
       return n;
+    },
+
+    /* The pile merged: the pieces beyond the change pool in one swap for the
+     * fewest their sum needs (`mergePlan`, which says which and what it may
+     * cost). The app asks for it only where it asks for a top-up, while Foxy is
+     * put away with nothing else under way (`tidyChangeLater`); here it is
+     * refused with no route, with a card on the phone, and while any swap at
+     * this mint is still to be settled (a lost answer may have spent these very
+     * pieces). One pile, one swap, a call; never tried again straight after.
+     *
+     * Record first: `swapGuard` writes the record, with every input and the
+     * output ranges, before the request leaves, and refuses the request when it
+     * cannot. The answer is filed as one pile write (inputs out, outputs in),
+     * then the fee's row (`mergeRow`), then the record is let go. A kill before
+     * the request leaves sends nothing; anywhere after, the record is finished
+     * by the next connect (`recoverSwaps`), which files the outputs once and
+     * writes the row once. Resolves { merged, into, fee, unit, before, after }
+     * or { skipped }. */
+    mergePile: function () {
+      var w;
+      try { w = need(); } catch (e) { return Promise.resolve({ skipped: 'no route' }); }
+      var at = mintOf(w);
+      var here = canonicalMint(at);
+      var pick = mergePick(at, Date.now());
+      if (!pick) return Promise.resolve({ skipped: 'no pile to merge' });
+      if (cardSheetUp()) return Promise.resolve({ skipped: 'a card is on the phone' });
+      if (loadSwaps().some(function (r) { return canonicalMint(r.mint || '') === here; })) {
+        return Promise.resolve({ skipped: 'a swap at this mint is still to be settled' });
+      }
+      var unit = pick.unit;
+      var unitArg = unit === 'sat' ? undefined : unit;
+      var restKey = here + '|' + unit;
+      var rest = function (ms) { mergeRest[restKey] = Date.now() + ms; };
+      return (unit === 'sat' ? Promise.resolve(w)
+        : unitWallet(w, unit).then(function (x) { return sameCircuit(w, x); })).then(function (uw) {
+        var plan = mergePlan(proofs(at, unitArg), unit, function (l) { return swapFeeFor(uw, l); }, mintArrayCap(uw) - 16);
+        if (!plan.inputs) { rest(MERGE_REST_FAILED_MS); return { skipped: plan.why }; }
+        var inputs = /** @type {Array<any>} */ (plan.inputs);
+        // room, with the store's reserve whole, as every money operation begins (`roomFor`)
+        try { roomFor('swap'); } catch (eRoom) { return { skipped: 'storage full' }; }
+        /* Not put on `topUpClosing`'s record, as a top-up is. That check leaves a swap's inputs spendable when the mint
+         * calls them unspent as Tor is let go, and is wrong only when the request lands in the moment after: for one
+         * top-up piece a rare risk, for a merge's hundreds of pieces too many to hand to somebody offline on a guess. So
+         * a merge cut off by the window holds its pieces out of the balance until the next connection says what became
+         * of them (`holdInputs`); they are pieces beyond the change pool, so what pays exact change offline stays. */
+        var guard = swapGuard(uw, 'merge', { amount: plan.sum, expect: plan.amount, unit: unit, inputs: inputs });
+        rest(MERGE_REST_MS);
+        var running = guard.run('merge', function () {
+          return uw.receive(encodeToken(at, inputs, unit), undefined, { type: 'deterministic', counter: 0 });
+        }).then(/** @returns {any} */ function (got) {
+          // the inputs out of the pile and what came back in, in one write
+          var gone = {};
+          inputs.forEach(function (p) { gone[p.secret] = true; });
+          /* Refused, the inputs the mint has just spent stayed in the pile, counted and spendable with no route, while
+           * the outputs waited for the record's recovery: kept out in memory instead (`keepOut`), and the record stays. */
+          try {
+            setProofs(proofs(at, unitArg).filter(function (p) { return !(p && gone[p.secret]); }).concat(got || []), at, uw, unitArg);
+          } catch (eWrite) {
+            keepOut(guard.record, inputs);
+            // what the mint answered is filed by the next recovery, the store tried before the mint (`owedToStore`)
+            oweFiling(guard.record, got || []);
+            throw eWrite;
+          }
+          var fee = plan.sum - sumProofs(got || []);
+          // the record goes only once the fee's row is written: a refused row is written by the next recovery, from the record
+          if (mergeRow(guard.record, fee)) guard.done();
+          var after = proofs(at, unitArg).length;
+          console.log('[foxy] pile merged: ' + inputs.length + ' pieces into ' + (got || []).length
+            + ' (' + plan.before + ' to ' + after + ' in the pile), ' + formatAmount(fee, unit) + ' of fee');
+          return { merged: inputs.length, into: (got || []).length, fee: fee, unit: unit, before: plan.before, after: after };
+        }, /** @returns {any} */ function (e) {
+          // let go of at the deadline below, and answered there: what its request came to is the recovery's
+          if (e && e.parked) return { skipped: 'kept, to be settled' };
+          // the answer was lost and the mint had made it: filed, and its row written, on the way (`swapMade`)
+          if (e && e.recovered) return { merged: inputs.length, fee: plan.fee, unit: unit, recovered: true };
+          rest(MERGE_REST_FAILED_MS);
+          /* Found made, and the store refused the write that files it (`fileFound`): the inputs are kept out and the
+           * record stays for the recovery. Not "the mint did not make it": it did. */
+          if (e && e.keptOut) {
+            console.warn('[foxy] pile merge: made, and kept out of the balance until the store takes it — ' + FoxyWallet.reason(e));
+            return { skipped: 'kept, to be settled', error: e };
+          }
+          console.warn('[foxy] pile merge: not made — ' + FoxyWallet.reason(e));
+          // refused before it left (its record could not be written, `swapGuard`): nothing was sent
+          if (e && e.unsent) return { skipped: 'not sent: ' + FoxyWallet.reason(e) };
+          // pieces the mint calls spent are taken out of the pile, and that is all: it is not tried again now
+          return retryWithoutSpent(uw, e).then(null, function (x) {
+            if (x && x.foxyAgain) { x.foxyAgain = false; return { skipped: 'a piece was spent elsewhere' }; }
+            return { skipped: 'the mint did not make it', error: x };
+          });
+        });
+        /* A deadline of its own. The merge holds the proof lock, so a payment the holder starts waits behind it, and it
+         * waited for as long as a silent mint's request took to give up. Out past the deadline with no answer, the
+         * merge is let go of (`park`): its inputs are held (`holdInputs`), the lock is free, and the record is the
+         * recovery's, which files what the mint made or gives the pieces back. */
+        var limit = Number(FoxyWallet._mergeDeadlineMs) > 0 ? Number(FoxyWallet._mergeDeadlineMs) : MERGE_DEADLINE_MS;
+        return new Promise(function (ok, no) {
+          var over = false;
+          var timer = /** @type {any} */ (null);
+          var due = function () {
+            timer = null;
+            if (over) return;
+            // not out yet (the gate may still stop it), or settling already: looked at again shortly
+            if (!guard.park()) { timer = setTimeout(due, 250); return; }
+            over = true;
+            try { holdInputs(guard.record); } catch (eHold) { keepOut(guard.record, inputs); }
+            ok({ skipped: 'kept, to be settled' });
+          };
+          timer = setTimeout(due, limit);
+          running.then(function (r) { if (over) return; over = true; clearTimeout(timer); ok(r); },
+                       function (e) { if (over) return; over = true; clearTimeout(timer); no(e); });
+        });
+      }, function (e) {
+        // no wallet for that unit, or anything else before a request: nothing was sent, and it rests
+        rest(MERGE_REST_FAILED_MS);
+        return { skipped: 'not ready: ' + FoxyWallet.reason(e) };
+      });
+    },
+
+    /* Whether a pile at the connected mint is big enough to be merged and not
+     * resting: the app arms the put-away work for it (`putAway`). Asks no one. */
+    mergeDue: function () {
+      try { return !!(mintUrl && mergePick(mintUrl, Date.now())); } catch (e) { return false; }
+    },
+
+    /* For tests: the plan for a list as it would be made, with a fee per piece
+     * in ppk and a cap. */
+    _mergePlan: function (have, unit, ppk, cap) {
+      return mergePlan(have, unit, function (l) { return Math.ceil(l.length * (Number(ppk) || 0) / 1000); }, cap);
+    },
+    _mergeRest: function () { mergeRest = {}; },
+    /* For tests, on a page a test marked as its own (tests/harness.js, `__foxyTestHooks`): a found swap filed as the
+     * recovery files one (`fileFound`). A page in the app has no such mark, and this does nothing there. */
+    _fileFound: function (rec, take, at) {
+      if (!(typeof window !== 'undefined' && window.__foxyTestHooks === true)) return;
+      fileFound(rec, take, null, at);
     },
 
     exportProofs: function () {

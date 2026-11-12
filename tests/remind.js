@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* remind.js — the reminder after fifteen days away (build/wallet/08i-remind.js, build/app/26o-remind.js, Reminder.swift).
  *
  *     node tests/remind.js
@@ -196,7 +197,9 @@ function remindStub(o) {
     r.W.remindNotNow();
     ok((await r.W.remindTurnOn()) === 'on' && r.W.remindView().on === true, 'turned on: on');
     ok((await r.W.remindTurnOff()) === 'off' && r.W.remindView().on === false, 'turned off: off');
-    ok(JSON.stringify(r.asked[r.asked.length - 1]) === JSON.stringify({ action: 'reminder', id: r.asked[r.asked.length - 1].id, cancel: true }), 'and the phone is told to cancel', JSON.stringify(r.asked[r.asked.length - 1]));
+    // (`w` and `dl` are the store's stamps on a gated message, Web/foxy-store.js, and say nothing to the reminder)
+    const told = Object.assign({}, r.asked[r.asked.length - 1]); delete told.w; delete told.wg; delete told.dl;
+    ok(JSON.stringify(told) === JSON.stringify({ action: 'reminder', id: told.id, cancel: true }), 'and the phone is told to cancel', JSON.stringify(told));
 
     // a cancel that did not reach the phone is sent again at the next look
     let failCancel = true;

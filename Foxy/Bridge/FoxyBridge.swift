@@ -86,10 +86,20 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// it. `CardReader`: NFC on a phone, its stand-in in the simulator.
     var cardLink: CardReader?
     var cardSelected = false
+    /// Which card the link is talking to: one more at each session begun, each look
+    /// for the card again (`cardAgain`) and each session ended. An answer or a batch
+    /// from before it is not this card's.
+    var cardTap = 0
     /* How the payer's page answers for change it was handed: held from the moment
      * M7 arrives until the page says whether it kept it. One at a time, because a
      * link carries one change message. */
     var tapChangeKeep: ((Bool) -> Void)?
+    /// The native store's gate and writer (FoxyBridge+Store.swift). nil until
+    /// the launch makes one, and then every action passes its gate.
+    var storeLink: StoreLink?
+    /// The session was stopped with its page still up, and `storeLink` taken away: until the next page is loaded a
+    /// gated action is refused (StoreGate.runsWithoutStore), never run with no gate.
+    var storeShut = false
 
 
     /// Bring Tor up as the app starts, and tell the page about every change.
@@ -176,6 +186,31 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                  + Route.snapshot() + ")")
     }
 
+    /// Whether the page up now has been given the route by `tellPageTheRoute`,
+    /// and which page that is: `pageGone` starts the next one.
+    private var routeTold = false
+    private var routePage = 0
+
+    /// The route as it is now, to a page that may have started after it last
+    /// changed. A push goes only on a change, and a page that starts after Tor
+    /// is up hears none. Every page says "covered" once it has something on
+    /// screen, and then again for every screen it draws, so this goes on those
+    /// until the page has taken it (its wallet was there to apply it), and
+    /// then never again for that page. A page that has taken it is told every
+    /// later change by `pushPrivacy`, as before.
+    func tellPageTheRoute() {
+        guard !routeTold else { return }
+        let page = routePage
+        let js = "!!(window.FoxyWallet && window.FoxyWallet._privacy && (window.FoxyWallet._privacy("
+            + Route.snapshot() + "), true))"
+        DispatchQueue.main.async {
+            guard !self.routeTold, page == self.routePage else { return }
+            self.webView?.evaluateJavaScript(js) { taken, _ in
+                if (taken as? Bool) == true, page == self.routePage { self.routeTold = true }
+            }
+        }
+    }
+
     // MARK: Questions iOS draws
 
     /// How long a seed write waits for a yes to replacing the seed. Time enough
@@ -211,11 +246,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// in the one queue every native question waits in (NativePrompts). No,
     /// when there is nothing to present it on. Main queue; `done` runs there.
     @discardableResult
-    func confirmSeedChange(title: String, message: String, action: String,
+    func confirmSeedChange(title: String, message: String, action: String, armAfter: TimeInterval = 0,
                                    _ done: @escaping (Bool) -> Void) -> PromptQueue.Ticket {
         dispatchPrecondition(condition: .onQueue(.main))
         return NativePrompts.ask(NativePrompt(title: title, message: message, no: "Cancel",
-                                              yes: action, yesStyle: .destructive),
+                                              yes: action, yesStyle: .destructive, armAfter: armAfter),
                                  on: presenter, done)
     }
 
@@ -420,8 +455,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cashuIdEphemeral": FoxyBridge.handleCashuIdEphemeral,
         // and the ID key's own signature, only for a delivery paid to it unblinded that the receiver chose to take
         "cashuIdSignUnblinded": FoxyBridge.handleCashuIdSignUnblinded,
-        // and a shop's collection: the ID key over a shop's nonce, and the ID key moved by an order's r (docs/CASHU-ID.md, "Shops")
-        "cashuIdShop": FoxyBridge.handleCashuIdShop,
         "seedShow": FoxyBridge.handleSeedShow,
         "seedEnter": FoxyBridge.handleSeedEnter,
         "seedAdopt": FoxyBridge.handleSeedAdopt,
@@ -498,6 +531,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "shakeStart": FoxyBridge.handleShakeStart,
         "shakeStop": FoxyBridge.handleShakeStop,
         "awake": FoxyBridge.handleAwake,
+        // The native store: one batch of the page's writes (FoxyBridge+Store.swift)
+        "storePut": FoxyBridge.handleStorePut,
     ]
 
     /// What a message asks for, decided before anything runs.
@@ -550,7 +585,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         case .unknown(let action, let id):
             resolve(id: id, text: nil, error: "Unknown action: \(action)")
         case .run(let handler, let id, let body):
-            handler(self)(id, body)
+            // through the store's gate: held until the writes made before it are durable
+            runGated(action: body["action"] as? String ?? "", id: id, body: body) { handler(self)(id, body) }
         }
     }
 
@@ -602,6 +638,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 
     private func handleCovered(id: String, body: [String: Any]) {
         NotificationCenter.default.post(name: Self.pageCovered, object: nil)
+        // and the route, once a page, for a page that started after it last changed
+        tellPageTheRoute()
         resolve(id: id, text: "ok", error: nil)
     }
 
@@ -1198,6 +1236,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// The page is gone (its process ended, or it is loading again): no camera
     /// preview or paste control of its stays over whatever comes next (I7).
     func pageGone() {
+        // the next page has not been given the route yet (`tellPageTheRoute`)
+        routePage += 1
+        routeTold = false
         live?.stop()
         pasteHost?.removeFromSuperview()
         pasteHost = nil
@@ -1207,6 +1248,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         SeedScreens.closeAll()
         // and nothing advertised or searched for on behalf of a page that is gone
         stopTap()
+        // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
+        storeLink?.pageGone()
     }
 
     private func startPreview(id: String, body: [String: Any]) {

@@ -551,6 +551,16 @@
       return;
     }
     const work = [];
+    /* And money another version of Foxy left on this phone, which the launch put in the file (09-bring-in.js): each mint is
+     * asked about its pieces first, so it waits for a route as a claim does. Nothing to do on a phone with none. */
+    if (!this._bringingIn && W.bringInWaiting && W.bringInWaiting()) {
+      this._bringingIn = true;
+      console.log('[foxy] a route is up and money another version of Foxy left waits to be brought in');
+      work.push(W.bringIn().then((r) => {
+        this._bringingIn = false;
+        if (r && r.done) { this.refreshBalance(); this.loadHistory(); }
+      }, () => { this._bringingIn = false; }));
+    }
     // home, where a come-home after a crossing could not connect (`crossComeHome`)
     if (this.comeHomeOwed) this.comeHomeOwed();
     /* And what was left between two mints, which needs a route just as much:

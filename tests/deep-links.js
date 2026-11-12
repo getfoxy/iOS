@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* deep-links.js — what a link from outside Foxy is allowed to do.
  *
  *     node tests/deep-links.js

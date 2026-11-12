@@ -40,7 +40,7 @@ const GLOBALS = new Set([
   'Image', 'Audio', 'AudioContext', 'webkitAudioContext', 'FileReader', 'Blob',
   'URL', 'fetch', 'AbortController', 'atob', 'btoa', 'performance', 'crypto',
   'location', 'history', 'screen', 'getComputedStyle', 'matchMedia', 'ResizeObserver',
-  'CashuTS', 'FoxyWallet', 'FoxyGate', 'FoxySend', 'qrcode',
+  'CashuTS', 'FoxyWallet', 'FoxyGate', 'FoxySend', 'qrcode', 'FoxyStore',
   'arguments', 'this', 'globalThis',
 ]);
 

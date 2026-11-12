@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* history-notes.js — when a payment was, and what it was for.
  *
  *     node tests/history-notes.js

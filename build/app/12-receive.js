@@ -126,9 +126,16 @@
         ? W.paymentRequest(Math.round(Number(sats) || 0), Object.assign({ deliverTo: ways, purpose: why, unit: 'usd', kept: kept }, tillOpts, tipOpt))
         : W.paymentRequest(cents > 0 ? 0 : sats,
           Object.assign({ deliverTo: ways, purpose: why, usd: cents > 0 ? cents : 0, kept: kept }, tillOpts, tipOpt));
-      this._creqs[key] = { text: text, inbox: ways };
-      this.setState({ creqMade: Date.now() });
-      return text;
+      /* The request is written as it is made (its lock key's row, a till's sale key), and the code goes on screen only
+       * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). While the old
+       * store is the truth, settled() has nothing to wait for and this is as it always was. */
+      const shown = () => {
+        this._creqs[key] = { text: text, inbox: ways };
+        this.setState({ creqMade: Date.now() });
+        return text;
+      };
+      if (window.FoxyStore && FoxyStore.MODE !== 1) return FoxyStore.settled().then(shown);
+      return shown();
     };
     /* The key the payer locks the ecash to is derived from the seed by the
      * phone, and `paymentRequest` is synchronous, so it can only take one the

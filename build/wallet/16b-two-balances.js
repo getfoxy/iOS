@@ -228,8 +228,12 @@
      * pressed on the other's quote, or another question begun): a quote not
      * in by then is asked no more on fresh circuits (`quoteFee`, `opts.stop`),
      * which would only be built beside the payment for an answer nobody
-     * reads. */
-    quoteFeeBoth: function (bolt11, onEach, stop) {
+     * reads.
+     *
+     * `sats`: an invoice that names no amount, quoted for that many sats. Only the sat balance can pay one (`quoteFee`
+     * answers null in dollars, asking nothing). */
+    quoteFeeBoth: function (bolt11, onEach, stop, sats) {
+      var none = Math.round(Number(sats) || 0) > 0 ? { sats: Math.round(Number(sats)) } : {};
       var two = FoxyWallet.twoUnits();
       var told = function (unit) {
         return function (q) {
@@ -240,8 +244,8 @@
         };
       };
       return Promise.all([
-        FoxyWallet.quoteFee(bolt11, { unit: 'sat', stop: stop }).then(told('sat')),
-        (two ? FoxyWallet.quoteFee(bolt11, { unit: 'usd', stop: stop }) : Promise.resolve(null)).then(told('usd')),
+        FoxyWallet.quoteFee(bolt11, Object.assign({ unit: 'sat', stop: stop }, none)).then(told('sat')),
+        (two ? FoxyWallet.quoteFee(bolt11, Object.assign({ unit: 'usd', stop: stop }, none)) : Promise.resolve(null)).then(told('usd')),
       ]).then(function (both) { return { sat: both[0], usd: both[1] }; });
     },
 

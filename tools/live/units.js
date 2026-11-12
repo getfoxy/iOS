@@ -33,6 +33,7 @@
  * Mint requests from Foxy go through a mocked bridge straight from this
  * machine, not over Tor. Fake money only: testnut, or a mint on this Mac with
  * FOXY_LIVE_LOCAL=1. */
+require('../../tests/page-store');   // the store under every page (tests/page-store.js), before jsdom is taken
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const H = require('./harness');

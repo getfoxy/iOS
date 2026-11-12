@@ -92,8 +92,9 @@
        * While it is fresh (a minute, and the mint's own expiry at least half a
        * minute off) and for this very invoice, that quote and the circuit it
        * came by are used, which takes one round trip over Tor off the front
-       * of the payment. An invoice with no amount is always quoted anew: the
-       * confirmation quotes without one. */
+       * of the payment. An invoice with no amount is quoted by the
+       * confirmation for the sats typed (`quoteFee`, `forSats`), and its quote
+       * stands only for that very amount. */
       var kept = opts && opts.quote;
       /* And only a quote in the unit being paid from: a sat quote says sats,
        * and paying it from dollars would melt cents against a figure in sats. */
@@ -129,7 +130,9 @@
       var keptExpiry = (kept && kept.quote && Number(kept.quote.expiry) > 0) ? Number(kept.quote.expiry) * 1000 : 0;
       var reuseMs = Number(FoxyWallet._quoteReuseMs) > 0 ? Number(FoxyWallet._quoteReuseMs) : 60000;
       var keptAway = !!(kept && !kept.w && !heldId && kept.mint && canonicalMint(kept.mint) === canonicalMint(mintOf(w)));
-      var reuse = !!(kept && kept.quote && (kept.w || keptAway) && carries && kept.bolt11 === inv && keptUnit === unit
+      // the invoice the quote was asked on, and for an invoice with no amount, the amount it was asked for
+      var keptFor = !!(kept && kept.bolt11 === inv && (carries || (asked > 0 && Math.round(Number(kept.forSats) || 0) === asked)));
+      var reuse = !!(kept && kept.quote && (kept.w || keptAway) && keptFor && keptUnit === unit
         && (heldId || keptAge < (keptAway && keptExpiry ? AWAY_QUOTE_MOST_MS : reuseMs))
         && (!keptExpiry || keptExpiry > Date.now() + (swapId ? 10000 : 30000)));
       if (reuse) {
@@ -146,13 +149,15 @@
         late.expired = true;
         return Promise.reject(late);
       }
-      /* A payment from dollars costs what the mint's price says at the
-       * moment it is quoted, and the confirmation showed one such price. Asked
-       * again (the shown quote went stale), the new one may be dearer: then it
-       * is refused before anything moves, in dollars, and the person confirms
-       * the new figure. Sats are as they were: the invoice fixes their amount. */
-      var shownMost = (kept && kept.quote && keptUnit === unit && unit !== 'sat' && kept.bolt11 === inv)
+      /* The most the confirmation said this payment takes: its quote's amount and reserve. Asked again (the shown quote
+       * went stale), the new quote may be dearer: in dollars by the mint's price, in sats by its fee reserve, which a mint
+       * that returns no change keeps. Then it is refused before anything moves, and the person confirms the new figure.
+       * A card's sats are held to what its pieces cover instead (`heldWorth`, below): the card was charged for its quote. */
+      var shownMost = (kept && kept.quote && keptUnit === unit && keptFor && (unit !== 'sat' || !heldId))
         ? satsOf(kept.quote.amount) + satsOf(kept.quote.fee_reserve) : 0;
+      /* Pressed on a confirmation that showed no figure (`opts.confirmed`, its fee UNKNOWN): the quote asked here is shown
+       * first, and nothing is paid on it until the person has seen it. */
+      var noneShown = !!(opts && opts.confirmed) && !(shownMost > 0) && !heldId && !swapId;
       /* A card's pieces are melted on the circuit kept ready (`w`), by the wallet of their unit: a dollar card's by the dollar
        * wallet, on that same circuit. */
       var quoted = reuse ? (((heldId || keptAway) && unit !== 'sat') ? unitWalletOn(w, unit).then(function (uw) { return { got: kept.quote, w: uw }; })
@@ -166,9 +171,11 @@
         w = won.w;
         stage('quote');
         var owed = satsOf(quote.amount) + satsOf(quote.fee_reserve);
-        if (!reuse && shownMost > 0 && owed > shownMost) {
-          var dearer = /** @type {any} */ (new Error('The mint’s price moved: this payment now needs ' + moneyWords(owed, unit)
-            + ' with the mint\u2019s fees, not the ' + moneyWords(shownMost, unit) + ' you confirmed. Nothing was sent.'));
+        if (!reuse && ((shownMost > 0 && owed > shownMost) || noneShown)) {
+          var dearer = /** @type {any} */ (new Error(noneShown
+            ? 'This payment needs ' + moneyWords(owed, unit) + ' with the mint\u2019s fees. Nothing was sent. Check the total, then pay.'
+            : (unit === 'sat' ? 'The mint’s fee went up' : 'The mint’s price moved') + ': this payment now needs ' + moneyWords(owed, unit)
+              + ' with the mint\u2019s fees, not the ' + moneyWords(shownMost, unit) + ' you confirmed. Nothing was sent.'));
           dearer.definite = true;
           dearer.repriced = true;
           throw dearer;
@@ -797,7 +804,8 @@
          * the unit the person chose; from dollars the mint's quote says what
          * that costs in cents. From a card's held pieces, in sats. */
         return FoxyWallet.pay(found.pr, onStage, { payee: a, quote: opts && opts.quote, unit: opts && opts.unit,
-                                                    held: (opts && opts.held) || undefined, card: (opts && opts.card) || undefined });
+                                                    held: (opts && opts.held) || undefined, card: (opts && opts.card) || undefined,
+                                                    confirmed: (opts && opts.confirmed === true) || undefined });
       });
     },
 

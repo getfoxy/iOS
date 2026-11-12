@@ -2,7 +2,7 @@
 
   function load(key, fallback) {
     try {
-      var raw = localStorage.getItem(key);
+      var raw = FoxyStore.getItem(key);
       return raw ? JSON.parse(raw) : fallback;
     } catch (e) { return fallback; }
   }
@@ -214,7 +214,7 @@
    * that is for writes that are part of moving money (`mustSave`, `saveMoney`), and nothing cosmetic or cached does. */
   function save(key, value) {
     if (storageNewer) return false;           // written by a newer Foxy: left as it is
-    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    try { FoxyStore.setItem(key, JSON.stringify(value)); return true; }
     catch (e) { return false; }
   }
 
@@ -222,7 +222,7 @@
    * not known here), twice over: the reserve is asked for that, and a margin (`spendReserve`). */
   function writeGrowth(key, text) {
     var had = null;
-    try { had = localStorage.getItem(key); } catch (e) { had = null; }
+    try { had = FoxyStore.getItem(key); } catch (e) { had = null; }
     var grow = 2 * (text.length - (had === null ? 0 : had.length)) + (had === null ? 2 * String(key).length : 0);
     return 2 * Math.max(0, grow);
   }
@@ -230,7 +230,7 @@
     var text;
     try { text = JSON.stringify(value); } catch (e) { return false; }
     if (typeof text !== 'string' || !spendReserve(writeGrowth(key, text))) return false;
-    try { localStorage.setItem(key, text); return true; } catch (e2) { return false; }
+    try { FoxyStore.setItem(key, text); return true; } catch (e2) { return false; }
   }
 
   /* A write that is part of a money step but has never thrown (a payment's history entry: `logTx`): refused, it is
@@ -270,7 +270,7 @@
     }
     // and with all of the reserve, if what was given was not enough (a string stored wider than counted)
     if (mayReserve && reserveNow() > 0) {
-      try { localStorage.removeItem(RESERVE_KEY); } catch (eR) {}
+      try { FoxyStore.removeItem(RESERVE_KEY); } catch (eR) {}
       if (save(key, value)) return;
     }
     var freed = 0;
@@ -346,9 +346,9 @@
                 sentTokens: /** @type {Array<string>} */ ([]), cardTokens: /** @type {Array<string>} */ ([]) };
     var now = /** @type {Object<string, string>} */ ({});
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = String(localStorage.key(i) || '');
-        var v = localStorage.getItem(k) || '';
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var k = String(FoxyStore.key(i) || '');
+        var v = FoxyStore.getItem(k) || '';
         var b = webkitBytes(k) + webkitBytes(v);
         out.total += b;
         if (k === RESERVE_KEY) continue;
@@ -385,8 +385,8 @@
    * the room, the tokens sent and the card loads said apart, and what can still go. */
   function storeFullWay() {
     var r = storageReport();
-    // what a swap needs and the reserve whole, under WebKit's 5 MiB
-    var short = Math.max(0, r.total - r.reserve + STORE_ROOM.swap + reserveSize() - Math.round(5 * 1024 * 1024));
+    // what a swap needs and the reserve whole, under the wall (WebKit's 5 MiB while it holds the wallet)
+    var short = Math.max(0, r.total - r.reserve + STORE_ROOM.swap + reserveSize() - storeWall());
     var mb = function (n) { return (Math.round(n / 104857.6) / 10).toFixed(1) + ' MB'; };
     if (r.clearable >= short + 64 * 1024) {
       return 'Clearing history on the History screen frees ' + mb(r.clearable) + ', which is enough, and keeps every token nobody has claimed.';
@@ -415,22 +415,25 @@
   var WIDE_CHAR = /[^\u0000-\u00ff]/;
   function webkitBytes(s) { return s.length * (WIDE_CHAR.test(s) ? 2 : 1); }
 
+  /* The store counts itself (Web/foxy-store.js `bytes`): while the old store is the truth, a scan of every key and value
+   * WebKit holds, the store's own keys included, as this did; once the file is, the size it keeps as each write is made,
+   * so a money request no longer reads every value. The same sum either way (tests/store-page.js). */
   function storeBytes() {
-    var n = 0;
-    try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i);
-        if (k === null || k === undefined) continue;
-        var v = localStorage.getItem(k);
-        n += webkitBytes(String(k)) + webkitBytes(v || '');
-      }
-    } catch (e) {}
-    return n;
+    try { return FoxyStore.bytes(); } catch (e) { return 0; }
   }
 
+  /* The cap the room is counted against: 4.5 MB while WebKit's 5 MB store is the truth or a spare that must follow,
+   * larger once it is not (FoxyStore.cap()). */
   function storeCap() {
     var t = Number(FoxyWallet && FoxyWallet._storeCap);
-    return t > 0 ? t : STORE_CAP_BYTES;
+    if (t > 0) return t;
+    var c = Number(FoxyStore.cap());
+    return c > 0 ? c : STORE_CAP_BYTES;
+  }
+  /* Where a write is refused: WebKit's 5 MB while it is the truth or a spare, the file's own wall once it is not. */
+  function storeWall() {
+    var c = Number(FoxyStore.wall ? FoxyStore.wall() : 0);
+    return c > 0 ? c : Math.round(5 * 1024 * 1024);
   }
 
   /* ---- the store's reserve: room kept for what must follow a step that cannot be undone ----
@@ -460,7 +463,7 @@
   var HOLD_PREFIX = 'foxy.store.hold.';
   function reserveSize() { return STORE_ROOM.card; }
   function reserveNow() {
-    try { var v = localStorage.getItem(RESERVE_KEY); return v ? v.length : 0; } catch (e) { return 0; }
+    try { var v = FoxyStore.getItem(RESERVE_KEY); return v ? v.length : 0; } catch (e) { return 0; }
   }
   function reserveWhole() { return reserveNow() >= reserveSize(); }
   /* Grown back towards its size where the store takes it: whole if it can be, or else as large as it will go, in halves
@@ -470,7 +473,7 @@
     if (storageNewer) return reserveNow();
     var have = reserveNow();
     for (var size = reserveSize(); size > have && size >= STORE_ROOM.mint; size = Math.floor(size / 2)) {
-      try { localStorage.setItem(RESERVE_KEY, new Array(size + 1).join('r')); return size; } catch (e) {}
+      try { FoxyStore.setItem(RESERVE_KEY, new Array(size + 1).join('r')); return size; } catch (e) {}
     }
     return have;
   }
@@ -481,10 +484,10 @@
     if (!(have > 0)) return false;
     var left = have - Math.max(0, Math.ceil(Number(need) || 0)) - RESERVE_MARGIN;
     try {
-      if (left > RESERVE_MARGIN) localStorage.setItem(RESERVE_KEY, new Array(left + 1).join('r'));
-      else localStorage.removeItem(RESERVE_KEY);
+      if (left > RESERVE_MARGIN) FoxyStore.setItem(RESERVE_KEY, new Array(left + 1).join('r'));
+      else FoxyStore.removeItem(RESERVE_KEY);
     } catch (e) {
-      try { localStorage.removeItem(RESERVE_KEY); } catch (e2) { return false; }
+      try { FoxyStore.removeItem(RESERVE_KEY); } catch (e2) { return false; }
     }
     console.warn('[foxy] storage: a write money depends on took ' + (have - Math.max(0, left)) + ' bytes of the store\u2019s reserve; new payments wait until it is whole again');
     return true;
@@ -493,8 +496,8 @@
   // at launch: the per-operation holds an earlier build of this fix wrote
   function dropOldHolds() {
     var keys = [];
-    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf(HOLD_PREFIX) === 0) keys.push(k); } } catch (e) {}
-    keys.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    try { for (var i = 0; i < FoxyStore.length; i++) { var k = FoxyStore.key(i); if (k && k.indexOf(HOLD_PREFIX) === 0) keys.push(k); } } catch (e) {}
+    keys.forEach(function (k) { try { FoxyStore.removeItem(k); } catch (e) {} });
   }
   /* The moment a step that cannot be undone is under way (a card asked to sign, a swap or a melt leaving). Nothing is
    * written: the reserve is already whole. Said for the tests, which shut the store here (`_onArm`). */
@@ -591,7 +594,7 @@
   function trimPlan(tight) {
     var plan = { metaRaw: '', meta: /** @type {any} */ (null), auditRaw: '', audit: /** @type {any} */ (null) };
     try {
-      plan.metaRaw = localStorage.getItem('foxy.txmeta') || '';
+      plan.metaRaw = FoxyStore.getItem('foxy.txmeta') || '';
       var meta = plan.metaRaw ? JSON.parse(plan.metaRaw) : null;
       if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
         Object.keys(meta).forEach(function (h) {
@@ -610,7 +613,7 @@
       }
     } catch (e) { console.warn('[foxy] storage: the notes could not be read to trim:', e && e.message); }
     try {
-      plan.auditRaw = localStorage.getItem(K.audit) || '';
+      plan.auditRaw = FoxyStore.getItem(K.audit) || '';
       var list = plan.auditRaw ? JSON.parse(plan.auditRaw) : null;
       if (Array.isArray(list) && list.length) plan.audit = shapeAudit(list, tight);
     } catch (e) { console.warn('[foxy] storage: the audit trail could not be read to trim:', e && e.message); }
@@ -681,7 +684,74 @@
     return K.proofs + '.' + u + '@' + n;
   }
 
-  function proofs(url, unit) { return load(proofKey(url, unit), []); }
+  function proofs(url, unit) { return pileAt(proofKey(url, unit)); }
+
+  /* Pieces kept out of every pick and every balance, in memory, by the swap
+   * record they went into: { id: { key, secrets } }.
+   *
+   * A swap's inputs are held out of the pile when what became of them is not
+   * known (`holdInputs`), and a pile merge's are put out of it once the mint
+   * has answered. Both are writes, and a write can be refused: a pile merge
+   * the mint had made left its hundred spent pieces in the pile, counted and
+   * spendable with no route, when the write after its answer was refused,
+   * and so did a launch whose held copy of them could not be written. Kept
+   * out here instead, until the record that names them is finished. They stay
+   * on disk where they are (`setProofs` writes them back with any pile that
+   * leaves them out), so a relaunch holds them again from the record. */
+  var keptOut = /** @type {Object<string, {key: string, mint: string, unit: string, secrets: Object<string, boolean>, proofs: Array<any>}>} */ ({});
+  function keepOut(rec, list) {
+    if (!rec || !rec.id) return;
+    var secrets = /** @type {Object<string, boolean>} */ ({});
+    var src = Array.isArray(list) ? list : (Array.isArray(rec.inputs) ? rec.inputs : []);
+    src.forEach(function (p) { if (p && p.secret) secrets[p.secret] = true; });
+    if (!Object.keys(secrets).length) return;
+    var key = proofKey(rec.mint, rec.unit || 'sat');
+    var had = keptOut[rec.id];
+    if (had && had.key === key) Object.keys(had.secrets).forEach(function (x) { secrets[x] = true; });
+    var on = load(key, []).filter(function (p) { return p && secrets[p.secret]; });
+    keptOut[rec.id] = { key: key, mint: String(rec.mint || ''), unit: unitOf(rec.unit) || 'sat', secrets: secrets, proofs: on };
+    console.warn('[foxy] ' + on.length + ' piece(s) of a ' + (rec.kind || 'swap') + ' kept out of the balance in memory: the store would not take the write that moves them');
+  }
+  /// Let go of what a record kept out: it is finished, or its pieces are about to be moved by a write.
+  function letIn(id) { if (id && keptOut[id]) delete keptOut[id]; }
+  /// Whether a record has pieces kept out in memory: out of the balance as a held copy's are (`_recoverSwapsOnce`).
+  function keptOutHas(id) { return !!(id && keptOut[id]); }
+  /// The secrets kept out of the pile under `key`, or null.
+  function keptOutAt(key) {
+    var all = /** @type {Object<string, boolean>|null} */ (null);
+    var ids = Object.keys(keptOut);
+    if (!ids.length) return null;
+    /* Only while the record that names them is there: one let go by a road that did not say so (trimmed, found
+     * finished) leaves nothing to keep them out for. */
+    var live = /** @type {Object<string, boolean>} */ ({});
+    (load(K.swaps, []) || []).forEach(function (r) { if (r && r.id) live[r.id] = true; });
+    ids.forEach(function (id) { if (!live[id]) delete keptOut[id]; });
+    Object.keys(keptOut).forEach(function (id) {
+      var k = keptOut[id];
+      if (!k || k.key !== key) return;
+      all = all || {};
+      Object.keys(k.secrets).forEach(function (x) { /** @type {Object<string, boolean>} */ (all)[x] = true; });
+    });
+    return all;
+  }
+  /// A pile as it may be spent and counted: the stored list less what is kept out.
+  function pileAt(key) {
+    var list = load(key, []);
+    var out = keptOutAt(key);
+    if (!out || !Array.isArray(list)) return list;
+    return list.filter(function (p) { return !(p && /** @type {Object<string, boolean>} */ (out)[p.secret]); });
+  }
+  /// What is kept out at a mint in sats and not in a held copy on disk: held, as far as the balance is concerned.
+  function keptOutSats(at, heldIds) {
+    var here = canonicalMint(at || '');
+    var sum = 0;
+    Object.keys(keptOut).forEach(function (id) {
+      var k = keptOut[id];
+      if (!k || k.unit !== 'sat' || (heldIds && heldIds[id]) || canonicalMint(k.mint) !== here) return;
+      sum += k.proofs.reduce(function (n, p) { return n + satsOf(p.amount); }, 0);
+    });
+    return sum;
+  }
 
   /* Throws when the write does not land (mustSave). Every caller writes the
    * pile before it clears the record that could bring the proofs back — a swap
@@ -720,6 +790,15 @@
      * write, so the record that would bring them back stays where it is. */
     var at = url === undefined ? mintUrl : url;
     if (at) unitGuard(list || [], at, unitOf(unit), w, load(key, []));
+    /* What is kept out (`keptOut`) is read by no caller, so it is in no list a caller writes: it goes back with it. A write
+     * that means to move those pieces lets them in first (`letIn`). */
+    var out = keptOutAt(key);
+    if (out) {
+      var inList = /** @type {Object<string, boolean>} */ ({});
+      (list || []).forEach(function (p) { if (p && p.secret) inList[p.secret] = true; });
+      var stay = load(key, []).filter(function (p) { return p && /** @type {Object<string, boolean>} */ (out)[p.secret] && !inList[p.secret]; });
+      if (stay.length) list = (list || []).concat(stay);
+    }
     mustSave(key, list || []);
   }
 
@@ -731,8 +810,8 @@
     var out = [];
     var pre = K.proofs + '.';
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var key = localStorage.key(i);
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var key = FoxyStore.key(i);
         if (!key || key.indexOf(pre) !== 0) continue;
         var rest = key.slice(pre.length);
         var m = /^(https?:\/\/[^/@]+.*)@([a-z0-9]{1,16})$/.exec(rest);
@@ -746,7 +825,8 @@
   /* The other units' piles at one mint that hold anything: [{ unit, list }]. */
   function unitPilesAt(url) {
     return piles().filter(function (p) { return p.mint === url && p.unit !== 'sat'; })
-      .map(function (p) { return { unit: p.unit, list: load(p.key, []) }; })
+      // as they may be spent and counted: less what is kept out (`pileAt`)
+      .map(function (p) { return { unit: p.unit, list: pileAt(p.key) }; })
       .filter(function (p) { return Array.isArray(p.list) && p.list.length; })
       .sort(function (a, b) { return a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0; });
   }

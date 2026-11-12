@@ -12,6 +12,7 @@
  * came from moving sats, and tools/live/README.md is where those live.
  */
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -219,6 +220,8 @@ function books(ctx) {
   (Array.isArray(rows) ? rows : []).forEach((e) => {
     if (!e) return;
     if (e.state === 'failed' || e.failed || e.atRisk) return;
+    // a row another version of Foxy wrote, brought in with its money: the entry that brought it in carries the sum
+    if (e.brought) return;
     /* A cashier's till row (build/wallet/08d-till.js, `forKeeper`): the keeper's money, locked to the keeper and sent on,
      * never in this page's pile, so not in its books either. The app's books leave it out the same way (`histAudit`). */
     if (e.forKeeper) return;
@@ -365,9 +368,10 @@ function judgeBooks() {
 function fakeMint(w, opts) {
   const o = opts || {};
   const C = w.CashuTS;
-  // o.fill: the byte its key seed is made of, for mints with keysets of their own
-  // o.order: how many powers of two its keyset has (16: 1 to 32,768), more for a mint that issues larger pieces
-  let pair = C.createNewMintKeys(Number(o.order) || 16, new w.Uint8Array(64).fill(o.fill || 7), { versionByte: o.versionByte || 0 });
+  // o.fill: the byte its key seed is made of, for mints with keysets of their own; o.seed: the 64-byte seed itself, as hex
+  // (a mint another program's tests stood up, its keys given in a fixture: tests/engine-share.js)
+  const keySeed = o.seed ? w.Uint8Array.from(Buffer.from(String(o.seed), 'hex')) : new w.Uint8Array(64).fill(o.fill || 7);
+  let pair = C.createNewMintKeys(16, keySeed, { versionByte: o.versionByte || 0 });
   let id = pair.keysetId;
   const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
   let pubs = {};
@@ -550,7 +554,7 @@ function fakeMint(w, opts) {
           min_amount: CHAIN.min, max_amount: CHAIN.max }, extra || {})] : []);
       const nuts = {
         4: { methods: methods({ options: { confirmations: CHAIN.confirmations } }), disabled: false },
-        5: { methods: methods(), disabled: false },
+        5: { methods: methods().map((m) => (o.amountless && (m.unit === 'sat' || o.amountless === 'both') ? Object.assign({ options: { amountless: true } }, m) : m)), disabled: false },
         7: { supported: true }, 8: { supported: true }, 9: { supported: true } };
       // o.nut07 === false: a mint that does not say it answers which pieces are spent (NUT-07)
       if (o.nut07 === false) delete nuts[7];
@@ -618,11 +622,7 @@ function fakeMint(w, opts) {
       /* A quote locked to a key (NUT-20) is minted only with that key's signature over the quote id and the outputs, as
        * a real mint insists; `nut20Checked` counts the signatures it verified. */
       if (q.pubkey) {
-        /* o.amendedNut20: a mint that takes NUT-20's amended message (cashu-ts's first signature) as well as the legacy one, as a
-         * current mint does; without it, as Nutshell 0.18 does, the legacy one only, and cashu-ts asks again with it. */
-        const amended = !!o.amendedNut20 && typeof body.signature === 'string'
-          && C.schnorrVerifyDigest(body.signature, shopQuoteDigests(q.quote, body.outputs).amended.toString('hex'), q.pubkey) === true;
-        if (!amended && (typeof body.signature !== 'string' || !C.verifyMintQuoteSignature(q.pubkey, q.quote, body.outputs, body.signature))) {
+        if (typeof body.signature !== 'string' || !C.verifyMintQuoteSignature(q.pubkey, q.quote, body.outputs, body.signature)) {
           return no(20008, 'Signature for mint request invalid');
         }
         nut20Checked += 1;
@@ -734,10 +734,16 @@ function fakeMint(w, opts) {
     if (p === '/v1/melt/quote/bolt11') {
       const unit = String(body.unit || 'sat');
       if (units.indexOf(unit) < 0) return no(11005, 'unit not supported');
+      /* o.amountless: a mint that pays an invoice naming no amount, in sats, for the amount the wallet names beside it (NUT-05
+       * `options.amountless`, advertised in its info); 'both' in dollars too, at its rate. Without it such a request is
+       * refused, as a mint that does not do it. */
+      const given = body.options && body.options.amountless ? Number(body.options.amountless.amount_msat) : 0;
+      if (given && !(o.amountless && (unit === 'sat' || o.amountless === 'both'))) return no(11005, 'amountless not supported');
+      const asked = !given ? priceIn(body.request, unit) : unit === 'usd' ? Math.ceil(given * usdPerBtc / 1e9) : Math.ceil(given / 1000);
       let satReserve = o.satFeeReserve !== undefined && Number(o.satFeeReserve) >= 0 ? Number(o.satFeeReserve) : 10;
       // o.satFeeReservePpk: a reserve in proportion to the payment (parts per thousand, at least one sat), as many mints name it
-      if (Number(o.satFeeReservePpk) > 0) satReserve = Math.max(1, Math.ceil(priceIn(body.request, 'sat') * Number(o.satFeeReservePpk) / 1000));
-      const q = { quote: quoteId(), amount: priceIn(body.request, unit), fee_reserve: unit === 'usd' ? (Number(o.usdFeeReserve) >= 0 && o.usdFeeReserve !== undefined ? Number(o.usdFeeReserve) : 2) : satReserve,
+      if (Number(o.satFeeReservePpk) > 0) satReserve = Math.max(1, Math.ceil((given ? asked : priceIn(body.request, 'sat')) * Number(o.satFeeReservePpk) / 1000));
+      const q = { quote: quoteId(), amount: asked, fee_reserve: unit === 'usd' ? (Number(o.usdFeeReserve) >= 0 && o.usdFeeReserve !== undefined ? Number(o.usdFeeReserve) : 2) : satReserve,
                   state: 'UNPAID', expiry: now() + (Number(o.meltTtl) > 0 ? Number(o.meltTtl) : 3600), request: body.request, unit: unit, payment_preimage: null };
       melts[q.quote] = q;
       return ok(q);
@@ -804,12 +810,6 @@ function fakeMint(w, opts) {
       const want = sum(body.outputs);
       // what has confirmed and is not yet ecash is all there is to take
       if (want > q.paid - q.issued) return no(20002, 'the quote has only ' + (q.paid - q.issued) + ' available');
-      // o.onchainNut20: a locked address is minted only with its key's signature, amended or legacy (NUT-20)
-      if (o.onchainNut20 && q.pubkey) {
-        const sigOk = typeof body.signature === 'string' && (C.schnorrVerifyDigest(body.signature, shopQuoteDigests(q.quote, body.outputs).amended.toString('hex'), q.pubkey) === true
-          || C.verifyMintQuoteSignature(q.pubkey, q.quote, body.outputs, body.signature));
-        if (!sigOk) return no(20008, 'Signature for mint request invalid');
-      }
       if (!unsigned(body.outputs)) return no(10002, 'Blinded Message is already signed.');
       record(body.outputs);
       q.issued += want;
@@ -1209,27 +1209,6 @@ function schnorrSign(k, msg) {
   return Buffer.concat([n32(R[0]), n32((r + e * d) % SECP_ORDER)]).toString('hex');
 }
 
-/* A shop's collection (CashuID.swift `collectDigest`, `quoteDigests`, `signQuote`, `signMoved`): what the ID key signs
- * for a shop's nonce and host, NUT-20's amended and legacy messages for a quote and its outputs, and P′ = ID + r·G with
- * its key d + r. */
-// ‖ host ‖ path: two shops on one host at two paths never share a signature ('' for a shop at the host's root)
-const shopCollectDigest = (nonceHex, host, path) => sha(Buffer.from('foxy-shop-collect-v1'), Buffer.from(nonceHex, 'hex'), Buffer.from(String(host), 'utf8'), Buffer.from(String(path || ''), 'utf8'));
-function shopQuoteDigests(quote, outputs) {
-  const len4 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
-  const amountBytes = (a) => { let h = BigInt(a).toString(16); if (BigInt(a) === 0n) return Buffer.alloc(0); if (h.length % 2) h = '0' + h; return Buffer.from(h, 'hex'); };
-  const q = Buffer.from(String(quote), 'utf8');
-  const parts = [Buffer.from('Cashu_MintQuoteSig_v1'), len4(q.length), q];
-  let legacy = String(quote);
-  for (const o of outputs) {
-    const a = amountBytes(o.amount), B = Buffer.from(String(o.B_), 'hex');
-    parts.push(len4(a.length), a, len4(B.length), B);
-    legacy += String(o.B_).toLowerCase();
-  }
-  return { amended: sha(...parts), legacy: sha(Buffer.from(legacy, 'utf8')) };
-}
-const shopMovedKey = (d, rHex) => fmod(d + BigInt('0x' + rHex), SECP_ORDER);
-const shopMovedPub = (idHex, rHex) => ptBytes(ptAdd(ptParse(Buffer.from(idHex, 'hex')), ptMul(BigInt('0x' + rHex), SECP_G))).toString('hex');
-
 /* ---- the owner key (P-256) --------------------------------
  *
  * What the phone's native side does for a card, as Foxy/Keychain (CardOwner) does it, with Node's own crypto, and held to the
@@ -1291,8 +1270,9 @@ function cardGate() {
     return o;
   };
   const recordMint = (v) => (v.length > 100 && v.length >= 100 + v[99]) ? { unit: v[0], mint: hex(v.slice(100, 100 + v[99])) } : null;
-  const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [] };
-  const fresh = () => ({ limits: null, unowned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null });
+  // `setUp`: the card keys seen take an owner (SET_OWNER answered 9000, or limits signed in a set-up), as the phone keeps them (`CardsSetUp`)
+  const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [] };
+  const fresh = () => ({ limits: null, unowned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false });
   g.seen = fresh();
   const isLift = (asked, seen) => {
     const l = seen.limits;
@@ -1311,13 +1291,15 @@ function cardGate() {
     if (m.label === 'set-limit') {
       const asked = figuresOf(value);
       if (a.lift) return isLift(asked, g.seen);
-      return Object.keys(asked).every((f) => (a.figures || []).includes(f) || (g.seen.limits && g.seen.limits[f] === asked[f]));
+      // a figure set is 0 (no limit) only where the yes named it in `off`
+      return Object.keys(asked).every((f) => ((a.figures || []).includes(f) ? (asked[f] === 0) === (a.off || []).includes(f)
+        : (g.seen.limits && g.seen.limits[f] === asked[f])));
     }
     return false;
   };
   const unasked = (m, value) => {
     if (m.label === 'set-limit') {
-      if (g.seen.unowned) return true;
+      if (g.seen.unowned && !g.seen.setUpBefore) return true;
       const l = g.seen.limits, asked = figuresOf(value);
       return value.length === 16 && !!l && Object.keys(asked).every((f) => l[f] === asked[f]);
     }
@@ -1339,7 +1321,7 @@ function cardGate() {
   g.approve = (m) => {
     g.trace.push({ step: 'approve', body: m });
     const a = { label: m.label, value: m.value !== undefined ? bytes(m.value) : null, mint: m.mint ? hex(Buffer.from(String(m.mint), 'ascii')) : null,
-                units: m.units ? m.units.map((u) => (u === 'usd' ? 1 : 0)) : null, figures: m.figures || null, card: m.card || null, keep: !!m.keep, lift: !!m.lift };
+                units: m.units ? m.units.map((u) => (u === 'usd' ? 1 : 0)) : null, figures: m.figures || null, off: m.off || null, card: m.card || null, keep: !!m.keep, lift: !!m.lift };
     const own = Object.assign({}, a, { lift: false });
     const liftOnly = a.label === 'set-limit' && !a.figures;
     const list = a.lift ? (liftOnly ? [Object.assign({}, a, { lift: true })] : [own, { label: 'set-limit', card: a.card, lift: true }]) : [a];
@@ -1360,13 +1342,18 @@ function cardGate() {
     const c = bytes(apdu), a = bytes(answer);
     if (c.length < 4 || a.length < 2 || a[a.length - 2] !== 0x90 || a[a.length - 1] !== 0x00) return;
     // (only the answers the rule reads: GET_INFO, GET_KEY, GET_CARD and the owner's grant)
-    if ([0x01, 0x10, 0x16, 0x32, 0x45].includes(c[1])) g.trace.push({ step: 'saw', apdu, answer });
+    if ([0x01, 0x10, 0x16, 0x32, 0x43, 0x45].includes(c[1])) g.trace.push({ step: 'saw', apdu, answer });
     const body = a.slice(0, -2);
     if (c[1] === 0x01) {
       const l = limitsSeen(body, g.seen.granted);
       if (l) { g.seen.limits = l; settle(l); }
       if ([29, 30, 42, 51, 55].includes(body.length) && body[16] === 0) g.seen.unowned = true;
-    } else if (c[1] === 0x10) { if (body.length === 33) g.seen.key = hex(body); }
+    } else if (c[1] === 0x10) {
+      if (body.length === 33) {
+        if (g.seen.key !== hex(body)) g.seen.setUpBefore = g.setUp.includes(hex(body));
+        g.seen.key = hex(body);
+      }
+    } else if (c[1] === 0x43) { if (g.seen.key && !g.setUp.includes(g.seen.key)) g.setUp.push(g.seen.key); }
     else if (c[1] === 0x16) {
       if (body.length >= 107 && body[105] >= 1 && body[105] <= 80 && (body.length === 106 + body[105] || body.length === 109 + body[105])) {
         g.seen.unit = body[2]; g.seen.mint = hex(body.slice(106, 106 + body[105]));
@@ -1391,7 +1378,11 @@ function cardGate() {
              && (() => { const k = g.lifts.find((x) => x.card === key); return !k || holds(k, g.seen.limits); })() && g.seen.limits) {
       g.lifts = g.lifts.filter((x) => x.card !== key).concat([{ card: key, from: Object.assign({}, g.seen.limits) }]);
       yes = true;
-    } else if (unasked(r, value)) yes = true;
+    } else if (unasked(r, value)) {
+      yes = true;
+      // a card set up in this tap is kept as one that has taken an owner
+      if (m.label === 'set-limit' && g.seen.unowned && !g.setUp.includes(key)) g.setUp.push(key);
+    }
     else if (m.label === 'set-limit' && g.seen.limits && g.lifts.some((x) => x.card === key && asked.day === x.from.day
              && (x.from.tap === undefined || asked.tap === x.from.tap) && Object.keys(asked).every((f) => x.from[f] === asked[f])
              && g.seen.limits.day === 0 && (x.from.tap === undefined || g.seen.limits.tap === 0))) yes = true;
@@ -1535,9 +1526,6 @@ function nativePhone(opts) {
     phone.generate = () => B.generateMnemonic(B.wordlist, 128);
     phone.validate = (x) => B.validateMnemonic(x, B.wordlist);
     phone.derive = w.CashuTS.deriveSecretAndBlindingFactor;
-    // the shop's many signatures by d + r, by the page's own curve for speed (tests/shop-collect.js holds them to harness.js's)
-    phone.fastSign = w.CashuTS.schnorrSignDigest;
-    phone.fastPub = (hex) => w.CashuTS.getPubKeyFromPrivKey(new w.Uint8Array(Buffer.from(hex, 'hex')));
   };
   phone.background = () => { phone.candidates.clear(); };
   phone.relaunch = () => {
@@ -1833,52 +1821,6 @@ function nativePhone(opts) {
       if (!unlock('cashuIdEphemeral', 'read')) return no(SAYS.unreadable);
       return ok({ base: cashuIdPayBase(cashuIdKeys(seedNow()).pay, m.to.toLowerCase(), m.index, m.locktime) });
     },
-    /* handleCashuIdShop, SeedActions.cashuIdShop: a shop's collection. collect: the ID key over SHA-256("foxy-shop-collect-v1"
-     * ‖ nonce ‖ host); quote: NUT-20's two signatures by d + r, for a quote whose key is ID + r·G only; proofs: NUT-11's by
-     * d + r, for P2PK secrets locked to exactly ID + r·G only. The shapes before the seed is read; never a key. */
-    cashuIdShop(m) {
-      const pt = /^0[23][0-9a-fA-F]{64}$/, h32 = /^[0-9a-fA-F]{64}$/;
-      const lockOf = (sec) => {
-        try {
-          if (typeof sec !== 'string' || sec.length > 1024) return null;
-          const j = JSON.parse(sec);
-          if (!Array.isArray(j) || j.length !== 2 || j[0] !== 'P2PK' || !j[1] || typeof j[1].data !== 'string' || !pt.test(j[1].data)) return null;
-          if ((j[1].tags || []).some((t) => Array.isArray(t) && String(t[0]).toLowerCase() === 'sigflag' && String(t[1]).toUpperCase() === 'SIG_ALL')) return null;
-          return j[1].data.toLowerCase();
-        } catch (x) { return null; }
-      };
-      const goodR = (r) => typeof r === 'string' && h32.test(r);
-      if (m.kind === 'collect') {
-        if (typeof m.nonce !== 'string' || !h32.test(m.nonce) || typeof m.host !== 'string' || !/^[a-z0-9.-]{1,253}$/.test(m.host)
-            || (m.path !== undefined && (typeof m.path !== 'string' || !/^(\/[A-Za-z0-9._~\/-]{0,199})?$/.test(m.path)))) return no(SAYS.bad);
-      } else if (m.kind === 'quote') {
-        if (!goodR(m.r) || typeof m.quote !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(m.quote) || typeof m.pubkey !== 'string' || !pt.test(m.pubkey)
-            || !Array.isArray(m.outputs) || !m.outputs.length || m.outputs.length > 256
-            || !m.outputs.every((o) => o && int(o.amount, 0, Number.MAX_SAFE_INTEGER) && typeof o.B_ === 'string' && pt.test(o.B_))) return no(SAYS.bad);
-      } else if (m.kind === 'proofs') {
-        if (!goodR(m.r) || !Array.isArray(m.secrets) || !m.secrets.length || m.secrets.length > 100 || !m.secrets.every((t) => lockOf(t) !== null)) return no(SAYS.bad);
-      } else return no(SAYS.bad);
-      if (!words()) return no(SAYS.noSeed);
-      if (!unlock('cashuIdShop', 'read')) return no(SAYS.unreadable);
-      if (!phone.shopKeys || phone.shopKeys.words !== words()) phone.shopKeys = { words: words(), k: cashuIdKeys(seedNow()) };
-      const k = phone.shopKeys.k;
-      phone.shopSigned = phone.shopSigned || {};
-      phone.shopSigned[m.kind] = (phone.shopSigned[m.kind] || 0) + 1;
-      const sign = (key, digest) => (phone.fastSign && !phone.slowShop ? String(phone.fastSign(Buffer.from(digest).toString('hex'), n32(key).toString('hex'))) : schnorrSign(key, digest));
-      if (m.kind === 'collect') return ok({ pub: k.id, sig: schnorrSign(k.d, shopCollectDigest(m.nonce.toLowerCase(), m.host, m.path || '')) });
-      const r = BigInt('0x' + m.r);
-      if (r === 0n || r >= SECP_ORDER) return no('That is not a payment to this Cashu ID.');
-      const key = shopMovedKey(k.d, m.r);
-      if (key === 0n) return no('That is not a payment to this Cashu ID.');
-      const P = phone.fastPub && !phone.slowShop ? Buffer.from(phone.fastPub(n32(key).toString('hex'))).toString('hex') : ptBytes(ptMul(key, SECP_G)).toString('hex');
-      if (m.kind === 'quote') {
-        if (m.pubkey.toLowerCase() !== P) return no('That ecash is not locked to this Cashu ID.');
-        const dg = shopQuoteDigests(m.quote, m.outputs);
-        return ok({ sig: sign(key, dg.amended), legacy: sign(key, dg.legacy) });
-      }
-      if (!m.secrets.every((t) => lockOf(t) === P)) return no('That ecash is not locked to this Cashu ID.');
-      return ok({ sigs: m.secrets.map((t) => sign(key, crypto.createHash('sha256').update(t, 'utf8').digest())) });
-    },
     /* handleCardOwnerKey, SeedActions.cardOwnerKey: the owner PUBLIC key for a
      * card, 04 || X || Y. The private half is HMAC-SHA256 keyed with the seed over
      * "FoxyCard/owner", a zero byte and the card's key (33 bytes), taken mod the
@@ -1933,6 +1875,9 @@ function nativePhone(opts) {
      * says no (`phone.hooks.cardApprove`); which yes a signature needs is the Swift's to hold (CardOwner.matches, FoxyTests). */
     cardOwnerApprove(m) {
       if (typeof m.label !== 'string' || !CARD_LABELS.includes(m.label) || m.label === 'load') return no(SAYS.bad);
+      // no limit (`off`) only for figures the yes sets, each once (CardOwner.approval)
+      if (m.off !== undefined && !(Array.isArray(m.off) && m.label === 'set-limit' && Array.isArray(m.figures)
+          && m.off.every((f, i) => m.figures.includes(f) && m.off.indexOf(f) === i))) return no(SAYS.bad);
       phone.cardApprovals = (phone.cardApprovals || []).concat([m]);
       const yes = phone.hooks.cardApprove ? phone.hooks.cardApprove(m) : true;
       if (yes && phone.gate) phone.gate.approve(m);
@@ -2048,4 +1993,4 @@ module.exports = { cardGate, load, proof, stubCashu, connected, loadReal, fakeMi
                    p2pkParent, p2pkAt, cardOwnerScalar, p256Public, p256Sign, p256Verify, CARD_LABELS,
                    cashuIdKeys, cashuIdOneTime, cashuIdBlind, cashuIdTag, cashuIdPayBase, cashuIdPieceKey, cashuIdBindDigest,
                    p2bkTweak, sharedX, schnorrSign, cashuIdDropTweak, cashuIdAnyTweak, cashuIdDropKey, cashuIdAnyKey, cashuIdMovedSecret,
-                   tillSaleTweak, tillSaleKey, tillSaleSecret, shopCollectDigest, shopQuoteDigests, shopMovedKey, shopMovedPub };
+                   tillSaleTweak, tillSaleKey, tillSaleSecret };

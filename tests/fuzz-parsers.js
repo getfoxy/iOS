@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* fuzz-parsers.js — the wallet's readers of untrusted text, fed damaged, random
  * and hostile input.
  *

@@ -29,6 +29,7 @@
  * per path. nativeStats counts, over every page, the requests to the phone, the
  * secrets it sent, its refusals, every request for the words themselves (none
  * should come) and how often a page turned words into a seed itself (never). */
+require('../../tests/page-store');   // the store under every page (tests/page-store.js), before jsdom is taken
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const path = require('path');

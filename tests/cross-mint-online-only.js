@@ -63,7 +63,7 @@ function payer(o) {
   const told = [], cards = [], paidOffers = [], priced = [], stops = [];
   let next = null;
   const m = new Map();
-  global.localStorage = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } };
+  global.localStorage = global.FoxyStore = { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); } };
   global.window = { FoxyWallet: {
     mintUrl: MINE,
     tapPay: () => new Promise((yes) => { next = yes; }),

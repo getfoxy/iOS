@@ -35,6 +35,8 @@ if [ "${FOXY_PUSH_SWIFT:-}" = "1" ]; then
         exit 1
     fi
     tail -1 /tmp/foxy-pre-push-swift.log
+else
+    printf '[pre-push] the Swift unit tests were not run; to run them: FOXY_PUSH_SWIFT=1 git push\n'
 fi
 
 printf '[pre-push] green; pushing\n\n'

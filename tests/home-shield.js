@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* home-shield.js — the shield on the money card, the one card for every mint, and the card's own screen.
  *
  *     node tests/home-shield.js
@@ -486,8 +487,8 @@ const STATES = [
     await settle();
     const drawerRows = [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px');
     const firstRow = drawerRows.find((d) => d.textContent.trim() === 'HISTORY');
-    ok(/WALLET/.test((drawerRows[0] || {}).textContent || '') && /MY CASHU ID/.test((drawerRows[1] || {}).textContent || '') && /SHOPS/.test((drawerRows[2] || {}).textContent || '') && drawerRows.indexOf(firstRow) === 3,
-      'drawn in the drawer under WALLET, MY CASHU ID and SHOPS', firstRow ? firstRow.textContent : 'none');
+    ok(/WALLET/.test((drawerRows[0] || {}).textContent || '') && /MY CASHU ID/.test((drawerRows[1] || {}).textContent || '') && drawerRows.indexOf(firstRow) === 2,
+      'drawn in the drawer under WALLET and MY CASHU ID', firstRow ? firstRow.textContent : 'none');
     click(firstRow);
     await settle();
     ok(A.state.screen === 'history' && !A.state.open0, 'and it opens history, and closes the menu', A.state.screen);

@@ -39,11 +39,11 @@
         if (j.wiped !== true) throw new Error('the phone did not say it erased the seed');
         var gone = [];
         try {
-          for (var i = 0; i < localStorage.length; i++) {
-            var k = localStorage.key(i);
+          for (var i = 0; i < FoxyStore.length; i++) {
+            var k = FoxyStore.key(i);
             if (k && k.indexOf('foxy.') === 0) gone.push(k);
           }
-          gone.forEach(function (k) { localStorage.removeItem(k); });
+          gone.forEach(function (k) { FoxyStore.removeItem(k); });
         } catch (e) {}
         wallet = null;
         mintUrl = '';
@@ -105,7 +105,7 @@
      * mint is not removed yet: an invoice asked for and not yet paid or collected, a payment arriving and not yet swapped
      * in, a card's load whose pieces are at it, a payment still routing, a
      * transfer in flight from or to it, a payment being brought home from or to it, a swap between its two balances, an
-     * on-chain address there still watched, a payment to a Cashu ID still waiting to be collected, a till open at it, a
+     * on-chain address there in its first week or with a payment the mint has not issued yet, a payment to a Cashu ID still waiting to be collected, a till open at it, a
      * cashier code that names it while the code lives, and a cashier's till at it. Local, and at once. */
     mintRemoveHolds: function (url) {
       var c = canonicalMint(String(url || ''));
@@ -143,9 +143,13 @@
       carryJobs().forEach(function (j) { if (at(j.from) || at(j.home)) add('A payment is still being brought home from or to it.'); });
       unitSwaps().forEach(function (r) { if (at(r.mint)) add('A swap between its two balances has not finished.'); });
       converts().forEach(function (r) { if (at(r.mint)) add('A swap between its two balances has not finished.'); });
+      /* An address in its first week, and an address of any age with a key that the mint said, when last asked, was
+       * paid more than it has issued: that money is claimed at that mint, so the mint stays until it is in. */
       var watchFrom = now - ONCHAIN_WATCH_DAYS * 86400000;
       (load(K.onchain, []) || []).forEach(function (r) {
-        if (r && at(r.mint) && Number(r.at) > watchFrom) add('An on-chain address there is still watched.');
+        if (!r || !at(r.mint)) return;
+        if (onchainSince(r) > watchFrom) add('An on-chain address there is still watched.');
+        if (r.privkey && onchainOwed(r)) add('An on-chain payment there is not collected yet.');
       });
       (load(K.onchainOut, []) || []).forEach(function (r) { if (r && at(r.mint)) add('An on-chain payment from there has not confirmed.'); });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to a Cashu ID from there is not collected yet.'); });

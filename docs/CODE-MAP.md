@@ -10,6 +10,7 @@ the build in full.
 Web/                what ships into the app bundle
   index.html        the UI — GENERATED, do not edit; see build/
   foxy-wallet.js    the ecash wallet: keys, proofs, mint calls, storage — GENERATED from build/wallet/
+  foxy-store.js     the page's store: every read, write and bridge message goes through it (STORAGE.md)
   foxy-tor-gate.js  the screens shown while Tor connects, or cannot
   foxy-send-progress.js foxy-receive-progress.js foxy-move-progress.js   the animation overlays
   cashu-ts.js bip39.js qrcode.js   vendored libraries — see Web/VENDOR.md
@@ -29,6 +30,8 @@ Foxy/               the Swift host
   Bluetooth/        tap to pay: the link, the handshake and the proximity rule (TAP-TO-PAY.md)
   Flashcard/        a card that holds ecash, held to the phone: the NFC session, the commands let through, the card's address (CARD.md)
   Keychain/         the seed in the keychain (SeedStore)
+  WebStore/         the page's origin and WebKit's store check, and the native store: the file (NativeStore),
+                    its door (StoreGate), the stages (StoreStages) and the launch (StoreLaunch)
   Scanner/          the full-screen and live QR scanners
   Debug/            the release-build print silencer, DEBUG-only diagnostics
 Vendor/             IPtProxy (obfs4 and Snowflake): checksums committed, framework built locally;

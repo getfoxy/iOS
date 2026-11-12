@@ -33,7 +33,7 @@
           if (typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
           return String(a);
         }).join(' ');
-        window.webkit.messageHandlers.foxy.postMessage({ id: 'log-' + Date.now(), action: 'log', text: text });
+        FoxyStore.post({ id: 'log-' + Date.now(), action: 'log', text: text });
       } catch (e) {}
     };
     ['log', 'warn', 'error'].forEach(k => {

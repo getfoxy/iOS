@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* cards-logic.js — the app's cards: one at a time, and none lost.
  *
  *     node tests/cards-logic.js
@@ -252,7 +253,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       + method('backupAskedNow() {') + '}')();
     const every = Number(/\n  BACKUP_ASK_EVERY_MS = (\d+);/.exec(src)[1]);
     const store = {};
-    global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+    global.localStorage = global.FoxyStore = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
     const realNow = Date.now, realSet = global.setTimeout, realClear = global.clearTimeout;
     let now = 1800000000000;
     Date.now = () => now;

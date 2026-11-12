@@ -675,6 +675,65 @@ final class TapPlaceTests: XCTestCase {
             XCTAssertTrue(source.contains(rule), rule)
         }
     }
+
+    /// Three handshakes may end with no code on the screen; the third is the
+    /// last. One or two failed taps go on by themselves.
+    func testThreeHandshakesWithNoCodeAreTheMost() {
+        XCTAssertEqual(TapGuesses.most, 3)
+        let service = TapCrypto.newService()
+        func unseen() -> TapSession {
+            let r = TapSession(role: .receiver, service: service)
+            _ = r.received(Data([0x01, TapCrypto.version]) + Data(count: 32))
+            return r
+        }
+        var g = TapGuesses()
+        g.ended(nil)
+        g.ended(TapSession(role: .receiver, service: service))     // never spoke
+        XCTAssertEqual(g.unseen, 0)
+        g.ended(unseen())
+        XCTAssertFalse(g.spent, "one failed tap")
+        g.ended(unseen())
+        XCTAssertFalse(g.spent, "two failed taps")
+        g.ended(unseen())
+        XCTAssertTrue(g.spent, "the third is the last")
+        XCTAssertEqual(TapStage.paused.rawValue, "paused", "the page reads this word")
+    }
+
+    /// Both sides of the radio count every session they let go and stop when
+    /// the count is spent: the receiver before it takes a place or goes back
+    /// on the air, the payer before it listens again or speaks. Only the
+    /// teardown drops a session uncounted.
+    func testBothSidesCountEverySessionTheyLetGo() throws {
+        let source = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bluetooth/TapLink.swift"), encoding: .utf8)
+        func body(_ from: String, _ to: String) throws -> String {
+            let a = try XCTUnwrap(source.range(of: from), from)
+            let b = try XCTUnwrap(source.range(of: to, range: a.upperBound..<source.endIndex), to)
+            return String(source[a.lowerBound..<b.lowerBound])
+        }
+        func fn(_ name: String, in text: String) throws -> String {
+            let a = try XCTUnwrap(text.range(of: "func \(name)"), name)
+            let b = text.range(of: "\n    }\n", range: a.upperBound..<text.endIndex)?.upperBound ?? text.endIndex
+            return String(text[a.lowerBound..<b])
+        }
+        let receiver = try body("final class TapReceiver:", "final class TapPayer:")
+        let payer = try body("final class TapPayer:", "#if targetEnvironment(simulator)")
+        for (side, text) in [("receiver", receiver), ("payer", payer)] {
+            let drops = text.components(separatedBy: "session = nil").count - 1
+            XCTAssertEqual(drops, side == "receiver" ? 2 : 3,
+                           "\(side): a session dropped without being counted (letSessionGo, pause, stop)")
+            let letGo = try fn("letSessionGo()", in: text)
+            XCTAssertTrue(letGo.contains("guesses.ended(session)"), side)
+            let pause = try fn("pause()", in: text)
+            XCTAssertTrue(pause.contains("paused = true") && pause.contains(".paused"), side)
+        }
+        XCTAssertTrue(try fn("takePlace(", in: receiver).contains("if guesses.spent { pause(); return }"))
+        XCTAssertTrue(try fn("advertise()", in: receiver).contains("if guesses.spent { pause(); return }"))
+        XCTAssertTrue(try fn("reallyStop()", in: receiver).contains("session = nil"), "the teardown drops it")
+        XCTAssertTrue(receiver.contains("var takenOne: Bool { offerSent || paused }"), "a paused receiver is not armed again")
+        XCTAssertTrue(try fn("scan()", in: payer).contains("if guesses.spent { pause(); return }"))
+        XCTAssertTrue(try fn("speak()", in: payer).contains("if guesses.spent { pause(); return }"))
+        XCTAssertTrue(try fn("judge()", in: payer).contains("guard !finished, !paused"))
+    }
 }
 
 /// The payer's outgoing pieces, each marked with whether it is the question

@@ -344,9 +344,9 @@
       var settled = false;
       FoxyWallet._scans[id] = {
         ok: function (t) { if (!settled) { settled = true; ok(String(t)); } },
-        no: function (e) { if (!settled) { settled = true; no(new Error(String((e && e.message) || e))); } }
+        no: function (e) { if (!settled) { settled = true; no(bridgeError(e)); } }
       };
-      mh.postMessage({ action: action, id: id });
+      FoxyStore.post({ action: action, id: id }, { timeoutMs: ms || 20000 });
       setTimeout(function () {
         if (!settled) {
           settled = true;
@@ -945,10 +945,18 @@
       if (sale) tillSaleDrop(sale.pub);
       tillInboxDrop(at);
       console.log('[foxy] till: a payment from a cashier was taken in');
+      /* What the cashier says of its sale, on this phone's row: no sale (short, or not one it could count toward, or a
+       * sale paid already), the keeper's to give back; or paid in the other unit, counted as so much of the sale's at
+       * a price. Words for the books only: the money is what came, in its own unit. */
+      var marks = tillSaleMarks({ notSale: j.notSale === true,
+        across: (j.forUnit === 'usd' || j.forUnit === 'sat') && j.forUnit !== unit ? { unit: j.forUnit, value: j.value, rate: j.rate } : null });
+      if (r && r.hash && Object.keys(marks).length) {
+        try { amendTx(r.hash, marks); } catch (eM) { console.warn('[foxy] till: a payment’s row could not be marked:', (eM && eM.message) || eM); }
+      }
       /* Its tip, where the code offers tips: the cashier says how much of it was the tip (`tip`, in
        * its unit), and this phone's own row of the code says who it goes to (08f-till-tips.js). Never
-       * more than what came in. */
-      var tip = tillTipOfBody(j, r, unit);
+       * more than what came in, and none on a payment that is no sale. */
+      var tip = marks.tillNotSale ? 0 : tillTipOfBody(j, r, unit);
       if (tip > 0 && tillTipsOn(pass)) {
         try { tipForward({ tips: pass.tips, amount: tip, unit: unit, mint: mint, hash: (r && r.hash) || '', from: 'cashier' }); }
         catch (eTip) { console.warn('[foxy] till: a cashier’s tip could not be passed on; it stays here:', (eTip && eTip.message) || eTip); }
@@ -999,7 +1007,7 @@
   }
 
   function tillClear(key) {
-    try { localStorage.removeItem(key); } catch (e) {}
+    try { FoxyStore.removeItem(key); } catch (e) {}
   }
 
   /* The till this phone works as a cashier, or null. A code that has ended
@@ -1068,8 +1076,14 @@
   function tillIssuedKeep(pass, sale, o) {
     var now = Date.now();
     var rows = tillIssuedRows().filter(function (r) { return !(Number(r.exp) > 0 && Number(r.exp) * 1000 + TILL_SEND_UNTIL_MS <= now); });
-    rows.push({ k: sale.lock, n: sale.nonce, pass: pass.id, exp: Number(pass.exp) || 0, at: now,
-                amount: Math.round(Number(o && o.amount) || 0), unit: unitOf(o && o.unit) || 'sat', tip: Math.round(Number(o && o.tip) || 0) });
+    var row = { k: sale.lock, n: sale.nonce, pass: pass.id, exp: Number(pass.exp) || 0, at: now,
+                amount: Math.round(Number(o && o.amount) || 0), unit: unitOf(o && o.unit) || 'sat', tip: Math.round(Number(o && o.tip) || 0) };
+    /* The mints the request named, where they are not the code's own (a dollar request leaves off a mint of sats alone):
+     * a token to the key is held to them as a post to the request is (`tillTake`). A row with none takes the code's. */
+    var named = Array.isArray(o && o.mints) ? o.mints.map(function (m) { return canonicalMint(String(m || '')); }).filter(Boolean) : [];
+    var own = tillMintsOf(pass);
+    if (named.length && !(named.length === own.length && named.every(function (m) { return own.indexOf(m) >= 0; }))) row.mints = named;
+    rows.push(row);
     while (rows.length > TILL_ISSUED_MAX) {
       var paid = rows.filter(function (r) { return r.paidAt; })[0];
       var ended = paid ? null : rows.filter(function (r) { return Number(r.exp) * 1000 <= now; })[0];
@@ -1079,6 +1093,57 @@
     mustSave(K.tillIssued, rows);
   }
 
+  /* What a sale asks to be paid in: its unit, and the mints it named. The open request's own (`readPayment` holds a post to
+   * the same), or the key's note once the request has closed. */
+  function tillSaleTerms(pass, open, issued) {
+    if (open) {
+      return { unit: recordUnit(open), mints: (Array.isArray(open.mints) && open.mints.length ? open.mints : [open.mint])
+        .map(function (m) { return canonicalMint(String(m || '')); }) };
+    }
+    return { unit: recordUnit(issued), mints: Array.isArray(issued && issued.mints) && issued.mints.length
+      ? issued.mints.map(function (m) { return canonicalMint(String(m || '')); }) : tillMintsOf(pass) };
+  }
+
+  /* `n` of `from` in `to` at `rate` (dollars a bitcoin), rounded down to the whole sat or cent, so a payment is never
+   * counted for more than it is worth: sats to cents is sats × rate ÷ 1,000,000, as `centsFor` works it out, and cents
+   * to sats the reverse, as `quoteFor` does. The same unit is its face. */
+  function tillAtRate(n, from, to, rate) {
+    var amt = Math.max(0, Math.floor(Number(n) || 0));
+    var f = unitOf(from) || 'sat', t = unitOf(to) || 'sat';
+    if (f === t) return amt;
+    var r = Number(rate);
+    if (!(r > 0) || !isFinite(r)) return 0;
+    if (f === 'sat' && t === 'usd') return Math.floor(amt * r / 1e6);
+    if (f === 'usd' && t === 'sat') return Math.floor(amt * 1e6 / r);
+    return 0;
+  }
+
+  /* What `n` of `from` is worth in `to` at this phone's bitcoin price: { value, rate }, or null with no price, or one
+   * too old to work an amount out from (`priceTooOld`: a day, the price the till's own offer in the other currency is
+   * made at, 12-receive.js `tillTwinRequest`). The same unit is its face, and asks no price. */
+  function tillWorth(n, from, to) {
+    if ((unitOf(from) || 'sat') === (unitOf(to) || 'sat')) return { value: Math.max(0, Math.floor(Number(n) || 0)), rate: 0 };
+    var mine = FoxyWallet.lastPrice();
+    var rate = Number(mine && mine.rate);
+    if (!(rate > 0) || !isFinite(rate) || FoxyWallet.priceTooOld(mine.at)) return null;
+    return { value: tillAtRate(n, from, to, rate), rate: rate };
+  }
+
+  /* Whether a till's request may be paid in `paidIn`, the other unit than its own: a request of the code this phone
+   * works by, with an amount, on a code that takes that unit. It then counts at its worth (`tillWorth`), by scan,
+   * post or tap alike. */
+  function tillPaysAcross(open, paidIn) {
+    if (!open || open.purpose !== 'till' || !(amountOfRecord(open) > 0)) return false;
+    var row = tillCashierNow();
+    return !!(row && row.pass && row.pass.id === open.tillPass && tillTakesUnit(row.pass, paidIn));
+  }
+
+  // why a payment in `paidIn` cannot count toward a sale in `unit` with no fresh price
+  function tillNoPriceWords(paidIn, unit) {
+    return 'This till has no fresh bitcoin price, so it can\u2019t count ' + (paidIn === 'sat' ? 'sats' : balanceWord(paidIn))
+      + ' toward a sale in ' + (unit === 'sat' ? 'sats' : balanceWord(unit)) + '.';
+  }
+
   // the note of a key this till issued on `pass`, by the key (either prefix: the mint reads a lock by its x alone), or null
   function tillIssuedFor(pass, pub) {
     var hit = /** @type {any} */ (null);
@@ -1086,20 +1151,19 @@
     return hit;
   }
 
-  // a key's sale paid: a later token locked to it is extra money, not a sale
-  function tillIssuedPaid(pub) {
+  /* A key's sale paid: a later token locked to it is extra money, not a sale. `by`, the one payment that paid it: what it
+   * was worth in the sale's unit (`got`, after fees), and where it came in the other unit, that unit, its amount and the
+   * price it was counted at (`gotUnit`, `gotAmount`, `rate`), for the books. */
+  function tillIssuedPaid(pub, by) {
     var rows = tillIssuedRows(), hit = false;
-    rows.forEach(function (r) { if (!r.paidAt && sameLockKey(r.k, pub)) { r.paidAt = Date.now(); hit = true; } });
+    rows.forEach(function (r) {
+      if (r.paidAt || !sameLockKey(r.k, pub)) return;
+      r.paidAt = Date.now();
+      hit = true;
+      if (by && Number(by.value) >= 0) r.got = Math.floor(Number(by.value));
+      if (by && Number(by.rate) > 0) { r.gotUnit = unitOf(by.unit) || 'sat'; r.gotAmount = Math.floor(satsOf(by.amount) || 0); r.rate = Number(by.rate); }
+    });
     if (hit) save(K.tillIssued, rows);
-  }
-
-  /* What short tokens to a key have brought so far (`got`, after fees, in the request's unit), added to by each: the
-   * running total that closes the request once it covers the price. Answers the new total. */
-  function tillIssuedAdd(pub, n) {
-    var rows = tillIssuedRows(), total = 0;
-    rows.forEach(function (r) { if (sameLockKey(r.k, pub)) { r.got = Math.round((Number(r.got) || 0) + n); total = r.got; } });
-    save(K.tillIssued, rows);
-    return total;
   }
 
   // the open request's lock, for a till request: what `lockPubFor` answers when no row of this phone's names one
@@ -1147,21 +1211,47 @@
     if (row.tip > 0) row.base = Math.max(0, row.amount - row.tip);
     // the nonce the sale's key was moved by (`tillSaleKey`), which the keeper needs to spend it
     if (typeof o.nonce === 'string' && TILL_NONCE.test(o.nonce)) row.nonce = o.nonce;
+    /* Paid in the other unit than its sale's: the sale's unit, what it was counted as there, and the price it was
+     * counted at, said to the keeper for the books. The money itself stays in its own unit. */
+    if (o.across && Number(o.across.rate) > 0) {
+      row.forUnit = unitOf(o.across.unit) || 'sat';
+      row.value = Math.max(0, Math.floor(Number(o.across.value) || 0));
+      row.rate = Number(o.across.rate);
+    }
+    // not a sale: short of its price, or not one it could count toward, or a sale paid already; the keeper's to give back
+    if (o.notSale) { row.notSale = true; delete row.tip; delete row.base; }
     rows.push(row);
     mustSave(K.tillOutbox, rows);
     return row;
   }
 
   // the cashier's row: in, and the keeper's money, never this phone's
-  function tillLogIn(hash, amount, unit, mint, passId) {
-    logTx(unitRow(unit, {
+  /* `more`: what the row says of its sale (`tillSaleMarks`): not a sale, or the other unit it paid one in. */
+  function tillLogIn(hash, amount, unit, mint, passId, more) {
+    logTx(unitRow(unit, Object.assign({
       dir: 'in', sats: Math.round(Number(amount) || 0), feeSats: 0, settled: true, state: 'success',
       memo: 'till', hash: hash, mint: canonicalMint(mint || ''),
       till: true, who: 'cashier', tillSent: false, tillPass: passId,
       /* Not this phone's money: it went to the keeper. Whatever adds up this
        * phone's books leaves a row that says this out. */
       forKeeper: true,
-    }));
+    }, tillSaleMarks(more))));
+  }
+
+  /* The history row's word of its sale, from a payment's `notSale` and `across` ({ unit, value, rate }): not a sale, for
+   * the keeper to give back (`tillNotSale`); or paid in the other unit, the sale's unit, what it was counted as and the
+   * price (`tillFor`, `tillValue`, `tillRate`). Read back by 26m-till.js `tillSaleRowText`. */
+  function tillSaleMarks(o) {
+    var out = /** @type {any} */ ({});
+    if (!o || typeof o !== 'object') return out;
+    if (o.notSale) out.tillNotSale = true;
+    var a = o.across;
+    if (a && Number(a.rate) > 0 && isFinite(Number(a.rate)) && (a.unit === 'usd' || a.unit === 'sat')) {
+      out.tillFor = a.unit;
+      out.tillValue = Math.max(0, Math.floor(Number(a.value) || 0));
+      out.tillRate = Number(a.rate);
+    }
+    return out;
   }
 
   function tillHistoryChanged() {
@@ -1222,6 +1312,9 @@
           if (Number(r.tip) > 0) { sends.tip = Math.round(Number(r.tip)); sends.base = Math.max(0, Math.round(Number(r.base != null ? r.base : r.amount - r.tip) || 0)); }
           // the sale's nonce: the keeper moves the code's key by it to find the key this ecash is locked to
           if (typeof r.nonce === 'string' && TILL_NONCE.test(r.nonce)) sends.n = r.nonce;
+          // and, for the keeper's books, a payment that is no sale, or the sale's unit it was counted toward and at what price
+          if (r.notSale) sends.notSale = true;
+          if (Number(r.rate) > 0 && (r.forUnit === 'usd' || r.forUnit === 'sat')) { sends.forUnit = r.forUnit; sends.value = Math.floor(Number(r.value) || 0); sends.rate = Number(r.rate); }
           var body = JSON.stringify(sends);
           return deliverOverNostr(r.to, body).then(function () {
             var rows = tillOutboxRows();
@@ -1359,11 +1452,16 @@
     }
     var said = function (n) { return pu === 'sat' ? n + ' sats' : moneyWords(n, pu); };
     var kept = Math.max(0, Math.round(satsOf(p.amount) - (Number(p.inFee) || 0)));
+    /* Paid in the other unit than the request's (`readPayment`, `tillPaysAcross`): counted at what it was worth there at
+     * the price `readPayment` read it by (`rate`), and the over-payment, the tip and the books in those terms. */
+    var su = unitOf(p.forUnit) || pu;
+    var across = su !== pu && Number(p.rate) > 0 ? { unit: su, value: tillAtRate(kept, pu, su, p.rate), rate: Number(p.rate) } : null;
+    var worth = across ? across.value : kept;
     var tell = function (stage, more) {
       FoxyWallet._requestPaidListeners.forEach(function (fn) {
         try {
           fn(Object.assign({ stage: stage, unit: pu, amount: kept, sats: pu === 'sat' ? kept : 0, id: p.id, purpose: 'till',
-                             asked: p.asked, till: true, convert: false }, more || {}));
+                             asked: p.asked, forUnit: su, value: worth, till: true, convert: false }, more || {}));
         } catch (e) { console.warn('[foxy] request paid listener:', e && e.message); }
       });
     };
@@ -1393,11 +1491,12 @@
      * on), so it is taken whole, as the keeper's own till takes one at another
      * mint (`_requestPaid`), and its row says what came; `tillAccept` still
      * checks it is signed and unspent. */
-    if (Number(p.asked) > 0 && kept > Number(p.asked) && !p.overpaid) {
+    if (su !== pu && !across) return Promise.resolve(no(422, tillNoPriceWords(pu, su), true));
+    if (Number(p.asked) > 0 && worth > Number(p.asked) && !p.overpaid) {
       if (!(Array.isArray(p.proofs) && p.proofs.length && p.proofs.every(function (pr) { return onlyLockedTo(pr, lock); }))) {
-        return Promise.resolve(no(422, 'This till cannot give change. Send exactly ' + said(Number(p.asked)) + '.', true));
+        return Promise.resolve(no(422, 'This till cannot give change. Send exactly ' + (across ? moneyWords(Number(p.asked), su) : said(Number(p.asked))) + '.', true));
       }
-      console.log('[foxy] till: a payment over the amount asked by ' + said(kept - Number(p.asked))
+      console.log('[foxy] till: a payment over the amount asked by ' + (across ? moneyWords(worth - Number(p.asked), su) : said(kept - Number(p.asked)))
         + ', locked to the keeper; taken whole, no change made');
     }
     // not locked to this request's key: refused before anything is held, so it holds up no other request
@@ -1419,16 +1518,18 @@
       }
       var hash = 'till-' + p.id;
       try {
+        // the tip in what came, at the price it was counted at
+        var tipIn = across ? tillAtRate(Number(open.tillTip) || 0, su, pu, across.rate) : Number(open.tillTip) || 0;
         tillOutboxAdd({ proofs: p.proofs, mint: p.mint, unit: pu, amount: kept, to: open.tillTo, passId: open.tillPass,
-                        exp: open.tillExp, hash: hash, tip: Number(open.tillTip) || 0, nonce: open.tillNonce });
+                        exp: open.tillExp, hash: hash, tip: tipIn, nonce: open.tillNonce, across: across });
       } catch (e) {
         console.error('[foxy] till: a payment could not be written down; refusing it:', (e && e.message) || e);
         return no(422, 'This phone could not write the payment down, so it was not taken. Try again.');
       }
       release();
       // and its key takes nothing more, by scan or post (`tillIssuedFor`)
-      tillIssuedPaid(lock);
-      try { tillLogIn(hash, kept, pu, p.mint, open.tillPass); }
+      tillIssuedPaid(lock, { value: worth, unit: pu, amount: kept, rate: across ? across.rate : 0 });
+      try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { across: across }); }
       catch (e) { console.warn('[foxy] till: the history row for a payment could not be written:', (e && e.message) || e); }
       delete FoxyWallet._requestsBeingPaid[p.id];
       dropOpenRequest(p.id);
@@ -1620,6 +1721,19 @@
     var lockNo = proofs.length ? tillLockWhy(proofs, lockNow) : '';
     if (lockNo || !sale) return Promise.reject(new Error(lockNo || 'That ecash is not locked to the keeper, so this till cannot take it. Pay the request on screen.'));
     var asked = sale;
+    /* At a mint the sale named, as a post to it is held (`readPayment`). In its own unit it counts at face; in the other
+     * unit its code takes, at what it is worth at this till's fresh bitcoin price (`tillWorth`, below). One payment
+     * pays a sale, or nothing does: payments are never added up. A payment that does not pay it (short of the price,
+     * at another mint, with no fresh price, or the other unit toward a sale with no amount) is still locked to the
+     * keeper, and nobody else can ever spend it, so it is taken for the keeper as it is (a refusal would strand it); but
+     * it counts nothing, no tip rides on it, the sale stays open asking its whole price, and the keeper is told it is no
+     * sale, to give back (`notFor`, said to the cashier). A key paid already takes any, as extra, and is no sale either. */
+    var notFor = '';
+    var terms = extra ? null : tillSaleTerms(pass, open, issued);
+    if (terms && terms.mints.indexOf(at) < 0) notFor = 'That payment is not at the mint the request named.';
+    else if (terms && unit !== terms.unit && !(asked.asked > 0)) {
+      notFor = 'That payment is not in ' + (terms.unit === 'sat' ? 'sats' : balanceWord(terms.unit)) + '.';
+    }
     if (open && FoxyWallet._requestsBeingPaid[reqId]) return Promise.reject(new Error('That request is being paid already.'));
     // the same ecash posted to a request at this moment: one of them takes it (`tillHold`)
     var held = tillHold(proofs);
@@ -1632,36 +1746,44 @@
       var fee = 0;
       try { fee = swapFeeFor(dw, proofs); } catch (e) { fee = 0; }
       var kept = Math.max(0, Math.round(sumProofs(proofs) - fee));
-      /* Short of what was asked: taken (locked to the keeper, a refusal would strand it, as an over-payment would be),
-       * but it pays no tip and closes nothing: the request stays open for the rest, and so does its key. A short post
-       * is refused by the request's own check (`readPayment`), and its payer can show the token here. */
-      /* Short tokens add up (`tillIssuedAdd`): the one that brings the total to the price closes the request. The tip
-       * rides on no short token: the price was asked with it, and the keeper is told it once, on the token that closes
-       * it, as the part of that token it is, at most. */
-      var before = extra ? 0 : Math.round(Number(issued && issued.got) || 0);
-      var soFar = before + kept;
-      var whole = extra || !(asked.asked > 0) || soFar >= asked.asked;
+      // what it is worth toward the sale, in the sale's unit, and the price it was counted at where that is another unit
+      var value = kept, across = null, valued = !notFor;
+      if (!notFor && terms && unit !== terms.unit) {
+        var w = tillWorth(kept, unit, terms.unit);
+        if (!w) { notFor = tillNoPriceWords(unit, terms.unit); valued = false; }
+        else { value = w.value; across = { unit: terms.unit, value: w.value, rate: w.rate }; }
+      }
+      var whole = !notFor && (extra || !(asked.asked > 0) || value >= asked.asked);
+      /* Short of the price: said in the sale's unit, and what the other unit was worth. A short post is refused by the
+       * request's own check (`readPayment`), and its payer can show the token here; it is taken then, and pays nothing. */
+      if (!whole && !extra && !notFor) {
+        notFor = 'That payment is ' + moneyWords(kept, unit)
+          + (across ? ', worth ' + moneyWords(value, across.unit) + ' at this till\u2019s bitcoin price' : '')
+          + ', and this sale is ' + moneyWords(asked.asked, terms ? terms.unit : unit) + '.';
+      }
+      // the tip rides on the one payment that pays the sale, in that payment's unit, at the price it was counted at
+      var tip = whole && !extra ? (across ? tillAtRate(asked.tip, across.unit, unit, across.rate) : asked.tip) : 0;
       try {
         tillOutboxAdd({ proofs: proofs, mint: at, unit: unit, amount: kept, to: pass.to, passId: pass.id, exp: pass.exp, hash: hash,
-                        nonce: asked.nonce, tip: whole && !extra ? asked.tip : 0 });
+                        nonce: asked.nonce, tip: tip, across: whole && !extra ? across : null, notSale: !whole || extra });
       } finally { free(); }
-      if (!extra && asked.asked > 0) soFar = tillIssuedAdd(asked.lock, kept) || soFar;
       // paid: the request it was for is closed, and its key's later tokens are extra money
       if (extra) {
         console.log('[foxy] till: a second token to a request already paid was taken for the keeper, as extra');
-      } else if (whole) {
-        if (reqId) dropOpenRequest(reqId);
-        tillIssuedPaid(asked.lock);
+      } else if (!whole) {
+        console.log('[foxy] till: a token that does not pay its request was taken for the keeper; the request stays open, asking its whole price');
       } else {
-        console.log('[foxy] till: a token short of its request was taken for the keeper; the request stays open for the rest');
+        if (reqId) dropOpenRequest(reqId);
+        tillIssuedPaid(asked.lock, { value: value, unit: unit, amount: kept, rate: across ? across.rate : 0 });
       }
-      try { tillLogIn(hash, kept, unit, at, pass.id); }
+      try { tillLogIn(hash, kept, unit, at, pass.id, { notSale: !whole || extra, across: whole && !extra ? across : null }); }
       catch (e) { console.warn('[foxy] till: the history row for a token could not be written:', (e && e.message) || e); }
       console.log('[foxy] till: a token was taken for the keeper; sending');
       tillDeliverSoon();
       return { sats: unit === 'sat' ? kept : 0, unit: unit, amount: kept, mint: at, host: hostOf(at),
-               hash: hash, switched: false, till: true, short: !whole, extra: extra,
-               soFar: extra ? 0 : soFar, asked: extra ? 0 : asked.asked };
+               hash: hash, switched: false, till: true, short: !whole, extra: extra, notFor: notFor,
+               value: extra || !valued ? 0 : value, forUnit: terms ? terms.unit : unit, rate: across ? across.rate : 0,
+               asked: extra ? 0 : asked.asked };
     }).then(null, function (e) { free(); throw e; });
   }
 
@@ -1739,6 +1861,8 @@
     var c = typeof given === 'string' ? tillRead(given) : tillCheck(given);
     if (!c.pass) return Promise.reject(new Error(c.why || 'That is not a cashier code Foxy can read.'));
     var pass = c.pass;
+    var held = tillOtherHeld(pass);
+    if (held) return Promise.reject(held);
     /* The keys of every other mint the till takes, on file before anything is
      * written: a payment at one of them is checked by them, and with none the
      * till could only refuse it. A mint that cannot be asked refuses the join,
@@ -1747,7 +1871,21 @@
     return tillMintsLoad(others).then(function () { return tillJoinAt(pass); });
   }
 
+  /* One till at a time. While the code this phone works has not ended, another is refused, and the till worked stays
+   * as it was: a token shown later for one of its sales is taken only at its own till (`tillTake`). The error says so
+   * (`tillOther`), so the screen keeps the till it has. The same code again is joined as before. Null where the join
+   * may go ahead. */
+  function tillOtherHeld(pass) {
+    var row = tillCashierRaw();
+    if (!row || !row.pass || row.pass.id === pass.id) return null;
+    var e = new Error('This phone is working another till. Leave that till first.');
+    /** @type {any} */ (e).tillOther = true;
+    return e;
+  }
+
   function tillJoinAt(pass) {
+    var held = tillOtherHeld(pass);
+    if (held) return Promise.reject(held);
     var before = tillCashierRaw();
     var homeBefore = load(K.tillHome, null);
     var home = homeBefore && typeof homeBefore === 'object' && typeof homeBefore.mint === 'string' ? homeBefore

@@ -331,6 +331,8 @@ async function entriesAt(p, mint) {
     if (!e || canon(e.mint) !== m) return;
     if (e.unit && e.unit !== 'sat') return;
     if (e.state === 'failed' || e.failed || e.atRisk) return;
+    // a row another version of Foxy wrote, brought in with its money: the entry that brought it in carries the sum
+    if (e.brought) return;
     const changeRow = e.dir === 'in' && (e.changeRow || /^(tap|req)-change-/.test(String(e.hash || '')));
     if (changeRow) return;
     if (e.dir === 'in') { if (e.state === 'pending' && !e.settled) return; sum += Number(e.sats) || 0; return; }

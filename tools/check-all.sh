@@ -28,13 +28,52 @@
 # and this still ended "all checks pass".
 cd "$(dirname "$0")/.." || exit 1
 
-# check NAME LINES COMMAND... — run it, show its last LINES lines, stop if it failed
+# check NAME LINES COMMAND... — run it, show its last LINES lines, stop if it failed.
+# A stage whose log has not grown for FOXY_STAGE_SILENT seconds (default 900, 15 minutes)
+# is killed with everything it started and fails as hung. A stage that keeps printing
+# is never cut short, however long it runs. A stage that prints only at its end names the
+# file it writes meanwhile in STAGE_WATCH, and growth there counts as well.
 check() {
   name="$1"; lines="$2"; shift 2
+  silent="${FOXY_STAGE_SILENT:-900}"
+  watch="${STAGE_WATCH:-}"
   printf '\n== %s\n' "$name"
   log="$(mktemp)"
-  "$@" > "$log" 2>/dev/null
+  rm -f "$log.hung"
+  # job control gives the stage its own process group, so one kill reaches its children too
+  set -m
+  "$@" > "$log" 2>/dev/null < /dev/null &
+  pid=$!
+  (
+    last=-1; quiet=0
+    while sleep 1; do
+      size=$(wc -c < "$log" 2>/dev/null | tr -d ' ')
+      # a stage that keeps its own log (STAGE_WATCH) is at work while that one grows
+      if [ -n "$watch" ] && [ -e "$watch" ]; then size="$size+$(wc -c < "$watch" 2>/dev/null | tr -d ' ')"; fi
+      if [ "$size" = "$last" ]; then quiet=$((quiet + 1)); else quiet=0; last="$size"; fi
+      if [ "$quiet" -ge "$silent" ]; then
+        : > "$log.hung"
+        kill -TERM -- "-$pid" 2>/dev/null
+        sleep 2
+        kill -KILL -- "-$pid" 2>/dev/null
+        exit 0
+      fi
+    done
+  ) > /dev/null 2>&1 &
+  watcher=$!
+  wait "$pid" 2>/dev/null
   code=$?
+  kill "$watcher" 2>/dev/null
+  wait "$watcher" 2>/dev/null
+  set +m
+  if [ -e "$log.hung" ]; then
+    rm -f "$log.hung"
+    tail -5 "$log"
+    rm -f "$log"
+    if [ $((silent % 60)) -eq 0 ]; then span="$((silent / 60)) min"; else span="$silent s"; fi
+    printf '\n%s HUNG (silent %s)\n' "$name" "$span"
+    exit 1
+  fi
   if [ "$code" -ne 0 ]; then
     grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -20
     tail -3 "$log"
@@ -66,6 +105,21 @@ check "two balances"   1 node tests/two-balances.js
 check "usd tap"        1 node tests/usd-tap.js
 check "interleavings"  1 node tests/interleave.js
 check "bridge matrix"  1 node tests/bridge-matrix.js
+check "store page object" 1 node tests/store-page.js
+check "store stand-in"   1 node tests/native-store-self.js
+# the stage-1 build against Build 26's own wallet (FOXY_BUILD26_WALLET, or the Build 26 commit in this clone)
+check "store stage 1 is Build 26" 1 node tests/store-stages.js
+check "store doors"      1 node tests/store-doors.js
+# a kill at every batch of every write-then-send with a mint, in modes 2 and 3 (the file the truth)
+check "store kills"      1 node tests/store-prefix.js
+# BRING IN: the money another version of Foxy left in the old store, brought into the file whole, a kill at every batch
+check "store bring in"   1 node tests/store-bring-in.js
+# the store's money and kill suites again with the file the truth (every suite in modes 2 and 3: tools/check-store-modes.sh)
+check "store full, mode 2" 1 env FOXY_STORE_MODE=2 node tests/store-full.js
+check "store full, mode 3" 1 env FOXY_STORE_MODE=3 node tests/store-full.js
+check "interleavings, mode 2" 1 env FOXY_STORE_MODE=2 node tests/interleave.js
+check "refund after kill, mode 2" 1 env FOXY_STORE_MODE=2 node tests/refund-after-kill.js
+check "on-chain faults, mode 2" 1 env FOXY_STORE_MODE=2 node tests/onchain-faults.js
 check "integration vectors" 2 node tools/check-integration-vectors.js
 check "integration vectors, checked" 1 node tests/integration-vectors.js
 check "gate scenarios" 1 node tests/gate-scenarios.js
@@ -109,6 +163,9 @@ check "ask-again pace" 1 node tests/ask-again-pace.js
 check "send fee check" 1 node tests/send-fee-check.js
 check "long exact set" 1 node tests/long-exact-set.js
 check "held swap"      1 node tests/held-swap.js
+check "pile merge"     1 node tests/pile-merge.js
+check "merge recovery" 1 node tests/pile-merge-recovery.js
+check "merge, store full" 1 node tests/pile-merge-store-full.js
 check "kept token"     1 node tests/kept-token.js
 check "price terms"    1 node tests/price-terms.js
 check "price age"      1 node tests/price-age.js
@@ -184,6 +241,7 @@ check "transfer quote"  1 node tests/transfer-quote.js
 check "transfer dollars" 1 node tests/transfer-dollars.js
 check "on-chain flow"  1 node tests/onchain-flow.js
 check "on-chain faults"  1 node tests/onchain-faults.js
+check "on-chain old address" 1 node tests/onchain-old-address.js
 check "on-chain watch"  1 node tests/onchain-watch.js
 check "on-chain receipt" 1 node tests/onchain-receipt.js
 check "watcher re-arms" 1 node tests/watch-rearm.js
@@ -215,6 +273,7 @@ check "tap offer"      1 node tests/tap-offer.js
 check "tap shake"      1 node tests/tap-shake.js
 check "tap nearby"     1 node tests/tap-nearby.js
 check "tap held"       1 node tests/tap-held.js
+check "tap paused"     1 node tests/tap-paused.js
 check "tap settle"     1 node tests/tap-settle.js
 check "tap paid"       1 node tests/tap-paid.js
 check "received, at rest" 1 node tests/paid-rest.js
@@ -231,8 +290,8 @@ check "cashu id, other mints" 1 node tests/cashu-id-choice.js
 check "cashu id, screens" 1 node tests/cashu-id-ui.js
 check "cashu id, any wallet" 1 node tests/cashu-id-any.js
 check "cashu id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js
-# SHOPS: a shop's sales collected, cases 1 to 9 and 11 to 12 (2,000 sales at 50 ms a mint call); FOXY_SHOP_10K=1 adds the 10,000
-check "shops, collecting" 1 node tests/shop-collect.js
+# a payout from a shop's payment engine: one delivery it made, taken as any Cashu ID payment; changed three ways, refused
+check "cashu id, engine shares" 1 node tests/engine-share.js
 check "reminder"       1 node tests/remind.js
 check "every field above the keyboard" 1 node tests/keyboard-lift.js
 check "amountless"     1 node tests/amountless-invoice.js
@@ -258,15 +317,19 @@ check "bank account"   1 node tests/bank-account.js
 check "chosen offline"  1 node tests/chosen-offline.js
 # XCTest reports on stderr, which check leaves out: keep its count and any error
 native_tests() {
-  out="$(swift test --package-path tools/nativetests 2>&1)"
+  swift test --package-path tools/nativetests > "$NATIVE_LOG" 2>&1
   code=$?
-  printf '%s\n' "$out" | grep -E "error:|Executed [0-9]+ tests" | tail -20
+  grep -E "error:|Executed [0-9]+ tests" "$NATIVE_LOG" | tail -20
   return $code
 }
 if [ "${FOXY_NATIVE_TESTS:-}" = "skip" ]; then
   printf '\n== native Swift tests\nSKIP: FOXY_NATIVE_TESTS=skip (another job runs swift test --package-path tools/nativetests)\n'
 elif command -v swift >/dev/null 2>&1; then
+  NATIVE_LOG="$(mktemp)"
+  STAGE_WATCH="$NATIVE_LOG"
   check "native Swift tests" 1 native_tests
+  STAGE_WATCH=""
+  rm -f "$NATIVE_LOG"
 else
   printf '\n== native Swift tests\nSKIP: swift is not installed here, so NUT13.swift, BIP39.swift and the counter rules were not tested\n'
 fi
@@ -286,6 +349,9 @@ if [ -z "${FOXY_SIM_UDID:-}" ]; then
 elif ! xcrun simctl list devices 2>/dev/null | grep -q "$FOXY_SIM_UDID"; then
   printf '\n== FoxyTests (simulator)\nSKIP: FOXY_SIM_UDID %s is not a simulator on this Mac, FoxyTests not run\n' "$FOXY_SIM_UDID"
 else
+  # tools/unit-tests.sh keeps xcodebuild's output in build/test-dd.log and prints at the end
+  STAGE_WATCH="build/test-dd.log"
   check "FoxyTests (simulator)" 4 xcode_tests
+  STAGE_WATCH=""
 fi
 printf '\nall checks pass\n'

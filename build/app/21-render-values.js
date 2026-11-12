@@ -17,7 +17,7 @@
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
-      mintHostLabel: string, qrSrc: string, pageHash: string, homeButtonsTwo: object[],
+      mintHostLabel: string, qrSrc: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
     }} */ (this.renderValsBase());
@@ -236,7 +236,7 @@
      *
      *   BACKUP ACCOUNT, at the very top and only while the wallet holds a balance and its words have not been checked
      *     (`unbacked`), with the backup's red ring
-     *   WALLET:   MY CASHU ID · SHOPS · HISTORY · CONTACTS · HIDE BALANCE
+     *   WALLET:   MY CASHU ID · HISTORY · CONTACTS · HIDE BALANCE
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
@@ -280,8 +280,6 @@
     const walletRows = [
       /* MY CASHU ID (26o-cashu-id.js): the code another Foxy adds this one by, with SHARE. */
       { label: 'MY CASHU ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
-      /* SHOPS (26t-shops.js): the shops whose sales come to this Cashu ID, and the collaborators each one paid. */
-      { label: 'SHOPS', path: MENU_ICON.receive, tap: shut(() => this.shopsOpen()) },
       { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing },
       { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) },
@@ -399,6 +397,7 @@
      * an empty div takes no height, so the drawer is unchanged there. */
     const pageHash = String(window.__foxyPageHash || '').replace(/[^0-9a-f]/g, '');
     v.pageHash = pageHash ? 'page ' + pageHash.slice(0, 12) : '';
+    v.storeLine = this.storeLine ? this.storeLine() : '';
     v.mintHostLabel = this.mintName() || 'the mint';
     // CASHU: the payment request for the same amount (railRequest), else the invoice
     /* Only while the receive screen is up. CASHU is remembered, so without the

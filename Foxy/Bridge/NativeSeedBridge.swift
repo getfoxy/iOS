@@ -18,7 +18,7 @@ extension FoxyBridge {
         "restoreSecrets",
         "p2pkReserve", "p2pkPubkeys", "p2pkKey",
         "cardOwnerKey", "cardOwnerSign",
-        "cashuIdPublic", "cashuIdSign", "cashuIdTag", "cashuIdEphemeral", "cashuIdSignUnblinded", "cashuIdShop",
+        "cashuIdPublic", "cashuIdSign", "cashuIdTag", "cashuIdEphemeral", "cashuIdSignUnblinded",
         "seedShow", "seedEnter", "seedAdopt", "seedCandidateForget", "seedWipe",
         "seedProtection", "seedProtect",
     ]
@@ -189,53 +189,6 @@ extension FoxyBridge {
             secrets.append(secret)
         }
         return .ok(SeedActions.CashuIdSignUnblindedRequest(secrets: secrets))
-    }
-
-    /// cashuIdShop {kind, ...}: a shop's collection (docs/CASHU-ID.md, "Shops").
-    ///   collect {nonce: 64 hex, host, path?}: a host of lowercase letters, digits, dots and dashes, and the shop's path ("" or "/…");
-    ///   quote {r: 64 hex, quote, pubkey: a point, outputs: 1 to 256 of {amount, B_: a point}};
-    ///   proofs {r: 64 hex, secrets: 1 to 100 P2PK secrets, not SIG_ALL}.
-    /// Whether r moves this ID to the key named is the seed's question (CashuID.signQuote, signMoved), asked after.
-    static func cashuIdShopCheck(_ body: [String: Any]) -> NativeCheck<SeedActions.CashuIdShopRequest> {
-        let hex32 = { (value: Any?) -> [UInt8]? in
-            guard let text = value as? String, text.utf8.count == 64, let bytes = try? NUT13.bytes(hex: text.lowercased()),
-                  bytes.count == 32 else { return nil }
-            return bytes
-        }
-        switch body["kind"] as? String {
-        case "collect":
-            let path = body["path"] == nil ? "" : (body["path"] as? String) ?? "\u{0}"
-            guard let nonce = hex32(body["nonce"]), let host = body["host"] as? String, CashuID.isShopHost(host),
-                  CashuID.isShopPath(path) else {
-                return .refuse("bad request")
-            }
-            return .ok(.collect(nonce: nonce, host: host, path: path))
-        case "quote":
-            guard let r = hex32(body["r"]), let quote = body["quote"] as? String, CashuID.isQuoteId(quote),
-                  let pubkey = pointText(body["pubkey"]),
-                  let list = body["outputs"] as? [Any], !list.isEmpty, list.count <= CashuID.mostOutputs else {
-                return .refuse("bad request")
-            }
-            var outputs = [CashuID.Output]()
-            for item in list {
-                guard let o = item as? [String: Any], let amount = exactInteger(o["amount"]), amount >= 0,
-                      let blinded = pointText(o["B_"]) else { return .refuse("bad request") }
-                outputs.append(CashuID.Output(amount: UInt64(amount), blinded: blinded))
-            }
-            return .ok(.quote(r: r, quote: quote, pubkey: pubkey, outputs: outputs))
-        case "proofs":
-            guard let r = hex32(body["r"]), let list = body["secrets"] as? [Any], !list.isEmpty, list.count <= CashuID.mostSecrets else {
-                return .refuse("bad request")
-            }
-            var secrets = [String]()
-            for item in list {
-                guard let secret = item as? String, CashuID.lockOf(secret) != nil else { return .refuse("bad request") }
-                secrets.append(secret)
-            }
-            return .ok(.proofs(r: r, secrets: secrets))
-        default:
-            return .refuse("bad request")
-        }
     }
 
     /// cashuIdTag {peer, e}: two points, the other wallet's ID and the E the tag is bound to.
@@ -535,14 +488,6 @@ extension FoxyBridge {
         }
     }
 
-    /// {kind, ...} → a shop's collection signed (CashuID.collectSign, signQuote, signMoved). No key is answered.
-    func handleCashuIdShop(id: String, body: [String: Any]) {
-        switch Self.cashuIdShopCheck(body) {
-        case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdShop(request, env: $0) }
-        }
-    }
-
     /// {peer, e} → {"tag"}: the payer's name on a delivery, proved (CashuID.tag).
     func handleCashuIdTag(id: String, body: [String: Any]) {
         switch Self.cashuIdTagCheck(body) {
@@ -626,18 +571,30 @@ extension FoxyBridge {
         if cardApprovals.contains(where: { inSession($0) && $0.approval.lift == true && CardOwner.matches(request, $0.approval, seen: cardSeen) }),
            CardOwner.mayLift(request.key, seen: cardSeen, kept: lifts), let limits = cardSeen.limits {
             // kept for its session: a card of two currencies is lifted once for each, and put back between
-            CardLifts.keep(CardOwner.Lift(card: request.key, from: limits))
+            guard CardLifts.keep(CardOwner.Lift(card: request.key, from: limits)) else {
+                // a lift with nothing kept to put it back from would leave the card with no limit
+                print("[foxy] card: its limit not lifted: what it was could not be kept on the phone to put back")
+                return false
+            }
             print("[foxy] card: its limit lifted against the keeper's yes before the tap; what it was is kept until it is put back")
         } else if CardOwner.signsUnasked(request, seen: cardSeen) {
+            // a card set up in this tap: its key is kept as one that has taken an owner, or nothing is signed for it
+            if request.label == .setLimit, cardSeen.unowned, !CardsSetUp.keep(request.key) {
+                print("[foxy] card: set-limit not signed: the card being set up could not be noted on the phone")
+                return false
+            }
             print("[foxy] card: \(request.label.rawValue) signed unasked: it changes nothing the keeper chose")
         } else if CardOwner.putsBack(request, lifts, seen: cardSeen) != nil {
             // kept until the card is seen holding it (cardSaw): one that never reached the card is asked again
             print("[foxy] card: its limit put back as it was before it was lifted")
         } else if let i = cardApprovals.firstIndex(where: { inSession($0) && $0.approval.lift != true
                                                            && CardOwner.matches(request, $0.approval, seen: cardSeen) }) {
+            // limits the keeper has just chosen: a lift from before them is not put back over them, so one that stays kept signs nothing
+            if request.label == .setLimit, !CardLifts.drop(card: request.key) {
+                print("[foxy] card: set-limit not signed: a lift kept for the card could not be let go")
+                return false
+            }
             cardApprovals.remove(at: i)
-            // limits the keeper has just chosen: a lift from before them is not put back over them
-            if request.label == .setLimit { CardLifts.drop(card: request.key) }
             print("[foxy] card: \(request.label.rawValue) signed against the keeper's yes before the tap")
         } else if request.label == .setCard, CardMoves.matches(request, seen: cardSeen) {
             // kept until the card takes it (SET_CARD answered 9000, cardSaw): a record that never reached the card is signed again
@@ -658,8 +615,11 @@ extension FoxyBridge {
     /// alert, its words built from what the approval holds (CardOwner.question);
     /// then, for set-owner, set-card, change-pin and reset, Face ID or the
     /// passcode with a context of its own, so neither a seed already unlocked nor
-    /// the seconds after an unlock stand in for the keeper. set-limit asks the
-    /// alert alone. One question at a time, and no answer in 50 seconds is a no.
+    /// the seconds after an unlock stand in for the keeper. set-limit and a lift
+    /// alone ask the alert alone, and so its yes takes no tap for a moment after it
+    /// is up (`cardOwnerArm`), and neither is asked for a while after any card
+    /// question was answered no (`cardOwnerPause`). One question at a time, and no
+    /// answer in 50 seconds is a no.
     /// A yes lasts for the next card session or 90 seconds, whichever ends first;
     /// a move (`keep`) is kept in the Keychain for its card until the card takes
     /// the record it signs. A yes that names a lift is asked in the same alert and kept as two
@@ -670,15 +630,18 @@ extension FoxyBridge {
             return resolve(id: id, text: nil, error: "bad request")
         }
         dispatchPrecondition(condition: .onQueue(.main))
-        guard !cardOwnerAsking else {
-            print("[foxy] card: a question refused; another is still waiting for an answer")
-            return resolve(id: id, text: nil, error: Self.cardOwnerBusy)
+        if let refused = cardOwnerRefusal(question, at: Date()) {
+            print("[foxy] card: a question refused: \(refused)")
+            return resolve(id: id, text: nil, error: refused)
         }
         cardOwnerAsking = true
         let finish: (Bool) -> Void = { yes in
             DispatchQueue.main.async {
                 self.cardOwnerAsking = false
-                guard yes else { return self.resolve(id: id, text: nil, error: CardOwner.declined) }
+                guard yes else {
+                    Self.cardOwnerPause.start(at: Date())
+                    return self.resolve(id: id, text: nil, error: CardOwner.declined)
+                }
                 // the command's own yes, and its lift's where it named one (CardOwner.split)
                 for one in CardOwner.split(approval) {
                     if one.keep {
@@ -693,7 +656,8 @@ extension FoxyBridge {
             }
         }
         var answered = false
-        let ticket = confirmSeedChange(title: question.title, message: question.message, action: question.yes) { yes in
+        let ticket = confirmSeedChange(title: question.title, message: question.message, action: question.yes,
+                                       armAfter: Self.cardOwnerArmAfter(question)) { yes in
             answered = true
             print("[foxy] card: \"\(question.title)\" answered \(yes ? question.yes : "Cancel")")
             guard yes else { return finish(false) }
@@ -751,7 +715,14 @@ extension FoxyBridge {
                 if let key = cardSeen.key { CardLifts.settle(card: key, limits: limits) }
             }
             if CardOwner.unownedSeen(body) { cardSeen.unowned = true }
-        case 0x10: if body.count == 33 { cardSeen.key = body }
+        case 0x10:
+            guard body.count == 33 else { break }
+            // whether this key has taken an owner before, as it stood when the card first gave it in this tap
+            if cardSeen.key != body { cardSeen.setUpBefore = CardsSetUp.has(body) }
+            cardSeen.key = body
+        // the card took an owner (SET_OWNER): its key is kept as one that has, for good
+        case 0x43:
+            if let key = cardSeen.key, !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
         case 0x16: if let record = CardOwner.recordSeen(body) { cardSeen.unit = record.unit; cardSeen.mint = record.mint }
         // the owner's grant: from here the card says its limit on one payment
         case 0x45: cardSeen.granted = true
@@ -771,6 +742,23 @@ extension FoxyBridge {
     /// A card question with no answer by then is a no.
     static let cardOwnerAnswerWait: TimeInterval = 50
     static let cardOwnerBusy = "Another change to a card is still waiting for an answer. Nothing was changed."
+    static let cardOwnerPaused = "A change to a card was just turned down. Try again in a moment. Nothing was changed."
+    /// How long the yes of a card question asked in the alert alone takes no tap.
+    static let cardOwnerArm: TimeInterval = 0.6
+    /// After a card question answered no (or not at all): a question asked in the alert alone is refused for this long.
+    static var cardOwnerPause = RetryPause(span: 10)
+
+    static func cardOwnerArmAfter(_ question: CardOwner.Question) -> TimeInterval {
+        question.askOwner ? 0 : cardOwnerArm
+    }
+
+    /// Why `question` is not asked now, or nil: another is waiting, or it asks the alert alone and a card question was
+    /// just answered no. Main queue.
+    func cardOwnerRefusal(_ question: CardOwner.Question, at now: Date) -> String? {
+        if cardOwnerAsking { return Self.cardOwnerBusy }
+        if !question.askOwner, Self.cardOwnerPause.refuses(at: now) { return Self.cardOwnerPaused }
+        return nil
+    }
 
     // MARK: Screens
 
@@ -1015,17 +1003,31 @@ enum CardLifts {
         return list
     }
 
-    private static func save(_ list: [CardOwner.Lift]) {
-        guard !list.isEmpty else { SeedStore.deleteIfPresent(key: key); return }
-        guard let data = try? JSONEncoder().encode(list), let text = String(data: data, encoding: .utf8) else { return }
-        if !SeedStore.save(text, key: key) { print("[foxy] card: what its limit was could not be kept on the phone") }
+    /// Whether the list was written as given (none: the item gone).
+    @discardableResult
+    private static func save(_ list: [CardOwner.Lift]) -> Bool {
+        guard !list.isEmpty else {
+            SeedStore.deleteIfPresent(key: key)
+            return SeedStore.load(key: key) == nil
+        }
+        guard let data = try? JSONEncoder().encode(list), let text = String(data: data, encoding: .utf8) else { return false }
+        guard SeedStore.save(text, key: key) else {
+            print("[foxy] card: what its limit was could not be kept on the phone")
+            return false
+        }
+        return true
     }
 
-    static func keep(_ lift: CardOwner.Lift) { save(CardOwner.keepLift(kept(), lift)) }
+    /// Whether the lift is kept: written, and read back.
+    static func keep(_ lift: CardOwner.Lift) -> Bool {
+        save(CardOwner.keepLift(kept(), lift)) && kept().contains(lift)
+    }
 
-    static func drop(card: [UInt8]) {
+    /// Whether no lift is kept for the card any more.
+    static func drop(card: [UInt8]) -> Bool {
         let list = kept()
-        if list.contains(where: { $0.card == card }) { save(list.filter { $0.card != card }) }
+        guard list.contains(where: { $0.card == card }) else { return true }
+        return save(list.filter { $0.card != card }) && !kept().contains(where: { $0.card == card })
     }
 
     /// The card is seen holding these limits: a lift kept for it whose figures they are is done with.
@@ -1034,5 +1036,31 @@ enum CardLifts {
         guard list.contains(where: { $0.card == card && CardOwner.holds($0, limits) }) else { return }
         save(list.filter { !($0.card == card && CardOwner.holds($0, limits)) })
         print("[foxy] card: its limit is seen put back")
+    }
+}
+
+/// The cards this phone has seen take an owner (SET_OWNER answered 9000), by key, in the Keychain beside nothing else,
+/// this device only. A card is set up once under a key: one that is given back to how it came takes a new key with it.
+/// So a card that gives a key on this list and says it has no owner is not taken at its word (CardOwner.Seen.setUpBefore).
+enum CardsSetUp {
+    static let key = "foxy.card.setup"
+
+    static func kept() -> [[UInt8]] {
+        guard let text = SeedStore.load(key: key),
+              let list = try? JSONDecoder().decode([String].self, from: Data(text.utf8)) else { return [] }
+        return list.compactMap { CardOwner.key(from: $0) }
+    }
+
+    static func has(_ card: [UInt8]) -> Bool { kept().contains(card) }
+
+    /// Whether the card's key is kept: written, and read back.
+    @discardableResult
+    static func keep(_ card: [UInt8]) -> Bool {
+        let list = kept()
+        if list.contains(card) { return true }
+        let all = CardOwner.keepSetUp(list, card).map { NUT13.hex($0) }
+        guard let data = try? JSONEncoder().encode(all), let text = String(data: data, encoding: .utf8),
+              SeedStore.save(text, key: key) else { return false }
+        return has(card)
     }
 }

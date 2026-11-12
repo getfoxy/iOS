@@ -53,6 +53,8 @@ const methods = new Function('return {' + [
   // whether a card is being read or written, and what waits for it to be over (26f-flashcard.js)
   'cardFlowBusy() {', 'cardFlowHolds(ev) {', 'fcPadUp() {', 'fcAskingForCard() {', 'cardFlowMayHaveEnded() {',
   'walletReady(w) {',
+  // walletReady waits for the lock before it says what a shop build left (10-pin.js)
+  'pinUnlocked() {',
   'spSyncPaid() {', 'spPaidArr() {', 'spOthers() {', 'spWaysN() {',
   'spPaidOnScreen(idx, how) {', 'spAdvanceAfterPaid(idx, how) {', 'spStopOne(i, hash) {',
   'spMakeInvoices() {',

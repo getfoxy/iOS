@@ -1,4 +1,5 @@
 'use strict';
+require('../tests/page-store');   // the store under every page (tests/page-store.js)
 /* token-state.js — ask the mint what a token's proofs are actually worth.
  *
  *     node tools/token-state.js <file holding the token>

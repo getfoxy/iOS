@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* keyboard-lift.js — every field, and the button that goes with it, above the keyboard.
  *
  *     node tests/keyboard-lift.js

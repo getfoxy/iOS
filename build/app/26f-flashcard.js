@@ -683,8 +683,9 @@
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); over(false); return r; },
+    } : null }).then((r) => { free(); over(false); this.fcFakeSeen(r); return r; },
             (e) => {
+              this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
                * 1g) and whether it had signed by then, and the amount the tap was for. */
               const seen = tapO.t || {};
@@ -3843,6 +3844,16 @@
     });
   }
 
+  /* A tap that put pieces aside, a payment's or a taking-off's (08a-flashcard.js, `cardPayProve`: `fake` on its answer or its refusal,
+   * with the card's key): on the screen of that card, the line under its title says so as a read that found such a piece does. */
+  fcFakeSeen(x) {
+    if (!(x && typeof x === 'object' && Number(x.fake) > 0 && x.key)) return;
+    const fc = this.state && this.state.fc;
+    if (!fc || fc.key !== x.key || !fc.proofs) return;
+    this._fcRealN = (this._fcRealN || 0) + 1;
+    this.setState({ fc: Object.assign({}, fc, { real: 'fake' }) });
+  }
+
   /* The mint's word on what the card says it holds. A card is a list of
    * pieces and a promise not to sign twice; whether the pieces are still good
    * is something only the mint knows. */
@@ -5114,7 +5125,9 @@
     const fcL = this.state.fc;
     const recut = !np && !!tap && sats > 0 && !!fcL && (!!pin || fcL.pin === 'none') && !fcL.both
       && this.fcAbove(this._fcCard, sats, this.fcLimitUnit(), true) > 0;
-    this.fcApprove(Object.assign({ label: 'set-limit', figures: [np ? 'noPin' : tap ? 'tap' : 'day'] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
+    // NO LIMIT (none typed): the yes names it, and the phone says so in its own words
+    const fig = np ? 'noPin' : tap ? 'tap' : 'day';
+    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig] }, sats > 0 ? {} : { off: [fig] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
       return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more));
     }))
@@ -6860,7 +6873,7 @@
   FC_OLD_STORES = ['foxy.flashcard.reads', 'foxy.flashcard.last'];
 
   fcDropOldStores() {
-    this.FC_OLD_STORES.forEach((k) => { try { localStorage.removeItem(k); } catch (e) {} });
+    this.FC_OLD_STORES.forEach((k) => { try { FoxyStore.removeItem(k); } catch (e) {} });
   }
 
   // HOME, the round button at the top left of the card's screen

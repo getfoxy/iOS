@@ -46,10 +46,15 @@ and the counters are the phone's, kept by the native side (the keychain and
 | `foxy.cashu.audit` | what payments consumed and produced: the last 100 in full, 400 more as receipts with nothing spendable in them |
 | `foxy.txmeta` | notes on payments — and, for an ecash send, the token itself |
 
-Every write is `localStorage.setItem`, synchronous from the page's side.
-"Written" below means the call has returned. This document treats that as
-durable; when WebKit actually puts the value on disk happens outside the page
-and has not been measured.
+Every write is `FoxyStore.setItem` (`Web/foxy-store.js`), synchronous from the
+page's side. "Written" below means the call has returned. At stage 1 (this
+build) that is WebKit's `localStorage.setItem`, copied to the native store, and
+this document treats it as durable as it always has; when WebKit actually puts
+the value on disk happens outside the page and has not been measured. From stage
+2 the native store is the truth and the order of these lines becomes a fact: no
+request leaves until every write made before it is committed and forced to the
+flash, and a kill leaves the first N batches whole (`STORAGE.md`, "The one
+rule"; `tests/store-prefix.js` kills each step below at every batch).
 
 **A write that does not land is an error.** With
 WebKit's store full, `setItem` throws, and that used to be swallowed: a swap the
@@ -64,17 +69,19 @@ after the mint answered leaves the record that brings its proofs back — the
 swap's in `foxy.cashu.swaps`, the held melt, the invoice's `outputs` — because
 each is now cleared only after the pile is written, and the next connect or
 resume acts on it once a write lands. History, notes and the audit trail still
-ignore a failed write. So do the records themselves where cashu-ts reports the
-reservation (a swap record, a hold's or an invoice's output ranges): they are
-written from its event and cannot stop the request, and an answer lost while
-one of them failed to land is left to a seed restore, as before.
+ignore a failed write. The records themselves do not: where cashu-ts reports the
+reservation (a swap record, a hold's or an invoice's output ranges), the record
+is written before the request leaves, and one that is refused stops the request
+(`unsent`), so nothing is asked of the mint without the record that brings its
+answer back.
 
-**Every read-then-write of the proofs runs one at a time.** Eighteen functions —
+**Every read-then-write of the proofs runs one at a time.** Twenty-one functions —
 `claimQuote`, `claim`, `pay`, `reconcile`, `reclaimToken`, `receiveToken`,
 `sendToken`, `importProofs`, `adoptScan`, `_sweepMeltsOnce` (the walk inside
 `sweepMelts`), `recoverIssued`, `_recoverSwapsOnce` (the walk inside
 `recoverSwaps`), `_settleAtRiskOnce`, `unquarantine`, `tidyChange`,
-`onchainPay`, `onchainClaim`, `onchainFollow` — are wrapped in one promise
+`mergePile`, `onchainPay`, `onchainClaim`, `_onchainClaimAwayWith` (the claim
+at another mint), `onchainFollow`, `onchainAddress` — are wrapped in one promise
 chain (`withProofs`). A call that arrives while another is running
 waits for it, then reads the list it wrote. §5 has why. `sweepMelts` is in it
 because it gave proofs back outside the chain, so it could do so while a
@@ -335,6 +342,12 @@ asked, to the millisat (`msatOf`), and one with no amount is refused. It was
 once compared in rounded sats, so an address server could return up to half a
 sat more than asked and be paid.
 
+An invoice that names no amount is quoted the same way, for the sats typed
+(`quoteFee` with `sats`, NUT-05 `amountless`), and only in sats. The FEE row
+shows that quote, and `pay` holds to it for that very amount: a quote for
+another amount is no figure for this payment, and a dearer one asked again is
+refused before anything moves.
+
 The resolving is its own function (`lookupLnurl`), because the confirmation
 screen does it when it opens, not when SEND is pressed: it looks the address
 up, quotes the fee on the invoice that comes back, and holds the button
@@ -411,7 +424,8 @@ restore rebuilds them; the next reconcile removes the inputs" — nothing ran
 that restore.
 
 **If killed between 3 and 5:** the hold is on disk. The next launch asks the
-mint. The remaining window is between two adjacent `localStorage` writes.
+mint. The remaining window is between two adjacent `localStorage` writes; from
+stage 2 there is none, since the melt is not sent until the hold is committed.
 
 ## 3. Send as ecash — `sendToken()`
 
@@ -1303,6 +1317,62 @@ in front of payments and a receiver's answers.
   payment, not a loss, since an offline receiver takes only locked ecash and a
   locked payment is a swap the mint refuses on the spot. Tests:
   `tests/held-swap.js` (the free-input case).
+- **A pile of 300 pieces or more is merged.** Every payment taken in adds
+  pieces, and nothing took them away: a till's pile grew by hundreds a day.
+  `mergePile` (`19-bill-split.js`, plan `mergePlan` in
+  `05-paying-this-mint.js`) swaps the pieces beyond the pool (of each pool
+  denomination, as many as its target stay; nothing above 65,536 is touched),
+  smallest first, the run that takes the most pieces off the pile, at most
+  250 and within what the mint takes in one request, for the fewest pieces
+  their sum needs. Free at a mint with no input fee. At one with a fee, at
+  most 10 sats (one cent in dollars) and at most one hundredth of what is
+  merged, or not at all if that leaves fewer than 50 pieces to take off; the
+  fee is a history row of its own (`mergeRow`, memo `merge`, "Pieces merged"),
+  written once by whichever road finishes the swap. It runs only where a
+  top-up runs, after the top-up finds nothing to do, once a put-away
+  (`mergeAfterTidy`), never with no route, a card on the phone, a tap, money
+  moving or a swap at that mint unsettled; a pile rests ten minutes after a
+  merge and six hours after one that failed or was not worth making. Its
+  record (`swapGuard`, kind `merge`, every input and the output ranges) is on
+  disk before the request leaves. Unlike a top-up it is not given the
+  closing check's benefit of the doubt: a merge cut off, or found unanswered
+  at launch (`holdUnanswered`), holds its pieces until the mint says. Its
+  record says whether the request may have left: `leaving` is false in the
+  writes before, and true from the write made as the request leaves. A
+  record whose `leaving` is false was stopped at the gate, and a launch
+  holds nothing of it; a record with no mark at all is held. A
+  merge whose outputs are not found as it would have made them is settled by
+  its inputs alone (`mergeByInputs`, NUT-07): all spent, it was made; any
+  unspent, the mint refused it (its counters signed before for these words,
+  on a restore or a second phone) and the unspent ones go back to the pile.
+  Recovery finds the outputs by the record's own `expect`, so a fee changed
+  since is no matter. A hold or a pile write the store refuses keeps the
+  pieces out of every pick and balance in memory (`keepOut`, `pileAt`, which
+  `balanceAt` reads too), a launch finishes a hold a kill cut in two, and the
+  record stays until the fee's row is written. A swap found made is filed in
+  one pile write, outputs in and inputs out (`fileFound`); refused, its
+  inputs are kept out, the merge answers "kept, to be settled", and the
+  record is asked about every few seconds as a held one is. A write the
+  store refused after the mint had answered (the pieces that file a swap,
+  or a merge's fee row) is kept in memory (`owedToStore`) and tried again
+  first on the next turn, with nothing asked of the mint unless the store
+  takes it; pieces filed that way are then checked once for being spent
+  since. The app's figures for a mint (the mint list, a transfer, a removal,
+  the till, the mint risk card) read `balanceAt`, not the stored pile. A
+  merge's request out ten seconds with no answer is let go of (`park`,
+  `MERGE_DEADLINE_MS`), and so is one whose request ended early while the
+  mint is asked what became of it: its inputs are held, the proof lock is
+  free for a payment, what that asking comes to is dropped, and the
+  recovery settles the record once the request has ended. Tests: `tests/pile-merge.js` (the plan, both fee
+  cases, a refused record, a kill before the request, after the mint acted,
+  after the pile write, after the row, a lost answer found, offline, and the
+  app's put-away start, stop and restart), `tests/pile-merge-recovery.js`
+  (a refused merge, the second phone, the fee changed, the store refusing
+  the pile write, the row, the held copy, a kill inside the hold, a lost
+  answer found made with its pile write refused, the recovery's cadence,
+  the row refused past two tries, the mint not asked while the store is
+  full, the app's figures, a payment behind a silent merge and behind the
+  asking after a failed one).
 - **A send stopped before it began is not made.** STOP WAITING calls
   `giveUpWaiting`; a `sendToken`/`pay`/`payLnurl` still queued behind the
   proof lock is rejected with `foxyStopped` before it reserves anything. One
@@ -2412,15 +2482,30 @@ week after, written before the request is shown; past five thousand, keys paid g
 first, then keys whose code has ended, and an unpaid key of a live code is never
 let go). A token
 scanned at a till is taken where it is locked to one of that till's open
-requests, or to a key it issued and has not been paid on, however long ago; a
-token for the whole amount closes the request and marks the key paid. A second,
-different token to a paid key is the payer paying twice: it is taken whole as
-extra money, with no tip and no sale, since nobody else can deliver it. A token
-short of what was asked is taken too (it is locked to the keeper, and refused it
-would be nobody's): short tokens to one key add up (`got` on its note), the
-cashier is shown the total so far against the price, and the token that brings
-the total to the price closes the request and carries its tip. A short post is refused by the request's
-own check, as before, and its payer can show the token at the till instead. The keeper reads a delivery's `n`, works `K`
+requests, or to a key it issued and has not been paid on, however long ago. One
+payment pays a sale: a token worth the whole amount closes the request, marks the
+key paid and carries its tip. In the sale's own unit it is worth its face. In the
+other unit, on a code that takes both, at a mint the sale named and for a sale
+with an amount, it is worth its sats or cents at this phone's bitcoin price when
+that price is fresh (`priceTooOld`: under a day, the price the till's own offer
+in the other currency is made at), rounded down to the whole cent or sat
+(`tillWorth`: sats × price ÷ 1,000,000 for cents, the reverse for sats). The tip
+goes in the payment's unit at the same price, rounded down. The money stays in
+its own unit all the way to the keeper; the sale's note (`got`, and `gotUnit`,
+`gotAmount`, `rate` for the other unit), the outbox row and the delivery
+(`forUnit`, `value`, `rate`) say what it was counted as, and the keeper's row
+reads "counted as $ 5.00". Payments are never added up. A token worth less than
+the price, at a mint the sale did not name, or in the other unit with no fresh
+price, is taken too (it is locked to the keeper, and refused it would be
+nobody's), but it counts nothing, carries no tip, and the request stays open
+asking its whole price: the cashier sees NOT PAID with what it was worth, and the
+delivery says `notSale`, so the keeper's row reads "not a sale, give it back" and
+no tip is passed on from it. A second, different token to a paid key is the payer
+paying twice: it is taken whole as extra money, no tip, marked no sale the same
+way, since nobody else can deliver it. A post is held to the same worth by the
+request's own check (`readPayment`, and `answerIntent` before a tap): short of
+the price, or with no fresh price, it is refused, and its payer can show the
+token at the till instead. The keeper reads a delivery's `n`, works `K`
 out from its own row's `L`, takes the delivery only where every piece is locked
 to that `K`, and notes `K` (by its x) with `L` and `t` (`foxy.till.sales`, five
 hundred at most) before it swaps; the note goes once the swap lands. Whatever spends that ecash, then or on a later try, asks
@@ -2528,6 +2613,9 @@ value moves and these were once missing:
   transport. `deliverOverNostr` is named in no test.
 - **`tidyChange`** (`19-bill-split.js`) — the top-up swap; only
   with Foxy put away (§13), and the pile is re-read before it is written.
+- **`mergePile`** (`19-bill-split.js`) — the pile merge; only after a top-up
+  that found nothing to do (§13), and the pile is re-read before it is
+  written.
 
 ## What an auditor should look hardest at
 

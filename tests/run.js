@@ -14,6 +14,8 @@
  * other seed path. */
 const { load, proof, connected, PHONE_WORDS } = require('./harness');
 const { ledgerBalances, makeProofBox, snapshot } = require('./invariants');
+// once the file is the truth the app hears of money only after the writes before it are on disk (98z-store-doors.js)
+const { storeSettled } = require('./page-store');
 
 let passed = 0;
 const failures = [];
@@ -1360,6 +1362,8 @@ const eq = (got, want, what) =>
     const { W } = load({ bridge: (w, m) => { if (m.action === 'notify') sent.push(m); } });
     const results = [W.notify('sent'), W.notify('received'), W.notify('you received 0.05 BTC'), W.notify()];
     if (results.join() !== 'true,true,false,false') return 'notify returned ' + results.join();
+    // from stage 2 a notification leaves once the writes made before it are on disk (Web/foxy-store.js): a moment later
+    for (let i = 0; i < 100 && sent.length < 2; i++) await new Promise((r) => setTimeout(r, 2));
     if (sent.length !== 2) return 'posted ' + sent.length + ' notifications, wanted 2';
     if (sent.some(m => 'text' in m || 'title' in m)) return 'a notification carried page text';
     return eq(sent.map(m => m.kind).join(), 'sent,received', 'kinds');
@@ -1388,7 +1392,8 @@ const eq = (got, want, what) =>
     const ctx = load({ cashu: nut20Stub(true, log) });
     await ctx.W.connect('https://m.test', { remember: true });
     await ctx.W.invoice(8);
-    const created = log.find(l => l[0] === 'locked' || l[0] === 'plain');
+    // the invoice's own quote, for its 8 sats (the mint's node is learnt from a quote of 1 sat of its own, which may come first)
+    const created = log.find(l => (l[0] === 'locked' || l[0] === 'plain') && l[1] === 8);
     if (!created || created[0] !== 'locked') return 'the quote was not locked: ' + JSON.stringify(created);
     const q = JSON.parse(ctx.storage.getItem('foxy.cashu.quotes') || '[]')[0] || {};
     if (q.pubkey !== '02' + 'ab'.repeat(32)) return 'pubkey not stored with the quote: ' + q.pubkey;
@@ -3708,6 +3713,7 @@ const eq = (got, want, what) =>
       const refused = log.seen.slice(mark).find(x => x.path === '/v1/swap');
       if (checks[0].body.Ys.length !== refused.body.inputs.length) return 'asked about ' + checks[0].body.Ys.length + ' proofs, the swap sent ' + refused.body.inputs.length;
       if (checks[0].circuit !== refused.circuit) return 'the question left on another circuit than the refused swap';
+      await storeSettled(P);
       if (!told || told.sats !== 256) return 'said: ' + JSON.stringify(told);
       if (nsPile(P.storage).some(p => p.secret === big.secret)) return 'the spent proof is still in the pile';
       // this seed made it and can make it again, so it is gone, not set aside as ecash no restore could bring back

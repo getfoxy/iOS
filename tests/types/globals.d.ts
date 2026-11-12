@@ -14,3 +14,27 @@ interface Window {
   msCrypto: any;         // an old browser's name for crypto, never on iOS
 }
 declare var FoxyWallet: any;
+/* The page's store (Web/foxy-store.js), loaded first by the shell: localStorage's own calls, and the one door a bridge
+ * message leaves by. */
+interface FoxyStorePage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+  key(index: number): string | null;
+  readonly length: number;
+  keys(): string[];
+  clear(): void;
+  bytes(): number;
+  cap(): number;
+  wall(): number;
+  settled(): Promise<void>;
+  post(msg: any, opts?: { timeoutMs?: number }): void;
+  isFree(action: string): boolean;
+  onChange(fn: (what: any) => void): void;
+  status(): any;
+  _state(): any;
+  readonly MODE: number;
+  readonly REFUSED: string;
+  readonly FREE: string[];
+}
+declare var FoxyStore: FoxyStorePage;

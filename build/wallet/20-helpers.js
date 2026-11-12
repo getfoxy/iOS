@@ -112,7 +112,8 @@
 
     /* What that mint holds on this device, for deciding where to pay from. */
     balanceAt: function (url) {
-      return sumProofs(load(K.proofs + '.' + url, []));
+      // as the balance reads it: less what is kept out in memory (`pileAt`), which a request is never paid from
+      return sumProofs(pileAt(K.proofs + '.' + url));
     },
 
     /* Whether a mint charges nothing for spending its pieces in `unit` (sats where none is named), read from its keysets
@@ -296,10 +297,10 @@
 
     myAddress: function (set) {
       if (set !== undefined) {
-        try { localStorage.setItem('foxy.myaddr', String(set || '')); } catch (e) {}
+        try { FoxyStore.setItem('foxy.myaddr', String(set || '')); } catch (e) {}
         return String(set || '');
       }
-      try { return localStorage.getItem('foxy.myaddr') || ''; } catch (e) { return ''; }
+      try { return FoxyStore.getItem('foxy.myaddr') || ''; } catch (e) { return ''; }
     },
 
     /* `must`: the note holds a sent token's only lasting copy (`keepSentToken`): written with mustSave, and a refusal
@@ -512,7 +513,7 @@
       /* `forgetToken`: the last-token slot goes, its token on its note first (`noteLastToken`); where that note cannot be
        * written, the slot stays. */
       if (opts && opts.forgetToken) {
-        try { noteLastToken(); localStorage.removeItem(K.outtok); }
+        try { noteLastToken(); FoxyStore.removeItem(K.outtok); }
         catch (e) { console.warn('[foxy] the last token is kept: it could not be put on its note first'); }
       }
       return true;
@@ -605,7 +606,7 @@
       }
       var last = load(K.outtok, null);
       if (last && last.token === text) {
-        try { localStorage.removeItem(K.outtok); } catch (x) {}
+        try { FoxyStore.removeItem(K.outtok); } catch (x) {}
         found = true;
       }
       if (found) console.log('[foxy] forgot the text of a claimed token');
@@ -890,7 +891,7 @@
             tillSale = tillSaleNew(tillPass);
             // kept for the code's life, before the request is shown: its key may be paid long after it closes (08d-till.js)
             var tipKeep = Math.round(Number(o.tillTip) || 0);
-            tillIssuedKeep(tillPass, tillSale, { amount: n > 0 ? n : 0, unit: unit,
+            tillIssuedKeep(tillPass, tillSale, { amount: n > 0 ? n : 0, unit: unit, mints: mints,
                                                  tip: tipKeep > 0 && tillPass.tips === true ? (n > 0 ? Math.min(tipKeep, n) : 0) : 0 });
           }
           catch (eSale) { console.warn('[foxy] a till request was not made: ' + eSale.message); return ''; }

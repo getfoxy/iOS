@@ -458,7 +458,11 @@
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
     this._putAwayAt = Date.now();
-    if (this._tidyOwed || this._tidyT) this.tidyChangeLater(this._tidyMore);
+    // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
+    this._mergedAway = false;
+    const Wm = window.FoxyWallet;
+    const mergeDue = !!(Wm && Wm.mergeDue && Wm.mergeDue());
+    if (this._tidyOwed || this._tidyT || mergeDue) this.tidyChangeLater(this._tidyMore);
     this._closingT = setTimeout(() => {
       const W = window.FoxyWallet;
       if (this._putAway && W && W._tidying && W.topUpClosing) W.topUpClosing().catch(() => {});
@@ -469,7 +473,7 @@
   sendBehindChange() {
     const W = window.FoxyWallet;
     const h = W && W.proofLockHolder && W.proofLockHolder();
-    return !!h && h.what === 'tidyChange' && (this.state.sendPhase || 'in') === 'in';
+    return !!h && (h.what === 'tidyChange' || h.what === 'mergePile') && (this.state.sendPhase || 'in') === 'in';
   }
 
   onConfirmation() {
@@ -543,8 +547,34 @@
           return;
         }
         if (r && r.skipped) console.log('[foxy] small change: ' + r.skipped);
+        // the change pool has what it wants: the pile beyond it, once
+        if (r && r.skipped) this.mergeAfterTidy();
       }).catch(() => { W._tidying = false; });
     }, away ? 400 : lo + Math.floor(Math.random() * (hi - lo + 1)));
+  }
+
+  /* The pile merged (FoxyWallet.mergePile), once a put-away, when the top-up
+   * has nothing more to do. The same quiet moment and the same rules as a
+   * top-up: put away, not yet twelve seconds gone, nothing moving, no change
+   * due, no card, no tap, a route. No timer of its own: it follows the top-up
+   * that found nothing to do, on that timer's turn, and is not tried again
+   * until Foxy is put away again. Answers whether it started. */
+  mergeAfterTidy() {
+    const W = window.FoxyWallet;
+    if (!W || !W.mergePile || this._mergedAway) return false;
+    if (!this._putAway || Date.now() - (this._putAwayAt || 0) > this.TIDY_AWAY_STOP) return false;
+    if (this.moneyBusy() || this.movingMints() || this._changeDueAt || (W.cardSheetUp && W.cardSheetUp())) return false;
+    if (this._tapTalking || this.state.tapArmed) return false;
+    if (this.offlineNow && this.offlineNow()) return false;
+    if (W.mergeDue && !W.mergeDue()) return false;
+    this._mergedAway = true;
+    W._tidying = true;
+    W.mergePile().then(r => {
+      W._tidying = false;
+      if (r && r.merged) { this.refreshBalance(); return; }
+      if (r && r.skipped) console.log('[foxy] pile merge: ' + r.skipped);
+    }).catch(() => { W._tidying = false; });
+    return true;
   }
 
   /* An invoice made by the mint this wallet pays from: its payer and payee are

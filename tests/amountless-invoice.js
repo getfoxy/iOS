@@ -11,10 +11,12 @@
  * is what a "pay me what you like" link hands you, so refusing them refused an
  * ordinary way of being asked for money.
  *
- * What is checked here is the *deciding*, not a payment: the harness's mint
- * does not advertise amountless, so the last thing this proves is that a mint
- * which cannot do it is named rather than left to fail somewhere further in.
- * A real amountless melt is `tools/live`'s job.
+ * What is checked first is the *deciding*: the harness's mint does not
+ * advertise amountless, so a mint which cannot do it is named rather than
+ * left to fail somewhere further in. Then a mint that does (fakeMint
+ * `amountless`): the confirmation's fee is asked for the amount typed
+ * (`quoteFee`, `opts.sats`), and the payment is held to it as one with an
+ * amount is. A real amountless melt is `tools/live`'s job.
  */
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 
@@ -33,6 +35,11 @@ const ok = (good, what) => {
 };
 
 async function run() {
+  await refused();
+  await paid();
+}
+
+async function refused() {
   const phone = nativePhone({ words: PHONE_WORDS });
   let mint = null;
   const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
@@ -86,6 +93,52 @@ async function run() {
     ok(!/already names an amount/.test(same),
       'though the same amount is not treated as a disagreement');
   }
+}
+
+/* A mint that pays them. The confirmation asks the fee for the amount typed, and PAY is held to what it showed. */
+async function paid() {
+  const phone = nativePhone({ words: PHONE_WORDS });
+  let mint = null;
+  const melts = [];
+  const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+  const ctx = loadReal({
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') {
+        if (/\/v1\/melt\/quote\/bolt11$/.test(String(m.url))) melts.push(JSON.parse(m.body || '{}'));
+        return reply(w, m.id, mint.handle(m));
+      }
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => { phone.attach(w); mint = fakeMint(w, { amountless: true }); },
+  });
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  const W = ctx.W;
+  await W.connect('https://m.test', { remember: true });
+  const inv = await W.invoice(5000, '');
+  await W.claim(inv.hash);
+
+  const q = await W.quoteFee(NONE, { sats: 21 });
+  const sent = melts[melts.length - 1] || {};
+  ok(!!q && q.amount === 21 && q.feeReserve === 10 && q.forSats === 21,
+    'the confirmation asks the fee for the 21 sats typed :: ' + JSON.stringify(q && { amount: q.amount, fee: q.feeReserve }));
+  ok(!!(sent.options && sent.options.amountless && sent.options.amountless.amount_msat === 21000),
+    'and the mint is told the amount beside the invoice :: ' + JSON.stringify(sent.options || null));
+
+  // pressed on a confirmation that showed no fee: the fee asked at PAY is said, and nothing is paid
+  const before = W.balanceOf('sat');
+  let said = '';
+  try { await W.pay(NONE, () => {}, { sats: 21, confirmed: true }); } catch (e) { said = String(e.message); }
+  ok(/This payment needs ₿ 31 with the mint’s fees\. Nothing was sent\./.test(said) && W.balanceOf('sat') === before,
+    'with no fee shown, PAY says the fee and pays nothing :: ' + said.slice(0, 80));
+
+  // on the fee shown: paid, on that quote, no second price asked
+  const n = melts.length;
+  let r = null;
+  try { r = await W.pay(NONE, () => {}, { sats: 21, quote: q, confirmed: true }); } catch (e) { said = String(e.message); }
+  ok(!!r && r.amount === 21 && melts.length === n && W.balanceOf('sat') >= before - 31 && W.balanceOf('sat') <= before - 21,
+    'with the fee shown, PAY pays 21 on that quote :: ' + (r ? JSON.stringify({ amount: r.amount, fee: r.fee, asked: melts.length - n }) : said));
 }
 
 run().then(() => {

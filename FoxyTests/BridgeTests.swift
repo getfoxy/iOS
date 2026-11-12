@@ -84,6 +84,57 @@ final class BridgeTests: XCTestCase {
         XCTAssertTrue(documented.contains("seedMigrate"))
     }
 
+    /// Part A of the native store: no launch makes a store, so every action
+    /// runs at once, exactly as before, and `storePut` is taken by nobody.
+    func testWithNoStoreEveryActionRunsAtOnce() {
+        let bridge = FoxyBridge()
+        XCTAssertNil(bridge.storeLink)
+        var ran: [String] = []
+        for action in FoxyBridge.handlers.keys.sorted() {
+            bridge.runGated(action: action, id: "1", body: ["w": 99]) { ran.append(action) }
+        }
+        XCTAssertEqual(ran, FoxyBridge.handlers.keys.sorted())
+        bridge.handleStorePut(id: "s", body: ["gen": 1, "seq": 1, "ops": [["k", "v"]]])   // nothing to take it: ignored
+    }
+
+    /// With a store, an action passes the gate: held until the write before it
+    /// is durable, and refused (answered, never run) when it cannot be.
+    func testWithAStoreAGatedActionWaitsAndAFreeOneDoesNot() {
+        let bridge = FoxyBridge()
+        let link = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        bridge.storeLink = link
+        let gen = link.newPage()
+        bridge.handleStorePut(id: "s", body: ["gen": gen, "seq": 1, "ops": [["k", "v"]]])
+        var ran: [String] = []
+        bridge.runGated(action: "isDebug", id: "1", body: [:]) { ran.append("isDebug") }
+        bridge.runGated(action: "mintRequest", id: "2", body: ["w": 1, "wg": gen]) { ran.append("mintRequest") }
+        bridge.runGated(action: "awake", id: "3", body: [:]) { ran.append("awake") }
+        bridge.runGated(action: "log", id: "4", body: [:]) { ran.append("log") }
+        bridge.runGated(action: "tapSend", id: "5", body: [:]) { ran.append("tapSend") }    // no w: refused
+        XCTAssertEqual(ran, ["isDebug", "log"])
+        XCTAssertEqual(link.gate.heldNames, ["mintRequest", "awake"])
+        link.gate.durable(gen: gen, seq: 1, now: 0)
+        XCTAssertEqual(ran, ["isDebug", "log", "mintRequest", "awake"])
+    }
+
+    /// A session stopped with its page still up: the link is taken away, and until the next page is loaded every
+    /// gated action is refused (answered, never run with no gate); the free ones still run.
+    func testAStoppedSessionRefusesGatedActionsUntilTheNextPage() {
+        let bridge = FoxyBridge()
+        bridge.storeLink = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        bridge.storeShut = true
+        bridge.storeLink = nil
+        var ran: [String] = []
+        bridge.runGated(action: "mintRequest", id: "1", body: ["w": 0, "wg": 1]) { ran.append("mintRequest") }
+        bridge.runGated(action: "tapSend", id: "2", body: [:]) { ran.append("tapSend") }
+        bridge.runGated(action: "scan", id: "3", body: [:]) { ran.append("scan") }
+        bridge.runGated(action: "log", id: "4", body: [:]) { ran.append("log") }
+        XCTAssertEqual(ran, ["scan", "log"])
+        bridge.storeShut = false                 // the next page is loaded
+        bridge.runGated(action: "mintRequest", id: "5", body: [:]) { ran.append("mintRequest") }
+        XCTAssertEqual(ran, ["scan", "log", "mintRequest"])
+    }
+
     func testHapticsComeFirst() {
         guard case .haptic(let kind) = FoxyBridge.dispatch(["haptic": "success", "action": "seedWipe", "id": "1"]) else {
             return XCTFail("a haptic message ran an action")
@@ -594,5 +645,312 @@ final class CardApprovalTests: XCTestCase {
         XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 500)), "NO LIMIT for the day, and 500 on one payment, as the keeper set")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200)), "and the old limits are not put back over it")
         bridge.cardSessionEnded()
+    }
+
+    /// A keychain in memory behind SeedStore's own calls, whose writes and deletes of the items named in `stuck` fail.
+    private final class Keychain {
+        var items: [String: Data] = [:]
+        var stuck: Set<String> = []
+        func calls() -> SeedStore.Calls {
+            func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
+            return SeedStore.Calls(
+                update: { q, change in
+                    let k = account(q)
+                    if self.stuck.contains(k) { return errSecIO }
+                    guard self.items[k] != nil, let d = (change as NSDictionary)[kSecValueData as String] as? Data else { return errSecItemNotFound }
+                    self.items[k] = d
+                    return errSecSuccess
+                },
+                add: { q in
+                    let k = account(q)
+                    if self.stuck.contains(k) { return errSecIO }
+                    guard self.items[k] == nil, let d = (q as NSDictionary)[kSecValueData as String] as? Data else { return errSecDuplicateItem }
+                    self.items[k] = d
+                    return errSecSuccess
+                },
+                delete: { q in
+                    let k = account(q)
+                    if self.stuck.contains(k) { return errSecIO }
+                    return self.items.removeValue(forKey: k) == nil ? errSecItemNotFound : errSecSuccess
+                },
+                copy: { q, out in
+                    guard let d = self.items[account(q)] else { return errSecItemNotFound }
+                    out?.pointee = d as CFData
+                    return errSecSuccess
+                })
+        }
+    }
+
+    private func withKeychain(_ body: (Keychain) throws -> Void) rethrows {
+        let saved = SeedStore.calls
+        let keychain = Keychain()
+        SeedStore.calls = keychain.calls()
+        defer { SeedStore.calls = saved }
+        try body(keychain)
+    }
+
+    /// A lift is signed only once what the card's limits were is kept on the phone to put them back from: a lift with nothing
+    /// kept would leave the card with no limit. And a limit the keeper chose signs only once a lift kept from before it is let go.
+    func testALiftIsSignedOnlyWithItsPutBackKept() throws {
+        try withKeychain { keychain in
+            let bridge = FoxyBridge()
+            keychain.stuck = [CardLifts.key]
+            try given(bridge, ["label": "set-limit", "lift": true])
+            bridge.cardSessionBegan()
+            sawKey(bridge)
+            sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "nothing kept to put it back from: no lift")
+            XCTAssertTrue(CardLifts.kept().isEmpty)
+            keychain.stuck = []
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "kept, and lifted")
+            XCTAssertEqual(CardLifts.kept().first?.figures, [.day: 1000, .tap: 200, .noPin: 50])
+            bridge.cardSessionEnded()
+            // the keeper sets a limit while that lift is kept, and the phone cannot let the lift go
+            try given(bridge, ["label": "set-limit", "figures": ["tap"]])
+            bridge.cardSessionBegan()
+            sawKey(bridge)
+            sawInfo(bridge, day: 0, tap: 0, noPin: 50)
+            keychain.stuck = [CardLifts.key]
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500, 50, 97_000)), "a lift that stays kept would be put back over it")
+            XCTAssertEqual(bridge.cardApprovals.count, 1, "and the yes is kept for a try that works")
+            keychain.stuck = []
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 500, 50, 97_000)))
+            XCTAssertTrue(CardLifts.kept().isEmpty)
+            bridge.cardSessionEnded()
+        }
+    }
+
+    /// A GET_INFO answer of a card with no owner (byte 16 zero), with these limits.
+    private func sawUnowned(_ bridge: FoxyBridge) {
+        var info = [UInt8](repeating: 0, count: 51)
+        info[0] = 1
+        info[1] = 23
+        info[6] = 15
+        bridge.cardSaw(Data([0xB0, 0x01, 0x03, 0x00, 0x00]), Data(info + [0x90, 0x00]))
+    }
+    private func sawOwnerTaken(_ bridge: FoxyBridge) {
+        bridge.cardSaw(Data([0xB0, 0x43, 0x00, 0x00, 0x41] + [0x04] + [UInt8](repeating: 0x55, count: 64)), Data([0x90, 0x00]))
+    }
+
+    /// "No owner" is taken only from a card whose key this phone has never seen take an owner. A card set up here (its limits
+    /// signed in the set-up tap, before or after SET_OWNER) is kept as one that has; a card that later gives that key and says it
+    /// has no owner gets nothing signed unasked. A card this phone has never seen still sets up.
+    func testNoOwnerIsTakenOnlyFromACardNeverSetUpHere() throws {
+        try withKeychain { keychain in
+            let bridge = FoxyBridge()
+            let wide = limit(0, 0xFFFF_FFFF, 0xFFFF_FFFF)
+            // an older card's set-up: no owner, then SET_OWNER, then its first limits with the owner key, in one tap
+            bridge.cardSessionBegan()
+            sawKey(bridge)
+            sawUnowned(bridge)
+            sawOwnerTaken(bridge)
+            sawKey(bridge)
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 500, 100)), "the set-up's own limits")
+            bridge.cardSessionEnded()
+            XCTAssertTrue(CardsSetUp.has(key))
+            // later, something gives that card's key and says it has no owner
+            bridge.cardSessionBegan()
+            sawKey(bridge)
+            sawUnowned(bridge)
+            XCTAssertFalse(bridge.cardOwnerAllows(wide), "a card that took an owner here is not set up again under its key")
+            bridge.cardSessionEnded()
+            // a newer card's set-up, limits signed while it has no owner and before SET_OWNER: kept from the signature
+            let other = [UInt8]((try? NUT13.bytes(hex: "03" + String(repeating: "11", count: 32))) ?? [])
+            let first = CardOwner.SignRequest(key: other, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: [0, 0, 1, 0])
+            bridge.cardSessionBegan()
+            sawKey(bridge, other)
+            sawUnowned(bridge)
+            XCTAssertTrue(bridge.cardOwnerAllows(first), "a card never seen here, being set up")
+            XCTAssertTrue(bridge.cardOwnerAllows(first), "and again in the same tap")
+            bridge.cardSessionEnded()
+            XCTAssertTrue(CardsSetUp.has(other))
+            bridge.cardSessionBegan()
+            sawKey(bridge, other)
+            sawUnowned(bridge)
+            XCTAssertFalse(bridge.cardOwnerAllows(first), "and not in a later tap")
+            bridge.cardSessionEnded()
+            // a newer card takes its owner with no limit signed at all (SET_OWNER answered 9000): kept from that answer alone
+            let fourth = [UInt8]((try? NUT13.bytes(hex: "03" + String(repeating: "44", count: 32))) ?? [])
+            bridge.cardSessionBegan()
+            sawKey(bridge, fourth)
+            sawUnowned(bridge)
+            sawOwnerTaken(bridge)
+            bridge.cardSessionEnded()
+            XCTAssertTrue(CardsSetUp.has(fourth))
+            bridge.cardSessionBegan()
+            sawKey(bridge, fourth)
+            sawUnowned(bridge)
+            XCTAssertFalse(bridge.cardOwnerAllows(CardOwner.SignRequest(key: fourth, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
+                                                                        value: [0, 0, 1, 0])), "a card that took its owner here, saying it has none")
+            bridge.cardSessionEnded()
+            // a set-up whose card cannot be noted on the phone signs nothing unasked
+            let third = [UInt8]((try? NUT13.bytes(hex: "02" + String(repeating: "33", count: 32))) ?? [])
+            keychain.stuck = [CardsSetUp.key]
+            bridge.cardSessionBegan()
+            sawKey(bridge, third)
+            sawUnowned(bridge)
+            XCTAssertFalse(bridge.cardOwnerAllows(CardOwner.SignRequest(key: third, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
+                                                                        value: [0, 0, 1, 0])))
+            bridge.cardSessionEnded()
+        }
+    }
+
+    /// A card question asked in the alert alone (a limit, a lift alone) takes no tap on its yes for a moment after it is up, and
+    /// is not asked for a while after any card question was answered no. Those that ask Face ID or the passcode after the yes
+    /// are asked as before.
+    func testAQuestionInTheAlertAloneWaitsAndIsNotRepeatedAfterANo() throws {
+        let bridge = FoxyBridge()
+        FoxyBridge.cardOwnerPause = RetryPause(span: 10)
+        defer { FoxyBridge.cardOwnerPause = RetryPause(span: 10) }
+        func q(_ body: [String: Any]) throws -> CardOwner.Question {
+            try XCTUnwrap(CardOwner.question(for: try XCTUnwrap(CardOwner.approval(body, at: 0))))
+        }
+        let limitQ = try q(["label": "set-limit", "figures": ["tap"]]), liftQ = try q(["label": "set-limit", "lift": true])
+        let pinQ = try q(["label": "change-pin", "value": "31323334"])
+        XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(limitQ), FoxyBridge.cardOwnerArm)
+        XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(liftQ), FoxyBridge.cardOwnerArm)
+        XCTAssertGreaterThanOrEqual(FoxyBridge.cardOwnerArm, 0.5)
+        XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(pinQ), 0)
+        let now = Date()
+        XCTAssertNil(bridge.cardOwnerRefusal(limitQ, at: now))
+        // a no: from here a question in the alert alone waits ten seconds
+        let answered = expectation(description: "the no is in")
+        bridge.handleCardOwnerApprove(id: "1", body: ["label": "set-limit", "figures": ["tap"]])
+        DispatchQueue.main.async { DispatchQueue.main.async { answered.fulfill() } }
+        wait(for: [answered], timeout: 2)
+        let after = Date()
+        XCTAssertEqual(bridge.cardOwnerRefusal(limitQ, at: after), FoxyBridge.cardOwnerPaused, "nobody to answer it is a no")
+        XCTAssertEqual(bridge.cardOwnerRefusal(liftQ, at: after), FoxyBridge.cardOwnerPaused)
+        XCTAssertNil(bridge.cardOwnerRefusal(pinQ, at: after), "Face ID after the yes is its own pause")
+        XCTAssertNil(bridge.cardOwnerRefusal(limitQ, at: after.addingTimeInterval(10.5)))
+        bridge.cardOwnerAsking = true
+        XCTAssertEqual(bridge.cardOwnerRefusal(pinQ, at: after), FoxyBridge.cardOwnerBusy)
+        bridge.cardOwnerAsking = false
+        // the alert's yes, held back and then let take a tap
+        let yes = UIAlertAction(title: "Change", style: .destructive) { _ in }
+        PromptQueue.arm(yes, after: 0.2)
+        XCTAssertFalse(yes.isEnabled)
+        let armed = expectation(description: "armed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { armed.fulfill() }
+        wait(for: [armed], timeout: 2)
+        XCTAssertTrue(yes.isEnabled)
+        let atOnce = UIAlertAction(title: "Allow", style: .default) { _ in }
+        PromptQueue.arm(atOnce, after: 0)
+        XCTAssertTrue(atOnce.isEnabled)
+    }
+
+    /// A batch of commands stops when the sheet looks for the card again, or the session ends: the rest are not sent to
+    /// whatever card is held next.
+    func testABatchStopsWhenTheCardIsLookedForAgain() {
+        let bridge = FoxyBridge()
+        let link = CardReader()
+        bridge.cardLink = link
+        bridge.cardSelected = true
+        let tap = bridge.cardTap
+        XCTAssertTrue(bridge.cardBatchGoesOn(link, tap: tap))
+        bridge.cardLookedAgain()
+        XCTAssertFalse(bridge.cardBatchGoesOn(link, tap: tap), "looked for again")
+        XCTAssertFalse(bridge.cardSelected)
+        XCTAssertEqual(bridge.cardSeen, CardOwner.Seen())
+        bridge.cardSelected = true
+        XCTAssertFalse(bridge.cardBatchGoesOn(link, tap: tap), "a batch begun before it, though the applet is chosen again")
+        XCTAssertTrue(bridge.cardBatchGoesOn(link, tap: bridge.cardTap), "a batch begun after it, with the applet chosen again")
+        bridge.cardSelected = false
+        XCTAssertFalse(bridge.cardBatchGoesOn(link, tap: bridge.cardTap), "the applet not chosen")
+        bridge.cardSelected = true
+        bridge.cardLink = nil
+        XCTAssertFalse(bridge.cardBatchGoesOn(link, tap: bridge.cardTap), "the session over")
+    }
+}
+
+/// The route, to a page that may have started after it last changed: given on
+/// the page's "covered" until the page has taken it, then not again until the
+/// next page. A page with no wallet yet does not use it up.
+final class RouteToPageTests: XCTestCase {
+
+    /// A wallet that writes down every route it is given.
+    private static let wallet = "window.told = []; window.FoxyWallet = { _privacy: function (p) { window.told.push(p); }, _scanResult: function () {} };"
+
+    private var window: UIWindow?
+
+    override func tearDown() {
+        window?.isHidden = true
+        window = nil
+        super.tearDown()
+    }
+
+    private func page(withWallet: Bool) -> WKWebView {
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let web = WKWebView(frame: frame)
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+        window.frame = frame
+        window.addSubview(web)
+        window.isHidden = false
+        self.window = window
+        web.loadHTMLString("<html><body><div id=\"up\"></div><script>"
+                           + (withWallet ? Self.wallet : "") + "</script></body></html>", baseURL: nil)
+        let ready = expectation(description: "the page is up")
+        func poll() {
+            web.evaluateJavaScript("document.readyState === 'complete' && !!document.getElementById('up')") { state, _ in
+                if (state as? Bool) == true { ready.fulfill() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll) }
+            }
+        }
+        poll()
+        wait(for: [ready], timeout: 10)
+        return web
+    }
+
+    @discardableResult
+    private func run(_ js: String, in web: WKWebView) -> Any? {
+        var answer: Any?
+        let done = expectation(description: "ran")
+        web.evaluateJavaScript(js) { value, _ in answer = value; done.fulfill() }
+        wait(for: [done], timeout: 10)
+        return answer
+    }
+
+    private func told(_ web: WKWebView) -> Int {
+        (run("window.told ? window.told.length : -1", in: web) as? Int) ?? -2
+    }
+
+    /// The page says "covered", and everything the bridge sends for it has run.
+    private func covered(_ bridge: FoxyBridge) {
+        guard let handler = FoxyBridge.handlers["covered"] else { return XCTFail("no covered in the table") }
+        handler(bridge)("c", [:])
+        let settled = expectation(description: "settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { settled.fulfill() }
+        wait(for: [settled], timeout: 5)
+    }
+
+    func testAPageIsGivenTheRouteOnceAndTheNextPageAgain() {
+        let web = page(withWallet: true)
+        let bridge = FoxyBridge()
+        bridge.webView = web
+        covered(bridge)
+        XCTAssertEqual(told(web), 1, "the page is given the route on its first covered")
+        XCTAssertEqual(run("typeof window.told[0].tor", in: web) as? String, "string", "the whole snapshot, as a push gives it")
+        covered(bridge)
+        covered(bridge)
+        XCTAssertEqual(told(web), 1, "and not again for every screen it draws")
+        bridge.pageGone()
+        run(Self.wallet, in: web)
+        covered(bridge)
+        XCTAssertEqual(told(web), 1, "the next page is given it")
+        covered(bridge)
+        XCTAssertEqual(told(web), 1, "once")
+    }
+
+    func testAPageWithNoWalletYetIsGivenItOnceItHasOne() {
+        let web = page(withWallet: false)
+        let bridge = FoxyBridge()
+        bridge.webView = web
+        covered(bridge)
+        XCTAssertEqual(told(web), -1, "nothing there to take it")
+        run(Self.wallet, in: web)
+        covered(bridge)
+        XCTAssertEqual(told(web), 1, "a covered after the wallet is there gives it")
+        covered(bridge)
+        XCTAssertEqual(told(web), 1, "and only that once")
     }
 }

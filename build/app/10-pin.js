@@ -44,13 +44,13 @@
   secureCardDue() {
     const W = window.FoxyWallet;
     if (!W || !W.bridged || !W.bridged()) return false;
-    try { if (localStorage.getItem(this.SECURE_ASKED)) return false; } catch (e) { return false; }
+    try { if (FoxyStore.getItem(this.SECURE_ASKED)) return false; } catch (e) { return false; }
     // the figure the screen is showing, which is an object of both units
     return (this.balNow().sats || 0) > 0;
   }
 
   secureCardShown() {
-    try { localStorage.setItem(this.SECURE_ASKED, String(Date.now())); } catch (e) {}
+    try { FoxyStore.setItem(this.SECURE_ASKED, String(Date.now())); } catch (e) {}
   }
 
   /* Never over a till: whoever holds the phone there may be the cashier, and SET A FOXY PIN would make the lock theirs. Not
@@ -151,7 +151,7 @@
   firstRunCurrencies(why, found) {
     const W = window.FoxyWallet;
     if (!W || !W.setWalletChoice || this.state.till) return false;
-    try { if (localStorage.getItem(this.FIRST_CURRENCIES)) return false; } catch (e) { return false; }
+    try { if (FoxyStore.getItem(this.FIRST_CURRENCIES)) return false; } catch (e) { return false; }
     if (this.walletChoiceNow().hold) return false;
     let units = [];
     try { units = (W.mintUnits && W.mintUnits()) || []; } catch (e) { units = []; }
@@ -170,7 +170,7 @@
 
   // the first run's question answered, here or by a restore: never asked as a set-up step again
   firstRunAnswered() {
-    try { localStorage.setItem(this.FIRST_CURRENCIES, String(Date.now())); } catch (e) {}
+    try { FoxyStore.setItem(this.FIRST_CURRENCIES, String(Date.now())); } catch (e) {}
   }
 
   /* Back from the question: not answered, so it is asked again next launch. */

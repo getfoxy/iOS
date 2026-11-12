@@ -18,6 +18,8 @@
 const { page, newCard, history, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, pad, card, stage, behind, settle } = require('./flashcard-ui-kit');
 const { booksWrong } = require('./harness');
+// once the file is the truth the card's sheet comes up after the writes before it are on disk
+const { storeSettled } = require('./page-store');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -92,6 +94,7 @@ async function receiveDollars(till, R, amount) {
     R.sheet.length = 0;
     till.toasts.length = 0;
     till.payByCard();
+    await storeSettled(R);
     ok(/^begin: /.test(R.sheet[0] || '') && !till.toasts.some((m) => /code is being made/.test(m)), 'CARD brings up the sheet at once, with no invoice waited for', R.sheet[0]);
     await until('the card to want its PIN', () => !!pad(till));
     ok(pad(till).title === 'CARD PIN' && pad(till).sub === 'To pay $1.00 (₿1,300). The card’s owner types its PIN here.' && pad(till).cta === 'TAP AGAIN',

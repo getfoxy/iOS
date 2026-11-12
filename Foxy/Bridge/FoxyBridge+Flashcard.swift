@@ -38,6 +38,7 @@ extension FoxyBridge {
             let link = CardReader()
             self.cardLink = link
             self.cardSelected = false
+            self.cardTap += 1
             // the keeper's yeses given since the last session are for this one (handleCardOwnerApprove)
             self.cardSessionBegan()
             link.onGone = { [weak self, weak link] in
@@ -82,16 +83,19 @@ extension FoxyBridge {
                 return
             }
             let choosing = CardGate.read(apdu) == .select
+            let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
                 guard let self else { return }
                 guard let answer else {
                     self.resolve(id: id, text: nil, error: (why ?? .lost).words)
                     return
                 }
+                // an answer from before the card was looked for again is not this card's
+                let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 // chosen, or chosen again and refused: either way it is what the card last said
-                if choosing, let link, self.cardLink === link { self.cardSelected = CardGate.succeeded(answer) }
+                if choosing, current { self.cardSelected = CardGate.succeeded(answer) }
                 // what the card said of its limits and its record, for what the owner key will sign unasked
-                if let link, self.cardLink === link { self.cardSaw(apdu, answer) }
+                if current { self.cardSaw(apdu, answer) }
                 self.resolve(id: id, text: CardGate.hex(answer), error: nil)
             }
         }
@@ -118,9 +122,17 @@ extension FoxyBridge {
                 return
             }
             var answers = [Data]()
+            let tap = self.cardTap
             func next(_ i: Int) {
                 guard i < apdus.count else {
                     self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: false), error: nil)
+                    return
+                }
+                // the card looked for again, the session over or the applet not chosen: the rest is not sent
+                guard self.cardBatchGoesOn(link, tap: tap) else {
+                    print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with")
+                    if answers.isEmpty { self.resolve(id: id, text: nil, error: CardLinkError.lost.words); return }
+                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: true), error: nil)
                     return
                 }
                 link.send(apdus[i]) { [weak self, weak link] answer, why in
@@ -130,7 +142,7 @@ extension FoxyBridge {
                         self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: true), error: nil)
                         return
                     }
-                    if let link, self.cardLink === link { self.cardSaw(apdus[i], answer) }
+                    if let link, self.cardTap == tap, self.cardLink === link { self.cardSaw(apdus[i], answer) }
                     answers.append(answer)
                     if !CardGate.succeeded(answer) {
                         self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: false), error: nil)
@@ -154,9 +166,8 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: CardLinkError.cancelled.words)
                 return
             }
-            self.cardSelected = false
-            // perhaps another card: what the last one said is not this one's
-            self.cardSeen = CardOwner.Seen()
+            // perhaps another card: what the last one said is not this one's, and nothing from before goes on to it
+            self.cardLookedAgain()
             link.again(text: text.isEmpty ? "Hold the card here again" : text) { [weak self, weak link] why in
                 guard let self else { return }
                 if let why {
@@ -167,6 +178,19 @@ extension FoxyBridge {
                 self.resolve(id: id, text: "ok", error: nil)
             }
         }
+    }
+
+    /// The sheet looks for the card again: the applet is not chosen, what the last card said is forgotten, and a batch or
+    /// an answer from before is not this card's (`cardTap`). Main queue.
+    func cardLookedAgain() {
+        cardSelected = false
+        cardSeen = CardOwner.Seen()
+        cardTap += 1
+    }
+
+    /// Whether a batch begun at `tap` on `link` sends its next command: the same link, the same card, the applet chosen.
+    func cardBatchGoesOn(_ link: CardReader, tap: Int) -> Bool {
+        cardLink === link && cardTap == tap && cardSelected
     }
 
     /// {text}: the line on the phone's sheet, changed while a session is open.
@@ -191,6 +215,7 @@ extension FoxyBridge {
             link?.end(error: error, text: text)
             self.cardLink = nil
             self.cardSelected = false
+            self.cardTap += 1
             self.cardSessionEnded()
             self.resolve(id: id, text: "ok", error: nil)
         }

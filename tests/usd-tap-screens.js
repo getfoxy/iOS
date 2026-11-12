@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* usd-tap-screens.js — two Foxys at one mint, both holding dollars, paying each other by tap.
  *
  *     node tests/usd-tap-screens.js

@@ -40,3 +40,6 @@ interface Window {
 interface Navigator {
   standalone?: boolean;                // iOS: true when opened from the home screen
 }
+
+/* The page store (Web/foxy-store.js), which the shell loads before the app: tests/types/globals.d.ts types it for the wallet. */
+declare var FoxyStore: any;

@@ -24,6 +24,73 @@ final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
         self.root = root
     }
 
+    /// `.store.js`, armed once per load of the main page with what makes it
+    /// (`StoreWriter.storeScriptMaker`: at once in mode 1, from the durable
+    /// rows and the batches received in modes 2 and 3), answered once and
+    /// refused until armed again. Main thread.
+    typealias StoreScriptMaker = (@escaping (Data?) -> Void) -> Void
+    private var storeScript: StoreScriptMaker?
+    /// Tasks WebKit has stopped: never answered after that.
+    private var stopped: Set<ObjectIdentifier> = []
+
+    func armStoreScript(_ make: @escaping StoreScriptMaker) {
+        storeScript = make
+    }
+
+    var storeScriptArmed: Bool { storeScript != nil }
+
+    /// A load with no store (the session runs without the file): nothing an earlier launch armed is served.
+    func disarmStoreScript() {
+        storeScript = nil
+    }
+
+    static func storeScriptReply(_ body: Data) -> Reply {
+        Reply(status: 200, headers: [
+            "Content-Type": "text/javascript; charset=utf-8",
+            "Content-Length": String(body.count),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        ], body: body)
+    }
+
+    private func answer(_ task: WKURLSchemeTask, _ reply: Reply) {
+        guard let url = task.request.url,
+              let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                                             headerFields: reply.headers) else {
+            task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotParseResponse))
+            return
+        }
+        task.didReceive(response)
+        if !reply.body.isEmpty { task.didReceive(reply.body) }
+        task.didFinish()
+    }
+
+    /// The store's script, if this request is for it: true when handled.
+    private func serveStoreScript(_ task: WKURLSchemeTask) -> Bool {
+        let request = task.request
+        guard WebStore.isOurs(request.url), request.url?.path == WebStore.storeScriptPath,
+              (request.httpMethod ?? "GET").uppercased() == "GET" else { return false }
+        guard let make = storeScript else {
+            print("[foxy] web: refused the store's script: not armed for this load")
+            task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile))
+            return true
+        }
+        storeScript = nil
+        let id = ObjectIdentifier(task)
+        make { [weak self] data in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard !self.stopped.contains(id) else { self.stopped.remove(id); return }
+                guard let data else {
+                    task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
+                    return
+                }
+                self.answer(task, Self.storeScriptReply(data))
+            }
+        }
+        return true
+    }
+
     struct Reply: Equatable {
         var status: Int
         var headers: [String: String]
@@ -38,6 +105,7 @@ final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
     // MARK: WKURLSchemeHandler
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        if serveStoreScript(task) { return }
         guard let root = root() else {
             task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
             return
@@ -61,7 +129,9 @@ final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+        if task.request.url?.path == WebStore.storeScriptPath { stopped.insert(ObjectIdentifier(task)) }
+    }
 
     // MARK: The rules, apart from WebKit (FoxyTests, tools/nativetests)
 
@@ -79,6 +149,8 @@ final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
                 "Cache-Control": "no-store",
             ], body: checkPage))
         }
+        // the store's script is never a file, and is answered only when armed (serveStoreScript)
+        if url.path == WebStore.storeScriptPath { return .refused("the store's script is not a file") }
         guard let file = file(for: url, root: root) else { return .refused("not a file in the page's folder") }
         guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return .refused("could not be read") }
         var headers = [
@@ -194,6 +266,9 @@ enum WebStoreCheck {
         case locked
         /// The check could not be finished; nothing was recorded.
         case failed(String)
+        /// From stage 2, a check about the spare that would have copied a store in or could not decide: nothing is
+        /// copied (the page does not read the old store), and the spare is marked as not following.
+        case spareStale(String)
     }
 
     struct Setup {
@@ -253,6 +328,7 @@ enum WebStoreCheck {
     static func restartAfterDeath(_ deaths: Int) -> Bool { deaths <= restartsAfterDeath }
 
     static func run(in webView: WKWebView, scan: WebStore.Scan, state: WebStore.State, setup: Setup,
+                    spare: Bool = false,
                     log: @escaping (String) -> Void = { print("[foxy] web store: " + $0) },
                     done: @escaping (Result) -> Void) {
         let args = WebStore.arguments(mark: state.mark)
@@ -279,6 +355,7 @@ enum WebStoreCheck {
             WebStore.noteCopying(copying, setup.defaults)
             switch WebStore.decide(WebStore.Probe(marked: marked, keys: keys, copying: copying, money: money), scan: scan, state: state) {
             case .wait(let why):
+                if spare { log("about the spare: \(why); it is marked as not following"); done(.spareStale(why)); return }
                 log("NOTHING DECIDED: \(why); the page is not started on an empty store")
                 done(.failed("a stored wallet could not be read"))
             case .keep(let why, let mark, let settle):
@@ -304,6 +381,13 @@ enum WebStoreCheck {
                     done(.ready)
                 }
             case .copy(let pick, let others, let why):
+                if spare {
+                    // the page reads the file: a copy into the old store could only make the spare differ from it
+                    log("about the spare: a copy from \(WebStore.describe(pick)) would be due (\(why)); nothing is copied, and the spare is marked as not following")
+                    _ = others
+                    done(.spareStale("a copy was due: " + why))
+                    return
+                }
                 DispatchQueue.global(qos: .userInitiated).async {
                     let read = Swift.Result { try WebStore.items(of: pick.file, scratch: setup.scratch) }
                     try? FileManager.default.removeItem(at: setup.scratch)
@@ -355,5 +439,50 @@ enum WebStoreCheck {
                 }
             }
         }
+    }
+}
+
+/// Which navigations of its main frame the web view takes (FoxyWebView's decidePolicyFor).
+///
+/// A new page is loaded only by native, through `request`: each of those loads carries this run's own mark in a
+/// header, which a page cannot put on a navigation it starts. Native ends the old page's state first and prepares
+/// the new page's store and route (`pageGone`, `SeedVault.pageWillLoad`, `preparePage`). A navigation that stays in
+/// the page (the same address with a fragment, as the Debug links make) loads nothing and is let through. Anything
+/// else the page starts in its main frame (a reload, a refresh in its markup, another address) is refused, and the
+/// page stays as it is.
+enum PageNavigation {
+
+    static let header = "X-Foxy-Load"
+    /// This run's mark. Never shown to the page.
+    static let mark = UUID().uuidString
+
+    /// A load native starts: the address, with the mark.
+    static func request(_ url: URL) -> URLRequest {
+        var r = URLRequest(url: url)
+        r.setValue(mark, forHTTPHeaderField: header)
+        return r
+    }
+
+    static func startedByNative(_ request: URLRequest) -> Bool {
+        request.value(forHTTPHeaderField: header) == mark
+    }
+
+    /// The same address with a fragment, and not a reload: WebKit moves within the page and loads nothing.
+    static func staysInPage(to url: URL, from current: URL?, type: WKNavigationType) -> Bool {
+        guard type != .reload, type != .formResubmitted, type != .formSubmitted, let current, url.fragment != nil else { return false }
+        return withoutFragment(url) == withoutFragment(current)
+    }
+
+    /// Whether the main frame may take this navigation.
+    static func allows(_ request: URLRequest, current: URL?, type: WKNavigationType) -> Bool {
+        if startedByNative(request) { return true }
+        guard let url = request.url, (request.httpMethod ?? "GET").uppercased() == "GET" else { return false }
+        return staysInPage(to: url, from: current, type: type)
+    }
+
+    private static func withoutFragment(_ url: URL) -> String {
+        let s = url.absoluteString
+        guard let hash = s.firstIndex(of: "#") else { return s }
+        return String(s[..<hash])
     }
 }

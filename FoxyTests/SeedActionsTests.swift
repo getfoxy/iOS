@@ -787,7 +787,7 @@ final class SeedActionsTests: XCTestCase {
         // and the page's index is read as a whole number for set-card only
         let body: [String: Any] = ["key": cardKey, "label": "set-card", "nonce": nonce, "value": NUT13.hex(value), "refundIndex": 3]
         XCTAssertEqual(CardOwner.signRequest(body)?.refundIndex, 3)
-        for bad in [-1, 1.5, Double(1 << 31), true, "3"] as [Any] {
+        for bad in [-1, 1.5, Double(1 << 31), Double(P2PK.lastScanned), true, "3"] as [Any] {
             var b = body
             b["refundIndex"] = bad
             XCTAssertNil(CardOwner.signRequest(b), "\(bad)")
@@ -795,6 +795,25 @@ final class SeedActionsTests: XCTestCase {
         var onLoad: [String: Any] = ["key": cardKey, "label": "load", "nonce": nonce, "value": ""]
         onLoad["refundIndex"] = 3
         XCTAssertNil(CardOwner.signRequest(onLoad), "an index on anything but a record")
+    }
+
+    /// A record's refund key must be at an index the wallet walks for its own lock keys (P2PK.lastScanned): this phone's own
+    /// key past it is a key the wallet would never find again, and is not signed.
+    func testARefundKeyPastTheWalkIsNotSigned() throws {
+        vault.words = abandonAbout
+        let seed = try NUT13.seed(mnemonic: abandonAbout)
+        func record(at index: UInt64) throws -> CardOwner.SignRequest {
+            let key = try XCTUnwrap(P2PK.publicKeys(seed: seed, start: index, count: 1).first)
+            var value = sampleRequest(.setCard).value
+            value.replaceSubrange(1..<34, with: key)
+            return CardOwner.SignRequest(key: cardKeyBytes, label: .setCard, nonce: nonceBytes, value: value, refundIndex: index)
+        }
+        XCTAssertNil(run(SeedActions.cardOwnerSign(try record(at: P2PK.lastScanned - 1), env: env)).error, "the last index walked")
+        for index in [P2PK.lastScanned, 2_000_000_000] {
+            let reply = run(SeedActions.cardOwnerSign(try record(at: index), env: env))
+            XCTAssertNil(reply.text, "\(index)")
+            XCTAssertEqual(reply.error, CardOwner.declined, "\(index)")
+        }
     }
 
     /// A card's record with its design after the mint (card software 1.10 and on) is signed whole: the signature
@@ -926,5 +945,58 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(vault.reads, before + 1)
         _ = run(SeedActions.cardOwnerSign(sampleRequest(.load), env: env))
         XCTAssertEqual(vault.reads, before + 2)
+    }
+
+    // MARK: The native store's seed tag (StoreSeedTag)
+
+    /// B17 in the fix notes: every seed read, made, replaced and deleted by these actions reaches the native store's
+    /// seed note and its file (StoreSeedTag.install wires them). With any one of the calls taken out, every test was
+    /// green and the launch's seed check did nothing on a phone.
+    func testEverySeedReadMadeReplacedAndDeletedReachesTheStore() throws {
+        let savedKeychain = StoreSeedTag.keychain
+        var note: StoreSeedTag.Note?
+        StoreSeedTag.keychain = .init(stamp: { .at("t") }, read: { note }, write: { note = $0; return true })
+        var sunk: [String?] = [], filled: [String] = [], erased = 0
+        StoreSeedTag.sink = { sunk.append($0) }
+        StoreSeedTag.fill = { filled.append($0) }
+        StoreSeedTag.forgetForTests()
+        StoreSeedTag.install(erased: { erased += 1 })
+        defer {
+            StoreSeedTag.keychain = savedKeychain
+            StoreSeedTag.sink = nil; StoreSeedTag.fill = nil
+            SeedEnvironment.seedSeen = nil; SeedEnvironment.seedChanged = nil; SeedEnvironment.seedRefused = nil
+            SeedStore.seedItemWritten = nil; SeedStore.seedItemDeleted = nil
+            StoreSeedTag.forgetForTests()
+        }
+        func tag(_ words: String) throws -> String { try XCTUnwrap(StoreSeedTag.tag(try NUT13.seed(mnemonic: words))) }
+
+        run(SeedActions.counterReserve(range(v00, 0, 3), env: env))
+        XCTAssertEqual(filled, [try tag(saved)], "a seed read reaches the file's empty tag")
+        XCTAssertEqual(note?.tag, try tag(saved), "and the note")
+
+        let id = try env.candidates.add(typedOther)
+        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).text, #"{"adopted":true}"#)
+        XCTAssertEqual(sunk, [try tag(typedOther)], "typed words adopted: the file follows")
+        XCTAssertEqual(StoreSeedTag.current(), try tag(typedOther))
+
+        XCTAssertNil(run(SeedActions.wipe(env)).error)
+        XCTAssertEqual(sunk.count, 3)
+        // a count short of three is a failure already: the indexes below would end the whole run instead
+        guard sunk.count >= 3 else { return XCTFail("the sink heard \(sunk.count) seed change(s), not 3") }
+        XCTAssertEqual(sunk[1], nil, "ERASE: the file follows the seed deleted")
+        XCTAssertEqual(erased, 1, "and the files set aside go with the wallet")
+        XCTAssertEqual(sunk[2], try tag(made), "the seed made after it: the file follows")
+        XCTAssertEqual(note?.tag, try tag(made))
+
+        vault.words = nil
+        XCTAssertEqual(run(SeedActions.create(env)).text, #"{"created":true}"#)
+        XCTAssertEqual(sunk.count, 4, "a seed made on the phone reaches the file")
+
+        // a seed the store refuses (not the file's, the file the truth) is never used: nothing derived, no counter moved
+        let before = try env.counters.snapshot()
+        SeedEnvironment.seedRefused = { _ in true }
+        XCTAssertNotNil(run(SeedActions.counterReserve(range(v00, 0, 3), env: env)).error)
+        XCTAssertEqual(try env.counters.snapshot(), before)
+        SeedEnvironment.seedRefused = nil
     }
 }

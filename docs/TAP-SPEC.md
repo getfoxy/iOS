@@ -66,6 +66,9 @@ link is let go and the phone says so on its screen; a receiver first answers
 with `v` alone, so the payer can say the same. The labels say "v2" because
 they name the handshake's shape, which is older than the version byte.
 
+Each of M1, M2 and M3 comes once in a link. A second one stops the link, and
+the keys stay as they were agreed.
+
 **Keys and the code.**
 
     th    = SHA-256("foxy tap v2" ‖ v ‖ service ‖ R ‖ P ‖ Nr ‖ Np)
@@ -220,9 +223,13 @@ Break any of these and we want to hear it.
 1. **An offline receiver that answers 200 is never out of pocket to the
    payer.** The payer cannot spend, take back or let lapse what it handed
    over. Only the mint failing costs the receiver money.
-2. **A phone in the middle gets one guess in 10,000.** With the commitment in
-   M1, neither side can choose a key after seeing the other's, so the digits
-   cannot be ground.
+2. **A phone in the middle gets one guess in 10,000 for each code a person
+   sees, and at most three unseen ones for each press.** With the commitment
+   in M1, neither side can choose a key after seeing the other's, so the
+   digits cannot be ground. A handshake that ends after a side has sent its
+   key and before a code is on that side's screen counts as a guess nobody
+   saw. After three of them the receiver goes off the air until TAP is
+   pressed again, and the payer stops linking until its next listen.
 3. **Listening gives nothing.** Someone recording the radio learns that a
    payment happened, roughly how big the ecash was (4 KB buckets), which
    version of Foxy the phones run, and which kinds of message crossed. Not

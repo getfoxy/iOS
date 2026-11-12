@@ -144,7 +144,8 @@ ok(/goMintHeading: \(\) => this\.goSwitchMint\(\),/.test(read('build/app/23-rend
   ok(/if \(!this\._putAway\) \{ this\._tidyOwed = true; this\._tidyMore = !!more; return; \}/.test(tidy2),
      'a top-up only runs with Foxy put away; in the foreground it is only noted');
   ok(/tidyChangeNow\(\) \{\s*this\._tidyOwed = true;\s*this\._tidyAt = 0;\s*\}/.test(tidy2), 'a payment notes one, and sets the twenty-second rule aside');
-  ok(/if \(this\._tidyOwed \|\| this\._tidyT\) this\.tidyChangeLater\(this\._tidyMore\);/.test(tidy2), 'put away, it starts');
+  // (or with a pile big enough to merge: tests/pile-merge.js)
+  ok(/if \(this\._tidyOwed \|\| this\._tidyT( \|\| mergeDue)?\) this\.tidyChangeLater\(this\._tidyMore\);/.test(tidy2), 'put away, it starts');
   ok(/W\.topUpClosing\(\)/.test(tidy2) && /\}, 18000\);/.test(tidy2), 'and at eighteen seconds a swap still out has its piece checked');
   ok(!/changeMakingShow|data-foxy-making-change/.test(tidy2), 'there is no MAKING CHANGE screen');
   const lost = read('build/wallet/04-lost-answers.js');
@@ -223,7 +224,9 @@ ok(/var owed = Math\.max\(0, paid - asked - \(Number\(p\.inFee\) \|\| 0\)\);\n  
   const lost = read('build/wallet/04-lost-answers.js');
   const recv = read('build/wallet/15-receiving.js');
   ok(/try \{ holdUnanswered\(u\); \}/.test(read('build/wallet/11-routing.js'))
-     && /if \(r\.kind !== 'send' \|\| !\(r\.locked && r\.locked\.length\) \|\| r\.freeInputs \|\| heldHas\(r\.id\)\) return;/.test(lost)
+     // (and a pile merge's: tests/pile-merge.js)
+     // (a held copy alone does not skip it: a kill between the hold's two writes, tests/pile-merge-recovery.js)
+     && /if \(!merge && \(r\.kind !== 'send' \|\| !\(r\.locked && r\.locked\.length\)\)\) return;[\s\S]{0,400}?if \(r\.freeInputs\) return;\s*sats \+= holdInputs\(r\);/.test(lost)
      // at every mint a record names, not only the one connected to (2026-11-04)
      && /if \(!r \|\| !r\.mint \|\| liveSwap\[r\.id\]\) return;/.test(lost),
      'the pieces of a locked send no page is waiting on are held as the wallet connects');

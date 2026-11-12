@@ -221,12 +221,22 @@
 
   /* What is filed under a mint, read straight from storage. No network: the
    * proofs are the balance, and they are already here. */
-  mintPile(url) {
-    let sats = 0;
+  mintFiled(url) {
     try {
-      const raw = localStorage.getItem('foxy.cashu.proofs.' + url);
-      sats = raw ? JSON.parse(raw).reduce((n, p) => n + Number(p.amount || 0), 0) : 0;
-    } catch (e) {}
+      const raw = FoxyStore.getItem('foxy.cashu.proofs.' + url);
+      return raw ? JSON.parse(raw).reduce((n, p) => n + Number(p.amount || 0), 0) : 0;
+    } catch (e) { return 0; }
+  }
+
+  /* What a mint holds that the wallet will spend: every figure a person reads
+   * and every move sized from it. Pieces the wallet keeps out of the balance
+   * stay in the stored pile until a swap that spent them is filed, so the pile
+   * alone can say more than can be spent (`balanceAt`). */
+  mintPile(url) {
+    const W = window.FoxyWallet;
+    let sats = 0;
+    try { sats = (W && typeof W.balanceAt === 'function') ? Math.max(0, Number(W.balanceAt(url)) || 0) : this.mintFiled(url); }
+    catch (e) { sats = 0; }
     // other units at this mint, each in its own: '1,200 sats + $1.23'
     const units = this.otherUnitsAt(url);
     const parts = (sats > 0 ? [this.group(sats) + ' sats'] : []).concat(units.map(b => this.unitMoney(b.amount, b.unit)));
@@ -529,7 +539,7 @@
   sweepNewMint(url, host) {
     const W = window.FoxyWallet;
     if (!W || !W.scanSeed) return;
-    if (this.mintPile(url).sats > 0) return;       // already know this one
+    if (this.mintFiled(url) > 0) return;          // already know this one: anything filed there, spendable or not
     if (this._sweeping === url) return;
     this._sweeping = url;
 
@@ -710,14 +720,14 @@
   passcodeNotice() {
     const W = window.FoxyWallet;
     if (!W || !W.phoneHasPasscode || W.phoneHasPasscode() !== false) return;
-    try { if (localStorage.getItem('foxy.nopasscode.off') === '1') return; } catch (e) {}
+    try { if (FoxyStore.getItem('foxy.nopasscode.off') === '1') return; } catch (e) {}
     this.blockedCard('nopasscode', {
       tone: 'warn',
       title: 'THIS IPHONE HAS NO PASSCODE',
       reason: 'Anyone who picks up this iPhone can open Foxy, see your twelve words, and replace or '
         + 'delete them. Face ID or a passcode is what normally asks first, and this phone has neither.',
       chip: 'Set one in Settings, under Face ID & Passcode.',
-      also: { label: 'DON\u2019T SHOW AGAIN', tap: () => { try { localStorage.setItem('foxy.nopasscode.off', '1'); } catch (e) {} } },
+      also: { label: 'DON\u2019T SHOW AGAIN', tap: () => { try { FoxyStore.setItem('foxy.nopasscode.off', '1'); } catch (e) {} } },
     });
   }
 
@@ -807,6 +817,8 @@
     this.listenWallet();
     /* The till (26m-till.js): once a launch, past the lock, a cashier's till that was open when Foxy was closed comes back
      * (`tillResume`). Its inbox and outbox the wallet asks itself at every connect. */
+    // what a build that collected shop sales left, said once (26t-shop-left.js)
+    this.pinUnlocked().then(() => this.shopLeftMaybe()).catch(() => {});
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;
       this.pinUnlocked().then(() => this.tillResume()).catch(() => {});

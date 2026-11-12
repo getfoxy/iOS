@@ -385,6 +385,34 @@ final class WebStoreTests: XCTestCase {
         XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "https://example.com/index.html")!, root: root, checking: true))
     }
 
+    /// Only native puts a new page in the main frame: its loads carry this run's mark. A move within the page (the same
+    /// address with a fragment) loads nothing and passes; a reload, a refresh or another address the page starts does not.
+    func testOnlyNativeLoadsANewPageIntoTheMainFrame() {
+        let index = WebStore.indexURL
+        let withHash = URL(string: "foxy-app://wallet/index.html#foxy=receive&amt=5")!
+        XCTAssertTrue(PageNavigation.allows(PageNavigation.request(index), current: index, type: .other))
+        XCTAssertTrue(PageNavigation.allows(PageNavigation.request(WebStore.checkURL), current: nil, type: .other))
+        XCTAssertTrue(PageNavigation.allows(PageNavigation.request(index), current: withHash, type: .reload))
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: index), current: index, type: .other), "a load with no mark")
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: index), current: index, type: .reload), "the page's own reload")
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: withHash), current: index, type: .reload),
+                       "a refresh to the same page with a fragment reloads it")
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: index), current: withHash, type: .other), "no fragment: a new load")
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: URL(string: "foxy-app://wallet/index.html?x=1#a")!), current: index, type: .other))
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: URL(string: "foxy-app://wallet/other.html#a")!), current: index, type: .other))
+        XCTAssertFalse(PageNavigation.allows(URLRequest(url: withHash), current: nil, type: .other))
+        var marked = URLRequest(url: index)
+        marked.setValue("not the mark", forHTTPHeaderField: PageNavigation.header)
+        XCTAssertFalse(PageNavigation.allows(marked, current: index, type: .other))
+        var post = URLRequest(url: withHash)
+        post.httpMethod = "POST"
+        XCTAssertFalse(PageNavigation.allows(post, current: index, type: .formSubmitted))
+        // moves within the page: a fragment set by script (type other) or a link (type linkActivated), the same one again
+        XCTAssertTrue(PageNavigation.allows(URLRequest(url: withHash), current: index, type: .other))
+        XCTAssertTrue(PageNavigation.allows(URLRequest(url: URL(string: "foxy-app://wallet/index.html#b")!), current: withHash, type: .linkActivated))
+        XCTAssertTrue(PageNavigation.allows(URLRequest(url: withHash), current: withHash, type: .other))
+    }
+
     // MARK: A real web view (on the Mac, no network: everything is answered by the handler)
 
     private final class Waiter: NSObject, WKNavigationDelegate {
@@ -419,6 +447,71 @@ final class WebStoreTests: XCTestCase {
         }
         wait(for: [done], timeout: 20)
         return out
+    }
+
+    /// The rule FoxyWebView's decidePolicyFor keeps, in a real web view: a main-frame navigation native did not start
+    /// is refused unless it stays in the page, then the staged files only.
+    private final class Policy: NSObject, WKNavigationDelegate {
+        let root: URL
+        var refused: [String] = []
+        var finished: (() -> Void)?
+        init(root: URL) { self.root = root }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url else { return decisionHandler(.cancel) }
+            if action.targetFrame?.isMainFrame == true,
+               !PageNavigation.allows(action.request, current: webView.url, type: action.navigationType) {
+                refused.append(url.absoluteString)
+                return decisionHandler(.cancel)
+            }
+            decisionHandler(WebSchemeHandler.allowsNavigation(to: url, root: root, checking: false) ? .allow : .cancel)
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished?() }
+    }
+
+    /// A refresh put into the page's markup, a reload and a new address the page starts are all refused and the page
+    /// stays as it is (nothing of it is lost, and nothing loads without native's preparation); a fragment set by
+    /// script moves within the page as the Debug links do; native's own loads go through.
+    func testAReloadOrRefreshThePageStartsIsRefusedAndAMoveWithinThePageIsNot() throws {
+        let root = try webRoot()
+        try Data("window.addEventListener('hashchange', function () { window.moved = (window.moved || 0) + 1; });".utf8)
+            .write(to: root.appendingPathComponent("app.js"))
+        try Data("<!doctype html><html><head><script src=\"app.js\"></script></head><body></body></html>".utf8)
+            .write(to: root.appendingPathComponent("index.html"))
+        let handler = WebSchemeHandler(root: { root })
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.setURLSchemeHandler(handler, forURLScheme: WebStore.scheme)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 100, height: 100), configuration: config)
+        let policy = Policy(root: root)
+        view.navigationDelegate = policy
+        func nativeLoad() {
+            let done = expectation(description: "loaded")
+            policy.finished = { policy.finished = nil; done.fulfill() }
+            view.load(PageNavigation.request(WebStore.indexURL))
+            wait(for: [done], timeout: 20)
+        }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.6)) }
+        nativeLoad()
+        _ = js(view, "window.kept = 'this page'; return 1;")
+
+        _ = js(view, "document.body.innerHTML = '<p>x</p><meta http-equiv=\"refresh\" content=\"0;url=index.html#foxy=receive&amt=5\">'; return 1;")
+        settle()
+        _ = js(view, "setTimeout(function () { location.reload(); }, 0); return 1;")
+        settle()
+        _ = js(view, "setTimeout(function () { location.href = 'index.html'; }, 0); return 1;")
+        settle()
+        XCTAssertEqual(js(view, "return window.kept || 'gone';") as? String, "this page", "the page was replaced")
+        XCTAssertEqual(policy.refused.count, 3, "\(policy.refused)")
+
+        _ = js(view, "location.hash = 'foxy=receive'; return 1;")
+        settle()
+        XCTAssertEqual(js(view, "return [window.kept || 'gone', window.moved || 0, location.hash];") as? [AnyHashable],
+                       ["this page", 1, "#foxy=receive"], "a move within the page was stopped")
+        XCTAssertEqual(policy.refused.count, 3)
+
+        nativeLoad()
+        XCTAssertEqual(js(view, "return window.kept || 'gone';") as? String, "gone", "native's own load did not go through")
     }
 
     func testThePagesOriginIsTheFixedSchemeAndItsPolicyStillLetsItsOwnScriptsRun() throws {
@@ -949,6 +1042,118 @@ final class WebStoreTests: XCTestCase {
     }
 }
 
+// MARK: - The native store's pieces here: .store.js and the three check-page scripts
+
+extension WebStoreTests {
+
+    func testTheStoreScriptIsServedOnlyWhenArmedAndOnlyOnceALoad() throws {
+        let root = try webRoot()
+        // never from the folder, whatever is staged there
+        try Data("window.__foxyStore = {forged: 1};".utf8).write(to: root.appendingPathComponent(".store.js"))
+        guard case .refused = get("foxy-app://wallet/.store.js", root: root) else { return XCTFail("served as a file") }
+        let handler = WebSchemeHandler(root: { root })
+        let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let request = URLRequest(url: URL(string: "foxy-app://wallet/.store.js")!)
+        let early = FakeTask(request)
+        handler.webView(webView, start: early)
+        XCTAssertNotNil(early.error, "served before it was armed")
+        let body = StoreScript.make(mode: 2, gen: 3, offered: false, report: [], data: [("foxy.a", "1")])
+        var made = 0
+        handler.armStoreScript { done in made += 1; done(body) }
+        XCTAssertTrue(handler.storeScriptArmed)
+        let first = FakeTask(request)
+        handler.webView(webView, start: first)
+        let answered = expectation(description: "answered")
+        DispatchQueue.main.async { answered.fulfill() }
+        wait(for: [answered], timeout: 5)
+        XCTAssertEqual(first.status, 200)
+        XCTAssertEqual(first.body, body)
+        XCTAssertTrue(first.finished)
+        XCTAssertFalse(handler.storeScriptArmed)
+        let second = FakeTask(request)
+        handler.webView(webView, start: second)
+        XCTAssertNotNil(second.error, "served twice for one load")
+        XCTAssertEqual(made, 1)
+        // a task WebKit stopped is never answered
+        handler.armStoreScript { done in DispatchQueue.main.async { done(body) } }
+        let stopped = FakeTask(request)
+        handler.webView(webView, start: stopped)
+        handler.webView(webView, stop: stopped)
+        let later = expectation(description: "later")
+        DispatchQueue.main.async { DispatchQueue.main.async { later.fulfill() } }
+        wait(for: [later], timeout: 5)
+        XCTAssertNil(stopped.status)
+        XCTAssertFalse(stopped.finished)
+    }
+
+    func testTheStoresCheckPageScriptsExportOfferAndClear() throws {
+        let root = try webRoot()
+        let (view, waiter, _) = webView(root: root)
+        load(view, waiter, WebStore.checkURL)
+        var args = WebStore.storeArguments()
+        _ = js(view, """
+            localStorage.clear();
+            localStorage.setItem('foxy.schema', '7');
+            localStorage.setItem('foxy.store.reserve', 'rrrr');
+            localStorage.setItem('foxy.cashu.proofs.https://m', '[1]');
+            localStorage.setItem('foxy.seed.v1', 'abandon');
+            localStorage.setItem(markKey, 'aaaa');
+            return true;
+            """, args)
+        func export() -> [String: Any] { js(view, WebStore.exportScript, args) as? [String: Any] ?? [:] }
+        func items(_ e: [String: Any]) -> [String: String] {
+            var out: [String: String] = [:]
+            for pair in e["items"] as? [[String]] ?? [] { out[pair[0]] = pair[1] }
+            return out
+        }
+        var e = export()
+        XCTAssertEqual(items(e), ["foxy.schema": "7", "foxy.store.reserve": "rrrr", "foxy.cashu.proofs.https://m": "[1]"],
+                       "the mark and the words are not the wallet's items")
+        XCTAssertEqual(e["legacyWords"] as? Bool, true)
+        XCTAssertEqual(e["tombstone"] as? Bool, false)
+        _ = js(view, "localStorage.removeItem('foxy.seed.v1'); return true;", args)
+
+        // the offer: kept schema, reserve moved, tombstone, follow, read back
+        let offer = js(view, WebStore.offerScript, args) as? [String: Any]
+        XCTAssertEqual(offer?["tombstone"] as? Bool, true)
+        XCTAssertEqual(offer?["schemaKept"] as? Bool, true)
+        XCTAssertEqual(offer?["follow"] as? String, StoreStages.live)
+        XCTAssertEqual(offer?["reserveLeft"] as? Bool, false)
+        let raw = js(view, "var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o;", args) as? [String: String]
+        XCTAssertEqual(raw?["foxy.schema"], "1000", "the tombstone Build 26 reads as a newer schema")
+        XCTAssertEqual(raw?["foxy.schema.kept"], "7")
+        XCTAssertEqual(raw?["foxy.store.reserve.kept"], "rrrr")
+        XCTAssertNil(raw?["foxy.store.reserve"], "Build 26 must find no reserve")
+        e = export()
+        XCTAssertEqual(items(e), ["foxy.schema": "7", "foxy.store.reserve": "rrrr", "foxy.cashu.proofs.https://m": "[1]"],
+                       "the wallet's view is the same after the offer")
+        XCTAssertEqual(e["tombstone"] as? Bool, true)
+        XCTAssertEqual(e["follow"] as? String, StoreStages.live)
+
+        // offered again: nothing changes (the tombstone is never taken for the wallet's number)
+        _ = js(view, WebStore.offerScript, args)
+        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.schema.kept');", args) as? String, "7")
+        // a flush that lost the kept key: written again from the file's copy
+        _ = js(view, "localStorage.removeItem('foxy.schema.kept'); return true;", args)
+        args["keptSchema"] = "7"
+        _ = js(view, WebStore.offerScript, args)
+        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.schema.kept');", args) as? String, "7")
+
+        // stage 3: everything goes but the tombstone, the follow key and the check's mark
+        let cleared = js(view, WebStore.clearScript, args) as? [String: Any]
+        XCTAssertEqual((cleared?["left"] as? NSNumber)?.intValue, 3)
+        e = export()
+        XCTAssertEqual(e["cleared"] as? Bool, true)
+        XCTAssertEqual(items(e), [:])
+        XCTAssertEqual(e["follow"] as? String, StoreStages.gone)
+        // never on a store without its tombstone
+        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.cashu.log', '[1]'); return true;", args)
+        let refused = js(view, WebStore.clearScript, args) as? [String: Any]
+        XCTAssertEqual(refused?["refused"] as? String, "no tombstone")
+        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.cashu.log');", args) as? String, "[1]")
+    }
+}
+
 /// A WebKit task the handler can be handed directly.
 private final class FakeTask: NSObject, WKURLSchemeTask {
     let request: URLRequest
@@ -963,4 +1168,110 @@ private final class FakeTask: NSObject, WKURLSchemeTask {
     func didReceive(_ data: Data) { body.append(data) }
     func didFinish() { finished = true }
     func didFailWithError(_ error: Error) { self.error = error }
+}
+
+// MARK: - The offer on a full phone, and a stale spare made live again
+
+extension WebStoreTests {
+
+    /// 4.4 MiB in use with the whole reserve in it: the offer moves the reserve
+    /// by removing it first, so it lands whole where writing the copy first
+    /// is refused (shown here on the same store, so the size is known to bite).
+    func testTheOfferLandsWholeOnAStoreOf4Point4MiB() throws {
+        let root = try webRoot()
+        let (view, waiter, _) = webView(root: root)
+        load(view, waiter, WebStore.checkURL)
+        let args = WebStore.storeArguments()
+        let fill = """
+            localStorage.clear();
+            localStorage.setItem('foxy.schema', '7');
+            localStorage.setItem('foxy.store.reserve', new Array(786432 + 1).join('r'));
+            var pile = new Array(200000 + 1).join('p');
+            for (var i = 0; i < 19; i++) localStorage.setItem('foxy.cashu.proofs.https://m' + i + '.example', pile);
+            var n = 0;
+            for (var j = 0; j < localStorage.length; j++) { var k = localStorage.key(j); n += k.length + localStorage.getItem(k).length; }
+            return n;
+            """
+        let used = (js(view, fill, args) as? NSNumber)?.intValue ?? 0
+        XCTAssertGreaterThan(used, Int(4.35 * 1024 * 1024))
+        XCTAssertLessThan(used, Int(4.45 * 1024 * 1024))
+        // the order the first build used: the copy first, then the removal
+        let oldOrder = js(view, """
+            try { localStorage.setItem(reserveKeptKey, localStorage.getItem(reserveKey)); localStorage.removeItem(reserveKey); return 'landed'; }
+            catch (e) { return String(e.name); }
+            """, args) as? String
+        XCTAssertEqual(oldOrder, "QuotaExceededError", "at this size the copy-first order must be refused, or this test proves nothing")
+        XCTAssertEqual((js(view, "return localStorage.getItem(reserveKeptKey) === null ? localStorage.getItem(reserveKey).length : -1;", args) as? NSNumber)?.intValue, 786432)
+
+        let offer = js(view, WebStore.offerScript, args) as? [String: Any]
+        XCTAssertNil(offer?["error"] as? String, "\(String(describing: offer))")
+        XCTAssertEqual(offer?["tombstone"] as? Bool, true, "\(String(describing: offer))")
+        XCTAssertEqual(offer?["follow"] as? String, StoreStages.live)
+        XCTAssertEqual(offer?["reserveLeft"] as? Bool, false)
+        XCTAssertEqual(offer?["did"] as? [String], ["schemaKept", "reserveRemoved", "reserveKept", "tombstone", "follow"])
+        XCTAssertEqual((js(view, "return localStorage.getItem(reserveKeptKey).length;", args) as? NSNumber)?.intValue, 786432)
+    }
+
+    /// A refusal part way is caught and said, and no tombstone is written
+    /// while the reserve is still under its own name.
+    func testAnOfferThatCannotBeMadeSaysSoAndWritesNoTombstone() throws {
+        let root = try webRoot()
+        let (view, waiter, _) = webView(root: root)
+        load(view, waiter, WebStore.checkURL)
+        let args = WebStore.storeArguments()
+        _ = js(view, """
+            localStorage.clear();
+            localStorage.setItem('foxy.schema', '7');
+            localStorage.setItem('foxy.store.reserve', 'rrrr');
+            var real = Storage.prototype.setItem;
+            Storage.prototype.setItem = function (k, v) {
+              if (k === reserveKeptKey) throw new DOMException('full', 'QuotaExceededError');
+              return real.call(this, k, v);
+            };
+            return true;
+            """, args)
+        let offer = js(view, WebStore.offerScript, args) as? [String: Any]
+        XCTAssertEqual(offer?["error"] as? String, "QuotaExceededError")
+        XCTAssertEqual(offer?["tombstone"] as? Bool, false, "a tombstone written over a failed move")
+        XCTAssertNil(offer?["follow"] as? String)
+        // the reserve was removed: the wallet grows it back, as after spending it
+        XCTAssertEqual(offer?["reserveLeft"] as? Bool, false)
+    }
+
+    func testAStaleSpareIsMadeLiveAgainFromTheFile() throws {
+        let root = try webRoot()
+        let (view, waiter, _) = webView(root: root)
+        load(view, waiter, WebStore.checkURL)
+        var args = WebStore.storeArguments()
+        _ = js(view, """
+            localStorage.clear();
+            localStorage.setItem(tombstoneKey, tombstone);
+            localStorage.setItem(schemaKeptKey, '6');
+            localStorage.setItem(followKey, 'stale');
+            localStorage.setItem(markKey, 'aaaa');
+            localStorage.setItem('foxy.cashu.log', '[old]');
+            localStorage.setItem('foxy.only.old', 'x');
+            return true;
+            """, args)
+        args["items"] = [["foxy.schema", "7"], ["foxy.store.reserve", "rrrr"], ["foxy.cashu.log", "[new]"],
+                         ["foxy.cashu.proofs.https://m", "[1]"], ["foxy.seed.v1", "never"]]
+        let r = js(view, WebStore.refollowScript, args) as? [String: Any]
+        XCTAssertNil(r?["error"] as? String, "\(String(describing: r))")
+        XCTAssertEqual(r?["follow"] as? String, StoreStages.live)
+        let raw = js(view, "var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o;", args) as? [String: String]
+        XCTAssertEqual(raw, ["foxy.schema": "1000", "foxy.schema.kept": "7", "foxy.store.reserve.kept": "rrrr",
+                             "foxy.cashu.log": "[new]", "foxy.cashu.proofs.https://m": "[1]",
+                             "foxy.follow": StoreStages.live, WebStore.markKey: "aaaa"])
+        // the wallet's view of it is the file's
+        let e = js(view, WebStore.exportScript, args) as? [String: Any]
+        var items: [String: String] = [:]
+        for pair in e?["items"] as? [[String]] ?? [] { items[pair[0]] = pair[1] }
+        XCTAssertEqual(items, ["foxy.schema": "7", "foxy.store.reserve": "rrrr", "foxy.cashu.log": "[new]",
+                               "foxy.cashu.proofs.https://m": "[1]"])
+        // never on a store without its tombstone
+        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.cashu.log', '[b26]'); return true;", args)
+        let refused = js(view, WebStore.refollowScript, args) as? [String: Any]
+        XCTAssertEqual(refused?["refused"] as? String, "no tombstone")
+        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.cashu.log');", args) as? String, "[b26]")
+    }
 }

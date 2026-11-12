@@ -166,7 +166,7 @@ const fails = (W, mint) => { const r = W.mintHealth(mint); return r ? r.failures
   ].join(',\n') + '}')();
 
   const store = {};
-  global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  global.localStorage = global.FoxyStore = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   let downRec = null;
   global.window = { FoxyWallet: { connected: true, mintUrl: 'https://mint.big.test', mintDown: () => downRec } };
   const cards = [];

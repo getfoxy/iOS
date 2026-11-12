@@ -26,6 +26,8 @@
  *      mint dropped from the list is no longer chosen; MOVE TO YOUR MINT's claim is a visit; then a tile tap asks; TRANSFER
  *      TO that mint asks, and a quote dropped leaves it unchosen; a move that fails after the claim goes home
  *  12  TRANSFER TO a mint only visited: asked before the keypad, and passing it does not choose it
+ *  15  the address sheet: a shipped mint's bare host, typed, is that mint's whole address; look-alikes, other paths, a
+ *      port that is not the default, http, and a bare address this phone already used stay as typed; no other door maps
  *
  * The methods are lifted from build/foxy-app.js and run against a stand-in app and wallet, as tests/switch-guard.js does;
  * section 11 runs them against the real wallet (tests/harness.js). Run `python3 tools/join-sources.py && python3
@@ -743,6 +745,81 @@ async function homeRace() {
   }
 }
 
+/* 15. A shipped mint whose address has a path (Minibits lives at /Bitcoin) typed as its bare host. The bare host answers
+ * the mint's calls with "not found", so the sheet hands over the shipped address instead. Run on the real sheet in a page,
+ * with the shipped list read from this build. */
+async function typedHost() {
+  const { JSDOM } = require('jsdom');
+  const shippedAt = src.indexOf('\n  DEFAULT_MINTS = [');
+  ok(shippedAt >= 0, 'the shipped list is in this build');
+  const listText = src.slice(src.indexOf('[', shippedAt), src.indexOf('\n  ];', shippedAt) + 4);
+  const SHIPPED = new Function('return ' + listText)();
+  const MB = (SHIPPED.find((m) => /minibits/.test(m.url)) || {}).url;
+  const FORGE = (SHIPPED.find((m) => /forge/.test(m.url)) || {}).url;
+  ok(MB === 'https://mint.minibits.cash/Bitcoin' && FORGE === 'https://forge.flashapp.me', 'Minibits ships with its path, Forge with none', listText);
+  const sheet = new Function('return {' + ['typeMint', 'typedMintAddress'].map(method).filter(Boolean).join(',\n') + '}')();
+  function page(used, chosen) {
+    const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true, url: 'https://foxy.test/' });
+    const w = dom.window;
+    const switched = [];
+    w.FoxyWallet = { canonicalMint, mintUsedBefore: (u) => (used || []).some((x) => canonicalMint(x) === canonicalMint(u)),
+      mintChosen: (u) => (chosen || []).some((x) => canonicalMint(x) === canonicalMint(u)) };
+    global.window = w;
+    global.document = w.document;
+    // Node's own clock; the spinner's frames are never drawn
+    global.requestAnimationFrame = () => 0;
+    global.cancelAnimationFrame = () => {};
+    const a = Object.assign({ state: { switchBusy: false }, DEFAULT_MINTS: SHIPPED, setState() {}, toast() {},
+      justSwitch(u) { switched.push(u); this.state.switchBusy = true; } }, sheet);
+    return { a, w, switched };
+  }
+  // the address typed into the sheet and ADD tapped: what the connect was given ('' where ADD stayed dark)
+  function typeIn(text, used, chosen) {
+    const { a, w, switched } = page(used, chosen);
+    a.typeMint();
+    const input = w.document.querySelector('input[type="url"]');
+    const add = [...w.document.querySelectorAll('div')].find((d) => d.textContent === 'ADD');
+    input.value = text;
+    input.dispatchEvent(new w.Event('input'));
+    add.click();
+    return switched[0] || '';
+  }
+  // the rule on its own, for what the sheet's ADD never lets through (a port, http, a query)
+  function rule(text, used) {
+    const { a } = page(used);
+    return a.typedMintAddress ? a.typedMintAddress(text) : '(no rule in this build)';
+  }
+  ok(typeIn('https://mint.minibits.cash') === MB, 'Minibits typed as its bare host connects to its shipped address', typeIn('https://mint.minibits.cash'));
+  ok(typeIn('https://MINT.Minibits.CASH') === MB, 'in capitals too', typeIn('https://MINT.Minibits.CASH'));
+  ok(typeIn('https://mint.minibits.cash/') === MB, 'and with a slash at the end', typeIn('https://mint.minibits.cash/'));
+  ok(typeIn('https://mint.minibits.cash///') === MB, 'and with several', typeIn('https://mint.minibits.cash///'));
+  ok(typeIn('  https://mint.minibits.cash  ') === MB, 'and with spaces around it', typeIn('  https://mint.minibits.cash  '));
+  ok(rule('https://mint.minibits.cash:443') === MB, 'the default port written out is the same address', rule('https://mint.minibits.cash:443'));
+  ok(typeIn(MB) === MB, 'the shipped address typed in full is itself');
+  const strangers = ['https://mint.minibits.cash.evil.example', 'https://xmint.minibits.cash', 'https://minibits.cash',
+    'https://evil.mint.minibits.cash', 'https://mint-minibits.cash', 'https://mint.minibits.ca', 'https://mint.minibits.cas', 'https://mint.minibits.cash/Other',
+    'https://mint.minibits.cash/bitcoin'];
+  strangers.forEach((t) => ok(typeIn(t) === t, t.replace('https://', '') + ' is a stranger and stays as typed', typeIn(t)));
+  ['http://mint.minibits.cash', 'https://mint.minibits.cash:8443', 'https://mint.minibits.cash?x=1', 'https://mint.minibits.cash#x', 'https://mint.minibits.cash/?x=1',
+    'https://user@mint.minibits.cash', 'https://mint.minibits.cash@evil.example', 'mint.minibits.cash', ''].forEach((t) =>
+    ok(rule(t) === t, JSON.stringify(t) + ' stays as it is', rule(t)));
+  ok(typeIn('https://forge.flashapp.me') === FORGE, 'a shipped mint with no path is untouched');
+  ok(typeIn('https://FORGE.flashapp.me') === 'https://FORGE.flashapp.me', 'and typed in capitals it goes as typed, as before', typeIn('https://FORGE.flashapp.me'));
+  ok(typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash/']) === 'https://mint.minibits.cash',
+    'a phone that already used the bare address keeps it', typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash/']));
+  ok(typeIn('https://mint.minibits.cash', [], ['https://mint.minibits.cash']) === 'https://mint.minibits.cash',
+    'and one that chose the bare address keeps it', typeIn('https://mint.minibits.cash', [], ['https://mint.minibits.cash']));
+  ok(typeIn('https://mint.minibits.cash', [MB]) === MB, 'one that used the shipped address goes there', typeIn('https://mint.minibits.cash', [MB]));
+  // only the sheet maps: a scan, a tile, a token, a request, a removal's destination pass their address on as it came
+  const doors = ['justSwitch', 'scanOtherMint', 'mintTileTap', 'mrAddTo', 'newMintKeep', 'switchTo', 'reqPayMint', 'adoptRestoreMint']
+    .filter((n) => method(n) && /typedMintAddress/.test(method(n)));
+  ok(!doors.length, 'no door but the sheet maps an address', doors.join(', '));
+  const sheetSrc = method('typeMint');
+  ok(/const clean = this\.typedMintAddress\(/.test(sheetSrc), 'the sheet maps what was typed before the connect');
+  const count = (src.match(/typedMintAddress\(/g) || []).length;
+  ok(count === 2, 'the rule is defined once and called once', String(count));
+}
+
 (async () => {
   ok(['mintGate', 'mintOnPhone', 'lockAsk', 'typeMintGated'].every((n) => !!method(n)), 'the gate is in this build', SRC);
 
@@ -972,6 +1049,9 @@ async function homeRace() {
 
   console.log('\n14. the trip home is counted while it is out');
   await homeRace();
+
+  console.log('\n15. a shipped mint typed as its bare host');
+  await typedHost();
 
   console.log('');
   console.log(failed ? failed + ' of ' + (passed + failed) + ' mint gate checks FAILED' : passed + ' passed, 0 failed');

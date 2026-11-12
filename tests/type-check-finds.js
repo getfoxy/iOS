@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* type-check-finds.js — what the app's type check found, kept fixed.
  *
  *     node tests/type-check-finds.js

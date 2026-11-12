@@ -33,6 +33,14 @@
    * refuses them itself, so a path that was missed fails here rather than
    * waiting on an answer that never comes. */
   var WORD_ACTIONS = { seedRead: 1, seedWrite: 1, seedDelete: 1, seedSecrets: 1 };
+  /* An answer the phone refused, as an Error. The store's own refusal (a request held until what was written before it
+   * was on disk, and refused when it could not be: Web/foxy-store.js) is tagged `unsent`, which it is: native never ran
+   * it. */
+  function bridgeError(e) {
+    var err = new Error(String((e && e.message) || e));
+    if (err.message === FoxyStore.REFUSED) { /** @type {*} */ (err).unsent = true; /** @type {*} */ (err).storeRefused = true; }
+    return err;
+  }
   function bridgeSeed(action, extra, ms) {
     var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
     if (!mh) return Promise.reject(new Error('no bridge'));
@@ -44,11 +52,11 @@
       var settled = false;
       FoxyWallet._scans[id] = {
         ok: function (t) { if (!settled) { settled = true; ok(String(t)); } },
-        no: function (e) { if (!settled) { settled = true; no(new Error(String((e && e.message) || e))); } }
+        no: function (e) { if (!settled) { settled = true; no(bridgeError(e)); } }
       };
       var msg = { action: action, id: id };
       if (extra) for (var k in extra) msg[k] = extra[k];
-      mh.postMessage(msg);
+      FoxyStore.post(msg, { timeoutMs: ms || 120000 });
       setTimeout(function () {
         if (!settled) { settled = true; delete FoxyWallet._scans[id]; no(new Error('timed out')); }
       }, ms || 120000);   // Face ID or the passcode may be asking; a person takes longer than 8 seconds
@@ -305,15 +313,15 @@
   var COUNTERS_SENT_KEY = 'foxy.counter.v1.sentToPhone'; // { at, sent }: the foxy.counter.v1 text the phone has
 
   function legacySeed() {
-    try { return localStorage.getItem(LEGACY_SEED_KEY) || null; } catch (e) { return null; }
+    try { return FoxyStore.getItem(LEGACY_SEED_KEY) || null; } catch (e) { return null; }
   }
 
   function readStamp(key) {
-    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+    try { return JSON.parse(FoxyStore.getItem(key) || 'null'); } catch (e) { return null; }
   }
 
   function writeStamp(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(Object.assign({ at: Math.floor(Date.now() / 1000) }, value))); } catch (e) {}
+    try { FoxyStore.setItem(key, JSON.stringify(Object.assign({ at: Math.floor(Date.now() / 1000) }, value))); } catch (e) {}
   }
 
   /* (a). Resolves { answer, why }. `answer` is what this boot knows of the
@@ -334,7 +342,7 @@
       if (j.migrated === true || (j.migrated === false && j.same === true)) {
         var answer = j.migrated === true ? 'migrated' : 'same';
         writeStamp(SEED_MOVED_KEY, { answer: answer });
-        try { localStorage.removeItem(LEGACY_SEED_KEY); } catch (e) {}
+        try { FoxyStore.removeItem(LEGACY_SEED_KEY); } catch (e) {}
         console.log('[foxy] the seed this page held is on the phone now (' + (j.migrated === true ? 'written' : 'already there') + '); its copy here is removed');
         return { answer: answer, why: null };
       }
@@ -372,7 +380,7 @@
   /* The counters this page kept before the phone had them: { keysetId: next },
    * read only, for (b). */
   function counters() {
-    try { return JSON.parse(localStorage.getItem(COUNTER_KEY) || '{}') || {}; }
+    try { return JSON.parse(FoxyStore.getItem(COUNTER_KEY) || '{}') || {}; }
     catch (e) { return {}; }
   }
 
@@ -401,7 +409,7 @@
 
   function importCountersOnce(createdHere, migration) {
     var raw = null;
-    try { raw = localStorage.getItem(COUNTER_KEY); } catch (e) {}
+    try { raw = FoxyStore.getItem(COUNTER_KEY); } catch (e) {}
     if (raw === null) return Promise.resolve();
     var had = readStamp(COUNTERS_SENT_KEY);
     if (had && typeof had === 'object' && had.sent === raw) return Promise.resolve();
@@ -1076,11 +1084,11 @@
       var settled = false;
       FoxyWallet._scans[id] = {
         ok: function (t) { if (!settled) { settled = true; ok(String(t)); } },
-        no: function (e) { if (!settled) { settled = true; no(new Error(String((e && e.message) || e))); } }
+        no: function (e) { if (!settled) { settled = true; no(bridgeError(e)); } }
       };
       var msg = { action: action, id: id };
       if (extra) for (var k in extra) msg[k] = extra[k];
-      mh.postMessage(msg);
+      FoxyStore.post(msg, { timeoutMs: ms || 20000 });
       setTimeout(function () {
         if (!settled) {
           settled = true;
@@ -1940,7 +1948,7 @@
         console.warn('[foxy] could not keep ' + hostOf(u) + "'s keysets: the store is full");
       }
     } catch (e) {
-      // a full localStorage must not fail a connect that otherwise worked
+      // a full store must not fail a connect that otherwise worked
       mintCacheUnkept[canonicalMint(key)] = true;
       console.warn('[foxy] could not keep ' + hostOf(u) + "'s keysets:", e && e.message);
     }

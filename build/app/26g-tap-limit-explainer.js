@@ -125,7 +125,7 @@
     const finish = () => {
       clear(); done = true; phase = 'end';
       // played once on this phone: from then on the screen opens on the list, with its buttons ready
-      try { localStorage.setItem(this.FC_EXPLAINED, '1'); } catch (e) {}
+      try { FoxyStore.setItem(this.FC_EXPLAINED, '1'); } catch (e) {}
       rows.forEach((r) => { r.style.opacity = '1'; });
       spot.innerHTML = ''; spot.style.opacity = '0';
       btns.style.opacity = '1'; btns.style.pointerEvents = 'auto'; tap.style.pointerEvents = 'none';
@@ -181,7 +181,7 @@
     let still = false;
     try { still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { still = false; }
     let seen = false;
-    try { seen = localStorage.getItem(this.FC_EXPLAINED) === '1'; } catch (e) { seen = false; }
+    try { seen = FoxyStore.getItem(this.FC_EXPLAINED) === '1'; } catch (e) { seen = false; }
     if (still || seen) finish(); else later(play, 400);
     console.log('[foxy] card: how tap limit works' + (seen ? ', seen before: shown whole' : still ? ', shown whole' : ''));
   }

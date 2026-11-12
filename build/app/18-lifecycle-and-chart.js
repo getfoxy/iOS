@@ -1,6 +1,7 @@
 
 
   componentDidMount() {
+    this.watchStore();
     this.bootWallet();
     this._onDeepLink = () => this.applyDeepLink();
     window.addEventListener('hashchange', this._onDeepLink);

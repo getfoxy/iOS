@@ -368,6 +368,18 @@ async function run() {
   ok(over.got === 'taken' && over.jobs === 0, 'a sale and tip that add up to more than came in pass on no tip, not a smaller one', JSON.stringify(over));
   const fair = await deliverTip(30, { tip: 10, base: 20 });
   ok(fair.jobs === 1 && fair.amount === 10, 'a tip of 10 on a sale of 20, 30 in all, goes as it says', JSON.stringify(fair));
+  /* A payment the cashier says is no sale (short of its price, or a sale paid already): taken, its row marked for the keeper
+   * to give back, and no tip passed on whatever the delivery says. */
+  const noSale = await deliverTip(31, { tip: 10, base: 21, notSale: true });
+  ok(noSale.got === 'taken' && noSale.jobs === 0 && noSale.row.tillNotSale === true && !noSale.row.tillTip,
+    'a delivery marked no sale is taken, its row says so, and its tip is not passed on', JSON.stringify([noSale.got, noSale.jobs, noSale.row.tillNotSale, noSale.row.tillTip]));
+  // one that paid a sale in the other unit: its row says what it counted as, and the price, for the books
+  await P.W.claim((await P.W.invoice(10100, '')).hash);
+  const across = await deliverTip(5003, { forUnit: 'usd', value: 500, rate: 100000 });
+  ok(across.got === 'taken' && across.row.tillFor === 'usd' && across.row.tillValue === 500 && across.row.tillRate === 100000 && !across.row.tillNotSale,
+    'a delivery in sats that paid a dollar sale: the row says $5.00 at $100,000', JSON.stringify(across.row));
+  const sameFor = await deliverTip(5004, { forUnit: 'sat', value: 500, rate: 100000 });
+  ok(sameFor.got === 'taken' && !sameFor.row.tillFor, 'one naming its own unit as the sale’s says nothing more', JSON.stringify(sameFor.row));
   // a code without tips: a tip it is told of is not passed on
   const s3 = saleOf(passNo);
   const pay3 = await P.W.sendToken(12, { unit: 'sat', lockTo: s3.key });

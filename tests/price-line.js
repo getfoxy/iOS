@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* price-line.js — the price line is kept, drawn before there is a route, and
  * turns into the fresh one when it arrives.
  *

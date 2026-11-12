@@ -842,7 +842,8 @@
 
   /* ---- WELCOME TO YOUR FOXY CARD ------------------------------------------------------------------------------------------
    *
-   * What a new card is met with, the one way into its set-up: its picture, SET UP CARD and CANCEL. Drawn over the
+   * What a new card is met with, the one way into its set-up: its picture, SET UP CARD and CANCEL, and a line under the title
+   * saying where to buy cards (build/markup.html). Drawn over the
    * card's screen for a card read there that this phone can set up (`fcWelcomeCard`; a set-up this phone began for a card's holder is
    * finished by sending it money, and is not offered), and as a screen of its own, 'fcWelcome', for a new card met by SEND > FOXY CARD
    * (`fcWelcomeSend`), whose SET UP CARD sets it up for its holder with the money being sent (`fcSendSetUp`). CANCEL is HOME from the card's

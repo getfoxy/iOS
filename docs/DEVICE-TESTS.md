@@ -858,35 +858,6 @@ swaps. The first step also needs a mint that pays out on chain.*
    with the same sentence, and pressing it makes nothing. One sat less is not
    held.
 
-#### A shop's sales, collected (SHOPS)
-
-*Needs the demo shop set up with this phone's Cashu ID as the shop's, at a mint
-this phone has chosen, two collaborators' Cashu IDs (one of them a contact on
-this phone), and three or more test orders paid. The money is the shop's
-buyers': run it with sats the keeper agreed to move.*
-
-1. **Add.** MENU > SHOPS > PASTE A SHOP LINK, the shop's `foxyshop:` link.
-   **Pass:** iOS asks once to allow the shop's host; the shop is a row with
-   its name and host; within a few seconds "Collecting N sales from <shop>",
-   COLLECTING n OF N on its row, and the rest of the app works meanwhile.
-2. **Collected.** **Pass:** "N sales collected from <shop>"; HISTORY has ONE
-   RECEIVED row "N sales from <shop>" for the whole amount, and one SENT row
-   per collaborator ("To <name> · <shop>"); the row's SALES lists every order
-   with its amount and sums to the total, and COPY ORDERS gives the same
-   lines; the shop's orders page shows each order CONFIRMED; the
-   collaborators' phones each get ONE payment, "<shop> · your share of N
-   sales", with no order number; SHOPS shows the time and "Paid <names>".
-3. **Nothing twice.** Close and open Foxy. **Pass:** no new row, no payment,
-   and the log has no mint request for an invoice already collected.
-4. **A cut.** Pay 300 test orders, open Foxy, and turn on airplane mode while
-   it counts. Turn it off. **Pass:** the count picks up where it stopped; at
-   the end each order is CONFIRMED once, each collaborator has been paid
-   their whole share (in one payment, or one more for the part after the cut),
-   and the pile (SETTINGS > TEST LOGS, the pieces line) is a few dozen pieces.
-5. **A lie.** Mark an unpaid order paid in the engine's database. **Pass:**
-   the log says the mint does not say it is paid; it is not CONFIRMED; nobody
-   is paid for it.
-
 ### C. The seed and the keychain
 
 #### 14. The native seed screens
@@ -2457,8 +2428,13 @@ Foxy) and two cashiers. A payer: a fourth Foxy, or another Cashu wallet. Test mo
 5. **Late, short and the other prefix.** On cashier 1 make a 200-sat request and pay it from the payer with no route on the
    cashier (airplane mode), so the post fails; wait over an hour, then show the payer's token at the till. **Pass:** taken
    for the keeper, once; a second, different token to the same request is taken as extra (no tip, no sale). A token of 50
-   sats for a 200-sat request: taken as 50, a toast says `₿ 50 of ₿ 200 so far`, the request stays open; a 150-sat token to
-   it then closes it.
+   sats for a 200-sat request: taken as 50, NOT PAID says `That payment is ₿ 50, and this sale is ₿ 200.`, the request
+   stays open; a 150-sat token to it does not close it either (payments are not added up); a 200-sat token does. On the
+   keeper, the 50 and the 150 read `not a sale, give it back`.
+5b. **The other unit.** On a code that takes both, with a fresh price on the cashier, type $1.00, NEXT, and show a token of
+   sats locked to that request worth well under a dollar. **Pass:** NOT PAID, with what the sats were worth in dollars. Then
+   a sat token worth a little over $1.00: **Pass:** taken, a toast says what it was worth, and the keeper's row is in sats
+   and reads `counted as $ 1.0x`.
 6. **The log.** `sh tools/pull-device-log.sh` on the keeper. **Pass:** no `a tip for a sale this phone has no record of
    taking in`, and no `a till sale’s key did not come back`.
 
@@ -2600,6 +2576,68 @@ only.*
    first.
 3. **A mismatch given up.** MENU > POINT OF SALE with no lock, CREATE PIN, type 1234, then 4321, and tap CANCEL at once.
    **Pass:** the pad does not come back after a moment and no till opens.
+
+### H. The native store, stage 1 (`STORAGE.md`, "The native store")
+
+On a phone with small money and the words written down, before any other phone. Each **Pass** that fails is a stop:
+change nothing more and export the log. The storage line is at the foot of the menu, under the page's hash.
+
+**Over a real install**
+
+1. On the phone still running Build 26, write down the balance at each mint and the top three history rows. Open Foxy
+   three times from touching the icon to the home screen and time each.
+2. Install the new build over it. Do not delete Foxy first.
+3. Open Foxy and time it the same way, then three more opens. **Pass:** the home screen at once, the same balances and
+   the same three rows, and every open within the spread of Build 26's.
+4. Open the menu. **Pass:** the foot reads "store: stage 1 · last check: first copy made".
+5. Swipe Foxy away and open it. **Pass:** "last check: stores agree".
+
+**One payment in and one out at each mint**
+
+6. At the first mint, receive 100 sat by Lightning invoice. **Pass:** PAID, the balance up by 100.
+7. Pay a 50 sat Lightning invoice from that mint. **Pass:** PAID, the balance down by 50 and the fee.
+8. Open the history card. **Pass:** the books add up.
+9. Swipe Foxy away, open it, open the menu. **Pass:** "stores agree". Note the slowest hold it names.
+10. Repeat 6 to 9 at every other mint the wallet uses, dollars included.
+11. With a card: one load and one payment by card, then 8 and 9.
+12. On Build 26 before step 2, and again on the new build: time one card payment from the sheet saying to hold the card
+    to it saying to take it away, three times each, same card, same amount. **Pass:** the new build's times within the
+    spread of Build 26's. The same for one Bluetooth tap between two phones, from TAP to PAID on the payer.
+13. Export the log and search it for a mint's address and for `cashuA` / `cashuB`. **Pass:** neither appears in any
+    line that begins `[foxy] store:` or in a report row.
+
+**Killed in the middle**
+
+14. Start a 50 sat Lightning payment and swipe Foxy away as soon as PAYING shows. Open Foxy and wait for the connection.
+    **Pass:** the payment ends paid or given back, once, and the books add up.
+15. The menu. **Pass:** "stores agree", or "N keys differed after a stop mid-write"; if the second, swipe away and open
+    again: "stores agree".
+16. Five times: open Foxy and swipe it away within one second of touching the icon. Then open it and leave it.
+    **Pass:** the home screen, the same balances, never a stop screen.
+17. On a second phone still on Build 26: install the new build over it and swipe Foxy away within one second of its very
+    first open. Open it again. **Pass:** the same balances and "first copy made" or "stores agree".
+
+**Locked overnight**
+
+18. Put Foxy away, lock the phone, leave it until morning. Unlock and open Foxy. **Pass:** the same balances, "stores agree".
+19. With Foxy open and showing a payment request, lock the phone. From a second phone, pay the request over the network.
+    **Pass:** either this phone takes it (the balance up after unlocking, the payer shows it delivered), or the payer
+    shows it not delivered and keeps its money. Never the payer delivered and this phone with nothing.
+
+**Backup and restore to another phone**
+
+20. Back the phone up (to the computer or to iCloud) and restore that backup onto a second phone. Open Foxy there.
+    **Pass:** exactly what Build 26 shows after a restore; enter the words; the balances return; the menu reads "store:
+    stage 1 · last check: first copy made".
+21. Again with the second phone set up by transfer straight from the first (Quick Start). **Pass:** the same. If it opens
+    with the first phone's balances and no words asked, stop: the store travelled without the seed.
+22. On the first phone, open Foxy. **Pass:** unchanged.
+
+**Build 26 put back**
+
+23. Install Build 26 over the new build and open it. **Pass:** a working wallet with the same balances.
+24. Receive 100 sat on Build 26, install the new build over it and open it. **Pass:** the balance with the 100 sat, "N keys
+    differed" once, then "stores agree" at the next open.
 
 ## Getting a log off somebody else's phone
 

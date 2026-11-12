@@ -180,6 +180,20 @@ const out = (sats, o) => Object.assign({ dir: 'out', sats, hash: 'out-' + Math.r
   ok(audit(1990, [inn(3000)]).off === -1010, 'with no melt in flight the same balance is still 1010 short');
 }
 
+// ---- rows brought in from another version of Foxy (09-bring-in.js) -----------
+{
+  // what that wallet did is shown, marked, and never counted: the bring-in's own entry carries what joined the pile
+  const rows = [inn(300, { hash: 'bring-in-ab-0' }), inn(100, { brought: true }), out(40, { brought: true }), inn(500)];
+  ok(audit(800, rows).off === 0, 'rows brought in are shown and not counted; the entry that brought the money carries it', String(audit(800, rows).off));
+  const counted = [inn(300, { hash: 'bring-in-ab-0' }), inn(100), out(40), inn(500)];
+  ok(audit(800, counted).off !== 0, 'the same rows unmarked would count twice', String(audit(800, counted).off));
+  const u = Object.assign({ state: { balUsdCents: 700, history: [{ items: [inn(0, { unit: 'usd', amount: 200, hash: 'bring-in-ab-1' }),
+    inn(0, { unit: 'usd', amount: 900, brought: true }), inn(0, { unit: 'usd', amount: 500 })] }], historyComplete: true, fresh: false } }, methods);
+  console.log = () => {};
+  let du; try { du = u.histAuditUsd(); } finally { console.log = quiet; }
+  ok(du.off === 0, 'and in the dollar books the same', String(du.off));
+}
+
 // ---- said where a person is about to pay -----------------------------------
 {
   const a = Object.assign({ stageMoney: (n) => '$' + (n / 2340).toFixed(0) }, methods);

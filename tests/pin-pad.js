@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* pin-pad.js — the PIN pad's keys: a touch anywhere in a key's cell counts,
  * counts once, and shows.
  *

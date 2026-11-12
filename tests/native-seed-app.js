@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* native-seed-app.js — BACKUP, verify, RESTORE, the new-mint sweep and the
  * wipe ask the phone, and the page has nowhere to show or type the words.
  *

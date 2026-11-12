@@ -20,6 +20,10 @@ enum TapStage: String {
     /// The phone at the other end speaks another version of the tap, so the
     /// two cannot talk. Said to the page, which says it to the person.
     case version
+    /// Handshakes on this screen ended before a code was shown, as many as
+    /// `TapGuesses.most`. The receiver is off the air until TAP is pressed
+    /// again; the payer links again on its page's next listen.
+    case paused
     case off, denied, unsupported
 }
 
@@ -167,6 +171,11 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
 
     private var session: TapSession?
+    /// Handshakes on this receiver that ended with no code on its screen.
+    private var guesses = TapGuesses()
+    /// Off the air for good: as many handshakes as `TapGuesses.most` ended
+    /// with no code shown. The next press of TAP is a new receiver.
+    private(set) var paused = false
     private var talkingTo: UUID?
     private var arriving = TapProtocol.Bytes()
     private var queued: [(CBCentral, Data)] = []
@@ -415,7 +424,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         return true
     }
 
-    var takenOne: Bool { offerSent }
+    /// And one that paused is spent too: pressing TAP builds a new one.
+    var takenOne: Bool { offerSent || paused }
 
     /// A payer has the offer and has not paid yet: they are deciding on it.
     /// The screen's offer may change under them — a split's share gets its
@@ -453,6 +463,26 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         return true
     }
 
+    /// The session is over: counted when it gave this phone's key and put
+    /// no code on the screen (`TapGuesses`).
+    private func letSessionGo() {
+        guesses.ended(session)
+        session = nil
+    }
+
+    /* Off the air, and told to the page, after `TapGuesses.most` handshakes
+     * ended with no code on this screen. Nothing is offered again until TAP
+     * is pressed, which retires this receiver and builds a new one
+     * (`takenOne`). */
+    private func pause() {
+        guard !paused, !finished else { return }
+        paused = true
+        print("[tap] receive: \(guesses.unseen) handshakes ended before a code was shown; off the air until TAP is pressed again")
+        arriving = TapProtocol.Bytes()
+        reallyStop()
+        onEvent(.paused, nil)
+    }
+
     private func reallyStop() {
         changeAnswered(false)
         finished = true
@@ -479,7 +509,10 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
 
     private func advertise() {
-        guard armed, !finished, let m = manager, m.state == .poweredOn else { return }
+        guard armed, !finished else { return }
+        // back on the air only while handshakes are left on this screen
+        if guesses.spent { pause(); return }
+        guard let m = manager, m.state == .poweredOn else { return }
         if !added {
             let out = CBMutableCharacteristic(type: outId, properties: [.notify],
                                               value: nil, permissions: [.readable])
@@ -569,6 +602,9 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     /// The place is this phone's: a session for it, off the air, and a clock on
     /// the rest of the handshake.
     private func takePlace(_ central: CBCentral) {
+        // a handshake starting over ends the one before it
+        letSessionGo()
+        if guesses.spent { pause(); return }
         talkingTo = central.identifier
         arriving = TapProtocol.Bytes()
         session = TapSession(role: .receiver, service: service)
@@ -593,7 +629,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             self.subscribed.removeAll { $0.identifier == central.identifier }
             self.arriving = TapProtocol.Bytes()
             self.talkingTo = nil
-            self.session = nil
+            self.letSessionGo()
             self.linkedCentral = nil
             self.offerSent = false
             self.onEvent(.searching, nil)
@@ -653,7 +689,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                 print("[tap] receive: nothing of it reached the page; the place is given back and this phone is on the air again")
                 handshakeTimer?.invalidate(); handshakeTimer = nil
                 talkingTo = nil
-                session = nil
+                letSessionGo()
                 linked = false
                 linkedCentral = nil
                 offerSent = false
@@ -676,7 +712,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
          * advertising nothing — the person is still holding a code up. */
         print("[tap] receive: that phone went away before the handshake finished")
         talkingTo = nil
-        session = nil
+        letSessionGo()
         linkedCentral = nil
         offerSent = false
         advertise()
@@ -724,7 +760,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                 // before the link, as a stop: the place goes and this phone is back on the air
                 if TapPlace.givenBackByBadBytes(linked: linked) {
                     handshakeTimer?.invalidate(); handshakeTimer = nil
-                    session = nil
+                    letSessionGo()
                     talkingTo = nil
                     linkedCentral = nil
                     offerSent = false
@@ -785,7 +821,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     changeAnswered(true)
                 case .stop(let why):
                     made.stopped(why)
-                    session = nil
+                    letSessionGo()
                     talkingTo = nil
                     linked = false
                     linkedCentral = nil
@@ -801,7 +837,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     if let reply { push(reply, to: r.central) }
                     made.stopped("the payer speaks version \(theirs) of the tap; this phone speaks \(TapCrypto.version)")
                     handshakeTimer?.invalidate(); handshakeTimer = nil
-                    session = nil
+                    letSessionGo()
                     talkingTo = nil
                     linked = false
                     linkedCentral = nil
@@ -966,6 +1002,11 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var target: CBPeripheral?
     private var service: UUID?
     private var session: TapSession?
+    /// Handshakes in this listen that ended with no code on this screen.
+    private var guesses = TapGuesses()
+    /// No more handshakes in this listen: as many as `TapGuesses.most` ended
+    /// with no code shown. The page's next listen is a new payer.
+    private var paused = false
     private var incoming = TapProtocol.Bytes()
     private var tick: Timer?
     private var giveUp: Timer?
@@ -1124,7 +1165,9 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func scan() {
-        guard let m = manager, m.state == .poweredOn, !finished else { return }
+        guard let m = manager, m.state == .poweredOn, !finished, !paused else { return }
+        letSessionGo()
+        if guesses.spent { pause(); return }
         proximity.forget()
         seen = [:]
         target = nil
@@ -1134,7 +1177,6 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         heardDoor = false
         nearSince = 0
         service = nil
-        session = nil
         warmReady = false
         nearNow = false
         asking = false
@@ -1266,7 +1308,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func judge() {
-        guard !finished, !nearNow else { return }
+        guard !finished, !paused, !nearNow else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let warm = target {
             /* The readings for this one now come over the link. */
@@ -1485,6 +1527,36 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         m.connect(found.peripheral)
     }
 
+    /// The session is over: counted when it gave this phone's key and put
+    /// no code on the screen (`TapGuesses`).
+    private func letSessionGo() {
+        guesses.ended(session)
+        session = nil
+    }
+
+    /* No more handshakes in this listen, after `TapGuesses.most` of them
+     * ended with no code on this screen. The radio stops and the page is
+     * told; the listen's own call is left waiting, so nothing starts it again
+     * by itself. The page's next listen (a screen left and come back to, or
+     * the call's own budget) is a new payer with a count of its own. */
+    private func pause() {
+        guard !paused, !finished else { return }
+        paused = true
+        print("[tap] pay: \(guesses.unseen) handshakes ended before a code was shown; not linking again in this listen")
+        tick?.invalidate(); tick = nil
+        giveUp?.invalidate(); giveUp = nil
+        if let m = manager {
+            if m.state == .poweredOn { m.stopScan() }
+            if let t = target { m.cancelPeripheralConnection(t) }
+        }
+        target = nil
+        session = nil
+        nearNow = false
+        outgoing.drop()
+        writing = false
+        onStage(.paused)
+    }
+
     /// Subscribe, which is the first thing the receiver can hear — and then
     /// speak, because the payer speaks first. Everything before this is this
     /// phone's business alone.
@@ -1493,13 +1565,15 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
               let svc = p.services?.first(where: { $0.uuid == CBUUID(nsuuid: s) }),
               let out = svc.characteristics?.first(where: { $0.uuid == CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)) })
         else { retry("the doors went away"); return }
+        letSessionGo()
+        if guesses.spent { pause(); return }
         session = TapSession(role: .payer, service: s)
         stamp("doors")
         p.setNotifyValue(true, for: out)
     }
 
     private func retry(_ why: String) {
-        guard !finished, !linked else { return }
+        guard !finished, !linked, !paused else { return }
         /* Quiet when nothing had been said. A warm link that comes to nothing
          * is this phone's business: no screen changed for it, so no screen
          * should change back. */

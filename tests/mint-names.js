@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* mint-names.js — a mint is called by one short name wherever it is shown.
  *
  *     node tests/mint-names.js

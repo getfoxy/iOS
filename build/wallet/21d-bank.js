@@ -18,7 +18,7 @@
     bankLookup: function (ex, raw) { return bankLookup(ex, raw); },
     bankSaved: function () { return bankSaved(); },
     bankSave: function (ex, raw) { return bankSave(ex, raw); },
-    bankForget: function () { try { localStorage.removeItem(BANK_KEY); } catch (e) {} },
+    bankForget: function () { try { FoxyStore.removeItem(BANK_KEY); } catch (e) {} },
     bankOpen: function (ex) {
       var b = BANK[ex];
       if (!b || !FoxyWallet.openCompany) return Promise.resolve();

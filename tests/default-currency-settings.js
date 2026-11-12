@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* default-currency-settings.js — no default currency: nothing is remembered for a receive or a send.
  *
  *     node tests/default-currency-settings.js

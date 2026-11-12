@@ -7,9 +7,9 @@ Foxy is a Cashu ecash wallet for iOS. It holds bearer tokens issued by a mint,
 sends and receives over Lightning and as ecash, and runs Tor inside the app.
 Every network request the app makes goes through that Tor or is refused, unless
 the person using it chooses to continue without Tor. iOS confirms that choice
-in its own alert, and it ends when Tor connects or the app closes. It has had
-one independent code review (see `THREAT-MODEL.md`) and no formal audit. Do not
-hold in it what you would not carry in cash.
+in its own alert, and it ends when Tor connects or the app closes. It is
+reviewed by the people who make it and has had a security review from
+Entropy Labs (see `THREAT-MODEL.md`). It has had no formal audit. Do not hold in it what you would not carry in cash.
 
 ## On launch
 

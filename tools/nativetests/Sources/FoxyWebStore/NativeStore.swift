@@ -1,0 +1,1 @@
+../../../../Foxy/WebStore/NativeStore.swift

@@ -976,7 +976,11 @@
          * that costs nothing to leave; this one has taken money out of the
          * balance, and after two tries inside a minute a phone sat 16,384 sats
          * short with nothing due to happen until much later. */
-        if (heldHas(r.id)) return nowS - (Number(r.lastTry) || 0) >= 3;
+        /* And one whose pieces are kept out in memory because the store would not take their held copy or the pile
+         * write that files them (`keepOut`): out of the balance the same, and with room again settled as soon. */
+        /* And one that owes the store a write (`owedToStore`): that write is tried first, with nothing asked of the mint,
+         * so with room again it lands within seconds, its row with it, and never twice. */
+        if (heldHas(r.id) || keptOutHas(r.id) || owedToStore(r.id)) return nowS - (Number(r.lastTry) || 0) >= 3;
         return nowS - (Number(r.lastTry) || 0) >= RETRY_EVERY;
       });
       if (!mine.length) return Promise.resolve([]);
@@ -988,6 +992,13 @@
       return mine.reduce(function (chain, r) {
         return chain.then(function () {
           var unit = unitOf(r.unit) || 'sat';
+          var owed = owedToStore(r.id);
+          /* Filed already, and only a pile merge's fee row refused by the store: that row is all that is left, and it is
+           * written here with nothing asked of the mint. Refused again, the record waits for the next turn. */
+          if (owed && owed.fee != null && !liveSwap[r.id]) {
+            if (mergeRow(r, owed.fee)) { dropSwap(r.id); releaseHeld(r.id, false); }
+            return;
+          }
           // each record on its own circuit
           var rw = onCircuit(w, 'swap:' + r.id);
           return (unit === 'sat' ? Promise.resolve(rw)
@@ -996,6 +1007,9 @@
              * counter ranges, and is finished here if the mint made it
              * (`finishLockedSend`). Not one this page is still waiting on:
              * that one's own guard will hear, or will ask. */
+            /* Nor a pile merge this page is still waiting on: its guard files the answer, and filed here as well it went
+             * into the pile twice. */
+            if (r.kind === 'merge' && liveSwap[r.id]) return null;
             if (r.kind === 'send' && r.locked && r.locked.length) {
               if (liveSwap[r.id]) return null;
               return finishLockedSend(uw, r).then(function (got) {
@@ -1008,7 +1022,21 @@
                 }
               });
             }
-            return restoreSwap(uw, r).then(function (got) {
+            /* What the mint gave back last time, whose filing the store refused: tried on the store first. Refused again,
+             * nothing is asked of the mint (`fileFound` below throws, and the record waits). Taken, the mint is asked
+             * below whether any of it has been spent since. */
+            /* Only the pieces nothing here holds yet (`owedUnfiled`). Every one held already, the answer is forgotten
+             * and the record goes the usual road, which finds its outputs filed. Some held, the rest are asked about
+             * first, as the usual road asks (`liveUnheld`), and only the unspent are filed; the sums below are the
+             * whole answer's, since the pieces held already were filed with no row of their own. */
+            var unfiled = owed && owed.take ? owedUnfiled(r.id) : null;
+            var cached = unfiled ? unfiled.whole : null;
+            var part = !!unfiled && unfiled.left.length < cached.length;
+            return (!unfiled ? restoreSwap(uw, r)
+              : !part ? Promise.resolve({ signed: cached.length, live: cached, take: cached, whole: cached })
+              : liveUnheld(uw, unfiled.left).then(function (live) {
+                return { signed: cached.length, live: live, take: live.length ? live : null, whole: cached };
+              })).then(function (got) {
               if (!got.signed) {
                 /* Held, and the mint has made nothing: twenty seconds is
                  * enough to ask whether the pieces that went in are still
@@ -1016,9 +1044,12 @@
                  * be — the request that carried them ended in an error, so
                  * nothing of it is still on its way. Unspent, they go back
                  * in the balance; anything else waits the two minutes it
-                 * always did. */
+                 * always did. A merge whose record says its request never
+                 * left holds nothing (`holdUnanswered`), and is asked about
+                 * the same way, so its record goes as soon. */
                 var age = nowS - (Number(r.at) || 0);
-                if (age > 20 && age <= 120 && heldHas(r.id) && r.inputs && r.inputs.length) {
+                var stopped = r.kind === 'merge' && r.leaving === false;
+                if (age > 20 && age <= 120 && (heldHas(r.id) || stopped) && r.inputs && r.inputs.length) {
                   return uw.checkProofsStates(r.inputs).then(function (states) {
                     var unspent = states.length === r.inputs.length && states.every(function (st) {
                       return (st && (st.state || st.State)) === 'UNSPENT';
@@ -1040,15 +1071,26 @@
          * seed can rebuild them — so it is never dropped for having no live
          * change. It used to be, which deleted the one thing that could still
          * turn that payment back into a token. */
-        if (!got.live.length) { if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); } return; }
+        if (!got.live.length) {
+          /* A merge with nothing unspent at its counters: its outputs are in the pile already (answered and filed, only
+           * its row and the record's drop not reached), or the mint refused it and what is signed there is somebody
+           * else's, spent. Only its inputs can tell which, and the mint is asked about them (`mergeByInputs`). */
+          if (r.kind === 'merge') return mergeByInputs(uw, r, true).then(function () {});
+          if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
+          return;
+        }
               // unspent, but not what this swap made: said by restoreSwap, the record kept
-              if (!got.take) return;
-              addProofs(got.take, here, uw, unit);
-              // the input the mint took goes with the record (a `freeInputs` piece is still in the pile)
-              dropInputsOf(r);
-              dropSwap(r.id);
+              /* A merge's is settled by its inputs: all unspent, the mint refused it (its counters signed for somebody
+               * else's pieces) and nothing else would ever end the record, its inputs held behind it. */
+              if (!got.take) return r.kind === 'merge' ? mergeByInputs(uw, r, false).then(function () {}) : undefined;
+              /* the input the mint took goes with the record (a `freeInputs` piece is still in the pile), in the write that
+               * files the outputs: refused, the inputs are kept out and the record stays (`fileFound`) */
+              fileFound(r, got.take, uw, here);
+              // what the mint made: the whole remembered answer when part of it was filed already
+              var amount = sumProofs(got.whole || got.take);
+              // a merge's fee on its row before its record goes (`mergeRow`), so a kill between them writes it next time; a row the store refused keeps the record
+              if (r.kind !== 'merge' || mergeRow(r, satsOf(r.amount) - amount)) dropSwap(r.id);
               releaseHeld(r.id, false);
-              var amount = sumProofs(got.take);
               out.push({ kind: r.kind, unit: unit, amount: amount });
               if (r.kind === 'receive' || r.kind === 'reclaim') {
                 /* The entry the swap was for, when the record names one: a
@@ -1075,7 +1117,10 @@
                   try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
                 }
               }
-              if (r.kind === 'send' || r.kind === 'split') return pruneSpent(uw, here, unit, r.inputs);
+              var prune = (r.kind === 'send' || r.kind === 'split' || r.kind === 'merge') ? (r.inputs || []) : [];
+              // filed from an earlier answer: whether any of it was spent since (the same words on another phone)
+              if (cached && !part) prune = prune.concat(got.take);
+              if (prune.length) return pruneSpent(uw, here, unit, prune);
             });
           }).catch(function (e) {
             console.warn('[foxy] could not settle a lost', r.kind, 'swap yet —', FoxyWallet.reason(e));

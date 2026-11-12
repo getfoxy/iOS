@@ -82,7 +82,8 @@ async function partA() {
     ok(marks.length === 6 && marks.every((x) => HEX16.test(String(x))),
       'A4 to a listed host every request carries sixteen lowercase hex characters', marks.join(' '));
     ok(new Set(marks).size === marks.length, 'A5 and a new one every time', new Set(marks).size + ' of ' + marks.length);
-    const keys = new Set(c.sent.flatMap((m) => Object.keys(m)));
+    // (`w` and `dl` are the store's stamps on every gated message, Web/foxy-store.js: not the request's)
+    const keys = new Set(c.sent.flatMap((m) => Object.keys(m)).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl'));
     ok(['action', 'id', 'url', 'method', 'headers', 'circuit', 'body', 'requestId'].every((k) => keys.has(k)) && keys.size === 8,
       'A6 the mark is one field more, and nothing else about the request changed', [...keys].join(','));
   }
@@ -160,6 +161,8 @@ function partB() {
   const posted = [];
   const realLog = console.log, realWarn = console.warn, realError = console.error;
   global.window = { webkit: { messageHandlers: { foxy: { postMessage: (m) => posted.push(m) } } } };
+  // the page's one door to the native side (Web/foxy-store.js), here with no store behind it
+  global.FoxyStore = { post: (m) => global.window.webkit.messageHandlers.foxy.postMessage(m) };
   // as a Release build's page starts: console.log is a no-op before any script of ours runs (FoxyWebView)
   console.log = function () {};
   try {

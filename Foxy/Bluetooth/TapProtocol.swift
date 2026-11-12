@@ -660,6 +660,35 @@ enum TapPlace {
     }
 }
 
+/* How many handshakes may end before a code is on this screen.
+ *
+ * A handshake hands the other phone this side's key and nonce, and with them
+ * the four digits this side would show. One that then ends with no code on
+ * this screen is a try at the digits that no person saw, one chance in
+ * 10,000 each.
+ *
+ * They are counted (`TapSession.codeUnseen`), and after `most` of them
+ * this side stops. The receiver goes off the air until TAP is pressed again,
+ * which is a new receiver with a count of its own. The payer stops listening
+ * until its page starts a new listen. A code that reaches the screen is not
+ * counted: a person can see it.
+ *
+ * Three, so a real tap that fails once or twice still goes through on its
+ * own, and the other phone gets at most three unseen tries, 3 in 10,000, for
+ * each press. */
+struct TapGuesses {
+    static let most = 3
+    private(set) var unseen = 0
+
+    /// A session is over. Counted when it gave this side's key and showed no code.
+    mutating func ended(_ session: TapSession?) {
+        if session?.codeUnseen == true { unseen += 1 }
+    }
+
+    /// No more handshakes on this screen.
+    var spent: Bool { unseen >= Self.most }
+}
+
 /// The payer's words on their way out, piece by piece, each marked with
 /// whether it is the question "what became of it" (M12).
 ///

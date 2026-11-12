@@ -102,7 +102,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
       const id = 'k' + Math.random();
       const done = P.window.FoxyWallet._scanResult;
       P.window.FoxyWallet._scanResult = function (i, text, err) { if (i === id) { P.window.FoxyWallet._scanResult = done; res(text); return; } return done.apply(this, arguments); };
-      P.window.webkit.messageHandlers.foxy.postMessage({ id, action: 'p2pkKey', index: known.refundIndex });
+      P.window.FoxyStore.post({ id, action: 'p2pkKey', index: known.refundIndex });   // as the page posts: through its store
     });
     let pub = '';
     try { pub = JSON.parse(got).pubkey; } catch (e) {}

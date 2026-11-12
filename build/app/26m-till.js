@@ -569,6 +569,24 @@
       });
       return false;
     }
+    /* One till at a time: while the wallet still works a code that has not ended (a relaunch that could not get back to it),
+     * a new code is said no to, and the way back into that till offered. Leaving it is the till's own LEAVE. */
+    let held = null;
+    try { held = W.tillCashier ? W.tillCashier() : null; } catch (e) { held = null; }
+    if (held && held.pass && held.pass.id !== pass.id) {
+      const was = String(held.pass.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+      this.blockedCard('tillJoinOther', {
+        tone: 'warn', title: 'ANOTHER TILL IS OPEN',
+        reason: 'This phone is still a cashier at ' + was + '.\nLeave that till before working this one.',
+        chip: 'Expires ' + this.tillExpiresText(held.pass.exp),
+        retry: 'BACK TO THAT TILL',
+        go: () => Promise.resolve(this.tillResume()).then((back) => {
+          if (!back && !this.state.till) this.toast('Could not reach ' + was + '.', true);
+        }),
+        shut: { label: 'BACK' },
+      });
+      return false;
+    }
     const host = String(pass.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
     this.blockedCard('tillJoin', {
       tone: 'ask', title: 'WORK THE TILL?',
@@ -615,8 +633,9 @@
     }).catch((e) => {
       this.hideStage('tillJoin');
       console.warn('[foxy] till: could not join:', (e && e.message) || e);
-      // nothing half done: the wallet's row goes, and this phone is where it was
-      if (W.tillLeave) Promise.resolve(W.tillLeave()).catch(() => {});
+      /* nothing half done: the wallet's row goes, and this phone is where it was. Not where the wallet said no for another
+       * till it still works (`tillOther`): it wrote nothing, and that till stays. */
+      if (W.tillLeave && !(e && e.tillOther)) Promise.resolve(W.tillLeave()).catch(() => {});
       if (!cancelled) this.toast(W.reason ? W.reason(e) : 'Could not reach that mint.', true);
     });
   }
@@ -775,13 +794,23 @@
     this.showMelt('Receiving ecash…');
     Promise.resolve(W.tillTakeToken(String(text || '').trim())).then((r) => {
       this.hideMelt();
-      this.announceTaken(r);
       this.loadHistory();
-      /* Short of its request: the running total so far against the price, so the cashier asks for the rest (the request
-       * stays open, and the token that brings the total to the price closes it). */
-      if (r && r.short && Number(r.asked) > 0) {
-        const u = r.unit === 'usd' ? 'usd' : 'sat';
-        this.toast(this.unitFigure(Number(r.soFar) || 0, u) + ' of ' + this.unitFigure(Number(r.asked), u) + ' so far');
+      /* Short of its sale, at a mint the sale did not name, or in the other unit with no fresh price to count it by: taken
+       * for the keeper, since nobody else could ever spend it, but it pays nothing toward the sale, and payments are never
+       * added up. Said as not paid, never as PAID: the sale still asks its whole price, in one payment. */
+      if (r && r.notFor) {
+        this.blockedCard('tillTokenRefused', {
+          title: 'NOT PAID',
+          reason: r.notFor + ' Only the keeper can spend it, so it went to the keeper. It doesn\u2019t pay this sale.',
+          chip: 'Ask for the whole price in one payment.',
+        });
+        return;
+      }
+      this.announceTaken(r);
+      // paid in the other unit: what it was counted as, in the sale's
+      if (r && !r.extra && Number(r.rate) > 0 && (r.forUnit === 'usd' || r.forUnit === 'sat') && r.forUnit !== r.unit) {
+        this.toast(this.unitFigure(Number(r.amount) || 0, r.unit === 'usd' ? 'usd' : 'sat') + ' is worth '
+          + this.unitFigure(Number(r.value) || 0, r.forUnit) + '. This sale is paid.');
       }
     }).catch((e) => {
       this.hideMelt();
@@ -847,6 +876,17 @@
     }
   }
 
+  /* A till row's word of its sale (08d-till.js `tillSaleMarks`): a payment that is no sale, which the keeper gives back;
+   * or one in the other unit, what it was counted as in the sale's. '' for an ordinary sale. */
+  tillSaleRowText(t) {
+    if (!t) return '';
+    if (t.tillNotSale) return this.tillRole && this.tillRole() === 'keeper' ? 'not a sale, give it back' : 'not a sale';
+    if ((t.tillFor === 'usd' || t.tillFor === 'sat') && Number(t.tillRate) > 0) {
+      return 'counted as ' + this.unitFigure(Number(t.tillValue) || 0, t.tillFor);
+    }
+    return '';
+  }
+
   /* HISTORY in the till: this session's money in, and nothing else. Rows from `since` on, received only; a cashier's only
    * the till's own (`till`), each saying whether it has reached the keeper yet. No running balance, no books, no tabs and
    * no filters, and a row opens nothing: its detail screen has COPY TOKEN, SHOW QR and REDEEM on it. Returns every key
@@ -869,8 +909,8 @@
         && (Number(t.atMs) || 0) >= t0 && (!cashier || t.till)).map((t) => {
         const tipOut = t.dir === 'out';
         const waiting = cashier ? !t.tillSent : !!t.pending && !tipOut;
-        // a sale's tip, said beside where it stands (`tillTipRowText`)
-        const tipWords = this.tillTipRowText ? this.tillTipRowText(t) : '';
+        // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
+        const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
         const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
         if (tipOut) {
           return {

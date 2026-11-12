@@ -101,7 +101,7 @@ Status:
 | 25 | BOLT12 | Refused | `lno1…` is recognised (`20-helpers.js`); the app says mints cannot pay it yet (`build/app/12-receive.js`) | — |
 | 26 | Bech32m payment requests | Partial | cashu-ts's decoder reads `creqB` as well as `creqA`; handled as NUT-18 | `nut-vectors.js`: the spec's 17 request pairs through cashu-ts's decoder and through Foxy's own reader |
 | 27 | Nostr mint backup | No | — | — |
-| 28 | P2BK | No | — | — |
+| 28 | P2BK | Partial | Made and read for a payment to a Cashu ID (`08e-cashu-id.js`, `CASHU-ID.md`): every key of the lock is blinded for each piece by a throwaway key of its own, whose public half goes on the proof (`p2pk_e`) and is taken off before the mint sees the proof; the phone the ID belongs to works its key back out and claims | `tests/cashu-id.js`, `tests/cashu-id-any.js` |
 | 29 | Batched minting | No | — | — |
 | 30 | On-chain | Yes | `16a-onchain.js` through cashu-ts's NUT-30 calls: an address to be paid into (`onchainAddress`, a NUT-20 signed quote), claimed once the mint's confirmations are in (`onchainClaim`), and a payout quoted with the mint's fee options and followed to `PAID` (`onchainQuote`, `onchainPay`, `onchainFollow`). Offered only where the mint's info says so, per direction. | `address-vectors.js`; `tests/fuzz-parsers.js` |
 
@@ -112,8 +112,11 @@ Status:
 - **An address is not an invoice.** It carries no amount, it can be paid any
   number of times, and this mint gives it no expiry. So the amount typed is
   only a BIP-21 hint on the QR, what is watched is the *quote* rather than a
-  payment, and Foxy keeps its own watch window (seven days) over the addresses
-  it made.
+  payment. Foxy asks about every address it made for as long as the address
+  is on file: as often as before in its first week, about daily up to a month,
+  about weekly after that, a few addresses per pass. The NUT-20 key is a random
+  one, as cashu-ts 4.11.0 makes it, kept in the address's record, and a record
+  that holds a key is never dropped.
 - **Under the mint's floor the money is gone**, not refused: the spec says a
   payment below `min_amount` does not count towards the quote and cannot be
   recovered. Foxy will not offer the network for an amount below it, and the
@@ -143,7 +146,9 @@ Status:
   `changeTo` and `overpaid`, which other wallets ignore), with DLEQ where the
   proofs carry it. The amount is checked net of the mint's input fee, as NUT-18
   says: at least what was asked, and any over-payment is change owed back.
-- Requests for units other than sat are refused.
+- A request names its unit. Foxy pays a request in sats or in dollars (`usd`),
+  from the store of that unit, and makes its own requests in either. A request
+  in any other unit is refused.
 - A mint this device has never used gets a warning card first; connecting to
   it is a separate tap. Only string mint URLs are kept from a request.
 
@@ -421,8 +426,11 @@ Proven against other wallets on local mints (results below):
 - Any unit matching `^[a-z0-9]{1,16}$` (`unitOf`, `01-storage-and-piles.js`)
   gets its own proof store per mint. A usd token goes into the usd store and is
   never added to sats.
-- The app sends only sats: tokens, Lightning and payment requests.
-- Restore walks non-sat keysets too.
+- The app sends sats and dollars (`usd`): tokens, Lightning payments and
+  payment requests, each in one unit, from that unit's store, at a mint that
+  issues it. A usd piece is a cent. A figure is never added across units.
+  Sending any other unit is refused before anything is touched.
+- Restore walks usd keysets too, and no keyset of a unit Foxy does not handle.
 - Test: `tests/units.js`, and live `units.js` against a Nutshell mint with a
   usd keyset.
 
@@ -550,7 +558,7 @@ either mint version.
 | `restart-melt.js` | the CDK container restarted under a melt | 6 OK | — (restarts the CDK container) |
 | `onchain.js` | NUT-30 against the local `cdk-mintd`'s regtest chain | 23 of 23 | — (Nutshell offers no on-chain method) |
 | `faults.js onchain` | the on-chain fault section, pointed at the local `cdk-mintd` rather than testnut | 41 OK | — |
-| `units.js` | sats and usd under one seed, at a second Nutshell 0.21.0 whose `MINT_DERIVATION_PATH_LIST` carries a usd path: restore into separate stores, receive usd, refuse a usd receive twice, reconcile, refuse sending usd, restore again | — | 12 OK |
+| `units.js` | sats and usd under one seed, at a second Nutshell 0.21.0 whose `MINT_DERIVATION_PATH_LIST` carries a usd path: restore into separate stores, receive usd, refuse a usd receive twice, reconcile, send a usd token, refuse another unit, restore again | — | 12 OK |
 
 - **`flows.js` step 5 runs at both mints.** At CDK the melt is left `PENDING` by
   an invoice description, at Nutshell by a third mint, the pending-mode Nutshell

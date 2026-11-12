@@ -483,8 +483,10 @@ enum CardOwner {
     ///    none named is either). The rest of a record is the card's or this phone's,
     ///    and the key its money goes back to is checked against this phone's seed
     ///    when it is signed (SeedActions.cardOwnerSign).
-    ///  - set-limit: which figures the keeper set; every other figure in the value
-    ///    must be what the card itself said in this tap (`Seen`).
+    ///  - set-limit: which figures the keeper set, and which of them were set to no
+    ///    limit (`off`, 0 on the card); every other figure in the value must be what the
+    ///    card itself said in this tap (`Seen`). A figure set and not named in `off` is
+    ///    not 0, so a yes to a limit is never a yes to none.
     ///  - `card`: the card it is for, where the page knows it; then no other.
     ///  - `keep`: a move to another mint whose record is written at a later tap:
     ///    kept on the phone, beside nothing else, until the card takes that record.
@@ -504,6 +506,8 @@ enum CardOwner {
         let keep: Bool
         let at: TimeInterval
         var lift: Bool? = nil
+        /// set-limit: the figures the keeper set to no limit, each one of `figures`.
+        var off: [Figure]? = nil
     }
 
     /// What the page is told when the owner key will not sign: no yes for it,
@@ -559,6 +563,7 @@ enum CardOwner {
         case .setLimit:
             // the lift alone: no figure the keeper sets
             if lift == true, body["figures"] == nil {
+                guard body["off"] == nil else { return nil }
                 return Approval(label: name, value: nil, mint: nil, units: nil, figures: nil, card: card, keep: false, at: at, lift: true)
             }
             guard let list = body["figures"] as? [String], !list.isEmpty, list.count <= 3 else { return nil }
@@ -567,7 +572,18 @@ enum CardOwner {
                 guard let figure = Figure(rawValue: f), !figures.contains(figure) else { return nil }
                 figures.append(figure)
             }
-            return Approval(label: name, value: nil, mint: nil, units: nil, figures: figures, card: card, keep: false, at: at, lift: lift)
+            // the figures set to no limit: each one of those set, named once
+            var off: [Figure]?
+            if let given = body["off"] {
+                guard let names = given as? [String], names.count <= figures.count else { return nil }
+                var none: [Figure] = []
+                for f in names {
+                    guard let figure = Figure(rawValue: f), figures.contains(figure), !none.contains(figure) else { return nil }
+                    none.append(figure)
+                }
+                off = none.isEmpty ? nil : none
+            }
+            return Approval(label: name, value: nil, mint: nil, units: nil, figures: figures, card: card, keep: false, at: at, lift: lift, off: off)
         case .load:
             return nil
         }
@@ -600,6 +616,9 @@ enum CardOwner {
         var key: [UInt8]?
         /// A record signed in this tap against a move kept for this card: the move is done with when the card answers 9000 to it.
         var moveSigned: [UInt8]?
+        /// The card's key, when it gave it in this tap, was one this phone had already seen take an owner: such a card is not
+        /// set up again under the same key, so its saying it has no owner is not taken.
+        var setUpBefore = false
     }
 
     /// Whether a GET_INFO answer (29, 30, 42, 51 or 55 bytes) says the card has no owner: byte 16.
@@ -765,8 +784,14 @@ enum CardOwner {
             // a yes to a lift is matched by a lift, and by nothing else
             if approval.lift == true { return isLift(request, seen: seen) }
             let set = Set(approval.figures ?? [])
-            for (figure, number) in figures(request.value) where !set.contains(figure) {
-                guard seen.limits?[figure] == number else { return false }
+            let off = Set(approval.off ?? [])
+            for (figure, number) in figures(request.value) {
+                if set.contains(figure) {
+                    // no limit only where the keeper set none, and a limit where they set one
+                    guard (number == 0) == off.contains(figure) else { return false }
+                } else {
+                    guard seen.limits?[figure] == number else { return false }
+                }
             }
             return true
         case .load:
@@ -789,19 +814,28 @@ enum CardOwner {
         Array((kept.filter { $0.card != move.card } + [move]).suffix(16))
     }
 
+    /// The most card keys kept as having taken an owner (`keepSetUp`).
+    static let mostSetUp = 512
+
+    /// The card keys seen taking an owner, with `key` last, `mostSetUp` at the most.
+    static func keepSetUp(_ kept: [[UInt8]], _ key: [UInt8]) -> [[UInt8]] {
+        Array((kept.filter { $0 != key } + [key]).suffix(mostSetUp))
+    }
+
     /// What signs with nobody asked, because it changes nothing the keeper chose:
     ///  - a limit of card software 1.23 whose day's, one payment's and no-PIN
     ///    figures are the card's own, said in this tap: the rate written first,
     ///    before a top-up in sats (the rate follows the phone's price);
     ///  - a limit written in the tap that sets a card up, the card having said in it
-    ///    that it had no owner: the keeper is setting it up, with its first limits;
+    ///    that it had no owner, and its key being one this phone has never seen take
+    ///    an owner (`setUpBefore`): the keeper is setting it up, with its first limits;
     ///  - a record at the card's own mint and unit, said in this tap: only the key
     ///    its money goes back to changes, and that is checked to be this phone's
     ///    (a card claimed, or its backup moved to this phone's key).
     static func signsUnasked(_ request: SignRequest, seen: Seen) -> Bool {
         switch request.label {
         case .setLimit:
-            if seen.unowned { return true }
+            if seen.unowned && !seen.setUpBefore { return true }
             guard request.value.count == 16, let limits = seen.limits else { return false }
             return figures(request.value).allSatisfy { limits[$0.key] == $0.value }
         case .setCard:
@@ -850,21 +884,29 @@ enum CardOwner {
                             yes: "Lift", askOwner: false, reason: "")
         case .setLimit:
             let names: [Figure: String] = [.day: "its daily limit", .tap: "its limit on one payment", .noPin: "its allowance without a PIN"]
-            let chosen = (approval.figures ?? []).compactMap { names[$0] }
-            let named = list(chosen)
-            let sentence = String(named.prefix(1)).uppercased() + String(named.dropFirst())
+            let off = approval.off ?? []
+            let set = (approval.figures ?? []).filter { !off.contains($0) }.compactMap { names[$0] }
+            let none = (approval.figures ?? []).filter { off.contains($0) }.compactMap { names[$0] }
+            var said: [String] = []
+            if !set.isEmpty {
+                said.append(capitalized(list(set)) + " change\(set.count == 1 ? "s" : "") to what was just set. The card pays that much without this phone.")
+            }
+            if !none.isEmpty {
+                said.append(capitalized(list(none)) + " \(none.count == 1 ? "is" : "are") taken off: no limit, so the card pays any amount there without this phone.")
+            }
             return Question(title: "Change this card's limits?",
-                            message: card + " " + sentence
-                                + " change\(chosen.count == 1 ? "s" : "") to what was just set. The card pays that much without this phone.",
+                            message: ([card] + said).joined(separator: " "),
                             yes: "Change", askOwner: false, reason: "")
         case .changePin:
+            // the PIN is never shown here: what this alert can say of it is that it changes, and how many digits it has
+            let digits = approval.value?.count ?? 0
             return Question(title: "Change this card's PIN?",
-                            message: card + " Its PIN becomes the one just typed, and the old one stops working.",
+                            message: card + " Its PIN becomes the \(digits)-digit PIN just typed on this phone, and the PIN it has now stops working.",
                             yes: "Change PIN", askOwner: true, reason: "Change a card's PIN")
         case .setOwner:
             return Question(title: "Give this card to another wallet?",
                             message: card + " From then on it takes orders only from the wallet whose key begins "
-                                + "\(shortHex(Array((approval.value ?? []).dropFirst()), 8)), and no longer from this phone.",
+                                + "\(groupedHex(Array((approval.value ?? []).dropFirst()), ownerKeyShown)), and no longer from this phone.",
                             yes: "Give It Away", askOwner: true, reason: "Give a card to another wallet")
         case .setCard:
             let mint = approval.mint.flatMap { String(bytes: $0, encoding: .ascii) } ?? "a mint this phone cannot read"
@@ -883,6 +925,20 @@ enum CardOwner {
                             message: card + " The change it is owed under opening \(opening) is given up for good.",
                             yes: "Give Up", askOwner: true, reason: "Give up a card's change")
         }
+    }
+
+    /// How many hex characters of a new owner key the question shows: 24, 96 bits, which no one can find a second key to
+    /// match by trying keys, in six groups of four a person can read against the other wallet's.
+    static let ownerKeyShown = 24
+
+    /// The first `count` hex characters of `bytes`, lowercase, in groups of four.
+    private static func groupedHex(_ bytes: [UInt8], _ count: Int) -> String {
+        let text = Array(shortHex(bytes, count))
+        return stride(from: 0, to: text.count, by: 4).map { String(text[$0..<min($0 + 4, text.count)]) }.joined(separator: " ")
+    }
+
+    private static func capitalized(_ text: String) -> String {
+        String(text.prefix(1)).uppercased() + String(text.dropFirst())
     }
 
     /// "a", "a and b", "a, b and c".
@@ -922,11 +978,12 @@ enum CardOwner {
               let nonce = try? NUT13.bytes(hex: nonceText),
               let valueText = body["value"] as? String, valueText.utf8.count <= 2 * mostValueBytes,
               let value = try? NUT13.bytes(hex: valueText), label.accepts(value) else { return nil }
-        // set-card's refund index, where given: a whole number a lock key can be derived at
+        /* set-card's refund index, where given: a whole number inside the lock keys the wallet walks to find one of its own
+         * (P2PK.lastScanned, which the page's walk stops at too), so money a card sends back lands where the wallet looks */
         var refundIndex: UInt64?
         if let given = body["refundIndex"] {
             guard label == .setCard, let n = given as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
-                  n.doubleValue >= 0, n.doubleValue < Double(1 << 31), n.doubleValue == n.doubleValue.rounded() else { return nil }
+                  n.doubleValue >= 0, n.doubleValue < Double(P2PK.lastScanned), n.doubleValue == n.doubleValue.rounded() else { return nil }
             refundIndex = n.uint64Value
         }
         return SignRequest(key: key, label: label, nonce: nonce, value: value, refundIndex: refundIndex)

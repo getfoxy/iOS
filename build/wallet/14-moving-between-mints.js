@@ -690,7 +690,7 @@
               + ' | all ' + ((Date.now() - payBegan) / 1000).toFixed(1) + ' s');
             dropMoveNote(quoteId);
             // change from the unspent reserve, still sitting at the source mint
-            var left = sumProofs(load(K.proofs + '.' + plan.from, []));
+            var left = sumProofs(pileAt(K.proofs + '.' + plan.from));
             if (left) console.log('[foxy]', left, 'sats change left at', hostOf(plan.from));
             return {
               // (cents, where the far mint issued dollars: `unit`)

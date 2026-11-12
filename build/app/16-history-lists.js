@@ -257,7 +257,9 @@
        * put away mid-tap) out of the sum, and the card said DOES NOT ADD UP
        * by exactly that payment. */
       const waitingIn = !!t.pending && t.dir === 'in';
-      const moved = !changeRow && !waitingIn && !t.failed && !t.atRisk && !t.split && !(t.unit && t.unit !== 'sat');
+      /* A row another version of Foxy wrote, brought in with its money (09-bring-in.js): what it says happened in that
+       * wallet. The row that brought the money in carries the sum, so the brought rows are shown and never counted. */
+      const moved = !changeRow && !waitingIn && !t.failed && !t.atRisk && !t.split && !t.brought && !(t.unit && t.unit !== 'sat');
       const owedBack = t.dir !== 'in' && t.changeState === 'owed' ? (Number(t.changeSats) || 0) : 0;
       if (owedBack > 0 || (t.dir !== 'in' && t.changeState === 'never came' && Number(t.changeSats) > 0)) {
         dueChange += Number(t.changeSats) || 0;
@@ -353,7 +355,7 @@
        * payment it is the rest of is already shown at its net: the payment
        * carries the arithmetic, as in the bitcoin books (`histAudit`). */
       const changeRow = t.dir === 'in' && (!!t.changeRow || /^(tap|req)-change-/.test(String(t.hash || '')));
-      const moved = !changeRow && !(t.pending && t.dir === 'in') && !t.failed && !t.atRisk && !t.split;
+      const moved = !changeRow && !(t.pending && t.dir === 'in') && !t.failed && !t.atRisk && !t.split && !t.brought;
       if (!moved) return;
       // change still owed on a payment that went out whole: out of the balance until it comes back
       const owedBack = t.dir !== 'in' && t.changeState === 'owed' ? Math.max(0, Math.round(Number(t.changeAmount) || 0)) : 0;
@@ -459,6 +461,8 @@
     if (m) return m[0];
     // the row clearing history leaves behind: the balance that was there
     if (t.memo === 'opening') return 'Balance carried forward';
+    // the fee for merging the pile's pieces (the wallet's `mergeRow`)
+    if (t.memo === 'merge') return 'Pieces merged';
     // the wallet's own words for money that moved by a card (08a-flashcard.js), with the card's name where this phone gave it one
     if (this.CARD_MEMOS[t.memo]) {
       const named = this.txCardName(t);
@@ -574,12 +578,20 @@
           tillSent: !!t.tillSent,
           // and a cashier's: the keeper's money, which this phone's books leave out (`histAudit`)
           forKeeper: !!t.forKeeper,
+          // a row another version of Foxy wrote, brought in with its money: shown, never counted (`histAudit`)
+          brought: !!t.brought,
           /* A till's tips (26p-till-tips.js): on a sale, the part that was a tip and those it could not be passed on to; on a
            * payment out, whose tip it was. */
           tillTip: Number(t.tillTip) > 0 ? Number(t.tillTip) : 0,
           tillTipUnit: t.tillTipUnit === 'usd' ? 'usd' : 'sat',
           tillTipFailed: Array.isArray(t.tillTipFailed) ? t.tillTipFailed.slice() : [],
           tillTipTo: t.tillTipTo ? String(t.tillTipTo) : '',
+          /* and a till's word of its sale (08d-till.js `tillSaleMarks`): no sale, for the keeper to give back; or paid in
+           * the other unit, counted as so much of the sale's at a price */
+          tillNotSale: !!t.tillNotSale,
+          tillFor: t.tillFor === 'usd' || t.tillFor === 'sat' ? t.tillFor : '',
+          tillValue: Number(t.tillValue) >= 0 ? Number(t.tillValue) : 0,
+          tillRate: Number(t.tillRate) > 0 ? Number(t.tillRate) : 0,
           /* A token this wallet sent is pending (amber) until it is known to be
            * redeemed: its text is kept until then (forgetClaimedToken). */
           pending: !t.settled || (t.dir === 'out' && meta.to === 'ecash' && !!meta.token),

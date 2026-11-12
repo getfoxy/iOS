@@ -71,8 +71,17 @@ const isErr = (x) => !!(x && typeof x === 'object' && typeof x.message === 'stri
  * Each page is a window of its own, with its own Storage. `c.peak` is the most
  * the store held since `c.peak` was last set to 0. */
 function capped(c) {
-  const proto = c.window.Storage.prototype;
+  /* Where the refusal comes from on a phone: WebKit while it holds the wallet (mode 1, jsdom's Storage standing in
+   * for it), the page object's own count once the file does (modes 2 and 3, Web/foxy-store.js): there the seam is laid
+   * over the page object's setItem, as WebKit's refusal is laid over Storage's. In mode 3 the page object's wall is
+   * 36 MB, and these cases are run against WebKit's figure by the same seam, with the wallet's cap set to match; the
+   * 32 MB cap itself is held by tests/store-page.js and the case below that fills a mode-3 store past 5 MB. */
+  const S = c.window.FoxyStore;
+  const onPage = !!(S && S.MODE !== 1);
+  if (onPage && S.MODE === 3) c.W._storeCap = WALLET_CAP;
+  const proto = onPage ? S : c.window.Storage.prototype;
   const set = proto.setItem;
+  const self = onPage ? c.storage : null;
   c.cap = 0;
   c.refuse = null;
   c.refused = [];
@@ -84,14 +93,15 @@ function capped(c) {
       throw new c.window.DOMException('The quota has been exceeded.', 'QuotaExceededError');
     };
     if (c.refuse && c.refuse(name, val)) quota();
+    const st = self || this;
     if (c.cap) {
-      const old = this.getItem(name);
-      const next = bytesOf(this) - (old === null ? 0 : wk(name) + wk(old)) + wk(name) + wk(val);
+      const old = st.getItem(name);
+      const next = bytesOf(st) - (old === null ? 0 : wk(name) + wk(old)) + wk(name) + wk(val);
       if (next > c.cap) quota();
     }
-    const r = set.call(this, name, val);
+    const r = set.call(onPage ? S : this, name, val);
     // what the operation's own writes add: the store's reserve is not one of them
-    const now = bytesOf(this, true);
+    const now = bytesOf(st, true);
     if (now > c.peak) c.peak = now;
     return r;
   };
@@ -104,9 +114,31 @@ function fillDead(c, target, inUse) {
   const st = c.storage;
   const was = c.cap; c.cap = 0;
   st.removeItem('test.filler');
-  const room = target - bytesOf(st, !!inUse) - wk('test.filler');
+  let room = target - bytesOf(st, !!inUse) - wk('test.filler');
+  /* Once the file is the truth the page object holds the store to WebKit's own wall (mode 2) as a phone's WebKit did: a
+   * store past it cannot be built there, so it is filled to the wall and no further. */
+  const S = c.window.FoxyStore;
+  if (S && S.MODE !== 1) {
+    const wallRoom = S.wall() - bytesOf(st) - wk('test.filler');
+    /* What is in use cannot reach the wallet's cap there while the reserve is whole (5 MiB less 768 KiB of reserve is
+     * under 4.5 MiB), and on no phone could it, in any mode: WebKit's wall is the same 5 MiB. A case that means "this
+     * much room under the wallet's cap" is built as a phone would hold it: filled to the wall, the reserve whole, and
+     * the cap the room is counted against lowered by what the wall kept back, so the room under it is the case's. */
+    if (inUse && room > wallRoom) {
+      const short = room - Math.max(0, wallRoom);
+      const capNow = Number(c.W._storeCap) > 0 ? Number(c.W._storeCap) : S.cap();
+      if (capNow < 1e12) c.W._storeCap = capNow - short;
+    }
+    room = Math.min(room, wallRoom);
+  }
   if (room > 0) st.setItem('test.filler', 'z'.repeat(Math.floor(room)));
   c.cap = was;
+}
+/* The whole store's target for a case that needs the store full but room for one operation's own records under the
+ * wall (modes 2 and 3 hold the wall themselves; in mode 1 jsdom has none, and the case's own seam refuses instead). */
+function underWall(c, target, records) {
+  const S = c.window.FoxyStore;
+  return S && S.MODE !== 1 ? Math.min(target, S.wall() - records) : target;
 }
 
 /* Filled with history the wallet may let go: claimed tokens' text on their
@@ -508,7 +540,8 @@ async function judge(c, name, how) {
   {
     const c = await world();
     c.W._storeCap = 1e12;
-    fillHistory(c, CAP - 8192);
+    // in modes 2 and 3 the wall is the page object's own: the swap record's write must not meet it before the token's
+    fillHistory(c, underWall(c, CAP - 8192, 256 * 1024));
     // refused while the notes still hold the old claimed tokens' text, which only the tight trim lets go
     const crowded = () => { const m = get(c, 'foxy.txmeta', {}); return Object.keys(m).filter((h) => /^old-/.test(h) && m[h].kept).length > 2; };
     c.refuse = (k) => k === 'foxy.cashu.outtoken' && crowded();

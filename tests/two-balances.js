@@ -726,6 +726,154 @@ const booksClose = (c, from) => Object.values(booksMove(c, from)).every((n) => n
     ok(booksClose(c, from), 'the books close in each unit', JSON.stringify(booksMove(c, from)));
   }
 
+  /* a payment from sats confirmed at one fee and re-quoted with a larger reserve: held to the figure shown, as dollars
+   * are. A mint that keeps the reserve (no change) would otherwise keep whatever it named. */
+  {
+    const c = await connected();
+    await fund(c, 9000, 'sat');
+    const from = books(c);
+    const shown = await c.W.quoteFee(FOREIGN, { unit: 'sat' });
+    const most = shown.amount + shown.feeReserve;
+    const inner = c.mint().handle;
+    let reserve = 3000, asked = 0;
+    c.mint().handle = (m) => {
+      const out = inner(m);
+      if (/\/v1\/melt\/quote\/bolt11$/.test(new URL(m.url).pathname)) {
+        const body = JSON.parse(out.slice(4));
+        asked += 1;
+        if (body.unit === 'sat') { body.fee_reserve = reserve; c.mint().melts[body.quote].fee_reserve = reserve; }
+        return out.slice(0, 3) + '\n' + JSON.stringify(body);
+      }
+      return out;
+    };
+    // the confirmation's quote has gone stale, so the payment asks again
+    c.W._quoteReuseMs = 1;
+    await new Promise((r) => setTimeout(r, 5));
+    let paid = null, said = '', e1 = null;
+    try { paid = await c.W.pay(FOREIGN, () => {}, { quote: shown }); } catch (x) { said = x.message; e1 = x; }
+    ok(!paid && asked === 1 && c.W.balanceOf('sat') === 9000 && /₿ 5,000/.test(said) && said.indexOf(c.W.moneyWords ? c.W.moneyWords(most, 'sat') : '₿ ' + most.toLocaleString('en-US')) >= 0,
+      'a payment from sats re-quoted with a larger reserve is refused, nothing moved, saying both figures', (paid ? JSON.stringify(paid) : said) + ' / ' + c.W.balanceOf('sat'));
+    ok(!!(e1 && e1.repriced && e1.definite), 'refused as repriced, so the confirmation asks again', JSON.stringify(e1 && { repriced: e1.repriced, definite: e1.definite }));
+    // the same reserve as was shown: paid as ever
+    reserve = shown.feeReserve;
+    let paid2 = null, said2 = '';
+    try { paid2 = await c.W.pay(FOREIGN, () => {}, { quote: shown }); } catch (x) { said2 = x.message; }
+    ok(!!paid2 && paid2.amount === shown.amount && (paid2.amount + paid2.fee) <= most && asked === 2,
+      'a re-quote no dearer than the one shown is paid', paid2 ? JSON.stringify({ amount: paid2.amount, fee: paid2.fee }) : said2);
+    c.mint().handle = inner;
+    c.W._quoteReuseMs = 0;
+    ok(booksClose(c, from), 'the books close in each unit', JSON.stringify(booksMove(c, from)));
+  }
+
+  /* pressed on a confirmation that showed no fee (UNKNOWN): the fee asked at PAY is shown before anything is paid, and
+   * a payment no confirmation stands behind is paid as it was */
+  {
+    const c = await connected();
+    await fund(c, 9000, 'sat');
+    const from = books(c);
+    let none = null, said = '';
+    try { none = await c.W.pay(FOREIGN, () => {}, { confirmed: true }); } catch (x) { none = null; said = x.message; }
+    ok(!none && c.W.balanceOf('sat') === 9000 && /This payment needs ₿ 2,\d{3} with the mint’s fees\. Nothing was sent\./.test(said),
+      'FEE UNKNOWN on the confirmation: nothing is paid, and the figure is said', said + ' / ' + c.W.balanceOf('sat'));
+    const seen = await c.W.quoteFee(FOREIGN, { unit: 'sat' });
+    let paid = null, said2 = '';
+    try { paid = await c.W.pay(FOREIGN, () => {}, { confirmed: true, quote: seen }); } catch (x) { said2 = x.message; }
+    ok(!!paid && paid.amount === 2000, 'then, with that figure shown, PAY pays', paid ? JSON.stringify({ amount: paid.amount, fee: paid.fee }) : said2);
+    const NEXT = FOREIGN.replace('20000n', '30000n');
+    let plain = null, said3 = '';
+    try { plain = await c.W.pay(NEXT, () => {}); } catch (x) { said3 = x.message; }
+    ok(!!plain && plain.amount === 3000, 'a payment with no confirmation behind it asks and pays as before', plain ? JSON.stringify({ amount: plain.amount }) : said3);
+    // a confirmed payment whose shown quote went stale, asked again no dearer: paid, nothing stopped
+    const shown4 = await c.W.quoteFee(FOREIGN, { unit: 'sat' });
+    c.W._quoteReuseMs = 1;
+    await new Promise((r) => setTimeout(r, 5));
+    let again = null, said4 = '';
+    try { again = await c.W.pay(FOREIGN, () => {}, { confirmed: true, quote: shown4 }); } catch (x) { said4 = x.message; }
+    c.W._quoteReuseMs = 0;
+    ok(!!again && again.amount === 2000, 'a confirmed payment re-quoted no dearer than shown is paid', again ? JSON.stringify({ amount: again.amount }) : said4);
+    // an address paid from a confirmation that showed no fee: the same, the address's invoice quoted and nothing paid
+    await fund(c, 5000, 'sat');
+    const realLook = c.W.lookupLnurl;
+    c.W.lookupLnurl = () => Promise.resolve({ pr: FOREIGN, addr: 'alice@addr.test', sats: 2000, at: Date.now() });
+    const before5 = c.W.balanceOf('sat');
+    let viaAddr = null, said5 = '';
+    try { viaAddr = await c.W.payLnurl('alice@addr.test', 2000, '', () => {}, { confirmed: true }); } catch (x) { said5 = x.message; }
+    c.W.lookupLnurl = realLook;
+    ok(!viaAddr && c.W.balanceOf('sat') === before5 && /This payment needs ₿ 2,\d{3} with the mint’s fees/.test(said5),
+      'an address on a confirmation with FEE UNKNOWN: nothing paid, the figure said', said5 + ' / ' + c.W.balanceOf('sat'));
+    ok(booksClose(c, from), 'the books close in each unit', JSON.stringify(booksMove(c, from)));
+  }
+
+  /* an invoice that names no amount, at a mint that pays them (NUT-05 amountless): the confirmation asks the fee for the
+   * amount typed, and the payment is held to that figure as one with an amount is. Dollars pay no such invoice. */
+  {
+    const NONE = 'lnbc1p4ttszqpp5c6utwdk6cmla7kmz4nf89avnlyrzqrkhz0jx06hsltwmw9afwheqdqqcqzzs'
+      + 'xqrrs0fppq9eka5xeg7p7sezkmmkc02cpffc2ekcdssp5hcpux550uxjsc3nj3qhvqa7rmz7hsp7yel3eveh3'
+      + 'vg8awmve4fds9qxpqysgqtsd5g8er8mhnst3eres2455nxxm4kd44c4uwa3fvu8ueqsgf4vd5ft94jk8u54ahh'
+      + 'vx9nmlz4r4z2w7yvcpd7nrk7d8yy489lfg5djspkrewuj';
+    const c = await connected({ mintOpts: { units: ['sat', 'usd'], amountless: true } });
+    await fund(c, 9000, 'sat');
+    await fund(c, 1000, 'usd');
+    const from = books(c);
+    const quotesAsked = () => c.asked.filter((u) => /\/v1\/melt\/quote\/bolt11$/.test(u)).length;
+    const shown = await c.W.quoteFee(NONE, { unit: 'sat', sats: 2000 });
+    ok(!!shown && shown.amount === 2000 && shown.feeReserve === 10 && shown.forSats === 2000 && shown.bolt11 === NONE,
+      'an invoice with no amount is quoted for the amount typed, in sats', JSON.stringify(shown && { amount: shown.amount, fee: shown.feeReserve, forSats: shown.forSats }));
+    const n0 = quotesAsked();
+    const inUsd = await c.W.quoteFee(NONE, { unit: 'usd', sats: 2000 });
+    ok(inUsd === null && quotesAsked() === n0, 'and not in dollars, which pay no such invoice: no quote, nothing asked', JSON.stringify(inUsd && { amount: inUsd.amount, fee: inUsd.feeReserve }));
+    const bare = await c.W.quoteFee(NONE, { unit: 'sat' });
+    ok(bare === null && quotesAsked() === n0, 'nor with no amount typed', JSON.stringify(bare && { amount: bare.amount, fee: bare.feeReserve }));
+    let refused = '';
+    try { await c.W.pay(NONE, () => {}, { unit: 'usd', sats: 2000, confirmed: true }); } catch (x) { refused = x.message; }
+    ok(/from dollars is not possible/.test(refused) && c.W.balanceOf('usd') === 1000, 'paid from dollars it is refused, nothing moved', refused);
+
+    // the quote shown, still fresh: paid on it, the mint asked nothing more
+    const n1 = quotesAsked();
+    let paid = null, said = '';
+    try { paid = await c.W.pay(NONE, () => {}, { sats: 2000, quote: shown, confirmed: true }); } catch (x) { said = x.message; }
+    ok(!!paid && paid.amount === 2000 && quotesAsked() === n1 && c.W.balanceOf('sat') <= 9000 - 2000 && c.W.balanceOf('sat') >= 9000 - 2010,
+      'PAY on the figure shown pays on that quote, the mint asked no second price', paid ? JSON.stringify({ amount: paid.amount, fee: paid.fee, quotes: quotesAsked() - n1 }) : said);
+
+    // the quote shown went stale, and the mint asked again names a larger reserve: refused, nothing moved
+    await fund(c, 2010, 'sat');
+    const before = c.W.balanceOf('sat');
+    const shown2 = await c.W.quoteFee(NONE, { unit: 'sat', sats: 2000 });
+    const inner = c.mint().handle;
+    c.mint().handle = (m) => {
+      const out = inner(m);
+      if (/\/v1\/melt\/quote\/bolt11$/.test(new URL(m.url).pathname)) {
+        const body = JSON.parse(out.slice(4));
+        if (body.unit === 'sat') { body.fee_reserve = 3000; c.mint().melts[body.quote].fee_reserve = 3000; }
+        return out.slice(0, 3) + '\n' + JSON.stringify(body);
+      }
+      return out;
+    };
+    c.W._quoteReuseMs = 1;
+    await new Promise((r) => setTimeout(r, 5));
+    let dear = null, said2 = '', e2 = null;
+    try { dear = await c.W.pay(NONE, () => {}, { sats: 2000, quote: shown2, confirmed: true }); } catch (x) { said2 = x.message; e2 = x; }
+    c.mint().handle = inner;
+    c.W._quoteReuseMs = 0;
+    ok(!dear && c.W.balanceOf('sat') === before && /₿ 5,000/.test(said2) && /₿ 2,010/.test(said2) && !!(e2 && e2.repriced),
+      'a stale quote re-asked with a larger reserve is refused as repriced, nothing moved, saying both figures', (dear ? JSON.stringify(dear) : said2) + ' / ' + c.W.balanceOf('sat'));
+
+    // a quote for another amount than the one paid is no figure for this payment: the figure is said, nothing paid
+    const other = await c.W.quoteFee(NONE, { unit: 'sat', sats: 1000 });
+    let wrong = null, said3 = '';
+    try { wrong = await c.W.pay(NONE, () => {}, { sats: 2000, quote: other, confirmed: true }); } catch (x) { said3 = x.message; }
+    ok(!wrong && c.W.balanceOf('sat') === before && /This payment needs ₿ 2,010 with the mint’s fees\. Nothing was sent\./.test(said3),
+      'a quote shown for another amount is not paid with: the figure is said, nothing paid', (wrong ? JSON.stringify(wrong) : said3) + ' / ' + c.W.balanceOf('sat'));
+    ok(booksClose(c, from), 'the books close in each unit', JSON.stringify(booksMove(c, from)));
+
+    // a mint that would quote one in dollars too is not asked: Foxy pays no such invoice from dollars
+    const d = await connected({ mintOpts: { units: ['sat', 'usd'], amountless: 'both' } });
+    const asks = () => d.asked.filter((u) => /\/v1\/melt\/quote\/bolt11$/.test(u)).length;
+    const k0 = asks();
+    const dq = await d.W.quoteFee(NONE, { unit: 'usd', sats: 2000 });
+    ok(dq === null && asks() === k0, 'a mint that quotes it in dollars is still not asked in dollars', JSON.stringify(dq && { amount: dq.amount, fee: dq.feeReserve }));
+  }
+
   // a swap cut off before its payment left: not pending for ever
   {
     const a = await connected({ mintOpts: { units: ['sat', 'usd'], meltRefuse: true } });

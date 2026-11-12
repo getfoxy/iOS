@@ -948,6 +948,99 @@ final class NUT13Tests: XCTestCase {
         let old = #"[{"label":"set-card","mint":[104],"card":[2],"keep":true,"at":1}]"#
         XCTAssertNil(try JSONDecoder().decode([CardOwner.Approval].self, from: Data(old.utf8)).first?.lift)
     }
+
+    /// A limit of 0 is no limit. The yes to a limit names which figures were set to none (`off`), the alert says so in words,
+    /// and a figure set is bound to that: 0 only where the keeper chose no limit, a limit where they chose one.
+    func testNoLimitIsSaidAndBound() throws {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        func request(_ value: [UInt8]) -> CardOwner.SignRequest {
+            CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
+        }
+        func approval(_ body: [String: Any]) throws -> CardOwner.Approval { try XCTUnwrap(CardOwner.approval(body, at: 0)) }
+        var seen = CardOwner.Seen()
+        seen.limits = [.day: 0, .tap: 200, .noPin: 50]
+        let some = try approval(["label": "set-limit", "figures": ["tap"]])
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + u32(97_000)), some, seen: seen), "the limit chosen")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), some, seen: seen),
+                       "a yes to a limit is no yes to none")
+        let none = try approval(["label": "set-limit", "figures": ["tap"], "off": ["tap"]])
+        XCTAssertEqual(none.off, [.tap])
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), none, seen: seen), "no limit, as chosen")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + u32(97_000)), none, seen: seen), "and no other figure")
+        XCTAssertNil(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "off": ["noPin"]], at: 0), "only a figure set is set to none")
+        XCTAssertNil(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "off": ["tap", "tap"]], at: 0))
+        XCTAssertNil(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "off": "tap"], at: 0))
+        XCTAssertNil(CardOwner.approval(["label": "set-limit", "lift": true, "off": ["day"]], at: 0), "a lift alone names no figure")
+        // the words
+        let said = try XCTUnwrap(CardOwner.question(for: some)).message
+        XCTAssertTrue(said.contains("Its limit on one payment changes to what was just set"), said)
+        XCTAssertFalse(said.contains("no limit"), said)
+        let off = try XCTUnwrap(CardOwner.question(for: none)).message
+        XCTAssertTrue(off.contains("Its limit on one payment is taken off: no limit"), off)
+        XCTAssertFalse(off.contains("changes to what was just set"), off)
+        let both = try XCTUnwrap(CardOwner.question(for: try approval(["label": "set-limit", "figures": ["tap", "noPin"], "off": ["noPin"]]))).message
+        XCTAssertTrue(both.contains("Its limit on one payment changes") && both.contains("Its allowance without a PIN is taken off"), both)
+        // kept as the Keychain would hold it
+        XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(none)), none)
+    }
+
+    /// What the alert can say of a PIN it must not show: that it changes, and how many digits the new one has. And a new
+    /// owner key by 24 hex characters in groups of four, not 8.
+    func testThePinAndANewOwnerAreSaidAsFarAsTheAlertCan() throws {
+        func q(_ body: [String: Any]) throws -> CardOwner.Question {
+            try XCTUnwrap(CardOwner.question(for: try XCTUnwrap(CardOwner.approval(body, at: 0))))
+        }
+        let four = try q(["label": "change-pin", "value": "31323334"]).message
+        XCTAssertTrue(four.contains("4-digit PIN just typed"), four)
+        XCTAssertFalse(four.contains("1234"), four)
+        let six = try q(["label": "change-pin", "value": "393837363534"]).message
+        XCTAssertTrue(six.contains("6-digit PIN"), six)
+        XCTAssertFalse(six.contains("987654"), six)
+        let g = "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
+            + "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+        let owner = try q(["label": "set-owner", "value": g]).message
+        XCTAssertTrue(owner.contains("begins 6b17 d1f2 e12c 4247 f8bc e6e5, and"), owner)
+        XCTAssertEqual(CardOwner.ownerKeyShown, 24)
+    }
+
+    /// A record's refund index is one the wallet walks to find its own lock keys (P2PK.lastScanned), so money a card
+    /// sends back lands where the wallet looks.
+    func testARefundIndexIsOneTheWalletWalks() {
+        let body: [String: Any] = ["key": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", "label": "set-card",
+                                   "nonce": String(repeating: "07", count: 16),
+                                   "value": "01" + "02" + String(repeating: "44", count: 32) + String(repeating: "00", count: 65) + "03" + "6d6d6d"]
+        func index(_ n: Any) -> UInt64? {
+            var b = body
+            b["refundIndex"] = n
+            return CardOwner.signRequest(b)?.refundIndex
+        }
+        XCTAssertEqual(index(0), 0)
+        XCTAssertEqual(index(Int(P2PK.lastScanned) - 1), P2PK.lastScanned - 1)
+        XCTAssertNil(index(Int(P2PK.lastScanned)), "past the walk")
+        XCTAssertNil(index(2_000_000_000))
+        XCTAssertEqual(P2PK.lastScanned, 20_000, "the page's walk stops here too (07-request-delivery.js LOCK_SCAN_TO)")
+    }
+
+    /// "No owner" is taken only from a card whose key this phone has never seen take an owner: a key it has, saying it has
+    /// none, signs nothing unasked. A card that really is new still sets up with its first limits.
+    func testNoOwnerIsTakenOnlyFromAKeyNeverSetUp() {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        let request = CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
+                                            value: u32(0) + u32(0xFFFF_FFFF) + u32(0xFFFF_FFFF))
+        var fresh = CardOwner.Seen()
+        fresh.unowned = true
+        fresh.key = key
+        XCTAssertTrue(CardOwner.signsUnasked(request, seen: fresh), "a card never set up, being set up")
+        var known = fresh
+        known.setUpBefore = true
+        XCTAssertFalse(CardOwner.signsUnasked(request, seen: known), "a key that took an owner before, saying it has none")
+        // the list: a key once, the newest last, and no longer than its most
+        let a = bytes("03" + String(repeating: "11", count: 32)), b = bytes("02" + String(repeating: "22", count: 32))
+        XCTAssertEqual(CardOwner.keepSetUp(CardOwner.keepSetUp([a], b), a), [b, a])
+        var many: [[UInt8]] = []
+        for i in 0..<(CardOwner.mostSetUp + 3) { many = CardOwner.keepSetUp(many, [0x02] + [UInt8](repeating: UInt8(i & 0xff), count: 31) + [UInt8(i >> 8)]) }
+        XCTAssertEqual(many.count, CardOwner.mostSetUp)
+    }
 }
 
 private extension CardOwner.Seen {

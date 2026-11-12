@@ -1861,22 +1861,10 @@ actions32 = ['seedStatus', 'seedCreate', 'seedMigrate', 'countersImport', 'count
              # proved name, and the base of this phone's own throwaway keys for what it pays
              'cashuIdPublic', 'cashuIdSign', 'cashuIdTag', 'cashuIdEphemeral',
              # and the ID key's own signature, for a delivery paid to it unblinded that the receiver takes anyway
-             'cashuIdSignUnblinded',
-             # and a shop's collection: the ID key over a shop's nonce, and the ID key moved by an order's r
-             'cashuIdShop']
-# a shop's collection signs with the ID key moved by an order's r, and only for the key that move names (CASHU-ID.md, Shops):
-# r a number above 0 and below n, the quote's key and every secret's lock exactly ID + r·G, the collect digest made natively
-cid32 = read32('Foxy', 'Keychain', 'CashuID.swift')
-for need32 in ('guard NUT13.isScalar(r, ctx) else { throw Failure.badTweak }',
-               'do { k = try NUT13.addScalar(d, r, ctx) } catch { throw Failure.badTweak }',
-               'guard moved.P == pubkey else { throw Failure.notLocked }',
-               'guard let lock = lockOf(text), lock == moved.P else { throw Failure.notLocked }',
-               'Array(SHA256.hash(data: collectPrefix + nonce + Array(host.utf8) + Array(path.utf8)))'):
-    if need32 not in cid32:
-        problems32.append('CashuID.swift no longer has ' + need32)
+             'cashuIdSignUnblinded']
 declared32 = re.search(r'static let nativeSeedActions: Set<String> = \[(.*?)\]', native32, re.S)
 if not declared32 or sorted(re.findall(r'"(\w+)"', declared32.group(1))) != sorted(actions32):
-    problems32.append('nativeSeedActions is not the twenty-seven seed actions')
+    problems32.append('nativeSeedActions is not the twenty-six seed actions')
 # a card's owner key signs every label but load only against the keeper's yes, asked before the card session and never in it
 sign32 = bridge_handler(both32, 'cardOwnerSign') or ''
 # (the handler asks cardOwnerAllows, whose body is the rule, as the tests drive it)
@@ -1935,8 +1923,7 @@ for line32 in acts32.splitlines():
         if kind32 == 'answer' and not arg32.startswith(('json(', 'countersReply(', 'NUT13.reply(',
                                                         'P2PK.pubkeysReply(', 'P2PK.keyReply(',
                                                         'CashuID.publicReply(', 'CashuID.signReply(',
-                                                        'CashuID.tagReply(', 'CashuID.baseReply(',
-                                                        'CashuID.collectReply(', 'CashuID.quoteReply(')):
+                                                        'CashuID.tagReply(', 'CashuID.baseReply(')):
             problems32.append('a seed action answers the page with ' + arg32.strip())
         elif re.search(r'\b(words|phrase|typed|mnemonic|seed|saved|served|candidate)\b', code32):
             problems32.append('a seed action may answer the page with the words or the seed: ' + arg32.strip())
@@ -2194,7 +2181,7 @@ for test33 in ('NUT13Tests.swift', 'BIP39Tests.swift', 'CounterStoreTests.swift'
         problems33.append('tools/nativetests does not run FoxyTests/' + test33)
 checkall33 = read32('tools', 'check-all.sh')
 if not re.search(r'^\s*check "native Swift tests" \d+ native_tests$', checkall33, re.M) \
-        or not re.search(r'^\s*out="\$\(swift test --package-path tools/nativetests 2>&1\)"$', checkall33, re.M) \
+        or not re.search(r'^\s*swift test --package-path tools/nativetests > "\$NATIVE_LOG" 2>&1$', checkall33, re.M) \
         or 'return $code' not in checkall33:
     problems33.append('tools/check-all.sh does not run the native Swift tests')
 if not re.search(r'^\s*- run: swift test --package-path tools/nativetests$', read32('.github', 'workflows', 'checks.yml'), re.M):
@@ -3108,8 +3095,9 @@ if 'var takenOne: Bool' not in recv43:
     bad43.append('nothing says a receiver has had its payer, so TAP would re-arm the same UUID')
 # and it means the offer went out, not that the keys agreed: arming before the
 # QR is ready puts the offer *after* the handshake, so `linked` there retired
-# the very receiver the offer was for
-if not re.search(r'var takenOne: Bool \{ offerSent \}', recv43):
+# the very receiver the offer was for. One that paused (`TapGuesses`) is spent
+# too, since it went off the air before any code was shown
+if not re.search(r'var takenOne: Bool \{ offerSent( \|\| paused)? \}', recv43):
     bad43.append('a receiver counts as spent before it has handed over an offer, so an offer '
                  'that follows the handshake retires the link it was meant for')
 # a link opened before the verdict must stay silent until the verdict: the

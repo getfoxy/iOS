@@ -350,7 +350,10 @@ async function run() {
     goOnline(rx);
     // a visit's connect: it sweeps, and its sweep starts the late claim
     await W.connect(HOME, null, null, { remember: false });
-    const carrying = W.carryResume();
+    /* When the visit is over inside the wallet: from stage 2 the public call answers the screen a commit later
+     * (98z-store-doors.js), after the claim that waited for the visit has already started, so the call itself is asked. */
+    const carryRaw = W.carryResume.__foxyStoreCall || W.carryResume;
+    const carrying = carryRaw.call(W);
     carrying.then(() => { carryOver = true; }, () => { carryOver = true; });
     await until(() => canon(W.mintUrl) === THEIR, 8000);
     const walk = W.claimUnclaimed();

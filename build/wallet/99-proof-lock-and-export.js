@@ -44,8 +44,8 @@
    // its older copy over what it had just written. `dedupeProofs` stood beside
    // it here until it was deleted for want of a caller (finding 19)
    'unquarantine',
-   // swaps a piece of the pile for small change
-   'tidyChange',
+   // swaps a piece of the pile for small change, and merges the pieces beyond it
+   'tidyChange', 'mergePile',
    /* The on-chain paths read the pile, await the mint, then write it back —
     * the same read-then-write every name above is here for. Outside the lock,
     * ecash that arrived while a payout's split was in flight was wiped by the
@@ -56,7 +56,10 @@
     * while a claim was at the mint, it was erased by that claim's save. */
    /* And a claim at another mint (`onchainClaimAway`): it writes the same list, and its proofs to the same store.
     * The inner one, with the wallet for that mint already made outside the lock (`_onchainClaimAwayWith`). */
-   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', 'onchainFollow', 'onchainAddress'].forEach(function (name) {
+   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', 'onchainFollow', 'onchainAddress',
+   /* And bringing in what another version of Foxy left (17a-bring-in.js): it works out the piles, asks the mints, then
+    * writes them, the same read-then-write. */
+   'bringIn'].forEach(function (name) {
     var inner = FoxyWallet[name];
     if (typeof inner !== 'function') return;
     FoxyWallet[name] = function () {
@@ -278,6 +281,10 @@
   FoxyWallet._holds = function () { return []; };
   FoxyWallet._reserve = function () { return reserveNow(); };
   FoxyWallet._mustSave = mustSave;
+  // for the tests: the hooks that wait for the store and the ones that do not (tests/store-doors.js)
+  FoxyWallet._storeDoors = storeDoorLists;
 
+  // the screen door, last, over everything above (98z-store-doors.js); nothing while the old store is the truth
+  storeDoors(FoxyWallet);
   window.FoxyWallet = FoxyWallet;
 })();

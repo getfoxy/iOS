@@ -255,6 +255,8 @@ async function connectAndSettle(c, ms) {
     c.storage.setItem('test.filler', 'z'.repeat(Math.max(0, room)));
     // and capped as WebKit caps it, from here on
     const proto = c.window.Storage.prototype, set = proto.setItem;
+    // (the phone's case is WebKit's cap: where the file alone is the store its cap is larger, and this case keeps WebKit's)
+    if (c.window.FoxyStore.cap() > Math.round(4.5 * 1024 * 1024)) c.W._storeCap = Math.round(4.5 * 1024 * 1024);
     proto.setItem = function (k, v) {
       const old = this.getItem(String(k));
       const next = bytesOf(this) - (old === null ? 0 : wk(String(k)) + wk(old)) + wk(String(k)) + wk(String(v));

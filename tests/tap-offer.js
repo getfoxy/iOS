@@ -596,7 +596,7 @@ function run(a) {
 // ---- BLUETOOTH TAP: the stored switch decides whether a receive screen arms itself ----
 {
   const store = {};
-  global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  global.localStorage = global.FoxyStore = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   const real = (extra) => {
     const a = app(Object.assign({ state: { tapArmed: false } }, extra));
     a.tapAutoArms = methods.tapAutoArms;
@@ -613,7 +613,7 @@ function run(a) {
   check('and a receive screen then does not arm or say anything until TAP', off.state.tapArmed === false && saidOff.length === 0, JSON.stringify([off.state, saidOff]));
   store['foxy.tap.auto'] = 'on';
   check('and on again arms', real().tapAutoArms() === true, 'on');
-  delete global.localStorage;
+  delete global.localStorage; delete global.FoxyStore;
 }
 
 results.forEach((r) => console.log(r));

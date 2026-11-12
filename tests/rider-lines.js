@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* rider-lines.js — the emphasis lines the rider throws off.
  *
  *     node tests/rider-lines.js

@@ -1601,7 +1601,8 @@
    *   { label: 'set-card', mint?, units?, keep? } a move to `mint` (the mint this phone is at, where none is named), holding
    *                                             `units` ('sat', 'usd'; either where none are named); `keep`: written at a later
    *                                             tap, and kept on the phone for the card until then
-   *   { label: 'set-limit', figures }           which of 'day', 'tap' and 'noPin' the keeper set
+   *   { label: 'set-limit', figures, off? }     which of 'day', 'tap' and 'noPin' the keeper set, and `off`, those of them set to
+   *                                             no limit (0): the phone signs 0 for a figure only where it is named here
    *   and `card`, the card's key, where the screen is the card's.
    * `lift: true` (with reset, set-card or set-limit): the same tap takes money off the card, under its limits lifted and put back
    * (`cardUnderPin`), and the one yes covers that too; `{ label: 'set-limit', lift: true }` with no figures is the lift alone, for a
@@ -1618,7 +1619,11 @@
         body.mint = canonicalMint(o.mint || mintOf(wallet));
         if (Array.isArray(o.units) && o.units.length) body.units = o.units.map(function (u) { return unitOf(u) || u; });
         if (o.keep) body.keep = true;
-      } else if (o.label === 'set-limit' && !(o.lift && !(o.figures || []).length)) body.figures = (o.figures || []).slice();
+      } else if (o.label === 'set-limit' && !(o.lift && !(o.figures || []).length)) {
+        body.figures = (o.figures || []).slice();
+        var off = (o.off || []).filter(function (f) { return body.figures.indexOf(f) >= 0; });
+        if (off.length) body.off = off;
+      }
       if (o.lift && (o.label === 'reset' || o.label === 'set-card' || o.label === 'set-limit')) body.lift = true;
     } catch (e) { return Promise.reject(e); }
     return nativeJson('cardOwnerApprove', body, 60000).then(function (j) {
@@ -1626,7 +1631,7 @@
       return true;
     }, function (e) {
       var said = String((e && e.message) || '');
-      if (/^Another change to a card is still waiting/.test(said)) throw cardError('declined', said);
+      if (/^Another change to a card is still waiting/.test(said) || /^A change to a card was just turned down/.test(said)) throw cardError('declined', said);
       throw cardError('declined', 'Nothing was changed on the card.');
     });
   }
@@ -2514,6 +2519,76 @@
     });
   }
 
+  /* The pieces a card is about to be asked to sign for, with a route to the mint, held to the mint's keys first: the mint's proof for
+   * each (NUT-12) read from the card with GET_DLEQ, two places to a command, for the places picked and no others, and checked here as
+   * `cardRealCheck` checks a read. The mint takes a swap whole or not at all, so one piece it never signed, named beside real ones,
+   * has the whole swap refused after the card has signed for all of them. A piece whose proof does not verify is answered here, to
+   * be put aside before anything is signed (`cardTake`).
+   *
+   * Every piece is proved afresh: the store of pieces known real (`cardRealSet`) is by nonce alone, and a nonce is no proof of the
+   * piece that carries it. A card that keeps no proofs is asked nothing. A piece with no proof (`00`: loaded with none, or by a
+   * build that sends none) is not answered, and pays as it always did, as the card's screen reads such a piece unproven and never
+   * false; so is a piece whose keys are not had here once they have been asked for, briefly. `done` is the places proved in this tap
+   * already, by place, which are not asked for again; each place proved is noted in it.
+   *
+   * Resolves the pieces that fail, as they were given. A card that leaves rejects, as it does in any read. One line in the log:
+   * counts, commands and time, never a nonce or a point. */
+  function cardPayProve(t, card, picked, w, done) {
+    var CT = window.CashuTS;
+    var seen = done || {};
+    var list = (picked || []).filter(function (p) { return !!p && Number.isInteger(p.slot) && !seen[String(p.slot)]; });
+    if (!list.length || !(card && card.info && card.info.proofs)) return Promise.resolve([]);
+    var began = Date.now();
+    var read = [];
+    var walk = Promise.resolve();
+    for (var from = 0; from < list.length; from += 2) {
+      (function (two) {
+        walk = walk.then(function () {
+          return t.ask(cardCommand(CARD_INS.dleq, two[0].slot, '', 0, two.length > 1 ? two[1].slot : 255));
+        }).then(function (r) {
+          var got = r.sw === '9000' ? cardDleqParse(r.data, two.length) : two.map(function () { return null; });
+          two.forEach(function (p, k) { read.push({ p: p, raw: got[k] }); });
+        });
+      })(list.slice(from, from + 2));
+    }
+    var asks = Math.ceil(list.length / 2);
+    // the keyset's keys where this wallet has them: null where it has none of them, and they say whether the mint has a key for the size
+    var keysOf = function (p) {
+      var ks = null;
+      try { ks = keysetFor(w, String(p.id)); } catch (e) { ks = null; }
+      return (ks && ks.keys) ? ks : null;
+    };
+    return walk.then(function () {
+      // the keys of a keyset this wallet has not loaded (an older one of the mint's), asked for once and not for long, as a read's are
+      var need = {};
+      read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
+      var missing = Object.keys(need);
+      if (!missing.length || !(w && typeof w.ensureOperableKeysets === 'function')) return null;
+      return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(missing); }), CARD_PAY_KEYS_MS, 'the keys of a card’s keyset')
+        .then(function () { return null; }, function () { return null; });
+    }).then(function () {
+      var bad = [], proven = 0, none = 0, away = 0;
+      read.forEach(function (x) {
+        var p = x.p, d = cardDleqOf(x.raw);
+        seen[String(p.slot)] = true;
+        // none given: nothing says this piece is the mint's, and nothing says it is not
+        if (!x.raw) { none += 1; return; }
+        // an answer in the shape of a proof that is no proof (all zeros) is a proof that fails, as a read says it
+        if (!d) { p.dleqRead = x.raw; bad.push(p); return; }
+        var ks = keysOf(p);
+        if (!ks) { away += 1; return; }
+        // (a size the keyset has no key for is one the mint never signed: `hasValidDleq` answers false for it)
+        var good = false;
+        try { good = !!CT && CT.hasValidDleq({ id: String(p.id), amount: satsOf(p.amount), C: String(p.C), secret: String(p.secret), dleq: d }, ks, { require: true }) === true; }
+        catch (e) { good = false; }
+        if (good) proven += 1; else { p.dleqRead = x.raw; bad.push(p); }
+      });
+      console.log('[foxy] card: its pieces proved before they are named: ' + proven + ' of ' + read.length + ' proven, ' + none + ' with no proof, ' + away
+        + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
+      return bad;
+    });
+  }
+
   /* ---- the cards this phone knows ---------------------------------------------
    *
    * A card this phone set up as recoverable has a key of this phone's on it:
@@ -2910,6 +2985,8 @@
   var CARD_REAL_NONCES = 128;
   // how long the keys of a keyset this wallet has not loaded are waited for before the pieces of it are left unproven (`cardRealCheck`)
   var CARD_REAL_KEYS_MS = 10000;
+  // and before the pieces of a payment are named, with the card held: less, since nothing is named until they come or do not (`cardPayProve`)
+  var CARD_PAY_KEYS_MS = 4000;
   function cardRealAll() {
     var o = load(CARD_REAL, {});
     return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
@@ -7782,6 +7859,26 @@
     var costed = false;
     // a payment of this card's held from a tap cut short (`cardHeld`), and one held for another amount, let go after this one
     var held = null, heldProofs = [], heldWorth = 0, letGoAfter = null, tornSats = 0;
+    /* Online, the pieces about to be named held to the mint's keys first (`cardPayProve`): the places proved in this tap, and those that
+     * failed, which are put aside (`asideNow`): never named, and not counted in what the card can pay. */
+    var provedSlots = /** @type {Object<string, boolean>} */ ({}), asideN = 0, asideSum = 0, asideKept = /** @type {any[]} */ ([]);
+    var asideNow = function (bad) {
+      var gone = /** @type {Object<string, any>} */ ({});
+      bad.forEach(function (p) { gone[String(p.slot)] = p; });
+      var off = 0;
+      card.pieces = (card.pieces || []).filter(function (x) {
+        if (!(x && gone[String(x.i)])) return true;
+        off += satsOf(x.amount) || 0;
+        asideN += 1;
+        // the proof read for it stays with it, so that the card as this tap leaves it is checked as a read of it is (`cardRealCheck`)
+        if (gone[String(x.i)].dleqRead) x.dleq = gone[String(x.i)].dleqRead;
+        asideKept.push(x);
+        return false;
+      });
+      asideSum += off;
+      card.balance = Math.max(0, (Number(card.balance) || 0) - off);
+      console.warn('[foxy] card: ' + bad.length + ' piece(s) of ' + cardSaid(off, card.record.unit) + ' do not prove to be the mint\u2019s; put aside, never named');
+    };
     on('reading');
     /* A till does not ask the card to prove its key (AUTH: the card's slowest
      * answer): it is about to be paid in pieces the card signs, and a signature
@@ -7924,7 +8021,7 @@
       }, function () {
         throw cardError('no-route', 'The mint did not answer, so the card was not asked for anything.');
       });
-    }).then(function () {
+    }).then(function pickNow() {
       own = cardMine(card);
       // this phone's own card, read and proved: what is on it now is written down, as at any other read
       if (own && card.proved) cardRemember(card, card.pieces, true);
@@ -8178,8 +8275,15 @@
       /* A payment held from an earlier tap and whole already (`picked` empty) signs nothing new, so there is nothing new to
        * prove: what it holds was proved before the card was asked for it (`proved` on its row, held to above). */
       return cardFill(t, card, picked, w).then(function () {
-        return (offline && picked && picked.length) ? cardOfflineProve(t, card, picked, w).then(function (n) { card.offlineProven = n; }) : undefined;
-      }).then(function () { return undefined; });
+        if (offline) return (picked && picked.length) ? cardOfflineProve(t, card, picked, w).then(function (n) { card.offlineProven = n; }) : undefined;
+        /* Online: the pieces chosen held to the mint's keys before the PIN. One that fails is put aside and the set chosen again
+         * from what is left, which pays if it covers the payment and is refused as any card that holds too little is if not. */
+        return cardPayProve(t, card, picked, w, provedSlots).then(function (bad) {
+          if (!bad.length) return undefined;
+          asideNow(bad);
+          return pickNow();
+        });
+      });
     }).then(function (early) {
       // a payment that ended above (a held one let go) has its answer already
       if (early !== undefined) return early;
@@ -8210,6 +8314,8 @@
         if (swapCopy) Object.defineProperty(kept, 'swapCopy', { value: swapCopy, enumerable: false });
         return kept;
       }, { want: want, all: !!o.all, memo: memo, own: ownChange, exact: !!o.holdFor, proved: offline },
+      /* (a cheaper set is had only by a card before 1.12, `cardRefillPick`, and a card keeps the mint's proofs from 1.20: there is
+       * nothing to hold its pieces to) */
       (cheaper && !o.all) ? { group: cheaper, fill: function () { return cardFill(t, card, cheaper, w); } } : null, burnGroups);
     }).then(function (answer) {
       // a card whose every piece the mint has spent: let go of, and nothing to swap (`cardBurnOnly`)
@@ -8234,7 +8340,7 @@
       var signed = heldProofs.concat(fresh);
       signedNonces = signed.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; });
       // a holder's own taking-off lets the card go and does not read it again (`opts.hold` does): what is on it is worked out from the read
-      if (o.lift && !o.hold) afterCard = cardAfterTake(card, signedNonces.concat(burnedNonces), lift);
+      if (o.lift && !o.hold) afterCard = cardAfterTake(cardAsLeft(), signedNonces.concat(burnedNonces), lift);
       if (made.length) {
         row = made[0];
         moreRows = moreRows.concat(made.slice(1));
@@ -8380,6 +8486,8 @@
       if (offline) { if (letGoAfter) cardHeldRelease(letGoAfter, null); return got; }
       // in the card's unit: `amount`, and `sats` for a bitcoin card only (0 for a dollar card: no cents under that name)
       result = /** @type {any} */ ({ unit: cu, amount: want, sats: cu === 'sat' ? want : 0, hash: row.id, change: null, torn: tornSats });
+      // (pieces put aside, in the card's unit: never named, never money here; the card's screen says it as a read that found them does)
+      if (asideN > 0) { result.fake = asideN; result.fakeAmount = asideSum; result.key = card.key; }
       // (what the mint had spent and the card has let go of, in the card's unit: never money, and never in `amount`)
       if (spentOff > 0) result.spentOff = spentOff;
       if (afterCard) result.card = afterCard;
@@ -8443,8 +8551,17 @@
       if (e && e.card === 'waiting' && afterCard) e.after = afterCard;
       // every refusal once the card is read says its unit, so a figure on it is said in that unit (`pin-needed` from the card's own word too)
       if (e && typeof e === 'object' && e.card && card && card.record && e.cardUnit === undefined) { try { e.cardUnit = card.record.unit; } catch (x) {} }
+      // and the pieces put aside before it, as a payment made says them
+      if (e && typeof e === 'object' && asideN > 0 && card) { try { e.fake = asideN; e.fakeAmount = asideSum; if (!e.key) e.key = card.key; } catch (x2) {} }
       throw e;
     });
+
+    /* The card as the tap read it, the pieces put aside with it (`asideNow`): they are on it still, and what it is shown holding after a
+     * taking-off is what is on it, with the proof that failed kept on the piece for the screen's own check. */
+    function cardAsLeft() {
+      if (!asideKept.length || card.whole) return card;
+      return Object.assign({}, card, { pieces: card.pieces.concat(asideKept), balance: (Number(card.balance) || 0) + asideSum });
+    }
 
     /* Every piece the holder is taking off is one the mint has spent: nothing to swap, and nothing comes into this phone. The card signs
      * for them under the PIN and the lifted limit, as for any taking-off (`cardSignAll` with its `burn` groups alone), and lets them go:
@@ -8456,7 +8573,7 @@
         var gone = (r.burned || []).map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; });
         if (own) cardSpentHere(card.key, gone);
         spentOff = sumProofs(r.burned || []);
-        if (o.lift && !o.hold) afterCard = cardAfterTake(card, gone, lift);
+        if (o.lift && !o.hold) afterCard = cardAfterTake(cardAsLeft(), gone, lift);
         console.log('[foxy] card: ' + cardSaid(spentOff, cu) + ' the mint had spent is off the card; nothing else was on it to take');
         return cardLetGo(link, o, false).then(function () {
           released = !o.hold;
@@ -8472,6 +8589,7 @@
           var out = /** @type {any} */ (Object.assign({ unit: cu, hash: moreRows.length ? moreRows[0].id : '', change: null, torn: 0, spentOff: spentOff }, got));
           if (afterCard) out.card = afterCard;
           if (allOther) out.more = allOther;
+          if (asideN > 0) { out.fake = asideN; out.fakeAmount = asideSum; out.key = card.key; }
           return { burnOnly: out };
         });
       });

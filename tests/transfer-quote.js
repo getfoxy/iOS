@@ -14,7 +14,10 @@
  * from one (sweepQuote), the note a crossing leaves while it is under way, and
  * when that note goes.
  */
-const { load, proof } = require('./harness');
+const { load: loadPage, proof } = require('./harness');
+/* Every page with no probe of its mint's node (one small invoice, asked once a session after a connect): the invoices
+ * and quotes these checks count are the transfer's own, whenever the probe would have gone. */
+const load = (o) => { const c = loadPage(o); c.W._nodeProbeDelay = [86400000, 86400000]; return c; };
 
 const FROM = 'https://from.test';
 const TO = 'https://to.test';

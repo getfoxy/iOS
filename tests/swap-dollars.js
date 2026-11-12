@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* swap-dollars.js — a swap's amount in dollars or sats, and its confirmation's four blocks.
  *
  *     node tests/swap-dollars.js

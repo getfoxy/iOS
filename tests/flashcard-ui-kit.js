@@ -81,8 +81,8 @@ function appOn(ctx, start, o) {
   const body = PARTS + '\n' + SEG_PART + ((o && o.split) ? '\n' + SPLIT_PARTS : '') + ((o && o.send) ? '\n' + SEND_PARTS : '')
     + ((o && o.receive) ? '\n' + RECEIVE_PARTS : '') + ((o && o.money) ? '\n' + MONEY_PARTS : '');
   // (the split values keep a React ref in a field of the class: nothing here draws with it)
-  const Parts = new Function('window', 'document', 'localStorage', 'React', 'navigator', 'CTA_INK', 'return class {\n' + body + '\n};')(
-    ctx.window, ctx.window.document, ctx.window.localStorage, { createRef: () => ({ current: null }) }, ctx.window.navigator, () => '#fff');
+  const Parts = new Function('window', 'document', 'localStorage', 'FoxyStore', 'React', 'navigator', 'CTA_INK', 'return class {\n' + body + '\n};')(
+    ctx.window, ctx.window.document, ctx.window.localStorage, ctx.window.FoxyStore, { createRef: () => ({ current: null }) }, ctx.window.navigator, () => '#fff');
   const a = new Parts();
   a._fcDoc = ctx.window.document;
   a.state = Object.assign({ screen: 'home', stack: [], fc: null, invoice: '', invoiceIsAddress: false }, start || {});

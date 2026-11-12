@@ -4,9 +4,8 @@ Foxy is a Cashu ecash wallet for iOS. It holds bearer tokens: a bug here can
 lose someone's money or reveal what they paid for and from where. Reports are
 welcome and taken seriously.
 
-It is a personal project, not a company. There is no bug bounty, no support
-team and no promised response time. Every report is read, and a confirmed one
-is fixed before anything else.
+There is no bug bounty, no support team and no promised response time. Every
+report is read, and a confirmed one is fixed before anything else.
 
 ## How to report
 
@@ -43,6 +42,10 @@ A useful report says:
 - **Network privacy:** any request that leaves the phone outside Foxy's Tor
   without the person choosing to continue unprotected, anything that links
   requests Tor isolation should keep apart, IP or DNS leaks (`NETWORK-TEST.md`).
+- **The store:** anything that lets a request, a token, an invoice or a PAID
+  leave the wallet before the writes it rests on are on disk, a kill that leaves
+  the native store anything but the first N batches whole, or a launch that runs
+  a wallet on the wrong store (`STORAGE.md`, "The native store").
 - **The native bridge:** a page script, a scanned code, a mint response or a
   payment request that reaches a bridge action it should not, or makes one do
   more than it should (`THREAT-MODEL.md` §1).

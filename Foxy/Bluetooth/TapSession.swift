@@ -152,6 +152,18 @@ final class TapSession {
     /// The four digits, once there are any.
     var code: String? { keys?.code }
 
+    /// This side's key and nonce have gone out: in the hello at the receiver,
+    /// in the reveal at the payer. From then on the other phone can work out
+    /// the four digits this side would show.
+    private(set) var keyGiven = false
+    /// The four digits have reached this side's screen: the link at the
+    /// receiver, the offer at the payer.
+    private(set) var codeShown = false
+    /// This side's key went out and no code reached this screen. A handshake
+    /// that ends like this is a try at the four digits that no person saw
+    /// (TapGuesses).
+    var codeUnseen: Bool { keyGiven && !codeShown }
+
     /// The payer speaks first.
     func begin() -> Step {
         guard role == .payer else { return .waiting }
@@ -169,6 +181,13 @@ final class TapSession {
         switch (role, kind) {
 
         case (.receiver, .commit):
+            /* One promise a handshake, whatever its shape. This phone's key
+             * and nonce went out in answer to the first one, so a promise
+             * that comes after it was made by somebody who has already seen
+             * them, which is exactly what the promise is there to rule out.
+             * A payer that starts over subscribes again and is given a
+             * session of its own. */
+            guard theirCommit.isEmpty, !keyGiven else { return .stop("a second promise") }
             /* A promise with no version in front of it is a Foxy from before
              * one was sent. It cannot be answered: what this side says next
              * would not read at its end, nor its at this one. Told apart here,
@@ -191,9 +210,15 @@ final class TapSession {
             guard rest.count == 1 + 32 else { return .stop("a promise of the wrong size") }
             theirCommit = Data(rest.dropFirst())
             note("handshake: a payer promised a key")
+            keyGiven = true
             return .send(frame(.hello, Data([TapCrypto.version]) + publicKey + myNonce))
 
         case (.payer, .hello):
+            /* One hello a handshake. This phone's key and nonce went out in
+             * answer to the first, so a hello after that comes from somebody
+             * who has seen them and could choose a key to suit the code. The
+             * keys stay as agreed and the link stops. */
+            guard keys == nil, !keyGiven else { return .stop("a second hello") }
             // an older receiver stops at this phone's promise and never says hello; kept for the one that does
             if rest.count == 32 + TapCrypto.nonceLength {
                 note("handshake: the receiver is a Foxy from before the version was sent")
@@ -214,9 +239,12 @@ final class TapSession {
                 return .stop("that key is not a key")
             }
             note("handshake: keys agreed")
+            keyGiven = true
             return .send(frame(.reveal, publicKey + myNonce))
 
         case (.receiver, .reveal):
+            // one reveal a handshake: the keys are agreed once
+            guard keys == nil else { return .stop("a second reveal") }
             guard rest.count == 32 + TapCrypto.nonceLength else { return .stop("a reveal of the wrong size") }
             let p = Data(rest.prefix(32)), np = Data(rest.suffix(TapCrypto.nonceLength))
             /* The promise is the whole protection. A payer that shows a key it
@@ -230,6 +258,7 @@ final class TapSession {
                 return .stop("that key is not a key")
             }
             note("handshake: keys agreed, the code is on screen")
+            codeShown = true
             return .linked(code: keys?.code ?? "")
 
         case (.receiver, .payment):
@@ -286,6 +315,7 @@ final class TapSession {
             }
             heardCounter += 1
             note("the offer arrived, sealed (\(rest.count) bytes on the wire)")
+            codeShown = true
             return .offer(text, code: k.code)
 
         case (.payer, .change):

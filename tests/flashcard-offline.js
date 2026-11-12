@@ -15,7 +15,7 @@
  *   settling: at the first connection; a keyset retired and a fee changed between the tap and the connection; the
  *     card's owner taking it back before and after; an answer lost, a repeat, and a copy of the request posted
  *     elsewhere; a mint that does not answer, and a payment late near its date;
- *   the online till read, unchanged; a stranger's change keeping its date; the owner's renewal; set-up recoverable.
+ *   the online till read, its named pieces proved first; a stranger's change keeping its date; the owner's renewal; set-up recoverable.
  *
  * The card is the model (tests/flashcard-card.js), held to the applet's own answers; the mint is the test mint, which
  * holds SIG_ALL as CDK and Nutshell do. Every page ends with its books checked (tests/harness.js), and while a payment
@@ -480,7 +480,7 @@ const booksGood = (name, ...pages) => {
     booksGood('the books add up', W10.R, W10c.R, W10b.R);
   }
 
-  /* ---- 11: the online till read is unchanged ------------------------------------------- */
+  /* ---- 11: the online till read, its named pieces proved first ------------------------- */
   {
     const W11 = await world();
     const { R, card } = W11;
@@ -488,9 +488,11 @@ const booksGood = (name, ...pages) => {
     card.tap();
     card.sent.length = 0;
     const paid = await R.W.cardPay(card, { sats: 592, pin: '1234' });
-    ok(paid.sats === 592 && !paid.kept && paid.change === null && count(card, '1a') === 0 && count(card, '22') === 1 && count(card, '24') === 1
+    const named = card.state.slots.filter((x) => x.status === 2).length;
+    ok(paid.sats === 592 && !paid.kept && paid.change === null && count(card, '1a') === Math.ceil(named / 2) && count(card, '22') === 1 && count(card, '24') === 1
        && keptRows(R).length === 0 && R.W.cardKeptWaiting().length === 0 && (await bal(R)) === 592,
-       'online, a card pays as it did: no proofs read, one signature, swapped at once, no kept record', JSON.stringify({ dleq: count(card, '1a'), kept: keptRows(R).length }));
+       'online, a card pays as it did: the proofs of the places it names read first, two to a command, one signature, swapped at once, no kept record',
+       JSON.stringify({ dleq: count(card, '1a'), named, kept: keptRows(R).length }));
     booksGood('the books add up', R);
   }
 

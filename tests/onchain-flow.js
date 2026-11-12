@@ -259,7 +259,7 @@ async function receiving() {
 
   /* How often it is asked about. A brand new address is asked about on every
    * pass; one nobody funded in a day is asked about once an hour. It is never
-   * dropped — an address stays watched for a week — but the two-minute cadence
+   * dropped, and it is asked about for as long as it is on file, but the two-minute cadence
    * for all of them cost a phone 130 circuits on a single address in an
    * afternoon, and that was the phone's whole connection. */
   check('a new address is due to be asked about at once',
@@ -363,8 +363,8 @@ async function watching() {
   const watched = p.W.onchainWatching().map(r => r.quote).sort();
   check('watching is this mint’s addresses only',
     watched.indexOf('theirs') < 0, JSON.stringify(watched));
-  check('and only those inside the seven-day window Foxy sets itself',
-    JSON.stringify(watched) === JSON.stringify(['edge', 'fresh']), JSON.stringify(watched));
+  check('and every one of them, however old: an address has no expiry and can be paid again',
+    JSON.stringify(watched) === JSON.stringify(['edge', 'fresh', 'old']), JSON.stringify(watched));
 
   p.storage.setItem(K.out, JSON.stringify([
     { quote: 'pending', mint: MINT, state: 'PENDING', sats: 1 },

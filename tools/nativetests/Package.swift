@@ -37,7 +37,8 @@
 //
 // Foxy/WebStore/WebStore.swift and WebSchemeHandler.swift, the page's fixed address, the
 // handler that serves the staged page there and the check that carries a stored wallet
-// to it, are a module too, FoxyWebStore: they need WebKit and SQLite, which the Mac
+// to it, with the native store beside them (NativeStore, StoreGate, StoreStages and the
+// launch, StoreLaunch, which a real WKWebView drives here as in the app), are a module too, FoxyWebStore: they need WebKit and SQLite, which the Mac
 // has, and nothing of the app. WebStoreTests imports it as FoxyWebStore here and as
 // Foxy in the app, and runs a real WKWebView on the Mac (no network: nothing it loads
 // leaves the handler).
@@ -123,6 +124,14 @@ let package = Package(
                 "TorReturnTests.swift",
                 "TorRebuildTests.swift",
                 "WebStoreTests.swift",
+                "NativeStoreTests.swift",
+                "StoreGateTests.swift",
+                "StoreStagesTests.swift",
+                "StoreBridgeTests.swift",
+                "StoreLaunchTests.swift",
+                "StoreSeedTagTests.swift",
+                "StoreSeedWireTests.swift",
+                "StoreLaunchGuardTests.swift",
                 "TextExportTests.swift",
                 "RetiredKeysTests.swift",
             ]

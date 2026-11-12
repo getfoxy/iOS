@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* fox-wait.js — the fox (build/app/26r-fox-wait.js): the wait while a fee is checked or money moves.
  *
  *     node tests/fox-wait.js
@@ -85,6 +86,10 @@ try {
  * given (and no field: `_name` or `NAME`) with one that does nothing, so a flow's own method can be run with only what matters to it stood in. */
 function page(o) {
   const opt = o || {};
+  /* The page before this one is over: its fox comes down with it. A real page has one document, and a stage going up takes
+   * the one before down (`stageScreen`), so an ALL SET hold still running finds its screen gone; here each page has its
+   * own document, and without this that hold would take down the next page's fox of the same kind. */
+  if (global.document) { const was = global.document.getElementById('foxy-stage'); if (was && was.parentNode) was.parentNode.removeChild(was); }
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://foxy.test/index.html' });
   const w = dom.window;
   global.window = w;

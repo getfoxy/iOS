@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* nut-vectors.js — the Cashu spec's own test vectors, through the libraries
  * Foxy ships.
  *

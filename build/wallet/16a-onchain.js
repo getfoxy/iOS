@@ -84,12 +84,41 @@
     },
 
     /* An address to be paid into this wallet, kept on disk: a payment that
-     * confirms tomorrow is still claimable after a restart, and this mint sets
-     * no expiry, so Foxy sets its own watch window (ONCHAIN_WATCH_DAYS). */
+     * confirms tomorrow, or next year, is still claimable after a restart. This
+     * mint sets no expiry, and an address can be paid again, so a record that
+     * holds a key is never dropped (`onchainSlim` makes an old one smaller).
+     *
+     * What bounds the list: a mint with ONCHAIN_UNPAID_KEEP addresses on file
+     * that were never paid gets no new one. The newest of them is shown again,
+     * once the mint says it still knows that quote and nothing has been paid to
+     * it. Any other answer makes a new address, as before. */
     onchainAddress: function () {
       assertRoute();
       var w;
       try { w = need(); } catch (e) { return Promise.reject(e); }
+      var here = mintOf(w);
+      var unpaid = load(K.onchain, []).filter(function (r) {
+        return !!r && r.mint === here && !!r.privkey && !!r.address
+          && !(Number(r.paid) > 0) && !(Number(r.issued) > 0);
+      });
+      if (unpaid.length >= ONCHAIN_UNPAID_KEEP) {
+        var newest = unpaid.reduce(function (a, b) { return onchainSince(b) > onchainSince(a) ? b : a; });
+        return withTimeout(FoxyWallet.onchainSeen(newest.quote), 30000, 'the mint’s address')
+          .then(function (seen) {
+            if (!seen || seen.address !== newest.address || seen.paid > 0 || seen.issued > 0) return FoxyWallet._onchainAddressNew(w);
+            var now = Date.now();
+            save(K.onchain, load(K.onchain, []).map(function (r) {
+              return r && r.quote === newest.quote ? Object.assign({}, r, { shown: now, seenAt: now, paid: 0, seenIssued: 0 }) : r;
+            }));
+            console.log('[foxy] on chain: an address from', hostOf(here), 'shown again');
+            return { quote: newest.quote, address: newest.address, mint: here };
+          }, function () { return FoxyWallet._onchainAddressNew(w); });
+      }
+      return FoxyWallet._onchainAddressNew(w);
+    },
+
+    // A new address at the mint `w` is on, with a key of its own (`quoteLock`), written down before it is shown.
+    _onchainAddressNew: function (w) {
       var lock = quoteLock(w);
       if (!lock) return Promise.reject(new Error('This mint wants a signed quote Foxy cannot make.'));
       var privkey = lock.privkey;               // kept here: the claim signs with it later
@@ -106,18 +135,13 @@
           privkey: privkey,
           issued: 0,
         });
-        /* Trimmed by age, never by position.
+        /* Nothing is dropped: an address can be paid at any time, and its key is in its row and nowhere else. A row past
+         * its first week with nothing owed keeps only what a later payment needs (`onchainSlim`).
          *
-         * `slice(0, 30)` dropped the oldest record on the thirty-first
-         * address, and its privkey with it — the key a payment to that address
-         * still needs to be claimed. An address inside the watch window is
-         * still live however many have been made since; what is dropped is
-         * what has fallen out of the window, and only then the oldest of those
-         * (audit finding 20's own pattern, found by the verification pass). */
-        var window_ = Date.now() - ONCHAIN_WATCH_DAYS * 86400000;
-        var live = pending.filter(function (r) { return (r && r.at) > window_; });
-        var old = pending.filter(function (r) { return !((r && r.at) > window_); });
-        save(K.onchain, live.concat(old.slice(0, Math.max(0, 30 - live.length))));
+         * A write that must land: an address whose row was refused is never shown (a payment to it could not be
+         * claimed). It throws, and the screen says the store is full. */
+        var now = Date.now();
+        mustSave(K.onchain, pending.map(function (r) { return onchainSlim(r, now); }));
         console.log('[foxy] on chain: an address from', hostOf(at));
         return { quote: q.quote, address: address, mint: at };
       });
@@ -214,9 +238,20 @@
         }
         save(K.onchain, now);
       };
+      /* What the mint said at this ask, kept on the record: when it last answered (the pacing, `onchainEvery`) and what
+       * it counted as paid and issued (`onchainOwed`, which holds the mint on the list while money waits there). */
+      var noteSeen = function (seen) {
+        var now = Date.now();
+        var list = load(K.onchain, []);
+        list.forEach(function (r) {
+          if (r && r.quote === quoteId) { r.seenAt = now; r.paid = seen.paid; r.seenIssued = seen.issued; }
+        });
+        save(K.onchain, list);
+      };
       return Promise.all([seenAsked, limitsAsked])
         .then(function (both) {
         var seen = both[0], limits = both[1];
+        noteSeen(seen);
         var ceiling = (limits && limits.receive && limits.receive.max) || 0;
         var left = Math.max(0, seen.paid - seen.issued);
         // more than the mint will issue at once stays credited for the next pass
@@ -291,60 +326,64 @@
       });
     },
 
-    /* The addresses still worth asking about at this mint: made inside the
-     * watch window, and not the ones long since claimed and gone quiet. */
+    /* The addresses at this mint: every one on file. An address has no expiry and can be paid again, so none stops
+     * being asked about. How often each is asked is `onchainDue`'s question. */
     onchainWatching: function () {
       var at = String(mintUrl || '').replace(/\/+$/, '');
-      var cutoff = Date.now() - ONCHAIN_WATCH_DAYS * 86400000;
       return load(K.onchain, []).filter(function (r) {
-        return r.mint === at && (r.at || 0) > cutoff;
+        return !!r && r.mint === at;
       });
     },
 
     /* Of those, the ones worth asking about on this pass.
      *
-     * An address is watched for a week, and the loop asked the mint about
-     * every one of them every two minutes — on its own Tor circuit. An address
-     * made in testing was still being asked about nearly five hours later,
-     * 130 times over, alongside a second address and two invoices.
-     * That is thousands of circuits a week for money that, if it
-     * were coming, almost always arrives in the first few minutes; and it is
-     * the phone's whole connection spent on asking, which is why everything
-     * else on that phone was slow.
+     * An address is asked about for as long as it is on file, and the loop
+     * asked the mint about every one of them every two minutes, on its own Tor
+     * circuit. An address made in testing was still being asked about nearly
+     * five hours later, 130 times over, alongside a second address and two
+     * invoices. That is the phone's whole connection spent on asking, for money
+     * that, if it were coming, almost always arrives in the first few minutes.
      *
-     * So the cadence follows the address's age rather than being flat. It
-     * never stops — the earlier bug was a watch that stopped, and a deposit
-     * was lost to it — it only slows, and anything paid in the meantime is
-     * still claimed the next time round.
-     */
+     * So the cadence follows the address's age rather than being flat
+     * (`onchainEvery`). It never stops: the earlier bug was a watch that
+     * stopped, and a deposit was lost to it. It only slows, and anything paid in
+     * the meantime is still claimed the next time round. */
     onchainDue: function () {
-      return FoxyWallet._onchainDueOf(FoxyWallet.onchainWatching());
+      return FoxyWallet.onchainDuePass().here;
     },
 
-    /* Addresses made at another mint than the one the phone is on (on a visit), for the same watch window, asked about
-     * from here (`onchainClaimAway`) as payouts made away are (`onchainSendingAway`). */
+    /* Addresses made at another mint than the one the phone is on (on a visit), asked about from here
+     * (`onchainClaimAway`) as payouts made away are (`onchainSendingAway`). */
     onchainWatchingAway: function () {
       var at = String(mintUrl || '').replace(/\/+$/, '');
-      var cutoff = Date.now() - ONCHAIN_WATCH_DAYS * 86400000;
       return load(K.onchain, []).filter(function (r) {
-        return !!(r && r.mint) && String(r.mint).replace(/\/+$/, '') !== at && (r.at || 0) > cutoff;
+        return !!(r && r.mint) && String(r.mint).replace(/\/+$/, '') !== at;
       });
     },
 
     // Of those, the ones due on this pass (`onchainDue`).
     onchainDueAway: function () {
-      return FoxyWallet._onchainDueOf(FoxyWallet.onchainWatchingAway());
+      return FoxyWallet.onchainDuePass().away;
     },
 
-    _onchainDueOf: function (list) {
+    /* One pass's questions, here and away together: { here, away }, ONCHAIN_ASK_MAX at most between them, the longest
+     * overdue first. An address never asked about is the most overdue of all, so a new one is asked at once. One left
+     * out of this pass has waited longer by the next, so every address due is asked within a few passes. */
+    onchainDuePass: function () {
       var now = Date.now();
-      return list.filter(function (r) {
-        var age = now - (r.at || 0);
-        var every = age < 1800000 ? 0             // the first half hour: every pass
-          : age < 86400000 ? 900000               // the first day: a quarter hour
-          : 3600000;                              // after that: an hour
-        return (now - (r.checked || 0)) >= every;
-      });
+      var at = String(mintUrl || '').replace(/\/+$/, '');
+      var due = FoxyWallet._onchainDueOf(load(K.onchain, []).filter(function (r) { return !!(r && r.mint && r.quote); }), now);
+      var here = [], away = [];
+      due.forEach(function (r) { (String(r.mint).replace(/\/+$/, '') === at ? here : away).push(r); });
+      return { here: here, away: away };
+    },
+
+    _onchainDueOf: function (list, when) {
+      var now = when || Date.now();
+      var over = function (r) { return (now - (Number(r.checked) || 0)) - onchainEvery(r, now); };
+      return list.filter(function (r) { return over(r) >= 0; })
+        .sort(function (a, b) { return over(b) - over(a); })
+        .slice(0, ONCHAIN_ASK_MAX);
     },
 
     /* Remembers that this pass asked, so the pacing above has something to

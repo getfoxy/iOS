@@ -447,7 +447,7 @@
     const mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
     if (mh) {
       try {
-        mh.postMessage({ id: 'copy-' + Date.now(), action: 'copy', text: str, sensitive: true });
+        FoxyStore.post({ id: 'copy-' + Date.now(), action: 'copy', text: str, sensitive: true });
         return true;
       } catch (e) {}
     }

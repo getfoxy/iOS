@@ -75,7 +75,7 @@ Asked for 2026-11-09. One Foxy holds several accounts, each with its own words,
 its own Cashu ID, its own mints and balances, and a name the person gives it: a
 personal one, and one for each business or website, so streams of money stay
 cleanly apart. An account shows the total across its mints; switching accounts
-switches everything (ID, drop boxes, shops collected from, history).
+switches everything (ID, drop boxes, history).
 
 With it, a cross-mint check-in: today only the active mint is connected to and
 asked about on open. Every mint of every account should be checked, so a
@@ -118,16 +118,40 @@ visits, most never shared; the rules below keep that cheap.
   while the relays still hold them, otherwise an ID comes back as "Cashu ID 7"
   to be renamed.
 
+## Context files for AI assistants, and a chat on the website
+
+Asked for 2026-11-09. Two parts.
+
+1. **Context files.** A plain briefing any AI assistant can read (an `llms.txt`
+   at getfoxy.io and a longer file beside it) covering the code and how it is
+   laid out, Cashu, Tor, the Cashu ID, mints and currencies, tap to pay, the
+   Foxy Card and the engine, and, just as much, how to use the app: every
+   screen, where each feature lives, how to do each thing (receive, pay, switch
+   mint, set a lock, set up a card, restore). Written for a
+   person's own assistant, so "paste this into your AI" works for support and
+   for integrators alike. The ninety-five questions and answers already written
+   are its seed.
+2. **A chat on the website** that answers from those files: questions about
+   the code, Cashu, Tor, and about using the app and reaching its features. It
+   has to resist spam and runaway cost: a hard monthly budget that closes the
+   chat when spent; a small Cashu payment or a proof of work per question
+   beyond the first few; a rate limit per visitor; answers to common questions
+   served from a cache without a model call; a short context (the files, not
+   the whole repo) and a small model for the common case. The chat runs on the
+   site's own server with no account and no name, logs nothing about the
+   visitor, and says plainly that it is an assistant that can be wrong.
+
+Order: the context files first (they are useful on their own and the chat is
+nothing without them), after the engine rebuild.
+
 ## Tip or donate to an artist from the shop
 
 Asked for 2026-11-09. Every collaborator in a shop's products file already has
-a Cashu ID, so a card's page on the shop can carry a TIP THE ARTIST button: the
-engine makes a Cashu request (and an invoice) locked to the artist's own
-one-time key, exactly as a sale is locked to the keeper's, and the tip goes to
-the artist directly, never through the keeper's phone. The artist's Foxy
-collects it the way a keeper collects sales. Needs: a tip route in the engine
-with the artist's ID as the lock, a tip page or a line under each card, and the
-artist's phone knowing the shop (the drop-box notice once that is built).
+a Cashu ID, so a card's page on the shop can carry a TIP THE ARTIST button. A
+tip is a payment to the shop's engine with one split, the artist's Cashu ID,
+and the engine sends it to the artist's drop boxes as an ordinary Cashu ID
+payment; nothing on the artist's phone changes. Needs: a tip page or a line
+under each card on the shop's site.
 
 ## Decided: not doing
 

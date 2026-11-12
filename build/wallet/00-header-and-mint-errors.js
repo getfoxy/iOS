@@ -11,7 +11,7 @@
  *
  * WHAT IS DIFFERENT, AND IT MATTERS
  *
- * There is no account. Your balance is a pile of ecash proofs in localStorage
+ * There is no account. Your balance is a pile of ecash proofs in the page's store
  * on this device, and no server holds a copy. The backup is the seed, the
  * twelve words: with the mint's records they rebuild every proof derived from
  * them (imported proofs are not). exportProofs() is a copy of the proofs held
@@ -61,22 +61,22 @@
      * new name is kept. */
     function renameFlashKeys() {
       var old = [];
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i);
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var k = FoxyStore.key(i);
         if (k && k.indexOf('flash.') === 0) old.push(k);
       }
       old.forEach(function (k) {
         var to = 'foxy.' + k.slice(6);
-        if (localStorage.getItem(to) === null) {
-          localStorage.setItem(to, /** @type {string} */ (localStorage.getItem(k)));   // k was just listed
+        if (FoxyStore.getItem(to) === null) {
+          FoxyStore.setItem(to, /** @type {string} */ (FoxyStore.getItem(k)));   // k was just listed
         }
-        localStorage.removeItem(k);
+        FoxyStore.removeItem(k);
       });
       if (old.length) console.log('[foxy] moved', old.length, 'keys from flash.* to foxy.*');
     },
     /* 2. The removed P2PK scheme's refund-key counter, left on older installs. */
     function dropP2pkRefundCounter() {
-      localStorage.removeItem('foxy.p2pk.refundn');
+      FoxyStore.removeItem('foxy.p2pk.refundn');
     },
   ];
   var SCHEMA = SCHEMA_STEPS.length;
@@ -86,7 +86,7 @@
 
   (function migrateStorage() {
     try {
-      var at = parseInt(localStorage.getItem(SCHEMA_KEY) || '0', 10) || 0;
+      var at = parseInt(FoxyStore.getItem(SCHEMA_KEY) || '0', 10) || 0;
       if (at > SCHEMA) {
         storageNewer = true;
         console.warn('[foxy] storage is at version', at, 'and this build knows', SCHEMA,
@@ -95,7 +95,7 @@
       }
       for (var v = at; v < SCHEMA; v++) {
         SCHEMA_STEPS[v]();
-        localStorage.setItem(SCHEMA_KEY, String(v + 1));
+        FoxyStore.setItem(SCHEMA_KEY, String(v + 1));
       }
     } catch (e) {
       console.warn('[foxy] storage migration failed; the rest runs next launch:', e);
@@ -105,11 +105,27 @@
   /* Stores an earlier build kept for features Foxy no longer has, read by nothing now: removed at every boot (a lookup
    * each, nothing once they are gone). Not a schema step, so a phone can still go back to a build that knows fewer steps.
    * The push wake's and the private LNURL's (the lock-key rows those codes were filed under stay: their keys are the
-   * seed's), and the messages between Cashu IDs: the conversations, what waited to go, and the first messages read. */
+   * seed's), and the messages between Cashu IDs: the conversations, what waited to go, and the first messages read. The
+   * list of shops a phone collected sales for (`foxy.shops`) is kept: a return to Build 26 needs it to take what a shop's
+   * old engine still holds (08g-shop-left.js). */
   var RETIRED_STORES = ['foxy.wake', 'foxy.lnurl.codes', 'foxy.msg.threads', 'foxy.msg.outbox', 'foxy.msg.seen'];
+  /* A shop's collection that an earlier build left part done (`foxy.shop.runs`) is the one record of what each collaborator
+   * was still owed and of a sale it was minting when it stopped; 08g-shop-left.js takes that sale back and shows who is
+   * owed, once. Kept until the wallet is erased; removed only when it records nothing, as a collection that finished
+   * left it. */
+  var RETIRED_UNLESS_FILLED = ['foxy.shop.runs'];
   (function dropRetiredStores() {
     if (storageNewer) return;
-    RETIRED_STORES.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    RETIRED_STORES.forEach(function (k) { try { FoxyStore.removeItem(k); } catch (e) {} });
+    RETIRED_UNLESS_FILLED.forEach(function (k) {
+      try {
+        var v = FoxyStore.getItem(k);
+        if (v === null) return;
+        var o = null;
+        try { o = JSON.parse(v); } catch (e) { o = null; }
+        if (o === null || typeof o !== 'object' || !Object.keys(o).length) FoxyStore.removeItem(k);
+      } catch (e) {}
+    });
   }());
 
   var K = {
@@ -239,11 +255,26 @@
    * `min_amount` a payment does not count towards the quote and cannot be got
    * back (NUT-30), and a mint that advertises a wrong figure — one advertising
    * 1 sat, under Bitcoin's own dust limit, has been seen in the wild — would
-   * otherwise send someone's money nowhere. The watch window is Foxy's too:
-   * this mint gives its addresses no expiry, so something has to bound them.
+   * otherwise send someone's money nowhere.
+   *
+   * An address has no expiry at this mint and can be paid any number of times,
+   * so every address on file is asked about for as long as it is on file, and
+   * every record that holds a key stays on file. What its age changes is how
+   * often it is asked about (`onchainEvery`): as often as ever for the first
+   * week (ONCHAIN_WATCH_DAYS), about once a day up to a month
+   * (ONCHAIN_DAILY_DAYS), about once a week after that. One pass asks about
+   * ONCHAIN_ASK_MAX at most, and the rest wait for the passes after it.
+   *
+   * A mint with ONCHAIN_UNPAID_KEEP addresses on file that were never paid is
+   * given no new one: RECEIVE shows the newest of those again, once the mint
+   * says it still knows it. With records never dropped, that is what bounds the
+   * list (`onchainAddress`).
    */
   var ONCHAIN_OWN_FLOOR = 10000;
   var ONCHAIN_WATCH_DAYS = 7;
+  var ONCHAIN_DAILY_DAYS = 30;
+  var ONCHAIN_ASK_MAX = 8;
+  var ONCHAIN_UNPAID_KEEP = 50;
 
   /* Claims in flight, by quote id: everything that asks about the same invoice
    * at the same moment shares one answer (FoxyWallet.claim). */
@@ -290,6 +321,9 @@
     'Foxy is still connecting to Tor.',
     OFFLINE_REFUSAL,
     SECURING_REFUSAL,
+    /* The store's own refusal: a request held because what was written before it is not yet on disk, and answered
+     * refused when the store could not save it (Web/foxy-store.js, Foxy/WebStore/StoreGate.swift). It never left. */
+    FoxyStore.REFUSED,
   ];
 
   /* True only when this failure is known to have asked the mint nothing. */
@@ -582,6 +616,47 @@
 
   function onchainForgetOut(quoteId) {
     save(K.onchainOut, load(K.onchainOut, []).filter(function (r) { return r.quote !== quoteId; }));
+  }
+
+  /* When an address's age is counted from: when it was made, or when RECEIVE last showed it again, whichever is later. */
+  function onchainSince(r) {
+    return Math.max(Number(r && r.at) || 0, Number(r && r.shown) || 0);
+  }
+
+  /* How long an address waits between two questions to the mint, by its age. `checked` is when a pass last asked
+   * and `seenAt` when the mint last answered: an ask with no answer (no route, a mint that is down, a quote it has
+   * forgotten) is asked again within a day, not a week. */
+  function onchainEvery(r, now) {
+    var age = now - onchainSince(r);
+    var day = 86400000;
+    var every = age < 1800000 ? 0                        // the first half hour: every pass
+      : age < day ? 900000                               // the first day: a quarter hour
+      : age < ONCHAIN_WATCH_DAYS * day ? 3600000         // the first week: an hour
+      : age < ONCHAIN_DAILY_DAYS * day ? day             // up to a month: a day
+      : 7 * day;                                         // after that: a week
+    if ((Number(r && r.checked) || 0) > (Number(r && r.seenAt) || 0)) every = Math.min(every, day);
+    return every;
+  }
+
+  /* Whether the mint said, the last time it was asked, that this address has been paid more than has been issued:
+   * money at the mint not yet in this wallet. What Foxy took since that answer counts as issued. */
+  function onchainOwed(r) {
+    if (!r) return false;
+    return (Number(r.paid) || 0) > Math.max(Number(r.issued) || 0, Number(r.seenIssued) || 0);
+  }
+
+  /* A record past its first week that the mint has answered about, with nothing owed on it and nothing the mint issued
+   * that this wallet has not got: it keeps what a later payment needs (the quote, the mint, the key, the address, its
+   * times and its amounts) and drops the rest (the mint's first answer, the counter ranges of a finished claim). */
+  var ONCHAIN_SLIM = ['quote', 'mint', 'privkey', 'address', 'at', 'shown', 'checked', 'seenAt', 'paid', 'issued', 'seenIssued'];
+  function onchainSlim(r, now) {
+    if (!r || typeof r !== 'object' || !r.quote) return r;
+    if (now - onchainSince(r) < ONCHAIN_WATCH_DAYS * 86400000) return r;
+    if (!(Number(r.seenAt) > 0) || onchainOwed(r)) return r;
+    if ((Number(r.seenIssued) || 0) > (Number(r.issued) || 0)) return r;
+    var out = {};
+    ONCHAIN_SLIM.forEach(function (k) { if (r[k] !== undefined) out[k] = r[k]; });
+    return out;
   }
 
   function onchainFloor(mintMin) {

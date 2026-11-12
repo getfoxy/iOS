@@ -15,6 +15,19 @@ enum SeedStore {
     /// One entry per thing stored. Only the mnemonic today.
     static let mnemonicKey = "foxy.seed.v1"
 
+    /// The keychain's calls as the writes, deletes and quiet reads below make them (the ones the native store's seed
+    /// note is told through). The phone's own by default; a test stands in a keychain of its own, so the hooks are
+    /// run through these very functions without the phone's or a Mac's keychain being touched.
+    struct Calls {
+        var update: (CFDictionary, CFDictionary) -> OSStatus
+        var add: (CFDictionary) -> OSStatus
+        var delete: (CFDictionary) -> OSStatus
+        var copy: (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
+    }
+    static let systemCalls = Calls(update: { SecItemUpdate($0, $1) }, add: { SecItemAdd($0, nil) },
+                                   delete: { SecItemDelete($0) }, copy: { SecItemCopyMatching($0, $1) })
+    static var calls = systemCalls
+
     private static func query(_ key: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
@@ -34,19 +47,46 @@ enum SeedStore {
             kSecValueData: data,
             kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
-        var status = SecItemUpdate(find as CFDictionary, update as CFDictionary)
+        var status = calls.update(find as CFDictionary, update as CFDictionary)
 
         if status == errSecItemNotFound {
             find[kSecValueData] = data
             find[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(find as CFDictionary, nil)
+            status = calls.add(find as CFDictionary)
         }
 
         if status != errSecSuccess {
             print("[foxy] keychain save failed for \(key): \(status)")
             return false
         }
+        if isSeedItem(key) { seedItemWritten?(value) }
         return true
+    }
+
+    /* The native store keeps the tag of the seed its file was made under, and a note of it in the keychain
+     * (StoreSeedTag): told here, in the same step, of every write and delete of a seed item, so the note never falls
+     * behind a seed this build changed. A write by anything else (an older build) leaves the note behind, which is
+     * how a launch tells that the seed was changed under the file. nil outside the app. */
+    static var seedItemWritten: ((String) -> Void)?
+    static var seedItemDeleted: (() -> Void)?
+    static func isSeedItem(_ key: String) -> Bool { key == mnemonicKey || key == protectedKey }
+
+    /// When a seed item was last written, asked without reading it and without asking the person: `nil` for no item,
+    /// `.failure` when the keychain would not say (an item behind Face ID whose attributes it keeps back).
+    static func modified(key: String) -> Result<Date?, Error> {
+        var find = query(key)
+        find[kSecReturnAttributes] = true
+        find[kSecMatchLimit] = kSecMatchLimitOne
+        let quiet = LAContext()
+        quiet.interactionNotAllowed = true
+        find[kSecUseAuthenticationContext] = quiet
+        var out: CFTypeRef?
+        let status = calls.copy(find as CFDictionary, &out)
+        if status == errSecItemNotFound { return .success(nil) }
+        guard status == errSecSuccess, let a = out as? [CFString: Any], let d = a[kSecAttrModificationDate] as? Date else {
+            return .failure(NSError(domain: NSOSStatusErrorDomain, code: Int(status)))
+        }
+        return .success(d)
     }
 
     /// Three answers, not two. "Not there" and "the keychain did not answer"
@@ -63,8 +103,8 @@ enum SeedStore {
         find[kSecReturnData] = true
         find[kSecMatchLimit] = kSecMatchLimitOne
 
-        var out: AnyObject?
-        let status = SecItemCopyMatching(find as CFDictionary, &out)
+        var out: CFTypeRef?
+        let status = calls.copy(find as CFDictionary, &out)
         if status == errSecItemNotFound { return .absent }
         guard status == errSecSuccess else {
             print("[foxy] keychain read failed for \(key): \(status)")
@@ -88,7 +128,8 @@ enum SeedStore {
     /// a bug Minibits shipped a fix for.
     @discardableResult
     static func delete(key: String) -> Bool {
-        let status = SecItemDelete(query(key) as CFDictionary)
+        let status = calls.delete(query(key) as CFDictionary)
+        if status == errSecSuccess && isSeedItem(key) { seedItemDeleted?() }
         return status == errSecSuccess || status == errSecItemNotFound
     }
 
@@ -116,7 +157,9 @@ enum SeedStore {
     /// so an item behind Face ID asks for nothing.
     @discardableResult
     static func deleteIfPresent(key: String) -> Bool {
-        SecItemDelete(query(key) as CFDictionary) == errSecSuccess
+        let gone = calls.delete(query(key) as CFDictionary) == errSecSuccess
+        if gone && isSeedItem(key) { seedItemDeleted?() }
+        return gone
     }
 
     // MARK: The seed behind Face ID or the passcode
@@ -143,7 +186,7 @@ enum SeedStore {
         guard let data = value.data(using: .utf8), let access = personRequired() else { return false }
         var find = query(key)
         find[kSecUseAuthenticationContext] = context
-        var status = SecItemUpdate(find as CFDictionary, [kSecValueData: data] as CFDictionary)
+        var status = calls.update(find as CFDictionary, [kSecValueData: data] as CFDictionary)
         if status == errSecItemNotFound {
             /* Added without an authentication context.
              *
@@ -158,12 +201,13 @@ enum SeedStore {
             var add = query(key)
             add[kSecValueData] = data
             add[kSecAttrAccessControl] = access
-            status = SecItemAdd(add as CFDictionary, nil)
+            status = calls.add(add as CFDictionary)
         }
         if status != errSecSuccess {
             print("[foxy] keychain protected save failed for \(key): \(status)")
             return false
         }
+        if isSeedItem(key) { seedItemWritten?(value) }
         return true
     }
 

@@ -277,6 +277,25 @@ const flows = [];
     g.saw('b010000000', '03' + '22'.repeat(32) + '9000');
     sign(false, 'a lift for another card than the one held', 0, 0, 50, R);
     g.end();
+    // H: a yes to a limit is no yes to none (0, no limit), and none is signed only where the yes named it (`off`)
+    g.approve({ label: 'set-limit', figures: ['tap'] });
+    g.begin(); sawKey(); info(51, 0, 200, 50);
+    sign(false, 'H: the limit on one payment taken off under a yes to a limit', 0, 0, 50, R);
+    sign(true, 'the limit the yes was for', 0, 500, 50, R);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], off: ['tap'] });
+    g.begin(); sawKey(); info(51, 0, 500, 50);
+    sign(false, 'H: a limit written under a yes to none', 0, 900, 50, R);
+    sign(true, 'no limit, as the yes named it', 0, 0, 50, R);
+    g.end();
+    // I: "no owner" from a card that took its owner here (SET_OWNER answered 9000) signs nothing unasked
+    const unowned = () => { const b = Buffer.alloc(51); b[0] = 1; b[1] = 23; b[6] = 15; g.saw('b001030000', b.toString('hex') + '9000'); };
+    g.begin(); sawKey(); unowned(); g.saw('b043000041' + '04' + '55'.repeat(64), '9000');
+    sign(true, 'the set-up\u2019s own limits, in the tap the card took its owner', 0, 500, 100);
+    g.end();
+    g.begin(); sawKey(); unowned();
+    sign(false, 'I: the same card later, saying it has no owner', 0, 4294967295, 4294967295);
+    g.end();
     flows.push({ flow: 'ATTACKS', lifts: false, steps: g.trace });
   }
 

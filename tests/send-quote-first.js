@@ -29,8 +29,14 @@
  *      NOT ENOUGH where it is short, or PAY with its own fee where it covers the payment, never PAY with no figure.
  *      The same where the first PAY met Tor reconnecting and TRY AGAIN was pressed on that card
  *   i  the price moved at PAY: back on the confirmation, a new question asks both afresh, and nothing more
+ *   k  one balance, in sats: PAY after the confirmation's quote went stale, and the mint names a larger reserve: back on
+ *      the confirmation, nothing paid, the new fee asked and shown, and PAY then pays on it. And a confirmation whose fee
+ *      read UNKNOWN: the fee asked at PAY is shown before anything is paid
  *   j  an address, PAY with no connection: back on the confirmation, the dropped quote is asked on the invoice the
  *      address gave, which is kept, and PAY on that balance pays that invoice on that quote
+ *   l  an invoice that names no amount, at a mint that pays them: the fee asked for the amount typed and shown, PAY pays
+ *      on that quote; the reserve larger at PAY: nothing paid, the new fee shown; at a mint with two balances, typed in
+ *      dollars, only the bitcoin balance is quoted and pays
  *
  * Real timers, the scenarios side by side: about ten seconds.
  */
@@ -44,6 +50,11 @@ const MINT = 'https://m.test';
 const FOREIGN = 'lnbc20000n1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqxyzzy';
 // and another, for 3,000, the next payment
 const NEXT = FOREIGN.replace('20000n', '30000n');
+// an invoice that names no amount (tests/amountless-invoice.js)
+const NONE = 'lnbc1p4ttszqpp5c6utwdk6cmla7kmz4nf89avnlyrzqrkhz0jx06hsltwmw9afwheqdqqcqzzs'
+  + 'xqrrs0fppq9eka5xeg7p7sezkmmkc02cpffc2ekcdssp5hcpux550uxjsc3nj3qhvqa7rmz7hsp7yel3eveh3'
+  + 'vg8awmve4fds9qxpqysgqtsd5g8er8mhnst3eres2455nxxm4kd44c4uwa3fvu8ueqsgf4vd5ft94jk8u54ahh'
+  + 'vx9nmlz4r4z2w7yvcpd7nrk7d8yy489lfg5djspkrewuj';
 const LATE = 8000;
 // a Lightning address's server: asked for an amount, an invoice for it with the description hash of what it described (tests/flashcard-send.js)
 const ADDRESS = 'alice@addr.test';
@@ -104,7 +115,7 @@ const LIFTED = [
 /* A page at the harness mint. `ctx.delay(path, unit)` is how long the mint takes over a request (0 unless said),
  * 'hang' for one never answered, or 'refuse' for a melt quote it turns down ('refuse:1500', turned down after that
  * long); every request is written down with its unit, its circuit and when it left. */
-function page(units) {
+function page(units, mintOpts) {
   const phone = nativePhone({ words: PHONE_WORDS });
   let mint = null;
   const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
@@ -132,7 +143,7 @@ function page(units) {
       if (!got) return reply(w, m.id, null, 'not in this test');
       return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
     },
-    before: (w) => { phone.attach(w); mint = fakeMint(w, { p2pk: true, units: units || ['sat', 'usd'] }); },
+    before: (w) => { phone.attach(w); mint = fakeMint(w, Object.assign(mintOpts || {}, { p2pk: true, units: units || ['sat', 'usd'] })); },
   });
   ctx.asked = [];
   ctx.delay = null;
@@ -143,7 +154,8 @@ function page(units) {
 /* A phone at the mint holding `fund` ({ sat, usd }, in each one's unit), its sends starting in `send`, and the app's
  * methods over it, on the home screen. `open()` pastes FOREIGN and opens CONFIRM PAYMENT. */
 async function phone(o) {
-  const ctx = page(o.units);
+  // (`o.mintOpts`: the mint's options, read at each request, so a test can change what it answers: its sat fee reserve)
+  const ctx = page(o.units, o.mintOpts);
   const W = ctx.W;
   await W.connect(MINT, null, null, { remember: true });
   for (const unit of Object.keys(o.fund || {})) {
@@ -183,6 +195,12 @@ async function phone(o) {
   app.openAddress = (sats) => {
     t0.at = Date.now();
     app.setState(Object.assign({ screen: 'sendConfirm', stack: ['home'], recipient: ADDRESS, recipientKind: 'email', unit: 'SATS', amount: String(sats) }, picked()));
+  };
+  // CONFIRM PAYMENT for an invoice that names no amount, `sats` typed in sats, or in dollars that two price sources put at `sats`
+  app.openNone = (sats, inUsd) => {
+    t0.at = Date.now();
+    app.setState(Object.assign({ screen: 'sendConfirm', stack: ['home'], recipient: NONE, recipientKind: 'invoice' },
+      inUsd ? { unit: 'USD', amount: '1.54', sendSats: sats } : { unit: 'SATS', amount: String(sats) }, picked()));
   };
   // the invoices the address was asked for
   app.lookups = () => ctx.asked.filter((x) => x.path === 'address /cb');
@@ -443,6 +461,138 @@ async function priceMoved() {
      JSON.stringify({ usd: app.quotes('usd').length, sat: app.quotes('sat').length }));
 }
 
+// ---- k: one balance, sats: the fee moved at PAY, or was never shown -----------------------------------------------
+async function satFeeMoved() {
+  const mo = {};
+  const app = await phone({ units: ['sat'], fund: { sat: 9000 }, mintOpts: mo });
+  app.open();
+  await until(() => app.live(), 6000);
+  const shownFee = app.state.quotedFee;
+  // the shown quote goes stale, and the mint asked again names a reserve of 3,000
+  mo.satFeeReserve = 3000;
+  app.ctx.W._quoteReuseMs = 1;
+  await wait(5);
+  app.spec().go();
+  await until(() => app.log.toasts.some((m) => /fee changed/.test(m)) && app.state.screen === 'sendConfirm', 8000);
+  await until(() => app.live() && app.state.quotedFee === 3000, 8000);
+  app.ctx.W._quoteReuseMs = 0;
+  ok(shownFee === 10 && app.melts().length === 0 && app.state.screen === 'sendConfirm' && app.state.quotedFee === 3000 && app.quotes().length === 3
+     && app.ctx.W.balanceOf('sat') === 9000 && /3,000/.test(app.fee()),
+     'k. sats, the reserve larger at PAY than on the confirmation: nothing paid, back on it with the new fee asked and shown',
+     JSON.stringify({ shownFee, fee: app.fee(), quotes: app.quotes().length, melts: app.melts().length, toasts: app.log.toasts }));
+  app.spec().go();
+  await until(() => app.melts().length === 1 && app.state.sendPhase === 'settled', 8000);
+  ok(app.melts().length === 1 && app.quotes().length === 3, 'k. and PAY on the figure shown pays, on that quote', app.melts().length + ' melt(s), ' + app.quotes().length + ' quote(s)');
+  // FEE UNKNOWN: the mint gives the confirmation no quote, then gives one at PAY
+  const unk = await phone({ units: ['sat'], fund: { sat: 9000 } });
+  let n = 0;
+  unk.ctx.delay = (p) => (p === '/v1/melt/quote/bolt11' && n++ === 0 ? 'refuse' : 0);
+  unk.open();
+  await until(() => unk.live(), 6000);
+  const was = unk.fee();
+  unk.spec().go();
+  await until(() => unk.log.toasts.some((m) => /fee changed/.test(m)) && unk.state.screen === 'sendConfirm', 8000);
+  await until(() => unk.live() && unk.state.quotedFee != null, 8000);
+  ok(was === 'UNKNOWN' && unk.melts().length === 0 && unk.ctx.W.balanceOf('sat') === 9000 && /^UP TO/.test(unk.fee()),
+     'k. FEE UNKNOWN: PAY pays nothing, and the confirmation shows the fee asked', JSON.stringify({ was, now: unk.fee(), melts: unk.melts().length }));
+  unk.spec().go();
+  await until(() => unk.melts().length === 1 && unk.state.sendPhase === 'settled', 8000);
+  ok(unk.melts().length === 1, 'k. and PAY then pays', unk.melts().length + ' melt(s)');
+}
+
+// ---- l: an invoice that names no amount: the fee asked for the amount typed, shown, and held to at PAY -------------
+async function amountless() {
+  const mo = { amountless: true };
+  const app = await phone({ units: ['sat'], fund: { sat: 9000 }, mintOpts: mo });
+  app.openNone(2000);
+  const busy = app.spec().cta;
+  await until(() => app.live(), 6000);
+  ok(busy === 'CHECKING\u2026' && app.live() && /^UP TO /.test(app.fee()) && app.state.quotedFee === 10 && app.state.quotedAmt === 2000
+     && app.quotes().length === 1 && (app._feeQuote || {}).forSats === 2000,
+     'l. no amount on the invoice: CHECKING, then the fee asked for the 2,000 typed, on the FEE row',
+     JSON.stringify({ busy, fee: app.fee(), amt: app.state.quotedAmt, quotes: app.quotes().length }));
+  app.spec().go();
+  await until(() => app.melts().length === 1 && app.state.sendPhase === 'settled', 8000);
+  const left = app.ctx.W.balanceOf('sat');
+  ok(app.melts().length === 1 && app.quotes().length === 1 && left <= 7000 && left >= 6990,
+     'l. PAY pays 2,000 on the quote shown, the mint asked no second price', JSON.stringify({ melts: app.melts().length, quotes: app.quotes().length, left }));
+
+  // the shown quote goes stale, and the mint asked again names a reserve of 3,000
+  const mo2 = { amountless: true };
+  const dear = await phone({ units: ['sat'], fund: { sat: 9000 }, mintOpts: mo2 });
+  dear.openNone(2000);
+  await until(() => dear.live(), 6000);
+  mo2.satFeeReserve = 3000;
+  dear.ctx.W._quoteReuseMs = 1;
+  await wait(5);
+  dear.spec().go();
+  await until(() => dear.log.toasts.some((m) => /fee changed/.test(m)) && dear.state.screen === 'sendConfirm', 8000);
+  await until(() => dear.live() && dear.state.quotedFee === 3000, 8000);
+  dear.ctx.W._quoteReuseMs = 0;
+  ok(dear.melts().length === 0 && dear.ctx.W.balanceOf('sat') === 9000 && dear.state.screen === 'sendConfirm' && /3,000/.test(dear.fee()),
+     'l. the reserve larger at PAY: nothing paid, back on the confirmation with the new fee shown',
+     JSON.stringify({ fee: dear.fee(), melts: dear.melts().length, toasts: dear.log.toasts }));
+  dear.spec().go();
+  await until(() => dear.melts().length === 1 && dear.state.sendPhase === 'settled', 8000);
+  ok(dear.melts().length === 1 && dear.quotes().length === 3, 'l. and PAY on that figure pays, on that quote', dear.melts().length + ' melt(s), ' + dear.quotes().length + ' quote(s)');
+
+  // two balances, typed in dollars: the bitcoin balance alone is quoted and pays
+  const two = await phone({ fund: { sat: 5000, usd: 1000 }, send: 'sat', mintOpts: { amountless: true } });
+  two.openNone(2000, true);
+  await until(() => two.live(), 6000);
+  ok(two.live() && (fq(two, 'sat') || {}).amount === 2000 && fq(two, 'usd') === null && two.quotes('usd').length === 0 && /^UP TO|₿ 10/.test(two.fee()),
+     'l. two balances, typed in dollars: the bitcoin fee asked for the sats the price came to, no dollar quote asked',
+     JSON.stringify({ fee: two.fee(), feeQ: two.state.feeQ, usd: two.quotes('usd').length }));
+  two.spec().go();
+  await until(() => two._lastPay, 8000);
+  ok(two._lastPay && two._lastPay.unit === 'sat' && two.melts().length === 1 && two.quotes('sat').length === 1 && two.ctx.W.balanceOf('usd') === 1000,
+     'l. and PAY pays it from bitcoin on that quote, the dollars untouched', JSON.stringify(two._lastPay));
+
+  // another amount typed: a new question, asked for the new amount
+  const more = await phone({ units: ['sat'], fund: { sat: 9000 }, mintOpts: { amountless: true } });
+  more.openNone(2000);
+  await until(() => more.live(), 6000);
+  more.setState({ amount: '3000' });
+  await until(() => more.live() && more.state.quotedAmt === 3000, 6000);
+  ok(more.state.quotedAmt === 3000 && more.quotes().length === 2 && (more._feeQuote || {}).forSats === 3000,
+     'l. another amount typed is asked again, for that amount', JSON.stringify({ amt: more.state.quotedAmt, quotes: more.quotes().length }));
+  // from a card: nothing asked (a card pays no invoice that names no amount)
+  const real = more.cardSendNow;
+  more.cardSendNow = () => true;
+  const fromCard = more.sendAsk();
+  more.cardSendNow = real;
+  ok(fromCard === null, 'l. from a card the confirmation asks nothing of it', JSON.stringify(fromCard));
+
+  // the mint gave the confirmation no quote (FEE UNKNOWN): PAY pays nothing, and the fee asked then is shown
+  const unk = await phone({ units: ['sat'], fund: { sat: 9000 }, mintOpts: { amountless: true } });
+  let n = 0;
+  unk.ctx.delay = (p) => (p === '/v1/melt/quote/bolt11' && n++ === 0 ? 'refuse' : 0);
+  unk.openNone(2000);
+  await until(() => unk.live(), 6000);
+  const was = unk.fee();
+  unk.spec().go();
+  await until(() => unk.log.toasts.some((m) => /fee changed/.test(m)) && unk.state.screen === 'sendConfirm', 8000);
+  await until(() => unk.live() && unk.state.quotedFee != null, 8000);
+  ok(was === 'UNKNOWN' && unk.melts().length === 0 && unk.ctx.W.balanceOf('sat') === 9000 && /^UP TO/.test(unk.fee()),
+     'l. FEE UNKNOWN: PAY pays nothing, and the confirmation shows the fee asked', JSON.stringify({ was, now: unk.fee(), melts: unk.melts().length }));
+
+  // two balances, dollars on WALLET, PAY before the bitcoin quote is in: refused, and back on the confirmation the
+  // bitcoin quote dropped at PAY is asked again for the amount typed
+  const drop = await phone({ fund: { sat: 5000, usd: 1000 }, send: 'usd', mintOpts: { amountless: true } });
+  drop.ctx.delay = (p, unit) => (p === '/v1/melt/quote/bolt11' && unit === 'sat' && drop.quotes('sat').length === 1 ? 1500 : 0);
+  drop.openNone(2000);
+  await until(() => drop.live(), 4000);
+  drop.spec().go();
+  await until(() => drop.log.cards.length === 1, 4000);
+  const card = drop.log.cards[0];
+  ok(!!card && drop.melts().length === 0 && drop.ctx.W.balanceOf('usd') === 1000, 'l. dollars pay no such invoice: refused, nothing paid',
+     JSON.stringify({ card: card && card.reason, melts: drop.melts().length }));
+  if (card && card.onClose) card.onClose();
+  await until(() => drop.state.screen === 'sendConfirm' && (fq(drop, 'sat') || {}).amount === 2000, 4000);
+  ok((fq(drop, 'sat') || {}).amount === 2000 && drop.quotes('sat').length === 2,
+     'l. back on the confirmation, the bitcoin quote is asked again for the 2,000 typed', JSON.stringify({ feeQ: fq(drop, 'sat') && fq(drop, 'sat').amount, sat: drop.quotes('sat').length }));
+}
+
 // ---- j: an address, PAY with no connection: back on the confirmation, the dropped quote asked on the address's invoice ----
 async function addressNoConnection() {
   const app = await phone({ fund: { sat: 5000, usd: 1000 }, send: 'sat' });
@@ -490,7 +640,7 @@ const ran = (letter, p) => p.catch((e) => {
   const t = Date.now();
   const timed = await Promise.all([ran('a', quickChosen('a', 'sat')), ran('b', quickChosen('b', 'usd')), ran('c', chosenShort()), ran('d', chosenFails()),
     ran('e', oneBalance()), ran('f', fromCard()), ran('g', pickedByHand()), ran('h', backAfterRefusal(100)), ran('h', backAfterRefusal(1000)),
-    ran('h', backAfterRefusal(1000, true)), ran('i', priceMoved()), ran('j', addressNoConnection())]);
+    ran('h', backAfterRefusal(1000, true)), ran('i', priceMoved()), ran('j', addressNoConnection()), ran('k', satFeeMoved()), ran('l', amountless())]);
   lines.sort((x, y) => x.slice(6, 7).localeCompare(y.slice(6, 7))).forEach((l) => console.log(l));
   timed.filter(Boolean).forEach((x) => console.log('(' + x.letter + ': PAY live at ' + x.liveAt + ' ms; the other quote landed at about ' + LATE + ')'));
   console.log('(' + Math.round((Date.now() - t) / 1000) + ' s)');

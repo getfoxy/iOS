@@ -64,6 +64,9 @@ enum WebStore {
     /// The blank page the check runs in, served from code; never a staged file.
     static let checkPath = "/.store-check"
     static let checkURL = URL(string: "foxy-app://wallet/.store-check")!
+    /// What the page is given at launch from the native store (StoreScript),
+    /// served from memory once per load, never a staged file.
+    static let storeScriptPath = "/.store.js"
 
     /// The fixed scheme and host, and nothing else in the authority.
     static func isOurs(_ url: URL?) -> Bool {
@@ -683,4 +686,139 @@ enum WebStore {
     static func arguments(mark: String) -> [String: Any] {
         ["notTheWallet": notTheWallet, "emptyValues": emptyValues, "markKey": markKey, "mark": mark]
     }
+
+    // MARK: The native store's three scripts (StoreStages; run from the launch in part B)
+
+    /// Words an older install kept in the page. Of the keys never copied, only this one is words: the other is the
+    /// record of their move to the phone, kept for good once the move is answered.
+    static let wordsKey = "foxy.seed.v1"
+
+    /// The arguments the three store scripts take: the check's mark key and
+    /// the store's own keys (StoreStages).
+    static func storeArguments() -> [String: Any] {
+        ["markKey": markKey, "tombstoneKey": StoreStages.tombstoneKey, "tombstone": StoreStages.tombstone,
+         "schemaKeptKey": StoreStages.schemaKeptKey, "reserveKey": StoreStages.reserveKey,
+         "reserveKeptKey": StoreStages.reserveKeptKey, "followKey": StoreStages.followKey,
+         "legacyKeys": Array(NativeStore.neverCopied).sorted(), "wordsKey": wordsKey,
+         "live": StoreStages.live, "gone": StoreStages.gone, "keptSchema": NSNull()]
+    }
+
+    /// Every item of the old store as the wallet sees it: without the check's
+    /// mark and the store's own keys, and with the wallet's schema and reserve
+    /// read from their kept names while the tombstone stands. The words an old
+    /// install kept are never returned, only said to be there (`wordsKey`; the
+    /// record of their move is never returned and says nothing). Also what the
+    /// store's own keys hold, for StoreStages.Old.
+    static let exportScript = """
+    var tomb = localStorage.getItem(tombstoneKey) === tombstone;
+    var own = {}; own[markKey] = 1; own[schemaKeptKey] = 1; own[reserveKeptKey] = 1; own[followKey] = 1;
+    var legacy = new Set(legacyKeys), items = [], words = false, left = 0;
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (k === null) continue;
+      if (own[k] === 1) continue;
+      if (tomb && k === tombstoneKey) continue;
+      if (tomb && k === reserveKey) continue;
+      if (legacy.has(k)) { if (k === wordsKey) words = true; continue; }
+      left++;
+      items.push([k, localStorage.getItem(k)]);
+    }
+    if (tomb) {
+      var kept = localStorage.getItem(schemaKeptKey);
+      if (kept !== null) items.push([tombstoneKey, kept]);
+      var reserve = localStorage.getItem(reserveKeptKey);
+      if (reserve !== null) items.push([reserveKey, reserve]);
+    }
+    return { items: items, tombstone: tomb, follow: localStorage.getItem(followKey),
+             schemaKept: localStorage.getItem(schemaKeptKey) !== null,
+             reserveKept: localStorage.getItem(reserveKeptKey) !== null,
+             legacyWords: words, cleared: tomb && left === 0 };
+    """
+
+    /// The offer (StoreStages, L5): the kept schema, the reserve moved, the
+    /// tombstone, then `follow = live `, in that order. Written again with
+    /// only what is missing when a flush landed part of it (`keptSchema` is
+    /// then the file's copy of the wallet's number). Reads every key back.
+    ///
+    /// The reserve is removed first and then written under the kept name,
+    /// never the other way: WebKit counts both copies at once, so on a store
+    /// over about 3.5 MiB the copy written first is refused and the offer
+    /// could never be made on the phones that need the room most. Removing
+    /// first needs no room; a kill between leaves no reserve, which the wallet
+    /// grows back as after spending it. The tombstone is written only once
+    /// the reserve is gone from its own name. A refusal is caught and said
+    /// (`error`, `did`): an offer not made is retried at the next launch and
+    /// is never a failed WebKit check.
+    static let offerScript = """
+    var did = [], error = null;
+    try {
+      var tomb = localStorage.getItem(tombstoneKey) === tombstone;
+      if (localStorage.getItem(schemaKeptKey) === null) {
+        var schema = tomb ? keptSchema : localStorage.getItem(tombstoneKey);
+        if (schema !== null && schema !== undefined) { localStorage.setItem(schemaKeptKey, schema); did.push('schemaKept'); }
+      }
+      var reserve = localStorage.getItem(reserveKey);
+      if (reserve !== null) {
+        localStorage.removeItem(reserveKey); did.push('reserveRemoved');
+        localStorage.setItem(reserveKeptKey, reserve); did.push('reserveKept');
+      }
+      if (localStorage.getItem(reserveKey) === null && localStorage.getItem(schemaKeptKey) !== null) {
+        if (!tomb) { localStorage.setItem(tombstoneKey, tombstone); did.push('tombstone'); }
+        if (localStorage.getItem(followKey) === null) { localStorage.setItem(followKey, live); did.push('follow'); }
+      }
+    } catch (e) {
+      error = String((e && e.name) || e);
+    }
+    return { tombstone: localStorage.getItem(tombstoneKey) === tombstone,
+             schemaKept: localStorage.getItem(schemaKeptKey) !== null,
+             follow: localStorage.getItem(followKey),
+             reserveLeft: localStorage.getItem(reserveKey) !== null,
+             did: did, error: error };
+    """
+
+    /// A stale spare made live again (mode 2, a new app process, a good
+    /// file, the phone unlocked): `follow = stale` first, then every other
+    /// item removed (the tombstone, the kept schema, the check's mark and the
+    /// follow key kept), then every row of the file written under its
+    /// old-store name (the wallet's schema and reserve under their kept
+    /// names), then `follow = live ` last. Removing first needs no room. A kill
+    /// or a refusal part way leaves `stale`, and the next launch does it again.
+    /// `items` are the file's rows, [[key, value]], as the wallet sees them.
+    /// Never on a store without its tombstone.
+    static let refollowScript = """
+    if (localStorage.getItem(tombstoneKey) !== tombstone) return { refused: 'no tombstone' };
+    var error = null, written = 0, removed = 0;
+    try {
+      localStorage.setItem(followKey, 'stale');
+      var keep = {}; keep[tombstoneKey] = 1; keep[markKey] = 1; keep[followKey] = 1; keep[schemaKeptKey] = 1;
+      var names = [];
+      for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k !== null && keep[k] !== 1) names.push(k); }
+      for (var j = 0; j < names.length; j++) { localStorage.removeItem(names[j]); removed++; }
+      var legacy = new Set(legacyKeys);
+      for (var n = 0; n < items.length; n++) {
+        var key = items[n][0], value = items[n][1];
+        if (legacy.has(key) || key === markKey || key === followKey || key === schemaKeptKey || key === reserveKeptKey) continue;
+        if (key === tombstoneKey) key = schemaKeptKey;
+        else if (key === reserveKey) key = reserveKeptKey;
+        localStorage.setItem(key, value);
+        written++;
+      }
+      localStorage.setItem(followKey, live);
+    } catch (e) {
+      error = String((e && e.name) || e);
+    }
+    return { follow: localStorage.getItem(followKey), written: written, removed: removed, error: error };
+    """
+
+    /// Stage 3 (L6): `follow = gone `, then every other item removed but the
+    /// tombstone and the check's mark. Never on a store without the tombstone.
+    static let clearScript = """
+    if (localStorage.getItem(tombstoneKey) !== tombstone) return { refused: 'no tombstone' };
+    localStorage.setItem(followKey, gone);
+    var keep = {}; keep[tombstoneKey] = 1; keep[markKey] = 1; keep[followKey] = 1;
+    var names = [];
+    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k !== null && keep[k] !== 1) names.push(k); }
+    for (var j = 0; j < names.length; j++) localStorage.removeItem(names[j]);
+    return { removed: names.length, left: localStorage.length };
+    """
 }

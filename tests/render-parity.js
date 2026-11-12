@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* render-parity.js — Foxy's renderer against the runtime it replaced.
  *
  *     node tests/render-parity.js

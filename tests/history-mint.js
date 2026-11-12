@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* history-mint.js — HISTORY by mint: the mint's name for the title, a chevron to change mints, and the books where they belong.
  *
  *     node tests/history-mint.js
@@ -122,7 +123,7 @@ function wallet(w) {
     formatAmount: (a, u) => (u === 'usd' ? '$' + (a / 100).toFixed(2) : a + ' ' + u),
     unitName: (u) => String(u).toUpperCase(),
     balances: () => [].concat(...Object.keys(bal).map((m) => [{ unit: 'sat', amount: bal[m].sat, mint: m }].concat(bal[m].usd ? [{ unit: 'usd', amount: bal[m].usd, mint: m }] : []))),
-    balanceAt: () => at().sat,
+    balanceAt: (m) => at(m).sat,
     balanceSats: () => Promise.resolve(at().sat),
     balanceOf: (u, m) => (u === 'usd' ? at(m).usd : at(m).sat),
     rate: () => Promise.resolve(PRICE),

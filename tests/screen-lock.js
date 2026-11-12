@@ -1,4 +1,6 @@
 'use strict';
+// the store under every page (tests/page-store.js); once the file is the truth a face asked waits behind the writes before it
+const { MODE: STORE_MODE, storeSettled } = require('./page-store');
 /* screen-lock.js — what stands in front of the wallet.
  *
  *     node tests/screen-lock.js
@@ -126,14 +128,17 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
 
   // ---- the passcode may stand in for a face ---------------------------
   {
-    const { W, asked } = wallet({ 'foxy.secure.choice': '"device"' });
+    const { W, asked, window: win } = wallet({ 'foxy.secure.choice': '"device"' });
+    const faced = () => asked.filter((x) => x && x.action === 'biometric');
     W.biometric('Unlock Foxy', true);
-    const m = asked[asked.length - 1];
+    await storeSettled(win);
+    const m = faced()[0];
     ok(m && m.action === 'biometric' && m.passcode === true,
        'the lock may fall back to the phone passcode',
        JSON.stringify(m));
     W.biometric('Unlock Foxy');
-    const n = asked[asked.length - 1];
+    await storeSettled(win);
+    const n = faced()[1];
     ok(n && n.passcode === false,
        'and nothing else does — a second check in front of one action stays biometrics only');
   }
@@ -204,7 +209,8 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
       const held = [];
       m.window.webkit.messageHandlers.foxy.postMessage = (msg) => {
         if (msg.action !== 'biometric') return;
-        faces.push(msg);
+        // and whether the lock was drawn when the face was asked
+        faces.push(Object.assign({}, msg, { drawn: !!(app && app._pinEl) }));
         if (face === 'hold') held.push(msg.id);
         else m.W._scans[msg.id].ok(face);
       };
@@ -269,6 +275,7 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
     {
       const t = mount(realPin({ 'foxy.secure.choice': '"device"' }), 'yes');
       t.app.pinLock();
+      await storeSettled(t);
       ok(t.faces.length === 1 && t.faces[0].reason === 'Unlock Foxy' && t.faces[0].passcode === false,
          'a PIN, FACE ID LOCK on: a face is asked as the lock comes up, biometrics only',
          JSON.stringify(t.faces));
@@ -302,6 +309,7 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
     {
       const t = mount({ 'foxy.secure.choice': '"device"' }, 'yes');
       t.app.pinLock();
+      await storeSettled(t);
       ok(t.faces.length === 1 && t.faces[0].passcode === true && !t.pad(),
          'no PIN, FACE ID LOCK on: the face is the lock, with the passcode behind it and no keypad',
          JSON.stringify(t.faces));
@@ -336,7 +344,8 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
          'choosing a PIN with FACE ID LOCK off says it is entered at every opening');
       const on = mount({ 'foxy.secure.choice': '"device"' }, 'yes');
       on.app.pinSetup();
-      ok(!on.root() && on.faces.length === 1 && on.faces[0].passcode === true,
+      if (STORE_MODE !== 1) await storeSettled(on);
+      ok(!on.faces[0].drawn && (STORE_MODE !== 1 || !on.root()) && on.faces.length === 1 && on.faces[0].passcode === true,
          'with FACE ID LOCK on and no PIN, the face (or the phone’s passcode) is asked before a first PIN is chosen', on.faces.length + ' asked');
       await settle(); await settle();
       ok(!!on.root() && /It opens Foxy when Face ID does not\./.test(on.root().textContent)

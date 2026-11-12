@@ -147,7 +147,8 @@ async function booksShut(c, name, from, mint) {
  * mints; `o.phone` its counters and lock keys (a relaunch); `o.storage` what
  * it starts with. `ctx.deaf` is the suite's pretend airplane mode, and
  * `ctx.lose` (a RegExp of a path) loses the next such answer after the mint
- * has acted on it. */
+ * has acted on it. `ctx.unheard(url, body)`, while set, leaves every request it says yes to unanswered and not
+ * acted on. */
 function page(o) {
   const opts = o || {};
   const phone = nativePhone({ words: opts.words || PHONE_WORDS });
@@ -166,6 +167,7 @@ function page(o) {
           if (!mint) return reply(w, m.id, null, 'no such mint in this test');
           const url = String(m.url || '');
           if (ctx.lose && ctx.lose.test(url)) { ctx.lose = null; mint.handle(m); return reply(w, m.id, null, 'The network connection was lost.'); }
+          if (ctx.unheard && ctx.unheard(url, String(m.body || ''))) return reply(w, m.id, null, 'The network connection was lost.');
           return reply(w, m.id, mint.handle(m));
         }
         case 'inboxAnswer':
@@ -428,6 +430,8 @@ async function run() {
     ok(await t.rx.W.convertOne() === null, '4: asked at the other mint, nothing happens');
     await t.rx.W.connect(MINT, null, null, { remember: true });
     await app.convertOnReturn();
+    // (one the return started already finishes by itself: convertOnReturn leaves it be)
+    await until(() => (recOf(t.rx, p.id) || {}).state === 'done' && !app._converting);
     ok((recOf(t.rx, p.id) || {}).state === 'done' && swapRows(t.rx).length === 2, '4: back at its mint, it is swapped there');
     await booksShut(t.rx, '4 visit', {}, MINT);
   }
@@ -656,6 +660,11 @@ async function run() {
     t.rx.lose = /\/v1\/mint\/bolt11$/;
     const manual = await t.rx.W.swapUnits('usd', 'sat', 1000);
     ok(manual.state === 'pending' && t.rx.W.unitSwapsPending().length === 1, '11: a swap by hand is still with the mint', JSON.stringify(manual));
+    /* and it stays there until the conversion has been seen to wait: nothing about its invoice is answered, or the
+     * wallet's own look at its invoices on the return could land it first, and the conversion would rightly go */
+    const manualQuote = (read(t.rx, 'foxy.cashu.unitswap', []).find((r) => r.id === manual.id) || {}).mintQuote;
+    ok(!!manualQuote, '11: its invoice is on file');
+    t.rx.unheard = (url, body) => url.indexOf(manualQuote) >= 0 || body.indexOf(manualQuote) >= 0;
     goOffline(t.rx);
     await t.rx.W.connect(MINT, null, null, { remember: true });
     const p = await pay(t, 5000);
@@ -664,9 +673,11 @@ async function run() {
     await wait(80);
     ok((recOf(t.rx, p.id) || {}).state === 'claimed' && swapRows(t.rx).filter((r) => r.swap !== manual.id).length === 0,
       '11: the conversion waits for it', JSON.stringify({ rec: recOf(t.rx, p.id), pending: t.rx.W.unitSwapsPending().length }));
+    t.rx.unheard = null;
     await t.rx.W.sweepQuotes();
     await until(() => t.rx.W.unitSwapsPending().length === 0);
     await app.convertOnReturn();
+    await until(() => (recOf(t.rx, p.id) || {}).state === 'done' && !app._converting);
     ok((recOf(t.rx, p.id) || {}).state === 'done' && swapRows(t.rx).length === 4, '11: once it lands, the conversion goes',
       JSON.stringify({ rec: recOf(t.rx, p.id), n: swapRows(t.rx).length }));
     await booksShut(t.rx, '11', from);

@@ -38,6 +38,7 @@ const TAP = read('Foxy/Bridge/FoxyBridge+Tap.swift');
 const CARD = read('Foxy/Bridge/FoxyBridge+Flashcard.swift');
 const TILL = read('Foxy/Bridge/FoxyBridge+Till.swift');
 const CASHUID = read('Foxy/Bridge/FoxyBridge+CashuID.swift');
+const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
 /* The tokens the table may use, and the Swift each one means. A token with no
@@ -108,6 +109,8 @@ const TOKENS = {
   'settings url': /UIApplication\.openSettingsURLString/,
   // four fixed web addresses picked by name; the page never supplies a URL
   'company sites': /Self\.companySites\[which\]/,
+  // the native store's batch: through the one link, whose put checks the batch's shape and its place in order (StoreGate.swift)
+  'store batch': /link\.storePut\(body\)/,
 };
 
 const failures = [];
@@ -121,7 +124,7 @@ for (const m of BRIDGE.matchAll(/"([A-Za-z][A-Za-z0-9]*)": FoxyBridge\.([A-Za-z]
 
 /* A Swift function body, by brace matching from its declaration. */
 function body(name) {
-  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID]) {
+  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE]) {
     const at = source.search(new RegExp('\\n {4}(?:private )?(?:static )?func ' + name + '\\('));
     if (at < 0) continue;
     let depth = 0;
@@ -237,6 +240,23 @@ if (!frame || !/isMainFrame && originProtocol == WebStore\.scheme && originHost 
     || !/static let scheme = "foxy-app"\n/.test(store) || !/static let host = "wallet"\n/.test(store)) {
   fail('FoxyBridge.answers no longer refuses subframes and every origin but foxy-app://wallet');
 } else ok('every message still has to come from the main frame of the page at foxy-app://wallet');
+
+/* ---- 5. the store's stamps never overwrite an action's own fields ---------- */
+/*
+ * The page stamps every gated message with `w` (its last batch of writes) and
+ * `dl` (its deadline) for the native store's gate (Web/foxy-store.js, StoreGate).
+ * previewStart and pasteStart carry a rectangle whose width is `w`; they are free
+ * actions, so they are never stamped. A gated action reading `w` or `dl` of its
+ * own would have it written over: fail here first.
+ */
+const STORE_FREE = JSON.parse(read('tests/fixtures/native-store.json')).free;
+const stamped = [];
+for (const action of inCode) {
+  const text = body(handlers[action]) || '';
+  if (/body\["(w|dl)"\]/.test(text) && !(action in STORE_FREE)) stamped.push(action);
+}
+if (stamped.length) fail('gated actions that read their own w or dl, which the store\'s stamp would write over: ' + stamped.join(' '));
+else ok('no gated action reads a w or dl of its own (the store\'s stamps)');
 
 /* ---- what this does not check -------------------------------------------- */
 

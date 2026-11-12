@@ -22,6 +22,8 @@ const fs = require('fs');
 const path = require('path');
 const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
+// once the file is the truth the app hears of a payment after the writes before it are on disk (98z-store-doors.js)
+const { storeSettled } = require('./page-store');
 
 const R = { pass: 0, fail: 0 };
 const ok = (name, good, detail) => {
@@ -53,7 +55,7 @@ const offerText = (inv, id) => JSON.stringify({ v: 2, inv: inv || undefined, req
 function payer(store) {
   const told = [], cards = [], paidOffers = [], stops = [];
   let next = null;
-  global.localStorage = store || storage();
+  global.localStorage = global.FoxyStore = store || storage();
   global.window = { FoxyWallet: {
     mintUrl: 'https://mine.test',
     tapPay: () => new Promise((yes) => { next = yes; }),
@@ -276,9 +278,11 @@ async function run() {
     W.onTapPaid((x) => heard.push(x));
     W.onTapQuote((t) => quoted.push(t));
     W._tapQuote(JSON.stringify({ paid: { tail: 'abcdefghjklmnpqr', extra: 'ignored' } }));
+    await storeSettled(ctx);
     ok('the payer’s "paid" reaches the app as the end of an invoice, and is not mistaken for a price',
        heard.length === 1 && JSON.stringify(heard[0]) === JSON.stringify({ tail: 'abcdefghjklmnpqr' }) && !quoted.length, JSON.stringify(heard) + ' ' + JSON.stringify(quoted));
     W._tapQuote(JSON.stringify({ usd: 1.5, sats: 1700 }));
+    await storeSettled(ctx);
     ok('a price is still a price', quoted.length === 1 && heard.length === 1);
   }
 

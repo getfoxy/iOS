@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* mint-tiles.js — the mint list as tiles, a card's WITHDRAW TO and TRANSFER TO, and the currency tiles.
  *
  *     node tests/mint-tiles.js
@@ -98,7 +99,8 @@ function wallet(w) {
     unitName: (u) => String(u).toUpperCase(),
     balances: () => [{ unit: 'sat', amount: 25066, mint: FORGE }, { unit: 'usd', amount: 1033, mint: FORGE },
       { unit: 'sat', amount: 6149, mint: MB }, { unit: 'sat', amount: 52, mint: MAC }],
-    balanceAt: () => 25066,
+    // per mint, as the wallet's own reads it
+    balanceAt: (m) => ({ [FORGE]: 25066, [MB]: 6149, [MAC]: 52 })[String(m || '').replace(/\/+$/, '')] || 0,
     balanceSats: () => Promise.resolve(25066),
     rate: () => Promise.resolve(PRICE),
     agreedRate: () => Promise.resolve(PRICE),

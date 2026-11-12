@@ -11,8 +11,9 @@ https://github.com/user-attachments/assets/1d70fea1-15a4-4025-b8c2-e4fed4902f87
 - **Tap to pay.** Ecash handed from one phone to another over Bluetooth.
 - **Twelve words.** The seed stays in this phone's keychain and is not synced.
 
-Foxy has had one independent code review and no formal audit. **Do not hold in
-it what you would not carry in cash.**
+Foxy is reviewed by the people who make it and has had a security review
+from Entropy Labs. It has had no formal audit. **Do not hold in it what you would not carry in
+cash.**
 
 ## Build
 

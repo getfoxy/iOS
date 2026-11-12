@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* card-headers.js — one header on every screen with a round back button, and the welcome's card that turns.
  *
  *     node tests/card-headers.js

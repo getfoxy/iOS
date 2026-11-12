@@ -215,6 +215,15 @@ impostor gets one attempt, at 1 in 10,000. A phone relaying between the two
 agrees a different secret with each of them, so the two screens show different
 digits.
 
+A handshake that ends before the code is on the screen is counted
+(`TapGuesses`, TapProtocol.swift). After three on one screen the receiver goes
+off the air and says "That phone was let go."; TAP puts it back on, as a new
+receiver. A payer stops linking until its next listen and says the same on a
+card, TAP TO PAY PAUSED. Its RESUME starts that next listen at once, with a
+count of its own, as leaving the screen and coming back does. Nothing resumes
+without the press, and the card goes when any other listen starts. One or two
+failed taps go on by themselves.
+
 Nobody is made to compare them. That step existed and was taken out as one tap
 too many, so the code is a check offered, not enforced —
 which is the single largest caveat in this document and is recorded in

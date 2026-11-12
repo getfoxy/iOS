@@ -3375,6 +3375,23 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(a.state.screen === 'home' && !a.state.fc, 'CANCEL is HOME', a.state.screen);
     a.setState({ screen: 'flashcard', stack: ['home'], fc: { key: 'k1', setUp: false, pin: 'none' } });
     ok(!('fpRestore' in a.renderCardScreens({ s: a.state, sc: 'flashcard' })), 'and no RESTORE LOST CARD on the welcome: that is home’s MENU’s');
+    /* Where to buy a card, said on the welcome: one line under its title and its own line, in the quiet style of CARD LIMITS'
+     * rows, on every welcome (a new card on the card's screen, and SEND's own) and on no other screen. */
+    {
+      const markup = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'markup.html'), 'utf8');
+      const BUY = 'Buy Foxy Cards only from getfoxy.io.';
+      const QUIET = 'font-weight:500;font-size:15px;line-height:1.35;color:rgba(var(--ink-rgb),.6)';
+      const head = markup.split('\n').filter((l) => l.indexOf('>WELCOME TO<br>YOUR FOXY CARD</div>') >= 0);
+      const h = head.length === 1 ? head[0] : '';
+      const title = h.indexOf('YOUR FOXY CARD</div>'), said = h.indexOf('{{ fpLine }}'), buy = h.indexOf('>' + BUY + '</div>');
+      ok(h.indexOf('<sc-if value="{{ fpWelcome }}">') === 0 && buy > title && buy > said && said > 0
+         && h.lastIndexOf('<div style="' + QUIET + '">', buy) > h.indexOf('</sc-if>', said) && h.indexOf('</sc-if>', said) > said,
+         'the welcome says where to buy a card, under its title and its own line, in the style of CARD LIMITS’ rows', h.slice(title, title + 400));
+      ok(markup.split(BUY).length === 2 && markup.indexOf('<div style="' + QUIET + '">{{ r.sub }}</div>') >= 0,
+         'once, on the welcome alone; the style is the one CARD LIMITS’ rows already use');
+      a.setState({ screen: 'fcWelcome', stack: ['home'], fc: null, fcWelcome: { sats: 1500, unit: 'sat', alt: null, info: null } });
+      ok(a.renderCardScreens({ s: a.state, sc: 'fcWelcome' }).fpWelcome, 'and SEND’s welcome, for a card set up for its holder, is the same welcome with the same line');
+    }
   }
   /* ---- NAME CARD: a card's name on this phone (26j-card-wheel.js `fcNameOpen`, the wallet's `cardName` and `cardSetName`) ---- */
   {

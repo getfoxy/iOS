@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* home-first.js — Foxy opens on the home screen, and the connection is a banner.
  *
  *     node tests/home-first.js
@@ -70,6 +71,31 @@ const returning = (t) => {
   return { app, did, watch };
 };
 const banner = (t) => t.w.eval('(function () { return {' + method('torBannerVals() {') + '}; })()').torBannerVals();
+/* The app's connect behind the home screen, on the real route watcher: a
+ * wallet built from what is on file until it has connected for real. */
+const realConnect = (t) => {
+  const did = { connects: 0, real: false };
+  t.W.fromCache = () => !did.real;
+  const app = Object.assign(t.w.eval('(function () { return {' + method('connectForRealOnceOnline() {') + '}; })()'), {
+    connectBack() { did.connects++; did.real = true; return Promise.resolve(); },
+    refreshBalance() {}, loadHistory() {}, offerQuarantine() {},
+  });
+  t.W.onPrivacy(() => app.connectForRealOnceOnline());
+  return did;
+};
+// what the gate says in the log, from now on
+const gateLog = (t) => {
+  const lines = [];
+  const was = t.w.console.log;
+  t.w.console.log = function () {
+    const said = Array.prototype.map.call(arguments, String).join(' ');
+    if (/^\[foxy\] tor gate/.test(said)) lines.push(said);
+    return was.apply(this, arguments);
+  };
+  return lines;
+};
+// what the gate says on a launch while Tor is at work, until the push saying up
+const USUAL_LAUNCH = ['[foxy] tor gate: the route is open, through Tor'];
 
 (async () => {
   /* ---- a launch -------------------------------------------------------- */
@@ -154,6 +180,151 @@ const banner = (t) => t.w.eval('(function () { return {' + method('torBannerVals
     t.G.launchStage('balance', 92, 100); t.G.holdVerify(false);
     await sleep(1700);
     ok(t.title() === '' && !t.G.visible(), 'and no ending plays over the home screen', t.title().slice(0, 40)); }
+
+  /* ---- a page that starts after the route is up -------------------------
+   *
+   * The native side tells the page about the route when it changes. A page
+   * that starts after Tor is up (its process ended and it was loaded again,
+   * or it was slow to start) hears no change, so a launch home first asks
+   * for the route once, behind the home screen, and the answer goes the way
+   * a change does: working offline is given up and the wallet connects for
+   * real, once. Nothing waits for the answer and no screen comes with it. */
+  { const t = home();
+    Object.assign(t.native, { tor: 'up', everUp: true, progress: 100, network: 'wifi' });   // and nothing pushed
+    const did = realConnect(t);
+    const seen = new Set();
+    const look = setInterval(() => seen.add(t.title() ? 'up' : 'down'), 5);
+    t.G.holdVerify(true); t.G.showLaunch();
+    const began = Date.now();
+    const went = await t.G.check(() => {});
+    const took = Date.now() - began;
+    ok(went === true && took < 20 && t.W.privacy().offline === true,
+       'a page that starts after the route is up comes home at once, waiting for no answer', took + ' ms');
+    await sleep(80);
+    t.G.launchStage('balance', 92, 100); t.G.holdVerify(false);
+    await sleep(150);
+    clearInterval(look);
+    const p = t.W.privacy();
+    ok(p.tor === 'up' && p.everUp === true && p.offline === false && t.G.connected() === true,
+       'it asks for the route, and working offline is given up', JSON.stringify(p));
+    ok(banner(t).torBannerText === 'Tor', 'the banner turns to Tor', banner(t).torBannerText);
+    ok(did.connects === 1, 'the wallet connects for real, once', did.connects + ' connect(s)');
+    ok(!seen.has('up') && !t.G.visible(), 'and no screen goes up for the answer');
+    ok(t.sent.filter(m => m.action === 'privacy').length === 1 && !t.sent.some(m => m.action === 'torRetry'),
+       'one ask, and Tor is not restarted', t.sent.filter(m => m.action === 'privacy').length + ' ask(s)');
+    // the change arriving as well, after the answer, connects nothing more
+    await t.set({ tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    await sleep(80);
+    ok(did.connects === 1 && t.W.privacy().offline === false && t.title() === '',
+       'a push saying up after the answer said so connects nothing more', did.connects + ' connect(s)'); }
+
+  // the answer and a push saying up at the same moment: one connect
+  { const t = home();
+    Object.assign(t.native, { tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    const did = realConnect(t);
+    t.G.holdVerify(true); t.G.showLaunch();
+    const checked = t.G.check(() => {});
+    t.set({ tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    await checked;
+    await sleep(120);
+    t.G.holdVerify(false);
+    await sleep(60);
+    ok(did.connects === 1 && t.W.privacy().offline === false && t.title() === '',
+       'an answer and a push both saying up connect once', did.connects + ' connect(s)'); }
+
+  /* Today's usual launch: Tor still at work when the page starts, and the
+   * change pushed when it comes up. The same lines in the same order, and one
+   * connect, whether or not the page also asked. */
+  { const t = home();
+    const did = realConnect(t);
+    await t.set({ tor: 'connecting', everUp: false, progress: 5, network: 'wifi' });
+    const lines = gateLog(t);
+    t.G.holdVerify(true); t.G.showLaunch();
+    const went = await t.G.check(() => {});
+    await sleep(60);
+    ok(went === true && t.W.privacy().offline === true && did.connects === 0 && t.title() === '',
+       'Tor still at work as the page starts: home, offline, nothing connected yet');
+    await t.set({ tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    await sleep(60);
+    t.G.launchStage('balance', 92, 100); t.G.holdVerify(false);
+    await sleep(150);
+    ok(did.connects === 1 && t.W.privacy().offline === false && t.title() === '',
+       'the push saying up gives working offline up and connects once', did.connects + ' connect(s)');
+    ok(JSON.stringify(lines) === JSON.stringify(USUAL_LAUNCH),
+       'with the gate saying what it always said, in the same order', JSON.stringify(lines)); }
+
+  // an ask that is refused, or never answered: offline, quietly, with nothing left unhandled
+  for (const how of ['refused', 'silent']) {
+    const t = home({ privacyAnswer: how });
+    Object.assign(t.native, { tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    const did = realConnect(t);
+    const unhandled = [];
+    const onUnhandled = (e) => unhandled.push(String(e && e.message || e));
+    process.on('unhandledRejection', onUnhandled);
+    t.G.holdVerify(true); t.G.showLaunch();
+    const began = Date.now();
+    const went = await t.G.check(() => {});
+    const took = Date.now() - began;
+    t.G.launchStage('balance', 92, 100); t.G.holdVerify(false);
+    // the wallet's own clock on the ask is five seconds
+    await sleep(how === 'silent' ? 5300 : 150);
+    process.removeListener('unhandledRejection', onUnhandled);
+    ok(went === true && took < 20 && t.W.privacy().offline === true && t.title() === '' && !t.G.visible()
+       && did.connects === 0 && !unhandled.length,
+       'an ask that is ' + how + ': home at once, still offline, no screen, nothing unhandled',
+       took + ' ms ' + JSON.stringify(t.W.privacy()) + ' ' + unhandled.join(' | '));
+    ok(banner(t).torBannerText === 'SECURING YOUR CONNECTION', 'and the banner as it was', banner(t).torBannerText); }
+
+  /* Tor stopped, or no network, by the time the page starts: the page that
+   * asks ends where the page that was told ends. */
+  for (const state of [{ tor: 'stopped', everUp: true, progress: 0, network: 'wifi' },
+                       { tor: 'connecting', everUp: false, progress: 0, network: 'none' },
+                       { tor: 'up', everUp: true, progress: 100, network: 'none' }]) {
+    const end = async (pushed) => {
+      const t = home();
+      const did = realConnect(t);
+      if (pushed) await t.set(state); else Object.assign(t.native, state);
+      t.G.holdVerify(true); t.G.showLaunch();
+      await t.G.check(() => {});
+      await sleep(80);
+      t.G.launchStage('balance', 92, 100); t.G.holdVerify(false);
+      await sleep(1700);
+      return { banner: banner(t).torBannerText, offline: t.W.privacy().offline, title: t.title(),
+               retries: t.sent.filter(m => m.action === 'torRetry').length, connects: did.connects };
+    };
+    const told = await end(true), asked = await end(false);
+    ok(JSON.stringify(told) === JSON.stringify(asked) && told.title === '' && told.connects === 0,
+       'Tor ' + state.tor + ' on ' + state.network + ' as the page starts: the page that asks ends as the page that was told',
+       JSON.stringify(told) + ' / ' + JSON.stringify(asked)); }
+
+  // the holder's own choice to work offline: a return asks nothing, and the choice stands
+  { const t = home();
+    await t.set({ tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    await t.G.check(() => {});
+    t.W.setOffline(true, true);
+    const before = t.sent.filter(m => m.action === 'privacy').length;
+    const went = await t.G.check(() => {});
+    await sleep(80);
+    ok(went === true && t.sent.filter(m => m.action === 'privacy').length === before
+       && t.W.privacy().offline === true && t.W.privacy().offlineChosen === true && t.title() === '',
+       'working offline by the holder\'s choice: a return asks nothing and the choice stands',
+       (t.sent.filter(m => m.action === 'privacy').length - before) + ' ask(s) ' + JSON.stringify(t.W.privacy())); }
+
+  // a first launch, with nothing on file, still asks as it always did and waits behind the screen
+  { const t = boot({ homeFirst: true });
+    t.w.localStorage.setItem('foxy.warned', String(Date.now()));
+    Object.assign(t.native, { tor: 'connecting', everUp: false, progress: 5, network: 'wifi' });
+    t.G.holdVerify(true); t.G.showLaunch();
+    let settled = false;
+    t.G.check(() => {}).then(() => { settled = true; });
+    await sleep(80);
+    ok(/SECURING YOUR CONNECTION/.test(t.title()) && !settled && t.W.privacy().offline !== true
+       && t.sent.filter(m => m.action === 'privacy').length === 1,
+       'a first launch with Tor at work: one ask, behind the screen, still waiting', t.title().slice(0, 40));
+    await t.set({ tor: 'up', everUp: true, progress: 100, network: 'wifi' });
+    await sleep(80);
+    ok(settled, 'and let through when Tor is up');
+    t.G.holdVerify(false); }
 
   /* ---- the connection goes, mid-session -------------------------------- */
   { const t = home();

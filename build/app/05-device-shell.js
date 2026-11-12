@@ -77,7 +77,7 @@
     if (!silent) this.sound(kind);
     const bridge = (window.webkit || {}).messageHandlers;
     if (bridge && bridge.foxy) {
-      try { bridge.foxy.postMessage({ haptic: kind }); return; } catch (e) {}
+      try { FoxyStore.post({ haptic: kind }); return; } catch (e) {}
     }
     // Android WebViews and desktop Chrome do support the web API
     if (navigator.vibrate) {
@@ -150,7 +150,7 @@
     const key = JSON.stringify(payload);
     if (key === this._nativeKey) return;   // only on real change
     this._nativeKey = key;
-    try { bridge.foxy.postMessage(payload); } catch (e) {}
+    try { FoxyStore.post(payload); } catch (e) {}
   }
 
   /* Deep links: the Swift shell loads index.html#foxy=<target>, so a widget tap

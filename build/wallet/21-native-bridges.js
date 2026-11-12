@@ -9,7 +9,7 @@
           ok: function (t) { FoxyWallet._noteScan(t, ''); ok(t); },
           no: function (e) { FoxyWallet._noteScan('', (e && e.message) || 'nothing'); no(e); },
         };
-        mh.postMessage({ action: 'scan', id: id, prompt: prompt || '' });
+        FoxyStore.post({ action: 'scan', id: id, prompt: prompt || '' });
       });
     },
 

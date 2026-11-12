@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* rider-tap.js — tapping the rider reaches the code that sends him off.
  *
  *     node tests/rider-tap.js

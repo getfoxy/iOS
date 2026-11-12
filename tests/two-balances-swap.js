@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* two-balances-swap.js — SWAP, dollars into bitcoin and back, the whole way through.
  *
  *     node tests/two-balances-swap.js

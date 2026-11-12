@@ -8,6 +8,9 @@ struct NativePrompt {
     let no: String
     let yes: String
     let yesStyle: UIAlertAction.Style
+    /// The yes takes no tap until the alert has been up this long (0: at once), so a
+    /// tap timed to land where the alert appears does not land on the yes.
+    var armAfter: TimeInterval = 0
 }
 
 /// Every yes-or-no Foxy asks in an alert iOS draws, one at a time.
@@ -163,6 +166,13 @@ final class PromptQueue {
         }
     }
 
+    /// The yes takes taps `after` seconds from now (the alert being up), and not before.
+    static func arm(_ yes: UIAlertAction, after: TimeInterval) {
+        guard after > 0 else { return }
+        yes.isEnabled = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak yes] in yes?.isEnabled = true }
+    }
+
     /// The real thing: a UIAlertController on the topmost screen.
     static func alert(_ prompt: NativePrompt, _ presenter: UIViewController?,
                       _ answer: @escaping (Bool) -> Void) -> Shown? {
@@ -170,8 +180,10 @@ final class PromptQueue {
         while let shown = top.presentedViewController { top = shown }
         let alert = UIAlertController(title: prompt.title, message: prompt.message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: prompt.no, style: .cancel) { _ in answer(false) })
-        alert.addAction(UIAlertAction(title: prompt.yes, style: prompt.yesStyle) { _ in answer(true) })
-        top.present(alert, animated: true)
+        let yes = UIAlertAction(title: prompt.yes, style: prompt.yesStyle) { _ in answer(true) }
+        alert.addAction(yes)
+        if prompt.armAfter > 0 { yes.isEnabled = false }
+        top.present(alert, animated: true) { arm(yes, after: prompt.armAfter) }
         return Shown(
             dismiss: { [weak alert] in
                 guard let alert, alert.presentingViewController != nil else { return }

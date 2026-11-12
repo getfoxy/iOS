@@ -39,11 +39,22 @@
        * PAY pressed on the other balance's quote). No more circuits are
        * built for this one then; the asking already out runs its course. */
       var stop = opts && typeof opts.stop === 'function' ? opts.stop : null;
+      /* An invoice that names no amount is quoted for the sats typed beside it (`opts.sats`), as `pay` quotes it, and only
+       * in sats: dollars pay no such invoice (`pay`). No sats, or another unit: no quote, and the fee reads UNKNOWN. A mint
+       * that does not pay such invoices gives none either (`pay` says so at PAY). */
+      var forSats = msat ? 0 : Math.round(Number(opts && opts.sats) || 0);
+      if (!msat && (!(forSats > 0) || unit !== 'sat')) return Promise.resolve(null);
       return unitWalletOn(viewNow(wallet), unit).then(function (w) {
         var another = function () { return (stop && stop()) ? null : onCircuit(w); };
         // asked again on another circuit after five seconds of nothing, longer at a slow mint (`askedAgain`), inside the twenty allowed
         return withTimeout(askedAgain(w, 'the mint\u2019s fee quote', function (via) {
-          return via.createMeltQuoteBolt11(String(bolt11));
+          if (!forSats) return via.createMeltQuoteBolt11(String(bolt11));
+          var info = null;
+          try { info = via.getMintInfo ? via.getMintInfo() : null; } catch (e) { info = null; }
+          if (!(info && info.supportsAmountless && info.supportsAmountless('bolt11', unit))) {
+            throw new Error(hostOf(mintOf(via)) + ' does not pay invoices that name no amount.');
+          }
+          return via.createMeltQuoteBolt11(String(bolt11), forSats * 1000);
         }, another, 20000), 20000, 'the mint\u2019s fee quote');
       })
         .then(function (won) {
@@ -68,6 +79,8 @@
             msat: msat || null,
             rate: rate,
             quote: q, w: won.w, bolt11: inv, at: Date.now(),
+            // the sats an invoice with no amount was quoted for: `pay` holds to this quote only for that amount
+            forSats: forSats || null,
           };
         })
         .catch(function (e) {
@@ -199,7 +212,8 @@
         if (!h || (h.unit && h.unit !== 'sat') || canonicalMint(h.mint) !== here) return;
         sum += sumProofs(h.proofs || []);
       });
-      return sum;
+      // and what is kept out of the pile in memory because its held copy could not be written (`keepOut`)
+      return sum + keptOutSats(here, all);
     },
     /* Sats on their way back from a swap the mint answered after Foxy was
      * put away: the piece was checked unspent and left in the pile as the Tor
@@ -351,8 +365,6 @@
     /* Foxy has left the screen: no question waiting to be asked again on a fresh circuit is (`askedAgain`, `statesOf`). */
     _stopAskingAgain: function () {
       torSilentAway();                        // the askings unanswered are counted from the return (`torSilentAsked`)
-      // and the shops' collection stops where it is, taken up on the return (08g-shop-collect.js `shopStop`)
-      try { shopStop(); } catch (e) {}
       var held = askAgainStops.splice(0, askAgainStops.length);
       held.forEach(function (letGo) { try { letGo(); } catch (e) {} });
       return held.length;
@@ -726,8 +738,8 @@
           ok: function (t) { if (!settled) { settled = true; ok(String(t)); } },
           no: function () { if (!settled) { settled = true; ok('no'); } }
         };
-        mh.postMessage({ action: 'biometric', id: id, reason: String(reason || 'Unlock Foxy'),
-                         passcode: !!passcode });
+        FoxyStore.post({ action: 'biometric', id: id, reason: String(reason || 'Unlock Foxy'),
+                         passcode: !!passcode }, { timeoutMs: 60000 });
         setTimeout(function () {
           if (!settled) { settled = true; delete FoxyWallet._scans[id]; ok('no'); }
         }, 60000);
@@ -812,7 +824,7 @@
 
     /* Face ID, or a new PIN, is the owner: the count starts again. */
     pinTriesClear: function () {
-      try { localStorage.removeItem('foxy.pin.tries'); } catch (e) {}
+      try { FoxyStore.removeItem('foxy.pin.tries'); } catch (e) {}
     },
 
     pinSet: function (pin) {
@@ -830,7 +842,7 @@
       });
       FoxyWallet.pinTriesClear();
       // the answer an older Foxy kept about a face standing in for the PIN: read by nothing now
-      try { localStorage.removeItem('foxy.pin.bio'); } catch (e) {}
+      try { FoxyStore.removeItem('foxy.pin.bio'); } catch (e) {}
       return true;
     },
 
@@ -849,8 +861,8 @@
     },
 
     pinClear: function () {
-      try { localStorage.removeItem('foxy.pin.v1'); } catch (e) {}
-      try { localStorage.removeItem('foxy.pin.bio'); } catch (e) {}
+      try { FoxyStore.removeItem('foxy.pin.v1'); } catch (e) {}
+      try { FoxyStore.removeItem('foxy.pin.bio'); } catch (e) {}
       FoxyWallet.pinTriesClear();
       return true;
     },
@@ -866,7 +878,7 @@
           ok: function (t) { if (!settled) { settled = true; ok(String(t)); } },
           no: function (e) { if (!settled) { settled = true; no(new Error(e)); } }
         };
-        mh.postMessage({ action: action, id: id });
+        FoxyStore.post({ action: action, id: id }, { timeoutMs: 4000 });
         setTimeout(function () {
           if (!settled) { settled = true; delete FoxyWallet._scans[id]; no(new Error('timed out')); }
         }, 4000);
@@ -886,7 +898,7 @@
           ok(text || '');
         };
         FoxyWallet._scans[id] = { ok: done, no: function () { done(''); } };
-        mh.postMessage({ action: 'clipboard', id: id });
+        FoxyStore.post({ action: 'clipboard', id: id }, { timeoutMs: 4000 });
         /* The one bridge call that had no deadline. Every other one arms a
          * timer that settles the promise and forgets the id — an answer that
          * never comes left this promise pending for the life of the page, and
@@ -911,7 +923,7 @@
     share: function (text) {
       var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
       if (!mh) return false;
-      mh.postMessage({ action: 'share', id: 's' + Date.now(), text: String(text || '') });
+      FoxyStore.post({ action: 'share', id: 's' + Date.now(), text: String(text || '') });
       return true;
     },
 

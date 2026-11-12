@@ -25,7 +25,7 @@
     balances: function () {
       var out = [];
       piles().forEach(function (p) {
-        var amount = sumProofs(load(p.key, []));
+        var amount = sumProofs(pileAt(p.key));
         if (amount > 0) out.push({ mint: p.mint, unit: p.unit, amount: amount });
       });
       return out.sort(function (a, b) {
@@ -212,7 +212,8 @@
            * beside the first. */
           var via = FoxyWallet.privacy ? FoxyWallet.privacy() : null;
           var bridged = !!(via && via.tor === 'up' && via.transport && via.transport !== 'direct');
-          mh.postMessage(agree ? { action: 'price', id: id, agree: true } : { action: 'price', id: id });
+          FoxyStore.post(agree ? { action: 'price', id: id, agree: true } : { action: 'price', id: id },
+            { timeoutMs: agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000) });
           setTimeout(function () {
             if (!settled) { settled = true; delete FoxyWallet._scans[id]; no(new Error('price timed out')); }
           }, agree ? (bridged ? 49000 : 29000) : (bridged ? 34000 : 14000));
@@ -291,7 +292,7 @@
             },
             no: function (e) { if (!settled) { settled = true; no(new Error(e)); } }
           };
-          mh.postMessage({ action: 'candles', id: id, g: g, span: sp });
+          FoxyStore.post({ action: 'candles', id: id, g: g, span: sp }, { timeoutMs: 16000 });
           setTimeout(function () {
             if (!settled) { settled = true; delete FoxyWallet._scans[id]; no(new Error('candles timed out')); }
           }, 16000);

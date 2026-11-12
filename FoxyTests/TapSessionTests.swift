@@ -345,6 +345,193 @@ final class TapSessionTests: XCTestCase {
         }
     }
 
+    /// One promise a handshake: the receiver's key and nonce go out in answer
+    /// to the first, so a promise made after that is one made by somebody who
+    /// has seen them, and the key it then shows would match it.
+    func testASecondPromiseStopsTheLink() {
+        let service = TapCrypto.newService()
+        let payer = TapSession(role: .payer, service: service)
+        let receiver = TapSession(role: .receiver, service: service)
+
+        guard case .send(let first) = payer.begin() else { return XCTFail("a payer that does not speak first") }
+        guard case .send = receiver.received(first) else { return XCTFail("the first promise was not answered") }
+
+        // a key chosen after the receiver's was seen, promised late and then shown
+        let late = TapSession(role: .payer, service: service)
+        let nonce = TapCrypto.randomNonce()
+        let second = Data([0x01, TapCrypto.version]) + TapCrypto.commitment(publicKey: late.publicKey, nonce: nonce)
+        if case .stop(let why) = receiver.received(second) {
+            XCTAssertTrue(why.contains("second promise"), why)
+        } else {
+            return XCTFail("a second promise took the first one's place")
+        }
+        // and the same promise said twice is a second one all the same
+        let again = TapSession(role: .receiver, service: service)
+        _ = again.received(first)
+        if case .stop = again.received(first) {} else { XCTFail("the same promise twice was answered twice") }
+        // and a second promise in the shape an older Foxy sends is a second promise too
+        let third = TapSession(role: .receiver, service: service)
+        _ = third.received(first)
+        let oldShape = Data([0x01]) + TapCrypto.commitment(publicKey: late.publicKey, nonce: nonce)
+        if case .stop(let why) = third.received(oldShape) {
+            XCTAssertTrue(why.contains("second promise"), why)
+        } else {
+            XCTFail("a second promise in the older shape was not stopped")
+        }
+    }
+
+    /// One hello a handshake, at the payer. Its key and nonce went out in its
+    /// reveal, answering the first hello, so a hello after that comes from a
+    /// phone that has seen them and could choose a key to suit the code: the
+    /// payer stops, keeps the keys it agreed, and opens nothing sealed under
+    /// any other.
+    func testASecondHelloStopsThePayer() throws {
+        let service = TapCrypto.newService()
+        let payer = TapSession(role: .payer, service: service)
+        let receiver = TapSession(role: .receiver, service: service)
+
+        // COMMIT, HELLO, REVEAL
+        guard case .send(let commit) = payer.begin() else { return XCTFail("a payer that does not speak first") }
+        guard case .send(let hello) = receiver.received(commit) else { return XCTFail("the promise was not answered") }
+        guard case .send(let reveal) = payer.received(hello) else { return XCTFail("the hello was not answered") }
+        let agreed = try XCTUnwrap(payer.code)
+
+        // another phone answers the same promise, sees the same reveal, and sends its hello second
+        let other = TapSession(role: .receiver, service: service)
+        guard case .send(let otherHello) = other.received(commit) else { return XCTFail("no hello to send") }
+        guard case .linked = other.received(reveal) else { return XCTFail("the other phone did not link") }
+        // HELLO
+        if case .stop(let why) = payer.received(otherHello) {
+            XCTAssertTrue(why.contains("second hello"), why)
+        } else {
+            XCTFail("the payer took a second hello")
+        }
+        XCTAssertEqual(payer.code, agreed, "a second hello changed the code")
+        // what the other phone seals does not open at the payer
+        let offer = try XCTUnwrap(other.sealOffer("{\"v\":2,\"inv\":\"lnbc1\"}"))
+        if case .offer = payer.received(offer) { XCTFail("the payer opened an offer sealed under a second hello") }
+
+        // HELLO, HELLO: the same hello twice is a second one all the same
+        let payer2 = TapSession(role: .payer, service: service)
+        let receiver2 = TapSession(role: .receiver, service: service)
+        guard case .send(let commit2) = payer2.begin(),
+              case .send(let hello2) = receiver2.received(commit2) else { return XCTFail("no handshake") }
+        guard case .send = payer2.received(hello2) else { return XCTFail("the first hello was not answered") }
+        if case .stop = payer2.received(hello2) {} else { XCTFail("the same hello twice was answered twice") }
+
+        // and one in the shape an older Foxy sends is stopped, not read as another version
+        let payer3 = TapSession(role: .payer, service: service)
+        let receiver3 = TapSession(role: .receiver, service: service)
+        guard case .send(let commit3) = payer3.begin(),
+              case .send(let hello3) = receiver3.received(commit3) else { return XCTFail("no handshake") }
+        guard case .send = payer3.received(hello3) else { return XCTFail("the first hello was not answered") }
+        let oldShape = Data([0x02]) + Data(hello3.dropFirst(2))
+        if case .stop(let why) = payer3.received(oldShape) {
+            XCTAssertTrue(why.contains("second hello"), why)
+        } else {
+            XCTFail("a second hello in the older shape was not stopped")
+        }
+    }
+
+    /// A session says when its key has gone out with no code on its own
+    /// screen: from the hello at the receiver and the reveal at the payer,
+    /// until the link at the receiver and the offer at the payer.
+    func testASessionSaysWhenItsKeyWentOutAndNoCodeWasShown() throws {
+        let service = TapCrypto.newService()
+        let payer = TapSession(role: .payer, service: service)
+        let receiver = TapSession(role: .receiver, service: service)
+        XCTAssertFalse(payer.codeUnseen)
+        XCTAssertFalse(receiver.codeUnseen)
+        guard case .send(let commit) = payer.begin() else { return XCTFail("no promise") }
+        XCTAssertFalse(payer.codeUnseen, "a promise gives no key away")
+        guard case .send(let hello) = receiver.received(commit) else { return XCTFail("no hello") }
+        XCTAssertTrue(receiver.codeUnseen, "the receiver's key went out in its hello")
+        XCTAssertFalse(payer.codeUnseen)
+        guard case .send(let reveal) = payer.received(hello) else { return XCTFail("no reveal") }
+        XCTAssertTrue(payer.codeUnseen, "the payer's key went out in its reveal")
+        guard case .linked = receiver.received(reveal) else { return XCTFail("not linked") }
+        XCTAssertFalse(receiver.codeUnseen, "the receiver's code is on its screen")
+        XCTAssertTrue(payer.codeUnseen, "the payer shows its code with the offer")
+        let offer = try XCTUnwrap(receiver.sealOffer("{\"v\":2,\"inv\":\"lnbc1\"}"))
+        guard case .offer = payer.received(offer) else { return XCTFail("no offer") }
+        XCTAssertFalse(payer.codeUnseen, "the payer's code is on its screen")
+
+        // a receiver asked by a payer of another version gives nothing away
+        let other = TapSession(role: .receiver, service: service)
+        guard case .otherVersion = other.received(Data([0x01, TapCrypto.version &+ 1]) + Data(count: 32)) else {
+            return XCTFail("another version was not told apart")
+        }
+        XCTAssertFalse(other.codeUnseen)
+        // nor a payer that hears another version's hello
+        let p2 = TapSession(role: .payer, service: service)
+        _ = p2.begin()
+        _ = p2.received(Data([0x02, TapCrypto.version &+ 1]))
+        XCTAssertFalse(p2.codeUnseen)
+    }
+
+    /// A phone in the middle plays payer to the receiver, learns the code each
+    /// fresh session would show from its hello, and starts over whenever the
+    /// code does not suit it. The receiver counts each of those, and after
+    /// `TapGuesses.most` it takes no more: what the phone in the middle gets
+    /// is that many tries at 1 in 10,000, not as many as it likes.
+    func testHandshakesThatShowNoCodeAreCountedAndStop() {
+        let service = TapCrypto.newService()
+        var guesses = TapGuesses()
+        var sessions = 0
+        var current: TapSession?
+        // a payer whose code never suits: every try is let go before the reveal
+        for _ in 0..<100 where !guesses.spent {
+            guesses.ended(current)
+            if guesses.spent { break }
+            let receiver = TapSession(role: .receiver, service: service)
+            current = receiver
+            sessions += 1
+            let middle = TapSession(role: .payer, service: service)
+            guard case .send(let commit) = middle.begin(),
+                  case .send(let hello) = receiver.received(commit),
+                  case .send = middle.received(hello) else { return XCTFail("no handshake") }
+            XCTAssertNotNil(middle.code, "the phone in the middle knows the code before it reveals")
+            // it starts over: a second promise stops the session, with no code on the screen
+            guard case .send(let again) = TapSession(role: .payer, service: service).begin() else { return XCTFail("no promise") }
+            guard case .stop = receiver.received(again) else { return XCTFail("a second promise was answered") }
+            XCTAssertTrue(receiver.codeUnseen)
+            XCTAssertLessThanOrEqual(sessions, TapGuesses.most, "more handshakes than the screen allows")
+        }
+        XCTAssertEqual(sessions, TapGuesses.most)
+        XCTAssertEqual(guesses.unseen, TapGuesses.most)
+
+        // a handshake that puts the code on the screen is not counted
+        var seen = TapGuesses()
+        for _ in 0..<10 {
+            let payer = TapSession(role: .payer, service: service)
+            let receiver = TapSession(role: .receiver, service: service)
+            guard case .send(let commit) = payer.begin(),
+                  case .send(let hello) = receiver.received(commit),
+                  case .send(let reveal) = payer.received(hello),
+                  case .linked = receiver.received(reveal) else { return XCTFail("no link") }
+            seen.ended(receiver)
+        }
+        XCTAssertFalse(seen.spent, "codes a person saw are not counted")
+        XCTAssertEqual(seen.unseen, 0)
+    }
+
+    /// One reveal a handshake, at the receiver. The same key shown twice
+    /// settles nothing new; the receiver stops rather than linking again.
+    func testASecondRevealStopsTheReceiver() {
+        let service = TapCrypto.newService()
+        let payer = TapSession(role: .payer, service: service)
+        let receiver = TapSession(role: .receiver, service: service)
+        guard case .send(let commit) = payer.begin(),
+              case .send(let hello) = receiver.received(commit),
+              case .send(let reveal) = payer.received(hello) else { return XCTFail("no handshake") }
+        guard case .linked = receiver.received(reveal) else { return XCTFail("the receiver did not link") }
+        if case .stop(let why) = receiver.received(reveal) {
+            XCTAssertTrue(why.contains("second reveal"), why)
+        } else {
+            XCTFail("a second reveal was taken")
+        }
+    }
+
     /// Two sessions that never agreed cannot read each other.
     func testAnOfferFromAnotherHandshakeDoesNotOpen() throws {
         let a = TapCrypto.newService()

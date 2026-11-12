@@ -24,6 +24,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const H = require('./harness');
+// once the file is the truth the app hears of a payment after the writes before it are on disk (98z-store-doors.js)
+const { storeSettled } = require('./page-store');
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS, cashuIdKeys, cashuIdOneTime, cashuIdBlind, cashuIdTag, cashuIdPayBase,
   cashuIdPieceKey, cashuIdBindDigest, p2bkTweak, sharedX, schnorrSign, p2pkParent, p2pkAt } = H;
 
@@ -70,7 +72,8 @@ function page(words, opts) {
         relay.push({ target: m.target, body: m.body });
         return reply(w, m.id, '3');
       }
-      if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, since: m.since, fields: Object.keys(m).sort().join(',') }); return reply(w, m.id, said.answer || '1'); }
+      // (w and dl are the store's stamps on a gated message: Web/foxy-store.js)
+      if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, since: m.since, fields: Object.keys(m).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl').sort().join(',') }); return reply(w, m.id, said.answer || '1'); }
       if (m.action === 'cashuIdCopiesOpen') { said.copies.push(m.since); return reply(w, m.id, '1'); }
       if (m.action === 'cashuIdInboxClose') { said.close += 1; return reply(w, m.id, 'ok'); }
       if (m.action === 'cashuIdSign') said.sign += 1;
@@ -980,8 +983,10 @@ async function run() {
     const qMid = await balance(Q);
     const good = relay[0].body;
     ok((await Q.W._cashuIdArrived(good)) === 'taken', 'the good one is taken');
-    ok((await Q.W._cashuIdArrived(good)) === 'seen' && order.filter((x) => x.said === 'paid').length === 1 && (await balance(Q)) === qMid + 12,
-      'S4: read again, it is neither said nor counted twice');
+    const readAgain = await Q.W._cashuIdArrived(good);
+    await storeSettled(Q);
+    ok(readAgain === 'seen' && order.filter((x) => x.said === 'paid').length === 1 && (await balance(Q)) === qMid + 12,
+      'S4: read again, it is neither said nor counted twice', JSON.stringify({ readAgain, said: order.map((x) => x.said), got: (await balance(Q)) - qMid }));
     // a payment from an earlier test build, whose envelope still names a chain index (`i`, the row's `wi`): taken all the same
     relay = [];
     await B.W.cashuIdPay(mine.text, 11);

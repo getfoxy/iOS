@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* two-balances-screens.js — the screens of a mint with two balances, driven as a person drives them.
  *
  *     node tests/two-balances-screens.js

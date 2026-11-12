@@ -30,7 +30,7 @@
   var OPEN_REQUEST_MS = 60 * 60 * 1000;
   var openRequests = (function () {
     try {
-      var was = JSON.parse(window.localStorage.getItem(OPEN_REQUESTS) || '{}') || {};
+      var was = JSON.parse(FoxyStore.getItem(OPEN_REQUESTS) || '{}') || {};
       var now = Date.now(), live = {};
       Object.keys(was).forEach(function (k) {
         var r = was[k];
@@ -45,7 +45,7 @@
    * memory either way, and the only thing at stake is whether it survives a
    * reload. */
   function saveOpenRequests() {
-    try { window.localStorage.setItem(OPEN_REQUESTS, JSON.stringify(openRequests)); } catch (e) {}
+    try { FoxyStore.setItem(OPEN_REQUESTS, JSON.stringify(openRequests)); } catch (e) {}
   }
 
   /* Paid. Both halves — memory and store; and the other of a pair, which is now paid by this one (`closeTwin`). */
@@ -150,7 +150,7 @@
   var LOCK_KEYS_MAX = 500;
 
   function lockKeys() {
-    try { return JSON.parse(window.localStorage.getItem(LOCK_KEYS) || '{}') || {}; }
+    try { return JSON.parse(FoxyStore.getItem(LOCK_KEYS) || '{}') || {}; }
     catch (e) { return {}; }
   }
 
@@ -246,7 +246,7 @@
   /* Rows this build can use: an index and the public key the phone derived. */
   function lockPool() {
     var raw;
-    try { raw = JSON.parse(window.localStorage.getItem(LOCK_POOL) || '[]'); }
+    try { raw = JSON.parse(FoxyStore.getItem(LOCK_POOL) || '[]'); }
     catch (e) { return []; }
     if (!Array.isArray(raw)) return [];
     return raw.filter(function (x) {
@@ -440,7 +440,7 @@
   var UNCLAIMED = 'foxy.req.unclaimed';
 
   function unclaimed() {
-    try { return JSON.parse(window.localStorage.getItem(UNCLAIMED) || '{}') || {}; }
+    try { return JSON.parse(FoxyStore.getItem(UNCLAIMED) || '{}') || {}; }
     catch (e) { return {}; }
   }
 
@@ -918,12 +918,12 @@
     var t = payerIdOf(till);
     if (!t) return '';
     var secret = '';
-    try { secret = String(window.localStorage.getItem(K.payerTag) || ''); } catch (e) { secret = ''; }
+    try { secret = String(FoxyStore.getItem(K.payerTag) || ''); } catch (e) { secret = ''; }
     if (!/^[0-9a-f]{64}$/.test(secret)) {
       var b = new Uint8Array(32);
       (window.crypto || window.msCrypto).getRandomValues(b);
       secret = hexOf(b);
-      try { window.localStorage.setItem(K.payerTag, secret); } catch (e2) {}
+      try { FoxyStore.setItem(K.payerTag, secret); } catch (e2) {}
     }
     var bytes = Array.prototype.slice.call(new TextEncoder().encode('foxy/payer/' + secret + '/' + t));
     return hexOf(sha256(bytes)).slice(0, 16);
@@ -941,12 +941,12 @@
    * (`payerTag`). */
   function tillTag() {
     var have = '';
-    try { have = String(window.localStorage.getItem(K.tillTag) || ''); } catch (e) { have = ''; }
+    try { have = String(FoxyStore.getItem(K.tillTag) || ''); } catch (e) { have = ''; }
     if (payerIdOf(have)) return have;
     var b = new Uint8Array(8);
     (window.crypto || window.msCrypto).getRandomValues(b);
     var made = hexOf(b);
-    try { window.localStorage.setItem(K.tillTag, made); } catch (e2) {}
+    try { FoxyStore.setItem(K.tillTag, made); } catch (e2) {}
     return made;
   }
 
@@ -1165,7 +1165,7 @@
   var HANDED = 'foxy.req.handedon';
 
   function handedList() {
-    try { var l = JSON.parse(window.localStorage.getItem(HANDED) || '[]'); return Array.isArray(l) ? l : []; }
+    try { var l = JSON.parse(FoxyStore.getItem(HANDED) || '[]'); return Array.isArray(l) ? l : []; }
     catch (e) { return []; }
   }
 
@@ -1737,12 +1737,21 @@
      * unit is in sats (a Foxy from before units were kept). */
     var openUnit = recordUnit(open);
     var theirUnit = unitOf(x.unit) || (x.unit ? String(x.unit) : 'sat');
-    if (theirUnit !== openUnit) {
+    // (a till's, in the other unit its code takes, at what it is worth at a fresh price: `readPayment` holds it the same)
+    var across = theirUnit !== openUnit && tillPaysAcross(open, theirUnit);
+    if (theirUnit !== openUnit && !across) {
       return no('That payment would be in ' + balanceWord(theirUnit) + '; the request is for ' + balanceWord(openUnit) + '.');
     }
     var wanted = amountOfRecord(open);
     var amount = Math.round(satsOf(x.amount != null ? x.amount : x.sats));
-    if (wanted > 0 && amount < wanted) {
+    if (across) {
+      var worth = tillWorth(amount, theirUnit, openUnit);
+      if (!worth) return no(tillNoPriceWords(theirUnit, openUnit));
+      if (worth.value < wanted) {
+        return no('That payment would be ' + moneyWords(amount, theirUnit) + ', worth ' + moneyWords(worth.value, openUnit)
+          + ' at this till\u2019s bitcoin price. The request is for ' + moneyWords(wanted, openUnit) + '.');
+      }
+    } else if (wanted > 0 && amount < wanted) {
       if (openUnit === 'sat') return no('That payment would be ' + amount + ' sats; the request is for ' + wanted + '.');
       return no('That payment would be ' + moneyWords(amount, openUnit) + '; the request is for ' + moneyWords(wanted, openUnit) + '.');
     }
@@ -2969,21 +2978,28 @@
     if (!mint || !(listed || (mint === open.mint && onHere))) {
       throw paymentRefused(422, 'That payment is not at the mint the request named.');
     }
-    // the keys it is read by: the connected wallet's at the mint the phone is on, those kept on file for another
-    var kw = (onHere || canonicalMint(mint) === canonicalMint(String(here || ''))) ? wallet : tillKeysAt(mint, recordUnit(open));
-    if (!kw && !onHere) throw paymentRefused(422, 'This phone has no keys on file for ' + hostOf(mint) + ', so it cannot read that payment.');
     /* In the request's unit, by its label and by its pieces' keysets: a
      * request names its unit, and the same number in the other unit is a
      * different amount of money. Pieces of the mint's dollar keyset sent as
      * "sat" are cents, which would be counted (and, offline, kept) as that
      * many sats, and the other way round. A request from before units were
-     * kept is in sats. */
+     * kept is in sats. A till's request with an amount, on a code that takes
+     * the other unit too, is paid in it as well, at what it is worth at the
+     * till's fresh bitcoin price (08d-till.js `tillPaysAcross`, `tillWorth`):
+     * held to its label and pieces the same way. */
     var unit = recordUnit(open);
     var notIn = 'That payment is not in ' + (unit === 'sat' ? 'sats' : balanceWord(unit)) + '.';
-    if ((unitOf(j.unit) || String(j.unit || 'sat')) !== unit) throw paymentRefused(422, notIn);
+    var paidIn = unitOf(j.unit) || String(j.unit || 'sat');
+    var across = paidIn !== unit && tillPaysAcross(open, paidIn);
+    if (paidIn !== unit && !across) throw paymentRefused(422, notIn);
+    if (across && !tillWorth(1, paidIn, unit)) throw paymentRefused(422, tillNoPriceWords(paidIn, unit));
+    var notPaidIn = across ? 'That payment is not in ' + (paidIn === 'sat' ? 'sats' : balanceWord(paidIn)) + '.' : notIn;
+    // the keys it is read by: the connected wallet's at the mint the phone is on, those kept on file for another
+    var kw = (onHere || canonicalMint(mint) === canonicalMint(String(here || ''))) ? wallet : tillKeysAt(mint, paidIn);
+    if (!kw && !onHere) throw paymentRefused(422, 'This phone has no keys on file for ' + hostOf(mint) + ', so it cannot read that payment.');
     var proofs = Array.isArray(j.proofs) ? j.proofs : [];
-    if (kw && wrongUnitPieces(proofs.filter(function (x) { return x && typeof x === 'object'; }), mint, unit, kw).length) {
-      throw paymentRefused(422, notIn);
+    if (kw && wrongUnitPieces(proofs.filter(function (x) { return x && typeof x === 'object'; }), mint, paidIn, kw).length) {
+      throw paymentRefused(422, notPaidIn);
     }
     if (!proofs.length || proofs.length > 500) throw paymentRefused(422, 'That payment holds no usable proofs.');
     // each piece once, or the sum below counts ecash that is not there (`repeatedProof`)
@@ -3007,7 +3023,15 @@
     var inFee = 0;
     try { inFee = kw ? swapFeeFor(kw, proofs) : 0; } catch (e) { inFee = 0; }
     var asked = amountOfRecord(open);
-    if (asked > 0 && amount - inFee < asked) {
+    // in the other unit: what it is worth in the request's, after the fee, at the price it is counted at
+    var worth = across ? tillWorth(Math.max(0, amount - inFee), paidIn, unit) : null;
+    if (across && !worth) throw paymentRefused(422, tillNoPriceWords(paidIn, unit));
+    if (worth && worth.value < asked) {
+      throw refundable(paymentRefused(422, 'That payment is ' + moneyWords(amount, paidIn)
+        + (inFee > 0 ? ', ' + moneyWords(amount - inFee, paidIn) + ' after this mint\u2019s fee' : '')
+        + ', worth ' + moneyWords(worth.value, unit) + ' at this till\u2019s bitcoin price. The request was for ' + moneyWords(asked, unit) + '.'));
+    }
+    if (!across && asked > 0 && amount - inFee < asked) {
       var say = function (n) { return unit === 'sat' ? String(n) : moneyWords(n, unit); };
       throw refundable(paymentRefused(422, 'That payment is ' + (unit === 'sat' ? amount + ' sats' : moneyWords(amount, unit))
         + (inFee > 0 ? ', ' + say(amount - inFee) + ' after this mint\u2019s fee' : '')
@@ -3018,7 +3042,10 @@
      * the change already swapped, which is money made and lost in one step. */
     var changeTo = typeof j.changeTo === 'string' && /^0[23][0-9a-f]{64}$/i.test(j.changeTo)
       ? j.changeTo.toLowerCase() : '';
-    return { id: id, mint: mint, proofs: proofs, unit: unit, amount: amount, sats: unit === 'sat' ? amount : 0,
+    /* `unit` is what came, its own; a till's paid in the other unit says the request's (`forUnit`, in which `asked` is),
+     * what it was worth there after the fee (`value`) and the price (`rate`). */
+    return { id: id, mint: mint, proofs: proofs, unit: paidIn, amount: amount, sats: paidIn === 'sat' ? amount : 0,
+             forUnit: unit, value: worth ? worth.value : Math.max(0, amount - inFee), rate: worth ? worth.rate : 0,
              inFee: inFee, purpose: open.purpose, asked: asked, kept: open.kept === true,
              // what the request was agreed for, if a price was talked over first (`noteRequestTerms`)
              terms: open.terms && typeof open.terms === 'object' ? open.terms : null,

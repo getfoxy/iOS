@@ -368,7 +368,119 @@
     return { input: input, amount: amount, denominations: denominations };
   }
 
-  var BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  /* The pile merged (`mergePile`, 19-bill-split.js).
+   *
+   * Every payment taken in adds pieces, and nothing took them away again: a
+   * till taking hundreds of payments a day grows its pile by hundreds of pieces
+   * a day, every one of them rewritten with the whole pile on every change and
+   * every one of them room in the store. Once a pile in one unit at one mint
+   * reaches MERGE_AT pieces, the pieces beyond what the change pool keeps are
+   * swapped, in one swap, for the fewest pieces their sum needs.
+   *
+   * What stays as it is: of each denomination the pool keeps, as many as it
+   * aims for (`pieceTarget`), so exact change is exactly what it was before;
+   * and any piece above the pool's largest tier, which is one piece already.
+   * The rest go, smallest first, no more than MERGE_MOST of them and no more
+   * than the mint takes in one request less sixteen.
+   *
+   * The cost. Free at a mint that charges no input fee. At one that does, the
+   * swap's fee is at most MERGE_FEE_MOST (ten sats; one cent in any other
+   * unit) and at most one hundredth of what is merged: pieces are left out,
+   * smallest first, until it is. A merge that would then take fewer than
+   * MERGE_LEAST pieces off the pile is not worth a swap and is not made. At a
+   * mint charging 100 ppk (a tenth of a sat a piece) that is a hundred pieces
+   * for ten sats. The fee is a history row of its own (`mergeRow`). */
+  var MERGE_AT = 300;
+  var MERGE_MOST = 250;
+  var MERGE_LEAST = 50;
+  var MERGE_FEE_MOST = { sat: 10 };
+  var MERGE_FEE_OTHER = 1;
+  /* After a merge at a pile, none there for ten minutes; after one that failed
+   * or was not worth making, none for six hours. In memory: a relaunch may try
+   * once more, and nothing more than that. A merge is never tried twice in a
+   * row for the same reason (`mergePile`). */
+  var MERGE_REST_MS = 10 * 60 * 1000;
+  var MERGE_REST_FAILED_MS = 6 * 60 * 60 * 1000;
+  /* How long a merge's request may be out with no answer before the merge stops being waited on
+   * (`FoxyWallet._mergeDeadlineMs`, which the tests shorten). It holds the proof lock, and a payment the holder starts
+   * waited behind a silent mint for as long as the request took to give up: 14 s where the mint had made it and its
+   * answer was lost, 67 s where the request never reached it. */
+  var MERGE_DEADLINE_MS = 10000;
+  var mergeRest = {};
+
+  /* The pile at `at` (any unit) most in want of a merge, by its piece count, and
+   * not resting: { unit, list }, or null. Reads the store and asks no one. */
+  function mergePick(at, nowMs) {
+    var here = canonicalMint(at || '');
+    var best = /** @type {{ unit: string, list: Array<any> } | null} */ (null);
+    piles().forEach(function (p) {
+      if (canonicalMint(p.mint) !== here) return;
+      if ((mergeRest[here + '|' + p.unit] || 0) > nowMs) return;
+      var list = pileAt(p.key);
+      if (!Array.isArray(list) || list.length < MERGE_AT) return;
+      if (!best || list.length > best.list.length) best = { unit: p.unit, list: list };
+    });
+    return best;
+  }
+
+  /* How many pieces `amount` comes back as: one for each power of two in it. */
+  function mergeOutputs(amount) {
+    var n = 0, left = Math.max(0, Math.floor(Number(amount) || 0));
+    while (left > 0) { n += left % 2; left = Math.floor(left / 2); }
+    return n;
+  }
+
+  /* What a merge of `have` (one pile, in `unit`) would swap: { inputs, sum,
+   * fee, amount, before, after }, or { why }. `feeOf(list)` is the mint's
+   * input fee for a list (`swapFeeFor`), `cap` the most pieces one request
+   * may carry. Asks no one. */
+  function mergePlan(have, unit, feeOf, cap) {
+    var list = (have || []).filter(function (p) { return p && p.secret; });
+    if (list.length < MERGE_AT) return { why: 'the pile is ' + list.length + ' pieces, under ' + MERGE_AT };
+    var top = DEEP_PIECES[DEEP_PIECES.length - 1];
+    var kept = {}, spare = [];
+    list.forEach(function (p) {
+      var a = satsOf(p.amount);
+      if (a > top) return;
+      var t = pieceTarget(a);
+      if ((kept[a] || 0) < t) { kept[a] = (kept[a] || 0) + 1; return; }
+      spare.push(p);
+    });
+    spare.sort(function (a, b) { return satsOf(a.amount) - satsOf(b.amount); });
+    var room = Math.max(0, Math.min(MERGE_MOST, Math.floor(Number(cap) || 0)));
+    var inputs = spare.slice(0, room);
+    /* And of those, the run from the smallest that takes the most pieces off the pile. A large piece at the end of the
+     * run often comes back as itself (a 32,768 in, a 32,768 out): it would cost its input fee and put that much more
+     * money in a swap for nothing, so the run stops before it. */
+    var best = 0, bestCut = 0, run = 0;
+    for (var i = 0; i < inputs.length; i++) {
+      run += satsOf(inputs[i].amount);
+      var off = (i + 1) - mergeOutputs(run);
+      if (off > best) { best = off; bestCut = i + 1; }
+    }
+    inputs = inputs.slice(0, bestCut);
+    var u = unit || 'sat';
+    var most = MERGE_FEE_MOST[u] !== undefined ? MERGE_FEE_MOST[u] : MERGE_FEE_OTHER;
+    var fee = inputs.length ? Number(feeOf(inputs)) : 0;
+    var sum = sumProofs(inputs);
+    /* Over the bound: the smallest piece is left out first, being the one
+     * whose own value is closest to what it costs to spend. */
+    while (inputs.length && isFinite(fee) && (fee > most || fee * 100 > sum)) {
+      inputs.shift();
+      fee = inputs.length ? Number(feeOf(inputs)) : 0;
+      sum = sumProofs(inputs);
+    }
+    if (!isFinite(fee) || fee < 0) return { why: 'the mint’s fee could not be worked out' };
+    var amount = sum - fee;
+    var removed = inputs.length - mergeOutputs(amount);
+    if (inputs.length < 2 || removed < MERGE_LEAST) {
+      return { why: fee > 0 || inputs.length < Math.min(room, spare.length) ? 'this mint’s fee leaves too few pieces to merge'
+                                                             : 'too few pieces beyond the change pool to merge' };
+    }
+    return { inputs: inputs, sum: sum, fee: fee, amount: amount, before: list.length, after: list.length - removed };
+  }
+
+  var BECH32 ='qpzry9x8gf2tvdw0s3jn54khce6mua7l';
   var CURVE_N = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
   var CURVE_G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 

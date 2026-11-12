@@ -85,7 +85,7 @@ function app(W) {
     announcePayment(ev) { this.announced = ev; }, hushSweepEntries() { return Promise.resolve(); },
     offerNewMint() { return false; }, balNow() { return 0; }, tookToken() {},
     settleAnimate() {}, noteReceived() {}, claimFailed(e) { this.claimErr = e; },
-    watchToken() {}, mintPile() { return { sats: 0 }; }, mintHost() { return W.mintHost(); },
+    watchToken() {}, mintPile() { return { sats: 0 }; }, mintFiled() { return 0; }, mintHost() { return W.mintHost(); },
     group: n => String(n), unitMoney: (a, u) => a + ' ' + u, rowAmounts: () => '5 sats',
   }, methods);
 }

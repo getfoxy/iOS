@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* gate-kit.js — the connection screen and the wallet in one jsdom page, with a
  * fake native side whose Tor state a scenario sets. Shared by
  * tests/gate-scenarios.js (the screens) and tests/home-first.js (Foxy opening
@@ -39,7 +40,12 @@ function boot(opts = {}) {
   w.webkit = { messageHandlers: { foxy: { postMessage: m => {
     sent.push(m);
     switch (m.action) {
-      case 'privacy': return reply(m, () => JSON.stringify(native), null);
+      /* `privacyAnswer`: 'refused' answers the ask with an error, 'silent' never
+       * answers it; otherwise the state as it is when the answer goes. */
+      case 'privacy':
+        if (opts.privacyAnswer === 'silent') return;
+        if (opts.privacyAnswer === 'refused') return reply(m, null, 'Foxy could not say.');
+        return reply(m, () => JSON.stringify(native), null);
       case 'torRetry': if (native.tor !== 'up') native.tor = 'connecting'; push(); return reply(m, () => JSON.stringify(native), null);
       case 'unprotected': native.unprotected = !!m.on && native.tor !== 'up'; push(); return reply(m, () => JSON.stringify(native), null);
       case 'mintRequest': return (native.tor === 'up' || native.unprotected)

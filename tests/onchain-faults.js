@@ -1405,24 +1405,31 @@ async function forgottenQuote() {
     JSON.stringify(got) === JSON.stringify(['failed', 30000]), JSON.stringify(got));
   check('and the ecash on the good address lands in the pile', p.pile() === 30000, String(p.pile()));
 
-  /* Nothing marks a 404 as hopeless, so the only bound on asking forever is
-   * the watch window Foxy sets itself. A record outside it is dropped from the
-   * list, which is what stops the watcher spinning on a dead quote for good. */
-  check('a forgotten quote is still watched while it is inside the window',
+  /* Nothing marks a 404 as hopeless, and nothing drops an address: a quote the mint
+   * has forgotten today may answer again, and its record holds the only key. What
+   * bounds the asking is the pace (`onchainEvery`): a quote with no answer is asked
+   * again within a day, and one past its first month about once a week. */
+  check('a forgotten quote is still watched',
     p.W.onchainWatching().filter(r => r.quote === 'gone').length === 1,
     JSON.stringify(p.W.onchainWatching().map(r => r.quote)));
   const old = p.read(K.onchain, '[]');
-  old.forEach(r => { if (r.quote === 'gone') r.at = Date.now() - 8 * DAY; });
+  old.forEach(r => { if (r.quote === 'gone') { r.at = Date.now() - 40 * DAY; r.checked = Date.now() - 2 * 3600000; } });
   p.storage.setItem(K.onchain, JSON.stringify(old));
-  check('and past the window it drops off the list, so the watcher stops asking',
-    p.W.onchainWatching().filter(r => r.quote === 'gone').length === 0,
+  check('and past its first week it is still on the list, so a late payment is still claimed',
+    p.W.onchainWatching().filter(r => r.quote === 'gone').length === 1,
     JSON.stringify(p.W.onchainWatching().map(r => r.quote)));
+  check('but asked a couple of hours ago with no answer, it waits rather than being asked every pass',
+    p.W.onchainDue().filter(r => r.quote === 'gone').length === 0,
+    JSON.stringify(p.W.onchainDue().map(r => r.quote)));
+  old.forEach(r => { if (r.quote === 'gone') r.checked = Date.now() - 25 * 3600000; });
+  p.storage.setItem(K.onchain, JSON.stringify(old));
+  check('and a day on it is asked again',
+    p.W.onchainDue().filter(r => r.quote === 'gone').length === 1,
+    JSON.stringify(p.W.onchainDue().map(r => r.quote)));
   check('while the address that still works stays on it',
     p.W.onchainWatching().filter(r => r.quote === 'here').length === 1,
     JSON.stringify(p.W.onchainWatching().map(r => r.quote)));
-  // both records stay on file: falling out of the watch window is what drops
-  // an address, and nothing else can (`onchainForget` was removed with it)
-  check('and the one past the window is still on file, just not watched',
+  check('and both records stay on file',
     p.read(K.onchain, '[]').length === 2,
     JSON.stringify(p.read(K.onchain, '[]').map(r => r.quote)));
 
@@ -1441,7 +1448,7 @@ async function forgottenQuote() {
    * was asked about only while the phone was on that mint, so a deposit to it waited for a visit nobody made. Claimed
    * with a wallet made for that mint, its ecash filed under it, and the phone still where it was. */
   p.m.seenFor.theirs = { amount_paid: 12000, amount_issued: 0 };
-  check('an address from another mint is watched from here, for the same window',
+  check('an address from another mint is watched from here',
     p.W.onchainWatchingAway().map(r => r.quote).join() === 'theirs' && p.W.onchainDueAway().length === 1,
     JSON.stringify(p.W.onchainWatchingAway()));
   let awayGot = null, awaySaid = '';
@@ -1458,7 +1465,7 @@ async function forgottenQuote() {
   const aged = p.read(K.onchain, '[]');
   aged.forEach(r => { if (r.quote === 'theirs') r.at = Date.now() - 8 * DAY; });
   p.storage.setItem(K.onchain, JSON.stringify(aged));
-  check('and past the window it drops off that list too', p.W.onchainWatchingAway().length === 0,
+  check('and past its first week it stays on that list too', p.W.onchainWatchingAway().length === 1,
     JSON.stringify(p.W.onchainWatchingAway()));
 }
 

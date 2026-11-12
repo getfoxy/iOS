@@ -106,9 +106,12 @@
     if (!limits || !limits.receive) return '';
     const floor = limits.receive.min || 0;
     const blocks = limits.receive.confirmations || 0;
-    if (!floor) return 'This mint takes ordinary Bitcoin payments.';
+    /* An address has no end date at the mint, and the watcher asks about it less often as it ages
+     * (16a-onchain.js `onchainDue`): said here, where the address is given out. */
+    const lasts = 'This address keeps working. Foxy checks it less often as it gets older, about once a week after a month.';
+    if (!floor) return 'This mint takes ordinary Bitcoin payments. ' + lasts;
     return 'Send at least ' + this.group(floor) + ' sats. Less than that is lost, not returned. '
-      + (blocks ? 'Your ecash arrives after ' + blocks + ' confirmations.' : '');
+      + (blocks ? 'Your ecash arrives after ' + blocks + ' confirmations. ' : '') + lasts;
   }
 
   /* Why a small amount cannot be asked for on chain. */
@@ -491,12 +494,12 @@
     const again = ms => { this._ocWatchT = setTimeout(() => this.onchainWatch(), ms); };
     // no wallet yet, or between mints: ask again soon rather than never
     if (!W || !W.onchainWatching || !W.connected) { again(20000); return; }
-    // only those due this pass: an address a week old is not asked about every
-    // two minutes (onchainDue)
-    const here = W.onchainDue ? W.onchainDue() : W.onchainWatching();
-    /* And addresses made on a visit to another mint: claimed from here, with a wallet made for that mint
-     * (`onchainClaimAway`), for the same week. Once the phone was home nothing asked about them. */
-    const away = W.onchainDueAway && W.onchainClaimAway ? W.onchainDueAway() : [];
+    /* Only those due this pass, and a few at most (`onchainDuePass`): an address a week old is not asked about every two
+     * minutes, and a month old about once a week. And addresses made on a visit to another mint: claimed from here,
+     * with a wallet made for that mint (`onchainClaimAway`). Once the phone was home nothing asked about them. */
+    const pass = W.onchainDuePass ? W.onchainDuePass() : null;
+    const here = pass ? pass.here : (W.onchainDue ? W.onchainDue() : W.onchainWatching());
+    const away = !W.onchainClaimAway ? [] : pass ? pass.away : (W.onchainDueAway ? W.onchainDueAway() : []);
     const waiting = here.concat(away);
     if (waiting.length && W.onchainAsked) W.onchainAsked(waiting.map(r => r.quote));
     /* And payouts made on a visit to another mint (PAY FROM): followed from here, with a wallet made for that mint

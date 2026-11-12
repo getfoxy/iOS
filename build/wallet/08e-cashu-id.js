@@ -241,11 +241,11 @@
   var CID_SHOWN = 'foxy.cid.shown';
 
   function cidInUse() {
-    try { return !!localStorage.getItem(CID_SHOWN); } catch (e) { return false; }
+    try { return !!FoxyStore.getItem(CID_SHOWN); } catch (e) { return false; }
   }
 
   function cidMarkInUse() {
-    try { if (!localStorage.getItem(CID_SHOWN)) localStorage.setItem(CID_SHOWN, String(Date.now())); } catch (e) {}
+    try { if (!FoxyStore.getItem(CID_SHOWN)) FoxyStore.setItem(CID_SHOWN, String(Date.now())); } catch (e) {}
   }
 
   /* Words restored (`adoptCandidate`): the ID they give may be in somebody's
@@ -547,8 +547,8 @@
   function cidChoiceList() {
     var out = [];
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i) || '';
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var k = FoxyStore.key(i) || '';
         if (k.indexOf(CID_CHOICE) !== 0) continue;
         var v = load(k, '');
         if (Object.prototype.hasOwnProperty.call(CID_CHOICES, v)) out.push({ host: k.slice(CID_CHOICE.length), choice: v });
@@ -560,7 +560,7 @@
   function cidChoiceClear(host) {
     var h = String(host || '');
     cidChoiceList().forEach(function (c) {
-      if (!h || c.host === h) { try { localStorage.removeItem(CID_CHOICE + c.host); } catch (e) {} }
+      if (!h || c.host === h) { try { FoxyStore.removeItem(CID_CHOICE + c.host); } catch (e) {} }
     });
   }
 
@@ -1692,7 +1692,7 @@
     var at = Number(load(CID_RECOVER, 0)) || 0;
     if (!at) return false;
     if (Date.now() - at < CID_RECOVER_MS) return true;
-    try { localStorage.removeItem(CID_RECOVER); } catch (e) {}
+    try { FoxyStore.removeItem(CID_RECOVER); } catch (e) {}
     return false;
   }
 
@@ -2415,8 +2415,6 @@
                       from: me ? me.from : '', tag: me ? me.tag : '',
                       note: o.note ? cidCleanName(String(o.note).slice(0, CID_NOTE_MAX)) : '',
                       sentAt: null, lastSentAt: null, tries: 0, state: 'out' };
-          // a shop's payout to a collaborator: its own name, so it is never made twice (08g-shop-collect.js `shopPayOut`)
-          if (o.shopPay) row.shopPay = String(o.shopPay).slice(0, 400);
           cidOutboxPut(row);
           if (made.hash) {
             try { amendTx(made.hash, { memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : 'To ' + name, cid: 'out' }); } catch (x) {}
@@ -2455,8 +2453,6 @@
       if (cidOutboxRows().some(function (r) { return cidCopyDue(r, now); })) cidCopyAll().then(null, function () {});
       else cidCopyArm();
       Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
-      // and the shops this phone collects for (08g-shop-collect.js), a moment after, not on a visit
-      if (!claimAway) shopResume();
     } catch (e) {
       console.warn('[foxy] cashu id: catching up failed:', (e && e.message) || e);
     }
@@ -2471,8 +2467,6 @@
       if (cidOutboxRows().some(function (r) { return cidDue(r, Date.now()); })) setTimeout(function () { cidDeliverAll().then(null, function () {}); }, 0);
       if (cidOutboxRows().some(function (r) { return cidCopyDue(r, Date.now()); })) setTimeout(function () { cidCopyAll().then(null, function () {}); }, 0);
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, Date.now()); })) setTimeout(function () { cidAheadAll().then(null, function () {}); }, 0);
-      // and the shops' collection, which waited for the route
-      if (!shopRunning && !claimAway) shopResume();
     }
     catch (e) { console.warn('[foxy] cashu id: sending on the route’s return:', (e && e.message) || e); }
   }

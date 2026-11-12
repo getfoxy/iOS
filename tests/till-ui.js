@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* till-ui.js — the till (point of sale), as a person sees it.
  *
  *     node tests/till-ui.js
@@ -163,7 +164,8 @@ function stubWallet(o) {
     reason: (e) => String((e && e.message) || e),
     unitName: (u) => String(u).toUpperCase(),
     balances: () => [{ unit: 'sat', amount: 50000, mint: MINT }],
-    balanceAt: () => 50000,
+    // per mint, as the wallet's own reads it
+    balanceAt: (m) => (String(m || '').replace(/\/+$/, '') === MINT ? 50000 : 0),
     balanceSats: () => Promise.resolve(50000),
     balanceOf: (u) => (u === 'usd' ? 0 : 50000),
     rate: () => Promise.resolve(PRICE),
@@ -284,6 +286,10 @@ function stubWallet(o) {
     tillJoin(pass) {
       calls.joins.push(pass);
       if (opt.joinFails) return Promise.reject(new Error('That mint did not answer.'));
+      // as the wallet refuses a code while another has not ended, marked, leaving the till it has as it was
+      if (W.cashier && W.cashier.pass && W.cashier.pass.id !== pass.id) {
+        return Promise.reject(Object.assign(new Error('This phone is working another till. Leave that till first.'), { tillOther: true }));
+      }
       W.cashier = { pass, since: Date.now() };
       W.mintUrl = pass.mint;
       // as the wallet answers: { pass, since }
@@ -833,6 +839,52 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await settle(); await settle();
     ok(!A.state.till && W.calls.leaves === 1 && toasts.some((m) => /did not answer/.test(m)), 'a join that fails: no till, the wallet’s row let go, said why');
   }
+  {
+    // a code scanned while the wallet still works another that has not ended (outside the till: a relaunch that could not get back)
+    const W = stubWallet({});
+    await fresh(W, { screen: 'sendScan', stack: ['home'], flow: 'send' });
+    const held = passOf();
+    W.cashier = { pass: held, since: Date.now() - 5000 };
+    W.mintUrl = OWN_MINT;
+    toasts = [];
+    ok(A.acceptTarget(codeOf(passOf({ id: '2222222222222222' }))) === false, 'a second code while one has not ended is not taken');
+    await settle();
+    const c = card();
+    ok(/ANOTHER TILL IS OPEN/.test(c) && !/WORK THE TILL\?/.test(c), 'it says another till is open, and asks nothing about the new one', c.slice(0, 60));
+    ok(c.indexOf('keeper.example.org') >= 0 && /Leave that till before working this one\./.test(c), 'naming the till still worked, and what to do', c);
+    ok(/BACK TO THAT TILL/.test(c) && /BACK/.test(c) && W.calls.joins.length === 0 && W.calls.leaves === 0, 'BACK TO THAT TILL or BACK; nothing joined, nothing left');
+    press(A._blockedEl, 'BACK TO THAT TILL');
+    await settle(); await settle();
+    ok(A.state.till && A.state.till.role === 'cashier' && A.state.till.pass.id === held.id && W.calls.leaves === 0 && tillAmount(),
+      'BACK TO THAT TILL: into the till it still works, on SET AMOUNT', JSON.stringify(A.state.till && A.state.till.pass.id));
+  }
+  {
+    // the same code scanned again while the wallet still works it: asked as ever, and START goes back into it
+    const W = stubWallet({});
+    await fresh(W, { screen: 'sendScan', stack: ['home'], flow: 'send' });
+    const held = passOf();
+    W.cashier = { pass: held, since: Date.now() - 5000 };
+    W.mintUrl = OWN_MINT;
+    ok(A.acceptTarget(codeOf(held)) === true, 'the code worked, scanned again, is taken');
+    await settle();
+    ok(/WORK THE TILL\?/.test(card()) && !/ANOTHER TILL IS OPEN/.test(card()), 'and asked as ever, not said no to', card().slice(0, 40));
+    press(A._blockedEl, 'START');
+    await settle(); await settle();
+    ok(A.state.till && A.state.till.pass.id === held.id && W.calls.leaves === 0, 'START: back in that till');
+  }
+  {
+    // the wallet refusing a join for another till: the till it works is not let go
+    const W = stubWallet({});
+    await fresh(W, { screen: 'home' });
+    const held = passOf();
+    W.cashier = { pass: held, since: Date.now() - 5000 };
+    W.mintUrl = OWN_MINT;
+    toasts = [];
+    A.tillJoinGo(passOf({ id: '3333333333333333' }), true);
+    await settle(); await settle();
+    ok(!A.state.till && W.calls.leaves === 0 && W.cashier && W.cashier.pass.id === held.id && toasts.some((m) => /another till/.test(m)),
+      'a join the wallet refuses for another till: no till, the till worked kept, said why', JSON.stringify({ leaves: W.calls.leaves, toasts }));
+  }
 
   // ---- 7. receiving as a cashier ----------------------------------------------------------------------
   {
@@ -888,12 +940,47 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(W.calls.taken, ['cashuBo2F0gaJhaUgA'], 'SCAN on the receive screen: a token goes to the till’s own way in');
     ok(tillAmount() || A.state.screen === 'paid', 'and the receive screen closes onto the till');
     ok(A.acceptTarget('cashuBsecond') === true && W.calls.taken.length === 2, 'a token pasted: the same way in');
-    // a token short of its request: the running total so far against the price, said
-    W.tillTakeToken = (t) => { W.calls.taken.push(t); return Promise.resolve({ hash: 'till-tok-2', sats: 300, amount: 300, unit: 'sat', short: true, soFar: 301, asked: 500 }); };
+    /* a payment in the other unit that pays the sale: announced as taken, and the cashier told what it was worth in the
+     * sale's unit */
+    W.tillTakeToken = (t) => { W.calls.taken.push(t); return Promise.resolve({ hash: 'till-tok-2', sats: 5200, amount: 5200, unit: 'sat', short: false, notFor: '', value: 520, forUnit: 'usd', rate: 100000, asked: 500 }); };
     toasts = [];
+    ok(A.acceptTarget('cashuBacross') === true, '(set-up) a token in sats for a dollar sale pasted');
+    await settle(); await settle();
+    ok(toasts.some((m) => m === '₿ 5,200 is worth $ 5.20. This sale is paid.'), 'sats that pay a dollar sale: the cashier is told what they were worth in dollars', JSON.stringify(toasts));
+    // one in its own unit says nothing of worth
+    W.tillTakeToken = (t) => { W.calls.taken.push(t); return Promise.resolve({ hash: 'till-tok-2b', sats: 0, amount: 500, unit: 'usd', short: false, notFor: '', value: 500, forUnit: 'usd', rate: 0, asked: 500 }); };
+    toasts = [];
+    ok(A.acceptTarget('cashuBsame') === true, '(set-up) a dollar token for a dollar sale pasted');
+    await settle(); await settle();
+    ok(!toasts.some((m) => /is worth/.test(m)), 'a payment in the sale’s own unit: no word of worth', JSON.stringify(toasts));
+    /* a payment that does not pay its sale (short, in the other unit worth less, at a mint it did not name, no fresh price):
+     * taken for the keeper, and said as NOT PAID, never announced as a payment, the whole price asked again */
+    W.tillTakeToken = (t) => { W.calls.taken.push(t); return Promise.resolve({ hash: 'till-tok-3', sats: 500, amount: 500, unit: 'sat', short: true, value: 50, forUnit: 'usd', rate: 100000, asked: 500,
+      notFor: 'That payment is ₿ 500, worth $ 0.50 at this till’s bitcoin price, and this sale is $ 5.00.' }); };
+    toasts = [];
+    shutCard();
+    const wasSay = A.announcePayment;
+    const announced = [];
+    A.announcePayment = (ev) => { announced.push(ev.hash); };
+    A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    ok(A.acceptTarget('cashuBotherunit') === true, '(set-up) a token in the other unit pasted');
+    await settle(); await settle();
+    A.announcePayment = wasSay;
+    ok(/NOT PAID/.test(card()) && /worth \$ 0\.50 at this till’s bitcoin price, and this sale is \$ 5\.00\./.test(card()) && /It doesn’t pay this sale\./.test(card())
+       && /Ask for the whole price in one payment\./.test(card()),
+      'a payment worth less than its sale: NOT PAID, with what it was worth, and the cashier asks for the whole price', card());
+    ok(announced.length === 0 && A.state.screen !== 'paid' && !toasts.some((m) => /so far|is worth/.test(m)), 'and nothing says it was paid, nor counts it toward the sale', JSON.stringify([announced, A.state.screen, toasts]));
+    // a short one in its own unit: the same card, and no running total
+    W.tillTakeToken = (t) => { W.calls.taken.push(t); return Promise.resolve({ hash: 'till-tok-4', sats: 300, amount: 300, unit: 'sat', short: true, value: 300, forUnit: 'sat', rate: 0, asked: 500,
+      notFor: 'That payment is ₿ 300, and this sale is ₿ 500.' }); };
+    toasts = [];
+    shutCard();
+    A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
     ok(A.acceptTarget('cashuBshort') === true, '(set-up) a short token pasted');
     await settle(); await settle();
-    ok(toasts.some((m) => /301 of .*500 so far/.test(m)), 'a short token: the cashier is told the total so far against the price', JSON.stringify(toasts));
+    ok(/NOT PAID/.test(card()) && /That payment is ₿ 300, and this sale is ₿ 500\./.test(card()) && !toasts.some((m) => /so far/.test(m)),
+      'a short token: NOT PAID, with what it is against the price, and no total so far', JSON.stringify([card(), toasts]));
+    shutCard();
     ok(A.acceptTarget('lnbc1invoice') === false && toasts.some((m) => /The till only receives/.test(m)), 'an invoice: the till only receives');
     ok(A.acceptTarget('creqAsomething') === false, 'a payment request: the same');
     ok(A.acceptTarget(codeOf(passOf({ id: '1111111111111111' }))) === false && toasts.some((m) => /Leave the till first/.test(m)), 'another cashier code: leave the till first');
@@ -2082,6 +2169,12 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(/^sale \$ 10\.00 · tip \$ 2\.00$/.test(A.tillTipRowText({ unit: 'usd', amount: 1200, tillTip: 200, tillTipUnit: 'usd' })),
       'and in dollars: sale $ 10.00 · tip $ 2.00', A.tillTipRowText({ unit: 'usd', amount: 1200, tillTip: 200, tillTipUnit: 'usd' }));
     ok(A.tillTipRowText({ sats: 500 }) === '', 'a row with no tip says nothing of one');
+    // and a row's word of its sale: one paid in the other unit says what it counted as; one that is no sale says so
+    ok(A.tillSaleRowText({ sats: 5000, tillFor: 'usd', tillValue: 500, tillRate: 100000 }) === 'counted as $ 5.00', 'a sale paid in sats: counted as $ 5.00',
+      A.tillSaleRowText({ sats: 5000, tillFor: 'usd', tillValue: 500, tillRate: 100000 }));
+    ok(A.tillSaleRowText({ sats: 500, tillNotSale: true }) === 'not a sale, give it back', 'a payment that is no sale: the keeper reads not a sale, give it back',
+      A.tillSaleRowText({ sats: 500, tillNotSale: true }));
+    ok(A.tillSaleRowText({ sats: 500 }) === '', 'an ordinary sale says nothing more');
     ok(/^Tip .* · goes to Ana$/.test(toasts.slice(-1)[0] || ''), 'and said', toasts.slice(-1)[0]);
     A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 9000, paidHash: 'sale-2' }); await settle();
     ok(W.calls.tipTaken.length === 1, 'a later PAID with no tip on screen passes nothing on');

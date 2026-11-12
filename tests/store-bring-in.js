@@ -1,0 +1,404 @@
+'use strict';
+/* store-bring-in.js: the money another version of Foxy left in the old store, brought into the file.
+ *
+ *     node tests/store-bring-in.js             modes 2 and 3
+ *     FOXY_STORE_MODE=2 node tests/store-bring-in.js
+ *
+ * From stage 2 the file is the wallet. When the old store comes back without its tombstone holding money the file
+ * lacks, under the same words, the launch puts what that store holds in the file by itself (`foxy.store.bringin`,
+ * Foxy/WebStore/StoreLaunch.swift), and the page brings it in (build/wallet/09-bring-in.js). Here the page's side, on
+ * a real wallet over the stand-in store and a test mint, the record laid in the file as native lays it:
+ *
+ *   - the two wallets end as one holding exactly the union: every piece of either that the mint honours, each once;
+ *   - a piece both hold is held once; a piece the mint calls spent is left out and said on the entry;
+ *   - an unclaimed token comes across as the same kind of row, and the claim path takes it;
+ *   - history comes across marked as brought in, with no duplicate, and the books add up;
+ *   - a mint that does not answer, or a piece it calls pending, writes nothing, and the next try finishes;
+ *   - a kill at every batch, relaunched from the file's first N batches, ends in the same one wallet;
+ *   - in mode 1 (the old store the truth) nothing is read as a record and nothing is written.
+ */
+const store = require('./page-store');
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS, noBooks } = require('./harness');
+
+const MINT = 'https://m.test';
+const PILE = 'foxy.cashu.proofs.' + MINT;
+const BRING = 'foxy.store.bringin', BROUGHT = 'foxy.store.broughtin', LEFT = 'foxy.store.broughtleft';
+const FP = 'ab'.repeat(16);
+const MODES = [2, 3].includes(store.MODE) ? [store.MODE] : [2, 3];
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  if (!good || process.env.FOXY_VERBOSE) console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ': ' + detail : ''));
+  if (!good) failed += 1; else passed += 1;
+};
+const settle = async (n) => { for (let i = 0; i < (n || 300); i++) await new Promise((r) => setTimeout(r, 0)); };
+
+/* A page on the phone `o.phone` (its counters and lock keys carried), at the mint `o.mint`, its store `o.storage`. `o.net`
+ * says what a request to the mint meets: 'down' (no answer), or a function of the message that may answer instead. */
+function page(o) {
+  const phone = nativePhone({ words: o.words || PHONE_WORDS });
+  if (o.phone) { phone.counters = o.phone.counters; phone.locks = o.phone.locks; }
+  let mint = o.mint || null;
+  const net = { down: false, over: null };
+  const answer = (w, id, text, err) => setTimeout(() => w.FoxyWallet && w.FoxyWallet._scanResult(id, text, err), 0);
+  if (o.killAt) store.next({ killAt: o.killAt });
+  else store.next({});
+  const ctx = loadReal({
+    storage: o.storage,
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') {
+        if (net.down) return answer(w, m.id, null, 'the mint did not answer');
+        const said = net.over && net.over(m);
+        return answer(w, m.id, said || mint.handle(m));
+      }
+      if (m.action === 'log') return undefined;
+      const got = phone.answer(w, m);
+      if (!got) return m.id ? answer(w, m.id, null, 'not in this test') : undefined;
+      return Promise.resolve(got).then((r) => answer(w, m.id, r[0], r[1]));
+    },
+    before: (w) => { phone.attach(w); if (!mint) mint = fakeMint(w, { p2pk: true }); },
+  });
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  ctx.mint = mint;
+  ctx.phone = phone;
+  ctx.net = net;
+  ctx.native = ctx.window.__foxyNative ? ctx.window.__foxyNative() : null;
+  return ctx;
+}
+
+const read = (ctx, k, d) => { try { const v = JSON.parse(ctx.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+const sum = (l) => (l || []).reduce((n, p) => n + Number(p.amount), 0);
+const secrets = (l) => (l || []).map((p) => p.secret);
+function every(ctx) {
+  const o = {};
+  for (let i = 0; i < ctx.storage.length; i++) { const k = ctx.storage.key(i); o[k] = ctx.storage.getItem(k); }
+  return o;
+}
+
+/* A piece spent at the mint behind every wallet's back: melted for a 2-sat invoice with no change asked. */
+function spendAtMint(mint, p) {
+  const q = JSON.parse(mint.handle({ url: MINT + '/v1/melt/quote/bolt11', method: 'POST',
+    body: JSON.stringify({ request: 'lnbc20n1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypq', unit: 'sat' }) }).split('\n').slice(1).join('\n'));
+  const r = mint.handle({ url: MINT + '/v1/melt/bolt11', method: 'POST', body: JSON.stringify({ quote: q.quote, inputs: [p], outputs: [] }) });
+  if (!/^200/.test(r)) throw new Error('the test could not spend a piece: ' + r);
+}
+
+/* The two wallets, made on one phone (the same words) at one mint:
+ *   - the old store's: everything the wallet held after two receives and a token it was paid, which it kept unclaimed;
+ *   - the file's: the same wallet's first receive only, its pile cut to part of the pieces (one of them is in both).
+ * One piece of the old store's is spent at the mint since. Answers what each holds, and the record as native lays it. */
+async function twoWallets() {
+  store.setMode(2);
+  // a payer at the same mint, on other words: the token kept unclaimed in the old store
+  const payer = page({ words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' });
+  noBooks(payer, 'a payer that only makes a token for the old store');
+  await payer.W.connect(MINT, { remember: true });
+  for (let i = 0; i < 4; i++) {
+    const pinv = await payer.W.invoice(4000, '');
+    await payer.W.claim(pinv.hash);
+  }
+  // pieces of other words, which the old wallet imported (a restore cannot rebuild them): one of them spent since
+  const importedToken = await payer.W.sendToken(300, { unit: 'sat' });
+  const importedPieces = payer.W.tokenInfo(importedToken.token).proofs.map((p) => ({ id: p.id, amount: Number(p.amount), secret: p.secret, C: p.C }));
+
+  const a = page({ mint: payer.mint });
+  noBooks(a, 'the wallet the two stores are cut from');
+  await a.W.connect(MINT, { remember: true });
+  const i1 = await a.W.invoice(1000, '');
+  await a.W.claim(i1.hash);
+  const afterFirst = every(a);
+  const i2 = await a.W.invoice(300, '');
+  await a.W.claim(i2.hash);
+  await settle(50);
+  const oldAll = every(a);
+  const ownPile = read(a, PILE, []);
+  const importedSpent = importedPieces.slice().sort((x, y) => y.amount - x.amount)[0];
+  spendAtMint(a.mint, importedSpent);
+  const oldPile = ownPile.concat(importedPieces);
+  oldAll[PILE] = JSON.stringify(oldPile);
+  oldAll['foxy.cashu.imported'] = JSON.stringify(importedPieces.map((p) => p.secret));
+  const firstPile = JSON.parse(afterFirst[PILE]);
+  // the file holds the first receive's pieces but its largest, and the old store all of both
+  const sorted = firstPile.slice().sort((x, y) => Number(y.amount) - Number(x.amount));
+  const filePile = sorted.slice(1);
+  const both = filePile[0];
+  // one piece only the old store holds, from the second receive, spent since by somebody else
+  const second = ownPile.filter((p) => !secrets(firstPile).includes(p.secret)).sort((x, y) => Number(y.amount) - Number(x.amount));
+  const spent = second[0];
+  spendAtMint(a.mint, spent);
+  /* one piece the file holds outside its pile, in a token it made and has not handed over: the old store holds it in its
+   * pile (a restore there found it unspent). It is the file's already, never added to the pile */
+  const sent = filePile[1];
+  const fileKept = filePile.filter((p) => p !== sent);
+  const file = Object.assign({}, afterFirst, { [PILE]: JSON.stringify(fileKept) });
+  const sentToken = a.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat',
+    proofs: [{ id: sent.id, amount: Number(sent.amount), secret: sent.secret, C: sent.C }] });
+  file['foxy.cashu.outtoken'] = JSON.stringify({ token: sentToken, sats: Number(sent.amount), unit: 'sat', mint: MINT,
+    hash: 'sent-not-handed', at: Date.now(), swapped: true });
+  // the old store's log: its own two receives (the first alike in the file) and a row of its own
+  const oldLog = read(a, 'foxy.cashu.log', []).concat([{ at: 1700000000, dir: 'in', sats: 5, memo: 'a row only that wallet wrote', hash: 'only-old-1' }]);
+  const items = Object.keys(oldAll).filter((k) => k.indexOf('foxy.') === 0 && k.indexOf('foxy.store.') !== 0 && k !== 'foxy.schema')
+    .sort().map((k) => [k, oldAll[k]]);
+  const put = (k, v) => { const i = items.findIndex((x) => x[0] === k); if (i >= 0) items[i][1] = v; else items.push([k, v]); };
+  put('foxy.cashu.log', JSON.stringify(oldLog));
+  // a value of the old wallet's own under a name the file holds another value under (a setting): kept aside, never over
+  put('foxy.rail.default', JSON.stringify('onchain'));
+  file['foxy.rail.default'] = JSON.stringify('lightning');
+  // a value kept as plain text, not JSON, which the file lacks: carried as it was, character for character
+  put('foxy.tap.auto', 'off');
+  delete file['foxy.tap.auto'];
+  // and a held record that holds a piece the file holds already: kept aside, never a second claim on that piece
+  put('foxy.cashu.held', JSON.stringify({ 'h-old': { mint: MINT, unit: 'sat', proofs: [both], kind: 'swap' } }));
+  // the same for an entry of a list (a melt the old wallet had under way, with that piece)
+  put('foxy.cashu.melting', JSON.stringify([{ quote: 'q-old', mint: MINT, unit: 'sat', proofs: [both], at: 1 }]));
+  const record = { rounds: [{ fp: FP, at: 1700000100, items }] };
+  // what the one wallet must hold: every piece of either the mint honours, once
+  const want = new Map();
+  fileKept.concat(oldPile).forEach((p) => {
+    if (p.secret !== spent.secret && p.secret !== importedSpent.secret && p.secret !== sent.secret) want.set(p.secret, Number(p.amount));
+  });
+  return { mint: a.mint, phone: a.phone, file, record, want, spent, both, oldLog, filePile: fileKept, oldPile, payer, importedSpent,
+           importedPieces, sent };
+}
+
+/* The file with the record in it, each time with a token of its own kept unclaimed in the old store (a token is taken
+ * once at the mint, so one shared by two runs would be spent for the second). */
+async function withRecord(w, record) {
+  const paid = await w.payer.W.sendToken(70, { unit: 'sat' });
+  const unclaimed = JSON.stringify({ 'paid-1': { token: paid.token, at: Date.now(), amount: 70, unit: 'sat', sats: 70, mint: MINT } });
+  const rec = JSON.parse(JSON.stringify(record || w.record));
+  rec.rounds.forEach((r) => { r.items = r.items.filter((it) => it[0] !== 'foxy.req.unclaimed'); });
+  rec.rounds[rec.rounds.length - 1].items.push(['foxy.req.unclaimed', unclaimed]);
+  w.paid = paid;
+  return Object.assign({}, w.file, { [BRING]: JSON.stringify(rec) });
+}
+
+/* What the one wallet holds after the bring-in: its pile, and nothing in it twice. */
+function judge(name, ctx, w) {
+  /* The unclaimed token comes across as the same kind of row, and the claim path takes it (on a connect, or at once):
+   * either the row is there with its token, or it is gone and its 70 sats are in the pile under an entry of its own. */
+  const unc = read(ctx, 'foxy.req.unclaimed', {});
+  const rowThere = !!(unc['paid-1'] && unc['paid-1'].token === w.paid.token);
+  const all = read(ctx, PILE, []);
+  const claimed = all.filter((p) => !w.want.has(p.secret) && p.secret !== w.spent.secret);
+  const claimEntry = read(ctx, 'foxy.cashu.log', []).some((e) => e.dir === 'in' && !e.brought && Number(e.sats) === 70);
+  ok(rowThere ? claimed.length === 0 : sum(claimed) === 70 && claimEntry, name + ': the unclaimed token is the same kind of row, and the claim path takes it',
+    rowThere ? 'row there' : 'row gone, ' + sum(claimed) + ' sat claimed' + (claimEntry ? ' with its entry' : ' with no entry'));
+  const pile = all.filter((p) => !claimed.includes(p));
+  const ss = secrets(pile);
+  ok(new Set(ss).size === ss.length, name + ': no piece twice', ss.length + ' pieces, ' + new Set(ss).size + ' different');
+  const got = new Map(pile.map((p) => [p.secret, Number(p.amount)]));
+  const missing = [...w.want.keys()].filter((s) => !got.has(s));
+  const extra = [...got.keys()].filter((s) => !w.want.has(s));
+  ok(!missing.length && !extra.length, name + ': exactly the union the mint honours',
+    'missing ' + missing.length + ', extra ' + extra.length + ' (' + sum(pile) + ' sat held)');
+  ok(!ss.includes(w.spent.secret), name + ': the spent piece is left out');
+  ok(!ss.includes(w.sent.secret), name + ': a piece the file holds in a token it made is not added to the pile again');
+  ok(!ss.includes(w.importedSpent.secret), name + ': a spent piece a restore cannot rebuild is out of the pile');
+  const pen = read(ctx, 'foxy.cashu.quarantine', []);
+  ok(pen.filter((q) => q && q.proof && q.proof.secret === w.importedSpent.secret).length === 1, name + ': and in the quarantine, once');
+  const imp = read(ctx, 'foxy.cashu.imported', []);
+  ok(w.importedPieces.every((p) => imp.includes(p.secret)), name + ': the imported marks come across with their pieces');
+  ok(ctx.storage.getItem('foxy.tap.auto') === 'off', name + ': a plain-text value is carried as it was', String(ctx.storage.getItem('foxy.tap.auto')));
+  ok(ctx.storage.getItem(BRING) === null, name + ': the record is gone');
+  ok((read(ctx, BROUGHT, {}) || {}).fp === FP, name + ': the done mark names the old store', ctx.storage.getItem(BROUGHT));
+  const log = read(ctx, 'foxy.cashu.log', []);
+  const entry = log.filter((e) => /^bring-in-/.test(String(e.hash || '')));
+  const shouldAdd = [...w.want.entries()].filter(([s]) => !secrets(w.filePile).includes(s)).reduce((n, [, a]) => n + a, 0);
+  const spentSum = Number(w.spent.amount) + Number(w.importedSpent.amount);
+  ok(entry.length === 1 && entry[0].sats === shouldAdd && !entry[0].brought, name + ': one entry carries what joined the pile',
+    JSON.stringify(entry.map((e) => [e.sats, e.memo])) + ' want ' + shouldAdd);
+  ok(entry.length === 1 && entry[0].memo.indexOf(spentSum.toLocaleString('en-US') + ' sats of it was spent already') >= 0,
+    name + ': the entry says what was spent already', (entry[0] && entry[0].memo) + ' want ' + spentSum);
+  const only = log.filter((e) => e.hash === 'only-old-1');
+  ok(only.length === 1 && only[0].brought === true, name + ': a row only the old store had is brought, marked');
+  const keys = log.filter((e) => !/^bring-in-/.test(String(e.hash || ''))).map((e) => JSON.stringify(Object.assign({}, e, { brought: undefined })));
+  ok(new Set(keys).size === keys.length, name + ': no history row twice');
+  ok(read(ctx, 'foxy.rail.default', '') === 'lightning', name + ': a setting of the file stays the file\'s');
+  const left = read(ctx, LEFT, {});
+  const keptRows = left[FP] && left[FP].rows || {};
+  ok(JSON.stringify(keptRows['foxy.rail.default']) === JSON.stringify(['onchain']), name + ': the other value is kept aside');
+  const heldNow = read(ctx, 'foxy.cashu.held', {});
+  ok(!heldNow['h-old'] && !!keptRows['foxy.cashu.held/h-old'], name + ': a record holding a piece the file holds is kept aside, not carried');
+  const melts = read(ctx, 'foxy.cashu.melting', []);
+  ok(!melts.some((m) => m && m.quote === 'q-old') && (keptRows['foxy.cashu.melting'] || []).some((m) => m.quote === 'q-old'),
+    name + ': and an entry of a list holding one', JSON.stringify(melts).slice(0, 80));
+}
+
+async function main() {
+  const w = await twoWallets();
+  for (const mode of MODES) {
+    store.setMode(mode);
+    const M = 'mode ' + mode;
+
+    // the old store with money over the file, brought in whole
+    {
+      const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      ok(c.W.bringInWaiting() === true, M + ': the record is seen as waiting');
+      const r = await c.W.bringIn();
+      await settle(50);
+      ok(r && r.done === true, M + ': brought in', JSON.stringify(r));
+      judge(M + ', the old store over the file', c, w);
+      ok(c.W.bringInWaiting() === false, M + ': nothing waits after');
+      // the claim path takes the unclaimed token it brought, if it has not already
+      await c.W.claimUnclaimed();
+      await settle(100);
+      const unc = read(c, 'foxy.req.unclaimed', {});
+      const bal = Math.round(Number(await c.W.balanceSats()) || 0);
+      const want = [...w.want.values()].reduce((n, a) => n + a, 0) + 70;
+      ok(!unc['paid-1'] && bal === want, M + ': the brought unclaimed token is claimed by the claim path', bal + ' sat, want ' + want);
+      ok(c.native.violations.length === 0, M + ': nothing left before its write was durable', c.native.violations.join('; '));
+      // a second run finds nothing to do and changes nothing
+      const snap = JSON.stringify(every(c));
+      const again = await c.W.bringIn();
+      ok(again.done === false && JSON.stringify(every(c)) === snap, M + ': run again, nothing changes');
+    }
+
+    // a mint that does not answer: nothing written, and the next try (the mint back) finishes
+    {
+      const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      const before = JSON.stringify(every(c));
+      c.net.down = true;
+      const r = await c.W.bringIn();
+      await settle(50);
+      ok(r.done === false, M + ', mint down: not brought in', JSON.stringify(r));
+      ok(JSON.stringify(every(c)) === before, M + ', mint down: nothing written, not half of it');
+      c.net.down = false;
+      const r2 = await c.W.bringIn();
+      await settle(50);
+      ok(r2.done === true, M + ', mint back: brought in', JSON.stringify(r2));
+      judge(M + ', after the mint came back', c, w);
+    }
+
+    // a piece the mint says is still being spent: nothing written until it says what became of it
+    {
+      const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      const C = c.window.CashuTS;
+      const yOf = (s) => C.hashToCurve(new c.window.Uint8Array(Buffer.from(String(s), 'utf8'))).toHex(true);
+      const pendingY = yOf(w.oldPile.find((p) => p.secret !== w.spent.secret && p.secret !== w.importedSpent.secret && p.secret !== w.sent.secret && !secrets(w.filePile).includes(p.secret)).secret);
+      c.net.over = (m) => {
+        if (!/\/v1\/checkstate$/.test(m.url)) return null;
+        const real = w.mint.handle(m);
+        const body = JSON.parse(real.split('\n').slice(1).join('\n'));
+        body.states.forEach((s) => { if (s.Y === pendingY) s.state = 'PENDING'; });
+        return '200\n' + JSON.stringify(body);
+      };
+      const before = JSON.stringify(every(c));
+      const r = await c.W.bringIn();
+      ok(r.done === false && /being spent/.test(r.why || ''), M + ', a piece pending: waits', JSON.stringify(r));
+      ok(JSON.stringify(every(c)) === before, M + ', a piece pending: nothing written');
+      c.net.over = null;
+      const r2 = await c.W.bringIn();
+      ok(r2.done === true, M + ', the piece settled unspent: brought in');
+      judge(M + ', after the pending piece', c, w);
+    }
+
+    // a mint that answers but leaves one piece out of its answer: nothing written, and said as the mint's
+    {
+      const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      c.net.over = (m) => {
+        if (!/\/v1\/checkstate$/.test(m.url)) return null;
+        const body = JSON.parse(w.mint.handle(m).split('\n').slice(1).join('\n'));
+        body.states[0].state = '';
+        return '200\n' + JSON.stringify(body);
+      };
+      const before = JSON.stringify(every(c));
+      const r = await c.W.bringIn();
+      ok(r.done === false && /did not say/.test(r.why || ''), M + ', a piece left out of the mint\'s answer: not brought in, said', JSON.stringify(r));
+      ok(JSON.stringify(every(c)) === before, M + ', a piece left out of the mint\'s answer: nothing written');
+      c.net.over = null;
+      const r2 = await c.W.bringIn();
+      ok(r2.done === true, M + ', the mint answering whole: brought in');
+      judge(M + ', after a partial answer', c, w);
+    }
+
+    // two rounds (the old store back twice), the second holding the first's pieces again: each piece once
+    {
+      const second = { fp: FP, at: 1700000200, items: w.record.rounds[0].items.filter((it) => it[0] === PILE || it[0] === 'foxy.cashu.log') };
+      const first = Object.assign({}, w.record.rounds[0], { fp: 'cd'.repeat(16) });
+      const c = page({ storage: await withRecord(w, { rounds: [first, second] }), mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      const r = await c.W.bringIn();
+      ok(r.done === true, M + ', two rounds: brought in');
+      judge(M + ', two rounds', c, w);
+    }
+
+    // a store that will not take the batch: nothing of it lands, the record stays, and the next try finishes
+    {
+      const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      const S = c.window.FoxyStore;
+      const realSet = S.setItem;
+      let refuse = true;
+      S.setItem = function (k, v) {
+        if (refuse && k === 'foxy.cashu.log') { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; }
+        return realSet.call(this, k, v);
+      };
+      const before = JSON.stringify(every(c));
+      const r = await c.W.bringIn();
+      await settle(50);
+      ok(r.done === false, M + ', a write refused: not brought in', JSON.stringify(r));
+      ok(JSON.stringify(every(c)) === before, M + ', a write refused: every write before it taken back, the record kept');
+      refuse = false;
+      const r2 = await c.W.bringIn();
+      await settle(50);
+      ok(r2.done === true, M + ', room again: brought in');
+      judge(M + ', after a refused write', c, w);
+    }
+
+    // a kill at every batch of the bring-in, the app opened again from the file's first N batches: the same one wallet
+    {
+      const whole = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+      await whole.W.connect(MINT, { remember: true });
+      const from = whole.native.batches.length;
+      await whole.W.bringIn();
+      await settle(100);
+      const total = whole.native.batches.length;
+      ok(total > from, M + ': the bring-in is a batch of its own', from + ' to ' + total);
+      let kills = 0;
+      for (let n = 0; n <= total; n++) {
+        for (const lose of [false, true]) {
+          const k = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone, killAt: { n, lose } });
+          let done = false;
+          (async () => { await k.W.connect(MINT, { remember: true }); await k.W.bringIn(); })().then(() => { done = true; }, () => { done = true; });
+          for (let i = 0; i < 4000 && !done && !k.native.killed; i++) await new Promise((r) => setTimeout(r, 0));
+          await settle(50);
+          if (!k.native.killed) continue;
+          kills += 1;
+          const found = k.native.kill();
+          const back = page({ storage: Object.fromEntries(found.file), mint: w.mint, phone: w.phone });
+          const name = M + ', killed at batch ' + n + (lose ? ' with the answer lost' : '');
+          const half = back.storage.getItem(BRING) !== null && back.storage.getItem(BROUGHT) !== null;
+          ok(!half, name + ': the file holds the record or the done mark, never both');
+          await back.W.connect(MINT, { remember: true });
+          if (back.W.bringInWaiting()) await back.W.bringIn();
+          await settle(50);
+          judge(name, back, w);
+          ok(k.native.violations.length === 0 && back.native.violations.length === 0, name + ': the file always a prefix');
+        }
+      }
+      console.log(M + ': the bring-in killed at every batch and relaunched ' + kills + ' times');
+      ok(kills >= 2, M + ': killed at least at the bring-in\'s own batch', String(kills));
+    }
+  }
+
+  // mode 1: the old store is the truth, a record is never read as one, nothing written
+  {
+    store.setMode(1);
+    const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
+    noBooks(c, 'mode 1 with a record laid down by the test');
+    await c.W.connect(MINT, { remember: true });
+    const before = JSON.stringify(every(c));
+    ok(c.W.bringInWaiting() === false, 'mode 1: nothing waits');
+    const r = await c.W.bringIn();
+    ok(r.done === false && JSON.stringify(every(c)) === before, 'mode 1: nothing brought, nothing written');
+  }
+
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

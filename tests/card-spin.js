@@ -1,4 +1,5 @@
 'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
 /* card-spin.js — the card's picture on its own screen turns, as the welcome's does.
  *
  *     node tests/card-spin.js

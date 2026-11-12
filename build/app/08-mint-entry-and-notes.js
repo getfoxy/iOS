@@ -91,7 +91,7 @@
     add.addEventListener('click', () => {
       if (!add.dataset.ok) return;
       if (add.dataset.busy) return;
-      const clean = input.value.trim().replace(/\/+$/, '');
+      const clean = this.typedMintAddress(input.value.trim().replace(/\/+$/, ''));
 
       /* Stay up while it connects.
        *
@@ -168,6 +168,27 @@
     kbTimers.push(setTimeout(lift, 700));
   }
 
+  /* What the sheet connects to for an address typed by hand. A shipped mint whose address has a path (Minibits lives at
+   * /Bitcoin) is known to most people by its host alone, and that host answers a mint's calls with "not found". So an
+   * address that is exactly such a host, https, the default port, no path, no query, is that mint's shipped address, as if
+   * its tile had been tapped. The host must match in full, in small letters: a longer name, a shorter one or another path
+   * is a different mint and goes as typed. A phone that already used the bare address keeps it. Only the sheet asks: a
+   * scanned code, a tile, a token, a request or anything stored keeps the address it came with. */
+  typedMintAddress(text) {
+    const typed = String(text || '').trim();
+    const W = window.FoxyWallet;
+    if (!W || !W.canonicalMint) return typed;
+    const at = (u) => /^https:\/\/([^/?#@]+)(\/[^?#]*)?$/.exec(String(W.canonicalMint(u) || ''));
+    const mine = at(typed);
+    if (!mine || mine[2]) return typed;
+    if ((W.mintUsedBefore && W.mintUsedBefore(typed)) || (W.mintChosen && W.mintChosen(typed))) return typed;
+    const shipped = (this.DEFAULT_MINTS || []).find((m) => {
+      const it = at(m.url);
+      return !!it && !!it[2] && it[1] === mine[1];
+    });
+    return shipped ? shipped.url : typed;
+  }
+
   /* Money arrived, by whatever route.
    *
    * The prompt used to hang off the invoice watcher alone, so a token claimed
@@ -214,13 +235,13 @@
 
   backupAskedLately() {
     let at = 0;
-    try { at = Number(localStorage.getItem('foxy.backup.asked')) || 0; } catch (e) {}
+    try { at = Number(FoxyStore.getItem('foxy.backup.asked')) || 0; } catch (e) {}
     const since = Date.now() - at;
     return at > 0 && since >= 0 && since < this.BACKUP_ASK_EVERY_MS;
   }
 
   backupAskedNow() {
-    try { localStorage.setItem('foxy.backup.asked', String(Date.now())); } catch (e) {}
+    try { FoxyStore.setItem('foxy.backup.asked', String(Date.now())); } catch (e) {}
   }
 
   /* Check the phrase was actually written down: the phone's own quiz, with

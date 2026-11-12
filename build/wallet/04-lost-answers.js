@@ -1120,13 +1120,39 @@
     var secrets = {};
     (rec.inputs || []).forEach(function (p) { if (p && p.secret) secrets[p.secret] = true; });
     var at = rec.mint, unit = rec.unit || 'sat';
+    // what this record kept out in memory is moved by this write, so it is read with the pile
+    letIn(rec.id);
     var pile = proofs(at, unit);
     var take = pile.filter(function (p) { return p && secrets[p.secret]; });
     if (!take.length) return 0;
     var all = load(K.held, {});
-    all[rec.id] = { mint: at, unit: unit, proofs: take };
-    mustSave(K.held, all);
-    setProofs(pile.filter(function (p) { return !(p && secrets[p.secret]); }), at, null, unit);
+    /* With what a held copy already has of them: a kill between the two writes below left them in both, and the next
+     * launch finishes the move (`holdUnanswered`). */
+    var both = take.slice();
+    var prev = all[rec.id];
+    if (prev && Array.isArray(prev.proofs)) {
+      var inTake = {};
+      take.forEach(function (p) { inTake[p.secret] = true; });
+      prev.proofs.forEach(function (p) { if (p && p.secret && !inTake[p.secret]) both.push(p); });
+    }
+    all[rec.id] = { mint: at, unit: unit, proofs: both };
+    /* A write refused here used to be the end of it: thrown to a caller that only said so, the pieces left in the pile,
+     * counted and spendable with no route although the mint may have spent them (a pile merge's hundred). Kept out in
+     * memory instead (`keepOut`), and held again from the record at the next launch. */
+    try {
+      mustSave(K.held, all);
+    } catch (eHeld) {
+      keepOut(rec, take);
+      console.warn('[foxy] the held copy of a ' + rec.kind + ' swap\u2019s pieces could not be written (' + ((eHeld && eHeld.message) || eHeld)
+        + '); they are kept out of the balance until the mint says, and held again at the next launch');
+      return sumProofs(take);
+    }
+    try {
+      setProofs(pile.filter(function (p) { return !(p && secrets[p.secret]); }), at, null, unit);
+    } catch (ePile) {
+      // held on disk and still in the pile: kept out here, and the next launch takes them out of the pile
+      keepOut(rec, take);
+    }
     var sats = sumProofs(take);
     console.warn('[foxy] ' + formatAmount(sats, unit) + ' of a ' + rec.kind
       + ' swap that never answered is held back until the mint says whether it was made');
@@ -1176,7 +1202,10 @@
    * or pieces of another unit: `unitGuard`) throws with the record still
    * here, for the next pass. Only what the pile does not hold already goes
    * in, so a record whose drop was refused cannot put them back twice. */
-  function releaseHeld(id, back) {
+  /* `skip`: secrets not to put back (spent some other way, `mergeByInputs`). */
+  function releaseHeld(id, back, skip) {
+    // what the record kept out in memory is the pile's again from here, as the held copy is
+    letIn(id);
     var all = load(K.held, {});
     var h = all[id];
     if (!h) return;
@@ -1184,7 +1213,7 @@
       var pile = proofs(h.mint, h.unit);
       var have = {};
       pile.forEach(function (p) { if (p && p.secret) have[p.secret] = true; });
-      var add = h.proofs.filter(function (p) { return p && p.secret && !have[p.secret]; });
+      var add = h.proofs.filter(function (p) { return p && p.secret && !have[p.secret] && !(skip && skip[p.secret]); });
       if (add.length) setProofs(pile.concat(add), h.mint, null, h.unit);
       console.log('[foxy] ' + formatAmount(sumProofs(h.proofs), h.unit || 'sat') + ' held back for a swap the mint never made is in the pile again');
     }
@@ -1193,7 +1222,37 @@
     mustSave(K.held, all);
   }
 
+  /* ---- what a record still owes the store --------------------------------------------------------------------------
+   *
+   * A record the mint has answered for, whose last step was a write the store refused: the pieces that file it
+   * (`fileFound`), or a pile merge's fee row (`mergeRow`). Kept here, in memory, so the next recovery tries that write
+   * first and asks the mint nothing unless the store takes it (`_recoverSwapsOnce`). Asked again while the store stayed
+   * full, the mint was asked every few seconds for the same answer, and each time it ended at the same refused write. A
+   * relaunch forgets this, and the record is asked about once more from the start. */
+  var storeOwed = /** @type {Object<string, {take?: Array<any>, fee?: number}>} */ ({});
+  function oweFiling(rec, take) {
+    if (rec && rec.id && Array.isArray(take) && take.length) storeOwed[rec.id] = { take: take.slice() };
+  }
+  /// What a record still owes the store, or null.
+  function owedToStore(id) { return (id && storeOwed[id]) || null; }
+  /* Of the answer a record remembers, the pieces nothing here holds yet: no pile, no payment holding them, the quarantine,
+   * nor a token this wallet sent (`everyHeldProof`, `spokenForSecrets`). Something else may have filed some
+   * since the store refused the write: a seed scan of the same words. Answers { whole, left }, or null when there is no
+   * remembered answer or every piece of it is held already; the answer is then forgotten, and the record is asked about
+   * as any other is. */
+  function owedUnfiled(id) {
+    var o = owedToStore(id);
+    if (!o || !o.take) return null;
+    var held = spokenForSecrets();
+    everyHeldProof().forEach(function (p) { if (p && p.secret) held[p.secret] = true; });
+    var left = o.take.filter(function (p) { return p && p.secret && !held[p.secret]; });
+    if (!left.length) { delete storeOwed[id]; return null; }
+    return { whole: o.take, left: left };
+  }
+
   function dropSwap(id) {
+    letIn(id);
+    if (id) delete storeOwed[id];
     var l = loadSwaps();
     var left = l.filter(function (x) { return x.id !== id; });
     if (left.length !== l.length) save(K.swaps, left);
@@ -1215,8 +1274,11 @@
    * other way makes the number too big, which refuses a match rather than
    * adding anything. Records written before this carry neither, and give
    * null. */
+  /* A pile merge as well: it asked for exactly its `expect` (`mergePile`), and worked out again from the fee the mint
+   * charges now, a fee changed between the request and its recovery matched nothing, and the merge the mint had made
+   * was never finished, its sats held out of the balance for good. */
   function swapExpectation(w, rec) {
-    if (SWAP_IN[rec.kind]) {
+    if (SWAP_IN[rec.kind] || (rec.kind === 'merge' && rec.expect != null)) {
       var n = Number(rec.expect);
       return Promise.resolve(rec.expect != null && isFinite(n) ? n : null);
     }
@@ -1391,6 +1453,77 @@
     } catch (x) {}
   }
 
+  /* What merging a pile cost (`mergePile`): a history row of its own, out, for
+   * the fee alone, under the merge's own record id. Written once whichever
+   * road finishes the merge (its answer, a lost answer found, the next
+   * connect's recovery): a row already there under that id is left as it is.
+   * A merge that cost nothing has no row; nothing moved. */
+  /* Answers whether the books are right now: true with no fee, with its row there already, or with the row written; false
+   * when the store would not take it, and the record is then kept so the next recovery writes it (`mergeByInputs`). */
+  function mergeRow(rec, fee) {
+    fee = Math.round(Number(fee) || 0);
+    if (!rec || !rec.id || !(fee > 0)) return true;
+    var hash = 'merge-' + rec.id;
+    if (txSeen(hash)) { delete storeOwed[rec.id]; return true; }
+    var unit = unitOf(rec.unit) || 'sat';
+    var at = canonicalMint(rec.mint || '');
+    logTx(unit === 'sat'
+      ? { dir: 'out', sats: 0, feeSats: fee, settled: true, state: 'success', mint: at, memo: 'merge', hash: hash }
+      : { dir: 'out', unit: unit, amount: 0, feeAmount: fee, sats: 0, feeSats: 0, settled: true, state: 'success',
+          mint: at, memo: 'merge', hash: hash });
+    if (!txSeen(hash)) {
+      console.warn('[foxy] pile merged: its fee\u2019s row could not be written; its record stays for the next recovery to write it');
+      storeOwed[rec.id] = { fee: fee };
+      return false;
+    }
+    delete storeOwed[rec.id];
+    console.log('[foxy] pile merged: ' + formatAmount(fee, unit) + ' of fee, on a history row of its own');
+    return true;
+  }
+
+  /* A pile merge whose outputs were not found as it would have made them: the mint is asked what became of its inputs
+   * (NUT-07, which reads and changes nothing), and the record is settled on that word alone. Resolves 'made', 'never'
+   * or 'kept'.
+   *
+   * It was settled on its counters alone. Counters the mint had signed for this wallet's words before (a restore, the
+   * same words on a second phone), with nothing unspent there, were taken for a merge answered and filed, and its inputs
+   * were dropped from the pile: 752,632 sats the mint still called unspent, gone with no row. And where the pieces
+   * signed there were somebody else's and unspent, the record was kept for good with the inputs held behind it.
+   *
+   * A swap spends all of its inputs or none. Every one SPENT: the merge was made. `filed` says its outputs are in the
+   * pile already (nothing unspent and unheld at its counters), and then the inputs go, its row is written and the
+   * record with it; otherwise it is left for the counters to settle. Any UNSPENT: the mint did not make it, and a
+   * request still on its way would be refused, its outputs being signed already. The unspent pieces go back to the
+   * pile, any spent some other way go, and the record goes. Anything else (PENDING, no answer): kept, and asked again. */
+  /** @returns {Promise<string>} */
+  function mergeByInputs(w, rec, filed) {
+    var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
+    if (!ins.length) return Promise.resolve('kept');
+    return statesOf(w, ins).then(function (states) {
+      if (states.length !== ins.length) return 'kept';
+      var spent = /** @type {Object<string, boolean>} */ ({}), nSpent = 0, nUnspent = 0;
+      ins.forEach(function (p, k) {
+        if (states[k] === 'SPENT') { spent[p.secret] = true; nSpent += 1; }
+        else if (states[k] === 'UNSPENT') nUnspent += 1;
+      });
+      if (nSpent + nUnspent !== ins.length) return 'kept';
+      if (!nUnspent) {
+        if (!filed) return 'kept';
+        dropInputsOf(rec);
+        releaseHeld(rec.id, false);
+        if (rec.expect != null && !mergeRow(rec, satsOf(rec.amount) - Math.round(Number(rec.expect) || 0))) return 'kept';
+        dropSwap(rec.id);
+        return 'made';
+      }
+      if (nSpent) dropInputsOf(rec, spent);
+      releaseHeld(rec.id, true, spent);
+      dropSwap(rec.id);
+      console.log('[foxy] a pile merge the mint did not make: ' + nUnspent + ' of its ' + ins.length
+        + ' pieces are unspent and back in the balance' + (nSpent ? ', ' + nSpent + ' spent some other way are let go' : ''));
+      return 'never';
+    });
+  }
+
   /* Change that was made, settled against what was left over to make it from.
    *
    * The rule: the receiver keeps exactly what it asked
@@ -1446,7 +1579,7 @@
    * Held here instead, as the app opens, with or without a
    * route, until `recoverSwaps` has the mint's word on it. Only locked sends:
    * theirs is the swap where the value leaves, so theirs are the pieces that
-   * must not be shown or spent on a guess.
+   * must not be shown or spent on a guess. And pile merges, below.
    *
    * Every mint the phone holds pieces at, not only the one it connects to
    * (`at`, kept for the callers): a locked send cut short at another mint
@@ -1464,7 +1597,17 @@
     Object.keys(mints).forEach(function (m) { dropFinishedSwaps(m); });
     loadSwaps().forEach(function (r) {
       if (!r || !r.mint || liveSwap[r.id]) return;
-      if (r.kind !== 'send' || !(r.locked && r.locked.length) || r.freeInputs || heldHas(r.id)) return;
+      /* And a pile merge's (`mergePile`): hundreds of pieces the mint may have spent, which a phone with no route would
+       * otherwise hand over as payment. They are pieces beyond the change pool, so exact change offline is not short. */
+      var merge = r.kind === 'merge';
+      /* A merge whose record says its request never left (`leaving` false: the write made as it leaves was refused,
+       * so the gate stopped it) holds nothing: none of its pieces can have reached the mint. A record with no mark at
+       * all is held, as an older build's is. */
+      if (merge && r.leaving === false) return;
+      if (!merge && (r.kind !== 'send' || !(r.locked && r.locked.length))) return;
+      /* A held copy is not enough: a kill between its write and the pile's left the pieces in both, and skipped here they
+       * stayed in the pile to be spent with no route. `holdInputs` takes only what the pile still has. */
+      if (r.freeInputs) return;
       sats += holdInputs(r);
     });
     return sats;
@@ -1772,17 +1915,63 @@
     return /** @type {Promise<number>} */ (tokenTidying);
   }
 
-  /// A swap's inputs out of the pile on the mint's word that the swap was made.
-  function dropInputsOf(rec) {
+  /// A swap's inputs out of the pile on the mint's word that the swap was made (`only`: of those, these secrets alone).
+  function dropInputsOf(rec, only) {
     var took = {};
-    (rec && Array.isArray(rec.inputs) ? rec.inputs : []).forEach(function (p) { if (p && p.secret) took[p.secret] = true; });
+    (rec && Array.isArray(rec.inputs) ? rec.inputs : []).forEach(function (p) {
+      if (p && p.secret && (!only || only[p.secret])) took[p.secret] = true;
+    });
     if (!Object.keys(took).length) return 0;
+    // kept out in memory until now (`keepOut`): this is the write that moves them
+    letIn(rec.id);
     var at = rec.mint, unit = rec.unit || 'sat';
     var pile = proofs(at, unit);
     var keep = pile.filter(function (p) { return !(p && took[p.secret]); });
     if (keep.length === pile.length) return 0;
     setProofs(keep, at, null, unit);
     return pile.length - keep.length;
+  }
+
+  /* A swap found made at the mint, filed: its outputs into the pile at `at` and its inputs out of it, in one write, on
+   * the mint's word that it was made.
+   *
+   * It was two writes, the outputs in (`addProofs`) and then the inputs out (`dropInputsOf`), and neither kept anything
+   * out when the store refused it. Refused the first, a pile merge found made with its answer lost left its hundred
+   * spent inputs in the balance, not held and not kept out, to go out in payments with a route and without one; refused
+   * the second, the outputs and the spent inputs were counted together. Refused now, the inputs still in the pile are
+   * kept out in memory (`keepOut`) and the error goes on marked `keptOut`, with the record left for the recovery to
+   * file once the store has room. */
+  function fileFound(rec, take, w, at) {
+    var unit = rec.unit || 'sat';
+    var took = /** @type {Object<string, boolean>} */ ({});
+    (Array.isArray(rec.inputs) ? rec.inputs : []).forEach(function (p) { if (p && p.secret) took[p.secret] = true; });
+    // kept out in memory until now: this is the write that moves them
+    letIn(rec.id);
+    var pile = proofs(at, unit);
+    /* A piece this pile holds already is not added again, nor one piece twice: filed by something else in between (a
+     * seed scan of the same words), it was counted twice. */
+    var have = /** @type {Object<string, boolean>} */ ({});
+    pile.forEach(function (p) { if (p && p.secret && !took[p.secret]) have[p.secret] = true; });
+    var add = (Array.isArray(take) ? take : []).filter(function (p) {
+      if (!p || !p.secret || have[p.secret]) return false;
+      have[p.secret] = true;
+      return true;
+    });
+    var gone = pile.filter(function (p) { return p && took[p.secret]; });
+    if (!gone.length && !add.length) return;
+    try {
+      setProofs(pile.filter(function (p) { return !(p && took[p.secret]); }).concat(add), at, w, unit);
+    } catch (e) {
+      if (gone.length) keepOut(rec, gone);
+      /* the next recovery tries this write again before it asks the mint anything (`owedToStore`): the whole answer, so
+       * its sums stay right, and an earlier one for this record kept, which is the same answer and no smaller */
+      if (!(storeOwed[rec.id] && storeOwed[rec.id].take)) oweFiling(rec, Array.isArray(take) ? take : []);
+      try { /** @type {any} */ (e).keptOut = true; } catch (x) {}
+      throw e;
+    }
+    if (storeOwed[rec.id] && storeOwed[rec.id].take) delete storeOwed[rec.id];
+    // money landing at a mint the keeper removed shows again, not chosen, as `addProofs` has it
+    if (add.length && mintHidden(at)) unhideMint(at, true);
   }
 
   function pruneSpent(w, at, unit, inputs) {
@@ -1949,6 +2138,11 @@
      * with the token written down under it, a relaunch that finds this record
      * as well knows the send finished (`swapFinished`), and adds nothing. */
     if (meta && typeof meta.hash === 'string' && meta.hash) rec.hash = meta.hash;
+    /* A merge's record says whether its request may have left: `leaving` is false in the writes made before, and true
+     * from the write made as the request leaves (`foxyOnSwap`). A launch holds a merge's pieces only when it may have
+     * left (`holdUnanswered`). Only on a view that tells the guard as its request leaves: elsewhere the record carries
+     * no mark and is held as every merge record was. */
+    if (kind === 'merge' && w && w.foxyCircuit) rec.leaving = false;
 
     /* ---- nothing leaves without its record ----------------------------------
      *
@@ -1996,6 +2190,9 @@
         if (unwritten) throw unwritten;
         if (meta && Array.isArray(meta.inputs)) {
           rec.inputs = keep(out);
+          /* The last write before the request: a merge's record is marked as leaving in it. Refused, nothing is sent and
+           * the record on disk keeps the mark it had. */
+          if (rec.leaving === false) rec.leaving = true;
           if (swapKept(rec.id)) writeBefore();
         }
         if (!onDisk()) {
@@ -2072,6 +2269,11 @@
       return true;
     };
     var superseded = function () { return phase === 'found'; };
+    var parkedError = function () {
+      var gone = /** @type {any} */ (new Error('This swap was let go of while its request was out; the next recovery settles it.'));
+      gone.parked = true;
+      return gone;
+    };
     var settle = /** @type {any} */ (null);            // how the promise `_run` returned is answered from the looks
     var asked = '';                                    // what the swap is called in the log
     var sent = /** @type {any} */ (null);              // the proofs the request carries, as the mint is asked about them
@@ -2156,14 +2358,16 @@
     function swapMade(wv, take) {
       releaseHeld(rec.id, false);
       if (SWAP_IN[kind]) return take;
-      addProofs(take, rec.mint, wv, rec.unit);
       /* The spent input goes before the record does. With the input left
        * in the pile (`freeInputs`), a prune that failed after the record
        * was dropped left the piece counted with nothing to say it was
        * spent (an audit finding). The mint said so (swapExpectation):
-       * it is removed on that word, and the record falls after. */
-      dropInputsOf(rec);
-      dropSwap(rec.id);
+       * it is removed on that word, in the write that files the outputs,
+       * and the record falls after. A refused write keeps the inputs out
+       * and the record with them (`fileFound`). */
+      fileFound(rec, take, wv, rec.mint);
+      // a merge's fee on its row before the record goes, so a kill between the two leaves the record to write it again
+      if (kind !== 'merge' || mergeRow(rec, satsOf(rec.amount) - sumProofs(take))) dropSwap(rec.id);
       return pruneSpent(wv, rec.mint, rec.unit, rec.inputs).then(function () {
         var back = /** @type {any} */ (new Error('The mint did not answer, but it had already swapped the ecash. ' +
           'Foxy restored it from this wallet’s seed; nothing was sent.'));
@@ -2231,12 +2435,15 @@
       var first = locked ? findLocked(w2) : Promise.resolve(null);
       return first.then(function (both) {
         if (both) {
+          letGoNow();
           /* Not dropped here. The caller writes the change first and clears
            * the record after, so a pile that cannot be written leaves the
            * record in place and the next connect tries again (W6). */
           throw lockedMade(both);
         }
+        if (phase === 'parked') throw parkedError();
         return restoreSwap(w2, rec).then(function (got) {
+          letGoNow();
           if (!got.take) {
             // signed, and none of it unspent and unheld: nothing there to add, ever.
             // Unspent but not what this swap made: the record stays, nothing is added.
@@ -2246,16 +2453,25 @@
           }
           return swapMade(w2, got.take);
         }, function (x) {
-          if (x && x.recovered) throw x;
+          if (x && (x.recovered || x.parked)) throw x;
+          letGoNow();
           // the mint could not be asked (offline): the inputs wait with the record
           if (swapKept(rec.id)) holdInputs(rec, e);
           throw e;
         });
       }, function (x) {
-        if (x && x.recovered) throw x;
+        if (x && (x.recovered || x.parked)) throw x;
+        letGoNow();
         if (swapKept(rec.id)) holdInputs(rec, e);
         throw e;
       });
+    }
+
+    /* A swap let go of by its caller while `lost` was asking the mint (`park`): what the asking comes to is not used. The
+     * record stays, its inputs held by the caller, and the recovery settles it. What `lost` does after this, up to its
+     * pile write, runs with no wait in between, so a park cannot come in the middle of it. */
+    function letGoNow() {
+      if (phase === 'parked') throw parkedError();
     }
 
     return {
@@ -2306,18 +2522,44 @@
           settle = { ok: ok, no: no };
           request.then(function (r) {
             // found at the mint while it was out: this late answer changes nothing
-            if (!claim('answered')) return;
+            if (!claim('answered')) { lateParked(); return; }
             stopLooking();
             ok(r);
           }, function (e) {
             // found at the mint while it was out: nor does this late failure
-            if (!claim('gave up')) return;
+            if (!claim('gave up')) { lateParked(); return; }
             stopLooking();
             Promise.resolve().then(function () { return lost(label, e); }).then(ok, no);
           });
+          /* Let go of by its caller while out (`park`): the request has ended now, and the swap is the recovery's from
+           * here. Answered as such, which lets `run` say it is no longer this page's to wait on (`liveSwap`). */
+          function lateParked() {
+            if (phase !== 'parked') return;
+            no(parkedError());
+          }
         });
       },
       done: function () { dropSwap(rec.id); },
+      /* The caller stops waiting on a request that is out and has said nothing (`mergePile`'s deadline). Only once it
+       * has left (`swapOut`): one not yet sent may still be stopped at the gate by its record. From here what the
+       * request does is not listened to, as when a look has found the swap: no look is made, its counters' watch is let
+       * go, so counters another operation reserves are never written to this record, and a retry is not sent. The
+       * record stays, and the caller holds its inputs (`holdInputs`). It is not let go by this page (`liveSwap`) until
+       * the request has ended, so the recovery never asks about a swap whose request may still reach the mint. Answers
+       * whether it was let go of. */
+      /* And one whose request has ended with no answer while `lost` asks the mint what became of it (phase 'gave up'):
+       * that asking can take as long as a silent mint lets it, and what it comes to is dropped (`letGoNow`). */
+      park: function () {
+        if (!sent || (phase !== 'out' && phase !== 'gave up')) return false;
+        phase = 'parked';
+        try {
+          stopLooking();
+          recorder.stop();
+          releases.forEach(function (release) { release(); });
+        } catch (x) { console.warn('[foxy] ' + asked + ': a request let go of imperfectly:', x && x.message); }
+        console.warn('[foxy] ' + asked + ': no answer yet; its pieces are held and the next recovery settles it');
+        return true;
+      },
     };
   }
 

@@ -158,7 +158,7 @@
      * is recoverable: the pile is still under the old key and the move runs
      * again next time there is room. */
     mustSave(proofKey(), legacy);
-    try { localStorage.removeItem(K.proofs); } catch (e) {}
+    try { FoxyStore.removeItem(K.proofs); } catch (e) {}
     console.log('[foxy] moved', legacy.length, 'proofs under', mintUrl);
   }
 
@@ -604,8 +604,8 @@
   function everyHeldProof() {
     var out = [];
     try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var key = localStorage.key(i);
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var key = FoxyStore.key(i);
         if (key && (key === K.proofs || key.indexOf(K.proofs + '.') === 0)) out = out.concat(load(key, []));
       }
     } catch (e) {}

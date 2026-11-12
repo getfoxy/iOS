@@ -18,6 +18,7 @@ final class CardGateReplayTests: XCTestCase {
             let steps = try XCTUnwrap(flow["steps"] as? [[String: Any]], name)
             SeedStore.deleteIfPresent(key: CardLifts.key)
             SeedStore.deleteIfPresent(key: CardMoves.key)
+            SeedStore.deleteIfPresent(key: CardsSetUp.key)
             let bridge = FoxyBridge()
             var lifted = false
             for (n, step) in steps.enumerated() {
@@ -51,5 +52,6 @@ final class CardGateReplayTests: XCTestCase {
         XCTAssertGreaterThan(signed, 0)
         SeedStore.deleteIfPresent(key: CardLifts.key)
         SeedStore.deleteIfPresent(key: CardMoves.key)
+        SeedStore.deleteIfPresent(key: CardsSetUp.key)
     }
 }

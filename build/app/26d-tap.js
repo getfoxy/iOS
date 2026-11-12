@@ -330,6 +330,8 @@
      * answer has actually gone — by which time nothing else can race it. */
     if (this._tapTalking) return;
     if (!asking && s.tapArmed) this.setState({ tapArmed: false });
+    // a pause lasts as long as the screen it was on (`tapPaused`)
+    if (!asking) this._tapPaused = false;
     /* The amount screen is on the air early, and says so: the payer's card
      * waits for NEXT. Told again when the screen moves on,
      * even if the offer itself is still the same "nothing yet". */
@@ -453,7 +455,7 @@
      *
      * Not while a code is up, not while a payer is connecting, not with the
      * radio off, and not when the person has turned it off in the menu. */
-    if (this.tapAutoArms() && asking && !s.tapArmed && !s.tapShownCode
+    if (this.tapAutoArms() && asking && !s.tapArmed && !s.tapShownCode && !this._tapPaused
         && s.tapRecvStage !== 'connecting' && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0
         && !gateUp && !this._tapTalking && !this._tapPaidHere && !(this.tapPaidChecking && this.tapPaidChecking())) {
       console.log('[foxy] tap: armed by the screen');
@@ -521,6 +523,8 @@
       this.hideTapNearby();
       this.tapBuzz(false);
       W.tapPayStop();
+      // a listen that paused is over with it, and its RESUME with it
+      if (this._tapPayPaused) { this._tapPayPaused = null; if (this.dismissCard) this.dismissCard('tapPayPaused'); }
     }
     if (!listening && this._tapGot && !this._tapKeep) this._tapGot = false;
     /* And a backstop, for a tap that ended somewhere this does not know about.
@@ -575,7 +579,7 @@
   }
   tapPaidList() {
     let list = [];
-    try { list = JSON.parse(localStorage.getItem('foxy.tap.paid') || '[]'); } catch (e) { list = []; }
+    try { list = JSON.parse(FoxyStore.getItem('foxy.tap.paid') || '[]'); } catch (e) { list = []; }
     const since = Date.now() - 86400000;
     return (Array.isArray(list) ? list : []).filter(x => x && typeof x.k === 'string' && Number(x.at) > since);
   }
@@ -586,7 +590,7 @@
     if (!keys.length) return;
     const list = this.tapPaidList().filter(x => keys.indexOf(x.k) < 0);
     keys.forEach(k => list.push({ k: k, at: Date.now() }));
-    try { localStorage.setItem('foxy.tap.paid', JSON.stringify(list.slice(-30))); } catch (e) {}
+    try { FoxyStore.setItem('foxy.tap.paid', JSON.stringify(list.slice(-30))); } catch (e) {}
   }
   /* When this phone paid that offer, or 0. */
   tapWasPaid(offer) {
@@ -786,11 +790,11 @@
   /* Whether the invoice screen arms itself. On unless the person turned it off (MENU > SETTINGS > BLUETOOTH TAP, the
    * stored `foxy.tap.auto`); the press and the shake work either way. */
   tapAutoArms() {
-    try { return localStorage.getItem('foxy.tap.auto') !== 'off'; } catch (e) { return true; }
+    try { return FoxyStore.getItem('foxy.tap.auto') !== 'off'; } catch (e) { return true; }
   }
 
   tapAutoSet(on) {
-    try { localStorage.setItem('foxy.tap.auto', on ? 'on' : 'off'); } catch (e) {}
+    try { FoxyStore.setItem('foxy.tap.auto', on ? 'on' : 'off'); } catch (e) {}
     console.log('[foxy] tap: the invoice screen ' + (on ? 'arms itself' : 'arms on a press only'));
     if (!on && this.state.tapArmed && !this.state.tapShownCode) this.setState({ tapArmed: false });
     this.forceUpdate();
@@ -837,6 +841,59 @@
     // `syncTap` arms the screen afresh (a new number, new keys) where it arms itself
     this.setState({ tapShownCode: '', tapArmed: false, tapRecvStage: '', tapCardOff: true, tapAutoFresh: false });
     this.toast('That phone was let go.');
+  }
+
+  /* The native side stopped after handshakes that showed no code (`paused`).
+   * A receive screen does not arm itself again: TAP is the way back on the
+   * air, as a new receiver, and leaving the screen ends the pause. A payer's
+   * listen stays stopped until the page starts the next one: a screen left and
+   * come back to, or RESUME on the card said here (`tapResume`). The card is
+   * for the listen that paused, and goes when any other listen starts or the
+   * listen is let go (`tapStartPay`, `syncTap`). */
+  tapPaused(side) {
+    if (side === 'receive') {
+      console.log('[foxy] tap: the receiver stopped; TAP puts it back on the air');
+      this._tapPaused = true;
+      if (this._buzzRecv) this.tapBuzz(false);
+      this.hideConnectRecv();
+      this.setState({ tapShownCode: '', tapArmed: false, tapRecvStage: '', tapCardOff: true, tapAutoFresh: false });
+    } else {
+      console.log('[foxy] tap: this listen stopped linking');
+      this._tapHeldUntil = 0;
+      clearTimeout(this._tapStranded);
+      this.tapBuzz(false);
+      this.hideTapNearby();
+      this.hideConnecting();
+      if (this._tapPaying) {
+        this._tapPayPaused = this._tapPaying;
+        this.blockedCard('tapPayPaused', {
+          tone: 'ask',
+          title: 'TAP TO PAY PAUSED',
+          reason: 'That phone was let go. Foxy stopped listening for taps. Tap RESUME to listen again.',
+          retry: 'RESUME',
+          go: () => this.tapResume(),
+        });
+        return;
+      }
+    }
+    this.toast('That phone was let go.');
+  }
+
+  /* RESUME, on the card a paused payer gets (`tapPaused`): what a screen left and
+   * come back to does, on the spot. The stopped listen is let go and the next one
+   * starts, a new payer with a count of its own. Only for the listen that paused:
+   * one let go since, or one that is not running, starts nothing here. */
+  tapResume() {
+    const run = this._tapPayPaused;
+    this._tapPayPaused = null;
+    if (!run || this._tapPaying !== run) return;
+    console.log('[foxy] tap: RESUME pressed; a new listen');
+    const W = window.FoxyWallet;
+    this._tapPaying = null;
+    this.hideTapNearby();
+    this.tapBuzz(false);
+    if (W && W.tapPayStop) W.tapPayStop();
+    this.syncTap();
   }
 
   tapArm() {
@@ -903,6 +960,7 @@
     console.log('[foxy] tap: TAP pressed; going on the air'
       + (s.tapArmed ? ' again, with a new number and new keys' : ''));
     this._tapOffer = null;
+    this._tapPaused = false;
     this.haptic('tap');
     this.setState({ tapArmed: true, tapShownCode: '', tapCardOff: false, tapRecvStage: '' });
   }
@@ -1087,6 +1145,14 @@
      * to prevent. */
     if (ev.stage === 'version') {
       this.tapVersionCard(ev.side);
+      return;
+    }
+    /* Handshakes ended before any code was on this screen, as many as the
+     * native side allows (`TapGuesses`, TapProtocol.swift). It has stopped:
+     * a receiver is off the air until TAP is pressed, a payer links again on
+     * its next listen. */
+    if (ev.stage === 'paused') {
+      this.tapPaused(ev.side);
       return;
     }
     /* Shaken: the button is pressed, with every rule the button has. Only on
@@ -1326,7 +1392,7 @@
     this._buzzRecv = !!recv;
     const bridge = (window.webkit || {}).messageHandlers;
     const one = () => {
-      if (bridge && bridge.foxy) { try { bridge.foxy.postMessage({ haptic: 'pulse' }); return; } catch (e) {} }
+      if (bridge && bridge.foxy) { try { FoxyStore.post({ haptic: 'pulse' }); return; } catch (e) {} }
       if (navigator.vibrate) navigator.vibrate(100);
     };
     one();
@@ -1347,6 +1413,8 @@
     const W = window.FoxyWallet;
     const run = {};
     this._tapPaying = run;
+    // a new listen is not paused: a RESUME card for the one before goes
+    if (this._tapPayPaused) { this._tapPayPaused = null; if (this.dismissCard) this.dismissCard('tapPayPaused'); }
     this._tapSearchAt = Date.now();
     /* SEARCHING is a guess, and it must not overwrite an answer.
      *
