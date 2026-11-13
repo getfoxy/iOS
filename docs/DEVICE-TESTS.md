@@ -2577,67 +2577,49 @@ only.*
 3. **A mismatch given up.** MENU > POINT OF SALE with no lock, CREATE PIN, type 1234, then 4321, and tap CANCEL at once.
    **Pass:** the pad does not come back after a moment and no till opens.
 
-### H. The native store, stage 1 (`STORAGE.md`, "The native store")
+### H. The native store (`STORAGE.md`, "The native store")
 
-On a phone with small money and the words written down, before any other phone. Each **Pass** that fails is a stop:
-change nothing more and export the log. The storage line is at the foot of the menu, under the page's hash.
+On phones with small money and the words written down. Each **Pass** that fails is a stop: change nothing more and
+export the log. The storage line is at the foot of the menu, under the page's hash.
 
-**Over a real install**
+**A phone the previous version used, money still in it**
 
-1. On the phone still running Build 26, write down the balance at each mint and the top three history rows. Open Foxy
-   three times from touching the icon to the home screen and time each.
-2. Install the new build over it. Do not delete Foxy first.
-3. Open Foxy and time it the same way, then three more opens. **Pass:** the home screen at once, the same balances and
-   the same three rows, and every open within the spread of Build 26's.
-4. Open the menu. **Pass:** the foot reads "store: stage 1 · last check: first copy made".
-5. Swipe Foxy away and open it. **Pass:** "last check: stores agree".
+1. On a phone running Build 26 with money at a mint, install the new build over it. Open Foxy. **Pass:** the stop "YOUR
+   MONEY IS IN THE PREVIOUS VERSION" with its six steps, no button, and no wallet.
+2. Follow the steps: TestFlight, Foxy, Previous Builds, Build 26. Open it. **Pass:** the same balances and history as
+   before step 1.
+3. Send every balance to another wallet, and let any token sent be claimed. **Pass:** each balance at zero.
+4. Install the newest build again and open it. **Pass:** the home screen of a new wallet, with no stop. If the stop
+   shows again, export the log: its `[foxy] store:` line names what still counts as money.
+5. Restore with the words. **Pass:** whatever the words hold at each mint comes back, and nothing is counted twice.
+5a. Where Build 26 showed an on-chain address more than a week before step 1, send at least the mint's least to that
+    address once step 4 is done, and leave Foxy open past three blocks. **Pass:** the payment arrives in Foxy, at the
+    address's mint, and that mint is on the mint list.
 
-**One payment in and one out at each mint**
+**A new phone**
 
-6. At the first mint, receive 100 sat by Lightning invoice. **Pass:** PAID, the balance up by 100.
-7. Pay a 50 sat Lightning invoice from that mint. **Pass:** PAID, the balance down by 50 and the fee.
-8. Open the history card. **Pass:** the books add up.
-9. Swipe Foxy away, open it, open the menu. **Pass:** "stores agree". Note the slowest hold it names.
-10. Repeat 6 to 9 at every other mint the wallet uses, dollars included.
-11. With a card: one load and one payment by card, then 8 and 9.
-12. On Build 26 before step 2, and again on the new build: time one card payment from the sheet saying to hold the card
-    to it saying to take it away, three times each, same card, same amount. **Pass:** the new build's times within the
-    spread of Build 26's. The same for one Bluetooth tap between two phones, from TAP to PAID on the payer.
-13. Export the log and search it for a mint's address and for `cashuA` / `cashuB`. **Pass:** neither appears in any
-    line that begins `[foxy] store:` or in a report row.
+6. Install the new build on a phone that never had Foxy. **Pass:** the set-up at once, and the menu reads "store:
+   stage 3".
+7. One payment in and one out at a mint, then swipe Foxy away and open it. **Pass:** the same balance and history.
 
-**Killed in the middle**
+**Killed in the middle, locked, put away**
 
-14. Start a 50 sat Lightning payment and swipe Foxy away as soon as PAYING shows. Open Foxy and wait for the connection.
-    **Pass:** the payment ends paid or given back, once, and the books add up.
-15. The menu. **Pass:** "stores agree", or "N keys differed after a stop mid-write"; if the second, swipe away and open
-    again: "stores agree".
-16. Five times: open Foxy and swipe it away within one second of touching the icon. Then open it and leave it.
-    **Pass:** the home screen, the same balances, never a stop screen.
-17. On a second phone still on Build 26: install the new build over it and swipe Foxy away within one second of its very
-    first open. Open it again. **Pass:** the same balances and "first copy made" or "stores agree".
-
-**Locked overnight**
-
-18. Put Foxy away, lock the phone, leave it until morning. Unlock and open Foxy. **Pass:** the same balances, "stores agree".
-19. With Foxy open and showing a payment request, lock the phone. From a second phone, pay the request over the network.
+8. Start a 50 sat Lightning payment and swipe Foxy away as soon as PAYING shows. Open Foxy and wait for the connection.
+   **Pass:** the payment ends paid or given back, once, and the books add up.
+9. Five times: open Foxy and swipe it away within one second of touching the icon. Then open it and leave it.
+   **Pass:** the home screen, the same balances, never a stop screen.
+10. Put Foxy away, lock the phone, leave it until morning. Unlock and open Foxy. **Pass:** the same balances.
+11. With Foxy open and showing a payment request, lock the phone. From a second phone, pay the request over the network.
     **Pass:** either this phone takes it (the balance up after unlocking, the payer shows it delivered), or the payer
     shows it not delivered and keeps its money. Never the payer delivered and this phone with nothing.
+12. Export the log and search it for a mint's address and for `cashuA` / `cashuB`. **Pass:** neither appears in any
+    line that begins `[foxy] store:` or in a report row.
 
 **Backup and restore to another phone**
 
-20. Back the phone up (to the computer or to iCloud) and restore that backup onto a second phone. Open Foxy there.
-    **Pass:** exactly what Build 26 shows after a restore; enter the words; the balances return; the menu reads "store:
-    stage 1 · last check: first copy made".
-21. Again with the second phone set up by transfer straight from the first (Quick Start). **Pass:** the same. If it opens
-    with the first phone's balances and no words asked, stop: the store travelled without the seed.
-22. On the first phone, open Foxy. **Pass:** unchanged.
-
-**Build 26 put back**
-
-23. Install Build 26 over the new build and open it. **Pass:** a working wallet with the same balances.
-24. Receive 100 sat on Build 26, install the new build over it and open it. **Pass:** the balance with the 100 sat, "N keys
-    differed" once, then "stores agree" at the next open.
+13. Back the phone up and restore that backup onto a second phone. Open Foxy there. **Pass:** a new wallet; enter the
+    words; the balances return.
+14. On the first phone, open Foxy. **Pass:** unchanged.
 
 ## Getting a log off somebody else's phone
 

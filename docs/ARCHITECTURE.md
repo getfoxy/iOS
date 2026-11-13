@@ -77,10 +77,11 @@ it could do little if it did.
 - **The store.** The page reads and writes through one object
   (`Web/foxy-store.js`) and posts every bridge message through it. Writes go to
   native in batches, one transaction each, into a SQLite file the app owns
-  (`Foxy/WebStore/NativeStore.swift`); at stage 1 WebKit's store is still the
-  truth and the file a copy, from stage 2 the file is, and nothing another party
-  can act on leaves before the writes made before it are on disk (`STORAGE.md`,
-  "The native store").
+  (`Foxy/WebStore/NativeStore.swift`), the wallet's only store, and nothing
+  another party can act on leaves before the writes made before it are on disk
+  (`STORAGE.md`, "The native store"). WebKit's own store is never written; what
+  an older version left there is read from a copy at launch, and money still in
+  it stops the launch.
 - **What is still true.** Proofs are in the web view's memory and store, so
   code running in the page could spend them, and could ask the bridge for
   secrets at counters it reserves. Tor runs in the same process as the seed.

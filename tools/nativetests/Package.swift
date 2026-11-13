@@ -131,7 +131,6 @@ let package = Package(
                 "StoreLaunchTests.swift",
                 "StoreSeedTagTests.swift",
                 "StoreSeedWireTests.swift",
-                "StoreLaunchGuardTests.swift",
                 "TextExportTests.swift",
                 "RetiredKeysTests.swift",
             ]

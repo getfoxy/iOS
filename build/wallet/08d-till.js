@@ -1138,6 +1138,17 @@
     return !!(row && row.pass && row.pass.id === open.tillPass && tillTakesUnit(row.pass, paidIn));
   }
 
+  /* Whether one payment worth `value` pays a sale of `asked`, both in the sale's unit. In its own unit, in full. In the
+   * other unit (`across`) its worth was worked out at a price and rounded down (`tillAtRate`), so the price paid exactly
+   * in the other currency can come out a cent or a sat under: up to one cent under a dollar sale, or one sat under a sat
+   * sale, still pays it. Never more, and a payment worth nothing never does. Scan, post and tap all ask this. */
+  var TILL_ROUNDING = 1;
+  function tillValuePays(value, asked, across) {
+    var v = Math.floor(Number(value) || 0), a = Math.floor(Number(asked) || 0);
+    if (v >= a) return true;
+    return !!across && v >= 1 && v >= a - TILL_ROUNDING;
+  }
+
   // why a payment in `paidIn` cannot count toward a sale in `unit` with no fresh price
   function tillNoPriceWords(paidIn, unit) {
     return 'This till has no fresh bitcoin price, so it can\u2019t count ' + (paidIn === 'sat' ? 'sats' : balanceWord(paidIn))
@@ -1753,7 +1764,7 @@
         if (!w) { notFor = tillNoPriceWords(unit, terms.unit); valued = false; }
         else { value = w.value; across = { unit: terms.unit, value: w.value, rate: w.rate }; }
       }
-      var whole = !notFor && (extra || !(asked.asked > 0) || value >= asked.asked);
+      var whole = !notFor && (extra || !(asked.asked > 0) || tillValuePays(value, asked.asked, !!across));
       /* Short of the price: said in the sale's unit, and what the other unit was worth. A short post is refused by the
        * request's own check (`readPayment`), and its payer can show the token here; it is taken then, and pays nothing. */
       if (!whole && !extra && !notFor) {

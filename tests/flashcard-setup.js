@@ -60,6 +60,29 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     ok((await why(W.cardLook(swap))) === 'not-a-card', 'and so is one whose proof was signed by another card’s key');
   }
 
+  /* ---- the software it says it is ---------------------------------------- */
+  {
+    // the same card, saying another version when it is chosen (the first two bytes of its answer); nothing else is changed
+    const says = (major, minor) => {
+      const real = newCard(P, undefined, { format: 4, software: 25 });
+      const v = ('0' + major.toString(16)).slice(-2) + ('0' + minor.toString(16)).slice(-2);
+      const sent = [];
+      return { sent, send: (a) => { sent.push(a); return real.send(a).then((r) => (a.slice(0, 8) === '00a40400' && r.slice(-4) === '9000' ? v + '9000' : r)); } };
+    };
+    for (const [major, minor, name] of [[2, 0, '2.0'], [2, 25, '2.25'], [3, 1, '3.1'], [1, 0xe1, '1 with 0xE1, a build made to try something out'], [1, 0xe0, '1 with 0xE0'], [1, 0xff, '1 with 0xFF'], [1, 0x1c, '1.28']]) {
+      const c = says(major, minor);
+      const e = await W.cardLook(c).then(() => null, (x) => x);
+      ok(!!e && e.card === 'not-a-card' && e.message === 'That card is a kind this Foxy does not know.' && c.sent.length === 1,
+         'a card that says it is software ' + name + ' is a kind this phone does not know: refused with nothing more asked of it', e ? e.card + ' ' + e.message + ' ' + c.sent.length : 'read');
+    }
+    for (const [minor, name] of [[0x19, '1.25'], [0x1a, '1.26'], [0x1b, '1.27']]) {
+      const c = says(1, minor);
+      const got = await W.cardLook(c).then((x) => x, (x) => x);
+      ok(!!got && !!got.key && !!got.info && c.sent.some((a) => a.slice(0, 8) === 'b0010400'),
+         'a card that says it is software ' + name + ' is read as a card of 1.25: its limits asked with P1 = 4', got && got.card ? got.card + ' ' + got.message : '');
+    }
+  }
+
   /* ---- set-up, recoverable ---------------------------------------------- */
   ok((await why(W.cardSetUp(card, { pin: '12', recoverable: true }))) === 'bad-pin', 'a PIN of two digits is refused before the card is told anything');
   ok((await why(W.cardSetUp(card, { pin: '12a4', recoverable: true }))) === 'bad-pin', 'and one that is not digits');
@@ -348,14 +371,17 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     await W.cardApprove({ label: 'reset', number: 3 });
     await W.cardApprove({ label: 'reset' });
     await W.cardApprove({ label: 'set-card', mint: MINT + '/', units: ['usd'], keep: true, card: '02' + '11'.repeat(32) });
-    await W.cardApprove({ label: 'set-limit', figures: ['tap'] });
+    await W.cardApprove({ label: 'set-limit', figures: ['tap'], numbers: { tap: 1250 }, unit: 'usd' });
     // a taking-off's lift: alone, with a reset, with a move, with a limit; never with a PIN
     await W.cardApprove({ label: 'set-limit', lift: true });
     await W.cardApprove({ label: 'reset', lift: true });
     await W.cardApprove({ label: 'set-card', mint: MINT, keep: true, card: '02' + '11'.repeat(32), lift: true });
-    await W.cardApprove({ label: 'set-limit', figures: ['tap'], lift: true });
+    await W.cardApprove({ label: 'set-limit', figures: ['tap'], numbers: { tap: 0 }, unit: 'sat', lift: true });
     await W.cardApprove({ label: 'change-pin', pin: '2468', lift: true });
     const asked = P.phone.cardApprovals.map((m) => [m.label, m.value, m.mint, (m.units || []).join(), m.keep, m.card, (m.figures || []).join(), m.lift]);
+    const nums = P.phone.cardApprovals.filter((m) => m.figures).map((m) => [JSON.stringify(m.numbers), m.unit, (m.off || []).join()]);
+    ok(JSON.stringify(nums) === JSON.stringify([['{"tap":1250}', 'usd', ''], ['{"tap":0}', 'sat', 'tap']]),
+       'a yes to a limit carries the number the card will be written with and what it is counted in, and 0 is said as no limit', JSON.stringify(nums));
     ok(JSON.stringify(asked) === JSON.stringify([
       ['change-pin', '32343638', undefined, '', undefined, undefined, ''],
       ['reset', '03', undefined, '', undefined, undefined, ''],
@@ -372,6 +398,16 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     ok((await why(W.cardApprove({ label: 'reset' }))) === 'declined', 'a No is the keeper’s answer (`declined`), not a missing seed phrase');
     P.phone.hooks.cardApprove = null;
     ok((await why(W.cardApprove({ label: 'change-pin', pin: '12' }))) === 'bad-pin', 'and a PIN that is no PIN is refused before the phone is asked');
+    const before = P.phone.cardApprovals.length;
+    for (const [o, name] of [[{ figures: ['tap'] }, 'no number'], [{ figures: ['tap'], numbers: { tap: 500 } }, 'no unit'],
+                             [{ figures: ['tap'], numbers: { tap: -1 }, unit: 'usd' }, 'a number below nothing'],
+                             [{ figures: ['tap'], numbers: { tap: 4294967296 }, unit: 'usd' }, 'a number past what a card holds'],
+                             [{ figures: ['tap'], numbers: { tap: 10.5 }, unit: 'usd' }, 'a number that is not whole'],
+                             [{ figures: ['tap'], numbers: { noPin: 5 }, unit: 'usd' }, 'a number for another figure'],
+                             [{ figures: ['tap'], numbers: { tap: 5 }, unit: 'eur' }, 'a unit that is neither']]) {
+      ok((await why(W.cardApprove(Object.assign({ label: 'set-limit' }, o)))) === 'bad-limit', 'a yes to a limit with ' + name + ' is refused before the phone is asked');
+    }
+    ok(P.phone.cardApprovals.length === before, 'and the phone was asked nothing for any of them');
   }
 
   /* ---- 2026-11-03: the per second limit made true (software 1.25) ------------------------------------------------------

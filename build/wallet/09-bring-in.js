@@ -1,11 +1,10 @@
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
-   * From stage 2 the file is the wallet. When the old store comes back without its tombstone holding money the file
-   * lacks, under the same words (another version of Foxy on the phone, its ERASE, the same words restored there and
-   * money taken), the launch puts what that store holds and the file does not hold alike in the file by itself, before
-   * the page loads, under `foxy.store.bringin`: { rounds: [{ fp, at, items: [[key, value], ...] }] }
-   * (Foxy/WebStore/StoreLaunch.swift, `bringIn`). The old store itself is left as it is. This brings it into this wallet, all of it in one batch, and only
-   * once all of it can be:
+   * The file is the wallet. Where a phone's native side finds money an older version of Foxy left in the web view's own
+   * store, it puts what that store holds and the file does not hold alike in the file by itself, before the page
+   * loads, under `foxy.store.bringin`: { rounds: [{ fp, at, items: [[key, value], ...] }] } (docs/STORAGE.md, "Bringing
+   * an old store in"). The old store itself is left as it is. This brings it into this wallet, all of it in one batch,
+   * and only once all of it can be:
    *
    *   - the piles: a piece joins only when this wallet holds it nowhere already (by its secret) and its mint has said it
    *     is unspent (NUT-07). A spent piece from this seed is left out and said on the entry; a spent piece a restore
@@ -19,12 +18,11 @@
    *     and unit the pieces joined at, which carries the sum.
    *
    * The same batch removes the record and writes `foxy.store.broughtin` { fp }, so a kill anywhere leaves it whole, to
-   * do again, or done. The launch after it writes the old store's tombstone again (StoreStages.decide). Only while the
-   * file is the truth (modes 2 and 3): in mode 1 nothing here reads or writes anything. */
+   * do again, or done. Only on the native store: with none (a browser) nothing here reads or writes anything. */
   var BRING_KEY = 'foxy.store.bringin';
   var BROUGHT_KEY = 'foxy.store.broughtin';
   var BROUGHT_LEFT_KEY = 'foxy.store.broughtleft';
-  /* Never brought: the schema, the keys that say nothing of money (StoreStages.neverMore), words, and the lock on this
+  /* Never brought: the schema, the keys that say nothing of money, words, and the lock on this
    * phone's own screen, which stays as this wallet has it. The store's own keys (`foxy.store.`) are left out by name. */
   var BRING_SKIP = {
     'foxy.schema': 1, 'foxy.price.last': 1, 'foxy.price.line': 1, 'foxy.intro.seen': 1, 'foxy.intro.day': 1,

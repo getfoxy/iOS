@@ -23,6 +23,8 @@ const BLOCKED = {
   // ---- money out ----
   mintRefused: { title: 'THE MINT SAID NO', tone: 'warn',
     reason: 'The mint would not carry out this payment.' },
+  // a refusal Foxy made before anything left (the wallet's `unsent`): its own words go in `reason`
+  notPaid:    { title: 'NOT PAID', tone: 'warn', reason: 'Foxy did not make this payment.', chip: 'Nothing was sent.' },
   netLost:    { title: 'CONNECTION LOST',  reason: "We lost signal before this finished. We'll confirm the outcome once you're back online.", chip: 'Nothing is final until you reconnect.', retry: 'RETRY', back: 'amount', showAmount: true, tone: 'warn' },
   lnNoRoute:  { title: 'NO ROUTE FOUND',   reason: "We couldn't find a path to that wallet. It may be offline or short on capacity.", chip: 'Your money never left your account.', retry: 'TRY AGAIN', back: 'amount', showAmount: true },
   badAddress: { title: "THAT WON'T WORK",  reason: "This isn't a valid Lightning invoice or bitcoin address. Check it and paste it again.", chip: 'Nothing was sent.', retry: 'PASTE AGAIN', back: 'sendHow' },

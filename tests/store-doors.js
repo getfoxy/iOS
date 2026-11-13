@@ -10,12 +10,12 @@
  *   - every `_on` hook the wallet or the app names is on exactly one of the two lists (98z-store-doors.js): those
  *     that wait for the store, and those that stay synchronous, each with its reason. A method that merely starts with
  *     `_onchain` is no hook.
- * Behaviour, in mode 2 (the file the truth, the doors in force) and mode 1 (Build 26):
+ * Behaviour, in mode 3 (the file, the doors in force) and mode 0 (no native store, a browser):
  *   - a waiting hook, set by assignment or by its `onX` call and called through an alias as the wallet does
  *     (`var fn = FoxyWallet._onX; fn(...)`), reaches the app only after every write made before it is durable;
  *   - a free hook is heard at once, `_onArm` included;
  *   - a public call's answer reaches its caller only after the writes made before it are durable; a refusal at once;
- *   - in mode 1 nothing is wrapped: a hook set is the very function, and the order is Build 26's.
+ *   - with no native store nothing is wrapped: a hook set is the very function.
  */
 const store = require('./page-store');
 const fs = require('fs');
@@ -68,16 +68,16 @@ function pageIn(mode) {
   store.setMode(mode);
   store.next({});
   const ctx = loadReal({ bridge: () => {} });
-  ctx.native = ctx.window.__foxyNative();
+  ctx.native = ctx.window.__foxyNative ? ctx.window.__foxyNative() : null;
   store.setMode(null);
   return ctx;
 }
 
 async function behaviour(lists) {
-  // ---- mode 2 ----
-  const c = pageIn(2);
+  // ---- mode 3 ----
+  const c = pageIn(3);
   const W = c.W, S = c.window.FoxyStore;
-  ok(S.MODE === 2 && S._state().wired, 'a page in mode 2 runs on the file');
+  ok(S.MODE === 3 && S._state().wired, 'a page in mode 3 runs on the file');
   let hooked = 0;
   const waitedRight = [];
   for (const name of lists.wait) {
@@ -136,21 +136,21 @@ async function behaviour(lists) {
   // while the store cannot save: a read answers, a send is refused, nothing payable is shown
   await stalledReads(lists);
 
-  // ---- mode 1: nothing wrapped ----
-  const b = pageIn(1);
+  // ---- no native store: nothing wrapped ----
+  const b = pageIn(0);
   const f1 = () => {};
   b.W._onTapPaid = f1;
-  ok(b.W._onTapPaid === f1 && b.window.FoxyStore.MODE === 1, 'in mode 1 a hook set is the very function: nothing waits, the order is Build 26\'s');
+  ok(b.W._onTapPaid === f1 && b.window.FoxyStore.MODE === 0, 'with no native store a hook set is the very function: nothing waits');
   const desc = Object.getOwnPropertyDescriptor(b.W, 'balanceSats');
   ok(desc && !desc.value.__foxyStoreCall, 'and no public call is wrapped');
 }
 
-/* A phone whose disk is full from the launch's first batch (modes 2 and 3): the reads on the list answer, at once and
+/* A phone whose disk is full from the launch's first batch: the reads on the list answer, at once and
  * after a write, and answer as before once the store can save; a send is refused with the store's words. Before, the
  * balance never answered, so the home screen showed no figure at all. */
 async function stalledReads(lists) {
   ok(same(lists.reads, ['balanceSats', 'rate']), 'the calls that answer while the store cannot save are two plain reads', lists.reads.join(' '));
-  for (const mode of [2, 3]) {
+  for (const mode of [3]) {
     store.setMode(mode);
     store.next({ stallAt: { n: 1, times: 400 } });
     const phone = nativePhone({ words: PHONE_WORDS });
@@ -249,7 +249,7 @@ async function addressRow() {
  * native store under it. */
 async function standIn() {
   const { JSDOM } = require('jsdom');
-  for (const mode of [2, 3]) {
+  for (const mode of [3]) {
     store.setMode(mode);
     const dom = new JSDOM('<body></body>', { runScripts: 'dangerously', url: 'https://foxy.test/' });
     const w = dom.window;
@@ -289,7 +289,7 @@ async function standIn() {
     let settled = false;
     B.settled().then(() => { settled = true; });
     await turns(5);
-    ok(B.MODE === 1 && bare.localStorage.getItem('k') === 'v' && settled && !bare.__foxyNative(),
+    ok(B.MODE === 0 && bare.localStorage.getItem('k') === 'v' && settled && !bare.__foxyNative(),
       'mode ' + mode + ': a page given no bridge is a browser’s: plain localStorage, nothing to wait for', JSON.stringify({ mode: B.MODE, settled }));
     // and a bridge given to it later carries its messages as given
     const later = [];

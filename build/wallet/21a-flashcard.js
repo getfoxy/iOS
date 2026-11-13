@@ -798,7 +798,10 @@
       var key, dollars = false;
       /* Read the short way: a limit is set, and what is on the card is not looked at. The allowance's twelve bytes carry the limit
        * on one tap as the card has it, which only its owner is told, so that one is read as its owner. */
-      return cardLook(link, npGiven ? { short: true, mine: true } : { short: true }).then(function (card) {
+      /* (and as its owner wherever this phone holds a limit it lifted and did not put back: the read puts it back first, so that the
+       * figures this write carries as the card has them are not the lifted ones, which the phone would not sign) */
+      var asOwner = npGiven || Object.keys(cardLiftedAll()).length > 0;
+      return cardLook(link, asOwner ? { short: true, mine: true } : { short: true }).then(function (card) {
         if (!card.info.owner) throw cardRefused('6a90');
         if (card.info.locked) throw cardRefused('6986');
         key = card.key;
@@ -873,6 +876,8 @@
      * figures as the card has them, and the rate at `opts.price`. Resolves the card as its owner reads it after (short). */
     /* The keeper's yes before an owner's command, asked by the phone itself before the card is held up (`cardApprove`). */
     cardApprove: function (op) { return cardApprove(op); },
+    /* The number a limit will be written with, for the keeper's yes before the tap (08a-flashcard.js `cardLimitFigure`): { n, unit }. */
+    cardLimitFigure: function (o) { return cardLimitFigure(o); },
 
     cardSetRate: function (link, opts) {
       var o = opts || {};
@@ -1348,6 +1353,9 @@
             card.granted = true;
           });
         }).then(function () {
+          // its used places freed before its record can change: their pieces were made under the record it has now (`cardFreeSpent`)
+          return cardFreeSpent(t, card);
+        }).then(function () {
           return cardRepointFor(t, card);
         }).then(function (moved) {
           if (moved) card.repointed = true;
@@ -1801,7 +1809,7 @@
     cardCheck: function (card) {
       var w;
       try { w = need(); } catch (e) { return Promise.reject(e); }
-      if (!card || !card.pieces || !card.pieces.length) return Promise.resolve({ sats: 0, spent: 0 });
+      if (!card || !card.pieces || !card.pieces.length) return cardUsedAsk(card).then(function () { return { sats: 0, spent: 0 }; });
       // a short read lists sizes and no nonces: there is nothing to ask the mint about
       if (card.bare) return Promise.resolve({ sats: card.balance, spent: 0, at: 0, unchecked: true });
       if (canonicalMint(card.record.mint) !== mintOf(w)) {
@@ -1810,6 +1818,8 @@
       if (!routeOpen()) return Promise.reject(cardError('no-route', 'There is no connection to the mint.'));
       var proofs = card.pieces.map(function (x) { return cardProofOf(x, card.key, card.record.refundKey, cardFullId(w, x.keyset), card.info.format); });
       var asking = onCircuit(w, 'card:' + card.key.slice(-16));
+      // and the pieces in its used places, where the read has them (`cardUsedAsk`): for the next write to free, with no card held
+      cardUsedAsk(card);
       // (a card of 1.23 that holds both: each piece's own unit, as its table says it, else the record's)
       var ru = (card.record && card.record.unit === 'usd') ? 'usd' : 'sat';
       return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
@@ -2077,6 +2087,8 @@
             // a card back in the field is powered up afresh: it has not been told the time this time (its key, if the same card, is proved still)
             // and it has signed nothing in it (`cardPaid`: a second payment in one time in the field waits)
             link.one.told = false; link.one.key = ''; link.one.paid = 0;
+            // and what was read of its places is not known to hold any more: it was out of the field (`cardPlacesNote`)
+            delete link.one.places;
           }, function (e) {
             var x = cardError('cancelled', 'The card was not tapped.');
             x.unsupported = /unknown action/i.test(String((e && e.message) || ''));

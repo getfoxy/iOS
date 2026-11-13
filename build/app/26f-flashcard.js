@@ -5127,7 +5127,19 @@
       && this.fcAbove(this._fcCard, sats, this.fcLimitUnit(), true) > 0;
     // NO LIMIT (none typed): the yes names it, and the phone says so in its own words
     const fig = np ? 'noPin' : tap ? 'tap' : 'day';
-    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig] }, sats > 0 ? {} : { off: [fig] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
+    /* The number the card will be written with, worked out here as the tap will (the wallet's `cardLimitFigure`): the yes carries it, the
+     * phone's alert says it, and the phone signs that number and no other. A card of 1.23 in sats: at this phone's price, else at the
+     * card's own rate as last read, or as the rate guard just said it (`answer.had`). */
+    const card0 = (this._fcCard && fcL && this._fcCard.key === fcL.key) ? this._fcCard : null;
+    const had = (answer && Number(answer.had) > 0) ? Number(answer.had) : (card0 && card0.info && card0.info.rateSaid ? Number(card0.info.rate) || 0 : 0);
+    let figure;
+    try {
+      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, v123 ? more : {}));
+    } catch (e) {
+      this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) });
+      return;
+    }
+    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
       return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more));
     }))
@@ -5138,7 +5150,8 @@
         this.toast((np ? 'No PIN maximum ' : (this.fcPacedNow && this.fcPacedNow()) ? 'Per second limit ' : 'Per tap limit ') + (sats > 0 ? 'set.' : 'removed.') + (card && card.recut ? ' The card\u2019s money is recut under it.' : ''));
       }, (e) => {
         // the rate guard: asked once, and the limit written with the answer
-        if (e && e.card === 'rate-far' && !answer) { this.fcRateFar(e, (a) => this.fcLimitRun(typedSats, tap, usd, pin, a, typedTx)); return; }
+        // (with the card's rate as the guard said it, which a NO keeps and the yes's number is worked out at)
+        if (e && e.card === 'rate-far' && !answer) { this.fcRateFar(e, (a) => this.fcLimitRun(typedSats, tap, usd, pin, Object.assign({ had: e.had }, a), typedTx)); return; }
         this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx),
                            // (a wrong PIN for the recut: the pad again, not the same PIN)
                            pinAgain: pin ? () => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To recut its money under the new limit' }, (p2) => this.fcLimitRun(typedSats, tap, usd, p2, answer, typedTx)) : undefined });

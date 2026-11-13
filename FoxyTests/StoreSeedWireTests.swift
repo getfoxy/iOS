@@ -11,7 +11,7 @@ import LocalAuthentication
 /// The seed's side of the store's launch end to end, as the app wires it (WebHostController.wireStoreSeed): the
 /// real SeedStore writing and deleting the seed items on a keychain of the test's own (SeedStore.calls, so neither
 /// the phone's nor a Mac's keychain is touched), the real note (StoreSeedTag's live keychain functions), and a real
-/// launch on a file in a temporary folder with a real web view on the check page. Each road ends at the file's tag,
+/// launch on a file in a temporary folder. Each road ends at the file's tag,
 /// the note and what the next cold launch does. Runs in FoxyTests and in tools/nativetests.
 final class StoreSeedWireTests: XCTestCase {
 
@@ -100,42 +100,17 @@ final class StoreSeedWireTests: XCTestCase {
 
     // MARK: The launch
 
-    private final class Waiter: NSObject, WKNavigationDelegate {
-        var finished: (() -> Void)?
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished?() }
-    }
-
-    private func webView() -> (WKWebView, Waiter, WebSchemeHandler) {
-        let handler = WebSchemeHandler(root: { [temp] in temp! })
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.setURLSchemeHandler(handler, forURLScheme: WebStore.scheme)
-        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 100, height: 100), configuration: config)
-        let waiter = Waiter()
-        view.navigationDelegate = waiter
-        let done = expectation(description: "check page")
-        waiter.finished = { waiter.finished = nil; done.fulfill() }
-        view.load(URLRequest(url: WebStore.checkURL))
-        wait(for: [done], timeout: 20)
-        return (view, waiter, handler)
-    }
-
     private var folder: URL { temp.appendingPathComponent("FoxyStore", isDirectory: true) }
 
-    private func launch(_ view: WKWebView, _ handler: WebSchemeHandler) -> (StoreLaunch, StoreLaunch.Outcome) {
+    /// One launch on the file, over WebKit's stores holding nothing (WebStore.look found none).
+    private func launch() -> (StoreLaunch, StoreLaunch.Outcome) {
         let l = StoreLaunch(folder: folder, defaults: defaults)
-        l.build = 2
-        l.newProcess = true
         l.log = { _ in }
-        let opened = expectation(description: "opened")
         l.begin()
-        l.whenOpened { opened.fulfill() }
-        wait(for: [opened], timeout: 20)
         var outcome: StoreLaunch.Outcome?
         let done = expectation(description: "decided")
-        l.afterCheck(in: view) { outcome = $0; done.fulfill() }
+        l.decide(old: WebStore.Old(), evaluate: { _ in }) { outcome = $0; done.fulfill() }
         wait(for: [done], timeout: 30)
-        if case .load? = outcome { l.preparePage(webView: view, server: handler) }
         drain(l)
         return (l, outcome ?? .wait)
     }
@@ -148,9 +123,9 @@ final class StoreSeedWireTests: XCTestCase {
     }
 
     /// Foxy closed and opened again: nothing of the seed in memory, only the keychain and the file.
-    private func coldLaunch(_ view: WKWebView, _ handler: WebSchemeHandler) -> (StoreLaunch, StoreLaunch.Outcome) {
+    private func coldLaunch() -> (StoreLaunch, StoreLaunch.Outcome) {
         StoreSeedTag.forgetForTests()
-        return launch(view, handler)
+        return launch()
     }
 
     private func fileTag() -> String? {
@@ -166,19 +141,16 @@ final class StoreSeedWireTests: XCTestCase {
         switch o { case .load: return "load"; case .wait: return "wait"; case .stop(let w): return w == StoreLaunch.stopWords("seedChanged") ? "seedChanged" : w == StoreLaunch.stopWords("seedUnknown") ? "seedUnknown" : "stop" }
     }
 
-    /// A phone at stage 2 under words A, the seed written by this build behind the person's approval.
-    private func stageTwo(_ view: WKWebView, _ handler: WebSchemeHandler) throws {
+    /// A phone on the file under words A, the seed written by this build behind the person's approval.
+    private func onTheFile() throws {
         XCTAssertTrue(SeedStore.saveProtected(wordsA, key: SeedStore.protectedKey, context: LAContext()))
-        let wallet = ["foxy.schema": "2", "foxy.cashu.proofs.https://m.test": "[{\"amount\":8,\"secret\":\"s\",\"C\":\"02aa\",\"id\":\"00aa\"}]",
-                      "foxy.store.reserve": String(repeating: "r", count: 200)]
-        let done = expectation(description: "old store")
-        view.callAsyncJavaScript("for (var k in items) localStorage.setItem(k, items[k]); return true;", arguments: ["items": wallet], in: nil, in: .page) { _ in done.fulfill() }
-        wait(for: [done], timeout: 20)
-        for _ in 0..<3 { coldLaunch(view, handler).0.abandon() }
+        let (first, o1) = coldLaunch()
+        XCTAssertEqual(kind(o1), "load")
+        first.abandon()
         XCTAssertEqual(fileTag(), try tag(wordsA), "the file is tagged with the seed this build wrote")
-        let (l, o) = coldLaunch(view, handler)
+        let (l, o) = coldLaunch()
         XCTAssertEqual(kind(o), "load")
-        XCTAssertEqual(l.mode, 2)
+        XCTAssertEqual(l.mode, 3)
         l.abandon()
     }
 
@@ -186,16 +158,15 @@ final class StoreSeedWireTests: XCTestCase {
 
     /// This build replaces the seed in a session: the file and the note follow, and the next cold launch loads.
     func testASeedThisBuildChangesIsFollowedByTheFileAndTheNote() throws {
-        let (view, _, handler) = webView()
-        try stageTwo(view, handler)
-        let (l, _) = coldLaunch(view, handler)
+        try onTheFile()
+        let (l, _) = coldLaunch()
         XCTAssertTrue(SeedStore.saveProtected(wordsB, key: SeedStore.protectedKey, context: LAContext()))
         SeedEnvironment.seedChanged?(try seed(wordsB))          // the action's own call (SeedActions.adopt)
         drain(l)
         l.abandon()
         XCTAssertEqual(fileTag(), try tag(wordsB))
         XCTAssertEqual(StoreSeedTag.liveRead()?.tag, try tag(wordsB))
-        let (n, o) = coldLaunch(view, handler)
+        let (n, o) = coldLaunch()
         XCTAssertEqual(kind(o), "load")
         n.abandon()
     }
@@ -203,31 +174,30 @@ final class StoreSeedWireTests: XCTestCase {
     /// B10: the same words written again and the note misses the write (killed before the hook): CHECK, then load,
     /// and every launch after loads. Another seed written by an older build: CHECK, then the seedChanged stop.
     func testAWriteTheNoteMissedIsCheckedOnceAndDecidedByTheSeedRead() throws {
-        let (view, _, handler) = webView()
-        try stageTwo(view, handler)
+        try onTheFile()
         memory.olderBuildWrites(wordsA)                         // the same words; no hook ran
-        let (a, oa) = coldLaunch(view, handler)
+        let (a, oa) = coldLaunch()
         XCTAssertEqual(kind(oa), "seedUnknown")
-        XCTAssertNil(a.startEmptyStage)
+        XCTAssertFalse(a.canStartEmpty)
         SeedEnvironment.seedSeen?(try seed(wordsA))             // CHECK: SeedActions.readSavedSeed's call
-        let (b, ob) = launch(view, handler)
+        let (b, ob) = launch()
         XCTAssertEqual(kind(ob), "load")
         b.abandon()
         for _ in 0..<2 {
-            let (c, oc) = coldLaunch(view, handler)
+            let (c, oc) = coldLaunch()
             XCTAssertEqual(kind(oc), "load", "the note is mended for good")
             c.abandon()
         }
 
         memory.olderBuildWrites(wordsC)                         // another seed, by an older build
-        let (d, od) = coldLaunch(view, handler)
+        let (d, od) = coldLaunch()
         XCTAssertEqual(kind(od), "seedUnknown")
         _ = d
         SeedEnvironment.seedSeen?(try seed(wordsC))
-        let (e, oe) = launch(view, handler)
+        let (e, oe) = launch()
         XCTAssertEqual(kind(oe), "seedChanged")
-        XCTAssertEqual(e.startEmptyStage, 2)
-        let (_, of) = coldLaunch(view, handler)
+        XCTAssertTrue(e.canStartEmpty)
+        let (_, of) = coldLaunch()
         XCTAssertEqual(kind(of), "seedChanged", "and at every cold launch after")
         XCTAssertEqual(fileTag(), try tag(wordsA), "the file is never relabelled by a read")
     }
@@ -236,11 +206,10 @@ final class StoreSeedWireTests: XCTestCase {
     /// cold launch (nothing can be said), the first read of the seed in the session stops the session, and the next
     /// cold launch stops.
     func testWithTheDatesKeptBackTheFirstSeedReadDecides() throws {
-        let (view, _, handler) = webView()
-        try stageTwo(view, handler)
+        try onTheFile()
         memory.keepDatesBack = true
         memory.olderBuildWrites(wordsC)
-        let (l, o) = coldLaunch(view, handler)
+        let (l, o) = coldLaunch()
         XCTAssertEqual(kind(o), "load", "nothing the keychain will say")
         var told: [String] = []
         l.sessionStopped = { told.append($0) }
@@ -251,10 +220,10 @@ final class StoreSeedWireTests: XCTestCase {
         drain(l)
         XCTAssertEqual(told, [StoreLaunch.stopWords("seedChanged")])
         XCTAssertNil(l.link)
-        let (_, o2) = coldLaunch(view, handler)
+        let (_, o2) = coldLaunch()
         XCTAssertEqual(kind(o2), "seedUnknown", "the stop kept by that read: CHECK (fix round 3, B20)")
         SeedEnvironment.seedSeen?(try seed(wordsC))             // CHECK reads the other seed
-        let (_, o3) = launch(view, handler)
+        let (_, o3) = launch()
         XCTAssertEqual(kind(o3), "seedChanged")
     }
 
@@ -262,11 +231,10 @@ final class StoreSeedWireTests: XCTestCase {
     /// launch, the file's own seed too (a read already waiting when the stop landed is never handed over). And once
     /// the file's own words are back on the phone, one CHECK opens the file and every cold launch after opens.
     func testAfterTheSessionStopNothingIsHandedOverAndTheFilesOwnWordsComeBack() throws {
-        let (view, _, handler) = webView()
-        try stageTwo(view, handler)
+        try onTheFile()
         memory.keepDatesBack = true
         memory.olderBuildWrites(wordsC)
-        let (l, o) = coldLaunch(view, handler)
+        let (l, o) = coldLaunch()
         XCTAssertEqual(kind(o), "load")
         l.sessionStopped = { _ in }
         SeedEnvironment.seedSeen?(try seed(wordsC))
@@ -276,15 +244,15 @@ final class StoreSeedWireTests: XCTestCase {
         XCTAssertEqual(SeedEnvironment.seedRefused?(try seed(wordsC)), true, "a read still in flight is refused")
         XCTAssertEqual(SeedEnvironment.seedRefused?(try seed(wordsA)), true, "every read, until the next launch")
         memory.olderBuildWrites(wordsA)                         // the file's own words put back
-        let (_, o2) = coldLaunch(view, handler)
+        let (_, o2) = coldLaunch()
         XCTAssertEqual(kind(o2), "seedUnknown")
         XCTAssertEqual(SeedEnvironment.seedRefused?(try seed(wordsA)), false, "the next launch refuses nothing it has not decided")
         SeedEnvironment.seedSeen?(try seed(wordsA))             // CHECK
-        let (m, o3) = launch(view, handler)
+        let (m, o3) = launch()
         XCTAssertEqual(kind(o3), "load")
         m.abandon()
         for _ in 0..<2 {
-            let (c, oc) = coldLaunch(view, handler)
+            let (c, oc) = coldLaunch()
             XCTAssertEqual(kind(oc), "load", "the read kept is forgotten for good")
             c.abandon()
         }

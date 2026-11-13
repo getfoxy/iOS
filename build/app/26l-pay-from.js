@@ -696,22 +696,34 @@
     const from = unit === 'usd' ? 'sat' : 'usd';
     const amt = unit === 'usd' ? Math.max(0, Math.round(Number(req.amount) || 0)) : Math.round(Number(req.sats) || 0);
     if (!(amt > 0)) return null;
-    let lack = null;
-    try {
-      lack = W.sendShortfall(amt, Object.assign(unit === 'usd' ? { unit: 'usd' } : {}, { locked: !!(req.lockTo && !this.offlineNow()) }));
-    } catch (x) { lack = null; }
-    if (!lack || !lack.short) return null;
+    const want = this.pfSwapWant(req);
+    if (!(want > 0)) return null;
     const here = this.pfHere();
     const pile = this.pfPiles().filter((p) => p.mint === here && p.unit === from)[0];
     if (!pile) return null;
-    // what is missing, with a little over: the pieces the swap brings may cost a piece more to spend
-    const gap = Math.max(1, Math.round(Number(lack.need) || 0) - Math.round(Number(lack.have) || 0));
-    const want = gap + (unit === 'sat' ? Math.max(2, Math.ceil(gap / 100)) : 1);
     const r = this.pfSwapRate();
     // on its face: the other balance is worth what is missing at this phone's price, with a tenth to spare (`pfFace`)
     const worth = r > 0 ? (from === 'usd' ? pile.have / 100 / r * 1e8 : pile.have * r / 1e8 * 100) : pile.have;
     if (r > 0 ? worth * 1.1 < want : !(pile.have > 0)) return null;
     return this.pfEntry(pile, { swap: true, toUnit: unit, want: want, amt: amt, pref: true });
+  }
+
+  /* What a swap for `req` has to bring, in the request's unit: what is missing there with its fee (`sendShortfall`), and
+   * a little over, since the pieces the swap brings may cost a piece more to spend. 0 where nothing is missing, or
+   * nothing can be asked. Asked when PAY FROM is shown and again at PAY (`pfSwapThenPay`). */
+  pfSwapWant(req) {
+    const W = window.FoxyWallet;
+    if (!req || !W || !W.sendShortfall) return 0;
+    const unit = req.unit === 'usd' ? 'usd' : 'sat';
+    const amt = unit === 'usd' ? Math.max(0, Math.round(Number(req.amount) || 0)) : Math.round(Number(req.sats) || 0);
+    if (!(amt > 0)) return 0;
+    let lack = null;
+    try {
+      lack = W.sendShortfall(amt, Object.assign(unit === 'usd' ? { unit: 'usd' } : {}, { locked: !!(req.lockTo && !this.offlineNow()) }));
+    } catch (x) { lack = null; }
+    if (!lack || !lack.short) return 0;
+    const gap = Math.max(1, Math.round(Number(lack.need) || 0) - Math.round(Number(lack.have) || 0));
+    return gap + (unit === 'sat' ? Math.max(2, Math.ceil(gap / 100)) : 1);
   }
 
   /* Dollars a bitcoin is worth, as a swap at this mint is sized: the mint's last rate, else this phone's price. 0 with neither. */
@@ -784,9 +796,21 @@
    * and the offer stays. */
   pfSwapThenPay(req, src, go) {
     const W = window.FoxyWallet;
-    const e = src.swap.e;
-    const from = e.unit === 'usd' ? 'usd' : 'sat', to = e.toUnit === 'usd' ? 'usd' : 'sat';
-    const held = (q) => !!(q && q.state === 'quoted' && Number(q.expiresAt) - Date.now() >= 20000);
+    const shown = src.swap.e;
+    const from = shown.unit === 'usd' ? 'usd' : 'sat', to = shown.toUnit === 'usd' ? 'usd' : 'sat';
+    /* Asked again at PAY, as the balances are now: money in or out since PAY FROM was shown changes what is missing. With
+     * nothing missing, no swap, and the payment is made from what is there. Otherwise the swap brings what is missing now,
+     * from what the other balance holds now; one that cannot is refused (`pfSwapQuote`) before anything moves. */
+    const wantNow = this.pfSwapWant(req);
+    if (!(wantNow > 0)) {
+      console.log('[foxy] request: nothing is missing any more; paid with no swap');
+      this.makeTokenForRequest(Object.assign({}, go || {}, { req: req, swapped: true }));
+      return;
+    }
+    const pileNow = this.pfPiles().filter((p) => p.mint === shown.mint && p.unit === from)[0];
+    const e = Object.assign({}, shown, { want: wantNow, have: pileNow ? pileNow.have : 0 });
+    const held = (q) => !!(q && q.state === 'quoted' && Number(q.expiresAt) - Date.now() >= 20000
+      && Number(q.get) >= e.want && Number(q.total) <= e.have);
     this.setState({ reqSwapping: true });
     // the fox, the figure following the swap's own stages (26r-fox-wait.js); the melt loader where it cannot be drawn
     const fox = !!(this.foxUp && this.foxUp('swapMove', 'swap', { forMs: 120000 }));

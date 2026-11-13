@@ -73,7 +73,7 @@ final class StoreBridgeTests: XCTestCase {
         var page: [String]
     }
 
-    private func rig(mode: StoreGate.Mode) throws -> Rig {
+    private func rig() throws -> Rig {
         guard case .good(let store) = NativeStore.open(folder: temp.appendingPathComponent("FoxyStore")) else {
             throw XCTSkip("the store did not open")
         }
@@ -87,7 +87,7 @@ final class StoreBridgeTests: XCTestCase {
         let waiter = Waiter()
         view.navigationDelegate = waiter
         let writer = StoreWriter(store: store)
-        let link = StoreLink(mode: mode, writer: writer, evaluate: { [weak view] js in view?.evaluateJavaScript(js) }, log: { _ in })
+        let link = StoreLink(writer: writer, evaluate: { [weak view] js in view?.evaluateJavaScript(js) }, log: { _ in })
         router.link = link
         return Rig(view: view, waiter: waiter, handler: handler, router: router, link: link, writer: writer, store: store, page: [])
     }
@@ -95,19 +95,19 @@ final class StoreBridgeTests: XCTestCase {
     /// One load of the page: a new gen, the mode script, `.store.js` armed to
     /// be made on the store's queue (after every batch before it).
     @discardableResult
-    private func load(_ r: Rig, mode: Int) -> (gen: Int, served: Int) {
+    private func load(_ r: Rig) -> (gen: Int, served: Int) {
         let gen = r.link.newPage()
         let uc = r.view.configuration.userContentController
         uc.removeAllUserScripts()
-        uc.addUserScript(WKUserScript(source: StoreScript.modeScript(mode: mode, gen: gen), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        uc.addUserScript(WKUserScript(source: StoreScript.modeScript(gen: gen), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         var served = 0
         r.handler.armStoreScript { done in
             r.writer.onQueue { store in
                 served += 1
                 let t0 = Date()
-                let rows = mode >= 2 ? (try? store.readAll()) : nil
+                let rows = try? store.readAll()
                 let t1 = Date()
-                let body = StoreScript.make(mode: mode, gen: gen, offered: false, report: [], data: rows)
+                let body = StoreScript.make(gen: gen, report: [], data: rows)
                 self.made = (Int(t1.timeIntervalSince(t0) * 1000), Int(Date().timeIntervalSince(t1) * 1000), body.count)
                 done(body)
             }
@@ -140,11 +140,11 @@ final class StoreBridgeTests: XCTestCase {
     }
 
     func testThePageObjectIsGivenItsStoreOnceALoad() throws {
-        let r = try rig(mode: .two)
+        let r = try rig()
         try r.store.put([.init(key: "foxy.a", value: "1"), .init(key: "foxy.b", value: NSString(characters: [0x62, 0xD800], length: 2))])
-        let (gen, _) = load(r, mode: 2)
+        let (gen, _) = load(r)
         let state = js(r.view, "var s = FoxyStore._state(); return { mode: s.mode, gen: s.gen, a: FoxyStore.getItem('foxy.a'), b: FoxyStore.getItem('foxy.b').charCodeAt(1), given: window.__foxyStore === undefined };") as? [String: Any]
-        XCTAssertEqual((state?["mode"] as? NSNumber)?.intValue, 2)
+        XCTAssertEqual((state?["mode"] as? NSNumber)?.intValue, 3)
         XCTAssertEqual((state?["gen"] as? NSNumber)?.intValue, gen)
         XCTAssertEqual(state?["a"] as? String, "1")
         XCTAssertEqual((state?["b"] as? NSNumber)?.intValue, 0xD800, "a lone surrogate reached the page as its code unit")
@@ -165,8 +165,8 @@ final class StoreBridgeTests: XCTestCase {
     /// the batches arrive in the order posted (a gap would break the store),
     /// every send waits for its own batch, and they run in the order posted.
     func testTenThousandMessagesArriveInOrderAndEachSendWaitsForItsBatch() throws {
-        let r = try rig(mode: .two)
-        load(r, mode: 2)
+        let r = try rig()
+        load(r)
         let started = Date()
         _ = js(r.view, """
             for (var i = 0; i < 10000; i++) {
@@ -187,8 +187,8 @@ final class StoreBridgeTests: XCTestCase {
     /// The commit held back: a send posted in the same run as a write does not
     /// run until that write is on disk.
     func testASendInTheSameRunAsAWriteWaitsForItsCommit() throws {
-        let r = try rig(mode: .two)
-        load(r, mode: 2)
+        let r = try rig()
+        load(r)
         r.writer.queue.suspend()
         _ = js(r.view, "FoxyStore.setItem('foxy.cashu.swaps', '[1]'); FoxyStore.post({ action: 'mintRequest', id: 'm' }); return true;")
         until("the batch arrived") { r.link.gate.received == 1 }
@@ -205,11 +205,11 @@ final class StoreBridgeTests: XCTestCase {
     /// A reload is a new page and a new gen: it gets exactly what is durable,
     /// and a batch of the old page arriving late is ignored.
     func testAReloadGetsTheDurableState() throws {
-        let r = try rig(mode: .two)
-        load(r, mode: 2)
+        let r = try rig()
+        load(r)
         _ = js(r.view, "FoxyStore.setItem('foxy.a', 'one'); return true;")
         until("durable") { r.store.rows == 1 }
-        let (gen2, _) = load(r, mode: 2)
+        let (gen2, _) = load(r)
         XCTAssertEqual(js(r.view, "return FoxyStore.getItem('foxy.a');") as? String, "one")
         XCTAssertEqual(r.link.gate.put(gen: gen2 - 1, seq: 2), .stale, "a late batch of the old page")
         XCTAssertNil(r.link.gate.down)
@@ -221,14 +221,14 @@ final class StoreBridgeTests: XCTestCase {
     /// at the door and answered, never held for the next page's commits to release, and the next page's own sends
     /// are not held behind it.
     func testAGatedSendOfThePageBeforeIsRefusedNotRunOnTheNextPagesCommits() throws {
-        let r = try rig(mode: .two)
+        let r = try rig()
         func prepare() -> Int {
             if case .broken = r.link.gate.down { r.writer.resume() }
             let gen = r.link.newPage()
             let uc = r.view.configuration.userContentController
             uc.removeAllUserScripts()
-            uc.addUserScript(WKUserScript(source: StoreScript.modeScript(mode: 2, gen: gen), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            r.handler.armStoreScript(r.writer.storeScriptMaker(mode: 2, gen: gen, offered: false, report: []))
+            uc.addUserScript(WKUserScript(source: StoreScript.modeScript(gen: gen), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            r.handler.armStoreScript(r.writer.storeScriptMaker(gen: gen))
             return gen
         }
         func loadPrepared() {
@@ -275,23 +275,10 @@ final class StoreBridgeTests: XCTestCase {
         XCTAssertEqual(r.router.ran, ["A-ok", "B-send"])
     }
 
-    /// Mode 1: the page object reads and writes localStorage and copies to the
-    /// file; nothing is held.
-    func testModeOneCopiesAndHoldsNothing() throws {
-        let r = try rig(mode: .one)
-        load(r, mode: 1)
-        r.writer.queue.suspend()
-        _ = js(r.view, "localStorage.clear(); FoxyStore.setItem('foxy.a', '1'); FoxyStore.post({ action: 'mintRequest', id: 'm' }); return localStorage.getItem('foxy.a');")
-        until("ran") { r.router.ran == ["m"] }
-        r.writer.queue.resume()
-        until("copied") { r.store.rows == 1 }
-        XCTAssertEqual(try r.store.readAll().first?.value, "1")
-    }
-
     /// The largest store mode 3 holds, loaded into a page: the time is printed
     /// (a Mac's or a simulator's, not a phone's).
     func testA32MiBStoreLoads() throws {
-        let r = try rig(mode: .three)
+        let r = try rig()
         let piece = String(repeating: "{\"amount\":1,\"id\":\"00ad268c4d1f5826\",\"secret\":\"0123456789abcdef\"},", count: 15_000)
         var changes: [NativeStore.Change] = []
         var total = 0
@@ -303,7 +290,7 @@ final class StoreBridgeTests: XCTestCase {
         }
         try r.store.put(changes)
         let started = Date()
-        load(r, mode: 3)
+        load(r)
         let loadMs = Int(Date().timeIntervalSince(started) * 1000)
         let seen = js(r.view, "return [FoxyStore.length, FoxyStore.getItem('foxy.cashu.proofs.https://m0').length, FoxyStore.bytes()];") as? [NSNumber]
         XCTAssertEqual(seen?[0].intValue, changes.count)

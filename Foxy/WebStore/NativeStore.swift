@@ -283,6 +283,8 @@ final class NativeStore {
 
     /// Tests: every write refused as a full disk refuses it (SQLite 13), reads untouched.
     var refuseWrites = false
+    /// Tests: that many more writes are let through, then every one is refused as `refuseWrites` refuses it.
+    var refuseWritesAfter: Int?
 
     /// Opens the store in `folder` (made, protected and kept out of backups
     /// first), sets the pragmas, replays the log, and checks every row.
@@ -516,20 +518,6 @@ final class NativeStore {
 
     /// The sums by key, for comparing with the old store without the values.
     func sums() -> [Data: Data] { index.mapValues { $0.sum } }
-
-    /// Whether the file holds money or history (StoreStages.holdsMoney). Only the piles, the log and words are read.
-    func holdsMoney() -> Bool {
-        var rows: [(key: NSString, value: NSString)] = []
-        for kb in index.keys {
-            let name = String(decoding: kb, as: UTF8.self)
-            guard WebStore.isMoney(name) else { continue }
-            try? each("SELECT form, value FROM kv WHERE key = ?", [.blob(kb)]) { st in
-                let v = Stored(form: UInt8(truncatingIfNeeded: sqlite3_column_int(st, 0)), bytes: Self.blob(st, 1))
-                if let value = Self.decode(v) { rows.append((name as NSString, value)) }
-            }
-        }
-        return StoreStages.holdsMoney(rows)
-    }
 
     // MARK: Writing
 
@@ -965,6 +953,9 @@ final class NativeStore {
 
     private func exec(_ sql: String) throws {
         noteUse()
+        if sql.hasPrefix("BEGIN"), let n = refuseWritesAfter {
+            if n <= 0 { refuseWrites = true } else { refuseWritesAfter = n - 1 }
+        }
         if refuseWrites && sql.hasPrefix("BEGIN") { throw Failure(code: SQLITE_FULL, message: "database or disk is full") }
         let rc = sqlite3_exec(db, sql, nil, nil, nil)
         guard rc == SQLITE_OK else { throw fail(rc) }
@@ -1192,28 +1183,17 @@ final class StoreWriter {
         }
     }
 
-    /// The maker `WebSchemeHandler.armStoreScript` takes, for one page load.
-    /// Mode 1 carries no data and is made at once, on the caller's thread,
-    /// waiting for nothing: the queue's first item at a mode-1 launch is the
-    /// whole-store compare and correction, and the page must not wait for it
-    /// (the home screen comes at once, as in Build 26). Modes 2 and 3 are made
-    /// from `view`: the durable rows plus the batches received, never waiting
-    /// for a stalled commit. A view that cannot be read answers nil, and the
-    /// page in modes 2 and 3 then stops at its card rather than start empty.
-    func storeScriptMaker(mode: Int, gen: Int, offered: Bool, report: [String],
-                          stalled: @escaping () -> Bool = { false }) -> (@escaping (Data?) -> Void) -> Void {
+    /// The maker `WebSchemeHandler.armStoreScript` takes, for one page load: made from `view`, the durable rows plus
+    /// the batches received, never waiting for a stalled commit. A view that cannot be read answers nil, and the page
+    /// then stops at its card rather than start empty.
+    func storeScriptMaker(gen: Int, stalled: @escaping () -> Bool = { false }) -> (@escaping (Data?) -> Void) -> Void {
         return { [weak self] done in
-            guard mode >= 2 else {
-                done(StoreScript.make(mode: mode, gen: gen, offered: offered, report: report, data: nil))
-                return
-            }
             guard let self else { done(nil); return }
             self.view { result in
                 switch result {
                 case .success(let rows):
                     // asked as the script is made, after the view: a stall told later reaches the page by `_stalled`
-                    done(StoreScript.make(mode: mode, gen: gen, offered: offered, report: self.store.reports(), data: rows,
-                                          stalled: stalled()))
+                    done(StoreScript.make(gen: gen, report: self.store.reports(), data: rows, stalled: stalled()))
                 case .failure:
                     done(nil)
                 }
@@ -1241,7 +1221,7 @@ final class StoreWriter {
         queue.async { self.carried = [] }
     }
 
-    /// A new page after a broken one (modes 2 and 3): batches are taken again.
+    /// A new page after a broken one: batches are taken again.
     /// What the broken page had sent and not committed is gone with it; the new
     /// page starts from the file.
     func resume() {

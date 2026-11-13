@@ -127,6 +127,10 @@ const refundsOf = (c) => c.state.slots.filter((x) => x.status === 1).map((x) => 
     await H.W.cardPay(c, { sats: 300, pin: '5555' });
     ok(c.balance() === 0 && c.state.record.refund === ZERO, 'claimed, then spent to nothing at a till', String(c.balance()));
     await G.W.claim((await G.W.invoice(2000, '')).hash);
+    // the card's own screen, as ADD FUNDS begins from it: read whole, and the mint asked about it once it is let go (its used places too)
+    c.tap();
+    await G.W.cardCheck(await G.W.cardLook(c, { mine: true, real: true }));
+    await settle();
     c.tap();
     await G.W.cardAdd(c, { sats: 500, pin: '5555' });
     const key = G.W.cardsKnown()[c.key].refundKey;

@@ -1283,6 +1283,15 @@ function cardGate() {
     return true;
   };
   const holds = (lift, l) => !!l && Object.keys(lift.from).every((f) => l[f] === lift.from[f]);
+  /* the card's figures a set-limit holds to where the yes named none (CardOwner.held): as it said them, or, where a lift is kept for it
+   * and it is seen lifted (the day's 0, and the one payment's 0 where the lift has one), as they were before that lift */
+  const held = (key) => {
+    if (!g.seen.limits) return null;
+    const out = Object.assign({}, g.seen.limits);
+    const k = g.lifts.find((x) => x.card === key);
+    if (k && out.day === 0 && (k.from.tap === undefined || out.tap === 0)) Object.assign(out, k.from);
+    return out;
+  };
   const matches = (m, value, a) => {
     if (a.label !== m.label) return false;
     if (a.card && a.card !== m.key) return false;
@@ -1291,9 +1300,14 @@ function cardGate() {
     if (m.label === 'set-limit') {
       const asked = figuresOf(value);
       if (a.lift) return isLift(asked, g.seen);
-      // a figure set is 0 (no limit) only where the yes named it in `off`
-      return Object.keys(asked).every((f) => ((a.figures || []).includes(f) ? (asked[f] === 0) === (a.off || []).includes(f)
-        : (g.seen.limits && g.seen.limits[f] === asked[f])));
+      // the numbers in what the card counts: cents on a card of 1.23 (sixteen bytes), else in its record's unit as it said it
+      if (!a.numbers || typeof a.cents !== 'boolean') return false;
+      if (value.length === 16 ? !a.cents : (g.seen.unit == null || (g.seen.unit === 1) !== a.cents)) return false;
+      const set = a.figures || [];
+      if (!set.every((f) => asked[f] !== undefined)) return false;
+      // each figure named at the number the keeper was shown; every other held to the card's own (`held`)
+      const others = held(m.key);
+      return Object.keys(asked).every((f) => (set.includes(f) ? a.numbers[f] === asked[f] : (!!others && others[f] === asked[f])));
     }
     return false;
   };
@@ -1321,7 +1335,8 @@ function cardGate() {
   g.approve = (m) => {
     g.trace.push({ step: 'approve', body: m });
     const a = { label: m.label, value: m.value !== undefined ? bytes(m.value) : null, mint: m.mint ? hex(Buffer.from(String(m.mint), 'ascii')) : null,
-                units: m.units ? m.units.map((u) => (u === 'usd' ? 1 : 0)) : null, figures: m.figures || null, off: m.off || null, card: m.card || null, keep: !!m.keep, lift: !!m.lift };
+                units: m.units ? m.units.map((u) => (u === 'usd' ? 1 : 0)) : null, figures: m.figures || null, off: m.off || null, card: m.card || null, keep: !!m.keep, lift: !!m.lift,
+                numbers: m.numbers ? Object.assign({}, m.numbers) : null, cents: m.unit === 'usd' ? true : m.unit === 'sat' ? false : null };
     const own = Object.assign({}, a, { lift: false });
     const liftOnly = a.label === 'set-limit' && !a.figures;
     const list = a.lift ? (liftOnly ? [Object.assign({}, a, { lift: true })] : [own, { label: 'set-limit', card: a.card, lift: true }]) : [a];
@@ -1878,6 +1893,16 @@ function nativePhone(opts) {
       // no limit (`off`) only for figures the yes sets, each once (CardOwner.approval)
       if (m.off !== undefined && !(Array.isArray(m.off) && m.label === 'set-limit' && Array.isArray(m.figures)
           && m.off.every((f, i) => m.figures.includes(f) && m.off.indexOf(f) === i))) return no(SAYS.bad);
+      /* a yes that sets figures carries each one's number, a whole number a card holds and 0 exactly where it is in `off`, and nothing
+       * else, and what they are counted in (CardOwner.approval) */
+      if (m.label === 'set-limit' && Array.isArray(m.figures)) {
+        const n = m.numbers;
+        const good = !!n && typeof n === 'object' && !Array.isArray(n) && Object.keys(n).length === m.figures.length
+          && m.figures.every((f) => typeof n[f] === 'number' && Number.isInteger(n[f]) && n[f] >= 0 && n[f] <= 4294967295
+            && (n[f] === 0) === (m.off || []).includes(f))
+          && (m.unit === 'usd' || m.unit === 'sat');
+        if (!good) return no(SAYS.bad);
+      }
       phone.cardApprovals = (phone.cardApprovals || []).concat([m]);
       const yes = phone.hooks.cardApprove ? phone.hooks.cardApprove(m) : true;
       if (yes && phone.gate) phone.gate.approve(m);

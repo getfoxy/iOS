@@ -65,7 +65,7 @@ const LIFTED = [
   'makeTokenForRequest(go) {', 'ocCancel() {', 'cfRow(label, value, opt) {', 'unitWord(unit) {', 'unitFigure(amount, unit) {',
   'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {',
   'pfReqOpen(req, list, want, fig) {', 'pfSwapSource(req) {', 'pfSwapRate() {', 'pfSwapQuote(e) {', 'pfSwapCost(e, q) {', 'pfSwapFee(q, from) {',
-  'pfSwapText(e, q) {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'swapRateOf(r) {',
+  'pfSwapText(e, q) {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
 ];
 const lifted = new Function('return {' + LIFTED.map(method).join(',\n') + '}')();
 
@@ -531,6 +531,44 @@ async function run() {
     await wait(5);
     t(row(h, HOME, 'usd').ok === false && row(h, HOME, 'usd').tag === 'NOT ENOUGH' && h.state.screen === 'reqOffer' && !h.state.payMint,
       'enough on its face and not with the swap’s fee: NOT ENOUGH, and the offer as it was', JSON.stringify(row(h, HOME, 'usd')));
+  }
+  console.log('14. the swap asked again at PAY: what is missing now, never a swap that leaves the payment short');
+  {
+    const t = (good, name, detail) => ok(name, good, detail);
+    const req = { id: 'r15', mints: [HOME], sats: 5000, unit: 'sat', transports: ['nostr'], delivery: { kind: 'nostr', target: 'nprofile1x' } };
+    // sats spent elsewhere after PAY FROM was shown: the swap shown no longer covers it, so a larger one is asked
+    const a = phone({ two: true, piles: [{ mint: HOME, unit: 'sat', amount: 3190 }, { mint: HOME, unit: 'usd', amount: 8916 }] });
+    a.setState({ screen: 'reqOffer', stack: ['home'], req: req, wallet: 'sat', balSats: 3190 });
+    a.pfRequest(req);
+    await wait(5);
+    a.W.balances().filter((p) => p.unit === 'sat')[0].amount = 1000;
+    a.makeTokenForRequest();
+    await wait(20);
+    const ran = a.log.swapRuns[0] || {};
+    t(a.log.swapRuns.length === 1 && ran.get >= 4000 && a.log.payRequests.length === 1 && /sat (\d+)/.test(a.log.payRequests[0].held)
+      && Number(/sat (\d+)/.exec(a.log.payRequests[0].held)[1]) >= 5000,
+      'sats spent after the offer: the swap is asked again for what is missing now, and the payment made in full', JSON.stringify([a.log.swapRuns.map((q) => q.get), a.log.payRequests]));
+    // and the dollars spent as well: the larger swap is more than they hold, so nothing moves and NOT ENOUGH is said
+    const b = phone({ two: true, piles: [{ mint: HOME, unit: 'sat', amount: 3190 }, { mint: HOME, unit: 'usd', amount: 8916 }] });
+    b.setState({ screen: 'reqOffer', stack: ['home'], req: req, wallet: 'sat', balSats: 3190 });
+    b.pfRequest(req);
+    await wait(5);
+    b.W.balances().filter((p) => p.unit === 'sat')[0].amount = 1000;
+    b.W.balances().filter((p) => p.unit === 'usd')[0].amount = 200;
+    b.makeTokenForRequest();
+    await wait(20);
+    t(b.log.swapRuns.length === 0 && b.log.payRequests.length === 0 && /cannot cover/.test(b.log.toasts.join('|')) && !b.state.reqSwapping,
+      'sats and dollars spent after the offer: no swap, no payment, and it says why', JSON.stringify([b.log.swapRuns.length, b.log.payRequests.length, b.log.toasts]));
+    // sats arrived after the offer and now cover it: no swap at all, the payment from the sats
+    const c = phone({ two: true, piles: [{ mint: HOME, unit: 'sat', amount: 3190 }, { mint: HOME, unit: 'usd', amount: 8916 }] });
+    c.setState({ screen: 'reqOffer', stack: ['home'], req: req, wallet: 'sat', balSats: 3190 });
+    c.pfRequest(req);
+    await wait(5);
+    c.W.balances().filter((p) => p.unit === 'sat')[0].amount = 6000;
+    c.makeTokenForRequest();
+    await wait(20);
+    t(c.log.swapRuns.length === 0 && c.log.payRequests.length === 1 && c.log.toasts.length === 0,
+      'sats enough by PAY: no swap, the payment from the sats', JSON.stringify([c.log.swapRuns.length, c.log.payRequests, c.log.toasts]));
   }
   console.log('10. the choice is let go when the flow ends');
   {

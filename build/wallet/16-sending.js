@@ -11,9 +11,12 @@
       // the longest a quote asked of another mint before the phone went there is paid with (`keptAway`, below)
       var AWAY_QUOTE_MOST_MS = Number(FoxyWallet._awayQuoteMostMs) > 0 ? Number(FoxyWallet._awayQuoteMostMs) : 600000;
       var stage = typeof onStage === 'function' ? onStage : function () {};
+      /* A refusal of Foxy's own, before anything is asked of a mint: marked `unsent`, nothing left, so the screen says it
+       * in these words and not as a connection lost (03-send.js). */
+      var noSend = function (e) { /** @type {any} */ (e).unsent = true; return Promise.reject(e); };
       var inv = String(bolt11 || '').trim().replace(/^lightning:/i, '');
       if (!/^ln(bc|tb|bcrt)/i.test(inv)) {
-        return Promise.reject(new Error('That is not a Lightning invoice.'));
+        return noSend(new Error('That is not a Lightning invoice.'));
       }
       /* From a unit: 'sat' (the default, as every call before units) or
        * 'usd'. A usd payment melts usd ecash (NUT-05 in usd): the mint quotes
@@ -22,7 +25,7 @@
        * at its rate. */
       var unit = unitOf(opts && opts.unit);
       var refused = unitRefusal(opts && opts.unit);
-      if (refused) return Promise.reject(refused);
+      if (refused) return noSend(refused);
       var w;
       // on the circuit kept ready, when there is one (`needNow`)
       try { w = needNow(); } catch (e) { return Promise.reject(e); }
@@ -51,16 +54,16 @@
        * for one that names none is sats, which a dollar balance does not
        * have, and Forge pays no amountless invoice in any unit. */
       if (!carries && unit !== 'sat') {
-        return Promise.reject(new Error('Paying an invoice with no amount from dollars is not possible. Ask for one with the amount on it.'));
+        return noSend(new Error('Paying an invoice with no amount from dollars is not possible. Ask for one with the amount on it.'));
       }
       if (!carries && !(asked > 0)) {
-        return Promise.reject(new Error('That invoice names no amount, so Foxy needs one to send.'));
+        return noSend(new Error('That invoice names no amount, so Foxy needs one to send.'));
       }
       if (carries && asked > 0 && asked !== Math.round(carries / 1000)) {
-        return Promise.reject(new Error('That invoice already names an amount, so it is paid as it stands.'));
+        return noSend(new Error('That invoice already names an amount, so it is paid as it stands.'));
       }
       if (!carries && typeof w.mintInfo !== 'object' && typeof w.getMintInfo !== 'function') {
-        return Promise.reject(new Error('Foxy could not ask this mint whether it pays invoices with no amount.'));
+        return noSend(new Error('Foxy could not ask this mint whether it pays invoices with no amount.'));
       }
       var quoteFor = function (via) {
         if (carries) return via.createMeltQuoteBolt11(inv);

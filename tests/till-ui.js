@@ -886,6 +886,27 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       'a join the wallet refuses for another till: no till, the till worked kept, said why', JSON.stringify({ leaves: W.calls.leaves, toasts }));
   }
 
+  {
+    // a code that ran out while START was being pressed: the wallet's own words, read by the real wallet's `reason`
+    const W = stubWallet({});
+    await fresh(W, { screen: 'home' });
+    W.reason = REAL.reason;
+    W.tillJoin = () => Promise.reject(new Error('That cashier code has expired. Ask for a new one.'));
+    toasts = [];
+    A.tillJoinGo(passOf({ id: '4444444444444444' }), true);
+    await settle(); await settle();
+    ok(!A.state.till && toasts.indexOf('That cashier code has expired. Ask for a new one.') >= 0,
+      'a code that ran out at START: said in its own words, not as a quote that expired', JSON.stringify(toasts));
+  }
+  {
+    // and the real `reason` keeps the mint's own words for what it said, rewriting only a quote that expired
+    const said = [REAL.reason(new Error('Quote expired')), REAL.reason(new Error('quote is expired')), REAL.reason(new Error('Invoice expired')),
+      REAL.reason(new Error('That card code has expired.'))];
+    ok(said[0] === 'That quote expired. Create a new one.' && said[1] === 'That quote expired. Create a new one.'
+      && said[2] === 'Invoice expired' && said[3] === 'That card code has expired.',
+      'reason: a quote that expired is said so; anything else that expired keeps its own words', JSON.stringify(said));
+  }
+
   // ---- 7. receiving as a cashier ----------------------------------------------------------------------
   {
     const W = stubWallet({});

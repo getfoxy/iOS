@@ -8,20 +8,15 @@
  * the page object, and under it the native store's stand-in (tests/native-store.js),
  * in the mode FOXY_STORE_MODE names:
  *
- *   1 (the default, what ships)  the old store (jsdom's localStorage, WebKit's
- *       stand-in) is the truth; every write is copied to the file in batches,
- *       every gated action is stamped and measured, nothing is held.
- *   2  the file is the truth, the old store follows as the spare under the
- *       tombstone, and the doors are in force: a gated action runs only once
- *       every write made before it is durable.
- *   3  the file alone.
+ *   3 (the default, what ships)  the file alone, and the doors in force: a gated
+ *       action runs only once every write made before it is durable.
  *   0  the page object with no native store at all (a browser): plain localStorage.
  *
- * In modes 2 and 3 the page object starts when the page first asks for it, so a
- * store a suite lays down before the wallet runs (`o.storage`, a relaunch's
- * copy) is the file the page is given; from then on `window.localStorage` is
- * the page's view, so a suite that reads or seeds storage keeps working in
- * every mode.
+ * The page object starts when the page first asks for it, so a store a suite
+ * lays down before the wallet runs (`o.storage`, a relaunch's copy) is the file
+ * the page is given; from then on `window.localStorage` is the page's view, so a
+ * suite that reads or seeds storage keeps working. WebKit's own store (jsdom's)
+ * is never written after that: the stand-in lists a write there as a fault.
  *
  * A suite's own bridge (`w.webkit = { messageHandlers: { foxy: { postMessage } } }`)
  * is kept behind the stand-in: every message reaches the stand-in first, which
@@ -39,14 +34,12 @@ const N = require('./native-store');
 const ROOT = path.join(__dirname, '..');
 // FOXY_STORE_JS: another page object to run (a fault planted on purpose, to see a suite catch it)
 const STORE_JS = fs.readFileSync(process.env.FOXY_STORE_JS || path.join(ROOT, 'Web', 'foxy-store.js'), 'utf8');
-const MODE = process.env.FOXY_STORE_MODE === undefined || process.env.FOXY_STORE_MODE === '' ? 1 : Number(process.env.FOXY_STORE_MODE);
+const MODE = process.env.FOXY_STORE_MODE === undefined || process.env.FOXY_STORE_MODE === '' ? 3 : Number(process.env.FOXY_STORE_MODE);
+if (MODE !== 0 && MODE !== 3) throw new Error('FOXY_STORE_MODE is 3 (the file) or 0 (no native store), not ' + process.env.FOXY_STORE_MODE);
 const SEED = process.env.FOXY_STORE_SEED ? Number(process.env.FOXY_STORE_SEED) : null;
 const natives = [];
 const MiB = 1024 * 1024;
 
-/* The old store's own keys, as a hand-over leaves them (DESIGN 3.1). */
-const TOMB_KEY = 'foxy.schema', TOMB = '1000', SCHEMA_KEPT = 'foxy.schema.kept', RESERVE = 'foxy.store.reserve',
-  RESERVE_KEPT = 'foxy.store.reserve.kept', FOLLOW = 'foxy.follow';
 const NEVER_COPIED = new Set(['foxy.seed.v1', 'foxy.seed.v1.toPhone']);
 
 function snapshot(s) {
@@ -92,7 +85,7 @@ function setMode(m) { nextMode = m; }
 
 function installStore(w, opts) {
   const o = opts || {};
-  let mode = o.mode != null ? o.mode : (nextMode != null ? nextMode : MODE);
+  const mode = o.mode != null ? o.mode : (nextMode != null ? nextMode : MODE);
   // a page with no store of its own (an opaque origin: jsdom with no url) gets the page object and nothing under it
   let opaque = false;
   try { void w.localStorage.length; } catch (e) { opaque = true; }
@@ -130,6 +123,8 @@ function installStore(w, opts) {
     try { return chain[top](m); } finally { depthOf.delete(m); }
   };
   let native = null;
+  // the bridge hidden from the page object as it loads with no native store under it (words an old install kept)
+  let hidden = false;
 
   /* Once the file is the truth, a write reaches the store through whatever a suite has laid over Storage.prototype's
    * setItem and removeItem (a seam that refuses as WebKit's quota would, or that watches what lands, or that changes the
@@ -137,12 +132,12 @@ function installStore(w, opts) {
    * the call underneath every seam is reached with it, the write is made there. So a seam refuses before the write, and
    * one that looks after its own call sees the write already made, as each does over WebKit's store; one that reads
    * `this` reads the file. Laid under every
-   * seam, as the page is made; in mode 1 nothing ever calls it with `probe`, and it is WebKit's own calls. */
+   * seam, as the page is made. */
   const proto0 = w.Storage.prototype;
   const probe = Object.create(proto0);
   const landing = { set: null, remove: null };
   let face0 = null;
-  if (mode !== 1) {
+  {
     const set0 = proto0.setItem, remove0 = proto0.removeItem;
     proto0.setItem = function (k, v) {
       if (this === probe && landing.set) return landing.set(String(k), String(v));
@@ -157,44 +152,27 @@ function installStore(w, opts) {
   }
 
   function start() {
-    let file, old;
-    /* A page given no bridge in modes 2 and 3 is a browser's: there is no native store under it, as there is none in
-     * Safari, and the page object is plain localStorage (mode 0). Only the app gives a page the file. */
-    if (mode !== 1 && !chain.length) { w.eval(STORE_JS); return w.FoxyStore; }
+    /* A page given no bridge is a browser's: there is no native store under it, as there is none in Safari, and the
+     * page object is plain localStorage (mode 0). Only the app gives a page the file. */
+    if (!chain.length) { w.eval(STORE_JS); return w.FoxyStore; }
+    // the file holds what the suite laid down; WebKit's store is left as it is, and never written again
     const real = snapshot(w.localStorage);
-    /* A store that still holds the words an old install kept is never offered (STORAGE.md): such a phone stays in mode
-     * 1 whatever the build, and so does this page. */
-    if (mode !== 1 && [...real.keys()].some((k) => NEVER_COPIED.has(k))) mode = 1;
-    if (mode === 1) {
-      file = new Map();
-      for (const [k, v] of real) if (!NEVER_COPIED.has(k)) file.set(k, v);
-      old = null;
-    } else {
-      // the file holds what the old store held (the hand-over made them equal), the old store is left as each mode leaves it
-      file = new Map();
-      for (const [k, v] of real) if (!NEVER_COPIED.has(k)) file.set(k, v);
-      old = new Map();
-      for (const [k, v] of real) if (NEVER_COPIED.has(k)) old.set(k, v);
-      if (mode === 2) {
-        for (const [k, v] of real) {
-          if (k === TOMB_KEY) old.set(SCHEMA_KEPT, v);
-          else if (k === RESERVE) old.set(RESERVE_KEPT, v);
-          else old.set(k, v);
-        }
-        if (!old.has(SCHEMA_KEPT)) old.set(SCHEMA_KEPT, real.get(TOMB_KEY) || '0');
-        old.set(FOLLOW, 'live ');
-      } else {
-        old.set(FOLLOW, 'gone ');
-      }
-      old.set(TOMB_KEY, TOMB);
+    /* Words an old install kept in the page never reach the file, and the app stops on a phone whose old store holds
+     * them (STORAGE.md, "What an older version left"): a suite that lays them down runs the page's own handling of
+     * them with no native store under it, as the page itself still has it. */
+    if ([...real.keys()].some((k) => k === 'foxy.seed.v1')) {
+      hidden = true;
+      try { w.eval(STORE_JS); } finally { hidden = false; }
+      return w.FoxyStore;
     }
+    const file = new Map();
+    for (const [k, v] of real) if (!NEVER_COPIED.has(k)) file.set(k, v);
     const extra = pending.shift() || {};
-    native = N.createNative(Object.assign({ mode, seed: SEED != null ? SEED : undefined, file, old: old ? [...old] : undefined,
-      inner, meta: { reached: mode === 1 ? 1 : mode } }, extra));
+    native = N.createNative(Object.assign({ seed: SEED != null ? SEED : undefined, file, inner, meta: { reached: 3 } }, extra));
     natives.push(native);
     native.install(w, { noBridge: true });
     w.eval(STORE_JS);
-    if (mode !== 1) {
+    {
       const S = w.FoxyStore;
       /* A suite that makes WebKit refuse a write (a seam laid over Storage.prototype.setItem, as WebKit's quota would
        * refuse, set before the page loaded or after) means the store refusing it. Once the file is the truth, the
@@ -230,7 +208,7 @@ function installStore(w, opts) {
 
   Object.defineProperty(w, 'webkit', {
     configurable: true,
-    get: () => (chain.length ? face : undefined),
+    get: () => (chain.length && !hidden ? face : undefined),
     set: (v) => {
       const f = v && v.messageHandlers && v.messageHandlers.foxy;
       chain = f && typeof f.postMessage === 'function' ? [(m) => f.postMessage(m)] : [];
@@ -263,13 +241,10 @@ function installStore(w, opts) {
       },
     });
   }
-  if (mode === 1) { start(); }
-  else {
-    Object.defineProperty(w, 'FoxyStore', {
-      configurable: true,
-      get: () => { delete w.FoxyStore; return start(); },
-    });
-  }
+  Object.defineProperty(w, 'FoxyStore', {
+    configurable: true,
+    get: () => { delete w.FoxyStore; return start(); },
+  });
   w.__foxyNative = () => native;
   return { native: () => native };
 }
@@ -308,12 +283,12 @@ process.on('exit', () => {
   }
 });
 
-/* Once the file is the truth an action leaves a commit after the writes before it: a suite that looks at what the page
- * sent straight after a call waits for this first (nothing to wait for in mode 1). */
+/* An action leaves a commit after the writes before it: a suite that looks at what the page sent straight after a call
+ * waits for this first (nothing to wait for with no native store). */
 async function storeSettled(ctx) {
   const w = ctx && (ctx.window || ctx);
   const n = w && w.__foxyNative ? w.__foxyNative() : null;
-  if (!n || n.mode === 1) return;
+  if (!n) return;
   for (let i = 0; i < 400; i++) {
     const p = n.pending();
     if (!p.queue && !p.held) break;

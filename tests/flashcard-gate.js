@@ -150,6 +150,26 @@ const flows = [];
     ok(a.toasts.some((t) => /recut under it/.test(t)), 'RECUT: the money was recut under the new limit', a.toasts.slice(-1)[0]);
     ok(e.state.tapLimit === 100, 'RECUT: the new limit on one payment is on the card', String(e.state.tapLimit));
   }
+  /* A limit on one payment set from the card's screen on a card of 1.25, typed in sats: the yes carries the number the card is written
+   * with (cents, at the card's rate), the alert says it, and the phone signs that write and no other. */
+  {
+    const v = newCard(H, undefined, { format: 4, software: 25 });
+    await setUp(v, 2000);
+    await read(v);
+    const gate = cardGate();
+    H.phone.gate = gate;
+    H.phone.cardApprovals = [];
+    H.nfc = v;
+    v.tap();
+    a.fcLimitRun(3000, true, 0, undefined);
+    await until('the limit to be set', () => a.toasts.some((t) => /limit set/.test(t)) && !(a._fcTaps > 0));
+    await settle();
+    const yes = H.phone.cardApprovals.filter((m) => m.label === 'set-limit' && m.figures);
+    ok(yes.length === 1 && yes[0].unit === 'usd' && yes[0].numbers && yes[0].numbers.tap === 300 && v.state.tapLimit === 300 && gate.declined.length === 0,
+       'LIMIT on a card of 1.25: 3,000 sats at 1,000 sats a dollar is asked as 300 cents, the number written, and signed',
+       JSON.stringify({ yes: yes.map((m) => [m.figures, m.numbers, m.unit]), written: v.state.tapLimit, declined: gate.declined }));
+  }
+
   /* A move's record is signed against the yes kept for its card until the card takes it (SET_CARD answered 9000): a TRANSFER whose
    * card left before it was told its new mint is finished by TAP CARD, whose record is signed then. */
   {
@@ -278,12 +298,12 @@ const flows = [];
     sign(false, 'a lift for another card than the one held', 0, 0, 50, R);
     g.end();
     // H: a yes to a limit is no yes to none (0, no limit), and none is signed only where the yes named it (`off`)
-    g.approve({ label: 'set-limit', figures: ['tap'] });
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 500 }, unit: 'usd' });
     g.begin(); sawKey(); info(51, 0, 200, 50);
     sign(false, 'H: the limit on one payment taken off under a yes to a limit', 0, 0, 50, R);
     sign(true, 'the limit the yes was for', 0, 500, 50, R);
     g.end();
-    g.approve({ label: 'set-limit', figures: ['tap'], off: ['tap'] });
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 0 }, unit: 'usd', off: ['tap'] });
     g.begin(); sawKey(); info(51, 0, 500, 50);
     sign(false, 'H: a limit written under a yes to none', 0, 900, 50, R);
     sign(true, 'no limit, as the yes named it', 0, 0, 50, R);
@@ -295,6 +315,46 @@ const flows = [];
     g.end();
     g.begin(); sawKey(); unowned();
     sign(false, 'I: the same card later, saying it has no owner', 0, 4294967295, 4294967295);
+    g.end();
+    /* J: a yes to a limit binds its number, and what it is counted in. A yes to $10 without a PIN never signs 0xFFFFFFFF cents (no
+     * limit in all but name), nor a daily limit likewise; a yes in sats is no yes to the same number of cents. */
+    const record = (unit) => { const b = Buffer.alloc(106 + 14); b[2] = unit; b[105] = 14; Buffer.from('https://m.test').copy(b, 106); g.saw('b016000000', b.toString('hex') + '9000'); };
+    g.approve({ label: 'set-limit', figures: ['noPin'], numbers: { noPin: 1000 }, unit: 'usd' });
+    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    sign(false, 'J: $42,949,672.95 without a PIN under a yes to $10', 2000, 1000, 4294967295, R);
+    sign(false, 'J: a cent more than the yes was for', 2000, 1000, 1001, R);
+    sign(true, 'the $10 the yes was for', 2000, 1000, 1000, R);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['day'], numbers: { day: 3000 }, unit: 'usd' });
+    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    sign(false, 'J: the daily limit likewise', 4294967295, 1000, 500, R);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'sat' });
+    g.begin(); sawKey(); record(1); info(42, 0, 1000, 500, { version: 22 });
+    sign(false, 'J: 5,000 sats said yes to, $50 written to a dollar card', 0, 5000, 500);
+    sign(false, 'J: the same number on a card of 1.23, which counts cents', 0, 5000, 500, R);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'sat' });
+    g.begin(); sawKey(); record(0); info(42, 0, 1000, 500, { version: 22 });
+    sign(true, 'the 5,000 sats the yes was for, on a bitcoin card', 0, 5000, 500);
+    g.end();
+    /* K: a lift and a yes to the daily limit in one tap. After the lift the card is seen lifted; the daily limit's yes holds the limit on
+     * one payment to what it was before the lift, never the 0 the lift left. And a card left lifted by an earlier tap, its lift kept. */
+    g.approve({ label: 'set-limit', lift: true });
+    g.approve({ label: 'set-limit', figures: ['day'], numbers: { day: 3000 }, unit: 'usd' });
+    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    sign(true, 'the lift', 0, 0, 500, R);
+    sign(false, 'K: the daily limit’s yes taking off the limit on one payment', 3000, 0, 500, R);
+    sign(true, 'the daily limit chosen, the limit on one payment as it was before the lift', 3000, 1000, 500, R);
+    g.end();
+    g.approve({ label: 'set-limit', lift: true });
+    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    sign(true, 'a lift, and the card leaves lifted', 0, 0, 500, R);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd' });
+    g.begin(); sawKey(); info(51, 0, 0, 500);
+    sign(false, 'K: a card left lifted: a yes to the limit on one payment leaving the daily limit lifted', 0, 700, 500, R);
+    sign(true, 'the daily limit as it was before the lift', 2000, 700, 500, R);
     g.end();
     flows.push({ flow: 'ATTACKS', lifts: false, steps: g.trace });
   }

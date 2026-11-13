@@ -63,7 +63,8 @@
   // MARK: receiving
 
   /* The receive screen's ON-CHAIN network: an address for this wallet, made
-   * once per visit and kept while the screen is up. */
+   * once per visit and kept while the screen is up. Left, it is let go
+   * (`syncOcAddr`), so it is never shown again. */
   /* Not while the phone is on its way home (`_homeGoing`): an address made at the mint being visited names a mint the
    * phone is no longer on a moment later. Made once the trip has landed or failed (the QR waits as it does for any
    * address being made). */
@@ -76,6 +77,8 @@
     const limitsIn = this.onchainAsk ? !!this.onchainAsk() : true;
     if (this._ocAddr && this._ocAddr.mint === W.mintUrl) return limitsIn ? this._ocAddr.address : '';
     if (this._ocMaking) return '';
+    /* A store without room is told once a visit: asking again at every redraw would only be refused again. */
+    if (this._ocFull) return '';
     if (this._homeGoing) {
       if (this._ocAddrWait !== this._homeGoing) {
         const trip = this._homeGoing;
@@ -93,10 +96,19 @@
       this.onchainWatchLater();
     }, e => {
       this._ocMaking = false;
+      if (e && e.storageFull) this._ocFull = true;
       this.setState({ ocErr: W.reason(e) });
       this.toast(W.reason(e), true);
     });
     return '';
+  }
+
+  /* An address is shown once: for one visit to RECEIVE > ON-CHAIN (the screen `ocReceiveAddress` keeps it for). Off it (another network, back to the amount, anywhere
+   * else) it is let go, so the next visit makes a new one (16a-onchain.js `onchainAddress`). Its key stays on file and
+   * the watcher goes on asking about it. After every update (19-update-keypad-balance.js). */
+  syncOcAddr() {
+    const s = this.state || {};
+    if (!(s.screen === 'confirm' && s.recvRail === 'ON-CHAIN')) { this._ocAddr = null; this._ocFull = false; }
   }
 
   /* What the receive screen shows under the QR on this network. */

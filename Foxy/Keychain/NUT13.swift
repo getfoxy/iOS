@@ -483,10 +483,13 @@ enum CardOwner {
     ///    none named is either). The rest of a record is the card's or this phone's,
     ///    and the key its money goes back to is checked against this phone's seed
     ///    when it is signed (SeedActions.cardOwnerSign).
-    ///  - set-limit: which figures the keeper set, and which of them were set to no
-    ///    limit (`off`, 0 on the card); every other figure in the value must be what the
-    ///    card itself said in this tap (`Seen`). A figure set and not named in `off` is
-    ///    not 0, so a yes to a limit is never a yes to none.
+    ///  - set-limit: which figures the keeper set, the number each was set to (`numbers`,
+    ///    as the card holds it) and whether those numbers are cents or sats (`cents`), and
+    ///    which of them were set to no limit (`off`, 0 on the card, and only those). The
+    ///    value signed carries each named figure's number exactly, and the alert says each
+    ///    one. Every other figure in the value is held to the card's own: as it said it in
+    ///    this tap, or, where a lift kept for it has it seen lifted, as it was before that
+    ///    lift (`held`).
     ///  - `card`: the card it is for, where the page knows it; then no other.
     ///  - `keep`: a move to another mint whose record is written at a later tap:
     ///    kept on the phone, beside nothing else, until the card takes that record.
@@ -508,6 +511,10 @@ enum CardOwner {
         var lift: Bool? = nil
         /// set-limit: the figures the keeper set to no limit, each one of `figures`.
         var off: [Figure]? = nil
+        /// set-limit: the number each of `figures` is set to, as the card holds it (0 for those in `off`).
+        var numbers: [Figure: UInt32]? = nil
+        /// set-limit: whether `numbers` are cents (a dollar card, or any card of software 1.23) or sats.
+        var cents: Bool? = nil
     }
 
     /// What the page is told when the owner key will not sign: no yes for it,
@@ -583,7 +590,21 @@ enum CardOwner {
                 }
                 off = none.isEmpty ? nil : none
             }
-            return Approval(label: name, value: nil, mint: nil, units: nil, figures: figures, card: card, keep: false, at: at, lift: lift, off: off)
+            // the number each figure set is set to, and no other: a whole number the card can hold, 0 exactly where it is set to none
+            guard let given = body["numbers"] as? [String: Any], given.count == figures.count else { return nil }
+            var numbers: [Figure: UInt32] = [:]
+            for figure in figures {
+                guard let n = given[figure.rawValue] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                      let whole = UInt32(exactly: n.doubleValue), n.doubleValue == Double(whole) else { return nil }
+                guard (whole == 0) == (off ?? []).contains(figure) else { return nil }
+                numbers[figure] = whole
+            }
+            // and what they are counted in: cents or sats
+            guard let unit = body["unit"] as? String, unit == "usd" || unit == "sat" else { return nil }
+            var out = Approval(label: name, value: nil, mint: nil, units: nil, figures: figures, card: card, keep: false, at: at, lift: lift, off: off)
+            out.numbers = numbers
+            out.cents = unit == "usd"
+            return out
         case .load:
             return nil
         }
@@ -770,8 +791,20 @@ enum CardOwner {
         return (value[0], Array(value[100..<(100 + length)]))
     }
 
-    /// Whether `request` is what `approval` said yes to.
-    static func matches(_ request: SignRequest, _ approval: Approval, seen: Seen) -> Bool {
+    /// The card's figures a set-limit holds to where the keeper named none: as the card said them in this tap (`seen`), or, where a
+    /// lift is kept for the card and the card is seen lifted (the day's 0, and the one payment's 0 where the lift has one, as
+    /// `putsBack` sees it), as they were before that lift. So a figure the keeper did not name is never left lifted by a yes to another.
+    static func held(_ card: [UInt8], seen: Seen, kept: [Lift]) -> [Figure: UInt32]? {
+        guard var limits = seen.limits else { return nil }
+        if let lift = kept.first(where: { $0.card == card }),
+           limits[.day] == 0, lift.tap == nil || limits[.tap] == 0 {
+            for (figure, number) in lift.figures { limits[figure] = number }
+        }
+        return limits
+    }
+
+    /// Whether `request` is what `approval` said yes to. `kept`: the lifts kept on the phone (`held`).
+    static func matches(_ request: SignRequest, _ approval: Approval, seen: Seen, kept: [Lift] = []) -> Bool {
         guard approval.label == request.label.rawValue else { return false }
         if let card = approval.card, card != request.key { return false }
         switch request.label {
@@ -783,14 +816,24 @@ enum CardOwner {
         case .setLimit:
             // a yes to a lift is matched by a lift, and by nothing else
             if approval.lift == true { return isLift(request, seen: seen) }
+            guard let numbers = approval.numbers, let cents = approval.cents else { return false }
+            /* the numbers in what the card counts: cents on a card of 1.23 (sixteen bytes), and on an older card in its record's unit,
+             * as it said it in this tap (1, dollars: cents) */
+            if request.value.count == 16 {
+                guard cents else { return false }
+            } else {
+                guard let unit = seen.unit, (unit == 0x01) == cents else { return false }
+            }
             let set = Set(approval.figures ?? [])
-            let off = Set(approval.off ?? [])
-            for (figure, number) in figures(request.value) {
+            let asked = figures(request.value)
+            // every figure named is in the value, at the number the keeper was shown
+            guard set.allSatisfy({ asked[$0] != nil }) else { return false }
+            let others = held(request.key, seen: seen, kept: kept)
+            for (figure, number) in asked {
                 if set.contains(figure) {
-                    // no limit only where the keeper set none, and a limit where they set one
-                    guard (number == 0) == off.contains(figure) else { return false }
+                    guard numbers[figure] == number else { return false }
                 } else {
-                    guard seen.limits?[figure] == number else { return false }
+                    guard others?[figure] == number else { return false }
                 }
             }
             return true
@@ -868,6 +911,18 @@ enum CardOwner {
                         yes: asked.yes, askOwner: asked.askOwner, reason: asked.reason)
     }
 
+    /// How long the yes of a card question takes no tap once its alert is up, so a tap meant for the screen under it is not a yes.
+    static let armSeconds: TimeInterval = 0.6
+    /// How long, after a card question answered no (or not at all), another is refused, so a page cannot put one straight back up.
+    static let pauseSeconds: TimeInterval = 10
+
+    /// The wait before `question`'s yes takes a tap: every card question's, a limit's, a lift's, a PIN's, a new owner's, a record's and
+    /// a reset's alike, those that ask Face ID or the passcode after the yes as well.
+    static func armAfter(_ question: Question) -> TimeInterval { armSeconds }
+
+    /// Whether `question` is refused for `pauseSeconds` after a card question was answered no: every card question.
+    static func pausedAfterNo(_ question: Question) -> Bool { true }
+
     /// What a yes that names a lift adds to its question.
     static let liftWords = "Its limit is lifted for the money that comes off it, then put back as it was."
 
@@ -885,11 +940,15 @@ enum CardOwner {
         case .setLimit:
             let names: [Figure: String] = [.day: "its daily limit", .tap: "its limit on one payment", .noPin: "its allowance without a PIN"]
             let off = approval.off ?? []
-            let set = (approval.figures ?? []).filter { !off.contains($0) }.compactMap { names[$0] }
+            let cents = approval.cents ?? false
+            // each figure set, with the number it is set to
+            let set = (approval.figures ?? []).filter { !off.contains($0) }.compactMap { figure in
+                names[figure].map { capitalized($0) + " changes to " + amount(approval.numbers?[figure] ?? 0, cents: cents) + "." }
+            }
             let none = (approval.figures ?? []).filter { off.contains($0) }.compactMap { names[$0] }
             var said: [String] = []
             if !set.isEmpty {
-                said.append(capitalized(list(set)) + " change\(set.count == 1 ? "s" : "") to what was just set. The card pays that much without this phone.")
+                said.append((set + ["The card pays that much without this phone."]).joined(separator: " "))
             }
             if !none.isEmpty {
                 said.append(capitalized(list(none)) + " \(none.count == 1 ? "is" : "are") taken off: no limit, so the card pays any amount there without this phone.")
@@ -925,6 +984,22 @@ enum CardOwner {
                             message: card + " The change it is owed under opening \(opening) is given up for good.",
                             yes: "Give Up", askOwner: true, reason: "Give up a card's change")
         }
+    }
+
+    /// A limit's number as the alert says it: cents as dollars ("$12", "$12.50", "$1,234.05"), sats as sats ("1 sat", "5,000 sats").
+    static func amount(_ n: UInt32, cents: Bool) -> String {
+        func grouped(_ v: UInt32) -> String {
+            let digits = Array(String(v))
+            var out = ""
+            for (i, d) in digits.enumerated() {
+                if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
+                out.append(d)
+            }
+            return out
+        }
+        guard cents else { return grouped(n) + (n == 1 ? " sat" : " sats") }
+        let part = n % 100
+        return "$" + grouped(n / 100) + (part == 0 ? "" : "." + (part < 10 ? "0" : "") + String(part))
     }
 
     /// How many hex characters of a new owner key the question shows: 24, 96 bits, which no one can find a second key to

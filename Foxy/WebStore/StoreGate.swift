@@ -6,7 +6,7 @@ import Foundation
 /// The page stamps every gated message with `w`, the number of the last batch
 /// of writes it had made when it posted it, with `wg`, the `gen` of the page
 /// that made those writes, and with `dl`, its own deadline for the answer
-/// (milliseconds since 1970). In modes 2 and 3 a gated action of any page but
+/// (milliseconds since 1970). A gated action of any page but
 /// the one now loaded is refused as it arrives: its batches are no longer
 /// taken, so nothing it wrote can become durable, and it must never run on the
 /// next page's commits. A gated action of this page runs only once
@@ -17,23 +17,16 @@ import Foundation
 /// answered as refused before sending at its deadline less half a second, so the
 /// page never takes an action for lost while native later carries it out.
 ///
-/// Mode 1 holds nothing: a fault in the new store must not hold a payment of
-/// the build the phone is running. It records instead what the door would have
-/// cost, per action: how many would have waited, the longest wait, and how many
-/// waited over 50 ms and over 250 ms.
-///
 /// Store down. Stalled (no room, an error that may pass, 10 s with no commit):
 /// every held and every later gated action is refused before sending, free
 /// ones run, and batches are still taken and retried. Broken (a batch out of
 /// order, past a ceiling, a damaged file): the same refusals, and no batch of
-/// this page is taken again. In mode 1 either only stops the copying.
+/// this page is taken again.
 ///
 /// Plain state and no clock or queue of its own: the bridge feeds it, on the
 /// main thread, and tests/vectors/native-store.json drives it in FoxyTests and
 /// drives the JavaScript stand-in the same way.
 final class StoreGate {
-
-    enum Mode: Int { case one = 1, two = 2, three = 3 }
 
     enum Down: Equatable {
         case stalled(String)
@@ -104,29 +97,14 @@ final class StoreGate {
         var refuse: () -> Void
     }
 
-    /// The mode-1 measure of one action's would-be waits.
-    struct Stat: Equatable {
-        var count = 0
-        var longestMs: Double = 0
-        var over50 = 0
-        var over250 = 0
-    }
-
-    let mode: Mode
     private(set) var gen = 0
     /// The last batch of this page taken, and the last made durable.
     private(set) var received = 0
     private(set) var durable = 0
     private(set) var down: Down?
-    /// Mode 1: why the copying stopped this session, if it did.
-    private(set) var copyingStopped: String?
-    private(set) var stats: [String: Stat] = [:]
     private var held: [Held] = []
-    private var measuring: [(action: String, w: Int, since: Double)] = []
 
-    init(mode: Mode) {
-        self.mode = mode
-    }
+    init() {}
 
     var heldCount: Int { held.count }
     var heldNames: [String] { held.map { $0.message.action ?? "haptic" } }
@@ -140,7 +118,6 @@ final class StoreGate {
         received = 0
         durable = 0
         held = []
-        measuring = []
         if case .broken = down { down = nil }
         return gen
     }
@@ -149,24 +126,21 @@ final class StoreGate {
     /// answered. Its `gen` stays until the next page is made.
     func pageGone() {
         held = []
-        measuring = []
     }
 
     enum Put: Equatable {
         case accept
         /// From an older page: ignored.
         case stale
-        /// Not taken: the copying has stopped (mode 1) or the store is broken.
+        /// Not taken: the store is broken.
         case ignored
-        /// Out of order: the store is now broken (modes 2 and 3) or the
-        /// copying stopped (mode 1).
+        /// Out of order: the store is now broken.
         case broken(String)
     }
 
     /// A batch arrives. Taken only as the next of the current page.
     func put(gen g: Int, seq: Int) -> Put {
         if g < gen { return .stale }
-        if copyingStopped != nil { return .ignored }
         if case .broken = down { return .ignored }
         guard g == gen else { return breakDown("a batch of a page this store never started (\(g), now \(gen))") }
         guard seq == received + 1 else { return breakDown("batch \(seq) arrived after \(received)") }
@@ -184,13 +158,6 @@ final class StoreGate {
         guard let action = m.action else { run(); return }           // a haptic
         if Self.neverWait.contains(action) { run(); return }
         let free = Self.isFree(action)
-        if mode == .one {
-            if !free, copyingStopped == nil, let w = m.w, w > durable {
-                measuring.append((action, w, now))
-            }
-            run()
-            return
-        }
         if down != nil {
             if free { run() } else { refuse() }
             return
@@ -209,36 +176,17 @@ final class StoreGate {
     /// its own yet. Nothing held runs on this alone: each still waits for its
     /// own `w` (`durable`).
     func landed() {
-        guard mode != .one, case .stalled = down else { return }
+        guard case .stalled = down else { return }
         down = nil
         release()
     }
 
     /// Everything up to `seq` of page `g` is durable (cumulative).
-    func durable(gen g: Int, seq: Int, now: Double) {
+    func durable(gen g: Int, seq: Int, now: Double = 0) {
         guard g == gen, seq > durable else { return }
         durable = seq
-        if mode == .one {
-            measure(now: now)
-            return
-        }
         if case .stalled = down { down = nil }
         release()
-    }
-
-    private func measure(now: Double) {
-        var left: [(String, Int, Double)] = []
-        for m in measuring {
-            guard m.w <= durable else { left.append(m); continue }
-            let ms = now - m.since
-            var s = stats[m.action] ?? Stat()
-            s.count += 1
-            s.longestMs = max(s.longestMs, ms)
-            if ms > 50 { s.over50 += 1 }
-            if ms > 250 { s.over250 += 1 }
-            stats[m.action] = s
-        }
-        measuring = left.map { (action: $0.0, w: $0.1, since: $0.2) }
     }
 
     /// Runs the held actions from the front while each may run.
@@ -268,7 +216,6 @@ final class StoreGate {
 
     /// A commit failed in a way that may pass, or none landed for 10 s.
     func stall(_ why: String) {
-        if mode == .one { stopCopying(why); return }
         if case .broken = down { return }
         down = .stalled(why)
         refuseAll()
@@ -276,14 +223,8 @@ final class StoreGate {
 
     /// Broken: no batch of this page is taken again.
     func broke(_ why: String) {
-        if mode == .one { stopCopying(why); return }
         down = .broken(why)
         refuseAll()
-    }
-
-    private func stopCopying(_ why: String) {
-        if copyingStopped == nil { copyingStopped = why }
-        measuring = []
     }
 
     private func refuseAll() {
@@ -294,9 +235,8 @@ final class StoreGate {
 }
 
 /// The store on the bridge: the gate, the writer, the page's callbacks and
-/// the clock, on the main thread. Part A builds and tests it; nothing in the
-/// app makes one yet (the launch is wired in part B), so the bridge runs every
-/// action as Build 26 does.
+/// the clock, on the main thread. The launch makes one for each session
+/// (StoreLaunch); the page is never loaded without it.
 final class StoreLink {
 
     let gate: StoreGate
@@ -304,7 +244,7 @@ final class StoreLink {
     /// Runs a line of script in the page.
     var evaluate: (String) -> Void
     var log: (String) -> Void
-    /// Modes 2 and 3: the store went down broken; the host loads the page again from the file.
+    /// The store went down broken; the host loads the page again from the file.
     var onBroken: ((String) -> Void)?
     /// Milliseconds since 1970: the page's `dl` is on the same clock.
     var now: () -> Double = { Date().timeIntervalSince1970 * 1000 }
@@ -317,7 +257,6 @@ final class StoreLink {
     /// When each batch of this page not yet durable was taken.
     private var outstanding: [(seq: Int, at: Double)] = []
     private var saidSlow = false
-    private var copyStopTold = false
     private var timer: Timer?
 
     /// Main-thread time per message, for the report (count, longest, over 16 ms).
@@ -325,9 +264,9 @@ final class StoreLink {
     private(set) var mainLongestMs: Double = 0
     private(set) var mainOver16 = 0
 
-    init(mode: StoreGate.Mode, writer: StoreWriter?, evaluate: @escaping (String) -> Void,
+    init(writer: StoreWriter?, evaluate: @escaping (String) -> Void,
          log: @escaping (String) -> Void = { print("[foxy] store: " + $0) }) {
-        self.gate = StoreGate(mode: mode)
+        self.gate = StoreGate()
         self.writer = writer
         self.evaluate = evaluate
         self.log = log
@@ -373,7 +312,7 @@ final class StoreLink {
         guard let b = Self.storeBatch(body) else {
             // a batch that cannot be read cannot be numbered: the page and the file can no longer agree
             if case .broken = gate.down { return }
-            if gate.copyingStopped == nil { told(broken: "a batch that could not be read") }
+            told(broken: "a batch that could not be read")
             return
         }
         switch gate.put(gen: b.gen, seq: b.seq) {
@@ -455,10 +394,6 @@ final class StoreLink {
     }
 
     private func told(stalled why: String) {
-        if gate.mode == .one {
-            stopCopying(why)
-            return
-        }
         let already = isStalled
         gate.stall(why)
         syncHolding()
@@ -470,10 +405,6 @@ final class StoreLink {
     }
 
     private func told(broken why: String) {
-        if gate.mode == .one {
-            stopCopying(why)
-            return
-        }
         gate.broke(why)
         setStalledNow(false)
         syncHolding()
@@ -481,18 +412,6 @@ final class StoreLink {
         log("BROKEN: \(why); nothing is sent, and the page is loaded again from the file")
         evaluate("window.FoxyStore && FoxyStore._down(\(gate.gen), \(StoreScript.jsonString(why as NSString)))")
         onBroken?(why)
-    }
-
-    /// Mode 1: the file stops following for this session. The page object
-    /// stops batching (`_down` in mode 1 means only that); the wallet is not told.
-    private func stopCopying(_ why: String) {
-        let first = !copyStopTold
-        copyStopTold = true
-        if first { log("the copy to the file stopped for this session: \(why)") }
-        gate.stall(why)
-        writer?.stop()
-        outstanding = []
-        if first { evaluate("window.FoxyStore && FoxyStore._down(\(gate.gen), \(StoreScript.jsonString(why as NSString)))") }
     }
 
     /// The clock: deadlines, the slow line, and the stall at 10 s.
@@ -523,12 +442,8 @@ final class StoreLink {
     deinit { timer?.invalidate() }
 
     /// The report's line for this session's door, without names of anything
-    /// but actions: per action the would-be waits, and the main thread's time.
+    /// but actions: the main thread's time per message.
     func measures() -> [String: Any] {
-        var per: [String: Any] = [:]
-        for (name, s) in gate.stats {
-            per[name] = ["n": s.count, "longest": Int(s.longestMs), "over50": s.over50, "over250": s.over250]
-        }
-        return ["holds": per, "main": ["n": mainCount, "longest": Int(mainLongestMs), "over16": mainOver16]]
+        ["main": ["n": mainCount, "longest": Int(mainLongestMs), "over16": mainOver16]]
     }
 }

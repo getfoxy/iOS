@@ -3115,7 +3115,9 @@
       if (/already spent|token already/i.test(m)) {
         return 'Already claimed \u2014 somebody took this token.';
       }
-      if (/expired/i.test(m)) return 'That quote expired. Create a new one.';
+      /* A quote the mint says has expired. Not anything else that has (a cashier code, an invoice): those keep their own
+       * words, which say what ran out. */
+      if (/quote.{0,12}expired|expired.{0,12}quote/i.test(m)) return 'That quote expired. Create a new one.';
       if (/quote is not on this device/i.test(m)) {
         return 'This payment was requested on another device, so only that one can claim it.';
       }

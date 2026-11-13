@@ -398,8 +398,10 @@ const sendApp = (W, gate) => {
 const wallet = (failure, connected) => ({
   connected: connected !== false,
   pendingMelts: () => [], classify: () => 'invoice', amountOf: () => 1000,
-  pay: () => Promise.reject(new Error(failure)), reason: (e) => e.message,
+  pay: () => Promise.reject(failure instanceof Error ? failure : new Error(failure)), reason: (e) => e.message,
 });
+// an error as the wallet makes it, with its marks
+const marked = (message, marks) => Object.assign(new Error(message), marks || {});
 // the failure has gone through the send's promise chain
 const settled = () => new Promise(r => setTimeout(r, 0));
 const where = (a) => a.state.screen + ' ' + JSON.stringify(a.state.stack);
@@ -476,6 +478,71 @@ async function waysBack() {
          'a refusal for want of a connection still offers TRY AGAIN', a.cards.map(c => c.kind + ':' + c.retry).join());
       if (card) card.onClose();
       ok(where(a) === BEFORE, 'and closes onto the confirmation with the stack as before', where(a));
+    }
+  } finally {
+    console.log = loud.log; console.error = loud.error;
+  }
+}
+
+/* The real reason, on the card that fits it: a refusal Foxy made before anything left is NOT PAID with its own words, a
+ * mint that did not answer is the connection, and something that is not an invoice is THAT WON'T WORK. None of them is
+ * CONNECTION LOST with words about a signal that was never lost. */
+async function realWords() {
+  const loud = { log: console.log, error: console.error };
+  console.log = () => {}; console.error = () => {};
+  try {
+    const say = async (failure) => { const a = sendApp(wallet(failure)); a.startSend(); await settled(); return a; };
+    {
+      const why = 'Paying an invoice with no amount from dollars is not possible. Ask for one with the amount on it.';
+      const a = await say(marked(why, { unsent: true }));
+      const card = a.cards[0] || {};
+      ok(card.kind === 'notPaid' && card.title === 'NOT PAID' && card.reason === why && card.chip === 'Nothing was sent.',
+        'an invoice with no amount, from dollars: NOT PAID, the wallet\'s own words, nothing sent', JSON.stringify(card));
+      ok(!card.retry && where(a) === BEFORE, 'with CLOSE alone (no TRY AGAIN), over the confirmation', JSON.stringify([card.retry, where(a)]));
+      if (card.go) card.go();
+      await settled();
+      ok(where(a) === BEFORE && a.cards.length === 1, 'and nothing it holds starts the payment again', JSON.stringify([where(a), a.cards.length]));
+      if (card.onClose) card.onClose();
+      ok(where(a) === BEFORE, 'and closing it leaves the confirmation', where(a));
+    }
+    {
+      const why = 'Foxy\u2019s storage on this phone is full, so nothing was sent and your money has not moved. Clear history. Then try again.';
+      const a = await say(marked(why, { unsent: true, storageFull: true }));
+      const card = a.cards[0] || {};
+      ok(card.kind === 'notPaid' && card.reason === why, 'storage full: NOT PAID with its own words, not CONNECTION LOST', JSON.stringify(card));
+    }
+    {
+      const a = await say(marked('m.test does not issue dollars ecash.', { unsent: true }));
+      ok((a.cards[0] || {}).kind === 'notPaid', 'a unit the mint does not issue: NOT PAID', JSON.stringify(a.cards[0]));
+    }
+    {
+      const a = await say(marked('That invoice names no amount, so Foxy needs one to send.', { unsent: true }));
+      ok((a.cards[0] || {}).kind === 'notPaid', 'no amount given for an invoice that names none: NOT PAID, not THE MINT SAID NO (Foxy said it)', JSON.stringify(a.cards[0]));
+    }
+    {
+      const a = await say(marked('That is not a Lightning invoice.', { unsent: true }));
+      const card = a.cards[0] || {};
+      ok(card.kind === 'badAddress' && card.reason === 'That is not a Lightning invoice.', 'not an invoice: THAT WON\'T WORK, with its words', JSON.stringify(card));
+    }
+    {
+      const why = 'the mint\u2019s fee quote did not answer within 30s.';
+      const a = await say(why);
+      const card = a.cards[0] || {};
+      ok(card.kind === 'netLost' && card.reason === why && card.retry === 'TRY AGAIN',
+        'a mint that did not answer in time: the connection card with the real words, not THAT WON\'T WORK', JSON.stringify(card));
+    }
+    {
+      // the mint itself said no: as before
+      const a = await say('Invoice already paid');
+      ok((a.cards[0] || {}).kind === 'mintRefused', 'the mint saying no is still THE MINT SAID NO', JSON.stringify(a.cards[0]));
+    }
+    {
+      // no mint connected when SEND is pressed: the connection card says so, not that a signal was lost mid-payment
+      const a = sendApp(wallet('', false));
+      a.startSend();
+      const card = a.cards[0] || {};
+      ok(card.kind === 'netLost' && card.reason === 'This phone is not connected to its mint yet, so nothing was sent.' && card.chip === 'Nothing was sent.',
+        'no mint connected: the real reason, and that nothing was sent', JSON.stringify(card));
     }
   } finally {
     console.log = loud.log; console.error = loud.error;
@@ -617,7 +684,7 @@ async function theHeldConfirmation() {
   }
 }
 
-waysBack().then(refusedForWantOfBalance).then(theHeldConfirmation).then(() => {
+waysBack().then(realWords).then(refusedForWantOfBalance).then(theHeldConfirmation).then(() => {
   console.log('\n' + (failed ? failed + ' send-fee-check check(s) failed' : 'all send-fee-check checks pass'));
   process.exit(failed ? 1 : 0);
 }, (e) => {

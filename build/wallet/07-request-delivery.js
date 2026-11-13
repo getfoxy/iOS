@@ -1747,7 +1747,7 @@
     if (across) {
       var worth = tillWorth(amount, theirUnit, openUnit);
       if (!worth) return no(tillNoPriceWords(theirUnit, openUnit));
-      if (worth.value < wanted) {
+      if (!tillValuePays(worth.value, wanted, true)) {
         return no('That payment would be ' + moneyWords(amount, theirUnit) + ', worth ' + moneyWords(worth.value, openUnit)
           + ' at this till\u2019s bitcoin price. The request is for ' + moneyWords(wanted, openUnit) + '.');
       }
@@ -3026,7 +3026,7 @@
     // in the other unit: what it is worth in the request's, after the fee, at the price it is counted at
     var worth = across ? tillWorth(Math.max(0, amount - inFee), paidIn, unit) : null;
     if (across && !worth) throw paymentRefused(422, tillNoPriceWords(paidIn, unit));
-    if (worth && worth.value < asked) {
+    if (worth && !tillValuePays(worth.value, asked, true)) {
       throw refundable(paymentRefused(422, 'That payment is ' + moneyWords(amount, paidIn)
         + (inFee > 0 ? ', ' + moneyWords(amount - inFee, paidIn) + ' after this mint\u2019s fee' : '')
         + ', worth ' + moneyWords(worth.value, unit) + ' at this till\u2019s bitcoin price. The request was for ' + moneyWords(asked, unit) + '.'));

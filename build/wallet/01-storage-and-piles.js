@@ -326,7 +326,10 @@
    * of 52 pieces and a few KB for an ordinary one. */
   /* `small`: a swap that needs little, a receive or import or reclaim, or a plain send of no locked pieces and no cut of
    * the caller's: measured 9 KB to 23 KB, and a card's signed pieces swapped in (52 pieces) 45 KB. */
-  var STORE_ROOM = { swap: 512 * 1024, small: 128 * 1024, melt: 128 * 1024, mint: 64 * 1024, card: CARD_ROOM_BYTES, token: 160 * 1024 };
+  var STORE_ROOM = { swap: 512 * 1024, small: 128 * 1024, melt: 128 * 1024, mint: 64 * 1024, card: CARD_ROOM_BYTES, token: 160 * 1024,
+    /* A new on-chain address: its row (a few KB with the mint's answer) on top of a small payment's room, so that an
+     * address never takes room a payment needs (`_onchainAddressNew`). */
+    address: 128 * 1024 + 16 * 1024 };
   var STORE_FULL_START = 'Foxy’s storage on this phone is full, so nothing was sent and your money has not moved. ';
 
   /* What holds the store, by what it is, in bytes as WebKit counts (`webkitBytes`), and what would really free room,
@@ -415,22 +418,20 @@
   var WIDE_CHAR = /[^\u0000-\u00ff]/;
   function webkitBytes(s) { return s.length * (WIDE_CHAR.test(s) ? 2 : 1); }
 
-  /* The store counts itself (Web/foxy-store.js `bytes`): while the old store is the truth, a scan of every key and value
-   * WebKit holds, the store's own keys included, as this did; once the file is, the size it keeps as each write is made,
-   * so a money request no longer reads every value. The same sum either way (tests/store-page.js). */
+  /* The store counts itself (Web/foxy-store.js `bytes`): the size it keeps as each write is made, so a money request
+   * never reads every value (tests/store-page.js). */
   function storeBytes() {
     try { return FoxyStore.bytes(); } catch (e) { return 0; }
   }
 
-  /* The cap the room is counted against: 4.5 MB while WebKit's 5 MB store is the truth or a spare that must follow,
-   * larger once it is not (FoxyStore.cap()). */
+  /* The cap the room is counted against: the file's (FoxyStore.cap()), 4.5 MB with no native store. */
   function storeCap() {
     var t = Number(FoxyWallet && FoxyWallet._storeCap);
     if (t > 0) return t;
     var c = Number(FoxyStore.cap());
     return c > 0 ? c : STORE_CAP_BYTES;
   }
-  /* Where a write is refused: WebKit's 5 MB while it is the truth or a spare, the file's own wall once it is not. */
+  /* Where a write is refused: the file's own wall, WebKit's 5 MB with no native store. */
   function storeWall() {
     var c = Number(FoxyStore.wall ? FoxyStore.wall() : 0);
     return c > 0 ? c : Math.round(5 * 1024 * 1024);

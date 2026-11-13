@@ -47,14 +47,11 @@ and the counters are the phone's, kept by the native side (the keychain and
 | `foxy.txmeta` | notes on payments — and, for an ecash send, the token itself |
 
 Every write is `FoxyStore.setItem` (`Web/foxy-store.js`), synchronous from the
-page's side. "Written" below means the call has returned. At stage 1 (this
-build) that is WebKit's `localStorage.setItem`, copied to the native store, and
-this document treats it as durable as it always has; when WebKit actually puts
-the value on disk happens outside the page and has not been measured. From stage
-2 the native store is the truth and the order of these lines becomes a fact: no
-request leaves until every write made before it is committed and forced to the
-flash, and a kill leaves the first N batches whole (`STORAGE.md`, "The one
-rule"; `tests/store-prefix.js` kills each step below at every batch).
+page's side. "Written" below means the call has returned. The native store is
+the wallet's only store, and the order of these lines is a fact: no request
+leaves until every write made before it is committed and forced to the flash,
+and a kill leaves the first N batches whole (`STORAGE.md`, "The one rule";
+`tests/store-prefix.js` kills each step below at every batch).
 
 **A write that does not land is an error.** With
 WebKit's store full, `setItem` throws, and that used to be swallowed: a swap the
@@ -999,7 +996,9 @@ number of times, and this mint gives it no expiry, so nothing here is keyed to
 1. Ask the mint for an address, with a NUT-20 key made for that quote.
 2. **Write** `foxy.cashu.onchain`: the quote, the address, the mint, the whole
    answer (cashu-ts signs the claim from it) and the key. `issued` starts at 0.
-3. The screen shows the address, with the amount only as a BIP-21 hint.
+3. The screen shows the address, with the amount only as a BIP-21 hint. Every
+   visit to RECEIVE > ON-CHAIN makes a new address, and one is never shown
+   again once its screen is left; its record and key stay on file.
 4. Later — on launch, on return, and every two minutes while the app is open —
    `onchainClaim()` asks what the mint has seen, and mints ecash for
    `paid − issued`, capped at the mint's `max_amount`.
@@ -2489,7 +2488,12 @@ other unit, on a code that takes both, at a mint the sale named and for a sale
 with an amount, it is worth its sats or cents at this phone's bitcoin price when
 that price is fresh (`priceTooOld`: under a day, the price the till's own offer
 in the other currency is made at), rounded down to the whole cent or sat
-(`tillWorth`: sats × price ÷ 1,000,000 for cents, the reverse for sats). The tip
+(`tillWorth`: sats × price ÷ 1,000,000 for cents, the reverse for sats). Since
+the price paid exactly in the other currency can round to a cent or a sat under,
+a payment in the other unit worth up to one cent under a dollar sale, or one sat
+under a sat sale, still pays it (`tillValuePays`), by scan, post and tap alike.
+Never more than that, never a payment worth nothing, and never in the sale's own
+unit, which is paid in full. The tip
 goes in the payment's unit at the same price, rounded down. The money stays in
 its own unit all the way to the keeper; the sale's note (`got`, and `gotUnit`,
 `gotAmount`, `rate` for the other unit), the outbox row and the delivery

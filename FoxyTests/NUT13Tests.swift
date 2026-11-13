@@ -637,11 +637,42 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNil(approve(["label": "set-card", "mint": "https://mint.example.com", "keep": true]), "a kept move names its card")
         XCTAssertNil(approve(["label": "set-card", "mint": "x.com Nothing changes"]), "a mint is printable and has no spaces")
         XCTAssertNil(approve(["label": "set-card", "mint": "https://m.example", "units": ["eur"]]))
-        XCTAssertEqual(approve(["label": "set-limit", "figures": ["day", "noPin"]])?.figures, [.day, .noPin])
-        XCTAssertNil(approve(["label": "set-limit", "figures": ["day", "day"]]))
-        XCTAssertNil(approve(["label": "set-limit", "figures": []]))
-        XCTAssertNil(approve(["label": "set-limit", "figures": ["rate"]]), "the rate is the phone's price, not a figure the keeper sets")
+        let both = try XCTUnwrap(approve(["label": "set-limit", "figures": ["day", "noPin"], "numbers": ["day": 2000, "noPin": 500], "unit": "usd"]))
+        XCTAssertEqual(both.figures, [.day, .noPin])
+        XCTAssertEqual(both.numbers, [.day: 2000, .noPin: 500])
+        XCTAssertEqual(both.cents, true)
+        XCTAssertEqual(approve(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 5000], "unit": "sat"])?.cents, false)
+        XCTAssertNil(approve(["label": "set-limit", "figures": ["day", "day"], "numbers": ["day": 1], "unit": "sat"]))
+        XCTAssertNil(approve(["label": "set-limit", "figures": [], "numbers": [String: Any](), "unit": "sat"]))
+        XCTAssertNil(approve(["label": "set-limit", "figures": ["rate"], "numbers": ["rate": 1], "unit": "sat"]), "the rate is the phone's price, not a figure the keeper sets")
         XCTAssertNil(approve(["label": "reset", "value": "", "card": "04" + String(card.dropFirst(2))]), "a card's key is a compressed key")
+    }
+
+    /// A yes to a limit carries the number of each figure it sets, as the card will hold it, and what those numbers are counted in:
+    /// a yes that names a figure and no number for it, or a number that is no limit a card holds, is no yes.
+    func testAYesToALimitCarriesItsNumbers() throws {
+        func approve(_ body: [String: Any]) -> CardOwner.Approval? { CardOwner.approval(body, at: 0) }
+        let tap: [String: Any] = ["label": "set-limit", "figures": ["tap"], "unit": "usd"]
+        func with(_ extra: [String: Any]) -> [String: Any] { tap.merging(extra) { _, b in b } }
+        XCTAssertEqual(approve(with(["numbers": ["tap": 1000]]))?.numbers, [.tap: 1000])
+        XCTAssertEqual(approve(with(["numbers": ["tap": 4_294_967_295]]))?.numbers, [.tap: 4_294_967_295], "the most a card holds, said as it is")
+        XCTAssertNil(approve(tap), "no numbers")
+        XCTAssertNil(approve(with(["numbers": [String: Any]()])), "no number for the figure named")
+        XCTAssertNil(approve(with(["numbers": ["noPin": 1000]])), "a number for another figure")
+        XCTAssertNil(approve(with(["numbers": ["tap": 1000, "noPin": 5]])), "a number for a figure not named")
+        XCTAssertNil(approve(with(["numbers": ["tap": -1]])), "below nothing")
+        XCTAssertNil(approve(with(["numbers": ["tap": 4_294_967_296]])), "more than a card holds")
+        XCTAssertNil(approve(with(["numbers": ["tap": 10.5]])), "not whole")
+        XCTAssertNil(approve(with(["numbers": ["tap": "1000"]])), "a number, not text")
+        XCTAssertNil(approve(with(["numbers": ["tap": true]])), "a number, not true")
+        XCTAssertNil(approve(with(["numbers": "1000"])))
+        XCTAssertNil(approve(with(["numbers": ["tap": 0]])), "0 is no limit, and only a figure named in off is set to none")
+        XCTAssertNil(approve(with(["numbers": ["tap": 1000], "off": ["tap"]])), "and a figure named in off is set to 0")
+        XCTAssertEqual(approve(with(["numbers": ["tap": 0], "off": ["tap"]]))?.off, [.tap])
+        XCTAssertNil(approve(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 1000]]), "no unit")
+        XCTAssertNil(approve(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 1000], "unit": "eur"]), "a unit that is neither")
+        // a lift alone carries none
+        XCTAssertNil(approve(["label": "set-limit", "lift": true])?.numbers)
     }
 
     /// A signature needs a yes for that command: the same bytes, the mint and
@@ -680,13 +711,17 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.matches(request(.setCard, record(0x00, Array("https://evil.example".utf8))), move, seen: none), "another mint")
         let either = try approval(["label": "set-card", "mint": "https://mint.example.com/Bitcoin"])
         XCTAssertTrue(CardOwner.matches(request(.setCard, record(0x01, mint)), either, seen: none), "no unit named is either")
-        // a limit: the figure chosen, and every other figure the card's own, as it said in this tap
-        let day = try approval(["label": "set-limit", "figures": ["day"]])
+        // a limit: the figure chosen at its number, and every other figure the card's own, as it said in this tap
+        let day = try approval(["label": "set-limit", "figures": ["day"], "numbers": ["day": 5000], "unit": "usd"])
         func u32(_ n: UInt32) -> [UInt8] { [UInt8(n >> 24), UInt8(n >> 16 & 0xff), UInt8(n >> 8 & 0xff), UInt8(n & 0xff)] }
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
-        XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: none), "the day's alone needs nothing the card said")
+        var dollars = CardOwner.Seen()
+        dollars.unit = 0x01
+        XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: dollars), "the day's alone needs no figure the card said")
+        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: none), "but its unit, which says what the number is in")
         XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000) + u32(200) + u32(50) + u32(97_000)), day, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5001) + u32(200) + u32(50) + u32(97_000)), day, seen: seen), "another number")
         XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(9_999) + u32(50) + u32(97_000)), day, seen: seen),
                        "a figure not chosen, raised behind the keeper's back")
         XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(200)), day, seen: none), "and with nothing said by the card, no")
@@ -808,7 +843,7 @@ final class NUT13Tests: XCTestCase {
             try XCTUnwrap(CardOwner.question(for: try XCTUnwrap(CardOwner.approval(body, at: 0))))
         }
         let card = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-        let limit = try q(["label": "set-limit", "figures": ["tap"]])
+        let limit = try q(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 1000], "unit": "usd"])
         XCTAssertFalse(limit.askOwner)
         XCTAssertTrue(limit.message.contains("limit on one payment"), limit.message)
         let move = try q(["label": "set-card", "mint": "https://mint.example.com/Bitcoin", "units": ["usd"], "card": card])
@@ -853,7 +888,7 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNil(alone.figures)
         XCTAssertEqual(try XCTUnwrap(approval(["label": "reset", "value": "", "lift": true])).lift, true)
         XCTAssertEqual(try XCTUnwrap(approval(["label": "set-card", "mint": "https://m.example", "lift": true])).lift, true)
-        XCTAssertEqual(try XCTUnwrap(approval(["label": "set-limit", "figures": ["tap"], "lift": true])).figures, [.tap])
+        XCTAssertEqual(try XCTUnwrap(approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 100], "unit": "usd", "lift": true])).figures, [.tap])
         XCTAssertNil(approval(["label": "change-pin", "value": "31323334", "lift": true]))
         XCTAssertNil(approval(["label": "set-limit", "lift": false]), "a lift said no to is no shape")
         XCTAssertNil(approval(["label": "set-limit", "lift": "yes"]))
@@ -897,8 +932,10 @@ final class NUT13Tests: XCTestCase {
         none.limits = [.day: 0, .tap: 0, .noPin: 50]
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: none), "a card with no limit has none to lift")
         // and a limit's own yes is not a lift's: the figures the keeper chose, every other the card's
-        let tap = try XCTUnwrap(approval(["label": "set-limit", "figures": ["tap"]]))
+        let tap = try XCTUnwrap(approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 100], "unit": "sat"]))
+        seen.unit = 0x00
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), tap, seen: seen))
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(100)), tap, seen: seen))
     }
 
     /// What the card's limits were before a lift is kept for that card, and the
@@ -959,29 +996,164 @@ final class NUT13Tests: XCTestCase {
         func approval(_ body: [String: Any]) throws -> CardOwner.Approval { try XCTUnwrap(CardOwner.approval(body, at: 0)) }
         var seen = CardOwner.Seen()
         seen.limits = [.day: 0, .tap: 200, .noPin: 50]
-        let some = try approval(["label": "set-limit", "figures": ["tap"]])
+        let some = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + u32(97_000)), some, seen: seen), "the limit chosen")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), some, seen: seen),
                        "a yes to a limit is no yes to none")
-        let none = try approval(["label": "set-limit", "figures": ["tap"], "off": ["tap"]])
+        let none = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 0], "unit": "usd", "off": ["tap"]])
         XCTAssertEqual(none.off, [.tap])
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), none, seen: seen), "no limit, as chosen")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + u32(97_000)), none, seen: seen), "and no other figure")
-        XCTAssertNil(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "off": ["noPin"]], at: 0), "only a figure set is set to none")
-        XCTAssertNil(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "off": ["tap", "tap"]], at: 0))
-        XCTAssertNil(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "off": "tap"], at: 0))
+        let zero: [String: Any] = ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 0], "unit": "usd"]
+        XCTAssertNil(CardOwner.approval(zero.merging(["off": ["noPin"]]) { _, b in b }, at: 0), "only a figure set is set to none")
+        XCTAssertNil(CardOwner.approval(zero.merging(["off": ["tap", "tap"]]) { _, b in b }, at: 0))
+        XCTAssertNil(CardOwner.approval(zero.merging(["off": "tap"]) { _, b in b }, at: 0))
         XCTAssertNil(CardOwner.approval(["label": "set-limit", "lift": true, "off": ["day"]], at: 0), "a lift alone names no figure")
         // the words
         let said = try XCTUnwrap(CardOwner.question(for: some)).message
-        XCTAssertTrue(said.contains("Its limit on one payment changes to what was just set"), said)
+        XCTAssertTrue(said.contains("Its limit on one payment changes to $5."), said)
         XCTAssertFalse(said.contains("no limit"), said)
         let off = try XCTUnwrap(CardOwner.question(for: none)).message
         XCTAssertTrue(off.contains("Its limit on one payment is taken off: no limit"), off)
-        XCTAssertFalse(off.contains("changes to what was just set"), off)
-        let both = try XCTUnwrap(CardOwner.question(for: try approval(["label": "set-limit", "figures": ["tap", "noPin"], "off": ["noPin"]]))).message
+        XCTAssertFalse(off.contains("changes to"), off)
+        let both = try XCTUnwrap(CardOwner.question(for: try approval(["label": "set-limit", "figures": ["tap", "noPin"], "numbers": ["tap": 1250, "noPin": 0],
+                                                                      "unit": "usd", "off": ["noPin"]]))).message
         XCTAssertTrue(both.contains("Its limit on one payment changes") && both.contains("Its allowance without a PIN is taken off"), both)
         // kept as the Keychain would hold it
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(none)), none)
+    }
+
+    /// A yes to a limit binds the number the keeper chose, and the alert says it: a page cannot have a yes to $10 without a PIN sign
+    /// 0xFFFFFFFF cents (no limit in all but name), nor the day's figure likewise, nor the same number in the other unit.
+    func testAYesToALimitBindsItsNumber() throws {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        func request(_ value: [UInt8]) -> CardOwner.SignRequest {
+            CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
+        }
+        var seen = CardOwner.Seen()
+        seen.key = key
+        seen.unit = 0x01
+        seen.limits = [.day: 2_000, .tap: 1_000, .noPin: 500]
+        let yes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["noPin"], "numbers": ["noPin": 1_000], "unit": "usd",
+                                                    "card": NUT13.hex(key)], at: 0))
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000)), yes, seen: seen), "what the keeper typed: $10 without a PIN")
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(0xFFFF_FFFF)), yes, seen: seen), "$42,949,672.95 without a PIN")
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_001)), yes, seen: seen), "a cent more")
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000) + u32(97_000)), yes, seen: seen),
+                      "a card of 1.23: the same number in cents, with the rate")
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000)), yes, seen: seen), "a value that leaves out the figure named")
+        let said = try XCTUnwrap(CardOwner.question(for: yes)).message
+        XCTAssertTrue(said.contains("Its allowance without a PIN changes to $10."), said)
+        let dayYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["day"], "numbers": ["day": 3_000], "unit": "usd"], at: 0))
+        XCTAssertFalse(CardOwner.matches(request(u32(0xFFFF_FFFF) + u32(1_000) + u32(500)), dayYes, seen: seen), "the day's figure likewise")
+        XCTAssertTrue(CardOwner.matches(request(u32(3_000) + u32(1_000) + u32(500)), dayYes, seen: seen))
+        // the unit is bound: sats said yes to are no yes to the same number of cents, nor the other way round
+        let satsYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 5_000], "unit": "sat"], at: 0))
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: seen), "5,000 sats said, $50 written")
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000) + u32(500) + u32(97_000)), satsYes, seen: seen), "a card of 1.23 counts cents")
+        var bitcoin = seen
+        bitcoin.unit = 0x00
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: bitcoin))
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000)), try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap"],
+                                         "numbers": ["tap": 5_000], "unit": "usd"], at: 0)), seen: bitcoin), "$50 said, 5,000 sats written")
+        var unread = seen
+        unread.unit = nil
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: unread), "a card whose record was not read in the tap")
+        XCTAssertTrue(try XCTUnwrap(CardOwner.question(for: satsYes)).message.contains("changes to 5,000 sats."))
+        // the numbers as the alert says them
+        XCTAssertEqual(CardOwner.amount(0xFFFF_FFFF, cents: true), "$42,949,672.95")
+        XCTAssertEqual(CardOwner.amount(1_000, cents: true), "$10")
+        XCTAssertEqual(CardOwner.amount(1_205, cents: true), "$12.05")
+        XCTAssertEqual(CardOwner.amount(99, cents: true), "$0.99")
+        XCTAssertEqual(CardOwner.amount(123_456_789, cents: true), "$1,234,567.89")
+        XCTAssertEqual(CardOwner.amount(1, cents: false), "1 sat")
+        XCTAssertEqual(CardOwner.amount(1_000_000, cents: false), "1,000,000 sats")
+        XCTAssertEqual(CardOwner.amount(999, cents: false), "999 sats")
+        // and two figures set in one yes: each said, each bound
+        let two = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap", "noPin"], "numbers": ["tap": 1_000, "noPin": 250], "unit": "usd"], at: 0))
+        let twoSaid = try XCTUnwrap(CardOwner.question(for: two)).message
+        XCTAssertTrue(twoSaid.contains("Its limit on one payment changes to $10. Its allowance without a PIN changes to $2.50."), twoSaid)
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(250)), two, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(251)), two, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(999) + u32(250)), two, seen: seen))
+        // kept as the Keychain would hold it
+        XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(two)), two)
+    }
+
+    /// A yes to one figure never leaves another lifted. After a lift in the same tap the card is seen lifted (`seen(after:)`); a yes to
+    /// the daily limit then holds the limit on one payment to what it was before the lift, not 0. The same for a card left lifted by an
+    /// earlier tap, while its lift is kept. A lift kept for a card that is seen holding other figures holds nothing.
+    func testAYesToOneFigureLeavesNoOtherLifted() throws {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        func request(_ value: [UInt8]) -> CardOwner.SignRequest {
+            CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
+        }
+        var seen = CardOwner.Seen()
+        seen.key = key
+        seen.unit = 0x01
+        seen.limits = [.day: 2_000, .tap: 1_000, .noPin: 500]
+        let liftYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "lift": true, "card": NUT13.hex(key)], at: 0))
+        let dayYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["day"], "numbers": ["day": 3_000], "unit": "usd",
+                                                       "card": NUT13.hex(key)], at: 0))
+        let lift = request(u32(0) + u32(0) + u32(500))
+        XCTAssertTrue(CardOwner.matches(lift, liftYes, seen: seen))
+        let kept = [CardOwner.Lift(card: key, from: seen.limits!)]
+        let after = CardOwner.seen(after: lift, seen)
+        let dayOnly = request(u32(3_000) + u32(0) + u32(500))
+        XCTAssertFalse(CardOwner.matches(dayOnly, dayYes, seen: seen, kept: []), "before the lift, the day's yes cannot zero the one-payment limit")
+        XCTAssertFalse(CardOwner.matches(dayOnly, dayYes, seen: after, kept: kept), "nor after it")
+        XCTAssertTrue(CardOwner.matches(request(u32(3_000) + u32(1_000) + u32(500)), dayYes, seen: after, kept: kept),
+                      "the day's yes signs with the one payment's limit as it was before the lift")
+        XCTAssertFalse(CardOwner.matches(request(u32(3_000) + u32(1_000) + u32(0)), dayYes, seen: after, kept: kept), "and the allowance as it was")
+        XCTAssertEqual(CardOwner.held(key, seen: after, kept: kept), [.day: 2_000, .tap: 1_000, .noPin: 500])
+        // a card left lifted by an earlier tap, its lift kept: the same
+        var lifted = seen
+        lifted.limits = [.day: 0, .tap: 0, .noPin: 500]
+        let tapYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 700], "unit": "usd"], at: 0))
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(700) + u32(500)), tapYes, seen: lifted, kept: kept), "the daily limit left lifted")
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(700) + u32(500)), tapYes, seen: lifted, kept: kept), "the daily limit as it was")
+        // a lift kept for a card seen holding limits (taken back on another phone of the same words, say) holds nothing over them
+        var holding = seen
+        holding.limits = [.day: 2_000, .tap: 400, .noPin: 500]
+        XCTAssertTrue(CardOwner.matches(request(u32(3_000) + u32(400) + u32(500)), dayYes, seen: holding, kept: kept))
+        XCTAssertFalse(CardOwner.matches(request(u32(3_000) + u32(1_000) + u32(500)), dayYes, seen: holding, kept: kept))
+        // a lift kept for another card holds nothing for this one
+        let elsewhere = [CardOwner.Lift(card: bytes("03" + String(repeating: "11", count: 32)), from: [.day: 9, .tap: 9, .noPin: 9])]
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(700) + u32(500)), tapYes, seen: lifted, kept: elsewhere))
+        // a lift with no limit on one payment in it (a card that did not say one) is seen lifted by its day alone
+        let dayLift = [CardOwner.Lift(card: key, from: [.day: 2_000])]
+        var dayGone = seen
+        dayGone.limits = [.day: 0, .noPin: 500]
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(700)), tapYes, seen: dayGone, kept: dayLift))
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(700)), tapYes, seen: dayGone, kept: dayLift))
+    }
+
+    /// Every card question's yes takes no tap for 0.6 s after its alert is up, and every card question is refused for 10 s after
+    /// one was answered no: a limit, a lift, a PIN, a new owner, a record, a reset and a let-go of change alike, Face ID after the
+    /// yes or not.
+    func testEveryCardQuestionIsArmedAndPaused() throws {
+        func q(_ body: [String: Any]) throws -> CardOwner.Question {
+            try XCTUnwrap(CardOwner.question(for: try XCTUnwrap(CardOwner.approval(body, at: 0))))
+        }
+        let g = "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
+            + "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+        let bodies: [[String: Any]] = [
+            ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"],
+            ["label": "set-limit", "lift": true],
+            ["label": "change-pin", "value": "31323334"],
+            ["label": "set-owner", "value": g],
+            ["label": "set-card", "mint": "https://mint.example.com", "units": ["sat"]],
+            ["label": "reset", "value": ""],
+            ["label": "reset", "value": "03"],
+            ["label": "reset", "value": "", "lift": true],
+        ]
+        XCTAssertEqual(CardOwner.armSeconds, 0.6)
+        XCTAssertEqual(CardOwner.pauseSeconds, 10)
+        for body in bodies {
+            let question = try q(body)
+            XCTAssertEqual(CardOwner.armAfter(question), 0.6, "\(body)")
+            XCTAssertTrue(CardOwner.pausedAfterNo(question), "\(body)")
+        }
     }
 
     /// What the alert can say of a PIN it must not show: that it changes, and how many digits the new one has. And a new

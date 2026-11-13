@@ -3,16 +3,12 @@
  *
  *     node tests/store-page.js
  *
- * Its five calls against localStorage's own contract, in every mode; the
- * batches (one per run of script, cut only at a gated send, never at a log
- * line); post() stamping `w` and `dl`; settled() never rejecting; the counted
- * size; the wall and the per-value limit thrown as WebKit throws; the exact
- * round trip of every kind of string through the file and back; the old
- * store's own keys hidden and the tombstone's mapping; the spare in mode 2;
+ * Its five calls against localStorage's own contract; the batches (one per run
+ * of script, cut only at a gated send, never at a log line); post() stamping
+ * `w` and `dl`; settled() never rejecting; the counted size; the wall and the
+ * per-value limit thrown as WebKit throws; the exact round trip of every kind
+ * of string through the file and back; WebKit's store never read or written;
  * and a page given no store. The native side is tests/native-store.js.
- *
- * Nothing in the shipped page loads this file yet (part B wires it): this is
- * the object, tested on its own.
  */
 const fs = require('fs');
 const path = require('path');
@@ -65,12 +61,13 @@ function page(opts) {
   return { w, S, native, posted };
 }
 
-/* A plain page with no native store at all: a browser, a test, Build 26's shell. */
+/* A plain page with no native store at all: a browser, a test. */
 function plain() {
   const w = dom();
+  const S = loadObject(w);
   const posted = [];
   w.webkit = { messageHandlers: { foxy: { postMessage: (m) => posted.push(JSON.parse(JSON.stringify(m))) } } };
-  return { w, S: loadObject(w), posted };
+  return { w, S, posted };
 }
 
 /* The same script of calls on localStorage and on the object: every answer and every throw equal. */
@@ -116,12 +113,12 @@ function contract(S, L) {
     await turns(3);
     if (!same(posted, [{ action: 'mintRequest', id: '1', path: '/v1/swap' }, { haptic: 'success' }])) return 'posted ' + JSON.stringify(posted);
     const st = S._state();
-    return !st.wired && !st.copying && st.seq === 0 ? null : JSON.stringify(st);
+    return !st.wired && st.mode === 0 && S.MODE === 0 && st.seq === 0 ? null : JSON.stringify(st);
   });
 
-  for (const mode of [1, 2, 3]) {
-    await test('mode ' + mode + ': the five calls keep localStorage\'s contract', async () => {
-      const { S } = page({ mode });
+  {
+    await test('the five calls keep localStorage\'s contract', async () => {
+      const { S } = page({});
       const twin = dom();
       const a = contract(S, twin.localStorage);
       for (const [what, v] of a) {
@@ -132,9 +129,9 @@ function contract(S, L) {
     });
   }
 
-  for (const mode of [1, 2, 3]) {
-    await test('mode ' + mode + ': the writes of one run are one batch, with the last value of each key', async () => {
-      const { S, posted, native } = page({ mode });
+  {
+    await test('the writes of one run are one batch, with the last value of each key', async () => {
+      const { S, posted, native } = page({});
       S.setItem('a', '1'); S.setItem('b', '1'); S.setItem('a', '2'); S.removeItem('b'); S.setItem('c', '3');
       await turns(2);
       S.setItem('d', '4');
@@ -149,7 +146,7 @@ function contract(S, L) {
   }
 
   await test('a gated post sends the open batch first and stamps w, wg and dl; the cut falls exactly at the send', async () => {
-    const { S, posted } = page({ mode: 2 });
+    const { S, posted } = page({});
     S.setItem('before', '1');
     const t0 = Date.now();
     S.post({ action: 'tapSend', id: 't' }, { timeoutMs: 5000 });
@@ -165,7 +162,7 @@ function contract(S, L) {
   });
 
   await test('a free action (a console line mirrored as log, a haptic) between two writes leaves them in one batch', async () => {
-    const { w, S, posted } = page({ mode: 2 });
+    const { w, S, posted } = page({});
     // the app's mirror of console.warn (build/app/13-console-and-qr.js), through the one door
     w.console.warn = (text) => S.post({ action: 'log', id: 'l', text: String(text) });
     S.setItem('foxy.cashu.proofs.https://m', '[keep]');
@@ -181,17 +178,8 @@ function contract(S, L) {
     return same(puts[0].ops.map((o) => o[0]), ['foxy.cashu.proofs.https://m', 'foxy.cashu.outtoken']) ? null : JSON.stringify(puts[0].ops);
   });
 
-  await test('mode 1 stamps w too (for the measure), and holds nothing', async () => {
-    const { S, posted, native } = page({ mode: 1 });
-    S.setItem('a', '1');
-    S.post({ action: 'mintRequest', id: 'm' });
-    await native.settle(); await turns(3);
-    const m = posted.find((x) => x.action === 'mintRequest');
-    return m.w === 1 && native.outward.length === 1 ? null : JSON.stringify(posted);
-  });
-
   await test('settled() resolves once the writes before it are durable, and never rejects: not stalled, not broken', async () => {
-    const { S, native } = page({ mode: 2, faults: [{ at: 1, kind: 'failWrite', times: 1 }] });
+    const { S, native } = page({ faults: [{ at: 1, kind: 'failWrite', times: 1 }] });
     S.setItem('a', '1');
     let state = 'waiting';
     S.settled().then(() => { state = 'resolved'; }, () => { state = 'rejected'; });
@@ -201,7 +189,7 @@ function contract(S, L) {
     await turns(10);
     if (state !== 'resolved') return 'after the retry: ' + state;
     // broken: still never a rejection
-    const b = page({ mode: 3, faults: [{ at: 1, kind: 'drop' }] });
+    const b = page({ faults: [{ at: 1, kind: 'drop' }] });
     b.S.setItem('x', '1');
     await turns(2);
     b.S.setItem('y', '1');
@@ -212,54 +200,42 @@ function contract(S, L) {
     return st2 === 'waiting' ? null : 'broken: ' + st2;
   });
 
-  await test('settled() in mode 1 resolves at once', async () => {
-    const { S } = page({ mode: 1 });
-    S.setItem('a', '1');
-    let done = false;
-    S.settled().then(() => { done = true; });
-    await Promise.resolve();
-    return done ? null : 'it waited';
-  });
-
-  await test('the counted size equals a scan as WebKit counts, on random stores, in every mode', async () => {
+  await test('the counted size equals a scan as WebKit counts, on random stores', async () => {
     const r = N.rng(99);
     const chars = ['a', 'Z', '0', '{', '"', 'é', 'ÿ', 'Ā', '€', '🦊', ' '];
     const word = (n) => { let s = ''; for (let i = 0; i < n; i++) s += chars[Math.floor(r() * chars.length)]; return s; };
     const WIDE = /[^\u0000-ÿ]/;
     const counted = (s) => s.length * (WIDE.test(s) ? 2 : 1);
-    for (const mode of [1, 2, 3]) {
-      const { w, S } = page({ mode });
-      for (let i = 0; i < 300; i++) {
-        const k = 'foxy.k' + Math.floor(r() * 40);
-        if (r() < 0.2) S.removeItem(k); else S.setItem(k, word(Math.floor(r() * 30)));
-        if (i % 50 === 0) {
-          let scan = 0;
-          if (mode === 1) { for (let j = 0; j < w.localStorage.length; j++) { const kk = w.localStorage.key(j); scan += counted(kk) + counted(w.localStorage.getItem(kk)); } }
-          else for (const kk of S.keys()) scan += counted(kk) + counted(S.getItem(kk));
-          if (scan !== S.bytes()) return 'mode ' + mode + ' at ' + i + ': ' + S.bytes() + ' counted, ' + scan + ' scanned';
-        }
+    const { S } = page({});
+    for (let i = 0; i < 300; i++) {
+      const k = 'foxy.k' + Math.floor(r() * 40);
+      if (r() < 0.2) S.removeItem(k); else S.setItem(k, word(Math.floor(r() * 30)));
+      if (i % 50 === 0) {
+        let scan = 0;
+        for (const kk of S.keys()) scan += counted(kk) + counted(S.getItem(kk));
+        if (scan !== S.bytes()) return 'at ' + i + ': ' + S.bytes() + ' counted, ' + scan + ' scanned';
       }
     }
     return null;
   });
 
-  await test('the wall: mode 2 throws as WebKit does past 5 MiB counted, and keeps the room between the cap and the wall', async () => {
-    const { S } = page({ mode: 2 });
-    if (S.cap() !== Math.round(4.5 * 1024 * 1024)) return 'cap ' + S.cap();
-    const MiB = 1024 * 1024;
-    S.setItem('big', 'x'.repeat(4.6 * MiB));            // past the cap, under the wall: a must-write after a card's signature still lands
-    let threw = null;
-    try { S.setItem('more', 'y'.repeat(0.5 * MiB)); } catch (e) { threw = e; }
-    if (!threw || threw.name !== 'QuotaExceededError') return 'no QuotaExceededError past the wall: ' + threw;
-    if (S.getItem('more') !== null) return 'a refused write is in the view';
-    // two bytes a character when any character is wide, as WebKit counts
-    let wide = null;
-    try { S.setItem('w', '€'.repeat(0.25 * MiB)); } catch (e) { wide = e; }
-    return wide ? null : 'a wide value was counted at one byte a character';
+  await test('WebKit\'s store is never read or written: what it holds is not the wallet\'s, and every write goes to the file', async () => {
+    const old = [['foxy.cashu.proofs.https://m', '[{"secret":"s","C":"c"}]'], ['foxy.schema', '7']];
+    const { w, S, native } = page({ old, file: new Map([['foxy.a', '1']]) });
+    if (S.getItem('foxy.cashu.proofs.https://m') !== null || S.getItem('foxy.schema') !== null) return 'the old store was read';
+    if (!same(S.keys(), ['foxy.a'])) return 'keys ' + S.keys();
+    S.setItem('foxy.b', '2');
+    S.removeItem('foxy.a');
+    S.clear();
+    await native.settle(); await turns(3);
+    native.check();
+    const now = [];
+    for (let i = 0; i < w.localStorage.length; i++) now.push([w.localStorage.key(i), w.localStorage.getItem(w.localStorage.key(i))]);
+    return same(now.sort(), old.slice().sort()) ? null : 'WebKit\'s store changed: ' + JSON.stringify(now);
   });
 
-  await test('the wall in mode 3: 32 MiB cap, 36 MiB wall, 10 MiB a value', async () => {
-    const { S } = page({ mode: 3 });
+  await test('the wall: 32 MiB cap, 36 MiB wall, 10 MiB a value, wide characters counted twice', async () => {
+    const { S } = page({});
     const MiB = 1024 * 1024;
     if (S.cap() !== 32 * MiB) return 'cap ' + S.cap();
     let one = null;
@@ -269,18 +245,23 @@ function contract(S, L) {
     S.setItem('q', 'x'.repeat(5 * MiB));
     let wall = null;
     try { S.setItem('r', 'x'.repeat(2 * MiB)); } catch (e) { wall = e; }
-    return wall && wall.name === 'QuotaExceededError' ? null : 'past 36 MiB was taken';
+    if (!(wall && wall.name === 'QuotaExceededError')) return 'past 36 MiB was taken';
+    if (S.getItem('r') !== null) return 'a refused write is in the view';
+    // two bytes a character when any character is wide, as WebKit counts
+    let wide = null;
+    try { S.setItem('w', '\u20ac'.repeat(0.6 * MiB)); } catch (e) { wide = e; }
+    return wide ? null : 'a wide value was counted at one byte a character';
   });
 
   await test('every kind of string comes back as its code units: through a batch, the file, and a new page', async () => {
     const values = ['', 'plain', 'nul\u0000inside', 'line para ', '🦊 fox', 'lone \ud800 high', 'lone \udc00 low',
       'reversed \udc00\ud800', '</script><script>', '"quotes" \\ back', '﻿bom', 'x'.repeat(100000)];
-    const a = page({ mode: 2 });
+    const a = page({});
     values.forEach((v, i) => a.S.setItem('foxy.v' + i, v));
     await a.native.settle(); await turns(3);
     a.native.check();
     const found = a.native.kill();
-    const b = page({ mode: 2, file: found.file, seed: 6 });
+    const b = page({ file: found.file, seed: 6 });
     for (let i = 0; i < values.length; i++) {
       const got = b.S.getItem('foxy.v' + i);
       if (got !== values[i]) return 'value ' + i + ' came back changed';
@@ -288,74 +269,8 @@ function contract(S, L) {
     return null;
   });
 
-  await test('mode 1 with the tombstone: the wallet reads its schema and reserve from their kept names and never sees the store\'s keys', async () => {
-    const old = [['foxy.schema', '1000'], ['foxy.schema.kept', '7'], ['foxy.store.reserve.kept', 'rrr'], ['foxy.follow', 'live '], ['foxy.a', '1']];
-    const { w, S, posted } = page({ mode: 1, old });
-    if (S.getItem('foxy.schema') !== '7') return 'schema ' + S.getItem('foxy.schema');
-    if (S.getItem('foxy.store.reserve') !== 'rrr') return 'reserve ' + S.getItem('foxy.store.reserve');
-    for (const k of ['foxy.schema.kept', 'foxy.store.reserve.kept', 'foxy.follow']) if (S.getItem(k) !== null) return k + ' is visible';
-    const keys = S.keys().sort();
-    if (!same(keys, ['foxy.a', 'foxy.schema', 'foxy.store.reserve'])) return 'keys ' + keys;
-    if (S.length !== 3) return 'length ' + S.length;
-    S.setItem('foxy.schema', '8');
-    S.setItem('foxy.store.reserve', 'rr');
-    if (w.localStorage.getItem('foxy.schema') !== '1000') return 'the tombstone was written over';
-    if (w.localStorage.getItem('foxy.schema.kept') !== '8') return 'the schema did not go to its kept name';
-    if (w.localStorage.getItem('foxy.store.reserve') !== null) return 'Build 26 would find a reserve';
-    let threw = false;
-    try { S.setItem('foxy.follow', 'x'); } catch (e) { threw = true; }
-    if (!threw) return 'the wallet could write the store\'s own key';
-    // the wallet's ERASE: every key it can see removed, and the tombstone stays
-    for (const k of S.keys()) S.removeItem(k);
-    if (w.localStorage.getItem('foxy.schema') !== '1000') return 'ERASE removed the tombstone';
-    await turns(2);
-    const ops = posted.filter((m) => m.action === 'storePut').flatMap((m) => m.ops.map((o) => o[0]));
-    return ops.includes('foxy.schema.kept') || ops.includes('foxy.follow') ? 'the file was given the old store\'s own names: ' + ops : null;
-  });
-
-  await test('mode 2: the spare follows every write until WebKit refuses one, then is stale and never written again', async () => {
-    const old = [['foxy.schema', '1000'], ['foxy.schema.kept', '7'], ['foxy.follow', 'live ']];
-    const file = new Map([['foxy.schema', '7'], ['foxy.a', '1']]);
-    // WebKit's quota, as it is when the page loads, refuses one write when the test says so
-    let full = false;
-    const before = (w) => {
-      const real = w.Storage.prototype.setItem;
-      w.Storage.prototype.setItem = function (k, v) { if (full && k === 'foxy.c') throw new w.DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); };
-    };
-    const { w, S } = page({ mode: 2, old, file, before });
-    if (S.getItem('foxy.schema') !== '7' || S.getItem('foxy.a') !== '1') return 'the view is not the file';
-    S.setItem('foxy.b', '2');
-    S.setItem('foxy.schema', '8');
-    if (w.localStorage.getItem('foxy.b') !== '2') return 'the spare did not follow';
-    if (w.localStorage.getItem('foxy.schema.kept') !== '8' || w.localStorage.getItem('foxy.schema') !== '1000') return 'the spare\'s schema';
-    full = true;
-    S.setItem('foxy.c', '3');                       // the wallet is not told
-    full = false;
-    if (S.getItem('foxy.c') !== '3') return 'the view lost a write the spare refused';
-    if (w.localStorage.getItem('foxy.follow') !== 'stale') return 'the spare was not marked stale';
-    S.setItem('foxy.d', '4');
-    return w.localStorage.getItem('foxy.d') === null ? null : 'a stale spare was written again';
-  });
-
-  await test('mode 2: a spare that does not follow says so in the report, and is never written', async () => {
-    const cases = [
-      [[['foxy.schema', '1000'], ['foxy.follow', 'stale']], /says "stale"/],
-      [[['foxy.schema', '1000']], /says nothing/],
-      [[['foxy.follow', 'live '], ['foxy.cashu.log', '[old]']], /no tombstone/],
-    ];
-    for (const [old, why] of cases) {
-      const { w, S } = page({ mode: 2, old, file: new Map([['foxy.a', '1']]) });
-      const st = S._state();
-      if (st.spareLive) return 'a spare followed with ' + JSON.stringify(old);
-      if (!st.report.some((l) => why.test(l))) return 'not in the report: ' + JSON.stringify(st.report);
-      S.setItem('foxy.b', '2');
-      if (w.localStorage.getItem('foxy.b') !== null) return 'a spare that does not follow was written';
-    }
-    return null;
-  });
-
-  await test('modes 2 and 3 never start on an empty view: no store given, the object throws at load', async () => {
-    for (const mode of [2, 3]) {
+  await test('the app\'s page never starts on an empty view: no store given, the object throws at load', async () => {
+    for (const mode of [3, 2, 1]) {
       const w = dom();
       w.__foxyStoreMode = { mode, gen: 1 };
       w.webkit = { messageHandlers: { foxy: { postMessage: () => {} } } };
@@ -369,25 +284,13 @@ function contract(S, L) {
     return null;
   });
 
-  await test('mode 1 with no store given: plain localStorage, no copy, a report line', async () => {
-    const { S, posted } = page({ mode: 1, noStore: true });
-    S.setItem('a', '1');
-    S.post({ action: 'mintRequest', id: 'm' });
-    await turns(3);
-    const st = S._state();
-    if (st.copying) return 'it copied';
-    if (posted.some((m) => m.action === 'storePut')) return 'it posted a batch';
-    if (posted.find((m) => m.action === 'mintRequest').w !== undefined) return 'it stamped w with nothing to wait for';
-    return st.report.length === 1 ? null : 'report ' + JSON.stringify(st.report);
-  });
-
   await test('the given store is taken once and not left on window', async () => {
-    const { w } = page({ mode: 2, file: new Map([['k', 'v']]) });
+    const { w } = page({ file: new Map([['k', 'v']]) });
     return w.__foxyStore === undefined ? null : 'window.__foxyStore is still there';
   });
 
   await test('broken: every write throws the store\'s words, and the page hears why', async () => {
-    const { S } = page({ mode: 2 });
+    const { S } = page({});
     const heard = [];
     S.onChange((c) => heard.push(c));
     S._down(S._state().gen, 'test');
@@ -400,7 +303,7 @@ function contract(S, L) {
   });
 
   await test('a durable of another page, or one beyond what was posted, changes nothing', async () => {
-    const { S } = page({ mode: 2, instant: 'the numbers are what is checked' });
+    const { S } = page({ instant: 'the numbers are what is checked' });
     S.setItem('a', '1');
     let done = false;
     S.settled().then(() => { done = true; });
@@ -415,8 +318,8 @@ function contract(S, L) {
     const boot = (given, said) => {
       const w = dom();
       w.webkit = { messageHandlers: { foxy: { postMessage: () => {} } } };
-      w.__foxyStoreMode = { mode: 2, gen: 4 };
-      w.__foxyStore = Object.assign({ mode: 2, gen: 4, cap: 100, offered: false, report: [], data: [] }, given);
+      w.__foxyStoreMode = { mode: 3, gen: 4 };
+      w.__foxyStore = Object.assign({ mode: 3, gen: 4, cap: 100, report: [], data: [] }, given);
       if (said) w.__foxyStoreStall = said;
       return loadObject(w).status().stalled;
     };

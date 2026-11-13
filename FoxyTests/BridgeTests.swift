@@ -101,7 +101,7 @@ final class BridgeTests: XCTestCase {
     /// is durable, and refused (answered, never run) when it cannot be.
     func testWithAStoreAGatedActionWaitsAndAFreeOneDoesNot() {
         let bridge = FoxyBridge()
-        let link = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        let link = StoreLink(writer: nil, evaluate: { _ in }, log: { _ in })
         bridge.storeLink = link
         let gen = link.newPage()
         bridge.handleStorePut(id: "s", body: ["gen": gen, "seq": 1, "ops": [["k", "v"]]])
@@ -121,7 +121,7 @@ final class BridgeTests: XCTestCase {
     /// gated action is refused (answered, never run with no gate); the free ones still run.
     func testAStoppedSessionRefusesGatedActionsUntilTheNextPage() {
         let bridge = FoxyBridge()
-        bridge.storeLink = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        bridge.storeLink = StoreLink(writer: nil, evaluate: { _ in }, log: { _ in })
         bridge.storeShut = true
         bridge.storeLink = nil
         var ran: [String] = []
@@ -373,6 +373,14 @@ final class CardApprovalTests: XCTestCase {
     private func sawKey(_ bridge: FoxyBridge, _ k: [UInt8]? = nil) {
         bridge.cardSaw(Data([0xB0, 0x10, 0x00, 0x00, 0x00]), Data((k ?? key) + [0x90, 0x00]))
     }
+    /// The card's record (GET_CARD) as the phone carries it: `unit` 0 bitcoin, 1 dollars, which says what a limit's numbers are in.
+    private func sawRecord(_ bridge: FoxyBridge, unit: UInt8) {
+        let mint = Array("https://mint.example.com".utf8)
+        var record = [UInt8](repeating: 0, count: 106)
+        record[2] = unit
+        record[105] = UInt8(mint.count)
+        bridge.cardSaw(Data([0xB0, 0x16, 0x00, 0x00, 0x00]), Data(record + mint + [0x90, 0x00]))
+    }
     private func sawGrant(_ bridge: FoxyBridge) {
         bridge.cardSaw(Data([0xB0, 0x45, 0x00, 0x00, 0x03, 0x30, 0x01, 0x00]), Data([0x90, 0x00]))
     }
@@ -510,7 +518,7 @@ final class CardApprovalTests: XCTestCase {
         SeedStore.deleteIfPresent(key: CardLifts.key)
         defer { SeedStore.deleteIfPresent(key: CardLifts.key) }
         let bridge = FoxyBridge()
-        try given(bridge, ["label": "set-limit", "figures": ["noPin"]])
+        try given(bridge, ["label": "set-limit", "figures": ["noPin"], "numbers": ["noPin": 800], "unit": "usd"])
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
@@ -627,6 +635,27 @@ final class CardApprovalTests: XCTestCase {
         }
     }
 
+    /// A withdrawal's lift and a yes to the daily limit, in one session: the daily limit's yes signs only with the limit on one payment
+    /// as it was before the lift (the lift kept on the phone, `CardOwner.held`), never at the 0 the lift left it at; and a yes to a
+    /// limit signs only the number the keeper was shown.
+    func testALiftAndADayYesInOneSessionLeaveTheOnePaymentLimit() throws {
+        SeedStore.deleteIfPresent(key: CardLifts.key)
+        defer { SeedStore.deleteIfPresent(key: CardLifts.key) }
+        let bridge = FoxyBridge()
+        try given(bridge, ["label": "set-limit", "lift": true])
+        try given(bridge, ["label": "set-limit", "figures": ["day"], "numbers": ["day": 3000], "unit": "usd"])
+        bridge.cardSessionBegan()
+        sawKey(bridge)
+        sawInfo(bridge, day: 2000, tap: 1000, noPin: 500)
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 500, 97_000)), "the lift")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 0, 500, 97_000)), "the daily limit's yes does not take the one payment's off")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0xFFFF_FFFF, 1000, 500, 97_000)), "nor sign a daily limit the keeper was not shown")
+        XCTAssertEqual(CardLifts.kept().count, 1, "and the lift is still kept, to be put back")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(3000, 1000, 500, 97_000)), "the daily limit chosen, the one payment's as it was")
+        XCTAssertTrue(CardLifts.kept().isEmpty)
+        bridge.cardSessionEnded()
+    }
+
     /// A limit the keeper chose is not undone by a lift kept from before it.
     func testALimitTheKeeperChoseDropsALiftFromBeforeIt() throws {
         SeedStore.deleteIfPresent(key: CardLifts.key)
@@ -638,11 +667,15 @@ final class CardApprovalTests: XCTestCase {
         sawInfo(bridge, day: 1000, tap: 200, noPin: 0)
         XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0)))
         bridge.cardSessionEnded()
-        try given(bridge, ["label": "set-limit", "figures": ["tap"]])
+        try given(bridge, ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "sat"])
         bridge.cardSessionBegan()
         sawKey(bridge)
+        sawRecord(bridge, unit: 0)
         sawInfo(bridge, day: 0, tap: 0, noPin: 0)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 500)), "NO LIMIT for the day, and 500 on one payment, as the keeper set")
+        // the card left lifted, its lift kept: the figure the keeper did not name is held to what it was before the lift
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500)), "the daily limit left lifted under a yes that named only the one payment's")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 500)), "the daily limit as it was, and 500 on one payment, as the keeper set")
+        XCTAssertTrue(CardLifts.kept().isEmpty, "the lift let go: nothing of it is left lifted")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200)), "and the old limits are not put back over it")
         bridge.cardSessionEnded()
     }
@@ -706,15 +739,16 @@ final class CardApprovalTests: XCTestCase {
             XCTAssertEqual(CardLifts.kept().first?.figures, [.day: 1000, .tap: 200, .noPin: 50])
             bridge.cardSessionEnded()
             // the keeper sets a limit while that lift is kept, and the phone cannot let the lift go
-            try given(bridge, ["label": "set-limit", "figures": ["tap"]])
+            try given(bridge, ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
             bridge.cardSessionBegan()
             sawKey(bridge)
             sawInfo(bridge, day: 0, tap: 0, noPin: 50)
             keychain.stuck = [CardLifts.key]
-            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500, 50, 97_000)), "a lift that stays kept would be put back over it")
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 500, 50, 97_000)), "a lift that stays kept would be put back over it")
             XCTAssertEqual(bridge.cardApprovals.count, 1, "and the yes is kept for a try that works")
             keychain.stuck = []
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 500, 50, 97_000)))
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500, 50, 97_000)), "the daily limit is held to what it was before the lift")
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 500, 50, 97_000)))
             XCTAssertTrue(CardLifts.kept().isEmpty)
             bridge.cardSessionEnded()
         }
@@ -795,34 +829,35 @@ final class CardApprovalTests: XCTestCase {
         }
     }
 
-    /// A card question asked in the alert alone (a limit, a lift alone) takes no tap on its yes for a moment after it is up, and
-    /// is not asked for a while after any card question was answered no. Those that ask Face ID or the passcode after the yes
-    /// are asked as before.
-    func testAQuestionInTheAlertAloneWaitsAndIsNotRepeatedAfterANo() throws {
+    /// Every card question takes no tap on its yes for a moment after it is up, and is not asked for a while after any card
+    /// question was answered no: a limit, a lift alone, and those that ask Face ID or the passcode after the yes (a PIN, a new
+    /// owner, a record, a reset) alike.
+    func testEveryCardQuestionWaitsAndIsNotRepeatedAfterANo() throws {
         let bridge = FoxyBridge()
         FoxyBridge.cardOwnerPause = RetryPause(span: 10)
         defer { FoxyBridge.cardOwnerPause = RetryPause(span: 10) }
         func q(_ body: [String: Any]) throws -> CardOwner.Question {
             try XCTUnwrap(CardOwner.question(for: try XCTUnwrap(CardOwner.approval(body, at: 0))))
         }
-        let limitQ = try q(["label": "set-limit", "figures": ["tap"]]), liftQ = try q(["label": "set-limit", "lift": true])
+        let limitQ = try q(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"]), liftQ = try q(["label": "set-limit", "lift": true])
         let pinQ = try q(["label": "change-pin", "value": "31323334"])
-        XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(limitQ), FoxyBridge.cardOwnerArm)
-        XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(liftQ), FoxyBridge.cardOwnerArm)
+        let ownerQ = try q(["label": "set-owner", "value": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"])
+        let recordQ = try q(["label": "set-card", "mint": "https://mint.example.com"]), resetQ = try q(["label": "reset", "value": ""])
+        let letGoQ = try q(["label": "reset", "value": "03"])
+        let asked = [limitQ, liftQ, pinQ, ownerQ, recordQ, resetQ, letGoQ]
+        for question in asked { XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(question), FoxyBridge.cardOwnerArm, question.title) }
         XCTAssertGreaterThanOrEqual(FoxyBridge.cardOwnerArm, 0.5)
-        XCTAssertEqual(FoxyBridge.cardOwnerArmAfter(pinQ), 0)
         let now = Date()
         XCTAssertNil(bridge.cardOwnerRefusal(limitQ, at: now))
         // a no: from here a question in the alert alone waits ten seconds
         let answered = expectation(description: "the no is in")
-        bridge.handleCardOwnerApprove(id: "1", body: ["label": "set-limit", "figures": ["tap"]])
+        bridge.handleCardOwnerApprove(id: "1", body: ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
         DispatchQueue.main.async { DispatchQueue.main.async { answered.fulfill() } }
         wait(for: [answered], timeout: 2)
         let after = Date()
         XCTAssertEqual(bridge.cardOwnerRefusal(limitQ, at: after), FoxyBridge.cardOwnerPaused, "nobody to answer it is a no")
-        XCTAssertEqual(bridge.cardOwnerRefusal(liftQ, at: after), FoxyBridge.cardOwnerPaused)
-        XCTAssertNil(bridge.cardOwnerRefusal(pinQ, at: after), "Face ID after the yes is its own pause")
-        XCTAssertNil(bridge.cardOwnerRefusal(limitQ, at: after.addingTimeInterval(10.5)))
+        for question in asked { XCTAssertEqual(bridge.cardOwnerRefusal(question, at: after), FoxyBridge.cardOwnerPaused, question.title) }
+        for question in asked { XCTAssertNil(bridge.cardOwnerRefusal(question, at: after.addingTimeInterval(10.5)), question.title) }
         bridge.cardOwnerAsking = true
         XCTAssertEqual(bridge.cardOwnerRefusal(pinQ, at: after), FoxyBridge.cardOwnerBusy)
         bridge.cardOwnerAsking = false

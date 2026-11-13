@@ -33,7 +33,6 @@
   "gate": [
     {
       "name": "a gated action waits for the write made before it",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -65,7 +64,6 @@
     },
     {
       "name": "a free action with nothing held runs at once",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -99,7 +97,6 @@
     },
     {
       "name": "first in, first out: a free action waits behind a held one, the log line does not",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -146,7 +143,6 @@
     },
     {
       "name": "a gated message without w is refused in modes 2 and 3",
-      "mode": 3,
       "steps": [
         {
           "do": "page"
@@ -169,7 +165,6 @@
     },
     {
       "name": "a gated message whose writes are already durable runs",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -199,7 +194,6 @@
     },
     {
       "name": "w of 0 runs before any batch",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -218,7 +212,6 @@
     },
     {
       "name": "released in arrival order across two batches",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -275,7 +268,6 @@
     },
     {
       "name": "a durable that covers both releases both",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -319,7 +311,6 @@
     },
     {
       "name": "a batch of an older page is ignored",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -344,7 +335,6 @@
     },
     {
       "name": "a batch of a page never started breaks the store",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -361,7 +351,6 @@
     },
     {
       "name": "a gap is store down, broken: held and later gated refused, free still runs, no batch taken again",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -426,7 +415,6 @@
     },
     {
       "name": "stalled: held and later gated refused, free runs, a commit ends it",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -488,7 +476,6 @@
     },
     {
       "name": "a held action is refused half a second before its page's deadline",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -529,7 +516,6 @@
     },
     {
       "name": "a refused head lets the free ones behind it run",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -567,7 +553,6 @@
     },
     {
       "name": "a held free action with a deadline is refused at it too",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -611,162 +596,7 @@
       ]
     },
     {
-      "name": "mode 1 holds nothing and measures what the door would cost",
-      "mode": 1,
-      "steps": [
-        {
-          "do": "page"
-        },
-        {
-          "do": "put",
-          "gen": 1,
-          "seq": 1,
-          "expect": "accept"
-        },
-        {
-          "do": "msg",
-          "action": "mintRequest",
-          "id": "a",
-          "w": 1,
-          "wg": 1,
-          "at": 0
-        },
-        {
-          "do": "msg",
-          "action": "scan",
-          "id": "s",
-          "w": 1,
-          "wg": 1,
-          "at": 0
-        },
-        {
-          "do": "msg",
-          "action": "mintRequest",
-          "id": "b",
-          "w": 0,
-          "wg": 1,
-          "at": 0
-        },
-        {
-          "do": "durable",
-          "gen": 1,
-          "seq": 1,
-          "at": 80
-        },
-        {
-          "do": "put",
-          "gen": 1,
-          "seq": 2,
-          "expect": "accept"
-        },
-        {
-          "do": "msg",
-          "action": "cardSend",
-          "id": "c",
-          "w": 2,
-          "wg": 1,
-          "at": 100
-        },
-        {
-          "do": "durable",
-          "gen": 1,
-          "seq": 2,
-          "at": 400
-        }
-      ],
-      "events": [
-        "run a",
-        "run s",
-        "run b",
-        "run c"
-      ],
-      "stats": {
-        "mintRequest": {
-          "count": 1,
-          "longestMs": 80,
-          "over50": 1,
-          "over250": 0
-        },
-        "cardSend": {
-          "count": 1,
-          "longestMs": 300,
-          "over50": 1,
-          "over250": 1
-        }
-      }
-    },
-    {
-      "name": "mode 1: a gated message without w runs",
-      "mode": 1,
-      "steps": [
-        {
-          "do": "page"
-        },
-        {
-          "do": "msg",
-          "action": "mintRequest",
-          "id": "a"
-        }
-      ],
-      "events": [
-        "run a"
-      ],
-      "stats": {}
-    },
-    {
-      "name": "mode 1: a batch out of order stops the copying and nothing else",
-      "mode": 1,
-      "steps": [
-        {
-          "do": "page"
-        },
-        {
-          "do": "put",
-          "gen": 1,
-          "seq": 1,
-          "expect": "accept"
-        },
-        {
-          "do": "put",
-          "gen": 1,
-          "seq": 3,
-          "expect": "broken"
-        },
-        {
-          "do": "msg",
-          "action": "mintRequest",
-          "id": "a",
-          "w": 1,
-          "wg": 1
-        },
-        {
-          "do": "put",
-          "gen": 1,
-          "seq": 4,
-          "expect": "ignored"
-        },
-        {
-          "do": "stall"
-        },
-        {
-          "do": "msg",
-          "action": "tapSend",
-          "id": "b",
-          "w": 9,
-          "wg": 1
-        }
-      ],
-      "events": [
-        "run a",
-        "run b"
-      ],
-      "down": null,
-      "copying": "stopped",
-      "stats": {}
-    },
-    {
       "name": "a new page drops what the old one held, unanswered",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -806,7 +636,6 @@
     },
     {
       "name": "a page gone drops what it held, unanswered",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -837,7 +666,6 @@
     },
     {
       "name": "broken stays broken across a durable",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -877,7 +705,6 @@
     },
     {
       "name": "stall while broken changes nothing",
-      "mode": 3,
       "steps": [
         {
           "do": "page"
@@ -903,7 +730,6 @@
     },
     {
       "name": "a new page after broken takes batches again",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -940,7 +766,6 @@
     },
     {
       "name": "a stall outlives the page that made it, and any commit ends it, held sends still waiting for their own batch",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -1002,7 +827,6 @@
     },
     {
       "name": "a commit landing changes nothing in mode 1 or while broken",
-      "mode": 3,
       "steps": [
         {
           "do": "page"
@@ -1028,7 +852,6 @@
     },
     {
       "name": "a gated message of an earlier page is refused at once, never held, and the new page's own run",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -1087,7 +910,6 @@
     },
     {
       "name": "a gated message of a page this store never started is refused",
-      "mode": 3,
       "steps": [
         {
           "do": "page"
@@ -1107,7 +929,6 @@
     },
     {
       "name": "a gated message without its page's number is refused in modes 2 and 3",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -1126,7 +947,6 @@
     },
     {
       "name": "a free message of an earlier page still runs",
-      "mode": 2,
       "steps": [
         {
           "do": "page"
@@ -1145,2137 +965,429 @@
         "run a"
       ],
       "held": 0
-    },
-    {
-      "name": "mode 1: a gated message of an earlier page runs, as before",
-      "mode": 1,
-      "steps": [
-        {
-          "do": "page"
-        },
-        {
-          "do": "page"
-        },
-        {
-          "do": "msg",
-          "action": "mintRequest",
-          "id": "a",
-          "w": 3,
-          "wg": 1
-        }
-      ],
-      "events": [
-        "run a"
-      ],
-      "held": 0
     }
   ],
   "launch": [
     {
       "name": "unreadable: back to the lock gate",
       "found": {
-        "build": 2,
         "file": "unreadable",
         "unreadableStreak": 1
       },
       "plan": {
-        "open": "wait"
+        "open": "wait",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "unreadable three times on a phone that had handed over (hint 2): the message, nothing decided",
+      "name": "unreadable twice: still the lock gate, never a session without the file",
       "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 3,
-        "hint": 2
-      },
-      "plan": {
-        "open": "cannotOpen"
-      }
-    },
-    {
-      "name": "missing, a Build 26 phone: a new file filled from the old store",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "missing, a tombstone without follow (an offer cut off): the old store is the truth",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true
-        }
-      },
-      "plan": {
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "a new phone at stage 3 (the install's first launch, nothing in WebKit's stores): the file made at 3, mode 3 from this launch, no check",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "firstLaunch": true,
-        "oldEmpty": true
-      },
-      "plan": {
-        "newFile": true,
-        "newReached": 3,
-        "genesis": true,
-        "mode": 3,
-        "check": "none"
-      }
-    },
-    {
-      "name": "a new phone at stage 2: the file made at 2, mode 2 from this launch, no check",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "firstLaunch": true,
-        "oldEmpty": true
-      },
-      "plan": {
-        "newFile": true,
-        "newReached": 2,
-        "genesis": true,
-        "mode": 2,
-        "check": "none"
-      }
-    },
-    {
-      "name": "a new phone at stage 3 whose keychain holds no seed and no note, not the first launch (a backup put on a new phone): a new wallet",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "newFile": true,
-        "newReached": 3,
-        "genesis": true,
-        "mode": 3,
-        "check": "none"
-      }
-    },
-    {
-      "name": "a stage 1 build on a new phone: the old store is the truth, a new file filled from it, as before",
-      "found": {
-        "build": 1,
-        "file": "missing",
-        "firstLaunch": true,
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 3, no file, no hint, a seed or its note on the phone: not a new wallet, a new file filled from the old store, as before",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "oldEmpty": true
-      },
-      "plan": {
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 3, the first launch but something in WebKit's stores: not a new wallet, a new file filled from the old store",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "firstLaunch": true,
-        "seedKept": false
-      },
-      "plan": {
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 3, a new phone by the keychain but a hint of 3 beside the missing file: the damaged stop, never a new wallet",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "hint": 3,
-        "firstLaunch": true,
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged"
-      }
-    },
-    {
-      "name": "stage 2, a new phone by the keychain but a hint of 2 beside the missing file: the damaged stop",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "hint": 2,
-        "firstLaunch": true,
-        "oldEmpty": true
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged"
-      }
-    },
-    {
-      "name": "stage 3, a new phone, but a file that cannot be read: back to the lock gate",
-      "found": {
-        "build": 3,
-        "file": "unreadable",
-        "unreadableStreak": 1,
-        "firstLaunch": true,
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "open": "wait"
-      }
-    },
-    {
-      "name": "stage 3, a new phone, but a damaged file: set aside and filled from the old store, never a new wallet over it",
-      "found": {
-        "build": 3,
-        "file": "bad",
-        "firstLaunch": true,
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 3, a new phone, but a good file at reached 0: that file, mode 1, as before",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 0,
-        "firstLaunch": true,
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 3, a new phone by every sign but a hint of 0 beside the missing file (only a stage 2 or 3 writes one): not a new wallet",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "hint": 0,
-        "firstLaunch": true,
-        "seedKept": false,
-        "oldEmpty": true
-      },
-      "plan": {
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "a file a new wallet started at stage 3, a later launch, WebKit's stores still empty: mode 3, no check, nothing written to the old store",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none",
-        "oldUntouched": true
-      }
-    },
-    {
-      "name": "a file a new wallet started at stage 3, no seed made yet: the same, mode 3 and the old store untouched",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "none"
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none",
-        "oldUntouched": true
-      }
-    },
-    {
-      "name": "a file a new wallet started at stage 2, a later launch of a stage 2 build: mode 2, no check, no tombstone and no follow written",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "hint": 2,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 2,
-        "check": "none",
-        "oldUntouched": true
-      }
-    },
-    {
-      "name": "a file a new wallet started at stage 2, opened by a stage 3 build: reached 3 committed, mode 3, nothing to clear and nothing written to the old store",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 2,
-        "hint": 2,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none",
-        "stage3": "advance",
-        "oldUntouched": true
-      }
-    },
-    {
-      "name": "a file a new wallet started at stage 3, opened by a stage 1 build: its own mode, the old store untouched",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none",
-        "oldUntouched": true
-      }
-    },
-    {
-      "name": "a file a new wallet started, and an older version took money into the old store since, the same seed: brought in by the launch: the record written, the file opened as while it waits",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": false,
-        "seedTag": "same",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "a file a new wallet started, and an older version took money into the old store since, a file with no seed tag to check against: two wallets",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": false,
-        "seedTag": "none",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "twoWallets"
-      }
-    },
-    {
-      "name": "a file a new wallet started, and an older version wrote only its intro into the old store: the tombstone written, the check about the spare, as for any stage 3 file",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": false,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "rewriteTombstone": true
-      }
-    },
-    {
-      "name": "a file a new wallet started at stage 2, the old store no longer empty: the tombstone written and the spare marked stale, as before",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "hint": 2,
-        "startedNew": true,
-        "oldEmpty": false,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true
-      }
-    },
-    {
-      "name": "a file a new wallet started, the old store empty, but the seed is not the file's: the seedChanged stop",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "different"
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedChanged"
-      }
-    },
-    {
-      "name": "a file a new wallet started, the old store empty, a seed item the note did not see: one read decides first",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "unknown"
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "a stage 3 file no new wallet started, WebKit's stores empty (lost or evicted): the tombstone written and the check about the spare, as before",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": false,
-        "oldEmpty": true,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "rewriteTombstone": true
-      }
-    },
-    {
-      "name": "a file a new wallet started, said empty but the old store's tombstone read: never untouched, the stage 3 clearing as for any file",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same",
-        "old": {
-          "tombstone": true,
-          "follow": "live ",
-          "schemaKept": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "stage3": "clear"
-      }
-    },
-    {
-      "name": "a file a new wallet started, said empty but money read in the old store: never untouched, brought in by the launch: the record written, the file opened as while it waits",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "a file a new wallet started, said empty but a key the file lacks read in the old store (no pile, no log): never untouched, brought in by the launch: the record written, the file opened as while it waits",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "hint": 3,
-        "startedNew": true,
-        "oldEmpty": true,
-        "seedTag": "same",
-        "old": {
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "missing, tombstone and follow live: the spare rule",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "newFile": true,
-        "newReached": 1,
-        "card": "damagedSpare",
-        "compare": true
-      }
-    },
-    {
-      "name": "missing, tombstone and follow stale: stop",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "old": {
-          "tombstone": true,
-          "follow": "stale"
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged"
-      }
-    },
-    {
-      "name": "missing, tombstone and gone: stop",
-      "found": {
-        "build": 3,
-        "file": "missing",
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged"
-      }
-    },
-    {
-      "name": "bad at reached 0: set aside, a new file",
-      "found": {
-        "build": 2,
-        "file": "bad",
-        "reached": 0
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "bad at reached 1: set aside, a new file",
-      "found": {
-        "build": 2,
-        "file": "bad",
-        "reached": 1,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "compare": true
-      }
-    },
-    {
-      "name": "bad at reached 2 with a live spare: the spare rule",
-      "found": {
-        "build": 2,
-        "file": "bad",
-        "reached": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "newReached": 1,
-        "card": "damagedSpare",
-        "compare": true
-      }
-    },
-    {
-      "name": "bad at reached 2 with a stale spare: stop",
-      "found": {
-        "build": 2,
-        "file": "bad",
-        "reached": 2,
-        "old": {
-          "tombstone": true,
-          "follow": "stale"
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged",
-        "setAside": true
-      }
-    },
-    {
-      "name": "bad at reached 3: stop",
-      "found": {
-        "build": 3,
-        "file": "bad",
-        "reached": 3,
-        "old": {
-          "tombstone": true,
-          "follow": "gone "
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged",
-        "setAside": true
-      }
-    },
-    {
-      "name": "bad with no readable reached: the old store's keys decide",
-      "found": {
-        "build": 2,
-        "file": "bad",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "newReached": 1,
-        "card": "damagedSpare",
-        "compare": true
-      }
-    },
-    {
-      "name": "good at reached 0, stage-1 build",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 0
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "good at reached 0, stage-2 build: the first session writes both, no offer yet",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 0
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "good at reached 1, stage-1 build: no hand-over",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 1,
-        "equal": true
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 2, reached 1, stores equal: offer",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true
-      },
-      "plan": {
-        "compare": true,
-        "handover": "offer"
-      }
-    },
-    {
-      "name": "stage 2, reached 1, stores differ: no offer",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": false
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 2, reached 1, not yet compared: compare first",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1
-      },
-      "plan": {
-        "compare": true,
-        "handover": "compareFirst"
-      }
-    },
-    {
-      "name": "stage 2, legacy words in the old store: never an offer",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "old": {
-          "legacyWords": true
-        }
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 3 build, reached 1: offer like stage 2",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 1,
-        "equal": true
-      },
-      "plan": {
-        "compare": true,
-        "handover": "offer"
-      }
-    },
-    {
-      "name": "offered, all three keys at a new process's first read, equal: confirm",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "compare": true,
-        "handover": "confirm"
-      }
-    },
-    {
-      "name": "offered, a reload and not a new process: no confirm",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "newProcess": false,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "offered, stores differ: no confirm",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": false,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "offered, not yet compared: compare first",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "compare": true,
-        "handover": "compareFirst"
-      }
-    },
-    {
-      "name": "offered, the kept schema missing: offer again, confirm later",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "old": {
-          "tombstone": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "compare": true,
-        "handover": "reoffer"
-      }
-    },
-    {
-      "name": "offered, follow missing: offer again",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true
-        }
-      },
-      "plan": {
-        "compare": true,
-        "handover": "reoffer"
-      }
-    },
-    {
-      "name": "reached 2: mode 2, the check about the spare",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 2 under a stage-1 build: never back",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 2 and no tombstone over money: two wallets, both kept",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "twoWallets"
-      }
-    },
-    {
-      "name": "reached 2 and no tombstone, nothing in the old store: tombstone again, spare stale",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true
-      }
-    },
-    {
-      "name": "stage 3 build, reached 2: advance, mode 3",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live ",
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "stage3": "advance"
-      }
-    },
-    {
-      "name": "stage 3 build, reached 2, tombstone missing over nothing: written again, no advance this launch",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 2
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true
-      }
-    },
-    {
-      "name": "reached 3, the old store not yet cleared: clear again",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "stage3": "clear"
-      }
-    },
-    {
-      "name": "reached 3, cleared, seen by a new process: noted",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "noteCleared": true
-      }
-    },
-    {
-      "name": "reached 3, cleared, seen on a reload only: not noted",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "newProcess": false,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 3, the clearing noted before: no check",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none"
-      }
-    },
-    {
-      "name": "reached 3 and no tombstone over money: two wallets",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "twoWallets"
-      }
-    },
-    {
-      "name": "reached 3 and no tombstone over nothing: tombstone again, no clearing this launch",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "rewriteTombstone": true
-      }
-    },
-    {
-      "name": "unreadable twice, unlocked, no tombstone, no hint: on without the file, Build 26 exactly",
-      "found": {
-        "build": 2,
         "file": "unreadable",
         "unreadableStreak": 2
       },
       "plan": {
-        "noFile": true
+        "open": "wait",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "unreadable three times, unlocked, no tombstone, no hint: still on without the file, never the message",
+      "name": "unreadable three times: the message",
       "found": {
-        "build": 2,
         "file": "unreadable",
         "unreadableStreak": 3
       },
       "plan": {
-        "noFile": true
+        "open": "cannotOpen",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "unreadable twice, a hint of 0 or 1 is no hint: on without the file",
+      "name": "unreadable over an old store holding money: the lock gate first",
       "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 2,
-        "hint": 1
-      },
-      "plan": {
-        "noFile": true
-      }
-    },
-    {
-      "name": "unreadable once, no tombstone: back to the lock gate",
-      "found": {
-        "build": 2,
         "file": "unreadable",
         "unreadableStreak": 1,
-        "hint": 0
+        "old": "money"
       },
       "plan": {
-        "open": "wait"
+        "open": "wait",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "unreadable twice with the phone locked at either end: back to the lock gate",
+      "name": "a new phone: the file at stage 3, nothing of WebKit's touched",
       "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 2,
-        "unlocked": false
+        "file": "missing"
       },
       "plan": {
-        "open": "wait"
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": true,
+        "advance": false
       }
     },
     {
-      "name": "unreadable three times with the phone locked at the decision, no tombstone, no hint: back to the lock gate, never the message",
+      "name": "a phone whose old store holds history only: a new file beside it",
       "found": {
-        "build": 1,
-        "file": "unreadable",
-        "unreadableStreak": 3,
-        "unlocked": false
+        "file": "missing",
+        "old": "history"
       },
       "plan": {
-        "open": "wait"
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": true,
+        "advance": false
       }
     },
     {
-      "name": "unreadable six times, locked, a hint of 1 is no hint: back to the lock gate, never the message",
+      "name": "a phone whose old store holds money: stop, nothing made",
       "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 6,
-        "unlocked": false,
-        "hint": 1
+        "file": "missing",
+        "old": "money"
       },
       "plan": {
-        "open": "wait"
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "unreadable twice under a tombstone: back to the lock gate",
+      "name": "a phone whose old store could not be read: stop, nothing made",
       "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
+        "file": "missing",
+        "old": "unread"
       },
       "plan": {
-        "open": "wait"
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "unreadable twice with a hint of 2 (handed over, WebKit store since replaced): back to the lock gate",
+      "name": "a good file over an old store that holds money again: stop, the file kept",
       "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 2,
+        "file": "good",
+        "reached": 3,
+        "seedTag": "same",
+        "old": "money"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good file over an old store holding history: opens",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "seedTag": "same",
+        "old": "history"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good file at stage 3: opens",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good file at stage 3 with no tag to compare: opens",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "seedTag": "none"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good file at stage 2: opens and is moved to 3",
+      "found": {
+        "file": "good",
+        "reached": 2,
+        "hint": 2,
+        "seedTag": "same"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": true
+      }
+    },
+    {
+      "name": "a good copy at stage 1 with no hint: kept aside, a new file",
+      "found": {
+        "file": "good",
+        "reached": 1
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": true,
+        "newFile": true,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good copy at stage 0 with no hint: kept aside, a new file",
+      "found": {
+        "file": "good",
+        "reached": 0
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": true,
+        "newFile": true,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good copy at stage 1 over an old store holding money: stop, nothing set aside",
+      "found": {
+        "file": "good",
+        "reached": 1,
+        "old": "money"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a good file at stage 1 under a hint of 3: damaged, never a new wallet",
+      "found": {
+        "file": "good",
+        "reached": 1,
+        "hint": 3
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a file missing under a hint of 3: damaged, never a new wallet",
+      "found": {
+        "file": "missing",
+        "hint": 3
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a file missing under a hint of 2: damaged",
+      "found": {
+        "file": "missing",
         "hint": 2
       },
       "plan": {
-        "open": "wait"
-      }
-    },
-    {
-      "name": "unreadable three times with a hint of 3: the message",
-      "found": {
-        "build": 3,
-        "file": "unreadable",
-        "unreadableStreak": 3,
-        "hint": 3
-      },
-      "plan": {
-        "open": "cannotOpen"
-      }
-    },
-    {
-      "name": "unreadable three times under a tombstone: the message",
-      "found": {
-        "build": 2,
-        "file": "unreadable",
-        "unreadableStreak": 3,
-        "old": {
-          "tombstone": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "open": "cannotOpen"
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over money, the same seed: a rollback, not another wallet: tombstone again, spare stale, on from the file",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true,
-        "rollback": true
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over money, another seed: two wallets, both kept",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "different",
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
         "open": "stop",
-        "stop": "twoWallets"
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "reached 2, no tombstone over money, a seed item the note did not see: one read decides first, never two wallets with no button",
+      "name": "a damaged file at stage 3: the stop",
       "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "unknown",
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "reached 3, no tombstone over money, a seed item the note did not see: one read decides first",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "unknown",
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over money, a tagged file the keychain says nothing of: one read decides first",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "none",
-        "fileTagged": true,
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over money, a file with no tag: no read can decide, two wallets",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "none",
-        "fileTagged": false,
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "twoWallets"
-      }
-    },
-    {
-      "name": "reached 2, the tombstone in place, a tagged file the keychain says nothing of: opens (the first read in the session decides)",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "none",
-        "fileTagged": true,
-        "old": {
-          "tombstone": true,
-          "follow": "live ",
-          "schemaKept": true,
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over nothing, a tagged file the keychain says nothing of: tombstone again, spare stale",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "none",
-        "fileTagged": true
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over nothing, the same seed: tombstone again, spare stale, no rollback said",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true
-      }
-    },
-    {
-      "name": "reached 2 with its tombstone, another seed: the seed changed under the file: stop, both kept",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "different",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedChanged"
-      }
-    },
-    {
-      "name": "reached 2 with its tombstone, the same seed: mode 2",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 3, cleared and noted, the old store back with money and the same seed: tombstone again, the note forgotten so the next launch clears",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "same",
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "rollback": true,
-        "forgetCleared": true
-      }
-    },
-    {
-      "name": "reached 3 with its tombstone, another seed: stop, both kept",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "different",
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedChanged"
-      }
-    },
-    {
-      "name": "reached 1, another seed: the old store is the truth, no stop (the tag is written again)",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "seedTag": "different"
-      },
-      "plan": {
-        "compare": true,
-        "handover": "offer"
-      }
-    },
-    {
-      "name": "offered, all three keys, equal, but read on a reload of the page and not a fresh process: never a confirm",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 1,
-        "equal": true,
-        "newProcess": false,
-        "seedTag": "same",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "reserveKept": true,
-          "follow": "live "
-        }
-      },
-      "plan": {
-        "compare": true
-      }
-    },
-    {
-      "name": "a good file at reached 0 on a phone whose spare is stale (the file emptied or replaced at stage 2): a bad file, the stop",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 0,
-        "hint": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "stale",
-          "money": true
-        }
+        "file": "bad",
+        "reached": 3
       },
       "plan": {
         "open": "stop",
         "stop": "damaged",
-        "setAside": true
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "a good file at reached 0 with the old store cleared (stage 3): a bad file, the stop, never an empty wallet",
+      "name": "a damaged file whose stage cannot be read: the stop",
       "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 0,
-        "hint": 3,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
+        "file": "bad"
       },
       "plan": {
         "open": "stop",
         "stop": "damaged",
-        "setAside": true
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "a good file at reached 0, no hint, the old store cleared: the old store alone says more, the stop",
+      "name": "a damaged copy at stage 1, no hint: kept aside, a new file",
       "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 0,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        }
+        "file": "bad",
+        "reached": 1
       },
       "plan": {
-        "open": "stop",
-        "stop": "damaged",
-        "setAside": true
-      }
-    },
-    {
-      "name": "a good file at reached 1 with the hint at 2 and a live spare: set aside, the spare rule",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "hint": 2,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live ",
-          "money": true
-        }
-      },
-      "plan": {
+        "open": "go",
+        "stop": null,
         "setAside": true,
         "newFile": true,
-        "newReached": 1,
-        "card": "damagedSpare",
-        "mode": 1,
-        "compare": true
+        "advance": false
       }
     },
     {
-      "name": "the spare rule's own file (reached 1, the hint at 2) goes on to the hand-over",
+      "name": "a damaged copy at stage 1 under a hint: the stop",
       "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "hint": 2,
-        "fileFromSpare": true,
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live ",
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 1,
-        "compare": true,
-        "handover": "compareFirst"
-      }
-    },
-    {
-      "name": "a good file at reached 1 with the tombstone and no follow yet (an offer cut short), no hint: the old store is the truth",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "old": {
-          "tombstone": true,
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 1,
-        "compare": true,
-        "handover": "reoffer"
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over nothing, another seed (an older build's ERASE and a new wallet): the seed changed, stop",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "different"
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedChanged"
-      }
-    },
-    {
-      "name": "reached 3, no tombstone over nothing, another seed: the seed changed, stop, nothing cleared",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "different"
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedChanged"
-      }
-    },
-    {
-      "name": "reached 2, another seed item written that the note did not see: one approved read decides, stop",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "old": {
-          "tombstone": true,
-          "follow": "live ",
-          "schemaKept": true
-        },
-        "seedTag": "unknown"
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "reached 3, a seed item the note did not see, the old store cleared: stop for the check",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "old": {
-          "tombstone": true,
-          "follow": "gone ",
-          "cleared": true
-        },
-        "seedTag": "unknown"
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "reached 1, a seed item the note did not see: the old store is the truth, nothing to check",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 1,
-        "old": {
-          "tombstone": true,
-          "follow": "live ",
-          "schemaKept": true
-        },
-        "newProcess": true,
-        "equal": true,
-        "seedTag": "unknown"
-      },
-      "plan": {
-        "mode": 1,
-        "check": "today",
-        "compare": true,
-        "handover": "confirm"
-      }
-    },
-    {
-      "name": "stage 3 by the hint, the file missing, the old store empty with no tombstone: never a new phone, stop",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "hint": 3
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged"
-      }
-    },
-    {
-      "name": "stage 3 by the hint, the file missing, an older wallet's money in the old store: stop",
-      "found": {
-        "build": 2,
-        "file": "missing",
-        "hint": 3,
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "damaged"
-      }
-    },
-    {
-      "name": "stage 3 by the hint, the file bad and its stage unreadable: stop",
-      "found": {
-        "build": 2,
         "file": "bad",
+        "reached": 1,
         "hint": 3
       },
       "plan": {
         "open": "stop",
         "stop": "damaged",
-        "setAside": true
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "stage 2 by the hint, the file bad and its stage unreadable, a live spare: the spare rule",
+      "name": "a file past stage 3: a newer build's, no button",
       "found": {
-        "build": 2,
-        "file": "bad",
-        "hint": 2,
-        "old": {
-          "tombstone": true,
-          "follow": "live ",
-          "schemaKept": true
-        }
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "newReached": 1,
-        "card": "damagedSpare",
-        "mode": 1,
-        "compare": true
-      }
-    },
-    {
-      "name": "a file START EMPTY made, the old store a live spare of the wallet left behind: marked stale",
-      "found": {
-        "build": 2,
         "file": "good",
-        "reached": 2,
-        "startedEmpty": true,
-        "old": {
-          "tombstone": true,
-          "follow": "live ",
-          "schemaKept": true,
-          "money": true
-        },
+        "reached": 4,
         "seedTag": "same"
       },
       "plan": {
-        "mode": 2,
-        "check": "spare",
-        "spareStale": true
-      }
-    },
-    {
-      "name": "a file START EMPTY made, the spare already stale: left so",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "startedEmpty": true,
-        "old": {
-          "tombstone": true,
-          "follow": "stale",
-          "schemaKept": true,
-          "money": true
-        },
-        "seedTag": "same"
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 2, no tombstone over money the file lacks, the same seed: brought in by the launch: the record written, the file opened as while it waits, never the rollback road (an older build's ERASE and the same words restored)",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "reached 3, cleared and noted, the old store back holding money the file lacks, the same seed: brought in by the launch: the record written, the file opened as while it waits, never cleared",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "same",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "reached 2, no tombstone, no pile or log but a key the file lacks (an unclaimed token), the same seed: brought in by the launch: the record written, the file opened as while it waits",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "old": {
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "reached 2, the old store back holding money the file lacks, the same seed, a launch put it in the file: opens in mode 2, the old store left as it is (no tombstone, not marked)",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "pending",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 2 with build 3, the old store waiting to be brought in: no move to stage 3 while it waits",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "pending",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "reached 3, cleared and noted, the old store waiting to be brought in: opens in mode 3, nothing cleared",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "pending",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "none"
-      }
-    },
-    {
-      "name": "reached 2, the old store brought in by the page: its tombstone written again and the spare marked stale, said as brought in",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "done",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "spareStale": true,
-        "broughtIn": true
-      }
-    },
-    {
-      "name": "reached 3, cleared and noted, the old store brought in by the page: its tombstone written again and the clearing forgotten, so the next launch clears it",
-      "found": {
-        "build": 3,
-        "file": "good",
-        "reached": 3,
-        "oldCleared": true,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "done",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 3,
-        "check": "spare",
-        "rewriteTombstone": true,
-        "forgetCleared": true,
-        "broughtIn": true
-      }
-    },
-    {
-      "name": "reached 2, the old store back holding words an older install kept, the same seed: two wallets, nothing brought in (words never cross)",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "old": {
-          "money": true,
-          "holdsMore": true,
-          "legacyWords": true
-        }
-      },
-      "plan": {
         "open": "stop",
-        "stop": "twoWallets"
+        "stop": "newer",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "reached 2, a record to bring in, in the file but another seed now: two wallets, never opened on it",
+      "name": "a hint past stage 3: a newer build's",
       "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "different",
-        "fileTagged": true,
-        "bringIn": "pending",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "twoWallets"
-      }
-    },
-    {
-      "name": "reached 2, a record to bring in, in the file and a seed item the note did not see: one read decides first",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "unknown",
-        "fileTagged": true,
-        "bringIn": "pending",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "seedUnknown"
-      }
-    },
-    {
-      "name": "reached 2, the old store brought in once and back changed since (another round): brought in by the launch: the record written, the file opened as while it waits again",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "none",
-        "old": {
-          "money": true,
-          "holdsMore": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare",
-        "bringInNow": true
-      }
-    },
-    {
-      "name": "reached 2, the old store brought in, back with its tombstone: nothing more to do",
-      "found": {
-        "build": 2,
-        "file": "good",
-        "reached": 2,
-        "seedTag": "same",
-        "fileTagged": true,
-        "bringIn": "none",
-        "old": {
-          "tombstone": true,
-          "follow": "stale",
-          "schemaKept": true,
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 2,
-        "check": "spare"
-      }
-    },
-    {
-      "name": "stage 1, the old store holds no money while the file does (the old store lost): the file kept aside, a new one from the old store",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 1,
-        "fileMoney": true
-      },
-      "plan": {
-        "setAside": true,
-        "newFile": true,
-        "keptMoney": true,
-        "mode": 1,
-        "check": "today",
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 1, the old store empty and the file holding money after ERASE: corrected to empty, nothing kept",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 1,
-        "fileMoney": true,
-        "erased": true
-      },
-      "plan": {
-        "mode": 1,
-        "check": "today",
-        "compare": true
-      }
-    },
-    {
-      "name": "stage 1, both holding money: corrected from the old store as always",
-      "found": {
-        "build": 1,
-        "file": "good",
-        "reached": 1,
-        "fileMoney": true,
-        "old": {
-          "money": true
-        }
-      },
-      "plan": {
-        "mode": 1,
-        "check": "today",
-        "compare": true
-      }
-    },
-    {
-      "name": "a file a newer build wrote (reached 4): its own stop, nothing set aside, no button",
-      "found": {
-        "build": 1,
-        "file": "bad",
-        "reached": 4
-      },
-      "plan": {
-        "open": "stop",
-        "stop": "newer"
-      }
-    },
-    {
-      "name": "no file and a hint past 3: a newer build's phone, its own stop",
-      "found": {
-        "build": 3,
         "file": "missing",
         "hint": 4
       },
       "plan": {
         "open": "stop",
-        "stop": "newer"
+        "stop": "newer",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     },
     {
-      "name": "a good file at reached 2 under a hint past 3: its own stop",
+      "name": "a newer build's file over an old store holding money: newer first",
       "found": {
-        "build": 2,
         "file": "good",
-        "reached": 2,
-        "hint": 4,
-        "seedTag": "same",
-        "old": {
-          "tombstone": true,
-          "schemaKept": true,
-          "follow": "live "
-        }
+        "reached": 4,
+        "old": "money"
       },
       "plan": {
         "open": "stop",
-        "stop": "newer"
+        "stop": "newer",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "another seed: the stop with START EMPTY",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "seedTag": "different"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "seedChanged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a seed the keychain cannot vouch for: CHECK",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "seedTag": "unknown"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "seedUnknown",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "a seed unknown at stage 2: CHECK before the move to 3",
+      "found": {
+        "file": "good",
+        "reached": 2,
+        "seedTag": "unknown"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "seedUnknown",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
       }
     }
   ]

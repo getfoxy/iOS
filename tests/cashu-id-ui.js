@@ -436,6 +436,17 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(W.calls.pays.length === 1 && W.calls.pays[0].who === ID_ALICE && W.calls.pays[0].amount === 6250 && W.calls.pays[0].opts.unit === 'sat'
       && W.calls.pays[0].opts.name === 'Alice', 'SEND pays Alice 6,250 sats by cashuIdPay', JSON.stringify(W.calls.pays));
     ok(!A.state.cidBusy, 'and the screen is no longer busy');
+    // short with the fee: NOT ENOUGH on the confirmation, in the wallet's words, and PAY does nothing
+    W.sendShortfall = (n, o) => ({ need: n + 1, fee: 1, have: 1000, short: true, unit: (o && o.unit) || 'sat', why: 'You have ₿ 1,000. This needs ₿ 6,251.' });
+    A.setState({ screen: 'cidConfirm', cidAmount: 6250, cidUnit: 'sat', cidBusy: false, cidErr: '' });
+    await settle();
+    const shortSpec = A.confirmSpec();
+    ok(shortSpec.cta === 'NOT ENOUGH' && shortSpec.warn === 'You have ₿ 1,000. This needs ₿ 6,251.', 'short: NOT ENOUGH, saying what is held and what it needs', JSON.stringify([shortSpec.cta, shortSpec.warn]));
+    shortSpec.go();
+    A.cidSend();
+    await settle();
+    ok(W.calls.pays.length === 1, 'and nothing is paid, by the button or otherwise', JSON.stringify(W.calls.pays.length));
+    delete W.sendShortfall;
   }
 
   // ---- 5 no ANY WALLET: MY CASHU ID shows its code with SHARE and DONE alone ----

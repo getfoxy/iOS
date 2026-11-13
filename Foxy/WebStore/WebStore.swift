@@ -1,58 +1,19 @@
 import Foundation
 import SQLite3
-import CryptoKit
 
-/// Where the page's storage lives, and how the wallet gets there if WebKit
-/// ever opens an empty store in its place.
+/// The page's address, and what the previous version of Foxy left in WebKit's store.
 ///
-/// THE ADDRESS. The page is served at `foxy-app://wallet/index.html` by
-/// WebSchemeHandler, not loaded from a file. WebKit keys a page's
-/// localStorage by the page's origin, and `foxy-app://wallet` is a name
-/// written here: nothing about the phone, the install or the app's folder is
-/// in it. It was `file://` before, loaded from Library/Caches/web.
+/// THE ADDRESS. The page is served at `foxy-app://wallet/index.html` by WebSchemeHandler, not loaded from a file.
+/// WebKit keys a page's localStorage by the page's origin, and `foxy-app://wallet` is a name written here.
 ///
-/// WHY THE CHECK. After one ordinary install the page opened an empty store
-/// while the old one, the whole wallet, sat beside it under another folder
-/// name, both for the same origin. WebKit names each origin's folder with a
-/// salted hash, and a store opened under a new salt or a new name is empty to
-/// the page, which then sees a wallet with nothing in it. What re-keyed it is
-/// not settled, so the check does not depend on knowing it: before the page
-/// runs, a blank page at the same address asks the store whether it holds the
-/// wallet, and when it does not and a store on the phone that this install
-/// may take does, its items are copied in first.
-///
-/// WHAT MAY BE TAKEN.
-///  - Before the move to `foxy-app://wallet` is settled: the `file://` store
-///    the page was using, found the way WebKit names it (`inUse`), when it
-///    holds money or history; otherwise the fullest store on the phone,
-///    whatever its origin (an empty one beside a full one included).
-///  - After it: only a store that carries this install's mark, a random value
-///    the check writes into the store it settles on, under a key the
-///    wallet's own erase leaves alone. A store with the mark that is not the
-///    page's own is the page's store from before a re-keying. The old
-///    `file://` stores never carry it, so an erased wallet is never brought
-///    back from them.
-///  - Never a store taken before (by its path under Library/WebKit, which
-///    does not change when the app's folder moves), and never two at once:
-///    one store is copied whole, and any other that holds money or history is
-///    named in the log and left as it is. Nothing is ever deleted.
-///
-/// WHAT SETTLES IT. Nothing is recorded as settled until a later launch finds
-/// the mark in the page's store: WebKit writes the store to disk after the
-/// copy has answered, in another process, and an app that ends before that
-/// leaves an empty store that is simply copied into again. A store that cannot
-/// be read stops the check rather than being taken as no store (except that
-/// the `file://` store the page was using, read, is still carried in), and the
-/// check is never settled while the phone is locked.
-///
-/// WHAT IS KEPT AS IT IS. Only a page's store that holds money or history (a
-/// pile, the log, words) is kept without a copy; one that holds only settings
-/// (the intro seen, say) is copied into as an empty one is. A store with a
-/// copy cut off part way in it is never kept. And after the page was opened
-/// on its store as it is (three failed checks in a row), nothing is marked or
-/// settled until a copy is made: a page that opened on a near-empty store
-/// would otherwise settle the move on it, and the old wallet could never be
-/// carried in.
+/// THE OLD STORE. The wallet lives in the native file (NativeStore) from the first launch of this version and never
+/// in WebKit's store. Versions before it kept the wallet in WebKit's localStorage. Before the file is opened, every
+/// such store on the phone is read from a copy (`scan`, `look`), never through a page and never in place, and never
+/// written: when one still holds money, or anything that may be money (`moneyLike`), the launch stops and the person
+/// is told to move it out with the previous version (StoreStages.decide, "oldStore"). One that holds only history and
+/// settings is left exactly as it is, and the file starts new beside it, with the store's on-chain address records
+/// carried into it (`carryOnchain`): each holds the random key a claim on that address is signed with, and nothing
+/// else holds it.
 enum WebStore {
 
     // MARK: The page's address
@@ -61,9 +22,9 @@ enum WebStore {
     static let host = "wallet"
     static let origin = scheme + "://" + host
     static let indexURL = URL(string: "foxy-app://wallet/index.html")!
-    /// The blank page the check runs in, served from code; never a staged file.
-    static let checkPath = "/.store-check"
-    static let checkURL = URL(string: "foxy-app://wallet/.store-check")!
+    /// A blank page, served from code, that takes the page's place when a session is stopped with its page up.
+    static let blankPath = "/.blank"
+    static let blankURL = URL(string: "foxy-app://wallet/.blank")!
     /// What the page is given at launch from the native store (StoreScript),
     /// served from memory once per load, never a staged file.
     static let storeScriptPath = "/.store.js"
@@ -75,119 +36,26 @@ enum WebStore {
             && url.port == nil && url.user == nil && url.password == nil
     }
 
-    static func isCheck(_ url: URL?) -> Bool { isOurs(url) && url?.path == checkPath }
+    static func isBlank(_ url: URL?) -> Bool { isOurs(url) && url?.path == blankPath }
     static func isIndex(_ url: URL?) -> Bool { isOurs(url) && url?.path == "/index.html" }
 
-    // MARK: What this install remembers (UserDefaults, which goes with the app)
+    // MARK: What an older version recorded (UserDefaults, read only)
 
-    /// Not under `foxy.`: the wallet's erase removes every `foxy.` key, and a
-    /// mark that went with it would let an erased wallet be refilled.
-    static let markKey = "foxy-store-mark"
-    static let movedKey = "foxy.webStore.moved"
+    /// The stores an older version copied the wallet out of, once the copy was seen on disk: stale copies, never the
+    /// wallet. Written by nothing in this version.
     static let takenKey = "foxy.webStore.taken"
-    static let markDefaultsKey = "foxy.webStore.mark"
-    /// The store copied from at the last check, recorded as taken only once a
-    /// later launch finds the copy, marked, in the page's store.
+    /// A store copied from whose copy was never seen on disk: it is looked at like any other.
     static let pendingKey = "foxy.webStore.pending"
-    /// When a check last ended with the page started on its own store.
-    static let lastCheckKey = "foxy.webStore.lastCheck"
-    /// Checks in a row that could not be finished.
-    static let failuresKey = "foxy.webStore.failures"
-    /// From this many failed checks in a row the page is started on its own
-    /// store as it is, with nothing settled, rather than never again.
-    static let failuresBeforeOpening = 3
-    /// The page was started on its own store as it is (`failuresBeforeOpening`):
-    /// nothing is marked or settled until a copy is made, or nothing on the
-    /// phone is left that could be.
-    static let asIsKey = "foxy.webStore.asIs"
-    /// A copy into the page's store was started and has not answered (the
-    /// page's process or the app ended part way), or the page's store was
-    /// found holding such a copy: the page is never opened on it as it is.
-    static let copyingKey = "foxy.webStore.copying"
 
-    struct State: Equatable {
-        var moved: Bool
-        var taken: Set<String>
-        var mark: String
-        var pending: String? = nil
-        var lastCheck: Date? = nil
-        /// The page was opened on its store as it is, and no copy made since.
-        var asIs = false
-        /// A copy into the page's store was left cut off.
-        var copying = false
-    }
-
-    /// The state, with a mark made the first time it is asked for.
-    static func state(_ defaults: UserDefaults) -> State {
-        var mark = defaults.string(forKey: markDefaultsKey) ?? ""
-        if mark.count != 32 || !mark.allSatisfy(\.isHexDigit) {
-            mark = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            defaults.set(mark, forKey: markDefaultsKey)
-        }
-        return State(moved: defaults.bool(forKey: movedKey),
-                     taken: Set(defaults.stringArray(forKey: takenKey) ?? []),
-                     mark: mark,
-                     pending: defaults.string(forKey: pendingKey),
-                     lastCheck: defaults.object(forKey: lastCheckKey) as? Date,
-                     asIs: defaults.bool(forKey: asIsKey),
-                     copying: defaults.bool(forKey: copyingKey))
-    }
-
-    /// The page is started on its own store as it is, after failed checks.
-    static func noteOpenedAsIs(_ defaults: UserDefaults) {
-        defaults.set(true, forKey: asIsKey)
-    }
-
-    /// A copy was made, or nothing is left on the phone to make one from: the
-    /// store may be marked and settled again.
-    static func clearAsIs(_ defaults: UserDefaults) {
-        defaults.removeObject(forKey: asIsKey)
-    }
-
-    /// Whether a copy into the page's store is cut off (started and not
-    /// answered, or seen part way in the store), for the open-as-is rule.
-    static func noteCopying(_ on: Bool, _ defaults: UserDefaults) {
-        if on { defaults.set(true, forKey: copyingKey) } else { defaults.removeObject(forKey: copyingKey) }
-    }
-
-    /// The page's store was found carrying this install's mark: the move is
-    /// settled, and a copy made at an earlier check is on disk, so its source
-    /// is taken. The only place either is recorded.
-    static func noteSettled(_ defaults: UserDefaults, now: Date = Date()) {
-        defaults.set(true, forKey: movedKey)
-        if let path = defaults.string(forKey: pendingKey) {
-            var list = defaults.stringArray(forKey: takenKey) ?? []
-            if !list.contains(path) { list.append(path) }
-            defaults.set(list, forKey: takenKey)
-            defaults.removeObject(forKey: pendingKey)
-        }
-        noteChecked(defaults, now: now)
-    }
-
-    /// A copy was made: its source is taken once a later launch sees it.
-    static func notePending(_ path: String, _ defaults: UserDefaults) {
-        defaults.set(path, forKey: pendingKey)
-    }
-
-    /// The check ended and the page starts on its own store.
-    static func noteChecked(_ defaults: UserDefaults, now: Date = Date()) {
-        defaults.set(now, forKey: lastCheckKey)
-        defaults.removeObject(forKey: failuresKey)
-    }
-
-    /// One more check in a row that could not be finished; how many now.
-    @discardableResult
-    static func noteFailure(_ defaults: UserDefaults) -> Int {
-        let n = defaults.integer(forKey: failuresKey) + 1
-        defaults.set(n, forKey: failuresKey)
-        return n
+    static func taken(_ defaults: UserDefaults) -> Set<String> {
+        var out = Set(defaults.stringArray(forKey: takenKey) ?? [])
+        if let pending = defaults.string(forKey: pendingKey) { out.remove(pending) }
+        return out
     }
 
     // MARK: Which keys are the wallet
 
     /// Written on every launch, or records of a one-time move: not a wallet.
-    /// The same three the page's own reinstall test passes over
-    /// (looksLikeReinstall, 03-seed-counters-logs.js).
     static let notTheWallet: [String] = ["foxy.schema", "foxy.counter.v1.sentToPhone", "foxy.seed.v1.toPhone"]
     static let emptyValues: [String] = ["", "[]", "{}", "null", "\"\"", "0"]
 
@@ -199,36 +67,333 @@ enum WebStore {
         return name
     }
 
-    /// A proof pile, the history, or words an older install kept in the page.
-    static func isMoney(_ name: String) -> Bool {
-        isPile(name) || name == "foxy.cashu.log" || name == "foxy.seed.v1"
-    }
-
     static func isPile(_ name: String) -> Bool {
         name == "foxy.cashu.proofs" || name.hasPrefix("foxy.cashu.proofs.")
     }
 
-    /// What a store holds of the wallet, counted the way the check page counts
-    /// the page's own (`countScript`).
+    /// What a store holds of the wallet, by its keys and its short values alone.
     struct Contents: Equatable {
         var items = 0
         /// The wallet's keys with something in them.
         var keys = 0
-        var money = false
         var piles = 0
-        var marked = false
     }
 
     /// `short` is the value when it is short enough to be one of the empty
     /// ones, nil when it is longer (and so not empty).
-    static func add(key: String, short: String?, mark: String, to c: inout Contents) {
+    static func add(key: String, short: String?, to c: inout Contents) {
         c.items += 1
-        if key == markKey { c.marked = c.marked || short == mark; return }
         guard let name = walletName(key) else { return }
         if let short, emptyValues.contains(short) { return }
         c.keys += 1
-        if isMoney(name) { c.money = true }
         if isPile(name) { c.piles += 1 }
+    }
+
+    // MARK: Money-like
+
+    /* What counts as money, or as something that may be money, in a store the previous version kept. Every rule errs
+     * towards it: a value that cannot be read as the wallet writes it is taken as money.
+     *
+     * Always, when it holds anything: the piles; words an older install kept in the page; the inputs of a swap whose
+     * answer never came; a melt still routing; swaps whose answer has not arrived; a transfer between mints, an
+     * on-chain payout, a swap between two balances, a conversion or a payment being brought home, mid-flight; the last
+     * token made; ecash arrived and not swapped in; a bill being collected; ecash owed to a card, signed by a card and
+     * not swapped, and a card's swap rows; Cashu ID payments waiting to be taken; the till's outbox, inbox and sale
+     * keys; a bring-in record and what one kept aside.
+     *
+     * Entry by entry, where finished entries are kept: an invoice not yet expired, not collected, or claimed part way;
+     * an on-chain address in its first week, or one the mint said was paid more than it issued; a note that still holds
+     * a sent token's text (nobody is known to have claimed it); a payment to a Cashu ID not collected and not come back.
+     *
+     * History is never money: the log, the audit trail and the pieces the mint called spent. Every other key of the
+     * wallet is money when its value holds a piece (a secret with its signature) or a token, anywhere inside it. */
+    static let alwaysMoney: Set<String> = [
+        "foxy.seed.v1", "foxy.cashu.held", "foxy.cashu.melting", "foxy.cashu.swaps", "foxy.cashu.move",
+        "foxy.cashu.onchain.out", "foxy.cashu.unitswap", "foxy.cashu.convert", "foxy.cashu.carry", "foxy.cashu.outtoken",
+        "foxy.req.unclaimed", "foxy.split.pending", "foxy.flashcard.owed", "foxy.flashcard.taken", "foxy.flashcard.swaps",
+        "foxy.cid.inbox", "foxy.cid.offers", "foxy.till.outbox", "foxy.till.inbox", "foxy.till.sales",
+        "foxy.store.bringin", "foxy.store.broughtleft",
+    ]
+    static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
+    /// An on-chain address is watched this long (the wallet's ONCHAIN_WATCH_DAYS).
+    static let onchainWatch: TimeInterval = 7 * 86400
+
+    /// Whether one key's value in an old store is money, or may be. `name` is the wallet's name for it (`walletName`).
+    static func moneyLike(name: String, value: String, now: Date = Date()) -> Bool {
+        if neverMoney.contains(name) { return false }
+        let parsed: Any? = value.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) }
+        if isPile(name) || alwaysMoney.contains(name) {
+            if emptyValues.contains(value) { return false }
+            guard let parsed else { return !value.trimmingCharacters(in: .whitespaces).isEmpty }
+            return !blank(parsed)
+        }
+        let ms = now.timeIntervalSince1970 * 1000
+        switch name {
+        case "foxy.cashu.quotes", "foxy.cashu.quotes.old":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let q = e as? [String: Any] else { return e is NSNull ? false : true }
+                if q["unclaimed"] != nil || q["outputs"] != nil { return true }
+                let expiry = number(q["expiry"])
+                return !(expiry > 0) || expiry * 1000 > ms
+            }
+        case "foxy.cashu.onchain":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                let since = max(number(r["at"]), number(r["shown"]))
+                if since > ms - onchainWatch * 1000 { return true }
+                let owed = number(r["paid"]) > max(number(r["issued"]), number(r["seenIssued"]))
+                return r["privkey"] != nil && owed
+            }
+        case "foxy.txmeta":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let notes = parsed as? [String: Any] else { return !blank(parsed) }
+            return notes.values.contains { n in
+                guard let m = n as? [String: Any] else { return false }
+                return (m["token"] as? String).map { !$0.isEmpty } ?? false
+            }
+        case "foxy.cid.outbox":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let rows = parsed as? [Any] else { return !blank(parsed) }
+            return rows.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                let state = r["state"] as? String
+                return state != "collected" && state != "back"
+            }
+        default:
+            return holdsPiece(parsed ?? value, depth: 0)
+        }
+    }
+
+    private static func number(_ v: Any?) -> Double {
+        if let n = v as? NSNumber { return n.doubleValue }
+        if let s = v as? String, let d = Double(s) { return d }
+        return 0
+    }
+
+    /// Nothing in it: null, an empty text, zero, an empty list or map.
+    static func blank(_ v: Any) -> Bool {
+        if v is NSNull { return true }
+        if let s = v as? String { return s.isEmpty }
+        if let n = v as? NSNumber { return n.doubleValue == 0 }
+        if let a = v as? [Any] { return a.isEmpty }
+        if let o = v as? [String: Any] { return o.isEmpty }
+        return false
+    }
+
+    /// A piece (a secret with its signature `C`) or a token anywhere inside a value, text that is itself JSON
+    /// included.
+    static func holdsPiece(_ v: Any, depth: Int) -> Bool {
+        if depth > 14 { return false }
+        if let s = v as? String {
+            if s.hasPrefix("cashuA") || s.hasPrefix("cashuB") { return true }
+            if s.count > 1, s.hasPrefix("{") || s.hasPrefix("["),
+               let d = s.data(using: .utf8), let inner = try? JSONSerialization.jsonObject(with: d) {
+                return holdsPiece(inner, depth: depth + 1)
+            }
+            return false
+        }
+        if let a = v as? [Any] { return a.contains { holdsPiece($0, depth: depth + 1) } }
+        if let o = v as? [String: Any] {
+            if o["secret"] is String && o["C"] is String { return true }
+            return o.values.contains { holdsPiece($0, depth: depth + 1) }
+        }
+        return false
+    }
+
+    /// The name a money-like key is said by in the log: its family, never a mint's address.
+    static func said(_ name: String) -> String {
+        if isPile(name) { return "foxy.cashu.proofs.*" }
+        if name.hasPrefix("foxy.cid.choice.") { return "foxy.cid.choice.*" }
+        return name
+    }
+
+    /// What WebKit's old stores hold, read from copies.
+    struct Old: Equatable {
+        /// Stores that could not be read, and why.
+        var unread: [String] = []
+        /// The on-chain address records of every store read (`onchainKey`, or the `flash.` name before it), each value as
+        /// the store holds it, in the order the stores were read. Never written to the log.
+        var onchain: [String] = []
+        /// The money-like keys found, by family (`said`), sorted.
+        var money: [String] = []
+        /// The stores looked at, and how many held something of the wallet.
+        var stores = 0
+        var withWallet = 0
+
+        /// StoreStages.Found.old.
+        var kind: String {
+            if !unread.isEmpty { return "unread" }
+            if !money.isEmpty { return "money" }
+            return withWallet > 0 ? "history" : "empty"
+        }
+    }
+
+    /// Every store the scan found but those an older version copied the wallet out of (`taken`): each one with
+    /// something of the wallet in it read whole from a copy, and every money-like key named.
+    static func look(_ scan: Scan, taken: Set<String>, scratch: URL, now: Date = Date()) -> Old {
+        var out = Old()
+        out.unread = scan.unread
+        var found = Set<String>()
+        for b in scan.buckets where !taken.contains(b.path) {
+            out.stores += 1
+            guard b.contents.keys > 0 else { continue }
+            out.withWallet += 1
+            do {
+                let (items, _) = try items(of: b.file, scratch: scratch)
+                for pair in items where pair.count == 2 {
+                    guard let name = walletName(pair[0]) else { continue }
+                    if moneyLike(name: name, value: pair[1], now: now) { found.insert(said(name)) }
+                    if name == onchainKey { out.onchain.append(pair[1]) }
+                }
+            } catch {
+                out.unread.append("\(short(b.path)): \(error)")
+            }
+        }
+        out.money = found.sorted()
+        return out
+    }
+
+    /// Where the host reads WebKit's stores from, and the copies it reads them in.
+    struct Setup {
+        var webKit: URL
+        var scratch: URL
+        var defaults: UserDefaults
+
+        static func live() -> Setup? {
+            guard let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else { return nil }
+            return Setup(webKit: lib.appendingPathComponent("WebKit", isDirectory: true),
+                         scratch: FileManager.default.temporaryDirectory.appendingPathComponent("foxy-webstore", isDirectory: true),
+                         defaults: .standard)
+        }
+    }
+
+    /// Off the main queue: what the old stores hold. Nothing is written beside them; the copies go when it is done.
+    static func look(_ setup: Setup, now: Date = Date()) -> Old {
+        try? FileManager.default.removeItem(at: setup.scratch)
+        defer { try? FileManager.default.removeItem(at: setup.scratch) }
+        let found = scan(webKit: setup.webKit, scratch: setup.scratch)
+        return look(found, taken: taken(setup.defaults), scratch: setup.scratch, now: now)
+    }
+
+    // MARK: What a new file carries
+
+    /// The wallet's on-chain address records (16a-onchain.js). Each holds the random NUT-20 key the mint wants a claim
+    /// on that address signed with, in that record alone: the words do not bring it back, and an address can be paid
+    /// at any time.
+    static let onchainKey = "foxy.cashu.onchain"
+
+    /* The records a new file is made with, from the old stores' values (`Old.onchain`): nil when they hold none. It runs
+     * only where the launch makes a new file, so no store held anything that may be money, and so every record here is
+     * quiet (past its first week, nothing owed). No money moves: a record is an address and its key.
+     *
+     * Each record is kept as its store wrote it, byte for byte. One store's list comes as it is. Lists from several
+     * stores are joined in the order the stores were read, a record once for its quote at its mint: two copies of one
+     * record (the same quote, mint and key) keep the one that says the most was issued, then the one asked about
+     * last. Records with different keys are all kept, and so is a record with no quote, once for each text. */
+    static func carryOnchain(_ values: [String]) -> (value: String, records: Int)? {
+        struct Kept { var text: String; var id: String?; var rank: [Double] }
+        var kept: [Kept] = []
+        var lists = 0
+        var only: String?
+        var changed = false
+        for value in values {
+            guard let texts = recordTexts(value) else { continue }
+            var held = false
+            for text in texts {
+                guard let r = (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])) as? [String: Any] else {
+                    changed = true                                  // a null in the list: nothing of a record
+                    continue
+                }
+                held = true
+                let rank = [number(r["issued"]), number(r["seenIssued"]), number(r["seenAt"]), number(r["checked"])]
+                var id: String?
+                if let quote = r["quote"] as? String, !quote.isEmpty {
+                    let mint = String((r["mint"] as? String ?? "").reversed().drop { $0 == "/" }.reversed())
+                    id = [quote, mint, (r["privkey"] as? String) ?? ""].joined(separator: "\n")
+                }
+                if let i = kept.firstIndex(where: { id != nil ? $0.id == id : ($0.id == nil && $0.text == text) }) {
+                    changed = true
+                    if rank.lexicographicallyPrecedes(kept[i].rank) || rank == kept[i].rank { continue }
+                    kept[i].text = text
+                    kept[i].rank = rank
+                    continue
+                }
+                kept.append(Kept(text: text, id: id, rank: rank))
+            }
+            if held { lists += 1; only = value }
+        }
+        guard !kept.isEmpty else { return nil }
+        if lists == 1, !changed, let only { return (only, kept.count) }
+        return ("[" + kept.map(\.text).joined(separator: ",") + "]", kept.count)
+    }
+
+    /// The text of each entry of a JSON list, as written; nil when the value is not a list. A list the reader below
+    /// cannot split is written again entry by entry, every field kept.
+    static func recordTexts(_ value: String) -> [String]? {
+        if let texts = splitList(value), texts.allSatisfy({ (try? JSONSerialization.jsonObject(with: Data($0.utf8), options: [.fragmentsAllowed])) != nil }) {
+            return texts
+        }
+        guard let list = (try? JSONSerialization.jsonObject(with: Data(value.utf8), options: [.fragmentsAllowed])) as? [Any] else { return nil }
+        return list.map { e in
+            guard JSONSerialization.isValidJSONObject(e),
+                  let d = try? JSONSerialization.data(withJSONObject: e, options: [.sortedKeys, .withoutEscapingSlashes]) else { return "null" }
+            return String(decoding: d, as: UTF8.self)
+        }
+    }
+
+    /// A JSON list cut at its top-level commas, each entry's text as it stands; nil for anything that is not a list.
+    static func splitList(_ value: String) -> [String]? {
+        let u = Array(value.utf16)
+        func space(_ c: UInt16) -> Bool { c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 }
+        var i = 0
+        func skip() { while i < u.count, space(u[i]) { i += 1 } }
+        skip()
+        guard i < u.count, u[i] == 0x5B else { return nil }
+        i += 1
+        skip()
+        var out: [String] = []
+        if i < u.count, u[i] == 0x5D {
+            i += 1
+            skip()
+            return i == u.count ? out : nil
+        }
+        while true {
+            skip()
+            let start = i
+            var depth = 0
+            var quoted = false
+            while i < u.count {
+                let c = u[i]
+                if quoted {
+                    if c == 0x5C { i += 2; continue }
+                    if c == 0x22 { quoted = false }
+                } else if c == 0x22 {
+                    quoted = true
+                } else if c == 0x5B || c == 0x7B {
+                    depth += 1
+                } else if c == 0x5D || c == 0x7D {
+                    if depth == 0 { break }
+                    depth -= 1
+                } else if c == 0x2C && depth == 0 {
+                    break
+                }
+                i += 1
+            }
+            guard i < u.count, !quoted, depth == 0 else { return nil }
+            var end = i
+            while end > start, space(u[end - 1]) { end -= 1 }
+            guard end > start else { return nil }
+            out.append(String(decoding: u[start..<end], as: UTF16.self))
+            if u[i] == 0x2C { i += 1; continue }
+            guard u[i] == 0x5D else { return nil }
+            i += 1
+            skip()
+            return i == u.count ? out : nil
+        }
     }
 
     // MARK: The stores on the phone
@@ -244,47 +409,12 @@ enum WebStore {
         var bytes: Int
         var contents: Contents
 
-        /// 2: money or history, 1: something of the wallet's, 0: nothing.
-        var tier: Int { contents.money ? 2 : (contents.keys > 0 ? 1 : 0) }
     }
 
     struct Scan: Equatable {
         var buckets: [Bucket] = []
         /// Stores that could not be read, and why.
         var unread: [String] = []
-        /// The folders WebKit's salt names for the page's two origins (`inUse`):
-        /// the `file://` store the page was using before the move, and the
-        /// page's own store now. Empty when there is no salt to read.
-        var fileStores: Set<String> = []
-        var pageStores: Set<String> = []
-    }
-
-    // MARK: Which folder WebKit uses for an origin
-
-    /// WebKit names an origin's store folder `<top>/<frame>` under the folder
-    /// holding its `salt` (8 bytes), each part the SHA-256 of the origin's text
-    /// (`file://`, `foxy-app://wallet`) followed by the salt, in URL-safe
-    /// base64 with no padding (NetworkStorageManager, `encode`). The page is
-    /// always its own top frame, so both parts are the same.
-    static func folderName(origin: String, salt: Data) -> String {
-        var hash = SHA256()
-        hash.update(data: Data(origin.utf8))
-        hash.update(data: salt)
-        return Data(hash.finalize()).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-    }
-
-    /// For each folder of stores found, the store the salt beside it names for
-    /// `origin`, as a path like a Bucket's. A salt that cannot be read names none.
-    static func inUse(origin: String, parents: Set<URL>, base: URL) -> Set<String> {
-        var out: Set<String> = []
-        for parent in parents {
-            guard let salt = try? Data(contentsOf: parent.appendingPathComponent("salt")), salt.count == 8 else { continue }
-            let name = folderName(origin: origin, salt: salt)
-            out.insert(relative(parent.appendingPathComponent(name).appendingPathComponent(name), to: base))
-        }
-        return out
     }
 
     /// Every localStorage store under Library/WebKit: WebKit's layout from
@@ -292,7 +422,7 @@ enum WebStore {
     /// `origin` file beside LocalStorage) and the one before it
     /// (…/LocalStorage/<origin>.localstorage), whichever this phone has.
     /// Each is read from a copy in `scratch`, never in place.
-    static func scan(webKit root: URL, scratch: URL, mark: String) -> Scan {
+    static func scan(webKit root: URL, scratch: URL) -> Scan {
         var out = Scan()
         let fm = FileManager.default
         let base = root.standardizedFileURL.resolvingSymlinksInPath()
@@ -308,14 +438,10 @@ enum WebStore {
                 files.append((url, url, true))
             }
         }
-        // the folders holding the stores, where WebKit keeps the salt
-        let parents = Set(files.filter { !$0.legacy }.map { $0.folder.deletingLastPathComponent().deletingLastPathComponent() })
-        out.fileStores = inUse(origin: "file://", parents: parents, base: base)
-        out.pageStores = inUse(origin: origin, parents: parents, base: base)
         for (file, folder, legacy) in files.sorted(by: { $0.file.path < $1.file.path }) {
             let path = relative(folder, to: base)
             do {
-                let contents = try summary(of: file, scratch: scratch, mark: mark)
+                let contents = try summary(of: file, scratch: scratch)
                 out.buckets.append(Bucket(path: path, file: file,
                                           origin: legacy ? legacyOrigin(file) : originLabel(folder),
                                           modified: modified(file), bytes: bytes(file), contents: contents))
@@ -454,16 +580,14 @@ enum WebStore {
         return found
     }
 
-    /// Counts what a store holds, reading only the values short enough to be
-    /// empty ones, and the mark.
-    static func summary(of file: URL, scratch: URL, mark: String) throws -> Contents {
+    /// Counts what a store holds, reading only the values short enough to be empty ones.
+    static func summary(of file: URL, scratch: URL) throws -> Contents {
         try withCopy(of: file, scratch: scratch) { db in
             var c = Contents()
             guard try hasItemTable(db) else { return c }
-            try each(db, "SELECT key, CASE WHEN length(value) <= 16 OR key = ?1 THEN value END FROM ItemTable",
-                     bind: [markKey]) { st in
+            try each(db, "SELECT key, CASE WHEN length(value) <= 16 THEN value END FROM ItemTable") { st in
                 guard let key = text(st, 0)?.value else { return }
-                add(key: key, short: text(st, 1)?.value, mark: mark, to: &c)
+                add(key: key, short: text(st, 1)?.value, to: &c)
             }
             return c
         }
@@ -484,121 +608,6 @@ enum WebStore {
         }
     }
 
-    // MARK: The decision
-
-    /// What the check page found in the page's own store.
-    struct Probe: Equatable {
-        var marked: Bool
-        var keys: Int
-        /// A copy into it was started and never finished (the app or the
-        /// page's process ended part way): what it holds is a part of a wallet.
-        var copying = false
-        /// It holds money or history (`isMoney`: a pile, the log, words), not
-        /// only settings: the one kind of store kept without a copy.
-        var money = false
-    }
-
-    enum Decision: Equatable {
-        /// The page's store is the one to use. `mark`: write the mark into it.
-        /// `settle`: it carries the mark already, so the move, and any copy
-        /// made at an earlier check, is recorded as done.
-        case keep(String, mark: Bool, settle: Bool)
-        /// Copy this store's items in first. `others`: stores this install
-        /// could also have taken that hold money or history, left as they are.
-        case copy(Bucket, others: [Bucket], why: String)
-        /// The page's store is empty and a store on the phone could not be
-        /// read: nothing is decided or recorded, and the next launch tries again.
-        case wait(String)
-    }
-
-    /// The stores this install may take, best first. A store carrying this
-    /// install's mark first, the newest of them first: it is the page's own
-    /// store from before a re-keying, and the newest is the one the page used
-    /// last (a store it was copied from is older and holds what was spent
-    /// since). Then the unmarked: the most money and history, then the most of
-    /// the wallet's keys (the fullest), then the newest, then the largest.
-    /// Fullest before newest there because a store that was opened empty and
-    /// had a restore run into it is newer than the wallet it lost, and holds a
-    /// fraction of it. A store copied from at an earlier check whose copy was
-    /// never seen on disk (`pending`) may be taken again.
-    static func candidates(_ all: [Bucket], state: State) -> [Bucket] {
-        all.filter { $0.tier > 0 && (!state.taken.contains($0.path) || $0.path == state.pending)
-                     && (!state.moved || $0.contents.marked) }
-            .sorted { a, b in
-                if a.contents.marked != b.contents.marked { return a.contents.marked }
-                if a.contents.marked, a.modified != b.modified { return a.modified > b.modified }
-                if a.tier != b.tier { return a.tier > b.tier }
-                if a.contents.keys != b.contents.keys { return a.contents.keys > b.contents.keys }
-                if a.modified != b.modified { return a.modified > b.modified }
-                if a.bytes != b.bytes { return a.bytes > b.bytes }
-                return a.path < b.path
-            }
-    }
-
-    /// Stores outside the page's own that hold money or history and were
-    /// changed after the last check that started the page: something else, an
-    /// older Foxy most likely, has used one since. Never taken from here; named.
-    static func changedSince(_ scan: Scan, state: State) -> [Bucket] {
-        guard let since = state.lastCheck else { return [] }
-        return scan.buckets.filter {
-            $0.tier == 2 && $0.modified > since && !scan.pageStores.contains($0.path) && $0.origin != origin
-        }
-    }
-
-    static func decide(_ probe: Probe, scan: Scan, state: State) -> Decision {
-        let list = candidates(scan.buckets, state: state)
-        /* Opened as it is after failed checks, and no copy made since: kept without a mark or a settling while anything on the
-         * phone could still be carried in (a store that could not be read, or one this install may take). */
-        let held = state.asIs && (!scan.unread.isEmpty || !list.isEmpty)
-        let heldWords = "; the page was opened on it as it is after failed checks, so nothing is marked or settled until a copy is made"
-        if probe.marked {
-            if held { return .keep("the page's store carries this install's mark" + heldWords, mark: false, settle: false) }
-            return .keep("the page's store is this install's own (\(probe.keys) keys of the wallet)", mark: false, settle: true)
-        }
-        // kept as it is only when it holds money or history; a store of settings alone is copied into as an empty one is
-        if probe.keys > 0 && probe.money && !probe.copying {
-            return .keep("the page's store already holds \(probe.keys) keys of the wallet, money or history among them" + (held ? heldWords : ""),
-                         mark: !held, settle: false)
-        }
-        let what = probe.copying ? "holds a copy cut off part way" : probe.keys > 0 ? "holds no money or history" : "is empty"
-        // before the move: the file:// store the page was using, when it holds the wallet's money or history and was read,
-        // even beside a store that could not be read; never while a store carries this install's mark (the page's own from before)
-        if !state.moved, !list.contains(where: { $0.contents.marked }),
-           let used = list.first(where: { scan.fileStores.contains($0.path) && $0.tier == 2 }) {
-            let others = list.filter { $0.path != used.path && $0.tier == 2 }
-            return .copy(used, others: others,
-                         why: "the page's store at \(origin) \(what), and this is the store the page was using at file:// (named by WebKit's salt)")
-        }
-        // from here: nothing is taken as no store while one could not be read
-        if !scan.unread.isEmpty {
-            return .wait("the page's store \(what) and \(scan.unread.count) store(s) on the phone could not be read")
-        }
-        guard let pick = list.first else {
-            // a copy cut off part way is never kept as the wallet
-            if probe.copying {
-                return .wait("the page's store holds a copy cut off part way and the store it came from is not on the phone to copy again")
-            }
-            if probe.keys > 0 {
-                return .keep("the page's store holds \(probe.keys) keys of the wallet, no money or history, and no store of this install's is elsewhere",
-                             mark: true, settle: false)
-            }
-            return .keep(state.moved ? "the page's store is empty and no store of this install's is elsewhere"
-                                     : "the page's store is empty and nothing on the phone holds a wallet (a fresh install)",
-                         mark: true, settle: false)
-        }
-        let others = list.dropFirst().filter { $0.tier == 2 }
-        let ofHow = list.count == 1 ? "the only store" : "the fullest of \(list.count) stores"
-        let why: String
-        if state.moved || pick.contents.marked {
-            why = "the page's store \(what), and this is \(pick.contents.marked && list.count > 1 ? "the newest of the stores" : ofHow) carrying this install's mark: the page's store from before"
-        } else if !scan.fileStores.isEmpty {
-            why = "the page's store at \(origin) \(what), the store the page was using at file:// holds no money or history, and this is \(ofHow) on the phone holding the wallet"
-        } else {
-            why = "the page's store at \(origin) \(what), and this is \(ofHow) on the phone holding the wallet"
-        }
-        return .copy(pick, others: Array(others), why: why)
-    }
-
     // MARK: The log
 
     static func short(_ path: String) -> String {
@@ -611,214 +620,4 @@ enum WebStore {
         return "\(short(b.path)) (origin \(b.origin), \(b.contents.items) items, \(b.contents.keys) keys of the wallet, "
             + "\(b.contents.piles) proof piles, \(kb) KB, modified \(when))"
     }
-
-    // MARK: What the check page runs (callAsyncJavaScript, arguments only)
-
-    /// The page's own count of the wallet's keys, the rule `add` follows.
-    /// Takes `notTheWallet`, `emptyValues`, `markKey` and `mark` as arguments.
-    static let countScript = """
-    var skip = new Set(notTheWallet), empty = new Set(emptyValues);
-    // `money`: only the keys that are money or history (`isMoney`: a pile, the log, words)
-    function walletKeys(money) {
-      var n = 0;
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i);
-        if (k === null || k === markKey) continue;
-        var name = k.indexOf('flash.') === 0 ? 'foxy.' + k.slice(6) : k;
-        if (name.indexOf('foxy.') !== 0 || skip.has(name)) continue;
-        var v = localStorage.getItem(k);
-        if (v === null || empty.has(v)) continue;
-        if (money && !(name === 'foxy.cashu.proofs' || name.indexOf('foxy.cashu.proofs.') === 0 || name === 'foxy.cashu.log' || name === 'foxy.seed.v1')) continue;
-        n++;
-      }
-      return n;
-    }
-
-    """
-
-    static let checkScript = countScript + """
-    var at = localStorage.getItem(markKey);
-    return { marked: at === mark, copying: at === 'copying:' + mark, keys: walletKeys(), money: walletKeys(true) > 0, items: localStorage.length };
-    """
-
-    static let markScript = """
-    localStorage.setItem(markKey, mark);
-    return localStorage.getItem(markKey) === mark;
-    """
-
-    /// Copies `items` in only while the store still holds no money or history
-    /// and is unmarked (settings alone are written over), reads every one
-    /// back, then marks it. While it copies the
-    /// mark says `copying:`, so a copy cut off part way is seen as one at the
-    /// next check, cleared and made again, never kept as a wallet. Any failure
-    /// takes back what it set, so the store is left as it was found.
-    static let copyScript = countScript + """
-    var at = localStorage.getItem(markKey);
-    if (at === mark) return { skipped: 'marked' };
-    if (at === 'copying:' + mark) localStorage.clear();
-    else if (walletKeys(true) > 0) return { skipped: 'holds' };
-    var set = [], was = {};
-    try {
-      localStorage.setItem(markKey, 'copying:' + mark);
-      // the mark is this check's to write, last; a mark in the items is the old store's
-      for (var i = 0; i < items.length; i++) {
-        if (items[i][0] === markKey) continue;
-        // (a setting the store held already is put back as it was if the copy fails)
-        if (!Object.prototype.hasOwnProperty.call(was, items[i][0])) was[items[i][0]] = localStorage.getItem(items[i][0]);
-        localStorage.setItem(items[i][0], items[i][1]);
-        set.push(items[i][0]);
-      }
-      for (var j = 0; j < items.length; j++) {
-        if (items[j][0] === markKey) continue;
-        if (localStorage.getItem(items[j][0]) !== items[j][1]) throw new Error('an item read back differently');
-      }
-      localStorage.setItem(markKey, mark);
-      return { copied: set.length, keys: walletKeys() };
-    } catch (e) {
-      for (var r = 0; r < set.length; r++) {
-        try { if (was[set[r]] === null) localStorage.removeItem(set[r]); else localStorage.setItem(set[r], was[set[r]]); } catch (x) {}
-      }
-      try { localStorage.removeItem(markKey); } catch (x) {}
-      return { error: String((e && e.name ? e.name + ': ' + e.message : e)) };
-    }
-    """
-
-    static func arguments(mark: String) -> [String: Any] {
-        ["notTheWallet": notTheWallet, "emptyValues": emptyValues, "markKey": markKey, "mark": mark]
-    }
-
-    // MARK: The native store's three scripts (StoreStages; run from the launch in part B)
-
-    /// Words an older install kept in the page. Of the keys never copied, only this one is words: the other is the
-    /// record of their move to the phone, kept for good once the move is answered.
-    static let wordsKey = "foxy.seed.v1"
-
-    /// The arguments the three store scripts take: the check's mark key and
-    /// the store's own keys (StoreStages).
-    static func storeArguments() -> [String: Any] {
-        ["markKey": markKey, "tombstoneKey": StoreStages.tombstoneKey, "tombstone": StoreStages.tombstone,
-         "schemaKeptKey": StoreStages.schemaKeptKey, "reserveKey": StoreStages.reserveKey,
-         "reserveKeptKey": StoreStages.reserveKeptKey, "followKey": StoreStages.followKey,
-         "legacyKeys": Array(NativeStore.neverCopied).sorted(), "wordsKey": wordsKey,
-         "live": StoreStages.live, "gone": StoreStages.gone, "keptSchema": NSNull()]
-    }
-
-    /// Every item of the old store as the wallet sees it: without the check's
-    /// mark and the store's own keys, and with the wallet's schema and reserve
-    /// read from their kept names while the tombstone stands. The words an old
-    /// install kept are never returned, only said to be there (`wordsKey`; the
-    /// record of their move is never returned and says nothing). Also what the
-    /// store's own keys hold, for StoreStages.Old.
-    static let exportScript = """
-    var tomb = localStorage.getItem(tombstoneKey) === tombstone;
-    var own = {}; own[markKey] = 1; own[schemaKeptKey] = 1; own[reserveKeptKey] = 1; own[followKey] = 1;
-    var legacy = new Set(legacyKeys), items = [], words = false, left = 0;
-    for (var i = 0; i < localStorage.length; i++) {
-      var k = localStorage.key(i);
-      if (k === null) continue;
-      if (own[k] === 1) continue;
-      if (tomb && k === tombstoneKey) continue;
-      if (tomb && k === reserveKey) continue;
-      if (legacy.has(k)) { if (k === wordsKey) words = true; continue; }
-      left++;
-      items.push([k, localStorage.getItem(k)]);
-    }
-    if (tomb) {
-      var kept = localStorage.getItem(schemaKeptKey);
-      if (kept !== null) items.push([tombstoneKey, kept]);
-      var reserve = localStorage.getItem(reserveKeptKey);
-      if (reserve !== null) items.push([reserveKey, reserve]);
-    }
-    return { items: items, tombstone: tomb, follow: localStorage.getItem(followKey),
-             schemaKept: localStorage.getItem(schemaKeptKey) !== null,
-             reserveKept: localStorage.getItem(reserveKeptKey) !== null,
-             legacyWords: words, cleared: tomb && left === 0 };
-    """
-
-    /// The offer (StoreStages, L5): the kept schema, the reserve moved, the
-    /// tombstone, then `follow = live `, in that order. Written again with
-    /// only what is missing when a flush landed part of it (`keptSchema` is
-    /// then the file's copy of the wallet's number). Reads every key back.
-    ///
-    /// The reserve is removed first and then written under the kept name,
-    /// never the other way: WebKit counts both copies at once, so on a store
-    /// over about 3.5 MiB the copy written first is refused and the offer
-    /// could never be made on the phones that need the room most. Removing
-    /// first needs no room; a kill between leaves no reserve, which the wallet
-    /// grows back as after spending it. The tombstone is written only once
-    /// the reserve is gone from its own name. A refusal is caught and said
-    /// (`error`, `did`): an offer not made is retried at the next launch and
-    /// is never a failed WebKit check.
-    static let offerScript = """
-    var did = [], error = null;
-    try {
-      var tomb = localStorage.getItem(tombstoneKey) === tombstone;
-      if (localStorage.getItem(schemaKeptKey) === null) {
-        var schema = tomb ? keptSchema : localStorage.getItem(tombstoneKey);
-        if (schema !== null && schema !== undefined) { localStorage.setItem(schemaKeptKey, schema); did.push('schemaKept'); }
-      }
-      var reserve = localStorage.getItem(reserveKey);
-      if (reserve !== null) {
-        localStorage.removeItem(reserveKey); did.push('reserveRemoved');
-        localStorage.setItem(reserveKeptKey, reserve); did.push('reserveKept');
-      }
-      if (localStorage.getItem(reserveKey) === null && localStorage.getItem(schemaKeptKey) !== null) {
-        if (!tomb) { localStorage.setItem(tombstoneKey, tombstone); did.push('tombstone'); }
-        if (localStorage.getItem(followKey) === null) { localStorage.setItem(followKey, live); did.push('follow'); }
-      }
-    } catch (e) {
-      error = String((e && e.name) || e);
-    }
-    return { tombstone: localStorage.getItem(tombstoneKey) === tombstone,
-             schemaKept: localStorage.getItem(schemaKeptKey) !== null,
-             follow: localStorage.getItem(followKey),
-             reserveLeft: localStorage.getItem(reserveKey) !== null,
-             did: did, error: error };
-    """
-
-    /// A stale spare made live again (mode 2, a new app process, a good
-    /// file, the phone unlocked): `follow = stale` first, then every other
-    /// item removed (the tombstone, the kept schema, the check's mark and the
-    /// follow key kept), then every row of the file written under its
-    /// old-store name (the wallet's schema and reserve under their kept
-    /// names), then `follow = live ` last. Removing first needs no room. A kill
-    /// or a refusal part way leaves `stale`, and the next launch does it again.
-    /// `items` are the file's rows, [[key, value]], as the wallet sees them.
-    /// Never on a store without its tombstone.
-    static let refollowScript = """
-    if (localStorage.getItem(tombstoneKey) !== tombstone) return { refused: 'no tombstone' };
-    var error = null, written = 0, removed = 0;
-    try {
-      localStorage.setItem(followKey, 'stale');
-      var keep = {}; keep[tombstoneKey] = 1; keep[markKey] = 1; keep[followKey] = 1; keep[schemaKeptKey] = 1;
-      var names = [];
-      for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k !== null && keep[k] !== 1) names.push(k); }
-      for (var j = 0; j < names.length; j++) { localStorage.removeItem(names[j]); removed++; }
-      var legacy = new Set(legacyKeys);
-      for (var n = 0; n < items.length; n++) {
-        var key = items[n][0], value = items[n][1];
-        if (legacy.has(key) || key === markKey || key === followKey || key === schemaKeptKey || key === reserveKeptKey) continue;
-        if (key === tombstoneKey) key = schemaKeptKey;
-        else if (key === reserveKey) key = reserveKeptKey;
-        localStorage.setItem(key, value);
-        written++;
-      }
-      localStorage.setItem(followKey, live);
-    } catch (e) {
-      error = String((e && e.name) || e);
-    }
-    return { follow: localStorage.getItem(followKey), written: written, removed: removed, error: error };
-    """
-
-    /// Stage 3 (L6): `follow = gone `, then every other item removed but the
-    /// tombstone and the check's mark. Never on a store without the tombstone.
-    static let clearScript = """
-    if (localStorage.getItem(tombstoneKey) !== tombstone) return { refused: 'no tombstone' };
-    localStorage.setItem(followKey, gone);
-    var keep = {}; keep[tombstoneKey] = 1; keep[markKey] = 1; keep[followKey] = 1;
-    var names = [];
-    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k !== null && keep[k] !== 1) names.push(k); }
-    for (var j = 0; j < names.length; j++) localStorage.removeItem(names[j]);
-    return { removed: names.length, left: localStorage.length };
-    """
 }

@@ -224,11 +224,11 @@
     /* The keeper's 1m (2026-11-06), with the contact's name where a Lightning payment names its invoice: RECEIVER GETS, FEE
      * (this mint's for making the locked pieces, as the wallet counts it), PAYING, RECEIVER, and PAYING FROM's pill, which
      * opens nothing: a contact is paid from this mint. CANCEL is the X. */
-    let fee = 0;
+    let fee = 0, lack = null;
     try {
-      const lack = (W && W.sendShortfall && amount > 0) ? W.sendShortfall(amount, { unit: unit, locked: true }) : null;
+      lack = (W && W.sendShortfall && amount > 0) ? W.sendShortfall(amount, { unit: unit, locked: true }) : null;
       fee = lack ? Math.max(0, Math.round(Number(lack.fee) || 0)) : 0;
-    } catch (e) { fee = 0; }
+    } catch (e) { fee = 0; lack = null; }
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
       gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(),
@@ -238,6 +238,13 @@
       return look({
         title: 'CONFIRMATION', amountLabel: 'SENDING', amount: figure.main, amountSub: figure.sub, amountInk: '#FF5C5C', rows: rows,
         warn: s.cidErr, cta: 'TRY AGAIN', ctaTone: 'warn', go: () => this.cidSend(), secondary: back,
+      });
+    }
+    // short with this mint's fee, as the send itself counts it (`sendShortfall`): said here, and nothing is made
+    if (lack && lack.short) {
+      return look({
+        title: 'CONFIRMATION', amountLabel: 'SENDING', amount: figure.main, amountSub: figure.sub, amountInk: '#FF5C5C', rows: rows,
+        warn: lack.why, cta: 'NOT ENOUGH', ctaTone: 'warn', go: () => {}, secondary: back,
       });
     }
     return look({
@@ -260,6 +267,10 @@
     const name = String(s.recipientName || 'them');
     const unit = s.cidUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.cidAmount) || 0);
+    // not when the balance cannot cover it with the fee: the confirmation says NOT ENOUGH, and nothing is started
+    let lack = null;
+    try { lack = (W.sendShortfall && amount > 0) ? W.sendShortfall(amount, { unit: unit, locked: true }) : null; } catch (e) { lack = null; }
+    if (lack && lack.short) { console.warn('[foxy] cashu id: not paid, short: ' + lack.why); return; }
     this.setState({ cidBusy: true, cidErr: '' });
     this.showMelt('Sending to ' + name + '…');
     Promise.resolve(W.cashuIdPay(String(s.recipient || ''), amount, { unit: unit, name: name, note: (s.note || '').trim() })).then((r) => {

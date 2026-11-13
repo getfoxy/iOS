@@ -86,8 +86,8 @@ final class NativeStoreTests: XCTestCase {
         let again = try open()
         XCTAssertFalse(again.madeNow)
         XCTAssertEqual(again.salt, salt, "the salt is kept, never made again")
-        let script = StoreScript.make(mode: 2, gen: 1, offered: false, report: again.reports(), data: try again.readAll())
-        XCTAssertNil(script.range(of: Data(StoreReport.hex(salt).utf8)), "the salt reached the page")
+        let script = StoreScript.make(gen: 1, report: again.reports(), data: try again.readAll())
+        XCTAssertNil(script.range(of: Data(salt.map { String(format: "%02x", $0) }.joined().utf8)), "the salt reached the page")
     }
 
     func testRowsSurviveAReopen() throws {
@@ -692,25 +692,7 @@ extension NativeStoreTests {
 
 extension NativeStoreTests {
 
-    /// Mode 1 carries no data and waits for nothing: not for the queue's
-    /// first item (the whole-store compare and correction at launch).
-    func testTheStoreScriptInModeOneIsMadeAtOnceWhileTheQueueIsBusy() throws {
-        let s = try open()
-        let w = StoreWriter(store: s)
-        let release = DispatchSemaphore(value: 0)
-        w.onQueue { _ in release.wait() }                 // the launch's correction, still running
-        let maker = w.storeScriptMaker(mode: 1, gen: 4, offered: true, report: ["{\"at\":1}"])
-        var got: Data?
-        maker { got = $0 }
-        XCTAssertNotNil(got, "mode 1's script waited for the queue")
-        let text = String(decoding: got ?? Data(), as: UTF8.self)
-        XCTAssertTrue(text.hasPrefix("window.__foxyStore={\"mode\":1,\"gen\":4,"), text)
-        XCTAssertFalse(text.contains("\"data\""))
-        release.signal()
-        waitOnQueue(w)
-    }
-
-    /// Modes 2 and 3 while a commit is stalled: the durable rows plus the
+    /// While a commit is stalled: the durable rows plus the
     /// batches received, in order, without waiting for the commit.
     func testTheStoreScriptWhileStalledIsTheDurableRowsAndTheBatchesReceived() throws {
         let s = try open()
@@ -726,7 +708,7 @@ extension NativeStoreTests {
         w.put(.init(gen: 1, seq: 1, ops: [["foxy.a", "2"], ["foxy.b", "1"], ["foxy.gone", NSNull()]]))
         wait(for: [stalled], timeout: 5)
         w.put(.init(gen: 1, seq: 2, ops: [["foxy.b", "2"]]))
-        let maker = w.storeScriptMaker(mode: 2, gen: 1, offered: false, report: [])
+        let maker = w.storeScriptMaker(gen: 1)
         let made = expectation(description: "made")
         var got: Data?
         let t0 = Date()

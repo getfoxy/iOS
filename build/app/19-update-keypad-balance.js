@@ -181,6 +181,8 @@
     this.syncSlide();
     this.syncPreview();
     this.syncInbox();
+    // an on-chain address is shown for one visit to its screen, and let go after (26b-onchain.js)
+    if (this.syncOcAddr) this.syncOcAddr();
     // the till: home turned into its SET AMOUNT, the cashier's clock, PAID's words (26m-till.js)
     if (this.syncTill) this.syncTill(prevState);
     this.syncMenuScroll(prevState);

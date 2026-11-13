@@ -17,26 +17,16 @@ final class WebHostController: UIViewController {
      * folder only, so its storage is keyed by a name that no move of the app's
      * folder can change. */
     private let pageServer = WebSchemeHandler(root: { WebHostController.webDirectory })
-    /// The launch's check of the page's store (WebStore): the stores on the
-    /// phone, read off the main queue, and whether the check page has loaded.
-    private var storeScan: (WebStore.Scan, WebStore.State)?
-    private var checkPageLoaded = false
-    /// Which check is current; an answer for an older one is dropped.
+    /// Which launch of the store is current; an answer for an older one is dropped.
     private var storeRun = 0
     private var unlockWait: NSObjectProtocol?
-    /// The page's reload after its process died, waiting for the unlock (modes 2 and 3): its own, so the return to the
+    /// The page's reload after its process died, waiting for the unlock: its own, so the return to the
     /// front reloads the page rather than starting a whole launch again beside the live store.
     private var reloadWait: NSObjectProtocol?
     /// The views of a stop screen, taken down by START EMPTY.
     private var fatalViews: [UIView] = []
-    /// How many times the store check's page died this launch (WebStoreCheck.restartAfterDeath).
-    private var checkDeaths = 0
-    /// A check is under way: only then may the web view be on the check page.
-    private var checking = false
-    /// The check page's load, to tell its failure from the page's own.
-    private var checkNavigation: WKNavigation?
-    /// The native store's launch (StoreLaunch): the file opened beside the scan,
-    /// decided on after the check, and the page given its store.
+    /// The native store's launch (StoreLaunch): the file opened beside the look at WebKit's old stores,
+    /// decided on, and the page given its store.
     private var storeLaunch: StoreLaunch?
     /// The store's stop screen for `storeLaunch` (StoreStop).
     private var storeStop: StoreStop?
@@ -363,8 +353,8 @@ final class WebHostController: UIViewController {
             webView.evaluateJavaScript(arrival.pageCall) { answer, _ in done(answer as? String) }
         }
 
-        // A fresh install must not inherit the last one's seed. Its first launch may start the store on the file alone.
-        StoreLaunch.firstLaunch = Self.forgetSeedIfReinstalled() == .firstLaunch
+        // A fresh install must not inherit the last one's seed.
+        _ = Self.forgetSeedIfReinstalled()
         /* A first run is a launch with no seed: a fresh install, or one whose set-up never made its words. Asked
          * quietly (no Face ID), after any seed of an earlier install has gone. Not knowing is not a first run. */
         CardTapDelivery.shared.firstRun = SeedVault.seedIsThere() == false
@@ -512,23 +502,18 @@ final class WebHostController: UIViewController {
         webView.load(PageNavigation.request(WebStore.indexURL))
     }
 
-    /// Before the page runs: is its store the wallet's? (WebStore)
+    /// Before the page runs: the native store's launch (StoreLaunch).
     ///
-    /// A blank page at the page's own address is loaded first, and while it
-    /// loads the stores on the phone are read off the main queue. When both
-    /// are there, WebStoreCheck asks the page's store whether it holds the
-    /// wallet, carries a stored wallet in if it must, and only then is the
-    /// page loaded. A store that cannot be read or carried stops the launch
-    /// with a message, rather than starting the page on an empty wallet; from
-    /// the third such launch in a row the page starts on its own store as it
-    /// is, with nothing recorded (WebStoreCheck.afterFailure).
+    /// The file is opened off the main queue while WebKit's old stores are read from copies (WebStore.look), never
+    /// through a page and never written. Then the launch decides: the page on the file, a wait for the unlock, or a
+    /// stop screen (the previous version's store still holding money among them). The page is never started without
+    /// the file.
     ///
-    /// Not while the phone is locked: the stores are unreadable then (their
-    /// protection is completeUnlessOpen), and a page started then would find
-    /// nothing. It waits for the unlock.
+    /// Not while the phone is locked: the file is unreadable then (its protection is completeUnlessOpen). It waits
+    /// for the unlock.
     private func openStore() {
         guard UIApplication.shared.isProtectedDataAvailable else {
-            print("[foxy] web store: the phone is locked; the page waits for it to be unlocked")
+            print("[foxy] store: the phone is locked; the page waits for it to be unlocked")
             guard unlockWait == nil else { return }
             unlockWait = NotificationCenter.default.addObserver(
                 forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
@@ -540,67 +525,50 @@ final class WebHostController: UIViewController {
             }
             return
         }
-        guard let setup = Self.storeSetup else { loadStaged(); return }
         storeRun += 1
         let run = storeRun
-        storeScan = nil
-        checkPageLoaded = false
-        checking = true
-        // L1: the native store's file, opened and checked off the main queue beside the scan
         storeLaunch?.abandon()
         storeLaunch = nil
         storeStop = nil
-        if let folder = NativeStore.liveFolder() {
-            Self.wireStoreSeed()
-            let launch = StoreLaunch(folder: folder)
-            launch.unlocked = { UIApplication.shared.isProtectedDataAvailable }
-            // a seed read in the session that is not the file's: the page goes, the stop is shown (StoreStop)
-            let stop = StoreStop(launch: launch, host: storeStopHost(launch))
-            stop.wire(current: { [weak self] in run == self?.storeRun })
-            storeStop = stop
-            storeLaunch = launch
-            launch.begin()
-            launch.whenOpened { [weak self] in
-                guard let self, run == self.storeRun else { return }
-                self.checkStore()
-            }
+        guard let folder = NativeStore.liveFolder(), let setup = WebStore.Setup.live() else {
+            print("[foxy] store: THE PAGE IS NOT STARTED: no folder for the store")
+            hideSplash()
+            showFatal(StoreLaunch.stopWords("cannotOpen"))
+            return
         }
-        /* A phone that may be new at stage 2 or 3, or whose last launch opened a new wallet's file without touching
-         * WebKit's store: no check page until the launch has said it needs one. */
-        let mayStartNew = storeLaunch?.waitsBeforeCheck == true
+        Self.wireStoreSeed()
+        let launch = StoreLaunch(folder: folder)
+        launch.unlocked = { UIApplication.shared.isProtectedDataAvailable }
+        // a seed read in the session that is not the file's: the page goes, the stop is shown (StoreStop)
+        let stop = StoreStop(launch: launch, host: storeStopHost(launch))
+        stop.wire(current: { [weak self] in run == self?.storeRun })
+        storeStop = stop
+        storeLaunch = launch
+        launch.begin()
         DispatchQueue.global(qos: .userInitiated).async {
-            let scan = WebStoreCheck.scan(setup)
+            let old = WebStore.look(setup)
             DispatchQueue.main.async { [weak self] in
                 guard let self, run == self.storeRun else { return }
-                self.storeScan = scan
-                // what the scan found is the launch's too: a new wallet's file over empty stores needs no check
-                self.storeLaunch?.oldSeenEmpty = StoreLaunch.nothingIn(scan.0)
-                if mayStartNew { self.startNewOrCheck(run: run, scan: scan.0); return }
-                self.checkStore(setup)
+                print("[foxy] store: the previous version's stores: \(old.stores) looked at, \(old.withWallet) with something of the wallet, "
+                      + "\(old.money.count) money-like key(s), \(old.unread.count) unread")
+                launch.decide(old: old, evaluate: { [weak self] js in self?.webView.evaluateJavaScript(js) }) { [weak self] outcome in
+                    guard let self, run == self.storeRun else { return }
+                    switch outcome {
+                    case .load:
+                        self.bridge.storeLink = launch.link
+                        launch.link?.onBroken = { [weak self] _ in self?.reloadFromFile() }
+                        launch.preparePage(webView: self.webView, server: self.pageServer)
+                        self.loadStaged()
+                    case .wait:
+                        // the file could not be read: back to the lock gate, a moment later
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openStore() }
+                    case .stop(let words):
+                        self.bridge.storeLink = nil
+                        print("[foxy] store: THE PAGE IS NOT STARTED:", words.prefix(80))
+                        self.storeStop?.show(words)
+                    }
+                }
             }
-        }
-        if !mayStartNew { checkNavigation = webView.load(PageNavigation.request(WebStore.checkURL)) }
-    }
-
-    /// A new wallet at stage 2 or 3, or a later launch of its file over WebKit's stores still empty (StoreLaunch.startNew):
-    /// the page loaded from the file, with no check page and nothing written to WebKit's store. Anything else: the
-    /// check page, and the launch as before.
-    private func startNewOrCheck(run: Int, scan: WebStore.Scan) {
-        guard let launch = storeLaunch else { checkNavigation = webView.load(PageNavigation.request(WebStore.checkURL)); return }
-        let oldEmpty = StoreLaunch.nothingIn(scan)
-        launch.startNew(oldEmpty: oldEmpty, webView: webView) { [weak self] outcome in
-            guard let self, run == self.storeRun else { return }
-            guard case .load? = outcome else {
-                self.checkNavigation = self.webView.load(PageNavigation.request(WebStore.checkURL))
-                return
-            }
-            self.storeScan = nil
-            self.checking = false
-            self.checkNavigation = nil
-            self.bridge.storeLink = launch.link
-            launch.link?.onBroken = { [weak self] _ in self?.reloadFromFile() }
-            launch.preparePage(webView: self.webView, server: self.pageServer)
-            self.loadStaged()
         }
     }
 
@@ -614,85 +582,13 @@ final class WebHostController: UIViewController {
         StoreSeedTag.install(erased: { DispatchQueue.main.async { StoreLaunch.current?.erased() } })
         StoreSeedLink.against = { StoreSeedTag.against(fileTag: $0) }
         StoreSeedLink.known = { StoreSeedTag.current() }
-        StoreSeedLink.seedKept = { StoreSeedTag.keptOnPhone() }
         StoreSeedTag.sink = { StoreSeedLink.sink?($0) }
         StoreSeedTag.fill = { StoreSeedLink.fill?($0) }
         StoreSeedTag.truth = { StoreSeedLink.truthTag }
     }
 
-    private static var storeSetup: WebStoreCheck.Setup? {
-        WebStoreCheck.Setup.live(unlocked: { UIApplication.shared.isProtectedDataAvailable })
-    }
-
-    private func checkStore(_ setup: WebStoreCheck.Setup? = WebHostController.storeSetup) {
-        guard checkPageLoaded, let found = storeScan, let setup else { return }
-        // and the file's open has answered: what the check is about depends on what the file has reached
-        if let launch = storeLaunch, !launch.isOpened { return }
-        storeScan = nil                          // one check per launch
-        let run = storeRun
-        let kind = storeLaunch?.checkKind ?? "today"
-        if kind == "none" {
-            // stage 3, the old store seen cleared: no WebKit check, only the scan's look for a missing tombstone
-            storeCheckEnded(.ready)
-            return
-        }
-        WebStoreCheck.run(in: webView, scan: found.0, state: found.1, setup: setup, spare: kind == "spare") { [weak self] result in
-            guard let self, run == self.storeRun else { return }
-            self.storeCheckEnded(result)
-        }
-    }
-
-    /// The end of a check: the page, a wait for the unlock, or a message.
-    private func storeCheckEnded(_ result: WebStoreCheck.Result) {
-        switch result {
-        case .ready:
-            afterStoreCheck(spareStale: nil)
-        case .locked:
-            checking = false
-            checkNavigation = nil
-            openStore()                          // waits for the unlock, then checks again
-        case .spareStale(let why):
-            afterStoreCheck(spareStale: why)
-        case .failed(let why):
-            // from stage 2 the check is about the spare: a failure never stops the launch, it makes the spare stale
-            if storeLaunch?.checkKind == "spare" { afterStoreCheck(spareStale: why); return }
-            checking = false
-            checkNavigation = nil
-            storeFailed(why, failures: WebStore.noteFailure(.standard))
-        }
-    }
-
-    /// L2, L4 to L7, with the check page still loaded (StoreLaunch), then the page.
-    private func afterStoreCheck(spareStale: String?) {
-        guard let launch = storeLaunch else { checking = false; checkNavigation = nil; loadStaged(); return }
-        let run = storeRun
-        let go = { [weak self] in
-            guard let self, run == self.storeRun else { return }
-            launch.afterCheck(in: self.webView) { [weak self] outcome in
-                guard let self, run == self.storeRun else { return }
-                self.checking = false
-                self.checkNavigation = nil
-                switch outcome {
-                case .load:
-                    self.bridge.storeLink = launch.link
-                    launch.link?.onBroken = { [weak self] _ in self?.reloadFromFile() }
-                    launch.preparePage(webView: self.webView, server: self.pageServer)
-                    self.loadStaged()
-                case .wait:
-                    // the file could not be read: back to the lock gate, a moment later
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openStore() }
-                case .stop(let words):
-                    self.bridge.storeLink = nil
-                    print("[foxy] store: THE PAGE IS NOT STARTED:", words.prefix(80))
-                    self.storeStop?.show(words)
-                }
-            }
-        }
-        if let why = spareStale { launch.markSpareStale(in: webView, why: why, then: go) } else { go() }
-    }
-
-    /// The host's side of the store's stop screen (StoreStop decides): the screen, one read of the seed, the spare
-    /// marked stale, the page gone, and the launch run again.
+    /// The host's side of the store's stop screen (StoreStop decides): the screen, one read of the seed, the page
+    /// gone, and the launch run again.
     private func storeStopHost(_ launch: StoreLaunch) -> StoreStop.Host {
         StoreStop.Host(
             show: { [weak self] words, button, tapped in
@@ -723,19 +619,14 @@ final class WebHostController: UIViewController {
                 }
             },
             noSeed: { StoreSeedTag.seenNone() },
-            markStale: { [weak self, weak launch] then in
-                guard let self, let launch else { return }
-                launch.markSpareStale(in: self.webView, why: "START EMPTY", then: then)
-            },
             pageGone: { [weak self] in
                 guard let self else { return }
-                // the page is still up until the check page replaces it: its gated actions are refused, never run ungated
+                // the page is still up until the blank page replaces it: its gated actions are refused, never run ungated
                 self.bridge.storeShut = true
                 self.bridge.storeLink = nil
                 self.bridge.pageGone()
-                // the check page in its place: the old store's origin, where START EMPTY marks the spare stale
                 self.webView.stopLoading()
-                self.webView.load(PageNavigation.request(WebStore.checkURL))
+                self.webView.load(PageNavigation.request(WebStore.blankURL))
                 print("[foxy] store: THE SESSION IS STOPPED")
             },
             again: { [weak self] in
@@ -746,7 +637,7 @@ final class WebHostController: UIViewController {
             })
     }
 
-    /// Modes 2 and 3: the store went down broken. The page is loaded again from the file, which is where the wallet's
+    /// The store went down broken. The page is loaded again from the file, which is where the wallet's
     /// own recovery starts: a kill at the last durable batch.
     private func reloadFromFile() {
         // only while this launch's store is the bridge's: a session already stopped loads no page
@@ -755,33 +646,6 @@ final class WebHostController: UIViewController {
         SeedVault.pageWillLoad()
         launch.preparePage(webView: webView, server: pageServer)
         webView.load(PageNavigation.request(WebStore.indexURL))
-    }
-
-    /// A check that could not be finished, counted already: the message, or the
-    /// page on its own store as it is (and then nothing marked or settled until
-    /// a copy is made); never on a store holding a copy cut off part way.
-    private func storeFailed(_ why: String, failures: Int) {
-        checking = false
-        checkNavigation = nil
-        // the file is (or by its hint may be) the truth: the page never starts on the old store alone, as it is
-        if let launch = storeLaunch, launch.isOpened, launch.fileIsTheTruth,
-           WebStoreCheck.afterFailure(failures, copying: WebStore.state(.standard).copying).open {
-            print("[foxy] web store: THE CHECK FAILED \(failures) TIMES IN A ROW (\(why)); the file is the truth, so the page is not started on the old store as it is")
-            storeLaunch?.abandon()
-            hideSplash()
-            showFatal(StoreLaunch.stopWords("cannotOpen"))
-            return
-        }
-        let next = WebStoreCheck.afterFailure(failures, copying: WebStore.state(.standard).copying)
-        if next.open {
-            print("[foxy] web store: THE CHECK FAILED \(failures) TIMES IN A ROW (\(why)); the page starts on its own store as it is, nothing recorded, every store left on the phone; the next launch checks again, and nothing is marked or settled until a copy is made")
-            WebStore.noteOpenedAsIs(.standard)
-            loadStaged()
-            return
-        }
-        print("[foxy] web store: THE PAGE IS NOT STARTED (\(failures) failed check(s) in a row):", why)
-        hideSplash()
-        showFatal(next.message)
     }
 
     /// One more line under the stop screen's button (what the button could not do).
@@ -813,7 +677,8 @@ final class WebHostController: UIViewController {
         let label = UILabel()
         label.text = text
         label.numberOfLines = 0
-        label.textAlignment = .center
+        // numbered steps read down the left edge; every other stop is centred
+        label.textAlignment = text.contains("\n1. ") ? .natural : .center
         label.textColor = .white
         label.font = .systemFont(ofSize: 15)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -1920,20 +1785,6 @@ extension WebHostController: WKNavigationDelegate {
     /// with it, so a fresh one is loaded, and the seed kept for its secrets and
     /// any typed words go too. Without this the screen was left blank.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        /* ended during the store check: counted as a failed check, and the check starts again, with nothing of the last one's, a
-         * few times a launch (WebStoreCheck.restartAfterDeath); then as a failed check, never round for ever */
-        if WebStore.isCheck(webView.url) {
-            checkDeaths += 1
-            let failures = WebStore.noteFailure(.standard)
-            if WebStoreCheck.restartAfterDeath(checkDeaths) {
-                print("[foxy] the store check's page ended (\(checkDeaths) this launch); checking again")
-                openStore()
-                return
-            }
-            storeRun += 1                        // nothing of the ended check answers now
-            storeFailed("the store check's page ended \(checkDeaths) times", failures: failures)
-            return
-        }
         print("[foxy] the page's process ended; loading it again")
         SeedVault.forgetUnlock()
         bridge.pageGone()
@@ -1951,15 +1802,15 @@ extension WebHostController: WKNavigationDelegate {
         reloadAfterDeath()
     }
 
-    /// The page again after its process died: a new `gen` and `.store.js` armed. While the file is the truth (modes 2
-    /// and 3) only once the phone is unlocked, so the spare can be read; in mode 1 at once, as Build 26 does.
+    /// The page again after its process died: a new `gen` and `.store.js` armed, only once the phone is unlocked, so
+    /// the file can be read.
     private func reloadAfterDeath() {
         // a session stopped with its page still up: the stop screen's button loads what comes next, never the page
         guard !bridge.storeShut else {
             print("[foxy] store: the session is stopped; the page is not loaded again")
             return
         }
-        if let launch = storeLaunch, launch.mode >= 2, !UIApplication.shared.isProtectedDataAvailable {
+        if !UIApplication.shared.isProtectedDataAvailable {
             print("[foxy] store: the page waits for the phone to be unlocked before it is loaded again")
             guard reloadWait == nil else { return }
             reloadWait = NotificationCenter.default.addObserver(
@@ -2006,12 +1857,12 @@ extension WebHostController: WKNavigationDelegate {
             return
         }
         // The staged copy under Library/Caches/web, at foxy-app://wallet, and
-        // nothing above it; and the blank page the store check runs in
+        // nothing above it; and the blank page a stopped session is left on
         // (WebSchemeHandler.allowsNavigation). A prefix of the real directory,
         // both sides standardized and with symlinks resolved: a substring test
         // also let through any path that merely contained "/Caches/web/", and
         // "web/../" climbed out of it. A file URL is not the page any more.
-        if let dir = Self.webDirectory, WebSchemeHandler.allowsNavigation(to: url, root: dir, checking: checking) {
+        if let dir = Self.webDirectory, WebSchemeHandler.allowsNavigation(to: url, root: dir, stopped: bridge.storeShut) {
             decisionHandler(.allow)
             return
         }
@@ -2020,12 +1871,8 @@ extension WebHostController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        // the blank page of the store check: the page itself comes after it
-        if WebStore.isCheck(webView.url) {
-            checkPageLoaded = true
-            checkStore()
-            return
-        }
+        // the blank page a stopped session is left on: nothing of the page's
+        if WebStore.isBlank(webView.url) { return }
         // WebKit sets the scroll view's zoom range from the page as it loads: held at 1 again
         webView.scrollView.minimumZoomScale = 1
         webView.scrollView.maximumZoomScale = 1
@@ -2059,22 +1906,11 @@ extension WebHostController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if checkFailed(navigation, error) { return }
         hideSplash()
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if checkFailed(navigation, error) { return }
         hideSplash()
-    }
-
-    /// The check page did not load: the check ends as failed, with its message,
-    /// rather than a blank screen.
-    private func checkFailed(_ navigation: WKNavigation!, _ error: Error) -> Bool {
-        guard checking, let navigation, navigation === checkNavigation else { return false }
-        storeRun += 1                            // a scan still under way is dropped
-        storeCheckEnded(.failed("the check page did not load: \(error.localizedDescription)"))
-        return true
     }
 }
 

@@ -51,8 +51,8 @@ final class StoreGateTests: XCTestCase {
         XCTAssertGreaterThan(scenarios.count, 20)
         for s in scenarios {
             let name = s["name"] as? String ?? "?"
-            let mode = StoreGate.Mode(rawValue: (s["mode"] as? NSNumber)?.intValue ?? 0)!
-            let gate = StoreGate(mode: mode)
+            XCTAssertNil(s["mode"], "\(name): the gate has one mode")
+            let gate = StoreGate()
             var events: [String] = []
             var now: Double = 0
             for step in try XCTUnwrap(s["steps"] as? [[String: Any]]) {
@@ -93,15 +93,6 @@ final class StoreGateTests: XCTestCase {
                 XCTAssertEqual(got, want, "\(name): down")
             }
             if let held = (s["held"] as? NSNumber)?.intValue { XCTAssertEqual(gate.heldCount, held, name) }
-            if s["copying"] as? String == "stopped" { XCTAssertNotNil(gate.copyingStopped, name) }
-            if let stats = s["stats"] as? [String: [String: NSNumber]] {
-                var want: [String: StoreGate.Stat] = [:]
-                for (k, o) in stats {
-                    want[k] = StoreGate.Stat(count: o["count"]!.intValue, longestMs: o["longestMs"]!.doubleValue,
-                                             over50: o["over50"]!.intValue, over250: o["over250"]!.intValue)
-                }
-                XCTAssertEqual(gate.stats, want, "\(name): stats")
-            }
         }
     }
 
@@ -119,7 +110,7 @@ final class StoreGateTests: XCTestCase {
 
     /// The link reads the page's number from the message: the page loaded now is let through, any other refused.
     func testTheLinkRefusesAGatedSendOfAnotherPage() {
-        let link = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        let link = StoreLink(writer: nil, evaluate: { _ in }, log: { _ in })
         let old = link.newPage()
         let gen = link.newPage()
         var events: [String] = []
@@ -149,13 +140,12 @@ final class StoreGateTests: XCTestCase {
     }
 
     /// An action posted after a write is run only once that write's commit has
-    /// landed, and the page hears `_durable` for it, in mode 2; in mode 1 the
-    /// same action runs at once.
+    /// landed, and the page hears `_durable` for it.
     func testTheLinkHoldsAnActionUntilItsWriteIsOnDisk() throws {
         let store = try openStore()
         let writer = StoreWriter(store: store)
         var page: [String] = []
-        let link = StoreLink(mode: .two, writer: writer, evaluate: { page.append($0) }, log: { _ in })
+        let link = StoreLink(writer: writer, evaluate: { page.append($0) }, log: { _ in })
         let gen = link.newPage()
         var ran = false
         let gateWait = expectation(description: "the write's commit")
@@ -169,25 +159,6 @@ final class StoreGateTests: XCTestCase {
         XCTAssertEqual(store.rows, 1)
     }
 
-    func testModeOneRunsAtOnceAndMeasures() throws {
-        let store = try openStore()
-        let writer = StoreWriter(store: store)
-        let link = StoreLink(mode: .one, writer: writer, evaluate: { _ in }, log: { _ in })
-        let gen = link.newPage()
-        writer.queue.suspend()
-        link.storePut(["gen": gen, "seq": 1, "ops": [["k", "v"]]])
-        var ran = false
-        link.arrive(action: "mintRequest", id: "a", body: ["w": 1, "wg": gen], run: { ran = true }, refuse: { XCTFail("refused") })
-        XCTAssertTrue(ran, "mode 1 held an action")
-        writer.queue.resume()
-        let done = expectation(description: "measured")
-        func poll() {
-            if link.gate.stats["mintRequest"]?.count == 1 { done.fulfill() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: poll) }
-        }
-        poll()
-        wait(for: [done], timeout: 5)
-    }
-
     /// A failed commit that may pass is a stall: the held action is refused,
     /// nothing is lost, and once a commit lands sending is allowed again.
     func testAFailedCommitStallsAndRecovers() throws {
@@ -197,7 +168,7 @@ final class StoreGateTests: XCTestCase {
         var failures = 1
         writer.fault = { failures > 0 ? { failures -= 1; return .sqlite(13, "database or disk is full") }() : nil }
         var page: [String] = []
-        let link = StoreLink(mode: .two, writer: writer, evaluate: { page.append($0) }, log: { _ in })
+        let link = StoreLink(writer: writer, evaluate: { page.append($0) }, log: { _ in })
         let gen = link.newPage()
         let refused = expectation(description: "refused")
         link.storePut(["gen": gen, "seq": 1, "ops": [["foxy.flashcard.taken", "[signed]"]]])
@@ -240,7 +211,7 @@ final class StoreGateTests: XCTestCase {
             var full = true
             writer.fault = { full ? .sqlite(13, "database or disk is full") : nil }
             var page: [String] = []
-            let link = StoreLink(mode: .two, writer: writer, evaluate: { page.append($0) }, log: { _ in })
+            let link = StoreLink(writer: writer, evaluate: { page.append($0) }, log: { _ in })
             let gen1 = link.newPage()
             var refused = false
             link.storePut(["gen": gen1, "seq": 1, "ops": [["foxy.cashu.swaps", "[1]"]]])
@@ -255,7 +226,7 @@ final class StoreGateTests: XCTestCase {
             let told = page.count
             var script: Data?
             let made = expectation(description: "the new page's script")
-            writer.storeScriptMaker(mode: 2, gen: gen2, offered: false, report: [], stalled: { link.stalledNow })({ d in
+            writer.storeScriptMaker(gen: gen2, stalled: { link.stalledNow })({ d in
                 script = d; made.fulfill()
             })
             wait(for: [made], timeout: 5)
@@ -294,7 +265,7 @@ final class StoreGateTests: XCTestCase {
         let store = try openStore()
         let writer = StoreWriter(store: store)
         var page: [String] = []
-        let link = StoreLink(mode: .three, writer: writer, evaluate: { page.append($0) }, log: { _ in })
+        let link = StoreLink(writer: writer, evaluate: { page.append($0) }, log: { _ in })
         let gen = link.newPage()
         let big = String(repeating: "x", count: NativeStore.valueCeiling + 1)
         let refused = expectation(description: "refused")
@@ -307,7 +278,7 @@ final class StoreGateTests: XCTestCase {
     }
 
     func testABatchThatCannotBeReadIsBroken() {
-        let link = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        let link = StoreLink(writer: nil, evaluate: { _ in }, log: { _ in })
         let gen = link.newPage()
         for bad: [String: Any] in [
             ["gen": gen, "seq": 1],
@@ -325,7 +296,7 @@ final class StoreGateTests: XCTestCase {
 
     /// The deadline is the page's: a held action never outlives it.
     func testTheClockRefusesAtThePagesDeadline() {
-        let link = StoreLink(mode: .two, writer: nil, evaluate: { _ in }, log: { _ in })
+        let link = StoreLink(writer: nil, evaluate: { _ in }, log: { _ in })
         var t: Double = 1_000_000
         link.now = { t }
         let gen = link.newPage()
@@ -338,24 +309,16 @@ final class StoreGateTests: XCTestCase {
         XCTAssertTrue(refused)
     }
 
-    /// No commit for 10 s is a stall, in mode 2; in mode 1 it only stops the copying.
+    /// No commit for 10 s is a stall.
     func testTenSecondsWithNoCommitIsAStall() {
-        for mode in [StoreGate.Mode.one, .two] {
-            let link = StoreLink(mode: mode, writer: nil, evaluate: { _ in }, log: { _ in })
-            var t: Double = 0
-            link.now = { t }
-            let gen = link.newPage()
-            link.storePut(["gen": gen, "seq": 1, "ops": [["k", "v"]]])
-            t = 9_999; link.tick()
-            XCTAssertNil(link.gate.down)
-            XCTAssertNil(link.gate.copyingStopped)
-            t = 10_000; link.tick()
-            if mode == .one {
-                XCTAssertNil(link.gate.down)
-                XCTAssertNotNil(link.gate.copyingStopped)
-            } else {
-                if case .stalled = link.gate.down {} else { XCTFail("not stalled") }
-            }
-        }
+        let link = StoreLink(writer: nil, evaluate: { _ in }, log: { _ in })
+        var t: Double = 0
+        link.now = { t }
+        let gen = link.newPage()
+        link.storePut(["gen": gen, "seq": 1, "ops": [["k", "v"]]])
+        t = 9_999; link.tick()
+        XCTAssertNil(link.gate.down)
+        t = 10_000; link.tick()
+        if case .stalled = link.gate.down {} else { XCTFail("not stalled") }
     }
 }

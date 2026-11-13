@@ -1059,10 +1059,10 @@ async function run() {
   ok(kNo.length === 1 && kNo[0].sats === 500 && !kNo[0].tillFor, 'the keeper’s row of it says no sale, to give back', JSON.stringify(kNo.map((e) => [e.sats, e.tillNotSale])));
   const cNo = (C.store('foxy.cashu.log', []) || []).find((e) => e && e.hash === wuTook.hash) || {};
   ok(cNo.tillNotSale === true && cNo.forKeeper === true, 'and so does the cashier’s', JSON.stringify(cNo));
-  // short by a rounding: 4,999 sats are $4.999, counted as $4.99, rounded down, never up
-  const wu4999 = await takeT((await P.W.sendToken(4999, { unit: 'sat', lockTo: wuReq.lockTo })).token);
-  ok(wu4999.short === true && wu4999.value === 499 && /worth \$ 4\.99/.test(wu4999.notFor) && (wuReq.id in openC()) && !issuedOf(wuReq).paidAt,
-    '4,999 sats are counted as $4.99, rounded down: short, the sale still open', JSON.stringify(wu4999));
+  // short by more than a rounding: 4,989 sats are $4.989, counted as $4.98, rounded down, never up, and two cents short
+  const wu4989 = await takeT((await P.W.sendToken(4989, { unit: 'sat', lockTo: wuReq.lockTo })).token);
+  ok(wu4989.short === true && wu4989.value === 498 && /worth \$ 4\.98/.test(wu4989.notFor) && (wuReq.id in openC()) && !issuedOf(wuReq).paidAt,
+    '4,989 sats are counted as $4.98, rounded down: two cents short, the sale still open', JSON.stringify(wu4989));
   // one payment worth the price pays it, in its own unit
   const wuPay = await takeT((await P.W.sendToken(5000, { unit: 'sat', lockTo: wuReq.lockTo })).token);
   const wuIss = issuedOf(wuReq);
@@ -1159,6 +1159,90 @@ async function run() {
   const ptRow = outOf('till-' + ptReq.id);
   ok(ansB('pt6').status === 200 && ptRow.unit === 'sat' && ptRow.amount === 6000 && ptRow.tip === 1000 && ptRow.base === 5000 && ptRow.value === 600,
     '6,000 sats posted to a $6.00 sale with $1.00 of tip: the tip goes as 1,000 sats', JSON.stringify([ansB('pt6'), ptRow.tip, ptRow.base]));
+  /* ---- a rounding's worth short: in the other unit, a payment's worth is worked out at a price and rounded down, so
+   * the price paid exactly can come out a cent or a sat under. Up to one cent (a dollar sale) or one sat (a sat sale)
+   * under still pays it, by scan, post or tap; never two, never a payment worth nothing, and never in the sale's own
+   * unit, which is paid in full. ---- */
+  await P.W.claim((await P.W.invoice(30000, '')).hash);
+  await P.W.claim((await P.W.invoice(800, '', { unit: 'usd' })).hash);
+  priceAt(100000, Date.now());
+  const r1Req = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till', tillTip: 100 })) || {};
+  const r1 = await takeT((await P.W.sendToken(4999, { unit: 'sat', lockTo: r1Req.lockTo })).token);
+  const r1Row = outOf(r1.hash);
+  ok(!r1.short && !r1.notFor && r1.value === 499 && r1.forUnit === 'usd' && !(r1Req.id in openC()) && issuedOf(r1Req).paidAt > 0 && issuedOf(r1Req).got === 499,
+    'scanned: 4,999 sats to a $5.00 sale, worth $4.99 rounded down, a cent under: they pay it', JSON.stringify([r1, issuedOf(r1Req)]));
+  ok(r1Row.unit === 'sat' && r1Row.amount === 4999 && !r1Row.notSale && r1Row.forUnit === 'usd' && r1Row.value === 499 && r1Row.tip === 1000,
+    'and its outbox row is a sale, the $1.00 tip going as 1,000 sats', JSON.stringify(r1Row));
+  // a cent under the price in dollars, to a dollar sale: its own unit, no rounding in it, so short
+  const r2Req = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const r2 = await takeT((await P.W.sendToken(499, { unit: 'usd', lockTo: r2Req.lockTo })).token);
+  ok(r2.short === true && !!r2.notFor && (r2Req.id in openC()) && !issuedOf(r2Req).paidAt && outOf(r2.hash).notSale === true,
+    'scanned: $4.99 in dollars to a $5.00 sale: short, its own unit is paid in full', JSON.stringify(r2));
+  // a sat sale paid in dollars: $1.00 at $100,010 is 999.9 sats, 999 rounded down, a sat under: it pays
+  priceAt(100010, Date.now());
+  const r3Req = C.W.decodeRequest(C.W.paymentRequest(1000, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const r3 = await takeT((await P.W.sendToken(100, { unit: 'usd', lockTo: r3Req.lockTo })).token);
+  ok(!r3.short && !r3.notFor && r3.value === 999 && !(r3Req.id in openC()) && issuedOf(r3Req).paidAt > 0,
+    'scanned: $1.00 to a 1,000-sat sale at $100,010, worth 999 sats: a sat under, it pays', JSON.stringify(r3));
+  // at $100,200 the same dollar is 998 sats: two under, short
+  priceAt(100200, Date.now());
+  const r4Req = C.W.decodeRequest(C.W.paymentRequest(1000, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const r4 = await takeT((await P.W.sendToken(100, { unit: 'usd', lockTo: r4Req.lockTo })).token);
+  ok(r4.short === true && r4.value === 998 && /worth ₿ 998/.test(r4.notFor) && (r4Req.id in openC()) && !issuedOf(r4Req).paidAt,
+    'and at $100,200, worth 998 sats: two under, short, still open', JSON.stringify(r4));
+  // 999 sats to a 1,000-sat sale: its own unit, short
+  priceAt(100000, Date.now());
+  const r5 = await takeT((await P.W.sendToken(999, { unit: 'sat', lockTo: r4Req.lockTo })).token);
+  ok(r5.short === true && (r4Req.id in openC()) && !issuedOf(r4Req).paidAt, 'scanned: 999 sats to a 1,000-sat sale: short, its own unit is paid in full', JSON.stringify(r5));
+  // a one-cent sale: 9 sats are worth $0.009, nothing rounded down, and a payment worth nothing pays nothing
+  const r6Req = C.W.decodeRequest(C.W.paymentRequest(1, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const r6 = await takeT((await P.W.sendToken(9, { unit: 'sat', lockTo: r6Req.lockTo })).token);
+  ok(r6.short === true && r6.value === 0 && (r6Req.id in openC()) && !issuedOf(r6Req).paidAt,
+    'scanned: 9 sats to a one-cent sale are worth nothing: short, still open', JSON.stringify(r6));
+  const r6b = await takeT((await P.W.sendToken(10, { unit: 'sat', lockTo: r6Req.lockTo })).token);
+  ok(!r6b.short && r6b.value === 1 && !(r6Req.id in openC()), 'and 10 sats, worth one cent, pay it', JSON.stringify(r6b));
+  // by post: the same
+  const postTo = async (rq, n, unit, k) => {
+    const pr = proofsOf(P, (await P.W.sendToken(n, { unit, lockTo: rq.lockTo })).token);
+    await C.W._requestPaid(JSON.stringify({ id: rq.id, mint: USDM, unit, proofs: pr }), k, ''); await storeSettled(C);
+    return ansB(k);
+  };
+  const p1Req = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const p1No = await postTo(p1Req, 4989, 'sat', 'tolP1');
+  ok(p1No.status === 422 && /worth \$ 4\.98/.test(p1No.text) && (p1Req.id in openC()), 'posted: 4,989 sats to a $5.00 sale, two cents under: refused', JSON.stringify(p1No));
+  const p1Ok = await postTo(p1Req, 4999, 'sat', 'tolP2');
+  const p1Row = outOf('till-' + p1Req.id);
+  ok(p1Ok.status === 200 && !(p1Req.id in openC()) && p1Row.value === 499 && p1Row.forUnit === 'usd' && issuedOf(p1Req).paidAt > 0,
+    'posted: 4,999 sats to it, a cent under: taken, the sale paid', JSON.stringify([p1Ok, p1Row]));
+  const p2Req = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const p2No = await postTo(p2Req, 499, 'usd', 'tolP3');
+  ok(p2No.status === 422 && (p2Req.id in openC()), 'posted: $4.99 in dollars to a $5.00 sale: refused, its own unit is paid in full', JSON.stringify(p2No));
+  priceAt(100010, Date.now());
+  const p3Req = C.W.decodeRequest(C.W.paymentRequest(1000, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const p3Ok = await postTo(p3Req, 100, 'usd', 'tolP4');
+  ok(p3Ok.status === 200 && !(p3Req.id in openC()), 'posted: $1.00 to a 1,000-sat sale at $100,010 (999 sats): taken', JSON.stringify(p3Ok));
+  priceAt(100000, Date.now());
+  // asked first over a tap: the same, before the payer makes anything
+  const askFor = (rq, amount, unit) => {
+    let out = null;
+    const keep = C.W.tapTerms;
+    C.W.tapTerms = (b) => { out = JSON.parse(b); return Promise.resolve('ok'); };
+    C.W._tapQuote(JSON.stringify({ intend: { id: rq.id, unit, amount, mint: USDM, locked: true } }));
+    C.W.tapTerms = keep;
+    return out || {};
+  };
+  const t1Req = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const t4999 = askFor(t1Req, 4999, 'sat'), t4989 = askFor(t1Req, 4989, 'sat'), t499 = askFor(t1Req, 499, 'usd');
+  ok(t4999.go === true && t4989.go === false && /worth \$ 4\.98/.test(t4989.why) && t499.go === false,
+    'a tap asking first: 4,999 sats for $5.00 told go, 4,989 told no, $4.99 in dollars told no', JSON.stringify([t4999, t4989, t499]));
+  priceAt(100010, Date.now());
+  const t2Req = C.W.decodeRequest(C.W.paymentRequest(1000, { unit: 'sat', lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const tSat = [askFor(t2Req, 100, 'usd'), askFor(t2Req, 999, 'sat')];
+  priceAt(100200, Date.now());
+  tSat.push(askFor(t2Req, 100, 'usd'));
+  priceAt(100000, Date.now());
+  ok(tSat[0].go === true && tSat[1].go === false && tSat[2].go === false,
+    'and for 1,000 sats: $1.00 at $100,010 told go, 999 sats told no, $1.00 at $100,200 told no', JSON.stringify(tSat));
   // and a request that is not a till's still takes its own unit only
   const plainReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lock: false })) || {};
   let plainNo = '';

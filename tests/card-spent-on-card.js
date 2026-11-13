@@ -390,6 +390,337 @@ async function asked(H, card) {
     booksGood('a mint without NUT-07', H, R);
   }
 
+  /* ---- 10: used places freed only once the mint says their pieces are spent ---------------------------------------------------
+   * CLEAR_SPENT frees every used place, and with it the card's copy of each piece. A till that paid with the card and never reached
+   * the mint leaves real money in used places. A write frees them only once, for every one, the mint has said SPENT, or the phone
+   * writing holds the piece whole, or has it on its file of the card with the key that takes it back after its date; it asks the
+   * mint nothing while the card is held, and asks after. Here the top-ups are a friend's phone's, with the card's PIN: it has no file
+   * of the card, and the till's pieces are known to it only from the card. */
+  const usedOf = (card) => card.state.slots.filter((x) => x.status === 2).length;
+  const clears = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b031').length;
+  const FRIEND = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  for (const software of [0, 25]) {
+    const V = software ? ' (1.' + software + ')' : '';
+    const { H, R, card } = await world(2000, software);
+    const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
+    R.deaf = true;
+    card.tap();
+    const lost = await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    const used = usedOf(card);
+    ok(used > 0 && card.balance() < 2000, 'a till paid with the card and could not reach the mint: the card signed, its places are used' + V,
+       JSON.stringify({ used, holds: card.balance(), lost: lost && (lost.card || lost.message) }));
+    // a friend tops it up with the PIN, on the phone's sheet: the mint has said nothing of those pieces, so none of the used places is freed
+    card.sent.length = 0;
+    F.trace.length = 0;
+    let asks = -1;
+    F.nfc = card;
+    card.tap();
+    await F.W.cardSession('Hold the card to the top of the phone', (link) => F.W.cardAdd(link, { sats: 500, pin: '1234' }).then((r) => {
+      asks = F.trace.filter((x) => /checkstate/.test(x)).length;
+      return r;
+    }));
+    await settle();
+    ok(clears(card) === 0 && usedOf(card) === used, 'a top-up frees none of the used places: the mint has not said their pieces are spent' + V,
+       JSON.stringify({ clears: clears(card), used: usedOf(card) }));
+    ok(asks === 0 && F.trace.filter((x) => /checkstate/.test(x)).length >= 1, 'the mint is asked about them once the card is let go, never while it is held' + V,
+       JSON.stringify({ during: asks, after: F.trace.filter((x) => /checkstate/.test(x)).length }));
+    // again: the mint holds them unspent, and they stay
+    card.tap();
+    card.sent.length = 0;
+    await F.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    ok(clears(card) === 0 && usedOf(card) === used, 'nor does the next top-up, while the mint holds them unspent' + V, JSON.stringify({ clears: clears(card), used: usedOf(card) }));
+    // the till reaches the mint: its swap goes through, and the pieces are spent
+    R.deaf = false;
+    await R.W.cardSettle();
+    await settle();
+    card.tap();
+    card.sent.length = 0;
+    await F.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    ok(clears(card) === 0, 'the first write after it asks again after the tap, and frees nothing yet' + V, String(clears(card)));
+    card.tap();
+    card.sent.length = 0;
+    await F.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    ok(clears(card) === 1 && usedOf(card) === 0, 'and the next one frees them all, the mint having said every one is spent' + V, JSON.stringify({ clears: clears(card), used: usedOf(card) }));
+    const said = JSON.parse(F.storage.getItem('foxy.flashcard.spentsaid') || '{}');
+    ok(!said[card.key], 'and what the mint said of them is let go with the places' + V, JSON.stringify(Object.keys(said)));
+    booksGood('used places freed only on the mint’s word' + V, H, R, F);
+  }
+
+  /* The phone that set the card up has the till's pieces on its file of the card, with the key that takes them back after their date: its
+   * write frees the places (the card's copy is not the only road back), the pieces stay on its file marked gone from the card, and a
+   * month on its take-back brings them back. A cash card (no key to take a piece back) keeps them in their places. */
+  {
+    const { H, R, card } = await world(2000);
+    R.deaf = true;
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    const usedNonces = card.state.slots.filter((x) => x.status === 2).map((x) => x.data.slice(24, 88));
+    const usedSats = card.state.slots.filter((x) => x.status === 2).reduce((n, x) => n + parseInt(x.data.slice(16, 24), 16), 0);
+    card.tap();
+    card.sent.length = 0;
+    await H.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    const row = (JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}'))[card.key] || {};
+    const onFile = usedNonces.filter((n) => row.pieces && row.pieces[n] && row.pieces[n].gone && !row.pieces[n].spent);
+    ok(usedNonces.length > 0 && clears(card) === 1 && usedOf(card) === 0 && onFile.length === usedNonces.length,
+       'the phone that set the card up, which can take the till’s pieces back by its key, frees the places, and keeps the pieces on its file marked gone from the card',
+       JSON.stringify({ used: usedNonces.length, clears: clears(card), onFile: onFile.length }));
+    const undo = later(H, MONTH);
+    const back = await H.W.cardTakeBack(card.key);
+    undo();
+    ok(usedSats > 0 && back.sats === card.balance() + usedSats, 'a month on, the take-back brings back what is on the card and what was in its used places',
+       JSON.stringify({ back: back.sats, onCard: card.balance(), usedSats }));
+  }
+  {
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const card = newCard(H, undefined, { format: 4, software: 25 });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: false });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    R.deaf = true;
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    const used = usedOf(card);
+    for (const n of [1, 2]) {
+      card.tap();
+      card.sent.length = 0;
+      await H.W.cardAdd(card, { sats: 100, pin: '1234' });
+      await settle();
+      ok(used > 0 && clears(card) === 0 && usedOf(card) === used, 'a cash card: write ' + n + ' keeps the till’s unspent pieces in their places, which nobody can take back by a key',
+         JSON.stringify({ used, clears: clears(card), now: usedOf(card) }));
+    }
+  }
+
+  /* The holder's own withdrawal: this phone's swap of the card's pieces is the mint's word that they are spent, so the next write frees
+   * the places at once. In the same time in the field (a renew: the money off and back on in one tap), what was read of each place
+   * says which piece is in it, and the card is asked nothing more for that. */
+  for (const software of [0, 25]) {
+    const V = software ? ' (1.' + software + ')' : '';
+    const { H, R, card } = await world(2000, software);
+    card.tap();
+    await H.W.cardWithdraw(card, { pin: '1234', sats: 700 });
+    await settle();
+    const used = usedOf(card);
+    card.tap();
+    card.sent.length = 0;
+    await H.W.cardAdd(card, { sats: 300, pin: '1234' });
+    await settle();
+    ok(used > 0 && clears(card) === 1 && usedOf(card) === 0, 'after the holder\u2019s own withdrawal the next top-up frees the used places at once' + V,
+       JSON.stringify({ used, clears: clears(card), left: usedOf(card) }));
+    card.sent.length = 0;
+    H.nfc = card;
+    card.tap();
+    const renewed = await H.W.cardSession('Hold the card to the top of the phone', (link) => H.W.cardRenew(link, { pin: '1234' }));
+    await settle();
+    // after the card's last signature in the tap: what it is asked of its places before the write
+    const signs = card.sent.map((a, i) => (/^b02[045]/.test(a) ? i : -1)).filter((i) => i >= 0);
+    const after = card.sent.slice(signs.length ? signs[signs.length - 1] + 1 : 0);
+    const reread = after.filter((a) => a.slice(0, 4) === 'b013' || (a.slice(0, 4) === 'b017' && a.slice(6, 8) === '02'));
+    ok(!!renewed && clears(card) === 1 && card.balance() > 0, 'a renew in one tap frees the places its own withdrawal used' + V, JSON.stringify({ clears: clears(card), holds: card.balance() }));
+    ok(signs.length > 0 && reread.length === 0, 'and asks the card for no place it read whole in the same time in the field' + V,
+       JSON.stringify({ signs: signs.length, reread }));
+    booksGood('the holder\u2019s own withdrawal' + V, H, R);
+  }
+
+  /* Pieces a friend's phone put on the card, under the record's key, that a till then paid with and the mint never saw: the phone
+   * that set the card up never read them, so they are not on its file. Its write frees nothing; once the card is let go the mint is
+   * asked, holds them unspent, and they are put on its file, gone from the card, for its take-back. */
+  {
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
+    const card = newCard(H, undefined, { format: 4, software: 25 });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await F.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    R.deaf = true;
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    const usedNonces = card.state.slots.filter((x) => x.status === 2).map((x) => x.data.slice(24, 88));
+    const before = (JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}'))[card.key] || {};
+    const knownBefore = usedNonces.filter((n) => before.pieces && before.pieces[n]).length;
+    card.tap();
+    card.sent.length = 0;
+    await H.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    const row = (JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}'))[card.key] || {};
+    const onFile = usedNonces.filter((n) => row.pieces && row.pieces[n] && row.pieces[n].gone && !row.pieces[n].spent && row.pieces[n].C);
+    ok(usedNonces.length > 0 && knownBefore === 0 && clears(card) === 0 && onFile.length === usedNonces.length,
+       'pieces a friend put on the card and a till never swapped: not freed, and once the mint says they are unspent, on the file of the phone that set the card up',
+       JSON.stringify({ used: usedNonces.length, knownBefore, clears: clears(card), onFile: onFile.length }));
+  }
+
+  /* A cash card (no key to take a piece back by): its holder's own withdrawal, whose swap is the mint's own word that the pieces are
+   * spent, lets the next top-up free their places at once. */
+  {
+    const H = await funded({}, 9000);
+    const card = newCard(H, undefined, { format: 4, software: 25 });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: false });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    card.tap();
+    await H.W.cardWithdraw(card, { pin: '1234', sats: 700 });
+    await settle();
+    const used = usedOf(card);
+    card.tap();
+    card.sent.length = 0;
+    await H.W.cardAdd(card, { sats: 300, pin: '1234' });
+    await settle();
+    ok(used > 0 && clears(card) === 1 && usedOf(card) === 0, 'a cash card: after its holder\u2019s own withdrawal the next top-up frees the used places at once',
+       JSON.stringify({ used, clears: clears(card), left: usedOf(card) }));
+  }
+
+  /* A card whose answers do not add up: it says it has more used places than its state of each place shows. Nothing is freed, though
+   * every place it shows holds a piece the mint has said is spent: CLEAR_SPENT would free the one it hides as well. */
+  {
+    const { H, R, card } = await world(2000);
+    const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
+    card.tap();
+    await F.W.cardPay(card, { sats: 200, pin: '1234' });
+    await settle();
+    const known = card.state.slots.map((x, i) => (x.status === 2 ? i : -1)).filter((i) => i >= 0);
+    R.deaf = true;
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    const hidden = card.state.slots.map((x, i) => (x.status === 2 && known.indexOf(i) < 0 ? i : -1)).filter((i) => i >= 0);
+    const real = card.send.bind(card);
+    card.send = (a) => real(a).then((r) => {
+      if (a.slice(0, 4) !== 'b014' || r.slice(-4) !== '9000') return r;
+      const b = r.slice(0, -4).match(/../g);
+      hidden.forEach((i) => { b[i] = '00'; });
+      return b.join('') + '9000';
+    });
+    card.tap();
+    card.sent.length = 0;
+    await F.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    card.send = real;
+    ok(known.length > 0 && hidden.length > 0 && clears(card) === 0 && usedOf(card) === known.length + hidden.length,
+       'a card that hides a used place from its state of each place: the count does not add up, and nothing is freed',
+       JSON.stringify({ known: known.length, hidden: hidden.length, clears: clears(card), used: usedOf(card) }));
+  }
+
+  /* A card that answers for a used place with a piece that is not used (here, a piece of its own this phone has on file): the answer
+   * does not fit what the card said of that place, and nothing is freed. */
+  {
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
+    const card = newCard(H, undefined, { format: 4, software: 25 });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await F.W.cardAdd(card, { sats: 1000, pin: '1234' });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 1000, pin: '1234' });
+    card.tap();
+    await H.W.cardLook(card, { mine: true, real: true });
+    R.deaf = true;
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    const row = (JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}'))[card.key] || {};
+    const mine = card.state.slots.filter((x) => x.status === 1 && row.pieces && row.pieces[x.data.slice(24, 88)])[0];
+    const used = usedOf(card);
+    const real = card.send.bind(card);
+    card.send = (a) => real(a).then((r) => {
+      if (r.slice(-4) !== '9000' || !mine) return r;
+      if (a.slice(0, 4) === 'b013') return '01' + mine.data + '9000';
+      if (a.slice(0, 4) === 'b017' && a.slice(6, 8) === '02') return ('01' + mine.data).repeat((r.length - 4) / 164) + '9000';
+      return r;
+    });
+    card.tap();
+    card.sent.length = 0;
+    await H.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    card.send = real;
+    ok(!!mine && used > 0 && clears(card) === 0 && usedOf(card) === used, 'a card that answers for a used place with a piece that is not used: nothing is freed',
+       JSON.stringify({ lie: !!mine, used, clears: clears(card), now: usedOf(card) }));
+  }
+
+  /* A move to another mint waits for the card's used places: their pieces were made under the record it has, and are asked about at
+   * its own mint. Pieces a friend's phone put on the card, which a till paid with and never swapped: TRANSFER takes the money off,
+   * and the record stays until the mint has said what became of them. */
+  {
+    const H = await funded({ second: true }, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
+    const card = newCard(H, undefined, { format: 4, software: 25 });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await F.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    R.deaf = true;
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    await settle();
+    card.tap();
+    const read = await H.W.cardLook(card, { mine: true });
+    const q = await H.W.cardTransferQuote(read, MINT2);
+    card.tap();
+    const r = await H.W.cardTransfer(card, { pin: '1234', to: MINT2, most: q.fee }).then((x) => x, (e) => e);
+    if (r && r.visit && r.visit.end) await r.visit.end();
+    await settle();
+    ok(card.state.record.mint === MINT && usedOf(card) > 0, 'a move to another mint waits while the card\u2019s used places hold pieces its own mint has not said are spent',
+       JSON.stringify({ mint: card.state.record.mint, used: usedOf(card), r: r && (r.card || r.left) }));
+  }
+
+  /* A card that leaves the field and comes back in the same sheet: what was read of its places before is not taken as what is in them
+   * now (it could have been cleared, loaded and paid with elsewhere). Here a place read whole, holding a piece this phone has on its
+   * file, comes back used and holding another piece nobody has asked about: it is read again, and nothing is freed. */
+  {
+    const { H, card } = await world(2000);
+    H.nfc = card;
+    card.tap();
+    let cleared = -1;
+    await H.W.cardSession('Hold the card to the top of the phone', (link) => H.W.cardLook(link).then(() => link.again('Hold the card again.')).then(() => {
+      const i = card.state.slots.findIndex((x) => x.status === 1);
+      const d = card.state.slots[i].data;
+      card.state.slots[i].status = 2;
+      card.state.slots[i].data = d.slice(0, 24) + require('crypto').randomBytes(32).toString('hex') + d.slice(88);
+      card.sent.length = 0;
+      return H.W.cardWrite(link, { pin: '1234' });
+    }).then(() => { cleared = clears(card); }));
+    await settle();
+    ok(cleared === 0 && usedOf(card) === 1, 'a card back in the field in the same sheet has its used places read again: one now holds a piece nobody has asked about, and none is freed',
+       JSON.stringify({ cleared, used: usedOf(card) }));
+  }
+
+  /* A card of 128 places, read the short way: its listing names no used place, so the card says which are used (GET_SLOT_STATUS). */
+  {
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
+    const card = newCard(H, undefined, { format: 4, software: 25, places: 128 });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    card.tap();
+    await R.W.cardPay(card, { sats: 300, pin: '1234' });
+    await settle();
+    const used = usedOf(card);
+    card.tap();
+    card.sent.length = 0;
+    await F.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    const status = card.sent.filter((a) => a.slice(0, 4) === 'b014').length;
+    ok(used > 0 && status === 1 && clears(card) === 0, 'a card of 128 places: the card says which places are used, and a friend\u2019s first write after a till\u2019s payment frees none',
+       JSON.stringify({ used, status, clears: clears(card) }));
+    card.tap();
+    card.sent.length = 0;
+    await F.W.cardAdd(card, { sats: 100, pin: '1234' });
+    await settle();
+    ok(clears(card) === 1 && usedOf(card) === 0, 'and the next frees them, the mint having said they are spent', JSON.stringify({ clears: clears(card), used: usedOf(card) }));
+    booksGood('a card of 128 places', H, R, F);
+  }
+
   console.log(failed ? failed + ' failed' : 'all card-spent-on-card checks pass');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

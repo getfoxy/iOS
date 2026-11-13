@@ -60,19 +60,6 @@
 				<string>35F9.1</string>
 			</array>
 		</dict>
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<!-- E174.1: whether there is room to write a file. The native
-				     store makes no file at stage 1 when the volume's free space
-				     for important use is under 64 MB (StoreLaunch.swift,
-				     volumeAvailableCapacityForImportantUsage). Never sent off the
-				     phone. -->
-				<string>E174.1</string>
-			</array>
-		</dict>
 	</array>
 </dict>
 </plist>

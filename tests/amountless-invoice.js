@@ -37,6 +37,39 @@ const ok = (good, what) => {
 async function run() {
   await refused();
   await paid();
+  await notSent();
+}
+
+/* Foxy's own refusals before anything is asked of a mint are marked `unsent`: nothing left, and the screen says so with
+ * the wallet's own words (03-send.js), not as a connection lost. */
+async function notSent() {
+  const phone = nativePhone({ words: PHONE_WORDS });
+  let mint = null;
+  const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+  const ctx = loadReal({
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') return reply(w, m.id, mint.handle(m));
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => { phone.attach(w); mint = fakeMint(w, { units: ['sat', 'usd'] }); },
+  });
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  const W = ctx.W;
+  await W.connect('https://m.test', { remember: true });
+  const err = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
+  const usd = await err(() => W.pay(NONE, () => {}, { unit: 'usd', sats: 21 }));
+  ok(!!usd && usd.unsent === true && usd.message === 'Paying an invoice with no amount from dollars is not possible. Ask for one with the amount on it.',
+    'an invoice with no amount, from dollars: refused, marked as nothing sent :: ' + (usd && usd.message) + ' ' + (usd && usd.unsent));
+  const none = await err(() => W.pay(NONE, () => {}));
+  ok(!!none && none.unsent === true, 'one with no amount given: marked as nothing sent');
+  const both = await err(() => W.pay(PRICED, () => {}, { sats: 21 }));
+  ok(!!both && both.unsent === true, 'an amount beside a priced invoice: marked as nothing sent');
+  const junk = await err(() => W.pay('not an invoice', () => {}));
+  ok(!!junk && junk.unsent === true && /not a Lightning invoice/.test(junk.message), 'something that is not an invoice: marked as nothing sent');
+  const eur = await err(() => W.pay(PRICED, () => {}, { unit: 'eur' }));
+  ok(!!eur && eur.unsent === true, 'a unit Foxy does not pay in: marked as nothing sent :: ' + (eur && eur.message));
 }
 
 async function refused() {

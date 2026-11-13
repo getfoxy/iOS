@@ -11,9 +11,8 @@ import Foundation
 ///
 /// Every other action passes the store's gate on its way to its handler
 /// (`userContentController`): held until the writes made before it are durable,
-/// unless it is on the free list (StoreGate.free). Until the launch makes a
-/// StoreLink (part B), `storeLink` is nil, no page posts a batch, and every action
-/// runs as it always has. A session stopped with its page still up takes the
+/// unless it is on the free list (StoreGate.free). The page is loaded only once
+/// the launch has made the StoreLink. A session stopped with its page still up takes the
 /// link away and sets `storeShut`: from then until the next page is loaded a
 /// gated action is refused and answered, never run.
 extension FoxyBridge {

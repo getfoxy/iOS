@@ -4,19 +4,18 @@ The wallet keeps things in four places. Nothing is on a server.
 
 - **The iOS keychain** — the seed, Orbot's access key and the hosts the person
   allowed.
-- **WKWebView `localStorage`**, under a `foxy.` prefix — proofs, history and
-  everything else below — and, from this build, **the native store**
-  (`Application Support/FoxyStore/wallet.sqlite`), which holds the same keys and
-  values and is moved onto in three stages ("The native store", below). Neither
-  changes what is stored: only where the bytes live and how a write becomes
-  durable.
+- **The native store** (`Application Support/FoxyStore/wallet.sqlite`), under a
+  `foxy.` prefix: proofs, history and everything else below ("The native
+  store"). Versions before this one kept the same keys and values in WKWebView's
+  `localStorage`; this version never reads it through a page and never writes
+  it, and stops when it still holds money ("What an older version left").
 - **Files in the app container** — the install marker, Tor's state, and the
   NUT-13 counters (`foxy-counters.json`).
 - **`UserDefaults`** — which Tor transport last connected (`foxy.tor.transport`
   and its `.since`), how the seed is kept (`foxy.seed.protection`), two
-  one-time flags (`foxy.seedMigrate.closed`, `foxy.counters.imported`), the
-  storage check's record (`foxy.webStore.moved`, `.taken`, `.mark`, `.pending`,
-  `.lastCheck`, `.failures`, below), and
+  one-time flags (`foxy.seedMigrate.closed`, `foxy.counters.imported`), an
+  older version's record of the stores it copied the wallet out of
+  (`foxy.webStore.taken`, `.pending`: read, never written), and
   Debug-build test switches. Nothing about money.
 
 The third column is the one that matters: **whether the seed brings it back.**
@@ -40,110 +39,62 @@ accessible `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`: unreadable while the
 phone is locked, never moved to another device or to iCloud Keychain. The seed
 item behind Face ID also needs the person (`.userPresence`).
 
-## localStorage
+## The keys
 
-**Where it is.** WebKit keeps a page's localStorage by the page's origin, in
-`Library/WebKit/…/<hash>/<hash>/LocalStorage/localstorage.sqlite3`, the folder
-names salted hashes of the origin. The page is served at `foxy-app://wallet`
-(`Foxy/WebStore/WebSchemeHandler.swift`), a fixed name; it was `file://` before.
-After one install the page once opened an empty store under a new folder name
-while the whole wallet sat beside it under the old one, for the same origin. The
-likeliest cause is WebKit's `salt` file: unreadable while the phone was locked
-(it had `completeUnlessOpen` like the rest of the store), WebKit deletes it and
-makes another, and every folder name changes. The salt is now kept readable after
-the first unlock (below), but the check does not depend on the cause:
+Every key below is a row of the native store. The names are the ones the page
+used in WebKit's `localStorage` before this version, kept as they were.
 
-**The storage check** (`Foxy/WebStore/WebStore.swift`, at every launch before the
-page runs). A blank page at `foxy-app://wallet` asks the page's store two
-things: does it carry this install's mark, and how many of the wallet's keys
-hold something (every `foxy.` or `flash.` key but `foxy.schema` and the two
-records of one-time moves, with a value that is not empty, `[]`, `{}`, `null`,
-`""` or `0`: the page's own reinstall test). Meanwhile every store under
-`Library/WebKit` is read from a copy, its database and write-ahead log cloned
-into `tmp/` and opened there, and counted the same way. Then:
+### What an older version left
 
-- the store carries the mark, or holds money or history (a proof pile, the
-  log, words): it is the page's store, and is marked if it was not. A store
-  holding only settings (the intro seen, say) is not kept for that: it is
-  treated as an empty one, and a copy writes over it;
-- before the move is settled, the store the page was using at `file://` (below)
-  holds money or history and was read: it is copied in, even when another store
-  on the phone could not be read, unless a store carrying this install's mark
-  is on the phone;
-- it is empty and a store on the phone could not be read: nothing is decided
-  or recorded, and the page is not started (below);
-- it is empty: the best store this install may take is copied in whole, key by
-  key, read back, and marked. Before the move to `foxy-app://wallet` is settled
-  that is the store the page was using at `file://`, when it holds money or
-  history: WebKit names an origin's folder `<h>/<h>`, `h` the SHA-256 of the
-  origin's text (`file://`) and the 8-byte `salt` file beside the folders, in
-  URL-safe base64 with no padding, so the folder is computed, not guessed.
-  Otherwise, and before the move, any store on the phone; after the move, only
-  a store carrying the mark (the page's own store from before a re-keying), and
-  never one taken before. Best is a store carrying the mark, the newest of them
-  (the page's own from before a re-keying, which beats the older store it was
-  copied from, before the move settles as after: copying that one again would
-  bring back what was spent since). Among unmarked stores best is the one
-  holding money or history, then the
-  most keys (the fullest: a store opened empty and restored into is newer than
-  the wallet it lost and holds a fraction of it), then the newest, then the
-  largest. Any other store it could have taken that holds money or history is
-  named in the log and left as it is;
-- nothing to take: the empty store is marked and the page starts, a fresh
-  install.
+Versions before this one kept the wallet in WebKit's `localStorage`, in
+`Library/WebKit/…/<hash>/<hash>/LocalStorage/localstorage.sqlite3` (or the
+layout before iOS 17). This version never reads it through a page and never
+writes it. At every launch, before the file is opened for the page, every such
+store on the phone is read from a copy, its database and write-ahead log cloned
+into `tmp/` and opened there (`WebStore.look`, `Foxy/WebStore/WebStore.swift`),
+and the copies removed. A store an older version copied the wallet out of, and
+saw the copy of on disk, is passed over (`foxy.webStore.taken`, less
+`foxy.webStore.pending`). Every other store is read key by key, and the launch
+stops when any of them holds money, or anything that may be money
+(`WebStore.moneyLike`), or cannot be read:
 
-Nothing is recorded as settled at the check that copies or marks: WebKit writes
-the store to disk later, in another process, and an app that ends first leaves
-an empty, unmarked store. The store copied from is kept as `foxy.webStore.pending`;
-the next launch that finds the mark in the page's store records the move as
-settled (`foxy.webStore.moved`) and that store as taken. Until then an empty
-store is simply copied into again.
+- with anything in it: a pile (`foxy.cashu.proofs`, `.proofs.<mint>`,
+  `.proofs.<mint>@<unit>`), words an older install kept (`foxy.seed.v1`),
+  `foxy.cashu.held`, `.melting`, `.swaps`, `.move`, `.onchain.out`,
+  `.unitswap`, `.convert`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
+  `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`, `.swaps`,
+  `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`, `.sales`,
+  `foxy.store.bringin`, `.broughtleft`;
+- entry by entry: an invoice in `foxy.cashu.quotes` or `.quotes.old` not yet
+  expired, with no expiry, not collected (`unclaimed`) or claimed part way
+  (`outputs`); an address in `foxy.cashu.onchain` in its first week, or one the
+  mint said was paid more than it issued; a note in `foxy.txmeta` that still
+  holds a sent token (`token`); a row of `foxy.cid.outbox` not `collected` and
+  not `back`;
+- any other key of the wallet whose value holds a piece (a secret with its
+  signature) or a token anywhere inside it, text that is itself JSON included.
 
-At every launch, a store outside the page's own that holds money or history and
-was changed after the last launch's check (`foxy.webStore.lastCheck`), such as
-the `file://` store an older Foxy used in between, is named in the log, loudly,
-and left as it is.
+The history (`foxy.cashu.log`, `.audit`), the pieces the mint called spent
+(`foxy.cashu.quarantine`) and every setting are never money. A value the wallet
+would never write is taken as money.
 
-While a copy is under way the mark reads `copying:` and the mark, so a copy cut
-off part way (the app or the page's process ended) is seen at the next check,
-cleared and made again, and never kept as a wallet: with no store left to copy
-it from, the check waits rather than keep it. `foxy.webStore.copying` says such
-a copy may be in the page's store (a copy started and not answered, or one
-seen part way), and the page is never opened on it as it is (below). Nothing is merged and
-nothing is deleted. Values are read as WebKit writes
-them, a blob of UTF-16 code units, little-endian, or as text. The mark is
-`foxy-store-mark`, a random value kept in `UserDefaults` as `foxy.webStore.mark`;
-it is not under `foxy.`, so the wallet's erase leaves it and an erased wallet is
-not refilled. `foxy.webStore.moved` says the move is settled, and
-`foxy.webStore.taken` lists the stores taken, by their folder under
-`Library/WebKit`, which does not change when the app's folder moves. The log
-says which store was taken and why:
-
-    [foxy] web store: 2 store(s) on the phone, 1 holding money or history; the move to foxy-app://wallet is not settled yet
-    [foxy] web store: the page used WebsiteData/Default/AbCdEfGh…/AbCdEfGh… at file://
-    [foxy] web store: took 57 items into foxy-app://wallet from WebsiteData/Default/AbCdEfGh…/AbCdEfGh… (origin file, 57 items, 49 keys of the wallet, 6 proof piles, 8203 KB, modified 2026-10-22T18:03:00Z): the page's store at foxy-app://wallet is new and empty, and this is the store the page was using at file:// (named by WebKit's salt)
-    [foxy] web store: the page's store is this install's own (49 keys of the wallet)
-    [foxy] web store: the copy from WebsiteData/Default/AbCdEfGh…/AbCdEfGh… is on disk: that store is taken
-
-A copy that fails is taken back and the page is not started ("Foxy could not open
-its stored wallet"); the next launch tries again. The second time the message
-says that a third failure opens Foxy without it; from the third failed check in
-a row (`foxy.webStore.failures`) the page starts on its own store as it is, with
-nothing recorded and every store left on the phone, and each launch checks
-again, so a damaged store never locks the person out. After that
-(`foxy.webStore.asIs`) nothing is marked or settled until a copy is made, or
-until nothing on the phone could still be carried in: a page opened on a
-near-empty store would otherwise settle the move on it, and the old wallet
-could never be taken. The one exception to opening as it is: a store holding a
-copy cut off part way is never opened on (`foxy.webStore.copying`); Foxy says
-it could not finish carrying the wallet over. The check's page ending (its
-process died) counts as a failed check, and starts the check again twice a
-launch at most. While the phone is locked
-the page waits for the unlock (from the unlock's notice, or from Foxy coming
-back to the front unlocked, which a suspended app sees when it missed the
-notice), and a check the lock interrupts decides nothing
-and is made again after it. A database WebKit made with no table in it holds
-nothing; one that cannot be opened or read is a store that could not be read.
+The stop changes nothing in either store, and has no button: it tells the person
+to install the previous version from TestFlight, move the money out, and come
+back. A store of history and settings alone is left exactly as it is, and the
+file starts new beside it with one thing of it: its on-chain address records
+(`foxy.cashu.onchain`, or `flash.cashu.onchain` in an older store). Each holds
+the random key a claim on its address is signed with, which the words do not
+bring back, and an address can be paid at any time; on this road every record is
+quiet (past its first week, nothing owed), since anything else stops the launch.
+They are written into the new file in the transaction that makes it the wallet
+(`WebStore.carryOnchain`, `StoreLaunch`), each record as its store wrote it. One
+store's list comes as it is. Lists from several stores are joined in the order
+the stores were read, a record once for its quote at its mint with its key: of
+two copies, the one that says the most was issued, then the one asked about
+last; records with different keys are all kept. No money moves, and nothing else
+of any store comes. The watcher asks about them as about any record, each at its
+own mint, so a mint the new list does not name is asked too; money claimed there
+puts that mint on the list as a visit does, shown and not chosen.
 
 **Versions.** `foxy.schema` counts the storage migrations this device has
 been through (`SCHEMA_STEPS` at the top of `build/wallet/00-header-and-mint-errors.js`):
@@ -193,7 +144,7 @@ answers, and so do its counters (below, "Migration").
 | `foxy.cashu.outtoken` | the last token made, not yet handed over, with its `unit` (and for usd its `amount` in cents, `sats` 0); `swapped` if it took a swap to make, `reminded` once the launch note about it was shown | no | **bearer money** |
 | `foxy.cashu.unitswap` | swaps between the two units at one mint still under way (50 at most): per swap its id, when, the mint, `from` and `to`, what leaves (`total`, `amount`, `fee`, in the FROM unit), what arrives (`get`, in the TO unit), the mint's rate, the two quotes, and which legs have landed (`meltLeg`, `mintLeg`). Not how a swap is recovered — that is its held melt and its invoice record, each carrying the unit and the swap's id — but which two belong together, for the held amount and the rows. Dropped once both legs have landed, or when the payment did not go | no | amounts, the mint's rate |
 | `foxy.cashu.move` | a transfer between mints, mid-flight, with the destination quote's NUT-20 key if it has one, and the counter ranges a claim of it reserved (`outputs`, `outputsMint`) until that claim is saved | no | amounts; **money until claimed** |
-| `foxy.cashu.onchain` | addresses the mint made for this wallet to be paid into, each with the quote's NUT-20 key the claim must be signed with, what the mint has already issued against it, and the counter ranges a claim reserved (`outputs`, `outputsMint`). Every record is kept: the key is random and in the record alone, and an address can be paid at any time. A record past its first week that the mint has answered about, with nothing owed and nothing issued that the wallet has not got, keeps only `quote`, `mint`, `privkey`, `address`, `at`, `shown`, `checked`, `seenAt`, `paid`, `issued` and `seenIssued` (at most about 500 bytes). A mint with 50 addresses on file that were never paid gets no new one: RECEIVE shows the newest again (`shown`) once the mint says it is still unpaid. So the list is at most 50 unpaid records per mint plus one per address that was paid | no | amounts, addresses; **money until claimed** |
+| `foxy.cashu.onchain` | addresses the mint made for this wallet to be paid into, each with the quote's NUT-20 key the claim must be signed with, what the mint has already issued against it, and the counter ranges a claim reserved (`outputs`, `outputsMint`). Every record is kept: the key is random and in the record alone, and an address can be paid at any time. A record past its first week that the mint has answered about, with nothing owed and nothing issued that the wallet has not got, keeps only `quote`, `mint`, `privkey`, `address`, `at`, `shown` (on a record from a build that showed an address again), `checked`, `seenAt`, and `paid`, `issued` and `seenIssued` where above nought (about 310 bytes for an unpaid one, 360 for a paid one, 512 at most). Every RECEIVE > ON-CHAIN makes a new address and none is shown twice, so the list grows by one record a visit: about 1.1 MB a year at ten visits a day | no | amounts, addresses; **money until claimed** |
 | `foxy.cashu.onchain.out` | a payout on chain, mid-flight: the quote, the address, the amount, the split's input fee, and the proofs handed to the melt until the mint says what became of them. Written before the melt and cleared only on PAID; records still holding proofs are never trimmed | no | amounts, addresses; **money until settled** |
 | `foxy.cashu.reserves` | what each mint held back as a routing reserve the last time it was asked, so a send can be sized before asking again | no | which mints you use |
 | `foxy.cashu.melt.short` | the mints that once handed back less change than a swap's melt, paid over its need, was owed, each with when (seconds): such a mint's melts are paid exactly from then on (`noteMeltChangeBack`, `MONEY.md` §2). Not money | no | which mints you use |
@@ -218,9 +169,9 @@ answers, and so do its counters (below, "Migration").
 | `foxy.secure.choice` | how the wallet is protected, written beside the phone's own answer (`chooseProtection`); the phone's answer is the one that decides | no | no |
 | `foxy.secure.asked` | when the SECURE FOXY card was shown (once, after money first arrived) | no | no |
 | `foxy.split.pending` | a bill being collected from several people, with its `unit` (`sat`: bills are collected in sats) | no | amounts, names |
-| `foxy.store.bringin` | from stage 2 only, written by native at the launch ("Launch", below): what an old store back without its tombstone held under the same words and the file did not hold alike, `{rounds: [{fp, at, items: [[key, value]]}]}`, one round for each time it came back. Removed by the batch that brings it in (09-bring-in.js) | no | **yes**: another version's wallet rows, its pieces and tokens among them |
-| `foxy.store.broughtin` | from stage 2 only: `{fp, at}`, the print of the old store last brought in, written in the same batch that brings it in. The launch reads it to write the old store's tombstone again | no | no |
-| `foxy.store.broughtleft` | from stage 2 only: what a bring-in kept aside rather than write over this wallet's own (a value under a name both held, a record holding a piece this wallet held already), by round and key. Kept until the wallet is erased | no | can hold another version's tokens |
+| `foxy.store.bringin` | written only by a phone's native side, never by the iOS app ("Bringing an old store in", below): what an older version's store held and the file did not hold alike, `{rounds: [{fp, at, items: [[key, value]]}]}`, one round for each old store found. Removed by the batch that brings it in (09-bring-in.js) |
+| `foxy.store.broughtin` | `{fp, at}`, the print of the old store last brought in, written in the same batch that brings it in |
+| `foxy.store.broughtleft` | what a bring-in kept aside rather than write over this wallet's own (a value under a name both held, a record holding a piece this wallet held already), by round and key. Kept until the wallet is erased |
 | `foxy.wallet.hold` | what the person said they want to hold at a mint with dollars and bitcoin: `dollars`, `bitcoin` or `both`; absent until asked, and never asked at a one-unit mint | no | no |
 | `foxy.wallet.recv` | the unit a receive starts in, `sat` or `usd`; `''` (or absent) when the CURRENCY screen should ask. The last unit a receive used, or the one the WALLET chip was changed to | no | no |
 | `foxy.wallet.send` | the same for a send. A switch made for the person because the other balance was short does not change it | no | no |
@@ -326,27 +277,32 @@ and that money was lost for good. The native store is a file the app owns: it sa
 when a write is on disk, and it has room.
 
 **What it is.** One SQLite database (`Foxy/WebStore/NativeStore.swift`), one table of
-the page's keys and values exactly as `localStorage` holds them (`kv(key, form, value,
-sum)`), and a `meta` table (the stage reached, the row count and the XOR of every
-row's sum, a random salt, the seed's tag and, when a session read another seed, that
-seed's tag, before stage 2 the tag of the last seed read since the hand-over was
-offered, in a file START EMPTY made the id of that START EMPTY, the last 20 launch
-reports). Write-ahead
-log, `synchronous=FULL` with `F_FULLFSYNC`, one connection held for the life of the
-process on one serial queue. `Application Support/FoxyStore/`: excluded from backups,
-protection `completeUnlessOpen` on the folder and every file in it, set again at each
-launch; `FoxyStore/hint` (the stage, a few digits) is readable from the first unlock,
-and `FoxyStore/starting-empty` (the stage, the job's id and the seed's tag) is there only while a
-START EMPTY is under way. `UserDefaults` keeps `foxy.nativeStore.seedTagPending`, the
-tag of a seed this build changed until the file has taken it. No keychain secret goes into it, and the words an old install
-kept in the page (`foxy.seed.v1`, `foxy.seed.v1.toPhone`) never cross the bridge.
+the page's keys and values (`kv(key, form, value, sum)`), and a `meta` table (the
+stage reached, always 3 for a file this version makes, the row count and the XOR of
+every row's sum, a random salt, the seed's tag and, when a session read another
+seed, that seed's tag, in a file START EMPTY made the id of that START EMPTY, the
+last 20 launch reports). Write-ahead log, `synchronous=FULL` with `F_FULLFSYNC`, one
+connection held for the life of the process on one serial queue.
+`Application Support/FoxyStore/`: excluded from backups, protection
+`completeUnlessOpen` on the folder and every file in it, set again at each launch;
+`FoxyStore/hint` (the stage, a few digits) is readable from the first unlock, and
+`FoxyStore/starting-empty` (the stage, the job's id and the seed's tag) is there
+only while a START EMPTY is under way. `UserDefaults` keeps
+`foxy.nativeStore.seedTagPending`, the tag of a seed this build changed until the
+file has taken it, and `foxy.nativeStore.unreadable`, the unreadable opens in a
+row. No keychain secret goes into it, and the words an old install kept in the page
+(`foxy.seed.v1`, `foxy.seed.v1.toPhone`) never cross the bridge.
 
 **The page's side.** `Web/foxy-store.js` is loaded first, by the outer shell, and every
 part of the page reads and writes through `window.FoxyStore` (getItem, setItem,
 removeItem, key, length) and posts every bridge message through `FoxyStore.post`. No
 other file uses `localStorage` or posts to the native side (`tests/store-doors.js`).
-The writes of one run of script go to native as one batch and are committed as one
-transaction, in order, so after any kill the file is the first N batches, whole.
+The page's view is given at each load by `foxy-app://wallet/.store.js` (made in
+memory, served once a load); a page of the app that is not given it refuses to
+start. The writes of one run of script go to native as one batch and are committed
+as one transaction, in order, so after any kill the file is the first N batches,
+whole. A page with no native side at all (a browser, a test with no bridge) is
+plain `localStorage`.
 
 ### The one rule
 
@@ -370,178 +326,109 @@ Two doors, and no third way out (the page has no network of its own):
   payable stay synchronous, each with its reason. A payment request's code reaches
   the receive screen only after its lock row is durable (`build/app/12-receive.js`).
 
-From mode 2 a kill between a write and the send after it is exact, not likely:
+A kill between a write and the send after it is exact, not likely:
 `tests/store-prefix.js` kills a claim, a send, a take-back and a Lightning payment at
 every batch, twice (with the answer and with it lost), relaunches from the first N
-batches and requires the ecash held to be exactly what the mint honours.
-
-### Three stages behind one switch
-
-`StoreStages.build` (`Foxy/WebStore/StoreStages.swift`) is the one line the later
-builds change; `meta.reached` is how far a phone has got, and a phone never moves
-back.
-
-| stage | the truth | each write | limit |
-|---|---|---|---|
-| 1 (this build) | the old store | WebKit first (its refusal is the wallet's), then copied to the file; no door holds anything, it only measures what it would have held | 4.5 MB, WebKit's 5 MB wall |
-| 2 | the file | the page's view, the file, then the old store as a spare under a tombstone (`foxy.schema = 1000`, which Build 26 reads as a newer schema and refuses) | 4.5 MB, so the spare can follow |
-| 3 | the file alone | the view and the file | 32 MB |
-
-At stage 1 the wallet behaves exactly as Build 26 (`tests/store-stages.js` runs Build
-26's own wallet beside this one and requires the old store byte for byte and the
-bridge messages in the same order). Build 26 put back on a stage-1 phone finds its own
-store, whole.
+batches and requires the ecash held to be exactly what the mint honours. Every
+JavaScript suite runs its pages on the store's stand-in (`tests/page-store.js`,
+`tests/native-store.js`), which fails a suite whose page broke the rule or wrote
+WebKit's store.
 
 ### Launch
 
-After the lock gate, the file is opened and checked whole beside the WebKit scan
-(`Foxy/WebStore/StoreLaunch.swift`): the log replayed, `quick_check`, every row's sum,
-the count and the fold. Then the WebKit check runs as it always has, the check page
-reads the old store, and `StoreStages.decide` decides:
+After the lock gate, the file is opened and checked whole (`Foxy/WebStore/StoreLaunch.swift`):
+the log replayed, `quick_check`, every row's sum, the count and the fold. Beside it,
+WebKit's old stores are read from copies ("What an older version left"). Then
+`StoreStages.decide` decides (`tests/fixtures/native-store.json` holds every case,
+for the Swift and the JavaScript stand-in alike):
 
 - **A file that cannot be read** (the phone locked during the read, an I/O error) is
-  never "bad": nothing is decided and the launch goes back to the lock gate. The
-  second time in a row, with the phone unlocked and the old store still the truth,
-  the session runs as Build 26 with no file and no copy, and the file is left as it
-  is.
-- **A damaged file** is renamed `wallet.bad-<unix time>.sqlite` (its log beside it,
-  under a forced mark so a kill part way finishes at the next launch) and never
-  deleted; at stage 1 a new file is filled from the old store. A file with tables
-  that are not the store's (another app's file under its name) is damaged, and so is
-  a good file that says less than the phone has reached (stage 0 or 1 while the old
-  store's spare is marked stale or cleared, or `FoxyStore/hint` says 2 or more and
-  the file was not made by the spare rule): never a new phone's empty wallet. A file
-  that is missing, or damaged with a stage that cannot be read, is of the stage the
-  hint or the old store's keys say, whichever is more: a phone the hint says reached
-  stage 2 or 3 never starts as a new one.
-- **A new wallet at stage 2 or 3** starts on the file alone. Before any WebKit check,
-  when the file is missing, there is no hint, WebKit's stores hold nothing (read from
-  copies by the scan, every one of them), and the phone is new (the install's first
-  launch, or no seed and no seed note in the keychain, as on a phone a backup was put
-  on), the file is made at the build's stage with its hint, its seed tag left for the
-  first seed made or read, and the page runs in that mode from the first launch. No
-  check page is loaded and nothing is written to WebKit's store. A seed or its note on
-  the phone, a hint, or anything in WebKit's stores takes the road above instead. At
-  stage 1 there is no such road. The file says it was started so (`startedNew`), and
-  at every later launch, while the scan still finds nothing in any of WebKit's stores,
-  the file opens in its mode with no check page, and nothing is written to WebKit's
-  store: no mark, tombstone or follow key. A stage 2 file under a stage 3 build moves
-  to stage 3 with nothing to clear. Once anything is in WebKit's stores (an older
-  version used the phone), the launch takes the check and the roads below, the BRING
-  IN and two-wallets stops among them, exactly as for any other file.
+  never "bad": nothing is decided and the launch goes back to the lock gate; after
+  three in a row it shows "Foxy could not open its stored wallet". The page is never
+  started without the file.
 - **A store a newer build wrote** (the file or the hint past stage 3) has its own
-  stop, with no button: nothing is set aside or made. The hint is only ever given
-  stage 2 or 3, and START EMPTY only makes a file at stage 2 or 3.
-- **At stage 1 the launch never waits long for the file.** When its open has not
-  answered within 5 s on a phone whose hint is below 2 and whose old store has no
-  tombstone, the session runs as Build 26 without the file, which is left as it is.
-  With less than 64 MB free for important use no file is made at stage 1 (the old
-  store may need the room); the first copy made later says how many launches went
-  without. A new file's seed tag is written on the open's own queue, as is a tag the
-  file had refused.
-- **At stage 1 a copy that holds money while the old store holds none** (the old
-  store lost) is set aside and kept, never corrected to empty; the report says so,
-  and a new file follows the old store. After ERASE it is corrected as always.
-- **At stage 2 and 3 the page never starts without the file.** When the old store
-  cannot be read at launch the launch goes back to the lock gate (a report row says
-  so), and after three in a row shows "Foxy could not open its stored wallet"; a
-  phone that has not handed over yet (no tombstone, no hint of 2 or more) is never
-  shown that message for a file it cannot read while locked, it waits at the lock
-  gate; a
-  WebKit check that fails three times does not start the page on the old store as it
-  is either. At stage 1 the old store is the truth, and the session runs as Build 26.
-- **The seed.** The file keeps the tag of the seed it was made under; a new file takes
-  it at its making when it is known, and a file is moved to stage 2 only once it
-  carries one that the keychain does not contradict; where the keychain cannot
-  vouch at all, only once a read of the seed since the hand-over was offered agreed
-  with it (the offer may be older than a seed an older build made since). So the
-  offer is made only once the read kept from before it is known forgotten; where
-  that write fails, no offer is made at that launch. A launch knows the tag of the
-  seed on the phone without Face ID from a keychain note written with every seed
-  write and delete of this build, beside when the seed items were last written.
-  The note's date equal to the items': "same" or "different". A seed item written
-  that the note did not see (an older build's ERASE and new wallet, or the same
-  words written again with Foxy killed before the note, or the note's write refused)
-  is "unknown": at stage 2 and 3 the launch stops with one button, CHECK, which reads
-  the seed once with the person's approval; the seed read decides, and mends the
-  note for the launches after. A read that answers that no seed is on the phone at
-  all decides as another seed would. A read that fails decides nothing: the stop
-  says why and what to do (set a passcode if the phone has none, then CHECK). A different seed stops the launch, both stores kept,
-  whether or not the tombstone is there. A phone with no seed and no note at all
-  (its keychain gone, or the store carried to it without the keychain) has a seed
-  that is not the file's: the same stop, and no seed is made in silence. An old
-  store without its tombstone that holds money or history the file lacks (words,
-  or a key of the wallet whose value is not the file's; a price, the intro marks and
-  the reserve aside) is never written over, and stops as two wallets, both stores
-  kept exactly as they are, unless the seed is the file's: the same words restored
-  under an older build give the same seed. When the keychain cannot vouch for a
-  tagged file there, the CHECK stop comes first.
-  Under the same words (and no words kept in the page) there is no stop and nothing
-  to tap: nothing is removed. Before the page loads, the launch writes into the file,
-  in one transaction, one row, `foxy.store.bringin`: what that old store holds and the
-  file does not hold alike, with a print of the old store as it is (its wallet
-  rows, never the file's), and opens the file in its mode. A kill before that commit
-  leaves nothing written, and the next launch writes it. The old store is not
-  touched. Every launch after it
-  that finds the same old store opens the file, the old store left as it is, and
-  the page brings the money in (`build/wallet/09-bring-in.js`) once there is a
-  route: a piece joins only when the file holds it nowhere and its mint says it is
-  unspent (NUT-07); a spent piece from the seed is left out and said on the entry,
-  a spent piece a restore cannot rebuild goes to the quarantine; unclaimed tokens,
-  locked ecash and held records join as the same kind of row; history joins marked
-  `brought`. A mint that does not answer, or a piece it calls pending, writes
-  nothing; the next route or launch tries again. The writes are one batch that
-  removes the row and writes `foxy.store.broughtin` with the print, so a kill
-  leaves all of it to do or all of it done. The launch that finds that print
-  writes the tombstone again, and the old store is then the file's spare (stage 2)
-  or cleared (stage 3). An old store changed again since gets a second round beside
-  the first, written the same way. A person sees no screen for any of it: once it is
-  brought in, the balance holds it and history has an entry for each mint it joined
-  at. Only
-  an old store back without its tombstone that holds nothing the file lacks is taken
-  as rolled back under the same words: the tombstone is written again. When the keychain
-  keeps the items' date back, nothing is said at the launch, and the first read of
-  the seed in the session decides: while the file is the truth a seed that is not
-  the file's is refused in the same step as the read (nothing is derived from it),
-  the session is stopped there (the page goes, the stop is shown), every read of the
-  seed after it is refused until the next launch, and it is kept in the file, so the
-  next launch stops too: with CHECK, since the words may have been put back. A read
-  of the file's own words opens the file and forgets the read kept; another seed is
-  the stop with START EMPTY. A tag the file refused at a seed change (a full disk) is written
-  again at the next read of that seed, or by the next launch when the note vouches
-  for it.
+  stop, with no button: nothing is set aside or made.
+- **An old store holding money, or one that could not be read**: the stop, "YOUR
+  MONEY IS IN THE PREVIOUS VERSION", with the steps back through TestFlight and no
+  button. Nothing is made, set aside or written in either store, whether or not the
+  file is there.
+- **A new phone, or one whose old store holds history alone** (no file and no
+  hint): the file is made at stage 3 with its hint, tagged with the seed the
+  keychain's note names (or the first seed made or read), and the page runs on it
+  from the first launch. The old stores' on-chain address records are written in
+  the same transaction ("What an older version left"): a kill before it commits
+  leaves a file below stage 3, which the next launch sets aside and makes again,
+  records and all. The seed and the counters on the phone are kept as they are,
+  so no counter is used twice.
+- **A copy a build that moved the store made** (a file at stage 0 or 1 with no
+  hint, whole or damaged): kept aside, never deleted, and a new file is made as on
+  a new phone. A file at stage 2 is the wallet: it opens, and stage 3 is committed.
+- **A damaged file, or a file missing under its hint**, is never a new phone's
+  empty wallet: the stop "Restore with your words" with START EMPTY. A damaged
+  file is renamed `wallet.bad-<unix time>.sqlite` (its log beside it, under a forced
+  mark so a kill part way finishes at the next launch) only by START EMPTY.
+- **The seed.** The file keeps the tag of the seed it was made under. A launch knows
+  the tag of the seed on the phone without Face ID from a keychain note written with
+  every seed write and delete of this build. Another seed stops the launch
+  ("seedChanged", with START EMPTY); a seed item written that the note did not see
+  stops with one button, CHECK, which reads the seed once with the person's approval
+  and decides. While the file is the truth, a seed read in a session that is not the
+  file's is refused in the same step, the session is stopped, and the next launch
+  stops too. A tag the file refused at a seed change (a full disk) is written again
+  at the next read of that seed, or by the next launch when the note vouches for it.
 - **The stop screen** ("Restore with your words") has one button, START EMPTY,
-  behind the system's confirmation: the old store's spare stops following, the
-  choice is marked beside the file, the file is set aside, a new empty one is made
-  at the stage the phone had reached with the seed's tag, and the mark goes; a
-  launch that finds the mark finishes the job first, so a kill part way never opens
-  the file set aside nor a copy from the old store. The new file is born with the
-  seed's tag: where the keychain will not say it, the seed is read once first, with
-  the person's approval (with no seed on the phone, the file takes the tag of the
-  seed made next). Each START EMPTY has its own id, in its mark and in the file it
-  makes, so only its own file is ever taken as done: a wallet that was itself
-  started empty is set aside like any other. The wallet opens as on a new
-  phone and offers the restore. The old store is not rewritten from it, and a live
-  spare left by the wallet set aside is marked stale before the empty wallet's page
-  loads. When START EMPTY cannot be done the stop says so.
-- **Mode 1:** the old store is compared with the file by sum, a report row is written
-  (classes of keys and keyed hashes of their names, never a value or a whole key) and
-  the file is corrected, as the writer's first item, never waited for by the page.
-  The menu's foot shows "store: stage 1 · last check: first copy made" (or "stores
-  agree", or "N keys differed after a stop mid-write", "after a quiet stop", or
-  "after another version of Foxy used the phone" when a WebKit check this build did
-  not run came in between) and the slowest hold.
+  behind the system's confirmation: the choice is marked beside the file, the file
+  is set aside, a new empty one is made at stage 3 with the seed's tag, and the mark
+  goes; a launch that finds the mark finishes the job first. The wallet opens as on a
+  new phone and offers the restore.
 
 The page is told its mode and `gen` by a document-start script, and asks for
-`foxy-app://wallet/.store.js` (made in memory, served once a load: from stage 2 every
-key and value). Put away, the log is folded inside a background task and the
-session's door numbers are kept for the next report. A page whose process died is
-loaded again with a new `gen`; from stage 2 only once the phone is unlocked.
+`.store.js` (every key and value). Put away, the log is folded inside a background
+task. A page whose process died is loaded again with a new `gen`, once the phone is
+unlocked. ERASE removes every file set aside, and nothing else of the store.
+
+### Bringing an old store in
+
+The iOS app never brings an old store in: it stops instead ("What an older version
+left"). The page can, for a phone whose native side cannot send the person back to
+the previous version, and the record's shape is fixed here for that native side.
+Before the page loads, in one transaction, that side writes one row into the file:
+
+- key `foxy.store.bringin`, value JSON text
+  `{"rounds":[{"fp":"<32 hex>","at":<seconds>,"items":[["<key>","<value>"],...]}]}`;
+  a record already there keeps its rounds as they were and gains one more round at
+  its end;
+- `items`: the old store's rows that say something of the wallet, each under the
+  wallet's own name (`flash.` read as `foxy.`), leaving out empty values (an empty
+  text, `[]`, `{}`, `null`, `""`, `0`), `foxy.schema`, `foxy.seed.v1`,
+  `foxy.seed.v1.toPhone`, `foxy.counter.v1.sentToPhone`, every `foxy.store.` key, `foxy.store.reserve`,
+  `foxy.price.last`, `foxy.price.line`, `foxy.intro.seen`, `foxy.intro.day` and
+  `foxy.mint.health`, and every row the file already holds with the same value;
+  sorted by the key's UTF-8 bytes. Every key and value is a JSON string of the exact
+  code units the old store held (a lone surrogate written as `\uXXXX`);
+- `fp`: the first 16 bytes, as hex, of SHA-256 over every one of those rows (before
+  the rows the file already holds are left out), key then value, each as an 8-byte
+  big-endian length of its stored bytes, one form byte (0 for UTF-8, 1 for UTF-16LE
+  code units when the text has a lone surrogate) and the bytes. The same old store
+  gives the same print at every launch.
+
+The native side writes a round only when no round in the record and no
+`foxy.store.broughtin` carries that print already, and leaves the old store as it
+is until the page's `foxy.store.broughtin` names it. The page brings the round in
+once there is a route (`build/wallet/09-bring-in.js`): a piece joins only when the
+file holds it nowhere and its mint says it is unspent (NUT-07); a spent piece from
+the seed is left out and said on the entry, a spent piece a restore cannot rebuild
+goes to the quarantine; unclaimed tokens, locked ecash and held records join as
+the same kind of row; history joins marked `brought` and is left out of the books.
+A mint that does not answer, or a piece it calls pending, writes nothing; the next
+route or launch tries again. The writes are one batch that removes the record and
+writes `foxy.store.broughtin` with the print, so a kill leaves all of it to do or
+all of it done (`tests/store-bring-in.js`).
 
 ### When the store cannot save
 
 - **The wallet's limit** is counted in the page, before anything is built, as today
-  (`roomFor`, the reserve, `mustSave`).
+  (`roomFor`, the reserve, `mustSave`): 32 MB.
 - **The phone's limit** (no space, an I/O error) stalls the store: the page keeps its
   view and its writes, nothing gated leaves, a card says "Foxy cannot save on this
   phone right now, so it is sending nothing", and the commit is tried every 2 s. The
@@ -688,7 +575,7 @@ a restart (`completeUntilFirstUserAuthentication`).
   so the seed is kept. The proofs are not in the backup; restore with the words
   finds them.
 - **A backup restored to a different phone** brings the marker but not the
-  seed. At stage 2 or 3 it starts as a new wallet on the file ("Launch", above).
+  seed. It starts as a new wallet on the file ("Launch", above).
 - **The counter file** goes with the app on a reinstall and is not in backups, so
   a restore of the words, not the file, brings the counters back.
 

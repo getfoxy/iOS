@@ -62,6 +62,33 @@ const ok = (good, name, detail) => {
   const looked = await H.W.cardLook(card, { mine: true });
   ok(limit(card) === 400 && looked.restored === undefined, 'and the next read of the owner’s phone puts nothing back');
 
+  /* A limit on one payment set while the card is left lifted, in a session the phone carries (its rule: harness.js `cardGate`, which
+   * keeps the lift as the phone does): the read puts the lifted limits back first, as the card's owner, so the write carries the daily
+   * limit as it was before the lift, which is the only daily limit the phone signs beside a yes that names the one payment's alone. */
+  {
+    const c = newCard(H);
+    await H.W.cardSetUp(c, { pin: '1234', recoverable: true });
+    c.tap();
+    await H.W.cardAdd(c, { sats: 2000, owner: true });
+    c.tap();
+    await H.W.cardSetLimit(c, { sats: 600 });
+    c.tap();
+    await H.W.cardSetLimit(c, { sats: 300, tap: true });
+    c.tap();
+    c.leaveBefore('20', 1);
+    await H.W.cardWithdraw(c, { pin: '1234' }).then(() => null, (e) => e);
+    const lifted = limit(c) === 0 && c.state.tapLimit === 0;
+    // the phone kept what the card's limits were when it signed the lift
+    H.phone.gate.lifts.push({ card: c.key, from: { day: 600, tap: 300, noPin: 0 } });
+    await H.W.cardApprove({ label: 'set-limit', figures: ['tap'], numbers: { tap: 50 }, unit: 'sat', card: c.key });
+    H.nfc = c;
+    c.tap();
+    const r = await H.W.cardSession('Hold the card to the top of the phone', (link) => H.W.cardSetLimit(link, { sats: 50, tap: true })).then((x) => x, (e) => e);
+    ok(lifted && r && !r.card && limit(c) === 600 && c.state.tapLimit === 50 && H.phone.gate.declined.length === 0,
+       'a card left lifted: its limit on one payment set as its owner, the daily limit put back first and kept, and the phone signs both',
+       JSON.stringify({ lifted, err: r && r.card, day: limit(c), tap: c.state.tapLimit, declined: H.phone.gate.declined }));
+  }
+
   console.log(failed ? '\n' + failed + ' flashcard-stale-lift check(s) failed' : '\nall flashcard-stale-lift checks pass');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  threw', e && e.stack || e); process.exit(1); });

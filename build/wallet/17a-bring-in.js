@@ -1,7 +1,7 @@
     /* ---- bringing an old store in (09-bring-in.js) ---------------------- */
 
     /* Whether the file holds money another version of Foxy left in the old store, waiting to be brought in. Asks no
-     * one. Always false while the old store is the truth (mode 1). */
+     * one. Always false with no native store (a browser). */
     bringInWaiting: function () {
       return !!bringRecord();
     },

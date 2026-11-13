@@ -25,6 +25,8 @@ const BLOCKED = {
   // ---- money out ----
   mintRefused: { title: 'THE MINT SAID NO', tone: 'warn',
     reason: 'The mint would not carry out this payment.' },
+  // a refusal Foxy made before anything left (the wallet's `unsent`): its own words go in `reason`
+  notPaid:    { title: 'NOT PAID', tone: 'warn', reason: 'Foxy did not make this payment.', chip: 'Nothing was sent.' },
   netLost:    { title: 'CONNECTION LOST',  reason: "We lost signal before this finished. We'll confirm the outcome once you're back online.", chip: 'Nothing is final until you reconnect.', retry: 'RETRY', back: 'amount', showAmount: true, tone: 'warn' },
   lnNoRoute:  { title: 'NO ROUTE FOUND',   reason: "We couldn't find a path to that wallet. It may be offline or short on capacity.", chip: 'Your money never left your account.', retry: 'TRY AGAIN', back: 'amount', showAmount: true },
   badAddress: { title: "THAT WON'T WORK",  reason: "This isn't a valid Lightning invoice or bitcoin address. Check it and paste it again.", chip: 'Nothing was sent.', retry: 'PASTE AGAIN', back: 'sendHow' },
@@ -1553,8 +1555,10 @@ class Component extends DCLogic {
     }
     const W = window.FoxyWallet;
     if (!W || !W.connected) {
-      // a card over the confirmation, rather than a screen instead of it
+      // a card over the confirmation, rather than a screen instead of it, saying why: nothing was started
       this.blockedCard('netLost', {
+        reason: 'This phone is not connected to its mint yet, so nothing was sent.',
+        chip: 'Nothing was sent.',
         /* Back to the confirmation, as the failure path below does.
          *
          * The sending screen's only buttons are gated on onchainSending and
@@ -1919,10 +1923,18 @@ class Component extends DCLogic {
       /* Saying no to "Allow Foxy to contact this address" is not a connection
        * problem, and CONNECTION LOST blamed the network for the person's own
        * answer. It is about the address. */
+      /* A mint that did not answer in time (`withTimeout`'s words) is the connection, whatever the question was: its
+       * "did not answer" read as an address that would not work. Something that is not an invoice is the address card.
+       * A refusal Foxy made itself before anything left (`unsent`) is NOT PAID in its own words: it is not a lost
+       * connection, and not the mint saying no. */
+      const late = / did not answer within \d+s\.$/.test(m);
       const kind = /did not allow Foxy/i.test(m) ? 'badAddress'
+        : late ? 'netLost'
         : /insufficient|balance|not enough/i.test(m) ? 'sendFail'
+        : /not a lightning invoice/i.test(m) ? 'badAddress'
         : /route|path/i.test(m) ? 'lnNoRoute'
         : /address|lnurl|answer|receive payments/i.test(m) ? 'badAddress'
+        : (e && e.unsent) ? 'notPaid'
         : refused ? 'mintRefused'
         : 'netLost';
 
@@ -1953,11 +1965,15 @@ class Component extends DCLogic {
        * where it goes, and the closing does it (`toAmount`). */
       /* The title only where this card has its own: a title of undefined here wiped the kind's own (`blockedCard` lays this
        * over it), and a card with no title is not shown at all, so every failure but the mint's refusal said nothing. */
-      this.blockedCard(kind, Object.assign(kind === 'mintRefused' ? { title: 'THE MINT SAID NO' } : {}, {
+      /* NOT PAID has CLOSE alone, back to the confirmation: a refusal Foxy made itself would say the same again, and there
+       * is no amount to change. */
+      const alone = kind === 'notPaid';
+      this.blockedCard(kind, Object.assign(kind === 'mintRefused' ? { title: 'THE MINT SAID NO' }
+        : alone ? { title: 'NOT PAID', chip: 'Nothing was sent.' } : {}, {
         reason: W.reason(e),
-        retry: again ? 'TRY AGAIN' : 'CHANGE AMOUNT',
-        back: again ? '' : 'amount',
-        go: again || (() => {}),
+        retry: alone ? '' : again ? 'TRY AGAIN' : 'CHANGE AMOUNT',
+        back: again || alone ? '' : 'amount',
+        go: (!alone && again) || (() => {}),
         onClose: () => {
           if (kind === 'sendFail') {
             if (this.state.screen === 'sendDone' || this.state.screen === 'sendConfirm' || this.state.sendPhase) this.toAmount();
@@ -9215,25 +9231,11 @@ class Component extends DCLogic {
   }
 
   /* The store, watched (Web/foxy-store.js): its storage line redrawn when a report lands, and while it cannot save, a
-   * card that says so and that nothing is being sent; the card goes when a commit lands. Only once the file is the
-   * wallet's store does it ever stall: before that the old store is the truth and the page is never told. */
+   * card that says so and that nothing is being sent; the card goes when a commit lands. */
   watchStore() {
     const S = window.FoxyStore;
     if (!S || !S.onChange || this._storeWatched) return;
     this._storeWatched = true;
-    /* The spare rule's card (STORAGE.md): the file was damaged and an earlier copy is in use. Said once per launch's report. */
-    const damaged = () => {
-      const st = S.status ? S.status() : null;
-      if (!st || st.card !== 'damagedSpare' || this._storeCardAt === st.at) return;
-      this._storeCardAt = st.at;
-      this.blockedCard('storeDamaged', {
-        tone: 'warn',
-        title: 'AN EARLIER COPY IS IN USE',
-        reason: 'Foxy\u2019s store on this phone was damaged. An earlier copy is in use. Check your last payments; if something is missing, restore with your words.',
-        chip: 'Nothing was sent.',
-      });
-    };
-    damaged();
     const stalledCard = () => this.blockedCard('storeStalled', {
       tone: 'warn',
       title: 'CANNOT SAVE RIGHT NOW',
@@ -9244,7 +9246,6 @@ class Component extends DCLogic {
     const now = S.status ? S.status() : null;
     if (now && now.stalled === true) stalledCard();
     S.onChange((what) => {
-      if (what && what.report) damaged();
       if (what && what.stalled === true) {
         stalledCard();
       } else if (what && what.stalled === false) {
@@ -9257,16 +9258,14 @@ class Component extends DCLogic {
     });
   }
 
-  /* The storage line at the foot of the menu: the store's stage, its last check in words and the slowest hold, only when
-   * the page runs in the app with its store (empty in a browser or a test, and an empty line takes no room). */
+  /* The storage line at the foot of the menu: the store's stage and its last launch in words, only when the page runs in
+   * the app with its store (empty in a browser or a test, and an empty line takes no room). */
   storeLine() {
     const S = window.FoxyStore;
     const st = S && S.status ? S.status() : null;
     if (!st || !st.wired) return '';
-    const parts = ['store: stage ' + st.mode + (st.offered ? ', offered' : '')];
-    if (st.said) parts.push('last check: ' + st.said);
-    if (st.slowest && st.slowest.ms > 0) parts.push('slowest hold ' + st.slowest.ms + ' ms');
-    if (st.mode === 2 && !st.spareLive) parts.push('the spare is not following');
+    const parts = ['store: stage ' + st.mode];
+    if (st.said) parts.push('last: ' + st.said);
     return parts.join(' · ');
   }
 
@@ -10197,14 +10196,14 @@ class Component extends DCLogic {
         : W.paymentRequest(cents > 0 ? 0 : sats,
           Object.assign({ deliverTo: ways, purpose: why, usd: cents > 0 ? cents : 0, kept: kept }, tillOpts, tipOpt));
       /* The request is written as it is made (its lock key's row, a till's sale key), and the code goes on screen only
-       * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). While the old
-       * store is the truth, settled() has nothing to wait for and this is as it always was. */
+       * once those writes are on disk: until then the screen keeps its loading code (`qrLoadingSrc`). With no native
+       * store (a browser), settled() has nothing to wait for. */
       const shown = () => {
         this._creqs[key] = { text: text, inbox: ways };
         this.setState({ creqMade: Date.now() });
         return text;
       };
-      if (window.FoxyStore && FoxyStore.MODE !== 1) return FoxyStore.settled().then(shown);
+      if (window.FoxyStore && FoxyStore.MODE === 3) return FoxyStore.settled().then(shown);
       return shown();
     };
     /* The key the payer locks the ecash to is derived from the seed by the
@@ -15651,6 +15650,8 @@ class Component extends DCLogic {
     this.syncSlide();
     this.syncPreview();
     this.syncInbox();
+    // an on-chain address is shown for one visit to its screen, and let go after (26b-onchain.js)
+    if (this.syncOcAddr) this.syncOcAddr();
     // the till: home turned into its SET AMOUNT, the cashier's clock, PAID's words (26m-till.js)
     if (this.syncTill) this.syncTill(prevState);
     this.syncMenuScroll(prevState);
@@ -21048,7 +21049,8 @@ class Component extends DCLogic {
   // MARK: receiving
 
   /* The receive screen's ON-CHAIN network: an address for this wallet, made
-   * once per visit and kept while the screen is up. */
+   * once per visit and kept while the screen is up. Left, it is let go
+   * (`syncOcAddr`), so it is never shown again. */
   /* Not while the phone is on its way home (`_homeGoing`): an address made at the mint being visited names a mint the
    * phone is no longer on a moment later. Made once the trip has landed or failed (the QR waits as it does for any
    * address being made). */
@@ -21061,6 +21063,8 @@ class Component extends DCLogic {
     const limitsIn = this.onchainAsk ? !!this.onchainAsk() : true;
     if (this._ocAddr && this._ocAddr.mint === W.mintUrl) return limitsIn ? this._ocAddr.address : '';
     if (this._ocMaking) return '';
+    /* A store without room is told once a visit: asking again at every redraw would only be refused again. */
+    if (this._ocFull) return '';
     if (this._homeGoing) {
       if (this._ocAddrWait !== this._homeGoing) {
         const trip = this._homeGoing;
@@ -21078,10 +21082,19 @@ class Component extends DCLogic {
       this.onchainWatchLater();
     }, e => {
       this._ocMaking = false;
+      if (e && e.storageFull) this._ocFull = true;
       this.setState({ ocErr: W.reason(e) });
       this.toast(W.reason(e), true);
     });
     return '';
+  }
+
+  /* An address is shown once: for one visit to RECEIVE > ON-CHAIN (the screen `ocReceiveAddress` keeps it for). Off it (another network, back to the amount, anywhere
+   * else) it is let go, so the next visit makes a new one (16a-onchain.js `onchainAddress`). Its key stays on file and
+   * the watcher goes on asking about it. After every update (19-update-keypad-balance.js). */
+  syncOcAddr() {
+    const s = this.state || {};
+    if (!(s.screen === 'confirm' && s.recvRail === 'ON-CHAIN')) { this._ocAddr = null; this._ocFull = false; }
   }
 
   /* What the receive screen shows under the QR on this network. */
@@ -31104,7 +31117,19 @@ class Component extends DCLogic {
       && this.fcAbove(this._fcCard, sats, this.fcLimitUnit(), true) > 0;
     // NO LIMIT (none typed): the yes names it, and the phone says so in its own words
     const fig = np ? 'noPin' : tap ? 'tap' : 'day';
-    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig] }, sats > 0 ? {} : { off: [fig] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
+    /* The number the card will be written with, worked out here as the tap will (the wallet's `cardLimitFigure`): the yes carries it, the
+     * phone's alert says it, and the phone signs that number and no other. A card of 1.23 in sats: at this phone's price, else at the
+     * card's own rate as last read, or as the rate guard just said it (`answer.had`). */
+    const card0 = (this._fcCard && fcL && this._fcCard.key === fcL.key) ? this._fcCard : null;
+    const had = (answer && Number(answer.had) > 0) ? Number(answer.had) : (card0 && card0.info && card0.info.rateSaid ? Number(card0.info.rate) || 0 : 0);
+    let figure;
+    try {
+      figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, v123 ? more : {}));
+    } catch (e) {
+      this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) });
+      return;
+    }
+    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
       return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more));
     }))
@@ -31115,7 +31140,8 @@ class Component extends DCLogic {
         this.toast((np ? 'No PIN maximum ' : (this.fcPacedNow && this.fcPacedNow()) ? 'Per second limit ' : 'Per tap limit ') + (sats > 0 ? 'set.' : 'removed.') + (card && card.recut ? ' The card\u2019s money is recut under it.' : ''));
       }, (e) => {
         // the rate guard: asked once, and the limit written with the answer
-        if (e && e.card === 'rate-far' && !answer) { this.fcRateFar(e, (a) => this.fcLimitRun(typedSats, tap, usd, pin, a, typedTx)); return; }
+        // (with the card's rate as the guard said it, which a NO keeps and the yes's number is worked out at)
+        if (e && e.card === 'rate-far' && !answer) { this.fcRateFar(e, (a) => this.fcLimitRun(typedSats, tap, usd, pin, Object.assign({ had: e.had }, a), typedTx)); return; }
         this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx),
                            // (a wrong PIN for the recut: the pad again, not the same PIN)
                            pinAgain: pin ? () => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To recut its money under the new limit' }, (p2) => this.fcLimitRun(typedSats, tap, usd, p2, answer, typedTx)) : undefined });
@@ -37501,22 +37527,34 @@ class Component extends DCLogic {
     const from = unit === 'usd' ? 'sat' : 'usd';
     const amt = unit === 'usd' ? Math.max(0, Math.round(Number(req.amount) || 0)) : Math.round(Number(req.sats) || 0);
     if (!(amt > 0)) return null;
-    let lack = null;
-    try {
-      lack = W.sendShortfall(amt, Object.assign(unit === 'usd' ? { unit: 'usd' } : {}, { locked: !!(req.lockTo && !this.offlineNow()) }));
-    } catch (x) { lack = null; }
-    if (!lack || !lack.short) return null;
+    const want = this.pfSwapWant(req);
+    if (!(want > 0)) return null;
     const here = this.pfHere();
     const pile = this.pfPiles().filter((p) => p.mint === here && p.unit === from)[0];
     if (!pile) return null;
-    // what is missing, with a little over: the pieces the swap brings may cost a piece more to spend
-    const gap = Math.max(1, Math.round(Number(lack.need) || 0) - Math.round(Number(lack.have) || 0));
-    const want = gap + (unit === 'sat' ? Math.max(2, Math.ceil(gap / 100)) : 1);
     const r = this.pfSwapRate();
     // on its face: the other balance is worth what is missing at this phone's price, with a tenth to spare (`pfFace`)
     const worth = r > 0 ? (from === 'usd' ? pile.have / 100 / r * 1e8 : pile.have * r / 1e8 * 100) : pile.have;
     if (r > 0 ? worth * 1.1 < want : !(pile.have > 0)) return null;
     return this.pfEntry(pile, { swap: true, toUnit: unit, want: want, amt: amt, pref: true });
+  }
+
+  /* What a swap for `req` has to bring, in the request's unit: what is missing there with its fee (`sendShortfall`), and
+   * a little over, since the pieces the swap brings may cost a piece more to spend. 0 where nothing is missing, or
+   * nothing can be asked. Asked when PAY FROM is shown and again at PAY (`pfSwapThenPay`). */
+  pfSwapWant(req) {
+    const W = window.FoxyWallet;
+    if (!req || !W || !W.sendShortfall) return 0;
+    const unit = req.unit === 'usd' ? 'usd' : 'sat';
+    const amt = unit === 'usd' ? Math.max(0, Math.round(Number(req.amount) || 0)) : Math.round(Number(req.sats) || 0);
+    if (!(amt > 0)) return 0;
+    let lack = null;
+    try {
+      lack = W.sendShortfall(amt, Object.assign(unit === 'usd' ? { unit: 'usd' } : {}, { locked: !!(req.lockTo && !this.offlineNow()) }));
+    } catch (x) { lack = null; }
+    if (!lack || !lack.short) return 0;
+    const gap = Math.max(1, Math.round(Number(lack.need) || 0) - Math.round(Number(lack.have) || 0));
+    return gap + (unit === 'sat' ? Math.max(2, Math.ceil(gap / 100)) : 1);
   }
 
   /* Dollars a bitcoin is worth, as a swap at this mint is sized: the mint's last rate, else this phone's price. 0 with neither. */
@@ -37589,9 +37627,21 @@ class Component extends DCLogic {
    * and the offer stays. */
   pfSwapThenPay(req, src, go) {
     const W = window.FoxyWallet;
-    const e = src.swap.e;
-    const from = e.unit === 'usd' ? 'usd' : 'sat', to = e.toUnit === 'usd' ? 'usd' : 'sat';
-    const held = (q) => !!(q && q.state === 'quoted' && Number(q.expiresAt) - Date.now() >= 20000);
+    const shown = src.swap.e;
+    const from = shown.unit === 'usd' ? 'usd' : 'sat', to = shown.toUnit === 'usd' ? 'usd' : 'sat';
+    /* Asked again at PAY, as the balances are now: money in or out since PAY FROM was shown changes what is missing. With
+     * nothing missing, no swap, and the payment is made from what is there. Otherwise the swap brings what is missing now,
+     * from what the other balance holds now; one that cannot is refused (`pfSwapQuote`) before anything moves. */
+    const wantNow = this.pfSwapWant(req);
+    if (!(wantNow > 0)) {
+      console.log('[foxy] request: nothing is missing any more; paid with no swap');
+      this.makeTokenForRequest(Object.assign({}, go || {}, { req: req, swapped: true }));
+      return;
+    }
+    const pileNow = this.pfPiles().filter((p) => p.mint === shown.mint && p.unit === from)[0];
+    const e = Object.assign({}, shown, { want: wantNow, have: pileNow ? pileNow.have : 0 });
+    const held = (q) => !!(q && q.state === 'quoted' && Number(q.expiresAt) - Date.now() >= 20000
+      && Number(q.get) >= e.want && Number(q.total) <= e.have);
     this.setState({ reqSwapping: true });
     // the fox, the figure following the swap's own stages (26r-fox-wait.js); the melt loader where it cannot be drawn
     const fox = !!(this.foxUp && this.foxUp('swapMove', 'swap', { forMs: 120000 }));
@@ -39261,11 +39311,11 @@ class Component extends DCLogic {
     /* The keeper's 1m (2026-11-06), with the contact's name where a Lightning payment names its invoice: RECEIVER GETS, FEE
      * (this mint's for making the locked pieces, as the wallet counts it), PAYING, RECEIVER, and PAYING FROM's pill, which
      * opens nothing: a contact is paid from this mint. CANCEL is the X. */
-    let fee = 0;
+    let fee = 0, lack = null;
     try {
-      const lack = (W && W.sendShortfall && amount > 0) ? W.sendShortfall(amount, { unit: unit, locked: true }) : null;
+      lack = (W && W.sendShortfall && amount > 0) ? W.sendShortfall(amount, { unit: unit, locked: true }) : null;
       fee = lack ? Math.max(0, Math.round(Number(lack.fee) || 0)) : 0;
-    } catch (e) { fee = 0; }
+    } catch (e) { fee = 0; lack = null; }
     const fig = (n) => (unit === 'usd' ? this.unitFigure(n, 'usd') : this.money(n).main);
     const look = (sp) => (!this.cfPayLook ? sp : this.cfPayLook(Object.assign(sp, { close: back.go }), {
       gets: figure.main, fee: fig(fee), paying: fig(amount + fee), receiver: name.toUpperCase(),
@@ -39275,6 +39325,13 @@ class Component extends DCLogic {
       return look({
         title: 'CONFIRMATION', amountLabel: 'SENDING', amount: figure.main, amountSub: figure.sub, amountInk: '#FF5C5C', rows: rows,
         warn: s.cidErr, cta: 'TRY AGAIN', ctaTone: 'warn', go: () => this.cidSend(), secondary: back,
+      });
+    }
+    // short with this mint's fee, as the send itself counts it (`sendShortfall`): said here, and nothing is made
+    if (lack && lack.short) {
+      return look({
+        title: 'CONFIRMATION', amountLabel: 'SENDING', amount: figure.main, amountSub: figure.sub, amountInk: '#FF5C5C', rows: rows,
+        warn: lack.why, cta: 'NOT ENOUGH', ctaTone: 'warn', go: () => {}, secondary: back,
       });
     }
     return look({
@@ -39297,6 +39354,10 @@ class Component extends DCLogic {
     const name = String(s.recipientName || 'them');
     const unit = s.cidUnit === 'usd' ? 'usd' : 'sat';
     const amount = Math.round(Number(s.cidAmount) || 0);
+    // not when the balance cannot cover it with the fee: the confirmation says NOT ENOUGH, and nothing is started
+    let lack = null;
+    try { lack = (W.sendShortfall && amount > 0) ? W.sendShortfall(amount, { unit: unit, locked: true }) : null; } catch (e) { lack = null; }
+    if (lack && lack.short) { console.warn('[foxy] cashu id: not paid, short: ' + lack.why); return; }
     this.setState({ cidBusy: true, cidErr: '' });
     this.showMelt('Sending to ' + name + '…');
     Promise.resolve(W.cashuIdPay(String(s.recipient || ''), amount, { unit: unit, name: name, note: (s.note || '').trim() })).then((r) => {

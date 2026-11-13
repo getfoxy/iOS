@@ -526,7 +526,8 @@ extension FoxyBridge {
     /// (`cardOwnerApprove`), which it uses up: the same bytes for change-pin,
     /// reset and set-owner; the mint and unit chosen for set-card (a move written
     /// at a later tap uses the yes kept for that card); the figures chosen for
-    /// set-limit, every other figure the card's own as it said it in this tap.
+    /// set-limit at the numbers the keeper was shown, every other figure the card's
+    /// own as it said it in this tap, or as it was before a lift it is seen under.
     /// A yes that named a lift (a withdrawal's, a reset's, a transfer's) signs
     /// lifts in its session: limits to 0 from what the card said, one at a time
     /// (CardOwner.isLift); what they were is kept on the phone (CardLifts) and the
@@ -588,8 +589,10 @@ extension FoxyBridge {
             // kept until the card is seen holding it (cardSaw): one that never reached the card is asked again
             print("[foxy] card: its limit put back as it was before it was lifted")
         } else if let i = cardApprovals.firstIndex(where: { inSession($0) && $0.approval.lift != true
-                                                           && CardOwner.matches(request, $0.approval, seen: cardSeen) }) {
-            // limits the keeper has just chosen: a lift from before them is not put back over them, so one that stays kept signs nothing
+                                                           && CardOwner.matches(request, $0.approval, seen: cardSeen, kept: lifts) }) {
+            /* limits the keeper has just chosen: a lift from before them is not put back over them, so one that stays kept signs nothing.
+             * Every figure the keeper did not name was held to what it was before that lift (CardOwner.held), so letting it go leaves
+             * none of them lifted. */
             if request.label == .setLimit, !CardLifts.drop(card: request.key) {
                 print("[foxy] card: set-limit not signed: a lift kept for the card could not be let go")
                 return false
@@ -616,10 +619,10 @@ extension FoxyBridge {
     /// then, for set-owner, set-card, change-pin and reset, Face ID or the
     /// passcode with a context of its own, so neither a seed already unlocked nor
     /// the seconds after an unlock stand in for the keeper. set-limit and a lift
-    /// alone ask the alert alone, and so its yes takes no tap for a moment after it
-    /// is up (`cardOwnerArm`), and neither is asked for a while after any card
-    /// question was answered no (`cardOwnerPause`). One question at a time, and no
-    /// answer in 50 seconds is a no.
+    /// alone ask the alert alone. Every card question's yes takes no tap for a
+    /// moment after it is up (`cardOwnerArm`), and none is asked for a while after
+    /// any card question was answered no (`cardOwnerPause`): CardOwner.armAfter and
+    /// pausedAfterNo. One question at a time, and no answer in 50 seconds is a no.
     /// A yes lasts for the next card session or 90 seconds, whichever ends first;
     /// a move (`keep`) is kept in the Keychain for its card until the card takes
     /// the record it signs. A yes that names a lift is asked in the same alert and kept as two
@@ -743,20 +746,19 @@ extension FoxyBridge {
     static let cardOwnerAnswerWait: TimeInterval = 50
     static let cardOwnerBusy = "Another change to a card is still waiting for an answer. Nothing was changed."
     static let cardOwnerPaused = "A change to a card was just turned down. Try again in a moment. Nothing was changed."
-    /// How long the yes of a card question asked in the alert alone takes no tap.
-    static let cardOwnerArm: TimeInterval = 0.6
-    /// After a card question answered no (or not at all): a question asked in the alert alone is refused for this long.
-    static var cardOwnerPause = RetryPause(span: 10)
+    /// How long the yes of a card question takes no tap (CardOwner.armSeconds).
+    static let cardOwnerArm: TimeInterval = CardOwner.armSeconds
+    /// After a card question answered no (or not at all): every card question is refused for this long (CardOwner.pauseSeconds).
+    static var cardOwnerPause = RetryPause(span: CardOwner.pauseSeconds)
 
     static func cardOwnerArmAfter(_ question: CardOwner.Question) -> TimeInterval {
-        question.askOwner ? 0 : cardOwnerArm
+        CardOwner.armAfter(question)
     }
 
-    /// Why `question` is not asked now, or nil: another is waiting, or it asks the alert alone and a card question was
-    /// just answered no. Main queue.
+    /// Why `question` is not asked now, or nil: another is waiting, or a card question was just answered no. Main queue.
     func cardOwnerRefusal(_ question: CardOwner.Question, at now: Date) -> String? {
         if cardOwnerAsking { return Self.cardOwnerBusy }
-        if !question.askOwner, Self.cardOwnerPause.refuses(at: now) { return Self.cardOwnerPaused }
+        if CardOwner.pausedAfterNo(question), Self.cardOwnerPause.refuses(at: now) { return Self.cardOwnerPaused }
         return nil
     }
 

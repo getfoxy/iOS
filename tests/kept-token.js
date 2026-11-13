@@ -359,10 +359,10 @@ ok(/\}, 13000\);/.test(read('build/app/19-update-keypad-balance.js')) && /\}, 13
   const routeSrc = read('Foxy/Network/Route.swift');
   ok(/@objc private func appBecameActive\(\) \{[\s\S]{0,1400}?if let token = unlockWait, UIApplication\.shared\.isProtectedDataAvailable \{\s*NotificationCenter\.default\.removeObserver\(token\)\s*unlockWait = nil[\s\S]{0,160}?openStore\(\)/.test(view),
      'a store check waiting for the unlock starts when Foxy comes back to the front unlocked, not only on the unlock’s notice');
-  ok(/if WebStore\.isCheck\(webView\.url\) \{\s*checkDeaths \+= 1\s*let failures = WebStore\.noteFailure\(\.standard\)\s*if WebStoreCheck\.restartAfterDeath\(checkDeaths\) \{[\s\S]{0,200}?openStore\(\)\s*return\s*\}[\s\S]{0,200}?storeFailed\(/.test(view),
-     'the store check’s page dying counts a failed check, and starts the check again a few times a launch, then ends as a failed check does');
-  ok(/let next = WebStoreCheck\.afterFailure\(failures, copying: WebStore\.state\(\.standard\)\.copying\)\s*if next\.open \{[\s\S]{0,400}?WebStore\.noteOpenedAsIs\(\.standard\)\s*loadStaged\(\)/.test(view),
-     'opened as it is after failed checks: never on a copy cut off part way, and nothing marked or settled after it until a copy is made');
+  ok(/if WebStore\.isBlank\(webView\.url\) \{ return \}/.test(view) && !/WebStoreCheck|checkURL|loadStaged\(\)\s*return\s*\}\s*\n\s*print\("\[foxy\] web store: THE PAGE IS NOT STARTED/.test(view),
+     'no check page: the page is never started without its store, and the blank page a stopped session is left on runs nothing');
+  ok(/guard let folder = NativeStore\.liveFolder\(\), let setup = WebStore\.Setup\.live\(\) else \{[\s\S]{0,200}?showFatal\(StoreLaunch\.stopWords\("cannotOpen"\)\)/.test(view),
+     'with no folder for the store the page is not started: the stop, never the page on WebKit\u2019s store');
   ok(/guard TorReturn\.reconnectsDeadLink\(relinked: deadLinks\) else \{[\s\S]{0,500}?return\s*\}\s*answered = true\s*deadLinks \+= 1[\s\S]{0,600}?keepClock = true[^\n]*\n\s*if deadline == nil \{ armDeadline\(\) \}\s*connectControl\(\)/.test(tor)
      && /let wait = TorReturn\.linkAnswerWait\(onReturn: setUpOnReturn, relinked: deadLinks\)/.test(tor)
      && /deadLinks = 0\s*\} else \{[^\n]*\n[^\n]*\n\s*setUpOnReturn = false\s*\}/.test(tor),

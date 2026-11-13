@@ -1859,6 +1859,35 @@ An answer that does not come, a mint that says it is too busy, and a mint that
 cannot be asked which pieces are good, are not refusals: the row and the swap record
 wait, and the payment is made when the wallet next asks.
 
+## Used places, freed on the mint's word
+
+A place on the card is used once the card has signed for its piece. CLEAR_SPENT frees every
+used place at once, and with each the card's copy of its piece. The phone sends it only when,
+for the piece in every used place, the mint has said SPENT (NUT-07, by the secret's Y), or this
+phone holds that piece whole itself: a payment of its own not swapped yet (`foxy.flashcard.taken`),
+or a payment the mint refused, owed back to the card. Otherwise no place is freed in that tap,
+and the write goes on into the empty places there are (`cardFreeSpent`).
+
+- **Which piece is in a used place.** Read from the card in the write's own tap: GET_PIECES
+  with P2 = 2, three places to a command, on a card that has it, else GET_PROOF one place at a
+  time; and GET_SLOT_STATUS first where the card was read the short way, whose listing names no
+  used place. A place read whole earlier in the same time in the field is not read again: only
+  CLEAR_SPENT and RESET empty a place, so its piece is the one read (a renew reads nothing more).
+- **When the mint is asked.** Never while the card is held. A swap of this phone's of the card's
+  signed pieces is the mint's own word that they are spent (`foxy.flashcard.spentsaid`, by card,
+  let go each time the places are freed). The card's own screen reads its used places with the
+  rest and asks the mint about them once the card is let go (`cardCheck`). A write that finds a
+  used place nobody has asked about asks once the card is let go, for the next write.
+- **A piece the mint holds unspent.** It is money. It stays in its used place, which the card
+  never signs for again, and is put on this phone's file of the card marked gone from it, where
+  this phone can take the card back: RESTORE CARD's take-back brings it back by this phone's key
+  after its date (`cardTakeBack`), as for a lost card. The mint then says it is spent, and the
+  next write frees the place.
+- **A record waits for its used places.** A move to another mint or this phone's key written into
+  the record (`cardRepointFor`) waits until the used places are freed: their pieces were made under
+  the record the card has, and are asked about at its mint. What is owed under the new record stays
+  owed until then.
+
 ## Pieces the mint says are spent, still on a card
 
 A card lists what it has not signed for and counts it as money. The mint may have seen

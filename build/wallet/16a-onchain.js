@@ -88,37 +88,22 @@
      * mint sets no expiry, and an address can be paid again, so a record that
      * holds a key is never dropped (`onchainSlim` makes an old one smaller).
      *
-     * What bounds the list: a mint with ONCHAIN_UNPAID_KEEP addresses on file
-     * that were never paid gets no new one. The newest of them is shown again,
-     * once the mint says it still knows that quote and nothing has been paid to
-     * it. Any other answer makes a new address, as before. */
+     * Every call makes a new address, and none is ever given out twice: an
+     * address shown again ties together everyone who paid it. RECEIVE >
+     * ON-CHAIN asks once a visit (26b-onchain.js `syncOcAddr`). */
     onchainAddress: function () {
       assertRoute();
       var w;
       try { w = need(); } catch (e) { return Promise.reject(e); }
-      var here = mintOf(w);
-      var unpaid = load(K.onchain, []).filter(function (r) {
-        return !!r && r.mint === here && !!r.privkey && !!r.address
-          && !(Number(r.paid) > 0) && !(Number(r.issued) > 0);
-      });
-      if (unpaid.length >= ONCHAIN_UNPAID_KEEP) {
-        var newest = unpaid.reduce(function (a, b) { return onchainSince(b) > onchainSince(a) ? b : a; });
-        return withTimeout(FoxyWallet.onchainSeen(newest.quote), 30000, 'the mint’s address')
-          .then(function (seen) {
-            if (!seen || seen.address !== newest.address || seen.paid > 0 || seen.issued > 0) return FoxyWallet._onchainAddressNew(w);
-            var now = Date.now();
-            save(K.onchain, load(K.onchain, []).map(function (r) {
-              return r && r.quote === newest.quote ? Object.assign({}, r, { shown: now, seenAt: now, paid: 0, seenIssued: 0 }) : r;
-            }));
-            console.log('[foxy] on chain: an address from', hostOf(here), 'shown again');
-            return { quote: newest.quote, address: newest.address, mint: here };
-          }, function () { return FoxyWallet._onchainAddressNew(w); });
-      }
       return FoxyWallet._onchainAddressNew(w);
     },
 
     // A new address at the mint `w` is on, with a key of its own (`quoteLock`), written down before it is shown.
     _onchainAddressNew: function (w) {
+      /* Room first, before the mint is asked for anything: the new row, and a small payment's room and reserve behind it
+       * (`STORE_ROOM.address`), so an address never uses room a payment needs. Short of that nothing is asked of the mint,
+       * no key is made, and the store-full words are told (`roomFor`). Rows already on file are never dropped for room. */
+      try { roomFor('address'); } catch (eRoom) { return Promise.reject(eRoom); }
       var lock = quoteLock(w);
       if (!lock) return Promise.reject(new Error('This mint wants a signed quote Foxy cannot make.'));
       var privkey = lock.privkey;               // kept here: the claim signs with it later
@@ -275,6 +260,7 @@
             return liveUnheld(w, signed).then(function (live) {
               if (!live.length) return { sats: 0, hash: '' };
               addProofs(live, mintOf(w), w);
+              onchainListMint(mintOf(w));
               var back = sumProofs(live);
               var lostHash = 'onchain-' + quoteId + '-lost-' + (Number(record.issued) || 0);
               logTx({
@@ -305,6 +291,7 @@
           return w.mintProofsOnchain(want, seen.answer || record.answer, record.privkey);
         }).then(function (fresh) {
           addProofs(fresh, mintOf(w), w);
+          onchainListMint(mintOf(w));
           var got = sumProofs(fresh);
           /* One address can be paid many times, so the entry is keyed by what
            * the mint had issued before this claim. The screen announcing it

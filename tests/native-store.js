@@ -4,20 +4,17 @@
  * The native side of Web/foxy-store.js, in JavaScript: the durable file, the
  * queue with group commit, `gen` and `seq`, the gate with the free list read
  * from tests/fixtures/native-store.json (the same file FoxyTests runs against
- * the Swift: StoreGateTests, StoreStagesTests), store down, the three modes and
- * the launch decisions. tests/native-store-self.js runs it against the vectors.
+ * the Swift: StoreGateTests, StoreStagesTests), store down and the launch
+ * decisions. tests/native-store-self.js runs it against the vectors.
  *
  *   const N = require('./native-store');
- *   const native = N.createNative({ mode: 2, seed: 7, file: new Map(...), inner: (w, m) => ... });
+ *   const native = N.createNative({ seed: 7, file: new Map(...), inner: (w, m) => ... });
  *   native.install(window);            // before Web/foxy-store.js is loaded
  *   ...
  *   const found = native.kill();       // what a new launch would find
  *
- * The old store is jsdom's localStorage, with a model of WebKit's late flush:
- * `oldLag` writes behind (0: every write flushed), so a kill loses what WebKit
- * could lose. Writes are seen through the window's Storage.prototype, so a seam
- * a suite lays over it later (tests/interleave.js, tests/store-full.js) refuses
- * before the stand-in sees the write, as WebKit's refusal would.
+ * WebKit's store is jsdom's localStorage: the page never writes it, and a write
+ * there after the page was given its store is listed in `violations`.
  *
  * Time is the stand-in's own clock (`advance(ms)`), so 2 s and 10 s cost
  * nothing. A commit is never instant by default: each takes a delay drawn from
@@ -43,10 +40,11 @@
  * The stand-in asserts on its own, in every suite that loads it, and lists
  * what it found in `violations` (check() throws on any):
  *   - no gated action ran before the writes the page had made before it were
- *     durable (modes 2 and 3), the page's true write number read from the page
+ *     durable, the page's true write number read from the page
  *     object as the message arrives, not from `w`;
  *   - the file is always the first N batches, whole;
- *   - nothing gated ran after store down.
+ *   - nothing gated ran after store down;
+ *   - nothing was written to WebKit's store.
  */
 const fs = require('fs');
 const path = require('path');
@@ -68,16 +66,13 @@ const isFree = (action) => Object.prototype.hasOwnProperty.call(FREE, action);
 /* ---- the gate: StoreGate.swift, line for line --------------------------- */
 
 class Gate {
-  constructor(mode) {
-    this.mode = mode;
+  constructor() {
+    this.mode = 3;
     this.gen = 0;
     this.received = 0;
     this.durable = 0;
     this.down = null;            // { kind: 'stalled' | 'broken', why }
-    this.copyingStopped = null;
-    this.stats = {};
     this.held = [];
-    this.measuring = [];
   }
 
   newPage() {
@@ -85,16 +80,14 @@ class Gate {
     this.received = 0;
     this.durable = 0;
     this.held = [];
-    this.measuring = [];
     if (this.down && this.down.kind === 'broken') this.down = null;
     return this.gen;
   }
 
-  pageGone() { this.held = []; this.measuring = []; }
+  pageGone() { this.held = []; }
 
   put(g, seq) {
     if (g < this.gen) return 'stale';
-    if (this.copyingStopped !== null) return 'ignored';
     if (this.down && this.down.kind === 'broken') return 'ignored';
     if (g !== this.gen) { this.broke('a batch of a page this store never started (' + g + ', now ' + this.gen + ')'); return 'broken'; }
     if (seq !== this.received + 1) { this.broke('batch ' + seq + ' arrived after ' + this.received); return 'broken'; }
@@ -107,13 +100,6 @@ class Gate {
     if (action === null || action === undefined) { run(); return; }
     if (NEVER_WAIT.has(action)) { run(); return; }
     const free = isFree(action);
-    if (this.mode === 1) {
-      if (!free && this.copyingStopped === null && typeof m.w === 'number' && m.w > this.durable) {
-        this.measuring.push({ action, w: m.w, since: now });
-      }
-      run();
-      return;
-    }
     if (this.down) { if (free) run(); else refuse(); return; }
     if (!free && (typeof m.w !== 'number' || m.wg !== this.gen)) { refuse(); return; }
     if (this.held.length || (!free && m.w > this.durable)) {
@@ -125,32 +111,16 @@ class Gate {
 
   /* A commit landed, whichever page its batches came from: a stall ends (StoreGate.landed). */
   landed() {
-    if (this.mode === 1 || !(this.down && this.down.kind === 'stalled')) return;
+    if (!(this.down && this.down.kind === 'stalled')) return;
     this.down = null;
     this.release();
   }
 
-  setDurable(g, seq, now) {
+  setDurable(g, seq) {
     if (g !== this.gen || seq <= this.durable) return;
     this.durable = seq;
-    if (this.mode === 1) { this.measure(now); return; }
     if (this.down && this.down.kind === 'stalled') this.down = null;
     this.release();
-  }
-
-  measure(now) {
-    const left = [];
-    for (const m of this.measuring) {
-      if (m.w > this.durable) { left.push(m); continue; }
-      const ms = now - m.since;
-      const s = this.stats[m.action] || { count: 0, longestMs: 0, over50: 0, over250: 0 };
-      s.count += 1;
-      s.longestMs = Math.max(s.longestMs, ms);
-      if (ms > 50) s.over50 += 1;
-      if (ms > 250) s.over250 += 1;
-      this.stats[m.action] = s;
-    }
-    this.measuring = left;
   }
 
   release() {
@@ -176,21 +146,14 @@ class Gate {
   }
 
   stall(why) {
-    if (this.mode === 1) { this.stopCopying(why); return; }
     if (this.down && this.down.kind === 'broken') return;
     this.down = { kind: 'stalled', why };
     this.refuseAll();
   }
 
   broke(why) {
-    if (this.mode === 1) { this.stopCopying(why); return; }
     this.down = { kind: 'broken', why };
     this.refuseAll();
-  }
-
-  stopCopying(why) {
-    if (this.copyingStopped === null) this.copyingStopped = why;
-    this.measuring = [];
   }
 
   refuseAll() {
@@ -202,117 +165,26 @@ class Gate {
 
 /* ---- the launch decisions: StoreStages.decide, line for line ------------- */
 
-function reachedFromOld(old) {
-  if (!old.tombstone || old.follow == null) return 0;
-  return old.follow === 'gone ' ? 3 : 2;
-}
-
-function modeOf(reached) { return reached >= 3 ? 3 : reached === 2 ? 2 : 1; }
-
 function plan() {
-  return { open: 'go', stop: null, setAside: false, newFile: false, newReached: 0, card: null, mode: 1, check: 'today',
-    compare: false, handover: 'none', stage3: 'none', rewriteTombstone: false, spareStale: false, noteCleared: false,
-    noFile: false, rollback: false, forgetCleared: false, keptMoney: false, broughtIn: false, genesis: false, oldUntouched: false, bringInNow: false };
+  return { open: 'go', stop: null, setAside: false, newFile: false, advance: false };
 }
 
 function decide(found) {
-  const f = Object.assign({ newProcess: true, unreadableStreak: 0, oldCleared: false, equal: null, reached: null,
-    hint: null, unlocked: true, seedTag: 'none', fileFromSpare: false, startedEmpty: false, fileTagged: false,
-    fileMoney: false, erased: false, bringIn: 'none', firstLaunch: false, seedKept: true, oldEmpty: false,
-    startedNew: false }, found);
-  const old = Object.assign({ tombstone: false, follow: null, schemaKept: false, reserveKept: false, legacyWords: false,
-    money: false, cleared: false, holdsMore: false }, f.old || {});
+  const f = Object.assign({ unreadableStreak: 0, reached: null, hint: null, seedTag: 'none', old: 'empty' }, found);
   const p = plan();
-  if (f.file === 'unreadable') {
-    if (f.unreadableStreak >= 2 && f.unlocked && !old.tombstone && (f.hint == null ? 0 : f.hint) < 2) {
-      p.noFile = true; p.mode = 1; p.check = 'today'; return p;
-    }
-    const fileMayBeTheTruth = old.tombstone || (f.hint == null ? 0 : f.hint) >= 2;
-    p.open = f.unreadableStreak >= 3 && fileMayBeTheTruth ? 'cannotOpen' : 'wait';
-    return p;
-  }
+  if (f.file === 'unreadable') { p.open = f.unreadableStreak >= 3 ? 'cannotOpen' : 'wait'; return p; }
   if ((f.reached == null ? 0 : f.reached) > 3 || (f.hint == null ? 0 : f.hint) > 3) { p.open = 'stop'; p.stop = 'newer'; return p; }
-  if (f.file === 'good' && (f.reached == null ? 0 : f.reached) <= 1) {
-    const oldSaysMore = old.tombstone && (old.follow === 'stale' || old.follow === 'gone ');
-    const hintSaysMore = (f.hint == null ? 0 : f.hint) >= 2 && !f.fileFromSpare;
-    if (oldSaysMore || hintSaysMore) { f.file = 'bad'; f.reached = Math.max(f.hint == null ? 0 : f.hint, reachedFromOld(old)); }
-  }
-  let reached;
-  if (f.file === 'good') reached = f.reached == null ? 0 : f.reached;
-  else if (f.file === 'bad') {
-    p.setAside = true;
-    reached = f.reached == null ? Math.max(f.hint == null ? 0 : f.hint, reachedFromOld(old)) : f.reached;
-  } else reached = Math.max(f.hint == null ? 0 : f.hint, reachedFromOld(old));
-
-  if (f.file !== 'good') {
-    if (reached === 0 && f.file === 'missing' && f.hint == null && f.build >= 2 && f.build <= 3 && f.oldEmpty
-        && !old.tombstone && !old.money && (f.firstLaunch || !f.seedKept)) {
-      p.newFile = true; p.newReached = f.build; p.genesis = true; p.mode = f.build; p.check = 'none'; return p;
-    }
-    if (reached <= 1) { p.newFile = true; p.mode = 1; p.compare = true; return p; }
-    if (reached === 2 && old.tombstone && old.follow === 'live ') {
-      p.newFile = true; p.newReached = 1; p.card = 'damagedSpare'; p.mode = 1; p.compare = true; return p;
-    }
-    p.open = 'stop'; p.stop = 'damaged'; return p;
-  }
-  if (reached >= 2 && (f.seedTag === 'unknown' || (f.seedTag === 'none' && f.fileTagged && !old.tombstone && old.money))) {
-    p.open = 'stop'; p.stop = 'seedUnknown'; return p;
-  }
-  if (reached >= 2 && !old.tombstone && old.money && f.seedTag !== 'same') { p.open = 'stop'; p.stop = 'twoWallets'; return p; }
-  if (reached >= 2 && f.seedTag === 'different') { p.open = 'stop'; p.stop = 'seedChanged'; return p; }
-  if (reached >= 2 && f.startedNew && f.oldEmpty && !old.tombstone && !old.money && !old.holdsMore) {
-    p.oldUntouched = true; p.check = 'none';
-    if (f.build >= 3 && reached === 2) { p.stage3 = 'advance'; p.mode = 3; } else p.mode = modeOf(reached);
-    return p;
-  }
-  if (reached >= 2 && !old.tombstone) {
-    let leaveOld = false;
-    if (old.holdsMore || (old.money && f.seedTag !== 'same')) {
-      if (!(f.seedTag === 'same' && !old.legacyWords)) { p.open = 'stop'; p.stop = 'twoWallets'; return p; }
-      if (f.bringIn === 'pending') leaveOld = true;
-      else if (f.bringIn === 'done') p.broughtIn = true;
-      else { p.bringInNow = true; leaveOld = true; }
-    }
-    if (!leaveOld) {
-      if (f.seedTag === 'same' && !p.broughtIn) p.rollback = old.money;
-      p.rewriteTombstone = true;
-      if (reached === 2) p.spareStale = true;
-      if (reached >= 3 && f.oldCleared) p.forgetCleared = true;
-    }
-  }
-  if (f.startedEmpty && reached >= 2 && old.tombstone && old.follow === 'live ') p.spareStale = true;
-  if (f.build >= 3 && reached === 2 && (old.tombstone || p.rewriteTombstone) && !p.spareStale) {
-    p.stage3 = 'advance'; p.mode = 3; p.check = 'spare'; return p;
-  }
-  p.mode = modeOf(reached);
-  if (p.mode === 1) {
-    p.check = 'today';
-    p.compare = true;
-    if (f.fileMoney && !old.money && !f.erased) { p.setAside = true; p.newFile = true; p.keptMoney = true; return p; }
-    p.handover = handover(f, old, reached);
-  } else if (p.mode === 2) {
-    p.check = 'spare';
-  } else if (f.oldCleared && !p.forgetCleared) {
-    p.check = 'none';
-  } else {
-    p.check = 'spare';
-    if (old.tombstone && !old.cleared) p.stage3 = 'clear';
-    else if (old.tombstone && old.cleared && f.newProcess) p.noteCleared = true;
-  }
+  if (f.old !== 'empty' && f.old !== 'history') { p.open = 'stop'; p.stop = 'oldStore'; return p; }
+  let file = f.file, reached = f.reached;
+  if (file === 'good' && (reached == null ? 0 : reached) < 2 && (f.hint == null ? 0 : f.hint) >= 2) { file = 'bad'; reached = f.hint; }
+  if (file === 'missing' && f.hint == null) { p.newFile = true; return p; }
+  if (file === 'bad' && reached != null && reached <= 1 && f.hint == null) { p.setAside = true; p.newFile = true; return p; }
+  if (file === 'good' && (reached == null ? 0 : reached) <= 1) { p.setAside = true; p.newFile = true; return p; }
+  if (file !== 'good') { p.open = 'stop'; p.stop = 'damaged'; return p; }
+  if (f.seedTag === 'unknown') { p.open = 'stop'; p.stop = 'seedUnknown'; return p; }
+  if (f.seedTag === 'different') { p.open = 'stop'; p.stop = 'seedChanged'; return p; }
+  p.advance = reached === 2;
   return p;
-}
-
-function handover(f, old, reached) {
-  if (!(f.build >= 2 && reached === 1)) return 'none';
-  if (!old.tombstone) {
-    if (old.legacyWords) return 'none';
-    if (f.equal === null || f.equal === undefined) return 'compareFirst';
-    return f.equal ? 'offer' : 'none';
-  }
-  if (!old.schemaKept || old.follow == null) return 'reoffer';
-  if (!f.newProcess) return 'none';
-  if (f.equal === null || f.equal === undefined) return 'compareFirst';
-  return f.equal ? 'confirm' : 'none';
 }
 
 /* ---- a seeded spread ---------------------------------------------------- */
@@ -339,15 +211,17 @@ function nativeBytes(s) {
 
 function createNative(opts) {
   const o = opts || {};
-  const mode = o.mode || Number(ENV.FOXY_STORE_MODE) || 1;
+  // the file alone: the only mode there is
+  if (o.mode != null && o.mode !== 3) throw new Error('the native store runs only in mode 3, not ' + o.mode);
+  const mode = 3;
   const seed = o.seed != null ? o.seed : (Number(ENV.FOXY_STORE_SEED) || (Date.now() % 1000000));
   const random = rng(seed);
-  const gate = new Gate(mode);
+  const gate = new Gate();
   const file = new Map(o.file || []);           // durable rows
   const rowBytes = new Map();
   let fileBytes = 0;
   for (const [k, v] of file) { const n = Buffer.byteLength(k, 'utf8') + nativeBytes(v); rowBytes.set(k, n); fileBytes += n; }
-  const meta = Object.assign({ reached: mode === 1 ? 1 : mode }, o.meta || {});
+  const meta = Object.assign({ reached: 3 }, o.meta || {});
   const batches = [];                            // every batch taken, of every page, in order: { gen, seq, ops }
   const filed = new Map(o.file || []);           // the file as it was when this page started
   let durableSeq = 0;                            // the page now loaded's last durable batch
@@ -426,7 +300,7 @@ function createNative(opts) {
     const want = trueW();
     gate.arrive({ action, id, w: m.w, wg: m.wg, dl: m.dl }, clock, () => {
       if (killed) return;
-      if (action !== null && !isFree(action) && gate.mode !== 1) {
+      if (action !== null && !isFree(action)) {
         if (durableSeq < want) violation(action + ' ran with batch ' + want + ' made before it and ' + durableSeq + ' durable');
         if (gate.down) violation(action + ' ran while the store was down');
       }
@@ -462,18 +336,16 @@ function createNative(opts) {
       scheduleCommit();
       return;
     }
-    if (verdict === 'broken') toldBroken(gate.down ? gate.down.why : (gate.copyingStopped || 'broken'));
+    if (verdict === 'broken') toldBroken(gate.down ? gate.down.why : 'broken');
   }
 
   function toldBroken(why) {
-    if (gate.mode === 1) { stopCopying(why); return; }
     told.push('down ' + why);
     queue = [];
     evaluate((S) => S._down(gate.gen, why));
   }
 
   function toldStalled(why) {
-    if (gate.mode === 1) { stopCopying(why); return; }
     const already = gate.down && gate.down.kind === 'stalled';
     gate.stall(why);
     if (!already && gate.down && gate.down.kind === 'stalled') {
@@ -489,14 +361,6 @@ function createNative(opts) {
     evaluate((S) => S._stalled(gate.gen, on));
   }
 
-  function stopCopying(why) {
-    gate.stall(why);
-    queue = [];
-    outstandingSince = null;
-    told.push('copy stopped ' + why);
-    evaluate((S) => S._down(gate.gen, why));
-  }
-
   function scheduleCommit() {
     if (commitScheduled || killed) return;
     commitScheduled = true;
@@ -509,7 +373,7 @@ function createNative(opts) {
   function commit(force) {
     commitScheduled = false;
     if (killed || !queue.length) return;
-    if (gate.copyingStopped !== null || (gate.down && gate.down.kind === 'broken')) { queue = []; return; }
+    if (gate.down && gate.down.kind === 'broken') { queue = []; return; }
     const group = queue;
     // a fault on any batch in the group
     for (const b of group) {
@@ -554,7 +418,7 @@ function createNative(opts) {
     outstandingSince = queue.length ? clock : null;
     retryAt = null;
     gate.landed();
-    if (mine) { durableSeq = mine; gate.setDurable(gate.gen, mine, clock); }
+    if (mine) { durableSeq = mine; gate.setDurable(gate.gen, mine); }
     if (wasStalled && !(gate.down && gate.down.kind === 'stalled')) { told.push('stalled end'); tellStalled(false); }
     if (mine) evaluate((S) => S._durable(gate.gen, mine));
   }
@@ -604,9 +468,9 @@ function createNative(opts) {
     w.__foxyStoreMode = { mode, gen };
     if (!io.noStore) {
       // as StoreWriter.view: the durable rows, then every batch taken and not yet committed
-      const data = mode >= 2 ? Array.from(viewNow().entries()) : undefined;
-      const stalledNow = mode >= 2 && !!(gate.down && gate.down.kind === 'stalled');
-      w.__foxyStore = { mode, gen, cap: mode >= 3 ? 32 * MiB : Math.round(4.5 * MiB), offered: !!io.offered, stalled: stalledNow, report: [], data };
+      const data = Array.from(viewNow().entries());
+      const stalledNow = !!(gate.down && gate.down.kind === 'stalled');
+      w.__foxyStore = { mode, gen, cap: 32 * MiB, stalled: stalledNow, report: [], data };
     }
     // the old store, as WebKit holds it: what it had flushed, and every write after it seen in order
     if (o.old && !io.keepOld) { w.localStorage.clear(); for (const [k, v] of o.old) w.localStorage.setItem(k, v); }
@@ -635,7 +499,9 @@ function createNative(opts) {
     return m;
   }
 
+  /* WebKit's store is never written in the app: a write there after the page was given its store is a fault. */
   function oldWrite(op) {
+    violation('WebKit\'s store was written: ' + op[0] + (op[1] ? ' ' + op[1] : ''));
     oldPending.push(op);
     while (oldPending.length > oldLag) {
       const [kind, k, v] = oldPending.shift();

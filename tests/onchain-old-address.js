@@ -14,9 +14,11 @@
  *     about weekly after that (16a-onchain.js `onchainDuePass`).
  *   - one pass asks about a few addresses at most, the longest overdue first,
  *     and when each was asked is on disk, so a relaunch does not ask again.
- *   - a record that holds a key is never dropped. An old quiet one is made
- *     smaller, and a mint with many unpaid addresses shows one of them again
- *     rather than making another, which bounds the list.
+ *   - a record that holds a key is never dropped, and an old quiet one is made
+ *     smaller.
+ *   - an address is shown once. Every RECEIVE > ON-CHAIN makes a new one,
+ *     however many unpaid ones the mint has on file, and the screen lets it go
+ *     when it is left (26b-onchain.js `syncOcAddr`).
  *   - a mint where an old address has money not yet issued is held on the list
  *     (`mintRemoveHolds`).
  *   - RECEIVE > ON-CHAIN says the address keeps working (`ocReceiveNote`).
@@ -34,6 +36,7 @@ const DAY = 86400000;
 const KEY = 'foxy.cashu.onchain';
 const APP = fs.readFileSync(process.env.FOXY_APP_JS || path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
 
+const created = { n: 0 };   // addresses asked of the mint
 let failed = 0, passed = 0;
 const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ': ' + detail));
@@ -105,6 +108,7 @@ function page(from) {
       if (m.action === 'mintRequest') {
         const p = new URL(String(m.url)).pathname;
         if (p.indexOf('/v1/mint/quote/onchain/') === 0) asked.push(p.split('/').pop());
+        if (p === '/v1/mint/quote/onchain') created.n += 1;
         return reply(mint.handle(m));
       }
       if (m.action === 'inboxAnswer') return reply('ok');
@@ -278,26 +282,47 @@ async function store() {
   })).length;
   ok(size <= 512, 'an old quiet record, with every field at its longest, is at most 512 bytes', size + ' bytes');
 
-  // a mint with fifty unpaid addresses on file gives no new one: the newest is shown again
+  // an old quiet address nobody paid keeps no amounts of nought, and a payment to it later is still claimed
+  const U = page();
+  await U.W.connect(MINT, { remember: true });
+  const N = await U.W.onchainAddress();
+  U.age(N.quote, { at: Date.now() - 40 * DAY, checked: Date.now() - DAY, seenAt: Date.now() - DAY, paid: 0, seenIssued: 0 });
+  await U.W.onchainAddress();
+  const n = U.row(N.quote);
+  ok(!!n && !('paid' in n) && !('issued' in n) && !('seenIssued' in n) && !n.answer && /^[0-9a-f]{64}$/.test(n.privkey) && n.checked > 0 && n.seenAt > 0,
+    'an old unpaid quiet record keeps no amounts of nought, and keeps its key and when it was asked', JSON.stringify(n));
+  const nSize = JSON.stringify(Object.assign({}, n, { quote: 'q'.repeat(36), mint: 'https://mint.minibits.cash/Bitcoin', address: 'bc1p' + 'q'.repeat(58) })).length;
+  ok(nSize <= 320, 'and with a real mint, quote and address it is at most 320 bytes', nSize + ' bytes');
+  U.mint().onchainCredit(N.quote, 12000);
+  U.edit((r) => (r.quote === N.quote ? Object.assign({}, r, { checked: Date.now() - 8 * DAY, seenAt: Date.now() - 8 * DAY }) : r));
+  const uApp = watcher(U);
+  await uApp.pass();
+  ok((await U.mintSays(N.quote)).issued === 12000 && (await U.W.balanceSats()) === 12000 && U.row(N.quote).issued === 12000,
+    'a payment to it weeks later is claimed in full', JSON.stringify(U.row(N.quote)));
+
+  // an address is never shown twice: however many unpaid addresses a mint has on file, RECEIVE gets a new one each time
   const Q = page();
   await Q.W.connect(MINT, { remember: true });
   for (let i = 0; i < 50; i++) await Q.W.onchainAddress();
-  // twenty days old, newest first as made, a second apart: which is newest must not hang on a clock tick
+  // twenty days old, newest first as made, a second apart, all unpaid
   const T = Date.now();
   Q.storage.setItem(KEY, JSON.stringify(Q.rows().map((r, i) => Object.assign({}, r,
     { at: T - 20 * DAY - i * 1000, checked: T, seenAt: T, paid: 0, seenIssued: 0 }))));
-  const newest = Q.rows()[0].quote;
-  const again = await Q.W.onchainAddress();
-  ok(Q.rows().length === 50, 'with fifty unpaid addresses at a mint the list does not grow', String(Q.rows().length));
-  ok(again.quote === newest && again.address === Q.row(newest).address, 'and RECEIVE is given the newest of them again',
-    JSON.stringify(again) + ' newest ' + newest);
-  ok(quotesOf(Q.W.onchainDue()).indexOf(newest) >= 0, 'which is asked about as a new address is',
-    JSON.stringify(quotesOf(Q.W.onchainDue())));
-  // once that one has been paid, the next visit makes a new address
-  Q.mint().onchainCredit(newest, 20000);
-  const fresh = await Q.W.onchainAddress();
-  ok(fresh.quote !== newest && Q.rows().length === 51, 'an address the mint says was paid is not shown again: a new one is made',
-    JSON.stringify(fresh) + ' records ' + Q.rows().length);
+  // (one quote is one address at a mint; the fake mint's address strings repeat every 32 quotes, so the quotes are compared)
+  const before = Q.rows().map((r) => r.quote);
+  const keysBefore = Q.rows().map((r) => r.privkey);
+  const shown = [];
+  for (let i = 0; i < 10; i++) shown.push(await Q.W.onchainAddress());
+  const all = before.concat(shown.map((x) => x.quote));
+  ok(shown.every((x) => before.indexOf(x.quote) < 0) && new Set(all).size === all.length,
+    'with fifty unpaid addresses at a mint, ten more visits get ten new addresses, none shown before', JSON.stringify(shown.map((x) => x.quote)));
+  ok(Q.rows().length === 60 && !Q.rows().some((r) => Number(r.shown) > 0), 'the list grows by one a visit, and no address is marked shown again',
+    String(Q.rows().length));
+  const kept = Q.rows();
+  ok(keysBefore.every((k) => kept.some((r) => r.privkey === k)) && kept.every((r) => /^[0-9a-f]{64}$/.test(String(r.privkey))),
+    'and every key is still on file', String(kept.length));
+  ok(shown.every((x) => quotesOf(Q.W.onchainWatching()).indexOf(x.quote) >= 0), 'each new one is watched',
+    JSON.stringify(quotesOf(Q.W.onchainWatching()).length));
 }
 
 /* ---- 5. a mint with money still owed on an old address stays on the list ---- */
@@ -322,9 +347,54 @@ async function hold() {
   P.edit((r) => Object.assign({}, r, { at: now - DAY }));
   ok(W.mintRemoveHolds(OTHER).some((h) => /on-chain/i.test(h)), 'while an address in its first week holds it, as before',
     JSON.stringify(W.mintRemoveHolds(OTHER)));
+  // removed from the list, its old addresses are still asked about, about weekly: an address there can still be paid
+  P.edit((r) => Object.assign({}, r, { at: now - 60 * DAY, paid: 0, issued: 0, checked: now - 2 * DAY, seenAt: now - 2 * DAY }));
+  W.removeMint(OTHER);
+  ok(W.mintHidden(OTHER) && !!P.row('old'), '(set-up) the mint is removed and its address still on file');
+  ok(quotesOf(W.onchainDueAway()).indexOf('old') < 0, 'asked two days ago: not due yet', JSON.stringify(quotesOf(W.onchainDueAway())));
+  P.edit((r) => Object.assign({}, r, { checked: now - 8 * DAY, seenAt: now - 8 * DAY }));
+  ok(quotesOf(W.onchainDueAway()).indexOf('old') >= 0, 'asked eight days ago: due again, removed or not', JSON.stringify(quotesOf(W.onchainDueAway())));
 }
 
-/* ---- 6. what RECEIVE > ON-CHAIN says ------------------------------------------ */
+/* ---- 6. the screen shows an address once ------------------------------------- */
+
+async function screenOnce() {
+  const m = new Function('window', 'return {' + method('ocReceiveAddress() {') + ',\n' + method('syncOcAddr() {') + '}');
+  let n = 0;
+  const pend = [];
+  const W = { mintUrl: MINT, reason: (e) => String((e && e.message) || e),
+    onchainAddress: () => new Promise((res) => { n += 1; pend.push(() => res({ quote: 'q' + n, address: 'bc1qaddress' + n, mint: MINT })); }) };
+  const a = Object.assign(m({ FoxyWallet: W }), {
+    state: {}, onchainAsk: () => ({ receive: { min: 10000 } }), onchainWatchLater() {}, toast() {},
+    setState(p) { Object.assign(this.state, p); this.syncOcAddr(); },
+  });
+  const land = async () => { while (pend.length) pend.shift()(); await settle(20); };
+  const visit = async () => { a.setState({ screen: 'confirm', flow: 'receive', recvRail: 'ON-CHAIN' }); a.ocReceiveAddress(); await land(); return a.ocReceiveAddress(); };
+  const first = await visit();
+  ok(first === 'bc1qaddress1' && a.ocReceiveAddress() === first && n === 1, 'one visit to RECEIVE > ON-CHAIN: one address, the same on every redraw', first + ' ' + n);
+  a.setState({ screen: 'home', flow: '' });
+  const second = await visit();
+  ok(second === 'bc1qaddress2' && n === 2, 'left and opened again: a new address, the first not shown again', second);
+  a.setState({ recvRail: 'LIGHTNING' });
+  a.setState({ recvRail: 'ON-CHAIN' });
+  a.ocReceiveAddress(); await land();
+  ok(a.ocReceiveAddress() === 'bc1qaddress3', 'another network and back: a new address', a.ocReceiveAddress());
+  a.setState({ screen: 'amount' });
+  a.setState({ screen: 'confirm' });
+  a.ocReceiveAddress(); await land();
+  ok(a.ocReceiveAddress() === 'bc1qaddress4', 'back to the amount and on again: a new address', a.ocReceiveAddress());
+  // one being made when the screen is left is never shown: it lands with nobody looking, and the next visit makes another
+  a.setState({ screen: 'home' });
+  a.setState({ screen: 'confirm' });
+  a.ocReceiveAddress();
+  a.setState({ screen: 'home' });
+  await land();
+  ok(!a._ocAddr, 'an address that lands after the screen was left is not kept for the next visit', JSON.stringify(a._ocAddr));
+  const next = await visit();
+  ok(next === 'bc1qaddress6' && n === 6, 'and the next visit makes a new one', next + ' ' + n);
+}
+
+/* ---- 7. what RECEIVE > ON-CHAIN says ------------------------------------------ */
 
 function note() {
   const m = new Function('return {' + method('ocReceiveNote() {') + '}')();
@@ -334,8 +404,73 @@ function note() {
   ok(/keeps working/i.test(bare), 'and says it with no floor too', bare);
 }
 
+/* ---- 8. no room: nothing is asked of the mint --------------------------------- */
+
+async function noRoom() {
+  const P = page();
+  const W = P.W;
+  await W.connect(MINT, { remember: true });
+  const have = await W.onchainAddress();
+  const S = P.window.FoxyStore;
+  const reserveOf = () => { const v = P.storage.getItem('foxy.store.reserve'); return v ? 'foxy.store.reserve'.length + v.length : 0; };
+  const used = () => S.bytes() - reserveOf();
+  const need = W._storeRoom.address;
+  ok(need > W._storeRoom.small && need > W._storeRoom.melt, 'an address needs a small payment’s room and its own row on top', String(need));
+  const told = [];
+  W._onStorageFull = (r) => told.push(r);
+  const rowsBefore = P.rows();
+  // one byte short of room for the row and a payment: refused, the mint asked nothing, no key made, nothing dropped
+  W._storeCap = used() + need - 1;
+  const n0 = created.n;
+  let err = null;
+  try { await W.onchainAddress(); } catch (e) { err = e; }
+  ok(!!(err && err.storageFull && err.unsent), 'with a row and one payment’s room not under the cap, the address is refused as store full', err && err.message);
+  ok(!!(err && /storage/i.test(err.message) && /Clearing history/.test(err.message)), 'with the store-full words', err && err.message);
+  ok(P.rows().length === rowsBefore.length && JSON.stringify(P.rows()) === JSON.stringify(rowsBefore), 'no key was made and no record was dropped', String(P.rows().length));
+  ok(created.n === n0, 'the mint was asked for nothing', created.n + ' vs ' + n0);
+  // the card is told on a timer (roomFor), which a loaded machine runs after more than twenty turns: wait for it, up to 3 s
+  for (let i = 0; i < 300 && !told.length; i++) await new Promise((r) => setTimeout(r, 10));
+  await settle(20);
+  ok(told.length === 1, 'and the store-full card is told', String(told.length));
+  // exactly enough: made
+  W._storeCap = used() + need;
+  const n1 = created.n;
+  const made = await W.onchainAddress().then((x) => x, (e) => e);
+  ok(!!(made && made.address), 'with exactly the room for the row and a payment, it is made', made && made.message);
+  ok(created.n === n1 + 1, 'and the mint is asked once', created.n + ' vs ' + n1);
+  ok(P.rows().length === rowsBefore.length + 1 && !!P.row(have.quote), 'the new record is added and the old one stays', String(P.rows().length));
+  // a tiny cap: refused, old rows all stay
+  W._storeCap = 1024;
+  let e2 = null;
+  try { await W.onchainAddress(); } catch (e) { e2 = e; }
+  ok(!!(e2 && e2.storageFull), 'a nearly full store refuses it too', e2 && e2.message);
+  ok(created.n === n1 + 1, 'and asks the mint nothing then either', String(created.n));
+  ok(P.rows().length === rowsBefore.length + 1, 'and still drops nothing', String(P.rows().length));
+  // the payment that the room was kept for still goes: a claim needs only a claim's room
+  W._storeCap = used() + W._storeRoom.mint + 8192;
+  P.mint().onchainCredit(have.quote, 12000);
+  const got = await W.onchainClaim(have.quote).then((x) => x, (e) => e);
+  ok(Number(got && got.sats !== undefined ? got.sats : got) === 12000, 'a payment to an address already made is still claimed in the room an address would not use', String(got && got.message || got));
+  // the screen: refused once, not asked again at every redraw, asked again on the next visit
+  const m = new Function('window', 'return {' + method('ocReceiveAddress() {') + ',\n' + method('syncOcAddr() {') + '}');
+  let n = 0, toasts = 0;
+  const WW = { mintUrl: MINT, reason: (x) => String((x && x.message) || x),
+    onchainAddress: () => { n += 1; const x = new Error('full'); x.storageFull = true; return Promise.reject(x); } };
+  const a = Object.assign(m({ FoxyWallet: WW }), {
+    state: {}, onchainAsk: () => ({ receive: { min: 0 } }), onchainWatchLater() {}, toast() { toasts += 1; },
+    setState(p) { Object.assign(this.state, p); this.syncOcAddr(); },
+  });
+  a.setState({ screen: 'confirm', flow: 'receive', recvRail: 'ON-CHAIN' });
+  for (let i = 0; i < 5; i++) { a.ocReceiveAddress(); await settle(5); }
+  ok(n === 1 && toasts === 1, 'the screen is refused once and says so once, however often it redraws', n + ' asks, ' + toasts + ' toasts');
+  a.setState({ screen: 'home' });
+  a.setState({ screen: 'confirm' });
+  a.ocReceiveAddress(); await settle(5);
+  ok(n === 2, 'and tries again on the next visit', String(n));
+}
+
 async function run() {
-  for (const [name, fn] of [['late deposit', lateDeposit], ['pacing', pacing], ['bounded', bounded], ['store', store], ['hold', hold], ['note', note]]) {
+  for (const [name, fn] of [['late deposit', lateDeposit], ['pacing', pacing], ['bounded', bounded], ['store', store], ['hold', hold], ['screen once', screenOnce], ['note', note], ['no room', noRoom]]) {
     try { await fn(); } catch (e) { ok(false, name + ' ran to the end', (e && e.stack) || String(e)); }
   }
   console.log('\n' + (failed ? failed + ' of ' + (failed + passed) + ' old-address check(s) failed'

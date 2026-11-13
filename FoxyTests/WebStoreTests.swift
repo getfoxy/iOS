@@ -7,10 +7,10 @@ import SQLite3
 @testable import Foxy
 #endif
 
-/// The page's fixed address and the check that carries a stored wallet to it
-/// (Foxy/WebStore). Runs in FoxyTests and in tools/nativetests, where the two
-/// files are their own module, FoxyWebStore, and the web views are a Mac's:
-/// nothing they load leaves the scheme handler.
+/// The page's fixed address, the handler that serves it, and the look at what an
+/// older version left in WebKit's stores (Foxy/WebStore). Runs in FoxyTests and in
+/// tools/nativetests, where the files are their own module, FoxyWebStore, and the
+/// web views are a Mac's: nothing they load leaves the scheme handler.
 final class WebStoreTests: XCTestCase {
 
     private var temp: URL!
@@ -107,8 +107,8 @@ final class WebStoreTests: XCTestCase {
         return items
     }
 
-    private func scan(_ root: URL, mark: String = String(repeating: "a", count: 32)) -> WebStore.Scan {
-        WebStore.scan(webKit: root, scratch: temp.appendingPathComponent("scratch"), mark: mark)
+    private func scan(_ root: URL) -> WebStore.Scan {
+        WebStore.scan(webKit: root, scratch: temp.appendingPathComponent("scratch"))
     }
 
     // MARK: Reading a store
@@ -134,7 +134,6 @@ final class WebStoreTests: XCTestCase {
 
     func testTheWalletsKeysAreCountedAsThePageCountsThem() throws {
         let file = temp.appendingPathComponent("LocalStorage/localstorage.sqlite3")
-        let mark = String(repeating: "b", count: 32)
         try makeStore(file, [
             ("foxy.schema", .utf16("2")),                      // every launch writes it: not the wallet
             ("foxy.seed.v1.toPhone", .utf16("{\"at\":1}")),   // a one-time move's record
@@ -143,12 +142,10 @@ final class WebStoreTests: XCTestCase {
             ("flash.cashu.proofs", .utf16("[{\"amount\":1}]")), // the old name of the pile
             ("foxy.cashu.proofs.https://a.example", .text("[{\"amount\":2}]")),
             ("other", .utf16("x")),                             // not the wallet's
-            (WebStore.markKey, .utf16(mark)),
+            ("foxy-store-mark", .utf16("aaaa")),                // an older version's mark: not the wallet's
         ])
-        let c = try WebStore.summary(of: file, scratch: temp.appendingPathComponent("s"), mark: mark)
-        XCTAssertEqual(c, WebStore.Contents(items: 8, keys: 2, money: true, piles: 2, marked: true))
-        let other = try WebStore.summary(of: file, scratch: temp.appendingPathComponent("s"), mark: String(repeating: "c", count: 32))
-        XCTAssertFalse(other.marked, "another install's mark is not this one's")
+        let c = try WebStore.summary(of: file, scratch: temp.appendingPathComponent("s"))
+        XCTAssertEqual(c, WebStore.Contents(items: 8, keys: 2, piles: 2))
     }
 
     func testEveryStoreIsFoundAndReadFromACopyEvenWhenItsItemsAreOnlyInTheLog() throws {
@@ -180,88 +177,8 @@ final class WebStoreTests: XCTestCase {
         XCTAssertEqual(found.buckets.map(\.origin), ["file", "foxy-app://wallet", "file"])
         XCTAssertEqual(found.buckets[0].contents.piles, 3, "the items only in the -wal are read")
         XCTAssertEqual(found.buckets[0].contents.keys, 6, "mint, history, backed-up and three piles; not the schema or the empty quotes")
-        XCTAssertEqual(found.buckets[1].tier, 0)
-        XCTAssertEqual(found.buckets[2].tier, 2)
-    }
-
-    // MARK: The decision
-
-    private let mark = String(repeating: "d", count: 32)
-
-    private func fake(_ path: String, keys: Int, money: Bool = true, marked: Bool = false, age: TimeInterval = 0,
-                      bytes: Int = 1000) -> WebStore.Bucket {
-        WebStore.Bucket(path: path, file: URL(fileURLWithPath: "/x/" + path), origin: "file",
-                        modified: Date(timeIntervalSince1970: 1_800_000_000 - age), bytes: bytes,
-                        contents: WebStore.Contents(items: keys, keys: keys, money: money, piles: money ? 1 : 0, marked: marked))
-    }
-
-    private func state(moved: Bool, taken: Set<String> = []) -> WebStore.State {
-        WebStore.State(moved: moved, taken: taken, mark: mark)
-    }
-
-    func testAFreshInstallKeepsItsEmptyStoreAndMarksIt() {
-        let d = WebStore.decide(.init(marked: false, keys: 0), scan: .init(), state: state(moved: false))
-        guard case .keep(_, let markIt, _) = d else { return XCTFail("\(d)") }
-        XCTAssertTrue(markIt)
-    }
-
-    func testAnEmptyNewStoreBesideAFullOldOneTakesTheFullOne() {
-        // the 4 KB store the page opened after the install, with a restore's
-        // few proofs in it and newer, beside the 57-key wallet it lost
-        let full = fake("Default/old/old", keys: 57, age: 3600, bytes: 8_400_000)
-        let thin = fake("Default/new/new", keys: 4, age: 60, bytes: 4096)
-        let empty = fake("Default/empty/empty", keys: 0, money: false)
-        let d = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [thin, empty, full]), state: state(moved: false))
-        guard case .copy(let pick, let others, _) = d else { return XCTFail("\(d)") }
-        XCTAssertEqual(pick.path, full.path, "the fullest, not the newest")
-        XCTAssertEqual(others.map(\.path), [thin.path], "the other wallet is named in the log, never merged")
-    }
-
-    func testBetweenTwoEquallyFullStoresTheNewestWins() {
-        let older = fake("Default/a/a", keys: 30, age: 7200)
-        let newer = fake("Default/b/b", keys: 30, age: 10)
-        let d = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [older, newer]), state: state(moved: false))
-        guard case .copy(let pick, _, _) = d else { return XCTFail("\(d)") }
-        XCTAssertEqual(pick.path, newer.path)
-    }
-
-    func testOnceMovedAnErasedWalletIsNeverRefilledFromTheOldFileStores() {
-        let oldFile = fake("Default/file/file", keys: 57)
-        let d = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [oldFile]), state: state(moved: true))
-        guard case .keep(_, let markIt, _) = d else { return XCTFail("an unmarked store was taken after the move: \(d)") }
-        XCTAssertTrue(markIt)
-        // and the page's own store, marked and emptied by the wallet's erase, is left empty
-        let erased = WebStore.decide(.init(marked: true, keys: 0), scan: .init(buckets: [oldFile]), state: state(moved: false))
-        guard case .keep(_, let again, let settle) = erased else { return XCTFail("\(erased)") }
-        XCTAssertFalse(again)
-        XCTAssertTrue(settle, "a store found carrying the mark is what settles the move")
-    }
-
-    func testAReKeyedStoreAfterTheMoveIsCarriedFromTheMarkedOne() {
-        let before = fake("Default/x/y", keys: 57, marked: true)
-        let oldFile = fake("Default/file/file", keys: 57, age: 99999)
-        let d = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [oldFile, before]), state: state(moved: true))
-        guard case .copy(let pick, _, _) = d else { return XCTFail("\(d)") }
-        XCTAssertEqual(pick.path, before.path)
-        // never the same store twice
-        let twice = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [before]),
-                                    state: state(moved: true, taken: [before.path]))
-        guard case .keep = twice else { return XCTFail("a store was taken twice: \(twice)") }
-        // the old file:// store and one taken before are not named as left behind: only one it could have taken
-        let taken = fake("Default/t/t", keys: 40, marked: true)
-        let rival = fake("Default/r/r", keys: 20, marked: true)
-        let named = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [oldFile, before, taken, rival]),
-                                    state: state(moved: true, taken: [taken.path]))
-        guard case .copy(let p, let others, _) = named else { return XCTFail("\(named)") }
-        XCTAssertEqual(p.path, before.path)
-        XCTAssertEqual(others.map(\.path), [rival.path])
-    }
-
-    func testAStoreThatHoldsTheWalletIsKept() {
-        let other = fake("Default/a/a", keys: 99)
-        let d = WebStore.decide(.init(marked: false, keys: 3, money: true), scan: .init(buckets: [other]), state: state(moved: false))
-        guard case .keep(_, let markIt, _) = d else { return XCTFail("\(d)") }
-        XCTAssertTrue(markIt, "never copied over a store that holds money or history")
+        XCTAssertEqual(found.buckets[1].contents.keys, 0)
+        XCTAssertEqual(found.buckets[2].contents.piles, 1)
     }
 
     func testTheOriginFileIsReadForTheLog() {
@@ -371,18 +288,18 @@ final class WebStoreTests: XCTestCase {
         XCTAssertEqual(none.status, 416)
     }
 
-    func testNavigationReachesOnlyTheCheckPageAndStagedPages() throws {
+    func testNavigationReachesOnlyTheBlankPageOnceStoppedAndStagedPages() throws {
         let root = try webRoot()
-        XCTAssertTrue(WebSchemeHandler.allowsNavigation(to: WebStore.indexURL, root: root, checking: false))
-        XCTAssertTrue(WebSchemeHandler.allowsNavigation(to: WebStore.checkURL, root: root, checking: true))
-        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: WebStore.checkURL, root: root, checking: false),
-                       "the blank check page only while a check is under way")
-        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "foxy-app://wallet/app.js")!, root: root, checking: true))
-        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "foxy-app://wallet/link.html")!, root: root, checking: true))
-        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "foxy-app://wallet/../outside.html")!, root: root, checking: true))
-        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: root.appendingPathComponent("index.html"), root: root, checking: true),
+        XCTAssertTrue(WebSchemeHandler.allowsNavigation(to: WebStore.indexURL, root: root, stopped: false))
+        XCTAssertTrue(WebSchemeHandler.allowsNavigation(to: WebStore.blankURL, root: root, stopped: true))
+        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: WebStore.blankURL, root: root, stopped: false),
+                       "the blank page only once a session is stopped")
+        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "foxy-app://wallet/app.js")!, root: root, stopped: true))
+        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "foxy-app://wallet/link.html")!, root: root, stopped: true))
+        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "foxy-app://wallet/../outside.html")!, root: root, stopped: true))
+        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: root.appendingPathComponent("index.html"), root: root, stopped: true),
                        "the staged file's own file URL is not the page any more")
-        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "https://example.com/index.html")!, root: root, checking: true))
+        XCTAssertFalse(WebSchemeHandler.allowsNavigation(to: URL(string: "https://example.com/index.html")!, root: root, stopped: true))
     }
 
     /// Only native puts a new page in the main frame: its loads carry this run's mark. A move within the page (the same
@@ -391,7 +308,7 @@ final class WebStoreTests: XCTestCase {
         let index = WebStore.indexURL
         let withHash = URL(string: "foxy-app://wallet/index.html#foxy=receive&amt=5")!
         XCTAssertTrue(PageNavigation.allows(PageNavigation.request(index), current: index, type: .other))
-        XCTAssertTrue(PageNavigation.allows(PageNavigation.request(WebStore.checkURL), current: nil, type: .other))
+        XCTAssertTrue(PageNavigation.allows(PageNavigation.request(WebStore.blankURL), current: nil, type: .other))
         XCTAssertTrue(PageNavigation.allows(PageNavigation.request(index), current: withHash, type: .reload))
         XCTAssertFalse(PageNavigation.allows(URLRequest(url: index), current: index, type: .other), "a load with no mark")
         XCTAssertFalse(PageNavigation.allows(URLRequest(url: index), current: index, type: .reload), "the page's own reload")
@@ -464,7 +381,7 @@ final class WebStoreTests: XCTestCase {
                 refused.append(url.absoluteString)
                 return decisionHandler(.cancel)
             }
-            decisionHandler(WebSchemeHandler.allowsNavigation(to: url, root: root, checking: false) ? .allow : .cancel)
+            decisionHandler(WebSchemeHandler.allowsNavigation(to: url, root: root, stopped: false) ? .allow : .cancel)
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished?() }
     }
@@ -536,142 +453,6 @@ final class WebStoreTests: XCTestCase {
         XCTAssertEqual(seen?["subtle"] as? String, "object")
     }
 
-    func testTheCheckCarriesTheFullestStoredWalletInOnceAndThenKeepsIt() throws {
-        let root = try webRoot()
-        let webKit = temp.appendingPathComponent("WebKit")
-        let items = wallet(piles: 5, extra: 40) + [("other.key", .text("kept as it was"))]
-        try bucket(webKit, "OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO", origin: ("file", ""), items,
-                   modified: Date(timeIntervalSinceNow: -3600))
-        try bucket(webKit, "NEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWNEWN", origin: ("file", ""),
-                   [("foxy.schema", .utf16("2"))])
-        let suite = "webstore-test-" + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let setup = WebStoreCheck.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults)
-        let (view, waiter, _) = webView(root: root)
-
-        func check() -> (WebStoreCheck.Result, [String]) {
-            load(view, waiter, WebStore.checkURL)
-            let (scan, state) = WebStoreCheck.scan(setup)
-            var lines: [String] = []
-            var result: WebStoreCheck.Result?
-            let done = expectation(description: "check")
-            WebStoreCheck.run(in: view, scan: scan, state: state, setup: setup, log: { lines.append($0) }) {
-                result = $0
-                done.fulfill()
-            }
-            wait(for: [done], timeout: 30)
-            return (result ?? .failed("no answer"), lines)
-        }
-
-        let (first, said) = check()
-        XCTAssertEqual(first, .ready)
-        XCTAssertTrue(said.contains { $0.hasPrefix("took \(items.count) items into foxy-app://wallet from WebsiteData/Default/OLDOLDOL…") },
-                      said.joined(separator: "\n"))
-        let stored = js(view, "var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o;") as? [String: String]
-        for (key, value) in items {
-            switch value {
-            case .utf16(let s), .text(let s): XCTAssertEqual(stored?[key], s, key)
-            }
-        }
-        XCTAssertEqual(stored?[WebStore.markKey], WebStore.state(defaults).mark)
-        // nothing settled yet: WebKit writes the copy to disk later, in another process
-        XCTAssertFalse(defaults.bool(forKey: WebStore.movedKey))
-        XCTAssertNil(defaults.stringArray(forKey: WebStore.takenKey))
-        XCTAssertEqual(defaults.string(forKey: WebStore.pendingKey), "WebsiteData/Default/OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO/OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO")
-
-        // the app ended before the copy reached the disk: the next launch finds the store empty and copies again
-        _ = js(view, "localStorage.clear(); return true;")
-        let (lost, redoLost) = check()
-        XCTAssertEqual(lost, .ready)
-        XCTAssertTrue(redoLost.contains { $0.hasPrefix("took \(items.count) items") }, redoLost.joined(separator: "\n"))
-
-        // the next launch finds its own store, copies nothing, and only now records the move and the store taken
-        let (second, again) = check()
-        XCTAssertEqual(second, .ready)
-        XCTAssertFalse(again.contains { $0.hasPrefix("took") }, again.joined(separator: "\n"))
-        XCTAssertTrue(again.contains { $0.contains("this install's own") }, again.joined(separator: "\n"))
-        XCTAssertTrue(defaults.bool(forKey: WebStore.movedKey))
-        XCTAssertEqual(defaults.stringArray(forKey: WebStore.takenKey), ["WebsiteData/Default/OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO/OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO"])
-        XCTAssertNil(defaults.string(forKey: WebStore.pendingKey))
-
-        // a copy cut off part way (the app ended mid-copy) is cleared and made again, never kept
-        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.cashu.log', '[\"part\"]'); localStorage.setItem(markKey, 'copying:' + mark); return true;",
-               ["markKey": WebStore.markKey, "mark": WebStore.state(defaults).mark])
-        // as the first launch's copy left it: nothing recorded as taken, the move not settled
-        defaults.set([String](), forKey: WebStore.takenKey)
-        defaults.set(false, forKey: WebStore.movedKey)
-        let (cut, redo) = check()
-        XCTAssertEqual(cut, .ready)
-        XCTAssertTrue(redo.contains { $0.contains("cut off part way") }, redo.joined(separator: "\n"))
-        XCTAssertTrue(redo.contains { $0.hasPrefix("took \(items.count) items") }, redo.joined(separator: "\n"))
-        let redone = js(view, "return [localStorage.getItem('foxy.cashu.log'), localStorage.getItem(markKey)];",
-                        ["markKey": WebStore.markKey]) as? [String]
-        XCTAssertEqual(redone?.first, "[{\"t\":1,\"sats\":21,\"note\":\"h\u{e9}llo \u{1F98A}\"}]")
-        XCTAssertEqual(redone?.last, WebStore.state(defaults).mark)
-
-        // the wallet's erase (every foxy. key) does not bring it back
-        _ = js(view, "var g = []; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k.indexOf('foxy.') === 0) g.push(k); } g.forEach(function (k) { localStorage.removeItem(k); }); return g.length;")
-        let (third, after) = check()
-        XCTAssertEqual(third, .ready)
-        XCTAssertFalse(after.contains { $0.hasPrefix("took") }, after.joined(separator: "\n"))
-    }
-
-    func testACopyThatCannotBeReadBackLeavesTheStoreAsItWas() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        var args = WebStore.arguments(mark: mark)
-        // two items under one key: the second read-back differs, and everything set is taken back
-        args["items"] = [["foxy.cashu.log", "[1]"], ["foxy.cashu.log", "[2]"], ["foxy.a", "x"]]
-        let answer = js(view, WebStore.copyScript, args) as? [String: Any]
-        XCTAssertNotNil(answer?["error"])
-        let left = js(view, "return localStorage.length;") as? NSNumber
-        XCTAssertEqual(left?.intValue, 0)
-    }
-
-    func testTheCheckTellsSettingsFromMoneyAndACopyWritesOverSettingsAndPutsThemBackOnFailure() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        var args = WebStore.arguments(mark: mark)
-        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.intro.seen', '1'); return true;")
-        var probe = js(view, WebStore.checkScript, args) as? [String: Any]
-        XCTAssertEqual((probe?["keys"] as? NSNumber)?.intValue, 1)
-        XCTAssertEqual(probe?["money"] as? Bool, false, "a setting is not money or history")
-        // a copy that fails puts the setting back as it was
-        args["items"] = [["foxy.intro.seen", "2"], ["foxy.cashu.log", "[1]"], ["foxy.cashu.log", "[2]"]]
-        let failed = js(view, WebStore.copyScript, args) as? [String: Any]
-        XCTAssertNotNil(failed?["error"])
-        XCTAssertEqual(js(view, "return [localStorage.length, localStorage.getItem('foxy.intro.seen')];") as? [AnyHashable], [1, "1"])
-        // one that works writes over it
-        args["items"] = [["foxy.intro.seen", "2"], ["foxy.cashu.log", "[1]"]]
-        let copied = js(view, WebStore.copyScript, args) as? [String: Any]
-        XCTAssertEqual((copied?["copied"] as? NSNumber)?.intValue, 2, "\(String(describing: copied))")
-        probe = js(view, WebStore.checkScript, WebStore.arguments(mark: mark)) as? [String: Any]
-        XCTAssertEqual(probe?["marked"] as? Bool, true)
-        XCTAssertEqual(probe?["money"] as? Bool, true)
-        // and never over money or history
-        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.cashu.proofs.https://m.example', '[{}]'); return true;")
-        let held = js(view, WebStore.copyScript, args) as? [String: Any]
-        XCTAssertEqual(held?["skipped"] as? String, "holds")
-    }
-
-    // MARK: The review's cases
-
-    func testAStoreThatCouldNotBeReadStopsTheCheckInsteadOfCountingAsNone() {
-        let unread = WebStore.Scan(buckets: [], unread: ["Default/x/x: could not open"])
-        for moved in [false, true] {
-            let d = WebStore.decide(.init(marked: false, keys: 0), scan: unread, state: state(moved: moved))
-            guard case .wait = d else { return XCTFail("an empty store was settled beside one that could not be read: \(d)") }
-        }
-        // a store that is the page's own, or holds the wallet, is still kept: nothing is taken then
-        guard case .keep = WebStore.decide(.init(marked: true, keys: 0), scan: unread, state: state(moved: true)) else { return XCTFail() }
-        guard case .keep = WebStore.decide(.init(marked: false, keys: 4, money: true), scan: unread, state: state(moved: false)) else { return XCTFail() }
-        // one that holds settings alone is not: it waits, as an empty one does
-        guard case .wait = WebStore.decide(.init(marked: false, keys: 1), scan: unread, state: state(moved: false)) else { return XCTFail() }
-    }
-
     func testADamagedStoreIsUnreadAndAStoreWithNoTableIsEmpty() throws {
         let root = temp.appendingPathComponent("WebKit")
         let damaged = root.appendingPathComponent("WebsiteData/Default/DDDD/DDDD/LocalStorage/localstorage.sqlite3")
@@ -687,359 +468,9 @@ final class WebStoreTests: XCTestCase {
         XCTAssertEqual(found.unread.count, 1, "\(found.unread)")
         XCTAssertTrue(found.unread.first?.hasPrefix("WebsiteData/Default/DDDD/DDDD") == true)
         XCTAssertEqual(found.buckets.map(\.path), ["WebsiteData/Default/EEEE/EEEE"])
-        XCTAssertEqual(found.buckets.first?.tier, 0)
+        XCTAssertEqual(found.buckets.first?.contents.keys, 0)
     }
 
-    func testTheCheckStopsWithNothingRecordedWhenAStoreCannotBeRead() throws {
-        let root = try webRoot()
-        let webKit = temp.appendingPathComponent("WebKit")
-        let damaged = webKit.appendingPathComponent("WebsiteData/Default/DDDD/DDDD/LocalStorage/localstorage.sqlite3")
-        try FileManager.default.createDirectory(at: damaged.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(repeating: 0x5a, count: 8192).write(to: damaged)
-        let (defaults, suite) = try freshDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let setup = WebStoreCheck.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults)
-        let (view, waiter, _) = webView(root: root)
-        let (result, said) = check(view, waiter, setup)
-        XCTAssertEqual(result, .failed("a stored wallet could not be read"))
-        XCTAssertTrue(said.contains { $0.hasPrefix("NOTHING DECIDED") }, said.joined(separator: "\n"))
-        XCTAssertFalse(said.contains { $0.contains("fresh install") }, said.joined(separator: "\n"))
-        XCTAssertFalse(defaults.bool(forKey: WebStore.movedKey))
-        XCTAssertNil(defaults.object(forKey: WebStore.lastCheckKey))
-        XCTAssertEqual(js(view, "return localStorage.getItem(k) === null;", ["k": WebStore.markKey]) as? Bool, true,
-                       "the empty store is not marked")
-    }
-
-    func testThePhoneLockingDuringTheCheckDecidesNothing() throws {
-        let root = try webRoot()
-        let webKit = temp.appendingPathComponent("WebKit")
-        try bucket(webKit, "OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO", origin: ("file", ""), wallet(piles: 2))
-        let (defaults, suite) = try freshDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        var setup = WebStoreCheck.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults)
-        setup.unlocked = { false }
-        let (view, waiter, _) = webView(root: root)
-        let (result, _) = check(view, waiter, setup)
-        XCTAssertEqual(result, .locked)
-        XCTAssertEqual((js(view, "return localStorage.length;") as? NSNumber)?.intValue, 0, "nothing copied or marked")
-        XCTAssertNil(defaults.string(forKey: WebStore.pendingKey))
-        XCTAssertNil(defaults.object(forKey: WebStore.lastCheckKey))
-    }
-
-    func testFailedChecksInARowShowTheMessageTwiceThenOpenThePage() {
-        let suite = "webstore-fail-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let first = WebStoreCheck.afterFailure(WebStore.noteFailure(defaults))
-        XCTAssertFalse(first.open)
-        XCTAssertTrue(first.message.contains("Close Foxy and open it again"))
-        let second = WebStoreCheck.afterFailure(WebStore.noteFailure(defaults))
-        XCTAssertFalse(second.open)
-        XCTAssertTrue(second.message.contains("If it happens again, Foxy opens without it"))
-        XCTAssertTrue(WebStoreCheck.afterFailure(WebStore.noteFailure(defaults)).open, "never a lockout")
-        WebStore.noteChecked(defaults)
-        XCTAssertEqual(WebStore.noteFailure(defaults), 1, "a finished check starts the count again")
-    }
-
-    func testACopyNeverSeenOnDiskIsMadeAgainBeforeAndAfterTheMove() {
-        let source = fake("Default/s/s", keys: 57)
-        var st = state(moved: false)
-        st.pending = source.path
-        guard case .copy(let p, _, _) = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [source]), state: st) else { return XCTFail() }
-        XCTAssertEqual(p.path, source.path)
-        // a re-keying after the move: the marked store from before, copied and lost
-        let before = fake("Default/m/m", keys: 57, marked: true)
-        var moved = state(moved: true)
-        moved.pending = before.path
-        guard case .copy(let q, _, _) = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [before]), state: moved) else { return XCTFail() }
-        XCTAssertEqual(q.path, before.path)
-        // seen marked: settled, and the source recorded as taken
-        let suite = "webstore-settle-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        WebStore.notePending(before.path, defaults)
-        XCTAssertFalse(WebStore.state(defaults).moved)
-        WebStore.noteSettled(defaults)
-        XCTAssertEqual(WebStore.state(defaults).taken, [before.path])
-        XCTAssertTrue(WebStore.state(defaults).moved)
-        XCTAssertNil(WebStore.state(defaults).pending)
-    }
-
-    func testTheStoreThePageWasUsingWinsOverAFullerStaleOne() {
-        // re-keyed long ago, restored and used since: the salt names the live store
-        let live = fake("Default/live/live", keys: 30, age: 60)
-        let stale = fake("Default/stale/stale", keys: 57, age: 30 * 86400, bytes: 8_400_000)
-        var found = WebStore.Scan(buckets: [stale, live])
-        found.fileStores = [live.path]
-        guard case .copy(let pick, let others, let why) = WebStore.decide(.init(marked: false, keys: 0), scan: found, state: state(moved: false)) else { return XCTFail() }
-        XCTAssertEqual(pick.path, live.path)
-        XCTAssertEqual(others.map(\.path), [stale.path], "the other is named, never merged")
-        XCTAssertTrue(why.contains("the store the page was using at file://"), why)
-        // the store the salt names is empty (the re-keying itself): the fullest is taken
-        let empty = fake("Default/new/new", keys: 0, money: false)
-        found = WebStore.Scan(buckets: [stale, empty])
-        found.fileStores = [empty.path]
-        guard case .copy(let full, _, _) = WebStore.decide(.init(marked: false, keys: 0), scan: found, state: state(moved: false)) else { return XCTFail() }
-        XCTAssertEqual(full.path, stale.path)
-        // after the move the salt's file:// store is not taken: it carries no mark
-        found = WebStore.Scan(buckets: [live])
-        found.fileStores = [live.path]
-        guard case .keep = WebStore.decide(.init(marked: false, keys: 0), scan: found, state: state(moved: true)) else { return XCTFail() }
-    }
-
-    // MARK: The second review's cases
-
-    /// Opened as it is after three failed checks, the page writes a setting or two (the intro seen) into its near-empty store.
-    /// That store is not the wallet: the file:// wallet is still carried in, and nothing is marked or settled meanwhile.
-    func testAStoreOfSettingsAloneIsCopiedIntoAndOnlyMoneyOrHistoryIsKeptAsIs() {
-        let used = fake("Default/file/file", keys: 57)
-        var found = WebStore.Scan(buckets: [used])
-        found.fileStores = [used.path]
-        let d = WebStore.decide(.init(marked: false, keys: 1), scan: found, state: state(moved: false))
-        guard case .copy(let pick, _, let why) = d else { return XCTFail("a store of settings was kept beside the wallet: \(d)") }
-        XCTAssertEqual(pick.path, used.path)
-        XCTAssertTrue(why.contains("holds no money or history"), why)
-        // after the move, the marked store from before is carried into one of settings alone as well
-        let before = fake("Default/m/m", keys: 57, marked: true)
-        guard case .copy(let q, _, _) = WebStore.decide(.init(marked: false, keys: 2), scan: .init(buckets: [before]), state: state(moved: true)) else { return XCTFail() }
-        XCTAssertEqual(q.path, before.path)
-        // settings alone and nothing to carry in: kept and marked, as an empty store is
-        guard case .keep(_, let markIt, _) = WebStore.decide(.init(marked: false, keys: 2), scan: .init(), state: state(moved: true)) else { return XCTFail() }
-        XCTAssertTrue(markIt)
-        // money or history: kept, never copied over
-        guard case .keep = WebStore.decide(.init(marked: false, keys: 2, money: true), scan: found, state: state(moved: false)) else { return XCTFail() }
-    }
-
-    func testAfterOpeningAsIsNothingIsMarkedOrSettledUntilACopyIsMade() {
-        let used = fake("Default/file/file", keys: 57)
-        var found = WebStore.Scan(buckets: [used], unread: ["Default/x/x: could not open"])
-        found.fileStores = [used.path]
-        var st = state(moved: false)
-        st.asIs = true
-        // the store got money in the sessions opened as it is: kept, but not marked, so the move is not settled on it
-        guard case .keep(_, let markIt, let settle) = WebStore.decide(.init(marked: false, keys: 5, money: true), scan: found, state: st) else { return XCTFail() }
-        XCTAssertFalse(markIt)
-        XCTAssertFalse(settle)
-        // a store marked before: not settled while anything could still be carried in
-        guard case .keep(_, let m2, let s2) = WebStore.decide(.init(marked: true, keys: 5, money: true), scan: found, state: st) else { return XCTFail() }
-        XCTAssertFalse(m2)
-        XCTAssertFalse(s2)
-        // the store is still the empty one: the wallet is copied in (and the copy clears the hold, WebStoreCheck.run)
-        guard case .copy(let pick, _, _) = WebStore.decide(.init(marked: false, keys: 1), scan: found, state: st) else { return XCTFail() }
-        XCTAssertEqual(pick.path, used.path)
-        // nothing left on the phone that could be carried in: marked and settled as ever
-        guard case .keep(_, _, let s3) = WebStore.decide(.init(marked: true, keys: 5), scan: .init(), state: st) else { return XCTFail() }
-        XCTAssertTrue(s3)
-        guard case .keep(_, let m4, _) = WebStore.decide(.init(marked: false, keys: 5, money: true), scan: .init(), state: st) else { return XCTFail() }
-        XCTAssertTrue(m4)
-        // remembered across launches
-        let suite = "webstore-asis-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertFalse(WebStore.state(defaults).asIs)
-        WebStore.noteOpenedAsIs(defaults)
-        XCTAssertTrue(WebStore.state(defaults).asIs)
-        WebStore.clearAsIs(defaults)
-        XCTAssertFalse(WebStore.state(defaults).asIs)
-    }
-
-    func testTheFileStoreThePageUsedIsCopiedEvenBesideAStoreThatCouldNotBeRead() {
-        let used = fake("Default/file/file", keys: 57)
-        var found = WebStore.Scan(buckets: [used], unread: ["Default/x/x: could not open"])
-        found.fileStores = [used.path]
-        guard case .copy(let pick, _, _) = WebStore.decide(.init(marked: false, keys: 0), scan: found, state: state(moved: false)) else { return XCTFail() }
-        XCTAssertEqual(pick.path, used.path)
-        // not the salt's store (or it holds nothing): nothing is taken beside one that could not be read
-        let other = fake("Default/o/o", keys: 57)
-        var unnamed = WebStore.Scan(buckets: [other], unread: ["Default/x/x: could not open"])
-        unnamed.fileStores = ["Default/empty/empty"]
-        guard case .wait = WebStore.decide(.init(marked: false, keys: 0), scan: unnamed, state: state(moved: false)) else { return XCTFail() }
-    }
-
-    /// Before the move settles, the page's store from before a re-keying (with this install's mark) beats the file:// store it was
-    /// copied from: copying that one again would bring back what was spent since and hide what was received. After it, between two
-    /// marked stores, the newest.
-    func testAMarkedStoreOutranksTheStoreItWasCopiedFromAndTheNewestMarkedWins() {
-        let used = fake("Default/file/file", keys: 57, age: 86400)
-        let own = fake("Default/own/own", keys: 40, marked: true, age: 60)
-        var found = WebStore.Scan(buckets: [used, own])
-        found.fileStores = [used.path]
-        var st = state(moved: false)
-        st.pending = used.path
-        guard case .copy(let pick, let others, _) = WebStore.decide(.init(marked: false, keys: 0), scan: found, state: st) else { return XCTFail() }
-        XCTAssertEqual(pick.path, own.path, "the marked store, not the file:// one it was copied from")
-        XCTAssertEqual(others.map(\.path), [used.path])
-        // after the move: two marked stores, the older fuller
-        let older = fake("Default/a/a", keys: 60, marked: true, age: 7200)
-        let newer = fake("Default/b/b", keys: 30, marked: true, age: 10)
-        guard case .copy(let p2, _, _) = WebStore.decide(.init(marked: false, keys: 0), scan: .init(buckets: [older, newer]), state: state(moved: true)) else { return XCTFail() }
-        XCTAssertEqual(p2.path, newer.path, "the newest marked store, not the one with the most keys")
-        XCTAssertEqual(WebStore.candidates([used, older, newer, own], state: state(moved: false)).map(\.path), [newer.path, own.path, older.path, used.path])
-    }
-
-    func testACopyCutOffPartWayIsNeverKeptAndNeverOpenedAsIs() {
-        // the review's case: a copy cut off, nothing on the phone left to copy again
-        let d = WebStore.decide(.init(marked: false, keys: 4, copying: true), scan: .init(), state: state(moved: true))
-        guard case .wait = d else { return XCTFail("a cut-off copy was kept: \(d)") }
-        guard case .wait = WebStore.decide(.init(marked: false, keys: 4, copying: true, money: true), scan: .init(), state: state(moved: false)) else { return XCTFail() }
-        // its source still there: copied again
-        let source = fake("Default/s/s", keys: 57)
-        guard case .copy = WebStore.decide(.init(marked: false, keys: 4, copying: true, money: true), scan: .init(buckets: [source]), state: state(moved: false)) else { return XCTFail() }
-        // and three failed checks in a row never open the page on it
-        XCTAssertTrue(WebStoreCheck.afterFailure(WebStore.failuresBeforeOpening).open)
-        let refused = WebStoreCheck.afterFailure(WebStore.failuresBeforeOpening + 5, copying: true)
-        XCTAssertFalse(refused.open)
-        XCTAssertTrue(refused.message.contains("Nothing was removed"), refused.message)
-        let suite = "webstore-copying-" + UUID().uuidString
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        WebStore.noteCopying(true, defaults)
-        XCTAssertTrue(WebStore.state(defaults).copying)
-        WebStore.noteCopying(false, defaults)
-        XCTAssertFalse(WebStore.state(defaults).copying)
-    }
-
-    func testTheCheckPageDyingRestartsTheCheckTwiceALaunchThenEndsAsAFailedCheck() {
-        XCTAssertTrue(WebStoreCheck.restartAfterDeath(1))
-        XCTAssertTrue(WebStoreCheck.restartAfterDeath(2))
-        XCTAssertFalse(WebStoreCheck.restartAfterDeath(3))
-    }
-
-    func testTheScanNamesTheStoresTheSaltPointsAt() throws {
-        let root = temp.appendingPathComponent("WebKit")
-        let salt = Data([1, 2, 3, 4, 5, 6, 7, 8])
-        let fileName = WebStore.folderName(origin: "file://", salt: salt)
-        let pageName = WebStore.folderName(origin: WebStore.origin, salt: salt)
-        try bucket(root, fileName, origin: ("file", ""), wallet(piles: 1))
-        try bucket(root, pageName, origin: ("foxy-app", "wallet"), [])
-        try salt.write(to: root.appendingPathComponent("WebsiteData/Default/salt"))
-        let found = scan(root)
-        XCTAssertEqual(found.fileStores, ["WebsiteData/Default/\(fileName)/\(fileName)"])
-        XCTAssertEqual(found.pageStores, ["WebsiteData/Default/\(pageName)/\(pageName)"])
-        try Data([1, 2]).write(to: root.appendingPathComponent("WebsiteData/Default/salt"))
-        XCTAssertEqual(scan(root).fileStores, [], "a salt that is not 8 bytes names nothing")
-    }
-
-    /// The folder names are WebKit's own: a real persistent store on this Mac,
-    /// one page at file:// and one at foxy-app://wallet, and the folders it made.
-    func testTheFolderNamesAreTheOnesWebKitMakes() throws {
-        #if !os(macOS)
-        throw XCTSkip("run on the Mac (tools/nativetests), where the store's folders can be looked at")
-        #else
-        guard #available(macOS 14.0, *) else { throw XCTSkip("needs a store by identifier (macOS 14)") }
-        let id = UUID()
-        let root = try webRoot()
-        var origins: [String] = []
-        do {
-            let handler = WebSchemeHandler(root: { root })
-            let config = WKWebViewConfiguration()
-            config.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
-            config.setURLSchemeHandler(handler, forURLScheme: WebStore.scheme)
-            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 10, height: 10), configuration: config)
-            let waiter = Waiter()
-            view.navigationDelegate = waiter
-            let page = root.appendingPathComponent("index.html")
-            let fileDone = expectation(description: "file page")
-            waiter.finished = { waiter.finished = nil; fileDone.fulfill() }
-            view.loadFileURL(page, allowingReadAccessTo: root)
-            wait(for: [fileDone], timeout: 20)
-            origins.append(js(view, "localStorage.setItem('k', 'v'); return location.origin;") as? String ?? "?")
-            load(view, waiter, WebStore.indexURL)
-            origins.append(js(view, "localStorage.setItem('k', 'v'); return location.origin;") as? String ?? "?")
-            RunLoop.main.run(until: Date().addingTimeInterval(2))   // WebKit writes the stores
-        }
-        XCTAssertEqual(origins, ["file://", WebStore.origin])
-        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/WebKit")
-        var salts: [URL] = []
-        for case let url as URL in FileManager.default.enumerator(at: home, includingPropertiesForKeys: nil)!
-        where url.path.lowercased().contains(id.uuidString.lowercased()) && url.lastPathComponent == "salt"
-            && url.deletingLastPathComponent().lastPathComponent == "Origins" {
-            salts.append(url)
-        }
-        defer {
-            if let store = salts.first?.deletingLastPathComponent().deletingLastPathComponent() { try? FileManager.default.removeItem(at: store) }
-            WKWebsiteDataStore.remove(forIdentifier: id) { _ in }
-        }
-        let saltFile = try XCTUnwrap(salts.first, "no Origins/salt for the store")
-        let salt = try Data(contentsOf: saltFile)
-        for o in ["file://", WebStore.origin] {
-            let name = WebStore.folderName(origin: o, salt: salt)
-            let store = saltFile.deletingLastPathComponent().appendingPathComponent("\(name)/\(name)/LocalStorage/localstorage.sqlite3")
-            XCTAssertTrue(FileManager.default.fileExists(atPath: store.path), "WebKit's store for \(o) is not at \(name)")
-        }
-        #endif
-    }
-
-    func testAStoreChangedSinceTheLastLaunchIsNamed() {
-        let since = Date(timeIntervalSince1970: 1_800_000_000 - 1000)
-        var st = state(moved: true)
-        st.lastCheck = since
-        let older = fake("Default/x/x", keys: 50, age: 0)            // an older Foxy used it after this one last ran
-        let page = fake("Default/p/p", keys: 50, age: 0)
-        let quiet = fake("Default/q/q", keys: 50, age: 5000)
-        var found = WebStore.Scan(buckets: [older, page, quiet])
-        found.pageStores = [page.path]
-        XCTAssertEqual(WebStore.changedSince(found, state: st).map(\.path), [older.path])
-        st.lastCheck = nil
-        XCTAssertEqual(WebStore.changedSince(found, state: st), [], "nothing to compare with on the first launch")
-    }
-
-    func testTheCheckNamesAnotherStoreChangedSinceTheLastLaunch() throws {
-        let root = try webRoot()
-        let webKit = temp.appendingPathComponent("WebKit")
-        try bucket(webKit, "OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO", origin: ("file", ""), wallet(piles: 2))
-        let (defaults, suite) = try freshDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let setup = WebStoreCheck.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults)
-        let (view, waiter, _) = webView(root: root)
-        XCTAssertEqual(check(view, waiter, setup).0, .ready)          // copied
-        XCTAssertEqual(check(view, waiter, setup).0, .ready)          // settled
-        // an older Foxy runs on the file:// store and receives money there
-        defaults.set(Date(timeIntervalSinceNow: -60), forKey: WebStore.lastCheckKey)
-        let file = webKit.appendingPathComponent("WebsiteData/Default/OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO/OLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDOLDO/LocalStorage/localstorage.sqlite3")
-        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
-        let (result, said) = check(view, waiter, setup)
-        XCTAssertEqual(result, .ready)
-        XCTAssertTrue(said.contains { $0.hasPrefix("ANOTHER STORE CHANGED SINCE THE LAST LAUNCH") && $0.contains("OLDOLDOL…") },
-                      said.joined(separator: "\n"))
-    }
-
-    func testAWalletAsLargeAsTheStoreHoldsIsCarriedAndOneTooLargeIsTakenBack() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        var args = WebStore.arguments(mark: mark)
-        // 4.8 million characters in 24 items, under WebKit's 5 MB a store; carried whole through the arguments
-        args["items"] = (0..<24).map { ["foxy.cashu.proofs.https://m\($0).example", String(repeating: "p", count: 200_000)] }
-        let ok = js(view, WebStore.copyScript, args) as? [String: Any]
-        XCTAssertEqual((ok?["copied"] as? NSNumber)?.intValue, 24, "\(String(describing: ok))")
-        _ = js(view, "localStorage.clear(); return true;")
-        // more than a store holds: refused part way, and everything set is taken back
-        args["items"] = (0..<30).map { ["foxy.cashu.proofs.https://m\($0).example", String(repeating: "p", count: 200_000)] }
-        let over = js(view, WebStore.copyScript, args) as? [String: Any]
-        XCTAssertTrue((over?["error"] as? String)?.contains("QuotaExceeded") == true, "\(String(describing: over))")
-        XCTAssertEqual((js(view, "return localStorage.length;") as? NSNumber)?.intValue, 0)
-    }
-
-    private func freshDefaults() throws -> (UserDefaults, String) {
-        let suite = "webstore-test-" + UUID().uuidString
-        return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
-    }
-
-    /// One launch's check: the check page, the scan, the run.
-    private func check(_ view: WKWebView, _ waiter: Waiter, _ setup: WebStoreCheck.Setup) -> (WebStoreCheck.Result, [String]) {
-        load(view, waiter, WebStore.checkURL)
-        let (scan, state) = WebStoreCheck.scan(setup)
-        var lines: [String] = []
-        var result: WebStoreCheck.Result?
-        let done = expectation(description: "check")
-        WebStoreCheck.run(in: view, scan: scan, state: state, setup: setup, log: { lines.append($0) }) {
-            result = $0
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 30)
-        return (result ?? .failed("no answer"), lines)
-    }
 }
 
 // MARK: - The native store's pieces here: .store.js and the three check-page scripts
@@ -1057,7 +488,7 @@ extension WebStoreTests {
         let early = FakeTask(request)
         handler.webView(webView, start: early)
         XCTAssertNotNil(early.error, "served before it was armed")
-        let body = StoreScript.make(mode: 2, gen: 3, offered: false, report: [], data: [("foxy.a", "1")])
+        let body = StoreScript.make(gen: 3, report: [], data: [("foxy.a", "1")])
         var made = 0
         handler.armStoreScript { done in made += 1; done(body) }
         XCTAssertTrue(handler.storeScriptArmed)
@@ -1086,72 +517,6 @@ extension WebStoreTests {
         XCTAssertFalse(stopped.finished)
     }
 
-    func testTheStoresCheckPageScriptsExportOfferAndClear() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        var args = WebStore.storeArguments()
-        _ = js(view, """
-            localStorage.clear();
-            localStorage.setItem('foxy.schema', '7');
-            localStorage.setItem('foxy.store.reserve', 'rrrr');
-            localStorage.setItem('foxy.cashu.proofs.https://m', '[1]');
-            localStorage.setItem('foxy.seed.v1', 'abandon');
-            localStorage.setItem(markKey, 'aaaa');
-            return true;
-            """, args)
-        func export() -> [String: Any] { js(view, WebStore.exportScript, args) as? [String: Any] ?? [:] }
-        func items(_ e: [String: Any]) -> [String: String] {
-            var out: [String: String] = [:]
-            for pair in e["items"] as? [[String]] ?? [] { out[pair[0]] = pair[1] }
-            return out
-        }
-        var e = export()
-        XCTAssertEqual(items(e), ["foxy.schema": "7", "foxy.store.reserve": "rrrr", "foxy.cashu.proofs.https://m": "[1]"],
-                       "the mark and the words are not the wallet's items")
-        XCTAssertEqual(e["legacyWords"] as? Bool, true)
-        XCTAssertEqual(e["tombstone"] as? Bool, false)
-        _ = js(view, "localStorage.removeItem('foxy.seed.v1'); return true;", args)
-
-        // the offer: kept schema, reserve moved, tombstone, follow, read back
-        let offer = js(view, WebStore.offerScript, args) as? [String: Any]
-        XCTAssertEqual(offer?["tombstone"] as? Bool, true)
-        XCTAssertEqual(offer?["schemaKept"] as? Bool, true)
-        XCTAssertEqual(offer?["follow"] as? String, StoreStages.live)
-        XCTAssertEqual(offer?["reserveLeft"] as? Bool, false)
-        let raw = js(view, "var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o;", args) as? [String: String]
-        XCTAssertEqual(raw?["foxy.schema"], "1000", "the tombstone Build 26 reads as a newer schema")
-        XCTAssertEqual(raw?["foxy.schema.kept"], "7")
-        XCTAssertEqual(raw?["foxy.store.reserve.kept"], "rrrr")
-        XCTAssertNil(raw?["foxy.store.reserve"], "Build 26 must find no reserve")
-        e = export()
-        XCTAssertEqual(items(e), ["foxy.schema": "7", "foxy.store.reserve": "rrrr", "foxy.cashu.proofs.https://m": "[1]"],
-                       "the wallet's view is the same after the offer")
-        XCTAssertEqual(e["tombstone"] as? Bool, true)
-        XCTAssertEqual(e["follow"] as? String, StoreStages.live)
-
-        // offered again: nothing changes (the tombstone is never taken for the wallet's number)
-        _ = js(view, WebStore.offerScript, args)
-        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.schema.kept');", args) as? String, "7")
-        // a flush that lost the kept key: written again from the file's copy
-        _ = js(view, "localStorage.removeItem('foxy.schema.kept'); return true;", args)
-        args["keptSchema"] = "7"
-        _ = js(view, WebStore.offerScript, args)
-        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.schema.kept');", args) as? String, "7")
-
-        // stage 3: everything goes but the tombstone, the follow key and the check's mark
-        let cleared = js(view, WebStore.clearScript, args) as? [String: Any]
-        XCTAssertEqual((cleared?["left"] as? NSNumber)?.intValue, 3)
-        e = export()
-        XCTAssertEqual(e["cleared"] as? Bool, true)
-        XCTAssertEqual(items(e), [:])
-        XCTAssertEqual(e["follow"] as? String, StoreStages.gone)
-        // never on a store without its tombstone
-        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.cashu.log', '[1]'); return true;", args)
-        let refused = js(view, WebStore.clearScript, args) as? [String: Any]
-        XCTAssertEqual(refused?["refused"] as? String, "no tombstone")
-        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.cashu.log');", args) as? String, "[1]")
-    }
 }
 
 /// A WebKit task the handler can be handed directly.
@@ -1170,108 +535,256 @@ private final class FakeTask: NSObject, WKURLSchemeTask {
     func didFailWithError(_ error: Error) { self.error = error }
 }
 
-// MARK: - The offer on a full phone, and a stale spare made live again
+// MARK: - What the previous version left in WebKit's stores
 
 extension WebStoreTests {
 
-    /// 4.4 MiB in use with the whole reserve in it: the offer moves the reserve
-    /// by removing it first, so it lands whole where writing the copy first
-    /// is refused (shown here on the same store, so the size is known to bite).
-    func testTheOfferLandsWholeOnAStoreOf4Point4MiB() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        let args = WebStore.storeArguments()
-        let fill = """
-            localStorage.clear();
-            localStorage.setItem('foxy.schema', '7');
-            localStorage.setItem('foxy.store.reserve', new Array(786432 + 1).join('r'));
-            var pile = new Array(200000 + 1).join('p');
-            for (var i = 0; i < 19; i++) localStorage.setItem('foxy.cashu.proofs.https://m' + i + '.example', pile);
-            var n = 0;
-            for (var j = 0; j < localStorage.length; j++) { var k = localStorage.key(j); n += k.length + localStorage.getItem(k).length; }
-            return n;
-            """
-        let used = (js(view, fill, args) as? NSNumber)?.intValue ?? 0
-        XCTAssertGreaterThan(used, Int(4.35 * 1024 * 1024))
-        XCTAssertLessThan(used, Int(4.45 * 1024 * 1024))
-        // the order the first build used: the copy first, then the removal
-        let oldOrder = js(view, """
-            try { localStorage.setItem(reserveKeptKey, localStorage.getItem(reserveKey)); localStorage.removeItem(reserveKey); return 'landed'; }
-            catch (e) { return String(e.name); }
-            """, args) as? String
-        XCTAssertEqual(oldOrder, "QuotaExceededError", "at this size the copy-first order must be refused, or this test proves nothing")
-        XCTAssertEqual((js(view, "return localStorage.getItem(reserveKeptKey) === null ? localStorage.getItem(reserveKey).length : -1;", args) as? NSNumber)?.intValue, 786432)
+    private static let piece = "[{\"amount\":8,\"secret\":\"s1\",\"C\":\"02aa\",\"id\":\"00aa\"}]"
+    private static let token = "cashuBo2FteBtodHRwczovL20uZXhhbXBsZQ"
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let nowMs = 1_800_000_000_000.0
 
-        let offer = js(view, WebStore.offerScript, args) as? [String: Any]
-        XCTAssertNil(offer?["error"] as? String, "\(String(describing: offer))")
-        XCTAssertEqual(offer?["tombstone"] as? Bool, true, "\(String(describing: offer))")
-        XCTAssertEqual(offer?["follow"] as? String, StoreStages.live)
-        XCTAssertEqual(offer?["reserveLeft"] as? Bool, false)
-        XCTAssertEqual(offer?["did"] as? [String], ["schemaKept", "reserveRemoved", "reserveKept", "tombstone", "follow"])
-        XCTAssertEqual((js(view, "return localStorage.getItem(reserveKeptKey).length;", args) as? NSNumber)?.intValue, 786432)
+    /// Every kind of money, or of what may be money, that an older version kept in WebKit's store.
+    static let moneyLike: [(String, String)] = [
+        ("foxy.cashu.proofs.https://m.example", piece),
+        ("foxy.cashu.proofs.https://m.example@usd", piece),
+        ("foxy.cashu.proofs", piece),
+        ("flash.cashu.proofs", piece),
+        ("foxy.seed.v1", "abandon abandon abandon"),
+        ("foxy.cashu.held", "{\"sw1\":{\"mint\":\"https://m\",\"unit\":\"sat\",\"proofs\":" + piece + "}}"),
+        ("foxy.cashu.melting", "[{\"quote\":\"q\",\"proofs\":" + piece + "}]"),
+        ("foxy.cashu.swaps", "[{\"id\":\"a\",\"kind\":\"receive\",\"outputs\":[]}]"),
+        ("foxy.cashu.move", "{\"quote\":\"q\"}"),
+        ("foxy.cashu.onchain.out", "[{\"quote\":\"q\"}]"),
+        ("foxy.cashu.unitswap", "[{\"id\":\"u\"}]"),
+        ("foxy.cashu.convert", "{\"r\":{\"mint\":\"https://m\"}}"),
+        ("foxy.cashu.carry", "[{\"id\":\"c\",\"state\":\"asked\"}]"),
+        ("foxy.cashu.outtoken", "{\"token\":\"" + token + "\"}"),
+        ("foxy.req.unclaimed", "{\"r1\":{\"token\":\"" + token + "\"}}"),
+        // the always-money keys count whatever they hold, a piece or a token in it or not
+        ("foxy.req.unclaimed", "{\"r1\":{\"sats\":21,\"at\":1}}"),
+        ("foxy.flashcard.owed", "[{\"card\":\"02ab\",\"B_\":\"02cd\",\"C_\":\"03ef\",\"stuck\":true}]"),
+        ("foxy.cashu.outtoken", "{\"sats\":21,\"reminded\":true}"),
+        ("foxy.split.pending", "{\"total\":10}"),
+        ("foxy.flashcard.owed", "[{\"token\":\"" + token + "\"}]"),
+        ("foxy.flashcard.taken", "[\"" + token + "\"]"),
+        ("foxy.flashcard.swaps", "[{\"at\":1}]"),
+        ("foxy.cid.inbox", "[{\"mint\":\"https://m\"}]"),
+        ("foxy.cid.offers", "[{\"mint\":\"https://x\"}]"),
+        ("foxy.till.outbox", "[{\"token\":\"" + token + "\"}]"),
+        ("foxy.till.inbox", "[{\"t\":1}]"),
+        ("foxy.till.sales", "{\"02ab\":{\"nonce\":\"n\"}}"),
+        ("foxy.store.bringin", "{\"rounds\":[]}x"),
+        ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":\(Int(nowMs / 1000) + 600)}]"),
+        ("foxy.cashu.quotes", "[{\"quote\":\"q\"}]"),
+        ("foxy.cashu.quotes.old", "[{\"quote\":\"q\",\"expiry\":1,\"unclaimed\":{\"tries\":1}}]"),
+        ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":1,\"outputs\":[]}]"),
+        ("foxy.cashu.onchain", "[{\"quote\":\"q\",\"privkey\":\"k\",\"at\":\(Int(nowMs) - 86_400_000)}]"),
+        ("foxy.cashu.onchain", "[{\"quote\":\"q\",\"privkey\":\"k\",\"at\":1,\"paid\":500,\"issued\":0,\"seenIssued\":0}]"),
+        ("foxy.txmeta", "{\"h1\":{\"note\":\"lunch\",\"token\":\"" + token + "\"}}"),
+        ("foxy.cid.outbox", "[{\"id\":\"o\",\"state\":\"out\"}]"),
+        ("foxy.cid.outbox", "[{\"id\":\"o\"}]"),
+        ("foxy.some.new.key", "{\"kept\":" + piece + "}"),
+        ("foxy.some.new.key", "\"" + token + "\""),
+        ("foxy.some.new.key", "\"{\\\"inner\\\":" + piece.replacingOccurrences(of: "\"", with: "\\\"") + "}\""),
+        // values the wallet would never write are taken as money
+        ("foxy.cashu.proofs.https://m.example", "not json"),
+        ("foxy.cashu.quotes", "{not json"),
+        ("foxy.cashu.onchain", "7"),
+    ]
+
+    /// History, settings, and records whose money is done with.
+    static let notMoney: [(String, String)] = [
+        ("foxy.cashu.proofs.https://m.example", "[]"),
+        ("foxy.cashu.proofs.https://m.example", " [ ] "),
+        ("foxy.cashu.held", "{}"),
+        ("foxy.req.unclaimed", "null"),
+        ("foxy.cashu.outtoken", ""),
+        ("foxy.cashu.log", "[{\"dir\":\"in\",\"sats\":8,\"proofs\":" + piece + "}]"),
+        ("foxy.cashu.audit", "[{\"inputs\":" + piece + "}]"),
+        ("foxy.cashu.quarantine", piece),
+        ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":\(Int(nowMs / 1000) - 600)}]"),
+        ("foxy.cashu.quotes.old", "[]"),
+        ("foxy.cashu.onchain", "[{\"quote\":\"q\",\"privkey\":\"k\",\"at\":1,\"shown\":2,\"paid\":500,\"issued\":500,\"seenIssued\":500}]"),
+        ("foxy.txmeta", "{\"h1\":{\"note\":\"lunch\",\"kept\":\"" + token + "\"},\"h2\":{\"note\":\"tip\",\"token\":\"\"}}"),
+        ("foxy.cid.outbox", "[{\"id\":\"o\",\"state\":\"collected\",\"token\":\"" + token + "\"},{\"id\":\"p\",\"state\":\"back\"}]"),
+        ("foxy.contacts", "[{\"name\":\"Ann\",\"address\":\"ann@example.com\"}]"),
+        ("foxy.price.last", "{\"rate\":90000,\"at\":1}"),
+        ("foxy.intro.seen", "1"),
+        ("foxy.cashu.mints", "[\"https://m.example\"]"),
+        ("foxy.cashu.taken", "[{\"fp\":\"ab\",\"sats\":8}]"),
+        ("foxy.cashu.imported", "[\"s1\"]"),
+        ("foxy.flashcard.cards", "{\"02ab\":{\"i\":3,\"pieces\":{\"n\":{\"amount\":8}}}}"),
+        ("foxy.pin.v1", "{\"salt\":\"aa\",\"hash\":\"bb\"}"),
+    ]
+
+    func testEveryKindOfMoneyAnOlderVersionKeptIsMoney() {
+        for (key, value) in Self.moneyLike {
+            let name = WebStore.walletName(key) ?? key
+            XCTAssertTrue(WebStore.moneyLike(name: name, value: value, now: Self.now), "\(key) = \(value.prefix(80))")
+        }
     }
 
-    /// A refusal part way is caught and said, and no tombstone is written
-    /// while the reserve is still under its own name.
-    func testAnOfferThatCannotBeMadeSaysSoAndWritesNoTombstone() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        let args = WebStore.storeArguments()
-        _ = js(view, """
-            localStorage.clear();
-            localStorage.setItem('foxy.schema', '7');
-            localStorage.setItem('foxy.store.reserve', 'rrrr');
-            var real = Storage.prototype.setItem;
-            Storage.prototype.setItem = function (k, v) {
-              if (k === reserveKeptKey) throw new DOMException('full', 'QuotaExceededError');
-              return real.call(this, k, v);
-            };
-            return true;
-            """, args)
-        let offer = js(view, WebStore.offerScript, args) as? [String: Any]
-        XCTAssertEqual(offer?["error"] as? String, "QuotaExceededError")
-        XCTAssertEqual(offer?["tombstone"] as? Bool, false, "a tombstone written over a failed move")
-        XCTAssertNil(offer?["follow"] as? String)
-        // the reserve was removed: the wallet grows it back, as after spending it
-        XCTAssertEqual(offer?["reserveLeft"] as? Bool, false)
+    func testHistorySettingsAndFinishedRecordsAreNotMoney() {
+        for (key, value) in Self.notMoney {
+            XCTAssertFalse(WebStore.moneyLike(name: key, value: value, now: Self.now), "\(key) = \(value.prefix(80))")
+        }
     }
 
-    func testAStaleSpareIsMadeLiveAgainFromTheFile() throws {
-        let root = try webRoot()
-        let (view, waiter, _) = webView(root: root)
-        load(view, waiter, WebStore.checkURL)
-        var args = WebStore.storeArguments()
-        _ = js(view, """
-            localStorage.clear();
-            localStorage.setItem(tombstoneKey, tombstone);
-            localStorage.setItem(schemaKeptKey, '6');
-            localStorage.setItem(followKey, 'stale');
-            localStorage.setItem(markKey, 'aaaa');
-            localStorage.setItem('foxy.cashu.log', '[old]');
-            localStorage.setItem('foxy.only.old', 'x');
-            return true;
-            """, args)
-        args["items"] = [["foxy.schema", "7"], ["foxy.store.reserve", "rrrr"], ["foxy.cashu.log", "[new]"],
-                         ["foxy.cashu.proofs.https://m", "[1]"], ["foxy.seed.v1", "never"]]
-        let r = js(view, WebStore.refollowScript, args) as? [String: Any]
-        XCTAssertNil(r?["error"] as? String, "\(String(describing: r))")
-        XCTAssertEqual(r?["follow"] as? String, StoreStages.live)
-        let raw = js(view, "var o = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o;", args) as? [String: String]
-        XCTAssertEqual(raw, ["foxy.schema": "1000", "foxy.schema.kept": "7", "foxy.store.reserve.kept": "rrrr",
-                             "foxy.cashu.log": "[new]", "foxy.cashu.proofs.https://m": "[1]",
-                             "foxy.follow": StoreStages.live, WebStore.markKey: "aaaa"])
-        // the wallet's view of it is the file's
-        let e = js(view, WebStore.exportScript, args) as? [String: Any]
-        var items: [String: String] = [:]
-        for pair in e?["items"] as? [[String]] ?? [] { items[pair[0]] = pair[1] }
-        XCTAssertEqual(items, ["foxy.schema": "7", "foxy.store.reserve": "rrrr", "foxy.cashu.log": "[new]",
-                               "foxy.cashu.proofs.https://m": "[1]"])
-        // never on a store without its tombstone
-        _ = js(view, "localStorage.clear(); localStorage.setItem('foxy.cashu.log', '[b26]'); return true;", args)
-        let refused = js(view, WebStore.refollowScript, args) as? [String: Any]
-        XCTAssertEqual(refused?["refused"] as? String, "no tombstone")
-        XCTAssertEqual(js(view, "return localStorage.getItem('foxy.cashu.log');", args) as? String, "[b26]")
+    /// A store laid out as WebKit lays it out, for the look: `foxy-app://wallet`'s own.
+    private func oldStore(_ root: URL, _ name: String, _ items: [(String, Stored)]) throws {
+        try bucket(root, name, origin: ("foxy-app", "wallet"), items)
+    }
+
+    private func listing(_ root: URL) -> [String: Data] {
+        var out: [String: Data] = [:]
+        guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return out }
+        for case let url as URL in walk { out[url.path] = (try? Data(contentsOf: url)) ?? Data() }
+        return out
+    }
+
+    private func look(_ root: URL, taken: [String] = [], pending: String? = nil) throws -> WebStore.Old {
+        let suite = "webstore-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        if !taken.isEmpty { defaults.set(taken, forKey: WebStore.takenKey) }
+        if let pending { defaults.set(pending, forKey: WebStore.pendingKey) }
+        return WebStore.look(WebStore.Setup(webKit: root, scratch: temp.appendingPathComponent("scratch"), defaults: defaults), now: Self.now)
+    }
+
+    func testNoStoreAtAllIsEmpty() throws {
+        let old = try look(temp.appendingPathComponent("WebKit"))
+        XCTAssertEqual(old.kind, "empty")
+        XCTAssertEqual(old.stores, 0)
+    }
+
+    func testAStoreHoldingEachKindOfMoneyStopsAndIsLeftByteForByte() throws {
+        for (i, (key, value)) in Self.moneyLike.enumerated() {
+            let root = temp.appendingPathComponent("WebKit\(i)")
+            try oldStore(root, "AAAA", [("foxy.schema", .utf16("2")), ("foxy.cashu.log", .utf16("[{\"sats\":1}]")),
+                                       (key, .utf16(value))])
+            let before = listing(root)
+            let old = try look(root)
+            XCTAssertEqual(old.kind, "money", "\(key) = \(value.prefix(60))")
+            XCTAssertEqual(listing(root), before, "the store is only read, from a copy: \(key)")
+            XCTAssertFalse(old.money.contains { $0.contains("https://") }, "no mint is named in the log: \(old.money)")
+        }
+    }
+
+    func testAStoreOfHistoryAndSettingsAloneIsHistory() throws {
+        let root = temp.appendingPathComponent("WebKit")
+        try oldStore(root, "AAAA", Self.notMoney.map { ($0.0, .utf16($0.1)) } + [("foxy.schema", .utf16("2"))])
+        let old = try look(root)
+        XCTAssertEqual(old.kind, "history", "\(old.money)")
+        XCTAssertEqual(old.withWallet, 1)
+    }
+
+    func testAStoreAnOlderVersionCopiedTheWalletOutOfIsPassedOverUnlessItsCopyWasNeverSeen() throws {
+        let root = temp.appendingPathComponent("WebKit")
+        try bucket(root, "FFFF", origin: ("file", ""), [("foxy.cashu.proofs.https://m.example", .utf16(Self.piece))])
+        try oldStore(root, "AAAA", [("foxy.cashu.log", .utf16("[{\"sats\":1}]"))])
+        let path = "WebsiteData/Default/FFFF/FFFF"
+        XCTAssertEqual(try look(root).kind, "money")
+        XCTAssertEqual(try look(root, taken: [path]).kind, "history")
+        XCTAssertEqual(try look(root, taken: [path], pending: path).kind, "money", "a copy never seen on disk: the store may be the wallet")
+    }
+
+    func testAStoreThatCannotBeReadStopsAsIfItHeldMoney() throws {
+        let root = temp.appendingPathComponent("WebKit")
+        let damaged = root.appendingPathComponent("WebsiteData/Default/DDDD/DDDD/LocalStorage/localstorage.sqlite3")
+        try FileManager.default.createDirectory(at: damaged.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0x5a, count: 8192).write(to: damaged)
+        let old = try look(root)
+        XCTAssertEqual(old.kind, "unread")
+        XCTAssertTrue(StoreStages.oldStops(old.kind))
+        XCTAssertFalse(StoreStages.oldStops("history"))
+        XCTAssertFalse(StoreStages.oldStops("empty"))
+    }
+
+    func testMoneyOnlyInTheLogBesideTheDatabaseIsFound() throws {
+        let root = temp.appendingPathComponent("WebKit")
+        let (_, live) = try bucket(root, "AAAA", origin: ("foxy-app", "wallet"),
+                                   [("foxy.cashu.proofs.https://m.example", .utf16(Self.piece))], keepOpen: true)
+        defer { sqlite3_close(live) }
+        XCTAssertEqual(try look(root).kind, "money")
     }
 }
+
+// MARK: - What a new file carries: the on-chain address records
+
+extension WebStoreTests {
+
+    private static func onchain(_ quote: String, mint: String = "https://m.example", key: String, issued: Int = 0, seenAt: Int = 1_700_000_500_000,
+                                extra: String = "") -> String {
+        "{\"quote\":\"\(quote)\",\"mint\":\"\(mint)\",\"privkey\":\"\(String(repeating: key, count: 32))\",\"address\":\"bc1q\(quote)\","
+            + "\"at\":1700000000000,\"checked\":\(seenAt),\"seenAt\":\(seenAt),\"paid\":\(issued),\"issued\":\(issued),\"seenIssued\":\(issued)\(extra)}"
+    }
+
+    /// The look keeps each store's on-chain records as the store holds them, under either name, from every store it
+    /// reads and none it passes over; it writes nothing.
+    func testTheLookKeepsTheOnchainRecordsOfEveryStoreItReads() throws {
+        let root = temp.appendingPathComponent("WebKit")
+        let a = "[" + Self.onchain("q1", key: "a1") + "]"
+        let b = "[" + Self.onchain("q2", key: "b2") + "]"
+        let c = "[" + Self.onchain("q3", key: "c3") + "]"
+        try oldStore(root, "AAAA", [("foxy.cashu.log", .utf16("[]")), (WebStore.onchainKey, .utf16(a))])
+        try oldStore(root, "BBBB", [("flash.cashu.onchain", .text(b))])
+        try bucket(root, "CCCC", origin: ("file", ""), [(WebStore.onchainKey, .utf16(c))])
+        let before = listing(root)
+        let old = try look(root)
+        XCTAssertEqual(old.kind, "history")
+        XCTAssertEqual(old.onchain, [a, b, c])
+        XCTAssertEqual(try look(root, taken: ["WebsiteData/Default/CCCC/CCCC"]).onchain, [a, b], "a store passed over gives nothing")
+        XCTAssertEqual(listing(root), before)
+        XCTAssertTrue(old.money.isEmpty)
+    }
+
+    /// One store's list comes exactly as it is, spaces and escapes and all; nothing comes from values with no record.
+    func testOneStoresListIsCarriedAsItIs() {
+        let list = "[" + Self.onchain("q1", key: "a1", extra: ",\"note\":\"h\\u00e9, ]} \\\" \u{1F98A}\"") + " , " + Self.onchain("q2", key: "b2") + "]"
+        XCTAssertEqual(WebStore.carryOnchain(["", "[]", "null", "{}", list, "[ ]"])?.value, list)
+        XCTAssertEqual(WebStore.carryOnchain(["", "[]", "null", "{}", "[null]"])?.value, nil, "no record, nothing carried")
+        XCTAssertEqual(WebStore.carryOnchain([])?.records, nil)
+        XCTAssertEqual(WebStore.carryOnchain([list])?.records, 2)
+        XCTAssertEqual(WebStore.carryOnchain(["[null," + Self.onchain("q1", key: "a1") + "]"])?.value, "[" + Self.onchain("q1", key: "a1") + "]")
+    }
+
+    /// Lists from several stores: joined in order, a record once for its quote at its mint with its key; every
+    /// different key kept; of two copies, the one that says more was issued, then the one asked about last; each
+    /// record's text as its store wrote it.
+    func testListsFromSeveralStoresAreMergedByQuoteAndEveryKeyIsKept() throws {
+        let q1 = Self.onchain("q1", key: "a1")
+        let q1slash = Self.onchain("q1", mint: "https://m.example/", key: "a1")
+        let q1later = Self.onchain("q1", key: "a1", seenAt: 1_700_000_900_000)
+        let q2 = Self.onchain("q2", key: "b2")
+        let q2issued = Self.onchain("q2", key: "b2", issued: 5000, extra: ",\"outputs\":[{\"keysetId\":\"00aa\",\"from\":1,\"count\":2}]")
+        let q2otherKey = Self.onchain("q2", key: "c3")
+        let q2otherMint = Self.onchain("q2", mint: "https://n.example", key: "b2")
+        let bare = "{\"mint\":\"https://m.example\",\"privkey\":\"" + String(repeating: "d4", count: 32) + "\"}"
+        let got = try XCTUnwrap(WebStore.carryOnchain([
+            "[" + q1 + "," + q2issued + "," + bare + "]",
+            "[" + q2 + "," + q1slash + "," + q2otherKey + "," + bare + "]",
+            "[" + q1later + "," + q2otherMint + "]",
+        ]))
+        XCTAssertEqual(got.value, "[" + q1later + "," + q2issued + "," + bare + "," + q2otherKey + "," + q2otherMint + "]")
+        XCTAssertEqual(got.records, 5)
+        let list = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(got.value.utf8)) as? [[String: Any]])
+        XCTAssertEqual(Set(list.compactMap { $0["privkey"] as? String }), Set(["a1", "b2", "c3", "d4"].map { String(repeating: $0, count: 32) }))
+        // a copy that says less, or the same, never replaces the one kept
+        XCTAssertEqual(WebStore.carryOnchain(["[" + q2issued + "]", "[" + q2 + "]"])?.value, "[" + q2issued + "]")
+        XCTAssertEqual(WebStore.carryOnchain(["[" + q1 + "]", "[" + q1slash + "]"])?.value, "[" + q1 + "]")
+    }
+
+    /// The list reader: entries cut at their top-level commas only, the text of each as written; anything that is not
+    /// a list is none. A list it cannot cut is written again entry by entry, every field kept.
+    func testTheListReaderCutsOnlyAtTheTopLevel() {
+        XCTAssertEqual(WebStore.splitList(" [ {\"a\":\"x,]}\\\"\"} ,[1,[2]] ,\"s\",3 ] "), ["{\"a\":\"x,]}\\\"\"}", "[1,[2]]", "\"s\"", "3"])
+        XCTAssertEqual(WebStore.splitList("[]"), [])
+        for bad in ["", "{}", "7", "[", "[1,", "[1]x", "[,1]", "[1,]", "[\"open]"] {
+            XCTAssertNil(WebStore.splitList(bad), bad)
+        }
+        XCTAssertNil(WebStore.recordTexts("{\"quote\":\"q\"}"))
+        XCTAssertEqual(WebStore.recordTexts("[{\"b\":1,\"a\":\"https://m\"}]"), ["{\"b\":1,\"a\":\"https://m\"}"])
+    }
+}
+

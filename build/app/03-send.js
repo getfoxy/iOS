@@ -482,8 +482,10 @@
     }
     const W = window.FoxyWallet;
     if (!W || !W.connected) {
-      // a card over the confirmation, rather than a screen instead of it
+      // a card over the confirmation, rather than a screen instead of it, saying why: nothing was started
       this.blockedCard('netLost', {
+        reason: 'This phone is not connected to its mint yet, so nothing was sent.',
+        chip: 'Nothing was sent.',
         /* Back to the confirmation, as the failure path below does.
          *
          * The sending screen's only buttons are gated on onchainSending and
@@ -848,10 +850,18 @@
       /* Saying no to "Allow Foxy to contact this address" is not a connection
        * problem, and CONNECTION LOST blamed the network for the person's own
        * answer. It is about the address. */
+      /* A mint that did not answer in time (`withTimeout`'s words) is the connection, whatever the question was: its
+       * "did not answer" read as an address that would not work. Something that is not an invoice is the address card.
+       * A refusal Foxy made itself before anything left (`unsent`) is NOT PAID in its own words: it is not a lost
+       * connection, and not the mint saying no. */
+      const late = / did not answer within \d+s\.$/.test(m);
       const kind = /did not allow Foxy/i.test(m) ? 'badAddress'
+        : late ? 'netLost'
         : /insufficient|balance|not enough/i.test(m) ? 'sendFail'
+        : /not a lightning invoice/i.test(m) ? 'badAddress'
         : /route|path/i.test(m) ? 'lnNoRoute'
         : /address|lnurl|answer|receive payments/i.test(m) ? 'badAddress'
+        : (e && e.unsent) ? 'notPaid'
         : refused ? 'mintRefused'
         : 'netLost';
 
@@ -882,11 +892,15 @@
        * where it goes, and the closing does it (`toAmount`). */
       /* The title only where this card has its own: a title of undefined here wiped the kind's own (`blockedCard` lays this
        * over it), and a card with no title is not shown at all, so every failure but the mint's refusal said nothing. */
-      this.blockedCard(kind, Object.assign(kind === 'mintRefused' ? { title: 'THE MINT SAID NO' } : {}, {
+      /* NOT PAID has CLOSE alone, back to the confirmation: a refusal Foxy made itself would say the same again, and there
+       * is no amount to change. */
+      const alone = kind === 'notPaid';
+      this.blockedCard(kind, Object.assign(kind === 'mintRefused' ? { title: 'THE MINT SAID NO' }
+        : alone ? { title: 'NOT PAID', chip: 'Nothing was sent.' } : {}, {
         reason: W.reason(e),
-        retry: again ? 'TRY AGAIN' : 'CHANGE AMOUNT',
-        back: again ? '' : 'amount',
-        go: again || (() => {}),
+        retry: alone ? '' : again ? 'TRY AGAIN' : 'CHANGE AMOUNT',
+        back: again || alone ? '' : 'amount',
+        go: (!alone && again) || (() => {}),
         onClose: () => {
           if (kind === 'sendFail') {
             if (this.state.screen === 'sendDone' || this.state.screen === 'sendConfirm' || this.state.sendPhase) this.toAmount();

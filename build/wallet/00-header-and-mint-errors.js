@@ -265,16 +265,14 @@
    * (ONCHAIN_DAILY_DAYS), about once a week after that. One pass asks about
    * ONCHAIN_ASK_MAX at most, and the rest wait for the passes after it.
    *
-   * A mint with ONCHAIN_UNPAID_KEEP addresses on file that were never paid is
-   * given no new one: RECEIVE shows the newest of those again, once the mint
-   * says it still knows it. With records never dropped, that is what bounds the
-   * list (`onchainAddress`).
+   * Every RECEIVE > ON-CHAIN makes a new address, and none is shown twice. The
+   * list is bounded by making old quiet records small (`onchainSlim`), never by
+   * dropping a key.
    */
   var ONCHAIN_OWN_FLOOR = 10000;
   var ONCHAIN_WATCH_DAYS = 7;
   var ONCHAIN_DAILY_DAYS = 30;
   var ONCHAIN_ASK_MAX = 8;
-  var ONCHAIN_UNPAID_KEEP = 50;
 
   /* Claims in flight, by quote id: everything that asks about the same invoice
    * at the same moment shares one answer (FoxyWallet.claim). */
@@ -618,7 +616,8 @@
     save(K.onchainOut, load(K.onchainOut, []).filter(function (r) { return r.quote !== quoteId; }));
   }
 
-  /* When an address's age is counted from: when it was made, or when RECEIVE last showed it again, whichever is later. */
+  /* When an address's age is counted from: when it was made, or, on a record from a build that showed an address again
+   * (`shown`), when that was, whichever is later. */
   function onchainSince(r) {
     return Math.max(Number(r && r.at) || 0, Number(r && r.shown) || 0);
   }
@@ -647,7 +646,8 @@
 
   /* A record past its first week that the mint has answered about, with nothing owed on it and nothing the mint issued
    * that this wallet has not got: it keeps what a later payment needs (the quote, the mint, the key, the address, its
-   * times and its amounts) and drops the rest (the mint's first answer, the counter ranges of a finished claim). */
+   * times and its amounts above nought) and drops the rest (the mint's first answer, the counter ranges of a finished
+   * claim). About 310 bytes for an unpaid one at a real mint. */
   var ONCHAIN_SLIM = ['quote', 'mint', 'privkey', 'address', 'at', 'shown', 'checked', 'seenAt', 'paid', 'issued', 'seenIssued'];
   function onchainSlim(r, now) {
     if (!r || typeof r !== 'object' || !r.quote) return r;
@@ -656,7 +656,21 @@
     if ((Number(r.seenIssued) || 0) > (Number(r.issued) || 0)) return r;
     var out = {};
     ONCHAIN_SLIM.forEach(function (k) { if (r[k] !== undefined) out[k] = r[k]; });
+    // an amount of nought is what no amount reads as (every reader takes `Number(x) || 0`), so it is not written
+    ['paid', 'issued', 'seenIssued'].forEach(function (k) { if (out[k] !== undefined && !(Number(out[k]) > 0)) delete out[k]; });
     return out;
+  }
+
+  /* Ecash an on-chain claim put in the pile of a mint that is not on the list: an address an older version made there,
+   * its record carried into a new store whose list does not name that mint (docs/STORAGE.md, "What an older version
+   * left"). The mint goes on the list as a visit puts it (`rememberMint`), shown and not chosen, so the money shows
+   * there. A mint the keeper removed is shown again by the pile itself (`addProofs`). */
+  function onchainListMint(url) {
+    var c = canonicalMint(String(url || ''));
+    if (!c || mintHidden(c)) return;
+    var seen = load(K.mints, []);
+    if (Array.isArray(seen) && seen.some(function (u) { return canonicalMint(String(u || '')) === c; })) return;
+    rememberMint(c);
   }
 
   function onchainFloor(mintMin) {

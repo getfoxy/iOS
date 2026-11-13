@@ -13,8 +13,8 @@
    *     phone and promises nothing (or, for `_onArm` and `_onOfflineOffer`, must be heard at the very step);
    *   - the callbacks given to onRequestPaid, watch and payRequest wait the same way.
    *
-   * While the old store is the truth (mode 1) there is no door: settled() would resolve at once, and nothing here is
-   * installed, so the order in which the app hears things is exactly what it was. */
+   * With no native store (a browser or a test, MODE 0) there is no door: settled() would resolve at once, and nothing
+   * here is installed. */
   var STORE_WAIT_HOOKS = [
     '_onArriving', '_onAtRisk', '_onCardKeptLost', '_onCarry', '_onCashuIdArriving', '_onCashuIdPaid',
     '_onCashuIdUnblinded', '_onCaughtUp', '_onChangeStuck', '_onChangeTaken', '_onClaimTrouble', '_onConvertDue',
@@ -102,7 +102,7 @@
 
   var storeAfters = new WeakMap();
   function storeDoors(FW) {
-    if (!(window.FoxyStore && FoxyStore.MODE !== 1)) return false;
+    if (!(window.FoxyStore && FoxyStore.MODE === 3)) return false;
     // the hooks: an accessor each, so whatever is set is kept wrapped
     STORE_WAIT_HOOKS.forEach(function (name) {
       var held = storeAfter(FW[name] || null);

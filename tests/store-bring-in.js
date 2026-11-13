@@ -1,13 +1,12 @@
 'use strict';
 /* store-bring-in.js: the money another version of Foxy left in the old store, brought into the file.
  *
- *     node tests/store-bring-in.js             modes 2 and 3
- *     FOXY_STORE_MODE=2 node tests/store-bring-in.js
+ *     node tests/store-bring-in.js
  *
- * From stage 2 the file is the wallet. When the old store comes back without its tombstone holding money the file
- * lacks, under the same words, the launch puts what that store holds in the file by itself (`foxy.store.bringin`,
- * Foxy/WebStore/StoreLaunch.swift), and the page brings it in (build/wallet/09-bring-in.js). Here the page's side, on
- * a real wallet over the stand-in store and a test mint, the record laid in the file as native lays it:
+ * The file is the wallet. Where a phone's native side finds money an older version left in the web view's own store,
+ * it puts what that store holds in the file by itself (`foxy.store.bringin`, docs/STORAGE.md "Bringing an old store
+ * in"; the iOS app never does: it stops instead), and the page brings it in (build/wallet/09-bring-in.js). Here the
+ * page's side, on a real wallet over the stand-in store and a test mint, the record laid in the file as native lays it:
  *
  *   - the two wallets end as one holding exactly the union: every piece of either that the mint honours, each once;
  *   - a piece both hold is held once; a piece the mint calls spent is left out and said on the entry;
@@ -15,7 +14,7 @@
  *   - history comes across marked as brought in, with no duplicate, and the books add up;
  *   - a mint that does not answer, or a piece it calls pending, writes nothing, and the next try finishes;
  *   - a kill at every batch, relaunched from the file's first N batches, ends in the same one wallet;
- *   - in mode 1 (the old store the truth) nothing is read as a record and nothing is written.
+ *   - with no native store (a browser) nothing is read as a record and nothing is written.
  */
 const store = require('./page-store');
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS, noBooks } = require('./harness');
@@ -24,7 +23,7 @@ const MINT = 'https://m.test';
 const PILE = 'foxy.cashu.proofs.' + MINT;
 const BRING = 'foxy.store.bringin', BROUGHT = 'foxy.store.broughtin', LEFT = 'foxy.store.broughtleft';
 const FP = 'ab'.repeat(16);
-const MODES = [2, 3].includes(store.MODE) ? [store.MODE] : [2, 3];
+const MODES = [3];
 let failed = 0, passed = 0;
 const ok = (good, name, detail) => {
   if (!good || process.env.FOXY_VERBOSE) console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ': ' + detail : ''));
@@ -385,16 +384,16 @@ async function main() {
     }
   }
 
-  // mode 1: the old store is the truth, a record is never read as one, nothing written
+  // no native store (a browser): a record is never read as one, nothing written
   {
-    store.setMode(1);
+    store.setMode(0);
     const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });
-    noBooks(c, 'mode 1 with a record laid down by the test');
+    noBooks(c, 'no native store, with a record laid down by the test');
     await c.W.connect(MINT, { remember: true });
     const before = JSON.stringify(every(c));
-    ok(c.W.bringInWaiting() === false, 'mode 1: nothing waits');
+    ok(c.W.bringInWaiting() === false, 'no native store: nothing waits');
     const r = await c.W.bringIn();
-    ok(r.done === false && JSON.stringify(every(c)) === before, 'mode 1: nothing brought, nothing written');
+    ok(r.done === false && JSON.stringify(every(c)) === before, 'no native store: nothing brought, nothing written');
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

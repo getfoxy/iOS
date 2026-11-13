@@ -23,9 +23,7 @@ final class StoreStop {
         /// The read answered that no seed is on the phone at all: the seed's side is told (StoreSeedTag.seenNone), so
         /// the launch run again decides on it as on any seed that is not the file's.
         var noSeed: () -> Void
-        /// The old store's spare stops following, before START EMPTY sets anything aside.
-        var markStale: (@escaping () -> Void) -> Void
-        /// The page goes and the check page takes its place: a session stopped after the page loaded.
+        /// The page goes and a blank page takes its place: a session stopped after the page loaded.
         var pageGone: () -> Void
         /// The launch is run again.
         var again: () -> Void
@@ -67,8 +65,8 @@ final class StoreStop {
 
     /// CHECK: one approved read of the seed, then the launch again, which decides with what was read. Where the read
     /// answers that no seed is on the phone at all, the seed's side is told first, so the launch run again decides
-    /// as on any seed that is not the file's (the seedChanged stop with START EMPTY, or two wallets over an old store
-    /// holding money). A read that failed decides nothing: the line says why and what to do.
+    /// as on any seed that is not the file's (the seedChanged stop with START EMPTY). A read that failed decides
+    /// nothing: the line says why and what to do.
     func check() {
         host.readSeed { [self] read in
             switch read {
@@ -97,12 +95,9 @@ final class StoreStop {
     }
 
     private func go(noSeed: Bool) {
-        // the old store holds the wallet left behind: it stops following first, so nothing makes a file from it later
-        host.markStale { [self] in
-            guard let launch else { return }
-            launch.startEmpty(noSeed: noSeed) { [self] ok in
-                if ok { host.again() } else { host.line(Self.startEmptyFailedLine) }
-            }
+        guard let launch else { return }
+        launch.startEmpty(noSeed: noSeed) { [self] ok in
+            if ok { host.again() } else { host.line(Self.startEmptyFailedLine) }
         }
     }
 }

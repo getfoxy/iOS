@@ -435,8 +435,10 @@ function page(o) {
     const p = page();
     const run = later();
     global.window.FoxyWallet = { swapRun: () => run.p, reason: (e) => String(e && e.message) };
-    Object.assign(p.a, lift(['pfSwapThenPay']), { pfName: (m) => m });
-    p.a.pfSwapThenPay({ id: 'r' }, { swap: { e: { unit: 'sat', toUnit: 'usd', mint: 'm' }, q: { state: 'quoted', expiresAt: Date.now() + 60000 } } }, {});
+    // (asked again at PAY: 5 cents still missing, and the sats there to cover the quote shown)
+    Object.assign(p.a, lift(['pfSwapThenPay']), { pfName: (m) => m, pfSwapWant: () => 5, pfPiles: () => [{ mint: 'm', unit: 'sat', have: 1000 }] });
+    p.a.pfSwapThenPay({ id: 'r' }, { swap: { e: { unit: 'sat', toUnit: 'usd', mint: 'm' },
+      q: { state: 'quoted', expiresAt: Date.now() + 60000, get: 5, total: 100 } } }, {});
     await p.settle();
     T('PAY FROM’s swap (' + how + '): the fox', p.title() === 'MOVING YOUR MONEY');
     if (how === 'throw') run.rej(new Error('no')); else run.res({ state: how });

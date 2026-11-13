@@ -608,25 +608,11 @@
   }
 
   /* The store, watched (Web/foxy-store.js): its storage line redrawn when a report lands, and while it cannot save, a
-   * card that says so and that nothing is being sent; the card goes when a commit lands. Only once the file is the
-   * wallet's store does it ever stall: before that the old store is the truth and the page is never told. */
+   * card that says so and that nothing is being sent; the card goes when a commit lands. */
   watchStore() {
     const S = window.FoxyStore;
     if (!S || !S.onChange || this._storeWatched) return;
     this._storeWatched = true;
-    /* The spare rule's card (STORAGE.md): the file was damaged and an earlier copy is in use. Said once per launch's report. */
-    const damaged = () => {
-      const st = S.status ? S.status() : null;
-      if (!st || st.card !== 'damagedSpare' || this._storeCardAt === st.at) return;
-      this._storeCardAt = st.at;
-      this.blockedCard('storeDamaged', {
-        tone: 'warn',
-        title: 'AN EARLIER COPY IS IN USE',
-        reason: 'Foxy\u2019s store on this phone was damaged. An earlier copy is in use. Check your last payments; if something is missing, restore with your words.',
-        chip: 'Nothing was sent.',
-      });
-    };
-    damaged();
     const stalledCard = () => this.blockedCard('storeStalled', {
       tone: 'warn',
       title: 'CANNOT SAVE RIGHT NOW',
@@ -637,7 +623,6 @@
     const now = S.status ? S.status() : null;
     if (now && now.stalled === true) stalledCard();
     S.onChange((what) => {
-      if (what && what.report) damaged();
       if (what && what.stalled === true) {
         stalledCard();
       } else if (what && what.stalled === false) {
@@ -650,16 +635,14 @@
     });
   }
 
-  /* The storage line at the foot of the menu: the store's stage, its last check in words and the slowest hold, only when
-   * the page runs in the app with its store (empty in a browser or a test, and an empty line takes no room). */
+  /* The storage line at the foot of the menu: the store's stage and its last launch in words, only when the page runs in
+   * the app with its store (empty in a browser or a test, and an empty line takes no room). */
   storeLine() {
     const S = window.FoxyStore;
     const st = S && S.status ? S.status() : null;
     if (!st || !st.wired) return '';
-    const parts = ['store: stage ' + st.mode + (st.offered ? ', offered' : '')];
-    if (st.said) parts.push('last check: ' + st.said);
-    if (st.slowest && st.slowest.ms > 0) parts.push('slowest hold ' + st.slowest.ms + ' ms');
-    if (st.mode === 2 && !st.spareLive) parts.push('the spare is not following');
+    const parts = ['store: stage ' + st.mode];
+    if (st.said) parts.push('last: ' + st.said);
     return parts.join(' · ');
   }
 

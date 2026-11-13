@@ -105,21 +105,14 @@ check "two balances"   1 node tests/two-balances.js
 check "usd tap"        1 node tests/usd-tap.js
 check "interleavings"  1 node tests/interleave.js
 check "bridge matrix"  1 node tests/bridge-matrix.js
+# every suite runs its pages on the native store's stand-in, the file alone, the doors in force (tests/page-store.js)
 check "store page object" 1 node tests/store-page.js
 check "store stand-in"   1 node tests/native-store-self.js
-# the stage-1 build against Build 26's own wallet (FOXY_BUILD26_WALLET, or the Build 26 commit in this clone)
-check "store stage 1 is Build 26" 1 node tests/store-stages.js
 check "store doors"      1 node tests/store-doors.js
-# a kill at every batch of every write-then-send with a mint, in modes 2 and 3 (the file the truth)
+# a kill at every batch of every write-then-send with a mint
 check "store kills"      1 node tests/store-prefix.js
-# BRING IN: the money another version of Foxy left in the old store, brought into the file whole, a kill at every batch
+# what an older version left, put in the file by a phone's native side, brought in whole, a kill at every batch
 check "store bring in"   1 node tests/store-bring-in.js
-# the store's money and kill suites again with the file the truth (every suite in modes 2 and 3: tools/check-store-modes.sh)
-check "store full, mode 2" 1 env FOXY_STORE_MODE=2 node tests/store-full.js
-check "store full, mode 3" 1 env FOXY_STORE_MODE=3 node tests/store-full.js
-check "interleavings, mode 2" 1 env FOXY_STORE_MODE=2 node tests/interleave.js
-check "refund after kill, mode 2" 1 env FOXY_STORE_MODE=2 node tests/refund-after-kill.js
-check "on-chain faults, mode 2" 1 env FOXY_STORE_MODE=2 node tests/onchain-faults.js
 check "integration vectors" 2 node tools/check-integration-vectors.js
 check "integration vectors, checked" 1 node tests/integration-vectors.js
 check "gate scenarios" 1 node tests/gate-scenarios.js
@@ -244,6 +237,7 @@ check "on-chain faults"  1 node tests/onchain-faults.js
 check "on-chain old address" 1 node tests/onchain-old-address.js
 check "on-chain watch"  1 node tests/onchain-watch.js
 check "on-chain receipt" 1 node tests/onchain-receipt.js
+check "on-chain carried" 1 node tests/onchain-carry.js
 check "watcher re-arms" 1 node tests/watch-rearm.js
 check "held sweep re-arms" 1 node tests/stuck-invoice-rearm.js
 check "wallet watch loops" 1 node tests/watch-loop.js

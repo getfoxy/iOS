@@ -169,9 +169,11 @@ const TALKING = { _tapTalking: true };
    * makes a trip home that waited (07-history-tokens-mints.js), which is a
    * connect to another mint: under a live tap that points the payment at the
    * wrong one, as payer or as receiver. It tears down no link, and it does
-   * nothing while a tap is live (section 6 holds it). */
+   * nothing while a tap is live (section 6 holds it). `syncOcAddr` lets an
+   * on-chain address go once its screen is not up (26b-onchain.js), and
+   * touches no link. */
   const known = ['syncAccent', 'syncAwake', 'syncCardOut', 'syncShake', 'syncFlip', 'syncClaim', 'syncHaptics', 'syncHome', 'syncInbox',
-                 'syncPreview', 'syncQueue', 'syncReqQr', 'syncSend', 'syncSlide', 'syncSnow',
+                 'syncOcAddr', 'syncPreview', 'syncQueue', 'syncReqQr', 'syncSend', 'syncSlide', 'syncSnow',
                  'syncTap', 'syncTokenQr', 'syncUnit'].sort();
   ok('the passes that run on every update are the ones this file knows about',
     JSON.stringify(passes) === JSON.stringify(known),
