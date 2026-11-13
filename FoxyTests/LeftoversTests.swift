@@ -1,0 +1,306 @@
+import XCTest
+#if canImport(FoxyWebStore)
+@testable import FoxyWebStore
+@testable import Foxy
+#else
+@testable import Foxy
+#endif
+
+/// What an older version left that its mint can say is done with (WebStore.swift `Leftovers`, StoreLaunch.swift
+/// `LeftoverCheck`): which keys can be asked about, a token's pieces read from its text, their points, the mint's
+/// answers, and the round brought into the file. tests/fixtures/leftovers.json holds old stores Build 26 left after
+/// being emptied by a token (made by tests/store-leftovers.js on a test mint), what that mint said, and the record the
+/// JavaScript side makes of each: the Swift must make the same, byte for byte. Runs in FoxyTests and tools/nativetests.
+final class LeftoversTests: XCTestCase {
+
+    /// A piece's Y, as the app gives the launch (StoreLaunch.leftoverY).
+    static let yOf: (String) -> String? = { HashToCurve.y(secret: $0) }
+
+    static func fixture() throws -> [[String: Any]] {
+        let data = try Data(contentsOf: repoRoot().appendingPathComponent("tests/fixtures/leftovers.json"))
+        let o = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try XCTUnwrap(o["cases"] as? [[String: Any]])
+    }
+
+    static func items(_ c: [String: Any]) -> [[String]] { (c["items"] as? [[String]]) ?? [] }
+    static func now(_ c: [String: Any]) -> Date { Date(timeIntervalSince1970: ((c["now"] as? NSNumber)?.doubleValue ?? 0) / 1000) }
+
+    /// A mint that answers as the fixture says it did: a piece's state by its Y (one it was not asked about is unspent,
+    /// as a mint answers), an invoice by its id. Counts what it was asked.
+    final class Replay {
+        let said: [String: Any]?
+        var asked: [URLRequest] = []
+        init(_ said: [String: Any]?) { self.said = said }
+        func send(_ r: URLRequest, _ done: @escaping (LeftoverCheck.Answer?, String?) -> Void) {
+            asked.append(r)
+            guard let said, let url = r.url else { DispatchQueue.main.async { done(nil, "the mint did not answer") }; return }
+            let answer: LeftoverCheck.Answer
+            if url.path.hasSuffix("/v1/checkstate") {
+                let ys = ((try? JSONSerialization.jsonObject(with: r.httpBody ?? Data())) as? [String: Any])?["Ys"] as? [String] ?? []
+                let table = said["checkstate"] as? [String: String] ?? [:]
+                let states = ys.map { ["Y": $0, "state": table[$0.lowercased()] ?? "UNSPENT"] }
+                answer = .init(status: 200, body: try! JSONSerialization.data(withJSONObject: ["states": states]))
+            } else {
+                let id = url.lastPathComponent
+                if let q = (said["quotes"] as? [String: Any])?[id] {
+                    answer = .init(status: 200, body: try! JSONSerialization.data(withJSONObject: q))
+                } else {
+                    answer = .init(status: 400, body: Data("{\"detail\":\"quote not found\",\"code\":20007}".utf8))
+                }
+            }
+            DispatchQueue.main.async { done(answer, nil) }
+        }
+    }
+
+    /// The launch's check on one store, against `send`, at `now`: the record it would write, or nil, or unclear.
+    func checked(_ items: [[String]], now: Date, send: @escaping LeftoverCheck.Send) -> (outcome: LeftoverCheck.Outcome, record: String?) {
+        let store = Leftovers.Store(items: items)
+        let asks = store.asks(now: now)
+        let c = LeftoverCheck(send: send, ready: { true }, yOf: { HashToCurve.y(secret: $0) })
+        c.answerWait = 5
+        var got: LeftoverCheck.Outcome?
+        let done = expectation(description: "checked")
+        c.run(asks.needed, extra: asks.extra, facts: { Leftovers.quoteFacts([store], $0) }, now: now) { got = $0; done.fulfill() }
+        wait(for: [done], timeout: 30)
+        guard case .answered(let v)? = got else { return (got ?? .unclear("none"), nil) }
+        let round = store.round(verdicts: v, now: now, at: Int(now.timeIntervalSince1970))
+        return (.answered(v), round.map { Leftovers.record(adding: [$0], to: nil)! })
+    }
+
+    // MARK: The fixture, against the JavaScript side
+
+    func testEveryCaseTheJavaScriptSideMadeIsMadeTheSameHereByteForByte() throws {
+        let cases = try Self.fixture()
+        XCTAssertGreaterThanOrEqual(cases.count, 5)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let items = Self.items(c), now = Self.now(c)
+            let store = Leftovers.Store(items: items)
+            XCTAssertEqual(store.print, c["print"] as? String, "\(name): the print")
+            let sorted = WebStore.sort(items, now: now)
+            XCTAssertTrue(sorted.money.isEmpty, "\(name): \(sorted.money)")
+            XCTAssertEqual(sorted.leftovers.sorted(), c["leftovers"] as? [String], "\(name): the leftovers")
+            let asks = store.asks(now: now)
+            XCTAssertEqual(asks.needed.count, (c["asks"] as? NSNumber)?.intValue, "\(name): the questions")
+            XCTAssertEqual(asks.extra.count, (c["extra"] as? NSNumber)?.intValue, "\(name): the questions about invoices run out")
+            let mint = Replay(c["mintAnswers"] as? [String: Any])
+            let r = checked(items, now: now, send: mint.send)
+            if c["unclear"] as? Bool == true {
+                guard case .unclear = r.outcome else { return XCTFail("\(name): \(r.outcome)") }
+            } else {
+                guard case .answered = r.outcome else { return XCTFail("\(name): \(r.outcome)") }
+                XCTAssertEqual(r.record, c["record"] as? String, "\(name): the record, byte for byte")
+            }
+        }
+    }
+
+    /// The points asked about are the ones the page's library makes: in the claimed case every piece is asked about by
+    /// a Y the mint called spent (a Y it was never told of would read unspent, and the token live).
+    func testThePointsAreThePagesLibrarys() throws {
+        let c = try XCTUnwrap(try Self.fixture().first { ($0["name"] as? String)?.hasPrefix("claimed") == true })
+        let table = try XCTUnwrap((c["mintAnswers"] as? [String: Any])?["checkstate"] as? [String: String])
+        let store = Leftovers.Store(items: Self.items(c))
+        let asks = store.asks(now: Self.now(c)).needed
+        var n = 0
+        for case .token(_, let secrets) in asks {
+            for s in secrets {
+                let y = try XCTUnwrap(HashToCurve.y(secret: s))
+                XCTAssertEqual(table[y], "SPENT", s)
+                n += 1
+            }
+        }
+        XCTAssertGreaterThan(n, 1)
+    }
+
+    func testHashToCurveMeetsTheSpecsVectors() {
+        let vectors = [
+            ("0000000000000000000000000000000000000000000000000000000000000000", "024cce997d3b518f739663b757deaec95bcd9473c30a14ac2fd04023a739d1a725"),
+            ("0000000000000000000000000000000000000000000000000000000000000001", "022e7158e11c9506f1aa4248bf531298daa7febd6194f003edcd9b93ade6253acf"),
+            ("0000000000000000000000000000000000000000000000000000000000000002", "026cdbe15362df59cd1dd3c9c11de8aedac2106eca69236ecd9fbe117af897be4f"),
+        ]
+        for (m, y) in vectors {
+            let bytes = stride(from: 0, to: m.count, by: 2).map { UInt8(m.dropFirst($0).prefix(2), radix: 16)! }
+            XCTAssertEqual(HashToCurve.point(bytes)?.map { String(format: "%02x", $0) }.joined(), y)
+        }
+    }
+
+    // MARK: What can be asked
+
+    private static let mint = "https://m.test"
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A cashuA token of one piece at `mint`.
+    private static func tokenA(_ secret: String, mint: String = mint) -> String {
+        let o: [String: Any] = ["token": [["mint": mint, "proofs": [["amount": 8, "id": "00aa", "secret": secret, "C": "02" + String(repeating: "ab", count: 32)]]]], "unit": "sat"]
+        let d = try! JSONSerialization.data(withJSONObject: o)
+        return "cashuA" + d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    func testTokensAreReadWholeOrNotAtAll() throws {
+        let fromFixture = try XCTUnwrap(try Self.fixture().compactMap { c -> String? in
+            Self.items(c).first { $0[0] == Leftovers.outtoken }.flatMap { (Leftovers.json($0[1]) as? [String: Any])?["token"] as? String }
+        }.first)
+        XCTAssertTrue(fromFixture.hasPrefix("cashuB"))
+        let parts = try XCTUnwrap(Leftovers.tokens(fromFixture))
+        XCTAssertEqual(parts.count, 1)
+        XCTAssertEqual(parts[0].mint, Self.mint)
+        XCTAssertGreaterThan(parts[0].secrets.count, 1)
+        XCTAssertEqual(Leftovers.tokens(Self.tokenA("s1")), [Leftovers.TokenPart(mint: Self.mint, secrets: ["s1"])])
+        XCTAssertEqual(Leftovers.tokens(Self.tokenA("s1", mint: "https://m.test/")), [Leftovers.TokenPart(mint: Self.mint, secrets: ["s1"])], "no trailing slash")
+        for bad in ["cashuBo2FteBtodHRwczovL20uZXhhbXBsZQ", "cashuA", "cashuAe30", String(fromFixture.dropLast(6)), fromFixture + "AA",
+                    "cashuC" + fromFixture.dropFirst(6), Self.tokenA("s1", mint: "ftp://m.test"), Self.tokenA("", mint: Self.mint), "lnbc1"] {
+            XCTAssertNil(Leftovers.tokens(bad), bad.prefix(40) + "")
+        }
+    }
+
+    func testOnlyTheFourKeysAndOnlyWhenEveryPartCanBeAskedAreLeftovers() {
+        let t = Self.tokenA("s1")
+        let ms = Self.now.timeIntervalSince1970
+        let yes: [(String, String)] = [
+            (Leftovers.outtoken, "{\"token\":\"\(t)\",\"sats\":8,\"hash\":\"token-1\",\"mint\":\"https://m.test\"}"),
+            (Leftovers.txmeta, "{\"h1\":{\"to\":\"ecash\",\"token\":\"\(t)\"},\"h2\":{\"note\":\"lunch\"}}"),
+            (Leftovers.quotes, "[{\"quote\":\"q1\",\"mint\":\"https://m.test\",\"expiry\":\(Int(ms) + 600)}]"),
+            (Leftovers.quotesOld, "[{\"quote\":\"q1\",\"mint\":\"https://m.test\",\"expiry\":1,\"unclaimed\":{\"tries\":1}}]"),
+            (Leftovers.quotes, "[{\"quote\":\"q1\",\"mint\":\"https://m.test\",\"expiry\":1,\"outputs\":[{\"from\":4,\"count\":3}]},{\"quote\":\"q2\",\"expiry\":1}]"),
+        ]
+        for (k, v) in yes {
+            XCTAssertTrue(WebStore.moneyLike(name: k, value: v, now: Self.now), "\(k) = \(v)")
+            XCTAssertTrue(Leftovers.checkable(name: k, value: v, now: Self.now), "\(k) = \(v)")
+        }
+        let no: [(String, String)] = [
+            (Leftovers.outtoken, "{\"sats\":21,\"reminded\":true}"),
+            (Leftovers.outtoken, "{\"token\":\"cashuBo2FteBtodHRwczovL20uZXhhbXBsZQ\"}"),
+            (Leftovers.outtoken, "{\"token\":\"\(t)\",\"change\":[{\"secret\":\"s\",\"C\":\"02aa\"}]}"),
+            (Leftovers.outtoken, "\"\(t)\""),
+            (Leftovers.txmeta, "{\"h1\":{\"token\":\"cashuBo2FteBtodHRwczovL20uZXhhbXBsZQ\"}}"),
+            (Leftovers.quotes, "[{\"quote\":\"q1\",\"expiry\":\(Int(ms) + 600)}]"),
+            (Leftovers.quotes, "[{\"mint\":\"https://m.test\",\"expiry\":\(Int(ms) + 600)}]"),
+            (Leftovers.quotes, "[{\"quote\":\"q1\",\"mint\":\"https://m.test\",\"proofs\":[{\"secret\":\"s\",\"C\":\"02aa\"}]}]"),
+            (Leftovers.quotes, "{not json"),
+            ("foxy.req.unclaimed", "{\"r1\":{\"token\":\"\(t)\"}}"),
+            ("foxy.cashu.proofs.https://m.test", "[{\"amount\":8,\"secret\":\"s\",\"C\":\"02aa\"}]"),
+            ("foxy.cashu.onchain", "[{\"quote\":\"q\",\"privkey\":\"k\",\"at\":\(Int(ms * 1000) - 86_400_000)}]"),
+        ]
+        for (k, v) in no {
+            XCTAssertTrue(WebStore.moneyLike(name: k, value: v, now: Self.now), "\(k) = \(v)")
+            XCTAssertFalse(Leftovers.checkable(name: k, value: v, now: Self.now), "\(k) = \(v): money now")
+        }
+        // and a store with any of those beside a leftover is money: one money-like key is enough
+        let s = WebStore.sort([[yes[0].0, yes[0].1], [no[9].0, no[9].1]], now: Self.now)
+        XCTAssertEqual(s.money, ["foxy.req.unclaimed"])
+        XCTAssertEqual(s.leftovers, [Leftovers.outtoken])
+    }
+
+    // MARK: What an answer says
+
+    func testATokenIsDoneOnlyWhenEveryPieceIsSpent() {
+        XCTAssertEqual(Leftovers.tokenVerdict(ys: ["0a", "0b"], states: ["0a": "SPENT", "0b": "SPENT"]), .done)
+        XCTAssertEqual(Leftovers.tokenVerdict(ys: ["0A", "0b"], states: ["0a": "SPENT", "0b": "UNSPENT"]), .live)
+        XCTAssertEqual(Leftovers.tokenVerdict(ys: ["0a", "0b"], states: ["0a": "SPENT", "0b": "PENDING"]), .live)
+        XCTAssertNil(Leftovers.tokenVerdict(ys: ["0a", "0b"], states: ["0a": "SPENT"]), "a piece left out of the answer")
+        XCTAssertNil(Leftovers.tokenVerdict(ys: ["0a"], states: ["0a": "spent?"]))
+        XCTAssertNil(Leftovers.tokenVerdict(ys: [], states: [:]))
+    }
+
+    func testAnInvoiceIsDoneWhenIssuedOrRunOutUnpaid() {
+        let now = Self.now.timeIntervalSince1970
+        let none = Leftovers.QuoteFacts()
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "ISSUED"], facts: none, now: Self.now), .done)
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "ISSUED"], facts: .init(outputs: true), now: Self.now), .live, "a claim whose answer may not have come")
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "PAID"], facts: none, now: Self.now), .live)
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "UNPAID", "expiry": now - 301], facts: none, now: Self.now), .done)
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "UNPAID", "expiry": now - 299], facts: none, now: Self.now), .live, "five minutes past it still settles")
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "UNPAID", "expiry": NSNull()], facts: .init(expiry: now - 400), now: Self.now), .done, "the record's expiry when the mint gives none")
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "UNPAID"], facts: none, now: Self.now), .live, "no expiry anywhere: it can still be paid")
+        XCTAssertEqual(Leftovers.quoteVerdict(["paid": true, "issued": true], facts: none, now: Self.now), .done)
+        XCTAssertEqual(Leftovers.quoteVerdict(["paid": true], facts: none, now: Self.now), .live)
+        XCTAssertNil(Leftovers.quoteVerdict(["state": "WHAT"], facts: none, now: Self.now))
+        XCTAssertNil(Leftovers.quoteVerdict([:], facts: none, now: Self.now))
+    }
+
+    // MARK: The check
+
+    func testAMintThatDoesNotAnswerOrAnswersWrongIsUnclear() throws {
+        let c = try XCTUnwrap(try Self.fixture().first { $0["name"] as? String == "unclaimed" })
+        let items = Self.items(c), now = Self.now(c)
+        let silent: LeftoverCheck.Send = { _, _ in }
+        let answers: [(String, LeftoverCheck.Send)] = [
+            ("no answer at all", silent),
+            ("an error", { _, done in done(nil, "refused") }),
+            ("503", { _, done in done(.init(status: 503, body: Data("{}".utf8)), nil) }),
+            ("not JSON", { _, done in done(.init(status: 200, body: Data("<html>".utf8)), nil) }),
+            ("a piece left out", { _, done in done(.init(status: 200, body: Data("{\"states\":[]}".utf8)), nil) }),
+        ]
+        for (name, send) in answers {
+            let r = checked(items, now: now, send: send)
+            guard case .unclear = r.outcome else { XCTFail("\(name): \(r.outcome)"); continue }
+            XCTAssertNil(r.record, name)
+        }
+    }
+
+    func testNoRouteInTimeIsUnclearAndNothingIsSent() {
+        let store = Leftovers.Store(items: [[Leftovers.outtoken, "{\"token\":\"\(Self.tokenA("s1"))\"}"]])
+        var sent = 0
+        let c = LeftoverCheck(send: { _, _ in sent += 1 }, ready: { false }, yOf: { HashToCurve.y(secret: $0) })
+        c.routeWait = 0.3
+        var got: LeftoverCheck.Outcome?
+        let done = expectation(description: "checked")
+        c.run(store.asks(now: Self.now).needed, facts: { _ in .init() }, now: Self.now) { got = $0; done.fulfill() }
+        wait(for: [done], timeout: 10)
+        guard case .unclear? = got else { return XCTFail("\(String(describing: got))") }
+        XCTAssertEqual(sent, 0)
+    }
+
+    /// An invoice whose own record says it ran out is asked about too, once the rest is clear: paid, it comes in;
+    /// a mint that does not answer about it leaves it out, without stopping, and is not asked again.
+    func testAnInvoiceRunOutIsAskedAboutWithoutStoppingAnything() {
+        let t = Self.tokenA("s1")
+        let items = [
+            [Leftovers.outtoken, "{\"token\":\"\(t)\",\"hash\":\"h\"}"],
+            [Leftovers.quotes, "[{\"quote\":\"q1\",\"mint\":\"https://m.test\",\"expiry\":1},{\"quote\":\"q2\",\"mint\":\"https://m.test\",\"expiry\":2}]"],
+        ]
+        let store = Leftovers.Store(items: items)
+        XCTAssertEqual(store.asks(now: Self.now).needed.count, 1)
+        XCTAssertEqual(store.asks(now: Self.now).extra.count, 2)
+        let y = HashToCurve.y(secret: "s1")!
+        var quoteAsks = 0
+        let paid: LeftoverCheck.Send = { r, done in
+            if r.url!.path.hasSuffix("checkstate") { return done(.init(status: 200, body: Data("{\"states\":[{\"Y\":\"\(y)\",\"state\":\"SPENT\"}]}".utf8)), nil) }
+            quoteAsks += 1
+            done(.init(status: 200, body: Data((r.url!.lastPathComponent == "q1" ? "{\"state\":\"PAID\"}" : "{\"state\":\"UNPAID\",\"expiry\":2}").utf8)), nil)
+        }
+        let r = checked(items, now: Self.now, send: paid)
+        XCTAssertEqual(quoteAsks, 2)
+        XCTAssertEqual(r.record, "{\"rounds\":[{\"fp\":\"\(store.print)\",\"at\":1800000000,\"items\":[[\"foxy.cashu.quotes\","
+            + StoreScript.jsonString("[{\"quote\":\"q1\",\"mint\":\"https://m.test\",\"expiry\":1}]" as NSString) + "]]}]}")
+        quoteAsks = 0
+        let quiet: LeftoverCheck.Send = { r, done in
+            if r.url!.path.hasSuffix("checkstate") { return done(.init(status: 200, body: Data("{\"states\":[{\"Y\":\"\(y)\",\"state\":\"SPENT\"}]}".utf8)), nil) }
+            quoteAsks += 1
+            done(nil, "no answer")
+        }
+        let q = checked(items, now: Self.now, send: quiet)
+        guard case .answered = q.outcome else { return XCTFail("\(q.outcome)") }
+        XCTAssertNil(q.record, "nothing live, nothing stopped")
+        XCTAssertEqual(quoteAsks, 1, "a mint silent once is not asked again")
+    }
+
+    // MARK: The record
+
+    func testARoundIsAddedAfterTheRoundsAlreadyThereAndAStrangeRecordIsLeft() {
+        XCTAssertEqual(Leftovers.record(adding: ["{\"fp\":\"a\"}"], to: nil), "{\"rounds\":[{\"fp\":\"a\"}]}")
+        XCTAssertEqual(Leftovers.record(adding: ["{\"fp\":\"b\"}"], to: "{\"rounds\":[{\"fp\":\"a\"}]}"), "{\"rounds\":[{\"fp\":\"a\"},{\"fp\":\"b\"}]}")
+        XCTAssertNil(Leftovers.record(adding: ["{\"fp\":\"b\"}"], to: "{\"rounds\":[{\"fp\":\"a\"}],\"x\":1}"))
+        XCTAssertNil(Leftovers.record(adding: ["{\"fp\":\"b\"}"], to: "{\"rounds\":[{\"fp\":\"a\"}]}x"))
+        XCTAssertEqual(Leftovers.record(adding: [], to: "{\"rounds\":[]}"), "{\"rounds\":[]}")
+    }
+
+    func testAMapIsCutIntoItsEntriesAsWritten() {
+        let m = "{\"a\":{\"x\":[1,{\"y\":\"},\\\"\"}]},\"b\\\"c\" : 2 , \"d\":\"e:f\"}"
+        let parts = Leftovers.splitMap(m)
+        XCTAssertEqual(parts?.map(\.key), ["a", "b\"c", "d"])
+        XCTAssertEqual(parts?.map(\.value), ["{\"x\":[1,{\"y\":\"},\\\"\"}]}", "2", "\"e:f\""])
+        XCTAssertNil(Leftovers.splitMap("[1]"))
+        XCTAssertNil(Leftovers.splitMap("{\"a\":1,\"a\":2}"), "a map whose cut does not give it back whole")
+    }
+}

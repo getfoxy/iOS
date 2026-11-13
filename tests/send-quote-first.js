@@ -409,6 +409,8 @@ async function backAfterRefusal(usdCents, reconnecting) {
   }
   // the melt refused: its card over the confirmation (the RECONNECTING one before it, where there was one)
   await until(() => app.melts().length === 1 && app.state.screen === 'sendConfirm' && app.log.cards.length === (reconnecting ? 2 : 1), 4000);
+  // the dollar quote is asked again a moment after the refusal lands: on a loaded machine that is later than 30 ms
+  await until(() => app.quotes('usd').length >= 2, 4000);
   await wait(30);
   const kept = app._feeQuotes || {};
   ok(app.state.screen === 'sendConfirm' && app.quotes('usd').length === 2 && kept.usd === undefined && app.quotes('sat').length === 1

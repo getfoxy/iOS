@@ -352,7 +352,34 @@
     writes.push([BROUGHT_KEY, JSON.stringify({ fp: fp, at: at })]);
     var said = Object.keys(added).map(function (g) { return { mint: g.slice(0, g.lastIndexOf('|')), unit: g.slice(g.lastIndexOf('|') + 1), amount: added[g] }; });
     var gone = Object.keys(spent).reduce(function (n, g) { return n + spent[g]; }, 0);
-    return { writes: writes, added: said, spent: gone, kept: Object.keys(left).length, fp: fp };
+    var joined = bringJoined(touched, cur, fileText);
+    return { writes: writes, added: said, spent: gone, kept: Object.keys(left).length, fp: fp, tokens: joined.tokens, invoices: joined.invoices };
+  }
+
+  /* What joined that a person would look for: sent tokens this wallet did not have (the last token made and the tokens on
+   * notes, each text once), and invoices it did not have (by their id). For the words said once it is in. */
+  function bringJoined(touched, cur, fileText) {
+    var had = function (k) { return bringParse(fileText(k)); };
+    var tokens = {}, haveTokens = {};
+    var tokenOf = function (o) { return o && typeof o === 'object' && typeof o.token === 'string' && o.token ? o.token : ''; };
+    var notesHad = had('foxy.txmeta');
+    if (bringIsMap(notesHad)) Object.keys(notesHad).forEach(function (h) { var t = tokenOf(notesHad[h]); if (t) haveTokens[t] = true; });
+    var lastHad = tokenOf(had(K.outtok));
+    if (lastHad) haveTokens[lastHad] = true;
+    if (touched.indexOf(K.outtok) >= 0) { var t0 = tokenOf(cur[K.outtok]); if (t0 && !haveTokens[t0]) tokens[t0] = true; }
+    if (touched.indexOf('foxy.txmeta') >= 0 && bringIsMap(cur['foxy.txmeta'])) {
+      var notes = cur['foxy.txmeta'];
+      Object.keys(notes).forEach(function (h) { var t = tokenOf(notes[h]); if (t && !haveTokens[t]) tokens[t] = true; });
+    }
+    var invoices = 0;
+    [K.quotes, K.quotesOld].forEach(function (k) {
+      if (touched.indexOf(k) < 0 || !Array.isArray(cur[k])) return;
+      var before = had(k);
+      var ids = {};
+      (Array.isArray(before) ? before : []).forEach(function (e) { if (e && e.quote) ids[e.quote] = true; });
+      cur[k].forEach(function (e) { if (e && e.quote && !ids[e.quote]) { ids[e.quote] = true; invoices += 1; } });
+    });
+    return { tokens: Object.keys(tokens).length, invoices: invoices };
   }
 
   /* The writes of one plan, in one run of script, so one batch and one transaction. A write refused part way takes back

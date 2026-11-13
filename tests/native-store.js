@@ -166,11 +166,18 @@ class Gate {
 /* ---- the launch decisions: StoreStages.decide, line for line ------------- */
 
 function plan() {
-  return { open: 'go', stop: null, setAside: false, newFile: false, advance: false };
+  return { open: 'go', stop: null, setAside: false, newFile: false, advance: false, check: false };
 }
 
 function decide(found) {
-  const f = Object.assign({ unreadableStreak: 0, reached: null, hint: null, seedTag: 'none', old: 'empty' }, found);
+  const f = Object.assign({ unreadableStreak: 0, reached: null, hint: null, seedTag: 'none', old: 'empty', leftoversDone: false }, found);
+  if (f.old === 'leftovers') {
+    // as over history, the mints asked where the page would open; every other stop is the old store's
+    const q = decide(Object.assign({}, f, { old: 'history' }));
+    if (q.open === 'go') { q.check = !f.leftoversDone; return q; }
+    if (q.open === 'stop' && q.stop !== 'newer') return Object.assign(plan(), { open: 'stop', stop: 'oldStore' });
+    return q;
+  }
   const p = plan();
   if (f.file === 'unreadable') { p.open = f.unreadableStreak >= 3 ? 'cannotOpen' : 'wait'; return p; }
   if ((f.reached == null ? 0 : f.reached) > 3 || (f.hint == null ? 0 : f.hint) > 3) { p.open = 'stop'; p.stop = 'newer'; return p; }

@@ -36,6 +36,11 @@ final class StoreLaunchTests: XCTestCase {
         StoreSeedLink.sink = nil; StoreSeedLink.fill = nil
         StoreSeedLink.truthTag = nil
         StoreLaunch.newFileOpened = nil
+        StoreLaunch.leftoverSend = nil
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverY = { _ in nil }
+        StoreLaunch.leftoverNow = { Date() }
+        StoreLaunch.leftoverRouteWait = 120
     }
 
     /// Every open, close and set-aside queued so far done, with the main queue served meanwhile (an open asks the main
@@ -107,7 +112,7 @@ final class StoreLaunchTests: XCTestCase {
     }
 
     @discardableResult
-    private func launch(at: URL? = nil, unlocked: @escaping () -> Bool = { true }, between: ((StoreLaunch) -> Void)? = nil) -> Run {
+    private func launch(at: URL? = nil, unlocked: @escaping () -> Bool = { true }, now: Date = Date(), between: ((StoreLaunch) -> Void)? = nil) -> Run {
         let l = StoreLaunch(folder: at ?? folder, defaults: defaults)
         l.unlocked = unlocked
         var lines: [String] = []
@@ -117,7 +122,7 @@ final class StoreLaunchTests: XCTestCase {
         l.whenOpened { opened.fulfill() }
         wait(for: [opened], timeout: 20)
         between?(l)
-        let old = WebStore.look(WebStore.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults))
+        let old = WebStore.look(WebStore.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults), now: now)
         let handler = WebSchemeHandler(root: { [temp] in temp })
         let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         var outcome: StoreLaunch.Outcome?
@@ -141,7 +146,7 @@ final class StoreLaunchTests: XCTestCase {
         case .load: return "load"
         case .wait: return "wait"
         case .stop(let w):
-            for k in ["oldStore", "seedChanged", "seedUnknown", "damaged", "cannotOpen", "newer"] where w == StoreLaunch.stopWords(k) { return k }
+            for k in ["oldStore", "leftoversUnchecked", "seedChanged", "seedUnknown", "damaged", "cannotOpen", "newer"] where w == StoreLaunch.stopWords(k) { return k }
             return "stop"
         }
     }
@@ -184,7 +189,7 @@ final class StoreLaunchTests: XCTestCase {
         var rows: [String: String] = [:]
         for r in (try? s.readAll()) ?? [] { rows[r.key as String] = r.value as String }
         var meta: [String: String] = [:]
-        for name in ["startedNew", "startedEmpty", "seedReadOther"] { if let v = s.meta(name) { meta[name] = v } }
+        for name in ["startedNew", "startedEmpty", "seedReadOther", Leftovers.metaKey] { if let v = s.meta(name) { meta[name] = v } }
         return FileState(rows: rows, reached: s.reached, tag: s.seedTag, meta: meta)
     }
 
@@ -679,5 +684,159 @@ extension StoreLaunchTests {
         XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
         XCTAssertEqual(try page(r).data, [Self.onchainKey: Self.quiet])
         r.launch.abandon()
+    }
+}
+
+// MARK: - What an older version left that its mint can say is done with
+
+/// A phone emptied in Build 26 by sending a token (tests/fixtures/leftovers.json, made by Build 26's own wallet on a test
+/// mint): its old store laid out as WebKit lays it out, the mint answering as the fixture says, the launch run as the app
+/// runs it. The token claimed: the wallet opens with nothing brought. Not claimed: it opens with the token in the file
+/// as a bring-in round. The mint silent: the stop, nothing made or written. A kill at each write of the launch: the
+/// stop's road again, or the file whole with its round.
+extension StoreLaunchTests {
+
+    private func leftoverCase(_ name: String) throws -> (items: [(String, String)], now: Date, mint: LeftoversTests.Replay, c: [String: Any]) {
+        let c = try XCTUnwrap(try LeftoversTests.fixture().first { $0["name"] as? String == name }, name)
+        let items = LeftoversTests.items(c).map { ($0[0], $0[1]) }
+        return (items, LeftoversTests.now(c), LeftoversTests.Replay(c["mintAnswers"] as? [String: Any]), c)
+    }
+
+    private func wireMint(_ m: LeftoversTests.Replay?, now: Date) {
+        StoreLaunch.leftoverSend = m.map { r in { r.send($0, $1) } }
+        StoreLaunch.leftoverReady = { true }
+        StoreLaunch.leftoverY = LeftoversTests.yOf
+        StoreLaunch.leftoverNow = { now }
+        StoreLaunch.leftoverAnswerWait = 5
+    }
+
+    func testATokenNobodyClaimedComesIntoTheNewFileAndTheOldStoreIsLeft() throws {
+        let k = try leftoverCase("unclaimed")
+        try oldStore(k.items)
+        let before = webKitNow()
+        wireMint(k.mint, now: k.now)
+        let r = launch(now: k.now)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertGreaterThan(k.mint.asked.count, 0)
+        let data = try page(r).data
+        XCTAssertEqual(Array(data.keys), [Leftovers.recordKey], "the round alone")
+        XCTAssertEqual(data[Leftovers.recordKey], k.c["record"] as? String, "byte for byte as the JavaScript side makes it")
+        r.launch.abandon()
+        let f = try XCTUnwrap(fileNow())
+        XCTAssertEqual(f.reached, 3)
+        XCTAssertEqual(f.meta[Leftovers.metaKey], k.c["print"] as? String)
+        XCTAssertEqual(webKitNow(), before, "the old store is only ever read, from a copy")
+        // the next launch asks nobody: the file names the old store asked about
+        let asked = k.mint.asked.count
+        let again = launch(now: k.now)
+        XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
+        XCTAssertEqual(k.mint.asked.count, asked)
+        again.launch.abandon()
+    }
+
+    func testATokenClaimedOpensTheWalletWithNothingBrought() throws {
+        let k = try leftoverCase("claimed, the invoice run out")
+        try oldStore(k.items)
+        wireMint(k.mint, now: k.now)
+        let r = launch(now: k.now)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(try page(r).data, [:], "nothing brought")
+        r.launch.abandon()
+        XCTAssertEqual(fileNow()?.meta[Leftovers.metaKey], k.c["print"] as? String)
+    }
+
+    func testAMintThatDoesNotAnswerKeepsTheStopAndNothingIsWritten() throws {
+        let k = try leftoverCase("the mint offline")
+        try oldStore(k.items)
+        let before = webKitNow()
+        wireMint(LeftoversTests.Replay(nil), now: k.now)
+        let r = launch(now: k.now)
+        // a check that could not be made says so, and asks for another try online, with the way back below it
+        XCTAssertEqual(kind(r.outcome), "leftoversUnchecked", "\(r.lines)")
+        XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("Open Foxy again when you're online."))
+        XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("Install \(StoreLaunch.previousBuild)."))
+        XCTAssertNil(r.launch.stopButton)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "nothing made")
+        XCTAssertEqual(webKitNow(), before)
+        // no route in time: the same
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverRouteWait = 0.3
+        XCTAssertEqual(kind(launch(now: k.now).outcome), "leftoversUnchecked")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        // and with nothing that can ask at all
+        StoreLaunch.leftoverSend = nil
+        XCTAssertEqual(kind(launch(now: k.now).outcome), "oldStore")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    func testMoneyBesideTheLeftoversStopsWithNothingAsked() throws {
+        let k = try leftoverCase("unclaimed")
+        try oldStore(k.items + [(pile, piece)])
+        wireMint(k.mint, now: k.now)
+        let r = launch(now: k.now)
+        XCTAssertEqual(kind(r.outcome), "oldStore", "\(r.lines)")
+        XCTAssertEqual(k.mint.asked.count, 0, "nobody asked")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    /// A kill at each write of the first launch: the file is not yet the wallet (set aside and made again, the mint
+    /// asked again, at the next launch) or the wallet with its round and its meta. Never one without the other.
+    func testAKillAtEachWriteLeavesTheStopsRoadOrTheWholeFile() throws {
+        let k = try leftoverCase("unclaimed")
+        for n in 0...2 {
+            drainOpens()
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: webKit)
+            try oldStore(k.items)
+            wireMint(k.mint, now: k.now)
+            StoreLaunch.newFileOpened = { $0.refuseWritesAfter = n }
+            let r = launch(now: k.now)
+            StoreLaunch.newFileOpened = nil
+            r.launch.abandon()
+            let f = try XCTUnwrap(fileNow())
+            if f.reached >= 3 {
+                XCTAssertEqual(f.rows, [Leftovers.recordKey: k.c["record"] as? String ?? "?"], "\(n): the wallet has its round")
+                XCTAssertEqual(f.meta[Leftovers.metaKey], k.c["print"] as? String, "\(n): and the meta")
+            } else {
+                XCTAssertEqual(kind(r.outcome), "cannotOpen", "\(n): \(r.lines)")
+                XCTAssertTrue(f.rows.isEmpty && f.meta[Leftovers.metaKey] == nil, "\(n): a file that is not the wallet holds nothing")
+            }
+            let asked = k.mint.asked.count
+            let again = launch(now: k.now)
+            XCTAssertEqual(kind(again.outcome), "load", "\(n): \(again.lines)")
+            XCTAssertEqual(try page(again).data[Leftovers.recordKey], k.c["record"] as? String, "\(n)")
+            if f.reached >= 3 { XCTAssertEqual(k.mint.asked.count, asked, "\(n): asked once") } else { XCTAssertGreaterThan(k.mint.asked.count, asked, "\(n): asked again") }
+            again.launch.abandon()
+        }
+    }
+
+    /// The previous version put back after the file was the wallet, and emptied by a token there: the file is kept, its
+    /// rows as they were, and the live token joins it as a round in one transaction of its own.
+    func testLeftoversAfterTheFileJoinTheWalletsOwnFile() throws {
+        let k = try leftoverCase("unclaimed")
+        let first = launch()
+        write(first, [(pile, piece)])
+        first.launch.abandon()
+        try oldStore(k.items)
+        wireMint(k.mint, now: k.now)
+        let r = launch(now: k.now)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        let data = try page(r).data
+        XCTAssertEqual(data[pile], piece, "the wallet's own rows as they were")
+        XCTAssertEqual(data[Leftovers.recordKey], k.c["record"] as? String)
+        r.launch.abandon()
+        XCTAssertEqual(fileNow()?.meta[Leftovers.metaKey], k.c["print"] as? String)
+        // a strange record already in the file: nothing added, and the stop
+        drainOpens()
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: webKit)
+        let other = launch()
+        write(other, [(Leftovers.recordKey, "{\"rounds\":[]}x")])
+        other.launch.abandon()
+        try oldStore(k.items)
+        let s = launch(now: k.now)
+        XCTAssertEqual(kind(s.outcome), "oldStore", "\(s.lines)")
+        XCTAssertEqual(fileNow()?.rows[Leftovers.recordKey], "{\"rounds\":[]}x")
+        XCTAssertNil(fileNow()?.meta[Leftovers.metaKey])
     }
 }

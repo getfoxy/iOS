@@ -113,6 +113,8 @@ check "store doors"      1 node tests/store-doors.js
 check "store kills"      1 node tests/store-prefix.js
 # what an older version left, put in the file by a phone's native side, brought in whole, a kill at every batch
 check "store bring in"   1 node tests/store-bring-in.js
+# what Build 26 leaves once emptied by a token, asked about at its mint before the file is made (FOXY_BUILD26_WALLET, or the Build 26 commit in this clone)
+check "store leftovers"  1 node tests/store-leftovers.js
 check "integration vectors" 2 node tools/check-integration-vectors.js
 check "integration vectors, checked" 1 node tests/integration-vectors.js
 check "gate scenarios" 1 node tests/gate-scenarios.js

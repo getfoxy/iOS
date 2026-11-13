@@ -1389,6 +1389,213 @@
         "newFile": false,
         "advance": false
       }
+    },
+    {
+      "name": "leftovers alone, no file: their mints asked first, then the file made",
+      "found": {
+        "file": "missing",
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": true,
+        "advance": false,
+        "check": true
+      }
+    },
+    {
+      "name": "leftovers over the wallet's file, not yet asked about: their mints asked, then the page",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": true
+      }
+    },
+    {
+      "name": "leftovers the file was given already: the page, nobody asked",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "leftovers",
+        "leftoversDone": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "leftovers over a stage-2 file: stage 3 committed and the mints asked",
+      "found": {
+        "file": "good",
+        "reached": 2,
+        "hint": 2,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": true,
+        "check": true
+      }
+    },
+    {
+      "name": "leftovers over a copy a move build made: kept aside, the mints asked, a new file",
+      "found": {
+        "file": "good",
+        "reached": 1,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": true,
+        "newFile": true,
+        "advance": false,
+        "check": true
+      }
+    },
+    {
+      "name": "leftovers over a damaged file: the old store's stop, as over money",
+      "found": {
+        "file": "bad",
+        "reached": 3,
+        "hint": 3,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "leftovers over a file missing under its hint: the old store's stop",
+      "found": {
+        "file": "missing",
+        "hint": 3,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "leftovers with another seed: the old store's stop, as over money",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "different",
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "leftovers with a seed to check: the old store's stop, as over money",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "unknown",
+        "old": "leftovers",
+        "leftoversDone": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "leftovers over a newer build's file: the newer stop first",
+      "found": {
+        "file": "good",
+        "reached": 4,
+        "hint": 4,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "newer",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "leftovers and the file unreadable: the lock gate first",
+      "found": {
+        "file": "unreadable",
+        "unreadableStreak": 1,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "wait",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "money beside what was asked about already: the stop",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "money",
+        "leftoversDone": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
     }
   ]
 }

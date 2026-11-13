@@ -5,7 +5,8 @@ import Foundation
 /// The file is the wallet's only store, from the first launch: a new phone, or a phone whose old WebKit store holds
 /// nothing money-like, starts on the file at stage 3 (`meta.reached`), and nothing is ever written to WebKit's store.
 /// A phone whose old store still holds money, or anything that may be money, stops with nothing changed in either
-/// store (`WebStore.Old`).
+/// store (`WebStore.Old`). One whose old store holds only leftovers a mint can say are done with goes as over history,
+/// with their mints asked first (`Plan.check`).
 enum StoreStages {
 
     /// The stage every file is made at and runs at: the file alone.
@@ -30,8 +31,11 @@ enum StoreStages {
         /// or nothing the keychain will say).
         var seedTag = "none"
         /// What WebKit's old stores hold (`WebStore.Old.kind`): "empty", "history" (nothing money-like), "money"
-        /// (something money-like), or "unread" (a store that could not be read, which may hold money).
+        /// (something money-like), "leftovers" (only what a mint can say is done with: `Leftovers`), or "unread" (a
+        /// store that could not be read, which may hold money).
         var old = "empty"
+        /// A good file that names these same old stores' leftovers as asked about already (its meta `leftovers`).
+        var leftoversDone = false
     }
 
     struct Plan: Equatable {
@@ -49,14 +53,32 @@ enum StoreStages {
         var newFile = false
         /// A good file at stage 2: reached 3 is committed before the page loads.
         var advance = false
+        /// The old stores' leftovers are asked about first (StoreLaunch, `LeftoverCheck`): what is live comes into the
+        /// file in the transaction that names them asked; an answer that is not clear is the "oldStore" stop.
+        var check = false
     }
 
     static let unreadableBeforeMessage = 3
 
-    /// Whether what WebKit's old stores hold stops the launch: money, or a store that could not be read.
-    static func oldStops(_ old: String) -> Bool { old != "empty" && old != "history" }
+    /// Whether what WebKit's old stores hold stops the launch: money, or a store that could not be read. Leftovers stop
+    /// it only where their mints are not asked (`decide`) or do not answer clearly.
+    static func oldStops(_ old: String) -> Bool { old != "empty" && old != "history" && old != "leftovers" }
 
     static func decide(_ f: Found) -> Plan {
+        /* Leftovers alone: the launch goes as over a store of history, with their mints asked first, where it would open
+         * the page. Wherever it would stop, wait or say the file cannot be opened, it does as over money: the lock gate
+         * and a newer build's stop come first, and every other stop is the "oldStore" one. */
+        if f.old == "leftovers" {
+            var g = f
+            g.old = "history"
+            var q = decide(g)
+            if q.open == "go" {
+                q.check = !f.leftoversDone
+                return q
+            }
+            if q.open == "stop" && q.stop != "newer" { return Plan(open: "stop", stop: "oldStore") }
+            return q
+        }
         var p = Plan()
         if f.file == .unreadable {
             // the phone locked during the read, an I/O error: nothing is decided, and never an empty wallet in its place

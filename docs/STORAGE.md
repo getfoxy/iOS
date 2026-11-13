@@ -78,6 +78,48 @@ The history (`foxy.cashu.log`, `.audit`), the pieces the mint called spent
 (`foxy.cashu.quarantine`) and every setting are never money. A value the wallet
 would never write is taken as money.
 
+**Leftovers.** Four of those keys are money only while a mint says so, and a
+wallet emptied by sending a token holds nothing else: `foxy.cashu.outtoken` (the
+last token made), `foxy.txmeta` (a note that holds a sent token), and
+`foxy.cashu.quotes` and `.quotes.old` (invoices). Where every part of them that
+may be money can be put to its mint as one question, they are leftovers, not
+money now (`Leftovers.checkable`, `Foxy/WebStore/WebStore.swift`): the last token
+an object whose `token` is a cashuA or cashuB token read whole (a mint, and a
+secret on every piece) with no other piece beside it; each note's `token` read
+whole the same way; each invoice that may be money a record naming its `quote`
+and an http or https `mint`, holding no piece. A store holding any other
+money-like key, or a leftover that is not of that shape, or text that could not
+be read exactly (a lone surrogate replaced), is money, and the launch stops as
+above. A store holding leftovers and nothing else that is money: the launch asks
+their mints before anything is written (`LeftoverCheck`,
+`Foxy/WebStore/StoreLaunch.swift`), over the route every native request takes
+(Tor, or the open connection the person chose), to an address Foxy sends to and a
+host already allowed, each question on a circuit of its own, waiting up to
+120 seconds for a route and 45 for each answer:
+
+| leftover | asked | done with | live |
+|---|---|---|---|
+| a token (the last one, a note's) | NUT-07, every piece by its `Y` (NUT-00 hash to the curve, `HashToCurve` in `Foxy/Keychain/NUT13.swift`) | every piece `SPENT` | any piece `UNSPENT` or `PENDING` |
+| an invoice that may be money | NUT-04, `GET /v1/mint/quote/bolt11/<quote>` | `ISSUED` with no claim under way (`outputs`); `UNPAID` five minutes past its expiry (the mint's, or the record's when the mint gives none) | `PAID`; `ISSUED` with a claim under way; `UNPAID` while it can still be paid |
+
+An answer that is not clear (no route in time, no answer, a status outside 2xx,
+text that is not the answer, a piece left out, a state not named above) is the
+stop, with nothing made, set aside or written in either store, in words of its own
+(`leftoversUnchecked`): Foxy could not check with the mint, open it again when
+online, and below that the way back to the previous build. The invoices of the
+same store whose own record says they ran out are asked about after the rest:
+live, they come in; an answer about them that is not clear leaves them as they
+were and stops nothing, and that mint is not asked about the others. What is live
+becomes one bring-in round per old store ("Bringing an old store in"): the last
+token when its token is live, the live invoices, the notes whose token is live,
+and the history entries of those tokens, each record as the store wrote it. It is
+written, with the meta `leftovers` (the stores' prints, sorted, joined by commas),
+in the transaction that makes the new file (with the on-chain records), or in one
+transaction of its own on a file that is the wallet already; a bring-in record in
+that file this side did not write stops the launch instead. A launch that finds
+the file's `leftovers` naming the same old stores asks nobody again. Nothing of
+the old store is changed, and nothing else of it comes.
+
 The stop changes nothing in either store, and has no button: it tells the person
 to install the previous version from TestFlight, move the money out, and come
 back. A store of history and settings alone is left exactly as it is, and the
@@ -352,6 +394,12 @@ for the Swift and the JavaScript stand-in alike):
   MONEY IS IN THE PREVIOUS VERSION", with the steps back through TestFlight and no
   button. Nothing is made, set aside or written in either store, whether or not the
   file is there.
+- **An old store holding only leftovers** ("What an older version left"): where the
+  launch would open the page, their mints are asked first, under the words
+  "Checking what the previous version of Foxy left on this phone", and the launch
+  goes on with what is live written into the file, or stops as over money when an
+  answer is not clear; wherever it would stop or wait, it does as over money. A file
+  whose `leftovers` meta names the same old stores opens with nobody asked.
 - **A new phone, or one whose old store holds history alone** (no file and no
   hint): the file is made at stage 3 with its hint, tagged with the seed the
   keychain's note names (or the first seed made or read), and the page runs on it
@@ -389,10 +437,12 @@ unlocked. ERASE removes every file set aside, and nothing else of the store.
 
 ### Bringing an old store in
 
-The iOS app never brings an old store in: it stops instead ("What an older version
-left"). The page can, for a phone whose native side cannot send the person back to
-the previous version, and the record's shape is fixed here for that native side.
-Before the page loads, in one transaction, that side writes one row into the file:
+The iOS app brings in only an older version's leftovers that their mints called
+live, and stops over anything else ("What an older version left"); its round
+carries those rows alone. The page brings in a whole old store for a phone whose
+native side cannot send the person back to the previous version, and the record's
+shape is fixed here for that native side. Before the page loads, in one
+transaction, that side writes one row into the file:
 
 - key `foxy.store.bringin`, value JSON text
   `{"rounds":[{"fp":"<32 hex>","at":<seconds>,"items":[["<key>","<value>"],...]}]}`;
@@ -423,7 +473,10 @@ the same kind of row; history joins marked `brought` and is left out of the book
 A mint that does not answer, or a piece it calls pending, writes nothing; the next
 route or launch tries again. The writes are one batch that removes the record and
 writes `foxy.store.broughtin` with the print, so a kill leaves all of it to do or
-all of it done (`tests/store-bring-in.js`).
+all of it done (`tests/store-bring-in.js`). Once it is in, the app says once what
+came that a person would look for (a sent token nobody has claimed, which its entry
+offers back; an invoice that can still be paid or collected), and asks about the
+invoices at once, as a connect does (`tests/store-leftovers.js`).
 
 ### When the store cannot save
 

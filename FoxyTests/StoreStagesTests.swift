@@ -16,7 +16,7 @@ final class StoreStagesTests: XCTestCase {
 
     static func found(_ f: [String: Any]) throws -> StoreStages.Found {
         for k in f.keys {
-            XCTAssertTrue(["file", "reached", "hint", "unreadableStreak", "seedTag", "old"].contains(k), "a field this test does not know: \(k)")
+            XCTAssertTrue(["file", "reached", "hint", "unreadableStreak", "seedTag", "old", "leftoversDone"].contains(k), "a field this test does not know: \(k)")
         }
         var found = StoreStages.Found(file: try XCTUnwrap(StoreStages.FileState(rawValue: f["file"] as? String ?? "")))
         found.reached = (f["reached"] as? NSNumber)?.intValue
@@ -24,6 +24,7 @@ final class StoreStagesTests: XCTestCase {
         found.unreadableStreak = (f["unreadableStreak"] as? NSNumber)?.intValue ?? 0
         found.seedTag = f["seedTag"] as? String ?? "none"
         found.old = f["old"] as? String ?? "empty"
+        found.leftoversDone = f["leftoversDone"] as? Bool ?? false
         return found
     }
 
@@ -41,7 +42,9 @@ final class StoreStagesTests: XCTestCase {
             XCTAssertEqual(p.setAside, want["setAside"] as? Bool, name)
             XCTAssertEqual(p.newFile, want["newFile"] as? Bool, name)
             XCTAssertEqual(p.advance, want["advance"] as? Bool, name)
-            XCTAssertEqual(Set(want.keys), ["open", "stop", "setAside", "newFile", "advance"], name)
+            XCTAssertEqual(p.check, want["check"] as? Bool ?? false, name)
+            XCTAssertTrue(Set(want.keys).isSubset(of: ["open", "stop", "setAside", "newFile", "advance", "check"]), name)
+            XCTAssertTrue(Set(want.keys).isSuperset(of: ["open", "stop", "setAside", "newFile", "advance"]), name)
         }
     }
 
@@ -59,6 +62,37 @@ final class StoreStagesTests: XCTestCase {
                             XCTAssertFalse(p.newFile || p.setAside || p.advance, "\(f)")
                             XCTAssertNotEqual(p.open, "go", "\(f)")
                             if file != .unreadable && p.stop != "newer" { XCTAssertEqual(p.stop, "oldStore", "\(f)") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Leftovers alone never open the page unasked unless the file names them asked, and never get a file made or set
+    /// aside where money would have stopped: wherever the plan is not to open, it is the stop money gets.
+    func testLeftoversAreAskedAboutOrStopAsMoneyWouldWhateverElseIsFound() {
+        for file in [StoreStages.FileState.missing, .good, .bad, .unreadable] {
+            for reached in [nil, 0, 1, 2, 3, 4] as [Int?] {
+                for hint in [nil, 2, 3] as [Int?] {
+                    for seed in ["none", "same", "different", "unknown"] {
+                        for done in [false, true] {
+                            var f = StoreStages.Found(file: file)
+                            f.reached = reached; f.hint = hint; f.seedTag = seed; f.unreadableStreak = 1
+                            var money = f
+                            money.old = "money"
+                            f.old = "leftovers"; f.leftoversDone = done
+                            let p = StoreStages.decide(f)
+                            var history = f
+                            history.old = "history"
+                            let h = StoreStages.decide(history)
+                            if h.open == "go" {
+                                XCTAssertEqual(p.open, "go", "\(f)")
+                                XCTAssertEqual(p.check, !done, "\(f)")
+                                XCTAssertEqual([p.setAside, p.newFile, p.advance], [h.setAside, h.newFile, h.advance], "\(f)")
+                            } else {
+                                XCTAssertEqual(p, StoreStages.decide(money), "\(f): as over money")
+                            }
                         }
                     }
                 }

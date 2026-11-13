@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import CryptoKit
 
 /// The page's address, and what the previous version of Foxy left in WebKit's store.
 ///
@@ -13,7 +14,8 @@ import SQLite3
 /// is told to move it out with the previous version (StoreStages.decide, "oldStore"). One that holds only history and
 /// settings is left exactly as it is, and the file starts new beside it, with the store's on-chain address records
 /// carried into it (`carryOnchain`): each holds the random key a claim on that address is signed with, and nothing
-/// else holds it.
+/// else holds it. One whose only money-like keys are leftovers a mint can say are done with (`Leftovers`: a sent
+/// token, an invoice) is left as it is too: their mints are asked first, and what is live comes into the file.
 enum WebStore {
 
     // MARK: The page's address
@@ -132,12 +134,7 @@ enum WebStore {
         case "foxy.cashu.quotes", "foxy.cashu.quotes.old":
             guard let parsed else { return !emptyValues.contains(value) }
             guard let list = parsed as? [Any] else { return !blank(parsed) }
-            return list.contains { e in
-                guard let q = e as? [String: Any] else { return e is NSNull ? false : true }
-                if q["unclaimed"] != nil || q["outputs"] != nil { return true }
-                let expiry = number(q["expiry"])
-                return !(expiry > 0) || expiry * 1000 > ms
-            }
+            return list.contains { quoteMayBeMoney($0, nowMs: ms) }
         case "foxy.cashu.onchain":
             guard let parsed else { return !emptyValues.contains(value) }
             guard let list = parsed as? [Any] else { return !blank(parsed) }
@@ -168,7 +165,16 @@ enum WebStore {
         }
     }
 
-    private static func number(_ v: Any?) -> Double {
+    /// One invoice of `foxy.cashu.quotes` or `.quotes.old`: not yet expired, with no expiry, not collected (`unclaimed`)
+    /// or claimed part way (`outputs`). Anything that is not an invoice's record but null is taken as one that may be.
+    static func quoteMayBeMoney(_ e: Any, nowMs ms: Double) -> Bool {
+        guard let q = e as? [String: Any] else { return e is NSNull ? false : true }
+        if q["unclaimed"] != nil || q["outputs"] != nil { return true }
+        let expiry = number(q["expiry"])
+        return !(expiry > 0) || expiry * 1000 > ms
+    }
+
+    static func number(_ v: Any?) -> Double {
         if let n = v as? NSNumber { return n.doubleValue }
         if let s = v as? String, let d = Double(s) { return d }
         return 0
@@ -218,8 +224,13 @@ enum WebStore {
         /// The on-chain address records of every store read (`onchainKey`, or the `flash.` name before it), each value as
         /// the store holds it, in the order the stores were read. Never written to the log.
         var onchain: [String] = []
-        /// The money-like keys found, by family (`said`), sorted.
+        /// The money-like keys found, by family (`said`), sorted: money now, which stops the launch.
         var money: [String] = []
+        /// The money-like keys a mint can say are done with (`Leftovers`), sorted, when nothing else money-like was found
+        /// beside them in the same store.
+        var leftovers: [String] = []
+        /// Each store that holds such leftovers, its print and its rows (`Leftovers.Store`), in the order read.
+        var leftoverStores: [Leftovers.Store] = []
         /// The stores looked at, and how many held something of the wallet.
         var stores = 0
         var withWallet = 0
@@ -228,8 +239,13 @@ enum WebStore {
         var kind: String {
             if !unread.isEmpty { return "unread" }
             if !money.isEmpty { return "money" }
+            if !leftovers.isEmpty { return "leftovers" }
             return withWallet > 0 ? "history" : "empty"
         }
+
+        /// The prints of the stores holding leftovers, sorted and joined: what a file that has been given them keeps in
+        /// its meta (`Leftovers.metaKey`), so a later launch over the same old stores asks nobody again.
+        var leftoverPrint: String { leftoverStores.map(\.print).sorted().joined(separator: ",") }
     }
 
     /// Every store the scan found but those an older version copied the wallet out of (`taken`): each one with
@@ -238,23 +254,40 @@ enum WebStore {
         var out = Old()
         out.unread = scan.unread
         var found = Set<String>()
+        var left = Set<String>()
         for b in scan.buckets where !taken.contains(b.path) {
             out.stores += 1
             guard b.contents.keys > 0 else { continue }
             out.withWallet += 1
             do {
-                let (items, _) = try items(of: b.file, scratch: scratch)
-                for pair in items where pair.count == 2 {
-                    guard let name = walletName(pair[0]) else { continue }
-                    if moneyLike(name: name, value: pair[1], now: now) { found.insert(said(name)) }
-                    if name == onchainKey { out.onchain.append(pair[1]) }
-                }
+                let (items, repaired) = try items(of: b.file, scratch: scratch)
+                let sorted = sort(items, now: now)
+                found.formUnion(sorted.money)
+                let here = sorted.leftovers
+                for pair in items where pair.count == 2 && walletName(pair[0]) == onchainKey { out.onchain.append(pair[1]) }
+                guard !here.isEmpty else { continue }
+                /* A store whose text could not be read exactly (a lone surrogate replaced) cannot be carried as it is: what
+                 * it leaves is money now, as anything that cannot be checked is. */
+                if repaired > 0 { found.formUnion(here); continue }
+                left.formUnion(here)
+                out.leftoverStores.append(Leftovers.Store(items: items))
             } catch {
                 out.unread.append("\(short(b.path)): \(error)")
             }
         }
         out.money = found.sorted()
+        out.leftovers = left.sorted()
         return out
+    }
+
+    /// One store's money-like keys, by family (`said`): money now, and leftovers a mint can be asked about (`Leftovers`).
+    static func sort(_ items: [[String]], now: Date) -> (money: Set<String>, leftovers: Set<String>) {
+        var money = Set<String>(), left = Set<String>()
+        for pair in items where pair.count == 2 {
+            guard let name = walletName(pair[0]), moneyLike(name: name, value: pair[1], now: now) else { continue }
+            if Leftovers.checkable(name: name, value: pair[1], now: now) { left.insert(said(name)) } else { money.insert(said(name)) }
+        }
+        return (money, left)
     }
 
     /// Where the host reads WebKit's stores from, and the copies it reads them in.
@@ -619,5 +652,471 @@ enum WebStore {
         let kb = max(1, (b.bytes + 1023) / 1024)
         return "\(short(b.path)) (origin \(b.origin), \(b.contents.items) items, \(b.contents.keys) keys of the wallet, "
             + "\(b.contents.piles) proof piles, \(kb) KB, modified \(when))"
+    }
+}
+
+// MARK: - What an older version left that its mint can say is done with
+
+/* Most people empty the previous version's wallet by sending a token. What that leaves is not money in the store: the
+ * sent token's text (the last token made, and the token on its note), and the invoices the receive screen made. Each is
+ * money only while its mint says so: a token nobody has claimed yet, an invoice that was paid and not collected. So these
+ * four keys, and only when every part of them that may be money can be put to its mint as one question, are leftovers
+ * (`checkable`), not money now:
+ *
+ *   foxy.cashu.outtoken          a token, NUT-07: the state of each of its pieces
+ *   foxy.cashu.quotes, .old      each invoice that may be money, NUT-04: the invoice's state
+ *   foxy.txmeta                  each note that holds a sent token (`token`), NUT-07 as above
+ *
+ * Everything else that may be money is money now, and stops the launch exactly as before: the piles, held pieces, melts
+ * and swaps under way, a card's, the till's and the Cashu ID's records, on-chain addresses, words, and any value that
+ * cannot be read as the wallet writes it. The launch asks each leftover's mint (StoreLaunch, `LeftoverCheck`): what is
+ * live comes into the new file as a bring-in round (docs/STORAGE.md, "Bringing an old store in"), which the page brings in
+ * whole; what is done with is left; an answer that is not clear keeps the stop. */
+enum Leftovers {
+
+    static let outtoken = "foxy.cashu.outtoken"
+    static let quotes = "foxy.cashu.quotes"
+    static let quotesOld = "foxy.cashu.quotes.old"
+    static let txmeta = "foxy.txmeta"
+    static let log = "foxy.cashu.log"
+    static let keys: Set<String> = [outtoken, quotes, quotesOld, txmeta]
+    /// The bring-in record a round is written into (build/wallet/09-bring-in.js), and the file's meta naming the old
+    /// stores whose leftovers were asked about.
+    static let recordKey = "foxy.store.bringin"
+    static let metaKey = "leftovers"
+    /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
+    static let expiryGrace: TimeInterval = 300
+
+    static func json(_ text: String) -> Any? {
+        text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) }
+    }
+
+    // MARK: Which can be asked
+
+    /// Whether a money-like value of one of the four keys can be put to its mints in full.
+    static func checkable(name: String, value: String, now: Date) -> Bool {
+        guard keys.contains(name), let parsed = json(value) else { return false }
+        switch name {
+        case outtoken:
+            guard var o = parsed as? [String: Any], let t = o["token"] as? String, tokens(t) != nil else { return false }
+            o["token"] = nil
+            return !WebStore.holdsPiece(o, depth: 0)
+        case quotes, quotesOld:
+            guard let list = parsed as? [Any] else { return false }
+            let ms = now.timeIntervalSince1970 * 1000
+            return list.allSatisfy { !WebStore.quoteMayBeMoney($0, nowMs: ms) || quoteAsk($0) != nil }
+        case txmeta:
+            guard let notes = parsed as? [String: Any] else { return false }
+            return notes.values.allSatisfy { n in
+                guard let m = n as? [String: Any], let t = m["token"] as? String, !t.isEmpty else { return true }
+                return tokens(t) != nil
+            }
+        default:
+            return false
+        }
+    }
+
+    /// A mint's address as the wallet asks it: http or https with a host, and no trailing slash.
+    static func mintAddress(_ v: Any?) -> String? {
+        guard let s = v as? String, let u = URL(string: s), let scheme = u.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", let host = u.host, !host.isEmpty else { return nil }
+        var out = s
+        while out.hasSuffix("/") { out.removeLast() }
+        return out
+    }
+
+    /// The question for one invoice: its mint and its id. nil for a record that names no mint or no id, or that holds a
+    /// piece, which no invoice's record does.
+    static func quoteAsk(_ e: Any) -> Ask? {
+        guard let q = e as? [String: Any], let id = q["quote"] as? String, !id.isEmpty, id.count <= 256,
+              let mint = mintAddress(q["mint"]), !WebStore.holdsPiece(q, depth: 0) else { return nil }
+        return .quote(mint: mint, id: id)
+    }
+
+    // MARK: A token's pieces
+
+    struct TokenPart: Equatable {
+        var mint: String
+        var secrets: [String]
+    }
+
+    /// The mint and the pieces' secrets of each part of a token (cashuA, cashuB), or nil for anything this cannot read
+    /// whole: a token with no mint, no piece, or a piece with no secret.
+    static func tokens(_ text: String) -> [TokenPart]? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count <= 1_000_000 else { return nil }
+        let parts: [TokenPart]
+        if t.hasPrefix("cashuA") {
+            guard let d = base64url(String(t.dropFirst(6))), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                  let list = o["token"] as? [Any], !list.isEmpty else { return nil }
+            var out: [TokenPart] = []
+            for e in list {
+                guard let m = e as? [String: Any], let mint = mintAddress(m["mint"]), let proofs = m["proofs"] as? [Any], !proofs.isEmpty else { return nil }
+                var secrets: [String] = []
+                for p in proofs {
+                    guard let po = p as? [String: Any], let s = po["secret"] as? String, !s.isEmpty else { return nil }
+                    secrets.append(s)
+                }
+                out.append(TokenPart(mint: mint, secrets: secrets))
+            }
+            parts = out
+        } else if t.hasPrefix("cashuB") {
+            guard let d = base64url(String(t.dropFirst(6))) else { return nil }
+            var r = CBOR(Array(d))
+            guard let o = r.read() as? [String: Any], r.atEnd,
+                  let mint = mintAddress(o["m"]), let list = o["t"] as? [Any], !list.isEmpty else { return nil }
+            var secrets: [String] = []
+            for e in list {
+                guard let k = e as? [String: Any], let proofs = k["p"] as? [Any], !proofs.isEmpty else { return nil }
+                for p in proofs {
+                    guard let po = p as? [String: Any], let s = po["s"] as? String, !s.isEmpty else { return nil }
+                    secrets.append(s)
+                }
+            }
+            parts = [TokenPart(mint: mint, secrets: secrets)]
+        } else {
+            return nil
+        }
+        return parts
+    }
+
+    static func base64url(_ s: String) -> Data? {
+        var b = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        b = b.replacingOccurrences(of: "=", with: "")
+        guard b.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "/") }) else { return nil }
+        while b.count % 4 != 0 { b.append("=") }
+        return Data(base64Encoded: b)
+    }
+
+    /// Just enough CBOR (RFC 8949) for a cashuB token: whole numbers, byte and text strings, lists, maps with text keys,
+    /// tags (read through), true, false, null and floats. Anything else, or anything cut short, reads as nil.
+    struct CBOR {
+        let b: [UInt8]
+        var i = 0
+        init(_ bytes: [UInt8]) { b = bytes }
+        var atEnd: Bool { i == b.count }
+
+        private mutating func byte() -> UInt8? {
+            guard i < b.count else { return nil }
+            defer { i += 1 }
+            return b[i]
+        }
+
+        private mutating func argument(_ info: UInt8) -> UInt64? {
+            switch info {
+            case 0..<24: return UInt64(info)
+            case 24, 25, 26, 27:
+                let n = 1 << Int(info - 24)
+                guard i + n <= b.count else { return nil }
+                var v: UInt64 = 0
+                for k in 0..<n { v = v << 8 | UInt64(b[i + k]) }
+                i += n
+                return v
+            default: return nil
+            }
+        }
+
+        mutating func read(depth: Int = 0) -> Any? {
+            guard depth < 32, let first = byte() else { return nil }
+            let major = first >> 5, info = first & 0x1f
+            if major == 7 {
+                switch info {
+                case 20: return false
+                case 21: return true
+                case 22, 23: return NSNull()
+                case 25, 26, 27:
+                    let n = 1 << Int(info - 24)
+                    guard i + n <= b.count else { return nil }
+                    i += n
+                    return 0.0
+                default: return nil
+                }
+            }
+            guard let arg = argument(info) else { return nil }
+            switch major {
+            case 0: return arg
+            case 1: return -1 - Int64(clamping: arg)
+            case 2, 3:
+                guard arg <= UInt64(b.count - i) else { return nil }
+                let bytes = Array(b[i..<(i + Int(arg))])
+                i += Int(arg)
+                if major == 2 { return Data(bytes) }
+                return String(bytes: bytes, encoding: .utf8)
+            case 4:
+                guard arg <= UInt64(b.count - i) else { return nil }
+                var out: [Any] = []
+                for _ in 0..<arg { guard let v = read(depth: depth + 1) else { return nil }; out.append(v) }
+                return out
+            case 5:
+                guard arg <= UInt64(b.count - i) else { return nil }
+                var out: [String: Any] = [:]
+                for _ in 0..<arg {
+                    guard let k = read(depth: depth + 1) as? String, let v = read(depth: depth + 1) else { return nil }
+                    out[k] = v
+                }
+                return out
+            case 6:
+                return read(depth: depth + 1)
+            default:
+                return nil
+            }
+        }
+    }
+
+    // MARK: The questions
+
+    /// One question to a mint: whether a token's pieces are spent (by their secrets), or what became of an invoice.
+    enum Ask: Hashable {
+        case token(mint: String, secrets: [String])
+        case quote(mint: String, id: String)
+
+        var mint: String {
+            switch self {
+            case .token(let m, _), .quote(let m, _): return m
+            }
+        }
+    }
+
+    enum Verdict: Equatable {
+        /// Spent, claimed, or an invoice that ran out unpaid: left where it is.
+        case done
+        /// Still money: brought into the file.
+        case live
+    }
+
+    // MARK: What an answer says
+
+    /// A token's pieces: every one must have a state the mint names (NUT-07). All spent: done with. Any unspent or
+    /// pending: live. nil: not clear.
+    static func tokenVerdict(ys: [String], states: [String: String]) -> Verdict? {
+        guard !ys.isEmpty else { return nil }
+        var allSpent = true
+        for y in ys {
+            switch states[y.lowercased()] {
+            case "SPENT"?: continue
+            case "UNSPENT"?, "PENDING"?: allSpent = false
+            default: return nil
+            }
+        }
+        return allSpent ? .done : .live
+    }
+
+    /// What the old stores' records of one invoice say: whether a claim of it was under way (`outputs`), and the latest
+    /// expiry any of them names (seconds).
+    struct QuoteFacts: Equatable {
+        var outputs = false
+        var expiry: Double = 0
+    }
+
+    static func quoteFacts(_ stores: [Store], _ a: Ask) -> QuoteFacts {
+        var f = QuoteFacts()
+        guard case .quote = a else { return f }
+        for s in stores {
+            for key in [quotes, quotesOld] {
+                for e in (s.value(key).flatMap(json) as? [Any]) ?? [] where quoteAsk(e) == a {
+                    guard let q = e as? [String: Any] else { continue }
+                    if q["outputs"] != nil { f.outputs = true }
+                    f.expiry = max(f.expiry, WebStore.number(q["expiry"]))
+                }
+            }
+        }
+        return f
+    }
+
+    /* An invoice's state (NUT-04, or `paid` and `issued` from a mint before it): ISSUED is done with, unless a claim of it
+     * was under way, whose answer may never have come (the wallet then rebuilds what was issued from the record); PAID is
+     * live; UNPAID is done with once it ran out, five minutes past its expiry (the mint's word now, or the record's), and
+     * live while it can still be paid. nil: not clear. */
+    static func quoteVerdict(_ o: [String: Any], facts: QuoteFacts, now: Date) -> Verdict? {
+        var state = (o["state"] as? String)?.uppercased()
+        if state == nil, let paid = o["paid"] as? Bool {
+            state = paid ? ((o["issued"] as? Bool) == true ? "ISSUED" : "PAID") : "UNPAID"
+        }
+        switch state {
+        case "ISSUED"?:
+            return facts.outputs ? .live : .done
+        case "PAID"?:
+            return .live
+        case "UNPAID"?:
+            let said = WebStore.number(o["expiry"])
+            let expiry = said > 0 ? said : facts.expiry
+            return expiry > 0 && expiry + expiryGrace < now.timeIntervalSince1970 ? .done : .live
+        default:
+            return nil
+        }
+    }
+
+    // MARK: One old store
+
+    /// An old store holding leftovers: its rows as a bring-in round names them, and its print.
+    struct Store: Equatable {
+        /// Each row of the wallet's, under the wallet's name, sorted by the key's UTF-8 bytes (docs/STORAGE.md, "Bringing
+        /// an old store in": no empty value, nothing of the store's own, no words, nothing that says nothing of money).
+        var rows: [[String]]
+        /// The first 16 bytes of SHA-256 over every row, as hex: the same old store gives the same print at every launch.
+        var print: String
+
+        static let skipped: Set<String> = [
+            "foxy.schema", "foxy.seed.v1", "foxy.seed.v1.toPhone", "foxy.counter.v1.sentToPhone", "foxy.price.last",
+            "foxy.price.line", "foxy.intro.seen", "foxy.intro.day", "foxy.mint.health",
+        ]
+
+        init(items: [[String]]) {
+            var byName: [String: (value: String, ours: Bool)] = [:]
+            for pair in items where pair.count == 2 {
+                let ours = pair[0].hasPrefix("foxy.")
+                guard let name = WebStore.walletName(pair[0]), !name.hasPrefix("foxy.store."), !Self.skipped.contains(name),
+                      !WebStore.emptyValues.contains(pair[1]) else { continue }
+                // a `foxy.` row over the `flash.` one an older build left under the same name
+                if let had = byName[name], had.ours, !ours { continue }
+                byName[name] = (pair[1], ours)
+            }
+            rows = byName.keys.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }.map { [$0, byName[$0]!.value] }
+            print = Self.print(rows)
+        }
+
+        static func print(_ rows: [[String]]) -> String {
+            var h = SHA256()
+            func add(_ s: String) {
+                let bytes = Array(s.utf8)
+                var len = UInt64(bytes.count).bigEndian
+                withUnsafeBytes(of: &len) { h.update(bufferPointer: $0) }
+                h.update(data: [0])
+                h.update(data: bytes)
+            }
+            for r in rows { add(r[0]); add(r[1]) }
+            return Data(h.finalize().prefix(16)).map { String(format: "%02x", $0) }.joined()
+        }
+
+        func value(_ name: String) -> String? { rows.first { $0[0] == name }?[1] }
+
+        /* Every question this store's leftovers need, each once, in a fixed order (`needed`); and the invoices whose own
+         * record says they ran out (`extra`). Those are not money by the record, so an answer that is not clear leaves
+         * them as before; but an invoice paid before it ran out and never collected is still money at its mint, and its
+         * mint is being asked about this store anyway. */
+        func asks(now: Date) -> (needed: [Ask], extra: [Ask]) {
+            var out: [Ask] = []
+            var extra: [Ask] = []
+            func add(_ a: Ask) { if !out.contains(a) { out.append(a) } }
+            func addToken(_ t: String) { (Leftovers.tokens(t) ?? []).forEach { add(.token(mint: $0.mint, secrets: $0.secrets)) } }
+            let ms = now.timeIntervalSince1970 * 1000
+            for r in rows where WebStore.moneyLike(name: r[0], value: r[1], now: now) {
+                guard let parsed = json(r[1]) else { continue }
+                switch r[0] {
+                case outtoken:
+                    if let t = (parsed as? [String: Any])?["token"] as? String { addToken(t) }
+                case quotes, quotesOld:
+                    for e in (parsed as? [Any]) ?? [] where WebStore.quoteMayBeMoney(e, nowMs: ms) {
+                        if let a = quoteAsk(e) { add(a) }
+                    }
+                case txmeta:
+                    for n in ((parsed as? [String: Any]) ?? [:]).keys.sorted() {
+                        if let t = ((parsed as? [String: Any])?[n] as? [String: Any])?["token"] as? String, !t.isEmpty { addToken(t) }
+                    }
+                default:
+                    break
+                }
+            }
+            for key in [quotes, quotesOld] {
+                for e in (value(key).flatMap(json) as? [Any]) ?? [] where !WebStore.quoteMayBeMoney(e, nowMs: ms) {
+                    if let a = quoteAsk(e), !out.contains(a), !extra.contains(a) { extra.append(a) }
+                }
+            }
+            return (out, extra)
+        }
+
+        /* The round this store brings into the file, given what its mints said: only what is live, each record as the
+         * store wrote it. The last token when its token is live; the invoices that are live; the notes
+         * whose token is live; and the history entries of those tokens, so each is reached from its entry (RECLAIM).
+         * nil when nothing is live. `at`: seconds. */
+        func round(verdicts: [Ask: Verdict], now: Date, at: Int) -> String? {
+            let ms = now.timeIntervalSince1970 * 1000
+            func tokenLive(_ t: String) -> Bool {
+                (Leftovers.tokens(t) ?? []).contains { verdicts[.token(mint: $0.mint, secrets: $0.secrets)] == .live }
+            }
+            var items: [[String]] = []
+            var hashes = Set<String>()
+            for r in rows {
+                let name = r[0], value = r[1]
+                switch name {
+                case outtoken:
+                    guard WebStore.moneyLike(name: name, value: value, now: now),
+                          let o = json(value) as? [String: Any], let t = o["token"] as? String, tokenLive(t) else { continue }
+                    items.append(r)
+                    if let h = o["hash"] as? String, !h.isEmpty { hashes.insert(h) }
+                case quotes, quotesOld:
+                    guard let texts = WebStore.recordTexts(value) else { continue }
+                    let kept = texts.filter { text in
+                        guard let e = json(text), let a = quoteAsk(e) else { return false }
+                        return verdicts[a] == .live
+                    }
+                    if !kept.isEmpty { items.append([name, kept.count == texts.count ? value : "[" + kept.joined(separator: ",") + "]"]) }
+                case txmeta:
+                    guard let entries = splitMap(value) else { continue }
+                    let kept = entries.filter { e in
+                        guard let m = json(e.value) as? [String: Any], let t = m["token"] as? String, !t.isEmpty else { return false }
+                        return tokenLive(t)
+                    }
+                    kept.forEach { hashes.insert($0.key) }
+                    if !kept.isEmpty {
+                        items.append([name, kept.count == entries.count ? value : "{" + kept.map { $0.keyText + ":" + $0.value }.joined(separator: ",") + "}"])
+                    }
+                default:
+                    break
+                }
+            }
+            guard !items.isEmpty else { return nil }
+            if !hashes.isEmpty, let logText = value(log), let texts = WebStore.recordTexts(logText) {
+                let kept = texts.filter { ((json($0) as? [String: Any])?["hash"] as? String).map(hashes.contains) ?? false }
+                if !kept.isEmpty { items.append([log, "[" + kept.joined(separator: ",") + "]"]) }
+            }
+            items.sort { Array($0[0].utf8).lexicographicallyPrecedes(Array($1[0].utf8)) }
+            let list = items.map { "[" + StoreScript.jsonString($0[0] as NSString) + "," + StoreScript.jsonString($0[1] as NSString) + "]" }
+            return "{\"fp\":\"\(print)\",\"at\":\(at),\"items\":[" + list.joined(separator: ",") + "]}"
+        }
+    }
+
+    /// A JSON map cut at its top-level commas: each entry's name (read), its name as written, and its value as written;
+    /// nil for anything that is not a map this can cut.
+    static func splitMap(_ value: String) -> [(key: String, keyText: String, value: String)]? {
+        let t = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("{"), t.hasSuffix("}") else { return nil }
+        let inner = "[" + String(t.dropFirst().dropLast()) + "]"
+        // a map's entries cut as a list's would be: `"name":value`, each split at its first top-level colon
+        guard let parts = WebStore.splitList(inner) else { return nil }
+        var out: [(String, String, String)] = []
+        for p in parts {
+            let u = Array(p.utf16)
+            var i = 0, quoted = false
+            guard u.first == 0x22 else { return nil }
+            i = 1
+            while i < u.count {
+                if u[i] == 0x5C { i += 2; continue }
+                if u[i] == 0x22 { quoted = true; break }
+                i += 1
+            }
+            guard quoted else { return nil }
+            let keyText = String(decoding: u[0...i], as: UTF16.self)
+            var j = i + 1
+            while j < u.count, [0x20, 0x0A, 0x0D, 0x09].contains(u[j]) { j += 1 }
+            guard j < u.count, u[j] == 0x3A else { return nil }
+            let rest = String(decoding: u[(j + 1)...], as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let key = json(keyText) as? String, json(rest) != nil else { return nil }
+            out.append((key, keyText, rest))
+        }
+        // the cut must give the map back whole
+        guard let whole = json(t) as? [String: Any], whole.count == out.count else { return nil }
+        return out
+    }
+
+    /// The bring-in record with `rounds` after the rounds a record already in the file holds, as they were; nil when
+    /// that record is not one this side wrote (it is then left, and nothing is added).
+    static func record(adding rounds: [String], to existing: String?) -> String? {
+        guard !rounds.isEmpty else { return existing }
+        guard let existing, !existing.isEmpty else { return "{\"rounds\":[" + rounds.joined(separator: ",") + "]}" }
+        let head = "{\"rounds\":[", tail = "]}"
+        guard existing.hasPrefix(head), existing.hasSuffix(tail), json(existing) is [String: Any] else { return nil }
+        let inner = String(existing.dropFirst(head.count).dropLast(tail.count))
+        return head + (inner.isEmpty ? "" : inner + ",") + rounds.joined(separator: ",") + tail
     }
 }

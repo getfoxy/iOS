@@ -1235,3 +1235,43 @@ extension NUT13 {
         return signature
     }
 }
+
+// MARK: - Hash to the curve
+
+/// NUT-00's hash to the curve: the point `Y` a mint knows a piece by, from the piece's secret.
+///
+/// A mint is asked whether pieces are spent (NUT-07) by their `Y`, never by their secrets. The launch asks it so about
+/// the tokens an older version of Foxy left in its store (StoreLaunch, `leftovers`); nothing else here needs it.
+///
+///     msg = SHA-256("Secp256k1_HashToCurve_Cashu_" || message)
+///     for counter in 0 ..< 2^16: the first SHA-256(msg || counter as 4 bytes, little-endian) that,
+///     with 0x02 before it, is a point on the curve
+///
+/// tests/vectors/nut00-tests.md holds the spec's three vectors, and FoxyTests checks them and a token's own pieces
+/// against the page's library.
+enum HashToCurve {
+
+    static let domain = Array("Secp256k1_HashToCurve_Cashu_".utf8)
+
+    /// The 33-byte compressed point for a message, or nil when none was found (never, in practice) or the library
+    /// could not be used.
+    static func point(_ message: [UInt8]) -> [UInt8]? {
+        guard let ctx = secp256k1_context_create(UInt32(SECP256K1_CONTEXT_NONE)) else { return nil }
+        defer { secp256k1_context_destroy(ctx) }
+        let msg = Array(SHA256.hash(data: domain + message))
+        var counter: UInt32 = 0
+        while counter < 1 << 16 {
+            let le = [UInt8(counter & 0xff), UInt8((counter >> 8) & 0xff), UInt8((counter >> 16) & 0xff), UInt8(counter >> 24)]
+            let candidate = [0x02] + Array(SHA256.hash(data: msg + le))
+            var p = secp256k1_pubkey()
+            if secp256k1_ec_pubkey_parse(ctx, &p, candidate, 33) == 1 { return candidate }
+            counter += 1
+        }
+        return nil
+    }
+
+    /// `Y` of a piece, as a mint is asked about it: the point of the secret's UTF-8 bytes, in lowercase hex.
+    static func y(secret: String) -> String? {
+        point(Array(secret.utf8)).map { $0.map { String(format: "%02x", $0) }.joined() }
+    }
+}

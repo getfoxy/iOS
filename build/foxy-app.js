@@ -2876,7 +2876,12 @@ class Component extends DCLogic {
       console.log('[foxy] a route is up and money another version of Foxy left waits to be brought in');
       work.push(W.bringIn().then((r) => {
         this._bringingIn = false;
-        if (r && r.done) { this.refreshBalance(); this.loadHistory(); }
+        if (r && r.done) {
+          this.refreshBalance(); this.loadHistory();
+          this.broughtInSay(r);
+          // an invoice that came with it is asked about now, as at a connect, so a paid one is collected
+          if (r.invoices && W.sweepQuotes) W.sweepQuotes().then(() => { this.refreshBalance(); this.loadHistory(); }, () => {});
+        }
       }, () => { this._bringingIn = false; }));
     }
     // home, where a come-home after a crossing could not connect (`crossComeHome`)
@@ -2913,6 +2918,23 @@ class Component extends DCLogic {
       if (this.convertOnReturn) this.convertOnReturn();
     }, () => { this._claimingOnRoute = false; }));
     keep();
+  }
+
+  /* What another version of Foxy left and the bring-in took in, said once, in the toast every launch notice uses: a sent
+   * token nobody had claimed (its entry offers it back), an invoice that can still be paid or collected. Money it
+   * brought into the balance has its own entry, which says it. */
+  broughtInSay(r) {
+    const n = (k) => Math.max(0, Math.round(Number(r && r[k]) || 0));
+    const parts = [];
+    if (n('tokens')) parts.push(n('tokens') === 1 ? 'an ecash token you sent that nobody has claimed yet'
+      : n('tokens') + ' ecash tokens you sent that nobody has claimed yet');
+    if (n('invoices')) parts.push(n('invoices') === 1 ? 'an invoice that can still be paid or collected'
+      : n('invoices') + ' invoices that can still be paid or collected');
+    if (!parts.length) return '';
+    const text = 'Foxy brought in what the previous version left on this phone: ' + parts.join(' and ') + '.'
+      + (n('tokens') ? ' You can take ' + (n('tokens') === 1 ? 'it' : 'them') + ' back from your history.' : '');
+    this.toast(text);
+    return text;
   }
 
   /* A wallet built with no route was built from what the mint said last time:  /* A wallet built with no route was built from what the mint said last time:

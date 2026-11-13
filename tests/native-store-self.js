@@ -91,7 +91,7 @@ const oneTurn = () => new Promise((r) => setImmediate(r));
   await test('the launch decisions, against every vector the Swift runs', () => {
     const bad = [];
     for (const c of V.launch) {
-      const want = Object.assign({ open: 'go', stop: null, setAside: false, newFile: false, advance: false }, c.plan);
+      const want = Object.assign({ open: 'go', stop: null, setAside: false, newFile: false, advance: false, check: false }, c.plan);
       const got = N.decide(c.found);
       if (!same(got, want)) bad.push(c.name + ':\n        got  ' + JSON.stringify(got) + '\n        want ' + JSON.stringify(want));
     }

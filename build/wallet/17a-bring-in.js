@@ -7,7 +7,8 @@
     },
 
     /* Brings it in: each mint asked which of its pieces are unspent, then all of it written in one batch
-     * (`bringPlan`). Resolves { done: true, added: [{ mint, unit, amount }], spent, kept } once it is in, or
+     * (`bringPlan`). Resolves { done: true, added: [{ mint, unit, amount }], spent, kept, tokens, invoices } once it is
+     * in (`tokens`, `invoices`: the sent tokens and the invoices that joined, for the words said once), or
      * { done: false, why } with nothing written: no route, a mint that did not answer, a piece still being spent, a
      * store that would not take the writes. Asked again at the next route and the next launch. */
     bringIn: function () {
@@ -29,11 +30,14 @@
         console.log('[foxy] brought in what another version of Foxy left: ' + (plan.added || []).map(function (a) {
           return formatAmount(a.amount, a.unit) + ' at ' + hostOf(a.mint);
         }).join(', ') + (plan.spent ? '; ' + plan.spent + ' spent already, left out' : '')
-          + (plan.kept ? '; ' + plan.kept + ' row(s) kept aside' : ''));
+          + (plan.kept ? '; ' + plan.kept + ' row(s) kept aside' : '')
+          + (plan.tokens ? '; ' + plan.tokens + ' sent token(s) nobody had claimed' : '')
+          + (plan.invoices ? '; ' + plan.invoices + ' invoice(s)' : ''));
         if (typeof FoxyWallet._onHistoryChanged === 'function') {
           try { FoxyWallet._onHistoryChanged(); } catch (x) {}
         }
-        return { done: true, added: plan.added || [], spent: plan.spent || 0, kept: plan.kept || 0 };
+        return { done: true, added: plan.added || [], spent: plan.spent || 0, kept: plan.kept || 0,
+                 tokens: plan.tokens || 0, invoices: plan.invoices || 0 };
       };
       return Promise.resolve().then(function () { return step(3); }).then(null, function (e) {
         console.warn('[foxy] what another version of Foxy left could not be brought in yet:', FoxyWallet.reason(e));

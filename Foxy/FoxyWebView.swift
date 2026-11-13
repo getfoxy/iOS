@@ -25,6 +25,8 @@ final class WebHostController: UIViewController {
     private var reloadWait: NSObjectProtocol?
     /// The views of a stop screen, taken down by START EMPTY.
     private var fatalViews: [UIView] = []
+    /// The launch is asking a mint about what the previous version left (StoreLaunch, `checking`).
+    private var storeCheckingNow = false
     /// The native store's launch (StoreLaunch): the file opened beside the look at WebKit's old stores,
     /// decided on, and the page given its store.
     private var storeLaunch: StoreLaunch?
@@ -379,6 +381,7 @@ final class WebHostController: UIViewController {
 
         // A page that never finishes must not leave the splash up forever.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard self?.storeCheckingNow != true else { return }
             self?.hideSplash()
         }
 
@@ -537,8 +540,13 @@ final class WebHostController: UIViewController {
             return
         }
         Self.wireStoreSeed()
+        Self.wireLeftovers()
         let launch = StoreLaunch(folder: folder)
         launch.unlocked = { UIApplication.shared.isProtectedDataAvailable }
+        launch.checking = { [weak self] on in
+            guard let self, run == self.storeRun else { return }
+            self.storeChecking(on)
+        }
         // a seed read in the session that is not the file's: the page goes, the stop is shown (StoreStop)
         let stop = StoreStop(launch: launch, host: storeStopHost(launch))
         stop.wire(current: { [weak self] in run == self?.storeRun })
@@ -585,6 +593,46 @@ final class WebHostController: UIViewController {
         StoreSeedTag.sink = { StoreSeedLink.sink?($0) }
         StoreSeedTag.fill = { StoreSeedLink.fill?($0) }
         StoreSeedTag.truth = { StoreSeedLink.truthTag }
+    }
+
+    /// How the launch asks a mint about what the previous version left (StoreLaunch, `LeftoverCheck`): over the route
+    /// every native request takes (Route: Tor, or the open connection the person chose this session), only to an address
+    /// Foxy sends to and a host already allowed, each question on a circuit of its own.
+    private static var leftoversWired = false
+    private static func wireLeftovers() {
+        guard !leftoversWired else { return }
+        leftoversWired = true
+        StoreLaunch.leftoverReady = { Route.available }
+        StoreLaunch.leftoverY = { HashToCurve.y(secret: $0) }
+        StoreLaunch.leftoverSend = { request, done in
+            guard let url = request.url else { done(nil, "no address"); return }
+            if let problem = Route.urlProblem(url) { done(nil, problem); return }
+            guard HostApprovals.isApproved(url.host ?? "") else {
+                done(nil, LogRedaction.host(url.host) + " is not a host Foxy was allowed to ask")
+                return
+            }
+            var r = request
+            r.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            let task = Route.start(r, circuit: MintCircuit.label(nil)) { data, response, error in
+                if let error { done(nil, "\(error.localizedDescription)"); return }
+                guard let http = response as? HTTPURLResponse else { done(nil, "no answer"); return }
+                done(LeftoverCheck.Answer(status: http.statusCode, body: data ?? Data()), nil)
+            }
+            if task == nil { done(nil, Route.refusal) }
+        }
+    }
+
+    static let checkingWords = "Checking what the previous version of Foxy left on this phone.\n\nFoxy is asking your mint over Tor. This can take a minute."
+
+    /// While the launch asks a mint about what the previous version left: the stop screen's look, with what is happening,
+    /// until the answer opens the wallet or stops.
+    private func storeChecking(_ on: Bool) {
+        storeCheckingNow = on
+        fatalViews.forEach { $0.removeFromSuperview() }
+        fatalViews = []
+        guard on else { return }
+        hideSplash()
+        showFatal(Self.checkingWords)
     }
 
     /// The host's side of the store's stop screen (StoreStop decides): the screen, one read of the seed, the page
