@@ -951,7 +951,11 @@ async function judge(c, name, how) {
   {
     const chain = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '16a-onchain.js'), 'utf8');
     const help = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '20-helpers.js'), 'utf8');
-    ok(/roomFor\('mint'\);\n\s+\/\/ before the claim leaves, a refusal stops it \(`refuseOn`\)\n\s+var rec = outputsRecorder\(w, \[\]/.test(chain)
+    // (on chain: room is asked, then the claim's recorder is made, and nothing reaches the mint between the two)
+    const room = chain.indexOf("roomFor('mint');"), rec = chain.indexOf('var rec = outputsRecorder(w, kept,', room);
+    const between = room >= 0 && rec > room ? chain.slice(room, rec) : '';
+    ok(between.length > 0 && between.length < 1500 && !/\bw\.(mint|melt|swap|send|receive|restore|check)\w*\(/.test(between)
+       && chain.indexOf('w.mintProofsOnchain(', rec) > rec
        && /roomFor\('small'\);\n\s+var guard = swapGuard\(uw, 'split', \{ inputs: live, unit: gu \}\);/.test(help),
        'an on-chain claim and the swap of ecash at risk each ask for room before anything is sent');
   }

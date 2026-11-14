@@ -180,13 +180,18 @@
     if (!W || !W.canonicalMint) return typed;
     const at = (u) => /^https:\/\/([^/?#@]+)(\/[^?#]*)?$/.exec(String(W.canonicalMint(u) || ''));
     const mine = at(typed);
-    if (!mine || mine[2]) return typed;
-    if ((W.mintUsedBefore && W.mintUsedBefore(typed)) || (W.mintChosen && W.mintChosen(typed))) return typed;
+    if (!mine) return typed;
+    /* A shipped mint's host typed bare, or with the shipped path in other letters (Minibits answers /Bitcoin and not
+     * /bitcoin): its shipped address. */
     const shipped = (this.DEFAULT_MINTS || []).find((m) => {
       const it = at(m.url);
-      return !!it && !!it[2] && it[1] === mine[1];
+      return !!it && !!it[2] && it[1] === mine[1] && (!mine[2] || mine[2].toLowerCase() === it[2].toLowerCase());
     });
-    return shipped ? shipped.url : typed;
+    if (!shipped || shipped.url === typed) return typed;
+    /* Kept as typed only where that address has answered as a mint: its keys are on file. A phone that once tried it
+     * and was turned away (a 404) still has it as used and chosen, and would go back to it every time. */
+    const answered = !!(W.piecesFreeAt && (W.piecesFreeAt(typed, 'sat') !== null || W.piecesFreeAt(typed, 'usd') !== null));
+    return answered ? typed : shipped.url;
   }
 
   /* Money arrived, by whatever route.

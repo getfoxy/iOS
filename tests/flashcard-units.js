@@ -293,6 +293,14 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const r2 = await H.W.cardLook(card, { mine: true, price: 104000 });
     ok(card.state.rate === Math.floor(1e8 / 104000) && r2.repegged === Math.floor(1e8 / 104000) && card.state.tapLimit === 1000 && card.state.noPinLimit === 200,
        'the price moved 4%: the rate written again, the figures kept', JSON.stringify([card.state.rate, card.state.tapLimit, card.state.noPinLimit]));
+    // more than a tenth off: the phone signs no such rate with nobody asked, so it is not written, and its owner is asked
+    card.tap(); card.sent.length = 0;
+    const r15 = await H.W.cardLook(card, { mine: true, price: 119600 });
+    ok(cmds(card, '34').length === 0 && r15.rateAsk && r15.rateAsk.rate === H.W.cardRateOf(119600) && r15.rateAsk.was === Math.round(1e8 / card.state.rate)
+       && card.state.rate === Math.floor(1e8 / 104000), 'the price moved 15%: nothing written, and its owner asked', JSON.stringify(r15.rateAsk));
+    card.tap(); card.sent.length = 0;
+    const r9 = await H.W.cardLook(card, { mine: true, price: 113000 });
+    ok(!r9.rateAsk && card.state.rate === Math.floor(1e8 / 113000), 'the price moved 9%: written with nothing said', JSON.stringify([card.state.rate, r9.rateAsk]));
     // far off: not written, and asked
     card.tap(); card.sent.length = 0;
     const r3 = await H.W.cardLook(card, { mine: true, price: 260000 });
@@ -312,11 +320,30 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     card.tap();
     await H.W.cardSetLimit(card, { sats: 5000, noPin: true, unit: 'sat', price: 250000 });
     ok(card.state.noPinLimit === Math.ceil(5000 * 100 / card.state.rate), 'a limit typed in sats is cents at the rate written in the same tap', String(card.state.noPinLimit));
-    // a first rate is never asked about: a card with a limit and no rate is given one
+    // CHANGE LIMIT on a card with no rate: its first is written with the limit, at the rate the yes for the limit names
     const w2 = await world({ limits: false });
+    const fig = w2.H.W.cardLimitFigure({ v123: true, cardUnit: 'sat', sats: 500, usd: 5, unit: 'sat', price: 50000, had: 0 });
+    ok(fig.n === 500 && fig.unit === 'usd' && fig.rate === 2000, 'the yes for a limit on a card of 1.23 names the rate written with it', JSON.stringify(fig));
+    w2.card.state.rate = 0;
     w2.card.tap();
     await w2.H.W.cardSetLimit(w2.card, { sats: 500, tap: true, usd: 5, unit: 'sat', price: 50000 });
-    ok(w2.card.state.rate === 2000 && w2.card.state.tapLimit === 500, 'a first rate is written with the limit, nothing asked');
+    ok(w2.card.state.rate === 2000 && w2.card.state.tapLimit === 500, 'a first rate is written with the limit, no price asked about');
+    ok(!('rate' in w2.H.W.cardLimitFigure({ v123: false, cardUnit: 'sat', sats: 500 })), 'a card before 1.23 has no rate to name');
+    // a card that has a limit and no rate, read by its owner: its first rate is not written unasked, and its owner is asked
+    const w3 = await world({});
+    w3.card.state.rate = 0;
+    w3.card.tap(); w3.card.sent.length = 0;
+    const r0 = await w3.H.W.cardLook(w3.card, { mine: true, price: PRICE });
+    ok(cmds(w3.card, '34').length === 0 && w3.card.state.rate === 0 && r0.rateAsk && r0.rateAsk.was === 0 && r0.rateAsk.rate === 1000,
+       'a card with a limit and no rate: its first not written unasked, and its owner asked', JSON.stringify(r0.rateAsk));
+    // the phone's yes names the rate: alone, or with a limit's figures; a rate that is no whole number of sats per dollar is never sent
+    const asked = (w3.H.phone.cardApprovals || []).length;
+    await w3.H.W.cardApprove({ label: 'set-limit', rate: 1000, card: w3.card.key });
+    await w3.H.W.cardApprove({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', rate: 1000 });
+    const sent = w3.H.phone.cardApprovals.slice(asked);
+    ok(sent.length === 2 && sent[0].rate === 1000 && !('figures' in sent[0]) && !('numbers' in sent[0]) && !('unit' in sent[0]) && sent[0].card === w3.card.key
+       && sent[1].rate === 1000 && sent[1].figures.join() === 'tap', 'the rate alone, and a limit with its rate, as the phone is asked', JSON.stringify(sent));
+    ok((await why(w3.H.W.cardApprove({ label: 'set-limit', rate: 1.5 }))) === 'bad-limit' && w3.H.phone.cardApprovals.length === asked + 2, 'a rate that is no whole number is not sent');
     await settle();
     booksGood('the rate', H);
   }
@@ -538,12 +565,81 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     card.tap();
     holder.fcRead();
     await until('the question', () => !!cardUp(holder) && cardUp(holder).title === 'BITCOIN PRICE');
-    ok(/now \$260,000; the card last knew \$100,000\. Update it\?/.test(cardUp(holder).reason) && card.state.rate === 1000, 'a price far from the card\u2019s: asked once, nothing written yet',
+    ok(/now \$260,000\. The card still has \$100,000\. Update it\?/.test(cardUp(holder).reason) && card.state.rate === 1000, 'a price far from the card\u2019s: asked once, nothing written yet',
        cardUp(holder).reason);
     card.tap();
     cardUp(holder).press('YES');
     await until('the rate written', () => card.state.rate === Math.floor(1e8 / 260000) && !(holder._fcTaps > 0));
     ok(card.state.rate === Math.floor(1e8 / 260000), 'YES: the rate written in one tap');
+    const yesRate = H.phone.cardApprovals.slice(-1)[0] || {};
+    ok(yesRate.label === 'set-limit' && yesRate.rate === Math.floor(1e8 / 260000) && !yesRate.figures && yesRate.card === card.key,
+       'YES: the phone\u2019s own yes first, naming that rate', JSON.stringify(yesRate));
+    await uiSettle();
+    /* Under the phone's rule (harness.js `cardGate`): a rate within a tenth of the card's own is written in the read with nothing said; one
+     * further off, or a card's first, is asked about, and the phone's yes names it; CHANGE LIMIT names the rate with the limit; and a
+     * first rate a load needs is refused without that yes, nothing put on the card. */
+    const declined0 = H.phone.gate.declined.length;
+    const readAt = async (price, what) => {
+      holder.price = price;
+      card.tap();
+      holder.fcRead();
+      await until(what, () => !(holder._fcTaps > 0) && (!!cardUp(holder) || true));
+      await uiSettle();
+    };
+    await readAt(270000, 'the card read at 4% more');
+    ok(card.state.rate === Math.floor(1e8 / 270000) && !(cardUp(holder) && cardUp(holder).title === 'BITCOIN PRICE'), 'the price moved 4%: written in the read, nothing asked', String(card.state.rate));
+    await readAt(310000, 'the card read at 15% more');
+    ok(card.state.rate === Math.floor(1e8 / 270000) && !!cardUp(holder) && /now \$310,000\. The card still has \$270,\d{3}\. Update it\?/.test(cardUp(holder).reason),
+       'the price moved 15%: asked, nothing written', cardUp(holder) && cardUp(holder).reason);
+    cardUp(holder).press('NO');
+    await uiSettle();
+    ok(card.state.rate === Math.floor(1e8 / 270000), 'NO: the card keeps its own');
+    card.state.rate = 0;
+    await readAt(PRICE, 'the card read with no rate');
+    ok(card.state.rate === 0 && !!cardUp(holder) && /now \$100,000\. The card doesn’t have one yet\. Give it this one\?/.test(cardUp(holder).reason),
+       'a card with a limit and no rate: its first asked about, nothing written', cardUp(holder) && cardUp(holder).reason);
+    card.tap();
+    cardUp(holder).press('YES');
+    await until('the first rate written', () => card.state.rate === 1000 && !(holder._fcTaps > 0));
+    ok(card.state.rate === 1000 && (H.phone.cardApprovals.slice(-1)[0] || {}).rate === 1000, 'YES: its first rate, under the yes that named it');
+    await uiSettle();
+    // CHANGE LIMIT at a price 30% from the card's: the yes for the limit names the rate written with it
+    holder.price = 130000;
+    card.tap();
+    const before = H.phone.cardApprovals.length;
+    holder.fcLimitRun(2000, true, 20, null, null, null);
+    // 30% is past the band: the page asks first, and its YES writes this phone's rate with the limit
+    await until('the price asked about', () => !!cardUp(holder) && /now \$130,000\. The card still has \$100,000\. Update it\?/.test(cardUp(holder).reason || ''));
+    ok(card.state.rate === 1000 && H.phone.cardApprovals.length === before, 'CHANGE LIMIT at 30%: asked first, nothing written or approved', JSON.stringify([card.state.rate, card.state.tapLimit, H.phone.cardApprovals.length - before]));
+    card.tap();
+    cardUp(holder).press('YES');
+    await until('the limit written', () => card.state.rate === Math.floor(1e8 / 130000) && !(holder._fcTaps > 0));
+    const limYes = H.phone.cardApprovals.slice(before)[0] || {};
+    ok(card.state.rate === Math.floor(1e8 / 130000) && limYes.rate === Math.floor(1e8 / 130000) && (limYes.figures || []).join() === 'tap' && card.state.tapLimit === limYes.numbers.tap,
+       'CHANGE LIMIT: the limit and the rate, as the yes named them', JSON.stringify([card.state.rate, card.state.tapLimit, limYes]));
+    await uiSettle();
+    // a load of sats onto a card with a limit and no rate: its first rate is the keeper's, so the load stops with nothing put on it
+    card.state.rate = 0;
+    holder.price = PRICE;
+    const onCard = card.balance(), inPhone = H.W.balanceOf('sat');
+    card.tap();
+    let cardFailWords = '';
+    const load = await holder.fcTap({ flow: 'add' }, (link) => H.W.cardAdd(link, { amount: 200, unit: 'sat', pin: '1234', price: PRICE }))
+      .then(() => 'went through', (e) => { cardFailWords = String((e && e.message) || ''); return (e && e.card) || cardFailWords; });
+    ok(load === 'no-rate' && card.state.rate === 0 && card.balance() === onCard, 'a load that needs a first rate, with no yes for it: refused in words, nothing put on the card', load);
+    ok(/no Bitcoin price, so nothing went on it/.test(cardFailWords), 'in those words', cardFailWords);
+    await uiSettle();
+    const owed = H.W.cardOwed().filter((r) => r.card === card.key && r.unit === 'sat').reduce((n, r) => n + r.amount, 0);
+    ok(owed === 200 && H.W.balanceOf('sat') + owed === inPhone, 'and what was made for it is kept for it, owed to the card, none of it lost',
+       JSON.stringify([H.W.balanceOf('sat'), owed, inPhone]));
+    await holder.fcApprove({ label: 'set-limit', rate: 1000, card: card.key });
+    card.tap();
+    const load2 = await why(holder.fcTap({ flow: 'add' }, (link) => H.W.cardAdd(link, { amount: 200, unit: 'sat', pin: '1234', price: PRICE })));
+    ok(load2 === 'went through' && card.state.rate === 1000 && card.balance() === onCard + 400
+       && !H.W.cardOwed().some((r) => r.card === card.key), 'with the yes that named it: the rate written first, and what it was owed goes on with the load',
+       JSON.stringify([load2, card.state.rate, card.balance(), onCard]));
+    await uiSettle();
+    ok(H.phone.gate.declined.length === declined0 + 1, 'and the phone refused nothing else the screens asked', H.phone.gate.declined.slice(declined0).join(' / '));
     await uiSettle();
     booksGood('the screens', H, R);
   }

@@ -118,16 +118,48 @@
     return t.length > 20 ? t.slice(0, 10) + '\u2026' + t.slice(-6) : t;
   }
 
+  /* Whether two addresses are the same one: a segwit address in capitals is the address in small letters. */
+  function sameAddress(a, b) {
+    var x = String(a || '').trim(), y = String(b || '').trim();
+    if (!x || !y) return false;
+    return (bitcoinAddress(x) || x) === (bitcoinAddress(y) || y);
+  }
+
+  /* Whether a quote's fee options name one fee number twice (`onchainQuote`). */
+  function feeIndexTwice(options) {
+    var seen = {};
+    for (var i = 0; i < (options || []).length; i++) {
+      var key = String(options[i] && options[i].index);
+      if (seen[key]) return true;
+      seen[key] = true;
+    }
+    return false;
+  }
+
   function readBitcoinAddress(text) {
     var t = String(text || '').trim();
     var sats = 0;
     var uri = /^bitcoin:([^?\s]+)(\?([^\s]*))?$/i.exec(t);
     if (uri) {
       t = uri[1].trim();
-      var amount = /(^|&)amount=([0-9]*\.?[0-9]+)/i.exec(uri[3] || '');
-      if (amount) {
-        var btc = Number(amount[2]);
-        // BIP-21 amounts are in BTC; anything absurd is not an amount
+      /* Each field on its own. A field BIP-21 marks required (req-) is one Foxy does not know, and BIP-21 says such a
+       * code is refused whole. So is a code with two amounts: it says two things. */
+      var amount = null;
+      var fields = (uri[3] || '').split('&');
+      for (var f = 0; f < fields.length; f++) {
+        if (!fields[f]) continue;
+        var cut = fields[f].indexOf('=');
+        var key = (cut < 0 ? fields[f] : fields[f].slice(0, cut)).toLowerCase();
+        if (key.slice(0, 4) === 'req-') return null;
+        if (key !== 'amount') continue;
+        if (amount !== null) return null;
+        amount = cut < 0 ? '' : fields[f].slice(cut + 1);
+      }
+      /* The amount is the whole field, written as BIP-21 writes it (digits and one point, to the satoshi), in BTC.
+       * Anything else is no amount, and the person types one. */
+      if (amount !== null && /^([0-9]+(\.[0-9]{0,8})?|\.[0-9]{1,8})$/.test(amount)) {
+        var btc = Number(amount);
+        // anything absurd is not an amount
         if (isFinite(btc) && btc > 0 && btc < 21000000) sats = Math.round(btc * 1e8);
       }
     }

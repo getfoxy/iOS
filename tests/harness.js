@@ -1251,7 +1251,7 @@ function p256Verify(pubHex, message, sig) {
 /* ---- the keeper's yes, as the phone holds it (a model, for the suites) -----------------------------------------------
  *
  * NativeSeedBridge.swift `cardOwnerAllows` and CardOwner (NUT13.swift), rule for rule: the yeses given before a card session, the
- * card's own answers as the session carried them (`saw`: its key, its limits after the owner's grant, its record), what signs
+ * card's own answers as the session carried them (`saw`: its key, its limits and its rate after its owner's grant, its record), what signs
  * unasked, a lift and the limits it put back, kept moves. A suite that sets `phone.gate = cardGate()` has every owner's signature
  * but a top-up go through it, the card's answers given to it by flashcard-kit.js, so a flow whose bytes the phone would refuse fails
  * there as it would on the phone. `trace` is every step, for FoxyTests to replay through the Swift itself (CardGateReplayTests,
@@ -1272,11 +1272,16 @@ function cardGate() {
   const recordMint = (v) => (v.length > 100 && v.length >= 100 + v[99]) ? { unit: v[0], mint: hex(v.slice(100, 100 + v[99])) } : null;
   // `setUp`: the card keys seen take an owner (SET_OWNER answered 9000, or limits signed in a set-up), as the phone keeps them (`CardsSetUp`)
   const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [] };
-  const fresh = () => ({ limits: null, unowned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false });
+  const fresh = () => ({ limits: null, unowned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false, rate: null });
   g.seen = fresh();
-  const isLift = (asked, seen) => {
+  /* a limit's rate (sixteen bytes) is within ten percent of the rate the card said to its owner's grant in this tap, 0 near none but
+   * none; a shorter limit carries none (CardOwner.rateKept) */
+  const rateOf = (v) => (v.length === 16 ? u32(v, 12) : null);
+  const near = (r, c) => c != null && Math.abs(r - c) * 100 <= c * 10;
+  const rateKept = (v) => rateOf(v) === null || near(rateOf(v), g.seen.rate);
+  const isLift = (asked, seen, value) => {
     const l = seen.limits;
-    if (!l || !((l.day || 0) > 0 || (l.tap || 0) > 0)) return false;
+    if (!l || !((l.day || 0) > 0 || (l.tap || 0) > 0) || !rateKept(value)) return false;
     if (!Object.keys(asked).every((f) => l[f] !== undefined) || asked.day !== 0) return false;
     if (l.tap !== undefined && asked.tap !== 0) return false;
     if (asked.noPin !== undefined && asked.noPin !== l.noPin) return false;
@@ -1299,7 +1304,14 @@ function cardGate() {
     if (m.label === 'set-card') { const r = recordMint(value); return !!r && r.mint === a.mint && (!a.units || a.units.includes(r.unit)); }
     if (m.label === 'set-limit') {
       const asked = figuresOf(value);
-      if (a.lift) return isLift(asked, g.seen);
+      if (a.lift) return isLift(asked, g.seen, value);
+      // the rate the keeper was shown, or one near the card's own
+      if (rateOf(value) !== null && rateOf(value) !== a.rate && !rateKept(value)) return false;
+      // the rate alone: that rate, every figure the card's own (`held`)
+      if (!a.figures) {
+        const others = held(m.key);
+        return a.rate != null && rateOf(value) === a.rate && !!others && Object.keys(asked).every((f) => others[f] === asked[f]);
+      }
       // the numbers in what the card counts: cents on a card of 1.23 (sixteen bytes), else in its record's unit as it said it
       if (!a.numbers || typeof a.cents !== 'boolean') return false;
       if (value.length === 16 ? !a.cents : (g.seen.unit == null || (g.seen.unit === 1) !== a.cents)) return false;
@@ -1315,7 +1327,7 @@ function cardGate() {
     if (m.label === 'set-limit') {
       if (g.seen.unowned && !g.seen.setUpBefore) return true;
       const l = g.seen.limits, asked = figuresOf(value);
-      return value.length === 16 && !!l && Object.keys(asked).every((f) => l[f] === asked[f]);
+      return value.length === 16 && rateKept(value) && !!l && Object.keys(asked).every((f) => l[f] === asked[f]);
     }
     if (m.label === 'set-card') { const r = recordMint(value); return !!r && g.seen.unit != null && r.unit === g.seen.unit && r.mint === g.seen.mint; }
     return false;
@@ -1336,7 +1348,8 @@ function cardGate() {
     g.trace.push({ step: 'approve', body: m });
     const a = { label: m.label, value: m.value !== undefined ? bytes(m.value) : null, mint: m.mint ? hex(Buffer.from(String(m.mint), 'ascii')) : null,
                 units: m.units ? m.units.map((u) => (u === 'usd' ? 1 : 0)) : null, figures: m.figures || null, off: m.off || null, card: m.card || null, keep: !!m.keep, lift: !!m.lift,
-                numbers: m.numbers ? Object.assign({}, m.numbers) : null, cents: m.unit === 'usd' ? true : m.unit === 'sat' ? false : null };
+                numbers: m.numbers ? Object.assign({}, m.numbers) : null, cents: m.unit === 'usd' ? true : m.unit === 'sat' ? false : null,
+                rate: typeof m.rate === 'number' ? m.rate : null };
     const own = Object.assign({}, a, { lift: false });
     const liftOnly = a.label === 'set-limit' && !a.figures;
     const list = a.lift ? (liftOnly ? [Object.assign({}, a, { lift: true })] : [own, { label: 'set-limit', card: a.card, lift: true }]) : [a];
@@ -1363,6 +1376,8 @@ function cardGate() {
       const l = limitsSeen(body, g.seen.granted);
       if (l) { g.seen.limits = l; settle(l); }
       if ([29, 30, 42, 51, 55].includes(body.length) && body[16] === 0) g.seen.unowned = true;
+      // the rate, said to its owner's grant alone
+      if (g.seen.granted && (body.length === 51 || body.length === 55)) g.seen.rate = u32(body, 44);
     } else if (c[1] === 0x10) {
       if (body.length === 33) {
         if (g.seen.key !== hex(body)) g.seen.setUpBefore = g.setUp.includes(hex(body));
@@ -1398,7 +1413,7 @@ function cardGate() {
       // a card set up in this tap is kept as one that has taken an owner
       if (m.label === 'set-limit' && g.seen.unowned && !g.setUp.includes(key)) g.setUp.push(key);
     }
-    else if (m.label === 'set-limit' && g.seen.limits && g.lifts.some((x) => x.card === key && asked.day === x.from.day
+    else if (m.label === 'set-limit' && g.seen.limits && rateKept(value) && g.lifts.some((x) => x.card === key && asked.day === x.from.day
              && (x.from.tap === undefined || asked.tap === x.from.tap) && Object.keys(asked).every((f) => x.from[f] === asked[f])
              && g.seen.limits.day === 0 && (x.from.tap === undefined || g.seen.limits.tap === 0))) yes = true;
     else {
@@ -1414,6 +1429,7 @@ function cardGate() {
       }
     }
     if (yes && m.label === 'set-limit' && g.seen.limits) g.seen.limits = Object.assign({}, g.seen.limits, asked);
+    if (yes && m.label === 'set-limit' && rateOf(value) !== null) g.seen.rate = rateOf(value);
     g.trace.push({ step: 'sign', body: { key: m.key, label: m.label, nonce: m.nonce, value: m.value }, allowed: yes });
     if (!yes) {
       g.declined.push(m.label + ' ' + m.value);
@@ -1893,6 +1909,11 @@ function nativePhone(opts) {
       // no limit (`off`) only for figures the yes sets, each once (CardOwner.approval)
       if (m.off !== undefined && !(Array.isArray(m.off) && m.label === 'set-limit' && Array.isArray(m.figures)
           && m.off.every((f, i) => m.figures.includes(f) && m.off.indexOf(f) === i))) return no(SAYS.bad);
+      // a rate named is a whole number of sats per dollar a card holds, never on the lift alone; with no figures, the rate alone
+      if (m.label === 'set-limit' && m.rate !== undefined) {
+        if (!(typeof m.rate === 'number' && Number.isInteger(m.rate) && m.rate >= 1 && m.rate <= 4294967295)) return no(SAYS.bad);
+        if (!Array.isArray(m.figures) && (m.lift !== undefined || m.off !== undefined || m.numbers !== undefined || m.unit !== undefined)) return no(SAYS.bad);
+      }
       /* a yes that sets figures carries each one's number, a whole number a card holds and 0 exactly where it is in `off`, and nothing
        * else, and what they are counted in (CardOwner.approval) */
       if (m.label === 'set-limit' && Array.isArray(m.figures)) {

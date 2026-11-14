@@ -162,6 +162,7 @@ function box(over) {
     onSendDone: null,               // ...and to look again just before the split answers
     restorable: [],                 // [{ keysetId, start, count, proofs }] the mint would hand back
     restoreAsked: [],
+    restoreThrows: null,            // the mint's restore fails (a 429, a 5xx, a dropped circuit)
     spent: [],                      // secrets the mint has already taken (NUT-07)
     statesAsked: 0,                 // how often the mint was asked about proof states
     statesAskedAbout: [],
@@ -216,7 +217,12 @@ function cashuFor(m) {
         m.watchers = m.reserved.length;
         m.reserved.slice().forEach((fn) => fn(range));
       }
-      if (m.claimThrows) return Promise.reject(new Error(m.claimThrows));
+      if (m.claimThrows) {
+        const e = new Error(m.claimThrows);
+        // a refusal carries the mint's status; a lost answer carries none
+        if (m.claimStatus) e.status = m.claimStatus;
+        return Promise.reject(e);
+      }
       return Promise.resolve([proof(amount)]);
     }
 
@@ -249,6 +255,7 @@ function cashuFor(m) {
     restore(start, count, opts) {
       const id = String((opts && opts.keysetId) || '');
       m.restoreAsked.push({ start: start, count: count, keysetId: id });
+      if (m.restoreThrows) return Promise.reject(new Error(m.restoreThrows));
       const row = m.restorable.filter(r => r.keysetId === id
         && start < r.start + r.count && r.start < start + count)[0];
       return Promise.resolve({ proofs: (row && row.proofs) || [] });
@@ -334,7 +341,7 @@ async function page(over, was) {
       m.meltAsked = []; m.sendAsked = []; m.claimAsked = []; m.restoreAsked = [];
       m.meltThrows = null; m.claimThrows = null; m.followThrows = null;
       m.followBody = undefined; m.onMelt = null; m.onSend = null; m.onSendDone = null;
-      m.tookIt = false; m.restorable = []; m.spent = [];
+      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null;
       m.statesAsked = 0; m.statesAskedAbout = [];
     },
   };
@@ -1355,6 +1362,120 @@ async function claimFaults() {
     JSON.stringify(p.read(K.log, '[]').map(e => e.hash)));
 }
 
+/* ---- 8b: a lost claim, and a pass that cannot rebuild it ------------------
+ *
+ * A claim's answer is lost, and on the next pass the mint's restore fails while a newer payment to the same address is
+ * there to claim. The newer claim goes ahead, and the lost one's counters stay on the record beside its own, with the
+ * record still short of what the mint issued, so a later pass rebuilds the lost ecash. */
+async function lostClaimKept() {
+  const p = await page({});
+  p.reset(0);
+  await p.W.onchainAddress();
+  p.m.seen = { amount_paid: 30000, amount_issued: 0 };
+  p.m.claimSigns = true;
+  p.m.claimThrows = 'the mint did not answer within 60s.';
+  let lost = '';
+  try { await p.W.onchainClaim('oc-mint-1'); } catch (e) { lost = said(e); }
+  check('the first claim’s answer is lost', /did not answer/.test(lost), lost || 'it resolved');
+  check('and its counters are on the address’s record',
+    rangesOnRecord(p).some(r => r.start === 40), JSON.stringify(rangesOnRecord(p)));
+  check('with what the mint will have issued once it lands, so the record holds the seed until then',
+    p.addr('oc-mint-1').claimTo === 30000 && p.addr('oc-mint-1').issued === 0, JSON.stringify(p.addr('oc-mint-1')));
+
+  // 20,000 more confirms on the same address; the mint's restore fails on this pass, its claim works
+  p.m.claimThrows = null;
+  p.m.seen = { amount_paid: 50000, amount_issued: 30000 };
+  const lostEcash = [proof(20000), proof(10000)];
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 40, count: 4, proofs: lostEcash }];
+  p.m.restoreThrows = '429 Too Many Requests';
+  let second = null;
+  try { second = await p.W.onchainClaim('oc-mint-1'); } catch (e) { second = { error: said(e) }; }
+  check('the newer payment is claimed while the lost one cannot be rebuilt',
+    !!second && second.sats === 20000 && p.pile() === 20000, JSON.stringify(second) + ' pile ' + p.pile());
+  const ranges = rangesOnRecord(p);
+  check('the lost claim’s counters stay on the record beside the new claim’s',
+    ranges.some(r => r.start === 40) && ranges.some(r => r.start === 44), JSON.stringify(ranges));
+  check('and the record does not say the lost claim’s sats were received',
+    p.addr('oc-mint-1').issued === 20000, JSON.stringify(p.addr('oc-mint-1')));
+  check('the claim that landed is no longer waited for, and the lost one still shows as short',
+    p.addr('oc-mint-1').claimTo === undefined && p.addr('oc-mint-1').seenIssued === 30000,
+    JSON.stringify(p.addr('oc-mint-1')));
+
+  // the mint is well again: the lost ecash is rebuilt, the new claim's is not counted twice
+  p.m.restoreThrows = null;
+  p.m.claimSigns = false;
+  p.m.seen = { amount_paid: 50000, amount_issued: 50000 };
+  const third = await p.W.onchainClaim('oc-mint-1');
+  check('a later pass rebuilds the lost claim’s ecash',
+    third.sats === 30000 && /lost/.test(String(third.hash)) && p.pile() === 50000,
+    JSON.stringify(third) + ' pile ' + p.pile());
+  check('and the record then agrees with the mint',
+    p.addr('oc-mint-1').issued === 50000, JSON.stringify(p.addr('oc-mint-1')));
+  check('nothing is in two places', twice(p).length === 0, JSON.stringify(twice(p)));
+  const asked = p.m.restoreAsked.length;
+  const fourth = await p.W.onchainClaim('oc-mint-1');
+  check('a pass after that adds nothing and asks the mint to restore nothing',
+    fourth.sats === 0 && p.pile() === 50000 && p.m.restoreAsked.length === asked,
+    JSON.stringify(fourth) + ' pile ' + p.pile() + ' restores ' + (p.m.restoreAsked.length - asked));
+
+  /* The same with a restore that answers and finds nothing signed on the lost claim's counters yet: that is not the
+   * lost ecash found, so its counters are kept the same way and asked about again. */
+  p.reset(0);
+  p.storage.setItem(K.onchain, JSON.stringify([{ quote: 'oc-mint-1', address: p.m.address,
+    at: Date.now(), mint: MINT, answer: { quote: 'oc-mint-1' }, privkey: 'ab'.repeat(32), issued: 0, claimTo: 30000,
+    outputs: [{ keysetId: '00b4cd27d8861a44', start: 40, count: 4 }], outputsMint: MINT }]));
+  p.m.counter = 44;
+  p.m.claimSigns = true;
+  p.m.seen = { amount_paid: 50000, amount_issued: 30000 };
+  p.m.restorable = [];
+  const quiet = await p.W.onchainClaim('oc-mint-1');
+  const quietRanges = rangesOnRecord(p);
+  check('a restore that finds nothing yet keeps the lost claim’s counters beside the new claim’s',
+    quiet.sats === 20000 && quietRanges.some(r => r.start === 40) && quietRanges.some(r => r.start === 44)
+      && p.addr('oc-mint-1').issued === 20000,
+    JSON.stringify(quiet) + ' ' + JSON.stringify(p.addr('oc-mint-1')));
+  p.m.claimSigns = false;
+  p.m.seen = { amount_paid: 50000, amount_issued: 50000 };
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 40, count: 4, proofs: [proof(30000)] }];
+  const found = await p.W.onchainClaim('oc-mint-1');
+  check('and a later pass that finds it rebuilds it',
+    found.sats === 30000 && p.pile() === 50000 && p.addr('oc-mint-1').issued === 50000,
+    JSON.stringify(found) + ' pile ' + p.pile());
+
+  /* A claim the mint refuses leaves nothing waited for: its counters come off the record, and so does `claimTo`. */
+  p.reset(0);
+  p.storage.setItem(K.onchain, JSON.stringify([{ quote: 'oc-mint-1', address: p.m.address,
+    at: Date.now(), mint: MINT, answer: { quote: 'oc-mint-1' }, privkey: 'ab'.repeat(32), issued: 0 }]));
+  p.m.seen = { amount_paid: 30000, amount_issued: 0 };
+  p.m.claimSigns = true;
+  p.m.claimThrows = 'HTTP 400: quote not paid';
+  p.m.claimStatus = 400;
+  let refused = '';
+  try { await p.W.onchainClaim('oc-mint-1'); } catch (e) { refused = said(e); }
+  p.m.claimSigns = false;
+  p.m.claimThrows = null;
+  p.m.claimStatus = 0;
+  check('a claim the mint refuses is not waited for',
+    /400/.test(refused) && p.addr('oc-mint-1').claimTo === undefined && !(p.addr('oc-mint-1').outputs || []).length,
+    refused + ' ' + JSON.stringify(p.addr('oc-mint-1')));
+
+  /* The rebuild's restore answers, and everything it signed on those counters is already here: nothing is missing, and
+   * the record says so, rather than asking the mint again on every pass. */
+  p.reset(0);
+  const mine = proof(30000);
+  p.storage.setItem(K.proofs, JSON.stringify([mine]));
+  p.storage.setItem(K.onchain, JSON.stringify([{ quote: 'oc-mint-1', address: p.m.address,
+    at: Date.now(), mint: MINT, answer: { quote: 'oc-mint-1' }, privkey: 'ab'.repeat(32), issued: 0,
+    outputs: [{ keysetId: '00b4cd27d8861a44', start: 60, count: 4 }], outputsMint: MINT }]));
+  p.m.seen = { amount_paid: 30000, amount_issued: 30000 };
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 60, count: 4, proofs: [mine] }];
+  const held = await p.W.onchainClaim('oc-mint-1');
+  check('a rebuild that finds only ecash already here adds nothing',
+    held.sats === 0 && p.pile() === 30000, JSON.stringify(held) + ' pile ' + p.pile());
+  check('and the record then agrees with the mint',
+    p.addr('oc-mint-1').issued === 30000, JSON.stringify(p.addr('oc-mint-1')));
+}
+
 /* ---- 9: an address quote the mint has forgotten -------------------------
  *
  * Mints prune. A quote that 404s can never be claimed again, and the watcher
@@ -1482,6 +1603,7 @@ async function run() {
     ['the refund guards', refundGuards],
     ['the route closed', routeClosed],
     ['a claim whose answer was lost', claimFaults],
+    ['a lost claim the next pass cannot rebuild', lostClaimKept],
     ['a quote the mint has forgotten', forgottenQuote],
   ]) {
     await within(5, name, scenario);

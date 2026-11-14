@@ -5653,6 +5653,16 @@ const eq = (got, want, what) =>
          * money had left the payer, was counted in the balance, and nothing
          * stood between it and a restore of other words. */
         ['foxy.req.unclaimed', { 'req-1': { token: 'cashuBwaiting', at: 1, sats: 9 } }],
+        /* An on-chain claim whose answer has not come: the mint may have signed on these counters, and only this seed
+         * finds what it signed. */
+        ['foxy.cashu.onchain', [{ quote: 'oc-1', mint: NS_MINT, address: 'bc1qwaiting', privkey: 'ab'.repeat(32), at: 1,
+          issued: 0, claimTo: 1000, outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }], outputsMint: NS_MINT }]],
+        // and one the mint counts as issued that this wallet has not rebuilt yet
+        ['foxy.cashu.onchain', [{ quote: 'oc-2', mint: NS_MINT, address: 'bc1qwaiting', privkey: 'ab'.repeat(32), at: 1,
+          paid: 1000, issued: 0, seenIssued: 1000, outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }], outputsMint: NS_MINT }]],
+        // a payout the mint holds and has not confirmed, whose change comes back on counters of this seed
+        ['foxy.cashu.onchain.out', [{ quote: 'om-1', mint: NS_MINT, address: 'bc1qpayee', sats: 1, state: 'PENDING', at: 1,
+          proofs: [], outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]],
       ];
       const adopts = () => B.phone.asks.filter(a => a.action === 'seedAdopt').length;
       for (const [key, value] of holds) {
@@ -5681,10 +5691,19 @@ const eq = (got, want, what) =>
        * Left here across the adopt below, which must go through. */
       B.storage.setItem('foxy.req.unclaimed',
         JSON.stringify({ 'req-2': { token: 'cashuBstranded', at: 1, sats: 9, stranded: true } }));
+      /* Nor does an on-chain address whose claims have all come in, or a payout the mint says is PAID: their counters
+       * have nothing more to give. */
+      B.storage.setItem('foxy.cashu.onchain', JSON.stringify([{ quote: 'oc-3', mint: NS_MINT, address: 'bc1qdone',
+        privkey: 'ab'.repeat(32), at: 1, paid: 1000, issued: 1000, seenIssued: 1000,
+        outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }], outputsMint: NS_MINT }]));
+      B.storage.setItem('foxy.cashu.onchain.out', JSON.stringify([{ quote: 'om-2', mint: NS_MINT, address: 'bc1qpayee',
+        sats: 1, state: 'PAID', at: 1, proofs: [], outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]));
       const held = await threw(() => B.W.adoptScan(rows, { candidate: other, overwrite: true }));
       rebook(B); // a restore brings the other wallet's ecash in with no entry
       if (held) return 'a stranded payment held the seed: ' + held.message;
       B.storage.removeItem('foxy.req.unclaimed');
+      B.storage.removeItem('foxy.cashu.onchain');
+      B.storage.removeItem('foxy.cashu.onchain.out');
       return eq(B.keychain.words, NS_OTHER, 'the seed once nothing was settling');
     });
 

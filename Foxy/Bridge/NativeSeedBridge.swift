@@ -533,10 +533,12 @@ extension FoxyBridge {
     /// (CardOwner.isLift); what they were is kept on the phone (CardLifts) and the
     /// set-limit that puts exactly that back signs, in this tap or a later one.
     /// Two things sign with no yes because they change nothing the keeper chose
-    /// (CardOwner.signsUnasked): a rate written before a top-up with the card's
-    /// own figures, and a record at the card's own mint and unit, whose refund
-    /// key SeedActions checks is this phone's. These are looked at before any yes,
-    /// so that none of them uses up a yes the keeper gave for something else.
+    /// (CardOwner.signsUnasked): a rate near the one the card said in this tap,
+    /// with the card's own figures, and a record at the card's own mint and unit,
+    /// whose refund key SeedActions checks is this phone's. Every rate a limit
+    /// carries is near the card's own, or the one the keeper's yes named. These
+    /// are looked at before any yes, so that none of them uses up a yes the
+    /// keeper gave for something else.
     /// Nothing is asked during the tap. Anything else is CardOwner.declined.
     func handleCardOwnerSign(id: String, body: [String: Any]) {
         let request: CardOwner.SignRequest
@@ -718,6 +720,8 @@ extension FoxyBridge {
                 if let key = cardSeen.key { CardLifts.settle(card: key, limits: limits) }
             }
             if CardOwner.unownedSeen(body) { cardSeen.unowned = true }
+            // the rate the card said to its owner in this tap, which a rate written with nobody asked is held near
+            if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) { cardSeen.rate = rate }
         case 0x10:
             guard body.count == 33 else { break }
             // whether this key has taken an owner before, as it stood when the card first gave it in this tap

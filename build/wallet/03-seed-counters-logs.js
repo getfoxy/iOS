@@ -982,7 +982,15 @@
      * the reason the locked-send carve-out above gives: it is not in flight, it
      * will never finish, and it must not hold the wallet hostage. */
     var waiting = unclaimedWaiting();
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0;
+    /* On chain the same two: an address's claim whose ecash is found again only by its counters (`onchainClaimOpen`), and
+     * a payout the mint has not called PAID whose change comes back on counters of this seed. */
+    var chainClaims = load(K.onchain, []);
+    var chainOuts = load(K.onchainOut, []);
+    var onchain = (Array.isArray(chainClaims) && chainClaims.some(onchainClaimOpen))
+      || (Array.isArray(chainOuts) && chainOuts.some(function (r) {
+        return !!r && String(r.state || '').toUpperCase() !== 'PAID' && Array.isArray(r.outputs) && r.outputs.length > 0;
+      }));
+    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain;
   }
 
   function refuseWhileSettling(candidate) {

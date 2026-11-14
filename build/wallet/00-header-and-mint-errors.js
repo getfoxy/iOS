@@ -644,6 +644,15 @@
     return (Number(r.paid) || 0) > Math.max(Number(r.issued) || 0, Number(r.seenIssued) || 0);
   }
 
+  /* An address whose claim has not landed (`claimTo`, written with its counters before it left), or whose ecash the
+   * mint last said it issued and this wallet has not rebuilt yet: the counters on the record are the only way to it,
+   * and only this seed's (`settling`). */
+  function onchainClaimOpen(r) {
+    if (!r || !Array.isArray(r.outputs) || !r.outputs.length) return false;
+    var issued = Number(r.issued) || 0;
+    return (Number(r.claimTo) || 0) > issued || (Number(r.seenIssued) || 0) > issued;
+  }
+
   /* A record past its first week that the mint has answered about, with nothing owed on it and nothing the mint issued
    * that this wallet has not got: it keeps what a later payment needs (the quote, the mint, the key, the address, its
    * times and its amounts above nought) and drops the rest (the mint's first answer, the counter ranges of a finished

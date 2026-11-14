@@ -81,6 +81,43 @@ for (const [uri, sats, what] of AMOUNTS) {
   check('reads ' + what, !!read && read.address === ADDRESS && read.sats === sats,
     JSON.stringify(read));
 }
+/* The amount is the whole of its field, in BIP-21's own form (digits, one point, at most eight places), or there is no
+ * amount and the person types one. Read from the front of the field, 5e-4 was 5 bitcoin. */
+const LOOSE = [
+  ['bitcoin:' + ADDRESS + '?amount=5e-4', 'an amount written with an exponent'],
+  ['bitcoin:' + ADDRESS + '?amount=1e2', 'a whole number with an exponent'],
+  ['bitcoin:' + ADDRESS + '?amount=0.0001abc', 'an amount with letters after it'],
+  ['bitcoin:' + ADDRESS + '?amount=0,001', 'an amount with a comma for a point'],
+  ['bitcoin:' + ADDRESS + '?amount=0.000000005', 'an amount finer than a satoshi'],
+  ['bitcoin:' + ADDRESS + '?amount=0.1.2', 'an amount with two points'],
+  ['bitcoin:' + ADDRESS + '?amount=+0.1', 'an amount with a sign'],
+];
+for (const [uri, what] of LOOSE) {
+  const read = W.readAddress(uri);
+  check('reads no amount from ' + what, !!read && read.address === ADDRESS && read.sats === 0, JSON.stringify(read));
+}
+const PLAIN = [
+  ['bitcoin:' + ADDRESS + '?amount=1.', 1e8, 'an amount with a point and nothing after it'],
+  ['bitcoin:' + ADDRESS + '?amount=.5', 5e7, 'an amount with nothing before its point'],
+  ['bitcoin:' + ADDRESS + '?amount=0.12345678', 12345678, 'an amount to the satoshi'],
+  ['bitcoin:' + ADDRESS + '?Amount=0.001', 100000, 'the amount field in capitals'],
+  ['bitcoin:' + ADDRESS + '?message=thanks&lightning=lnbc1&amount=0.001', 100000, 'an amount beside fields Foxy does not use'],
+];
+for (const [uri, sats, what] of PLAIN) {
+  const read = W.readAddress(uri);
+  check('reads ' + what, !!read && read.address === ADDRESS && read.sats === sats, JSON.stringify(read));
+}
+/* A code that says two different things, or that asks for something Foxy does not do, is not read at all: BIP-21 says a
+ * required field (req-) a wallet does not know makes the whole code one it must refuse. */
+const REFUSED = [
+  ['bitcoin:' + ADDRESS + '?amount=0.0001&amount=0.0002', 'a code with two amounts'],
+  ['bitcoin:' + ADDRESS + '?amount=0.0001&AMOUNT=0.0001', 'a code with the amount twice, once in capitals'],
+  ['bitcoin:' + ADDRESS + '?req-somethingnew=1&amount=0.001', 'a code with a required field Foxy does not know'],
+  ['bitcoin:' + ADDRESS + '?amount=0.001&REQ-other', 'a required field in capitals, with no value'],
+];
+for (const [uri, what] of REFUSED) {
+  check('refuses ' + what, W.readAddress(uri) === null, JSON.stringify(W.readAddress(uri)));
+}
 check('a bitcoin: URI for an address that is not real is still refused',
   W.readAddress('bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb?amount=1') === null,
   JSON.stringify(W.readAddress('bitcoin:1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb?amount=1')));

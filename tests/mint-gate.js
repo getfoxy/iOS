@@ -758,12 +758,13 @@ async function typedHost() {
   const FORGE = (SHIPPED.find((m) => /forge/.test(m.url)) || {}).url;
   ok(MB === 'https://mint.minibits.cash/Bitcoin' && FORGE === 'https://forge.flashapp.me', 'Minibits ships with its path, Forge with none', listText);
   const sheet = new Function('return {' + ['typeMint', 'typedMintAddress'].map(method).filter(Boolean).join(',\n') + '}')();
-  function page(used, chosen) {
+  function page(used, chosen, keyed) {
     const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true, url: 'https://foxy.test/' });
     const w = dom.window;
     const switched = [];
     w.FoxyWallet = { canonicalMint, mintUsedBefore: (u) => (used || []).some((x) => canonicalMint(x) === canonicalMint(u)),
-      mintChosen: (u) => (chosen || []).some((x) => canonicalMint(x) === canonicalMint(u)) };
+      mintChosen: (u) => (chosen || []).some((x) => canonicalMint(x) === canonicalMint(u)),
+      piecesFreeAt: (u) => ((keyed || []).some((x) => canonicalMint(x) === canonicalMint(u)) ? true : null) };
     global.window = w;
     global.document = w.document;
     // Node's own clock; the spinner's frames are never drawn
@@ -774,8 +775,8 @@ async function typedHost() {
     return { a, w, switched };
   }
   // the address typed into the sheet and ADD tapped: what the connect was given ('' where ADD stayed dark)
-  function typeIn(text, used, chosen) {
-    const { a, w, switched } = page(used, chosen);
+  function typeIn(text, used, chosen, keyed) {
+    const { a, w, switched } = page(used, chosen, keyed);
     a.typeMint();
     const input = w.document.querySelector('input[type="url"]');
     const add = [...w.document.querySelectorAll('div')].find((d) => d.textContent === 'ADD');
@@ -797,18 +798,20 @@ async function typedHost() {
   ok(rule('https://mint.minibits.cash:443') === MB, 'the default port written out is the same address', rule('https://mint.minibits.cash:443'));
   ok(typeIn(MB) === MB, 'the shipped address typed in full is itself');
   const strangers = ['https://mint.minibits.cash.evil.example', 'https://xmint.minibits.cash', 'https://minibits.cash',
-    'https://evil.mint.minibits.cash', 'https://mint-minibits.cash', 'https://mint.minibits.ca', 'https://mint.minibits.cas', 'https://mint.minibits.cash/Other',
-    'https://mint.minibits.cash/bitcoin'];
+    'https://evil.mint.minibits.cash', 'https://mint-minibits.cash', 'https://mint.minibits.ca', 'https://mint.minibits.cas', 'https://mint.minibits.cash/Other'];
   strangers.forEach((t) => ok(typeIn(t) === t, t.replace('https://', '') + ' is a stranger and stays as typed', typeIn(t)));
   ['http://mint.minibits.cash', 'https://mint.minibits.cash:8443', 'https://mint.minibits.cash?x=1', 'https://mint.minibits.cash#x', 'https://mint.minibits.cash/?x=1',
     'https://user@mint.minibits.cash', 'https://mint.minibits.cash@evil.example', 'mint.minibits.cash', ''].forEach((t) =>
     ok(rule(t) === t, JSON.stringify(t) + ' stays as it is', rule(t)));
   ok(typeIn('https://forge.flashapp.me') === FORGE, 'a shipped mint with no path is untouched');
   ok(typeIn('https://FORGE.flashapp.me') === 'https://FORGE.flashapp.me', 'and typed in capitals it goes as typed, as before', typeIn('https://FORGE.flashapp.me'));
-  ok(typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash/']) === 'https://mint.minibits.cash',
-    'a phone that already used the bare address keeps it', typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash/']));
-  ok(typeIn('https://mint.minibits.cash', [], ['https://mint.minibits.cash']) === 'https://mint.minibits.cash',
-    'and one that chose the bare address keeps it', typeIn('https://mint.minibits.cash', [], ['https://mint.minibits.cash']));
+  ok(typeIn('https://mint.minibits.cash/bitcoin') === MB, 'the shipped path in other letters is the shipped address', typeIn('https://mint.minibits.cash/bitcoin'));
+  ok(typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash/'], ['https://mint.minibits.cash']) === MB,
+    'a phone that tried the bare address and was turned away (used and chosen, no keys on file) goes to the shipped one',
+    typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash/'], ['https://mint.minibits.cash']));
+  ok(typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash'], [], ['https://mint.minibits.cash']) === 'https://mint.minibits.cash',
+    'one where the bare address answered as a mint (its keys on file) keeps it',
+    typeIn('https://mint.minibits.cash', ['https://mint.minibits.cash'], [], ['https://mint.minibits.cash']));
   ok(typeIn('https://mint.minibits.cash', [MB]) === MB, 'one that used the shipped address goes there', typeIn('https://mint.minibits.cash', [MB]));
   // only the sheet maps: a scan, a tile, a token, a request, a removal's destination pass their address on as it came
   const doors = ['justSwitch', 'scanOtherMint', 'mintTileTap', 'mrAddTo', 'newMintKeep', 'switchTo', 'reqPayMint', 'adoptRestoreMint']

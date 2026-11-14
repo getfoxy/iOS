@@ -235,11 +235,16 @@ const flows = [];
     const g = cardGate();
     const key = '02' + '79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
     const hx = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
+    const R = 97000;
+    /* GET_INFO with these figures, and the rate (`o.rate`, else R) it says to its owner's grant, which a card that is not quick is
+     * read after (`o.owner`, by default), as its owner's phone reads it */
     const info = (len, day, tap, noPin, o) => {
+      if (o && o.owner !== undefined ? o.owner : !(o && o.quick)) grant();
       const b = Buffer.alloc(len);
       b[0] = 1; b[1] = (o && o.version) || 23; b[6] = (o && o.quick) ? 31 : 15; b[16] = 1;
       b.writeUInt32BE(day, 12);
       if (len >= 42) { b.writeUInt32BE(tap, 30); b.writeUInt32BE(noPin, 34); }
+      if (len >= 51) b.writeUInt32BE(o && o.rate !== undefined ? o.rate : R, 44);
       g.saw('b001' + (len === 30 ? '00' : len === 55 ? '04' : '03') + '0000', b.toString('hex') + '9000');
     };
     const sawKey = () => g.saw('b010000000', key + '9000');
@@ -248,7 +253,6 @@ const flows = [];
       const got = g.allows({ key, label: 'set-limit', nonce: '07'.repeat(16), value: fig.map(hx).join('') });
       ok(got === want, 'the rule ' + (want ? 'signs' : 'refuses') + ' ' + why, '[' + fig.join(', ') + ']');
     };
-    const R = 97000;
     // D and E: a quick card read before the grant says 0 for its limit on one payment
     g.begin(); sawKey(); info(55, 1000, 0, 50, { quick: true, version: 25 });
     sign(false, 'D: the limit on one payment written to 0 with nobody asked', 1000, 0, 50, R);
@@ -356,16 +360,53 @@ const flows = [];
     sign(false, 'K: a card left lifted: a yes to the limit on one payment leaving the daily limit lifted', 0, 700, 500, R);
     sign(true, 'the daily limit as it was before the lift', 2000, 700, 500, R);
     g.end();
+    /* L: a limit's rate is how the card weighs a payment in bitcoin against its limits. Written with nobody asked, it is within ten
+     * percent of the rate the card said to its owner's grant in this tap; further off, or a card's first, only under a yes that named
+     * it. A lift and its put-back carry a rate near the card's own. */
+    g.begin(); sawKey(); info(51, 1000, 200, 50, { owner: false });
+    sign(false, 'L: a rate with nobody asked, the card having said none to its owner', 1000, 200, 50, R);
+    info(51, 1000, 200, 50);
+    sign(false, 'L: a rate that would make every limit nothing', 1000, 200, 50, 4294967295);
+    sign(false, 'L: a rate that would make every payment too large', 1000, 200, 50, 1);
+    sign(false, 'L: a rate eleven percent above the card\u2019s own', 1000, 200, 50, 107700);
+    sign(true, 'a rate a tenth above the card\u2019s own, unasked', 1000, 200, 50, 106700);
+    sign(true, 'and a tenth above that, the card holding the last', 1000, 200, 50, 117000);
+    g.end();
+    g.begin(); sawKey(); info(51, 1000, 200, 50, { rate: 0 });
+    sign(false, 'L: a card\u2019s first rate, unasked', 1000, 200, 50, R);
+    sign(true, 'and none written again', 1000, 200, 50, 0);
+    g.end();
+    g.approve({ label: 'set-limit', rate: 150000 });
+    g.begin(); sawKey(); info(51, 1000, 200, 50, { rate: 0 });
+    sign(false, 'L: another rate than the one the keeper was shown', 1000, 200, 50, 160000);
+    sign(false, 'L: the rate shown, with a figure changed', 1000, 9, 50, 150000);
+    sign(true, 'the rate the keeper was shown, as the card\u2019s first', 1000, 200, 50, 150000);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd' });
+    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    sign(false, 'L: a yes to a limit, with a rate far off that it did not name', 1000, 700, 50, 200000);
+    g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', rate: 200000 });
+    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    sign(true, 'the limit, at the rate the yes named', 1000, 700, 50, 200000);
+    g.end();
+    g.approve({ label: 'set-limit', lift: true });
+    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    sign(false, 'L: a lift with a rate far off', 0, 0, 50, 4294967295);
+    sign(true, 'the lift at the card\u2019s own rate', 0, 0, 50, R);
+    sign(false, 'L: the put-back with a rate far off', 1000, 200, 50, 1);
+    sign(true, 'the put-back at the card\u2019s own rate', 1000, 200, 50, R);
+    g.end();
     flows.push({ flow: 'ATTACKS', lifts: false, steps: g.trace });
   }
 
   /* What a flow's bytes say, without what changes from run to run (card keys, nonces, signatures, refund keys): each yes, each
    * session, the limits each GET_INFO said, each signature's label, figures and answer. */
   const print = (f) => f.flow + ': ' + f.steps.map((x) => {
-    if (x.step === 'approve') return 'yes ' + [x.body.label, x.body.mint || '', (x.body.units || []).join('+'), (x.body.figures || []).join('+'), x.body.keep ? 'keep' : '', x.body.lift ? 'lift' : '', x.body.value || ''].join('/');
+    if (x.step === 'approve') return 'yes ' + [x.body.label, x.body.mint || '', (x.body.units || []).join('+'), (x.body.figures || []).join('+'), x.body.keep ? 'keep' : '', x.body.lift ? 'lift' : '', x.body.value || '', x.body.rate || ''].join('/');
     if (x.step === 'saw') {
       const ins = x.apdu.slice(2, 4), n = x.answer.length / 2 - 2;
-      return 'saw ' + ins + ':' + n + (ins === '01' ? ':' + x.answer.slice(24, 32) + (n >= 42 ? x.answer.slice(60, 76) : '') : '');
+      return 'saw ' + ins + ':' + n + (ins === '01' ? ':' + x.answer.slice(24, 32) + (n >= 42 ? x.answer.slice(60, 76) : '') + (n >= 51 ? ':' + x.answer.slice(88, 96) : '') : '');
     }
     if (x.step === 'sign') return 'sign ' + x.body.label + ':' + (x.body.label === 'set-limit' ? x.body.value : x.body.value.slice(0, 2) + x.body.value.slice(198)) + ':' + x.allowed;
     return x.step;

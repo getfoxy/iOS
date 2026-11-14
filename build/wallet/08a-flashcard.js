@@ -359,11 +359,11 @@
 
   /* The rate of a card of 1.23, kept near the market by its owner's phone (design 6.5): at each read of the card as its owner, where the
    * price this phone shows has moved more than CARD_PACE_DRIFT from the rate the card says it holds, the rate is written again with the
-   * figures as the card has them, in the tap and with nothing said. A card with no rate is given one where it has a limit to weigh a
-   * payment in sats against (a card with no limit weighs nothing). The guard: a rate more than twice the card's, or under half of it, is
-   * not written: the read says so (`card.rateAsk`: the price now and the one the card last knew, in dollars a bitcoin), and the owner is
-   * asked once (`FoxyWallet.cardSetRate`). Never on a first write. A guard the owner said no to is not asked again at the same price
-   * (`cardRateDeclined`). Never fails the read. */
+   * figures as the card has them, in the tap and with nothing said, where it is within CARD_RATE_BAND of the card's own: the phone signs
+   * nothing further off with nobody asked (NUT13.swift `CardOwner.rateBand`). Further off, or a first rate for a card that has a limit and
+   * none (a card with no limit weighs nothing), is not written: the read says so (`card.rateAsk`: the price now and the one the card last
+   * knew, in dollars a bitcoin, 0 for none), and its owner is asked once (`FoxyWallet.cardSetRate`, after the phone's own yes). A rate its
+   * owner said no to is not asked again at the same price (`cardRateDeclined`). Never fails the read. */
   var cardRateDeclined = /** @type {Object<string, number>} */ ({});
   function cardRepeg23(t, c, o) {
     if (!c.mine || !c.info.rateSaid) return Promise.resolve(c);
@@ -373,11 +373,12 @@
     var limited = (Number(c.info.limit) || 0) > 0 || (Number(c.info.tapLimit) || 0) > 0 || (Number(c.info.noPin && c.info.noPin.limit) || 0) > 0;
     if (!has && !limited) return Promise.resolve(c);
     if (has && Math.abs(want - has) <= has * CARD_PACE_DRIFT) return Promise.resolve(c);
-    if (has && (want > 2 * has || want * 2 < has)) {
+    if (!has || Math.abs(want - has) > has * CARD_RATE_BAND) {
       var no = cardRateDeclined[c.key];
       if (no && Math.abs(want - no) <= no * CARD_PACE_DRIFT) return Promise.resolve(c);
-      c.rateAsk = { now: Math.round(price), was: Math.round(100000000 / has), rate: want, had: has };
-      console.log('[foxy] card: its rate is far from this phone’s price ($' + Math.round(100000000 / has) + ' against $' + Math.round(price) + '); its owner is asked before it is written');
+      c.rateAsk = { now: Math.round(price), was: has ? Math.round(100000000 / has) : 0, rate: want, had: has };
+      console.log('[foxy] card: its rate is ' + (has ? 'far from this phone’s price ($' + Math.round(100000000 / has) + ' against $' + Math.round(price) + ')' : 'not set yet')
+        + '; its owner is asked before it is written');
       return Promise.resolve(c);
     }
     return cardLimit23(t, c, { rate: want }).then(function () {
@@ -425,16 +426,16 @@
    * with the rate in the one sixteen-byte command, the other figures as the card has them. The owner's grant first (the card says its limit
    * on one payment and its rate to that alone), then GET_INFO P1 = 3 for the figures as they stand. `n` is the figure in `o.unit` (the
    * card's record's unit where not named), or `o.usd` dollars where it was typed in them; a figure in sats is turned into cents at the rate
-   * written in the same command. The rate is this phone's (`o.price`); where it is more than twice the card's or under half of it, nothing is
+   * written in the same command. The rate is this phone's (`o.price`); where it is further than CARD_RATE_BAND from the card's, nothing is
    * written and `rate-far` says both prices (`now`, `was`, dollars a bitcoin) for the owner to answer once: `o.rateOk` writes it, `o.keepRate`
    * keeps the card's. Never on a first rate (the card has none). With no price, the card's rate is kept. */
   /* The rate a limit of 1.23 is written at (`cardSetLimit23`), from this phone's price (`o.price`, else the last it was told) and the card's
-   * own rate `has`: { rate, far, price }. `far`: the rate guard is to be asked (more than twice the card's, or under half of it, and
+   * own rate `has`: { rate, far, price }. `far`: the rate guard is to be asked (further than CARD_RATE_BAND from the card's, and
    * neither answer given); `o.keepRate` keeps the card's, `o.rateOk` writes this phone's. With no price, the card's. */
   function cardLimit23Rate(o, has) {
     var price = cardPriceFor(o && o.price), want = cardRateOf(price);
     var rate = want > 0 ? want : has;
-    var far = want > 0 && has > 0 && (want > 2 * has || want * 2 < has) && !(o && o.rateOk);
+    var far = want > 0 && has > 0 && Math.abs(want - has) > has * CARD_RATE_BAND && !(o && o.rateOk);
     if (far && o && o.keepRate) { rate = has; far = false; }
     return { rate: rate, far: far, price: price };
   }
@@ -444,15 +445,17 @@
    * same sums as the tap's own (`cardSetLimit`, `cardSetLimit23`): `o.sats` the figure in `o.unit` (the card's where not named), `o.usd`
    * the dollars where typed in them, `o.price`, `o.rateOk`, `o.keepRate`; `o.v123` a card of 1.23, `o.cardUnit` its record's unit, and
    * `o.had` the card's rate as last read (a rate the card says differently at the tap is a yes that does not match, and nothing is
-   * written). Throws `bad-limit`, or `no-price` for sats on a card of 1.23 with no rate to turn them into cents. */
+   * written). On a card of 1.23, `rate` too: the rate written with it, which the yes names, so that one far from the card's own signs
+   * (0 for none). Throws `bad-limit`, or `no-price` for sats on a card of 1.23 with no rate to turn them into cents. */
   function cardLimitFigure(o) {
     var n = Math.round(Number(o && o.sats));
     if (!(n >= 0 && n <= 4294967295)) throw cardError('bad-limit', 'That is not a limit a card can hold.');
     if (!(o && o.v123)) return { n: n, unit: (o && unitOf(o.cardUnit) === 'usd') ? 'usd' : 'sat' };
     var unit = o.unit ? (unitOf(o.unit) || 'sat') : (unitOf(o.cardUnit) === 'usd' ? 'usd' : 'sat');
-    var cents = cardFigCents(n, unit, o.usd, cardLimit23Rate(o, Math.max(0, Math.round(Number(o.had) || 0))).rate);
+    var rate = cardLimit23Rate(o, Math.max(0, Math.round(Number(o.had) || 0))).rate;
+    var cents = cardFigCents(n, unit, o.usd, rate);
     if (!(cents >= 0 && cents <= 4294967295)) throw cardError('bad-limit', 'That is not a limit a card can hold.');
-    return { n: cents, unit: 'usd' };
+    return { n: cents, unit: 'usd', rate: rate > 0 ? rate : 0 };
   }
 
   function cardSetLimit23(t, card, o, which, n) {
@@ -469,7 +472,7 @@
       var has = Number(now.rate) || 0;
       var at = cardLimit23Rate(o, has), price = at.price, rate = at.rate;
       if (at.far) {
-        throw cardError('rate-far', 'Bitcoin’s price is now $' + Math.round(price).toLocaleString('en-US') + '; the card last knew $'
+        throw cardError('rate-far', 'Bitcoin’s price is now $' + Math.round(price).toLocaleString('en-US') + '. The card still has $'
           + Math.round(100000000 / has).toLocaleString('en-US') + '. Update it?', { now: Math.round(price), was: Math.round(100000000 / has), rate: cardRateOf(price), had: has });
       }
       var unit = (o && o.unit) ? (unitOf(o.unit) || 'sat') : (card.record && card.record.unit === 'usd' ? 'usd' : 'sat');
@@ -813,6 +816,9 @@
   var CARD_PACE = 'foxy.flashcard.pace';
   // how far the price may move before the card's sats are set again
   var CARD_PACE_DRIFT = 0.02;
+  /* How far a rate the phone writes with nobody asked may be from the card's own, as the card says it to its owner in the tap
+   * (NUT13.swift `CardOwner.rateBand`, ten percent): further off, or a card's first, the phone asks first. */
+  var CARD_RATE_BAND = 0.10;
 
   /* What a payment waits under a limit of `limit` sats on one payment, in
    * signatures of work, by the rule of software 1.13 and on. `leaves` is what leaves the
@@ -1631,11 +1637,20 @@
    *                                             written with ({ tap: 1000 }, as `cardLimitFigure` works it out), `unit` 'usd' where
    *                                             those are cents and 'sat' where they are sats, and `off`, those of them set to no
    *                                             limit (0): the phone signs each figure at its number and no other, and says it
+   *   and with set-limit `rate`, sats per dollar: the rate written with it on a card of 1.23 (`cardLimitFigure`), which the phone's
+   *   alert says as dollars for one bitcoin; with no figures, the rate alone (`cardSetRate`). A rate within CARD_RATE_BAND of the
+   *   card's own needs no yes; one further off, or a card's first, signs only against the yes that named it;
    *   and `card`, the card's key, where the screen is the card's.
    * `lift: true` (with reset, set-card or set-limit): the same tap takes money off the card, under its limits lifted and put back
    * (`cardUnderPin`), and the one yes covers that too; `{ label: 'set-limit', lift: true }` with no figures is the lift alone, for a
    * withdrawal. The phone then signs set-limit to nothing from what the card said in the tap, and back to exactly that, and no other.
    * Resolves true at a yes; a no, or no answer, rejects `declined`. */
+  /* A rate as the phone's yes names it: a whole number of sats per dollar a card holds, else `bad-limit`. */
+  function cardRateWhole(r) {
+    var n = Number(r);
+    if (!(Number.isInteger(n) && n >= 1 && n <= 4294967295)) throw cardError('bad-limit', 'A card can\u2019t hold that price.');
+    return n;
+  }
   function cardApprove(op) {
     var o = op || {};
     var body = /** @type {any} */ ({ label: String(o.label || '') });
@@ -1647,7 +1662,11 @@
         body.mint = canonicalMint(o.mint || mintOf(wallet));
         if (Array.isArray(o.units) && o.units.length) body.units = o.units.map(function (u) { return unitOf(u) || u; });
         if (o.keep) body.keep = true;
+      } else if (o.label === 'set-limit' && !o.lift && !(o.figures || []).length && Number(o.rate) > 0) {
+        // the rate alone, every figure the card's own
+        body.rate = cardRateWhole(o.rate);
       } else if (o.label === 'set-limit' && !(o.lift && !(o.figures || []).length)) {
+        if (o.rate !== undefined && o.rate !== null && Number(o.rate) > 0) body.rate = cardRateWhole(o.rate);
         body.figures = (o.figures || []).slice();
         var nums = /** @type {any} */ (o.numbers || {});
         body.numbers = {};
@@ -2584,16 +2603,17 @@
    * Every piece is proved afresh: the store of pieces known real (`cardRealSet`) is by nonce alone, and a nonce is no proof of the
    * piece that carries it. A card that keeps no proofs is asked nothing. A piece with no proof (`00`: loaded with none, or by a
    * build that sends none) is not answered, and pays as it always did, as the card's screen reads such a piece unproven and never
-   * false; so is a piece whose keys are not had here once they have been asked for, briefly. `done` is the places proved in this tap
-   * already, by place, which are not asked for again; each place proved is noted in it.
+   * false. A piece with a proof whose keyset's keys are not had here is never named: its keys are asked for, twice at the most
+   * within CARD_PAY_KEYS_MS (`cardPayKeys`), and where they do not come it is answered in `away`. `done` is the places proved in
+   * this tap already, by place, which are not asked for again; each place read is noted in it.
    *
-   * Resolves the pieces that fail, as they were given. A card that leaves rejects, as it does in any read. One line in the log:
-   * counts, commands and time, never a nonce or a point. */
+   * Resolves { bad, away }: the pieces that fail and the pieces that could not be checked, as they were given. A card that leaves
+   * rejects, as it does in any read. One line in the log: counts, commands and time, never a nonce or a point. */
   function cardPayProve(t, card, picked, w, done) {
     var CT = window.CashuTS;
     var seen = done || {};
     var list = (picked || []).filter(function (p) { return !!p && Number.isInteger(p.slot) && !seen[String(p.slot)]; });
-    if (!list.length || !(card && card.info && card.info.proofs)) return Promise.resolve([]);
+    if (!list.length || !(card && card.info && card.info.proofs)) return Promise.resolve({ bad: [], away: [] });
     var began = Date.now();
     var read = [];
     var walk = Promise.resolve();
@@ -2615,15 +2635,12 @@
       return (ks && ks.keys) ? ks : null;
     };
     return walk.then(function () {
-      // the keys of a keyset this wallet has not loaded (an older one of the mint's), asked for once and not for long, as a read's are
+      // the keys of a keyset this wallet has not loaded (an older one of the mint's), asked for and not for long (`cardPayKeys`)
       var need = {};
       read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
-      var missing = Object.keys(need);
-      if (!missing.length || !(w && typeof w.ensureOperableKeysets === 'function')) return null;
-      return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(missing); }), CARD_PAY_KEYS_MS, 'the keys of a card’s keyset')
-        .then(function () { return null; }, function () { return null; });
+      return cardPayKeys(w, Object.keys(need));
     }).then(function () {
-      var bad = [], proven = 0, none = 0, away = 0;
+      var bad = [], away = [], proven = 0, none = 0;
       read.forEach(function (x) {
         var p = x.p, d = cardDleqOf(x.raw);
         seen[String(p.slot)] = true;
@@ -2632,17 +2649,35 @@
         // an answer in the shape of a proof that is no proof (all zeros) is a proof that fails, as a read says it
         if (!d) { p.dleqRead = x.raw; bad.push(p); return; }
         var ks = keysOf(p);
-        if (!ks) { away += 1; return; }
+        // a proof that cannot be checked here is no proof of anything: the piece is not named in this tap
+        if (!ks) { away.push(p); return; }
         // (a size the keyset has no key for is one the mint never signed: `hasValidDleq` answers false for it)
         var good = false;
         try { good = !!CT && CT.hasValidDleq({ id: String(p.id), amount: satsOf(p.amount), C: String(p.C), secret: String(p.secret), dleq: d }, ks, { require: true }) === true; }
         catch (e) { good = false; }
         if (good) proven += 1; else { p.dleqRead = x.raw; bad.push(p); }
       });
-      console.log('[foxy] card: its pieces proved before they are named: ' + proven + ' of ' + read.length + ' proven, ' + none + ' with no proof, ' + away
+      console.log('[foxy] card: its pieces proved before they are named: ' + proven + ' of ' + read.length + ' proven, ' + none + ' with no proof, ' + away.length
         + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
-      return bad;
+      return { bad: bad, away: away };
     });
+  }
+
+  /* The keys of keysets this wallet has not loaded, asked for before a card's pieces are named (`cardPayProve`): within
+   * CARD_PAY_KEYS_MS in all, and once more where the first ask fails with time left for another. Never rejects: whether the
+   * keys came is for the caller to look at. */
+  function cardPayKeys(w, ids) {
+    if (!ids.length || !(w && typeof w.ensureOperableKeysets === 'function')) return Promise.resolve();
+    var until = Date.now() + CARD_PAY_KEYS_MS;
+    var ask = function (tries) {
+      var left = until - Date.now();
+      return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), left, 'the keys of a card’s keyset')
+        .then(function () {}, function () {
+          if (tries >= 2 || until - Date.now() < CARD_PAY_KEYS_AGAIN_MS) return undefined;
+          return ask(tries + 1);
+        });
+    };
+    return ask(1);
   }
 
   /* ---- the cards this phone knows ---------------------------------------------
@@ -3043,6 +3078,8 @@
   var CARD_REAL_KEYS_MS = 10000;
   // and before the pieces of a payment are named, with the card held: less, since nothing is named until they come or do not (`cardPayProve`)
   var CARD_PAY_KEYS_MS = 4000;
+  // the least time left of that for the keys to be asked for a second time
+  var CARD_PAY_KEYS_AGAIN_MS = 500;
   function cardRealAll() {
     var o = load(CARD_REAL, {});
     return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
@@ -4085,7 +4122,11 @@
       ['limit', 'windowStart', 'spentToday', 'tapLimit', 'noPin', 'rate', 'rateSaid', 'book'].forEach(function (k) { card.info[k] = now[k]; });
       console.log('[foxy] card: it has a limit and no rate; its rate is written first, ' + rate + ' sats a dollar');
       card.rated = true;
-      return cardLimit23(t, card, { day: now.limit, tap: now.tapLimit, noPin: now.noPin.limit, rate: rate });
+      return cardLimit23(t, card, { day: now.limit, tap: now.tapLimit, noPin: now.noPin.limit, rate: rate }).then(null, function (e) {
+        // (a card's first rate is the keeper's to give: the phone signs it only against a yes before the tap that named it)
+        if (e && e.card === 'declined') throw cardError('no-rate', 'This card has no Bitcoin price, so nothing went on it. The money\u2019s kept for it. Read it on this phone to set one.');
+        throw e;
+      });
     });
   }
 
@@ -8187,6 +8228,9 @@
     /* Online, the pieces about to be named held to the mint's keys first (`cardPayProve`): the places proved in this tap, and those that
      * failed, which are put aside (`asideNow`): never named, and not counted in what the card can pay. */
     var provedSlots = /** @type {Object<string, boolean>} */ ({}), asideN = 0, asideSum = 0, asideKept = /** @type {any[]} */ ([]);
+    /* And those that could not be checked, the keys of their keyset not had in time (`awayNow`): not named in this tap, with the
+     * pieces of the same keyset not read yet, and not counted in what the card can pay in it. Nothing says they are not the mint's. */
+    var awayN = 0, awaySum = 0, awayKept = /** @type {any[]} */ ([]);
     var asideNow = function (bad) {
       var gone = /** @type {Object<string, any>} */ ({});
       bad.forEach(function (p) { gone[String(p.slot)] = p; });
@@ -8203,6 +8247,30 @@
       asideSum += off;
       card.balance = Math.max(0, (Number(card.balance) || 0) - off);
       console.warn('[foxy] card: ' + bad.length + ' piece(s) of ' + cardSaid(off, card.record.unit) + ' do not prove to be the mint\u2019s; put aside, never named');
+    };
+    var awayNow = function (away) {
+      var named = /** @type {Object<string, boolean>} */ ({}), labels = /** @type {Object<string, boolean>} */ ({});
+      away.forEach(function (p) { named[String(p.slot)] = true; });
+      (card.pieces || []).forEach(function (x) { if (x && named[String(x.i)]) labels[String(x.keyset)] = true; });
+      var off = 0, n = 0;
+      card.pieces = (card.pieces || []).filter(function (x) {
+        if (!x) return true;
+        // the pieces that could not be checked, and the others of their keyset whose proofs have not been read in this tap
+        if (!named[String(x.i)] && !(labels[String(x.keyset)] && !provedSlots[String(x.i)])) return true;
+        off += satsOf(x.amount) || 0;
+        n += 1;
+        awayKept.push(x);
+        return false;
+      });
+      awayN += n;
+      awaySum += off;
+      card.balance = Math.max(0, (Number(card.balance) || 0) - off);
+      console.warn('[foxy] card: ' + n + ' piece(s) of ' + cardSaid(off, card.record.unit) + ' cannot be checked here, the mint\u2019s keys for them not had in time; not named in this tap');
+    };
+    // refused before the card is asked for anything, as a mint that does not answer is: the payment can be tried again
+    var awayRefusal = function () {
+      return cardError('no-route', 'The mint didn\u2019t send the keys to check this card\u2019s money in time, so the card wasn\u2019t asked for anything. Try again.',
+                       { keys: awayN, cardUnit: cu });
     };
     on('reading');
     /* A till does not ask the card to prove its key (AUTH: the card's slowest
@@ -8603,10 +8671,22 @@
         if (offline) return (picked && picked.length) ? cardOfflineProve(t, card, picked, w).then(function (n) { card.offlineProven = n; }) : undefined;
         /* Online: the pieces chosen held to the mint's keys before the PIN. One that fails is put aside and the set chosen again
          * from what is left, which pays if it covers the payment and is refused as any card that holds too little is if not. */
-        return cardPayProve(t, card, picked, w, provedSlots).then(function (bad) {
-          if (!bad.length) return undefined;
-          asideNow(bad);
-          return pickNow();
+        return cardPayProve(t, card, picked, w, provedSlots).then(function (r) {
+          if (!r.bad.length && !r.away.length) return undefined;
+          if (r.bad.length) asideNow(r.bad);
+          if (r.away.length) {
+            awayNow(r.away);
+            // all of a card is all of it: what cannot be checked is not left behind unsaid
+            if (o.all) throw awayRefusal();
+          }
+          /* The set chosen again without them, and what is left holds too little where they would have made it up: said as the mint
+           * not answering. Where the card holds too little with them too, that is said as it is, with them in what it holds. */
+          return Promise.resolve().then(pickNow).then(null, function (e) {
+            if (!(awayN > 0 && e && e.card === 'not-enough')) throw e;
+            var holds = (Number(card.balance) || 0) + awaySum;
+            if (holds >= want) throw awayRefusal();
+            throw cardError('not-enough', 'The card holds ' + cardSaid(holds, cu) + '.', { balance: holds, cardUnit: cu });
+          });
         });
       });
     }).then(function (early) {
@@ -8654,7 +8734,7 @@
        * read from it at the start of this tap is written down, as a proved
        * read's always was, and then what it has just signed for is marked.
        * Not from a brief read, which has no nonces to write down. */
-      if (own && fresh.length && !card.proved && !card.bare) cardRemember(card, card.pieces, true);
+      if (own && fresh.length && !card.proved && !card.bare) cardRemember(card, card.pieces.concat(awayKept), true);
       if (own) cardSpentHere(card.key, fresh.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; }));
       // the pieces the mint had spent, let go of after the money came off (`burnGroups`): off the card as far as anything here is concerned
       var burnedNow = (answer && !Array.isArray(answer) && answer.burned) || [];
@@ -8884,8 +8964,8 @@
     /* The card as the tap read it, the pieces put aside with it (`asideNow`): they are on it still, and what it is shown holding after a
      * taking-off is what is on it, with the proof that failed kept on the piece for the screen's own check. */
     function cardAsLeft() {
-      if (!asideKept.length || card.whole) return card;
-      return Object.assign({}, card, { pieces: card.pieces.concat(asideKept), balance: (Number(card.balance) || 0) + asideSum });
+      if ((!asideKept.length && !awayKept.length) || card.whole) return card;
+      return Object.assign({}, card, { pieces: card.pieces.concat(asideKept, awayKept), balance: (Number(card.balance) || 0) + asideSum + awaySum });
     }
 
     /* Every piece the holder is taking off is one the mint has spent: nothing to swap, and nothing comes into this phone. The card signs

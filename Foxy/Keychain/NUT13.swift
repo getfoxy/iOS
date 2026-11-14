@@ -515,6 +515,9 @@ enum CardOwner {
         var numbers: [Figure: UInt32]? = nil
         /// set-limit: whether `numbers` are cents (a dollar card, or any card of software 1.23) or sats.
         var cents: Bool? = nil
+        /// set-limit on a card of software 1.23: the rate the keeper was shown, sats per dollar, which the value may carry however far
+        /// it is from the card's own. With no figures, the rate alone: every figure held to the card's own.
+        var rate: UInt32? = nil
     }
 
     /// What the page is told when the owner key will not sign: no yes for it,
@@ -524,10 +527,12 @@ enum CardOwner {
     /// How long a yes given before the tap lasts, unless its card session ends first.
     static let approvalLife: TimeInterval = 90
 
-    /// cardOwnerApprove {label, value | mint, units, card?, keep? | figures, lift?}: the
+    /// cardOwnerApprove {label, value | mint, units, card?, keep? | figures, lift?, rate?}: the
     /// shape each label's approval takes, and nothing else. Load is asked nothing.
     /// `lift` (true, or absent) is taken with reset, set-card and set-limit, which
     /// with it alone and no figures is the yes to a withdrawal's lift and no more.
+    /// set-limit's `rate` (sats per dollar) is the rate the keeper was shown; with
+    /// no figures, it is the yes to that rate alone.
     static func approval(_ body: [String: Any], at: TimeInterval) -> Approval? {
         guard let name = body["label"] as? String, let label = Label(rawValue: name), label != .load else { return nil }
         var card: [UInt8]?
@@ -568,6 +573,20 @@ enum CardOwner {
             if keep, card == nil { return nil }
             return Approval(label: name, value: nil, mint: Array(text.utf8), units: units, figures: nil, card: card, keep: keep, at: at, lift: lift)
         case .setLimit:
+            // the rate shown, where one is: a whole number of sats per dollar the card can hold
+            var rate: UInt32?
+            if let given = body["rate"] {
+                guard let n = given as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                      let whole = UInt32(exactly: n.doubleValue), whole > 0, n.doubleValue == Double(whole) else { return nil }
+                rate = whole
+            }
+            // the rate alone: no figure the keeper sets, nothing lifted (a lift alone names no rate), every figure the card's own
+            if let rate, body["figures"] == nil {
+                guard lift == nil, body["off"] == nil, body["numbers"] == nil, body["unit"] == nil else { return nil }
+                var out = Approval(label: name, value: nil, mint: nil, units: nil, figures: nil, card: card, keep: false, at: at)
+                out.rate = rate
+                return out
+            }
             // the lift alone: no figure the keeper sets
             if lift == true, body["figures"] == nil {
                 guard body["off"] == nil else { return nil }
@@ -604,6 +623,7 @@ enum CardOwner {
             var out = Approval(label: name, value: nil, mint: nil, units: nil, figures: figures, card: card, keep: false, at: at, lift: lift, off: off)
             out.numbers = numbers
             out.cents = unit == "usd"
+            out.rate = rate
             return out
         case .load:
             return nil
@@ -640,6 +660,9 @@ enum CardOwner {
         /// The card's key, when it gave it in this tap, was one this phone had already seen take an owner: such a card is not
         /// set up again under the same key, so its saying it has no owner is not taken.
         var setUpBefore = false
+        /// The rate the card said in this tap, sats per dollar, 0 for none (card software 1.23, said to its owner's grant alone): what
+        /// a rate written with nobody asked is held near (`rateKept`).
+        var rate: UInt32?
     }
 
     /// Whether a GET_INFO answer (29, 30, 42, 51 or 55 bytes) says the card has no owner: byte 16.
@@ -672,13 +695,48 @@ enum CardOwner {
         }
     }
 
+    /// The rate in a card's GET_INFO answer of 51 or 55 bytes (P1 = 3 or 4, card software 1.23 and on), bytes 44 to 47, as the
+    /// page reads it (cardInfoOf), 0 where the card has none. The card says it to its owner, after its grant in this tap
+    /// (`granted`), and zeros to anyone else: read before the grant, it is not said. Nil for any other answer.
+    static func rateSeen(_ answer: [UInt8], granted: Bool) -> UInt32? {
+        guard granted, answer.count == 51 || answer.count == 55 else { return nil }
+        return answer[44..<48].reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    /// How far, in percent, a rate written with nobody asked may be from the card's own.
+    static let rateBand: UInt64 = 10
+
+    /// Whether `rate` is within `rateBand` percent of `card`, the rate the card said. A card that said none (0) is near no rate
+    /// but none: its first rate is asked.
+    static func rateNear(_ rate: UInt32, _ card: UInt32) -> Bool {
+        let gap = rate > card ? UInt64(rate - card) : UInt64(card - rate)
+        return gap * 100 <= UInt64(card) * rateBand
+    }
+
+    /// The rate a sixteen-byte limit carries (its last four bytes); nil for a shorter one, which carries none.
+    static func rateOf(_ value: [UInt8]) -> UInt32? {
+        guard value.count == 16 else { return nil }
+        return value[12..<16].reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    /// Whether a limit's rate is one the card's own holds it near: none carried, or one within `rateBand` of the rate the card
+    /// said in this tap. A card that said no rate in this tap holds nothing near.
+    static func rateKept(_ request: SignRequest, seen: Seen) -> Bool {
+        guard let rate = rateOf(request.value) else { return true }
+        guard let said = seen.rate else { return false }
+        return rateNear(rate, said)
+    }
+
     /// The card as it will be once it takes a limit just signed: its figures in
     /// the value, every other as it said it. So a lift is seen as lifted, and a
     /// second lift before it is put back is no lift (`isLift`).
     static func seen(after request: SignRequest, _ seen: Seen) -> Seen {
-        guard request.label == .setLimit, var limits = seen.limits else { return seen }
-        for (figure, number) in figures(request.value) { limits[figure] = number }
+        guard request.label == .setLimit else { return seen }
         var out = seen
+        // the rate it takes, which what is asked after it in the tap is held near
+        if let rate = rateOf(request.value) { out.rate = rate }
+        guard var limits = seen.limits else { return out }
+        for (figure, number) in figures(request.value) { limits[figure] = number }
         out.limits = limits
         return out
     }
@@ -686,11 +744,11 @@ enum CardOwner {
     /// A lift: the limits taken off for the money the tap takes off the card. The
     /// day's figure 0, and the one payment's 0, carried wherever the card said one;
     /// the no-PIN allowance (where the value carries it) as the card said it; no
-    /// figure the card did not say; and a card that said in this tap that it has a
-    /// limit to lift. Nothing else is a lift.
+    /// figure the card did not say; a rate near the card's own (`rateKept`); and a card
+    /// that said in this tap that it has a limit to lift. Nothing else is a lift.
     static func isLift(_ request: SignRequest, seen: Seen) -> Bool {
         guard request.label == .setLimit, let limits = seen.limits,
-              (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0 else { return false }
+              (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0, rateKept(request, seen: seen) else { return false }
         let asked = figures(request.value)
         guard asked.keys.allSatisfy({ limits[$0] != nil }), asked[.day] == 0 else { return false }
         if limits[.tap] != nil, asked[.tap] != 0 { return false }
@@ -741,12 +799,12 @@ enum CardOwner {
     /// carries the day's figure, and the one payment's where the lift has one, each
     /// the card's before it was lifted, and no other figure but those; to a card seen
     /// lifted (the day's 0, and the one payment's 0 where the lift has one), in this
-    /// tap or a later one. (A rate after them is the phone's price, as everywhere.)
+    /// tap or a later one. A rate after them is near the card's own (`rateKept`).
     /// It is not used up by being signed: the lift is done with when the card is seen
     /// holding its figures (`holds`), so a put-back that never reached the card is
     /// asked again at the next tap.
     static func putsBack(_ request: SignRequest, _ kept: [Lift], seen: Seen) -> Int? {
-        guard request.label == .setLimit, let limits = seen.limits else { return nil }
+        guard request.label == .setLimit, let limits = seen.limits, rateKept(request, seen: seen) else { return nil }
         let asked = figures(request.value)
         return kept.firstIndex { lift in
             lift.card == request.key
@@ -816,6 +874,14 @@ enum CardOwner {
         case .setLimit:
             // a yes to a lift is matched by a lift, and by nothing else
             if approval.lift == true { return isLift(request, seen: seen) }
+            // the rate the keeper was shown, or one near the card's own as it said it in this tap
+            if let rate = rateOf(request.value), rate != approval.rate, !rateKept(request, seen: seen) { return false }
+            // the rate alone: that rate, on a card of 1.23, every figure the card's own
+            if approval.figures == nil {
+                guard let rate = approval.rate, rateOf(request.value) == rate,
+                      let others = held(request.key, seen: seen, kept: kept) else { return false }
+                return figures(request.value).allSatisfy { others[$0.key] == $0.value }
+            }
             guard let numbers = approval.numbers, let cents = approval.cents else { return false }
             /* the numbers in what the card counts: cents on a card of 1.23 (sixteen bytes), and on an older card in its record's unit,
              * as it said it in this tap (1, dollars: cents) */
@@ -867,8 +933,9 @@ enum CardOwner {
 
     /// What signs with nobody asked, because it changes nothing the keeper chose:
     ///  - a limit of card software 1.23 whose day's, one payment's and no-PIN
-    ///    figures are the card's own, said in this tap: the rate written first,
-    ///    before a top-up in sats (the rate follows the phone's price);
+    ///    figures are the card's own, said in this tap, and whose rate is within
+    ///    `rateBand` of the rate the card said in this tap (the rate follows the
+    ///    phone's price); a card that said none is asked for its first;
     ///  - a limit written in the tap that sets a card up, the card having said in it
     ///    that it had no owner, and its key being one this phone has never seen take
     ///    an owner (`setUpBefore`): the keeper is setting it up, with its first limits;
@@ -879,7 +946,7 @@ enum CardOwner {
         switch request.label {
         case .setLimit:
             if seen.unowned && !seen.setUpBefore { return true }
-            guard request.value.count == 16, let limits = seen.limits else { return false }
+            guard request.value.count == 16, rateKept(request, seen: seen), let limits = seen.limits else { return false }
             return figures(request.value).allSatisfy { limits[$0.key] == $0.value }
         case .setCard:
             guard let record = recordMint(request.value), let unit = seen.unit, let mint = seen.mint else { return false }
@@ -937,6 +1004,10 @@ enum CardOwner {
             return Question(title: "Lift this card's limit?",
                             message: card + " Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was.",
                             yes: "Lift", askOwner: false, reason: "")
+        case .setLimit where approval.figures == nil && approval.rate != nil:
+            return Question(title: "Change this card's Bitcoin price?",
+                            message: card + " " + rateWords(approval.rate ?? 0) + " Its limits won't change.",
+                            yes: "Change", askOwner: false, reason: "")
         case .setLimit:
             let names: [Figure: String] = [.day: "its daily limit", .tap: "its limit on one payment", .noPin: "its allowance without a PIN"]
             let off = approval.off ?? []
@@ -953,6 +1024,7 @@ enum CardOwner {
             if !none.isEmpty {
                 said.append(capitalized(list(none)) + " \(none.count == 1 ? "is" : "are") taken off: no limit, so the card pays any amount there without this phone.")
             }
+            if let rate = approval.rate { said.append(rateWords(rate)) }
             return Question(title: "Change this card's limits?",
                             message: ([card] + said).joined(separator: " "),
                             yes: "Change", askOwner: false, reason: "")
@@ -1000,6 +1072,18 @@ enum CardOwner {
         guard cents else { return grouped(n) + (n == 1 ? " sat" : " sats") }
         let part = n % 100
         return "$" + grouped(n / 100) + (part == 0 ? "" : "." + (part < 10 ? "0" : "") + String(part))
+    }
+
+    /// A rate as the alert says it: dollars for one bitcoin, to the nearest dollar.
+    static func rateWords(_ rate: UInt32) -> String {
+        let dollars = rate > 0 ? (100_000_000 + UInt64(rate) / 2) / UInt64(rate) : 0
+        let digits = Array(String(dollars))
+        var grouped = ""
+        for (i, d) in digits.enumerated() {
+            if i > 0 && (digits.count - i) % 3 == 0 { grouped.append(",") }
+            grouped.append(d)
+        }
+        return "It'll count one bitcoin as $" + grouped + " when it checks a payment against its limits."
     }
 
     /// How many hex characters of a new owner key the question shows: 24, 96 bits, which no one can find a second key to

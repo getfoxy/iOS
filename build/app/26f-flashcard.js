@@ -5139,7 +5139,16 @@
       this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) });
       return;
     }
-    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] }, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
+    /* (a card of 1.23 whose rate, as last read, is further than the wallet's band (CARD_RATE_BAND, a tenth) from this phone's: the price
+     * is asked about first, so the phone's alert comes once, after it, naming the rate the answer chose) */
+    if (v123 && !answer && had > 0 && figure.rate > 0 && Math.abs(figure.rate - had) > had * 0.10) {
+      this.fcRateFar({ now: Math.round(Number(more.price) || 0), was: Math.round(1e8 / had), had },
+                     (a) => this.fcLimitRun(typedSats, tap, usd, pin, Object.assign({ had }, a), typedTx));
+      return;
+    }
+    // (a card of 1.23: and the rate written with it, which the phone's alert says in dollars for one bitcoin)
+    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
+                                 v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
       return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more));
     }))
@@ -5358,11 +5367,14 @@
   /* ---- the rate (software 1.23) ------------------------------------------------------------------------------------------
    *
    * A card of 1.23 weighs a payment in sats in cents, at a rate its owner's phone writes from the price it shows, and its owner's phone
-   * keeps that near the market without a word (08a-flashcard.js, `cardRepeg23`). A price more than twice the one the card last knew, or
-   * under half of it, is asked about once before it is written: a wrong price is the one way the owner's own phone could loosen the card's
-   * ceiling for sats. Never on the first rate a card is given. */
+   * keeps that near the market without a word (08a-flashcard.js, `cardRepeg23`) while it stays near the card's own. A price further off,
+   * or a card's first, is asked about once before it is written, and the phone's own yes names it: a wrong price is the one way its
+   * owner's own phone could loosen the card's ceiling for sats. CHANGE LIMIT asks about a price more than twice the one the card last
+   * knew, or under half of it, and names the rate in the yes for the limit. */
   fcRateWords(now, was) {
-    return 'Bitcoin\u2019s price is now $' + this.group(Math.round(Number(now) || 0)) + '; the card last knew $' + this.group(Math.round(Number(was) || 0)) + '. Update it?';
+    // (a card that has a limit and no price yet: it is given its first)
+    if (!(Number(was) > 0)) return 'Bitcoin\u2019s price is now $' + this.group(Math.round(Number(now) || 0)) + '. The card doesn\u2019t have one yet. Give it this one?';
+    return 'Bitcoin\u2019s price is now $' + this.group(Math.round(Number(now) || 0)) + '. The card still has $' + this.group(Math.round(Number(was) || 0)) + '. Update it?';
   }
 
   // from CHANGE LIMIT (the wallet's `rate-far`): YES writes this phone's rate with the limit, NO keeps the card's
@@ -5384,7 +5396,9 @@
     this.blockedCard('fc-rate-ask', {
       tone: 'ask', title: 'BITCOIN PRICE',
       reason: this.fcRateWords(a.now, a.was),
-      retry: 'YES', go: () => this.fcTap({ flow: 'rate' }, (link, on) => { on('writing'); return W.cardSetRate(link, { price: a.now }); })
+      // the phone's own yes first, naming the rate: it signs no rate this far from the card's with nobody asked
+      retry: 'YES', go: () => this.fcApprove({ label: 'set-limit', rate: W.cardRateOf(a.now), card: card.key })
+        .then(() => this.fcTap({ flow: 'rate' }, (link, on) => { on('writing'); return W.cardSetRate(link, { price: a.now }); }))
         .then((c) => { this.fcShow(c); this.haptic && this.haptic('success'); this.toast('The card has the new price.'); },
               (e) => this.fcFailed(e, { again: () => this.fcRateAsk(card) })),
       shut: { label: 'NO', pill: true, tap: () => { if (W.cardRateNo) W.cardRateNo(card.key, a.rate); } },

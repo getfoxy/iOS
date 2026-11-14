@@ -210,7 +210,7 @@
    * `countersReserved`, which swallows throws: the caller puts it on the view
    * the claim goes by (`refuseOn`), and the claim is not sent. They were `save`,
    * and a refusal sent the claim with its ranges named only by the seed. */
-  function noteQuoteOutputs(quoteId, list, mint, after) {
+  function noteQuoteOutputs(quoteId, list, mint, after, extra) {
     var ranges = (list || []).map(copyRange);
     var refused = /** @type {any} */ (null);
     var put = function (key, value) {
@@ -235,7 +235,11 @@
     var chain = load(K.onchain, []);
     var onIt = false;
     chain.forEach(function (q) {
-      if (q && q.quote === quoteId) { q.outputs = ranges; q.outputsMint = mint; onIt = true; }
+      if (q && q.quote === quoteId) {
+        q.outputs = ranges; q.outputsMint = mint; onIt = true;
+        // what else the claim writes with them (16a-onchain.js `claimTo`): a value of nought is taken off
+        Object.keys(extra || {}).forEach(function (k) { if (extra[k]) q[k] = extra[k]; else delete q[k]; });
+      }
     });
     if (onIt) put(K.onchain, chain);
     return refused;

@@ -216,10 +216,11 @@
        * Bitcoin sent to the address on the screen was unclaimable for good.
        * `onchainAddress` is behind the proof lock as well now
        * (99-proof-lock-and-export.js), so the two never run at once. */
+      // (and the claim it waited for, if any, has landed: `claimTo`)
       var saveOnchainIssued = function (quote, issued) {
         var now = load(K.onchain, []);
         for (var k = 0; k < now.length; k++) {
-          if (now[k].quote === quote) now[k].issued = issued;
+          if (now[k].quote === quote) { now[k].issued = issued; delete now[k].claimTo; }
         }
         save(K.onchain, now);
       };
@@ -250,15 +251,23 @@
          * outputs came from were written down before the request
          * (noteQuoteOutputs), so they can be rebuilt here rather than waiting
          * for someone to think of a seed restore. `liveUnheld` is what keeps
-         * it honest: proofs already in the pile, or spent, are not added. */
+         * it honest: proofs already in the pile, or spent, are not added.
+         *
+         * `open`: the rebuild did not finish (the restore failed, or found nothing signed on those counters). The
+         * counters stay on the record for the next pass, and a claim made meanwhile keeps them beside its own. */
         var missed = Math.max(0, seen.issued - (Number(record.issued) || 0));
         var behind = missed > 0 && Array.isArray(record.outputs) && record.outputs.length
           ? restoreRanges(w, record.outputs, 'the on-chain claim restore', 64).then(function (rows) {
             var signed = [];
             rows.forEach(function (r) { signed = signed.concat(r.proofs); });
-            if (!signed.length) return { sats: 0, hash: '' };
+            if (!signed.length) return { sats: 0, hash: '', open: true };
             return liveUnheld(w, signed).then(function (live) {
-              if (!live.length) return { sats: 0, hash: '' };
+              if (!live.length) {
+                // everything the mint signed on those counters is here already, or spent: nothing is missing
+                record.issued = seen.issued;
+                saveOnchainIssued(quoteId, record.issued);
+                return { sats: 0, hash: '' };
+              }
               addProofs(live, mintOf(w), w);
               onchainListMint(mintOf(w));
               var back = sumProofs(live);
@@ -276,17 +285,26 @@
             });
           }, function (e) {
             console.warn('[foxy] on chain: could not rebuild a lost claim \u2014', (e && e.message) || e);
-            return { sats: 0, hash: '' };
+            return { sats: 0, hash: '', open: true };
           })
           : Promise.resolve({ sats: 0, hash: '' });
 
         return behind.then(function (restored) {
         // nothing left to claim, but what was rebuilt is still news for the screen
-        if (!want) return restored;
+        if (!want) return { sats: restored.sats, hash: restored.hash };
         // room for what the claim files, with the reserve at least a claim's room, or the money waits at the mint (`roomFor`)
         roomFor('mint');
-        // before the claim leaves, a refusal stops it (`refuseOn`)
-        var rec = outputsRecorder(w, [], function (list, after) { refuseOn(w, noteQuoteOutputs(quoteId, list, mintOf(w), after)); });
+        /* A lost claim not rebuilt yet: its counters stay on the record beside this claim's, and the record counts only
+         * what this claim brings, so the next pass still finds it short and rebuilds it. */
+        var open = !!(/** @type {any} */ (restored)).open;
+        var kept = /** @type {any[]} */ ([]);
+        if (open) load(K.onchain, []).forEach(function (r) { if (r && r.quote === quoteId && Array.isArray(r.outputs)) kept = r.outputs; });
+        /* Before the claim leaves, a refusal stops it (`refuseOn`). With its counters, what the mint will have issued once
+         * the claim lands (`claimTo`): until then the record holds the seed (`settling`), and a refusal takes it off. */
+        var claimTo = seen.issued + want;
+        var rec = outputsRecorder(w, kept, function (list, after) {
+          refuseOn(w, noteQuoteOutputs(quoteId, list, mintOf(w), after, { claimTo: after ? 0 : claimTo }));
+        });
         return rec.attempt(function () {
           return w.mintProofsOnchain(want, seen.answer || record.answer, record.privkey);
         }).then(function (fresh) {
@@ -304,7 +322,7 @@
             network: 'ON-CHAIN', mint: mintOf(w),
           });
           FoxyWallet.tag(hash, { to: 'on chain' });
-          record.issued = seen.issued + got;
+          record.issued = open ? (Number(record.issued) || 0) + got : seen.issued + got;
           saveOnchainIssued(quoteId, record.issued);
           console.log('[foxy] on chain:', got, 'sats claimed');
           return { sats: got, hash: hash };
@@ -397,8 +415,22 @@
       var want = Math.round(Number(sats) || 0);
       if (!to) return Promise.reject(new Error('No address to pay.'));
       if (!(want > 0)) return Promise.reject(new Error('Ask for an amount above zero.'));
+      var host = '';
+      try { host = hostOf(mintOf(w)); } catch (eH) { host = ''; }
       return withTimeout(w.createMeltQuoteOnchain(to, want), 30000, 'the mint’s fee quote')
         .then(function (q) {
+        /* The mint melts the quote it made, not what was typed: a quote for another address or another amount is
+         * refused here, before the confirmation shows it and before anything is split or sent. */
+        if (!sameAddress(q && q.request, to)) {
+          console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' to pay ' + shortAddress(to) + ' and its quote pays ' + shortAddress(q && q.request));
+          throw new Error((host || 'The mint') + ' sent a quote for a different address. Nothing was paid.');
+        }
+        var said = satsOf(q.amount);
+        if (said !== want) {
+          console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' for a quote for ' + want + ' and its quote is for ' + said);
+          throw new Error((host || 'The mint') + ' quoted ' + said.toLocaleString() + ' sats, not the '
+            + want.toLocaleString() + ' asked for. Nothing was paid.');
+        }
         var options = (q.fee_options || []).map(function (o) {
           return {
             index: Number(o.fee_index),
@@ -407,9 +439,11 @@
           };
         }).sort(function (a, b) { return a.blocks - b.blocks || a.fee - b.fee; });
         if (!options.length) throw new Error('The mint offered no fee for that payment.');
+        // one fee to a number: the number is all the melt names, so two fees under one are two prices for one choice
+        if (feeIndexTwice(options)) throw new Error((host || 'The mint') + ' listed two fee choices under the same number. Nothing was paid.');
         return {
-          quote: q, id: q.quote, address: q.request || to,
-          sats: satsOf(q.amount) || want,
+          quote: q, id: q.quote, address: bitcoinAddress(to) || to,
+          sats: want,
           options: options,
           expiry: Number(q.expiry) || null,
         };
@@ -456,6 +490,7 @@
       var pick = null;
       for (var i = 0; i < plan.options.length; i++) if (plan.options[i].index === feeIndex) pick = plan.options[i];
       if (!pick) return Promise.reject(new Error('That fee is not one this quote offers.'));
+      if (feeIndexTwice(plan.options)) return Promise.reject(new Error('The mint listed two fee choices under the same number. Nothing was paid.'));
       // room for what it writes, or nothing is sent (`roomFor`)
       try { roomFor('melt'); } catch (eRoom) { if (opts && opts.held) eRoom.held = opts.held; return Promise.reject(eRoom); }
 

@@ -871,12 +871,13 @@
       });
     },
 
-    /* The rate guard's yes (software 1.23): the card's owner read it and was asked once whether to write a rate more than twice, or under
-     * half, the card's (`card.rateAsk` from `cardLook`, or `rate-far` from `cardSetLimit`), and said yes. One tap: the owner's grant, the
-     * figures as the card has them, and the rate at `opts.price`. Resolves the card as its owner reads it after (short). */
+    /* The rate guard's yes (software 1.23): the card's owner read it and was asked once whether to write a rate further from the card's
+     * than the phone writes unasked, or its first (`card.rateAsk` from `cardLook`), and said yes, and the phone's own yes named that rate
+     * (`cardApprove` with `rate`, from `cardRateOf` at the same price). One tap: its owner's grant, the figures as the card has them, and
+     * the rate at `opts.price`. Resolves the card as its owner reads it after (short). */
     /* The keeper's yes before an owner's command, asked by the phone itself before the card is held up (`cardApprove`). */
     cardApprove: function (op) { return cardApprove(op); },
-    /* The number a limit will be written with, for the keeper's yes before the tap (08a-flashcard.js `cardLimitFigure`): { n, unit }. */
+    /* The number a limit will be written with, for the keeper's yes before the tap (08a-flashcard.js `cardLimitFigure`): { n, unit, rate }. */
     cardLimitFigure: function (o) { return cardLimitFigure(o); },
 
     cardSetRate: function (link, opts) {

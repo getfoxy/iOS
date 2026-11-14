@@ -82,6 +82,9 @@ function box(over) {
     claimAsked: [],                 // [amount, quote-as-passed, privkey] of every mintProofsOnchain
     feeOptions: [{ fee_index: 0, fee_reserve: 500, estimated_blocks: 1 }],
     meltQuoteId: 'oc-melt-1',
+    quoteAsked: [],                 // { address, amount } of every createMeltQuoteOnchain
+    meltRequest: undefined,         // the address the mint's quote names, when it is not the one asked
+    meltAmount: undefined,          // and the amount, likewise
     meltAsked: [],
     melt: { state: 'PENDING', change: [] },
     meltThrows: null,
@@ -128,7 +131,10 @@ function cashuFor(m) {
     }
 
     createMeltQuoteOnchain(address, amount) {
-      return Promise.resolve({ quote: m.meltQuoteId, request: address, amount: amount,
+      m.quoteAsked.push({ address: address, amount: amount });
+      return Promise.resolve({ quote: m.meltQuoteId,
+        request: m.meltRequest !== undefined ? m.meltRequest : address,
+        amount: m.meltAmount !== undefined ? m.meltAmount : amount,
         unit: 'sat', state: 'UNPAID', expiry: 1800000000, fee_options: m.feeOptions });
     }
     send(amount, have) {
@@ -428,6 +434,86 @@ async function quoting() {
   let zero = '';
   try { await p.W.onchainQuote('bc1qpayee', 0); } catch (e) { zero = said(e); }
   check('a zero amount is refused', /above zero/.test(zero), zero || 'it was allowed');
+
+  /* The quote is for what was asked: the address typed and the amount typed. The mint melts the quote it made, so a
+   * quote for another address or another amount is refused here, before the confirmation shows it and before anything
+   * is split or sent. */
+  p.m.feeOptions = [{ fee_index: 0, fee_reserve: 20, estimated_blocks: 6 }];
+  const asked = () => p.m.sendAsked.length + p.m.meltAsked.length;
+  const before = asked();
+  p.m.meltRequest = 'bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3';
+  let elsewhere = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { elsewhere = said(e); }
+  check('a quote that pays another address than the one typed is refused',
+    /a different address/.test(elsewhere) && /Nothing was paid\./.test(elsewhere), elsewhere || 'it was allowed');
+  p.m.meltRequest = '';
+  let unnamed = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { unnamed = said(e); }
+  check('and so is one that names no address at all',
+    /a different address/.test(unnamed) && /Nothing was paid\./.test(unnamed), unnamed || 'it was allowed');
+  p.m.meltRequest = undefined;
+  p.m.meltAmount = 100000;
+  let dearer = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { dearer = said(e); }
+  check('a quote for another amount than the one typed is refused, with both figures',
+    /100,?000/.test(dearer) && /50,?000 asked for/.test(dearer) && /Nothing was paid\./.test(dearer), dearer || 'it was allowed');
+  p.m.meltAmount = 49999;
+  let less = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { less = said(e); }
+  check('and one for less than was typed as well', /49,?999/.test(less) && /Nothing was paid\./.test(less), less || 'it was allowed');
+  p.m.meltAmount = null;
+  let none = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { none = said(e); }
+  check('and one that names no amount', /Nothing was paid\./.test(none), none || 'it was allowed');
+  check('none of them split or sent anything', asked() === before, String(asked() - before));
+  p.m.meltAmount = undefined;
+  p.m.meltRequest = LONG_ADDRESS.toUpperCase();
+  let upper = null;
+  try { upper = await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { upper = said(e); }
+  check('the same address written in capitals is the same address',
+    !!upper && upper.sats === 50000 && upper.address === LONG_ADDRESS, JSON.stringify(upper));
+  p.m.meltRequest = undefined;
+  p.m.meltAmount = { toString: () => '50000' };
+  let wrappedAmount = null;
+  try { wrappedAmount = await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { wrappedAmount = said(e); }
+  check('an amount wrapped as an Amount object reads as its number',
+    !!wrappedAmount && wrappedAmount.sats === 50000, JSON.stringify(wrappedAmount));
+  p.m.meltAmount = undefined;
+  const fair = await p.W.onchainQuote(' ' + LONG_ADDRESS + ' ', 50000);
+  check('a quote for what was asked is taken, for the address as typed',
+    fair.address === LONG_ADDRESS && fair.sats === 50000, JSON.stringify([fair.address, fair.sats]));
+
+  /* One fee number, one fee. Two options under one number are two prices for one choice: the screen shows one and the
+   * mint is free to charge the other, so the quote is refused. */
+  p.m.feeOptions = [
+    { fee_index: 0, fee_reserve: 20, estimated_blocks: 6 },
+    { fee_index: 0, fee_reserve: 2000, estimated_blocks: 144 },
+  ];
+  let twice = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { twice = said(e); }
+  check('a quote with two fees under one number is refused',
+    /two fee choices under the same number/.test(twice) && /Nothing was paid\./.test(twice), twice || 'it was allowed');
+  p.m.feeOptions = [
+    { fee_index: 1, fee_reserve: 20, estimated_blocks: 6 },
+    { fee_index: '1', fee_reserve: 2000, estimated_blocks: 144 },
+  ];
+  let twiceText = '';
+  try { await p.W.onchainQuote(LONG_ADDRESS, 50000); } catch (e) { twiceText = said(e); }
+  check('and so is one where the number is written once as text',
+    /two fee choices under the same number/.test(twiceText), twiceText || 'it was allowed');
+  p.m.feeOptions = [{ fee_index: 0, fee_reserve: 500, estimated_blocks: 1 }];
+
+  // a plan that carries two options under the number chosen is not paid either: nothing is split, nothing is melted
+  p.reset(60000);
+  const doubled = planFor(p.m, 50000, 20);
+  doubled.options = [{ index: 0, fee: 20, blocks: 6 }, { index: 0, fee: 2000, blocks: 144 }];
+  let paidTwice = '';
+  try { await p.W.onchainPay(doubled, 0); } catch (e) { paidTwice = said(e); }
+  check('a plan with two fees under the number chosen is not paid',
+    /two fee choices under the same number/.test(paidTwice) && p.m.sendAsked.length === 0 && p.m.meltAsked.length === 0
+      && p.pile() === 60000 && !p.out('oc-melt-1'),
+    paidTwice || JSON.stringify({ send: p.m.sendAsked.length, melt: p.m.meltAsked.length, pile: p.pile() }));
+  p.reset(0);
 }
 
 /* ---- paying: every way out of the melt ---------------------------------- */
