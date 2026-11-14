@@ -16,7 +16,7 @@ final class StoreStagesTests: XCTestCase {
 
     static func found(_ f: [String: Any]) throws -> StoreStages.Found {
         for k in f.keys {
-            XCTAssertTrue(["file", "reached", "hint", "unreadableStreak", "seedTag", "old", "leftoversDone"].contains(k), "a field this test does not know: \(k)")
+            XCTAssertTrue(["file", "reached", "hint", "unreadableStreak", "seedTag", "old", "leftoversDone", "onchainOwed", "onchainDone"].contains(k), "a field this test does not know: \(k)")
         }
         var found = StoreStages.Found(file: try XCTUnwrap(StoreStages.FileState(rawValue: f["file"] as? String ?? "")))
         found.reached = (f["reached"] as? NSNumber)?.intValue
@@ -25,6 +25,8 @@ final class StoreStagesTests: XCTestCase {
         found.seedTag = f["seedTag"] as? String ?? "none"
         found.old = f["old"] as? String ?? "empty"
         found.leftoversDone = f["leftoversDone"] as? Bool ?? false
+        found.onchainOwed = f["onchainOwed"] as? Bool ?? false
+        found.onchainDone = f["onchainDone"] as? Bool ?? false
         return found
     }
 
@@ -92,6 +94,47 @@ final class StoreStagesTests: XCTestCase {
                                 XCTAssertEqual([p.setAside, p.newFile, p.advance], [h.setAside, h.newFile, h.advance], "\(f)")
                             } else {
                                 XCTAssertEqual(p, StoreStages.decide(money), "\(f): as over money")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// On-chain records that may still be money and that no file was given: the launch goes only where it makes a new
+    /// file (which takes them), as it would without them; it never opens a file that is the wallet already. A file that
+    /// has been the wallet (stage 3 reached, or its hint) keeps its own stop and that stop's button; while no file has
+    /// been, every stop but a newer build's is the stop money gets. A file that names them goes as without them.
+    func testOnchainRecordsOwedGoOnlyIntoANewFileWhateverElseIsFound() {
+        for file in [StoreStages.FileState.missing, .good, .bad, .unreadable] {
+            for reached in [nil, 0, 1, 2, 3, 4] as [Int?] {
+                for hint in [nil, 2, 3] as [Int?] {
+                    for seed in ["none", "same", "different", "unknown"] {
+                        for old in ["empty", "history", "leftovers", "money", "unread"] {
+                            for leftDone in [false, true] {
+                                var f = StoreStages.Found(file: file)
+                                f.reached = reached; f.hint = hint; f.seedTag = seed; f.unreadableStreak = 1
+                                f.old = old; f.leftoversDone = leftDone
+                                let without = StoreStages.decide(f)
+                                var money = f
+                                money.old = "money"
+                                f.onchainOwed = true
+                                let p = StoreStages.decide(f)
+                                if without.open == "go" && without.newFile {
+                                    XCTAssertEqual(p, without, "\(f)")
+                                } else if without.open == "wait" || without.open == "cannotOpen" || without.stop == "newer" {
+                                    XCTAssertEqual(p, without, "\(f)")
+                                } else if without.open == "stop" && max(hint ?? 0, reached ?? 0) >= StoreStages.stage {
+                                    // a file that has been the wallet keeps its own stop, and the button that stop has
+                                    XCTAssertEqual(p, without, "\(f): a wallet's own stop")
+                                } else {
+                                    XCTAssertEqual(p, StoreStages.Plan(open: "stop", stop: "oldStore"), "\(f)")
+                                    XCTAssertEqual(p.open, StoreStages.decide(money).open, "\(f): as over money")
+                                }
+                                XCTAssertFalse(p.open == "go" && !p.newFile, "\(f): never a file that was not given them")
+                                f.onchainDone = true
+                                XCTAssertEqual(StoreStages.decide(f), without, "\(f): a file that has them goes as without")
                             }
                         }
                     }

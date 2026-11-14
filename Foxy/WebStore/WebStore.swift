@@ -14,8 +14,10 @@ import CryptoKit
 /// is told to move it out with the previous version (StoreStages.decide, "oldStore"). One that holds only history and
 /// settings is left exactly as it is, and the file starts new beside it, with the store's on-chain address records
 /// carried into it (`carryOnchain`): each holds the random key a claim on that address is signed with, and nothing
-/// else holds it. One whose only money-like keys are leftovers a mint can say are done with (`Leftovers`: a sent
-/// token, an invoice) is left as it is too: their mints are asked first, and what is live comes into the file.
+/// else holds it. Records that may still be money (an address in its first week, or paid more than issued) are carried
+/// the same way, whole, into a new file only (`Old.onchainLive`). One whose only money-like keys are leftovers a mint
+/// can say are done with (`Leftovers`: a sent token, an invoice) is left as it is too: their mints are asked first,
+/// and what is live comes into the file.
 enum WebStore {
 
     // MARK: The page's address
@@ -226,6 +228,10 @@ enum WebStore {
         var onchain: [String] = []
         /// The money-like keys found, by family (`said`), sorted: money now, which stops the launch.
         var money: [String] = []
+        /// Some store's on-chain address records may still be money (`moneyLike`), and every such value can be carried
+        /// whole (`onchainCarriable`, read exactly, no two different copies of one record): they come into a new file
+        /// with the rest of `onchain`, and stop the launch anywhere else (StoreStages, `Found.onchainOwed`).
+        var onchainLive = false
         /// The money-like keys a mint can say are done with (`Leftovers`), sorted, when nothing else money-like was found
         /// beside them in the same store.
         var leftovers: [String] = []
@@ -246,6 +252,10 @@ enum WebStore {
         /// The prints of the stores holding leftovers, sorted and joined: what a file that has been given them keeps in
         /// its meta (`Leftovers.metaKey`), so a later launch over the same old stores asks nobody again.
         var leftoverPrint: String { leftoverStores.map(\.print).sorted().joined(separator: ",") }
+
+        /// What a new file given the on-chain values keeps in its meta (`onchainMetaKey`, `WebStore.onchainGiven`): every
+        /// record read, by its text, so a later launch over the same old stores knows the file has them.
+        var onchainGiven: String { WebStore.onchainGiven(onchain) }
     }
 
     /// Every store the scan found but those an older version copied the wallet out of (`taken`): each one with
@@ -264,7 +274,13 @@ enum WebStore {
                 let sorted = sort(items, now: now)
                 found.formUnion(sorted.money)
                 let here = sorted.leftovers
-                for pair in items where pair.count == 2 && walletName(pair[0]) == onchainKey { out.onchain.append(pair[1]) }
+                for pair in items where pair.count == 2 && walletName(pair[0]) == onchainKey {
+                    out.onchain.append(pair[1])
+                    guard moneyLike(name: onchainKey, value: pair[1], now: now) else { continue }
+                    /* Records that may be money come into a new file whole. A store whose text could not be read exactly
+                     * cannot be carried as it is: they are money now. (`sort` names a value that cannot be carried.) */
+                    if repaired > 0 { found.insert(said(onchainKey)) } else if onchainCarriable(pair[1]) { out.onchainLive = true }
+                }
                 guard !here.isEmpty else { continue }
                 /* A store whose text could not be read exactly (a lone surrogate replaced) cannot be carried as it is: what
                  * it leaves is money now, as anything that cannot be checked is. */
@@ -275,16 +291,21 @@ enum WebStore {
                 out.unread.append("\(short(b.path)): \(error)")
             }
         }
+        /* Two different copies of one record, where either may be money: the carry keeps one of them, so the launch
+         * stops as over money rather than choose. */
+        if out.onchainLive && onchainConflict(out.onchain, now: now) { found.insert(said(onchainKey)) }
         out.money = found.sorted()
         out.leftovers = left.sorted()
         return out
     }
 
     /// One store's money-like keys, by family (`said`): money now, and leftovers a mint can be asked about (`Leftovers`).
+    /// On-chain records that can be carried whole are neither: `look` takes them (`Old.onchainLive`).
     static func sort(_ items: [[String]], now: Date) -> (money: Set<String>, leftovers: Set<String>) {
         var money = Set<String>(), left = Set<String>()
         for pair in items where pair.count == 2 {
             guard let name = walletName(pair[0]), moneyLike(name: name, value: pair[1], now: now) else { continue }
+            if name == onchainKey && onchainCarriable(pair[1]) { continue }
             if Leftovers.checkable(name: name, value: pair[1], now: now) { left.insert(said(name)) } else { money.insert(said(name)) }
         }
         return (money, left)
@@ -318,10 +339,107 @@ enum WebStore {
     /// on that address signed with, in that record alone: the words do not bring it back, and an address can be paid
     /// at any time.
     static let onchainKey = "foxy.cashu.onchain"
+    /// The new file's meta naming the old stores' on-chain records it was made with (`onchainGiven`).
+    static let onchainMetaKey = "onchain"
+
+    /// What a file is given of these on-chain values, for its meta: a short print of each record (`onchainRecordPrints`),
+    /// once each and sorted, as a JSON list. The same records give the same meta however many stores hold them, in
+    /// whatever order they are read, and whenever their addresses were last asked about.
+    static func onchainGiven(_ values: [String]) -> String {
+        let prints = Set(values.flatMap(onchainRecordPrints)).sorted()
+        return "[" + prints.map { "\"" + $0 + "\"" }.joined(separator: ",") + "]"
+    }
+
+    /// Whether a file whose meta is `given` has every record these values hold, each saying the same. A record new in
+    /// them, or one that says anything else than the one given, is not had. A meta that is not such a list is one print over
+    /// every value read, in order, and has them only when it is that print.
+    static func onchainHas(_ given: String?, _ values: [String]) -> Bool {
+        guard let given, !given.isEmpty else { return false }
+        guard let list = (try? JSONSerialization.jsonObject(with: Data(given.utf8))) as? [Any] else {
+            return given == Leftovers.Store.print(values.map { [onchainKey, $0] })
+        }
+        let had = Set(list.compactMap { $0 as? String })
+        return values.allSatisfy { onchainRecordPrints($0).allSatisfy(had.contains) }
+    }
+
+    /// The fields that say only when an address was last asked about. A version that watches the address writes them
+    /// at every ask, and they say nothing of what was paid into it or issued for it.
+    static let onchainAskedFields: Set<String> = ["checked", "seenAt"]
+
+    /// The print of each record in one value: the first 16 bytes of the SHA-256 of the record with its asking times
+    /// left out (`onchainAskedFields`), written with its keys sorted, in hex. Everything else it says is in the print:
+    /// the key, the address, when it was made and shown, what was paid and issued, and its counters.
+    static func onchainRecordPrints(_ value: String) -> [String] {
+        (recordTexts(value) ?? []).compactMap { text in
+            guard var r = (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])) as? [String: Any] else { return nil }
+            for k in onchainAskedFields { r[k] = nil }
+            guard let d = try? JSONSerialization.data(withJSONObject: r, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+            return SHA256.hash(data: d).prefix(16).map { String(format: "%02x", $0) }.joined()
+        }
+    }
+
+    /// A claim's counter ranges in a record (16a-onchain.js, `outputs` and the mint they are at): the seed's counters a
+    /// lost claim is rebuilt from.
+    static let onchainRangeFields = ["outputs", "outputsMint"]
+
+    /// The values with each record's counter ranges left out (`onchainRangeFields`), for a file whose seed may not be
+    /// the one that reserved them. A record without them, and a value with none, is kept as written; a record with
+    /// them is written again without them, every other field kept.
+    static func onchainWithoutRanges(_ values: [String]) -> [String] {
+        values.map { value in
+            guard let texts = recordTexts(value) else { return value }
+            var changed = false
+            let out = texts.map { text -> String in
+                guard var r = (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])) as? [String: Any],
+                      onchainRangeFields.contains(where: { r[$0] != nil }) else { return text }
+                onchainRangeFields.forEach { r[$0] = nil }
+                guard let d = try? JSONSerialization.data(withJSONObject: r, options: [.sortedKeys, .withoutEscapingSlashes]) else { return text }
+                changed = true
+                return String(decoding: d, as: UTF8.self)
+            }
+            return changed ? "[" + out.joined(separator: ",") + "]" : value
+        }
+    }
+
+    /// A value `carryOnchain` takes whole: a JSON list whose every entry is a record (a map) or null, each entry's text
+    /// read as written. Anything else (a map, a number in the list, text that is not JSON) is not carried.
+    static func onchainCarriable(_ value: String) -> Bool {
+        guard let list = (try? JSONSerialization.jsonObject(with: Data(value.utf8), options: [.fragmentsAllowed])) as? [Any],
+              list.allSatisfy({ $0 is [String: Any] || $0 is NSNull }),
+              let texts = recordTexts(value), texts.count == list.count else { return false }
+        return true
+    }
+
+    /// A record's place in the carry: its quote at its mint (no trailing slash) with its key; nil for one with no quote.
+    static func onchainID(_ r: [String: Any]) -> String? {
+        guard let quote = r["quote"] as? String, !quote.isEmpty else { return nil }
+        let mint = String((r["mint"] as? String ?? "").reversed().drop { $0 == "/" }.reversed())
+        return [quote, mint, (r["privkey"] as? String) ?? ""].joined(separator: "\n")
+    }
+
+    /// Whether the values hold two different texts of one record (`onchainID`), either of which may be money.
+    static func onchainConflict(_ values: [String], now: Date) -> Bool {
+        var seen: [String: (text: String, live: Bool)] = [:]
+        for value in values {
+            for text in recordTexts(value) ?? [] {
+                guard let r = (try? JSONSerialization.jsonObject(with: Data(text.utf8), options: [.fragmentsAllowed])) as? [String: Any],
+                      let id = onchainID(r) else { continue }
+                let live = moneyLike(name: onchainKey, value: "[" + text + "]", now: now)
+                if let had = seen[id] {
+                    if had.text != text && (had.live || live) { return true }
+                    seen[id] = (had.text, had.live || live)
+                } else {
+                    seen[id] = (text, live)
+                }
+            }
+        }
+        return false
+    }
 
     /* The records a new file is made with, from the old stores' values (`Old.onchain`): nil when they hold none. It runs
-     * only where the launch makes a new file, so no store held anything that may be money, and so every record here is
-     * quiet (past its first week, nothing owed). No money moves: a record is an address and its key.
+     * only where the launch makes a new file, so no store held anything else that may be money. A record that may be
+     * money (`Old.onchainLive`) comes as a quiet one does, and the page watches and collects it as before. No money
+     * moves here: a record is an address and its key.
      *
      * Each record is kept as its store wrote it, byte for byte. One store's list comes as it is. Lists from several
      * stores are joined in the order the stores were read, a record once for its quote at its mint: two copies of one
@@ -343,11 +461,7 @@ enum WebStore {
                 }
                 held = true
                 let rank = [number(r["issued"]), number(r["seenIssued"]), number(r["seenAt"]), number(r["checked"])]
-                var id: String?
-                if let quote = r["quote"] as? String, !quote.isEmpty {
-                    let mint = String((r["mint"] as? String ?? "").reversed().drop { $0 == "/" }.reversed())
-                    id = [quote, mint, (r["privkey"] as? String) ?? ""].joined(separator: "\n")
-                }
+                let id = onchainID(r)
                 if let i = kept.firstIndex(where: { id != nil ? $0.id == id : ($0.id == nil && $0.text == text) }) {
                     changed = true
                     if rank.lexicographicallyPrecedes(kept[i].rank) || rank == kept[i].rank { continue }

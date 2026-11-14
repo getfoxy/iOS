@@ -13,7 +13,9 @@
  *   - a payment sent later to an old address is claimed in full, signed with the record's own key (the mint checks
  *     the signature here, NUT-20);
  *   - money claimed at a mint not on the list puts it on the list, shown and not chosen, as a visit does
- *     (`rememberMint`), so the money shows there.
+ *     (`rememberMint`), so the money shows there;
+ *   - records that may still be money come the same way (an address shown an hour before the move, one the mint
+ *     said was paid more than it issued): a payment that arrives after the move is claimed, and so is what was owed.
  *
  * The real wallet in jsdom against the fake mint (tests/harness.js), the previous version played by a page on the
  * same phone, and the watcher's own methods lifted out of build/foxy-app.js. FOXY_WALLET_JS and FOXY_APP_JS point it
@@ -228,6 +230,49 @@ async function carried() {
   ok(shared.claims.every((c) => c.signed), 'signed with the same key', JSON.stringify(shared.claims));
 }
 
+/* ---- 1b. records that may still be money, carried, then paid ---------------------- */
+
+/* A wallet emptied in the previous version just before the move: an address shown an hour before, and another the
+ * mint already said was paid more than it issued, both with their keys. The new file holds them as the old store did;
+ * the watcher asks about both on its next pass, claims what was owed, and claims the payment that arrives after. */
+async function lately() {
+  const shared = { phone: nativePhone({ words: PHONE_WORDS }), mint: null, asked: [], claims: [], pubkeys: {} };
+  const old = page(shared);
+  await old.W.connect(HOME, { remember: true });
+  const A = await old.W.onchainAddress();
+  const B = await old.W.onchainAddress();
+  shared.mint.onchainCredit(B.quote, 8000);
+  const now = Date.now();
+  old.storage.setItem(KEY, JSON.stringify(old.rows().map((r) => Object.assign({}, r, r.quote === A.quote
+    ? { at: now - 2 * DAY, shown: now - 3600000, checked: now - 20 * 60000, seenAt: now - 20 * 60000 }
+    : { at: now - 20 * DAY, checked: now - 2 * DAY, seenAt: now - 2 * DAY, paid: 8000, issued: 0, seenIssued: 0 }))));
+  const value = old.storage.getItem(KEY);
+  ok(old.rows().every((r) => /^[0-9a-f]{64}$/.test(String(r.privkey))), 'each record shown lately or owed holds its key',
+    JSON.stringify(old.rows().map((r) => r.privkey)));
+
+  const P = page(shared, { [KEY]: value });
+  await P.W.connect(HOME, { remember: true });
+  ok(P.storage.getItem(KEY) === value, 'the page opens on them as the old store held them', P.storage.getItem(KEY));
+  const due = P.W.onchainDuePass().here.map((r) => r.quote);
+  ok(due.indexOf(A.quote) >= 0 && due.indexOf(B.quote) >= 0, 'the watcher asks about both on its next pass', JSON.stringify(due));
+
+  // the payment to the address shown an hour before arrives after the move
+  shared.mint.onchainCredit(A.quote, 21000);
+  const app = watcher(P);
+  await app.pass();
+  const seen = (q) => (shared.mint.handle({ url: HOME + '/v1/mint/quote/onchain/' + q, method: 'GET' }) || '');
+  ok(/"amount_issued":21000/.test(seen(A.quote)), 'the payment that arrived after the move is claimed in full', seen(A.quote).slice(0, 200));
+  ok(/"amount_issued":8000/.test(seen(B.quote)), 'and what the mint owed before it', seen(B.quote).slice(0, 200));
+  ok(shared.claims.length >= 2 && shared.claims.every((c) => c.signed), 'each claim signed with its carried key', JSON.stringify(shared.claims));
+  const bal = (P.W.balances() || []).filter((b) => sameMint(b.mint, HOME) && b.unit === 'sat').reduce((n, b) => n + b.amount, 0);
+  ok(bal === 29000, 'the ecash is in the wallet, once', JSON.stringify(P.W.balances()));
+  await app.pass();
+  const again = (P.W.balances() || []).filter((b) => sameMint(b.mint, HOME) && b.unit === 'sat').reduce((n, b) => n + b.amount, 0);
+  ok(again === 29000, 'a second pass claims nothing twice', JSON.stringify(P.W.balances()));
+  ok(P.rows().filter((r) => r && r.quote === A.quote).length === 1 && P.row(A.quote).privkey === JSON.parse(value).filter((r) => r.quote === A.quote)[0].privkey,
+    'the record is kept once, with its key', JSON.stringify(P.rows()));
+}
+
 /* ---- 2. a record whose key did not come is not claimable ----------------------------- */
 
 /* The checks above mean something only if a record whose key is not the address's cannot claim: one carried with its
@@ -281,7 +326,7 @@ async function lostAnswer() {
 }
 
 async function run() {
-  for (const [name, fn] of [['carried', carried], ['wrong key', wrongKey], ['lost answer', lostAnswer]]) {
+  for (const [name, fn] of [['carried', carried], ['shown lately or owed', lately], ['wrong key', wrongKey], ['lost answer', lostAnswer]]) {
     try { await fn(); } catch (e) { ok(false, name + ' ran to the end', (e && e.stack) || String(e)); }
   }
   console.log('\n' + (failed ? failed + ' of ' + (failed + passed) + ' carried-address check(s) failed'

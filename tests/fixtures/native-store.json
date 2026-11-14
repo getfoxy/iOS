@@ -1596,6 +1596,309 @@
         "advance": false,
         "check": false
       }
+    },
+    {
+      "name": "on-chain records that may be money, no file: a new file that takes them",
+      "found": {
+        "file": "missing",
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": true,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money beside leftovers, no file: the mints asked, then a new file that takes both",
+      "found": {
+        "file": "missing",
+        "old": "leftovers",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": true,
+        "advance": false,
+        "check": true
+      }
+    },
+    {
+      "name": "on-chain records that may be money over a copy a move build made: kept aside, a new file that takes them",
+      "found": {
+        "file": "good",
+        "reached": 1,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": true,
+        "newFile": true,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over the wallet's file that was not given them: the old store's stop",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money that the file was given already: the page",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "history",
+        "onchainOwed": true,
+        "onchainDone": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records the file was given beside leftovers it was not: the mints asked, then the page",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "leftovers",
+        "onchainOwed": true,
+        "onchainDone": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": true
+      }
+    },
+    {
+      "name": "on-chain records that may be money over a stage-2 file not given them: the old store's stop",
+      "found": {
+        "file": "good",
+        "reached": 2,
+        "hint": 2,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over a file missing under its hint: the file's own stop, with START EMPTY",
+      "found": {
+        "file": "missing",
+        "hint": 3,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money beside money: the stop",
+      "found": {
+        "file": "missing",
+        "old": "money",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over a newer build's file: the newer stop first",
+      "found": {
+        "file": "good",
+        "reached": 4,
+        "hint": 4,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "newer",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money and the file unreadable: the lock gate first",
+      "found": {
+        "file": "unreadable",
+        "unreadableStreak": 1,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "wait",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over the wallet's damaged file: the file's own stop, with START EMPTY",
+      "found": {
+        "file": "bad",
+        "reached": 3,
+        "hint": 3,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over the wallet's damaged file, its stage unreadable: the file's own stop",
+      "found": {
+        "file": "bad",
+        "hint": 3,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money and a changed seed: the seed's own stop, with START EMPTY",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "different",
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "seedChanged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money and a seed to check: CHECK",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "unknown",
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "seedUnknown",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money beside leftovers over the wallet's damaged file: the old store's stop, as leftovers have",
+      "found": {
+        "file": "bad",
+        "reached": 3,
+        "hint": 3,
+        "old": "leftovers",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over a damaged file nothing says was the wallet: the old store's stop",
+      "found": {
+        "file": "bad",
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
+    },
+    {
+      "name": "on-chain records that may be money over a damaged stage-2 file: the old store's stop",
+      "found": {
+        "file": "bad",
+        "reached": 2,
+        "hint": 2,
+        "old": "history",
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false
+      }
     }
   ]
 }

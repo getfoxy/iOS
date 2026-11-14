@@ -29,6 +29,7 @@ final class WebStoreTests: XCTestCase {
     enum Stored {
         case utf16(String)   // a blob of UTF-16LE code units: what WebKit writes
         case text(String)    // a TEXT value
+        case loneAfter(String) // UTF-16LE with a lone surrogate after it, which no text carries exactly
     }
 
     /// A localstorage database with WebKit's table. With `keepOpen`, the
@@ -55,6 +56,11 @@ final class WebStoreTests: XCTestCase {
                 sqlite3_bind_blob(st, 2, bytes, Int32(bytes.count), transient)
             case .text(let s):
                 sqlite3_bind_text(st, 2, s, -1, transient)
+            case .loneAfter(let s):
+                var bytes: [UInt8] = []
+                for u in s.utf16 { bytes.append(UInt8(u & 0xff)); bytes.append(UInt8(u >> 8)) }
+                bytes += [0x00, 0xD8]
+                sqlite3_bind_blob(st, 2, bytes, Int32(bytes.count), transient)
             }
             XCTAssertEqual(sqlite3_step(st), SQLITE_DONE)
             sqlite3_finalize(st)
@@ -665,7 +671,16 @@ extension WebStoreTests {
                                        (key, .utf16(value))])
             let before = listing(root)
             let old = try look(root)
+            if key == WebStore.onchainKey && value.hasPrefix("[") {
+                // records that may be money, carried whole into a new file: not money now, and said apart
+                XCTAssertEqual(old.kind, "history", "\(key) = \(value.prefix(60))")
+                XCTAssertTrue(old.onchainLive, "\(key) = \(value.prefix(60))")
+                XCTAssertEqual(old.onchain, [value])
+                XCTAssertEqual(listing(root), before)
+                continue
+            }
             XCTAssertEqual(old.kind, "money", "\(key) = \(value.prefix(60))")
+            XCTAssertFalse(old.onchainLive)
             XCTAssertEqual(listing(root), before, "the store is only read, from a copy: \(key)")
             XCTAssertFalse(old.money.contains { $0.contains("https://") }, "no mint is named in the log: \(old.money)")
         }
@@ -737,6 +752,93 @@ extension WebStoreTests {
         XCTAssertEqual(try look(root, taken: ["WebsiteData/Default/CCCC/CCCC"]).onchain, [a, b], "a store passed over gives nothing")
         XCTAssertEqual(listing(root), before)
         XCTAssertTrue(old.money.isEmpty)
+    }
+
+    /// Records that may be money (an address in its first week, or paid more than issued) are not money now when every
+    /// such value can be carried whole: `onchainLive`, with a meta that is the same at every look. A value that is not
+    /// a list of records, a store whose text was repaired, or two different copies of one record either of which may be
+    /// money, is money as before; quiet records alone are never live.
+    func testOnchainRecordsThatMayBeMoneyAreCarriedWholeOrAreMoney() throws {
+        let young = Self.onchain("y1", key: "e5", extra: ",\"shown\":\(Int(Self.nowMs) - 3_600_000)")
+        let youngOther = Self.onchain("y1", key: "e5", seenAt: 1_700_000_900_000, extra: ",\"shown\":\(Int(Self.nowMs) - 3_600_000)")
+        let owed = "{\"quote\":\"o1\",\"mint\":\"https://m.example\",\"privkey\":\"" + String(repeating: "f6", count: 32) + "\",\"at\":1,\"paid\":500,\"issued\":0}"
+        let quiet = Self.onchain("q1", key: "a1")
+        func at(_ name: String, _ stores: [(String, [(String, Stored)])]) throws -> WebStore.Old {
+            let root = temp.appendingPathComponent(name)
+            for (n, items) in stores { try oldStore(root, n, [("foxy.cashu.log", .utf16("[]"))] + items) }
+            return try look(root)
+        }
+        // carried: alone, beside quiet ones, owed, the same text in two stores, and the flash. name
+        for (i, stores) in [
+            [("AAAA", [(WebStore.onchainKey, Stored.utf16("[" + young + "]"))])],
+            [("AAAA", [(WebStore.onchainKey, .utf16("[" + quiet + "," + young + ",null]"))])],
+            [("AAAA", [(WebStore.onchainKey, .utf16("[" + owed + "]"))])],
+            [("AAAA", [(WebStore.onchainKey, .utf16("[" + young + "]"))]), ("BBBB", [("flash.cashu.onchain", .text("[" + young + "," + quiet + "]"))])],
+        ].enumerated() {
+            let old = try at("L\(i)", stores)
+            XCTAssertEqual(old.kind, "history", "\(i): \(old.money)")
+            XCTAssertTrue(old.onchainLive, "\(i)")
+            XCTAssertEqual(old.onchainGiven, try at("L\(i)", []).onchainGiven, "\(i): the same meta at every look")
+            XCTAssertTrue(WebStore.onchainHas(old.onchainGiven, old.onchain), "\(i)")
+            XCTAssertNotNil(WebStore.carryOnchain(old.onchain), "\(i)")
+        }
+        // quiet alone: carried as before, never live
+        let calm = try at("Q", [("AAAA", [(WebStore.onchainKey, .utf16("[" + quiet + "]"))])])
+        XCTAssertEqual(calm.kind, "history")
+        XCTAssertFalse(calm.onchainLive)
+        // money as before
+        for (i, stores) in [
+            [("AAAA", [(WebStore.onchainKey, Stored.utf16("[" + young + ",7]"))])],
+            [("AAAA", [(WebStore.onchainKey, .utf16("{\"quote\":\"y1\"}"))])],
+            [("AAAA", [(WebStore.onchainKey, .utf16("[" + young + "]"))]), ("BBBB", [(WebStore.onchainKey, .utf16("[" + youngOther + "]"))])],
+            [("AAAA", [(WebStore.onchainKey, .utf16("[" + young + "]")), ("foxy.contacts", .loneAfter("[{\"name\":\"A"))])],
+        ].enumerated() {
+            let old = try at("M\(i)", stores)
+            XCTAssertEqual(old.kind, "money", "\(i)")
+            XCTAssertEqual(old.money, [WebStore.onchainKey], "\(i)")
+        }
+        // the meta follows the records: a record added is one the file was not given
+        let one = try at("P1", [("AAAA", [(WebStore.onchainKey, .utf16("[" + young + "]"))])])
+        let two = try at("P2", [("AAAA", [(WebStore.onchainKey, .utf16("[" + young + "," + quiet + "]"))])])
+        XCTAssertNotEqual(one.onchainGiven, two.onchainGiven)
+        XCTAssertFalse(WebStore.onchainHas(one.onchainGiven, two.onchain))
+    }
+
+    /// A file has the old stores' records when every record they hold, by what it says, is one it was given: however
+    /// many stores hold them, in whatever order, with spaces between entries or not, and whenever the address was last
+    /// asked about (`checked`, `seenAt`). A record new in them, or one changed in anything else, is one it does not
+    /// have; a record gone from them takes nothing from it.
+    func testAFileHasTheRecordsItWasGivenByRecord() {
+        let a = Self.onchain("q1", key: "a1"), b = Self.onchain("q2", key: "b2"), c = Self.onchain("q3", key: "c3")
+        let aAsked = Self.onchain("q1", key: "a1", seenAt: 1_700_000_900_000)
+        let aLater = Self.onchain("q1", key: "a1", issued: 5)
+        let given = WebStore.onchainGiven(["[" + a + "," + b + "]"])
+        XCTAssertEqual(given, WebStore.onchainGiven(["[" + b + "]", "[ " + a + " , " + b + " ]", "[null," + a + "]"]), "the same records, the same meta")
+        for has in [["[" + a + "," + b + "]"], ["[" + a + "," + b + "]", "[" + a + "," + b + "]"], ["[" + b + "]", "[" + a + "]"], ["[" + a + "]"], ["[]"], [],
+                    ["[" + aAsked + "," + b + "]"]] {
+            XCTAssertTrue(WebStore.onchainHas(given, has), "\(has)")
+        }
+        for hasNot in [["[" + a + "," + b + "," + c + "]"], ["[" + a + "," + b + "]", "[" + c + "]"], ["[" + aLater + "," + b + "]"]] {
+            XCTAssertFalse(WebStore.onchainHas(given, hasNot), "\(hasNot)")
+        }
+        XCTAssertFalse(WebStore.onchainHas(nil, ["[" + a + "]"]))
+        XCTAssertFalse(WebStore.onchainHas("", ["[" + a + "]"]))
+        XCTAssertFalse(WebStore.onchainHas("[]", ["[" + a + "]"]))
+        // a meta that is one print over every value read: had only when it is that print
+        let values = ["[" + a + "]", "[" + b + "]"]
+        let print = Leftovers.Store.print(values.map { [WebStore.onchainKey, $0] })
+        XCTAssertTrue(WebStore.onchainHas(print, values))
+        XCTAssertFalse(WebStore.onchainHas(print, values + values))
+    }
+
+    func testWhatCanBeCarriedWhole() {
+        let r = Self.onchain("q1", key: "a1")
+        for good in ["[]", "[" + r + "]", "[null," + r + "]", " [ " + r + " , " + r + " ] "] {
+            XCTAssertTrue(WebStore.onchainCarriable(good), good)
+        }
+        for bad in ["", "7", "null", "{\"quote\":\"q\"}", "[" + r + ",7]", "[" + r + ",\"s\"]", "[[" + r + "]]", "[" + r, "not json"] {
+            XCTAssertFalse(WebStore.onchainCarriable(bad), bad)
+        }
     }
 
     /// One store's list comes exactly as it is, spaces and escapes and all; nothing comes from values with no record.

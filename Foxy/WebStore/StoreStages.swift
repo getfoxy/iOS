@@ -6,7 +6,8 @@ import Foundation
 /// nothing money-like, starts on the file at stage 3 (`meta.reached`), and nothing is ever written to WebKit's store.
 /// A phone whose old store still holds money, or anything that may be money, stops with nothing changed in either
 /// store (`WebStore.Old`). One whose old store holds only leftovers a mint can say are done with goes as over history,
-/// with their mints asked first (`Plan.check`).
+/// with their mints asked first (`Plan.check`). On-chain address records that may still be money go into a new file
+/// only (`Found.onchainOwed`), and a file that has been the wallet keeps its own stops.
 enum StoreStages {
 
     /// The stage every file is made at and runs at: the file alone.
@@ -36,6 +37,12 @@ enum StoreStages {
         var old = "empty"
         /// A good file that names these same old stores' leftovers as asked about already (its meta `leftovers`).
         var leftoversDone = false
+        /// The old stores hold on-chain address records that may still be money, each of which can be carried whole
+        /// (`WebStore.Old.onchainLive`). They come into a new file in the transaction that makes it the wallet.
+        var onchainOwed = false
+        /// A good file that names every on-chain record these old stores hold, each with its text, as given to it
+        /// already (its meta `onchain`, `WebStore.onchainHas`).
+        var onchainDone = false
     }
 
     struct Plan: Equatable {
@@ -65,6 +72,22 @@ enum StoreStages {
     static func oldStops(_ old: String) -> Bool { old != "empty" && old != "history" && old != "leftovers" }
 
     static func decide(_ f: Found) -> Plan {
+        /* On-chain records that may still be money, which no file has been given: the launch goes only where it makes a
+         * new file, which takes them in the transaction that makes it the wallet. A file that is the wallet already is
+         * never merged into: wherever the launch would open it, it is the "oldStore" stop, as over money. A file that
+         * has been the wallet (stage 3 reached, or the hint says so) keeps every stop of its own, with that stop's
+         * button: START EMPTY gives its new file the records. While no file has been the wallet, every stop but a newer
+         * build's is the "oldStore" one. A wait or the file that cannot be opened stays as it is. */
+        if f.onchainOwed && !f.onchainDone {
+            var g = f
+            g.onchainOwed = false
+            let q = decide(g)
+            if q.open == "go" && q.newFile { return q }
+            let wasWallet = (f.hint ?? 0) >= stage || (f.reached ?? 0) >= stage
+            if q.open == "stop" && (q.stop == "newer" || wasWallet) { return q }
+            if q.open == "go" || q.open == "stop" { return Plan(open: "stop", stop: "oldStore") }
+            return q
+        }
         /* Leftovers alone: the launch goes as over a store of history, with their mints asked first, where it would open
          * the page. Wherever it would stop, wait or say the file cannot be opened, it does as over money: the lock gate
          * and a newer build's stop come first, and every other stop is the "oldStore" one. */

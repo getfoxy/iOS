@@ -170,7 +170,18 @@ function plan() {
 }
 
 function decide(found) {
-  const f = Object.assign({ unreadableStreak: 0, reached: null, hint: null, seedTag: 'none', old: 'empty', leftoversDone: false }, found);
+  const f = Object.assign({ unreadableStreak: 0, reached: null, hint: null, seedTag: 'none', old: 'empty', leftoversDone: false,
+    onchainOwed: false, onchainDone: false }, found);
+  if (f.onchainOwed && !f.onchainDone) {
+    // on-chain records that may be money go into a new file only; a file that is the wallet already is never merged into,
+    // and a file that has been the wallet keeps its own stops
+    const q = decide(Object.assign({}, f, { onchainOwed: false }));
+    if (q.open === 'go' && q.newFile) return q;
+    const wasWallet = (f.hint == null ? 0 : f.hint) >= 3 || (f.reached == null ? 0 : f.reached) >= 3;
+    if (q.open === 'stop' && (q.stop === 'newer' || wasWallet)) return q;
+    if (q.open === 'go' || q.open === 'stop') return Object.assign(plan(), { open: 'stop', stop: 'oldStore' });
+    return q;
+  }
   if (f.old === 'leftovers') {
     // as over history, the mints asked where the page would open; every other stop is the old store's
     const q = decide(Object.assign({}, f, { old: 'history' }));

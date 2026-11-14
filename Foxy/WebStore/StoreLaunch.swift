@@ -7,8 +7,8 @@ import WebKit
 ///    (NativeStore.open), with the phone asked whether it is unlocked before and after. Runs beside the host's look
 ///    at WebKit's old stores (WebStore.look), which reads them from copies and writes nothing.
 ///  - `decide`: every decision is StoreStages.decide's. A new file is made at stage 3 only after a file there is
-///    renamed aside, with the old stores' on-chain address records in the same transaction (WebStore.carryOnchain),
-///    and nothing is ever deleted or written in WebKit's store. Where the old stores hold only leftovers (`Leftovers`),
+///    renamed aside, with the old stores' on-chain address records in the same transaction (WebStore.carryOnchain)
+///    and the meta naming them, and nothing is ever deleted or written in WebKit's store. Where the old stores hold only leftovers (`Leftovers`),
 ///    their mints are asked first (`LeftoverCheck`), and what is live is written in that same transaction (or, on a
 ///    file that is the wallet already, in one transaction of its own) as a bring-in round, with the file's meta naming
 ///    the old stores asked about. An answer that is not clear is the "oldStore" stop, with nothing written.
@@ -49,8 +49,10 @@ final class StoreLaunch {
     private var reportRows: [String] = []
     /// What `begin` found, once it has.
     private var opened: Opened?
-    /// The old stores' on-chain address records, as `decide` was given them: written into a new file, and only there.
+    /// The old stores' on-chain address records, as `decide` was given them: written into a new file, and only there
+    /// (the launch's own, or START EMPTY's), with the meta naming each record given (`WebStore.onchainGiven`).
     private var oldOnchain: [String] = []
+    private var oldOnchainGiven = ""
     /// The old stores that hold leftovers, as `decide` was given them, and the rows their mints' answers bring in: the
     /// bring-in record's new value and the meta naming the stores asked about, written with the file's next transaction.
     private var oldLeftovers: [Leftovers.Store] = []
@@ -128,6 +130,11 @@ final class StoreLaunch {
         var seedReadOther: String?
         /// The old stores whose leftovers the file was given (`meta.leftovers`).
         var leftovers: String?
+        /// The old stores' on-chain records the file was made with (`meta.onchain`, `WebStore.onchainGiven`).
+        var onchain: String?
+        /// A file a START EMPTY finished from an older build's mark, which named no records: this launch's look gives
+        /// them (`meta.onchainFromLook` "1"), before anything else is decided.
+        var fromLook = false
     }
     private var facts = Facts()
     /// What the seed check said at this launch (StoreSeedLink.against), for the launch's line.
@@ -182,7 +189,8 @@ final class StoreLaunch {
                         }
                     }
                     facts = Facts(reached: s.reached, seedTag: s.seedTag, seedReadOther: s.meta("seedReadOther"),
-                                  leftovers: s.meta(Leftovers.metaKey))
+                                  leftovers: s.meta(Leftovers.metaKey), onchain: s.meta(WebStore.onchainMetaKey),
+                                  fromLook: s.meta(Self.fromLookKey) == "1")
                 case .bad(let why, let reached): result = .bad(why, reached: reached)
                 case .unreadable(let why): result = .unreadable(why)
                 }
@@ -240,23 +248,83 @@ final class StoreLaunch {
     func decide(old: WebStore.Old, evaluate: @escaping (String) -> Void, done: @escaping (Outcome) -> Void) {
         whenOpened { [weak self] in
             guard let self else { return }
-            let found = self.gather(old: old)
-            var p = StoreStages.decide(found)
-            self.oldOnchain = old.onchain
-            self.oldLeftovers = old.leftoverStores
-            self.oldLeftoverPrint = old.leftoverPrint
-            if StoreStages.oldStops(found.old) {
-                self.log("the previous version's store " + (old.unread.isEmpty ? "holds " + old.money.joined(separator: ", ")
-                    : "could not be read (" + old.unread.joined(separator: "; ") + ")") + "; nothing is changed in either store")
-            } else if found.old == "leftovers" {
-                self.log("the previous version's store holds only what its mint can say is done with ("
-                    + old.leftovers.joined(separator: ", ") + ")" + (p.check ? "; its mint is asked first"
-                    : p.stop == "oldStore" ? "; nothing is changed in either store" : "; asked already"))
+            if self.facts.fromLook, case .good(let s)? = self.opened {
+                self.giveFromLook(s, old: old) { self.decideNow(old: old, evaluate: evaluate, done: done) }
+                return
             }
-            // with nobody to ask (no route this build can make), leftovers are money
-            if p.check && Self.leftoverSend == nil { p = StoreStages.Plan(open: "stop", stop: "oldStore") }
-            self.finish(p, evaluate: evaluate, done: done)
+            self.decideNow(old: old, evaluate: evaluate, done: done)
         }
+    }
+
+    /// Meta naming a file a START EMPTY finished from a mark that named no records (`Facts.fromLook`).
+    static let fromLookKey = "onchainFromLook"
+
+    /* A file a START EMPTY finished from an older build's mark: given the records this launch reads in the old stores,
+     * with the meta naming them, in one transaction that also says it was done, while it holds nothing else. Their
+     * counter ranges are left out, as the seed that reserved them is not known. Over old stores that stop the launch
+     * nothing is written. A file that holds rows by then is given nothing, and only the mark that asked is put down. */
+    private func giveFromLook(_ s: NativeStore, old: WebStore.Old, then: @escaping () -> Void) {
+        let log = self.log
+        let stops = StoreStages.oldStops(old.kind)
+        let carried = WebStore.carryOnchain(WebStore.onchainWithoutRanges(old.onchain))
+        let given = old.onchainGiven
+        Self.openQueue.async {
+            var wrote: String?
+            if !stops {
+                do {
+                    if s.rows == 0 {
+                        var meta = [Self.fromLookKey: "0"]
+                        var rows: [NativeStore.Change] = []
+                        if let carried {
+                            rows.append(NativeStore.Change(key: WebStore.onchainKey as NSString, value: carried.value as NSString))
+                            meta[WebStore.onchainMetaKey] = given
+                        }
+                        try s.put(rows, meta: meta)
+                        wrote = carried == nil ? "" : given
+                    } else {
+                        try s.setMeta([Self.fromLookKey: nil])
+                    }
+                } catch {
+                    DispatchQueue.main.async { log("the on-chain address records could not be given to the file START EMPTY made (\(error)); the next launch tries again") }
+                }
+            }
+            DispatchQueue.main.async {
+                guard !self.inFlight.isGiven else { return }     // the launch was given up meanwhile: nothing more
+                if let wrote {
+                    self.facts.fromLook = false
+                    if !wrote.isEmpty { self.facts.onchain = wrote }
+                    log("the file START EMPTY made is given the on-chain address records the previous version's store holds"
+                        + (carried.map { " (\($0.records))" } ?? " (none)"))
+                }
+                then()
+            }
+        }
+    }
+
+    private func decideNow(old: WebStore.Old, evaluate: @escaping (String) -> Void, done: @escaping (Outcome) -> Void) {
+        let found = self.gather(old: old)
+        var p = StoreStages.decide(found)
+        self.oldOnchain = old.onchain
+        self.oldOnchainGiven = old.onchainGiven
+        self.oldLeftovers = old.leftoverStores
+        self.oldLeftoverPrint = old.leftoverPrint
+        if StoreStages.oldStops(found.old) {
+            self.log("the previous version's store " + (old.unread.isEmpty ? "holds " + old.money.joined(separator: ", ")
+                : "could not be read (" + old.unread.joined(separator: "; ") + ")") + "; nothing is changed in either store")
+        } else if found.old == "leftovers" {
+            self.log("the previous version's store holds only what its mint can say is done with ("
+                + old.leftovers.joined(separator: ", ") + ")" + (p.check ? "; its mint is asked first"
+                : p.stop == "oldStore" ? "; nothing is changed in either store" : "; asked already"))
+        }
+        if found.onchainOwed && !StoreStages.oldStops(found.old) {
+            self.log("the previous version's store holds on-chain address records that may still be money; "
+                + (found.onchainDone ? "the file has them already" : p.newFile ? "they come into the new file"
+                   : found.file != .good ? "the file cannot be read to check" + (p.stop == "oldStore" ? ", so nothing is changed in either store" : "")
+                   : p.stop == "oldStore" ? "the file was not made with them, so nothing is changed in either store" : "nothing is decided yet"))
+        }
+        // with nobody to ask (no route this build can make), leftovers are money
+        if p.check && Self.leftoverSend == nil { p = StoreStages.Plan(open: "stop", stop: "oldStore") }
+        self.finish(p, evaluate: evaluate, done: done)
     }
 
     /// What the launch found, from the open's facts and the old stores.
@@ -288,6 +356,11 @@ final class StoreLaunch {
         found.old = old.kind
         if case .good? = opened, facts.reached >= 2, !old.leftoverPrint.isEmpty {
             found.leftoversDone = facts.leftovers == old.leftoverPrint
+        }
+        found.onchainOwed = old.onchainLive
+        if case .good? = opened, facts.reached >= 2, old.onchainLive {
+            // by record: every one these stores hold, with its text, is one the file was given
+            found.onchainDone = WebStore.onchainHas(facts.onchain, old.onchain)
         }
         seedSaid = seedTag
         return found
@@ -335,9 +408,11 @@ final class StoreLaunch {
         defaults.removeObject(forKey: Self.pendingTagKey)            // a tag pending for a file this replaces is not this file's
         let tag = StoreSeedLink.known()
         let log = self.log
-        /* The on-chain address records of the old stores, which held nothing that may be money (or the launch would
-         * have stopped): each with the random key a claim on its address is signed with, which nothing else holds. */
+        /* The on-chain address records of the old stores, which held nothing else that may be money (or the launch
+         * would have stopped): each with the random key a claim on its address is signed with, which nothing else holds.
+         * The meta naming them is written with them, so a later launch over the same stores knows the file has them. */
         let carried = WebStore.carryOnchain(oldOnchain)
+        let onchainGiven = oldOnchainGiven
         let leftovers = leftoverWrite
         let opened = Self.newFileOpened
         Self.openQueue.async {
@@ -356,6 +431,11 @@ final class StoreLaunch {
             var made: NativeStore?
             var why = ""
             switch NativeStore.open(folder: folder, unlocked: { true }) {
+            case .good(let s) where s.rows != 0 || s.reached != 0:
+                /* Not the empty file this launch decided to make: another launch's, made since. Nothing is put into it,
+                 * and the next launch decides from what is there. */
+                s.close()
+                why = "a file was there already, made since this launch looked"
             case .good(let s):
                 opened?(s)
                 do {
@@ -366,6 +446,7 @@ final class StoreLaunch {
                     var meta: [String: String] = ["reached": String(StoreStages.stage), "quiet": "0", "startedNew": "1"]
                     if let tag { meta["seedTag"] = tag }
                     var rows = carried.map { [NativeStore.Change(key: WebStore.onchainKey as NSString, value: $0.value as NSString)] } ?? []
+                    if carried != nil { meta[WebStore.onchainMetaKey] = onchainGiven }
                     /* And what the old stores' mints said is live, as a bring-in round, with the meta that names those
                      * stores asked about: in this one transaction, so the wallet never exists without them. */
                     if let leftovers {
@@ -396,7 +477,7 @@ final class StoreLaunch {
                 }
                 self.store = s
                 self.opened = .good(s)
-                self.facts = Facts(reached: StoreStages.stage, seedTag: tag)
+                self.facts = Facts(reached: StoreStages.stage, seedTag: tag, onchain: carried == nil ? nil : onchainGiven)
                 self.act(p, evaluate: evaluate, done: done)
             }
         }
@@ -696,6 +777,13 @@ final class StoreLaunch {
             return
         }
         let job = UUID().uuidString
+        /* The old stores' on-chain address records, as this launch read them, go into the new file as into any new file
+         * (`finish`): an address can be paid at any time, and its key is in its record alone. They are in the mark too,
+         * so a START EMPTY cut short is finished with them. */
+        /* After a changed seed, their counter ranges are left out: another seed reserved them. */
+        let values = stopKind == "seedChanged" ? WebStore.onchainWithoutRanges(oldOnchain) : oldOnchain
+        let onchain = WebStore.carryOnchain(values).map { Carried(value: $0.value, given: oldOnchainGiven) }
+        let given = oldOnchainGiven
         defaults.removeObject(forKey: Self.pendingTagKey)
         closeForSession()
         Self.openQueue.async {
@@ -704,10 +792,13 @@ final class StoreLaunch {
             do {
                 var o: [String: Any] = ["stage": stage, "job": job]
                 if let tag { o["tag"] = tag }
+                // the meta's name is always in the mark, so a mark that names no records is told from an older build's
+                o[Self.markOnchainGiven] = given
+                if let onchain { o[Self.markOnchain] = onchain.value }
                 try NativeStore.writeForced(try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]),
                                             to: folder.appendingPathComponent(Self.startingEmptyName))
                 if stopAfter == 0 { DispatchQueue.main.async { done(false) }; return }
-                said = try Self.makeEmpty(folder: folder, stage: stage, tag: tag, job: job, stopAfter: stopAfter)
+                said = try Self.makeEmpty(folder: folder, stage: stage, tag: tag, job: job, onchain: onchain, stopAfter: stopAfter)
                 ok = stopAfter == nil
             } catch {
                 said.append("\(error)")
@@ -720,9 +811,20 @@ final class StoreLaunch {
         }
     }
 
+    /// The on-chain records a new file START EMPTY makes is given, and the meta naming them.
+    struct Carried {
+        var value: String
+        var given: String
+    }
+    /// The mark's names for them.
+    static let markOnchain = "onchain"
+    static let markOnchainGiven = "onchainGiven"
+
     /// START EMPTY's steps after its mark, on `openQueue`: the file there set aside unless it is this job's new one
-    /// already, a new file made (or the one a kill left) given its stage, tag, job and mark, then the mark removed.
-    private static func makeEmpty(folder: URL, stage: Int, tag: String?, job: String?, stopAfter: Int?, unlocked: () -> Bool = { true }) throws -> [String] {
+    /// already, a new file made (or the one a kill left) given its stage, tag, job, the old stores' on-chain records
+    /// and the meta naming them, in one transaction, then the mark removed.
+    private static func makeEmpty(folder: URL, stage: Int, tag: String?, job: String?, onchain: Carried?, fromLook: Bool = false,
+                                  stopAfter: Int?, unlocked: () -> Bool = { true }) throws -> [String] {
         var said: [String] = []
         let mark = folder.appendingPathComponent(startingEmptyName)
         if NativeStore.exists(in: folder) {
@@ -753,10 +855,19 @@ final class StoreLaunch {
         guard case .good(let s) = NativeStore.open(folder: folder, unlocked: unlocked) else { throw NativeStore.BadFile(why: "a new file could not be made") }
         defer { s.close() }
         if stopAfter == 2 { return said }
-        var meta: [String: String?] = ["reached": String(stage), "startedEmpty": "1"]
+        var meta: [String: String] = ["reached": String(stage), "startedEmpty": "1"]
         if let job { meta[startedEmptyJobKey] = job }
         if let tag { meta["seedTag"] = tag }
-        try s.setMeta(meta)
+        var rows: [NativeStore.Change] = []
+        if let onchain {
+            rows.append(NativeStore.Change(key: WebStore.onchainKey as NSString, value: onchain.value as NSString))
+            meta[WebStore.onchainMetaKey] = onchain.given
+            said.append("the on-chain address records come into it")
+        } else if fromLook {
+            // an older build's mark names no records: this launch's look of the old stores gives them (`giveFromLook`)
+            meta[fromLookKey] = "1"
+        }
+        try s.put(rows, meta: meta)
         let o: [String: Any] = ["at": Int(Date().timeIntervalSince1970), "said": "started empty at stage \(stage)", "steps": said]
         if let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) { try s.addReport(String(decoding: d, as: UTF8.self)) }
         try? FileManager.default.removeItem(at: mark)
@@ -774,7 +885,10 @@ final class StoreLaunch {
             return "a START EMPTY mark that could not be read was removed"
         }
         do {
-            let said = try makeEmpty(folder: folder, stage: StoreStages.stage, tag: o["tag"] as? String, job: o["job"] as? String, stopAfter: nil, unlocked: unlocked)
+            var onchain: Carried?
+            if let value = o[markOnchain] as? String, let given = o[markOnchainGiven] as? String { onchain = Carried(value: value, given: given) }
+            let said = try makeEmpty(folder: folder, stage: StoreStages.stage, tag: o["tag"] as? String, job: o["job"] as? String,
+                                     onchain: onchain, fromLook: o[markOnchainGiven] == nil, stopAfter: nil, unlocked: unlocked)
             return "START EMPTY cut short is finished: a new empty file at stage \(StoreStages.stage)" + (said.isEmpty ? "" : "; " + said.joined(separator: "; "))
         } catch {
             return "START EMPTY cut short could not be finished yet (\(error)); tried again next launch"

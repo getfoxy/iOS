@@ -126,10 +126,22 @@ back. A store of history and settings alone is left exactly as it is, and the
 file starts new beside it with one thing of it: its on-chain address records
 (`foxy.cashu.onchain`, or `flash.cashu.onchain` in an older store). Each holds
 the random key a claim on its address is signed with, which the words do not
-bring back, and an address can be paid at any time; on this road every record is
-quiet (past its first week, nothing owed), since anything else stops the launch.
-They are written into the new file in the transaction that makes it the wallet
-(`WebStore.carryOnchain`, `StoreLaunch`), each record as its store wrote it. One
+bring back, and an address can be paid at any time. A record that may still be
+money (an address in its first week, or one the mint said was paid more than it
+issued) comes the same way, and stops nothing, when every such value is a list of
+records read exactly and no two different copies of one record are found
+(`WebStore.onchainCarriable`, `onchainConflict`); otherwise it is money, and the
+launch stops as above. Such records go into a new file only: a file that is the
+wallet already and was not made with them is never merged into, and the launch
+stops as over money. They are written into the new file in the transaction that
+makes it the wallet (`WebStore.carryOnchain`, `StoreLaunch`), each record as its
+store wrote it, with the meta `onchain` (a short print of each record, once each
+and sorted, with the times its address was last asked about, `checked` and
+`seenAt`, left out: `WebStore.onchainGiven`), so a later launch over the same old
+stores opens the file as it is, however many copies of a store it reads and after
+the previous version has asked about the addresses again, while a record new in
+them, or changed in anything else it says, is not one the file was given
+(`onchainHas`). One
 store's list comes as it is. Lists from several stores are joined in the order
 the stores were read, a record once for its quote at its mint with its key: of
 two copies, the one that says the most was issued, then the one asked about
@@ -328,8 +340,9 @@ connection held for the life of the process on one serial queue.
 `Application Support/FoxyStore/`: excluded from backups, protection
 `completeUnlessOpen` on the folder and every file in it, set again at each launch;
 `FoxyStore/hint` (the stage, a few digits) is readable from the first unlock, and
-`FoxyStore/starting-empty` (the stage, the job's id and the seed's tag) is there
-only while a START EMPTY is under way. `UserDefaults` keeps
+`FoxyStore/starting-empty` (the stage, the job's id, the seed's tag, and the old
+stores' on-chain address records the new file is given) is there only while a
+START EMPTY is under way. `UserDefaults` keeps
 `foxy.nativeStore.seedTagPending`, the tag of a seed this build changed until the
 file has taken it, and `foxy.nativeStore.unreadable`, the unreadable opens in a
 row. No keychain secret goes into it, and the words an old install kept in the page
@@ -400,6 +413,14 @@ for the Swift and the JavaScript stand-in alike):
   goes on with what is live written into the file, or stops as over money when an
   answer is not clear; wherever it would stop or wait, it does as over money. A file
   whose `leftovers` meta names the same old stores opens with nobody asked.
+- **An old store holding on-chain address records that may still be money**, and
+  nothing else that is (`Found.onchainOwed`): the launch goes only where it makes a
+  new file, which takes them; a file whose `onchain` meta names the same records
+  goes as over history; wherever else it would open the page, it is the stop money
+  gets. A file that has been the wallet (stage 3 reached, or its hint) keeps its own
+  stops, each with its button (a damaged file, a file missing under its hint, the
+  seed's two stops); while no file has been, every stop is the one money gets. A
+  wait, and a newer build's stop, come first.
 - **A new phone, or one whose old store holds history alone** (no file and no
   hint): the file is made at stage 3 with its hint, tagged with the seed the
   keychain's note names (or the first seed made or read), and the page runs on it
@@ -426,8 +447,13 @@ for the Swift and the JavaScript stand-in alike):
   at the next read of that seed, or by the next launch when the note vouches for it.
 - **The stop screen** ("Restore with your words") has one button, START EMPTY,
   behind the system's confirmation: the choice is marked beside the file, the file
-  is set aside, a new empty one is made at stage 3 with the seed's tag, and the mark
-  goes; a launch that finds the mark finishes the job first. The wallet opens as on a
+  is set aside, a new empty one is made at stage 3 with the seed's tag and the old
+  stores' on-chain address records with their meta, as any new file is, and the mark
+  goes; a launch that finds the mark finishes the job first. After a changed seed
+  the records come without their claims' counter ranges (`outputs`, `outputsMint`),
+  which another seed reserved. A mark an older build wrote names no records: the new
+  file takes them, without their counter ranges, from that launch's look of the old
+  stores, in one transaction while it holds nothing else. The wallet opens as on a
   new phone and offers the restore.
 
 The page is told its mode and `gen` by a document-start script, and asks for
