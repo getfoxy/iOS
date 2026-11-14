@@ -17,7 +17,7 @@ extension FoxyBridge {
         "countersImport", "counterReserve", "counterReserveAt", "counterAdvance", "counterSnapshot",
         "restoreSecrets",
         "p2pkReserve", "p2pkPubkeys", "p2pkKey",
-        "cardOwnerKey", "cardOwnerSign",
+        "cardOwnerKey", "cardOwnerSign", "cardOwnerC",
         "cashuIdPublic", "cashuIdSign", "cashuIdTag", "cashuIdEphemeral", "cashuIdSignUnblinded",
         "seedShow", "seedEnter", "seedAdopt", "seedCandidateForget", "seedWipe",
         "seedProtection", "seedProtect",
@@ -516,6 +516,20 @@ extension FoxyBridge {
         }
     }
 
+    /// {key, pinKey, pinSig} → {"envelope", "check"}, or {key, c} → {"n"}: the card's c from the words (CardOwnerC.swift), only for
+    /// the card held, as it gave its key in this tap (GET_KEY): s is sealed to that card's own PIN key, whose signature by the card key
+    /// CardOwner.cRequest checks, so s is never sealed to a key the page chose. {key, n} → {"c"}: the c of an n, with no card (a phone
+    /// restored from the words). s is never answered. Refused with "bad request" before the seed is read.
+    func handleCardOwnerC(id: String, body: [String: Any]) {
+        guard let request = CardOwner.cRequest(body) else { return resolve(id: id, text: nil, error: "bad request") }
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard !request.needsCard || cardSeen.key == request.card else {
+            print("[foxy] card: its c not worked out: it is not for the card held, as it gave its key in this tap")
+            return resolve(id: id, text: nil, error: "bad request")
+        }
+        onSeedQueue(id: id) { SeedActions.cardOwnerC(request, env: $0) }
+    }
+
     /// {key, label, nonce, value, refundIndex?} → {"sig"}: the owner key's
     /// signature for one of six labels and the shape of value it takes, which is
     /// all the page can have signed. Refused with "bad request", before the seed
@@ -580,7 +594,7 @@ extension FoxyBridge {
                 return false
             }
             print("[foxy] card: its limit lifted against the keeper's yes before the tap; what it was is kept until it is put back")
-        } else if CardOwner.signsUnasked(request, seen: cardSeen) {
+        } else if CardOwner.signsUnasked(request, seen: cardSeen, pegs: request.label == .setLimit ? CardPegs.kept() : []) {
             // a card set up in this tap: its key is kept as one that has taken an owner, or nothing is signed for it
             if request.label == .setLimit, cardSeen.unowned, !CardsSetUp.keep(request.key) {
                 print("[foxy] card: set-limit not signed: the card being set up could not be noted on the phone")
@@ -597,6 +611,13 @@ extension FoxyBridge {
              * none of them lifted. */
             if request.label == .setLimit, !CardLifts.drop(card: request.key) {
                 print("[foxy] card: set-limit not signed: a lift kept for the card could not be let go")
+                return false
+            }
+            /* a bitcoin card's figures the keeper set: pegged at the sats signed now, which a re-peg at a later price is held near
+             * (CardOwner.repegged); not on a dollar card, whose figures never move */
+            if request.label == .setLimit, cardSeen.unit == 0x00, let numbers = cardApprovals[i].approval.numbers,
+               cardApprovals[i].approval.cents == false, !CardPegs.keep(card: request.key, numbers) {
+                print("[foxy] card: set-limit not signed: the sats the keeper's figures were set at could not be kept on the phone")
                 return false
             }
             cardApprovals.remove(at: i)
@@ -709,7 +730,10 @@ extension FoxyBridge {
     /// phone carried them: the page cannot write these.
     func cardSaw(_ command: Data, _ answer: Data) {
         let c = [UInt8](command), a = [UInt8](answer)
-        guard c.count >= 4, a.count >= 2, a[a.count - 2] == 0x90, a[a.count - 1] == 0x00 else { return }
+        guard c.count >= 4, a.count >= 2 else { return }
+        // a card of 2.3 answers its owner's grant 6200 (the grant given, nothing written); every other answer read here is 9000
+        let grantGiven = c[1] == 0x45 && a.count == 2 && a[0] == 0x62 && a[1] == 0x00
+        guard grantGiven || (a[a.count - 2] == 0x90 && a[a.count - 1] == 0x00) else { return }
         let body = Array(a.dropLast(2))
         switch c[1] {
         case 0x01:
@@ -720,6 +744,7 @@ extension FoxyBridge {
                 if let key = cardSeen.key { CardLifts.settle(card: key, limits: limits) }
             }
             if CardOwner.unownedSeen(body) { cardSeen.unowned = true }
+            if CardOwner.ownedSeen(body) { cardSeen.owned = true }
             // the rate the card said to its owner in this tap, which a rate written with nobody asked is held near
             if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) { cardSeen.rate = rate }
         case 0x10:
@@ -730,8 +755,29 @@ extension FoxyBridge {
         // the card took an owner (SET_OWNER): its key is kept as one that has, for good
         case 0x43:
             if let key = cardSeen.key, !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
-        case 0x16: if let record = CardOwner.recordSeen(body) { cardSeen.unit = record.unit; cardSeen.mint = record.mint }
-        // the owner's grant: from here the card says its limit on one payment
+        case 0x16:
+            if let record = CardOwner.recordSeen(body) {
+                cardSeen.unit = record.unit; cardSeen.mint = record.mint
+                // its rollover budget (00 is the default, 7) and its no-PIN window's switch, which a limit written unasked carries as they are
+                cardSeen.budget = body[77] == 0 ? 7 : body[77]
+                cardSeen.window = body[87]
+            }
+        /* the holder's numbers written at a card's first set-up (SET_LIMIT_PIN, under the PIN, before this phone claims it): the figures
+         * the keeper chose, pegged at those sats for the re-peg at a later price (CardOwner.repegged) */
+        case 0x33:
+            if let key = cardSeen.key, c.count >= 5 {
+                let value = Array(c.dropFirst(5).prefix(Int(c[4])))
+                if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
+                    print("[foxy] card: the holder's numbers could not be pegged on the phone")
+                }
+            }
+        // a reset this phone signed (RESET_CARD P1 = 0): the card is nobody's, and what this phone kept for its key goes (a card that keeps its key after a reset is set up again under it)
+        case 0x51:
+            if c[2] == 0x00, let key = cardSeen.key {
+                if !CardsSetUp.drop(key) { print("[foxy] card: a card reset could not be let go on the phone") }
+                _ = CardPegs.drop(card: key)
+            }
+        // the owner's grant (6200 on a card of 2.3; 9000 in the flows recorded before it): from here the card says its limit on one payment
         case 0x45: cardSeen.granted = true
         // a record the card took: a move kept for it is done with
         case 0x32:
@@ -1048,8 +1094,55 @@ enum CardLifts {
 /// The cards this phone has seen take an owner (SET_OWNER answered 9000), by key, in the Keychain beside nothing else,
 /// this device only. A card is set up once under a key: one that is given back to how it came takes a new key with it.
 /// So a card that gives a key on this list and says it has no owner is not taken at its word (CardOwner.Seen.setUpBefore).
+/// A bitcoin card's figures set in dollars, as sats at the moment they were chosen (CardOwner.Peg), by card, sixty-four at the
+/// most: what a re-peg at a later price, signed with nobody asked, is held within half and twice of (CardOwner.repegged).
+enum CardPegs {
+    static let key = "foxy.card.pegs"
+
+    static func kept() -> [CardOwner.Peg] {
+        guard let text = SeedStore.load(key: key),
+              let list = try? JSONDecoder().decode([CardOwner.Peg].self, from: Data(text.utf8)) else { return [] }
+        return list
+    }
+
+    @discardableResult
+    private static func save(_ list: [CardOwner.Peg]) -> Bool {
+        guard !list.isEmpty else {
+            SeedStore.deleteIfPresent(key: key)
+            return SeedStore.load(key: key) == nil
+        }
+        guard let data = try? JSONEncoder().encode(list), let text = String(data: data, encoding: .utf8) else { return false }
+        return SeedStore.save(text, key: key)
+    }
+
+    /// Whether the card's peg now holds `figures` over what it held: written, and read back.
+    static func keep(card: [UInt8], _ figures: [CardOwner.Figure: UInt32]) -> Bool {
+        let list = kept()
+        let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(figures)
+        return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
+    }
+
+    /// Whether no peg is kept for the card any more.
+    static func drop(card: [UInt8]) -> Bool {
+        let list = kept()
+        guard list.contains(where: { $0.card == card }) else { return true }
+        return save(list.filter { $0.card != card }) && !kept().contains(where: { $0.card == card })
+    }
+}
+
 enum CardsSetUp {
     static let key = "foxy.card.setup"
+
+    /// Whether the card's key is no longer kept (a reset this phone signed: the card is nobody's, and may be set up again under its key).
+    @discardableResult
+    static func drop(_ card: [UInt8]) -> Bool {
+        let list = kept()
+        guard list.contains(card) else { return true }
+        let all = list.filter { $0 != card }.map { NUT13.hex($0) }
+        guard let data = try? JSONEncoder().encode(all), let text = String(data: data, encoding: .utf8),
+              SeedStore.save(text, key: key) else { return false }
+        return !has(card)
+    }
 
     static func kept() -> [[UInt8]] {
         guard let text = SeedStore.load(key: key),

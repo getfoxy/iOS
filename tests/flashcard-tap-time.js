@@ -48,16 +48,19 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
      'a load writes at most what fits after its own read and PIN, change what fits after the signing', B.load + ' and ' + B.change);
   ok(W.cardTapEstimate('load', B.load) <= 5000 && W.cardTapEstimate('load', B.load + 1) > 5000 && W.cardTapEstimate('change', B.change) <= 5000,
      'and those are the most that fit five seconds', String(W.cardTapEstimate('load', B.load)));
+  ok(B.teachMs > 0 && B.loadTeaching === Math.floor((5000 - B.loadOwnMs - B.teachMs) / 110) && W.cardTapEstimate('load', B.loadTeaching) + B.teachMs <= 5000
+     && W.cardTapEstimate('load', B.loadTeaching + 1) + B.teachMs > 5000,
+     'a load that also teaches the card its mint’s keys writes what fits the five seconds after the teaching', B.loadTeaching + ' pieces, ' + B.teachMs + ' ms of teaching');
 
   /* ---- 2: the first load is one binary set -------------------------------------------------------------------------------- */
   const first = W.cardDeepLadder(2500, B.load, 0, [], B.firstDepth, true).denominations;
   ok(first.length === 16 && first.reduce((a, b) => a + b, 0) === 2500 && sets(first) === 1 && W.cardReach(first) === 2500,
      '$25.00 (2,500 cents): one of each size 1 to 1,024 and the rest in powers of two, sixteen pieces; every price up to the whole is exact', first.join(' '));
-  ok(W.cardTapEstimate('load', first.length) === 1600 + 16 * 110 && W.cardTapEstimate('load', first.length) < 5000,
-     'and its tap, by the budget: ' + W.cardTapEstimate('load', first.length) + ' ms');
+  ok(W.cardTapEstimate('load', first.length) === B.loadOwnMs + 16 * 110 && W.cardTapEstimate('load', first.length) + B.teachMs < 5000,
+     'and its tap, by the budget, with the first teaching of the mint’s keys: ' + (W.cardTapEstimate('load', first.length) + B.teachMs) + ' ms');
 
   // a real card, loaded for the first time by its owner, through the phone's sheet
-  const card = newCard(H, undefined, { format: 4 });
+  const card = newCard(H);
   await W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   let seen = await W.cardLook(card, { mine: true, short: true });
@@ -67,14 +70,15 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   H.nfc = card;
   H.batches.length = 0;
   card.sent.length = 0;
-  // (under the PIN, as every load of a card of 1.21 and on is: the owner's own grant reads the card again, for what only its owner is told)
+  // (under the PIN, as every load is)
   let r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
-  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === 16 && H.batches.join() === '8,8',
-     'written in two lists of eight to the phone, a command a piece as ever', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
+  // (and the mint's keys taught after, in one list of their own: sixteen keys, six a command, `cardTeachKeys`)
+  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === 16 && H.batches.join() === '8,8,3',
+     'written in two lists of eight to the phone, a command a piece as ever, then the mint’s keys in one list', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
   ok(loads(card).every((a) => a.length === loads(card)[0].length), 'every load command the same size', String(loads(card)[0].length / 2));
   const after = card.sent.slice(card.sent.indexOf(loads(card).slice(-1)[0]) + 1);
-  ok(after.length === 0 && r.card.balance === 2500 && r.card.info.unspent === 16,
-     'nothing asked of the card after the last piece: what it holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 4)), bal: r.card.balance }));
+  ok(after.map((a) => a.slice(0, 6)).join() === 'b03800,b03801,b03801,b03801,b03802' && r.card.balance === 2500 && r.card.info.unspent === 16,
+     'after the last piece only the teaching of the mint’s keys: what it holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 6)), bal: r.card.balance }));
 
   /* ---- 3: later taps deepen it, five seconds at a time ----------------------------------------------------------------------- */
   let have = first.slice();
@@ -111,7 +115,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   H.noMany = true;
   H.batches.length = 0;
   card.sent.length = 0;
-  r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { owner: true }));
+  r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
   ok(r.amount === 2500 && card.balance() === 5000 && H.batches.length === 0 && loads(card).length === 20,
      'a phone with no list: the same pieces, one command at a time', JSON.stringify({ bal: card.balance(), lists: H.batches }));
   H.noMany = false;
@@ -126,12 +130,12 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     // the card leaves three commands into the first list
     const many = link.sendMany;
     link.sendMany = (apdus) => { card.leaveAfter(3); link.sendMany = many; return many(apdus); };
-    return W.cardWrite(link, { owner: true });
+    return W.cardWrite(link, { pin: '1234' });
   }).catch((e) => { gone = e; });
   const part = card.balance();
   ok(!!gone && gone.card === 'gone' && part > 5000 && part < 6000 && W.cardOwed().length === owedBefore,
      'taken away part way through a list: what went on is on, the rest still owed', JSON.stringify({ e: gone && gone.card, bal: part }));
-  r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { owner: true }));
+  r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
   ok(card.balance() === 6000 && W.cardOwed().length === 0, 'and the next tap finishes it, nothing written twice', String(card.balance()));
 
   /* ---- 5: the read after a write that did not go whole is made ------------------------------------------------------------------ */
@@ -143,7 +147,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   rows.push(Object.assign({}, rows[0], { id: 'not-this-one', unit: 'usd', amount: 5, sats: 0, token: rows[0].token }));
   H.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows));
   card.sent.length = 0;
-  r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { owner: true }));
+  r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
   const tail = card.sent.slice(card.sent.indexOf(loads(card).slice(-1)[0]) + 1);
   ok(r.left === 1 && tail.some((a) => /^00a4/.test(a) || /^b001/.test(a)), 'a write that left a row owed reads the card again after it', JSON.stringify(tail.map((a) => a.slice(0, 4))));
   H.storage.setItem('foxy.flashcard.owed', JSON.stringify(W.cardOwed().filter((x) => x.id !== 'not-this-one')));
@@ -172,12 +176,13 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     const lines = [];
     const log0 = D.window.console.log;
     D.window.console.log = (...a) => { lines.push(a.join(' ')); return log0.apply(D.window.console, a); };
-    const c4 = newCard(D, undefined, { format: 4 });
+    const c4 = newCard(D);
     await D.W.cardSetUp(c4, { pin: '1234', recoverable: true });
     c4.tap();
     const s4 = await D.W.cardLook(c4, { mine: true, short: true });
     const m4 = await D.W.cardPrepare(s4, 2500);
-    const want4 = D.W.cardDeepLadder(2500, B.load, 0, [], 4, true).denominations;
+    // (its tap teaches the card the mint's keys too: what fits after the teaching)
+    const want4 = D.W.cardDeepLadder(2500, B.loadTeaching, 0, [], 4, true).denominations;
     ok(m4.pieces === want4.length && m4.pieces > 16 && sets(want4) >= 1 && lines.some((l) => /a first load is cut 4 deep for this run/.test(l)),
        '-FoxyFirstDepth 4: a first load is cut four deep for that run, and the log says so once', m4.pieces + ' pieces');
     D.nfc = c4;
@@ -191,7 +196,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     // not a debug build's page: the argument is not read
     const E = await funded({}, 20000);
     E.window.__foxyFirstDepth = 4;
-    const c1 = newCard(E, undefined, { format: 4 });
+    const c1 = newCard(E);
     await E.W.cardSetUp(c1, { pin: '1234', recoverable: true });
     c1.tap();
     const m1 = await E.W.cardPrepare(await E.W.cardLook(c1, { mine: true, short: true }), 2500);
@@ -212,10 +217,10 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     // a card loaded once, by its owner, at the defaults; a till at the same mint
     const O = await funded({}, 9000);
     const T = await funded({ sharedMint: O.mint, words: OTHER_WORDS }, 0);
-    const k = newCard(O, undefined, { format: 4 });
+    const k = newCard(O);
     await O.W.cardSetUp(k, { pin: '1234', recoverable: true });
     k.tap();
-    await O.W.cardAdd(k, { sats: 2000, owner: true });
+    await O.W.cardAdd(k, { sats: 2000, pin: '1234' });
     const offline = (c) => c.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
     const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
     const pay = (sats, o) => { k.tap(); return T.W.cardPay(k, Object.assign({ sats, pin: '1234' }, o || {})).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) })); };
@@ -232,7 +237,8 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     const owedChange = T.W.cardOwed().filter((r) => r.card === k.key);
     const changePieces = owedChange.reduce((n, r) => n + (T.W.tokenInfo(r.token) || { proofs: [] }).proofs.length, 0);
     k.tap();
-    await T.W.cardWrite(k, { change: true }).catch(() => T.W.cardWrite(k, { pin: '1234' }));
+    // (the card's own change goes back on with LOAD_CHANGE: a refusal of it is this check's to say, below)
+    await T.W.cardWrite(k, { change: true }).catch(() => T.W.cardWrite(k, { pin: '1234' })).catch((e) => e);
     ok(three.sats === 700 && !three.refused && changePieces <= B.change && k.balance() === 600,
        'online, the price is paid with change, cut inside a payment\u2019s pieces and written at the change tap', JSON.stringify({ card: k.balance(), change: three.change, changePieces }));
     // a top-up through the card deepens it

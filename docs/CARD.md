@@ -9,6 +9,15 @@ protocol is `docs/FOXY-CARD-SPEC.md` and `docs/FOXY-CARD-DAILY-LIMIT.md` there).
 does not repeat the protocol. The limits are listed at the end and argued in
 `THREAT-MODEL.md`.
 
+**The app speaks Cashu Card 2.3 only.** No code for a card of an older software
+(the 1.x cards) is left in it. This file grew with the card's software, so many
+rules below carry a version note (1.12, 1.16, 1.21 and so on). The note says where
+a rule came from. Every rule still in this file holds on a 2.3 card, unless it says
+it was for an older card. What 2.3 changed is in *Set-up, the owner's visits, and
+the claim's c*, *A set-up cut short, and CONNECT TO PHONE*, *A wrong PIN on a card
+with no owner* and *The card's certificate (not yet)*, below. The command set is
+the card program's `spec/APDU.md` in the card repository.
+
 ## State of it
 
 - **Almost nothing has run on a real card.** One phone and one card have been
@@ -84,14 +93,15 @@ nothing from this: the receiver always asks the mint first.
 - **The owner** is the phone that set the card up. The owner key is worked out
   inside the app from the twelve words and the card's public key. Its private
   half never leaves the native side: the page is given the public half and
-  signatures, nothing else, and only five kinds of signature are made. A holder
+  signatures, nothing else, and only seven kinds of signature are made. A holder
   with no phone of their own has a card set up on a friend's phone, and that
   phone is then the owner.
 - **The receiver** is the phone being paid. It sees the PIN, because the PIN is
   typed on it.
 
-Only the owner can change the card's PIN or limit, unblock it, or add money
-without the PIN. A phone restored from the same twelve words is the owner too.
+Only the card's owner can change the card's PIN or limit, or unblock it. Adding
+money wants the card's PIN on every phone, the owner's phone too (software 1.21 and
+on). A phone restored from the same twelve words is the card's owner too.
 If the words are lost, the PIN and the limit on the card can never be changed.
 
 ## What it takes
@@ -176,24 +186,22 @@ payment (`THREAT-MODEL.md` §1).
    Foxy's first. Tap a new card behind the phone.
 2. The card's screen reads `This card is new. Set it up to put money on it.`
    Press **SET UP THIS CARD**.
-3. A card of software 1.16 and on is set up with **no PIN**, and nothing is asked: the sheet comes up at once and the tap
-   begins (SET UP THIS CARD, then the tap, then the card's screen). Its owner adds a PIN whenever they want one, with
-   **ADD PIN** on that screen (*The PIN*, below). A card of an earlier software cannot be without a PIN, so it is asked for
-   one first: **CHOOSE A PIN**, four to eight digits, then **TYPE IT AGAIN** (the PIN pad is the lock screen's; the second
-   pad takes the first one's place in the same turn and with no fade, so the card's screen is never seen between the two).
-4. One tap writes the PIN (none, for a card of 1.16 and on), then the card's record (this phone's mint, with zeros where a time key once was), and last the owner key. The owner goes in last so that no step
-   needs a proof; a set-up cut off anywhere is finished by the next set-up tap.
-5. The card's screen, with a line: `The card is set up.` (with a PIN and with none alike; back from it is where the person
-   was). Nothing is read between the pad (or, for a card of 1.16 and on, the button)
-   and the tap, and nothing after it; the screen is the card's own, with ADD FUNDS. What two notices used to say stands: this
-   phone is the card's owner, so it can reset the card's PIN and limits, and
-   whoever holds the card and this phone's seed phrase holds its money; and a
-   card is cash, so whoever has it and its PIN has what is on it, and a lost
-   card's money is gone.
+3. The steps below (*Software 1.21 and on*): a PIN, typed twice, always. A card holds no money without one, so no card is
+   set up without a PIN and there is no ADD PIN.
+4. One tap does the rest (`cardSetUp`, by way of `cardFirstSetUp`): the PIN (sealed), the newest block header this phone
+   holds as the card's first clock (`cardFirstHeader`), the PIN shown, the card's record (this phone's mint, the currency,
+   the design, and this phone's refund key), the holder's numbers in SET_LIMIT's PIN form, and last the claim that makes
+   this phone the card's owner, held for six askings. The owner key goes in last so that no step needs a proof. A set-up cut off
+   before the claim leaves a card with a PIN and no owner, which the next set-up tap resets by its PIN and sets up again
+   (*A set-up cut short, and CONNECT TO PHONE*, below).
+5. The card's screen, with a line: `The card is set up.` (back from it is where the person was). Nothing is read between
+   the last step and the tap, and nothing after it; the screen is the card's own, with ADD FUNDS. What two notices used to
+   say stands: this phone is the card's owner, so it can reset the card's PIN and limits, and whoever holds the card and
+   this phone's seed phrase holds its money; and a card is cash, so whoever has it and its PIN has what is on it, and a
+   lost card's money is gone.
 
-No limit is asked for and none is suggested. A new card has none. From software 1.16 the PIN
-is left out by default (*No PIN, and the no-PIN allowance*, below): the tap writes the record and the owner only,
-and the card is cash to whoever holds it from that moment. Nothing at set-up says so; ADD PIN's first pad does (below).
+No daily limit is asked for and none is set. The holder's two numbers (NO PIN MAXIMUM and the limit on one payment) are
+asked, with SKIP for none.
 
 ### Software 1.21 and on: the steps, their defaults, and no connection
 
@@ -204,7 +212,7 @@ then one tap, whose screen behind Apple's sheet is titled **TAP TO FINISH**.
 | Step | Asks | Comes up at |
 | --- | --- | --- |
 | NO PIN AMOUNT | `What is the most this card should pay in one transaction without asking for your PIN?` | $10.00 |
-| NO PIN MAXIMUM | `What’s the most this card should pay in total before asking for a PIN?` (1.21 to 1.24, whose allowance the PIN fills again); `… in 24 hours before asking for a PIN?` on 1.25 | three times NO PIN AMOUNT ($30.00 for the default) |
+| NO PIN MAXIMUM | `What’s the most this card should pay in total before asking for a PIN?` (it fills again when the card next visits its holder's phone) | three times NO PIN AMOUNT ($30.00 for the default) |
 | MAX PER SECOND | the rate, six figures to choose from | $10 a second |
 
 NO PIN MAXIMUM follows NO PIN AMOUNT (going back and changing it changes the default) until it is typed by hand; then it
@@ -232,9 +240,10 @@ with nothing written to it. The kept entries, the PIN among them, live only in t
 locks or is put away; a TRY AGAIN left on the screen then says to start again, and a set-up still being typed goes back to
 the card's screen, to be begun again.
 
-A card with no owner is open while it is empty, because there is nothing on it
-to protect, and it cannot be loaded. A card with an owner is its owner's, empty
-or not: a terminal that has the PIN and empties a card cannot then claim it.
+A card with no PIN takes nothing: no load, no payment and no claim. A card with a
+PIN and no owner is a holder's with no phone, loaded under the holder's PIN. A card
+with an owner is its owner's, empty or not: a terminal that has the PIN and empties
+a card cannot then claim it, since a claim is taken only in a card's first set-up.
 
 ## The PIN
 
@@ -242,62 +251,57 @@ Four to eight digits. The card's PIN is not Foxy's PIN. It is typed on the same
 pad because that is the pad a person knows; it is held for the length of one
 flow, passed to the card, and never stored or logged.
 
-Three wrong PINs in a row block the card. After a wrong one the screen says
-how many tries are left and that nothing was taken, and on the last try that
-one more blocks the card.
+On a card with an owner, three wrong PINs in a row block the card. After a wrong
+one the screen says how many tries are left and that nothing was taken, and on the
+last try that one more blocks the card. A card with no owner never blocks its PIN:
+each wrong try makes the next one wait longer (*A wrong PIN on a card with no
+owner*, below).
 
-The PIN is typed on the receiver's phone and goes to the card in the clear over
-the few centimetres between them. Anyone running a till, or holding a phone
-altered to look like one, sees it.
+The PIN is typed on the receiver's phone and goes to the card sealed to the card's
+own PIN key (software 1.9 and on), so listening to the tap learns nothing. Anyone
+running a till, or holding a phone altered to look like one, still sees it as it is
+typed.
 
 ## No PIN, and the no-PIN allowance (software 1.16)
 
-From software 1.16 a card's PIN is optional. This is the phone's side of it; the card's is in the card
-repository's `FOXY-CARD-SPEC.md` and `FOXY-CARD-DAILY-LIMIT.md`.
+The no-PIN allowance came with software 1.16, when a card could also have no PIN. A card of 2.3 always has a PIN before
+anything goes on it, so the parts of 1.16 about a card with no PIN (a set-up with none, ADD PIN) are gone from the app.
+This is the phone's side; the card's is the card program's *The clock and the limits*.
 
-- **A card may have no PIN.** `cardSetUp(link, { recoverable })`, with no `pin`, writes the record and then the owner
-  and nothing else: no PIN is set or shown, and the tap is one command shorter than before. Such a card pays with no PIN,
-  is loaded and emptied by its owner's grant as any card is, and has its per tap and daily limits set by the owner's
-  proof as any card does; those limits apply to every payment, PIN or not. It has no allowance, and nothing asks for one
-  (`cardSetLimit` with `noPin` says `no-pin`, and the card refuses it all the same, `6985`). A card of an earlier
-  software cannot be set up without a PIN (`old-card`), and neither can a card that has a PIN already (`has-pin`: a set-up
-  cut off after the PIN, whose PIN this phone does not know).
-- **ADD PIN.** `cardAddPin(link, { pin })`: the owner's grant in the tap, then the PIN sealed as at set-up. One tap. It
-  works on a card that holds money (the money stays), refuses a card that has a PIN (`has-pin`, which is CHANGE PIN's), a
-  phone that is not the owner (`not-owner`, at no cost) and a card of an earlier software (`old-card`). The card's
-  allowance is nothing when a PIN is added: every payment asks for the PIN until the owner sets one.
-- **The allowance.** A card with a PIN may carry a third limit, the most it signs for in a day WITHOUT the PIN. It shares
-  the day's window with the daily limit (the same clock, the same day), and only payments signed for with no PIN count
-  against it. `cardSetLimit(link, { sats, noPin: true, usd })` sets it (or `noPin: <sats>`; zero is none), as the owner, in
-  the twelve-byte form of the owner's limit command: the day's limit and the limit on one tap as the card has them, so
-  neither's window or count begins again, and then the allowance. An allowance whose number does not change keeps its
-  count; a new number counts from nothing in the window as it stands. Set in dollars (`usd`), it is kept in dollars on
+- **The allowance.** A card with a PIN may carry a third limit, the most it signs for WITHOUT the PIN. Only payments
+  signed for with no PIN count against it, each as the whole of its pieces, the card's own change included. On a card of
+  2.3 it has a window of its own, and a switch for it: with the window on, the allowance comes back 24 hours after the
+  window began, and with it off (`01`, which every set-up here writes) it comes back only once the card is armed. Either
+  way the clock alone never brings it back, and an owner's good proof ends the window at once. The card is armed by its
+  owner's proof (any visit of the owner's phone), and by a PIN typed in a tap that pays nothing; a PIN typed for a payment
+  arms nothing. So the allowance fills again when the card next visits its holder's phone. `cardSetLimit(link, { sats,
+  noPin: true, usd })` sets it (or `noPin: <sats>`; zero is none), as the card's owner, in the owner's limit command with the
+  day's limit and the limit on one tap as the card has them, so neither's window or count begins again. An allowance
+  whose number does not change keeps its count. Set in dollars (`usd`), it is kept in dollars on
   the phone that set it, apart from the limit on one tap's, and followed with the price as that limit is: the owner's
   phone sets the card's sats again when it reads the card and the price has moved by more than two in a hundred
   (`card.repacedNoPin`; `cardNoPinUsd(key)` is the dollars).
 - **What the phone reads.** `info.noPin` is `{ limit, spent }`, from bytes 34 to 41 of the long answer to GET_INFO,
   which the card gives to anybody (a till needs them to know whether to ask for the PIN; the limit on one tap, bytes 30
-  to 33, is still the owner's alone). `card.noPin` is `{ known, set, limit, spent, left, turns }` worked out over the
-  day's window as the daily limit's `card.day` is: `left` is the allowance less what is spent when the window is
-  current, and the whole of it when the window is over; with no block header yet the window has no start and does not
-  end, so the count runs from set-up (`onTrust`). `info.pinSet` is whether a PIN exists, and `info.setUp` whether the card
-  is set up at all (a record, and before 1.16 a PIN as well). `cardNeedsPin(card, net)` is whether the card will ask for
-  its PIN to sign a payment that takes `net` sats off it: no for a card with no PIN, no for an allowance with `net` or
-  more left, yes otherwise, and always yes for a card of an earlier software.
+  to 33, is still the owner's alone). `card.noPin` is `{ known, set, limit, spent, left, turns }`: `left` is the
+  allowance less what is spent in the window the card says runs. A read cannot tell whether the card is armed, so what
+  was spent stays counted until the card says otherwise, even past 24 hours. `info.pinSet` is whether a PIN exists, and
+  `info.setUp` whether the card is set up at all. `cardNeedsPin(card, net)` is whether the card will ask for its PIN to
+  sign a payment that takes `net` off it: no for an allowance with `net` or more left, yes otherwise.
 - **At a till, the tap comes first.** `cardPay(link, { sats })` with no `pin` shows the card none. The card is read; if
   it has a PIN and the allowance does not cover the payment (never less than the price and the mint's fee), the call
   rejects at once with `pin-needed` and `early: true`, before the card is asked to begin anything, with `need` (what the
   payment takes off the card, at least), `set` (whether there is an allowance) and `left` (what is left of it). Otherwise
   the card is begun and asked to sign, and signs with no PIN. The card's own answer is the truth: if it is asked and
-  answers `6A94` at the signature, the call rejects with `pin-needed` and `sw: '6a94'`. The card has signed nothing and
+  answers `6A94` (no allowance, or a blocked PIN) or `6A9E` (the allowance used up: LIMIT REACHED. ENTER PIN.,
+  `limitReached`) at the signature, the call rejects with `pin-needed` and that `sw`. The card has signed nothing and
   given the payment up, as it does for a limit, and the phone's row for it goes with it: nothing asked for, nothing
   taken, nothing owed. The error carries `sheetText`, `Enter the card's PIN`, so the sheet ends with that line as a note and not in red. The person is asked for the PIN, and the card is tapped again with `pin`. With the PIN the payment
-  is as it ever was, and counts nothing against the allowance. A card of an earlier software always rejects `pin-needed`
-  early when no PIN is given, since it would waste a tap. A signature the card gave under the allowance and whose answer
+  is as it ever was, and counts nothing against the allowance. A signature the card gave under the allowance and whose answer
   was lost is given again with no PIN; one it gave with the PIN is given again with it, and the call says `pin-needed`
   with `again: true` and keeps the signature asked for.
 - **NO PIN AMOUNT, this phone's own rule.** The card has no figure for one payment without the PIN: its allowance is a
-  total, over 24 hours on 1.25 (and refilled by the PIN on 1.21 to 1.24), and a payment within what is left of it is
+  total, filled again when the card next visits its holder's phone, and a payment within what is left of it is
   signed whatever its size. So the set-up asks NO PIN AMOUNT (`What is the most this card should pay in one transaction
   without asking for your PIN?`) before NO PIN MAXIMUM, the allowance, and LIMITS' NO PIN LIMIT asks it too, and the figure is
   kept on the phone that set it, never on the card: `cardSetNoPinTx(key, n, unit, usd)` (`n` cents or sats, 0 for
@@ -315,32 +319,26 @@ repository's `FOXY-CARD-SPEC.md` and `FOXY-CARD-DAILY-LIMIT.md`.
   command, the most one payment signed without the PIN may take off the card, checked at the signature beside the
   allowance and refused as the allowance is, and given back in GET_INFO's long answer).
 - **The log.** A tap in which a payment was signed for under the allowance (a PIN set, none shown, the allowance
-  covering it) is marked by the card, and `card.log.last[n].noPin` is true. A payment on a card that has no PIN is not
-  marked: it has no PIN to be without.
-- **Change.** The tap after such a payment writes the change back with no PIN, by the note the card makes that it has paid,
-  as it does after any payment. A card with no PIN is loaded by whoever holds it, as it is spent by whoever holds it; the same goes for freeing its used places and for reading its log and receipts. What stays the owner's is the limits, ADD PIN, the mint and the lock.
+  covering it) is marked by the card, and `card.log.last[n].noPin` is true.
+- **Change.** The card's own change goes back on with no PIN (LOAD_CHANGE wants none). Pieces this phone made for the
+  card want the PIN, as every load does on a card of 2.3; a payment made without the PIN has none to give, so the pad
+  asks for it. What stays the owner's is the limits, the mint and the lock.
 
 - **The screens.** All of them are the app's own, reused: the PIN pad, `blockedCard`
   dialogs (with `pills` for a third pill-shaped button), the SET AMOUNT keypad and the confirmation shell, and a toast for
   a one-line outcome.
-  - *ADD PIN* stands where CHANGE PIN stands, on a card that is set up and has no PIN (`fc.setUp && !fc.pinSet`). Its first
-    pad is CHOOSE A PIN, with the line `A card with no PIN is cash to whoever holds it. Four to eight digits.`, then TYPE IT
-    AGAIN, then one tap, and the toast `PIN added. Every payment asks for it until you set a no-PIN limit.` A phone that is
-    not the owner is told NOT THIS PHONE'S CARD before a pad is raised.
-  - *NO PIN LIMIT* is the third button of CHANGE CARD LIMITS, shown only on a card that has a PIN. Its three steps are the
-    daily limit's: the warning SET NO PIN LIMIT (`A “No PIN” limit is the most this card will pay in one day without
-    requiring your PIN.`, `Once you reach your limit, the PIN is asked for every payment until the next day.`, then who can
-    change it, then CONTINUE or CANCEL); the amount, in dollars first,
-    `What is the most this card should pay in a day without its PIN?`, with NO LIMIT under NEXT, which is none, 0, and then
+  - *NO PIN LIMIT* is the third button of CHANGE CARD LIMITS. Its three steps are the daily limit's: the warning SET NO
+    PIN MAXIMUM (`A “No PIN” limit is how much this card can pay by tap alone before it asks for your PIN.`, that once it is
+    used up the card says LIMIT REACHED and asks for the PIN, and that it fills again when the card next visits your phone;
+    then who can change it, then CONTINUE or CANCEL); the amount, in dollars first, `What’s the most this card should pay
+    in total before asking for a PIN?`, with NO LIMIT under NEXT, which is none, 0, and then
     every payment asks for the PIN; and the confirmation, `YOU ARE APPLYING A NO PIN LIMIT OF:` or `YOU ARE REMOVING THIS
     CARD'S NO PIN LIMIT.` with `Every payment will ask for the PIN.` One tap, no PIN, and the toast `No PIN limit set.` or
-    `No PIN limit removed.` Typed in dollars, it is kept at them (`cardNoPinUsd`). Nothing about it is shown on a card with no
-    PIN, which cannot have one.
-  - *The card's menu* says it under **LIMITS**: `No PIN up to $10.00 · $4.00 left today`. The card's screen says nothing of
+    `No PIN limit removed.` Typed in dollars, it is kept at them (`cardNoPinUsd`). A card whose 24-hour window is on (none
+    set up here) is told of its 24 hours instead.
+  - *The card's menu* says it under **LIMITS**: `No PIN up to $10.00 · $4.00 left`. The card's screen says nothing of
     limits; its HISTORY has a row for the limit on one tap.
   - *The log* says `no PIN` at the end of the line for a tap in which the card signed under the allowance.
-  - *Every flow that asked a card for its PIN* asks a card that has none nothing: WITHDRAW, renewing, moving to another mint,
-    adding funds from a phone that is not the owner's, and the recut that a per tap limit can need.
   - *At a till*, *Paying at a till*, below.
 
 ## Resetting a card (software 1.17)
@@ -348,13 +346,15 @@ repository's `FOXY-CARD-SPEC.md` and `FOXY-CARD-DAILY-LIMIT.md`.
 From software 1.17 a card's owner can give it back to what it was in its packet, so that another person can set it up.
 This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC.md`.
 
-- **What the card does.** RESET (instruction 51, P1 = 0, P2 = 0xAD) under the owner's proof over `FoxyCard/reset` and an
-  empty value (nothing else may follow it). The card then has no PIN (three tries), no owner, no record, no limit, no
-  allowance, no log, no receipts, no change in hand and no lock, and **a new key** (the old key tied two owners' payments
-  together). It keeps its clock (what it reads now and the hash of the last header; the ratchet goes to nothing, as a new
-  record does it) and its software. It refuses a card with anything unspent on it (`6A8D`), one with no owner (`6A90`), a
-  proof that is not the owner's (`6A91`), and a LOCKED card whose PIN was not verified in the same tap (`6982`); an
-  unlocked card asks for no PIN, and a blocked PIN is no bar to it (the owner is resetting, not unblocking).
+- **What the card does.** RESET (instruction 51, P1 = 0, P2 = 0xAD) under the owner's proof over `CashuCard/reset` and an
+  empty value, or the newest block header as its anchor (2.3), which becomes the card's clock even where it is older.
+  The card then has no PIN, no owner, no record, no limit, no allowance, no log, no receipts, no change in hand and no
+  lock, a new secret c, a new PIN key, and **a new key** where it has no sealed certificate (the old key tied two owners'
+  payments together). It keeps its clock's time, whether that clock is weak, and the hardest header's bits; the hash of
+  the last header goes. It refuses a card with anything unspent on it (`6A8D`), a proof that is not the owner's
+  (`6A91`), and a LOCKED card whose PIN was not verified in the same tap (`6982`); an unlocked card asks for no PIN, and
+  a blocked PIN is no bar to it (the card's owner is resetting, not unblocking). A card with no owner is reset by its PIN
+  instead, in a held tap (*A set-up cut short, and CONNECT TO PHONE*, below).
 - **The owner's key.** The proof is the owner's, so native signs for a sixth label, `reset` (empty value). A lock and the
   time are still not signed for.
 - **`cardReset(link, { pin })`.** Reads the card as its owner, proves ownership, verifies the PIN first where the card is
@@ -382,9 +382,9 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
   It keeps the card's row among the cards it can take back (a piece the card signed away that its receiver never swapped is
   still this phone's to take back after its date), and the withdrawal that emptied the card is an ordinary history line;
   the reset has no line of its own.
-- **The wait.** Software 1.18 asks ten signatures for the first limit's worth over the limit on one payment and four for
-  each after; 1.17 asked ten and three, 1.13 to 1.16 seven and three. `info.waitOver` and `info.waitMore` say which a card
-  has, and `cardWaitSigns` and `cardWait` take them as their last arguments (without them, seven and three).
+- **The wait.** Ten askings for the first limit's worth over the limit on one payment and four for each after (from
+  1.18), on top of the floor every payment waits on a card of 2.3 (*The limit on one tap*, below). `info.waitOver`,
+  `info.waitMore` and `info.waitFloor` say them, and `cardWaitSigns` and `cardWait` take them as their last arguments.
 
 ### The screens
 
@@ -392,9 +392,8 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
   stays `FL1`, before and after set-up; a card that names none is drawn in, and given, this phone's own), with its badge under
   it where it has one (`Blocked`, `Locked`, `No PIN yet`, `Not finished`); the card's mint and its balance in home's pill (two
   pills for a card of 1.23 that holds both); the warning box for what the card itself waits on (a tamper it marked, a renewal, a
-  backup to move, a transfer to finish); and **DEPOSIT** and **WITHDRAW**. **HOME** is the round button at the top left and the
-  card's menu (≡) the one at the top right: **HISTORY**, **RENAME CARD**, **LIMITS**, **CHANGE PIN** (**ADD PIN** on a card with
-  none), **TRANSFER**, **SWAP** (a card of two currencies only, where it was a button under DEPOSIT and WITHDRAW) and **RESET**,
+  transfer to finish); and **DEPOSIT** and **WITHDRAW**. **HOME** is the round button at the top left and the
+  card's menu (≡) the one at the top right: **HISTORY**, **RENAME CARD**, **LIMITS**, **CHANGE PIN**, **TRANSFER**, **SWAP** (a card of two currencies only, where it was a button under DEPOSIT and WITHDRAW) and **RESET**,
   each where the card and this phone allow it. **DEPOSIT** on a card of 1.23 that takes both currencies, at a mint with both, asks
   the amount first (SET AMOUNT, in dollars or sats as any payment from either balance is typed) and then which balance pays,
   offering only the ones this phone holds enough of (`fcAddWhich`): both cover it, `ADD WHICH TO THE CARD?` with both; one covers
@@ -433,12 +432,10 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
   button `TAP AGAIN`), and the second tap makes the pieces for that card's key and writes them with the PIN
   (`cardPrepare`, then `cardWrite` as a till writes change). A wrong PIN leaves them owed to the card, and TRY AGAIN asks for
   the PIN to put them on. On success: Home, and the card `ON THE CARD`. Offline it says so and goes no further.
-- **HOW TAP LIMIT WORKS** says its seconds as "~", worked out from the card's own counts as what the screen behind the sheet
-  reaches on a card held well (`fcWaitSecs`: about 3.3 seconds for the read, the pieces and the change, then 0.58 seconds an
-  asking, as measured on a phone, shown as the whole second the count comes to): `~1–4 SEC TAP` within the limit, then ~9,
-  ~11 and ~13 for a card of 1.18 (ten askings, then four more for each further limit's worth), about 9, 10 and 12 on 1.17, about
-  7, 9 and 10 before it. The limit's confirmation says the same first figure for the card over the limit
-  (about 7 before 1.17), and 2 more for every limit's worth beyond.
+- **HOW TAP LIMIT WORKS** says its seconds as "~", worked out from the card's own counts (`fcHoldSecs`): about 3 seconds
+  for the floor every payment waits, then about 0.65 seconds an asking past it, 3 + 0.65 × (10 + 4 × (n − 2)) for n
+  limits' worth, rounded to the whole second. So `~3 SEC TAP` within the limit, then ~10, ~12 and ~15. The limit's
+  confirmation says the same first figure for the card over the limit, and 2 more for every limit's worth beyond.
 
 ## Adding money
 
@@ -478,9 +475,9 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
    before or now. Now: the PIN pad at once, the swap under the PIN, and the
    header in two rounds, not three. On a card held still, the critical path after
    the PIN is the card: its read, the grant and the write.
-2. On the owner's phone no PIN is asked: the card is given the owner's proof and
-   lets the money in for that tap. On any other phone, CARD PIN, and the button
-   `ADD $2.00 TO CARD`.
+2. CARD PIN, and the button `ADD $2.00 TO CARD`. Every load wants the card's PIN
+   given in its tap (software 1.21 and on), on the owner's phone too: the owner's
+   proof opens no load.
 3. The wallet swaps from its own pile at the mint into ecash locked to the card's
    key, cut like the float in a cash drawer, and never into the small change the
    rest of the wallet keeps. Every power of two from 1 up to the largest that
@@ -730,8 +727,8 @@ The sheet's line, by step:
 | reading | Reading the card (and Scanning. Hold still. from the phone's link) |
 | signing | Signing piece 3 of 9 |
 | the card's change (1.12 and on) | Making change 2 of 4. |
-| a wait (1.13: only over the limit) | Over per tap limit (then `x2` as the second limit's worth begins, `x3` the third, and so on: ten askings for the first on 1.17, seven before it, three for each after) |
-| a wait for change, or a second payment in one tap | Keep holding. |
+| a wait over the limit | Over per tap limit (then `x2` as the second limit's worth begins, `x3` the third, and so on: ten askings for the first, four for each after) |
+| the floor every payment waits first, a wait for change, or a second payment in one tap | Keep holding. |
 | the change is owed (the owner's read) | Asking for change owed. |
 | signed | Done. (the sheet ends here), or Hold for change. when change is coming |
 | writing | Writing 2 of 4 |
@@ -766,12 +763,12 @@ The words by flow (`FC_TAP_FLOWS`; a tap names its flow, `fcTap`'s `o.flow`):
 | WITHDRAW (`withdraw`) | TAP TO WITHDRAW | WITHDRAWING | CHECKING |
 | SWAP (`swap`) | TAP TO SWAP | SWAPPING | CHECKING |
 | TRANSFER to another mint, and its write (`move`) | TAP TO MOVE | MOVING | CHECKING |
-| RENEW, and a backup moved to this phone (`renew`) | TAP TO RENEW | RENEWING | CHECKING |
+| RENEW (`renew`) | TAP TO RENEW | RENEWING | CHECKING |
 | RESET (`reset`) | TAP TO RESET | RESETTING | CHECKING |
 | SET UP (`setup`) | TAP TO FINISH | SETTING UP | CHECKING |
 | CHANGE PIN, ADD PIN (`pin`) | TAP TO SET PIN | WRITING | CHECKING |
 | LIMITS (`limit`) | TAP TO SET LIMIT | WRITING | CHECKING |
-| the card's rate (`rate`) | TAP TO SET RATE | WRITING | CHECKING |
+| the card's rate (`rate`; no screen uses it now: the owner's visit writes the rate with nothing asked) | TAP TO SET RATE | WRITING | CHECKING |
 | giving up change owed (`write`) | TAP CARD | WRITING | CHECKING |
 | tying a card to this phone, and any tap that names no flow (`card`) | TAP CARD | READING | CHECKING |
 
@@ -844,7 +841,7 @@ or two buttons. The ones a payment can end in:
 |---|---|
 | the paid confirmation | the usual one; the entry is marked as a card's |
 | (the sheet ends `Enter the card's PIN`) | the card wants its PIN for this payment; the pad comes up, and TAP AGAIN pays with it |
-| WRONG PIN | the tries left, and that nothing was taken; TRY AGAIN |
+| WRONG PIN | the tries left, and that nothing was taken; TRY AGAIN. On a card with no owner, `Each wrong try makes the next one wait a little longer.` in place of the tries |
 | CARD BLOCKED | too many wrong PINs; the card pays again when its owner sets a new PIN on it |
 | NOT ENOUGH ON THE CARD | what it holds |
 | OVER THE CARD'S DAILY LIMIT | what is left of today, and when the day turns; said before the PIN is sent |
@@ -860,8 +857,7 @@ or two buttons. The ones a payment can end in:
 | NOT PAID | the card was refused, or gave a bad signature, part way through: nothing was paid, and the next tap puts back what it signed, with no PIN (or, where the mint has not answered, once it has) |
 | TAP TO RECEIVE | the payment is made and its change is waiting for the second tap, with no PIN |
 | COMPLETE | the second tap did it: what was paid, and the change back on the card |
-| PAYMENT FAILED (NOT TAKEN OFF for a withdrawal) | the mint refused it after the card had signed: tap the card again to put the money back, and, if it has a limit, that the day stays used |
-| PUT BACK ON THE CARD | the next tap did it: ₿ is back on the card, and the payment was not made |
+| PAYMENT FAILED (NOT TAKEN OFF for a withdrawal) | the mint refused it after the card had signed: the money can't go back onto the card, and comes back to this phone after its date with TAKE IT BACK (on the holder's phone) or to the card's owner (anywhere else); if it has a limit, that the day stays used; OK |
 
 Every screen of the card flows has a render snapshot in `tests/snapshots/render`
 (the views named `flashcard…`, `card: …`, `stage: …`).
@@ -919,12 +915,12 @@ N sats on chain.`, before the card is touched. Tests:
 **The per tap limit is not changed by this.** An on-chain payment is usually
 larger than a till's, and the whole read (amount plus reserve) is what the card
 waits on. Take $300 against a $20 limit. That is fifteen limits' worth, sixteen
-once the reserve is in. A card of 1.18 asks ten askings for the first limit's
-worth over and four for each after: 10 + 4 × 13 = 62 askings, about 50 s, or 66
-and about 53 s with the reserve. Either way it is past the 40 s a till asks
-anyone to hold a card, so it is refused before the PIN with OVER THE CARD'S PER
-TAP LIMIT, and nothing is taken. At a $20 limit one tap carries at most twelve
-limits' worth, $240 with the fee (50 askings, about 40 s). Larger payments are
+once the reserve is in. A card waits its floor of three askings, ten for the
+first limit's worth over and four for each after: 3 + 10 + 4 × 13 = 65 askings,
+about 52 s, or 69 and about 56 s with the reserve. Either way it is past the 40 s
+a till asks anyone to hold a card, so it is refused before the PIN with OVER THE
+CARD'S PER TAP LIMIT, and nothing is taken. At a $20 limit one tap carries at
+most eleven limits' worth, $220 with the fee (49 askings, about 40 s). Larger payments are
 WITHDRAWn to the phone and paid from there, or need a higher limit.
 
 ## A tap cut short is taken up again
@@ -1123,6 +1119,206 @@ The limits are held to what a payment's pieces come to together (from 1.12, less
 the change the card makes for itself: *A card that makes its own change*), by the
 card, before it signs; and the card's log counts the payment once.
 
+## Set-up, the owner's visits, and the claim's c (Cashu Card 2.3)
+
+- **One value for the limits.** SET_LIMIT (the owner's proof) and SET_LIMIT_PIN (the PIN, at a first set-up alone) carry
+  the same value: the daily limit, the limit on one payment and the no-PIN allowance, each in the card's own unit, then
+  the rollover budget, then the rate (sats to the dollar), and in its eighteenth byte the no-PIN window's switch
+  (`cardLimitValue`). Every set-up writes it, numbers or none: no daily limit, the holder's two numbers, a budget of 7,
+  the rate at this phone's price and the window off (01), so the allowance comes back when the card next visits its
+  holder's phone, never by the clock alone. Figures the card has are sent as it has them, so nothing begins its count
+  again for being written.
+- **At each visit of the owner's phone** (a read with the owner's grant), with nobody asked: the rate at this phone's
+  price, where the price is fresh and the new rate is within half and twice of the card's own (further off, the card
+  keeps its rate), and on a bitcoin card the limit on one payment and the allowance set in dollars, re-pegged to the
+  sats those dollars are worth now, rounded down, where they have moved more than two percent (`cardVisitLimits`). One
+  SET_LIMIT of 17 bytes. The phone signs such a write only within half and twice of the sats the keeper set the figure at
+  (native `CardPegs`), and never a rate past half and twice of the card's own.
+- **REFRESH at a visit** (`cardRefresh`), under the owner's proof, with the newest block this phone fetched within three
+  hours: where the card has rolled its day since the last (its record's rolls, read again under the grant), the header
+  alone, which puts the rolls back to 0; where the card's clock is more than two hours past that block, the owner's back
+  form (the header and 01), which brings the clock back and begins the day's window and the day of loads again at it,
+  keeping what they counted. The card answers its clock, and `card.refreshed` says what happened as it happened: a
+  clock the header did not move is not said to have moved. A card with no owner read as a guest takes REFRESH P1 = 1
+  under the PIN in the same held tap (`cardGuestRefresh`).
+- **The first set-up's clock.** SET_PIN on a card with no PIN begins its first set-up, which lasts until the card is
+  next selected. Right after it the phone gives the card the newest block header it holds (SET_HEADER,
+  `cardFirstHeader`), and the claim carries the same block as its anchor. In the first set-up, while nothing is on the
+  card, that header becomes the card's clock even where the clock was later, and its hardest where it is harder. So a
+  header far ahead that somebody gave the card before is let go, with no reset. A card that will not take the header
+  keeps its clock, and the set-up goes on. Then the PIN is shown, the record written, the holder's numbers sent in
+  SET_LIMIT_PIN's form (18 bytes, the no-PIN window off), the owner's c sealed (SET_OWNER P1 = 1) and the claim held
+  for six askings.
+- **The claim's c.** At a claim (set-up, CONNECT TO PHONE) the phone gives the card its c from its own words
+  (`cardClaimSend`): GET_NONCE P1 = 1 gives the card's PIN key Q and the card key's signature over it; native makes
+  s = HMAC-SHA256(seed, "CashuCard/c" || 00 || P), checks Q's signature by P, and answers s sealed to Q and the sixteen
+  bytes that check it, never s itself (`cardOwnerC`); SET_OWNER P1 = 1 sends the envelope, and the claim ends with the
+  check, anchored at the newest block where this phone holds one (161 bytes). The card takes c = SHA-256("CashuCard/c"
+  || s || n), n its own count of the owners' c it has taken. After the claim the c the card gives back is held to the
+  words (native says which n it is): a c that no n gives is not kept, and nothing is locked to that card's keys (it was
+  given another c in the claim's tap; reset it and set it up again). The n is noted on the card's row on file, and a
+  phone whose keychain lost c (or a restored phone with the card's row) works it out again from the words and keeps it
+  again: the keychain's copy is a cache. The words alone still do not take a lost card's money back: the phone also needs
+  the card's key and the pieces, which its file of the card holds.
+- **The day counts whole pieces.** A payment is counted in the card's day and in its no-PIN allowance by its pieces
+  whole, its own change with them, until that change is back on the card (LOAD_CHANGE gives it back to the day). So the
+  till's own check before the PIN asks with the pieces' sum, and a piece above the day's limit is never cut for a load.
+- **Every payment waits.** The first SPEND_ALL_SIGN answers are three "not yet", less two for every three outputs of the
+  card's own change; a wait past that is over the limit on one payment (*The limit on one tap*).
+- **A load the card's day refuses.** A card takes at most so many pieces in a day of loads, its own change counted in
+  them. A load it refuses for that (6A8F) says so: the card has taken all the pieces it takes in a day, and what did not
+  go on is still owed to it and goes on at a later tap (`loads-today`).
+- **6A94 at a load** is "on the card already" or "signed for before" (its paid list). Only a listing that shows the piece
+  closes the row; one that does not leaves the row owed until the mint says its pieces are spent. A payment the mint
+  refuses after the card signed cannot go back on the card at all: nothing is owed to it, and on the holder's phone the
+  pieces are on its file of the card for its take-back.
+- **A day around a date.** No reader pays with a dated piece whose date is less than a day after its own time, the
+  owner's phone included, and the owner takes a piece back only a day after its date, by the newest block it holds.
+
+## A set-up cut short, and CONNECT TO PHONE (Cashu Card 2.3)
+
+A card of 2.3 takes its record, its numbers and a claim only in its first set-up,
+the one its first PIN begins. So a card with a PIN and no owner cannot be claimed or
+written again in a later tap. The app resets it by its PIN and sets it up as new
+(`cardResetForSetUp`).
+
+- **A set-up cut short.** A set-up tap that ended before the claim leaves a card
+  with a PIN and no owner. The same set-up tried again, with the PIN it has, finishes
+  it: the PIN is shown, the card's history is held for (GET_LOG, ten askings), and
+  the reset is asked until the card answers (sixty askings, about forty-five
+  seconds), anchored at the newest block this phone holds. The card is then as out
+  of its packet, with a new PIN key (and a new key where it has no sealed
+  certificate), and the same tap sets it up as new. Another PIN is a wrong PIN and
+  changes nothing. A card with money on it, or change owed to it, is refused
+  (`has-money`). This is the one set-up the first set-up's header does not reach,
+  since a card with no PIN needs no reset.
+- **A holder's set-up taken up again** (`cardSetUpFor`, from SEND to a new card)
+  goes the same way: a card this phone began to set up for its holder, or one with a
+  PIN and no record, is reset by its PIN and set up again under that same PIN. A
+  blocked PIN cannot be.
+- **CONNECT TO PHONE** on a holder's card (`cardClaim`). Only an empty card: one
+  with money on it, or change owed to it, is refused before the PIN (`Spend or move
+  the money on this card first.`). The PIN pad says `We set the card up again under
+  this PIN to connect it to this phone. Hold it still for about a minute when you
+  tap it.` In that one held tap the card is reset by its PIN, as above, and set up
+  again at once as this phone's (`cardFirstSetUp`), keeping what the holder had:
+  the same PIN, the record's mint, unit and design, and the holder's limit on one
+  payment and no-PIN allowance as the card said them before the reset. The new
+  record names this phone's refund key, so its money can be taken back if it is
+  lost. A claim cut short after the reset leaves a card with that PIN and no owner,
+  and CONNECT TO PHONE again finishes it.
+
+## A wrong PIN on a card with no owner (Cashu Card 2.3)
+
+A card with no owner never blocks its PIN. A wrong PIN counts the wrong tries in a
+row, and makes the next try wait: one asking after the first wrong try, then two,
+four and on, each answered "keep holding". The phone sends the same VERIFY_PIN again
+while the card answers so, up to 80 askings in a tap (`cardVerify`); a longer wait
+goes on at the next tap. The screen says WRONG PIN with `Each wrong try makes the
+next one wait a little longer.` where a card with an owner says the tries left. The
+holder's right PIN, after the wait, opens it, so nobody can strand the money by
+guessing. On a card with an owner three wrong tries still block it (*The PIN*).
+
+## The card's certificate (not yet)
+
+A card can carry a certificate from whoever issued it, and the app has the check for
+it: CERT_READ, the container parsed exactly, its one line of statement held to an
+exact grammar, a batch's leaf folded up its path to the top, the issuer's BIP-340
+(Schnorr) signature, and the applet and build the statement names held to the
+issuers this phone trusts (`cardCertCheck`, `cardCertVerdict`). The verdict is
+certified, DIY (no certificate, or one from an issuer this phone does not trust) or
+unsupported (a trusted issuer named, and the certificate does not check out).
+
+**It is behind a switch, `CARD_CERT_CHECK`, which is off in this build.** No card is
+read for it and none is refused. A lookalike card that answers as a Cashu Card is
+accepted today. Not yet built: the trusted issuers' keys (the list is empty), the
+DIY warning screen and the DIY card's face, the check before each top-up, refusing a
+DIY card when the phone is offline, and any check of it on the native side. Nothing
+here will ever stop money coming off a card.
+
+## Keys per load (Cashu Card 2.3)
+
+A card of 2.3 keeps a secret of its own, c, drawn at install and drawn again at
+a reset and when a new owner replaces the last. For a date D (a piece's
+locktime; 0 for a piece with none) the card's key for D is P + t·G, t =
+SHA-256("CashuCard/key" || c || D) mod n, and its refund key for D is R + u·G,
+u the same with "CashuCard/refund-key", R the refund key its record names.
+Every piece is locked to the keys of its date, and the card signs a payment,
+which is of one date, with d + t. Nothing is ever locked to P, the card's own
+key: the card never signs with it alone. P is for checking the card.
+
+- **The holder's phone** reads c at set-up and at any read with the owner's
+  grant where it holds none, sealed to its refund key (GET_CARD P1 = 3), opens
+  it with its own key for R, holds it to the card's keys for the date 0
+  (GROUP_KEYS) and keeps it in the Keychain, never in the page's store
+  (`cardSecretTake`, `cardSecretKeep`). Once a session, a read with the grant
+  holds the kept c to the card's keys again, and reads it again where the
+  card answers others (a reset, a new owner). An older c is kept beside the
+  new: what was locked under it comes back only with it. Nothing is made for a
+  card until its keys are known. A read with the grant in which the card does
+  not say its keys for the date 0 (refused, cut short, an answer that is not
+  P + t·G), or says keys that neither the kept c nor a c read again in the same
+  tap gives, never counts as a match.
+- **The holder's phone locks only with a c it trusts.** A card on its file with
+  its refund key is locked to only with keys the kept c gives
+  (`cardKeysToLock`), and only while that c is trusted: held, and in this
+  session not found out of date, not unconfirmed at a read with the grant, and
+  read from the Keychain. Otherwise nothing is made or written for the card
+  (`keys-needed`) until a read with the grant holds a c to the card again in
+  one tap; a write with the grant does that read itself (`cardWriteKeys`). It
+  never takes the card's word for its keys instead. What the card said of its
+  keys in the session is let go whenever c is kept, held to the card again, or
+  found not to be (`cardKeysDrop`). A Keychain that does not give c (refused,
+  or no answer in five seconds) is asked once a session; the card is then one
+  whose c this phone cannot read.
+- **The holder's phone checks what the card says against c.** Every t and
+  refund key the card says to it (GROUP_KEYS, and BEGIN with P1 = 2 or 3) is
+  held to the t and R + u·G that c gives for the date before it is used. Keys
+  that differ end the tap: nothing is learnt, signed or written, the money
+  stays where it was, and c is not trusted again until a read with the grant
+  holds it to the card (`cardKeysSaid`). The one read that compares them
+  itself, and reads c again where they differ, is the read with the grant
+  above.
+- **A top-up** is locked to the keys of its date (`cardPrepare`). The date is
+  a hold from now (fourteen days); the loads of a week share it, and no date
+  is used past the week it began (`cardDateFor`, `foxy.flashcard.dates`). The
+  write says so to the card (LOAD_PROOF P2 bit 1), and before it the card's
+  keys for each date are asked (GROUP_KEYS, under the PIN) and held to the
+  pieces': a row made under other keys is not written and stays owed; on the
+  holder's phone it comes back to it after its date. A row of a date whose keys the card did
+  not say in the tap is not written either, and waits, owed, for a tap in
+  which it does (`cardWriteKeys`).
+- **Another phone** that loads a card under its PIN has the card say the keys
+  of the date first, under the PIN, in the load's own tap, every time
+  (`cardKeysAsk`); it holds no c. Keys heard in an earlier tap, or said by a
+  payment's BEGIN, are never what it locks a load to.
+- **A till** has the card say the keys of a date with a BEGIN that pays nothing
+  (P1 = 3), before it checks the pieces' proofs and asks for the PIN, and then
+  begins the payment (P1 = 2). The card's answer, t and R + u·G, is held to
+  the secrets the swap was set out with before anything more is sent: a card
+  that names other keys signs nothing (`cardSignGroup`). The paying BEGIN's
+  answer is that payment's alone: nothing is learnt from it, whether the mint
+  takes the swap or not. Change made after the swap is locked to the payment's
+  own keys (`cardOweBack`).
+- **What a reader in the tap can still do to a phone with no c.** A till, or
+  another phone loading under the PIN, has only the card's word for t and the
+  refund key, and a reader that passes the tap on can change both. It can only
+  name t, since the key is checked to be P + t·G, but the refund key for a date
+  (R + u·G) cannot be checked without c. So:
+  - at a payment it can make the till build the swap under keys the card will
+    not sign for: the mint refuses the swap, and the card has burned those
+    pieces, which come back to the holder's phone after their date;
+  - at a load, in the load's own tap, it can name a t and a refund key of its
+    own: the top-up is then locked to keys the card may not sign for, and
+    after the date whoever holds that refund key can take back what the card
+    has not spent. Keys it named in an earlier tap, or at a payment, are not
+    used.
+  The holder's phone is not open to either while it trusts its c: it holds
+  what the card says to c, and locks nothing while it does not.
+- **A take-back** after a date signs with r + u, u from the kept c whose
+  refund key for that date the piece names (`cardRefundPriv`).
+- The card's own change (LOAD_CHANGE) goes on with P2 bit 1 as well.
+
 ## Change
 
 The card signs whole pieces, so a payment of $0.43 may use a piece worth more.
@@ -1148,12 +1344,13 @@ one way of paying:
    the card`, which beside its own Cancel read as finished, and it was closed
    before the change.)
 3. **RECEIVE.** The same sheet says `Tap the card again for its change` and the
-   screen says TAP FOR CHANGE (RECEIVING once it is found); the tap writes it, with no PIN: the card allows
-   the tap after a payment to load. The sheet ends `Done. ₿212 of change is back
-   on the card.` A card that leaves while its change is being written has used
-   that one tap up, and wants its PIN for the rest: the same sheet asks for it
-   again (CARD LOST, then RECEIVING) and gives it the PIN typed for this payment, so nobody is
-   asked for it twice. The PIN is held for the length of the one payment's sheet
+   screen says TAP FOR CHANGE (RECEIVING once it is found); the tap writes it. The
+   card's own change goes on with no PIN (LOAD_CHANGE); pieces this phone made want
+   the PIN, as every load does on a card of 2.3, and the same sheet gives them the
+   PIN typed for this payment, so nobody is asked for it twice. The sheet ends
+   `Done. ₿212 of change is back on the card.` A card that leaves while its change
+   is being written is asked for again in the same sheet (CARD LOST, then
+   RECEIVING), with the same PIN. The PIN is held for the length of the one payment's sheet
    and no longer; a change tap in a sheet of its own, later, asks for it on the
    pad as it always did.
 4. **PAYMENT RECEIVED**, the receiver's own confirmation, is held from the
@@ -1184,9 +1381,8 @@ is slower than that, or the sheet was closed, a new sheet comes up for the
 change, with TAP FOR CHANGE up from the payment until that tap is over, so the
 till is never looking at its home screen in between; and where that reads no
 card, **TAP TO RECEIVE** stays up with TAP CARD. A payment the mint refuses
-after the card signed is put back in the same sheet too (`The payment did not
-go through. Tap the card to put it back`), and the screen says PAYMENT FAILED
-with the money back on the card.
+after the card signed is said in the same sheet, and the screen says PAYMENT
+FAILED with nothing to tap for (*A payment the mint refuses*).
 
 Where the pieces came to the price exactly there is nothing to receive, and the
 payment is complete at the first tap. Until the second tap the change stays on
@@ -1207,6 +1403,81 @@ and the payment's entry says the whole amount. A change swap whose answer was
 lost waits for the wallet's own recovery, so nothing is made twice, and what the
 recovery finds is owed to the card. After thirty days of trying, the payment
 keeps it.
+
+## The keys the card's change is made under (Cashu Card 2.3)
+
+A card of 2.3 makes change for itself only in a keyset whose keys it was taught,
+and puts a piece of that change on only under a key shown to be one of them.
+
+- **Teaching.** The card is taught a keyset's keys under the PIN given in the
+  tap (the owner's grant alone does not teach): KEYSET_KEYS P1 = 0 with the
+  keyset and the text NUT-02 hashes after its keys (none for an ID of version
+  00; for 01 `|unit:…`, then the fee and the expiry where the mint names them),
+  P1 = 1 with every key in increasing amount, six a command, sent to the phone
+  as one list, and P1 = 2, which the card answers with the ID it worked out.
+  Nothing else comes between. The phone counts a keyset taught only where that
+  ID is the keyset's own name. After every write under the PIN (a top-up, the
+  holder's change tap, a mend) the phone teaches the card the keysets of its
+  mint, still in use, that the card holds and was not taught, those of the
+  pieces just written among them (`cardTeachKeys`). A write under the PIN reads
+  the card's table of keysets first (GET_CARD P1 = 2). A keyset whose keys do
+  not hash to its name here, of more than 64 keys, or of version 00 whose
+  amounts are not 1, 2, 4 and on, is not taught. A teaching cut short is taught
+  again at the next write with the PIN. A teaching of a keyset of 64 keys is
+  budgeted at 0.8 s of the tap's five seconds (an estimate, not yet measured on
+  a card), and a write under the PIN keeps that much for each keyset it will
+  teach: a load and a change tap alike, two on a card of both units
+  (`cardTeachCount`, `cardTapCap`).
+- **The change, 45 bytes.** A till names, with each piece of the card's change,
+  its amount, the mint's key for it and the keyset the mint signs it in: the
+  mint's in use, which need not be the pieces' own after the mint has moved on.
+  A till reads the card's table before it plans a payment with change, and asks
+  for no change of the card in a keyset it was not taught; a card that answers
+  6A9F (or has no opening free, 6A84, or names another unit, 6A9B, or has no room
+  in its day of loads for the change, 6A8F) is paid again from the start with the
+  change made by the till (`cardChangeRefusal`). So is a payment with the card's
+  change in it whose SIGN answers 6A8F: the card asks its day of loads again
+  before it signs. A 6A8F at SIGN with no change of the card's is the day's limit.
+- **Only where the mint proves its signatures.** The card puts its change on
+  only with the mint's proof (NUT-12), so a till asks a card for change only at
+  a mint whose info says it gives one and that this phone has not seen answer
+  without one: in this session, for pieces of that mint's own, or in the last
+  week, for a card's change in this phone's own swap. A mint whose answer to
+  that swap has no proof is noted (`foxy.flashcard.noproof`) and asked for no
+  card change for seven days; what a mint says of openings a card lists notes
+  nothing.
+- **Shown before it goes on.** Before each LOAD_CHANGE the phone shows the card
+  that the key its opening is bound to is one of the keyset's keys: KEYSET_KEYS
+  P1 = 3 with the leaf's path up the tree of the keys (a leaf SHA-256(00 ||
+  amount || K), a missing leaf SHA-256(02), a node SHA-256(01 || left ||
+  right)). Any reader may, with no PIN. A card that was not taught the keyset
+  (6A9F) is taught first where the tap has the PIN; otherwise its change is kept
+  as `keys`, not promised, and goes on at the holder's phone at its next write
+  with the PIN (`GOES ON WHEN YOU NEXT ADD MONEY`; at a till, CHANGE GOES ON AT
+  YOUR PHONE, the next time you add money to the card there). An add of money
+  opens the card's change first (`cardAdd`, as ADD FUNDS opens the card). A card
+  with no owner has it put on when it is opened with VIEW AS GUEST and its PIN,
+  on any phone, and the till says so (CHANGE GOES ON WITH THE PIN). What a till
+  kept for the holder's phone is let go at any later read of the card there that
+  shows it went on: the card owes no change, or no longer lists the opening.
+- **Mended under the mint's own key.** An opening a till bound to a key that is
+  not the mint's is shown with the mint's own key after its path (P1 = 3 with
+  another key), which binds it to that key, under the PIN and the holder's say
+  in a tap that paid nothing; its piece then goes on as any other (`cardMend`).
+- **Moved to the keyset the mint signed in.** A till names one keyset to the card
+  and posts the swap under the one it names to the mint, which may be another of
+  the same unit. A phone finds an opening by its blinded message alone, and
+  takes the mint's answer in whatever keyset of the opening's unit it was
+  signed. The opening is moved there as it is bound to the mint's key (P1 = 3
+  with that key and that keyset), under the PIN and the holder's say, as a mend
+  is: a till keeps it for the holder's phone (CHANGE GOES ON AT YOUR PHONE, with
+  FINISH THIS CHANGE), and the holder's read says NEEDS THE CARD'S PIN. An
+  opening the mint signed is never said to be not yet made, nor to have gone on.
+  An answer for another amount, or in another unit, never fits the opening.
+- **LOAD_CHANGE's refusals** are read in one place (`cardLoadChangeRefusal`). A
+  card of 2.3 never refuses its own change for the day's pieces: the change was
+  counted in the day of loads when the payment was signed. A card that says 6A8F
+  all the same keeps the change owed, for a later tap.
 
 ## A card that makes its own change
 
@@ -1361,8 +1632,8 @@ What it means for the holder:
   FINISHED** (a signature that did not check out, kept apart as ever).
 
   Not yet made is the case where the till signed (the card burned its pieces and
-  made its change) but never sent the swap, so the mint has signed nothing for the
-  card's outputs. Nothing can be done for those from here and they stay openings,
+  made its change) but has not sent the swap, so the mint has signed nothing for
+  the card's outputs, in any keyset. Nothing can be done for those from here and they stay openings,
   asked after again at every read; the holder's money is in the pieces the card
   burned, which the take-back by the refund key brings home after their date on a
   card that can be taken back, and which the till's swap finishes if it ever
@@ -1421,9 +1692,9 @@ How it behaves:
   a limit set before the card has seen any block begins its day with the first
   (*The time*).
 - **A payment the mint refuses still charges the day.** The card counted what it
-  signed when it signed, and putting the pieces back (*A payment the mint
-  refuses*) gives the day nothing back. Only the owner's phone can set the limit,
-  and so only it can give a day back.
+  signed when it signed, and nothing gives the day that back (*A payment the mint
+  refuses*). Only the owner's phone can set the limit, and so only it can give a
+  day back.
 - **A payment over what is left is refused before the PIN is sent**, and the
   screen says how much the card can still spend and when its day turns. The card
   may hold enough and still be over the limit.
@@ -1444,9 +1715,9 @@ the same way, by the owner's phone and no PIN, from PER TAP LIMIT under CHANGE
 LIMIT: **HOW TAP LIMIT WORKS**, a screen that plays the rule as a short
 animation and leaves it on the screen as a list (`Any payment request over your
 limit requires you to tap and hold your card longer.`, an EXAMPLE LIMIT of $10,
-then `$0.01 – $10.00` 1–4 SEC, `$10.01 – $20.00` 9 SEC, `$20.01 – $30.00` 11
-SEC, `$30.01 – $40.00` 13 SEC for a card of 1.18, the seconds the screen behind
-the sheet reaches worked out from the card's own counts, `And so on…`; a tap skips the statement on the
+then `$0.01 – $10.00` 3 SEC, `$10.01 – $20.00` 10 SEC, `$20.01 – $30.00` 12
+SEC, `$30.01 – $40.00` 15 SEC, worked out from the card's own counts
+(`fcHoldSecs`), `And so on…`; a tap skips the statement on the
 screen, and a phone that asks for less motion is shown the list at once), with
 CANCEL and CONTINUE once it has played (a card of 1.12, which pays exactly or
 holds the card, is told its own rule in a warning instead), the amount (`What is the most this card should pay in
@@ -1473,14 +1744,18 @@ follows is the one a card has now.
   cost. Without the PIN the card is left as it is, and its screen says what it
   holds above the limit.
 - **A payment over it waits.** The card does signatures of its own work before
-  it signs, and nothing is taken until that is done. From software 1.13: nothing
-  within the limit (change or no change); about five seconds, seven signatures
-  (ten from 1.17: about eight seconds),
-  for the first limit's worth over it, and about two seconds, three, for every
-  limit's worth after that, less what the change the card made counts for: two
-  for every three pieces from 1.14, one for each piece in 1.13 (a piece is about
-  two thirds of a signature's work; one for one let a terminal shorten the wait
-  with pieces of a sat). The till's sheet says `Over per tap limit`, and `x2`, `x3` as
+  it signs, and nothing is taken until that is done. On a card of 2.3 every
+  payment waits a floor of three askings first, within the limit or not, and a
+  payment over the limit waits on top of it: ten askings for the first limit's
+  worth over and four for every limit's worth after that, less two for every
+  three outputs of change the card made (a piece is about two thirds of a
+  signature's work):
+  waits = max(0, 3 + W − floor(2 × change outputs / 3)), W 0 within the limit,
+  else 10 + 4 × (N − 2) for N limits' worth leaving the card. A second payment
+  in the same time in the field has W 10 at least, unless the owner's grant is
+  in the tap (`cardWaitSigns`). On a phone that comes to about 3 seconds within
+  the limit and about 3 + 0.65 × (10 + 4 × (N − 2)) seconds for N limits'
+  worth. The till's sheet says `Over per tap limit`, and `x2`, `x3` as
   each further limit's worth begins; how long is left it cannot say, because
   the card does not tell it. The limit's worth is of what leaves the card (*A
   card that makes its own change*).
@@ -1513,9 +1788,9 @@ follows is the one a card has now.
   the till, leaves with the price, and is counted.
 - **A wait longer than a tap lasts is given up**: after forty seconds of "not
   yet" the till stops asking, with nothing signed, and says to take the
-  payment in smaller parts (sixteen limits' worth is as much as a card of 1.13
-  or later waits that long for).
-- **It is kept in dollars.** The card holds sats and has no price. A limit typed
+  payment in smaller parts (eleven limits' worth is as much as a card of 2.3
+  waits that long for).
+- **It is kept in dollars.** The card's limit is in its own unit. A limit typed
   in dollars is kept as dollars on the phone that set it
   (`foxy.flashcard.pace`), and when that phone reads its own card and the price
   has moved by more than a fiftieth, it sets the card's sats to match, with its
@@ -1525,19 +1800,19 @@ follows is the one a card has now.
   command and put back in one, and written down first, as the daily limit is.
   Its own withdrawal does not wait. The phone signs that lift only against the
   keeper's yes, asked before the card is held up with the flow's own (WITHDRAW,
-  SWAP, RENEW, RESET of a card with money, TRANSFER, the backup's move, a per tap
+  SWAP, RENEW, RESET of a card with money, TRANSFER, a per tap
   limit that recuts the money): limits to nothing from what the card said in the
   tap (after the owner's grant, where a quick card says its limit on one payment),
   and then back to exactly those. The phone keeps them until it sees the card
   holding them again, so a put-back that never reached the card is made at the
   next tap that finds it lifted; no second lift is signed over a kept one.
-- **The re-peg needs a yes too.** The phone signs no limit the keeper did not
-  say yes to, and the sats a dollar limit becomes are the page's sum, not the
-  card's: a card before 1.23 has its sats re-pegged only in a read whose tap the
-  keeper said yes to that figure for (`repeg`), and in no other flow's tap. No
-  screen asks for that yet (a FOLLOW THE PRICE question is a later job), so until
-  then such a card keeps the sats it was given. A card of 1.23 keeps cents, and
-  only its rate follows the price, which signs unasked.
+- **The re-peg asks nothing, within bounds.** At a visit of the owner's phone a
+  bitcoin card's limits set in dollars are re-pegged to the sats those dollars
+  are worth now, rounded down, where they have moved more than two percent, in
+  one write with the rate (*Set-up, the owner's visits, and the claim's c*). The
+  phone signs such a write with no yes only within half and twice of the sats
+  the keeper set the figure at (native `CardPegs`); anything further needs the
+  keeper's yes.
 
 ## The card's own log
 
@@ -1624,10 +1899,6 @@ them with the log.
 
 ## Change PIN, withdraw, and a blocked card
 
-On a card that has no PIN (software 1.16 and on) the button reads **ADD PIN**: two pads, `CHOOSE A PIN`, with a line that a
-card with no PIN is cash to whoever holds it, and `TYPE IT AGAIN`, then a tap, and a toast. *No PIN, and the no-PIN
-allowance*, above. The rest of this section is for a card that has one.
-
 **CHANGE PIN** takes two pads, `NEW PIN` and `NEW PIN AGAIN`, and a tap. The old
 PIN is not asked, because the owner's phone does not know it; the card takes the
 owner's proof in its place. It ends at `PIN CHANGED`.
@@ -1649,9 +1920,10 @@ is left. TAP CARD takes the rest with the PIN already given, and the green RECEI
 then says the whole amount (a withdrawal cut short takes the card's screen away, as what it knew of the card is out of date;
 one that goes on in the same sheet, with the card asked for again, does not; DONE on RECEIVED is the card's screen). LATER ends the withdrawal; the rest stays on the card.
 
-**A blocked card** shows BLOCKED on its face and a red line. Any reader in range
-can send three wrong PINs and block a card, so this is a known way to annoy a
-holder, not only a sign of theft. On the owner's phone the line says that this
+**A blocked card** shows BLOCKED on its face and a red line. Only a card with an
+owner blocks. Any reader in range can send three wrong PINs and block such a
+card, so this is a known way to annoy a holder, not only a sign of theft. A card
+with no owner never blocks (*A wrong PIN on a card with no owner*). On the owner's phone the line says that this
 phone can unblock the card by giving it a new PIN, and there is one button,
 **UNBLOCK**. It is the CHANGE PIN pads and tap, and ends at `CARD UNBLOCKED`.
 On any other phone the line says that only the phone that owns the card can
@@ -1681,12 +1953,13 @@ blocked or locked card included, when it takes one. The floor is in the card's
 software and rises with the network in each version, so a card set up years from
 now starts from its own.
 
-The bar a header must clear only climbs, and a network that fell to under a
-quarter of its best would leave the card taking no real header again. The one
-way out is a new record (the owner's, or the PIN's on an open card): it lets the
-ratchet go. The hardest difficulty the card has taken is forgotten and the next
-header sets it afresh, and the clock, its day and the hash of the last block
-stay as they were.
+The bar a header must clear only climbs. On a card of 2.3 the hardest header's
+bits are kept through a new record, a set-up and a reset, and nothing lowers
+them; the first set-up's header and an anchored reset raise them where they are
+harder. A header with less than half the work of the hardest the card has taken
+is weak: the card takes its time, but no day begins or ends at it, so it gives
+nobody a day. REFRESH from the owner's phone brings such a clock back (*Set-up, the owner's
+visits, and the claim's c*).
 
 A day's limit counts against that clock: a window of 24 hours of block time from
 its start. A limit set before the card has seen any header has a window with no
@@ -1734,8 +2007,9 @@ nothing answers `6A92` (never told the time) any more.
   BEGINS WITH THE CARD'S FIRST BLOCK`. The log shows each tap at the time the
   phone told the card with the block's beside it. Nothing says a card has been
   told a false time, because it cannot be. A card more than three hours ahead of
-  the newest header this phone has kept is a line in the log, and nothing else:
-  another phone or a till showed it a block this one has not fetched yet.
+  the newest header this phone has kept is a line in the log: another phone or a
+  till showed it a block this one has not fetched yet. On a card this phone owns
+  more than two hours ahead, the next visit's REFRESH brings the clock back.
 - **What it does not do.** A card that is never shown a newer block keeps its
   day where it was: a phone with no route keeps the header it fetched, which
   grows old, and a card tapped only there is no further on than that. The
@@ -1836,24 +2110,24 @@ offline phones keeps `OFFLINE_TO_OFFLINE`, which is off.
 The card burns the pieces it signs for, and the mint is asked after it has been let
 go. If the mint refuses (a spent piece, a signature it will not take, any answer
 that is a "no" and not a lack of one), the pieces the card burned are still the
-holder's, and only that card can hold them. So:
+holder's money, but they can never go back on the card: a card of 2.3 keeps every
+piece it signed for on its paid list and refuses it at a load for good. So:
 
+- the phone asks the mint which of the signed pieces are still unspent. The ones
+  the mint says are spent are gone. If all are spent the screen says NOT PAID and
+  that the mint has the card's money spent. Pieces the mint says it never signed
+  are worth nothing;
+- nothing is owed to the card for the unspent ones. On the holder's own phone
+  (the phone whose refund key the card's record names) they go on its file of
+  the card, marked gone from it, and come back to that phone by its own key after
+  their date: TAKE IT BACK in RESTORE CARD (`cardTakeBack`). A till keeps nothing
+  of them: they come back to the card's owner after their date;
 - the screen says the payment failed (PAYMENT FAILED, or NOT TAKEN OFF for a
-  withdrawal) and that the card must be tapped again to put the money back, with
-  the amount. If the card has a daily limit it says the day stays used;
-- before it says so the phone asks the mint which of the signed pieces are still
-  unspent. Those are filed as owed to the card, as the pieces themselves without the
-  card's signatures (`foxy.flashcard.owed`, kind `putback`). The ones the mint says
-  are spent are gone, and are not put back. If all are spent the screen says
-  NOT PAID and that the mint has the card's money spent, and there is nothing to
-  put back. Pieces the mint says it never signed are not put back either;
-- the next tap on the card (TAP CARD, with its PIN) clears the places the signing
-  burned (`CLEAR_SPENT`) and loads the same pieces again, which the applet allows,
-  and says so: PUT BACK ON THE CARD, with the amount and that the payment was
-  not made;
-- the daily limit **stays charged** for everything the card signed. Loading
-  gives the day nothing back. Only the owner's phone can set a limit, and so only
-  it can restore a day.
+  withdrawal), the amount that can't go back onto the card and where it comes
+  back, with OK and nothing to tap for. If the card has a daily limit it says the
+  day stays used;
+- the daily limit **stays charged** for everything the card signed. Only the
+  owner's phone can set a limit, and so only it can restore a day.
 
 An answer that does not come, a mint that says it is too busy, and a mint that
 cannot be asked which pieces are good, are not refusals: the row and the swap record
@@ -1865,8 +2139,9 @@ A place on the card is used once the card has signed for its piece. CLEAR_SPENT 
 used place at once, and with each the card's copy of its piece. The phone sends it only when,
 for the piece in every used place, the mint has said SPENT (NUT-07, by the secret's Y), or this
 phone holds that piece whole itself: a payment of its own not swapped yet (`foxy.flashcard.taken`),
-or a payment the mint refused, owed back to the card. Otherwise no place is freed in that tap,
-and the write goes on into the empty places there are (`cardFreeSpent`).
+or a piece on its own file of the card (a payment the mint refused, kept for the take-back).
+CLEAR_SPENT wants the PIN given in the tap. Otherwise no place is freed in that tap, and the
+write goes on into the empty places there are (`cardFreeSpent`).
 
 - **Which piece is in a used place.** Read from the card in the write's own tap: GET_PIECES
   with P2 = 2, three places to a command, on a card that has it, else GET_PROOF one place at a
@@ -1883,7 +2158,7 @@ and the write goes on into the empty places there are (`cardFreeSpent`).
   this phone can take the card back: RESTORE CARD's take-back brings it back by this phone's key
   after its date (`cardTakeBack`), as for a lost card. The mint then says it is spent, and the
   next write frees the place.
-- **A record waits for its used places.** A move to another mint or this phone's key written into
+- **A record waits for its used places.** A move to another mint or another currency written into
   the record (`cardRepointFor`) waits until the used places are freed: their pieces were made under
   the record the card has, and are asked about at its mint. What is owed under the new record stays
   owed until then.
@@ -1895,7 +2170,8 @@ some of that spent all the same, and the card cannot tell:
 
 - **How it gets there.** A copy of the card paid with it; this phone took the card's
   money back by its own key after the date (`cardTakeBack`) and the card turned up; or
-  a write put back a piece the card had already signed away. The last was this phone's
+  a write put back a piece the card had already signed away (a card of 2.3 refuses that at the
+  load: its paid list). The last was this phone's
   doing: a top-up cut short left its row owed with some of its pieces on the card, the
   card paid with those, and the next write cleared the places that payment used
   (`CLEAR_SPENT`) and loaded the same pieces again, spent. Now a row a write has begun
@@ -1957,8 +2233,8 @@ gives it back to anybody who asks (`GET_DLEQ`, no PIN) and checks nothing. This 
   `LOAD_PROOF` with P1 = 1, the 81 bytes of the piece and then e, s and r, which the card answers with the piece's
   place and `01` where it kept the proof or `00` where it has no room for proofs. Pieces with no proof go three to a
   command as ever, and a card of 1.19 or before is sent what it always was, byte for byte. Every write goes
-  through `cardWriteOwed`: a top-up, change, what a payment's pieces come back as, the card's own change, the
-  put-back of a refused payment. The proof is not made at the tap. This phone made the blinding factor and the mint's
+  through `cardWriteOwed`: a top-up, change, what a payment's pieces come back as, the card's own change. The
+  proof is not made at the tap. This phone made the blinding factor and the mint's
   signature carries e and s, so a token made for a card keeps all three from the moment it exists, in the row that owes
   it to the card (`foxy.flashcard.owed`; a row filed by an older build has none, and its pieces go on plain); for the
   change a card makes for itself (1.12) they are the mint's e and s for the output and the blinding factor
@@ -1973,9 +2249,7 @@ gives it back to anybody who asks (`GET_DLEQ`, no PIN) and checks nothing. This 
   when this phone wrote the piece onto the card, the card said it stored it, and the piece was the mint's own answer to
   this phone's swap (a top-up, change made after a payment, what the mint signed again when asked for it, NUT-09); or when
   a proof read from the card verified. **A card's own pieces written back as they came off it are not made real by being
-  written.** Only one write does that, the put-back of a payment the mint refused: its row has each piece's keyset, amount,
-  secret and point and no proof, so the pieces go back plain, the card keeps none for them, and they are real here only if their nonces
-  were noted before. A nonce says nothing of what is spent.
+  written.** A nonce says nothing of what is spent.
 - **Reading.** The card's own screen reads the card for proofs (`opts.real` of `cardLook`) and nothing a payment does:
   not a till's read, not the read before a signature, not the tap that writes change, not a withdrawal. After the pieces
   have been read whole (never the short read, which lists no nonces), each unspent piece whose nonce is not in the store is
@@ -2005,8 +2279,8 @@ tie a piece to the request that made it from `r` (the card repository's 5.9 says
 ## What is kept on the phone
 
 Nine stores, named in `STORAGE.md`: ecash made for a card and not yet written to
-it (`foxy.flashcard.owed`: a load, change, and the pieces of a payment the mint
-refused; for a card that makes its own change, what the mint signed for it); pieces a card has signed for that the mint has not swapped yet
+it (`foxy.flashcard.owed`: a load and change; for a card that makes its own
+change, what the mint signed for it); pieces a card has signed for that the mint has not swapped yet
 (`foxy.flashcard.taken`), which are the only copy of the right to spend them,
 written down before the card is let go; the cards this phone loaded as recoverable; and when the mint last
 said a card's pieces were good, so a phone with no connection can say `Verified At 9:15am`; which of a card of 1.20's pieces this phone has found real (`foxy.flashcard.real`); and the counts it last read from a card's own log, to say what is new; and, for a card that signs once for a payment, the swap each signature was asked for (`foxy.flashcard.swaps`), without which the signed pieces could not be swapped; the dollars a card's per tap limit was set in (`foxy.flashcard.pace`); the receipts read from this phone's own cards (`foxy.flashcard.receipts`); and the newest Bitcoin block header fetched for the cards' clocks (`foxy.flashcard.header`). The card's screen shows `Verifying…`, `Verified At <time>` (with the day after it when not today), or
@@ -2059,8 +2333,13 @@ matter to a person:
   loaded with one, and the owner's screen checks it (*What Verified says*): a card
   with such a piece reads `Not Verified` in red. A piece loaded with no proof, or a card
   of 1.19 or before, shows nothing, and a till with no connection does not look.
-- **Three wrong PINs from any reader** block the card until the owner's phone
-  unblocks it.
+- **Three wrong PINs from any reader** block a card with an owner until the owner's
+  phone unblocks it. A card with no owner never blocks, and each wrong try makes the
+  next one wait.
+- **A lookalike card.** The certificate check is not on yet (*The card's
+  certificate (not yet)*), so a card that answers as a Cashu Card is taken as one.
+  A till still asks the mint before it says paid, so a pretend card pays nothing,
+  but a phone may load money onto it or be shown a PIN typed for it.
 - **Whoever has the twelve words and the card** has everything on it. **Whoever
   loses the words** loses the PIN and limit for good.
 
@@ -2109,6 +2388,9 @@ holds them; without it the stage says it is skipped.
   `tests/flashcard-nopin.js` pins
   software 1.16: a card with no PIN, ADD PIN, the allowance and its dollars, the early and the card's own `pin-needed`
   with nothing left pending, the shared window, the log's mark, and a card of 1.15 that keeps asking for its PIN;
+  `tests/flashcard-visit-claim.js` pins the owner's visit, the claim and its c, the first set-up's clock and the set-up
+  cut short; `tests/flashcard-cert.js` pins the certificate's verdicts against `tests/fixtures/cashucard-cert-vectors.json`
+  and that the switch is off;
   `tests/flashcard-reset.js` pins software 1.17: the model's RESET byte for byte, `cardReset` and `cardEmptyAndReset` and every
   refusal, what is forgotten and kept, a card set up afresh by another person, change the card is owed, and the ten-signature wait;
   `tests/flashcard-release.js`

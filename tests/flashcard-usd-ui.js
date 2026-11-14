@@ -6,10 +6,11 @@
  * A card holds one kind of money, chosen when it is set up: bitcoin, or the mint's dollars. The wallet's side is
  * tests/flashcard-usd.js. This is the screens over it:
  *
- *   1  set-up at a mint with two balances asks WHAT WILL THIS CARD HOLD? on the CURRENCY screen (no balances on the tiles), writes nothing of the
- *      phone's own choice, and sets the card up in dollars; at a mint with one balance nothing is asked
+ *   1  set-up: the PIN twice, then at a mint with two balances WHAT WILL THIS CARD HOLD? on the CURRENCY screen (no balances on the
+ *      tiles, BOTH the third), writing nothing of the phone's own choice, and the card set up in dollars; at a mint with one balance
+ *      no currency is asked
  *   2  the card's screen: one dollar pill, no SWAP, its limits in dollars whatever the price
- *   3  ADD FUNDS: the dollar keypad, capped by this phone's dollars, the stage in dollars
+ *   3  ADD FUNDS: the dollar keypad, capped by this phone's dollars, the PIN, the stage in dollars
  *   4  a dollar receive paid by a dollar card: CARD before the code exists, the PIN pad in dollars, the cents straight in,
  *      no melt, PAYMENT RECEIVED in dollars, the row in dollars; and with the code up, the code is let go
  *   5  a bitcoin card at a dollar receive before the code: told to tap again, before its PIN and before it signs
@@ -188,19 +189,23 @@ async function world(o) {
   await seen(till, R);
   return { H, R, holder, till };
 }
-// a dollar card set up and loaded at the wallet: `pin` '' for none
-async function dollarCard(H, cents, pin) {
-  const k = newCard(H, undefined, { format: 4 });
-  await H.W.cardSetUp(k, Object.assign({ unit: 'usd' }, pin ? { pin } : {}));
+/* A dollar card set up at the wallet under its PIN, 1234, to hold dollars alone (as DOLLARS on the set-up's CURRENCY screen sets it
+ * up), and loaded under the PIN. `allowance`: what it pays with no PIN, in its own unit (none: every payment asks for the PIN); OPEN
+ * is more than any payment here, a card a till takes with no PIN pad. */
+const PIN = '1234';
+const OPEN = 100000;
+async function dollarCard(H, cents, allowance) {
+  const k = newCard(H);
+  await H.W.cardSetUp(k, Object.assign({ unit: 'usd', hold: 'usd', pin: PIN }, allowance ? { noPin: allowance } : {}));
   k.tap();
-  if (cents) await H.W.cardAdd(k, { amount: cents, unit: 'usd', owner: true });
+  if (cents) await H.W.cardAdd(k, { amount: cents, unit: 'usd', pin: PIN });
   return k;
 }
-async function satCard(H, n, pin) {
-  const k = newCard(H, undefined, { format: 4 });
-  await H.W.cardSetUp(k, pin ? { pin } : {});
+async function satCard(H, n, allowance) {
+  const k = newCard(H);
+  await H.W.cardSetUp(k, Object.assign({ hold: 'sat', pin: PIN }, allowance ? { noPin: allowance } : {}));
   k.tap();
-  if (n) await H.W.cardAdd(k, { sats: n, owner: true });
+  if (n) await H.W.cardAdd(k, { sats: n, pin: PIN });
   return k;
 }
 // a dollar receive of `cents` on the till, its code asked of the mint where `code`
@@ -232,53 +237,71 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 1: set-up --------------------------------------------------------------------------------------------- */
   {
     const { H, holder } = await world();
-    const k = newCard(H, undefined, { format: 4 });
+    /* The set-up's own steps (26j-card-wheel.js, `fcSetUpSteps`): the PIN typed twice, CURRENCY where the mint has two balances, then
+     * its three amounts (NO PIN AMOUNT, NO PIN MAXIMUM, the rate), each passed by SKIP here, and the one tap. */
+    const pinTwice = (a) => { pad(a).type(PIN); pad(a).type(PIN); };
+    const skipAmounts = (a) => { a.fcSuSkip(); a.fcSuSkip(); if (speed(a)) speed(a).skip(); else a.fcSuSkip(); };
+    const k = newCard(H);
     H.nfc = k;
     holder.goFlashcard();
     await until('the new card to be read', () => !!holder.state.fc);
     const choice = JSON.stringify(H.W.walletChoice());
     const sheets = H.sheet.length;
     holder.fcSetUp();
-    ok(holder.state.screen === 'currency' && holder.state.currencyFlow === 'card' && holder.state.stack.slice(-1)[0] === 'flashcard' && H.sheet.length === sheets,
-       'SET UP at a mint with two balances: the CURRENCY screen first, nothing tapped yet', holder.state.screen + ' ' + holder.state.currencyFlow);
+    ok(!!pad(holder) && pad(holder).title === 'CREATE A PIN' && H.sheet.length === sheets, 'SET UP: its PIN first, nothing tapped yet', pad(holder) && pad(holder).title);
+    pinTwice(holder);
+    ok(!pad(holder) && holder.state.screen === 'currency' && holder.state.currencyFlow === 'card' && holder.state.stack.slice(-1)[0] === 'flashcard' && H.sheet.length === sheets,
+       'at a mint with two balances the PIN given twice is followed by the CURRENCY screen, nothing tapped yet', holder.state.screen + ' ' + holder.state.currencyFlow);
     let cv = holder.renderCurrency({ s: holder.state, sc: 'currency' });
-    ok(cv.curTitle === 'CURRENCY' && cv.curQuestion === 'What will this card hold?' && cv.curCards.map((x) => x.name).join() === 'DOLLARS,BITCOIN'
-       && cv.curCards[0].balance === '' && cv.curCards[1].balance === '' && cv.curCards.every((x) => !x.balShown && x.signOne && !!x.sign && x.radius === '30px'),
-       'it asks "What will this card hold?", with the two balances as designed: the sign and the word, no figure on either (the phone\'s would read as the card\'s)', JSON.stringify([cv.curQuestion, cv.curCards.map((x) => x.balance)]));
+    // (a card keeps dollars and bitcoin side by side: BOTH is the third choice, its tile the two signs)
+    ok(cv.curTitle === 'CURRENCY' && cv.curQuestion === 'What will this card hold?' && cv.curCards.map((x) => x.name).join() === 'DOLLARS,BITCOIN,BOTH'
+       && cv.curCards.every((x) => x.balance === '' && !x.balShown && x.radius === '30px')
+       && cv.curCards.slice(0, 2).every((x) => x.signOne && !!x.sign) && cv.curCards[2].signTwo === true,
+       'it asks "What will this card hold?", with the balances as designed: the sign and the word, no figure on any (the phone\'s would read as the card\'s)', JSON.stringify([cv.curQuestion, cv.curCards.map((x) => x.name + ' ' + x.balance)]));
     ok(cv.curFootShown === false && cv.curTilesOnly === true, 'and nothing under the tiles', cv.curFoot);
     // back is the card's screen, with nothing tapped
     cv.curBack();
     ok(holder.state.screen === 'flashcard' && H.sheet.length === sheets && !k.state.owner, 'back from it is the card’s screen, and nothing was tapped');
     holder.fcSetUp();
+    pinTwice(holder);
     cv = holder.renderCurrency({ s: holder.state, sc: 'currency' });
     cv.curCards[0].tap();
-    ok(holder.state.screen === 'flashcard', 'DOLLARS: back on the card’s screen, and the tap begins');
+    ok(holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPinTx' && holder.fcTypedUnit() === 'usd' && H.sheet.length === sheets,
+       'DOLLARS: then what it pays with no PIN, typed in cents, nothing tapped yet', holder.state.screen + ' ' + holder.state.flow);
+    ok(holder.usdKeypad() === true, 'on the dollar keypad, with no ₿ toggle (`usdKeypad`)', holder.state.flow);
+    skipAmounts(holder);
+    ok(holder.state.screen === 'flashcard', 'the amounts passed: back on the card’s screen, and the tap begins', holder.state.screen);
     await until('the card to be set up', () => !!k.state.owner && holder.state.fc && holder.state.fc.owner);
     await settle();
     ok(k.state.record.unit === 1 && holder.state.fc.unit === 'usd' && holder.toasts.indexOf('The card is set up. It holds dollars.') >= 0,
        'the card is set up in dollars: its record says 01, and the screen says so', JSON.stringify({ unit: k.state.record.unit, fc: holder.state.fc.unit }));
     ok(JSON.stringify(H.W.walletChoice()) === choice && (H.W.cardsList()[0] || {}).unit === 'usd',
        'this phone’s own remembered balances are unchanged, and its list of cards says the card holds dollars', JSON.stringify(H.W.walletChoice()));
-    // BITCOIN at the same question sets one up as every card was
-    const k2 = newCard(H, undefined, { format: 4 });
+    // BITCOIN at the same question sets one up in bitcoin
+    const k2 = newCard(H);
     H.nfc = k2;
     holder.goFlashcard();
     await until('the second card to be read', () => !!holder.state.fc && holder.state.fc.key === k2.key);
     holder.fcSetUp();
+    pinTwice(holder);
     holder.renderCurrency({ s: holder.state, sc: 'currency' }).curCards[1].tap();
+    skipAmounts(holder);
     await until('the second card to be set up', () => !!k2.state.owner && holder.state.fc && holder.state.fc.owner);
     ok(k2.state.record.unit === 0 && holder.state.fc.unit === 'sat', 'BITCOIN: the card is set up in bitcoin');
-    // a mint with one balance asks nothing
+    // a mint with one balance asks no currency
     const S = await funded({}, 1000);
     const one = screenOn(S, { screen: 'home' });
-    const k3 = newCard(S, undefined, { format: 4 });
+    const k3 = newCard(S);
     S.nfc = k3;
     one.goFlashcard();
     await until('the card at a one-unit mint to be read', () => !!one.state.fc);
     one.fcSetUp();
-    ok(one.state.screen === 'flashcard' && one.state.currencyFlow !== 'card', 'at a mint with one balance SET UP asks nothing: the tap at once');
+    pinTwice(one);
+    ok(one.state.screen === 'amount' && one.state.flow === 'cardSuNoPinTx' && one.state.currencyFlow !== 'card',
+       'at a mint with one balance SET UP asks no currency: the PIN, then the amounts', one.state.screen + ' ' + one.state.flow);
+    skipAmounts(one);
     await until('that card to be set up', () => !!k3.state.owner && one.state.fc && one.state.fc.owner);
-    ok(k3.state.record.unit === 0 && one.state.fc.unit === 'sat' && one.toasts.indexOf('The card is set up.') >= 0, 'in bitcoin, as every card was');
+    ok(k3.state.record.unit === 0 && one.state.fc.unit === 'sat' && one.toasts.indexOf('The card is set up.') >= 0, 'in bitcoin');
     booksGood('set-up', H, S);
   }
 
@@ -286,7 +309,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   const W2 = await world();
   {
     const { H, holder } = W2;
-    const k = await dollarCard(H, 2000, '');
+    const k = await dollarCard(H, 2000, OPEN);
     H.nfc = k;
     holder.price = 80000;
     holder.goFlashcard();
@@ -309,8 +332,8 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     await until('the card read again', () => !!holder.state.fc && holder.state.fc.tap && holder.state.fc.tap.limited && holder.state.fc.limit === 5000);
     const line = () => holder.fcLimitWords(holder.state.fc);
     // (its daily limit is not said: the card screens have none)
-    const want = 'PER SECOND LIMIT $20.00 | NO PIN';
-    ok(line() === want, 'its limit as the rate it makes, in dollars: $20.00 a payment is $20.00 a second (one second of it, 1.25), and nothing of its daily limit', line());
+    const want = 'PER SECOND LIMIT $20.00';
+    ok(line() === want, 'its limit as the rate it makes, in dollars: $20.00 a payment is $20.00 a second (one second of it), and nothing of its daily limit', line());
     holder.price = 80000;
     const at80 = line();
     holder.price = 160000;
@@ -356,6 +379,9 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     holder.state.amount = '5.00';
     k.tap();
     holder.fcAmountNext();
+    // (every load wants the card's PIN, its owner's phone's too)
+    ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /\$ ?5\.00/.test(pad(holder).sub), 'NEXT asks for the card’s PIN, for the $ 5.00', pad(holder) && pad(holder).sub);
+    pad(holder).type(PIN);
     const ready = H.window.document.getElementById('foxy-stage');
     ok(ready && /\$ 5\.00/.test(ready.textContent), 'the stage says $ 5.00 while the pieces are made', ready && ready.textContent.slice(0, 80));
     await until('the dollars to go on', () => !!holder.state.fc && holder.state.fc.balance >= 2500 && !holder.state.fcRoll && !(holder._fcTaps > 0));
@@ -371,7 +397,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 4: a dollar receive paid by a dollar card ----------------------------------------------------------------- */
   {
     const { H, R, till } = await world();
-    const k = await dollarCard(H, 2000, '1234');
+    const k = await dollarCard(H, 2000);
     R.nfc = k;
     await dollarReceive(till, 475, false);
     let v = screen(till);
@@ -448,7 +474,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 5: a bitcoin card at a dollar receive before the code ----------------------------------------------------- */
   {
     const { H, R, till } = await world();
-    const k = await satCard(H, 3000, '1234');
+    const k = await satCard(H, 3000);
     R.nfc = k;
     await dollarReceive(till, 100, false);
     k.tap();
@@ -479,7 +505,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 6: a dollar card at a bitcoin receive, online --------------------------------------------------------------- */
   {
     const { H, R, till } = await world();
-    const k = await dollarCard(H, 2000, '');
+    const k = await dollarCard(H, 2000, OPEN);
     R.nfc = k;
     const q = await bitcoinReceive(till, R, 7000);
     const usdBefore = usd(R), satBefore = sats(R), cardBefore = k.balance();
@@ -540,7 +566,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 6b: the same, and the mint will not pay the invoice: the cents stay dollars, and it is said ---------------------- */
   {
     const { H, R, till } = await world({ mintOpts: { meltRefuse: true } });
-    const k = await dollarCard(H, 2000, '');
+    const k = await dollarCard(H, 2000, OPEN);
     R.nfc = k;
     const q = await bitcoinReceive(till, R, 7000);
     const usdBefore = usd(R), satBefore = sats(R);
@@ -564,7 +590,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 7: offline, a dollar card at a dollar receive ----------------------------------------------------------------- */
   {
     const { H, R, till } = await world();
-    const k = await dollarCard(H, 2000, '');
+    const k = await dollarCard(H, 2000, OPEN);
     R.nfc = k;
     offline(R);
     await dollarReceive(till, 100, false);
@@ -610,7 +636,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 8: offline, a dollar card at a bitcoin receive ---------------------------------------------------------------- */
   {
     const { H, R, till } = await world();
-    const k = await dollarCard(H, 3000, '1234');
+    const k = await dollarCard(H, 3000);
     R.nfc = k;
     R.W.setWalletChoice({ hold: 'bitcoin' });
     const choice = JSON.stringify(R.W.walletChoice());
@@ -654,8 +680,8 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     let au = await audits(till);
     ok(au.sat === 0 && au.usd === 0, 'the books add up while it waits', JSON.stringify(au));
 
-    // no PIN expected: the card that says the figure, and TAP CARD
-    const k2 = await dollarCard(H, 3000, '');
+    // a card whose no-PIN allowance covers the payment: the card that says the figure, and TAP CARD
+    const k2 = await dollarCard(H, 3000, OPEN);
     R.nfc = k2;
     await bitcoinReceive(till, R, 7000, { code: false });
     k2.tap();
@@ -667,7 +693,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
        && ouRow(till, 'YOU RECEIVE').value === '₿ 7,000' && ouRow(till, 'FEE').value === 'NONE'
        && ouRow(till, 'THIS PHONE’S PRICE').value === '₿ 1 = $ 84,571' && ouRow(till, 'THIS PHONE’S PRICE').sub === 'Seen 2 hours ago'
        && ouRow(till, 'M.TEST’S RATE').value === undefined && ou(till).cta === 'TAP CARD' && !card(till) && !signed(k2),
-       'a card with no PIN: the confirmation, THE CARD PAYS $ 5.92 (₿ 7,000), this phone’s price and its age, no countdown, and TAP CARD',
+       'a card that pays it with no PIN: the confirmation, THE CARD PAYS $ 5.92 (₿ 7,000), this phone’s price and its age, no countdown, and TAP CARD',
        JSON.stringify([ou(till).subtitle, ou(till).rows.map((r) => r.label + '=' + r.value + ' ' + r.sub)]));
     R.sheet.length = 0;
     k2.tap();
@@ -680,8 +706,8 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     if (till.state.screen === 'paid') till.dismissPaid();
 
     // another card held up for the second tap, one that holds bitcoin: nothing taken, and said
-    const kd = await dollarCard(H, 3000, '');
-    const ks = await satCard(H, 3000, '');
+    const kd = await dollarCard(H, 3000, OPEN);
+    const ks = await satCard(H, 3000, OPEN);
     R.nfc = kd;
     await bitcoinReceive(till, R, 7000, { code: false });
     kd.tap();
@@ -699,7 +725,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     R.nfc = k2;
 
     // typed in dollars: the cents typed, exactly
-    const k3 = await dollarCard(H, 3000, '');
+    const k3 = await dollarCard(H, 3000, OPEN);
     R.nfc = k3;
     await bitcoinReceive(till, R, 7001, { code: false, unit: 'USD', amount: '5.92' });
     k3.tap();
@@ -740,7 +766,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
 
     // holding both: kept as dollars, and the screen says it was paid in dollars
     R.W.setWalletChoice({ hold: 'both' });
-    const k4 = await dollarCard(H, 3000, '');
+    const k4 = await dollarCard(H, 3000, OPEN);
     R.nfc = k4;
     await bitcoinReceive(till, R, 7000, { code: false });
     k4.tap();
@@ -817,7 +843,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     await settle();
     ok(asked[0].sats === 1000 && asked[0].usd === 0 && asked[0].tap === true && k.state.tapLimit === 1000 && holder.toasts.indexOf('Per second limit set.') >= 0,
        'the card’s limit on a payment is set to 1,000 cents, and no dollars are sent to keep it at', JSON.stringify(asked[0]));
-    ok(holder.fcLimitWords(holder.state.fc) === 'PER SECOND LIMIT $10 | NO PIN' && limits((holder.fcSetLimit(), holder)).rows[0] === 'PER SECOND LIMIT | How fast the card can pay | $10 | per sec',
+    ok(holder.fcLimitWords(holder.state.fc) === 'PER SECOND LIMIT $10' && limits((holder.fcSetLimit(), holder)).rows[0] === 'PER SECOND LIMIT | How fast the card can pay | $10 | per sec',
        'and read back as $10 a second, in its HISTORY and in CARD LIMITS', holder.fcLimitWords(holder.state.fc));
     limits(holder).press('CLOSE');
     H.W.cardSetLimit = real;
@@ -844,6 +870,8 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
 
     k.tap();
     holder.fcAmountNext();
+    ok(!!pad(holder) && pad(holder).sub === '$3.00 from the card to this phone.', 'NEXT asks for the card’s PIN, for the $3.00', pad(holder) && pad(holder).sub);
+    pad(holder).type(PIN);
     await until('the money to come off', () => !!holder.state.fc && holder.state.fc.balance === has - 300 && !holder.state.fcRoll && !(holder._fcTaps > 0));
     await settle();
     const wd = history(H).filter((e) => e.unit === 'usd' && e.dir === 'in' && e.memo === 'from card')[0];
@@ -905,6 +933,12 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     await until('the payment to be made', () => holder.state.screen === 'paid' || (holder.state.screen === 'sendDone' && holder.state.sendPhase === 'settled'));
     await until('the tap to be over', () => !(holder._fcTaps > 0));
     await settle();
+    /* The change the card made of its own pieces goes back on in the payment's own sheet, with no PIN (LOAD_CHANGE): nothing is left
+     * owed to the card, and no TAP TO RECEIVE is raised for it. */
+    ok(!(card(holder) && card(holder).title === 'TAP TO RECEIVE') && H.W.cardOwed().length === 0,
+       'the card’s own change goes back on in the same sheet, with no PIN: nothing is owed to it', card(holder) && card(holder).all);
+    // (LATER, where it is: the payment's own confirmation, held for the change, goes up after it)
+    if (card(holder) && card(holder).title === 'TAP TO RECEIVE') { card(holder).press('LATER'); await settle(); }
     if (holder.state.screen === 'paid') {
       ok(holder.state.payOut && holder.state.paidUnit === 'usd', 'its confirmation is a payment out, in dollars', JSON.stringify({ out: holder.state.payOut, unit: holder.state.paidUnit }));
       holder.dismissPaid();
@@ -1053,13 +1087,15 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   for (const how of ['paid', 'refused', 'stale']) {
     const mintOpts = Object.assign({ usdFeePpk: 1000 }, how === 'refused' ? { meltRefuse: true } : {}, how === 'stale' ? { meltTtl: 60 } : {});
     const { H, R, till } = await world({ mintOpts });
-    const k = await dollarCard(H, 2000, '');
+    const k = await dollarCard(H, 2000, OPEN);
     R.nfc = k;
     const felt = [];
     till.haptic = (kind) => felt.push(kind);
     const q = await bitcoinReceive(till, R, 7000);
     const usdBefore = usd(R), satBefore = sats(R), cardBefore = k.balance();
     k.tap();
+    // (what the card was sent from here on: its set-up and its load gave it the PIN)
+    k.sent.length = 0;
     till.payByCard();
     await until('the figure', () => !!ou(till));
     const cents = ouCents(till);
@@ -1129,7 +1165,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 18: a wrong PIN, then TRY AGAIN ------------------------------------------------------------------------------ */
   for (const code of [false, true]) {
     const { H, R, till } = await world();
-    const k = await dollarCard(H, 2000, '1234');
+    const k = await dollarCard(H, 2000);
     R.nfc = k;
     await dollarReceive(till, 475, code);
     k.tap();
@@ -1153,8 +1189,8 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   /* ---- 19: FOXY CARD on the send screen while this phone sends from dollars ----------------------------------------- */
   {
     const { H, R, holder } = await world();
-    const k = newCard(R, undefined, { format: 4 });
-    await R.W.cardSetUp(k, {});
+    const k = newCard(R);
+    await R.W.cardSetUp(k, { pin: PIN });
     H.nfc = k;
     holder.setState({ screen: 'send', stack: ['home'] });
     holder.twoUnitsOn = () => true;
@@ -1166,6 +1202,11 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     holder.state.amount = '1.00';
     k.tap();
     holder.fcAmountNext();
+    // (a card that is not this phone's is loaded under its PIN, typed by its holder)
+    await until('the card’s PIN pad', () => !!pad(holder));
+    ok(pad(holder).title === 'CARD PIN' && /^To put \$1\.00 on the card\.$/.test(pad(holder).sub), 'its PIN is asked for the $1.00', pad(holder).sub);
+    k.tap();
+    pad(holder).type(PIN);
     await until('the money on the card', () => !(holder._fcTaps > 0) && (k.balance() > 0 || !!card(holder)));
     await settle();
     ok(k.balance() === 1250 && usd(H) === usdBefore && satBefore - sats(H) >= 1250 && !(card(holder) && /HOLDS/.test(card(holder).title)),
@@ -1220,7 +1261,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
        'a payment the card could not finish, in dollars', card(till) && card(till).reason);
     shut(till);
     // the card's own screens: its log and receipts, read from the card
-    const k = await dollarCard(H, 2000, '');
+    const k = await dollarCard(H, 2000, OPEN);
     H.nfc = k;
     holder.setState({ screen: 'flashcard', stack: ['home'] });
     k.tap();

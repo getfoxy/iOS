@@ -125,11 +125,11 @@ async function run() {
     const noting = (share) => (step, info) => { if (info && info.hash && (step === 'checking' || step === 'mint')) w.splitNoteCard(share.hash, info.hash); };
     const owed = () => (JSON.parse(till.storage.getItem('foxy.split.pending') || 'null') || {}).rows || [];
     const log = () => JSON.parse(till.storage.getItem('foxy.cashu.log') || '[]');
-    // `o.format`: 4 for a card that signs once and keeps the mint's proofs (1.20), the one that can pay with no route
-    const cardWith = async (sats, o) => {
-      const k = newCard(holder, undefined, o && o.format ? { format: o.format } : undefined);
+    // every card signs once and keeps the mint's proofs, so any of them can pay with no route
+    const cardWith = async (sats) => {
+      const k = newCard(holder);
       await holder.W.cardSetUp(k, { pin: '1234' });
-      await binaryLoad(holder, k, sats);
+      await binaryLoad(holder, k, sats, { pin: '1234' });
       return k;
     };
 
@@ -170,7 +170,7 @@ async function run() {
 
     /* With no route, a card that proves its money signs the share over to this phone: received at once, its entry settled, so the
      * share is ticked by it straight away; the swap at the next connection changes nothing on the bill */
-    const exact = await cardWith(250, { format: 4 });          // 128 64 32 16 8 2: exactly the third share, which is all a till with no route takes
+    const exact = await cardWith(250);          // 128 64 32 16 8 2: exactly the third share, which is all a till with no route takes
     offline();
     exact.tap();
     const kept = await w.cardPay(exact, { sats: shares[2].sats, pin: '1234', offline: true });

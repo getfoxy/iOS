@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { funded, newCard, settle, history, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
-const { appOn, until, pad, card } = require('./flashcard-ui-kit');
+const { appOn, until, pad, card, speed } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -133,7 +133,7 @@ async function world(o) {
   const opts = o || {};
   const H = await funded({}, 9000);
   const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
-  const k = newCard(H, undefined, { format: 4 });
+  const k = newCard(H);
   await H.W.cardSetUp(k, { pin: '1234' });
   k.tap();
   await H.W.cardAdd(k, { sats: opts.sats || 2000, pin: '1234' });
@@ -208,12 +208,12 @@ async function keptPay(R, k, sats) {
     booksGood('and the harness’s books of both pages', R, H);
   }
 
-  /* ---- 2b: the switch off, and a card too old to pay offline ------------------------------------------------------ */
+  /* ---- 2b: the switch off ------------------------------------------------------------------------------------------- */
   {
     const { H, R, t } = A;
     offline(R);
     R.W.cardOffline(false);
-    const k1 = newCard(H, undefined, { format: 4 });
+    const k1 = newCard(H);
     await H.W.cardSetUp(k1, { pin: '1234' });
     k1.tap();
     await H.W.cardAdd(k1, { sats: 500, pin: '1234' });
@@ -227,20 +227,6 @@ async function keptPay(R, k, sats) {
     ok(t.toasts.indexOf('A card payment needs a connection.') >= 0 && !card(t) && !pad(t) && k1.sent.length === 0,
        'the switch off: with no route a card payment needs a connection, and the card is not touched', t.toasts.join(' | '));
     R.W.cardOffline(true);
-    // a one-signature card of software 1.19, which keeps no proofs of the mint's to show
-    const old = newCard(H, undefined, { format: 4, software: 19 });
-    await H.W.cardSetUp(old, { pin: '1234' });
-    old.tap();
-    await H.W.cardAdd(old, { sats: 500, pin: '1234' });
-    R.nfc = old;
-    old.sent.length = 0;
-    t.payByCard();
-    await until('the old card to be refused', () => !!card(t));
-    ok(card(t).title === 'TOO OLD TO PAY OFFLINE'
-       && card(t).reason === 'This card is too old to pay a phone that is offline. Take this payment when this phone is online. Nothing was taken.'
-       && !pad(t) && !old.sent.some((x) => /^b0(40|22)/.test(x)) && old.balance() === 500,
-       'a card too old to prove its money is refused before its PIN and before it is asked to sign, in plain words', card(t).reason);
-    card(t).press('CLOSE');
     t.state.screen = 'home';
     online(R);
     booksGood('the books add up', R, H);
@@ -294,7 +280,8 @@ async function keptPay(R, k, sats) {
     const { H, R, k, t } = await world();
     const got = await keptPay(R, k, 592);
     const date = got.date;
-    const undo = later([H, R], date * 1000 + HOUR - Date.now());
+    // (a day and an hour past the date: the owner takes back only a day after it)
+    const undo = later([H, R], date * 1000 + 86400000 + HOUR - Date.now());
     const back = await H.W.cardTakeBack(k.key);
     online(R);
     await R.W.claimUnclaimed();
@@ -377,7 +364,7 @@ async function keptPay(R, k, sats) {
   /* ---- 5: the owner's renewal, offered at a read --------------------------------------------------------------------- */
   {
     const H = await funded({}, 9000);
-    const k = newCard(H, undefined, { format: 4 });
+    const k = newCard(H);
     await H.W.cardSetUp(k, { pin: '1234' });
     k.tap();
     await H.W.cardAdd(k, { sats: 2000, pin: '1234' });
@@ -461,7 +448,13 @@ async function keptPay(R, k, sats) {
     owner.fcSetUp();
     pad(owner).type('1234');
     pad(owner).type('1234');
-    ok(!pad(owner) && !(card(owner) && card(owner).title === 'IF THE CARD IS LOST'), 'set-up goes from the PIN to the tap: no IF THE CARD IS LOST', card(owner) && card(owner).title);
+    const lost = () => !!(card(owner) && card(owner).title === 'IF THE CARD IS LOST');
+    const afterPin = !pad(owner) && !lost();
+    // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and NO PIN MAXIMUM on SET AMOUNT, then MAX PER SECOND
+    owner.fcSuSkip();
+    owner.fcSuSkip();
+    if (speed(owner)) speed(owner).skip(); else owner.fcSuSkip();
+    ok(afterPin && !pad(owner) && !lost(), 'set-up goes from the PIN, through its amounts, to the tap: no IF THE CARD IS LOST', card(owner) && card(owner).title);
     await until('the card to be set up', () => !!k.state.owner && owner.state.fc && owner.state.fc.owner);
     k.tap();
     await H.W.cardAdd(k, { sats: 500, pin: '1234' });

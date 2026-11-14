@@ -14,7 +14,6 @@
  * whole name against the mint's own list before a mint sees the piece; and a
  * short form that could mean two of a mint's keysets is not guessed at. */
 const { funded, newCard, binaryLoad, why, history, OTHER_WORDS } = require('./flashcard-kit');
-const { makeCard } = require('./flashcard-card');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -72,12 +71,14 @@ const bal = (c) => c.W.balanceSats();
    * the pieces were made, locked to the card, and the step after that threw
    * before they were filed as owed to it. They were out of the balance, on
    * no list, and only the card could spend them. Made here the same way: a
-   * locked send to the card's key, and nothing else. */
+   * locked send to the card's key, signed as a whole as
+   * every piece for a card is, and nothing else. */
   {
     const cash = newCard(H);
     await H.W.cardSetUp(cash, { pin: '1234' });
     const had = await bal(H);
-    const lost = await H.W.sendToken(23, { unit: 'sat', lockTo: cash.key, purpose: 'card' });
+    // (2.3: to the card's key for the date 0, as a load with no date is locked; never to the card's own key, which it never signs with)
+    const lost = await H.W.sendToken(23, { unit: 'sat', lockTo: cash.groupKeys(0).P, sigAll: true, purpose: 'card' });
     ok(lost.sats === 23 && (await bal(H)) === had - 23 && H.W.cardOwed().length === 0,
        '23 sats locked to a card and owed to nobody: out of the balance and on no list');
     cash.tap();
@@ -106,7 +107,7 @@ const bal = (c) => c.W.balanceSats();
     // another card's ecash is not this card's
     const other = newCard(H);
     await H.W.cardSetUp(other, { pin: '1234' });
-    await H.W.sendToken(8, { unit: 'sat', lockTo: other.key, purpose: 'card' });
+    await H.W.sendToken(8, { unit: 'sat', lockTo: other.groupKeys(0).P, sigAll: true, purpose: 'card' });
     cash.tap();
     await H.W.cardLook(cash);
     ok(H.W.cardOwed().length === 0, 'ecash made for another card is not filed to this one');
@@ -124,7 +125,7 @@ const bal = (c) => c.W.balanceSats();
      * card and spent before such things were marked. */
     const notes = () => JSON.parse(H.storage.getItem('foxy.txmeta') || '{}');
     // the same card's key, another mint's name on the token
-    const here = await H.W.sendToken(4, { unit: 'sat', lockTo: other.key, purpose: 'card' });
+    const here = await H.W.sendToken(4, { unit: 'sat', lockTo: other.groupKeys(0).P, sigAll: true, purpose: 'card' });
     const elsewhere = H.window.CashuTS.getEncodedToken({ mint: 'https://another.test', proofs: H.W.tokenInfo(here.token).proofs, unit: 'sat' });
     H.W.tag(here.hash, { token: elsewhere });
     other.tap();
@@ -164,14 +165,14 @@ const bal = (c) => c.W.balanceSats();
     ok(wrote.sats === 0 && other.balance() === 0 && H.W.cardOwed().length === 0, 'nor is it ever written back onto the card: the write asks the mint first');
   }
 
-  /* ---- the card's own change (software 1.12) at such a mint ----------------------
+  /* ---- the card's own change at such a mint ---------------------------------------
    * The card makes its change in the keyset of its first piece and knows that keyset by its eight bytes; the
    * swap names it by the whole name, the row the card is owed keeps the whole name, and the piece the card is
    * finally written is of the eight bytes the opening says. */
   {
-    const OC = makeCard({ window: H.window, format: 4 });
+    const OC = newCard(H);
     await H.W.cardSetUp(OC, { pin: '1234', recoverable: true });
-    await binaryLoad(H, OC, 2000);                  // no exact set for 1,000
+    await binaryLoad(H, OC, 2000, { pin: '1234' });  // no exact set for 1,000
     OC.tap();
     OC.sent.length = 0;
     let sent = null;
@@ -183,12 +184,13 @@ const bal = (c) => c.W.balanceSats();
     ok(p.sats === 1000 && asked >= 1 && sent && sent.outputs.slice(-asked).every((o) => o.id === long) && rows.length === 1 && rows[0].blind.every((b) => b.id === long),
        'the card’s outputs are named by the whole name in the swap and in what the card is owed', asked + ' outputs of the card’s');
     OC.tap();
-    const w = await R.W.cardWrite(OC, { change: true });
+    // (a refusal is a failed check here, so the checks after it still run)
+    const w = await R.W.cardWrite(OC, { change: true }).catch((e) => ({ refused: (e && e.card) || String(e) }));
     ok(w.left === 0 && R.W.cardOwed().length === 0 && OC.balance() === 1000 && OC.state.slots.filter((x) => x.status === 1).every((x) => x.data.substr(0, 16) === long.slice(0, 16)),
-       'and the pieces written at the next tap are of the short form, like every other on the card', String(OC.balance()));
+       'and the pieces written at the next tap are of the short form, like every other on the card', w.refused || String(OC.balance()));
     OC.tap();
-    const spent = await R.W.cardPay(OC, { sats: 1000, pin: '1234' });
-    ok(spent.sats === 1000 && OC.balance() === 0, 'which the mint takes, by the whole name', String(spent.sats));
+    const spent = await R.W.cardPay(OC, { sats: 1000, pin: '1234' }).catch((e) => ({ refused: (e && e.card) || String(e) }));
+    ok(spent.sats === 1000 && OC.balance() === 0, 'which the mint takes, by the whole name', spent.refused || String(spent.sats));
   }
 
   /* ---- the short form itself ------------------------------------------------ */

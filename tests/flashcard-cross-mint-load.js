@@ -10,12 +10,12 @@
  * on a visit there, makes the pieces for the card there, and writes them in one more tap under the card's PIN. The phone is home
  * after. Offline it is refused in one sentence, with nothing asked of anybody.
  *
- *   1  the owner's own bitcoin card of 1.21 at mint A, the phone at mint B: SEND > FOXY CARD asks the PIN before the card, the one
+ *   1  the owner's own bitcoin card at mint A, the phone at mint B: SEND > FOXY CARD asks the PIN before the card, the one
  *      tap that reads it brings the confirmation (nothing signed, nothing moved, the phone still at B), and PUT ... ON CARD asks no
  *      PIN again and writes the card in one more tap: the card up by the amount, B down by the amount and the fee the mint kept,
  *      nothing left at A, the phone home at B, and the load's row the card's (left out of home's list)
  *   2  somebody else's card, on a phone that knows no card: the confirmation first, then the PIN, then one tap
- *   3  ADD FUNDS on the card's screen: the amount, the confirmation, the PIN (a card of 1.21 wants it from its owner too), one tap,
+ *   3  ADD FUNDS on the card's screen: the amount, the confirmation, the PIN (a card wants it from its owner too), one tap,
  *      and the card's screen after
  *   4  a dollar card at A, this phone's bitcoin at B: the dollars typed go on the card, and B pays the invoice in sats; typed in
  *      sats, the card is refused in plain words, with nothing asked of any mint
@@ -26,7 +26,7 @@
  *   9  a dollar card at A, this phone at B with $1.00 and bitcoin: the bitcoin pays, with nothing asked and no greyed button (the
  *      dollars cannot); a bitcoin card with this phone holding only dollars is paid from the dollars
  *  10  both of this phone's balances cover it: PAY FROM WHICH? is asked, and dollars chosen pay it in dollars
- *  11  a card of 1.23 that holds both, at A: SEND not started in a currency asks SEND WHICH TO THE CARD? with nothing greyed, and
+ *  11  a card that holds both, at A: SEND not started in a currency asks SEND WHICH TO THE CARD? with nothing greyed, and
  *      ADD FUNDS asks ADD WHICH TO THE CARD?; what is chosen goes on the card in that currency
  *  12  the claim at A refused: NOT ON THE CARD, the money this phone's at A, the crossing kept and finished later (and a dollar
  *      crossing's log line says dollars)
@@ -126,8 +126,8 @@ function linked(R) {
   };
 }
 
-/* R: a phone whose own mint is B, with `atB` sats there. Its card (`own`: set up by R at A with PIN 2468 and `onCard` on it, of
- * software 21) or none; `units`/`units2` what each mint issues. A's invoices wait to be paid (by B's melts, `linked`). */
+/* R: a phone whose own mint is B, with `atB` sats there. Its card (`own`: set up by R at A with PIN 2468 and `onCard` on it)
+ * or none; `units`/`units2` what each mint issues. A's invoices wait to be paid (by B's melts, `linked`). */
 async function world(o) {
   const opts = o || {};
   const R = page({ second: true, units: opts.units, units2: opts.units2, words: OTHER_WORDS,
@@ -139,10 +139,10 @@ async function world(o) {
     R.mint.payQuote(q.hash);
     await R.W.claim(q.hash);
     await R.W.primeLocks();
-    // (`software` 23 and `hold`: a card of 1.23, set up to hold both or one, at the page's price)
-    k = newCard(R, undefined, { format: 4, software: opts.software || 21, unit: opts.cardUnit });
+    // (`hold`: what the card is set up to hold, at the page's price: both, or by default its own currency alone)
+    k = newCard(R);
     await R.W.cardSetUp(k, Object.assign({ pin: '2468' }, opts.cardUnit === 'usd' ? { unit: 'usd' } : {},
-                                         opts.hold ? { hold: opts.hold, price: 60000 } : {}));
+                                         { hold: opts.hold || opts.cardUnit || 'sat', price: 60000 }));
     if (opts.onCard) { k.tap(); await R.W.cardAdd(k, { sats: opts.onCard, pin: '2468' }); }
   }
   await R.W.connect(MINT2, null, null, { remember: true });
@@ -218,7 +218,7 @@ async function world(o) {
     H.mint.payQuote(hq.hash);
     await H.W.claim(hq.hash);
     await H.W.primeLocks();
-    const k = newCard(H, undefined, { format: 4, software: 21 });
+    const k = newCard(H);
     await H.W.cardSetUp(k, { pin: '1357' });
     k.tap();
     await H.W.cardAdd(k, { sats: 1500, pin: '1357' });
@@ -270,7 +270,7 @@ async function world(o) {
        'the confirmation, with nothing tapped and no PIN asked yet', JSON.stringify({ total: a.state.fcXl.plan && a.state.fcXl.plan.total, cta: spec(a).cta }));
     spec(a).go();
     await until('the PIN pad', () => !!pad(a));
-    ok(pad(a).title === 'CARD PIN', 'a card of 1.21 wants its PIN from its owner too');
+    ok(pad(a).title === 'CARD PIN', 'the card wants its PIN from its owner too');
     pad(a).type('2468');
     await waitFor(() => k.balance() === cardBefore + 600, 40000);
     await home(R);
@@ -500,9 +500,9 @@ async function world(o) {
     booksGood('a dollar card at another mint, paid in dollars', R);
   }
 
-  /* ---- 11: a card of 1.23 that holds both, at A ---------------------------------------------------------------------------- */
+  /* ---- 11: a card that holds both, at A ------------------------------------------------------------------------------------- */
   {
-    const { R, a, k } = await world({ own: true, units: ['sat', 'usd'], units2: ['sat', 'usd'], software: 23, hold: 'both', cardUnit: 'usd', atB: 20000 });
+    const { R, a, k } = await world({ own: true, units: ['sat', 'usd'], units2: ['sat', 'usd'], hold: 'both', cardUnit: 'usd', atB: 20000 });
     a.twoUnitsOn = () => true;
     withPick(a);
     await usdAtB(R, a, 3000);

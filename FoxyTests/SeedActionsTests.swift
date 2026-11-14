@@ -632,6 +632,8 @@ final class SeedActionsTests: XCTestCase {
         // a record whose refund key is this phone's own lock key at index 3 (`refundIndex`): the one kind of record signed
         case .setCard: return "01" + refundHex + "04" + String(repeating: "33", count: 64) + "03" + "6d6d6d"
         case .load, .reset: return ""
+        // REFRESH: a block header, 80 bytes
+        case .refresh: return String(repeating: "00", count: 80)
         }
     }
 
@@ -671,12 +673,12 @@ final class SeedActionsTests: XCTestCase {
         return object["sig"] as? String
     }
 
-    /// Whether `sig` is the owner key's signature, as CryptoKit reads it, over "FoxyCard/" + label || nonce || value.
+    /// Whether `sig` is the owner key's signature, as CryptoKit reads it, over "CashuCard/" + label || nonce || value.
     private func verifies(_ sig: String?, pub: String?, label: String, nonce: String, value: String) -> Bool {
         guard let sig, let pub,
               let key = try? P256.Signing.PublicKey(x963Representation: Data(bytes(pub))),
               let signature = try? P256.Signing.ECDSASignature(derRepresentation: Data(bytes(sig))) else { return false }
-        return key.isValidSignature(signature, for: Data(Array("FoxyCard/\(label)".utf8) + bytes(nonce) + bytes(value)))
+        return key.isValidSignature(signature, for: Data(Array("CashuCard/\(label)".utf8) + bytes(nonce) + bytes(value)))
     }
 
     /// The public key is Node's, for the two phrases the stub vault can hold, and moves nothing.

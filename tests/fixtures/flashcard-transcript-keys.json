@@ -1,0 +1,20 @@
+{
+  "about": "The simulated card behind tests/fixtures/flashcard-transcript.json, and behind the line bridge in its plain form: its scalars and secrets, which are the same on every simulated card and secret to nobody. `card` is the card's key, `pin` the one its PIN is sealed to (the recording gives its card this one; the bridge leaves it at the simulator's), `c` the card's secret c at install (the key secret of keys per load) and `install` the installation's 32 bytes. `afterReset` is what each RESET_CARD of the recording that went through gave it, by the index of that command: its key, its PIN key and its new c. `newC` is the c a SET_OWNER that replaced an owner drew, by the index of that command. `shownByHand` is the commands before which the recorder marked an opening's key shown with no KEYSET_KEYS (the opening is that command's P1); before every SPEND_ALL_CHANGE the recorder marked every keyset entry in use as taught. `resets` is the simulator's own sequence for a key pair made again: the first, then after one reset, then after two. `applet` is the build recorded: the frozen 2.3, by the first eight hex digits of its CAP's SHA-256.",
+  "applet": "2.3 (CAP sha256 b1711046)",
+  "card": "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+  "pin": "3141592653589793238462643383279502884197169399375105820974944592",
+  "c": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+  "install": "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+  "afterReset": [
+    { "at": 1023, "card": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb", "pin": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb", "c": "4ab21661c8dc65085f160d42b9ac43544f372a65c03fcc9b8bbc2667f7d14d27" }
+  ],
+  "newC": [
+    { "at": 1064, "c": "149bc8d1dac9a51f624611d363bdc1eb7770c194d728bcb6b53da94b3bff744d" }
+  ],
+  "shownByHand": [559],
+  "resets": [
+    "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+    "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+    "f9c06213585289654996f0c40467b9a69480ab8d5b16a08c7a0c5f1570f966ef"
+  ]
+}

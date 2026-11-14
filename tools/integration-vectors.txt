@@ -1,39 +1,9 @@
 # integration vectors: app path, then the path under $FOXY_LIBS, then a mode (see tools/check-integration-vectors.js).
 # A change to the card's or the tap's wire format changes these; the copies are updated in the same change.
 # the card applet's recordings and its own vectors, two copies each
-tests/fixtures/flashcard-transcript-110.json  card-rust/tests/fixtures/foxy/flashcard-transcript-110.json
-tests/fixtures/flashcard-transcript-111.json  card-rust/tests/fixtures/foxy/flashcard-transcript-111.json
-tests/fixtures/flashcard-transcript-112.json  card-rust/tests/fixtures/foxy/flashcard-transcript-112.json
-tests/fixtures/flashcard-transcript-113.json  card-rust/tests/fixtures/foxy/flashcard-transcript-113.json
-tests/fixtures/flashcard-transcript-114.json  card-rust/tests/fixtures/foxy/flashcard-transcript-114.json
-tests/fixtures/flashcard-transcript-115.json  card-rust/tests/fixtures/foxy/flashcard-transcript-115.json
-tests/fixtures/flashcard-transcript-116.json  card-rust/tests/fixtures/foxy/flashcard-transcript-116.json
-tests/fixtures/flashcard-transcript-117.json  card-rust/tests/fixtures/foxy/flashcard-transcript-117.json
-tests/fixtures/flashcard-transcript-118.json  card-rust/tests/fixtures/foxy/flashcard-transcript-118.json
-tests/fixtures/flashcard-transcript-123.json  card-rust/tests/fixtures/foxy/flashcard-transcript-123.json
-tests/fixtures/flashcard-transcript-16.json  card-rust/tests/fixtures/foxy/flashcard-transcript-16.json
-tests/fixtures/flashcard-transcript-17.json  card-rust/tests/fixtures/foxy/flashcard-transcript-17.json
-tests/fixtures/flashcard-transcript-18.json  card-rust/tests/fixtures/foxy/flashcard-transcript-18.json
-tests/fixtures/flashcard-transcript-19.json  card-rust/tests/fixtures/foxy/flashcard-transcript-19.json
-tests/fixtures/flashcard-transcript-3.json  card-rust/tests/fixtures/foxy/flashcard-transcript-3.json
 tests/fixtures/flashcard-transcript.json  card-rust/tests/fixtures/foxy/flashcard-transcript.json
 tests/fixtures/flashcard-vectors.json  card-rust/tests/fixtures/foxy/flashcard-vectors.json
 tests/fixtures/flashcard-vectors-4.json  card-rust/tests/fixtures/foxy/flashcard-vectors-4.json
-tests/fixtures/flashcard-transcript-110.json  card-ts/test/vendor/fixtures/flashcard-transcript-110.json
-tests/fixtures/flashcard-transcript-111.json  card-ts/test/vendor/fixtures/flashcard-transcript-111.json
-tests/fixtures/flashcard-transcript-112.json  card-ts/test/vendor/fixtures/flashcard-transcript-112.json
-tests/fixtures/flashcard-transcript-113.json  card-ts/test/vendor/fixtures/flashcard-transcript-113.json
-tests/fixtures/flashcard-transcript-114.json  card-ts/test/vendor/fixtures/flashcard-transcript-114.json
-tests/fixtures/flashcard-transcript-115.json  card-ts/test/vendor/fixtures/flashcard-transcript-115.json
-tests/fixtures/flashcard-transcript-116.json  card-ts/test/vendor/fixtures/flashcard-transcript-116.json
-tests/fixtures/flashcard-transcript-117.json  card-ts/test/vendor/fixtures/flashcard-transcript-117.json
-tests/fixtures/flashcard-transcript-118.json  card-ts/test/vendor/fixtures/flashcard-transcript-118.json
-tests/fixtures/flashcard-transcript-123.json  card-ts/test/vendor/fixtures/flashcard-transcript-123.json
-tests/fixtures/flashcard-transcript-16.json  card-ts/test/vendor/fixtures/flashcard-transcript-16.json
-tests/fixtures/flashcard-transcript-17.json  card-ts/test/vendor/fixtures/flashcard-transcript-17.json
-tests/fixtures/flashcard-transcript-18.json  card-ts/test/vendor/fixtures/flashcard-transcript-18.json
-tests/fixtures/flashcard-transcript-19.json  card-ts/test/vendor/fixtures/flashcard-transcript-19.json
-tests/fixtures/flashcard-transcript-3.json  card-ts/test/vendor/fixtures/flashcard-transcript-3.json
 tests/fixtures/flashcard-transcript.json  card-ts/test/vendor/fixtures/flashcard-transcript.json
 tests/fixtures/flashcard-vectors.json  card-ts/test/vendor/fixtures/flashcard-vectors.json
 tests/fixtures/flashcard-vectors-4.json  card-ts/test/vendor/fixtures/flashcard-vectors-4.json

@@ -27,17 +27,12 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 const bal = (c) => c.W.balanceSats();
-// the card of software 1.16, whose PIN is optional (tests/flashcard-nopin.js). Its wait and its change are those of 1.14, whose change
-// counts toward its wait for what it cost, two for every three pieces; 1.15 changed the clock (tests/flashcard-clock.js); a payment made WITH the PIN is the
-// same on all of them. The tables of this suite are of seven signatures for the first limit's worth over, which 1.13 to 1.16 wait; the latest card, 1.17,
-// waits ten (tests/flashcard-reset.js), and can be reset there too
-const card4 = (ctx) => makeCard({ window: ctx.window, format: 4, software: 16 });
-// the card before it (1.14): the same wait and the same change, and a clock that is a time told under a signature, which a terminal can be made to lie about
-const card14 = (ctx) => makeCard({ window: ctx.window, format: 4, software: 14 });
-// the card before it (1.13): the same, but it takes one wait off for each piece of change it made
-const card13 = (ctx) => makeCard({ window: ctx.window, format: 4, software: 13 });
-// the card before that: it makes its own change in up to eight pieces cut to its drawer, and waits four signatures to a limit's worth (1.12)
-const card12 = (ctx) => makeCard({ window: ctx.window, format: 4, software: 12 });
+// a section that throws is a failed check, and the sections after it still run
+const section = async (fn) => {
+  try { await fn(); } catch (e) { ok(false, 'the section ran to its end', String((e && e.stack) || e).split('\n').slice(0, 3).join(' | ')); }
+};
+// the card: a Cashu Card 2.3, every one of which signs once for a payment and makes its own change
+const card4 = (ctx) => makeCard({ window: ctx.window });
 const amounts = (card) => card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(16, 8), 16)).sort((a, b) => b - a);
 // how many pieces of each size are on a card
 const deep = (card) => amounts(card).reduce((o, a) => { o[a] = (o[a] || 0) + 1; return o; }, {});
@@ -53,21 +48,26 @@ function later(c, ms) {
   return () => { c.window.Date.now = real; };
 }
 const DAY = 24 * 3600 * 1000;
-// what a payment that leaves the card for this many sats waits under a limit on one payment, in SIGN commands before the signature (software 1.13 and 1.14):
-// nothing within the limit (or a thirty-second over it), 7 for the first limit's worth over it and 3 for each after, whole or in part, less what the
-// pieces of change the card made (`made`) count for: one for each in 1.13, two for every three from 1.14 (`costed`)
-const waitsOf = (sats, limit, made, costed) => {
-  const units = sats <= limit + Math.floor(limit / 32) ? 1 : Math.min(255, Math.ceil(sats / limit));
-  const done = costed ? Math.floor(2 * (made || 0) / 3) : (made || 0);
-  return units <= 1 ? 0 : Math.max(0, 7 + 3 * (units - 2) - done);
+/* what a payment that leaves the card for this many sats waits under a limit on one payment, in SIGN commands answered "not yet"
+ * before the one that signs (Cashu Card 2.3, "Every payment waits"): the floor of three, and on top of it nothing within the limit
+ * (or a thirty-second over it, or with no limit), 10 for the first limit's worth over it and 4 for each after, whole or in part, a
+ * second payment in a time in the field (`second`) at least one limit's worth over; less two for every three pieces of change the
+ * card made (`made`) */
+const FLOOR = 3;
+const waitsOf = (sats, limit, made, second) => {
+  let units = !(limit > 0) || sats <= limit + Math.floor(limit / 32) ? 1 : Math.min(255, Math.ceil(sats / limit));
+  if (second && units <= 1) units = 2;
+  const over = units <= 1 ? 0 : 10 + 4 * (units - 2);
+  return Math.max(0, FLOOR + over - Math.floor(2 * (made || 0) / 3));
 };
-// and software 1.12's: nothing within the limit, and four to every limit's worth over it, whole or in part. With change, a payment within the limit waits four.
-const waitsOf12 = (sats, limit) => (sats <= limit ? 0 : 4 * Math.ceil(sats / limit));
+// the SIGN commands of one payment with no limit to wait for: the floor's waits and the signature (`made`: the card's own change)
+const signsFor = (made) => 1 + waitsOf(0, 0, made);
+// the card's own change made in what it was sent (SPEND_ALL_CHANGE)
+const ownChange = (card) => count(card, '26');
+/* the BEGINs that start a payment: a 2.3 card's till first learns the keys of the pieces' date with a BEGIN that pays nothing and
+ * is given up (P1 = 3), which is not one */
+const paying = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b022' && a.slice(4, 6) !== '03').length;
 
-// the card as it was on the chip before 1.8: 128 places, and a transaction that held about a dozen pieces and no more
-const card7 = (ctx) => makeCard({ window: ctx.window, format: 4, software: 7, burnMost: 11 });
-// the card before it made its own change (1.12): the change is made by the till, after the swap, and the wait is by the pieces
-const card11 = (ctx) => makeCard({ window: ctx.window, format: 4, software: 11 });
 async function world(feePpk, sats, make) {
   const H = await funded({ feePpk }, sats || 9000);
   const R = await funded({ feePpk, sharedMint: H.mint, words: OTHER_WORDS }, 0);
@@ -81,14 +81,15 @@ async function world(feePpk, sats, make) {
   /* ---- 1: onto the card, written the card's way -------------------------- */
   const { H, R, card } = await world(0);
   const seen = await H.W.cardLook(card);
-  ok(seen.info.format === 4 && seen.info.version === '1.16' && seen.info.headers === true && seen.info.shaped === true && seen.info.costed === true && seen.info.ownChange === true && seen.info.paced === true && seen.info.quick === true && seen.info.wide === true && seen.info.many === true && seen.info.sealed === true && seen.info.slots === 128,
+  ok(seen.info.format === 4 && seen.info.version === '2.3' && seen.info.headers === true && seen.info.shaped === true && seen.info.costed === true && seen.info.ownChange === true && seen.info.paced === true && seen.info.quick === true && seen.info.wide === true && seen.info.many === true && seen.info.sealed === true && seen.info.slots === 128,
      'a card that signs once for a payment is read as what it is, with its 128 places', seen.info.version + ', format ' + seen.info.format + ', ' + seen.info.slots + ' places');
   card.tap();
   card.sent.length = 0;
   const added = await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
   ok(added.sats === 2000 && card.balance() === 2000, '2,000 sats are put on it', String(card.balance()));
-  ok(count(card, '30') === Math.ceil(added.card.pieces.length / 3) && added.card.pieces.length === 66,
-     'three pieces to a command: sixty-six pieces go on in twenty-two', count(card, '30') + ' LOAD commands for ' + added.card.pieces.length + ' pieces');
+  // (each with the mint's proof, which goes on with one piece alone: LOAD_PROOF with P1 = 1)
+  ok(count(card, '30') === added.card.pieces.length && added.card.pieces.length === 66 && card.sent.filter((a) => /^b030/.test(a)).every((a) => a.slice(4, 6) === '01'),
+     'a piece and the mint’s proof to a command: sixty-six pieces go on in sixty-six', count(card, '30') + ' LOAD commands for ' + added.card.pieces.length + ' pieces');
   ok(JSON.stringify(deep(card)) === JSON.stringify({ 1: 8, 2: 8, 4: 8, 8: 9, 16: 9, 32: 8, 64: 9, 128: 7 }),
      'cut as a deep drawer: eight of each size from 1 up, as far as 2,000 sats go, and what is left over in powers of two', JSON.stringify(deep(card)));
   ok(card.state.slots.filter((x) => x.status === 1).every((x, i) => /\["sigflag","SIG_ALL"\]\]\}\]$/.test(card.secretOf(card.state.slots.indexOf(x)))),
@@ -96,14 +97,14 @@ async function world(feePpk, sats, make) {
   ok(dates(card).length === 1, 'all of one date', JSON.stringify(dates(card)));
 
   /* ---- 2: a payment is one signature, and exact where the card can make it -- */
-  {
+  await section(async () => {
     card.tap();
     card.sent.length = 0;
     const steps = [];
     const paid = await R.W.cardPay(card, { sats: 1000, pin: '1234', on: (s) => steps.push(s) });
     ok(paid.sats === 1000 && (await bal(R)) === 1000 && card.balance() === 1000, 'the card pays a receiver 1,000 sats', (await bal(R)) + ', card ' + card.balance());
-    ok(count(card, '24') === 1 && count(card, '22') === 1 && count(card, '20') === 0,
-       'with ONE signature, whatever the number of pieces', count(card, '24') + ' signature(s) for ' + (66 - amounts(card).length) + ' pieces');
+    ok(count(card, '24') === signsFor(ownChange(card)) && paying(card) === 1 && count(card, '20') === 0,
+       'with ONE signature, whatever the number of pieces (the last of its SIGN commands, after the floor’s waits)', count(card, '24') + ' SIGN for ' + (66 - amounts(card).length) + ' pieces');
     ok(paid.change === null && R.W.cardOwed().length === 0, 'made of pieces that come to exactly the price: no change, and no second tap', JSON.stringify(paid.change));
     {
       // how the till read the card: the short listing, then only the pieces it chose, whole
@@ -117,38 +118,38 @@ async function world(feePpk, sats, make) {
     ok(R.W.cardTaken().length === 0 && swaps(R).length === 0, 'and nothing of it is left on file once the mint has swapped it', JSON.stringify(swaps(R)));
     const e = history(R).filter((x) => x.hash === paid.hash)[0] || {};
     ok(e.dir === 'in' && e.sats === 1000 && e.card === card.key, 'with one entry, of 1,000, that names the card', JSON.stringify({ sats: e.sats, memo: e.memo }));
-  }
+  });
 
   /* ---- 3: a price it cannot make exactly: one signature, and change ------- */
-  {
+  await section(async () => {
     const H3 = await funded({ sharedMint: H.mint, words: WORDS3 }, 4500);
     const R3 = await funded({ sharedMint: H.mint, words: WORDS4 }, 0);
     const c3 = card4(H3);
     await H3.W.cardSetUp(c3, { pin: '1234', recoverable: true });
-    await binaryLoad(H3, c3, 2000);
+    await binaryLoad(H3, c3, 2000, { pin: '1234' });
     ok(amounts(c3).join('+') === '1024+512+256+128+64+16', 'a card with no exact set for 1,000', amounts(c3).join('+'));
     c3.tap();
     c3.sent.length = 0;
     const paid = await R3.W.cardPay(c3, { sats: 1000, pin: '1234' });
-    ok(paid.sats === 1000 && (await bal(R3)) === 1000 && count(c3, '24') === 1, 'pays 1,000 with one signature', (await bal(R3)) + ', ' + count(c3, '24') + ' signature');
+    ok(paid.sats === 1000 && (await bal(R3)) === 1000 && count(c3, '24') === signsFor(ownChange(c3)), 'pays 1,000 with one signature', (await bal(R3)) + ', ' + count(c3, '24') + ' SIGN, ' + ownChange(c3) + ' change');
     ok(paid.change && paid.change.sats > 0 && paid.change.written === false && R3.W.cardOwed().length === 1,
        'and what its pieces came to over the price is made into change, owed to it', JSON.stringify(paid.change));
     const owed = paid.change.sats;
     c3.tap();
-    const back = await R3.W.cardWrite(c3, { pin: '1234' });
+    const back = await R3.W.cardWrite(c3, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     ok(back.left === 0 && c3.balance() === 2000 - 1000 && R3.W.cardOwed().length === 0, 'which its next tap writes back onto it', c3.balance() + ' on the card, ' + owed + ' written');
     ok(dates(c3).length === 1, 'with the date of the pieces it paid with, so the card is still of one date', JSON.stringify(dates(c3)));
     // and the change is money the card can sign for: the whole card, change and all, pays
     c3.tap();
     c3.sent.length = 0;
     const rest = await R3.W.cardPay(c3, { sats: 1000, pin: '1234' });
-    ok(rest.sats === 1000 && (await bal(R3)) === 2000 && c3.balance() === 0 && count(c3, '24') === 1,
+    ok(rest.sats === 1000 && (await bal(R3)) === 2000 && c3.balance() === 0 && count(c3, '24') === signsFor(ownChange(c3)),
        'and the change is spent with the rest, in one signature again', (await bal(R3)) + ', card ' + c3.balance());
     await settle();
-  }
+  });
 
   /* ---- 4: a mint that charges for every piece ----------------------------- */
-  {
+  await section(async () => {
     const F = await world(1000, 9000);
     F.card.tap();
     await F.H.W.cardAdd(F.card, { sats: 2000, pin: '1234' });
@@ -157,13 +158,13 @@ async function world(feePpk, sats, make) {
     F.card.sent.length = 0;
     const paid = await F.R.W.cardPay(F.card, { sats: 700, pin: '1234' });
     const fee = on - F.card.balance() - 700 - ((paid.change && paid.change.sats) || 0);
-    ok(paid.sats === 700 && (await bal(F.R)) >= 700 && count(F.card, '24') === 1,
+    ok(paid.sats === 700 && (await bal(F.R)) >= 700 && count(F.card, '24') === signsFor(ownChange(F.card)),
        'at a mint with a fee on every piece, the card pays the price and the fee on its pieces', JSON.stringify({ off: on - F.card.balance(), fee, change: paid.change }));
     await settle();
-  }
+  });
 
   /* ---- 5: a top-up keeps the card's date ---------------------------------- */
-  {
+  await section(async () => {
     // three days on, its date has eleven days left: more than the ten a top-up keeps a date for
     const undo = later(H, 3 * DAY);
     card.tap();
@@ -174,14 +175,14 @@ async function world(feePpk, sats, make) {
     card.sent.length = 0;
     const before = await bal(R);
     const paid = await R.W.cardPay(card, { sats: 2300, pin: '1234' });
-    ok(paid.sats === 2300 && (await bal(R)) === before + 2300 && count(card, '24') === 1,
+    ok(paid.sats === 2300 && (await bal(R)) === before + 2300 && count(card, '24') === signsFor(ownChange(card)),
        'so a payment of both loads together is still one signature', (await bal(R)) - before + ' paid, card ' + card.balance());
-    if (paid.change && paid.change.sats) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }); }
+    if (paid.change && paid.change.sats) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
     await settle();
-  }
+  });
 
   /* ---- 6: two dates: one payment is of one date's pieces ------------------- */
-  {
+  await section(async () => {
     const T = await world(0, 9000);
     T.card.tap();
     await T.H.W.cardAdd(T.card, { sats: 600, pin: '1234' });
@@ -203,7 +204,7 @@ async function world(feePpk, sats, make) {
     const b = await T.R.W.cardPay(T.card, { sats: 300, pin: '1234' });
     ok(a.sats === 600 && b.sats === 300 && (await bal(T.R)) === 900, 'and it is taken in two parts, a signature each', String(await bal(T.R)));
     // the holder's own phone takes a whole card off in as many signatures as it has dates
-    if (b.change && b.change.sats) { T.card.tap(); await T.R.W.cardWrite(T.card, { pin: '1234' }); }
+    if (b.change && b.change.sats) { T.card.tap(); await T.R.W.cardWrite(T.card, { pin: '1234' }).catch(() => null); }
     // topped up again when what is on it is nearly at its date: a second date once more
     const undo2 = later(T.H, 12 * DAY);
     T.card.tap();
@@ -212,8 +213,8 @@ async function world(feePpk, sats, make) {
     const hb = await bal(T.H);
     const onCard = T.card.balance();
     const nDates = dates(T.card).length;
-    // a signature for each date's pieces, however many they are
-    const signatures = nDates;
+    // a signature for each date's pieces, however many they are, each a payment with the floor's waits before it
+    const signatures = nDates * signsFor(0);
     T.card.tap();
     T.card.sent.length = 0;
     const off = await T.H.W.cardWithdraw(T.card, { pin: '1234' });
@@ -229,48 +230,15 @@ async function world(feePpk, sats, make) {
          'the owner’s phone gives its grant before the first of the signatures, and no new SELECT takes it away before the last: the second is not slowed', seq.join(' '));
     }
     await settle();
-  }
-
-  /* ---- 7: more pieces than one signature takes ----------------------------- */
-  {
-    // (the card before 1.8, whose chip burns a dozen pieces at once and no more: this phone asks it for eight at a time)
-    const M = await world(0, 9000, card7);
-    M.card.tap();
-    await M.H.W.cardAdd(M.card, { sats: 2000, pin: '1234' });
-    M.card.tap();
-    await M.H.W.cardAdd(M.card, { sats: 1111, pin: '1234' });
-    const n = amounts(M.card).length;
-    const hb = await bal(M.H);
-    M.card.tap();
-    M.card.sent.length = 0;
-    const off = await M.H.W.cardWithdraw(M.card, { pin: '1234' });
-    ok(n > 8 && off.sats === 3111 && (await bal(M.H)) === hb + 3111 && M.card.balance() === 0 && count(M.card, '24') === Math.ceil(n / 8),
-       'a card of more pieces than one signature takes is taken off whole in one tap, eight to a signature', n + ' pieces, ' + count(M.card, '24') + ' signatures');
-
-    // and the card taken away between the two: what it signed for is the holder's, and the next tap takes the rest
-    M.card.tap();
-    await M.H.W.cardAdd(M.card, { sats: 2000, pin: '1234' });
-    M.card.tap();
-    await M.H.W.cardAdd(M.card, { sats: 1111, pin: '1234' });
-    const hb2 = await bal(M.H);
-    M.card.tap();
-    M.card.leaveBefore('22', 2);
-    const part = await M.H.W.cardWithdraw(M.card, { pin: '1234' }).then(() => null, (x) => x);
-    ok(part && part.card === 'partial' && part.sats > 0 && (await bal(M.H)) === hb2 + part.sats && M.card.balance() === 3111 - part.sats,
-       'taken away between two signatures, the first is kept as part of the withdrawal', part && JSON.stringify({ kind: part.card, sats: part.sats, left: part.left }));
-    M.card.tap();
-    const fin = await M.H.W.cardWithdraw(M.card, { pin: '1234' });
-    ok((await bal(M.H)) === hb2 + 3111 && M.card.balance() === 0 && fin.sats === 3111 - part.sats, 'and the next tap takes the rest', String(await bal(M.H)));
-    await settle();
-  }
+  });
 
   /* ---- 8: the limit on one payment is waited for, and asks no clock ---------
-   * The card refuses nothing over it. Over the limit it does signatures of
-   * work before it signs, a SIGN command each (seven for the first limit's
-   * worth over it, three for each after: software 1.13), and nothing is burned
-   * until the last. Nothing is counted from one payment to the next, and no
+   * The card refuses nothing over it. Every payment waits a floor of three
+   * signatures of work before it signs, and over the limit more on top of it,
+   * a SIGN command each (ten for the first limit's worth over it, four for
+   * each after), and nothing is burned until the last. Nothing is counted from one payment to the next, and no
    * time is asked. */
-  {
+  await section(async () => {
     const L = await world(0, 9000);
     L.card.tap();
     await L.H.W.cardAdd(L.card, { sats: 3000, pin: '1234' });
@@ -282,13 +250,13 @@ async function world(feePpk, sats, make) {
     L.card.tap();
     L.card.sent.length = 0;
     const at = await L.R.W.cardPay(L.card, { sats: 400, pin: '1234' });
-    ok(at.sats === 400 && count(L.card, '24') === 1, 'a payment of the limit is signed for at once', count(L.card, '24') + ' SIGN');
+    ok(at.sats === 400 && count(L.card, '24') === 1 + waitsOf(400, 400, ownChange(L.card)), 'a payment of the limit is signed for after the floor alone', count(L.card, '24') + ' SIGN');
     // and again, at once: nothing is remembered of the one before
     L.card.tap();
     L.card.sent.length = 0;
     const at2 = await L.R.W.cardPay(L.card, { sats: 400, pin: '1234' });
-    ok(at2.sats === 400 && count(L.card, '24') === 1, 'and so is the next, a moment later: nothing is counted from one payment to the next');
-    // over it: a limit's worth more is seven signatures of work, then the signature
+    ok(at2.sats === 400 && count(L.card, '24') === 1 + waitsOf(400, 400, ownChange(L.card)), 'and so is the next, a moment later: nothing is counted from one payment to the next', count(L.card, '24') + ' SIGN');
+    // over it: a limit's worth more is ten signatures of work, then the signature
     L.card.tap();
     L.card.sent.length = 0;
     const said = [];
@@ -306,57 +274,38 @@ async function world(feePpk, sats, make) {
     L.card.send = (a) => send0(a).then((r) => { if (String(a).slice(0, 4) === 'b024' && r.length === 8) answers.push(r.slice(0, 4)); return r; });
     const over = await L.R.W.cardPay(L.card, { sats: 500, pin: '1234', on: (st) => steps.push(st), progress: (p) => { if (p.step === 'waiting') said.push(p.polls); } });
     L.card.send = send0;
-    ok(over.sats === 500 && (await bal(L.R)) === 1300 && count(L.card, '24') === 8,
-       'a payment of 500 is made, after the card has been asked seven times to wait: over the limit of 400, which is the first limit’s worth over it', count(L.card, '24') + ' SIGN commands');
-    ok(said.join(',') === '1,2,3,4,5,6,7' && answers.join(',') === '0001,0001,0001,0001,0001,0001,0001',
+    const overWaits = waitsOf(500, 400, ownChange(L.card));
+    ok(over.sats === 500 && (await bal(L.R)) === 1300 && ownChange(L.card) === 0 && overWaits === 13 && count(L.card, '24') === 1 + overWaits,
+       'a payment of 500 is made, after the card has been asked thirteen times to wait: the floor’s three and ten more, over the limit of 400, which is the first limit’s worth over it', count(L.card, '24') + ' SIGN commands');
+    ok(said.join(',') === Array.from({ length: overWaits }, (x, i) => i + 1).join(',') && answers.join(',') === new Array(overWaits).fill('0001').join(','),
        'the card says only "not yet", never how many waits are left, and the screen counts what has been', said.join(',') + ' / ' + answers.join(','));
     ok(L.card.state.log.ring.some((e) => (e.flags & 2) === 2), 'and the card’s own log marks that tap as over its limit');
-    // the card before 1.12 waits by what its pieces come to, so the pieces are chosen to overpay the least
-    {
-      const C = await world(0, 9000, card11);
-      await binaryLoad(C.H, C.card, 2000);          // 1024 512 256 128 64 16
-      C.card.tap();
-      await C.H.W.cardSetLimit(C.card, { sats: 300, tap: true });
-      C.card.tap();
-      C.card.sent.length = 0;
-      const holding = [];
-      const p = await C.R.W.cardPay(C.card, { sats: 250, pin: '1234', progress: (q) => { if (q.step === 'waiting') holding.push(q); } });
-      /* The till first asks for a set that brings change worth having back (512: the drawer is short), is told "not
-       * yet" once, since that is over a limit it was not told, and pays with the cheapest set instead. Nobody is
-       * made to wait, or told to. */
-      ok(p.sats === 250 && count(C.card, '24') === 2 && count(C.card, '22') === 2 && C.card.balance() === 2000 - 256 && holding.length === 0,
-         'a card before 1.12 is paid a price with no exact set with the pieces that overpay it least (256 for 250), not a larger set the card would wait for: that one is given up at the card’s first "not yet", and nobody is told to keep holding',
-         'card ' + C.card.balance() + ', ' + count(C.card, '24') + ' SIGN, ' + holding.length + ' told to hold');
-      ok(!C.card.state.log.ring.some((e) => (e.flags & 2) === 2), 'and the card’s log does not mark that tap as over its limit: the payment it signed for was not');
-      if (p.change && p.change.sats) { C.card.tap(); await C.R.W.cardWrite(C.card, { pin: '1234' }); }
-      await settle();
-    }
-    /* From 1.12 the wait is by what leaves the card, and a larger piece costs none: the price is 250, within the limit of
-     * 300, so whichever set pays, it is the change that a card of 1.12 waits for (one limit's worth, four SIGN), and a card of
-     * 1.13 or 1.14 waits for nothing: within the limit it goes at once, change or no change. The set that fills the drawer is taken
-     * and nobody is sent round to a cheaper one, which would make change as well. */
-    for (const [label, make, waits] of [['1.12', card12, 4], ['1.13', card13, 0], ['1.15', card4, 0]]) {
+    /* The wait is by what leaves the card, and a larger piece costs none: the price is 250, within the limit of 300, so whichever set
+     * pays, a 2.3 card waits for nothing past its floor, and the change it makes takes two of the floor's waits off for every three
+     * pieces. The set that fills the drawer is taken and nobody is sent round to a cheaper one, which would make change as well. */
+    for (const [label, make] of [['2.3', card4]]) {
       const C = await world(0, 9000, make);
-      await binaryLoad(C.H, C.card, 2000);          // 1024 512 256 128 64 16
+      await binaryLoad(C.H, C.card, 2000, { pin: '1234' });          // 1024 512 256 128 64 16
       C.card.tap();
       await C.H.W.cardSetLimit(C.card, { sats: 300, tap: true });
       C.card.tap();
       C.card.sent.length = 0;
       const holding = [];
       const p = await C.R.W.cardPay(C.card, { sats: 250, pin: '1234', progress: (q) => { if (q.step === 'waiting') holding.push(q); } });
-      ok(p.sats === 250 && count(C.card, '22') === 1 && count(C.card, '24') === 1 + waits && C.card.balance() === 2000 - 250 - p.change.sats && p.change.sats > 0,
-         'a card of ' + label + ' is paid with the one set, whatever it overpays, and ' + (waits ? 'waits a limit’s worth for its change: begun once, four "not yet" before the signature' : 'waits for nothing, within the limit, with its change: begun once, signed at the first asking'),
-         'card ' + C.card.balance() + ', ' + count(C.card, '24') + ' SIGN, ' + count(C.card, '22') + ' BEGIN');
-      ok(holding.length === waits && holding.every((q) => q.making === true) && C.card.state.log.ring.some((e) => (e.flags & 2) === 2) === (waits > 0),
-         waits ? 'the till was told it was making change, four times, and the card’s log marks that tap as one that waited' : 'the till was told nothing to hold for, and the card’s log does not mark the tap as one that waited', holding.length + ' told to hold');
+      const waits = waitsOf(250, 300, ownChange(C.card));
+      ok(p.sats === 250 && paying(C.card) === 1 && ownChange(C.card) > 0 && count(C.card, '24') === 1 + waits && C.card.balance() === 2000 - 250 - p.change.sats && p.change.sats > 0,
+         'a card of ' + label + ' is paid with the one set, whatever it overpays, and waits for nothing past its floor, within the limit, with its change: begun once, its floor less two for every three pieces of change',
+         'card ' + C.card.balance() + ', ' + count(C.card, '24') + ' SIGN, ' + paying(C.card) + ' BEGIN, ' + ownChange(C.card) + ' pieces of change');
+      ok(holding.length === waits && holding.every((q) => q.making === false) && !C.card.state.log.ring.some((e) => (e.flags & 2) === 2),
+         'the till was told of the floor’s waits only, and not as making change, and the card’s log does not mark the tap as one that waited past its floor', holding.length + ' told to hold');
       C.card.tap();
-      await C.R.W.cardWrite(C.card, { change: true });
+      await C.R.W.cardWrite(C.card, { change: true }).catch(() => null);
       await settle();
     }
     // lifted in the wait: nothing is burned, and the next tap waits in full again
     L.card.tap();
     const before = L.card.balance();
-    L.card.leaveBefore('24', 3);
+    L.card.leaveBefore('24', 3);  // (in the wait: the third SIGN, a "not yet")
     const gone = await L.R.W.cardPay(L.card, { sats: 700, pin: '1234' }).then(() => null, (x) => x);
     ok(gone && gone.card === 'interrupted' && gone.resumable === true && L.card.balance() === before && L.R.W.cardTaken().length === 0,
        'a card lifted while it waits has burned nothing, and the till holds nothing of it: it is asked to tap again', gone && gone.card);
@@ -367,7 +316,7 @@ async function world(feePpk, sats, make) {
     const signedFor = before - L.card.balance();
     ok(then.sats === 700 && signedFor >= 700 && count(L.card, '24') === 1 + waitsOf(signedFor, 400) && count(L.card, '25') === 0 && swaps(L.R).length === 0,
        'and tapped again it is seen to have signed nothing (its pieces are still on it), waits the whole of it again, and pays', signedFor + ' sats of pieces, ' + count(L.card, '24') + ' SIGN');
-    if (then.change && then.change.sats) { L.card.tap(); await L.R.W.cardWrite(L.card, { pin: '1234' }); }
+    if (then.change && then.change.sats) { L.card.tap(); await L.R.W.cardWrite(L.card, { pin: '1234' }).catch(() => null); }
     // longer than anybody holds a card: not begun, and what can be taken is said
     L.card.tap();
     await L.H.W.cardSetLimit(L.card, { sats: 10, tap: true });
@@ -387,25 +336,25 @@ async function world(feePpk, sats, make) {
     const off = await L.H.W.cardWithdraw(L.card, { pin: '1234' });
     L.card.tap();
     const after = await L.H.W.cardLook(L.card, { mine: true });
-    ok(off.sats === onIt && (await bal(L.H)) === hb + onIt && count(L.card, '24') === 1 && after.info.tapLimit === 10,
-       'its holder takes everything off in one signature with no wait, and the limit is back after', count(L.card, '24') + ' SIGN for ' + piecesOn + ' pieces, limit ' + after.info.tapLimit);
+    ok(off.sats === onIt && (await bal(L.H)) === hb + onIt && count(L.card, '24') === signsFor(0) && after.info.tapLimit === 10,
+       'its holder takes everything off in one signature with no wait past the floor, and the limit is back after', count(L.card, '24') + ' SIGN for ' + piecesOn + ' pieces, limit ' + after.info.tapLimit);
     // no clock: a card never told the time takes the limit and spends under it
     {
       const N = await world(0, 9000);
       const raw = makeCard({ window: N.H.window, format: 4 });
-      await raw.send('00a404000af0464f5859434152440100');
+      await raw.send('00a404000bf04341534855434152440100');
       const answer = await raw.send('b0010100' + '00');
       ok((parseInt(answer.substr(12, 2), 16) & 8) === 8, 'the card says of itself that its limit on one payment is waited for', answer.substr(12, 2));
       await settle();
     }
     await settle();
-  }
+  });
 
   /* ---- 8b: the limit is kept in dollars --------------------------------------
    * The card holds sats and has no price. The phone that set the limit keeps
    * the dollars it was set in, and when it reads its own card and the price
    * has moved, sets the card's sats to match. */
-  {
+  await section(async () => {
     const D = await world(0, 9000);
     D.card.tap();
     await D.H.W.cardAdd(D.card, { sats: 2000, pin: '1234' });
@@ -417,15 +366,13 @@ async function world(feePpk, sats, make) {
     D.card.sent.length = 0;
     const same = await D.H.W.cardLook(D.card, { mine: true, price: 101000 });
     ok(same.info.tapLimit === 1000 && !same.repaced && count(D.card, '34') === 0, 'a price that has moved a little leaves the card as it is', String(same.info.tapLimit));
-    /* Only a read the keeper said yes to a re-peg for writes one (`repeg`): the phone signs a limit only against a yes, and a re-peg
-     * in another flow's tap would be refused, or would use up the yes that tap's own command was given. */
+    /* At a read by the holder's own phone a figure set in dollars that has drifted is set again with no question asked (the keeper's
+     * rule, `cardVisitLimits` in 08a-flashcard.js): floor($1.00 x 100,000,000 / 80,000) = 1,250 sats, in one SET_LIMIT. */
     D.card.tap();
     D.card.sent.length = 0;
-    const unasked = await D.H.W.cardLook(D.card, { mine: true, price: 80000 });
-    ok(unasked.info.tapLimit === 1000 && !unasked.repaced && count(D.card, '34') === 0, 'a read with no yes for it leaves the card as it is, however far the price has moved', String(unasked.info.tapLimit));
-    D.card.tap();
-    const moved = await D.H.W.cardLook(D.card, { mine: true, price: 80000, repeg: true });
-    ok(moved.info.tapLimit === 1250 && moved.repaced === 1250 && moved.tap.limit === 1250, 'a price that has moved is followed: the card’s sats are set to what the dollars are worth now', String(moved.info.tapLimit));
+    const moved = await D.H.W.cardLook(D.card, { mine: true, price: 80000 });
+    ok(moved.info.tapLimit === 1250 && moved.repaced === 1250 && moved.tap.limit === 1250 && D.card.state.tapLimit === 1250 && count(D.card, '34') === 1,
+       'a price that has moved is followed at the holder’s own phone’s read, no yes asked: the card’s sats are set to what the dollars are worth now', String(moved.info.tapLimit));
     D.card.tap();
     const read = await D.R.W.cardLook(D.card, { mine: true, price: 50000, repeg: true });
     D.card.tap();
@@ -442,16 +389,16 @@ async function world(feePpk, sats, make) {
     const sats = await D.H.W.cardLook(D.card, { mine: true, price: 20000, repeg: true });
     ok(sats.info.tapLimit === 700 && !sats.repaced, 'whatever the price does', String(sats.info.tapLimit));
     await settle();
-  }
+  });
 
   /* ---- 9: taken away as it signs: the signature is had again -------------- */
-  {
+  await section(async () => {
     const A = await world(0, 9000);
     A.card.tap();
     await A.H.W.cardAdd(A.card, { sats: 2000, pin: '1234' });
     // (a) before it signs: nothing is burned, and the next tap is a payment like any other
     A.card.tap();
-    A.card.leaveBefore('24', 1);
+    A.card.leaveAtSignature(1);
     const early = await A.R.W.cardPay(A.card, { sats: 300, pin: '1234' }).then(() => null, (x) => x);
     ok(early && A.card.balance() === 2000 && A.R.W.cardTaken().length === 0, 'taken away before it signs, the card has burned nothing', early && early.card);
     A.card.tap();
@@ -462,7 +409,7 @@ async function world(feePpk, sats, make) {
 
     // (b) as it signs: the pieces are burned and nobody heard the signature
     A.card.tap();
-    A.card.loseAnswerOf('24', 1);
+    A.card.loseSignature(1);
     const lost = await A.R.W.cardPay(A.card, { sats: 500, pin: '1234' }).then(() => null, (x) => x);
     ok(lost && lost.card === 'interrupted' && lost.resumable === true && A.card.balance() === 1200 && (await bal(A.R)) === 300,
        'taken away as it signs, the card has burned the pieces and the receiver has no signature: nothing is paid yet, and it is said to tap again',
@@ -477,7 +424,7 @@ async function world(feePpk, sats, make) {
 
     // (c) as it signs, and the next tap is for another amount: the first goes back to the card, and the second is paid
     A.card.tap();
-    A.card.loseAnswerOf('24', 1);
+    A.card.loseSignature(1);
     await A.R.W.cardPay(A.card, { sats: 200, pin: '1234' }).then(() => null, (x) => x);
     ok(A.card.balance() === 1000, 'again taken away as it signs', String(A.card.balance()));
     A.card.tap();
@@ -487,13 +434,13 @@ async function world(feePpk, sats, make) {
     const owedBack = A.R.W.cardOwed().reduce((n, r) => n + r.sats, 0);
     ok(owedBack === 200 + ((other.change && other.change.sats) || 0), 'and what the card signed for the first goes back to it, owed', owedBack + ' owed');
     A.card.tap();
-    await A.R.W.cardWrite(A.card, { pin: '1234' });
+    await A.R.W.cardWrite(A.card, { pin: '1234' }).catch(() => null);
     ok(A.card.balance() === 1100 && (await bal(A.R)) === 900, 'which the next tap writes onto it: the card is out 100 and no more', A.card.balance() + ', receiver ' + (await bal(A.R)));
 
     // (d) as it signs, and it signs for somebody else before it comes back: that signature is not to be had
     const R2 = await funded({ sharedMint: A.H.mint, words: WORDS3 }, 0);
     A.card.tap();
-    A.card.loseAnswerOf('24', 1);
+    A.card.loseSignature(1);
     await A.R.W.cardPay(A.card, { sats: 64, pin: '1234' }).then(() => null, (x) => x);
     const afterLost = A.card.balance();
     A.card.tap();
@@ -505,10 +452,10 @@ async function world(feePpk, sats, make) {
        'a card that has signed for another till since cannot give the lost signature again: the payment is made afresh, and the asking is forgotten',
        (await bal(A.R)) - rb + ' paid, card ' + A.card.balance());
     await settle();
-  }
+  });
 
   /* ---- 10: the mint's answer is lost -------------------------------------- */
-  {
+  await section(async () => {
     const before = await bal(R);
     const onCard = card.balance();
     card.tap();
@@ -528,10 +475,10 @@ async function world(feePpk, sats, make) {
     ok(dropped && (await bal(R)) === before + 100 && R.W.cardTaken().length === 0,
        'a swap whose answer never came is found again from the same outputs, and the receiver is paid once', JSON.stringify({ first: lost && (lost.card || lost.sats), bal: (await bal(R)) - before }));
     if (card.balance() !== onCard - 100) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
-  }
+  });
 
   /* ---- 11: the signature is good for that swap and no other --------------- */
-  {
+  await section(async () => {
     const S = await world(0, 9000);
     S.card.tap();
     await S.H.W.cardAdd(S.card, { sats: 1000, pin: '1234' });
@@ -557,16 +504,18 @@ async function world(feePpk, sats, make) {
     await S.R.W.cardSettle();
     await settle();
     ok((await bal(S.R)) === 200 && S.R.W.cardTaken().length === 0 && swaps(S.R).length === 0, 'and the receiver, who has the outputs, is paid', String(await bal(S.R)));
-  }
+  });
 
   /* ---- 13: a receiver whose counters are behind what the mint has seen ------
    * The outputs are made before the card signs, at this phone's next counters.
    * A phone whose counters are behind (its seed was used elsewhere, or they
    * were lost) sets out outputs the mint has signed already, and the mint
    * refuses the swap. No other outputs will do for that signature, so the
-   * payment is not made: the pieces go back to the card, and the counters are
-   * moved on so that the next payment is. */
-  {
+   * payment is not made, and the counters are moved on so that the next
+   * payment is. A 2.3 card never takes back a piece it signed for: the pieces
+   * are its holder's, on the file of the card on the phone that loaded them,
+   * to take back after their date. */
+  await section(async () => {
     const B = await world(0, 9000);
     B.card.tap();
     await B.H.W.cardAdd(B.card, { sats: 1000, pin: '1234' });
@@ -575,22 +524,27 @@ async function world(feePpk, sats, make) {
     B.card.tap();
     const no = await behind.W.cardPay(B.card, { sats: 300, pin: '1234' }).then(() => null, (x) => x);
     await settle();
-    ok(no && (await bal(behind)) === 0 && behind.W.cardTaken().length === 0 && behind.W.cardOwed().reduce((n, r) => n + r.sats, 0) === 300,
-       'outputs the mint has signed before are refused: nothing is paid, and the card’s pieces are owed back to it as they stood', no && (no.card + ': ' + String(no.message).slice(0, 70)));
-    B.card.tap();
-    await behind.W.cardWrite(B.card, { pin: '1234' });
-    ok(B.card.balance() === 1000, 'the next tap puts them back', String(B.card.balance()));
+    const signedOff = B.card.state.slots.filter((x) => x.status === 2).map((x) => x.data.substr(24, 64));
+    const filed = (B.H.W.cardsKnown()[B.card.key] || {}).pieces || {};
+    ok(no && no.card === 'putback' && no.noPutBack === true && no.owed === 300 && (await bal(behind)) === 0 && behind.W.cardTaken().length === 0 && behind.W.cardOwed().length === 0,
+       'outputs the mint has signed before are refused: nothing is paid, and nothing is owed back to the card, which never takes back a piece it signed for', no && (no.card + ': ' + String(no.message).slice(0, 70)));
+    ok(B.card.balance() === 700 && signedOff.length > 0 && signedOff.every((n) => !!filed[n]),
+       'the card is out the 300 it signed, which is its holder’s, on the file of the card on the phone that loaded it, for after its date', B.card.balance() + ' on the card, ' + signedOff.filter((n) => !!filed[n]).length + ' of ' + signedOff.length + ' filed');
     let paidAt = 0;
     for (let i = 1; i <= 4 && !paidAt; i++) {
       B.card.tap();
       const r = await behind.W.cardPay(B.card, { sats: 300, pin: '1234' }).then((x) => x, () => null);
       await settle();
       if (r && r.sats === 300) paidAt = i;
-      else { B.card.tap(); await behind.W.cardWrite(B.card, { pin: '1234' }).catch(() => null); }
     }
-    ok(paidAt > 0 && (await bal(behind)) === 300 && B.card.balance() === 700, 'and with its counters moved on, the till is paid', 'at try ' + paidAt + ', card ' + B.card.balance());
+    // (each refused try is 300 more the card signed and its holder takes back after its date: none of it is the till's)
+    const filedNow = (B.H.W.cardsKnown()[B.card.key] || {}).pieces || {};
+    const offNow = B.card.state.slots.filter((x) => x.status === 2).map((x) => x.data.substr(24, 64));
+    ok(paidAt > 0 && (await bal(behind)) === 300 && B.card.balance() === 1000 - 300 * (paidAt + 1) && behind.W.cardOwed().length === 0
+       && offNow.length > 0 && offNow.every((n) => !!filedNow[n]),
+       'and with its counters moved on, the till is paid, and the till holds no more than the 300 it was paid', 'at try ' + paidAt + ', card ' + B.card.balance());
     await settle();
-  }
+  });
 
   /* ---- 14: with no route ----------------------------------------------------
    * The outputs are made from this phone's own seed and need no mint, so a
@@ -598,7 +552,7 @@ async function world(feePpk, sats, make) {
    * signed for wait with the pieces, and are the swap that is made when there
    * is a route again. A card that keeps the mint's proofs (1.20) proves its
    * pieces first; no question is put. (tests/flashcard-offline.js has the rest.) */
-  {
+  await section(async () => {
     const offline = (W) => W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
     const online = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
     const O = await world(0, 9000, (ctx) => makeCard({ window: ctx.window, format: 4 }));
@@ -608,7 +562,7 @@ async function world(feePpk, sats, make) {
     O.card.tap();
     O.card.sent.length = 0;
     const got = await O.R.W.cardPay(O.card, { sats: 592, pin: '1234', offline: true });
-    ok(got.kept === true && got.sats === 592 && got.change === null && count(O.card, '24') === 1 && count(O.card, '26') === 0 && count(O.card, '1a') > 0 && O.card.balance() === 2000 - 592,
+    ok(got.kept === true && got.sats === 592 && got.change === null && count(O.card, '24') === signsFor(0) && count(O.card, '26') === 0 && count(O.card, '1a') > 0 && O.card.balance() === 2000 - 592,
        'with no route, a price the card makes exactly is proved, signed for once and kept', JSON.stringify({ sats: got.sats, kept: got.kept }));
     ok(O.R.W.cardKeptWaiting().length === 1 && O.R.W.trustedWaiting().length === 0 && swaps(O.R).length === 1 && !swaps(O.R)[0].asked && O.R.W.cardTaken().length === 0,
        'it waits as a kept card payment, with the outputs it was signed for beside it');
@@ -623,13 +577,13 @@ async function world(feePpk, sats, make) {
     const e = history(O.R).filter((x) => x.hash === got.hash)[0] || {};
     ok(e.state !== 'pending' && e.settled !== false && e.sats === 592 && e.cardKept === 'settled', 'and its entry is settled', JSON.stringify({ s: e.state, sats: e.sats, k: e.cardKept }));
     await settle();
-  }
+  });
 
   /* ---- 15: the screens ------------------------------------------------------
    * The till's own screens (build/app/26f-flashcard.js) with such a card: one
    * tap and no second, nothing said of change where none is coming, and a
    * card taken away as it signs asked for again in the same sheet. */
-  {
+  await section(async () => {
     const U = await world(0, 9000);
     U.card.tap();
     await U.H.W.cardAdd(U.card, { sats: 2000, pin: '1234' });
@@ -653,7 +607,7 @@ async function world(feePpk, sats, make) {
     pad(till).type('1234');
     await until('the payment to be made', () => U.R.sheet.some((x) => /^(end|error):/.test(x)) && !stage(U.R));
     await settle();
-    ok((await bal(U.R)) === 700 && U.card.balance() === 1300 && count(U.card, '24') === 1 && titles.length === 0,
+    ok((await bal(U.R)) === 700 && U.card.balance() === 1300 && count(U.card, '24') === signsFor(ownChange(U.card)) && titles.length === 0,
        'on the till’s screens: 700 sats paid with one signature and no card to press', (await bal(U.R)) + ', ' + titles.join());
     ok(U.R.sheet.filter((x) => /^begin:/.test(x)).length === 1 && U.R.sheet.filter((x) => /^again:/.test(x)).length === 0 && U.R.sheet.filter((x) => /^end:/.test(x)).length === 1,
        'one sheet and one tap: the card is not asked for again', U.R.sheet.filter((x) => /^(begin|again|end|error):/.test(x)).join(' / '));
@@ -675,7 +629,7 @@ async function world(feePpk, sats, make) {
     // armed at the tap's first command: the sheet's own tap puts the card back as it was
     const send0 = U.card.send.bind(U.card);
     let armed = false;
-    U.card.send = (a) => { if (!armed) { armed = true; U.card.loseAnswerOf('24', 1); } return send0(a); };
+    U.card.send = (a) => { if (!armed) { armed = true; U.card.loseSignature(1); } return send0(a); };
     till.payByCard();
     await until('the PIN pad', () => !!pad(till));
     U.R.sheet.length = 0;
@@ -683,15 +637,16 @@ async function world(feePpk, sats, make) {
     pad(till).type('1234');
     await until('the payment to be finished at the second tap', () => U.R.sheet.some((x) => /^(end|error):/.test(x)) && !stage(U.R));
     await settle();
-    ok((await bal(U.R)) === 1000 && U.card.balance() === 1000 && count(U.card, '24') === 1 && count(U.card, '25') === 1,
+    // (the first tap's SIGN commands: the floor's waits, and the one that signed as it was taken away; the second asks only SPEND_ALL_AGAIN)
+    ok((await bal(U.R)) === 1000 && U.card.balance() === 1000 && count(U.card, '24') === signsFor(ownChange(U.card)) && count(U.card, '25') === 1,
        'taken away as it signs: paid at the next tap, the card out 300 once, and asked only for the signature it had already given', (await bal(U.R)) + ', card ' + U.card.balance());
     ok(U.R.sheet.filter((x) => /^begin:/.test(x)).length === 1 && U.R.sheet.indexOf('again: Hold to finish paying') >= 0 && titles.length === 0,
        'in the same sheet, which asks for the card again, with no card to press', U.R.sheet.filter((x) => /^(begin|again|end|error):/.test(x)).join(' / ') + ' ' + titles.join());
     await settle();
-  }
+  });
 
   /* ---- 16: the limit on the screens: set in dollars, waited for at a till, read in dollars ---- */
-  {
+  await section(async () => {
     const V = await world(0, 9000);
     V.card.tap();
     await V.H.W.cardAdd(V.card, { sats: 3000, pin: '1234' });
@@ -716,18 +671,14 @@ async function world(feePpk, sats, make) {
     holder.fcLimitSpec().go();
     await until('the limit to be set', () => holder.toasts.some((t) => /Per second limit set/.test(t)));
     ok(V.card.state.tapLimit === 500 && V.H.W.cardPaceUsd(V.card.key) === 0.5, 'the card is given the sats, and the phone keeps the dollars', V.card.state.tapLimit + ' sats, $' + V.H.W.cardPaceUsd(V.card.key));
-    /* the price moves, and the holder opens FOXY CARD again: the phone signs no limit the keeper did not say yes to, and the sats
-     * a dollar limit becomes are the page's sum, so a plain read leaves the card as it is (`repeg`, 08a-flashcard.js) */
+    /* the price moves, and the holder opens FOXY CARD again: the holder's own phone's read sets a limit kept in dollars to the sats it
+     * is worth now, with no question asked (`cardVisitLimits`, 08a-flashcard.js) */
     holder.price = 50000;
     holder.setState({ fc: null, screen: 'home', stack: [] });
     holder.goFlashcard();
     await until('the card to be read again', () => !!holder.state.fc);
     await settle();
-    ok(V.card.state.tapLimit === 500, 'when the price has halved, a read with no yes for it writes no limit', String(V.card.state.tapLimit));
-    // a read the keeper said yes to the figure for sets it: twice the sats, the same dollars
-    V.card.tap();
-    await V.H.W.cardLook(V.card, { mine: true, price: 50000, repeg: true });
-    ok(V.card.state.tapLimit === 1000, 'and a read with that yes sets the card to twice the sats: the same dollars', String(V.card.state.tapLimit));
+    ok(V.card.state.tapLimit === 1000 && V.H.W.cardPaceUsd(V.card.key) === 0.5, 'when the price has halved, the holder’s own read sets the card to twice the sats: the same dollars', String(V.card.state.tapLimit));
 
     // a till, charging more than the limit: it says to keep holding, and counts
     const till = appOn(V.R, { screen: 'confirm' });
@@ -747,14 +698,14 @@ async function world(feePpk, sats, make) {
     await settle();
     const waited = lines.filter((t) => /^Over per tap limit/.test(t));
     ok((await bal(V.R)) === 1500 && count(V.card, '24') === 1 + waitsOf(1500, 1000),
-       'a charge of one and a half limits is paid after the card has waited for the first limit’s worth over it: seven', (await bal(V.R)) + ', ' + count(V.card, '24') + ' SIGN');
+       'a charge of one and a half limits is paid after the card has waited for the first limit’s worth over it: ten', (await bal(V.R)) + ', ' + count(V.card, '24') + ' SIGN');
     ok(waited.length >= 1 && /^Over per tap limit$/.test(waited[0]), 'and the till said it was over the per tap limit, and said nothing of how long it would be', waited.join(' / '));
     // a small payment paid from a piece worth much more is not over anybody's limit, and is not told it is
     ok(till.fcProgressText({ step: 'waiting', polls: 2, seconds: 3, sum: 2048, want: 613 }) === 'Paying from a larger piece.'
        && /^Over per tap limit/.test(till.fcProgressText({ step: 'waiting', polls: 2, seconds: 3, sum: 1500, want: 1500 }))
        && /^Over per tap limit/.test(till.fcProgressText({ step: 'waiting', polls: 2, seconds: 3 })),
        'where the wait is for a piece worth twice the price or more, the till says it is paying from a larger piece, and not that the payment is over a limit');
-    if (V.R.W.cardOwed().length) { V.card.tap(); await V.R.W.cardWrite(V.card, { pin: '1234' }); }
+    if (V.R.W.cardOwed().length) { V.card.tap(); await V.R.W.cardWrite(V.card, { pin: '1234' }).catch(() => null); }
 
     // the card's own log, on its holder's phone: in dollars, and that tap marked
     holder.setState({ fc: null, screen: 'home', stack: [] });
@@ -766,7 +717,7 @@ async function world(feePpk, sats, make) {
        && /put on/.test(logCard.reason) && /Receipts kept on this phone: 1 of 1 payment/.test(logCard.reason) && logCard.has('COPY RECEIPTS'),
        'the card’s own log is read in dollars, says which tap was over the limit and what was put on, and offers its receipts', logCard && logCard.reason.replace(/\n+/g, ' | ').slice(0, 260));
     await settle();
-  }
+  });
 
   /* ---- 17: receipts (a card of software 1.14) ----------------
    * For each payment the card keeps when, how much, the hash of what it signed
@@ -780,8 +731,8 @@ async function world(feePpk, sats, make) {
    * and cannot be told a false time, so it has no such mark: its receipts (77
    * bytes, with the time the terminal told it beside its own clock), its log
    * (20) and what the screens make of them are in tests/flashcard-clock.js. */
-  {
-    const X = await world(0, 9000, card14);
+  await section(async () => {
+    const X = await world(0, 9000);
     X.card.tap();
     await X.H.W.cardAdd(X.card, { sats: 2000, pin: '1234' });
     let asked = null;
@@ -807,7 +758,7 @@ async function world(feePpk, sats, make) {
     for (let i = 0; i < 18; i++) {
       X.card.tap();
       await X.R.W.cardPay(X.card, { sats: 10 + i, pin: '1234' });
-      if (X.R.W.cardOwed().length) { X.card.tap(); await X.R.W.cardWrite(X.card, { pin: '1234' }); }
+      if (X.R.W.cardOwed().length) { X.card.tap(); await X.R.W.cardWrite(X.card, { pin: '1234' }).catch(() => null); }
       if (i === 8 || i === 17) { X.card.tap(); await X.H.W.cardLook(X.card, { mine: true }); }
     }
     const kept = X.H.W.cardReceipts(X.card.key);
@@ -816,7 +767,8 @@ async function world(feePpk, sats, make) {
     X.card.tap();
     X.card.sent.length = 0;
     const again = await X.H.W.cardLook(X.card, { mine: true });
-    ok(again.receipts.fresh === 0 && X.card.sent.filter((a) => /^b01801/.test(a)).length === 1, 'with nothing new, one command says so', X.card.sent.filter((a) => /^b01801/.test(a)).length + ' command');
+    // (the receipts with their units: GET_LOG with P1 = 3)
+    ok(again.receipts.fresh === 0 && X.card.sent.filter((a) => /^b01803/.test(a)).length === 1, 'with nothing new, one command says so', X.card.sent.filter((a) => /^b01803/.test(a)).length + ' command');
 
     // (a card of 1.14 told the time twice in one tap, hours apart, marked it: the app tells no signed time now, so no card is shown that here)
     const holder = appOn(X.H);
@@ -829,10 +781,12 @@ async function world(feePpk, sats, make) {
     let copied = '';
     holder.copySecret = (t) => { copied = t; return true; };
     holder.fcCopyReceipts();
-    ok(/^Foxy card receipts\ncard 0[23][0-9a-f]{64}\n/.test(copied) && copied.split('\n').length === 3 + 19 && /^#1, \d{4}-\d\d-\d\dT[\d:]+Z, 700, [0-9a-f]{64}, 0[23][0-9a-f]{64}$/m.test(copied),
-       'COPY RECEIPTS copies them as text: the card, and each payment’s number, time, sats, hash and first output', copied.split('\n').slice(0, 4).join(' / ').slice(0, 260));
+    // (each receipt has the time the phone told the card, the card's own block time where it had one, and its amount with its unit)
+    ok(/^Foxy card receipts\ncard 0[23][0-9a-f]{64}\npayment, time \(UTC, as the phone that tapped it told the card\), block time/.test(copied) && copied.split('\n').length === 3 + 19
+       && /^#1, \d{4}-\d\d-\d\dT[\d:]+Z, (block \d{4}-\d\d-\d\dT[\d:]+Z|-), 700 sats, [0-9a-f]{64}, 0[23][0-9a-f]{64}$/m.test(copied),
+       'COPY RECEIPTS copies them as text: the card, and each payment’s number, the time told, the block time, sats, hash and first output', copied.split('\n').slice(0, 4).join(' / ').slice(0, 260));
     await settle();
-  }
+  });
 
   /* ---- 18: a deep drawer: eight prices in a row, each paid exactly ------------
    * A card of 128 places is cut eight deep in every size from 1 to 1,024. A
@@ -844,8 +798,8 @@ async function world(feePpk, sats, make) {
    * the card makes of its own change (1.12). A card of 1.13 or later does not restock the
    * drawer with its change: it is cut plainly, in four pieces at the most, and the
    * least that is overpaid is the change, a few sats; that is a top-up's job. */
-  for (const [version, make] of [['1.11', card11], ['1.12', card12], ['1.15', card4]]) {
-    const own = version !== '1.11', shaped = version === '1.15';
+  for (const [version, make] of [['2.3', card4]]) await section(async () => {
+    const own = version !== '1.11', shaped = version === '2.3';
     const D = await world(0, 60000, make);
     D.card.tap();
     await D.H.W.cardAdd(D.card, { sats: 20000, pin: '1234' });
@@ -866,8 +820,8 @@ async function world(feePpk, sats, make) {
       wholePages += D.card.sent.filter((a) => /^b017..0[01]/.test(a)).length;
     }
     const paidSum = prices.reduce((a, b) => a + b, 0);
-    ok(exact === 8 && signs === 8 && asked === 0 && (await bal(D.R)) === paidSum && D.card.balance() === 20000 - paidSum && D.R.W.cardOwed().length === 0,
-       'eight prices in a row, odd amounts and even and none of them round, are each paid exactly: one signature, no change and no second tap, and the card asked for none of its own', exact + ' exact, ' + signs + ' signatures');
+    ok(exact === 8 && signs === 8 * signsFor(0) && asked === 0 && (await bal(D.R)) === paidSum && D.card.balance() === 20000 - paidSum && D.R.W.cardOwed().length === 0,
+       'eight prices in a row, odd amounts and even and none of them round, are each paid exactly: one signature, no change and no second tap, and the card asked for none of its own', exact + ' exact, ' + signs + ' SIGN for 8 signatures');
     ok(shortPages === 8 && wholePages === 0, 'and each time the till read what the card holds in one command', shortPages + ' short, ' + wholePages + ' whole');
 
     // the 1s run out: seven of those prices were odd, and the eighth odd one takes the last
@@ -883,7 +837,7 @@ async function world(feePpk, sats, make) {
     const made = count(D.card, '26');
     const usedUp = piecesBefore - amounts(D.card).length;
     if (shaped) {
-      ok(short.sats === 613 && back >= 1 && back < 64 && count(D.card, '24') === 1 && onBefore - D.card.balance() === 613 + back && made >= 1 && made <= 4,
+      ok(short.sats === 613 && back >= 1 && back < 64 && count(D.card, '24') === 1 + waitsOf(0, 0, made) && onBefore - D.card.balance() === 613 + back && made >= 1 && made <= 4,
          version + ': the next odd price cannot be made exactly, and is paid with the set that overpays least, whose change the card makes itself in four pieces at the most (nothing is restocked by it)',
          back + ' sats of change, ' + count(D.card, '24') + ' SIGN, ' + made + ' of the card’s own pieces');
     } else {
@@ -895,13 +849,13 @@ async function world(feePpk, sats, make) {
     // the change goes back at the next tap, with no PIN, cut to fill what has been spent from
     D.card.tap();
     D.card.sent.length = 0;
-    const wrote = await D.R.W.cardWrite(D.card, { change: true });
+    const wrote = await D.R.W.cardWrite(D.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     const d1 = deep(D.card);
     ok(wrote.left === 0 && wrote.change === back && D.card.balance() === onBefore - 613 && D.R.W.cardOwed().length === 0, 'the change goes back onto the card at its next tap', String(D.card.balance()));
     if (shaped) {
       const onIt = amounts(D.card).length - (piecesBefore - usedUp);
-      ok(onIt >= 1 && onIt <= 4 && count(D.card, '30') === 1,
-         version + ': in four pieces at the most, since that is all the card makes of its own change at once: one command', count(D.card, '30') + ' LOAD commands; ' + onIt + ' pieces');
+      ok(onIt >= 1 && onIt <= 4 && count(D.card, '27') === onIt,
+         version + ': in four pieces at the most, since that is all the card makes of its own change at once: one LOAD_CHANGE a piece', count(D.card, '27') + ' LOAD_CHANGE commands; ' + onIt + ' pieces');
     } else if (own) {
       const onIt = amounts(D.card).length - (piecesBefore - usedUp);
       ok(onIt <= 8 && count(D.card, '30') <= 3,
@@ -927,54 +881,29 @@ async function world(feePpk, sats, make) {
     // (eight pieces fill less of the drawer than thirty-two did, so a card that makes its own change is not made exact for as many; a card of 1.13 restocks nothing, and is paid with change until it is topped up)
     ok(allPaid && (shaped ? again >= 0 : own ? again >= 1 : again === 4), version + ': ' + (shaped ? 'a drawer that is short of small pieces stays short until it is topped up: the prices after are all paid, with the change the pieces it has allow, never more than four pieces of it made by the card' : 'and odd prices are paid exactly again' + (own ? ' where the pieces it was given allow' : '')), again + ' of 4 exact');
 
-    // a top-up fills what has been spent from, before anything else
+    /* a top-up fills what has been spent from, before anything else. (2.3: CLEAR_SPENT frees every used place at once, so a phone frees
+     * none while one of them holds a piece the mint has not said is spent: the till's change is not on the holder's file. The places
+     * are asked about once the card is let go, and the next tap frees them and writes what did not fit; nothing is lost between.) */
+    // (and the card's own change from the prices just paid, which the till left unwritten: its openings, finished in the same tap)
+    const onTop = D.card.balance() + D.card.state.openings.filter((x) => x.state === 'pending').reduce((n, x) => n + x.amount, 0);
     D.card.tap();
-    await D.H.W.cardAdd(D.card, { sats: 15000, pin: '1234' });
+    const topped = await D.H.W.cardAdd(D.card, { sats: 15000, pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    await settle();
+    // (an owed row is the whole top-up until all of it is on the card: the next write skips what went on already)
+    const owedTop = D.H.W.cardOwed().reduce((n, r) => n + r.sats, 0);
+    ok(!topped.refused || (topped.refused === 'full' && owedTop === 15000 && D.card.balance() < onTop + 15000),
+       'a top-up cut short for room keeps the whole of it owed to the card, part of it on already', JSON.stringify({ refused: topped.refused, card: D.card.balance(), owed: owedTop }));
+    if (D.H.W.cardOwed().length) { D.card.tap(); await D.H.W.cardWrite(D.card, { pin: '1234' }).catch(() => null); }
     const d2 = deep(D.card);
-    ok(small.every((a) => d2[a] >= 8), 'and a top-up brings every small size back to eight', JSON.stringify(d2));
+    ok(small.every((a) => d2[a] >= 8) && D.card.balance() === onTop + 15000 && D.H.W.cardOwed().length === 0, 'and a top-up brings every small size back to eight', JSON.stringify(d2) + ', card ' + D.card.balance() + ' of ' + (onTop + 15000) + ', owed ' + JSON.stringify(D.H.W.cardOwed().map((r) => r.sats)));
     await settle();
-  }
-
-  /* ---- 19: a change write cut short on a card read the short way -------------
-   * The short listing names no pieces, so a till cannot see which of the
-   * change is on the card already. The card can: it refuses a piece it holds,
-   * and that is taken as what it is. Nothing goes on twice. (The change here
-   * is made by the till and written as a token: the card before 1.12. The
-   * card's own change that a tap cut short is finished from its openings is
-   * 25g.) */
-  {
-    const E = await world(0, 9000, card11);
-    await binaryLoad(E.H, E.card, 4000);            // 2048 1024 512 256 128 32: no exact set for 700
-    E.card.tap();
-    const paid = await E.R.W.cardPay(E.card, { sats: 700, pin: '1234' });
-    const back = (paid.change && paid.change.sats) || 0;
-    const after = E.card.balance();
-    ok(paid.sats === 700 && back > 0 && E.R.W.cardOwed().length === 1, 'a payment with change owed to the card', back + ' sats');
-    const nonces = () => E.card.state.slots.filter((x) => x.status === 1).map((x) => x.data.substr(24, 64));
-    E.card.tap();
-    E.card.leaveBefore('30', 2);
-    const cut = await why(E.R.W.cardWrite(E.card, { change: true }));
-    const some = nonces().length;
-    ok(cut === 'gone' && E.card.balance() > after && E.card.balance() < after + back && E.R.W.cardOwed().length === 1, 'taken away after the first three pieces of its change: the rest is still owed', cut + ', card ' + E.card.balance());
-    E.card.tap();
-    E.card.sent.length = 0;
-    const fin = await E.R.W.cardWrite(E.card, { pin: '1234' });
-    ok(fin.left === 0 && E.card.balance() === after + back && E.R.W.cardOwed().length === 0 && new Set(nonces()).size === nonces().length && nonces().length > some,
-       'the next tap, under the PIN, finishes it: the card refuses the pieces it already holds, the rest go on, and nothing is on it twice', 'card ' + E.card.balance() + ', ' + nonces().length + ' pieces');
-    ok(E.card.sent.filter((a) => /^b017..00/.test(a)).length === 0, 'with the card read the short way');
-    // and all of it is money the card can pay with
-    E.card.tap();
-    const rest = await E.R.W.cardPay(E.card, { sats: 1300, pin: '1234' });
-    ok(rest.sats === 1300, 'which it then pays with', String(await bal(E.R)));
-    if (rest.change && rest.change.sats) { E.card.tap(); await E.R.W.cardWrite(E.card, { pin: '1234' }); }
-    await settle();
-  }
+  });
 
   /* ---- 20: most of a small card, in one signature ------------------------------
    * A deep drawer holds its money in small pieces, so a payment of most of a
    * small card is more pieces than thirty-two. The card of 128 places signs
    * once for as many as it has. */
-  {
+  await section(async () => {
     const G = await world(0, 9000);
     G.card.tap();
     await G.H.W.cardAdd(G.card, { sats: 6070, pin: '1234' });
@@ -984,8 +913,8 @@ async function world(feePpk, sats, make) {
     G.card.sent.length = 0;
     const paid = await G.R.W.cardPay(G.card, { sats: 5950, pin: '1234' });
     const used = n0 - amounts(G.card).length;
-    ok(paid.sats === 5950 && paid.change === null && count(G.card, '24') === 1 && count(G.card, '22') === 1 && used > 32 && G.card.balance() === 120,
-       'a payment of nearly all of it is one signature for more than thirty-two pieces, exact', used + ' pieces, ' + count(G.card, '24') + ' signature');
+    ok(paid.sats === 5950 && paid.change === null && count(G.card, '24') === signsFor(0) && paying(G.card) === 1 && used > 32 && G.card.balance() === 120,
+       'a payment of nearly all of it is one signature for more than thirty-two pieces, exact', used + ' pieces, ' + count(G.card, '24') + ' SIGN');
     // and where thirty-two or fewer pay, with a larger piece and change, that is what is taken
     const P = await world(0, 60000);
     P.card.tap();
@@ -994,12 +923,12 @@ async function world(feePpk, sats, make) {
     P.card.tap();
     const big = await P.R.W.cardPay(P.card, { sats: 16000, pin: '1234' });
     ok(big.sats === 16000 && p0 - amounts(P.card).length <= 32, 'where a set of thirty-two or fewer pays, that is the one taken', (p0 - amounts(P.card).length) + ' pieces');
-    if (big.change && big.change.sats) { P.card.tap(); await P.R.W.cardWrite(P.card, { change: true }); }
+    if (big.change && big.change.sats) { P.card.tap(); await P.R.W.cardWrite(P.card, { change: true }).catch(() => null); }
     await settle();
-  }
+  });
 
   /* ---- 21: a mint that charges for every piece, and a deep drawer -------------- */
-  {
+  await section(async () => {
     const F = await world(1000, 60000);
     F.card.tap();
     await F.H.W.cardAdd(F.card, { sats: 20000, pin: '1234' });
@@ -1017,101 +946,18 @@ async function world(feePpk, sats, make) {
     F.card.tap();
     F.card.sent.length = 0;
     const off = await F.H.W.cardWithdraw(F.card, { pin: '1234' }).then((r) => r, (e) => e);
-    ok(piecesOn > 64 && off && off.sats === onIt - piecesOn && F.card.balance() === 0 && (await bal(F.H)) === hb + off.sats && count(F.card, '24') === 1,
+    ok(piecesOn > 64 && off && off.sats === onIt - piecesOn && F.card.balance() === 0 && (await bal(F.H)) === hb + off.sats && count(F.card, '24') === signsFor(0),
        'its holder takes a deep card off whole at such a mint, in one tap and one signature',
        JSON.stringify({ pieces: piecesOn, on: onIt, off: off && (off.sats || off.card), signatures: count(F.card, '24') }));
     await settle();
-  }
-
-  /* ---- 22: the card before it, of sixty-four places (1.6) ----------------------- */
-  {
-    const H6 = await funded({}, 9000);
-    const R6 = await funded({ sharedMint: H6.mint, words: OTHER_WORDS }, 0);
-    const old = makeCard({ window: H6.window, format: 4, places: 64 });
-    await H6.W.cardSetUp(old, { pin: '1234', recoverable: true });
-    old.tap();
-    const seen6 = await H6.W.cardLook(old);
-    ok(seen6.info.version === '1.6' && seen6.info.wide === false && seen6.info.slots === 64 && seen6.info.quick === true, 'a card of sixty-four places is read as that', seen6.info.version + ', ' + seen6.info.slots + ' places');
-    old.tap();
-    const added6 = await H6.W.cardAdd(old, { sats: 2000, pin: '1234' });
-    ok(added6.card.pieces.length === 32 && old.balance() === 2000, 'and is cut as it always was: thirty-two pieces, three deep in its smallest sizes', added6.card.pieces.length + ' pieces');
-    old.tap();
-    old.sent.length = 0;
-    const paid6 = await R6.W.cardPay(old, { sats: 1000, pin: '1234' });
-    ok(paid6.sats === 1000 && paid6.change === null && count(old, '24') === 1 && old.sent.filter((a) => /^b017..01/.test(a)).length === 3 && old.sent.filter((a) => /^b017..03/.test(a)).length === 0,
-       'it is read by its brief listing and pays with one signature', old.sent.filter((a) => /^b017/.test(a)).length + ' listing commands');
-    await binaryLoad(H6, old, 3000);
-    old.tap();
-    const more6 = await R6.W.cardPay(old, { sats: 1700, pin: '1234' });
-    ok(more6.sats === 1700, 'and pays a price that needs change', JSON.stringify(more6.change));
-    if (more6.change && more6.change.sats) { old.tap(); await R6.W.cardWrite(old, { change: true }); }
-    ok(R6.W.cardOwed().length === 0 && old.balance() === 4000 - 1700, 'whose change goes back onto it', String(old.balance()));
-    old.tap();
-    const hb6 = await bal(H6);
-    const off6 = await H6.W.cardWithdraw(old, { pin: '1234' });
-    ok(off6.sats === 2300 && (await bal(H6)) === hb6 + 2300 && old.balance() === 0, 'and its holder takes the rest off', String(off6.sats));
-    await settle();
-  }
-
-  /* ---- 22b: a card whose chip burns a dozen pieces at once and no more ----------
-   * Every card before 1.8 burned a payment's pieces inside its transaction,
-   * and on the chip that held eleven and refused thirty-two (`6A96`, nothing
-   * burned). No simulator shows it. This phone asks such a card for eight at
-   * a time: a payment is eight pieces or fewer, a whole card comes off in as
-   * many signatures as that takes, and it is not cut deep, since a deep
-   * drawer's money is in small pieces it could not pay with at once. */
-  {
-    const C = await world(1000, 60000, card7);
-    C.card.tap();
-    const seen7 = await C.H.W.cardLook(C.card);
-    ok(seen7.info.version === '1.7' && seen7.info.wide === true && seen7.info.many === false, 'the card before 1.8 does not say it burns any number', seen7.info.version);
-    C.card.tap();
-    const added7 = await C.H.W.cardAdd(C.card, { sats: 2000, pin: '1234' });
-    ok(added7.card.pieces.length <= 34, 'so it is cut as a card of sixty-four places is, and not deep', added7.card.pieces.length + ' pieces');
-    // a deep drawer written by a build that did not know: as much as a full one, in small pieces
-    C.card.tap();
-    const read7 = await C.H.W.cardLook(C.card);
-    await C.H.W.cardPrepare(Object.assign({}, read7, { info: Object.assign({}, read7.info, { many: true }) }), 30000);
-    C.card.tap();
-    await C.H.W.cardWrite(C.card, { owner: true });
-    const n7 = amounts(C.card).length;
-    ok(n7 > 64, 'with a deep drawer on it all the same (a build before this one cut it so)', n7 + ' pieces, ' + C.card.balance() + ' sats');
-    let most8 = 0, made8 = 0;
-    for (const p of [613, 1777, 430, 2047, 5000]) {
-      C.card.tap();
-      C.card.sent.length = 0;
-      const paid = await C.R.W.cardPay(C.card, { sats: p, pin: '1234' });
-      C.card.sent.filter((a) => a.slice(0, 4) === 'b022').forEach((a) => { most8 = Math.max(most8, parseInt(a.substr(8, 2), 16)); });
-      if (paid.sats === p && count(C.card, '24') === 1) made8 += 1;
-      if (paid.change && paid.change.sats) { C.card.tap(); await C.R.W.cardWrite(C.card, { change: true }); }
-    }
-    ok(made8 === 5 && most8 <= 8, 'payments are made with eight pieces or fewer, each in one signature (with a larger piece and change where the exact set is more)', made8 + ' of 5, at most ' + most8 + ' pieces');
-    C.card.tap();
-    C.card.sent.length = 0;
-    // more than its eight largest pieces come to, and less than it holds
-    const top8 = amounts(C.card).slice(0, 8).reduce((a, b) => a + b, 0);
-    const tooBig = Math.min(C.card.balance() - 150, top8 + 300);
-    const big = await C.R.W.cardPay(C.card, { sats: tooBig, pin: '1234' }).then(() => null, (e) => e);
-    ok(tooBig > top8 && big && big.card === 'too-many' && big.most > 0 && big.most <= top8 && count(C.card, '40') === 0 && /at once/.test(big.message),
-       'a payment that would need more pieces than that is refused before the PIN, and the most the card can pay at once is said', big && big.message);
-    const onIt = C.card.balance(), piecesOn = amounts(C.card).length, hb = await bal(C.H);
-    C.card.tap();
-    C.card.sent.length = 0;
-    const off = await C.H.W.cardWithdraw(C.card, { pin: '1234' }).then((r) => r, (e) => e);
-    let widest = 0;
-    C.card.sent.filter((a) => a.slice(0, 4) === 'b022').forEach((a) => { widest = Math.max(widest, parseInt(a.substr(8, 2), 16)); });
-    ok(off && off.sats === onIt - piecesOn && C.card.balance() === 0 && (await bal(C.H)) === hb + off.sats && count(C.card, '24') === Math.ceil(piecesOn / 8) && widest <= 8,
-       'its holder takes the whole card off in one tap, eight pieces to a signature, at a mint with a fee on every piece: the pieces are dealt out by size, so every signature has its share of the money',
-       JSON.stringify({ pieces: piecesOn, on: onIt, off: off && (off.sats || off.card), signatures: count(C.card, '24') }));
-    await settle();
-  }
+  });
 
   /* ---- 24: the PIN is sealed to the card -----------------------------------------
    * A PIN typed at a till used to cross the air to the card as it was typed.
    * A card of 1.9 has a key for it: the phone seals the PIN to that key, under
    * sixteen bytes of the card's that are good once. Somebody listening has
    * nothing to use, then or later. */
-  {
+  await section(async () => {
     const P = await world(0, 9000);
     const PIN_HEX = '31323334';
     const pinCommands = (card) => card.sent.filter((a) => /^b04[012]/.test(a));
@@ -1134,19 +980,20 @@ async function world(feePpk, sats, make) {
 
     // what was heard at one tap, played to the card at another
     P.card.tap();
-    await P.card.send('00a404000af0464f5859434152440100');
+    await P.card.send('00a404000bf04341534855434152440100');
     const cold = await P.card.send(first[0]);
     await P.card.send('b0440100' + '71');
     const stale = await P.card.send(first[0]);
-    const info = async () => P.R.W.cardParse.info((await P.card.send('b0010100' + '00')).slice(0, -4));
+    const info = async () => P.R.W.cardParse.info((await P.card.send('b0010400' + '00')).slice(0, -4));
     ok(cold === '6985' && stale === '63c2' && (await info()).tries === 2,
        'the envelope heard at one tap opens nothing at another: with no fresh bytes asked for it is not even tried, and under new ones it does not open, and costs a try as a wrong PIN would', cold + ', ' + stale);
     // (1.16: a payment may begin with no PIN shown, and the card looks at the PIN where it signs, so the card is not let into at its signature)
     P.card.tap();
     const place = (await P.R.W.cardLook(P.card, { noAuth: true })).pieces[0].i;
     P.card.tap();
-    await P.card.send('00a404000af0464f5859434152440100');
-    ok((await P.card.send('b0220000' + '01' + ('0' + place.toString(16)).slice(-2))).slice(-4) === '9000' && (await P.card.send('b024000040')).slice(-4) === '6a94',
+    await P.card.send('00a404000bf04341534855434152440100');
+    // (P1 = 2: a 2.3 card begins a payment only for a reader that builds the secrets with the keys of each date)
+    ok((await P.card.send('b0220200' + '01' + ('0' + place.toString(16)).slice(-2))).slice(-4) === '9000' && (await P.card.send('b024000040')).slice(-4) === '6a94',
        'and the card is not let into: a payment is still refused for want of the PIN, at the signature');
 
     // the right PIN gives the tries back; a wrong one, sealed, costs one
@@ -1200,25 +1047,17 @@ async function world(feePpk, sats, make) {
       const env = Buffer.from(P.R.W.cardParse.seal(key, '40', P.R.W.cardParse.pinBlock('3132333435')), 'hex');
       const E = env.subarray(0, 65), ct = env.subarray(65, env.length - 16), tag = env.subarray(env.length - 16);
       const shared = cardKey.computeSecret(E);
-      const block = (i, more) => crypto.createHash('sha256').update(Buffer.concat([Buffer.from('FoxyCard/seal'), Buffer.from([i]), shared, E, Buffer.from(key.nonce, 'hex'), Buffer.from([0x40]), more || Buffer.alloc(0)])).digest();
+      const block = (i, more) => crypto.createHash('sha256').update(Buffer.concat([Buffer.from('CashuCard/seal'), Buffer.from([i]), shared, E, Buffer.from(key.nonce, 'hex'), Buffer.from([0x40]), more || Buffer.alloc(0)])).digest();
       const clear = Buffer.from(ct.map((b, i) => b ^ block(1)[i]));
       ok(env.length === 65 + 9 + 16 && E[0] === 4 && block(0, ct).subarray(0, 16).equals(tag) && clear.toString('hex') === '053132333435000000',
          'the envelope is the sum the card does: the message’s key, a nine-byte block (the length, the PIN, zeros) under the keystream, and the tag', clear.toString('hex'));
     }
 
-    // the card before it knows no sealing, and is shown its PIN as it always was
-    const O = await world(0, 9000, (ctx) => makeCard({ window: ctx.window, format: 4, software: 8 }));
-    O.card.tap();
-    await O.H.W.cardAdd(O.card, { sats: 1000, pin: '1234' });
-    O.card.tap();
-    O.card.sent.length = 0;
-    const was = await O.R.W.cardPay(O.card, { sats: 100, pin: '1234' });
-    ok(was.sats === 100 && pinCommands(O.card).length === 1 && pinCommands(O.card)[0] === 'b0400000' + '04' + PIN_HEX, 'a card of 1.8, which does not say it takes a sealed PIN, is shown it as before');
     await settle();
-  }
+  });
 
   /* ---- 23: the cut, and the short listing, by themselves ------------------------ */
-  {
+  await section(async () => {
     const L = (n, most, top, have) => H.W.cardDeepLadder(n, most, top, have);
     const total = (a) => a.reduce((x, y) => x + y, 0);
     const tally = (a) => a.reduce((o, v) => { o[v] = (o[v] || 0) + 1; return o; }, {});
@@ -1275,10 +1114,10 @@ async function world(feePpk, sats, make) {
        'a page of a wide card’s whole listing names places above sixty-three, and a spent one by its high bit', JSON.stringify(page.slots.map((x) => [x.i, x.state])));
     const page6 = H.W.cardParse.page('40' + '45' + piece + '86', 0, { wide: false, slots: 64 });
     ok(page6.slots.length === 2 && page6.slots[0].i === 5 && page6.slots[1].i === 6 && page6.slots[1].state === 'spent', 'and a page of a card of sixty-four places is read as it always was');
-  }
+  });
 
   /* ---- 12: a lost card is taken back, a signature for each date ------------ */
-  {
+  await section(async () => {
     const K = await world(0, 9000);
     K.card.tap();
     await K.H.W.cardAdd(K.card, { sats: 2000, pin: '1234' });
@@ -1291,7 +1130,7 @@ async function world(feePpk, sats, make) {
     ok(back.sats === 2000 && (await bal(K.H)) === hb + 2000, 'after it, the phone that set the card up takes it back with its own key, with no card', String(back.sats));
     ok(K.H.W.cardTaken().length === 0 && swaps(K.H).length === 0, 'and nothing is left on file');
     await settle();
-  }
+  });
 
   /* ---- 13: the drawer is shaped by the limit on one tap --------------------
    * With a limit, a top-up cuts nothing larger than the largest power of two
@@ -1300,12 +1139,12 @@ async function world(feePpk, sats, make) {
    * off and back under it in the same tap; without the PIN the card is left as
    * it is, and says what it holds above the limit. A limit too small for the
    * places fills them with pieces under it and leaves the rest above, said. */
-  {
+  await section(async () => {
     const D = await world(0, 60000);
     D.card.tap();
     await D.H.W.cardSetLimit(D.card, { sats: 1000, tap: true });
     D.card.tap();
-    const put = await D.H.W.cardAdd(D.card, { sats: 20000, owner: true });
+    const put = await D.H.W.cardAdd(D.card, { sats: 20000, pin: '1234' });
     const sizes = deep(D.card);
     ok(put.card.pieces.every((x) => x.amount <= 512) && [1, 2, 4, 8, 16, 32, 64, 128, 256].every((a) => sizes[a] >= 8),
        'with a limit of 1,000 on one tap, a top-up of 20,000 cuts nothing larger than 512, eight deep below it', JSON.stringify(sizes));
@@ -1313,7 +1152,7 @@ async function world(feePpk, sats, make) {
     D.card.tap();
     D.card.sent.length = 0;
     const low = await D.H.W.cardSetLimit(D.card, { sats: 300, tap: true, pin: '1234' });
-    ok(low.recut === true && low.balance === 20000 && low.pieces.every((x) => x.amount <= 256) && low.aboveLimit === 0 && count(D.card, '24') === 1,
+    ok(low.recut === true && low.balance === 20000 && low.pieces.every((x) => x.amount <= 256) && low.aboveLimit === 0 && count(D.card, '24') === signsFor(0),
        'set lower, with the PIN, the card\u2019s money comes off in one signature and goes back cut under the new limit, in the same tap',
        low.pieces.length + ' pieces, ' + low.balance + ' sats, ' + count(D.card, '24') + ' SIGN');
     D.card.tap();
@@ -1321,23 +1160,35 @@ async function world(feePpk, sats, make) {
     const expect = low.pieces.filter((x) => x.amount > 100).reduce((n, x) => n + x.amount, 0);
     ok(!told.recut && told.aboveLimit === expect && expect > 0 && told.balance === 20000,
        'set lower with no PIN, the card is left as it is, and says what it holds in pieces above the limit', told.aboveLimit + ' of ' + told.balance);
+    /* (2.3: a card takes 300 pieces a day, its own change counted in them. This card has taken over two hundred today, so the next cut of all of it
+     * goes on only in part: the card refuses the rest for the day, and what did not go on is owed to it for a later tap, never lost.) */
     D.card.tap();
-    const tiny = await D.H.W.cardSetLimit(D.card, { sats: 20, tap: true, pin: '1234' });
+    const full = await D.H.W.cardSetLimit(D.card, { sats: 20, tap: true, pin: '1234' }).then((x) => x, (e) => e);
+    await settle();
+    const owedFull = D.H.W.cardOwed().reduce((n, r) => n + r.sats, 0);
+    ok(full && full.card === 'loads-today' && /pieces it takes in a day/.test(full.message) && owedFull === 20000 && D.card.balance() > 0 && D.card.balance() < 20000,
+       'a third cut in one day is more pieces than the card takes in a day: said as that, and the cut stays owed to the card, part of it on already', JSON.stringify({ refused: full && full.card, card: D.card.balance(), owed: owedFull }));
+    // the same limit on a card that has not taken its day's pieces
+    const D2 = await world(0, 60000);
+    D2.card.tap();
+    await D2.H.W.cardAdd(D2.card, { sats: 20000, pin: '1234' });
+    D2.card.tap();
+    const tiny = await D2.H.W.cardSetLimit(D2.card, { sats: 20, tap: true, pin: '1234' });
     const under = tiny.pieces.filter((x) => x.amount <= 16).length;
     const over = tiny.pieces.filter((x) => x.amount > 20).reduce((n, x) => n + x.amount, 0);
     ok(tiny.recut === true && tiny.balance === 20000 && tiny.aboveLimit === over && over > 0 && under >= 64 && tiny.pieces.length <= 128,
        'a limit of 20 on 20,000 sats: the places fill with pieces under it, the rest stays above, and the card says how much', tiny.pieces.length + ' pieces, ' + over + ' above');
     await settle();
-  }
+  });
 
   /* ---- 25: the card makes its own change (software 1.12, and 1.13 and later) ------------
    * 1,000 from 1024 512 256 128 64 16: a card of 1.12 takes the 1024 and the 256 (a deep drawer's refill) and gets 280 back, in three pieces
    * it makes itself; a card of 1.13 or later takes the 1024 alone and gets 24 back, in two (16 and 8). */
-  for (const [label, make, owedChange] of [['1.12', card12, 280], ['1.15', card4, 24]]) {
+  for (const [label, make, owedChange] of [['2.3', card4, 24]]) await section(async () => {
     const OC = await world(0, 9000, make);
     const CT = OC.R.window.CashuTS;
     const own = (buf) => OC.R.window.Uint8Array.from(buf);
-    await binaryLoad(OC.H, OC.card, 2000);            // 1024 512 256 128 64 16: no exact set for 1000
+    await binaryLoad(OC.H, OC.card, 2000, { pin: '1234' });            // 1024 512 256 128 64 16: no exact set for 1000
     ok(amounts(OC.card).join('+') === '1024+512+256+128+64+16', 'a card with no exact set for 1000', amounts(OC.card).join('+'));
     OC.card.tap();
     OC.card.sent.length = 0;
@@ -1352,20 +1203,21 @@ async function world(feePpk, sats, make) {
     const steps = [];
     const paid = await OC.R.W.cardPay(OC.card, { sats: 1000, pin: '1234', on: (s) => steps.push(s) });
     OC.R.fate = null;
-    const order = OC.card.sent.map((a) => a.slice(2, 4)).filter((i) => /^(22|23|26|24)$/.test(i)).join(' ');
+    // (the payment's own commands: not the BEGIN with P1 = 3 a 2.3 till learns the date's keys by, which pays nothing)
+    const order = OC.card.sent.filter((a) => a.slice(0, 6) !== 'b02203').map((a) => a.slice(2, 4)).filter((i) => /^(22|23|26|24)$/.test(i)).join(' ');
     const k = count(OC.card, '26');
-    ok(paid.sats === 1000 && (await bal(OC.R)) === 1000 && k >= 1 && k <= 8 && count(OC.card, '24') === 1 && count(OC.card, '22') === 1,
+    ok(paid.sats === 1000 && (await bal(OC.R)) === 1000 && k >= 1 && k <= 8 && count(OC.card, '24') === 1 + waitsOf(0, 0, k) && paying(OC.card) === 1,
        'a payment the card cannot make exactly: the till is paid exactly the price, and the card is asked for its own change, one command an output', 'paid ' + (await bal(OC.R)) + ', ' + k + ' change commands');
-    ok(/^22( 23)+( 26)+ 24$/.test(order), 'in the order its outputs are hashed in: the pieces, the till’s outputs, the card’s change, and the signature', order);
+    ok(/^22( 23)+( 26)+( 24)+$/.test(order), 'in the order its outputs are hashed in: the pieces, the till’s outputs, the card’s change, and the floor’s waits and the signature', order);
     const asked = OC.card.sent.filter((a) => a.slice(0, 4) === 'b026').map((a) => parseInt(a.substr(10, 8), 16));
     const got = paid.change.sats;
-    ok(asked.reduce((a, b) => a + b, 0) === got && got === owedChange && OC.card.sent.filter((a) => a.slice(0, 4) === 'b026').every((a) => a.substr(8, 2) === '04'),
-       'a command names an amount and nothing else, and the amounts are the pieces’ worth over the price', asked.join('+') + ' = ' + got);
+    ok(asked.reduce((a, b) => a + b, 0) === got && got === owedChange && OC.card.sent.filter((a) => a.slice(0, 4) === 'b026').every((a) => a.substr(8, 2) === '2d'),
+       'a command names an amount, the mint’s key for it and its keyset (45 bytes), and the amounts are the pieces’ worth over the price', asked.join('+') + ' = ' + got);
     // the request the mint was sent: the till's outputs, then the card's, in the order the card hashed them
     const outs = request.outputs;
     const tail = outs.slice(outs.length - k);
     const openings = OC.card.state.openings.filter((x) => x.state === 'pending');
-    const blindedFor = (op) => CT.blindMessage(own(Buffer.from(OC.R.W.cardSecret(op.nonce, OC.card.key, op.date, OC.card.state.record.refund, 4), 'utf8')), BigInt('0x' + op.r)).B_.toHex(true);
+    const blindedFor = (op) => CT.blindMessage(own(Buffer.from(OC.R.W.cardSecret(op.nonce, OC.card.groupKeys(op.date).P, op.date, OC.card.groupKeys(op.date).R, 4), 'utf8')), BigInt('0x' + op.r)).B_.toHex(true);
     ok(tail.map((o) => o.amount).join(',') === asked.join(',') && tail.every((o, i) => openings.some((op) => op.amount === o.amount && blindedFor(op) === o.B_)),
        'the card’s blinded messages are the last outputs of the swap, in the order it made them, and each is the secret its nonce makes, hashed to the curve, plus r times G',
        outs.length + ' outputs, the last ' + k + ' the card’s');
@@ -1375,9 +1227,12 @@ async function world(feePpk, sats, make) {
     const text = request.inputs.map((p) => p.secret + p.C).join('') + outs.map((o) => String(o.amount) + o.B_).join('');
     const sig = JSON.parse(request.inputs[0].witness).signatures[0];
     let good = false;
-    try { good = CT.schnorrVerifyMessage(sig, text, OC.card.key) === true; } catch (e) { good = false; }
+    // (2.3, keys per load: the pieces are locked to the card's key for their date, P + t·G, which is the key that signs)
+    const lockedTo = JSON.parse(request.inputs[0].secret)[1].data;
+    const dateKey = OC.card.groupKeys(OC.card.state.openings.filter((x) => x.state === 'pending')[0].date).P;
+    try { good = lockedTo === dateKey && lockedTo !== OC.card.key && CT.schnorrVerifyMessage(sig, text, dateKey) === true; } catch (e) { good = false; }
     ok(good && text === OC.card.state.lastText && request.inputs.filter((p) => p.witness).length === 1,
-       'the card’s one signature verifies over the pieces and all the outputs in that order, and is the message the card says it signed', 'the first piece carries it, the others none');
+       'the card’s one signature, by its key for the pieces’ date, verifies over the pieces and all the outputs in that order, and is the message the card says it signed', 'the first piece carries it, the others none');
     // the row it was written down in has every output, with the card's, before the card signed
     ok(atSend && atSend.swap && atSend.swap.change && atSend.swap.change.outs.length === k
        && atSend.swap.change.outs.every((o, i) => o.B_ === tail[i].B_ && o.amount === tail[i].amount) && atSend.swap.amounts.length === outs.length - k
@@ -1401,11 +1256,11 @@ async function world(feePpk, sats, make) {
     OC.card.tap();
     OC.card.sent.length = 0;
     const before = OC.card.balance();
-    const wrote = await OC.R.W.cardWrite(OC.card, { change: true });
+    const wrote = await OC.R.W.cardWrite(OC.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     ok(wrote.left === 0 && wrote.change === got && OC.card.balance() === before + got && OC.R.W.cardOwed().length === 0 && owedRows(OC.R).length === 0,
        'the next tap finishes the pieces from the card’s openings, with no PIN, and nothing is owed after', 'the card has ' + OC.card.balance());
-    ok(count(OC.card, '19') === Math.floor(k / 3) + 1 && count(OC.card, '40') === 0 && count(OC.card, '30') === Math.ceil(k / 3),
-       'its openings are read a page at a time while a page is full, once, and the pieces go on three to a command', count(OC.card, '19') + ' pages, ' + count(OC.card, '30') + ' LOAD');
+    ok(count(OC.card, '19') === Math.floor(k / 3) + 1 && count(OC.card, '40') === 0 && count(OC.card, '27') === k,
+       'its openings are read a page at a time while a page is full, once, and each piece goes on by a LOAD_CHANGE of its own', count(OC.card, '19') + ' pages, ' + count(OC.card, '27') + ' LOAD_CHANGE');
     ok((await OC.card.send('b019000000')) === '009000' && OC.card.state.openings.every((x) => x.state === 'empty'), 'and the card lists none after: it let each opening go as its piece was written');
     const e2 = history(OC.R).filter((x) => x.hash === paid.hash)[0] || {};
     ok(e2.changeState === 'given back', 'the entry says the change is given back', e2.changeState);
@@ -1414,7 +1269,7 @@ async function world(feePpk, sats, make) {
     const rest = await OC.R.W.cardPay(OC.card, { sats: 1000, pin: '1234' });
     ok(rest.sats === 1000 && OC.card.balance() === 0 && (await bal(OC.R)) === 2000, 'the pieces made from the card’s openings are good for the mint: the whole card pays 1,000 more', (await bal(OC.R)) + ', card ' + OC.card.balance());
     await settle();
-  }
+  });
 
 
   /* ---- 25b: the wait is by what leaves the card ---------------------------------
@@ -1423,23 +1278,23 @@ async function world(feePpk, sats, make) {
    * Software 1.13: within it, nothing at all, change or no change; over it seven SIGN for the first limit's worth over it and
    * three for each after, less one for every piece of change the card made. Software 1.14 and 1.15: the same, but the change counts for
    * what it cost, two for every three pieces. */
-  for (const [label, make] of [['1.12', card12], ['1.13', card13], ['1.15', card4]]) {
-    const shaped = label !== '1.12', costed = label === '1.15';
+  for (const [label, make] of [['2.3', card4]]) await section(async () => {
+    const shaped = label !== '1.12', costed = label === '2.3';
     const WC = await world(0, 9000, make);
     await WC.H.W.cardAdd(WC.card, { sats: 3000, pin: '1234' });      // a deep drawer: most prices are exact
     WC.card.tap();
     await WC.H.W.cardSetLimit(WC.card, { sats: 400, tap: true });
     const sign = async (sats) => { WC.card.tap(); WC.card.sent.length = 0; const p = await WC.R.W.cardPay(WC.card, { sats, pin: '1234' }); return { p, signs: count(WC.card, '24'), changes: count(WC.card, '26') }; };
     let r = await sign(392);
-    ok(r.p.sats === 392 && r.changes === 0 && r.signs === 1, label + ': within the limit with no change (an exact set): signed at once', r.signs + ' SIGN, ' + r.changes + ' change');
+    ok(r.p.sats === 392 && r.changes === 0 && r.signs === 1 + waitsOf(392, 400, 0) && r.signs === signsFor(0), label + ': within the limit with no change (an exact set): signed after the floor alone', r.signs + ' SIGN, ' + r.changes + ' change');
     r = await sign(400);
-    ok(r.p.sats === 400 && r.changes === 0 && r.signs === 1, label + ': exactly the limit with no change: at once', r.signs + ' SIGN');
+    ok(r.p.sats === 400 && r.changes === 0 && r.signs === signsFor(0), label + ': exactly the limit with no change: after the floor alone', r.signs + ' SIGN');
     r = await sign(900);
-    ok(r.p.sats === 900 && r.changes === 0 && r.signs === 1 + (shaped ? waitsOf(900, 400) : waitsOf12(900, 400)),
-       label + ': over it with no change: ceil(900 / 400) = 3 limits’ worth, ' + (shaped ? '7 + 3 = 10' : '12') + ' waits', r.signs + ' SIGN');
+    ok(r.p.sats === 900 && r.changes === 0 && r.signs === 1 + waitsOf(900, 400),
+       label + ': over it with no change: ceil(900 / 400) = 3 limits’ worth, 10 + 4 = 14 waits', r.signs + ' SIGN');
     // a card with no exact set for the price: change is unavoidable
     const NC = await world(0, 9000, make);
-    await binaryLoad(NC.H, NC.card, 4000);
+    await binaryLoad(NC.H, NC.card, 4000, { pin: '1234' });
     NC.card.tap();
     await NC.H.W.cardSetLimit(NC.card, { sats: 400, tap: true });
     const signN = async (sats) => {
@@ -1449,65 +1304,29 @@ async function world(feePpk, sats, make) {
       return { p, signs: count(NC.card, '24'), changes: count(NC.card, '26'), said, cardMade };
     };
     r = await signN(250);
-    if (shaped) {
-      ok(r.p.sats === 250 && r.changes >= 1 && r.signs === 1 && r.said.length === 0,
-         label + ': within the limit but with change made by the card: nothing to wait for, signed at the first asking, and the till is told nothing to hold for', r.signs + ' SIGN, ' + r.said.length + ' told to hold, ' + r.changes + ' pieces of change');
-    } else {
-      ok(r.p.sats === 250 && r.changes >= 1 && r.signs === 1 + 4 && r.said.length === 4 && r.said.every((q) => q.making === true),
-         label + ': within the limit but with change made by the card: one limit’s worth of waiting, three seconds, and the till says the card is making change', r.signs + ' SIGN, ' + r.said.length + ' told to hold');
-    }
-    const till = appOn(NC.R, { screen: 'confirm' });
-    if (!shaped) ok(till.fcProgressText(r.said[0]) === 'Keep holding.', 'in those words', till.fcProgressText(r.said[0]));
-    NC.card.tap(); await NC.R.W.cardWrite(NC.card, { change: true });
+    const within = waitsOf(250, 400, r.changes);
+    ok(r.p.sats === 250 && r.changes >= 1 && r.signs === 1 + within && r.said.length === within && r.said.every((q) => q.making === false && !q.ahead),
+       label + ': within the limit but with change made by the card: nothing past the floor to wait for, two of its waits done for every three pieces of change, and the till is told only of those waits as they come', r.signs + ' SIGN, ' + r.said.length + ' told to hold, ' + r.changes + ' pieces of change');
+    NC.card.tap(); await NC.R.W.cardWrite(NC.card, { change: true }).catch(() => null);
     r = await signN(900);
-    if (shaped) {
-      // what leaves the card: the price, and the part of the change the card did not make (made here after the swap)
-      const leaves = 900 + (r.p.change.sats - r.cardMade);
-      const waits = waitsOf(leaves, 400, r.changes, costed);
-      ok(r.p.sats === 900 && r.changes >= 1 && r.signs === 1 + waits && r.said.length === waits && r.said.every((q) => q.making === false),
-         label + ': over the limit with change: the wait is the limit’s, with ' + (costed ? 'two signatures done for every three pieces of change the card made' : 'one signature done for every piece of change the card made') + ', and said as over the limit and never as making change',
-         r.signs + ' SIGN, ' + r.changes + ' pieces of change, ' + waits + ' waits for ' + leaves + ' that left the card');
-    } else {
-      ok(r.p.sats === 900 && r.changes >= 1 && r.signs === 1 + waitsOf12(900, 400) && r.said.length === 12 && r.said.slice(0, 4).every((q) => q.making === true) && r.said.slice(4).every((q) => q.making === false),
-         label + ': over the limit with change: the same limits’ worth as without it (overpaying costs no wait), said as making change for the first and as over the limit after', r.signs + ' SIGN');
-    }
-    NC.card.tap(); await NC.R.W.cardWrite(NC.card, { change: true });
+    // what leaves the card: the price, and the part of the change the card did not make (made here after the swap)
+    const leaves = 900 + (r.p.change.sats - r.cardMade);
+    const waits = waitsOf(leaves, 400, r.changes);
+    ok(r.p.sats === 900 && r.changes >= 1 && r.signs === 1 + waits && r.said.length === waits && r.said.every((q) => q.making === false),
+       label + ': over the limit with change: the wait is the limit’s, with two signatures done for every three pieces of change the card made, and said as over the limit and never as making change',
+       r.signs + ' SIGN, ' + r.changes + ' pieces of change, ' + waits + ' waits for ' + leaves + ' that left the card');
+    NC.card.tap(); await NC.R.W.cardWrite(NC.card, { change: true }).catch(() => null);
     await settle();
-  }
+  });
 
-
-  /* ---- 25c: the card before it makes its change as it always was ------------------ */
-  {
-    const OLD = await world(0, 9000, (ctx) => makeCard({ window: ctx.window, format: 4, software: 11 }));
-    await binaryLoad(OLD.H, OLD.card, 2000);
-    OLD.card.tap();
-    const seen11 = await OLD.R.W.cardLook(OLD.card);
-    ok(seen11.info.version === '1.11' && seen11.info.ownChange === false, 'a card of software 1.11 is not one that makes its own change', seen11.info.version);
-    OLD.card.tap();
-    OLD.card.sent.length = 0;
-    const p11 = await OLD.R.W.cardPay(OLD.card, { sats: 1000, pin: '1234' });
-    const rows11 = owedRows(OLD.R);
-    ok(p11.sats === 1000 && (await bal(OLD.R)) === 1000 && count(OLD.card, '26') === 0 && count(OLD.card, '19') === 0 && count(OLD.card, '24') === 1,
-       'it is asked for no change of its own: the pieces are signed for against outputs that are all the till’s', OLD.card.sent.map((a) => a.slice(2, 4)).join(' '));
-    ok(rows11.length === 1 && rows11[0].kind === 'change' && typeof rows11[0].token === 'string' && !rows11[0].blind && p11.change.sats === rows11[0].sats && p11.change.sats > 0,
-       'and the change is made here after the swap, locked to the card, and owed as a token', JSON.stringify(Object.keys(rows11[0] || {})));
-    OLD.card.tap();
-    OLD.card.sent.length = 0;
-    const w11 = await OLD.R.W.cardWrite(OLD.card, { change: true });
-    ok(w11.left === 0 && OLD.card.balance() === 1000 && count(OLD.card, '19') === 0 && count(OLD.card, '30') >= 1 && OLD.R.W.cardOwed().length === 0,
-       'which the next tap writes, with no look at the card’s openings', 'the card has ' + OLD.card.balance());
-    const e11 = history(OLD.R).filter((x) => x.hash === p11.hash)[0] || {};
-    ok(e11.sats === 1000 && e11.changeSats === p11.change.sats && e11.changeState === 'given back', 'its entry as ever', JSON.stringify({ sats: e11.sats, change: e11.changeSats, state: e11.changeState }));
-    await settle();
-  }
 
   /* ---- 25d: change of more pieces than the card makes at once --------------------
    * The card keeps eight openings, and a card of 1.12 is asked for up to eight of them, a card of 1.13 or later for four at the most (each
    * is about half a second of the first tap, and change may add two seconds to it and no more). A change that would be more
    * pieces than that has the largest made by the card, and the rest made here after the swap, as change always was. */
-  for (const [label, make, most, madeSum, tail, split] of [['1.12', card12, 8, 1020, 3, null], ['1.15', card4, 4, 960, 63, '512 + 256 + 128 + 64']]) {
+  for (const [label, make, most, madeSum, tail, split] of [['2.3', card4, 4, 960, 63, '512 + 256 + 128 + 64']]) await section(async () => {
     const MP = await world(0, 9000, make);
-    await binaryLoad(MP.H, MP.card, 2048);            // one piece of 2048
+    await binaryLoad(MP.H, MP.card, 2048, { pin: '1234' });            // one piece of 2048
     MP.card.tap();
     MP.card.sent.length = 0;
     const logs = [];
@@ -1517,7 +1336,7 @@ async function world(feePpk, sats, make) {
     MP.R.window.console.log = log0;
     const rows = owedRows(MP.R);
     const blind = rows.filter((r) => r.blind), token = rows.filter((r) => r.token);
-    ok(paid.sats === 1025 && (await bal(MP.R)) === 1025 && count(MP.card, '26') === most && count(MP.card, '24') === 1,
+    ok(paid.sats === 1025 && (await bal(MP.R)) === 1025 && count(MP.card, '26') === most && count(MP.card, '24') === 1 + waitsOf(0, 0, most),
        label + ': 2048 paying 1025 is 1023 of change, which is ten powers of two: the card is asked for the ' + (most === 8 ? 'eight' : 'four') + ' largest', count(MP.card, '26') + ' change commands, till has ' + (await bal(MP.R)));
     ok(blind.length === 1 && blind[0].sats === madeSum && blind[0].blind.length === most && token.length === 1 && token[0].sats === tail && paid.change.sats === 1023 && paid.change.written === false,
        label + ': and the ' + tail + ' sats left are made here after the swap and owed as a token, beside the card’s own', rows.map((r) => r.sats + (r.blind ? ' (the card’s)' : ' (a token)')).join(', '));
@@ -1526,20 +1345,27 @@ async function world(feePpk, sats, make) {
     const e = history(MP.R).filter((x) => x.hash === paid.hash)[0] || {};
     ok(e.sats === 1025 && e.grossSats === 2048 && e.changeSats === 1023 && e.feeSats === 0 && e.changeState === 'not handed',
        label + ': one entry for the payment, with the change as one amount', JSON.stringify({ sats: e.sats, gross: e.grossSats, change: e.changeSats, fee: e.feeSats, state: e.changeState }));
+    /* (2.3: the card finishes its own change with no PIN, LOAD_CHANGE; the 63 made here are pieces, and a piece goes on only under the
+     * PIN given in that tap: a tap with the PIN writes them) */
     MP.card.tap();
     MP.card.sent.length = 0;
-    const wrote = await MP.R.W.cardWrite(MP.card, { change: true });
-    ok(wrote.left === 0 && wrote.change === 1023 && MP.card.balance() === 1023 && MP.R.W.cardOwed().length === 0 && MP.card.state.openings.every((x) => x.state === 'empty'),
-       label + ': one tap writes both', 'the card has ' + MP.card.balance());
+    await MP.R.W.cardWrite(MP.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
+    const own = MP.card.balance();
+    ok(own === madeSum && MP.card.state.openings.every((x) => x.state === 'empty') && MP.R.W.cardOwed().reduce((n, r) => n + r.sats, 0) === tail && count(MP.card, '40') === 0,
+       label + ': the tap with no PIN writes the card’s own ' + madeSum + ', and the ' + tail + ' made here waits for the PIN', 'the card has ' + own);
+    MP.card.tap();
+    const wrote = await MP.R.W.cardWrite(MP.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
+    ok(wrote.left === 0 && MP.card.balance() === 1023 && MP.R.W.cardOwed().length === 0,
+       label + ': and a tap with the PIN writes the rest', 'the card has ' + MP.card.balance());
     const e2 = history(MP.R).filter((x) => x.hash === paid.hash)[0] || {};
     ok(e2.changeState === 'given back', label + ': and the entry says given back', e2.changeState);
     await settle();
-  }
+  });
 
   /* ---- 25e: a card with no opening free is paid the way it always was -------------- */
-  {
+  await section(async () => {
     const NO = await world(0, 9000);
-    await binaryLoad(NO.H, NO.card, 2000);
+    await binaryLoad(NO.H, NO.card, 2000, { pin: '1234' });
     // the openings of change not yet written back count, and eight is all it keeps
     for (let i = 0; i < 8; i++) NO.card.state.openings[i] = { state: 'pending', amount: 1, keyset: '0059534ce0bfa19a', date: 0, nonce: crypto.randomBytes(32).toString('hex'), r: crypto.randomBytes(32).toString('hex') };
     NO.card.tap();
@@ -1549,25 +1375,26 @@ async function world(feePpk, sats, make) {
     NO.R.window.console.log = function () { logs.push(Array.prototype.join.call(arguments, ' ')); return log0.apply(this, arguments); };
     const paid = await NO.R.W.cardPay(NO.card, { sats: 1000, pin: '1234' });
     NO.R.window.console.log = log0;
-    ok(paid.sats === 1000 && (await bal(NO.R)) === 1000 && count(NO.card, '26') === 1 && count(NO.card, '22') === 2 && count(NO.card, '24') === 1,
+    ok(paid.sats === 1000 && (await bal(NO.R)) === 1000 && count(NO.card, '26') === 1 && paying(NO.card) === 2 && count(NO.card, '24') === signsFor(0),
        'its first request for change is refused for want of an opening, and the payment is begun again with none asked of it', NO.card.sent.map((a) => a.slice(2, 4)).join(' '));
     const rows = owedRows(NO.R);
     ok(rows.length === 1 && !rows[0].blind && typeof rows[0].token === 'string' && rows[0].sats === paid.change.sats && swaps(NO.R).length === 0 && NO.card.state.openings.filter((x) => x.state === 'pending').length === 8,
        'the change is made here and owed as a token, and the card’s eight openings are the eight it had', JSON.stringify(Object.keys(rows[0] || {})));
     ok(logs.some((l) => /no opening free/.test(l)), 'said in the log', logs.filter((l) => /opening/.test(l)).join(' | '));
+    // (2.3: change made here is pieces, and a piece goes on only under the PIN given in that tap)
     NO.card.tap();
-    const wrote = await NO.R.W.cardWrite(NO.card, { change: true });
-    ok(wrote.left === 0 && NO.card.balance() === 1000, 'and written back at the next tap', String(NO.card.balance()));
+    const wrote = await NO.R.W.cardWrite(NO.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
+    ok(wrote.left === 0 && NO.card.balance() === 1000, 'and written back at the next tap, under the PIN', String(NO.card.balance()));
     await settle();
-  }
+  });
 
 
   /* ---- 25f: the swap's answer is lost, and the card's change is had from the mint ----
    * This phone never held what the card's pieces are made of, but the mint remembers whom
    * it signed for: asked by the blinded messages (NUT-09), as a lost locked send's outputs are. */
-  for (const [label, make, change, pieces] of [['1.12', card12, 280, 3], ['1.15', card4, 24, 2]]) {
+  for (const [label, make, change, pieces] of [['2.3', card4, 24, 2]]) await section(async () => {
     const LA = await world(0, 9000, make);
-    await binaryLoad(LA.H, LA.card, 2000);
+    await binaryLoad(LA.H, LA.card, 2000, { pin: '1234' });
     LA.card.tap();
     const realHandle = LA.R.mint.handle.bind(LA.R.mint);
     let dropped = false, deaf = true;
@@ -1598,12 +1425,12 @@ async function world(feePpk, sats, make) {
     ok(eL.sats === 1000 && eL.feeSats === 0 && eL.grossSats === 1000 + change && eL.changeSats === change && eL.changeState === 'not handed',
        'its entry, written by the wallet’s own recovery, does not count the card’s change as the mint’s fee', JSON.stringify({ sats: eL.sats, fee: eL.feeSats, gross: eL.grossSats, change: eL.changeSats, state: eL.changeState }));
     LA.card.tap();
-    const wrote = await LA.R.W.cardWrite(LA.card, { change: true });
+    const wrote = await LA.R.W.cardWrite(LA.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     ok(wrote.left === 0 && LA.card.balance() === 1000 && LA.R.W.cardOwed().length === 0, 'and written at the next tap, as any is', 'the card has ' + LA.card.balance());
 
     // the answer lost, and the payment recovered at once (the swap's own recovery); the mint will not say what it signed for the card
     const LB = await world(0, 9000, make);
-    await binaryLoad(LB.H, LB.card, 2000);
+    await binaryLoad(LB.H, LB.card, 2000, { pin: '1234' });
     LB.card.tap();
     const realB = LB.R.mint.handle.bind(LB.R.mint);
     let droppedB = false, cardBs = new Set(), hushed = true;
@@ -1625,20 +1452,20 @@ async function world(feePpk, sats, make) {
        'asked again when the phone connects, it is had and owed, and the note is gone', JSON.stringify(again));
     LB.R.fate = null;
     LB.card.tap();
-    await LB.R.W.cardWrite(LB.card, { change: true });
+    await LB.R.W.cardWrite(LB.card, { change: true }).catch(() => null);
     ok(LB.card.balance() === 1000, 'and written', String(LB.card.balance()));
     await settle();
   
-  }
+  });
 
   /* ---- 25h: the swap's request goes silent, and the mint made it --------------------------------------
    * The card has signed and the swap is out, on a request nothing comes back for. The wallet asks the mint, on a circuit made for the
    * asking, what became of the pieces; they are spent, so the outputs the card signed for are asked for on that circuit (NUT-09), and
    * the payment is made at once. The card's own change is had from the mint by its blinded messages, as when the answer is lost outright
    * (25f); the request answering later, with its real answer, writes nothing and owes the card nothing a second time. */
-  for (const [label, make, change, pieces] of [['1.12', card12, 280, 3], ['1.15', card4, 24, 2]]) {
+  for (const [label, make, change, pieces] of [['2.3', card4, 24, 2]]) await section(async () => {
     const HS = await world(0, 9000, make);
-    await binaryLoad(HS.H, HS.card, 2000);
+    await binaryLoad(HS.H, HS.card, 2000, { pin: '1234' });
     HS.card.tap();
     HS.R.W._swapSilentMs = 150;
     HS.R.W._swapLookMs = 80;
@@ -1663,52 +1490,55 @@ async function world(feePpk, sats, make) {
     ok(JSON.stringify([owedRows(HS.R), swaps(HS.R), HS.R.storage.getItem('foxy.cashu.log'), HS.R.storage.getItem('foxy.cashu.proofs.' + MINT), HS.R.W.cardTaken()]) === stood && (await bal(HS.R)) === 1000,
        label + ': the answer arriving at last writes nothing: not the card\'s change again, not the payment', String(await bal(HS.R)));
     HS.card.tap();
-    const wrote = await HS.R.W.cardWrite(HS.card, { change: true });
+    const wrote = await HS.R.W.cardWrite(HS.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     ok(wrote.left === 0 && HS.card.balance() === 1000 && HS.R.W.cardOwed().length === 0, label + ': and the change goes back on the card at its next tap', 'the card has ' + HS.card.balance());
-  }
+  });
 
   /* ---- 25g: a change write cut short ----------------------------------------------
    * The card lets an opening go when its piece is on it, so what a tap that left had written is not
    * asked for again, and what it had not is. A card of 1.12 makes this change in six pieces (two commands to
    * write); a card of 1.13 or later makes four of them and the till one more, after the swap, all written at the change tap. */
-  for (const [label, make, kPieces, total, openLeft] of [['1.12', card12, 6, 343, 3], ['1.15', card4, 4, 87, null]]) {
+  for (const [label, make, kPieces, total, openLeft] of [['2.3', card4, 4, 87, null]]) await section(async () => {
     const CS = await world(0, 9000, make);
-    await binaryLoad(CS.H, CS.card, 4000);                 // 2048 1024 512 256 128 32
+    await binaryLoad(CS.H, CS.card, 4000, { pin: '1234' });                 // 2048 1024 512 256 128 32
     CS.card.tap();
     const paid = await CS.R.W.cardPay(CS.card, { sats: 681, pin: '1234' });
     const blindRow = owedRows(CS.R).filter((r) => r.blind)[0];
     const k = blindRow.blind.length;
     const tokens = owedRows(CS.R).filter((r) => r.token).length;
     const after = CS.card.balance();
-    ok(paid.sats === 681 && k === kPieces && paid.change.sats === total && tokens === (label === '1.15' ? 1 : 0),
+    ok(paid.sats === 681 && k === kPieces && paid.change.sats === total && tokens === (label === '2.3' ? 1 : 0),
        label + ': a change of ' + (label === '1.12' ? 'six pieces, two commands to write' : 'four pieces made by the card, and the 1 sat left of 87 made by the till'), k + ' pieces, ' + paid.change.sats + ', ' + tokens + ' token row(s)');
+    // (2.3: the card's own change goes on by LOAD_CHANGE, a piece a command, with no PIN: it is taken away as the second is sent)
     CS.card.tap();
-    CS.card.leaveBefore('30', 2);
+    CS.card.leaveBefore('27', 2);
     const cut = await why(CS.R.W.cardWrite(CS.card, { change: true }));
     const nonces = () => CS.card.state.slots.filter((x) => x.status === 1).map((x) => x.data.substr(24, 64));
     const pendingNow = CS.card.state.openings.filter((x) => x.state === 'pending').length;
-    ok(cut === 'gone' && CS.card.balance() > after && CS.card.balance() < after + total && owedRows(CS.R).length >= 1 && (openLeft === null ? pendingNow >= 1 && pendingNow < kPieces : pendingNow === openLeft),
-       label + ': taken away after the first three pieces: they are on the card, the openings of the rest are left, and the rows are still owed', cut + ', card ' + CS.card.balance() + ', ' + pendingNow + ' openings left');
+    ok(cut === 'gone' && CS.card.balance() > after && CS.card.balance() < after + total && owedRows(CS.R).length >= 1 && (openLeft === null ? pendingNow === kPieces - 1 : pendingNow === openLeft),
+       label + ': taken away after the first piece: it is on the card, the openings of the rest are left, and the rows are still owed', cut + ', card ' + CS.card.balance() + ', ' + pendingNow + ' openings left');
     CS.card.tap();
     CS.card.sent.length = 0;
-    const fin = await CS.R.W.cardWrite(CS.card, { pin: '1234' });
+    const fin = await CS.R.W.cardWrite(CS.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     ok(fin.left === 0 && CS.card.balance() === after + total && owedRows(CS.R).length === 0 && new Set(nonces()).size === nonces().length
-       && CS.card.state.openings.every((x) => x.state === 'empty') && count(CS.card, '30') === (label === '1.12' ? 1 : 2),
-       label + ': the next tap writes the pieces that are left and no more, and nothing is on the card twice', 'card ' + CS.card.balance() + ', ' + count(CS.card, '30') + ' LOAD');
+       && CS.card.state.openings.every((x) => x.state === 'empty') && count(CS.card, '27') === kPieces - 1 && count(CS.card, '30') === 1,
+       label + ': the next tap, with the PIN, writes the pieces that are left and no more (the card’s own three, and the 1 sat made here), and nothing is on the card twice',
+       'card ' + CS.card.balance() + ', ' + count(CS.card, '27') + ' LOAD_CHANGE, ' + count(CS.card, '30') + ' LOAD');
     await settle();
-  }
+  });
 
   /* ---- 25h: what cannot be finished is kept and not promised ------------------------ */
-  for (const [label, make, pieces] of [['1.12', card12, 3], ['1.15', card4, 2]]) {
+  for (const [label, make, pieces] of [['2.3', card4, 2]]) await section(async () => {
     const WP = await world(0, 9000, make);
-    await binaryLoad(WP.H, WP.card, 2000);
+    await binaryLoad(WP.H, WP.card, 2000, { pin: '1234' });
     WP.card.tap();
     const paid = await WP.R.W.cardPay(WP.card, { sats: 1000, pin: '1234' });
     // the card is wiped and set up again: nothing on it, and nothing of what its change was made of
     WP.card.state.slots.forEach((x) => { x.status = 0; x.data = ''; });
     WP.card.state.openings.forEach((x, i) => { WP.card.state.openings[i] = { state: 'empty' }; });
+    // (a card that lists no change owed is not the tap after a payment: a write to it is under the PIN, 2.3)
     WP.card.tap();
-    const wrote = await WP.R.W.cardWrite(WP.card, { change: true });
+    const wrote = await WP.R.W.cardWrite(WP.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     const stuck = WP.R.W.cardStuck();
     ok(wrote.left === 0 && wrote.sats === 0 && WP.card.balance() === 0 && WP.R.W.cardOwed().length === 0 && stuck.length === 1 && stuck[0].sats === paid.change.sats && stuck[0].why === 'opening' && stuck[0].blind.length === pieces,
        'an output the card no longer lists and does not hold cannot be finished: the row is kept with why, and is no longer owed', JSON.stringify(stuck.map((x) => [x.sats, x.why])));
@@ -1716,13 +1546,13 @@ async function world(feePpk, sats, make) {
     ok(e.changeState === 'not handed', 'its entry is not said to be given back', e.changeState);
     WP.card.tap();
     WP.card.sent.length = 0;
-    const again = await WP.R.W.cardWrite(WP.card, { change: true }).then((r) => r, (x) => x);
+    const again = await WP.R.W.cardWrite(WP.card, { pin: '1234' }).then((r) => r, (x) => x);
     ok(again.left === 0 && count(WP.card, '19') === 0 && count(WP.card, '30') === 0, 'and it is not asked about again: nothing is read or written for it', WP.card.sent.map((a) => a.slice(2, 4)).join(' '));
     await settle();
 
     // a signature that does not check out is not written
     const BD = await world(0, 9000, make);
-    await binaryLoad(BD.H, BD.card, 2000);
+    await binaryLoad(BD.H, BD.card, 2000, { pin: '1234' });
     BD.card.tap();
     const p2 = await BD.R.W.cardPay(BD.card, { sats: 1000, pin: '1234' });
     const stored = owedRows(BD.R);
@@ -1731,33 +1561,37 @@ async function world(feePpk, sats, make) {
     BD.R.storage.setItem('foxy.flashcard.owed', JSON.stringify(stored));
     BD.card.tap();
     BD.card.sent.length = 0;
-    const w2 = await BD.R.W.cardWrite(BD.card, { change: true });
+    const w2 = await BD.R.W.cardWrite(BD.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     const st2 = BD.R.W.cardStuck();
     ok(st2.length === 1 && st2[0].why === 'signature' && st2[0].sats === p2.change.sats - (p2.change.sats - st2[0].sats) && st2[0].blind.length === 1 && BD.R.W.cardOwed().length === 0,
        'the mint’s signature on one output fails its DLEQ: that piece is not written, and is kept apart; the others went on', JSON.stringify(st2.map((x) => [x.sats, x.why, x.blind.length])) + ', card ' + BD.card.balance());
     ok(BD.card.balance() === 2000 - 1000 - p2.change.sats + (p2.change.sats - st2[0].sats), 'the card has the pieces that were good', String(BD.card.balance()));
     await settle();
 
-    // a mint that sends no DLEQ is taken as every other is: its signatures cannot be checked, and are not refused for it
+    /* a mint that sends no DLEQ: a 2.3 card checks the mint's proof itself before it finishes a piece of its own change (LOAD_CHANGE
+     * takes e and s), so with none the piece cannot be finished. It is kept apart with why, as one that cannot be finished, and is not
+     * owed or promised; the rest of the card is as it was. */
     const ND = await world(0, 9000, make);
-    await binaryLoad(ND.H, ND.card, 2000);
+    await binaryLoad(ND.H, ND.card, 2000, { pin: '1234' });
     ND.card.tap();
     const p3 = await ND.R.W.cardPay(ND.card, { sats: 1000, pin: '1234' });
     const st3 = owedRows(ND.R);
     st3[0].blind.forEach((b) => { delete b.dleq; });
     ND.R.storage.setItem('foxy.flashcard.owed', JSON.stringify(st3));
     ND.card.tap();
-    const w3 = await ND.R.W.cardWrite(ND.card, { change: true });
-    ok(w3.left === 0 && ND.R.W.cardStuck().length === 0 && ND.card.balance() === 2000 - 1000 - p3.change.sats + p3.change.sats, 'a signature with no DLEQ is written all the same', String(ND.card.balance()));
+    const w3 = await ND.R.W.cardWrite(ND.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
+    const st3b = ND.R.W.cardStuck();
+    ok(w3.left === 0 && st3b.length === 1 && st3b[0].why === 'no-proof' && st3b[0].sats === p3.change.sats && ND.R.W.cardOwed().length === 0 && ND.card.balance() === 2000 - 1000 - p3.change.sats,
+       'a signature with no DLEQ is not written: kept apart as one with no proof, and not owed', JSON.stringify(st3b.map((x) => [x.sats, x.why])) + ', card ' + ND.card.balance());
     await settle();
   
-  }
+  });
 
   /* ---- 25i: a mint that charges for every piece ------------------------------------
    * What leaves the card is the price and the fee on the pieces; the rest is its change, and costs nothing to make. */
-  {
+  await section(async () => {
     const FM = await world(1000, 9000);
-    await binaryLoad(FM.H, FM.card, 2000);
+    await binaryLoad(FM.H, FM.card, 2000, { pin: '1234' });
     FM.card.tap();
     let request = null;
     FM.R.fate = (m) => { if (!request && /\/v1\/swap$/.test(String(m.url || ''))) request = JSON.parse(m.body); return null; };
@@ -1770,59 +1604,64 @@ async function world(feePpk, sats, make) {
     ok(paid.sats === 700 && (await bal(FM.R)) === 700 && paid.change.sats === given - fee - 700 && e.sats === 700 && e.feeSats === fee && e.changeSats === paid.change.sats && e.grossSats === given - fee,
        'the fee on the pieces is the mint’s, and the rest over the price is the card’s change', JSON.stringify({ pieces: request.inputs.length, given, fee, change: paid.change.sats, entry: [e.sats, e.feeSats, e.changeSats, e.grossSats] }));
     FM.card.tap();
-    await FM.R.W.cardWrite(FM.card, { change: true });
+    await FM.R.W.cardWrite(FM.card, { change: true }).catch(() => null);
     ok(FM.card.balance() === onCard - 700 - fee, 'the card is out the price and the fee and no more', FM.card.balance() + ' of ' + onCard);
     await settle();
-  }
+  });
 
-  /* ---- 25j: the day is charged what leaves the card, and its refusal comes at the signing ---- */
-  {
-    // (a card of 1.13 or 1.14 makes four pieces of change at most: prices are chosen whose change is that few, so all of it is the card's)
-    for (const [label, make, prices] of [['1.12', card12, [300, 300, 100]], ['1.15', card4, [320, 280, 100]]]) {
-      const DL = await world(0, 9000, make);
-      await binaryLoad(DL.H, DL.card, 2048);            // one piece of 2048
+  /* ---- 25j: the day holds a payment's pieces whole, and its refusal comes at the signing ----
+   * (Cashu Card 2.3: the day's limit counts the pieces a payment signs for whole, its own change with them, and gives the change back to
+   * the day when LOAD_CHANGE writes it on the card. So a piece larger than what the day has left never pays, and a till says so before
+   * the PIN is sent.) */
+  await section(async () => {
+    {
+      const DL = await world(0, 9000);
+      await binaryLoad(DL.H, DL.card, 2048, { pin: '1234' });            // one piece of 2048
       DL.card.tap();
       await DL.H.W.cardSetLimit(DL.card, { sats: 600 });
       DL.card.tap();
-      const first = await DL.R.W.cardPay(DL.card, { sats: prices[0], pin: '1234' });
-      ok(first.sats === prices[0] && DL.card.state.spent === prices[0], label + ': a day of 600 and a piece of 2,048: a payment of ' + prices[0] + ' is made, and the day is charged ' + prices[0] + ' and not the piece', 'spent ' + DL.card.state.spent);
-      DL.card.tap();
-      await DL.R.W.cardWrite(DL.card, { change: true });
-      DL.card.tap();
-      const second = await DL.R.W.cardPay(DL.card, { sats: prices[1], pin: '1234' });
-      ok(second.sats === prices[1] && DL.card.state.spent === 600, label + ': and so is a second, of ' + prices[1], 'spent ' + DL.card.state.spent);
-      DL.card.tap();
-      await DL.R.W.cardWrite(DL.card, { change: true });
-      DL.card.tap();
       DL.card.sent.length = 0;
-      const third = await DL.R.W.cardPay(DL.card, { sats: prices[2], pin: '1234' }).then(() => null, (e) => e);
-      ok(third && third.card === 'limit' && third.need === prices[2] && third.left === 0 && count(DL.card, '40') === 0,
-         label + ': one more is refused before the PIN is sent, and said as the price over what the day has left', third && (third.card + ': ' + third.message));
+      const big = await DL.R.W.cardPay(DL.card, { sats: 320, pin: '1234' }).then(() => null, (e) => e);
+      ok(big && big.card === 'limit' && big.need === 2048 && big.left === 600 && count(DL.card, '40') === 0 && count(DL.card, '24') === 0 && DL.card.balance() === 2048 && DL.card.state.spent === 0,
+         '2.3: a day of 600 and a piece of 2,048: a payment of 320 is refused before the PIN is sent, said as the piece over what the day has left', big && (big.card + ': ' + big.message));
       await settle();
     }
-
-    /* A change of more pieces than the card makes has its tail made by the till after the swap, and that tail leaves the
-     * card with the price: it is what the day, and the wait, are charged. 300 from a piece of 2,048 is 1,748 of change, six
-     * powers of two; the card makes the four largest (1024 + 512 + 128 + 64) and the 20 left go with the 300. */
     {
-      const DT = await world(0, 9000);
-      await binaryLoad(DT.H, DT.card, 2048);
-      DT.card.tap();
-      await DT.H.W.cardSetLimit(DT.card, { sats: 600 });
-      DT.card.tap();
-      DT.card.sent.length = 0;
-      const tailed = await DT.R.W.cardPay(DT.card, { sats: 300, pin: '1234' });
-      const madeBy = DT.card.sent.filter((a) => a.slice(0, 4) === 'b026').map((a) => parseInt(a.substr(10, 8), 16));
-      ok(tailed.sats === 300 && madeBy.join('+') === '1024+512+128+64' && DT.card.state.spent === 320 && tailed.change.sats === 1748,
-         '1.15: a change of six pieces, which the card makes four of, charges the day with the price and the tail the till makes (320), as it leaves the card with the price', 'made ' + madeBy.join('+') + ', spent ' + DT.card.state.spent);
-      DT.card.tap();
-      await DT.R.W.cardWrite(DT.card, { change: true });
+      const DP = await world(0, 9000);
+      await binaryLoad(DP.H, DP.card, 1023, { pin: '1234' });            // 512 256 128 64 32 16 8 4 2 1
+      DP.card.tap();
+      await DP.H.W.cardSetLimit(DP.card, { sats: 600 });
+      let whole = 0;
+      for (const price of [300, 200]) {
+        DP.card.tap();
+        DP.card.sent.length = 0;
+        const on = DP.card.balance();
+        const paid = await DP.R.W.cardPay(DP.card, { sats: price, pin: '1234' });
+        // what the card signed for: the pieces it let go of, whole, its own change among them
+        whole += on - DP.card.balance();
+        ok(paid.sats === price && DP.card.state.spent === whole && whole <= 600, '2.3: a payment of ' + price + ' charges the day its pieces whole', 'spent ' + DP.card.state.spent + ', pieces ' + whole);
+        if (paid.change && paid.change.sats > 0 && !paid.change.written) {
+          const own = DP.R.W.cardOwed().filter((r) => r.own).reduce((n, r) => n + r.sats, 0);
+          DP.card.tap();
+          await DP.R.W.cardWrite(DP.card, { change: true }).catch(() => null);
+          whole -= own;
+          ok(DP.card.state.spent === whole, '2.3: and its own change, written back, is given back to the day', 'spent ' + DP.card.state.spent);
+        }
+      }
+      // (a till is not told what the day has signed for: the card is the one to refuse, at its first SIGN, with nothing signed or burned)
+      DP.card.tap();
+      DP.card.sent.length = 0;
+      const on = DP.card.balance();
+      const over = 600 - DP.card.state.spent + 1;
+      const third = await DP.R.W.cardPay(DP.card, { sats: over, pin: '1234' }).then(() => null, (e) => e);
+      ok(third && third.card === 'limit' && DP.card.balance() === on && DP.card.state.spent === whole && DP.R.W.cardTaken().length === 0 && owedRows(DP.R).length === 0 && swaps(DP.R).length === 0,
+         '2.3: one more over what the day has left is refused by the card, with nothing burned, kept or owed, and said as that', third && (third.card + ': ' + third.message));
       await settle();
     }
 
     // the day's refusal at the card's first SIGN, after the outputs and the change were sent: the payment is given up, and its row with it
     const DS = await world(0, 9000);
-    await binaryLoad(DS.H, DS.card, 2000);
+    await binaryLoad(DS.H, DS.card, 2000, { pin: '1234' });
     DS.card.tap();
     await DS.H.W.cardSetLimit(DS.card, { sats: 5000 });
     DS.card.tap();
@@ -1833,21 +1672,22 @@ async function world(feePpk, sats, make) {
     const before = DS.card.balance();
     const refused = await DS.R.W.cardPay(DS.card, { sats: 1000, pin: '1234' }).then(() => null, (e) => e);
     DS.card.send = send0;
-    const order = DS.card.sent.map((a) => a.slice(2, 4)).filter((i) => /^(22|23|26|24)$/.test(i)).join(' ');
-    ok(refused && refused.card === 'limit' && /^22( 23)+( 26)+ 24$/.test(order) && swaps(DS.R).length === 0 && DS.R.W.cardTaken().length === 0 && DS.card.balance() === before && (await bal(DS.R)) === 0 && owedRows(DS.R).length === 0,
+    const order = DS.card.sent.filter((a) => a.slice(0, 6) !== 'b02203').map((a) => a.slice(2, 4)).filter((i) => /^(22|23|26|24)$/.test(i)).join(' ');
+    // (a card that makes its own change and refuses 6A8F at the first SIGN may be out of the day's pieces for that change: it is begun once more with none of its own, and refused again)
+    ok(refused && refused.card === 'limit' && /^22( 23)+( 26)+ 24( 22( 23)+ 24)?$/.test(order) && swaps(DS.R).length === 0 && DS.R.W.cardTaken().length === 0 && DS.card.balance() === before && (await bal(DS.R)) === 0 && owedRows(DS.R).length === 0,
        'refused at the first SIGN, with the pieces named and the outputs and the change sent: the swap’s row is dropped, nothing is burned, kept or owed', refused && (refused.card + ': ' + order));
     await settle();
-  }
+  });
 
 
   /* ---- 25k: taken away as it signs, with change of its own in the swap --------------
    * The row of the swap has the card's blinded messages and the digest of everything the card signed,
    * so the signature the card gives again is held to it, and the payment is made with the card's change in it. */
-  for (const [label, make, change, pieces] of [['1.12', card12, 280, 3], ['1.15', card4, 24, 2]]) {
+  for (const [label, make, change, pieces] of [['2.3', card4, 24, 2]]) await section(async () => {
     const AB = await world(0, 9000, make);
-    await binaryLoad(AB.H, AB.card, 2000);
+    await binaryLoad(AB.H, AB.card, 2000, { pin: '1234' });
     AB.card.tap();
-    AB.card.loseAnswerOf('24', 1);
+    AB.card.loseSignature(1);
     const lost = await AB.R.W.cardPay(AB.card, { sats: 1000, pin: '1234' }).then(() => null, (e) => e);
     const row = swaps(AB.R)[0];
     ok(lost && lost.card === 'interrupted' && lost.resumable === true && AB.card.balance() === 2000 - 1000 - change && row && row.asked && row.change.outs.length === pieces
@@ -1863,18 +1703,18 @@ async function world(feePpk, sats, make) {
     ok(rows.length === 1 && rows[0].blind && rows[0].sats === change && fin.change && fin.change.sats === change && e.feeSats === 0 && e.changeSats === change && e.sats === 1000,
        'with the card’s change owed as if it had been made in that tap', JSON.stringify({ owed: rows.map((r) => r.sats), fin: fin.change, fee: e.feeSats }));
     AB.card.tap();
-    await AB.R.W.cardWrite(AB.card, { change: true });
+    await AB.R.W.cardWrite(AB.card, { change: true }).catch(() => null);
     ok(AB.card.balance() === 1000, 'and written', String(AB.card.balance()));
     await settle();
   
-  }
+  });
 
   /* ---- 25m: taken away while the card is making its change ------------------------
    * Nothing is signed until the card is asked to sign, so nothing is burned and nothing is kept: the row
    * the swap was written down in goes with the payment, and the drafts of change the card made are let go at the next BEGIN. */
-  {
+  await section(async () => {
     const GC = await world(0, 9000);
-    await binaryLoad(GC.H, GC.card, 2000);
+    await binaryLoad(GC.H, GC.card, 2000, { pin: '1234' });
     GC.card.tap();
     GC.card.leaveBefore('26', 2);
     const left = await GC.R.W.cardPay(GC.card, { sats: 1000, pin: '1234' }).then(() => null, (e) => e);
@@ -1887,22 +1727,22 @@ async function world(feePpk, sats, make) {
     ok(paid.sats === 1000 && (await bal(GC.R)) === 1000 && GC.card.state.openings.filter((x) => x.state === 'draft').length === 0 && GC.card.state.openings.filter((x) => x.state === 'pending').length === count(GC.card, '26'),
        'and the next tap pays: the draft was let go as the payment began, and the openings are the change of this one', count(GC.card, '26') + ' change outputs');
     GC.card.tap();
-    await GC.R.W.cardWrite(GC.card, { change: true });
+    await GC.R.W.cardWrite(GC.card, { change: true }).catch(() => null);
     ok(GC.card.balance() === 1000 && owedRows(GC.R).length === 0, 'whose change is written', String(GC.card.balance()));
     await settle();
-  }
+  });
 
   /* ---- 25l: a holder taking money off the card asks it for no change ------------------- */
-  {
+  await section(async () => {
     const WD = await world(0, 9000);
     await WD.H.W.cardAdd(WD.card, { sats: 1500, pin: '1234' });
     const hb = await bal(WD.H);
     WD.card.tap();
     WD.card.sent.length = 0;
     const off = await WD.H.W.cardWithdraw(WD.card, { pin: '1234' });
-    ok(off.sats === 1500 && count(WD.card, '26') === 0 && count(WD.card, '24') === 1 && (await bal(WD.H)) === hb + 1500 && WD.H.W.cardOwed().length === 0, 'taking everything off is one signature and no change of the card’s own', count(WD.card, '26') + ' change commands');
+    ok(off.sats === 1500 && count(WD.card, '26') === 0 && count(WD.card, '24') === signsFor(0) && (await bal(WD.H)) === hb + 1500 && WD.H.W.cardOwed().length === 0, 'taking everything off is one signature and no change of the card’s own', count(WD.card, '26') + ' change commands');
     await settle();
-  }
+  });
 
 
   /* ---- 26: among the sets that overpay least, one whose change the card makes whole ---------
@@ -1910,9 +1750,10 @@ async function world(feePpk, sats, make) {
    * What is more than that is made by the till after the swap, a second swap at the mint that leaves the card with the price. So when
    * no set of pieces comes to the price exactly, the set whose change is four powers of two or fewer is taken among those that
    * overpay least, if one overpays a little more (an eighth of the price, 64 sats at the least); and where none does, the least stands. */
-  {
+  await section(async () => {
     const bitsOf = (n) => n.toString(2).split('').filter((c) => c === '1').length;
-    const named = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b022').map((a) => parseInt(a.substr(8, 2), 16));
+    // (the payment's BEGIN: not the one with P1 = 3 that only says a date's keys)
+    const named = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b022' && a.slice(4, 6) !== '03').map((a) => parseInt(a.substr(8, 2), 16));
     const madeOf = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b026').map((a) => parseInt(a.substr(10, 8), 16));
     const logsOf = (ctx) => {
       const logs = [];
@@ -1924,7 +1765,7 @@ async function world(feePpk, sats, make) {
     // 4096 and the five smallest sizes: 1631 cannot be made exactly. The 4096 alone overpays least, by 2465, which is five powers of two
     // (2048 + 256 + 128 + 32 + 1); with the 31 that are in the small pieces it overpays 31 more, by 2496, which is four (2048 + 256 + 128 + 64).
     const TD = await world(0, 9000);
-    await binaryLoad(TD.H, TD.card, 4127);
+    await binaryLoad(TD.H, TD.card, 4127, { pin: '1234' });
     ok(amounts(TD.card).join('+') === '4096+16+8+4+2+1' && bitsOf(4096 - 1631) === 5 && bitsOf(4127 - 1631) === 4,
        'a drawer where the set that overpays least brings back a change of five powers of two, and a set that overpays 31 more one of four', amounts(TD.card).join('+'));
     TD.card.tap();
@@ -1940,22 +1781,12 @@ async function world(feePpk, sats, make) {
        'and the log line says it was split in four and that nothing is left to make after the swap', tl.logs.filter((l) => /card makes/.test(l)).join(' | '));
     ok(TD.card.balance() === 0 && (await bal(TD.R)) === 1631, 'the pieces are all signed for', 'card ' + TD.card.balance());
     TD.card.tap();
-    const wroteT = await TD.R.W.cardWrite(TD.card, { change: true });
+    const wroteT = await TD.R.W.cardWrite(TD.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
     ok(wroteT.left === 0 && TD.card.balance() === 2496 && TD.R.W.cardOwed().length === 0, 'and written back at the next tap', 'the card has ' + TD.card.balance());
-
-    // the card before it is not asked to prefer, and takes the 4096 alone, its change cut to its drawer in up to eight pieces
-    const TO = await world(0, 9000, card12);
-    await binaryLoad(TO.H, TO.card, 4127);
-    TO.card.tap();
-    TO.card.sent.length = 0;
-    const old = await TO.R.W.cardPay(TO.card, { sats: 1631, pin: '1234' });
-    ok(old.sats === 1631 && named(TO.card)[0] === 1 && old.change.sats === 2465, 'a card of 1.12 takes the 4096 alone, as the set that overpays least', 'named ' + named(TO.card).join() + ', change ' + old.change.sats);
-    TO.card.tap();
-    await TO.R.W.cardWrite(TO.card, { change: true });
 
     // no such set: the 4096 alone. The card makes the four largest, 2048 + 256 + 128 + 32, and the 1 left is made after the swap
     const TE = await world(0, 9000);
-    await binaryLoad(TE.H, TE.card, 4096);
+    await binaryLoad(TE.H, TE.card, 4096, { pin: '1234' });
     TE.card.tap();
     TE.card.sent.length = 0;
     const el = logsOf(TE.R);
@@ -1968,21 +1799,25 @@ async function world(feePpk, sats, make) {
        'made ' + madeOf(TE.card).join('+') + ', ' + rowsE.map((r) => r.sats + (r.blind ? ' (the card’s)' : ' (a token)')).join(', '));
     ok(el.logs.some((l) => /the card makes 2464 sats of the change itself, in 4 pieces \(2048 \+ 256 \+ 128 \+ 32\); 1 sat more is made here after the swap, at the change tap$/.test(l)),
        'and the log line says how it was split: four pieces, then the 1 sat', el.logs.filter((l) => /card makes/.test(l)).join(' | '));
+    // (2.3: the card's own change goes on with no PIN; the 1 sat made here is a piece, and goes on under the PIN)
     TE.card.tap();
-    const wroteE = await TE.R.W.cardWrite(TE.card, { change: true });
-    ok(wroteE.left === 0 && TE.card.balance() === 2465 && TE.R.W.cardOwed().length === 0, 'both are written at the change tap', 'the card has ' + TE.card.balance());
+    await TE.R.W.cardWrite(TE.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
+    const ownOn = TE.card.balance();
+    TE.card.tap();
+    const wroteE = await TE.R.W.cardWrite(TE.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
+    ok(ownOn === 2464 && wroteE.left === 0 && TE.card.balance() === 2465 && TE.R.W.cardOwed().length === 0, 'the card’s own at the change tap, and the 1 sat at a tap with the PIN', 'the card has ' + ownOn + ', then ' + TE.card.balance());
 
     await settle();
-  }
+  });
 
   /* ---- 27: at a till: the change a piece at a time, and three buzzes ---------------------------
    * The card makes each piece of its change in about half a second over NFC, and the sheet said nothing between the pieces
    * being named and the wait, which with seven pieces was four seconds of silence: now it says which piece, of how many.
    * And when the card has signed with change coming back to it in this sheet, the phone buzzes three times so that whoever
    * holds the card knows a second tap is coming; a payment with no change gets the single quiet tap it always got. */
-  {
+  await section(async () => {
     const UB = await world(0, 9000);
-    await binaryLoad(UB.H, UB.card, 4096);
+    await binaryLoad(UB.H, UB.card, 4096, { pin: '1234' });
     const till = appOn(UB.R, { screen: 'confirm' });
     const lines = [];
     const text0 = till.fcProgressText.bind(till);
@@ -2044,28 +1879,31 @@ async function world(feePpk, sats, make) {
     const fallback = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '05-device-shell.js'), 'utf8');
     ok(/kind === 'triple' \? \[60, 150, 60, 150, 60\]/.test(fallback), 'where there is no phone, the web fallback vibrates the same three times');
     await settle();
-  }
+  });
 
   /* ---- 28: a second payment in one tap, and what the wallet says of it ----------------------
    * A card of 1.13 or later makes a second payment signed in the same time in the field wait as one over the limit does, with a limit
    * or without one, and the owner's grant in the tap lifts that. A till is not told the limit, but it knows what it has had the card
    * sign in this sheet (`link.one.paid`, which a card back in the field empties): so its estimate, before the PIN is sent, says
-   * at least the 7 (less what its change counts for), and the screen says it is a second payment. */
-  {
+   * the floor and the 10 (less what its change counts for), and the screen says it is a second payment. */
+  await section(async () => {
     const SP = await world(0, 9000);
     await SP.H.W.cardAdd(SP.card, { sats: 3000, pin: '1234' });
     SP.card.one = {};                                    // (what a sheet of the phone has: this card is the link, and its time in the field is one)
     SP.card.tap();
+    SP.card.sent.length = 0;
     const notes = [];
     const nots0 = [];
     const one = await SP.R.W.cardPay(SP.card, { sats: 300, pin: '1234', progress: (q) => { if (q.step === 'waiting') nots0.push(q); } });
-    ok(one.sats === 300 && SP.card.one.paid === 1 && nots0.length === 0, 'the first payment of a time in the field goes at once, and the sheet counts it', 'paid ' + SP.card.one.paid);
+    const floor0 = waitsOf(300, 0, ownChange(SP.card));
+    ok(one.sats === 300 && SP.card.one.paid === 1 && nots0.filter((q) => q.ahead).length === 0 && nots0.length === floor0 && count(SP.card, '24') === 1 + floor0,
+       'the first payment of a time in the field waits its floor alone, said nothing of ahead, and the sheet counts it', 'paid ' + SP.card.one.paid + ', ' + nots0.length + ' waits');
     // the same time in the field: no tap between
     SP.card.sent.length = 0;
     const two = await SP.R.W.cardPay(SP.card, { sats: 350, pin: '1234', progress: (q) => { if (q.step === 'waiting') notes.push(q); } });
     const waitsTaken = count(SP.card, '24') - 1;
     const ahead = notes.filter((q) => q.ahead === true);
-    ok(two.sats === 350 && waitsTaken === 7 - Math.floor(2 * (two.change ? count(SP.card, '26') : 0) / 3) && ahead.length === 1 && ahead[0].second === true && ahead[0].left === waitsTaken && SP.card.one.paid === 2,
+    ok(two.sats === 350 && waitsTaken === waitsOf(350, 0, ownChange(SP.card), true) && ahead.length === 1 && ahead[0].second === true && ahead[0].left === waitsTaken && SP.card.one.paid === 2,
        'a second payment in it waits at the card, and the wallet had said so before the PIN was sent: how many signatures, and that it is a second payment',
        waitsTaken + ' waits, said ' + JSON.stringify(ahead));
     ok(notes.filter((q) => !q.ahead).length === waitsTaken && appOn(SP.R).fcProgressText(ahead[0]) === 'Keep holding.',
@@ -2075,7 +1913,7 @@ async function world(feePpk, sats, make) {
     SP.card.one.paid = 0;
     SP.card.sent.length = 0;
     const three = await SP.R.W.cardPay(SP.card, { sats: 200, pin: '1234' });
-    ok(three.sats === 200 && count(SP.card, '24') === 1, 'a card back in the field starts afresh: the next goes at once', count(SP.card, '24') + ' SIGN');
+    ok(three.sats === 200 && count(SP.card, '24') === signsFor(ownChange(SP.card)), 'a card back in the field starts afresh: the next waits its floor alone', count(SP.card, '24') + ' SIGN');
     // the holder's own phone takes the whole card off in the same time in the field: its grant is given before it signs anything, and it is not slowed
     SP.card.tap();
     SP.card.one.paid = 0;
@@ -2086,22 +1924,22 @@ async function world(feePpk, sats, make) {
     const onIt = SP.card.balance();
     const hb = await bal(SP.H);
     const off = await SP.H.W.cardWithdraw(SP.card, { pin: '1234' });
-    ok(off.sats > 0 && (await bal(SP.H)) > hb && SP.card.balance() === 0 && count(SP.card, '24') === 1 && SP.card.state.tapPaid === true,
-       'the card’s owner, whose grant is in the tap, takes the rest off in one signature and no wait, though payments were signed in it before', count(SP.card, '24') + ' SIGN for ' + onIt + ' on the card');
+    ok(off.sats > 0 && (await bal(SP.H)) > hb && SP.card.balance() === 0 && count(SP.card, '24') === signsFor(0) && SP.card.state.tapPaid === true,
+       'the card’s owner, whose grant is in the tap, takes the rest off in one signature and no wait past the floor, though payments were signed in it before', count(SP.card, '24') + ' SIGN for ' + onIt + ' on the card');
     await settle();
-  }
+  });
 
   /* ---- 28b: the change counts toward a second payment's wait for what it cost, and the wallet says so before the PIN ----
    * A card with a piece of 4,096 and one of 64: the 64 is paid exactly (the first payment of the time in the field, which goes at once),
    * and the second is paid from the 4,096, whose change the card makes itself, in one to four pieces (the largest powers of two it is made
-   * of). 1.13 took one wait off for each piece, 1.14 takes two off for every three: so the wait is the 7 of a second payment (or the limit's
+   * of). 1.13 took one wait off for each piece, 1.14 takes two off for every three: so the wait is the 10 of a second payment (or the limit's
    * own, where the payment is over it) less k on the one card and less floor(2k / 3) on the other, and the estimate the till gives before
    * the PIN is sent is the card's own number, which is what carries the card's software to the wait (`info.costed`). Where there is a
-   * limit the till is not told it, so it says what it can, the 7 less the same change; the card waits its own count, which is more. */
-  for (const [label, make, credit] of [['1.13', card13, (k) => k], ['1.15', card4, (k) => Math.floor(2 * k / 3)]]) {
+   * limit the till is not told it, so it says what it can, the 10 less the same change; the card waits its own count, which is more. */
+  for (const [label, make, credit] of [['2.3', card4, (k) => Math.floor(2 * k / 3)]]) await section(async () => {
     for (const [pieces, price, limit] of [[1, 3072, 0], [2, 2816, 0], [3, 2800, 0], [4, 2799, 0], [4, 2799, 1000]]) {
       const SQ = await world(0, 9000, make);
-      await binaryLoad(SQ.H, SQ.card, 4160);                       // 4096 and 64
+      await binaryLoad(SQ.H, SQ.card, 4160, { pin: '1234' });                       // 4096 and 64
       if (limit) { SQ.card.tap(); await SQ.H.W.cardSetLimit(SQ.card, { sats: limit, tap: true }); }
       SQ.card.one = {};                                            // (the sheet's, as in 28)
       SQ.card.tap();
@@ -2110,19 +1948,20 @@ async function world(feePpk, sats, make) {
       const notes = [];
       const second = await SQ.R.W.cardPay(SQ.card, { sats: price, pin: '1234', progress: (q) => { if (q.step === 'waiting') notes.push(q); } });
       const made = count(SQ.card, '26'), taken = count(SQ.card, '24') - 1;
-      const base = limit ? 7 + 3 * (Math.ceil(price / limit) - 2) : 7;
-      const want = base - credit(pieces), told = 7 - credit(pieces);
+      const base = limit ? 10 + 4 * (Math.ceil(price / limit) - 2) : 10;
+      // (2.3: and the floor of three every payment waits, under both)
+      const want = FLOOR + base - credit(pieces), told = FLOOR + 10 - credit(pieces);
       const ahead = notes.filter((q) => q.ahead === true);
       ok(first.sats === 64 && second.sats === price && made === pieces && taken === want && ahead.length === 1 && ahead[0].second === true && ahead[0].left === told
          && notes.filter((q) => !q.ahead).length === want,
          label + ': a second payment of ' + price + ' from the 4,096, ' + pieces + ' piece' + (pieces > 1 ? 's' : '') + ' of change made by the card' + (limit ? ', over a limit of ' + limit : ', with no limit')
-         + ': ' + base + ' less ' + credit(pieces) + ' is ' + want + ' waits at the card, and the wallet said ' + told + ' before the PIN was sent' + (limit ? ' (the limit is not the till’s to know)' : ''),
+         + ': the floor’s ' + FLOOR + ' and ' + base + ' less ' + credit(pieces) + ' is ' + want + ' waits at the card, and the wallet said ' + told + ' before the PIN was sent' + (limit ? ' (the limit is not the till’s to know)' : ''),
          taken + ' waits, ' + made + ' pieces, said ' + JSON.stringify(ahead));
       SQ.card.tap();
-      await SQ.R.W.cardWrite(SQ.card, { change: true });
+      await SQ.R.W.cardWrite(SQ.card, { change: true }).catch(() => null);
       await settle();
     }
-  }
+  });
 
 
   await settle();

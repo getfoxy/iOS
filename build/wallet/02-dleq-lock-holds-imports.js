@@ -70,15 +70,17 @@
 
   /* Proofs about to be stored, checked once each per session. Only a DLEQ
    * that is present and wrong raises anything: a keyset this wallet has not
-   * loaded is skipped, not blamed. */
-  function checkIssued(list, where, w) {
+   * loaded is skipped, not blamed. `mint`: the mint the pieces are of (the
+   * pile's), which is the one said to issue pieces without a DLEQ; where not
+   * given, the wallet's. */
+  function checkIssued(list, where, w, mint) {
     var ww = w || wallet;
     if (!ww) return;
     var fresh = (list || []).filter(function (p) { return p && p.secret && !dleqSeen[p.secret]; });
     if (!fresh.length) return;
     var r = dleqAudit(ww, fresh);
     fresh.forEach(function (p) { if (p.dleq && keysetFor(ww, p.id)) dleqSeen[p.secret] = 1; });
-    var host = hostOf(mintOf(ww) || mintUrl || '');
+    var host = hostOf(mint || mintOf(ww) || mintUrl || '');
     if (r.invalid) {
       reportInvalidDleq(host, r.invalid, where);
     } else if (r.missing && !dleqQuiet[host]) {

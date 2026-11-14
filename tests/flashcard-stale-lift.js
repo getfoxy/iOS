@@ -29,14 +29,14 @@ const ok = (good, name, detail) => {
   const limit = (c) => c.state.record.limit;
   const note = () => JSON.parse(H.storage.getItem('foxy.flashcard.lifted') || '{}')[card.key];
 
-  await H.W.cardAdd(card, { sats: 2000, owner: true });
+  await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
   card.tap();
   await H.W.cardSetLimit(card, { sats: 600 });
   ok(limit(card) === 600, 'a daily limit of 600 is set');
 
   // a withdrawal: the limit is lifted, and the card is taken away before it can be put back
   card.tap();
-  card.leaveBefore('20', 1);
+  card.leaveBefore('22', 1);
   const gone = await H.W.cardWithdraw(card, { pin: '1234' }).then(() => null, (e) => e);
   ok(gone && gone.card === 'gone' && limit(card) === 0 && note() && note().limit === 600,
      'a card taken away while lifted is left with no limit and the phone has noted 600', JSON.stringify({ err: gone && gone.card, limit: limit(card), note: note() }));
@@ -52,7 +52,7 @@ const ok = (good, name, detail) => {
   card.tap();
   await H.W.cardSetLimit(card, { sats: 600 });
   card.tap();
-  card.leaveBefore('20', 1);
+  card.leaveBefore('22', 1);
   const gone2 = await H.W.cardWithdraw(card, { pin: '1234' }).then(() => null, (e) => e);
   ok(gone2 && gone2.card === 'gone' && limit(card) === 0 && note() && note().limit === 600, 'a second card taken away while lifted leaves a note of 600', JSON.stringify({ limit: limit(card), note: note() }));
   card.tap();
@@ -69,13 +69,13 @@ const ok = (good, name, detail) => {
     const c = newCard(H);
     await H.W.cardSetUp(c, { pin: '1234', recoverable: true });
     c.tap();
-    await H.W.cardAdd(c, { sats: 2000, owner: true });
+    await H.W.cardAdd(c, { sats: 2000, pin: '1234' });
     c.tap();
     await H.W.cardSetLimit(c, { sats: 600 });
     c.tap();
     await H.W.cardSetLimit(c, { sats: 300, tap: true });
     c.tap();
-    c.leaveBefore('20', 1);
+    c.leaveBefore('22', 1);
     await H.W.cardWithdraw(c, { pin: '1234' }).then(() => null, (e) => e);
     const lifted = limit(c) === 0 && c.state.tapLimit === 0;
     // the phone kept what the card's limits were when it signed the lift

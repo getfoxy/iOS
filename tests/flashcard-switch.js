@@ -102,7 +102,7 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
   /* ---- the second tap, at the second mint ------------------------------------ */
   await W.connect(MINT2, null, null, { remember: false });
   card.tap();
-  const on = await W.cardWrite(card, { owner: true });
+  const on = await W.cardWrite(card, { pin: '1234' });
   ok(card.state.record.limit === 700,
      'the card’s limit is what it was before it was emptied, and the second tap changed its mint and nothing else', String(card.state.record.limit));
   ok(on.sats === 1990 && on.left === 0 && on.card.record.mint === MINT2 && on.card.balance === 1990 && card.balance() === 1990 && W.cardOwed().length === 0,
@@ -172,15 +172,14 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
 
   /* ---- a card that names its design -------------------------------------------- */
   {
-    /* The cards above are of the software before a card's record named its design (1.10), and were set up with none.
-     * A card of the software since keeps the design it was set up with after its mint, and every card the app sets up
-     * is given one (FC_SETUP_DESIGN, 26f-flashcard.js). A record that names no design clears the card's, so the record
+    /* The cards above were set up with no design. A card keeps the design it was set up with after its mint, and every
+     * card the app sets up is given one (FC_SETUP_DESIGN, 26f-flashcard.js). A record that names no design clears the card's, so the record
      * such a card is moved with carries it, three bytes longer, and that is the record this phone signs as its owner. */
     const D = await funded({ second: true }, 6000);
     const design = appOn(D).FC_SETUP_DESIGN;
-    const full = newCard(D, undefined, { format: 4 });
+    const full = newCard(D);
     await D.W.cardSetUp(full, { pin: '1234', design });
-    const empty = newCard(D, undefined, { format: 4 });
+    const empty = newCard(D);
     await D.W.cardSetUp(empty, { pin: '4321', design });
     // with money on it: off the card, across, and onto it again at the second tap, which tells it its new mint first
     full.tap();
@@ -191,7 +190,7 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
     const made = await D.W.cardMoveLoad(off.card, done.sats);
     await D.W.connect(MINT2, null, null, { remember: false });
     full.tap();
-    const on = await D.W.cardWrite(full, { owner: true }).then((r) => r, (e) => ({ no: e }));
+    const on = await D.W.cardWrite(full, { pin: '1234' }).then((r) => r, (e) => ({ no: e }));
     ok(!on.no && on.sats === made.sats && on.left === 0 && on.card.record.mint === MINT2 && full.balance() === made.sats && D.W.cardOwed().length === 0,
        'a card that names its design, moved with money on it: the second tap tells it its new mint and writes the money onto it',
        on.no ? String(on.no.message) : on.card.record.mint + ' ' + on.card.balance);
@@ -221,8 +220,8 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
     /* DONE on the success screen: the app's `dismissPaid` (24-render-receive-and-send.js), which is not among this kit's parts, ends on the
      * card's screen where the screen was raised over it, as the stack says it was. */
     const done = () => { if (app.state.stack.indexOf('flashcard') >= 0) app.setState({ screen: 'flashcard', stack: [], paidPlace: null, paidSays: '' }); };
-    ok(menu() === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER' && typeof vals(app).fcHome === 'function',
-       'the card’s screen has HISTORY, RENAME CARD, LIMITS, CHANGE PIN and TRANSFER in its menu, and HOME at the top left', menu());
+    ok(menu() === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER,RESET' && typeof vals(app).fcHome === 'function',
+       'the card’s screen has HISTORY, RENAME CARD, LIMITS, CHANGE PIN, TRANSFER and RESET in its menu, and HOME at the top left', menu());
     app.setState({ open0: true });
     vals(app).fcMenuItems.filter((k) => k.label === 'TRANSFER')[0].tap();
     ok(app.state.screen === 'switchMint' && app.state.fcPick === true && app.state.stack.slice(-1)[0] === 'flashcard' && !app.state.open0,
@@ -289,7 +288,9 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
     face(app).press('CANCEL');
     c.tap();
     app.fcHistNotes(app.state.fc).filter((n) => n.kind === 'owed')[0].open();
-    ok(!pad(app) && !(face(app) && face(app).title === 'A DIFFERENT MINT'), 'pressed from another mint than the money’s, the line visits that mint for the tap: no switch, and no PIN from the phone that owns the card');
+    ok(pad(app) && pad(app).title === 'CARD PIN' && pad(app).cta === 'TAP CARD' && /at m\.test/.test(pad(app).sub) && !(face(app) && face(app).title === 'A DIFFERENT MINT'),
+       'pressed from another mint than the money’s, the line visits that mint for the tap: no switch, and the card’s PIN asked, as every load asks it', pad(app) && pad(app).sub);
+    if (pad(app)) pad(app).type('1234');
     await until('the money to be on the card', () => app.state.screen === 'paid' && app.state.paidSays === 'CARD MOVED');
     ok(c.balance() === 1980 && c.state.record.mint === MINT && U.W.cardOwed().length === 0, 'a tap finishes the move: the card is at that mint with its money', String(c.balance()));
     done();

@@ -1,16 +1,17 @@
 'use strict';
-/* flashcard-holder.js — the card of a holder with no phone (software 1.22), its set-up's screens, and 1.21's held claim.
+/* flashcard-holder.js — the card of a holder with no phone (Cashu Card 2.3), its set-up's screens, and CONNECT TO PHONE.
  *
  *     node tests/flashcard-holder.js
  *
- * Three parts, against the model of the card (tests/flashcard-card.js, `software: 21` and `software: 22`):
+ * Three parts, against the model of the card (tests/flashcard-card.js):
  *
- *   the card itself     what the model holds to of 1.21 and 1.22, command by command: SELECT's 01 15 and 01 16, 6A97 on a
- *                       card with no PIN, a load on a card with no owner (6A90 on 1.21, under the PIN on 1.22), the claim's
- *                       six askings, SET_LIMIT's PIN form, the history held for nine askings, refused in a tap that paid, and
- *                       no payment after it;
+ *   the card itself     what the model holds to, command by command: SELECT's 02 03, 6A97 on a card with no PIN, the first
+ *                       set-up (from its first PIN to the next SELECT) the only time a card with no owner takes a record, the
+ *                       PIN form of the limit and a claim (6A91 after it), the claim's six askings, a wrong PIN that never
+ *                       blocks, the history held for ten askings, refused in a tap that paid, and no payment after it;
  *   the wallet          `cardSetUp` with the holder's two numbers, `cardSetUpFor` (the first paying phone, no owner, no key
- *                       of its own), `cardGuestLook` (VIEW AS GUEST, nothing kept) and `cardClaim` (TIE OWNERSHIP);
+ *                       of its own), `cardGuestLook` (VIEW AS GUEST, nothing kept) and `cardClaim` (CONNECT TO PHONE: an empty
+ *                       card reset by its PIN and set up again as this phone's, keeping what its holder had);
  *   the screens         driven as a person drives them (flashcard-ui-kit.js): the owner's set-up, its PIN pads, YES and NO
  *                       and SET AMOUNT for each; SEND > FOXY CARD to a new card, which this phone sets up for its holder and does not
  *                       own; VIEW AS GUEST and TIE OWNERSHIP TO THIS PHONE; RESTORE LOST CARD; CARD at the top left of home
@@ -19,8 +20,9 @@
  *                       and no daily limit anywhere on the card's screen.
  *
  * And the set-up's two amounts in the card's own money, on SET AMOUNT: a dollar card's in dollars only, a bitcoin card's in dollars
- * first with the screen's swap to sats, the card sent cents or sats as before. No card of 1.21 or 1.22 in this suite makes change: every payment here is of
- * exact pieces (the change these cards make for themselves, mended or given up, is tests/flashcard-mend.js). */
+ * first with the screen's swap to sats, the card sent cents or sats as before. No card in this suite makes change: every payment here
+ * is of exact pieces (the change a card makes for itself, mended or given up, is tests/flashcard-mend.js). */
+const crypto = require('crypto');
 const { funded, newCard, why, OTHER_WORDS, MINT } = require('./flashcard-kit');
 const { appOn, until, pad, card, vals, settle, keyIn, welcome, limits, speed, named, restore } = require('./flashcard-ui-kit');
 // the card's limit as its face had it, which its HISTORY says now (26f-flashcard.js, `fcLimitWords`, `fcHistNotes`)
@@ -35,12 +37,12 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 
-const SELECT = '00a404000af0464f5859434152440100';
+const SELECT = '00a404000bf04341534855434152440100';
 const hexOf = (pin) => Buffer.from(pin, 'latin1').toString('hex');
 const u32 = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
 const ins = (c) => c.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
 const sw = (r) => String(r).slice(-4);
-const card4 = (ctx, software) => newCard(ctx, undefined, { format: 4, software });
+const card4 = (ctx) => newCard(ctx);
 // whether a phone keeps any of a card's history: what it read of its log, or its receipts
 const keptFor = (ctx, key) => ['foxy.flashcard.receipts', 'foxy.flashcard.logseen'].some((k) => {
   try { return !!(JSON.parse(ctx.storage.getItem(k) || '{}') || {})[key]; } catch (e) { return true; }
@@ -69,83 +71,70 @@ function amt(a) {
 
   /* ======== the card itself ======================================================================================= */
   {
-    const c21 = card4(H, 21), c22 = card4(H, 22), c20 = card4(H);
-    const sel = async (c) => { c.tap(); return c.send(SELECT); };
-    ok((await sel(c21)) === '01159000' && (await sel(c22)) === '01169000' && (await sel(c20)) === '01149000',
-       'SELECT answers 01 15 for 1.21 and 01 16 for 1.22 (and 01 14 for the card before them)');
-    c21.tap();
-    const l21 = await H.W.cardLook(c21);
-    c22.tap();
-    const l22 = await H.W.cardLook(c22);
-    c20.tap();
-    const l20 = await H.W.cardLook(c20);
-    ok(l21.info.version === '1.21' && l21.info.pinFirst && !l21.info.guests && l22.info.version === '1.22' && l22.info.pinFirst && l22.info.guests
-       && !l20.info.pinFirst && !l20.info.guests, 'and the phone reads both: 1.21 is a PIN first, 1.22 is that and a card a holder with no phone can have',
-       JSON.stringify([l21.info.version, l22.info.version, l20.info.version]));
+    const c = card4(H);
+    const sel = async (x) => { x.tap(); return x.send(SELECT); };
+    ok((await sel(c)) === '02039000', 'SELECT answers 02 03');
+    c.tap();
+    const seen = await H.W.cardLook(c);
+    ok(seen.info.version === '2.3' && seen.info.pinFirst && seen.info.guests, 'and the phone reads it: a PIN first, and a card a holder with no phone can have', seen.info.version);
 
     // no PIN: 6A97 to a load, CLEAR_SPENT, a payment and a claim (a card is given its PIN before anything)
-    for (const [c, name] of [[c21, '1.21'], [c22, '1.22']]) {
-      await sel(c);
-      const said = [await c.send('b0300000' + '51' + '00'.repeat(81)), await c.send('b031000001'), await c.send('b0220000' + '01' + '00'),
-                    await c.send('b0430000' + '41' + '04' + '11'.repeat(64))].map(sw);
-      ok(said.join() === '6a97,6a97,6a97,6a97', 'a ' + name + ' card with no PIN answers 6A97 to a load, CLEAR_SPENT, a payment’s first step and a claim', said.join());
-    }
-    // a PIN, and a record: on 1.21 a card with no owner takes no load (6A90); on 1.22 it takes one under the PIN
-    const setUpBare = async (c) => {
-      await sel(c);
-      await c.send('b0410000' + '04' + hexOf('1234'));
-      await c.send('b0400000' + '04' + hexOf('1234'));
-      const rec = '00' + '00'.repeat(33) + '00'.repeat(65) + '0d' + Buffer.from('https://m.test').toString('hex').slice(0, 26);
-      return c.send('b0320000' + (rec.length / 2).toString(16).padStart(2, '0') + rec);
-    };
-    ok(sw(await setUpBare(c21)) === '9000' && sw(await setUpBare(c22)) === '9000', 'both take a PIN and a record from whoever holds them, while they have no owner');
-    await sel(c21);
-    ok(sw(await c21.send('b0300000' + '51' + '00'.repeat(81))) === '6982', 'a load with no PIN in the tap: 6982');
-    await c21.send('b0400000' + '04' + hexOf('1234'));
-    ok(sw(await c21.send('b0300000' + '51' + '00'.repeat(81))) === '6a90', 'and on 1.21, with it: 6A90, a card with no owner takes no money');
-    await sel(c22);
-    await c22.send('b0400000' + '04' + hexOf('1234'));
-    ok(sw(await c22.send('b0300000' + '51' + '00'.repeat(81))) === '6a80', 'on 1.22 the same load is let in under the PIN and judged as a piece (this one is not one: 6A80)');
+    await sel(c);
+    const said = [await c.send('b0300000' + '51' + '00'.repeat(81)), await c.send('b031000001'), await c.send('b0220000' + '01' + '00'),
+                  await c.send('b0430000' + '41' + '04' + '11'.repeat(64))].map(sw);
+    ok(said.join() === '6a97,6a97,6a97,6a97', 'a card with no PIN answers 6A97 to a load, CLEAR_SPENT, a payment’s first step and a claim', said.join());
 
-    // SET_LIMIT's PIN form: the limit on one payment and, with eight bytes, the allowance; never once there is an owner
-    await sel(c22);
-    ok(sw(await c22.send('b0330000' + '08' + u32(300) + u32(50))) === '6982', 'SET_LIMIT’s PIN form with no PIN in the tap: 6982');
-    await c22.send('b0400000' + '04' + hexOf('1234'));
-    ok(sw(await c22.send('b0330000' + '08' + u32(300) + u32(50))) === '9000' && c22.state.tapLimit === 300 && c22.state.noPinLimit === 50 && c22.state.record.limit === 0,
-       'with it: the limit on one payment and the no-PIN allowance, and no daily limit', JSON.stringify([c22.state.tapLimit, c22.state.noPinLimit]));
-
+    /* The first set-up: from the SET_PIN that gives the card its PIN until the next SELECT. In it the card takes a record, the PIN form
+     * of the limit and a claim from whoever holds it; after it none of them. */
+    const rec = '00' + '00'.repeat(33) + '00'.repeat(65) + '0e' + Buffer.from('https://m.test').toString('hex');
+    const setCard = 'b0320000' + (rec.length / 2).toString(16).padStart(2, '0') + rec;
+    const limits = (tap, noPin) => 'b0330000' + '11' + u32(0) + u32(tap) + u32(noPin) + '07' + u32(0);
+    // an owner's key as a phone makes one: a P-256 point, uncompressed
+    const p256 = () => { const j = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+      return '04' + Buffer.from(j.x, 'base64url').toString('hex') + Buffer.from(j.y, 'base64url').toString('hex'); };
+    await sel(c);
+    ok(sw(await c.send('b0410000' + '04' + hexOf('1234'))) === '9000' && sw(await c.send('b0400000' + '04' + hexOf('1234'))) === '9000'
+       && sw(await c.send(setCard)) === '9000', 'its first PIN begins its first set-up, and in it the card takes a record');
+    ok(sw(await c.send(limits(300, 50))) === '9000' && c.state.tapLimit === 300 && c.state.noPinLimit === 50 && c.state.record.limit === 0,
+       'and SET_LIMIT’s PIN form: the limit on one payment and the no-PIN allowance, and no daily limit', JSON.stringify([c.state.tapLimit, c.state.noPinLimit]));
     // the claim: five askings answered keep holding, the sixth claims; another command between begins the count again
-    await sel(c21);
-    await c21.send('b0400000' + '04' + hexOf('1234'));
-    const key = '04' + '22'.repeat(64);
-    const claim = () => c21.send('b0430000' + '41' + key).then(sw);
+    const key = p256();
+    const claim = () => c.send('b0430000' + '41' + key).then(sw);
     const firstFour = [await claim(), await claim(), await claim(), await claim()];
-    await c21.send('b001010000');
+    await c.send('b001010000');
     const again = [];
     for (let i = 0; i < 6; i++) again.push(await claim());
-    ok(firstFour.every((x) => x === '6a98') && again.slice(0, 5).every((x) => x === '6a98') && again[5] === '9000' && c21.state.owner === key,
+    ok(firstFour.every((x) => x === '6a98') && again.slice(0, 5).every((x) => x === '6a98') && again[5] === '9000' && c.state.owner === key,
        'the claim: five askings answer 6A98, keep holding, and the sixth claims; a GET_INFO between begins the count again', again.join());
-    await sel(c21);
-    await c21.send('b0400000' + '04' + hexOf('1234'));
-    ok(sw(await c21.send('b0330000' + '08' + u32(1) + u32(1))) === '6a91', 'once it has an owner the PIN form of the limit is 6A91');
-    ok(sw(await c21.send('b0220000' + '01' + '00')) !== '6985', 'a new tap after a claim pays as ever (the claim’s tap is over)');
-    {
-      // a claim of a 1.22 card in a tap that paid: 6985; and a tap that claimed pays nothing after
-      const t = card4(H, 21);
-      await setUpBare(t);
-      t.state.tapPaid = true;
-      ok(sw(await t.send('b0430000' + '41' + key)) === '6985', 'a claim in a tap that paid is refused, 6985');
-      t.tap();
-      await t.send(SELECT);
-      await t.send('b0400000' + '04' + hexOf('1234'));
-      for (let i = 0; i < 6; i++) await t.send('b0430000' + '41' + key);
-      ok(t.state.owner === key && sw(await t.send('b0220000' + '01' + '00')) === '6985', 'and no payment follows a claim in its own tap: 6985');
-    }
+    ok(sw(await c.send('b0220000' + '01' + '00')) === '6985', 'and no payment follows a claim in its own tap: 6985');
+    await sel(c);
+    await c.send('b0400000' + '04' + hexOf('1234'));
+    ok(sw(await c.send(limits(1, 1))) === '6a91', 'once it has an owner the PIN form of the limit is 6A91');
+    ok(sw(await c.send('b0220000' + '01' + '00')) !== '6985', 'a new tap after a claim pays as ever (the claim’s tap is over)');
+
+    // a SELECT ends the first set-up: a card with a PIN and no owner takes no record, no PIN form of the limit and no claim after it
+    const d = card4(H);
+    await sel(d);
+    await d.send('b0410000' + '04' + hexOf('1234'));
+    await d.send('b0400000' + '04' + hexOf('1234'));
+    ok(sw(await d.send(setCard)) === '9000', 'another card takes its record in its first set-up');
+    await sel(d);
+    await d.send('b0400000' + '04' + hexOf('1234'));
+    const late = [await d.send(setCard), await d.send(limits(300, 50))].map(sw);
+    const lateClaim = [];
+    for (let i = 0; i < 6; i++) lateClaim.push(sw(await d.send('b0430000' + '41' + key)));
+    ok(late.join() === '6a91,6a91' && lateClaim.every((x) => x === '6a91') && !d.state.owner,
+       'after a SELECT the first set-up is over: a record, the PIN form of the limit and a claim are 6A91, and the card has no owner', late.concat(lateClaim).join());
+    // a card with no owner never blocks its PIN: 63CX, X the wrong tries in a row, and the next try waits (6A98, keep holding)
+    await sel(d);
+    const wrong1 = sw(await d.send('b0400000' + '04' + hexOf('9999')));
+    const waits = sw(await d.send('b0400000' + '04' + hexOf('9999')));
+    ok(wrong1 === '63c1' && waits === '6a98' && d.state.pinState === 1, 'a wrong PIN on a card with no owner is 63C1, and the next try waits first (6A98): it never blocks', wrong1 + ' ' + waits);
   }
 
-  /* ---- 1.22: the history, held for -------------------------------------------------------------------------------- */
+  /* ---- the history, held for -------------------------------------------------------------------------------- */
   {
-    const c = card4(H, 22);
+    const c = card4(H);
     c.tap();
     await R.W.cardSetUpFor(c, { pin: '2468' });
     c.tap();
@@ -183,8 +172,8 @@ function amt(a) {
 
   /* ======== the wallet ============================================================================================ */
   {
-    // the owner's set-up with the holder's two numbers: under the PIN before the claim, on 1.21 and on
-    const c = card4(H, 22);
+    // the owner's set-up with the holder's two numbers: under the PIN before the claim
+    const c = card4(H);
     c.tap();
     const held = [];
     const made = await H.W.cardSetUp(c, { pin: '1234', tapLimit: 2000, noPin: 400, tapUsd: 1.2, noPinUsd: 0.25, onHold: (n) => held.push(n) });
@@ -193,22 +182,16 @@ function amt(a) {
     const tail = order.slice(from).filter((x) => x !== '44');
     ok(made.info.owner && made.mine === true && c.state.tapLimit === 2000 && c.state.noPinLimit === 400 && c.state.record.limit === 0,
        'set up with its two numbers: its owner is this phone, its limit on one payment 2,000 and its no-PIN allowance 400, and no daily limit');
-    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && tail.filter((x) => x === '43').length === 6 && held.length === 6,
+    const claims = c.sent.filter((a) => /^b0430000/.test(a)).length;
+    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && claims === 6 && held.length === 6,
        'in the order PIN, PIN shown, record, SET_LIMIT’s PIN form, then six askings of the claim, each told to the screen', tail.join());
     ok(H.W.cardPaceUsd(c.key) === 1.2 && H.W.cardNoPinUsd(c.key) === 0.25, 'and the dollars they were chosen in are kept, so the sats follow the price');
-    // a card before 1.21: the numbers with the owner's proof, once it has its owner
-    const old = card4(H);
-    old.tap();
-    await H.W.cardSetUp(old, { pin: '1234', tapLimit: 700, noPin: 90 });
-    const o2 = ins(old);
-    ok(old.state.tapLimit === 700 && old.state.noPinLimit === 90 && o2.lastIndexOf('34') > o2.lastIndexOf('43') && o2.indexOf('33') < 0,
-       'a card of 1.20 is given them with the owner’s form after its owner, never the PIN form', o2.slice(o2.lastIndexOf('41')).join());
-    const none = card4(H, 22);
+    const none = card4(H);
     none.tap();
     await H.W.cardSetUp(none, { pin: '1234' });
-    ok(ins(none).indexOf('33') < 0 && none.state.tapLimit === 0 && none.state.noPinLimit === 0, 'and with no numbers chosen, no limit is sent at all');
+    ok(none.state.tapLimit === 0 && none.state.noPinLimit === 0 && none.state.record.limit === 0, 'and with no numbers chosen, the card has no limit and no allowance');
     // cut off before its claim: a PIN, a record and no owner, which the same set-up tried again finishes under that PIN
-    const cut = card4(H, 22);
+    const cut = card4(H);
     cut.tap();
     cut.leaveBefore('43', 1);
     ok((await why(H.W.cardSetUp(cut, { pin: '1234', tapLimit: 100 }))) === 'gone' && !cut.state.owner && cut.state.record.set && cut.state.pinState === 1,
@@ -219,7 +202,7 @@ function amt(a) {
   }
   {
     // the first paying phone: no owner, no key of its own, the money under the holder's PIN
-    const c = card4(H, 22);
+    const c = card4(H);
     c.tap();
     const set = await R.W.cardSetUpFor(c, { pin: '5555', tapLimit: 300, noPin: 40 });
     ok(!c.state.owner && c.state.pinState === 1 && c.state.record.set && c.state.record.refund === '00'.repeat(33) && c.state.tapLimit === 300 && c.state.noPinLimit === 40,
@@ -227,13 +210,10 @@ function amt(a) {
     ok(set.info.setUp && !set.info.owner && !ins(c).includes('43') && !R.W.cardsKnown()[c.key], 'and no claim was asked for, and this phone keeps no row for it: it cannot take it back');
     c.tap();
     ok((await why(R.W.cardSetUpFor(c, { pin: '1111' }))) === 'has-pin', 'set up once, it is not set up again for anybody');
-    const c21 = card4(H, 21);
-    c21.tap();
-    ok((await why(R.W.cardSetUpFor(c21, { pin: '1111' }))) === 'old-card', 'a card of 1.21 is not set up for somebody else: it takes no money with no owner');
     {
       // a card printed in EL1, its design written on the chip by the card maker (the mint "-", no refund key): set up for its holder, it keeps it
       const maker = 'b0320000' + '68' + '00' + '00'.repeat(33) + '00'.repeat(65) + '01' + '2d' + hexOf('EL1');
-      const p1 = card4(H, 24);
+      const p1 = card4(H);
       await p1.send(SELECT);
       await p1.send(maker);
       p1.tap();
@@ -241,7 +221,7 @@ function amt(a) {
       ok(p1.state.record.mint === MINT && p1.state.record.design === 'EL1' && p1.state.pinState === 1 && !p1.state.owner,
          'a card the maker wrote EL1 on, set up for its holder with the app’s 001, is at this phone’s mint and still EL1', JSON.stringify([p1.state.record.mint, p1.state.record.design]));
       // cut off after its PIN and before its record: any phone takes it up again with the PIN it has (the card keeps it, having a record)
-      const p2 = card4(H, 24);
+      const p2 = card4(H);
       await p2.send(SELECT);
       await p2.send(maker);
       p2.tap();
@@ -278,18 +258,47 @@ function amt(a) {
     c.tap();
     ok((await why(G.W.cardGuestLook(c, { pin: '0000' }))) === 'wrong-pin', 'a wrong PIN is the card’s own refusal, with its tries');
     c.tap();
-    ok((await why(G.W.cardClaim(c, { pin: '5555' }))) === 'has-money' && !c.state.owner, 'CONNECT TO PHONE of a card of 1.22 with money on it is refused (1.24 takes it: tests/flashcard-claim-money.js) before anything is asked: spend or move it first');
-    // the card emptied at a till, exactly; then claimed
+    const sentBefore = c.sent.length;
+    ok((await why(G.W.cardClaim(c, { pin: '5555' }))) === 'has-money' && !c.state.owner
+       && !c.sent.slice(sentBefore).some((a) => /^b0(40|43|51)/.test(a)) && c.balance() === 1200,
+       'CONNECT TO PHONE of a card with money on it is refused before anything is asked: no PIN, no reset, no claim, the money as it was',
+       c.sent.slice(sentBefore).map((a) => a.slice(2, 4)).join());
+    // the card emptied at a till, exactly; then claimed: reset by its PIN, set up again under it as it was, and claimed
     c.tap();
     await H.W.cardPay(c, { sats: 1200, pin: '5555' });
+    const was = { mint: c.state.record.mint, unit: c.state.record.unit, design: c.state.record.design, tap: c.state.tapLimit, noPin: c.state.noPinLimit, key: c.key };
+    ok(c.balance() === 0 && was.tap === 300 && was.noPin === 40, 'emptied at a till, its limit on one payment 300 and its allowance 40', JSON.stringify(was));
     c.tap();
     const held = [];
     const mineNow = await G.W.cardClaim(c, { pin: '5555', onHold: (n) => held.push(n) });
-    ok(mineNow.mine === true && !!c.state.owner && held.length === 6 && /^0[23]/.test(c.state.record.refund) && G.W.cardsKnown()[c.key]
-       && G.W.cardsKnown()[c.key].refundKey === c.state.record.refund,
-       'emptied, it is tied to the phone in six askings, and given that phone’s refund key: its money can be taken back from now on', JSON.stringify([held.length, c.state.record.refund.slice(0, 6)]));
+    const row = G.W.cardsKnown()[c.key];
+    ok(mineNow.mine === true && !!c.state.owner && c.sent.some((a) => /^b05100ad/.test(a)) && held.length >= 6,
+       'emptied, it is tied to the phone: reset by its PIN, held for, then claimed in its first set-up', JSON.stringify([held.length, !!c.state.owner]));
+    ok(c.state.pin === hexOf('5555') && c.state.record.mint === was.mint && c.state.record.unit === was.unit && c.state.record.design === was.design,
+       'set up again under the same PIN, at the mint, in the unit and the design it had', JSON.stringify([c.state.record.mint, c.state.record.unit, c.state.record.design]));
+    ok(c.state.tapLimit === was.tap && c.state.noPinLimit === was.noPin && c.state.record.limit === 0,
+       'and with the holder’s numbers as they were: 300 on one payment, 40 with no PIN, no daily limit', JSON.stringify([c.state.tapLimit, c.state.noPinLimit]));
+    ok(/^0[23]/.test(c.state.record.refund) && row && row.refundKey === c.state.record.refund,
+       'and given that phone’s refund key: its money can be taken back from now on', c.state.record.refund.slice(0, 6));
     c.tap();
     ok((await why(G.W.cardGuestLook(c, { pin: '5555' }))) === 'has-owner', 'a card with an owner has no guest view: its history is its owner’s');
+    // a claim cut short after the reset and its new PIN, before the claim itself: the next CONNECT TO PHONE finishes it under the same PIN
+    {
+      const k = card4(H);
+      k.tap();
+      await R.W.cardSetUpFor(k, { pin: '4321', tapLimit: 500, noPin: 60 });
+      k.tap();
+      ok((await why(G.W.cardClaim(k, { pin: '9999' }))) === 'wrong-pin' && !k.sent.some((a) => /^b05100ad/.test(a)) && k.state.tapLimit === 500,
+         'a wrong PIN: the card’s own refusal, and nothing reset');
+      k.tap();
+      k.leaveBefore('43', 1);
+      ok((await why(G.W.cardClaim(k, { pin: '4321' }))) === 'gone' && !k.state.owner && k.state.pinState === 1,
+         'cut off after its reset and its new PIN, before the claim: a PIN and no owner');
+      k.tap();
+      const done = await G.W.cardClaim(k, { pin: '4321' });
+      ok(done.mine === true && !!k.state.owner && k.state.pin === hexOf('4321') && /^0[23]/.test(k.state.record.refund),
+         'and CONNECT TO PHONE again finishes it, under the same PIN', JSON.stringify([!!k.state.owner, k.state.tapLimit, k.state.noPinLimit]));
+    }
   }
 
   /* ======== the screens =========================================================================================== */
@@ -299,7 +308,7 @@ function amt(a) {
     const holder = appOn(H);
     holder.price = 60000;
     await holder.refreshBalance();
-    const c = card4(H, 22);
+    const c = card4(H);
     H.nfc = c;
     holder.goFlashcard();
     await until('the new card to be read', () => !!holder.state.fc);
@@ -378,8 +387,8 @@ function amt(a) {
     s = amt(holder);
     ok(s && s.flow === 'cardSuTap' && s.unit === 'USD' && s.amount === '' && s.line === '' && holder.state.stack.slice(-1)[0] === 'fcSpeed',
        'the figure opens SET AMOUNT for another rate, empty, with no line before a figure', JSON.stringify(s));
-    ok(amt(holder).type('10.00').line === 'It will take 9 seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits waits, a limit being three seconds of the rate', amt(holder).line);
-    ok(amt(holder).type('20.00').line === 'It will take 9 seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
+    ok(amt(holder).type('10.00').line === 'It will take 15 seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits waits on a card of 2.3: the floor, then the wait past the limit', amt(holder).line);
+    ok(amt(holder).type('20.00').line === 'It will take 15 seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
     amt(holder).back();
     sp = speed(holder);
     ok(!amt(holder) && sp && sp.mode === 'su' && sp.chosen === '$5' && holder.state.stack.slice(-1)[0] === 'flashcard' && holder.state.flow !== 'cardSuTap',
@@ -428,7 +437,7 @@ function amt(a) {
     ok(v.fcLinks === undefined && v.fcNoPinLine === undefined && v.fcBlockLine === undefined, 'and the old row, the no-PIN line and the block line are gone from the screen');
 
     // SKIP and SKIP: nothing set, no limit sent
-    const n = card4(H, 21);
+    const n = card4(H);
     H.nfc = n;
     n.tap();
     holder.fcRead();
@@ -443,9 +452,9 @@ function amt(a) {
     ok(!amt(holder) && speed(holder) && speed(holder).mode === 'su' && holder._fcSu && holder._fcSu.noPin === 0 && holder._fcSu.noPinUsd === 0,
        'SKIP on 24HR LIMIT: no allowance, and on to MAX PER SECOND', JSON.stringify(holder._fcSu && [holder._fcSu.noPin, holder._fcSu.noPinUsd]));
     speed(holder).skip();
-    await until('the 1.21 card to be set up', () => !!n.state.owner && holder.state.fc && holder.state.fc.key === n.key && holder.state.fc.ownedHere === true);
-    ok(n.state.tapLimit === 0 && n.state.noPinLimit === 0 && ins(n).indexOf('33') < 0 && limitOf(holder) === 'NO LIMIT',
-       'SKIP and SKIP: a card of 1.21 set up in one tap with no limits, and none sent', limitOf(holder));
+    await until('the second card to be set up', () => !!n.state.owner && holder.state.fc && holder.state.fc.key === n.key && holder.state.fc.ownedHere === true);
+    ok(n.state.tapLimit === 0 && n.state.noPinLimit === 0 && limitOf(holder) === 'NO LIMIT',
+       'SKIP and SKIP: a card set up in one tap with no limits', limitOf(holder));
 
     // the daily limit (C15): a card with one shows nothing of it, and LIMITS offers none
     n.tap();
@@ -458,10 +467,10 @@ function amt(a) {
     holder.fcSetLimit();
     ok(limits(holder) && !card(holder) && holder.state.screen === 'fcLimits' && limits(holder).rows.join(' / ') === ['PER SECOND LIMIT | How fast the card can pay | NO LIMIT | ', 'NO PIN MAXIMUM | Most it pays without a PIN | NONE | '].join(' / '),
        'LIMITS opens CARD LIMITS: the per second limit and the no PIN limit, each with what it is now, and no daily limit', limits(holder) && limits(holder).rows.join(' / '));
-    // the no-PIN keypad of a card of 1.21 and on asks of the PIN, not of a day
+    // the no-PIN keypad asks of the PIN, not of a day
     holder._fcLimitNoPin = true;
-    ok(holder.fcLimitQuestion() === 'What is the most this card should pay by tap alone before it asks for its PIN?',
-       'the no-PIN keypad of a card of 1.21 and on asks nothing of a day', holder.fcLimitQuestion());
+    ok(holder.fcLimitQuestion() === 'What\u2019s the most this card should pay in total before asking for a PIN?',
+       'the no-PIN keypad asks nothing of a day', holder.fcLimitQuestion());
     holder._fcLimitNoPin = false;
     limits(holder).press('NO PIN MAXIMUM');
     ok(!limits(holder) && holder.state.screen === 'flashcard' && card(holder) && card(holder).title === 'SET NO PIN MAXIMUM', 'NO PIN MAXIMUM opens its own steps from the card’s screen', card(holder) && card(holder).title);
@@ -496,9 +505,9 @@ function amt(a) {
     ok(amt(a).unit === 'USD' && amt(a).cardUnit === 'sat', 'a bitcoin card’s SET AMOUNT opens in dollars, for sats', JSON.stringify(amt(a)));
     amt(a).type('2000', 'SATS').next();
     speed(a).other();
-    ok(amt(a).flow === 'cardSuTap' && amt(a).type('10000', 'SATS').line === 'It will take 6 seconds to pay ₿ 40,000.', 'another rate, swapped to sats: the seconds line is in sats', amt(a).line);
-    ok(amt(a).type('20000', 'SATS').line === 'It will take 6 seconds to pay ₿ 80,000.', 'and follows the figure in sats', amt(a).line);
-    ok(amt(a).type('10.00', 'USD').line === 'It will take 6 seconds to pay $40.00.', 'swapped back, the line is in dollars', amt(a).line);
+    ok(amt(a).flow === 'cardSuTap' && amt(a).type('10000', 'SATS').line === 'It will take 15 seconds to pay ₿ 40,000.', 'another rate, swapped to sats: the seconds line is in sats', amt(a).line);
+    ok(amt(a).type('20000', 'SATS').line === 'It will take 15 seconds to pay ₿ 80,000.', 'and follows the figure in sats', amt(a).line);
+    ok(amt(a).type('10.00', 'USD').line === 'It will take 15 seconds to pay $40.00.', 'swapped back, the line is in dollars', amt(a).line);
     amt(a).type('50000', 'SATS').next();
     ok(chose && chose.noPin === 2000 && chose.noPinUsd === 0 && chose.tapLimit === 50000 && chose.tapUsd === 0 && a.state.screen === 'flashcard',
        'what the card is sent is one second of the sats typed a second, and no dollars are kept for figures typed in sats', JSON.stringify(chose));
@@ -522,7 +531,7 @@ function amt(a) {
     amt(a).type('2.00').next();
     ok(speed(a) && speed(a).chosen === '$10', 'its rate on MAX PER SECOND, in dollars, at $10 a second');
     speed(a).other();
-    ok(amt(a).type('10.00').line === 'It will take 6 seconds to pay $40.00.', 'another rate too, its seconds line in dollars', amt(a).line);
+    ok(amt(a).type('10.00').line === 'It will take 15 seconds to pay $40.00.', 'another rate too, its seconds line in dollars', amt(a).line);
     amt(a).next();
     ok(chose && chose.noPin === 200 && chose.tapLimit === 1000 && chose.noPinUsd === 0 && chose.tapUsd === 0, 'and the card is sent cents, one second of the rate', JSON.stringify(chose));
     chose = null;
@@ -596,7 +605,7 @@ function amt(a) {
   }
 
   /* ---- B6: SEND > FOXY CARD to a new card: this phone sets it up for its holder, and does not own it -------------------- */
-  const cash = card4(H, 22);
+  const cash = card4(H);
   {
     const payer = appOn(R);
     payer.price = 60000;
@@ -662,16 +671,6 @@ function amt(a) {
     ok(R.W.cardName(cash.key) === 'MUM' && !R.W.cardsKnown()[cash.key] && v.fcTitle === 'MUM' && !(v.fcMenuItems || []).some((k) => k.label === 'RENAME CARD'),
        'the name typed for the holder’s card is kept on this phone with no row of the card made for it, and titles its screen; it has no RENAME CARD, not being this phone’s', JSON.stringify([R.W.cardName(cash.key), v.fcTitle, menuOf(v)]));
     ok(!(v.fcMenuItems || []).some((k) => /RESTORE/.test(k.label)), 'and no RESTORE in its menu: a card being read is not lost', menuOf(v));
-    // a new card of 1.21 cannot be set up for somebody else: it takes no money with no owner
-    const new21 = card4(H, 21);
-    R.nfc = new21;
-    payer.setState({ screen: 'home', stack: [], fc: null });
-    payer.fcSendCard();
-    keyIn(payer, 500);
-    await until('the refusal', () => !!card(payer));
-    ok(card(payer).title === 'NOT ON THIS CARD' && /its holder sets it up on their own Foxy first/i.test(card(payer).reason) && !pad(payer) && R.W.cardOwed().length === 0 && new21.state.pinState === 0,
-       'SEND > FOXY CARD to a new card of 1.21 says plainly that its holder sets it up first, and nothing is made or written', card(payer).reason);
-    card(payer).press('CLOSE');
   }
 
   /* ---- B7: VIEW AS GUEST and TIE OWNERSHIP TO THIS PHONE, on a friend's phone ------------------------------------------ */
@@ -710,7 +709,7 @@ function amt(a) {
     // TIE OWNERSHIP with money on the card
     vals(friend).fcGuestTie();
     ok(card(friend) && card(friend).title === 'MONEY ON THE CARD' && card(friend).reason === 'Spend or move the money on this card first. Only an empty card can be tied to a phone.' && !pad(friend),
-       'CONNECT TO PHONE of a card of 1.22 with money on it: spend or move the money first, before any PIN', card(friend) && card(friend).all);
+       'CONNECT TO PHONE of a card with money on it: spend or move the money first, before any PIN', card(friend) && card(friend).all);
     card(friend).press('CLOSE');
     // emptied at a till, and read again: TIE OWNERSHIP
     cash.tap();
@@ -720,14 +719,14 @@ function amt(a) {
     await until('the empty card', () => friend.state.fc && friend.state.fc.key === cash.key && friend.state.fc.balance === 0);
     vals(friend).fcGuestTie();
     ok(!card(friend) && pad(friend) && pad(friend).title === 'CARD PIN' && pad(friend).cta === 'CONNECT'
-       && pad(friend).sub === 'To connect the card to this phone. Hold it still for about four seconds when you tap it.',
-       'CONNECT TO PHONE goes straight to the card’s PIN, with no warning first', pad(friend) && pad(friend).sub);
+       && pad(friend).sub === 'We set the card up again under this PIN to connect it to this phone. Hold it still for about a minute when you tap it.',
+       'CONNECT TO PHONE goes straight to the card’s PIN, and says the card is set up again under it and held for about a minute', pad(friend) && pad(friend).sub);
     G.sheet.length = 0;
     cash.tap();
     pad(friend).type('8642');
     await until('the claim', () => friend.state.fc && friend.state.fc.ownedHere === true);
     v = vals(friend);
-    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= 6 && friend.toasts.indexOf('Connected to this phone.') >= 0
+    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= 60 && friend.toasts.indexOf('Connected to this phone.') >= 0
        && v.fcUsable && !v.fcGuest && friend.state.fc.recoverable,
        'the claim, Keep holding at every asking: this phone owns the card now, with its own key in it, and its screen is an owner’s', friend.toasts.slice(-1)[0]);
   }
@@ -774,7 +773,7 @@ function amt(a) {
     // (home's CARD button and its MENU's HISTORY are pinned on the mounted app: tests/home-shield.js; CARD is `goFlashcard`)
     let v = vals(a);
     ok(!('pageTabs' in v) && !('pageTabsShown' in v), 'home has no HOME | CARD pill');
-    const blank = card4(fresh, 22);
+    const blank = card4(fresh);
     fresh.nfc = blank;
     fresh.sheet.length = 0;
     blank.tap();
@@ -788,7 +787,7 @@ function amt(a) {
 
     // a card this phone owns, with money on it
     const b = appOn(H);
-    const own = card4(H, 22);
+    const own = card4(H);
     own.tap();
     await H.W.cardSetUp(own, { pin: '1357' });
     own.tap();
@@ -883,14 +882,14 @@ function amt(a) {
 
   /* ======== a first payer's set-up cut short, and the model's order ================================================ */
   {
-    // the model: SET_CARD on an empty card with no PIN is open on 1.22 as on 1.21 (rule 1); and a used, loaded card with no owner is
-    // refused 6A8D before anything about a hold, by SET_CARD and SET_LIMIT's PIN form alike (requireNothingOwed comes first)
+    // the model: SET_CARD on an empty card with no PIN is open (rule 1); and a used, loaded card with no owner is refused 6A91, its
+    // first set-up over, by SET_CARD and SET_LIMIT's PIN form alike
     const rec = '00' + '00'.repeat(33) + '00'.repeat(65) + '08' + Buffer.from('https://').toString('hex');
     const setCard = 'b0320000' + (rec.length / 2).toString(16).padStart(2, '0') + rec;
     const opened = [];
-    for (const v of [21, 22]) { const c = card4(H, v); c.tap(); await c.send(SELECT); opened.push(sw(await c.send(setCard))); }
-    ok(opened.join() === '9000,9000', 'SET_CARD on an empty card with no PIN is open on 1.22 as on 1.21', opened.join());
-    const used = card4(H, 22);
+    { const c = card4(H); c.tap(); await c.send(SELECT); opened.push(sw(await c.send(setCard))); }
+    ok(opened.join() === '9000', 'SET_CARD on an empty card with no PIN is open', opened.join());
+    const used = card4(H);
     used.tap();
     await R.W.cardSetUpFor(used, { pin: '2468' });
     used.tap();
@@ -900,12 +899,12 @@ function amt(a) {
     used.tap();
     await used.send(SELECT);
     await used.send('b0400000' + '04' + hexOf('2468'));
-    const lim = sw(await used.send('b0330000' + '08' + u32(1) + u32(1)));
+    const lim = sw(await used.send('b0330000' + '11' + u32(0) + u32(1) + u32(1) + '07' + u32(0)));
     const rew = sw(await used.send(setCard));
-    ok(lim === '6a8d' && rew === '6a8d', 'a used card with money and no owner, PIN given and no hold: 6A8D to the PIN form of the limit and to SET_CARD', lim + ' ' + rew);
+    ok(lim === '6a91' && rew === '6a91', 'a used card with money and no owner, PIN given: 6A91 to the PIN form of the limit and to SET_CARD, its first set-up over', lim + ' ' + rew);
 
     // the wallet: a first payer's set-up cut between the PIN and the record is taken up again, with no owner and no key of this phone's
-    const w1 = card4(H, 22);
+    const w1 = card4(H);
     w1.tap();
     w1.leaveBefore('32', 1);
     ok((await why(R.W.cardSetUpFor(w1, { pin: '5555', tapLimit: 300, noPin: 40 }))) === 'gone' && w1.state.pinState === 1 && !w1.state.record.set,
@@ -919,7 +918,7 @@ function amt(a) {
     w1.tap();
     ok((await R.W.cardLook(w1, { short: true })).forHolder === false && !R.W.cardsKnown()[w1.key], 'and once finished the note is gone, and the phone keeps no row of the card');
     // cut between the record and the numbers: taken up again under the PIN the card has (shown, not set), the numbers written
-    const w2 = card4(H, 22);
+    const w2 = card4(H);
     w2.tap();
     w2.leaveBefore('33', 1);
     ok((await why(R.W.cardSetUpFor(w2, { pin: '5555', tapLimit: 300, noPin: 40 }))) === 'gone' && w2.state.record.set && w2.state.tapLimit === 0,
@@ -931,10 +930,12 @@ function amt(a) {
     const before = ins(w2).length;
     await R.W.cardSetUpFor(w2, { pin: '5555', tapLimit: 300, noPin: 40 });
     const tail = ins(w2).slice(before);
-    ok(w2.state.tapLimit === 300 && w2.state.noPinLimit === 40 && !w2.state.owner && tail.indexOf('41') < 0 && tail.indexOf('40') >= 0 && tail.indexOf('33') > tail.indexOf('32'),
-       'with the holder’s PIN it writes the record and the numbers again, never a new PIN, and no owner', tail.filter((x) => x !== '44').join());
+    ok(w2.state.tapLimit === 300 && w2.state.noPinLimit === 40 && !w2.state.owner && w2.state.pin === hexOf('5555') && tail.indexOf('40') >= 0
+       && tail.indexOf('51') > tail.indexOf('40') && tail.indexOf('41') > tail.indexOf('51') && tail.lastIndexOf('33') > tail.lastIndexOf('32') && tail.indexOf('43') < 0,
+       'with the holder’s PIN it is reset by it, given the same PIN in a new first set-up, the record and the numbers written again, and no owner',
+       tail.filter((x) => x !== '44' && x !== '18' && x !== '51').join());
     // a card set up for its holder elsewhere (no note here), or one with money on it, is not set up again
-    const elsewhere = card4(H, 22);
+    const elsewhere = card4(H);
     elsewhere.tap();
     await H.W.cardSetUpFor(elsewhere, { pin: '7777' });
     elsewhere.tap();
@@ -962,7 +963,7 @@ function amt(a) {
     const payer = appOn(R);
     payer.price = 60000;
     await payer.refreshBalance();
-    const u1 = card4(H, 22);
+    const u1 = card4(H);
     R.nfc = u1;
     u1.tap();
     payer.fcSendCard();
@@ -983,7 +984,7 @@ function amt(a) {
     if (card(payer)) card(payer).press('DONE');
 
     // cut before the record and left: this phone's FOXY CARD screen does not offer to set it up as its own
-    const u2 = card4(H, 22);
+    const u2 = card4(H);
     R.nfc = u2;
     payer.setState({ screen: 'home', stack: [], fc: null });
     u2.tap();
@@ -1027,7 +1028,7 @@ function amt(a) {
     if (card(payer)) card(payer).press('DONE');
 
     // cut before the numbers and left: a later send asks the holder's PIN once, and writes the numbers before the money
-    const u3 = card4(H, 22);
+    const u3 = card4(H);
     R.nfc = u3;
     payer.setState({ screen: 'home', stack: [], fc: null });
     u3.tap();
@@ -1060,15 +1061,15 @@ function amt(a) {
        'the card’s own log screen says nothing of a daily limit');
   }
 
-  /* ---- B11: what the owner chose at set-up drives the card's screen (software 1.23) ---------------------------------------
+  /* ---- B11: what the owner chose at set-up drives the card’s screen ----------------------------------------------------
    * BOTH: two pills from the moment set-up ends, each at nothing, ADD FUNDS asking which and SWAP greyed while it holds nothing; each read
    * of it shows it so. DOLLARS: one pill, and ADD FUNDS asks nothing. */
   {
     const U = await funded({ units: ['sat', 'usd'] }, 0);
-    const twoCard = card4(U, 23);
+    const twoCard = card4(U);
     twoCard.tap();
     await U.W.cardSetUp(twoCard, { pin: '2468', unit: 'usd', hold: 'both', price: 60000 });
-    const oneCard = card4(U, 23);
+    const oneCard = card4(U);
     oneCard.tap();
     await U.W.cardSetUp(oneCard, { pin: '2468', unit: 'usd', hold: 'usd', price: 60000 });
     const a = appOn(U);

@@ -9,7 +9,7 @@
  * asking whether each phone's entries account for what it holds
  * (tests/harness.js, the books).
  */
-const { funded, newCard, binaryLoad, why, history, settle, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, CHEAP, MINT, OTHER_WORDS } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -20,10 +20,10 @@ const bal = (c) => c.W.balanceSats();
 const amounts = (card) => card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(16, 8), 16)).sort((a, b) => b - a);
 const row = (c, hash) => history(c).filter((e) => e.hash === hash)[0] || {};
 
-async function world(feePpk) {
+async function world(feePpk, cardOpts) {
   const H = await funded({ feePpk }, 6000);
   const R = await funded({ feePpk, sharedMint: H.mint, words: OTHER_WORDS }, 0);
-  const card = newCard(H);
+  const card = newCard(H, undefined, cardOpts);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   return { H, R, card };
@@ -39,8 +39,8 @@ let L0 = null;
   ok(added.sats === 2000 && added.left === 0 && added.card.balance === 2000 && card.balance() === 2000,
      '2,000 sats are put on a card', JSON.stringify({ sats: added.sats, card: card.balance() }));
   ok((await bal(H)) === before - 2000, 'and are out of the phone', (await bal(H)) + ' of ' + before);
-  ok(amounts(card).join('+') === '512+256+256+128+128+128+128+64+64+64+64+32+32+32+16+16+16+16+8+8+8+4+4+4+2+2+2+2+1+1+1+1',
-     'cut like a cash drawer: every power of two to 512 once, the rest of the amount, and then two more of each of 1 to 128 with the places left', amounts(card).join('+'));
+  ok(amounts(card).join('+') === '512+512+256+256+128+128+64+64+32+16+16+8+4+2+1+1',
+     'cut as a first load: every power of two to 512 once, and the rest of the amount in powers of two (512, 256, 128, 64, 16 and 1)', amounts(card).join('+'));
   const loadRow = history(H).filter((e) => e.dir === 'out')[0] || {};
   ok(loadRow.sats === 2000 && loadRow.memo === 'to card' && loadRow.card === card.key, 'with one entry, to the card', JSON.stringify({ sats: loadRow.sats, memo: loadRow.memo }));
   ok(H.W.cardOwed().length === 0, 'and nothing left owed to it');
@@ -49,51 +49,52 @@ let L0 = null;
     const dates = added.card.pieces.map((x) => x.date);
     ok(dates.every((d) => Math.abs(d - month) < 600), 'each piece can be taken back by this phone fourteen days from now', String(dates[0]));
     const known = (H.W.cardsKnown()[card.key] || {}).pieces || {};
-    ok(Object.keys(known).length === 32 && added.card.pieces.every((x) => known[x.nonce] && known[x.nonce].amount === x.amount),
+    // (the write's answer is the card read the short way, with no nonces: what it put there is what the card holds)
+    const onCard = card.state.slots.filter((x) => x.status === 1).map((x) => ({ nonce: x.data.substr(24, 64), amount: parseInt(x.data.substr(16, 8), 16) }));
+    ok(Object.keys(known).length === 16 && onCard.length === 16 && onCard.every((x) => known[x.nonce] && known[x.nonce].amount === x.amount),
        'and the phone has written down what it put there', String(Object.keys(known).length));
   }
 
   /* ---- 4: paying a receiver, with change ---------------------------------- */
   {
-    // a card cut the old way (the powers of two of 2,000 and no more), so that 1,000 has no exact set and needs change.
-    // It has no small pieces at all: paid with the 1024 alone it would get 24 back, too little to fill what it lacks,
-    // so it pays with the 1024 and the 512, and the 536 of change is cut into a whole drawer (`cardPick`).
+    /* A card cut in the powers of two of 2,000 and no more, so that 1,000 has no exact set and needs change. The set that
+     * overpays least is the 1024 alone, and its 24 of change is two powers of two, 16 and 8: few enough for the card to make
+     * itself in the payment's own swap (four at the most), so that is the set taken (`cardPickAll`). */
     const H4 = await funded({ sharedMint: H.mint, words: 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above' }, 4500);
-    const R4 = await funded({ sharedMint: H.mint, words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' }, 0);
+    // (words of its own: two phones of one seed at one mint make the same outputs)
+    const R4 = await funded({ sharedMint: H.mint, words: 'scheme spot photo card baby mountain device kick cradle pact join borrow' }, 0);
     const c4 = newCard(H4);
     await H4.W.cardSetUp(c4, { pin: '1234', recoverable: true });
-    await binaryLoad(H4, c4, 2000);
+    await binaryLoad(H4, c4, 2000, { pin: '1234' });
     ok(amounts(c4).join('+') === '1024+512+256+128+64+16', 'a card with no exact set for 1,000: 1024, 512, 256, 128, 64 and 16', amounts(c4).join('+'));
     c4.tap();
     const steps = [];
     const paid = await R4.W.cardPay(c4, { sats: 1000, pin: '1234', on: (s) => steps.push(s) });
     ok(paid.sats === 1000 && (await bal(R4)) === 1000, 'a card pays a receiver 1,000 sats', String(await bal(R4)));
-    ok(steps.join(' ') === 'reading signing checking making done', 'the screen is told each step: the card is let go once it has signed, and the mint and the change are done after', steps.join(' '));
-    ok(paid.change && paid.change.sats === 536 && paid.change.written === false && c4.balance() === 1000 - 536,
-       'it pays with 1024 and 512, and the 536 sats over are made into change, and wait for the card’s next tap: it has been let go', JSON.stringify(paid.change) + ', card ' + c4.balance());
-    ok(R4.W.cardOwed().length === 1 && R4.W.cardOwed()[0].kind === 'change' && R4.W.cardOwed()[0].sats === 536 && R4.W.cardTaken().length === 0,
+    ok(steps.join(' ') === 'reading signing checking done', 'the screen is told each step: the card is let go once it has signed, and the mint is asked after; the card made its change itself, so none is made here', steps.join(' '));
+    ok(paid.change && paid.change.sats === 24 && paid.change.written === false && c4.balance() === 1000 - 24 && c4.sent.filter((a) => /^b026/.test(a)).length === 2,
+       'it pays with the 1024, and the 24 sats over are change the card makes itself, 16 and 8, and wait for the card’s next tap: it has been let go', JSON.stringify(paid.change) + ', card ' + c4.balance());
+    ok(R4.W.cardOwed().length === 1 && R4.W.cardOwed()[0].kind === 'change' && R4.W.cardOwed()[0].sats === 24 && R4.W.cardTaken().length === 0,
        'the receiver holds nothing of the card’s but that change, owed to it');
     const payRow = row(R4, paid.hash);
-    ok(payRow.dir === 'in' && payRow.sats === 1000 && payRow.memo === 'card' && payRow.changeSats === 536 && payRow.changeState === 'not handed',
+    ok(payRow.dir === 'in' && payRow.sats === 1000 && payRow.memo === 'card' && payRow.changeSats === 24 && payRow.changeState === 'not handed',
        'the receiver has one entry: 1,000 from a card, its change not yet handed over', JSON.stringify({ sats: payRow.sats, memo: payRow.memo, c: payRow.changeSats, state: payRow.changeState }));
     c4.tap();
-    const given = await R4.W.cardWrite(c4, { pin: '1234' });
+    const given = await R4.W.cardWrite(c4, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     ok(given.left === 0 && c4.balance() === 1000 && R4.W.cardOwed().length === 0 && row(R4, paid.hash).changeState === 'given back',
-       'the next tap writes it, and the entry says given back', String(c4.balance()));
-    // the change fills the drawer’s gaps: the card was left 256, 128, 64 and 16, so the 536 comes as 1, 2, 4, 8 and 32, the sizes it
-    // lacked, then the rest, and the smallest rungs deepened with the places left. Every amount up to its 1,000 now has an exact set.
-    ok(amounts(c4).join('+') === '256+128+128+64+64+64+64+32+32+32+32+16+16+16+8+8+8+8+4+4+4+2+2+2+2+1+1+1+1' && R4.W.cardReach(amounts(c4)) === 1000,
-       'and it comes as the sizes the card lacked, a whole drawer, not as 512, 16 and 8', amounts(c4).join('+'));
+       'the next tap writes it, and the entry says given back', JSON.stringify({ card: c4.balance(), refused: given.refused }));
+    // the card's own change is the powers of two it is made of: the card was left 512, 256, 128, 64 and 16, and the 24 comes as 16 and 8
+    ok(amounts(c4).join('+') === '512+256+128+64+16+16+8', 'and it comes as the card made it, 16 and 8', amounts(c4).join('+'));
     ok(R4.W.cardTaken().length === 0 && R4.W.cardOwed().length === 0, 'and the receiver holds nothing of the card’s');
 
     // the card held to the phone for all of it (a renewal, a move): the change is written back in the same tap
     const c4b = newCard(H4);
     await H4.W.cardSetUp(c4b, { pin: '1234', recoverable: true });
-    await binaryLoad(H4, c4b, 2000);
+    await binaryLoad(H4, c4b, 2000, { pin: '1234' });
     c4b.tap();
     const rb = await bal(R4);
     const held = await R4.W.cardPay(c4b, { sats: 1000, pin: '1234', hold: true, on: (s) => steps.push(s) });
-    ok(held.change && held.change.sats === 536 && held.change.written === true && c4b.balance() === 1000 && (await bal(R4)) === rb + 1000,
+    ok(held.change && held.change.sats === 24 && held.change.written === true && c4b.balance() === 1000 && (await bal(R4)) === rb + 1000,
        'with the card held (`hold`) the change is written back in the same tap, as it always was', JSON.stringify(held.change));
   }
 
@@ -170,8 +171,9 @@ let L0 = null;
   card.tap();
   card.sent.length = 0;
   const over = await R.W.cardPay(card, { sats: 300, pin: '1234' }).then(() => null, (e) => e);
-  ok(over && over.card === 'limit' && over.left === 100 && over.need >= 300 && over.turns > 0, 'a payment the card’s daily limit cannot cover is refused, saying how much is left today', over && over.message);
-  ok(!card.sent.some((a) => /^b0(40|20|44)/.test(a)), 'and the card was not sent its PIN, a nonce or a request to sign: it was told the time and read, and that is all', card.sent.map((a) => a.slice(0, 6)).join(' '));
+  // (the card has been shown no block header: its day has no start yet, and turns at none)
+  ok(over && over.card === 'limit' && over.left === 100 && over.need >= 300 && over.turns === 0, 'a payment the card’s daily limit cannot cover is refused, saying how much is left today', over && over.message);
+  ok(!card.sent.some((a) => /^b0(40|2[2-6]|44)/.test(a)), 'and the card was not sent its PIN, a nonce or a payment: it was told the time and read, and that is all', card.sent.map((a) => a.slice(0, 6)).join(' '));
   ok(card.state.record.limit === 100, 'its limit is as it was');
   card.tap();
   await H.W.cardSetLimit(card, { sats: 0 });
@@ -190,129 +192,100 @@ let L0 = null;
     // a card with one piece, so any payment from it needs change
     const c7 = newCard(H);
     await H.W.cardSetUp(c7, { pin: '1234', recoverable: true });
-    await binaryLoad(H, c7, 1024);
+    await binaryLoad(H, c7, 1024, { pin: '1234' });
     c7.tap();
     const rBefore = await bal(R);
     const noChange = await R.W.cardPay(c7, { sats: 200, pin: '1234' });
     ok(noChange.sats === 200 && (await bal(R)) === rBefore + 200 && noChange.change && noChange.change.sats === 824 && noChange.change.written === false,
        'a card let go after it signed has still paid', JSON.stringify(noChange.change));
+    // (the card makes 816 of it itself, 512, 256, 32 and 16; the 8 left is made here after the swap)
     const owed = R.W.cardOwed();
-    ok(owed.length === 1 && owed[0].kind === 'change' && owed[0].card === c7.key && owed[0].sats === 824
+    const owedSum = (rows) => rows.filter((r) => r.card === c7.key && r.kind === 'change').reduce((n, r) => n + r.sats, 0);
+    ok(owed.length >= 1 && owed.every((r) => r.kind === 'change' && r.card === c7.key) && owedSum(owed) === 824
        && row(R, noChange.hash).changeState === 'not handed',
        'and its change is owed to it, said on the payment’s entry', JSON.stringify(owed.map((r) => [r.kind, r.sats])));
     ok(c7.balance() === 0, 'the card holds nothing until then', String(c7.balance()));
     c7.tap();
-    ok((await why(R.W.cardWrite(c7, { pin: '0000' }))) === 'wrong-pin' && R.W.cardOwed().length === 1, 'tapped again with a wrong PIN, the change goes on waiting');
+    const wrong = await why(R.W.cardWrite(c7, { pin: '0000' }));
+    ok(wrong === 'wrong-pin' && owedSum(R.W.cardOwed()) === 824, 'tapped again with a wrong PIN, the change goes on waiting', wrong);
     c7.tap();
-    const back = await R.W.cardWrite(c7, { pin: '1234' });
+    const back = await R.W.cardWrite(c7, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     ok(back.left === 0 && c7.balance() === 824 && R.W.cardOwed().length === 0 && row(R, noChange.hash).changeState === 'given back',
-       'tapped again with the PIN, the change is on the card and the entry says given back', String(c7.balance()));
+       'tapped again with the PIN, the change is on the card and the entry says given back', JSON.stringify({ card: c7.balance(), refused: back.refused }));
     ok((await bal(R)) === rBefore + 200, 'the receiver kept exactly what it was paid');
   }
 
   /* ---- 8: the card leaves while it is signing ------------------------------ */
   {
-    // two pieces, and a payment that needs both
+    // two pieces, 1024 and 512, and a payment that needs both: one signature for the two
     const c8 = newCard(H);
     await H.W.cardSetUp(c8, { pin: '1234', recoverable: true });
-    await binaryLoad(H, c8, 1536);
+    await binaryLoad(H, c8, 1536, { pin: '1234' });
     c8.tap();
     const rBefore = await bal(R);
-    c8.leaveBefore('20', 2);
+    c8.loseSignature(1);       // the card signs, and is taken away before its answer comes
     const half = await R.W.cardPay(c8, { sats: 1535, pin: '1234' }).then(() => null, (e) => e);
-    ok(half && half.card === 'interrupted' && half.resumable === true && (await bal(R)) === rBefore, 'a card taken away between two signatures has paid nothing yet', half && half.message);
-    const held = R.W.cardHeldPayment(c8.key);
-    ok(held && held.held === 1024 && held.want === 1535 && held.fresh && R.W.cardOwed().length === 0,
-       'what it had signed for is held for this payment: not given back, so nothing waits to be written to the card', JSON.stringify(held));
-    ok(c8.balance() === 512, 'the card holds only the piece it had not signed for');
-    // the next tap, for the same payment, signs only the rest
+    ok(half && half.card === 'interrupted' && half.resumable === true && (await bal(R)) === rBefore && R.W.cardAskedOpen() === 1 && R.W.cardOwed().filter((r) => r.card === c8.key).length === 0,
+       'a card taken away as it signs has paid nothing yet: its signature is to be asked for again, and nothing waits to be written to the card', half && half.message);
+    ok(c8.balance() === 0, 'the card has signed for both its pieces', String(c8.balance()));
+    // the next tap, for the same payment, asks the card for the signature it gave (SPEND_ALL_AGAIN) and signs nothing new
     c8.tap();
     c8.sent.length = 0;
     const then = await R.W.cardPay(c8, { sats: 1535, pin: '1234' });
-    const signedNow = c8.sent.filter((x) => /^b020/.test(x)).length;
-    ok(then.sats === 1535 && signedNow === 1 && !R.W.cardHeldPayment(c8.key) && R.W.cardTaken().length === 0 && (await bal(R)) >= rBefore + 1535 && (await bal(R)) <= rBefore + 1536,
-       'the next tap for the same payment signs only the piece it had not, and the payment is made with both', signedNow + ' signed, ' + ((await bal(R)) - rBefore) + ' received');
-    ok(c8.balance() + R.W.cardOwed().filter((r) => r.card === c8.key).reduce((n, r) => n + r.sats, 0) <= 1, 'and the card has paid it once: nothing put back, nothing lost', String(c8.balance()));
+    const signedNow = c8.sent.filter((x) => /^b024/.test(x)).length, askedAgain = c8.sent.filter((x) => /^b025/.test(x)).length;
+    ok(then.sats === 1535 && signedNow === 0 && askedAgain === 1 && R.W.cardAskedOpen() === 0 && !R.W.cardHeldPayment(c8.key) && R.W.cardTaken().length === 0
+       && (await bal(R)) === rBefore + 1535,
+       'the next tap for the same payment asks the card again for its signature, signs nothing new, and the payment is made', JSON.stringify({ signedNow, askedAgain, got: (await bal(R)) - rBefore }));
+    ok(c8.balance() + R.W.cardOwed().filter((r) => r.card === c8.key).reduce((n, r) => n + r.sats, 0) === 1, 'and the card has paid it once: the sat over is its change, nothing lost', String(c8.balance()));
   }
 
   /* ---- 8b: a payment left part way through, and what becomes of it ----------- */
   {
     // a phone of its own to load the cards, at the same mint as the till
     const L = await funded({ sharedMint: R.mint, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' }, 12000);
-    const fresh = async (sats) => { const c = newCard(L); await L.W.cardSetUp(c, { pin: '1234' }); await binaryLoad(L, c, sats); return c; };
-    const cut = async (c, sats, nth) => { c.tap(); c.leaveBefore('20', nth || 2); return R.W.cardPay(c, { sats, pin: '1234' }).then(() => null, (e) => e); };
+    const fresh = async (sats) => { const c = newCard(L); await L.W.cardSetUp(c, { pin: '1234' }); await binaryLoad(L, c, sats, { pin: '1234' }); return c; };
+    // the card signs, and is taken away before its answer comes
+    const cut = async (c, sats) => { c.tap(); c.loseSignature(1); return R.W.cardPay(c, { sats, pin: '1234' }).then(() => null, (e) => e); };
+    const owedOf = (c) => R.W.cardOwed().filter((r) => r.card === c.key);
 
-    // another amount from the same card: a payment of its own, and the one left part way through is given back as it ends
-    const a = await fresh(1536);
+    /* Another amount from the same card: the signature it gave is had again at the tap, and the payment it was for is in hand; the
+     * new amount is a payment of its own, and the one in hand goes back to the card as it ends. */
+    const a = await fresh(1536 + 256);              // 1024, 512 and 256: 1,535 is the 1024 and the 512
     await cut(a, 1535);
     a.tap();
-    const other = await R.W.cardPay(a, { sats: 300, pin: '1234' });
-    const owedA = R.W.cardOwed().filter((r) => r.card === a.key);
-    ok(other.sats === 300 && other.letGo && other.letGo.made && !R.W.cardHeldPayment(a.key)
-       && owedA.some((r) => r.kind === 'refund' && r.sats === 1024) && owedA.some((r) => r.kind === 'change'),
+    a.sent.length = 0;
+    const other = await R.W.cardPay(a, { sats: 200, pin: '1234' });
+    const owedA = owedOf(a);
+    // (back to the card: the 1,535 it signed for, the sat over that it made into its own change then, and the 56 of this payment's change)
+    ok(other.sats === 200 && a.sent.some((x) => /^b025/.test(x)) && other.letGo && other.letGo.made && !R.W.cardHeldPayment(a.key) && R.W.cardAskedOpen() === 0
+       && owedA.some((r) => r.kind === 'refund' && r.sats === 1535) && owedA.some((r) => r.kind === 'change') && owedA.reduce((n, r) => n + r.sats, 0) === 1536 + 256 - 200,
        'another amount from the same card is a payment of its own, and the one left part way through goes back as it ends', JSON.stringify({ letGo: other.letGo, owed: owedA.map((r) => [r.kind, r.sats]) }));
     a.tap();
-    await R.W.cardWrite(a, { change: true });
-    ok(a.balance() === 1536 - 300 && R.W.cardOwed().filter((r) => r.card === a.key).length === 0,
-       'and the one tap after it puts back both its change and what the first had signed', String(a.balance()));
+    // (what goes back are pieces, which go on under the PIN, with the card's own change)
+    const putA = await R.W.cardWrite(a, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(a.balance() === 1536 + 256 - 200 && owedOf(a).length === 0,
+       'and the one tap after it puts back both its change and what the first had signed', JSON.stringify({ card: a.balance(), refused: putA.refused }));
 
-    // nobody comes back: three minutes on, the next settling gives it back
-    const b = await fresh(1536);
+    /* Nobody comes back for it: a payment in hand that no tap finishes is given back at the first settling after three minutes. */
+    const b = await fresh(1536 + 256);
     await cut(b, 1535);
+    b.tap();
+    // its next tap asks for more than the card has left: the signature is had again, and the payment it was for stays in hand
+    const tooMuch = await R.W.cardPay(b, { sats: 1000, pin: '1234' }).then(() => null, (e) => e);
+    ok(tooMuch && tooMuch.card === 'not-enough' && R.W.cardAskedOpen() === 0 && R.W.cardHeldPayment(b.key) && R.W.cardHeldPayment(b.key).held === 1536,
+       'a tap that asks for more than the card has left: its signature is had again, and the payment it was for is held', JSON.stringify({ refused: tooMuch && tooMuch.card, held: R.W.cardHeldPayment(b.key) }));
     const settledEarly = await R.W.cardSettle();
     ok(!!R.W.cardHeldPayment(b.key) && settledEarly.some((x) => x.state === 'held'), 'a fresh one is left alone by the settling', JSON.stringify(settledEarly));
     const real = R.window.Date.now.bind(R.window.Date);
     R.window.Date.now = () => real() + 4 * 60 * 1000;
     const settled = await R.W.cardSettle();
     R.window.Date.now = real;
-    ok(!R.W.cardHeldPayment(b.key) && settled.some((x) => x.state === 'released' && x.made) && R.W.cardOwed().some((r) => r.card === b.key && r.kind === 'refund' && r.sats === 1024),
+    ok(!R.W.cardHeldPayment(b.key) && settled.some((x) => x.state === 'released' && x.made) && owedOf(b).some((r) => r.kind === 'refund' && r.sats === 1535)
+       && owedOf(b).reduce((n, r) => n + r.sats, 0) === 1536,
        'one nobody came back for is given back at the first settling after three minutes: owed to the card', JSON.stringify(settled));
     b.tap();
-    await R.W.cardWrite(b, { change: true });
-    ok(b.balance() === 1536, 'and its next tap puts it back', String(b.balance()));
-
-    // cut short twice: the second tap signs some more, the third the rest
-    const d = await fresh(1536 + 256);
-    const firstCut = await cut(d, 1791, 2);
-    ok(firstCut && firstCut.resumable && R.W.cardHeldPayment(d.key).held === 1024, 'cut short once', JSON.stringify(R.W.cardHeldPayment(d.key)));
-    const secondCut = await cut(d, 1791, 2);
-    ok(secondCut && secondCut.resumable && R.W.cardHeldPayment(d.key).held === 1024 + 512, 'cut short again: what it signed this time is held with the rest', JSON.stringify(R.W.cardHeldPayment(d.key)));
-    d.tap();
-    const done = await R.W.cardPay(d, { sats: 1791, pin: '1234' });
-    ok(done.sats === 1791 && !R.W.cardHeldPayment(d.key) && d.balance() + R.W.cardOwed().filter((r) => r.card === d.key).reduce((n, r) => n + r.sats, 0) <= 1,
-       'and the third tap finishes it, the card having paid it once', String(d.balance()));
-
-    /* And offline: a card that signs for each piece is too old to pay a phone with no route (only a card of one
-     * signature that keeps the mint's proofs does: tests/flashcard-offline.js). Refused before its PIN, nothing held. */
-    const e = await fresh(1536);
-    R.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
-    e.tap();
-    e.sent.length = 0;
-    const offOld = await R.W.cardPay(e, { sats: 1536, pin: '1234', offline: true }).then(() => null, (x) => x);
-    R.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
-    ok(offOld && offOld.card === 'offline-old' && !R.W.cardHeldPayment(e.key) && e.balance() === 1536 && !e.sent.some((x) => /^b0(40|20)/.test(x)),
-       'offline, a card that signs for each piece is refused as too old, before its PIN, and nothing is held', JSON.stringify(offOld && { card: offOld.card }));
-
-    /* A piece the card signs as it is taken away, its answer lost in the air: the card has marked it spent,
-     * and its signature is nowhere. Taken up again, the card cannot make the rest, and says why. */
-    const t = await fresh(77);                       // 64, 8, 4 and 1: every piece is needed for 77
-    t.tap();
-    let spends = 0;
-    const realSend = t.send;
-    t.send = (x) => ((/^b020/.test(x) && ++spends === 3) ? realSend(x).then(() => { throw new Error('the tag was lost'); }) : realSend(x));
-    const tornCut = await R.W.cardPay(t, { sats: 77, pin: '1234' }).then(() => null, (x) => x);
-    t.send = realSend;
-    ok(tornCut && tornCut.resumable && R.W.cardHeldPayment(t.key) && R.W.cardHeldPayment(t.key).held === 72 && t.balance() === 1,
-       'the card signs 64 and 8, and then 4 as it is taken away: 72 is held, and the 4 is gone from the card with its answer', JSON.stringify({ held: R.W.cardHeldPayment(t.key), card: t.balance() }));
-    t.tap();
-    const short = await R.W.cardPay(t, { sats: 77, pin: '1234' }).then(() => null, (x) => x);
-    ok(short && short.card === 'not-enough' && short.still === 5 && short.torn === 4 && short.letGo && short.letGo.made && !R.W.cardHeldPayment(t.key)
-       && R.W.cardOwed().some((r) => r.card === t.key && r.kind === 'refund' && r.sats === 72),
-       'taken up, the card cannot make the 5 still to pay: said, with the 4 lost in the air, and the 72 it signed goes back to it', short && short.message);
-    t.tap();
-    await R.W.cardWrite(t, { change: true });
-    ok(t.balance() === 73 && R.W.cardOwed().filter((r) => r.card === t.key).length === 0,
-       'and the next tap puts the 72 back: the card holds all but the piece lost in the air', String(t.balance()));
+    const putB = await R.W.cardWrite(b, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(b.balance() === 1536 + 256 && owedOf(b).length === 0, 'and its next tap puts it back', JSON.stringify({ card: b.balance(), refused: putB.refused }));
     await settle();
   }
 
@@ -369,7 +342,7 @@ let L0 = null;
     // RECEIVE: its change goes back on at the next tap, with no PIN
     if (p.change && p.change.sats > 0 && !p.change.written) {
       F.card.tap();
-      await F.R.W.cardWrite(F.card, { change: true });
+      await F.R.W.cardWrite(F.card, { change: true }).catch(() => null);
     }
     ok(p.sats === 1000 && (await bal(F.R)) >= 1000 - 2 && (await bal(F.R)) <= 1000 + 4, 'a receiver is paid 1,000 from it, within a sat or two: more when the sats over are too few to make change of, less by what making it cost', String(await bal(F.R)));
     ok(row(F.R, p.hash).sats === (await bal(F.R)) && F.R.W.cardOwed().length === 0 && F.R.W.cardTaken().length === 0,
@@ -380,26 +353,45 @@ let L0 = null;
   /* ---- 13: the daily limit ------------------------------------------------------- */
   {
     // a card of its own, with pieces of 1024, 512, 256, 128, 64 and 16, and a limit that is set at each step
-    const L = await world(0);
-    // both phones tell the card the time from one clock, which a day is moved on by
+    const L = await world(0, { floorBits: CHEAP });
+    /* The card's clock is the newest block header it has been shown. Both phones keep one clock (theirs and their pages'), and a
+     * tip header at its time, which they show the card as they read it: a day is moved on by moving both. */
     const clock = { ms: Date.now() };
     L.H.phone.clockMs = () => clock.ms;
     L.R.phone.clockMs = () => clock.ms;
+    const phones = [L.H, L.R];
+    const reals = new Map();
+    const at = async (ms) => {
+      clock.ms = ms;
+      const header = mineHeader(Math.floor(ms / 1000));
+      for (const p of phones) {
+        if (!reals.has(p)) reals.set(p, p.window.Date.now.bind(p.window.Date));
+        const ahead = ms - Date.now();
+        p.window.Date.now = () => reals.get(p)() + ahead;
+        tipIs(p, header);
+        await p.W.headerRefresh({ force: true });
+      }
+    };
+    await at(clock.ms);
     const limit = (c) => c.state.record.limit;
     const spent = (c) => c.state.spent;
     const ins = (c) => c.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
 
-    // the owner adds funds with no PIN
+    // the owner's phone adds funds under the PIN, as every load is
     const T0 = newCard(L.H);
     await L.H.W.cardSetUp(T0, { pin: '1234', recoverable: true });
     T0.tap();
     T0.sent.length = 0;
-    const put = await L.H.W.cardAdd(T0, { sats: 100, owner: true });
-    ok(put.sats === 100 && T0.balance() === 100 && !ins(T0).includes('40'), 'the owner’s phone adds 100 sats with no PIN: none was sent', ins(T0).join(' '));
-    ok(!ins(T0).includes('35') && ins(T0).indexOf('45') > ins(T0).indexOf('44') && ins(T0).indexOf('30') > ins(T0).indexOf('45'),
-       'it tells the card no signed time, asks for a nonce, is allowed to load, and loads, in that order', ins(T0).join(' '));
+    const put = await L.H.W.cardAdd(T0, { sats: 100, pin: '1234' });
+    ok(put.sats === 100 && T0.balance() === 100 && ins(T0).includes('40'), 'the owner’s phone adds 100 sats under the PIN', ins(T0).join(' '));
+    // (GET_NONCE with P1 = 1 gives the key the PIN is sealed to, signed by the card)
+    ok(ins(T0).indexOf('44') < ins(T0).indexOf('40') && ins(T0).indexOf('30') > ins(T0).indexOf('40'),
+       'it asks for the key to seal the PIN to, gives the PIN, and loads, in that order', ins(T0).join(' '));
+    T0.tap();
+    const noPin = await why(L.H.W.cardAdd(T0, { sats: 50, owner: true }));
+    ok(noPin === 'bad-pin' && T0.balance() === 100, 'with its proof and no PIN, it loads nothing: a load wants the PIN, and nothing is made for one without it', noPin);
     // and the card for the limit is cut the old way, so its pieces are large (1024, 512, 256, 128, 64 and 16): a day is charged what they are worth
-    const loaded = await binaryLoad(L.H, L.card, 2000);
+    const loaded = await binaryLoad(L.H, L.card, 2000, { pin: '1234' });
     ok(loaded.sats === 2000 && L.card.balance() === 2000, 'a card of its own with 2,000 sats on it, in large pieces');
     L.card.tap();
     await L.H.W.cardSetLimit(L.card, { sats: 600 });
@@ -408,53 +400,56 @@ let L0 = null;
     // pieces as near the price as there are, and the day is charged what they are worth
     L.card.tap();
     const paid = await L.R.W.cardPay(L.card, { sats: 300, pin: '1234' });
-    ok(paid.sats === 300 && spent(L.card) === 320 && limit(L.card) === 600,
-       'a payment of 300 is made with pieces worth 320, the nearest cover there is, and the day is charged 320 and not 300', JSON.stringify({ spent: spent(L.card) }));
+    /* (the 20 over is change the card makes itself, 16 and 4. Cashu Card 2.3 counts a payment's pieces whole in its day, its own change
+     * with them, until that change is back on the card: a reader that never brings it back cannot strand more than a day's worth) */
+    ok(paid.sats === 300 && L.card.sent.filter((a) => /^b026/.test(a)).length === 2 && spent(L.card) === 320 && limit(L.card) === 600,
+       'a payment of 300 is made with pieces worth 320 (256 and 64), the nearest cover there is, and the day is charged the 320 of its pieces', JSON.stringify({ spent: spent(L.card) }));
     ok(paid.change && paid.change.sats === 20 && paid.change.written === false && L.card.balance() === 2000 - 320 && spent(L.card) === 320,
        'the card has been let go, and its change waits for its next tap', JSON.stringify({ spent: spent(L.card), card: L.card.balance() }));
     L.card.tap();
-    await L.R.W.cardWrite(L.card, { pin: '1234' });
-    ok(L.card.balance() === 2000 - 300 && spent(L.card) === 320,
-       'the change that goes back on the card gives the day nothing back', JSON.stringify({ spent: spent(L.card), card: L.card.balance() }));
+    await L.R.W.cardWrite(L.card, { pin: '1234' }).catch(() => null);
+    ok(L.card.balance() === 2000 - 300 && spent(L.card) === 300,
+       'the change that goes back on the card gives the day back what it counted: 300 left the card', JSON.stringify({ spent: spent(L.card), card: L.card.balance() }));
     L.card.tap();
     L.card.sent.length = 0;
-    const next = await L.R.W.cardPay(L.card, { sats: 300, pin: '1234' }).then(() => null, (e) => e);
+    const next = await L.R.W.cardPay(L.card, { sats: 400, pin: '1234' }).then(() => null, (e) => e);
     const start = L.card.state.windowStart;
-    ok(next && next.card === 'limit' && next.left === 280 && next.turns === start + 86400 && /280 sats/.test(next.message),
-       'a second payment of 300 is more than the 280 left today, and is refused, saying when the day turns', next && next.message);
-    ok(!ins(L.card).includes('40') && !ins(L.card).includes('20'), 'before the PIN is sent or anything is signed');
+    /* (a till is told the card's day only under its PIN: 2.3 says a day's count to the PIN or the grant alone, so the card's own refusal,
+     * 6A8F at its first SIGN, is what stops it, with nothing signed or burned) */
+    ok(next && next.card === 'limit' && start > 0, 'a second payment of 400 is more than the 300 left today, and is refused', next && next.message);
+    ok(L.card.balance() === 2000 - 300 && spent(L.card) === 300, 'with nothing signed or burned', JSON.stringify({ spent: spent(L.card), card: L.card.balance() }));
     L.card.tap();
-    const tooBig = await L.R.W.cardPay(L.card, { sats: 200, pin: '1234' }).then(() => null, (e) => e);
-    ok(tooBig && tooBig.card === 'limit', 'nor can one of 200: the card’s pieces are large, and what is signed for is charged whole', tooBig && tooBig.message);
-    L.card.tap();
-    const small = await L.R.W.cardPay(L.card, { sats: 150, pin: '1234' });
-    // no two pieces under the 280 left cover 150; three do (128, 16 and 8, from the change cut to fill the card's gaps), where exactly 150 is four
-    ok(small.sats === 150 && spent(L.card) === 472, 'one of 150 goes, with the fewest pieces that cover it: three, worth 152, from the change that came back cut to fill the card’s gaps', String(spent(L.card)));
+    const small = await L.R.W.cardPay(L.card, { sats: 150, pin: '1234' }).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    /* the card holds 1024, 512, 128, 16 and its change, 16 and 4: no set makes 150, and the one that overpays least is 128, 16 and 16,
+     * whose 10 over the card makes itself: the day is charged the 160 of its pieces until that change is back */
+    ok(small.sats === 150 && spent(L.card) === 460, 'one of 150 goes, with the set that overpays least: three pieces worth 160, one of them from the change that came back', JSON.stringify({ spent: spent(L.card), refused: small.refused }));
 
-    // the card reads its own day for the screens
+    // the card reads its own day for the screens (to its owner's grant: 2.3 says a day to its holder alone)
     L.card.tap();
-    const day = (await L.H.W.cardLook(L.card)).day;
-    ok(day.limited && day.limit === 600 && day.spent === 472 && day.left === 128 && day.turns === start + 86400, 'the card’s day reads as 128 left, turning a day after it began', JSON.stringify(day));
+    const day = (await L.H.W.cardLook(L.card, { mine: true })).day;
+    ok(day.limited && day.limit === 600 && day.spent === 460 && day.left === 140 && day.turns === start + 86400, 'the card’s day reads as 140 left, turning a day after it began', JSON.stringify(day));
 
     // a till that sends the PIN again and again is held to the day by the card, and a day later it is a new day
-    clock.ms += 86399 * 1000;
+    await at(clock.ms + 86399 * 1000);
     L.card.tap();
     const still = await L.R.W.cardPay(L.card, { sats: 300, pin: '1234' }).then(() => null, (e) => e);
-    ok(still && still.card === 'limit' && still.left === 128, 'a second short of a day on, it is the same day', still && still.message);
-    clock.ms += 1000;
+    ok(still && still.card === 'limit', 'a second short of a day on, it is the same day', still && still.message);
+    await at(clock.ms + 1000);
     L.card.tap();
-    const turned = await L.R.W.cardPay(L.card, { sats: 300, pin: '1234' });
+    const turned = await L.R.W.cardPay(L.card, { sats: 300, pin: '1234' }).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     ok(turned.sats === 300 && L.card.state.windowStart === Math.floor(clock.ms / 1000) && spent(L.card) >= 300 && spent(L.card) <= 600,
-       'at 86,400 seconds it is a new day: the same payment goes, a new day begins, and only this payment is in it', JSON.stringify({ start: L.card.state.windowStart, spent: spent(L.card) }));
+       'at 86,400 seconds it is a new day: the same payment goes, a new day begins, and only this payment is in it', JSON.stringify({ start: L.card.state.windowStart, spent: spent(L.card), refused: turned.refused }));
 
     // a phone that does not hold the words is a till like any other: it cannot take what is past the day
     L.card.tap();
     const O = await funded({ sharedMint: L.H.mint, words: OTHER_WORDS }, 500);
     O.phone.clockMs = () => clock.ms;
+    phones.push(O);
+    await at(clock.ms);
     const tries = L.card.state.tries;
     L.card.sent.length = 0;
     const cantTake = await O.W.cardWithdraw(L.card, { pin: '1234' }).then(() => null, (e) => e);
-    ok(cantTake && cantTake.card === 'limit' && L.card.state.tries === tries && !ins(L.card).includes('40') && !ins(L.card).includes('20'),
+    ok(cantTake && cantTake.card === 'limit' && L.card.state.tries === tries && !ins(L.card).includes('40') && !ins(L.card).includes('24'),
        'a phone that does not hold the words cannot empty a card past its day: it is refused before the PIN is sent or anything is signed', cantTake && cantTake.message);
     ok(limit(L.card) === 600 && L.card.balance() > 0, 'and the card’s limit is as it was');
 
@@ -467,26 +462,26 @@ let L0 = null;
        'the owner’s phone empties the card whatever the day has used', JSON.stringify({ got: all.sats, onIt }));
     const seq = ins(L.card);
     const lifted = seq.indexOf('34');
-    ok(lifted > seq.indexOf('40') && lifted < seq.indexOf('20') && seq.lastIndexOf('34') > seq.lastIndexOf('20') && seq.filter((i) => i === '34').length === 2,
-       'by lifting the limit after the PIN and before the first piece, and putting it back after the last', seq.join(' '));
+    ok(lifted > seq.indexOf('40') && lifted < seq.indexOf('22') && seq.lastIndexOf('34') > seq.lastIndexOf('24') && seq.filter((i) => i === '34').length === 2,
+       'by lifting the limit after the PIN and before the payment begins, and putting it back after its signature', seq.join(' '));
     ok(limit(L.card) === 600, 'the limit is what it was', String(limit(L.card)));
     ok(!JSON.parse(L.H.storage.getItem('foxy.flashcard.lifted') || '{}')[L.card.key], 'and nothing is left written down as lifted');
 
     // the same, with the spending failing part way, with the card still there
     L.card.tap();
-    await L.H.W.cardAdd(L.card, { sats: 300, owner: true });
+    await L.H.W.cardAdd(L.card, { sats: 300, pin: '1234' });
     L.card.tap();
     let nth = 0;
-    // the second piece comes back with a signature that is not the card's: the card is still there, and the limit is up
-    const flaky = { send: (a) => L.card.send(a).then((r) => (a.slice(0, 4) === 'b020' && ++nth === 2 ? '00'.repeat(64) + '9000' : r)) };
+    // the signature comes back as one that is not the card's: the card is still there, and the limit is up
+    const flaky = { send: (a) => L.card.send(a).then((r) => (a.slice(0, 4) === 'b024' && ++nth === 1 ? '00'.repeat(64) + '9000' : r)) };
     const broke = await L.H.W.cardWithdraw(flaky, { pin: '1234' }).then(() => null, (e) => e);
-    ok(broke && nth > 1 && limit(L.card) === 600, 'a withdrawal that fails after the limit was lifted puts it back: the card is not left with none', JSON.stringify({ err: broke && broke.card, limit: limit(L.card) }));
+    ok(broke && nth >= 1 && limit(L.card) === 600, 'a withdrawal that fails after the limit was lifted puts it back: the card is not left with none', JSON.stringify({ err: broke && broke.card, limit: limit(L.card) }));
 
     // and with the card taken away before it can be: the next tap of this phone puts it back
     L.card.tap();
-    await L.H.W.cardAdd(L.card, { sats: 200, owner: true });
+    await L.H.W.cardAdd(L.card, { sats: 200, pin: '1234' });
     L.card.tap();
-    L.card.leaveBefore('20', 1);
+    L.card.leaveBefore('22', 1);
     const gone = await L.H.W.cardWithdraw(L.card, { pin: '1234' }).then(() => null, (e) => e);
     ok(gone && gone.card === 'gone' && limit(L.card) === 0, 'a card taken away while the limit was lifted is left with none', JSON.stringify({ err: gone && gone.card, limit: limit(L.card) }));
     ok(JSON.parse(L.H.storage.getItem('foxy.flashcard.lifted') || '{}')[L.card.key].limit === 600, 'and the phone had written down what it was');
@@ -498,14 +493,14 @@ let L0 = null;
     const other = await O.W.cardLook(L.card, { mine: true });
     ok(other.restored === undefined, 'and a phone with other words puts nothing back');
 
-    // adding funds: no PIN, no change to the day
+    // adding funds, under the PIN: no change to the day
     const dayBefore = { start: L.card.state.windowStart, spent: spent(L.card) };
     L.card.tap();
-    await L.H.W.cardAdd(L.card, { sats: 100, owner: true });
+    await L.H.W.cardAdd(L.card, { sats: 100, pin: '1234' });
     ok(limit(L.card) === 600 && spent(L.card) === dayBefore.spent && L.card.state.windowStart === dayBefore.start, 'money put on a card does not touch its day');
     L.card.tap();
     const noGrant = await O.W.cardAdd(L.card, { sats: 20, owner: true }).then(() => null, (e) => e);
-    ok(noGrant && noGrant.card === 'not-owner' && O.W.cardOwed().length === 1, 'another phone cannot add funds as the owner: the card refuses, and what it made for the card waits', noGrant && noGrant.message);
+    ok(noGrant && noGrant.card === 'bad-pin' && O.W.cardOwed().length === 0, 'another phone cannot add funds with no PIN: refused before anything is made for the card', noGrant && noGrant.message);
     L.card.tap();
     const withPin = await O.W.cardWrite(L.card, { pin: '1234' });
     ok(withPin.left === 0 && O.W.cardOwed().length === 0, 'but with the card’s PIN it can write it: a PIN loads, as it always did');
@@ -518,64 +513,40 @@ let L0 = null;
     ok(limit(L.card) === 77 && L.card.balance() >= 120, 'a card renewed has the limit it had, though its money was signed off and back on', JSON.stringify({ left: limit(L.card), card: L.card.balance() }));
     await settle();
   }
-  /* ---- 13b: the limit on one tap ------------------------------------------------------
-   * A second limit, on what the card signs for in one tap: to the card, ten seconds of its own clock. A terminal that
-   * sends the PIN again, or selects the card again, begins no new tap (the applet's own tests, and the transcript the
-   * model is held to); only the clock does. */
+  /* ---- 13b: the limit on one payment ----------------------------------------------------
+   * A second limit, on what one payment takes off the card. It refuses nothing: a payment over it waits, the card answering
+   * "not yet" to its signature ten times for the first limit's worth over and four for each after (`cardWaitSigns`). */
   {
     const P = await world(0);
-    const clock = { ms: Date.now() };
-    P.H.phone.clockMs = () => clock.ms;
-    P.R.phone.clockMs = () => clock.ms;
     const ins = (c) => c.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
-    await binaryLoad(P.H, P.card, 2000);            // 1024 512 256 128 64 16
+    const signs = (c) => ins(c).filter((i) => i === '24').length;
+    await binaryLoad(P.H, P.card, 2000, { pin: '1234' });            // 1024 512 256 128 64 16
     P.card.tap();
     const set = await P.H.W.cardSetLimit(P.card, { sats: 300, tap: true });
-    ok(P.card.state.tapLimit === 300 && P.card.state.record.limit === 0 && set.tap && set.tap.known && set.tap.limited && set.tap.limit === 300 && set.tap.left === 300 && !set.day.limited,
-       'the owner’s phone sets a limit of 300 on one tap, with its proof and no PIN, and the card has no daily limit still', JSON.stringify(set.tap));
+    ok(P.card.state.tapLimit === 300 && P.card.state.record.limit === 0 && set.tap && set.tap.known && set.tap.limited && set.tap.limit === 300 && !set.day.limited,
+       'the owner’s phone sets a limit of 300 on one payment, with its proof and no PIN, and the card has no daily limit still', JSON.stringify(set.tap));
 
-    // a till asked for more than one tap may pay
+    // within it: signed after the floor every payment waits (2.3: three "not yet", then the signature)
     P.card.tap();
     P.card.sent.length = 0;
-    const over = await P.R.W.cardPay(P.card, { sats: 400, pin: '1234' }).then(() => null, (e) => e);
-    ok(over && over.card === 'tap-limit' && over.left === 300 && over.limit === 300 && !ins(P.card).includes('40') && !ins(P.card).includes('20') && P.card.balance() === 2000,
-       '400 is over it: refused before the PIN is sent or anything is signed', over && over.message);
+    const paid = await P.R.W.cardPay(P.card, { sats: 64, pin: '1234' });
+    ok(paid.sats === 64 && signs(P.card) === 4, '64 is within it: signed after the floor alone, at the fourth asking', ins(P.card).join(' '));
 
-    // within it: no set of pieces comes to more than the limit, whatever would keep the drawer whole
+    // over it: 400 is the 256, the 128 and the 16, exactly, and a limit's worth over: ten askings answered "not yet", then the signature
     P.card.tap();
     P.card.sent.length = 0;
-    const paid = await P.R.W.cardPay(P.card, { sats: 200, pin: '1234' });
-    ok(paid.sats === 200 && P.card.state.tapSpent === 256 && P.card.state.tapSpent <= 300 && ins(P.card).filter((i) => i === '20').length === 1,
-       '200 is paid with the 256, the one set that covers it within the limit, and the card has counted it in this tap', JSON.stringify({ signed: P.card.state.tapSpent, change: paid.change && paid.change.sats }));
-    P.card.tap();
-    await P.R.W.cardWrite(P.card, { change: true });
-    ok(P.card.balance() === 1800 && P.card.state.tapSpent === 256, 'its change goes back on, and gives the tap nothing back: the limit counts what was signed', String(P.card.balance()));
+    const over = await P.R.W.cardPay(P.card, { sats: 400, pin: '1234' }).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) }));
+    ok(over.sats === 400 && signs(P.card) === 14 && P.card.balance() === 2000 - 64 - 400,
+       '400 is over it: not refused, the card waits ten askings on top of the floor and then signs', JSON.stringify({ refused: over.refused, signs: signs(P.card) }));
 
-    // three seconds on is the same tap: 44 of it are left, and 100 more is refused, with when to try again
-    clock.ms += 3000;
-    P.card.tap();
-    P.card.sent.length = 0;
-    const same = await P.R.W.cardPay(P.card, { sats: 100, pin: '1234' }).then(() => null, (e) => e);
-    ok(same && same.card === 'tap-limit' && same.left === 44 && same.turns > 0 && !ins(P.card).includes('20'),
-       'three seconds later is the same tap to the card: 44 are left of it, and a payment of 100 is refused', same && JSON.stringify({ left: same.left, turns: same.turns }));
-    // ten seconds on from the first signature is the next
-    clock.ms += 8000;
-    P.card.tap();
-    const next = await P.R.W.cardPay(P.card, { sats: 100, pin: '1234' });
-    ok(next.sats === 100 && P.card.state.tapSpent > 0 && P.card.state.tapSpent <= 300, 'ten seconds on by the clock the card is told, it is the next tap, and 100 is paid', JSON.stringify({ signed: P.card.state.tapSpent }));
-    if (next.change && next.change.sats > 0 && !next.change.written) { P.card.tap(); await P.R.W.cardWrite(P.card, { change: true }); }
-
-    // the daily limit beside it, set alone: the tap's is left as it is, and each refuses in its own name
-    clock.ms += 20000;
+    // the daily limit beside it, set alone: the payment's is left as it is
     P.card.tap();
     await P.H.W.cardSetLimit(P.card, { sats: 600 });
-    ok(P.card.state.record.limit === 600 && P.card.state.tapLimit === 300, 'the daily limit is set beside it, and the limit on one tap is as it was');
+    ok(P.card.state.record.limit === 600 && P.card.state.tapLimit === 300, 'the daily limit is set beside it, and the limit on one payment is as it was');
     P.card.tap();
-    const tapFirst = await P.R.W.cardPay(P.card, { sats: 450, pin: '1234' }).then(() => null, (e) => e);
-    ok(tapFirst && tapFirst.card === 'tap-limit', '450 is within the day and over the tap: refused as over the tap', tapFirst && tapFirst.card);
-    P.card.tap();
+    P.card.sent.length = 0;
     const dayFirst = await P.R.W.cardPay(P.card, { sats: 700, pin: '1234' }).then(() => null, (e) => e);
-    ok(dayFirst && dayFirst.card === 'limit', '700 is over the day: refused as over the day', dayFirst && dayFirst.card);
+    ok(dayFirst && dayFirst.card === 'limit' && !ins(P.card).includes('40') && !ins(P.card).includes('24'), '700 is over the day: refused as over the day, before the PIN', dayFirst && dayFirst.card);
 
     // the owner's phone takes everything off: both limits are lifted for it with its proof, and both put back
     const onIt = P.card.balance(), hNow = await bal(P.H);
@@ -583,14 +554,14 @@ let L0 = null;
     P.card.sent.length = 0;
     const all = await P.H.W.cardWithdraw(P.card, { pin: '1234' });
     const seq = ins(P.card);
-    ok(all.sats === onIt && P.card.balance() === 0 && (await bal(P.H)) === hNow + onIt && seq.filter((i) => i === '34').length === 2
+    ok(all.sats === onIt && P.card.balance() === 0 && (await bal(P.H)) === hNow + onIt && seq.filter((i) => i === '34').length === 2 && signs(P.card) === 4
        && P.card.state.record.limit === 600 && P.card.state.tapLimit === 300 && !JSON.parse(P.H.storage.getItem('foxy.flashcard.lifted') || '{}')[P.card.key],
-       'the owner’s phone empties the card whatever the limits: both lifted in one command and both put back in one, and nothing left written down as lifted',
+       'the owner’s phone empties the card whatever the limits, with no wait but the floor: both lifted in one command and both put back in one, and nothing left written down as lifted',
        JSON.stringify({ got: all.sats, day: P.card.state.record.limit, tap: P.card.state.tapLimit, seq: seq.join(' ') }));
 
     // a tap that ends between the two leaves a note, and this phone's next reading of the card puts both back
     P.card.tap();
-    await P.H.W.cardAdd(P.card, { sats: 300, owner: true });
+    await P.H.W.cardAdd(P.card, { sats: 300, pin: '1234' });
     P.card.tap();
     let limits = 0;
     const cut = { tap: () => P.card.tap(), send: (a) => (a.slice(0, 4) === 'b034' && ++limits === 2 ? Promise.reject(Object.assign(new Error('the card left'), { gone: true })) : P.card.send(a)) };
@@ -604,80 +575,43 @@ let L0 = null;
        && !JSON.parse(P.H.storage.getItem('foxy.flashcard.lifted') || '{}')[P.card.key],
        'and the next reading of the card by its owner’s phone puts both back', JSON.stringify({ day: P.card.state.record.limit, tap: P.card.state.tapLimit }));
 
-    // removed, and a card whose software has no such limit
+    // removed
     P.card.tap();
     const off = await P.H.W.cardSetLimit(P.card, { sats: 0, tap: true });
-    ok(P.card.state.tapLimit === 0 && P.card.state.record.limit === 600 && !off.tap.limited, 'a limit of nothing on one tap removes it, and leaves the day’s');
-    const older = { tap: () => P.card.tap(), send: (a) => P.card.send(/^b0010100/i.test(a) ? 'b0010000' + a.slice(8) : a) };
-    P.card.tap();
-    P.card.sent.length = 0;
-    const cannot = await P.H.W.cardSetLimit(older, { sats: 300, tap: true }).then(() => null, (e) => e);
-    ok(cannot && cannot.card === 'old-card' && !ins(P.card).includes('34') && P.card.state.tapLimit === 0,
-       'a card whose software has no limit on one tap (it answers with the thirty bytes it knows) is not asked for one, and says so', cannot && cannot.message);
-    P.card.tap();
-    const read = await P.H.W.cardLook(older);
-    ok(read.tap && read.tap.known === false && read.tap.limited === false && read.day.limit === 600, 'and is read as it always was: its day, and no tap', JSON.stringify(read.tap));
+    ok(P.card.state.tapLimit === 0 && P.card.state.record.limit === 600 && !off.tap.limited, 'a limit of nothing on one payment removes it, and leaves the day’s');
     await settle();
   }
   /* ---- 13c: the card's own log ----------------------------------------------------------
-   * Kept by the card: only a spend, and a spend it refuses for being over a limit, write it. The owner's phone reads
+   * Kept by the card: a tap that signs or puts pieces on writes it, with the time the phone told it. The owner's phone reads
    * it with its proof and no PIN, and says what is new since it last looked. */
   {
     const G = await world(0);
-    const clock = { ms: Date.now() };
-    G.H.phone.clockMs = () => clock.ms;
-    G.R.phone.clockMs = () => clock.ms;
-    await binaryLoad(G.H, G.card, 2000);            // 1024 512 256 128 64 16
+    await binaryLoad(G.H, G.card, 2000, { pin: '1234' });            // 1024 512 256 128 64 16
     const model = () => G.card.state.log;
     G.card.tap();
     const first = await G.H.W.cardLook(G.card, { mine: true });
-    ok(first.log && first.log.taps === 0 && first.log.sats === 0 && first.log.last.length === 0 && (first.log.since === null || first.log.since.taps === 0),
-       'a card that has paid nothing has an empty log: setting it up and loading it are not in it', JSON.stringify(first.log));
+    const l0 = (first.log && first.log.last[0]) || {};
+    ok(first.log && first.log.taps === 1 && first.log.sats === 0 && first.log.last.length === 1 && l0.sats === 0 && l0.pieces === 0 && l0.loads === 6 && l0.loaded === 2000,
+       'a card that has paid nothing has signed for nothing: the one tap in its log is its load, 2,000 in six pieces', JSON.stringify(first.log));
 
-    clock.ms += 60000;
     G.card.tap();
-    const p1 = await G.R.W.cardPay(G.card, { sats: 500, pin: '1234' });
-    if (p1.change && p1.change.sats > 0 && !p1.change.written) { G.card.tap(); await G.R.W.cardWrite(G.card, { change: true }); }
+    // (the 512: a piece the card holds, so no change, and no tap for it)
+    const p1 = await G.R.W.cardPay(G.card, { sats: 512, pin: '1234' });
     G.card.tap();
     const asTill = await G.R.W.cardLook(G.card);
-    ok(!asTill.log, 'a till, which is not the card’s owner, is not shown the log');
+    ok(p1.sats === 512 && !p1.change && !asTill.log, 'a till, which is not the card’s owner, is not shown the log');
     G.card.tap();
     const second = await G.H.W.cardLook(G.card, { mine: true });
     const signed = model().sats;
-    ok(signed >= 500 && second.log.taps === 1 && second.log.sats === signed && second.log.last.length === 1
-       && second.log.last[0].sats === signed && second.log.last[0].pieces >= 1 && second.log.last[0].refused === 0 && second.log.last[0].tamper === false
-       && Math.abs(second.log.last[0].time - Math.floor(clock.ms / 1000)) <= 1,
-       'a payment is one tap in it: when, what the card signed for (the pieces, not the price) and how many pieces', JSON.stringify(second.log.last[0]));
+    ok(signed === 512 && second.log.taps === 2 && second.log.sats === signed && second.log.last.length === 2
+       && second.log.last[0].sats === signed && second.log.last[0].pieces === 1 && second.log.last[0].refused === 0 && second.log.last[0].tamper === false
+       && Math.abs(second.log.last[0].told - Math.floor(G.R.window.Date.now() / 1000)) <= 2,
+       'a payment is one tap in it: the time the phone told the card, what the card signed for and how many pieces', JSON.stringify(second.log.last[0]));
     ok(second.log.since && second.log.since.taps === 1 && second.log.since.sats === signed && second.log.since.refused === 0,
        'and the owner’s phone says what is new since it last looked: one tap', JSON.stringify(second.log.since));
     G.card.tap();
     const third = await G.H.W.cardLook(G.card, { mine: true });
-    ok(third.log.taps === 1 && third.log.since.taps === 0 && third.log.since.sats === 0, 'looked at again, nothing is new, and the tap is still there');
-
-    // a terminal that has the PIN and asks for more than the limit on one tap, three times: refused, written down, marked
-    G.card.tap();
-    await G.H.W.cardSetLimit(G.card, { sats: 100, tap: true });
-    clock.ms += 60000;
-    G.card.tap();
-    const big = G.card.state.slots.findIndex((x) => x.status === 1 && parseInt(x.data.substr(16, 8), 16) > 100);
-    const balBefore = G.card.balance();
-    const said = [];
-    said.push((await G.card.send('00a404000af0464f5859434152440100')).slice(-4));
-    said.push((await G.card.send('b04000000431323334')).slice(-4));
-    for (let i = 0; i < 3; i++) said.push((await G.card.send('b020' + ('0' + big.toString(16)).slice(-2) + '0040')).slice(-4));
-    ok(big >= 0 && said.join(' ') === '9000 9000 6a95 6a95 6a95' && G.card.balance() === balBefore, 'the card refuses each of the three, and nothing is burned', said.join(' '));
-    G.card.tap();
-    const after = await G.H.W.cardLook(G.card, { mine: true });
-    ok(after.log.taps === 2 && after.log.refused === 3 && after.log.tampers === 1 && after.log.last[0].tamper === true && after.log.last[0].refused === 3
-       && after.log.last[0].sats === 0 && after.log.last[1].tamper === false && after.log.since.taps === 1 && after.log.since.tampers === 1 && after.log.since.refused === 3,
-       'the owner’s phone finds a second tap, of three refusals and nothing signed for, marked by the card; the payment before it is not', JSON.stringify(after.log.last));
-
-    // a card whose software keeps no log is read as it always was
-    const older = { tap: () => G.card.tap(), send: (a) => G.card.send(/^b0010100/i.test(a) ? 'b0010000' + a.slice(8) : a) };
-    G.card.tap();
-    G.card.sent.length = 0;
-    const plain = await G.H.W.cardLook(older, { mine: true });
-    ok(!plain.log && !G.card.sent.some((a) => /^b018/.test(a)), 'a card whose software has no log is not asked for one', String(!!plain.log));
+    ok(third.log.taps === 2 && third.log.since.taps === 0 && third.log.since.sats === 0, 'looked at again, nothing is new, and the taps are still there');
     ok(H.W.cardParse.log('0000000200000f1f0000000c000000026b49d26e00000064010200006b49d20000000ebb0c0a0100').last.length === 2
        && (() => { try { H.W.cardParse.log('00'); return false; } catch (e) { return true; } })(), 'and a log that is not one is not read as one');
     await settle();
@@ -691,7 +625,7 @@ let L0 = null;
     const clock = { ms: Date.now() };
     T.H.phone.clockMs = () => clock.ms;
     T.R.phone.clockMs = () => clock.ms;
-    await binaryLoad(T.H, T.card, 2000);
+    await binaryLoad(T.H, T.card, 2000, { pin: '1234' });
     T.card.tap();
     await T.H.W.cardSetLimit(T.card, { sats: 600 });
     const nonces = () => T.card.state.slots.filter((x) => x.status !== 0).map((x) => x.data.substr(24, 64));
@@ -703,12 +637,13 @@ let L0 = null;
     // the terminal: the PIN, then the piece it read, written back with an amount of 1
     T.card.tap();
     const pin = 'b0400000' + '04' + '31323334';
-    const select = '00a4040009f0464f58594341524400';
+    const select = '00a404000bf04341534855434152440100';
     ok((await T.card.send(select)).slice(-4) === '9000' && (await T.card.send(pin)) === '9000', 'a terminal that has the PIN is let in');
     const copy = real.slice(0, 16) + '00000001' + real.slice(24);
     const slots = T.card.state.slots.map((x) => x.status).join('');
-    ok((await T.card.send('b0300000' + '51' + copy + '01')) === '6a94', 'its copy of that piece, stating an amount of 1, is refused');
-    ok((await T.card.send('b0300000' + '51' + real + '01')) === '6a94', 'and so is the piece itself, a second time');
+    // (2.3: LOAD_PROOF with P2 bit 1, the pieces locked to the keys of their date)
+    ok((await T.card.send('b0300002' + '51' + copy + '01')) === '6a94', 'its copy of that piece, stating an amount of 1, is refused');
+    ok((await T.card.send('b0300002' + '51' + real + '01')) === '6a94', 'and so is the piece itself, a second time');
     ok(T.card.state.slots.map((x) => x.status).join('') === slots && distinct() && T.card.state.spent === 0,
        'nothing was written, and nothing was counted against the day');
 
@@ -722,22 +657,25 @@ let L0 = null;
     // the phone's own write, finding the card read stale: a piece that landed in the last tap is on it, and the card says so
     T.card.tap();
     const seen = await T.H.W.cardLook(T.card);
+    const was = T.card.balance();
     await T.H.W.cardPrepare(seen, 40);
     ok(T.H.W.cardOwed().length === 1, 'pieces made for the card wait for it');
     T.card.tap();
     T.card.leaveBefore('30', 2);
     const cut = await why(T.H.W.cardWrite(T.card, { pin: '1234' }));
     ok(cut === 'gone' && T.H.W.cardOwed().length === 1, 'a card taken away after the first of them holds it, and the rest is owed', cut);
-    const held = nonces().length;
     T.card.tap();
-    // a read that sees nothing on the card: every place empty, in the page that lists them (and in the old way of listing them)
-    const stale = { send: (a) => T.card.send(a).then((r) => (a.slice(0, 4) === 'b017' ? '409000' : a.slice(0, 4) === 'b014' ? '00'.repeat(64) + '9000' : r)) };
+    /* a read that sees nothing on the card: every place empty, in the short listing and in the pages that list them. A write under the
+     * PIN reads the card the short way, which names no nonces: the card's 6A94 for the piece it holds says it is on it already */
+    const stale = { send: (a) => T.card.send(a).then((r) => (a.slice(0, 4) === 'b017' ? '809000' : a.slice(0, 4) === 'b014' ? '00'.repeat(128) + '9000' : r)) };
     const twice = await why(T.H.W.cardWrite(stale, { pin: '1234' }));
-    ok(twice === 'on-card' && nonces().length === held && distinct() && T.H.W.cardOwed().length === 1,
-       'a write that does not see that piece is told it is on the card already, writes nothing twice, and still owes the rest', twice);
+    /* (2.3: the card's 6A94 is "on the card already" or "paid with before" (its paid list); a listing that shows the piece tells them
+     * apart, and this one shows nothing, so the row is not closed on the 6A94: it waits for a read that shows it, or the mint's word) */
+    ok(twice === 'went through' && distinct() && T.card.balance() === was + 40,
+       'a write that does not see that piece is told it is on the card already, writes nothing twice, and writes the rest', JSON.stringify({ twice, bal: T.card.balance(), was }));
     T.card.tap();
     const fin = await T.H.W.cardWrite(T.card, { pin: '1234' });
-    ok(fin.left === 0 && T.H.W.cardOwed().length === 0 && distinct(), 'and the next tap, which sees it, writes the rest');
+    ok(fin.left === 0 && T.H.W.cardOwed().length === 0 && distinct() && T.card.balance() === was + 40, 'and the next tap finds nothing left to write');
     await settle();
   }
   {

@@ -236,7 +236,7 @@ final class NUT13Tests: XCTestCase {
         let first = try seed(of: cases[0])
         XCTAssertEqual(seedHex(first).prefix(16), "5eb00bbddcf06908")
         XCTAssertEqual(cases[0]["cardKey"] as? String, secp256k1G)
-        XCTAssertEqual(cases[0]["scalar"] as? String, "7857475d975c2a11f98b0e05512092a107ce8c9ee3d48ec3518e7407a30fa6b9")
+        XCTAssertEqual(cases[0]["scalar"] as? String, "a0bf57528b24713988d0da28e3031fb838086d9a6b7aa7e379e744004d6df85a")
     }
 
     func testTheOwnerKeyFollowsTheSeedAndTheCardsKeyAndNothingElse() throws {
@@ -307,11 +307,11 @@ final class NUT13Tests: XCTestCase {
     /// The message hashed: the tag, a zero byte, the card's key, and from counter 1 on that counter.
     func testTheHashedMessageHasACounterOnlyAfterTheFirstTry() {
         let key = bytes(secp256k1G)
-        let head = "466f7879436172642f6f776e6572" + "00" + secp256k1G   // "FoxyCard/owner", 00, the key
+        let head = "4361736875436172642f6f776e6572" + "00" + secp256k1G   // "CashuCard/owner", 00, the key
         XCTAssertEqual(NUT13.hex(CardOwner.hashInput(cardKey: key, counter: 0)), head)
         XCTAssertEqual(NUT13.hex(CardOwner.hashInput(cardKey: key, counter: 1)), head + "01")
         XCTAssertEqual(NUT13.hex(CardOwner.hashInput(cardKey: key, counter: 255)), head + "ff")
-        XCTAssertEqual(CardOwner.tag, Array("FoxyCard/owner".utf8))
+        XCTAssertEqual(CardOwner.tag, Array("CashuCard/owner".utf8))
     }
 
     func testOnlyACompressedKeyIsACardKey() {
@@ -329,18 +329,56 @@ final class NUT13Tests: XCTestCase {
 
     // MARK: What the owner key may sign
 
-    /// The six names, and nothing the card also signs or verifies: LOCK_CARD and the time are not here.
+    /// The card's c from the words, held to the card program's own vector (spec/vectors/owner-c.json, BIP-39's test words): s from
+    /// the seed and the card's key, the envelope sealed to its PIN key, the check, c at n = 1, and the n a c is found at.
+    func testTheOwnersCIsTheCardProgramsVector() throws {
+        let v = try fixture("cashucard-owner-c.json")
+        func hex(_ k: String) throws -> [UInt8] { bytes(try XCTUnwrap(v[k] as? String)) }
+        let seed = try NUT13.seed(mnemonic: try XCTUnwrap(v["words"] as? String))
+        let card = try hex("cardKey"), pinKey = try hex("pinKey")
+        let s = CardOwner.ownerS(seed: seed, cardKey: card)
+        XCTAssertEqual(s, try hex("s"))
+        XCTAssertTrue(CardOwner.pinKeySigned(cardKey: card, pinKey: pinKey, sig: try hex("pinKeySig")), "the card key signed its PIN key")
+        var badSig = try hex("pinKeySig")
+        badSig[5] ^= 1
+        XCTAssertFalse(CardOwner.pinKeySigned(cardKey: card, pinKey: pinKey, sig: badSig))
+        XCTAssertFalse(CardOwner.pinKeySigned(cardKey: pinKey, pinKey: pinKey, sig: try hex("pinKeySig")), "signed by another key")
+        XCTAssertEqual(try CardOwner.envelope(s: s, pinKey: pinKey, e: try hex("e")), try hex("envelope"))
+        XCTAssertEqual(CardOwner.cCheck(s: s), try hex("check"))
+        XCTAssertEqual(CardOwner.ownerC(s: s, n: 1), try hex("c"))
+        XCTAssertEqual(CardOwner.cNumber(s: s, c: try hex("c")), 1)
+        XCTAssertEqual(CardOwner.cNumber(s: s, c: CardOwner.ownerC(s: s, n: 9)), 9)
+        XCTAssertNil(CardOwner.cNumber(s: s, c: [UInt8](repeating: 0x11, count: 32)), "a c no n gives")
+        // a fresh envelope each time
+        let one = try CardOwner.envelope(s: s, pinKey: pinKey), two = try CardOwner.envelope(s: s, pinKey: pinKey)
+        XCTAssertEqual(one.count, 113)
+        XCTAssertNotEqual(one, two)
+        // the page's two shapes, and nothing else
+        let sig = NUT13.hex(try hex("pinKeySig"))
+        XCTAssertEqual(CardOwner.cRequest(["key": NUT13.hex(card), "pinKey": NUT13.hex(pinKey), "pinSig": sig]), .seal(card: card, pinKey: pinKey, sig: try hex("pinKeySig")))
+        XCTAssertEqual(CardOwner.cRequest(["key": NUT13.hex(card), "c": NUT13.hex(try hex("c"))]), .find(card: card, c: try hex("c")))
+        XCTAssertNil(CardOwner.cRequest(["key": NUT13.hex(card), "pinKey": NUT13.hex(pinKey), "pinSig": NUT13.hex(badSig)]), "a PIN key the card did not sign")
+        XCTAssertNil(CardOwner.cRequest(["key": NUT13.hex(card), "pinKey": NUT13.hex(pinKey)]))
+        XCTAssertNil(CardOwner.cRequest(["key": NUT13.hex(card), "c": "00"]))
+        XCTAssertNil(CardOwner.cRequest(["key": NUT13.hex(card), "c": NUT13.hex(try hex("c")), "pinKey": NUT13.hex(pinKey), "pinSig": sig]))
+        XCTAssertEqual(CardOwner.cRequest(["key": NUT13.hex(card), "n": 1]), .derive(card: card, n: 1))
+        XCTAssertFalse(try XCTUnwrap(CardOwner.cRequest(["key": NUT13.hex(card), "n": 1])).needsCard, "the c of an n needs no card held")
+        XCTAssertTrue(try XCTUnwrap(CardOwner.cRequest(["key": NUT13.hex(card), "c": NUT13.hex(try hex("c"))])).needsCard)
+        for bad in [0, 257, 1.5, -1, true, "1"] as [Any] { XCTAssertNil(CardOwner.cRequest(["key": NUT13.hex(card), "n": bad]), "\(bad)") }
+    }
+
+    /// The seven names, and nothing the card also signs or verifies: LOCK_CARD and the tag are not here.
     func testTheLabelsAreSixAndNoNameStartsAnother() {
         let names = CardOwner.Label.allCases.map { $0.rawValue }
-        XCTAssertEqual(Set(names), ["change-pin", "set-limit", "set-owner", "set-card", "load", "reset"])
-        XCTAssertEqual(names.count, 6)
+        XCTAssertEqual(Set(names), ["change-pin", "set-limit", "set-owner", "set-card", "load", "reset", "refresh"])
+        XCTAssertEqual(names.count, 7)
         for a in names {
             for b in names where a != b {
                 XCTAssertFalse(a.hasPrefix(b), "\(a) starts with \(b), so a signature could name either")
             }
             // what is signed never begins as a lock, a time or the card's own proof does
             let signed = CardOwner.message(label: CardOwner.Label(rawValue: a) ?? .load, nonce: bytes(nonceText), value: [])
-            for other in ["FoxyCard/lock", "FoxyCard/time", "FoxyCard/auth"] {
+            for other in ["CashuCard/lock", "CashuCard/tag", "CashuCard/auth", "CashuCard/seal", "CashuCard/pinkey", "FoxyCard/"] {
                 XCTAssertFalse(signed.starts(with: Array(other.utf8)), "\(a) signs as \(other)")
             }
         }
@@ -377,23 +415,51 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.Label.setLimit.accepts([0xFF, 0xFF, 0xFF, 0xFF]))
         XCTAssertTrue(CardOwner.Label.setLimit.accepts([0, 0, 0, 0, 0, 0, 0x13, 0x88]))
         XCTAssertTrue(CardOwner.Label.setLimit.accepts([0, 0, 0, 0, 0, 0, 0x13, 0x88, 0, 0, 0x27, 0x10]))
-        // card software 1.23: the day's, the one payment's and the allowance in cents, then the rate (sats per dollar)
-        XCTAssertTrue(CardOwner.Label.setLimit.accepts([0, 0, 0, 0, 0, 0, 0x03, 0xE8, 0, 0, 0, 0xC8, 0, 0, 0x03, 0xE8]))
-        for n in [0, 1, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 20] { XCTAssertFalse(CardOwner.Label.setLimit.accepts([UInt8](repeating: 1, count: n)), "\(n) bytes") }
-        // set-owner: 65 bytes, 04 first
+        // Cashu Card 2.3: then the rollover budget (1 to 30), then the rate (sats per dollar), then the no-PIN window's switch (00 or 01)
+        let three: [UInt8] = [0, 0, 0, 0, 0, 0, 0x03, 0xE8, 0, 0, 0, 0xC8]
+        XCTAssertTrue(CardOwner.Label.setLimit.accepts(three + [7]))
+        XCTAssertTrue(CardOwner.Label.setLimit.accepts(three + [30, 0, 0, 0x03, 0xE8]))
+        XCTAssertTrue(CardOwner.Label.setLimit.accepts(three + [1, 0, 0, 0x03, 0xE8, 1]))
+        XCTAssertTrue(CardOwner.Label.setLimit.accepts(three + [7, 0, 0, 0, 0, 0]))
+        for budget: UInt8 in [0, 31, 0xFF] { XCTAssertFalse(CardOwner.Label.setLimit.accepts(three + [budget, 0, 0, 0x03, 0xE8]), "budget \(budget)") }
+        for window: UInt8 in [2, 0xFF] { XCTAssertFalse(CardOwner.Label.setLimit.accepts(three + [7, 0, 0, 0x03, 0xE8, window]), "switch \(window)") }
+        // (sixteen bytes were a card before 2.3's: no card this phone talks to takes them)
+        for n in [0, 1, 3, 5, 6, 7, 9, 10, 11, 14, 15, 16, 19, 20] { XCTAssertFalse(CardOwner.Label.setLimit.accepts([UInt8](repeating: 1, count: n)), "\(n) bytes") }
+        // set-owner: 65 bytes, 04 first; or those and a Bitcoin block header (80), the anchor of the card's clock
         let key = [0x04] + [UInt8](repeating: 0x55, count: 64)
+        let header = [UInt8](repeating: 0x66, count: 80)
         XCTAssertTrue(CardOwner.Label.setOwner.accepts(key))
-        for first: UInt8 in [0x00, 0x02, 0x03, 0x05, 0xFF] { XCTAssertFalse(CardOwner.Label.setOwner.accepts([first] + key.dropFirst()), "starts \(first)") }
+        XCTAssertTrue(CardOwner.Label.setOwner.accepts(key + header), "the key and an anchor")
+        for first: UInt8 in [0x00, 0x02, 0x03, 0x05, 0xFF] {
+            XCTAssertFalse(CardOwner.Label.setOwner.accepts([first] + key.dropFirst()), "starts \(first)")
+            XCTAssertFalse(CardOwner.Label.setOwner.accepts([first] + key.dropFirst() + header), "starts \(first), with an anchor")
+        }
         XCTAssertFalse(CardOwner.Label.setOwner.accepts(Array(key.dropLast())))
         XCTAssertFalse(CardOwner.Label.setOwner.accepts(key + [0x55]))
+        XCTAssertFalse(CardOwner.Label.setOwner.accepts(key + header.dropLast()), "an anchor of 79 bytes")
+        // and with the check of the owner's c (16) last: 81 or 161 bytes
+        let check = [UInt8](repeating: 0x77, count: 16)
+        XCTAssertTrue(CardOwner.Label.setOwner.accepts(key + check), "the key and the owner's c's check")
+        XCTAssertTrue(CardOwner.Label.setOwner.accepts(key + header + check), "the key, an anchor and the check")
+        XCTAssertFalse(CardOwner.Label.setOwner.accepts(key + header + [0x66]), "an anchor of 81 bytes")
+        XCTAssertFalse(CardOwner.Label.setOwner.accepts(key + header + check + [0x66]), "162 bytes")
+        // refresh: a header (80), or the header and 01 (the owner's back form)
+        XCTAssertTrue(CardOwner.Label.refresh.accepts(header))
+        XCTAssertTrue(CardOwner.Label.refresh.accepts(header + [0x01]))
+        for bad in [[], Array(header.dropLast()), header + [0x00], header + [0x02], header + [0x01, 0x01]] as [[UInt8]] {
+            XCTAssertFalse(CardOwner.Label.refresh.accepts(bad), "\(bad.count) bytes")
+        }
+        XCTAssertFalse(CardOwner.Label.setOwner.accepts(key + key), "two keys")
         XCTAssertFalse(CardOwner.Label.setOwner.accepts([]))
-        // set-card: 100 + L bytes for a mint of L, 1 to 80, the time key (index 34 on) starting 04, or all zeros (a card of software 1.15 has none)
-        for length in [1, 2, 24, 79, 80] { XCTAssertTrue(CardOwner.Label.setCard.accepts(record(length: length)), "mint of \(length)") }
-        for length in [1, 24, 80] { XCTAssertTrue(CardOwner.Label.setCard.accepts(record(noTimeKey: true, length: length)), "no time key, mint of \(length)") }
+        // set-card: 100 + L bytes for a mint of L, 1 to 77, the 65 bytes the card does not read (index 34 on) starting 04, or all zeros
+        for length in [1, 2, 24, 76, 77] { XCTAssertTrue(CardOwner.Label.setCard.accepts(record(length: length)), "mint of \(length)") }
+        for length in [1, 24, 77] { XCTAssertTrue(CardOwner.Label.setCard.accepts(record(noTimeKey: true, length: length)), "no time key, mint of \(length)") }
         for at in [0, 1, 30, 63, 64] { XCTAssertFalse(CardOwner.Label.setCard.accepts(record(noTimeKey: true, spoilTimeKey: at, length: 5)), "zeros but for byte \(at) of the time key") }
-        XCTAssertEqual(record(length: 80).count, CardOwner.mostValueBytes)
         XCTAssertFalse(CardOwner.Label.setCard.accepts(record(length: 0)), "no mint")
-        XCTAssertFalse(CardOwner.Label.setCard.accepts(record(length: 81)), "a mint past 80 bytes")
+        for length in [78, 79, 80, 81] {
+            XCTAssertFalse(CardOwner.Label.setCard.accepts(record(length: length)), "a mint of \(length) bytes: past the 77 a card takes")
+            XCTAssertFalse(CardOwner.Label.setCard.accepts(record(noTimeKey: true, length: length)), "a mint of \(length) bytes, no time key")
+        }
         XCTAssertFalse(CardOwner.Label.setCard.accepts(record(length: 255)))
         XCTAssertFalse(CardOwner.Label.setCard.accepts(record(length: 5, carried: 4)), "says 5 and carries 4")
         XCTAssertFalse(CardOwner.Label.setCard.accepts(record(length: 5, carried: 6)), "says 5 and carries 6")
@@ -475,6 +541,8 @@ final class NUT13Tests: XCTestCase {
     func testASignRequestIsTheSixLabelsAndTheirValuesAndNothingElse() throws {
         let ok: [(String, String)] = [("change-pin", "31323334"), ("change-pin", "3132333435363738"), ("set-limit", "000186a0"),
                                       ("set-owner", "04" + String(repeating: "ab", count: 64)), ("load", ""), ("reset", ""),
+                                      // a new owner with the header that anchors the card's clock
+                                      ("set-owner", "04" + String(repeating: "ab", count: 64) + String(repeating: "cd", count: 80)),
                                       ("set-card", NUT13.hex(record(length: 24))),
                                       // with the card's design after the mint (software 1.10 and on), or three zeros for none
                                       ("set-card", NUT13.hex(record(noTimeKey: true, length: 24, design: Array("FX1".utf8)))),
@@ -492,7 +560,8 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(upper.value, [0, 1, 0x86, 0xA0])
         XCTAssertEqual(upper.key, bytes(secp256k1G))
         // a label that is not one of the six, however near: LOCK_CARD and the time in particular
-        let labels: [Any] = ["lock", "time", "auth", "FoxyCard/lock", "FoxyCard/time", "FoxyCard/load", "FoxyCard/change-pin", "", " ",
+        let labels: [Any] = ["lock", "time", "auth", "tag", "seal", "pinkey", "FoxyCard/lock", "FoxyCard/time", "FoxyCard/load", "FoxyCard/change-pin",
+                             "CashuCard/lock", "CashuCard/load", "CashuCard/change-pin", "CashuCard/", "", " ",
                              "Load", "LOAD", "Change-Pin", "change-pin ", " load", "load\n", "load\0", "change_pin", "changePin", "setLimit",
                              "set-allowance", "set-", "set", "change-pin,load", 5, true, ["load"], ["label": "load"]]
         for label in labels {
@@ -514,6 +583,8 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNil(CardOwner.signRequest(sign("change-pin", " 31323334")))
         XCTAssertNil(CardOwner.signRequest(sign("set-limit", "00000000ff")))
         XCTAssertNil(CardOwner.signRequest(sign("set-owner", "02" + String(repeating: "ab", count: 64))))
+        XCTAssertNil(CardOwner.signRequest(sign("set-owner", "04" + String(repeating: "ab", count: 64) + String(repeating: "cd", count: 79))), "an anchor of 79 bytes")
+        XCTAssertNil(CardOwner.signRequest(sign("set-card", NUT13.hex(record(length: 78)))), "a mint past the 77 a card takes")
         XCTAssertNil(CardOwner.signRequest(sign("set-card", NUT13.hex(record(length: 81)))), "181 bytes: past the longest record")
         XCTAssertNil(CardOwner.signRequest(sign("set-card", NUT13.hex(record(length: 5, carried: 6)))))
         XCTAssertNil(CardOwner.signRequest(sign("set-card", NUT13.hex(record(length: 78, design: Array("FX1".utf8))))), "181 bytes: a design after a mint past 77")
@@ -566,6 +637,38 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNil(CardOwner.key(from: nil))
     }
 
+    /// The card's own proofs (tests/fixtures/cashucard-owner-proofs.json, the Cashu Card spec's spec/vectors/owner.json as it is):
+    /// one owner key's signature for each label the card takes, over the label, a nonce and a value. Each the phone may sign is
+    /// one of its labels, its value has the shape that label takes here, and the message this builds for it is the one the
+    /// card verifies; the labels it may not sign (LOCK_CARD's, the tag's, the clock's) are none of its own.
+    func testTheCardsOwnProofsAreOverTheMessageThisBuilds() throws {
+        let file = try fixture("cashucard-owner-proofs.json")
+        let pub = try P256.Signing.PublicKey(x963Representation: Data(bytes(try XCTUnwrap(file["ownerKey"] as? String))))
+        let proofs = try XCTUnwrap(file["proofs"] as? [[String: String]])
+        var signable = 0, not = Set<String>()
+        for p in proofs {
+            let full = try XCTUnwrap(p["label"])
+            XCTAssertTrue(full.hasPrefix("CashuCard/"), full)
+            let short = String(full.dropFirst("CashuCard/".count))
+            let nonce = bytes(try XCTUnwrap(p["nonce"])), value = bytes(try XCTUnwrap(p["value"]))
+            let sig = try P256.Signing.ECDSASignature(derRepresentation: Data(bytes(try XCTUnwrap(p["signature"]))))
+            guard let label = CardOwner.Label(rawValue: short) else {
+                // a label the phone does not sign: what the card verifies for it is still "CashuCard/" and the name
+                XCTAssertTrue(pub.isValidSignature(sig, for: Data(Array(full.utf8) + nonce + value)), full)
+                not.insert(short)
+                continue
+            }
+            let message = CardOwner.message(label: label, nonce: nonce, value: value)
+            XCTAssertTrue(pub.isValidSignature(sig, for: Data(message)), "\(full): the card's proof is over the message this builds")
+            XCTAssertTrue(label.accepts(value), "\(full) \(value.count) bytes: a value of the shape the card takes")
+            signable += 1
+        }
+        XCTAssertGreaterThanOrEqual(signable, 8, "a proof for every label the phone signs")
+        XCTAssertTrue(not.isSuperset(of: ["lock", "tag"]), "LOCK_CARD and the tag are the card's and never the phone's: \(not)")
+        XCTAssertNil(CardOwner.Label(rawValue: "lock"))
+        XCTAssertNil(CardOwner.Label(rawValue: "tag"))
+    }
+
     /// What Node signed, checked here with CryptoKit; and what this signs, checked against Node's public key.
     func testTheSignaturesNodeMadeVerifyAndSoDoOurs() throws {
         var checked = 0
@@ -581,7 +684,7 @@ final class NUT13Tests: XCTestCase {
                 // the message is the one Node signed
                 let message = CardOwner.message(label: request.label, nonce: request.nonce, value: request.value)
                 XCTAssertEqual(NUT13.hex(message), s["message"], s["label"] ?? "")
-                XCTAssertEqual(Array(("FoxyCard/" + request.label.rawValue).utf8) + request.nonce + request.value, message)
+                XCTAssertEqual(Array(("CashuCard/" + request.label.rawValue).utf8) + request.nonce + request.value, message)
                 // Node's signature verifies here ...
                 let theirs = try P256.Signing.ECDSASignature(derRepresentation: Data(bytes(try XCTUnwrap(s["sig"]))))
                 XCTAssertTrue(pub.isValidSignature(theirs, for: Data(message)), "Node's \(s["label"] ?? "")")
@@ -595,7 +698,7 @@ final class NUT13Tests: XCTestCase {
                 checked += 1
             }
         }
-        XCTAssertEqual(checked, 18, "three seeds, each signing every label: six since the card could be reset")
+        XCTAssertEqual(checked, 21, "three seeds, each signing every label: seven since REFRESH")
     }
 
     /// A new owner key is a point on P-256, and not only 65 bytes that begin 04:
@@ -604,13 +707,20 @@ final class NUT13Tests: XCTestCase {
         let g = bytes("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
                       + "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
         XCTAssertTrue(CardOwner.isOwnerKey(g), "P-256's generator")
+        XCTAssertTrue(CardOwner.isOwnerKey(g + [UInt8](repeating: 0x66, count: 80)), "and with the header that anchors the card's clock after it")
+        XCTAssertFalse(CardOwner.isOwnerKey(g + [UInt8](repeating: 0x66, count: 79)), "not with 79 bytes after it")
+        XCTAssertFalse(CardOwner.isOwnerKey(g + [UInt8](repeating: 0x66, count: 81)), "nor 81")
         for c in try ownerCases() {
             XCTAssertTrue(CardOwner.isOwnerKey(bytes(try XCTUnwrap(c["pub"] as? String))), "an owner key the seed makes")
         }
         var offCurve = g
         offCurve[64] ^= 1
-        for notAKey in [offCurve, [0x04] + [UInt8](repeating: 0x55, count: 64), [0x04] + [UInt8](repeating: 0, count: 64),
-                        [0x02] + Array(g.dropFirst()), Array(g.dropLast()), []] {
+        let anchor = [UInt8](repeating: 0x66, count: 80)
+        let noPoint: [UInt8] = [0x04] + [UInt8](repeating: 0x55, count: 64)
+        let zeros: [UInt8] = [0x04] + [UInt8](repeating: 0, count: 64)
+        let compressed: [UInt8] = [0x02] + Array(g.dropFirst())
+        let notKeys: [[UInt8]] = [offCurve, noPoint, zeros, compressed, Array(g.dropLast()), [], offCurve + anchor, noPoint + anchor]
+        for notAKey in notKeys {
             XCTAssertFalse(CardOwner.isOwnerKey(notAKey), NUT13.hex(notAKey))
         }
     }
@@ -637,6 +747,13 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNil(approve(["label": "set-card", "mint": "https://mint.example.com", "keep": true]), "a kept move names its card")
         XCTAssertNil(approve(["label": "set-card", "mint": "x.com Nothing changes"]), "a mint is printable and has no spaces")
         XCTAssertNil(approve(["label": "set-card", "mint": "https://m.example", "units": ["eur"]]))
+        // a mint of 77 bytes at the most, the longest a card takes
+        XCTAssertNotNil(approve(["label": "set-card", "mint": "https://" + String(repeating: "m", count: 69)]), "a mint of 77 bytes")
+        XCTAssertNil(approve(["label": "set-card", "mint": "https://" + String(repeating: "m", count: 70)]), "a mint of 78 bytes")
+        // a new owner with the block header that anchors the card's clock: the key is still a point
+        let g = "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+        XCTAssertEqual(approve(["label": "set-owner", "value": g + String(repeating: "66", count: 80)])?.value.map { $0.count }, 145)
+        XCTAssertNil(approve(["label": "set-owner", "value": "04" + String(repeating: "55", count: 64) + String(repeating: "66", count: 80)]), "no point, with a header")
         let both = try XCTUnwrap(approve(["label": "set-limit", "figures": ["day", "noPin"], "numbers": ["day": 2000, "noPin": 500], "unit": "usd"]))
         XCTAssertEqual(both.figures, [.day, .noPin])
         XCTAssertEqual(both.numbers, [.day: 2000, .noPin: 500])
@@ -717,13 +834,15 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
         seen.rate = 97_000
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
         var dollars = CardOwner.Seen()
         dollars.unit = 0x01
         XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: dollars), "the day's alone needs no figure the card said")
         XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: none), "but its unit, which says what the number is in")
-        XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000) + u32(200) + u32(50) + u32(97_000)), day, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5001) + u32(200) + u32(50) + u32(97_000)), day, seen: seen), "another number")
-        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(9_999) + u32(50) + u32(97_000)), day, seen: seen),
+        XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000) + u32(200) + u32(50) + [7] + u32(97_000)), day, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5001) + u32(200) + u32(50) + [7] + u32(97_000)), day, seen: seen), "another number")
+        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(9_999) + u32(50) + [7] + u32(97_000)), day, seen: seen),
                        "a figure not chosen, raised behind the keeper's back")
         XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(200)), day, seen: none), "and with nothing said by the card, no")
     }
@@ -739,11 +858,13 @@ final class NUT13Tests: XCTestCase {
             CardOwner.SignRequest(key: key, label: label, nonce: nonce, value: value)
         }
         var seen = CardOwner.Seen()
-        XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + u32(4)), seen: seen), "the card said nothing")
+        XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + [7] + u32(4)), seen: seen), "the card said nothing")
         seen.limits = [.day: 1, .tap: 2, .noPin: 3]
         seen.rate = 95_000
-        XCTAssertTrue(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + u32(96_000)), seen: seen), "the rate, near the card's own")
-        XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(9) + u32(2) + u32(3) + u32(96_000)), seen: seen))
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
+        XCTAssertTrue(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + [7] + u32(96_000)), seen: seen), "the rate, near the card's own")
+        XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(9) + u32(2) + u32(3) + [7] + u32(96_000)), seen: seen))
         XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2)), seen: seen), "only a rate's own form")
         var setUp = CardOwner.Seen()
         setUp.unowned = true
@@ -803,6 +924,22 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(CardOwner.limitsSeen(Array(info.prefix(42)), granted: false), [.day: 1000, .tap: 200, .noPin: 50])
         XCTAssertEqual(CardOwner.limitsSeen(info + [0, 0, 0, 0], granted: true), [.day: 1000, .tap: 200, .noPin: 50], "a card of 1.25 asked with P1 = 4: the 51 and four more")
         XCTAssertNil(CardOwner.limitsSeen(info + [0], granted: true))
+        XCTAssertEqual(CardOwner.limitsSeen(Array(info.prefix(43)), granted: false), [.day: 1000, .tap: 200, .noPin: 50], "asked with P1 = 2: the 42 and the tag's byte")
+        // a card of 2.3 asked with P1 = 4: 59 bytes, the 55, its profiles and its loads left today; every capability (FF), so its limit on one payment is said only after the grant
+        var said = info + [0, 0, 0, 0, 0xFF, 0x03, 0x01, 0x2C]
+        said[0] = 0x02
+        said[1] = 0x03
+        said[6] = 0xFF
+        XCTAssertEqual(CardOwner.limitsSeen(said, granted: true), [.day: 1000, .tap: 200, .noPin: 50], "a card of 2.3, after the grant")
+        said[30...33] = [0, 0, 0, 0]
+        XCTAssertEqual(CardOwner.limitsSeen(said, granted: false), [.day: 1000, .noPin: 50], "and before it, with no figure for one payment")
+        XCTAssertFalse(CardOwner.unownedSeen(said), "it has an owner")
+        said[16] = 0
+        XCTAssertTrue(CardOwner.unownedSeen(said), "and then none")
+        XCTAssertTrue(CardOwner.unownedSeen(Array(said.prefix(43))))
+        XCTAssertFalse(CardOwner.unownedSeen(said + [0]), "60 bytes are no answer")
+        XCTAssertNil(CardOwner.limitsSeen(said + [0], granted: true))
+        XCTAssertNil(CardOwner.limitsSeen(Array(said.prefix(57)), granted: true), "nor 57, the shape before the loads left")
         // a quick card says its limit on one payment only to its owner's grant in the tap, and 0 before it: not known then
         var quick = info
         quick[6] = 31
@@ -912,9 +1049,11 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
         seen.rate = 97_000
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
         let lift = kept[1]
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: seen), "a card before 1.23: the day's and the one payment's")
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), lift, seen: seen), "1.23: the allowance as the card has it")
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), lift, seen: seen), "1.23: the allowance as the card has it")
         XCTAssertFalse(CardOwner.matches(request(u32(0)), lift, seen: seen), "the day's alone, on a card that said a limit on one payment: that limit would stay")
         var dayOnly = CardOwner.Seen()
         dayOnly.limits = [.day: 1000]
@@ -922,15 +1061,15 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: dayOnly), "and nothing it did not say")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(50)), lift, seen: seen), "a lift to other figures is no lift")
         XCTAssertFalse(CardOwner.matches(request(u32(9_999) + u32(0)), lift, seen: seen), "nor a day raised")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(999) + u32(97_000)), lift, seen: seen), "nor an allowance changed")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + u32(97_000)), lift, seen: seen), "nor the limits put back")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(999) + [7] + u32(97_000)), lift, seen: seen), "nor an allowance changed")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(97_000)), lift, seen: seen), "nor the limits put back")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0), key: other), lift, seen: seen), "another card")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: CardOwner.Seen()), "the card said nothing of its limits")
         XCTAssertFalse(CardOwner.matches(request([], label: .reset), lift, seen: seen), "it is a lift's yes, and no reset's")
         // a second lift before the first is put back is none: the card is seen as lifted once the first is signed
-        let after = CardOwner.seen(after: request(u32(0) + u32(0) + u32(50) + u32(97_000)), seen)
+        let after = CardOwner.seen(after: request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), seen)
         XCTAssertEqual(after.limits, [.day: 0, .tap: 0, .noPin: 50])
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), lift, seen: after), "a second lift")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), lift, seen: after), "a second lift")
         var none = CardOwner.Seen()
         none.limits = [.day: 0, .tap: 0, .noPin: 50]
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: none), "a card with no limit has none to lift")
@@ -955,12 +1094,13 @@ final class NUT13Tests: XCTestCase {
         var lifted = CardOwner.Seen()
         lifted.limits = [.day: 0, .tap: 0, .noPin: 50]
         lifted.rate = 95_000
+        lifted.budget = 7
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200)), kept, seen: lifted), 1)
-        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + u32(96_000)), kept, seen: lifted), 1, "with a rate near the card's own")
+        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(96_000)), kept, seen: lifted), 1, "with a rate near the card's own")
         XCTAssertNil(CardOwner.putsBack(request(u32(1000)), kept, seen: lifted), "the day's alone leaves the limit on one payment at 0")
         XCTAssertNil(CardOwner.putsBack(request(u32(2000) + u32(200)), kept, seen: lifted), "another day's limit")
         XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(0)), kept, seen: lifted), "the one payment's left lifted")
-        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(999) + u32(96_000)), kept, seen: lifted), "another allowance")
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(999) + [7] + u32(96_000)), kept, seen: lifted), "another allowance")
         XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200), key: bytes("03" + String(repeating: "22", count: 32))), kept, seen: lifted), "a card with no lift kept")
         XCTAssertNil(CardOwner.putsBack(CardOwner.SignRequest(key: key, label: .reset, nonce: nonce, value: []), kept, seen: lifted))
         // only to a card seen lifted: not over limits it holds, nor to one that said nothing
@@ -1001,14 +1141,16 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 0, .tap: 200, .noPin: 50]
         seen.rate = 97_000
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
         let some = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + u32(97_000)), some, seen: seen), "the limit chosen")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), some, seen: seen),
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), some, seen: seen), "the limit chosen")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), some, seen: seen),
                        "a yes to a limit is no yes to none")
         let none = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 0], "unit": "usd", "off": ["tap"]])
         XCTAssertEqual(none.off, [.tap])
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(97_000)), none, seen: seen), "no limit, as chosen")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + u32(97_000)), none, seen: seen), "and no other figure")
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), none, seen: seen), "no limit, as chosen")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), none, seen: seen), "and no other figure")
         let zero: [String: Any] = ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 0], "unit": "usd"]
         XCTAssertNil(CardOwner.approval(zero.merging(["off": ["noPin"]]) { _, b in b }, at: 0), "only a figure set is set to none")
         XCTAssertNil(CardOwner.approval(zero.merging(["off": ["tap", "tap"]]) { _, b in b }, at: 0))
@@ -1040,12 +1182,14 @@ final class NUT13Tests: XCTestCase {
         seen.unit = 0x01
         seen.limits = [.day: 2_000, .tap: 1_000, .noPin: 500]
         seen.rate = 97_000
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
         let yes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["noPin"], "numbers": ["noPin": 1_000], "unit": "usd",
                                                     "card": NUT13.hex(key)], at: 0))
         XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000)), yes, seen: seen), "what the keeper typed: $10 without a PIN")
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(0xFFFF_FFFF)), yes, seen: seen), "$42,949,672.95 without a PIN")
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_001)), yes, seen: seen), "a cent more")
-        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000) + u32(97_000)), yes, seen: seen),
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000) + [7] + u32(97_000)), yes, seen: seen),
                       "a card of 1.23: the same number in cents, with the rate")
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000)), yes, seen: seen), "a value that leaves out the figure named")
         let said = try XCTUnwrap(CardOwner.question(for: yes)).message
@@ -1056,7 +1200,7 @@ final class NUT13Tests: XCTestCase {
         // the unit is bound: sats said yes to are no yes to the same number of cents, nor the other way round
         let satsYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 5_000], "unit": "sat"], at: 0))
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: seen), "5,000 sats said, $50 written")
-        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000) + u32(500) + u32(97_000)), satsYes, seen: seen), "a card of 1.23 counts cents")
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000) + u32(500) + [7] + u32(97_000)), satsYes, seen: seen), "a card of 1.23 counts cents")
         var bitcoin = seen
         bitcoin.unit = 0x00
         XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: bitcoin))
@@ -1099,20 +1243,41 @@ final class NUT13Tests: XCTestCase {
         let own = u32(1) + u32(2) + u32(3)
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1, .tap: 2, .noPin: 3]
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + u32(1000)), seen: seen), "the card said no rate in this tap")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen), "the card said no rate in this tap")
         seen.rate = 0
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + u32(1000)), seen: seen), "a card with none: its first rate is asked")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + u32(0)), seen: seen), "and none written again is no change")
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen), "a card with none: its first rate is asked")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(0)), seen: seen), "and none written again is no change")
         seen.rate = 1000
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + u32(1000)), seen: seen))
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + u32(1100)), seen: seen), "ten percent up")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + u32(900)), seen: seen), "ten percent down")
-        for far: UInt32 in [1101, 899, 2000, 500, 1, 0, 0xFFFF_FFFF] {
-            XCTAssertFalse(CardOwner.signsUnasked(request(own + u32(far)), seen: seen), "\(far)")
+        seen.budget = 7
+        if seen.unit == nil { seen.unit = 0x01 }
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen))
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(2000)), seen: seen), "twice the card's own")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(500)), seen: seen), "half the card's own")
+        for far: UInt32 in [2001, 499, 1, 0, 0xFFFF_FFFF] {
+            XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(far)), seen: seen), "\(far)")
         }
+        // the budget and the no-PIN switch it carries are the card's own (00 read as 7)
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [30] + u32(1000)), seen: seen), "another rollover budget")
+        seen.window = 1
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000) + [1]), seen: seen), "the switch as the card has it")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000) + [0]), seen: seen), "the switch turned back on")
+        // a figure set in dollars, re-pegged at another price: within half and twice of the sats the keeper set it at
+        seen.unit = 0x00
+        let peg = CardOwner.Peg(card: key, day: nil, tap: 2, noPin: nil)
+        XCTAssertTrue(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: seen, pegs: [peg]), "the one payment's, doubled")
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(5) + u32(3) + [7] + u32(1000)), seen: seen, pegs: [peg]), "more than twice")
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: seen), "no peg")
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(2) + u32(2) + u32(3) + [7] + u32(1000)), seen: seen, pegs: [peg]), "a figure not pegged")
+        var cents = seen
+        cents.unit = 0x01
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: cents, pegs: [peg]), "a dollar card's never move")
+        seen.window = nil
+        seen.unit = 0x01
         XCTAssertTrue(CardOwner.rateNear(0xFFFF_FFFF, 0xFFFF_FFFF))
         XCTAssertFalse(CardOwner.rateNear(0xFFFF_FFFF, 1), "no overflow")
-        XCTAssertTrue(CardOwner.signsUnasked(request(u32(9) + u32(9) + u32(9) + u32(0xFFFF_FFFF)), seen: { var s = CardOwner.Seen(); s.unowned = true; return s }()),
+        XCTAssertTrue(CardOwner.signsUnasked(request(u32(9) + u32(9) + u32(9) + [7] + u32(0xFFFF_FFFF)), seen: { var s = CardOwner.Seen(); s.unowned = true; return s }()),
                       "a card being set up here is given its first limits and rate")
         // read from the card's own answer, to its owner's grant
         var info = [UInt8](repeating: 0, count: 51)
@@ -1120,50 +1285,51 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNil(CardOwner.rateSeen(info, granted: false), "zeros to anyone but its owner")
         XCTAssertEqual(CardOwner.rateSeen(info, granted: true), 1000)
         XCTAssertEqual(CardOwner.rateSeen(info + [0, 0, 0, 0], granted: true), 1000, "and in P1 = 4's 55 bytes")
+        XCTAssertEqual(CardOwner.rateSeen(info + [UInt8](repeating: 0, count: 8), granted: true), 1000, "and a card of 2.3's 59")
         XCTAssertNil(CardOwner.rateSeen(Array(info.prefix(42)), granted: true), "a card before 1.23 says none")
         XCTAssertEqual(CardOwner.rateSeen([UInt8](repeating: 0, count: 51), granted: true), 0, "none yet")
         // a lift and a put-back: the rate near the card's own
         let lift = try approval(["label": "set-limit", "lift": true])
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(1000)), lift, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + u32(0xFFFF_FFFF)), lift, seen: seen), "a lift with a rate far off")
-        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + u32(1)), seen: seen))
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), lift, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(0xFFFF_FFFF)), lift, seen: seen), "a lift with a rate far off")
+        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1)), seen: seen))
         var noRate = seen
         noRate.rate = nil
-        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + u32(1000)), seen: noRate), "a card that said no rate")
+        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), seen: noRate), "a card that said no rate")
         XCTAssertTrue(CardOwner.isLift(request(u32(0) + u32(0)), seen: noRate), "a card before 1.23 carries none")
         let kept = [CardOwner.Lift(card: key, from: [.day: 1000, .tap: 200, .noPin: 50])]
         var lifted = seen
         lifted.limits = [.day: 0, .tap: 0, .noPin: 50]
-        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + u32(1050)), kept, seen: lifted), 0)
-        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + u32(0xFFFF_FFFF)), kept, seen: lifted), "put back with a rate far off")
+        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1050)), kept, seen: lifted), 0)
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(0xFFFF_FFFF)), kept, seen: lifted), "put back with a rate far off")
         lifted.rate = nil
-        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + u32(1000)), kept, seen: lifted), "nor where the card said none")
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted), "nor where the card said none")
         // a yes: the rate the keeper was shown, or one near the card's own
         let limit = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
         XCTAssertNil(limit.rate)
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(1050)), limit, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(2000)), limit, seen: seen), "a far rate the keeper was not shown")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(1000)), limit, seen: noRate), "nor any, the card having said none")
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1050)), limit, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), limit, seen: seen), "a far rate the keeper was not shown")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: noRate), "nor any, the card having said none")
         let shown = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd", "rate": 2000])
         XCTAssertEqual(shown.rate, 2000)
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(2000)), shown, seen: seen))
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(2000)), shown, seen: noRate), "shown, it needs no rate said")
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(1000)), shown, seen: seen), "or the card's own kept")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + u32(3000)), shown, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(9) + u32(50) + u32(2000)), shown, seen: seen), "and the number still bound")
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(2000)), shown, seen: seen))
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(2000)), shown, seen: noRate), "shown, it needs no rate said")
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), shown, seen: seen), "or the card's own kept")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), shown, seen: seen))
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(9) + u32(50) + [7] + u32(2000)), shown, seen: seen), "and the number still bound")
         // the rate alone: that rate, every figure the card's own
         let alone = try approval(["label": "set-limit", "rate": 2000])
         XCTAssertNil(alone.figures)
         XCTAssertNil(alone.lift)
         XCTAssertEqual(CardOwner.split(alone), [alone])
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + u32(2000)), alone, seen: seen))
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + u32(2000)), alone, seen: noRate), "a card's first rate")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(9) + u32(50) + u32(2000)), alone, seen: seen), "and no figure changed")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + u32(2500)), alone, seen: seen), "another rate")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + u32(1000)), alone, seen: seen), "not even the card's own")
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: seen))
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: noRate), "a card's first rate")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(9) + u32(50) + [7] + u32(2000)), alone, seen: seen), "and no figure changed")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2500)), alone, seen: seen), "another rate")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), alone, seen: seen), "not even the card's own")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200)), alone, seen: seen), "a card before 1.23 takes no rate")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + u32(2000)), alone, seen: CardOwner.Seen()), "nor a card that said no figures")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: CardOwner.Seen()), "nor a card that said no figures")
         for bad in [0, 1.5, -3, Double(UInt32.max) + 1, true, "2000"] as [Any] {
             XCTAssertNil(CardOwner.approval(["label": "set-limit", "rate": bad], at: 0), "\(bad)")
         }
@@ -1185,10 +1351,10 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.rateWords(6).contains("one bitcoin as $16,666,667"), "to the nearest dollar: " + CardOwner.rateWords(6))
         XCTAssertTrue(CardOwner.rateWords(0xFFFF_FFFF).contains("one bitcoin as $0"), CardOwner.rateWords(0xFFFF_FFFF))
         // what the card holds once it takes a rate, which the next write in the tap is held near
-        let after = CardOwner.seen(after: request(u32(1000) + u32(200) + u32(50) + u32(2000)), seen)
+        let after = CardOwner.seen(after: request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), seen)
         XCTAssertEqual(after.rate, 2000)
-        XCTAssertTrue(CardOwner.signsUnasked(request(u32(1000) + u32(200) + u32(50) + u32(2100)), seen: after))
-        XCTAssertEqual(CardOwner.seen(after: request(own + u32(1080)), CardOwner.Seen()).rate, 1080, "with no figures said too")
+        XCTAssertTrue(CardOwner.signsUnasked(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2100)), seen: after))
+        XCTAssertEqual(CardOwner.seen(after: request(own + [7] + u32(1080)), CardOwner.Seen()).rate, 1080, "with no figures said too")
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(shown)), shown)
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(alone)), alone)
     }

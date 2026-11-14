@@ -9,7 +9,7 @@
  * knew to be on the card, and never twice. The date is passed here by moving
  * the page's clock, which the test mint reads too.
  */
-const { page, funded, newCard, binaryLoad, why, history, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { page, funded, newCard, why, history, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, restore } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -20,6 +20,22 @@ const ok = (good, name, detail) => {
 const bal = (c) => c.W.balanceSats();
 // past a piece's date: a card's money is put on for fourteen days (thirty, before), so a month is past any piece's
 const MONTH = 31 * 24 * 3600 * 1000;
+/* Money onto a card cut in the powers of two the amount is made of, as the kit's `binaryLoad`, with the made-up drawer given in the
+ * card's own unit too (`units`), where the page now reads what a card holds; written under the PIN. A card's first load is a full
+ * binary set of every size, which has an exact set for any price: this is the card that needs change. */
+async function binaryLoad(ctx, card, sats, o) {
+  card.tap();
+  const seen = await ctx.W.cardLook(card);
+  const sizes = [];
+  for (let i = 0; i < 46; i++) for (let k = 0; k < 8; k++) sizes.push({ nonce: 'x'.repeat(i + 1) + k, amount: Math.pow(2, i) });
+  const u = seen.record.unit === 'usd' ? 'usd' : 'sat';
+  const units = Object.assign({}, seen.units, { [u]: Object.assign({}, seen.units[u], { pieces: seen.units[u].pieces.concat(sizes) }) });
+  await ctx.W.cardPrepare(Object.assign({}, seen, { pieces: seen.pieces.concat(sizes), units }), sats);
+  card.tap();
+  return ctx.W.cardWrite(card, { pin: o.pin });
+}
+// a write that was refused, as what it was refused with, so that the checks after it still run
+const tried = (p) => p.catch((e) => ({ refused: (e && e.card) || (e && e.message) || String(e) }));
 function later(c, ms) {
   const real = c.window.Date.now.bind(c.window.Date);
   c.window.Date.now = () => real() + ms;
@@ -31,16 +47,15 @@ function later(c, ms) {
   const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
   const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
-  // loaded as a card is, a drawer of 2,000: 1,000 is paid with its 512 and two 256s, and 24 of change
-  card.tap();
-  await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+  // 2,000 in the powers of two it is made of (1,024 + 512 + 256 + 128 + 64 + 16): 1,000 is paid with the 1,024, and 24 of change
+  await binaryLoad(H, card, 2000, { pin: '1234' });
   card.tap();
   const paid = await R.W.cardPay(card, { sats: 1000, pin: '1234' });
   ok(paid.sats === 1000 && paid.change && paid.change.sats === 24 && paid.change.written === false && card.balance() === 976,
      'a card holding 2,000 pays 1,000 and is let go; its 24 of change waits for the next tap', JSON.stringify(paid.change));
   card.tap();
-  await R.W.cardWrite(card, { pin: '1234' });
-  ok(card.balance() === 1000, 'which writes it back, without the holder’s phone being there', String(card.balance()));
+  const wrote = await tried(R.W.cardWrite(card, { pin: '1234' }));
+  ok(card.balance() === 1000, 'which writes it back, without the holder’s phone being there', card.balance() + ' ' + JSON.stringify(wrote.refused || ''));
 
   const list = H.W.cardsList();
   ok(list.length === 1 && list[0].key === card.key && list[0].sats === 2000 && list[0].due === false && list[0].date > Date.now() / 1000,
@@ -80,11 +95,11 @@ function later(c, ms) {
   {
     const c2 = newCard(H);
     await H.W.cardSetUp(c2, { pin: '1234', recoverable: true });
-    await binaryLoad(H, c2, 1024);
+    await binaryLoad(H, c2, 1024, { pin: '1234' });
     c2.tap();
     const p2 = await R.W.cardPay(c2, { sats: 200, pin: '1234' });
     c2.tap();
-    await R.W.cardWrite(c2, { pin: '1234' });
+    await tried(R.W.cardWrite(c2, { pin: '1234' }));
     ok(p2.change && p2.change.sats === 824 && c2.balance() === 824, 'another card pays 200 from one piece and holds 824 of change');
     c2.tap();
     await H.W.cardLook(c2);          // the holder checks its balance: the change is now known to the phone
@@ -114,10 +129,17 @@ function later(c, ms) {
     c3.tap();
     ok((await why(R.W.cardPay(c3, { sats: 100, pin: '1234' }))) === 'renew' && c3.balance() === 1024,
        'half a day before its date another phone will not be paid by it, and nothing is signed');
+    /* (2.3: within a day of its date no reader pays with a piece, its own phone included: renewed a day and a half before it, which the
+     * renewal's own threshold, ten of the fourteen days, comes long before) */
+    c3.tap();
+    const ownLate = await why(H.W.cardRenew(c3, { pin: '1234' }));
+    ok(ownLate !== 'went through' && c3.balance() === 1024, 'half a day before its date its own phone cannot renew it either, and nothing is signed', ownLate);
+    undoH(); undoR();
+    const undoH2 = later(H, 12.5 * DAY), undoR2 = later(R, 12.5 * DAY);
     c3.tap();
     const renewed = await H.W.cardRenew(c3, { pin: '1234' });
     const date1 = H.W.cardsList().filter((c) => c.key === c3.key)[0].date;
-    ok(renewed.sats === 1024 && renewed.left === 0 && c3.balance() === 1024 && date1 > date0 + 13 * 24 * 3600 && date1 < date0 + 14 * 24 * 3600,
+    ok(renewed.sats === 1024 && renewed.left === 0 && c3.balance() === 1024 && date1 > date0 + 12 * 24 * 3600 && date1 < date0 + 13 * 24 * 3600,
        'its own phone renews it in one tap: the same 1,024 on the card, dated fourteen days on from the renewal', renewed.sats + ' ' + (date1 - date0));
     c3.tap();
     const p3 = await R.W.cardPay(c3, { sats: 100, pin: '1234' });
@@ -125,7 +147,7 @@ function later(c, ms) {
     // RECEIVE: the change goes back on at the next tap, with no PIN
     if (p3.change && p3.change.sats > 0 && !p3.change.written) {
       c3.tap();
-      await R.W.cardWrite(c3, { change: true });
+      await tried(R.W.cardWrite(c3, { change: true }));
     }
     c3.tap();
     const h1 = await bal(H);
@@ -133,7 +155,7 @@ function later(c, ms) {
     ok(out.sats === 924 && (await bal(H)) === h1 + 924 && c3.balance() === 0, 'its own phone empties what is left', String(out.sats));
     ok(H.W.cardsList().filter((c) => c.key === c3.key)[0].sats === 0, 'and its list no longer says the card holds what it has spent',
        String(H.W.cardsList().filter((c) => c.key === c3.key)[0].sats));
-    undoH(); undoR();
+    undoH2(); undoR2();
 
     // past its date: the card's own key is no longer asked, and the phone says which road is open
     const c4 = newCard(H);
@@ -195,13 +217,12 @@ function later(c, ms) {
     const CARDS = 'foxy.flashcard.cards';
     const c6 = newCard(H);
     await H.W.cardSetUp(c6, { pin: '1234', recoverable: true });
-    c6.tap();
-    await H.W.cardAdd(c6, { sats: 2000, pin: '1234' });
+    await binaryLoad(H, c6, 2000, { pin: '1234' });
     // paid with at another phone, which this phone never sees: 1,024 of what it knew is spent at the mint, and the 24 of change unknown here
     c6.tap();
     const p6 = await R.W.cardPay(c6, { sats: 1000, pin: '1234' });
     c6.tap();
-    await R.W.cardWrite(c6, { pin: '1234' });
+    await tried(R.W.cardWrite(c6, { pin: '1234' }));
     ok(p6.sats === 1000 && c6.balance() === 1000 && H.W.cardsList().filter((c) => c.key === c6.key)[0].amount === 2000,
        'a card holding 2,000 pays 1,000 at another phone; this phone still has 2,000 on file');
 
@@ -327,18 +348,18 @@ function later(c, ms) {
   {
     const D = 24 * 3600;
     const m = H.W.cardMargins();
-    ok(m.hold === 14 * D && m.ahead === 14 * D && m.offline === 7 * D && m.online === D && m.own === 600 && m.reuse === 10 * D,
-       'at the fourteen days: ahead 14 d, offline 7 d, online a day, the owner ten minutes, a date kept while 10 d off', JSON.stringify(m));
+    ok(m.hold === 14 * D && m.ahead === 14 * D && m.offline === 7 * D && m.online === D && m.own === D && m.reuse === 10 * D,
+       'at the fourteen days: ahead 14 d, offline 7 d, online a day, the owner a day as any reader (2.3), a date kept while 10 d off', JSON.stringify(m));
     ok(H.W.cardRefreshLeft() === 10 * D, 'the owner renews with ten days left', String(H.W.cardRefreshLeft()));
     const a = appOn(H, { screen: 'home', stack: [] });
-    ok(a.fcRenewSecs() === 10 * D && a.fcOwnSecs() === 600 && a.fcHoldDays() === 14, 'and the app offers renewal with ten days left, ten minutes before the date at the latest, for 14 days',
+    ok(a.fcRenewSecs() === 10 * D && a.fcOwnSecs() === D && a.fcHoldDays() === 14, 'and the app offers renewal with ten days left, a day before the date at the latest, for 14 days',
        a.fcRenewSecs() + ' / ' + a.fcOwnSecs() + ' / ' + a.fcHoldDays());
     ok(a.fcRenewSecs() > m.offline, 'renewal comes before a phone with no route would refuse the card: ten days left is above the week it needs');
     H.window.__foxyCardHoldSecs = 600;
     const s = H.W.cardMargins();
-    ok(s.hold === 600 && s.ahead === 600 && s.offline === 300 && s.online === 43 && s.own === 30 && s.reuse === 429,
+    ok(s.hold === 600 && s.ahead === 600 && s.offline === 300 && s.online === 43 && s.own === 43 && s.reuse === 429,
        'a ten-minute hold scales them all, the offline margin to half of it as the week is half of fourteen days', JSON.stringify(s));
-    ok(a.fcRenewSecs() === 429 && a.fcOwnSecs() === 30 && a.fcRenewSecs() > a.fcOwnSecs() && a.fcRenewSecs() > s.offline,
+    ok(a.fcRenewSecs() === 429 && a.fcOwnSecs() === 43 && a.fcRenewSecs() > a.fcOwnSecs() && a.fcRenewSecs() > s.offline,
        'and the app’s renewal with it, above the offline margin there too (it once kept ten minutes, longer than such a hold’s renewal window)',
        a.fcRenewSecs() + ' / ' + a.fcOwnSecs());
     delete H.window.__foxyCardHoldSecs;

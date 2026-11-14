@@ -306,8 +306,8 @@
  },
  "fcLimitConfirm, a limit on one tap, to be confirmed, with no tap said": {
   "file": "507-fclimitconfirm-a-limit-on-one-tap-to-be-confirmed-with-no-tap-said.html",
-  "markup": "f6a3595d2520315979a243b55fc1e1b2df3a40e906e71742e1ae1812430b548a",
-  "vals": "ec2dfdd2fc84ea43381d78395af7a08c92b8eeb6b54dd41af25d8da1b60f9774"
+  "markup": "e52ffab40933f856131565cce7d208e0161e135f5ebe75f1093e138b782905d3",
+  "vals": "f1340beeb733c22a154c85cc2574971fbb1c38c2f80257fd9dae26487bcd7e1b"
  },
  "fcLimitConfirm, no limit, to be confirmed": {
   "file": "254-fclimitconfirm-no-limit-to-be-confirmed.html",
@@ -316,8 +316,8 @@
  },
  "fcLimitConfirm, a per tap limit, to be confirmed": {
   "file": "310-fclimitconfirm-a-per-tap-limit-to-be-confirmed.html",
-  "markup": "698dd8ec054fb65b55d53c3712cba7cbc56921983006f60056e504a11d39082e",
-  "vals": "346f30c176af7a0bc4ab7e654f2afaa4443ef9ab3cf978455a44aa937aca0c60"
+  "markup": "fc6a5da55adc83d8f5515c8b5fbe6aad8dbace31467265ebbd1f621082e34034",
+  "vals": "b9baed4512e75b9789f45c042c080bf429b7202c879e50ffe6fca170cdeb918b"
  },
  "amount, a card’s limit for paying without its PIN, with NO LIMIT under NEXT": {
   "file": "333-amount-a-card-s-limit-for-paying-without-its-pin-with-no-limit-under-next.html",
@@ -331,18 +331,18 @@
  },
  "amount, the set-up’s 24HR LIMIT, nothing typed yet, SKIP under NEXT": {
   "file": "682-amount-the-set-up-s-24hr-limit-nothing-typed-yet-skip-under-next.html",
-  "markup": "9e681fff888f37f709c35dc143a60a29f411dd4223d0d117003a085b5f0b41f2",
-  "vals": "aadd551ddfc9255c18163835c66b2c4be92ace96ff5c5ef1b5aa7425ff244c1c"
+  "markup": "964a8226285fc925530df3fc12cccb813d8fa783f215425c66fe09729464f1a4",
+  "vals": "40bb2e7f33825c9152158aeca03e231ac5af448cdab8f17796280d1da6df7642"
  },
  "amount, the set-up’s max per tap, its seconds under the figure, SKIP under NEXT": {
   "file": "569-amount-the-set-up-s-max-per-tap-its-seconds-under-the-figure-skip-under-next.html",
-  "markup": "09cc5811bad9af251c4bfdc43415b86390e41f34f8efe630d3e6604379921e71",
-  "vals": "27c2c772e071776a3d269a231d0270e74d8ce5c51616cbcf0b0a465b0a579c1a"
+  "markup": "013ef3da1f1f71b9734a54a8ff0037d00dbefeaa3908c4d5455fba2b8e0b69e4",
+  "vals": "b6a0286c400c090b568b07b24cbf9eb0e4ada36f1b213900936a20f34016f526"
  },
  "amount, the set-up’s max per tap on a dollar card": {
   "file": "543-amount-the-set-up-s-max-per-tap-on-a-dollar-card.html",
-  "markup": "a6fcaa6ad197ffd031f4bdd9e9137d9ceddfe0af927240945d254d02753902a1",
-  "vals": "70c1b2eb6e5f0c70201071a306b67284d2aeb78d7f05646c7aae0e2e2be7804d"
+  "markup": "f167ab17f74bc4282d54b211a43862cb007ce13fcc9c885bff9517b23cac8f50",
+  "vals": "13eb84e41fb21724c5d470a9e14a8f63aefe47201e51c2baec6ee0ad85228f21"
  },
  "flashcard, a new card: WELCOME TO YOUR FOXY CARD": {
   "file": "683-flashcard-a-new-card-welcome-to-your-foxy-card.html",
@@ -406,8 +406,8 @@
  },
  "fcLimitConfirm, a per second limit, to be confirmed": {
   "file": "565-fclimitconfirm-a-per-second-limit-to-be-confirmed.html",
-  "markup": "2b58a094aa78203514694290be6bedc2c89f605377f102113b9c8c1f97b1af78",
-  "vals": "549a409d8d2c335410a066dc03a44596594c0b2f39f684d5321e90768c435e74"
+  "markup": "6e27b42468038a6016bad06d4d3b030165b66e5bcb1a1e29e9fcfea342982d90",
+  "vals": "43018eab42e9be4e8ab369635c2c04a25b6494b908f4a258f64b0b55bd82fdc5"
  },
  "fcLimitConfirm, a per second limit removed": {
   "file": "566-fclimitconfirm-a-per-second-limit-removed.html",
@@ -672,12 +672,12 @@
  "flashcard, a card with no PIN, its limit line says so": {
   "file": "353-flashcard-a-card-with-no-pin-its-limit-line-says-so.html",
   "markup": "0edf75ada665af6034dea9e84290f9d972c8b72dd5e13c7f06569ff37b5f93b6",
-  "vals": "0f8753ca5f90f8712b9204d37fee579b3435c157394df0e8ed059c316b2a8406"
+  "vals": "d4e0674fecd8abc86ff234dd6847e4c89587b73001edfd41032b734eed183147"
  },
  "flashcard, a card of the beaker design EL1 with no PIN, its lines on the face": {
   "file": "374-flashcard-a-card-of-the-beaker-design-el1-with-no-pin-its-lines-on-the-face.html",
   "markup": "188f0c539e95cbbcec852f53dd5c50cf92d5c84fe98269c3964081831000217d",
-  "vals": "b5f98dc431b488aae22f61b213f61a96a51bc1c1b3c97fae4af04acb31be8454"
+  "vals": "1dd713f265761b0daa1a03888c7d0fc8621cb4deb74c400a2626a5d3e081f9f1"
  },
  "flashcard, a card of 1.17 that names its design FL1, not yet set up": {
   "file": "354-flashcard-a-card-of-1-17-that-names-its-design-fl1-not-yet-set-up.html",
@@ -717,7 +717,7 @@
  "flashcard, a card with no PIN, with ADD PIN": {
   "file": "337-flashcard-a-card-with-no-pin-with-add-pin.html",
   "markup": "0edf75ada665af6034dea9e84290f9d972c8b72dd5e13c7f06569ff37b5f93b6",
-  "vals": "d0d46f44f2789f7e39520891ec9c3ce782b97c6a5391e1dca398804193e82e36"
+  "vals": "3df2550e1f46c02403c1d0863e24c00f3ecc114fa944403bed1a0a49c0bc64a8"
  },
  "flashcard, a card with a PIN and a limit for paying without it": {
   "file": "338-flashcard-a-card-with-a-pin-and-a-limit-for-paying-without-it.html",
@@ -1927,7 +1927,7 @@
  "flashcard, a dollar card with no PIN": {
   "file": "474-flashcard-a-dollar-card-with-no-pin.html",
   "markup": "cddbb618e863b6da38f6cb9f6eca1f49cbed6045298039d7fabd5f38b9c5f1f7",
-  "vals": "eb1829bbedd4f7336dc86fce31f6ed03e302e7b47478c43578b5baeb5f084352"
+  "vals": "d76db114a66ece0f59d7bf0f20749b3231e61ef7b3d33d98e4d34f92e638785b"
  },
  "amount, adding to a dollar card": {
   "file": "475-amount-adding-to-a-dollar-card.html",
@@ -1936,8 +1936,8 @@
  },
  "fcLimitConfirm, a dollar card’s limit on one tap": {
   "file": "519-fclimitconfirm-a-dollar-card-s-limit-on-one-tap.html",
-  "markup": "e8436dbf98af2eda2f8230e2486079eb15544eef2c29d6f04201c55b77226c94",
-  "vals": "6c102b8c82e9ab2bcbec380b9f418cede641acf5940ba9bb8085b41a9db8a02c"
+  "markup": "4840ad91c7b5e00292903d2c97eef3622a3cddd15ef9ce3a2c615cdaf6355734",
+  "vals": "ab1683c3da41eeea0325e3780b3f907c43e4289d7867ba049c15d742403d257f"
  },
  "CURRENCY, setting up a card": {
   "file": "477-currency-setting-up-a-card.html",
@@ -2561,7 +2561,7 @@
  },
  "card: connect to phone, straight to the card PIN": {
   "file": "586-card-connect-to-phone-straight-to-the-card-pin.html",
-  "markup": "147bf5eccb4e5437bbaf3672a7f807d094575bd81e058f6c9ef7e83fe3e7cc3e",
+  "markup": "f856505581f448373491b0e32dc29052cd255a965a16b5364c6167256c774bee",
   "vals": "c7d0924a464d0550e14f058c946d7a6fd8e2ad5d94cfab6baea12d35ac981cda"
  },
  "card: restore lost card, a phone that loaded none": {
@@ -2571,12 +2571,7 @@
  },
  "overlay: a new card’s PIN, for a card of software before 1.16": {
   "file": "373-overlay-a-new-card-s-pin-for-a-card-of-software-before-1-16.html",
-  "markup": "5df4aba3e5df4a6fca856f4dab4765d95754e1414862bf28beec98a7d8a576df",
-  "vals": "c7d0924a464d0550e14f058c946d7a6fd8e2ad5d94cfab6baea12d35ac981cda"
- },
- "overlay: ADD PIN, the first pad": {
-  "file": "344-overlay-add-pin-the-first-pad.html",
-  "markup": "784efe1f62d94b211053c5ba364b81b62a18206185df1fd0433e93b48b5a4fb9",
+  "markup": "5a8315f5034121932687daf50a1ac1f82b9ea15c145c7bcf945666270bf8564f",
   "vals": "c7d0924a464d0550e14f058c946d7a6fd8e2ad5d94cfab6baea12d35ac981cda"
  },
  "overlay: a card’s PIN, for the second tap": {
@@ -2591,7 +2586,7 @@
  },
  "card: how tap limit works, played out": {
   "file": "332-card-how-tap-limit-works-played-out.html",
-  "markup": "6a79aa54fea3b354c6abe5f80f8dd3c47566acba7d36687012eaca94e8ac540c",
+  "markup": "e679e15dc99f39232d0c880d5089b73bf8b5fbc8833290e360eead31e05ca2bf",
   "vals": "c7d0924a464d0550e14f058c946d7a6fd8e2ad5d94cfab6baea12d35ac981cda"
  },
  "card: how tap limit works, for a card before 1.17, played out": {
@@ -2854,11 +2849,6 @@
   "markup": "0221eae0b8443487b42365887d93db6821466ce2ed37bee7774476cd400d7530",
   "vals": "c7d0924a464d0550e14f058c946d7a6fd8e2ad5d94cfab6baea12d35ac981cda"
  },
- "card: the rate guard, a price far from the card’s": {
-  "file": "537-card-the-rate-guard-a-price-far-from-the-card-s.html",
-  "markup": "cb9447a8f23932603172018710c77595f43002d1b0f84974f4552d77727a0762",
-  "vals": "c7d0924a464d0550e14f058c946d7a6fd8e2ad5d94cfab6baea12d35ac981cda"
- },
  "card error, a card of software 1.23 asked for both currencies at once": {
   "file": "538-card-error-a-card-of-software-1-23-asked-for-both-currencies-at-once.html",
   "markup": "77e2e0fb7c044421cf77c60f20daec4e40da1bbd72e1a1fa5cc5b058eea1802b",
@@ -2973,11 +2963,6 @@
   "file": "593-paid-card-moved-now-at-the-new-mint.html",
   "markup": "844a91ef23283ed8ba6ac9aac7d1aa8b62f9567888f54bfe36b82903500a7d41",
   "vals": "5f623f8a6f5b5d32bc7a5adfec025add184deb2c028c98551501ac524a40d052"
- },
- "flashcard, connected with money on it, its backup still to move": {
-  "file": "594-flashcard-connected-with-money-on-it-its-backup-still-to-move.html",
-  "markup": "3b59a03903a85fcbbfdd56a017f055c61858ec56aed19fc6e961c6f34832e925",
-  "vals": "ba5fbc57d3ebf1ed7081440ce266b34698c723126bf9bd5ff6c98cc591e92844"
  },
  "flashcard, a TRANSFER not finished": {
   "file": "595-flashcard-a-transfer-not-finished.html",

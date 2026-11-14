@@ -357,13 +357,13 @@ enum NUT13 {
 /// is the owner of every card this one was. The card's key is in the message, so
 /// two cards of one owner have two keys.
 ///
-/// h(counter) is HMAC-SHA256 keyed with the 64-byte BIP-39 seed, over "FoxyCard/owner",
+/// h(counter) is HMAC-SHA256 keyed with the 64-byte BIP-39 seed, over "CashuCard/owner",
 /// a zero byte, the card's 33-byte compressed public key and, from counter 1 on,
 /// that counter as one more byte. d is h(0) mod n, n being P-256's order; where
 /// that is 0 it is h(1) mod n, and so on. That is a 1 in 2^256 event, and the
 /// loop is there so that the key is always found and never left to chance.
 enum CardOwner {
-    static let tag = Array("FoxyCard/owner".utf8)
+    static let tag = Array("CashuCard/owner".utf8)
 
     /// P-256's group order n, big-endian.
     static let order: [UInt8] = [
@@ -375,13 +375,12 @@ enum CardOwner {
     static let nonceLength = 16
 
     /// The longest value any label takes: SET_CARD's data with the longest mint
-    /// (100 bytes before it and 80 for the mint). With a design it is no longer:
-    /// the mint is then 77 bytes at the most, and the design three.
+    /// and a design (100 bytes before the mint, 77 for it and the design's three).
     static let mostValueBytes = 180
 
     /// What the page may have signed: the short names of the owner's commands,
-    /// and no others. The bytes signed begin with "FoxyCard/" and the name, so
-    /// LOCK_CARD ("FoxyCard/lock") and the time ("FoxyCard/time") are not on this
+    /// and no others. The bytes signed begin with "CashuCard/" and the name, so
+    /// LOCK_CARD ("CashuCard/lock") and the tag ("CashuCard/tag") are not on this
     /// list and cannot be asked for. No name is the start of another, so what was
     /// signed names its label in one way only.
     enum Label: String, CaseIterable {
@@ -394,45 +393,57 @@ enum CardOwner {
         /// the label and the nonce, and no value, as for load. And its let-go, card software 1.22 (RESET_CARD with P1 = 1): one opening
         /// of the card's own change given up, the proof over the label, the nonce and that opening's number, one byte from 0 to 7.
         case reset
+        /// REFRESH (Cashu Card 2.3): the owner's word that a block header is the time, which sets the card's rollover count to 0. The
+        /// value is the header (80 bytes), or in the owner's back form the header and 01 (81): the clock goes back to that older header.
+        case refresh
 
         /// Whether `value` has the shape this label's command takes, which is
         /// what the card will read it as:
         ///  - change-pin: the new PIN, 4 to 8 bytes, each an ASCII digit;
         ///  - set-limit: the new limit, 4 bytes (the day's), or 8 (the day's and then
-        ///    the limit on one tap, for a card that has one), or 12 (and then the
-        ///    no-PIN allowance, for a card of software 1.16 and on), or 16 (and then
-        ///    the rate, sats per dollar, for a card of software 1.23, whose figures
-        ///    are cents);
-        ///  - set-owner: the new owner key, 65 bytes, the first of them 04;
-        ///  - set-card: the card's record, unit (1), refund key (33), time key (65, the
-        ///    first of them 04, or all zeros: a card of software 1.15 and on has no time
-        ///    key and reads none), mint length L (1, from 1 to 80) and the mint (L bytes);
-        ///    and after the mint nothing, or the card's design (3, each a capital letter
-        ///    or a digit, or all three zero for none), which a card of software 1.10 and
-        ///    on reads there, after a mint of 77 bytes at the most. A record with no
-        ///    design clears the card's, so a card that has one is sent it again;
+        ///    the limit on one payment), or 12 (and then the no-PIN allowance), or 13
+        ///    (and then the rollover budget, 1 to 30), or 17 (and then the rate, sats per
+        ///    dollar), or 18 (and then the no-PIN window's switch, 00 or 01), every
+        ///    figure in the card's own unit (Cashu Card 2.3, SET_LIMIT);
+        ///  - set-owner: the new owner key, 65 bytes, the first of them 04, and after it
+        ///    nothing, or a Bitcoin block header (80) the card takes as its clock's anchor;
+        ///    and after those, where the next owner's c is given (SET_OWNER P1 = 1 just
+        ///    before), its check, 16 bytes: 65, 145, 81 or 161 in all;
+        ///  - refresh: a Bitcoin block header (80), or the header and 01 (81), the back form;
+        ///  - set-card: the card's record, unit (1), refund key (33), 65 bytes the card
+        ///    does not read (the first of them 04, or all zeros), mint length L (1, from 1
+        ///    to 77) and the mint (L bytes); and after the mint nothing, or the card's
+        ///    design (3, each a capital letter or a digit, or all three zero for none). A
+        ///    record with no design clears the card's, so a card that has one is sent it again;
         ///  - load: nothing;
-        ///  - reset: nothing, or (the let-go) one byte, the number of an opening of change, 0 to 7.
+        ///  - reset: nothing, or (the let-go) one byte, the number of an opening of change, 0 to 7, or the anchor header (80) the
+        ///    card's clock is set to (an owner's reset of an empty card).
         func accepts(_ value: [UInt8]) -> Bool {
             switch self {
             case .changePin:
                 return (4...8).contains(value.count) && value.allSatisfy { (0x30...0x39).contains($0) }
             case .setLimit:
-                return value.count == 4 || value.count == 8 || value.count == 12 || value.count == 16
+                guard [4, 8, 12, 13, 17, 18].contains(value.count) else { return false }
+                if value.count >= 13, !(1...30).contains(value[12]) { return false }
+                if value.count == 18, value[17] > 1 { return false }
+                return true
             case .setOwner:
-                return value.count == 65 && value[0] == 0x04
+                return [65, 145, 81, 161].contains(value.count) && value[0] == 0x04
+            case .refresh:
+                return value.count == 80 || (value.count == 81 && value[80] == 0x01)
             case .setCard:
                 guard value.count >= 100, value[34] == 0x04 || value[34..<99].allSatisfy({ $0 == 0 }) else { return false }
                 let mint = Int(value[99])
-                if (1...80).contains(mint) && value.count == 100 + mint { return true }
-                // or with the design after the mint: three bytes more, and a mint no longer than a card that keeps a design takes
-                guard (1...77).contains(mint), value.count == 103 + mint else { return false }
+                guard (1...77).contains(mint) else { return false }
+                if value.count == 100 + mint { return true }
+                // or with the design after the mint: three bytes more
+                guard value.count == 103 + mint else { return false }
                 let design = value[(100 + mint)...]
                 return design.allSatisfy { $0 == 0 } || design.allSatisfy { (0x41...0x5A).contains($0) || (0x30...0x39).contains($0) }
             case .load:
                 return value.isEmpty
             case .reset:
-                return value.isEmpty || (value.count == 1 && value[0] <= 7)
+                return value.isEmpty || (value.count == 1 && value[0] <= 7) || value.count == 80
             }
         }
     }
@@ -459,9 +470,11 @@ enum CardOwner {
     /// A new owner key for SET_OWNER is a point on P-256, the curve the card
     /// checks the owner's proofs on, and not only 65 bytes that begin 04. A card
     /// given 65 bytes that are no key could never be given an order again, by
-    /// anyone; checked here, before the seed is read or anybody is asked.
+    /// anyone; checked here, before the seed is read or anybody is asked. The
+    /// value is the key, or the key and the header that anchors the card's clock.
     static func isOwnerKey(_ value: [UInt8]) -> Bool {
-        value.count == 65 && value[0] == 0x04 && (try? P256.Signing.PublicKey(x963Representation: value)) != nil
+        [65, 145, 81, 161].contains(value.count) && value[0] == 0x04
+            && (try? P256.Signing.PublicKey(x963Representation: value.prefix(65))) != nil
     }
 
     /* The keeper's yes, given before the card session.
@@ -534,7 +547,7 @@ enum CardOwner {
     /// set-limit's `rate` (sats per dollar) is the rate the keeper was shown; with
     /// no figures, it is the yes to that rate alone.
     static func approval(_ body: [String: Any], at: TimeInterval) -> Approval? {
-        guard let name = body["label"] as? String, let label = Label(rawValue: name), label != .load else { return nil }
+        guard let name = body["label"] as? String, let label = Label(rawValue: name), label != .load, label != .refresh else { return nil }
         var card: [UInt8]?
         if let given = body["card"] {
             guard let key = key(from: given) else { return nil }
@@ -553,7 +566,7 @@ enum CardOwner {
             if label == .setOwner, !isOwnerKey(value) { return nil }
             return Approval(label: name, value: value, mint: nil, units: nil, figures: nil, card: card, keep: false, at: at, lift: lift)
         case .setCard:
-            guard let text = body["mint"] as? String, (1...80).contains(text.utf8.count),
+            guard let text = body["mint"] as? String, (1...77).contains(text.utf8.count),
                   text.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else { return nil }
             var units: [UInt8]?
             if let given = body["units"] {
@@ -625,7 +638,7 @@ enum CardOwner {
             out.cents = unit == "usd"
             out.rate = rate
             return out
-        case .load:
+        case .load, .refresh:
             return nil
         }
     }
@@ -663,15 +676,27 @@ enum CardOwner {
         /// The rate the card said in this tap, sats per dollar, 0 for none (card software 1.23, said to its owner's grant alone): what
         /// a rate written with nobody asked is held near (`rateKept`).
         var rate: UInt32?
+        /// The card's rollover budget (its record, GET_CARD byte 77, 00 read as the default 7) and its no-PIN window's switch (byte 87),
+        /// as it said them in this tap (Cashu Card 2.3): a limit written with nobody asked carries them as they are.
+        var budget: UInt8?
+        var window: UInt8?
+        /// The card said in this tap that it has an owner (GET_INFO byte 16): a REFRESH is signed only for such a card, held.
+        var owned = false
     }
 
-    /// Whether a GET_INFO answer (29, 30, 42, 51 or 55 bytes) says the card has no owner: byte 16.
+    /// Whether a GET_INFO answer (29, 30, 42, 43, 51, 55 or 59 bytes) says the card has no owner: byte 16.
     static func unownedSeen(_ answer: [UInt8]) -> Bool {
-        [29, 30, 42, 51, 55].contains(answer.count) && answer[16] == 0
+        [29, 30, 42, 43, 51, 55, 59].contains(answer.count) && answer[16] == 0
     }
 
-    /// A card's limits from its GET_INFO answer of 42 bytes (P1 = 1), 51 (P1 = 3)
-    /// or 55 (P1 = 4, card software 1.25: the 51 and four more), the status bytes
+    /// Whether a GET_INFO answer says the card has an owner: byte 16.
+    static func ownedSeen(_ answer: [UInt8]) -> Bool {
+        [29, 30, 42, 43, 51, 55, 59].contains(answer.count) && answer[16] == 1
+    }
+
+    /// A card's limits from its GET_INFO answer of 42 bytes (P1 = 1), 43 (P1 = 2), 51
+    /// (P1 = 3), 55 (P1 = 4, card software 1.25: the 51 and four more) or 59 (P1 = 4,
+    /// a card of 2.3: the 55, its profiles and its loads left today), the status bytes
     /// off: the day's at 12, the one payment's at 30 and the no-PIN allowance at 34,
     /// four bytes each, as the page reads them (build/wallet/08a-flashcard.js,
     /// cardInfoOf). A quick card (byte 6, bit 16) says its limit on one payment only
@@ -686,7 +711,7 @@ enum CardOwner {
         case 29, 30:
             guard answer[0] == 0 || (answer[0] == 1 && answer[1] < 3) else { return nil }
             return [.day: u32(12)]
-        case 42, 51, 55:
+        case 42, 43, 51, 55, 59:
             var out: [Figure: UInt32] = [.day: u32(12), .noPin: u32(34)]
             if granted || answer[6] & 16 == 0 { out[.tap] = u32(30) }
             return out
@@ -699,24 +724,40 @@ enum CardOwner {
     /// page reads it (cardInfoOf), 0 where the card has none. The card says it to its owner, after its grant in this tap
     /// (`granted`), and zeros to anyone else: read before the grant, it is not said. Nil for any other answer.
     static func rateSeen(_ answer: [UInt8], granted: Bool) -> UInt32? {
-        guard granted, answer.count == 51 || answer.count == 55 else { return nil }
+        guard granted, answer.count == 51 || answer.count == 55 || answer.count == 59 else { return nil }
         return answer[44..<48].reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    /// How far, in percent, a rate written with nobody asked may be from the card's own.
-    static let rateBand: UInt64 = 10
+    /// A rate written with nobody asked (the rate the phone writes at each visit, at its own price, with no question: the keeper's
+    /// rule) is held within half and twice the card's own: past that the page keeps the card's rate, and nothing is asked.
+    static let rateBandLow: UInt64 = 1, rateBandHigh: UInt64 = 2
 
-    /// Whether `rate` is within `rateBand` percent of `card`, the rate the card said. A card that said none (0) is near no rate
-    /// but none: its first rate is asked.
+    /// Whether `rate` is within half and twice `card`, the rate the card said. A card that said none (0) is near no rate but none:
+    /// its first rate comes with its set-up, or with the keeper's yes.
     static func rateNear(_ rate: UInt32, _ card: UInt32) -> Bool {
-        let gap = rate > card ? UInt64(rate - card) : UInt64(card - rate)
-        return gap * 100 <= UInt64(card) * rateBand
+        guard card > 0 else { return rate == 0 }
+        return UInt64(rate) * 2 >= UInt64(card) * rateBandLow && UInt64(rate) <= UInt64(card) * rateBandHigh
     }
 
-    /// The rate a sixteen-byte limit carries (its last four bytes); nil for a shorter one, which carries none.
+    /// The rate a limit of 17 or 18 bytes carries (bytes 13 to 16); nil for a shorter one, which carries none. (A card before 2.3
+    /// took sixteen bytes with the rate last; no card this phone talks to does.)
     static func rateOf(_ value: [UInt8]) -> UInt32? {
-        guard value.count == 16 else { return nil }
-        return value[12..<16].reduce(0) { $0 << 8 | UInt32($1) }
+        guard value.count == 17 || value.count == 18 else { return nil }
+        return value[13..<17].reduce(0) { $0 << 8 | UInt32($1) }
+    }
+
+    /// The rollover budget a limit of 13 bytes or more carries (byte 12); nil for a shorter one.
+    static func budgetOf(_ value: [UInt8]) -> UInt8? { value.count >= 13 ? value[12] : nil }
+
+    /// The no-PIN window's switch a limit of 18 bytes carries (byte 17); nil for a shorter one.
+    static func windowOf(_ value: [UInt8]) -> UInt8? { value.count == 18 ? value[17] : nil }
+
+    /// Whether the budget and the switch a limit carries are the card's own, as it said them in this tap: a limit that carries none
+    /// leaves them as they are. One the card did not say holds nothing.
+    static func settingsKept(_ request: SignRequest, seen: Seen) -> Bool {
+        if let budget = budgetOf(request.value), budget != seen.budget { return false }
+        if let window = windowOf(request.value), window != seen.window { return false }
+        return true
     }
 
     /// Whether a limit's rate is one the card's own holds it near: none carried, or one within `rateBand` of the rate the card
@@ -748,7 +789,7 @@ enum CardOwner {
     /// that said in this tap that it has a limit to lift. Nothing else is a lift.
     static func isLift(_ request: SignRequest, seen: Seen) -> Bool {
         guard request.label == .setLimit, let limits = seen.limits,
-              (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0, rateKept(request, seen: seen) else { return false }
+              (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0, rateKept(request, seen: seen), settingsKept(request, seen: seen) else { return false }
         let asked = figures(request.value)
         guard asked.keys.allSatisfy({ limits[$0] != nil }), asked[.day] == 0 else { return false }
         if limits[.tap] != nil, asked[.tap] != 0 { return false }
@@ -804,7 +845,7 @@ enum CardOwner {
     /// holding its figures (`holds`), so a put-back that never reached the card is
     /// asked again at the next tap.
     static func putsBack(_ request: SignRequest, _ kept: [Lift], seen: Seen) -> Int? {
-        guard request.label == .setLimit, let limits = seen.limits, rateKept(request, seen: seen) else { return nil }
+        guard request.label == .setLimit, let limits = seen.limits, rateKept(request, seen: seen), settingsKept(request, seen: seen) else { return nil }
         let asked = figures(request.value)
         return kept.firstIndex { lift in
             lift.card == request.key
@@ -868,6 +909,8 @@ enum CardOwner {
         switch request.label {
         case .changePin, .reset, .setOwner:
             return approval.value == request.value
+        case .refresh:
+            return false
         case .setCard:
             guard let record = recordMint(request.value), record.mint == approval.mint else { return false }
             return approval.units.map { $0.contains(record.unit) } ?? true
@@ -876,20 +919,15 @@ enum CardOwner {
             if approval.lift == true { return isLift(request, seen: seen) }
             // the rate the keeper was shown, or one near the card's own as it said it in this tap
             if let rate = rateOf(request.value), rate != approval.rate, !rateKept(request, seen: seen) { return false }
-            // the rate alone: that rate, on a card of 1.23, every figure the card's own
+            // the rate alone: that rate, every figure the card's own
             if approval.figures == nil {
-                guard let rate = approval.rate, rateOf(request.value) == rate,
+                guard let rate = approval.rate, rateOf(request.value) == rate, settingsKept(request, seen: seen),
                       let others = held(request.key, seen: seen, kept: kept) else { return false }
                 return figures(request.value).allSatisfy { others[$0.key] == $0.value }
             }
             guard let numbers = approval.numbers, let cents = approval.cents else { return false }
-            /* the numbers in what the card counts: cents on a card of 1.23 (sixteen bytes), and on an older card in its record's unit,
-             * as it said it in this tap (1, dollars: cents) */
-            if request.value.count == 16 {
-                guard cents else { return false }
-            } else {
-                guard let unit = seen.unit, (unit == 0x01) == cents else { return false }
-            }
+            // the numbers in what the card counts: its record's unit, as it said it in this tap (1, dollars: cents); its budget and switch its own
+            guard let unit = seen.unit, (unit == 0x01) == cents, settingsKept(request, seen: seen) else { return false }
             let set = Set(approval.figures ?? [])
             let asked = figures(request.value)
             // every figure named is in the value, at the number the keeper was shown
@@ -931,23 +969,81 @@ enum CardOwner {
         Array((kept.filter { $0 != key } + [key]).suffix(mostSetUp))
     }
 
+    /// A bitcoin card's figures as the keeper set them in dollars, in the sats they were at the moment the keeper chose them (a limit
+    /// signed against the keeper's yes, or the holder's numbers written at its set-up): a later write of the same dollars at another
+    /// price signs with nobody asked while each figure stays within half and twice of these sats (`repegged`). Nil is a figure not
+    /// set in dollars, which a re-peg leaves as the card has it.
+    struct Peg: Codable, Equatable {
+        let card: [UInt8]
+        var day: UInt32?
+        var tap: UInt32?
+        var noPin: UInt32?
+
+        var figures: [Figure: UInt32] {
+            var out: [Figure: UInt32] = [:]
+            if let day { out[.day] = day }
+            if let tap { out[.tap] = tap }
+            if let noPin { out[.noPin] = noPin }
+            return out
+        }
+
+        /// This peg with `figures` set over what it held.
+        func with(_ figures: [Figure: UInt32]) -> Peg {
+            var out = self
+            for (figure, n) in figures {
+                switch figure {
+                case .day: out.day = n
+                case .tap: out.tap = n
+                case .noPin: out.noPin = n
+                }
+            }
+            return out
+        }
+    }
+
+    /// The pegs kept, with this card's replaced by `peg`, 64 at the most.
+    static func keepPeg(_ kept: [Peg], _ peg: Peg) -> [Peg] {
+        Array((kept.filter { $0.card != peg.card } + [peg]).suffix(64))
+    }
+
+    /// Whether every figure a limit carries is the card's own as it said it in this tap, or a figure pegged for this card whose sats
+    /// stay within half and twice of the sats it was pegged at (0 only where it was pegged at 0). Only on a bitcoin card (`seen.unit`
+    /// 0): a dollar card's figures never move.
+    static func repegged(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
+        guard let limits = seen.limits else { return false }
+        let peg = seen.unit == 0x00 ? pegs.first(where: { $0.card == request.key })?.figures ?? [:] : [:]
+        return figures(request.value).allSatisfy { figure, n in
+            if limits[figure] == n { return true }
+            guard let was = peg[figure] else { return false }
+            if was == 0 { return n == 0 }
+            return UInt64(n) * 2 >= UInt64(was) && UInt64(n) <= UInt64(was) * 2
+        }
+    }
+
     /// What signs with nobody asked, because it changes nothing the keeper chose:
-    ///  - a limit of card software 1.23 whose day's, one payment's and no-PIN
-    ///    figures are the card's own, said in this tap, and whose rate is within
-    ///    `rateBand` of the rate the card said in this tap (the rate follows the
-    ///    phone's price); a card that said none is asked for its first;
+    ///  - a limit (Cashu Card 2.3, 17 or 18 bytes) whose day's, one payment's and
+    ///    no-PIN figures are the card's own, said in this tap, or figures the keeper
+    ///    set in dollars re-pegged at today's price within half and twice of the sats
+    ///    they were set at (`repegged`); whose rollover budget and no-PIN switch are
+    ///    the card's own; and whose rate is within half and twice of the rate the card
+    ///    said in this tap (the rate follows the phone's price); a card that said none
+    ///    is not given its first this way;
+    ///  - REFRESH, for the card held, which said in this tap that it has an owner: a
+    ///    block header is the time and moves nothing the keeper chose;
     ///  - a limit written in the tap that sets a card up, the card having said in it
     ///    that it had no owner, and its key being one this phone has never seen take
     ///    an owner (`setUpBefore`): the keeper is setting it up, with its first limits;
     ///  - a record at the card's own mint and unit, said in this tap: only the key
     ///    its money goes back to changes, and that is checked to be this phone's
     ///    (a card claimed, or its backup moved to this phone's key).
-    static func signsUnasked(_ request: SignRequest, seen: Seen) -> Bool {
+    static func signsUnasked(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
         switch request.label {
         case .setLimit:
             if seen.unowned && !seen.setUpBefore { return true }
-            guard request.value.count == 16, rateKept(request, seen: seen), let limits = seen.limits else { return false }
-            return figures(request.value).allSatisfy { limits[$0.key] == $0.value }
+            guard rateOf(request.value) != nil, rateKept(request, seen: seen), settingsKept(request, seen: seen) else { return false }
+            return repegged(request, seen: seen, pegs: pegs)
+        case .refresh:
+            return seen.owned && seen.key == request.key
         case .setCard:
             guard let record = recordMint(request.value), let unit = seen.unit, let mint = seen.mint else { return false }
             return record.unit == unit && record.mint == mint
@@ -998,7 +1094,7 @@ enum CardOwner {
         let card = approval.card.map { "The card whose key begins \(shortHex(Array($0.dropFirst()), 8))." }
             ?? "The next card held to this phone."
         switch label {
-        case .load:
+        case .load, .refresh:
             return nil
         case .setLimit where approval.lift == true && approval.figures == nil:
             return Question(title: "Lift this card's limit?",
@@ -1194,9 +1290,9 @@ enum CardOwner {
         try withPrivateKey(seed: seed, cardKey: cardKey) { Array($0.publicKey.x963Representation) }
     }
 
-    /// What the card verifies: "FoxyCard/" and the label, the nonce, the value.
+    /// What the card verifies: "CashuCard/" and the label, the nonce, the value.
     static func message(label: Label, nonce: [UInt8], value: [UInt8]) -> [UInt8] {
-        Array("FoxyCard/".utf8) + Array(label.rawValue.utf8) + nonce + value
+        Array("CashuCard/".utf8) + Array(label.rawValue.utf8) + nonce + value
     }
 
     /// The owner's signature for a request that has passed its checks: ECDSA over
@@ -1295,6 +1391,29 @@ extension NUT13 {
         guard secp256k1_xonly_pubkey_serialize(ctx, &out, &xonly) == 1 else { throw Failure.platform }
         return out
     }
+
+    /// Whether `sig` (64 bytes) is a BIP-340 signature over a 32-byte digest by the x of `key` (33 bytes, compressed): a card key's
+    /// signature over its PIN key (CardOwnerC.swift).
+    static func schnorrVerified(digest: [UInt8], key: [UInt8], sig: [UInt8], _ ctx: OpaquePointer) -> Bool {
+        guard digest.count == 32, key.count == 33, key[0] == 0x02 || key[0] == 0x03, sig.count == 64 else { return false }
+        var xonly = secp256k1_xonly_pubkey()
+        guard secp256k1_xonly_pubkey_parse(ctx, &xonly, Array(key[1..<33])) == 1 else { return false }
+        return secp256k1_schnorrsig_verify(ctx, sig, digest, 32, &xonly) == 1
+    }
+
+    /// e·G, uncompressed (65 bytes, 04 || x || y), for a secret key `e`.
+    static func uncompressedPoint(of e: [UInt8], _ ctx: OpaquePointer) throws -> [UInt8] {
+        guard e.count == 32, secp256k1_ec_seckey_verify(ctx, e) == 1 else { throw Failure.invalidKey }
+        var point = secp256k1_pubkey()
+        guard secp256k1_ec_pubkey_create(ctx, &point, e) == 1 else { throw Failure.invalidKey }
+        var out = [UInt8](repeating: 0, count: 65)
+        var length = 65
+        guard secp256k1_ec_pubkey_serialize(ctx, &out, &length, &point, UInt32(SECP256K1_EC_UNCOMPRESSED)) == 1, length == 65 else { throw Failure.platform }
+        return out
+    }
+
+    /// Whether 32 bytes are a secret key: above 0 and below the curve's order.
+    static func isSecretKey(_ e: [UInt8], _ ctx: OpaquePointer) -> Bool { e.count == 32 && secp256k1_ec_seckey_verify(ctx, e) == 1 }
 
     /// A BIP-340 signature by `key` over a 32-byte digest, checked before it is
     /// answered: with fresh auxiliary randomness, or with `aux` where a signature

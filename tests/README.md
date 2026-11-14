@@ -152,6 +152,28 @@ only by hand where less motion is asked for; the loop stopped under the menu, a 
 Foxy put away and going on from where it stood when that is gone; stopped for good, every listener
 off, when the screen is left; and the swipe home never starting on the card.
 
+**`flashcard-card.js`** is the model of the Cashu Card the page suites tap: protocol 2.3 only,
+answering as the frozen 2.3 applet does (`BUILT`), every profile with it: keys per load (every piece
+locked to P + t*G of its date, t drawn from the card's secret c; GROUP_KEYS; LOAD_PROOF P2 bit 1 and
+SPEND_ALL_BEGIN P1 bit 1 or 6A86), keyset keys taught and shown before change is made or loaded,
+the paid list and the 300 loads of a day, the no-PIN window and the floor of every payment's wait,
+the claim held six askings, a card with no owner's held history and PIN wait and reset by the PIN,
+the certificate, INBOX and the hand-over. A test gives it its keys, its c and its installation,
+and the hooks a recording needs (`setNewKey`, `setNextC`, `markTaught`, `markShown`) are listed at
+the top of the file. **`flashcard-model.js`** holds it to the applet's own recording
+(`fixtures/flashcard-transcript.json`, made by the applet's `testWriteTranscript`): the model is
+given the simulated card's keys and c (`fixtures/flashcard-transcript-keys.json`), every command is
+sent as recorded, what the recorder did off the wire is done too, and every answer but a signature
+is compared to the byte; signatures are verified under the card's key for the payment's date. It
+runs **`flashcard-card-cases.js`**, the rules a recording does not reach, each confirmed on the
+applet. **`flashcard-applet.js`** (opt in, not in check-all) holds the model to the applet as it
+runs, over the card repository's line bridge (`sh tools/cardsim/run.sh 47435 plain`): every
+instruction at six P1s on a new, a just-claimed and a locked card, and set-up with the claim's
+askings and c read sealed, loads under keys per load, keyset keys taught and shown, payments with
+the card's own change, LOAD_CHANGE, the paid list, the waits, the allowance, the day, REFRESH,
+INBOX, the hand-over, RESET_CARD, a card with no owner, the certificate and the shared cases, each
+command sent to both and compared.
+
 **`flashcard-mend.js`** holds the change a till bound to a key that is not the mint's (card
 software 1.22), against the model taught LOAD_CHANGE and RESET_CARD's let-go: LOAD_CHANGE under the
 bound key from anyone, another key refused 6A80 with no PIN, 6982 with no grant or hold, 6985 in a

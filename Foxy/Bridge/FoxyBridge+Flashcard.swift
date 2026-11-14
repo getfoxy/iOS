@@ -19,6 +19,24 @@ import Foundation
  * The card's owner key is the seed actions' (NativeSeedBridge.swift), and never
  * comes here. */
 extension FoxyBridge {
+    /// cardSecretKeep {key, refundKey, c}: a card's secret c (keys per load), kept in the keychain beside any kept for that card
+    /// before (CardSecrets). Answers {"kept": true}. No seed is read and nothing is derived: c opens nothing, it only works out
+    /// the card's keys of each date, which a take-back after a date needs with the refund key's own.
+    func handleCardSecretKeep(id: String, body: [String: Any]) {
+        CardSecrets.queue.async { [weak self] in
+            let reply = CardSecrets.keepReply(body)
+            self?.resolve(id: id, text: reply.text, error: reply.error)
+        }
+    }
+
+    /// cardSecretRead {key}: the secrets kept for that card, {"secrets": [{"c", "refundKey"}]}, the newest last; [] for none.
+    func handleCardSecretRead(id: String, body: [String: Any]) {
+        CardSecrets.queue.async { [weak self] in
+            let reply = CardSecrets.readReply(body)
+            self?.resolve(id: id, text: reply.text, error: reply.error)
+        }
+    }
+
     /// {text}: open the phone's card sheet with this line on it. Answers "ok"
     /// when a card is there to talk to, and otherwise why not: no NFC, the
     /// sheet dismissed, or nobody held a card up.
@@ -92,8 +110,8 @@ extension FoxyBridge {
                 }
                 // an answer from before the card was looked for again is not this card's
                 let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
-                // chosen, or chosen again and refused: either way it is what the card last said
-                if choosing, current { self.cardSelected = CardGate.succeeded(answer) }
+                // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
+                if choosing, current { self.cardSelected = CardGate.chosen(answer) }
                 // what the card said of its limits and its record, for what the owner key will sign unasked
                 if current { self.cardSaw(apdu, answer) }
                 self.resolve(id: id, text: CardGate.hex(answer), error: nil)

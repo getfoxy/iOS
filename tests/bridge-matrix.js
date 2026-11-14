@@ -103,6 +103,8 @@ const TOKENS = {
    * Foxy's own applet is ever spoken to. */
   'card session': /self\.cardLink/,
   'card commands': /CardGate\.allows\(/,
+  // a card's secret c (keys per load), kept and read on a queue of its own, one request at a time (CardSecrets.swift)
+  'card secrets queue': /CardSecrets\.queue\.async/,
   // a flag, and nothing else: a shake is told to the page as a stage while it is set (TAP-TO-PAY.md)
   'shake flag': /self\.shakeArmed = true/,
   // the one URL iOS provides for an app's own Settings page, and nothing else

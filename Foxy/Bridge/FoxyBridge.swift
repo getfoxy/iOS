@@ -527,6 +527,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardOwnerKey": FoxyBridge.handleCardOwnerKey,
         "cardOwnerSign": FoxyBridge.handleCardOwnerSign,
         "cardOwnerApprove": FoxyBridge.handleCardOwnerApprove,
+        // a card's c from the words: s sealed to the card's PIN key, or which n a c is (CardOwnerC.swift)
+        "cardOwnerC": FoxyBridge.handleCardOwnerC,
+        // a card's secret c, which works out its keys of each date (keys per load), kept in the keychain (CardSecrets.swift)
+        "cardSecretKeep": FoxyBridge.handleCardSecretKeep,
+        "cardSecretRead": FoxyBridge.handleCardSecretRead,
         // A shake of the phone presses TAP (TAP-TO-PAY.md)
         "shakeStart": FoxyBridge.handleShakeStart,
         "shakeStop": FoxyBridge.handleShakeStop,

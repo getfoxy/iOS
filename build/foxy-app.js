@@ -17622,7 +17622,7 @@ class Component extends DCLogic {
    * well (`usdKeypad`, `centsTyped`). */
   keypadLocked() {
     const s = this.state;
-    return s.screen === 'amount' && /^card(Add|Wd|Limit|Send|SuNoPin|SuTap)$/.test(String(s.flow)) && !!(this.usdKeypad && this.usdKeypad());
+    return s.screen === 'amount' && /^card(Add|Wd|Limit|LimitTx|Send|SuNoPin|SuNoPinTx|SuTap)$/.test(String(s.flow)) && !!(this.usdKeypad && this.usdKeypad());
   }
 
   /* Is the keypad typing for a dollar balance, whose amount is cents? A
@@ -17633,7 +17633,7 @@ class Component extends DCLogic {
     const s = this.state;
     /* A dollar card's own amounts (ADD FUNDS, WITHDRAW, LIMITS), and money onto a card from the dollar balance: cents,
      * typed in dollars exactly, as the card holds them (26f-flashcard.js, `fcTypedUnit`). */
-    if (s.screen === 'amount' && /^card(Add|Wd|Limit|Send|SuNoPin|SuTap)$/.test(String(s.flow))) return !!(this.fcTypedUnit && this.fcTypedUnit() === 'usd');
+    if (s.screen === 'amount' && /^card(Add|Wd|Limit|LimitTx|Send|SuNoPin|SuNoPinTx|SuTap)$/.test(String(s.flow))) return !!(this.fcTypedUnit && this.fcTypedUnit() === 'usd');
     if (s.screen !== 'amount' || (s.flow !== 'receive' && s.flow !== 'send')) return false;
     if (!(this.twoUnitsOn && this.twoUnitsOn())) return false;
     if (this.walletNow(s.flow === 'receive' ? 'receive' : 'send') !== 'usd') return false;
@@ -17954,8 +17954,8 @@ class Component extends DCLogic {
         // a card's set-up (26j-card-wheel.js): LIMITS' own questions for the three
         // (one payment without the PIN: this phone's own rule, NO PIN AMOUNT; and from CARD LIMITS too)
         : (s.flow === 'cardSuNoPinTx' || s.flow === 'cardLimitTx') ? 'What is the most this card should pay in one transaction without asking for your PIN?'
-        // (the set-up's NO PIN MAXIMUM is the card's total without the PIN, over 24 hours on software 1.25, written to the allowance)
-        : s.flow === 'cardSuNoPin' ? (this.fcSuDayWords ? this.fcSuDayWords().question : 'What\u2019s the most this card should pay in 24 hours before asking for a PIN?')
+        // (the set-up's NO PIN MAXIMUM is the card's total without the PIN, written to the allowance with the no-PIN window off)
+        : s.flow === 'cardSuNoPin' ? (this.fcSuDayWords ? this.fcSuDayWords().question : 'What\u2019s the most this card should pay in total before asking for a PIN?')
         : s.flow === 'cardSuTap' ? 'What is the most this card should pay each second?'
         : s.flow === 'receive' ? 'How much to receive?'
         : s.flow === 'swap' ? 'How much to swap?'
@@ -26116,7 +26116,7 @@ class Component extends DCLogic {
     const hold = (W && W.cardHoldSecs) ? Number(W.cardHoldSecs()) || 0 : 0;
     return hold > 0 ? Math.max(1, Math.round(hold / 86400)) : this.FC_HOLD_DAYS;
   }
-  /* The owner's own margin before a date, the wallet's (`cardMargins`: ten minutes of the fourteen days, scaled with a test build's
+  /* The owner's own margin before a date, the wallet's (`cardMargins`: a day of the fourteen days (2.3: as any reader's), scaled with a test build's
    * shorter hold): a renewal is not offered closer to the date than that. */
   fcOwnSecs() {
     const W = this.fcW ? this.fcW() : null;
@@ -26732,15 +26732,17 @@ class Component extends DCLogic {
       if (p.second) return 'Keep holding.';
       /* Over the limit: the first limit's worth over takes ten askings of the card (seven before software 1.17, `info.waitOver`),
        * and each further limit's worth three or four (`info.waitMore`); said as the level it has come to, "x2" when the second begins, and so on. */
-      /* (software 1.25, `p.floor`: every payment waits its floor of three askings first, within the limit or not; only an asking
-       * past the floor is over the limit, and each further limit's worth two more) */
+      /* (2.3, `p.floor`: every payment waits its floor of three askings first, within the limit or not; only an asking past the floor
+       * is over the limit: the first limit's worth `over` askings, and each after it `more`) */
       const floor = Math.round(Number(p.floor) || 0);
       if (floor > 0) {
-        const polls25 = Math.round(Number(p.polls) || 0);
-        if (p.ahead ? !(Number(p.left) > floor) : polls25 <= floor) return 'Keep holding.';
-        const more25 = Number(p.more) || 2;
-        const level25 = 1 + Math.ceil((polls25 - floor) / more25);
-        return 'Over per tap limit' + (level25 > 1 ? ' x' + level25 : '');
+        const polls23 = Math.round(Number(p.polls) || 0);
+        if (p.ahead ? !(Number(p.left) > floor) : polls23 <= floor) return 'Keep holding.';
+        const over23 = Number(p.over) || this.fcWaitOver();
+        const more23 = Number(p.more) || this.fcWaitMore();
+        const past = polls23 - floor;
+        const level23 = past <= over23 ? 1 : 2 + Math.floor((past - over23 - 1) / more23);
+        return 'Over per tap limit' + (level23 > 1 ? ' x' + level23 : '');
       }
       const over = Number(p.over) || this.fcWaitOver();
       const more = Number(p.more) || this.fcWaitMore();
@@ -27053,8 +27055,9 @@ class Component extends DCLogic {
       return { title: 'THIS CARD HOLDS BITCOIN', reason: said, chip: 'Nothing was taken.' };
     };
     const cards = {
+      // (a card with no owner never blocks: each wrong try makes the next one wait longer, `waits`)
       'wrong-pin': () => Object.assign({ tone: 'warn', title: 'WRONG PIN',
-        reason: ((e.tries === 1) ? '1 try left.' : (e.tries + ' tries left.')) + safe,
+        reason: (e.waits ? 'Each wrong try makes the next one wait a little longer.' : (e.tries === 1) ? '1 try left.' : (e.tries + ' tries left.')) + safe,
         // the last one is said for what it is: the card blocks itself for good
         chip: e.tries === 1 ? 'One more wrong PIN blocks this card for good.' : '' }, again),
       'blocked': () => ({ title: 'CARD BLOCKED',
@@ -27098,6 +27101,8 @@ class Component extends DCLogic {
       'empty': () => ({ tone: 'warn', title: 'NO MONEY ON THIS CARD',
         reason: 'It has not been set up, or nothing has been put on it.' }),
       'not-a-card': () => ({ title: 'NOT A FOXY CARD', reason: said }),
+      // a card whose software is older than this phone reads (it said 02 00 to 02 02 on being chosen, or does not know the name)
+      'needs-update': () => ({ tone: 'warn', title: 'THIS CARD NEEDS AN UPDATE', reason: said }),
       // this phone's store too full for what the tap writes once the card has signed: refused before the card was asked anything
       'storage-full': () => ({ tone: 'warn', title: 'PHONE STORAGE FULL', reason: said, chip: 'Nothing was taken.' }),
       'no-route': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'NO CONNECTION',
@@ -27181,7 +27186,13 @@ class Component extends DCLogic {
        * next tap clears the places and loads the same pieces). Its day stays
        * charged: only the owner's phone can give a day back. */
       // put back in the same sheet already: said, with nothing more to do
-      'putback': () => (e.putBackDone > 0) ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
+      /* (Cashu Card 2.3: the card never takes back a piece it signed for, `noPutBack`: the money comes back to the card's owner by its key
+       * after its date, and there is nothing to tap for) */
+      'putback': () => e.noPutBack ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
+        reason: 'The mint refused it, and the card had already signed for it, so ' + this.fcSats(e.owed, u) + ' can\u2019t go back onto the card. '
+          + (e.holder ? 'It comes back to this phone after its date, with TAKE IT BACK.' : 'It comes back to the card\u2019s owner after its date.'),
+        chip: e.limited ? 'The card\u2019s daily limit stays used for it.' : '', shut: { label: 'OK' } })
+        : (e.putBackDone > 0) ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
         reason: 'The mint refused it. ' + this.fcSats(e.putBackDone, u) + ' is back on the card.',
         chip: e.limited ? 'The card\u2019s daily limit stays used for it.' : '' }) : ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
         reason: 'The mint refused it, and the card had already signed for it. Tap the card again to put ' + this.fcSats(e.owed, u) + ' back on it.',
@@ -27900,9 +27911,9 @@ class Component extends DCLogic {
   /* The card's PIN, for the second tap: asked for after the card has said it wants one, or after a wrong
    * one. TAP AGAIN pays with it. `cardUnit`: the unit of the card that asked for it, where it said (its `pin-needed`):
    * a dollar card is told the cents it pays, whatever else the till asked. */
-  /* A card of 1.25 whose no-PIN total for these 24 hours is used up (6A9E): LIMIT REACHED. ENTER PIN., in the card's style, and ENTER
-   * PIN goes on to the PIN (`then`), with which the same payment is signed. Nothing was signed or taken. */
-  FC_LIMIT_REACHED = 'This card has paid all it pays without its PIN in these 24 hours. With its PIN this payment goes through.';
+  /* A card whose no-PIN total is used up (6A9E): LIMIT REACHED. ENTER PIN., in the card's style, and ENTER PIN goes on to the PIN
+   * (`then`), with which the same payment is signed. Nothing was signed or taken. */
+  FC_LIMIT_REACHED = 'This card has paid all it pays without its PIN. With its PIN this payment goes through.';
   fcLimitReached(then) {
     this.blockedCard('fc-limit-reached', {
       tone: 'warn', title: 'LIMIT REACHED. ENTER PIN.',
@@ -29099,6 +29110,8 @@ class Component extends DCLogic {
     if (!opt.pin && !pinFirst && this.fcOwedAfterPaying()) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
     // money made for a card that has no PIN (FOXY CARD on the send screen): nothing to ask, whoever holds it writes it
     if (opt.noPin) { this.fcWriteRun('', opt); return; }
+    // (2.3: the card's own change alone, LOAD_CHANGE, goes on with no PIN: the tap asks none)
+    if (!opt.pin && this.fcOwedOwnOnly()) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
     const sum = this.fcOwedSum(opt.unit);
     const owed = sum.amount;
     this.fcAskPin({
@@ -29210,7 +29223,8 @@ class Component extends DCLogic {
    * `sheetText` ends the sheet calmly. */
   fcPutBackInSheet(link, on, progress, e, pin) {
     const W = this.fcW();
-    if (!W || !e || e.card !== 'putback' || !(e.owed > 0) || !link || link.released || typeof link.again !== 'function') return Promise.reject(e);
+    // (2.3: a card never takes back a piece it signed for, `noPutBack`: nothing to tap for)
+    if (!W || !e || e.card !== 'putback' || e.noPutBack || !(e.owed > 0) || !link || link.released || typeof link.again !== 'function') return Promise.reject(e);
     let tries = 0;
     // the same ground as a payment's second tap, saying what this one is for
     if (this._fcTapO) this._fcTapO.putBack = true;
@@ -29415,6 +29429,16 @@ class Component extends DCLogic {
     /* Cut short with some of it written: the sheet comes up again by itself
      * for the rest (a tap of it that reads no card says what is still waiting,
      * `fcStillWaiting`). Not where nothing went on: that would ask forever. */
+    /* (2.3) The card's keys changed since that money was made for it: another tap would not put it on, and the words say where it is
+     * (08a-flashcard.js `cardWriteOwed`, `keys-changed`). */
+    if (r.left > 0 && r.why === 'keys-changed' && r.words) {
+      this.blockedCard('fc-more', {
+        tone: 'warn', title: 'THE CARD\u2019S KEYS HAVE CHANGED',
+        reason: (went > 0 ? this.fcSats(went, u) + ' went on. ' : '') + r.words,
+        shut: { label: 'DONE', tap: () => this.fcReleaseConfirm('the card\u2019s keys have changed') },
+      });
+      return;
+    }
     if (r.left > 0 && r.why !== 'full' && went > 0) { this.fcWriteAgain(o); return; }
     if (r.left > 0) {
       this.blockedCard('fc-more', {
@@ -29430,6 +29454,25 @@ class Component extends DCLogic {
      * payment's confirmation is not held for it, whatever this tap put on.
      * (A payment's change says so itself, below.) */
     if (!(r.change > 0 && r.change + (r.refund || 0) === went)) this.fcConfirmIfSettled('nothing is waiting for the card');
+    /* (2.3) Some of the card's own change couldn't go on here (08a-flashcard.js `cardLoadChange`): the card wasn't taught the keyset it's
+     * in, and this tap had no PIN to teach it (`keys`), or it wants the holder's say, being bound to another key or made in another keyset
+     * than the one the mint signed it in (`key`). It goes on at the holder's phone: on a card with an owner, at the next add of money there
+     * (which opens the card and puts its change on, `cardAdd`), or with FINISH THIS CHANGE; on a card with no owner, when the card is
+     * opened with VIEW AS GUEST and its PIN, on any phone. */
+    if (r.why === 'keys' || r.why === 'key') {
+      const ownerless = !!(r.card && r.card.info && r.card.info.owner === false);
+      const where = ownerless
+        ? 'The rest of the card\u2019s change goes on the next time the card is opened with VIEW AS GUEST and its PIN.'
+        : r.why === 'key'
+          ? 'The rest of the card\u2019s change goes on at your phone. Open the card there and tap FINISH THIS CHANGE.'
+          : 'The rest of the card\u2019s change goes on at your phone, the next time you add money to the card there.';
+      this.blockedCard('fc-keys', {
+        tone: 'warn', title: ownerless ? 'CHANGE GOES ON WITH THE PIN' : 'CHANGE GOES ON AT YOUR PHONE',
+        reason: (went > 0 ? this.fcSats(went, u) + ' went on. ' : '') + where,
+        shut: { label: 'DONE', tap: () => this.fcReleaseConfirm('the change goes on at the holder\u2019s phone') },
+      });
+      return;
+    }
     if (!(went > 0)) {
       /* Nothing was owed to the card that was tapped. Where something is
        * still owed, it is owed to another card, and saying so is the only way
@@ -29617,13 +29660,10 @@ class Component extends DCLogic {
       }))
       .then((card) => {
         this.fcShow(card, open);
-        // (software 1.23: a rate far from the card's is asked about once, `fcRateAsk`)
-        if (card && card.rateAsk) this.fcRateAsk(card);
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
         this.fcRefreshMaybe(card);
-        this.fcRekeyMaybe(card);
       }, (e) => this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null }));
   }
 
@@ -29641,6 +29681,10 @@ class Component extends DCLogic {
     const dates = (card.pieces || []).map(x => x.date).filter(Boolean);
     // what the screen already says of this same card
     const prior = (this.state.fc && this.state.fc.key === card.key) ? this.state.fc : null;
+    /* The limit on one payment is said to the card's holder alone (its owner's proof, or the PIN in a held tap): a read that gave neither
+     * (a load under the PIN, a till's) hears 0, which is not "no limit". The screen keeps what the holder's last read heard of it. */
+    const tapHeard = !!(card.info && card.info.tapSaid);
+    const tapKept = !tapHeard && !!prior && prior.tapHeard === true;
     this._fcCard = card;
     this.setState({ fc: {
       /* The one kind of money it holds, from its record: 'usd' for a dollar card, 'sat' for any other. Its balance, its
@@ -29652,23 +29696,21 @@ class Component extends DCLogic {
       /* software 1.16 and on: the PIN is optional. `setUp`: the card has its record (and, before 1.16, a PIN); `pinSet`: it has a PIN (a blocked one does);
        * `noPinKnown`: its software can be without one and has the no PIN limit; `noPin`: that limit and what is left of it today (`known`, `set`, `limit`, `left`) */
       setUp: !!card.info.setUp, pinSet: !!card.info.pinSet, noPinKnown: !!card.info.noPinKnown, noPin: card.noPin || null,
-      // software 1.25: the no-PIN allowance is a 24-hour total of its own, from its first payment without the PIN (`noPinOwn`)
-      noPinDay: !!card.info.noPinOwn,
+      /* the no-PIN allowance's window of 24 hours, where the card keeps one (GET_CARD byte 87 00): a card set up here has none (the
+       * keeper's rule), and its allowance comes back when the card next visits its holder's phone, never by the clock alone */
+      noPinDay: !!card.info.noPinOwn && !(card.record && card.record.windowOff),
       // software 1.21 and on: a PIN before any money, every load under it, and the owner taken in a held claim
-      pinFirst: (() => { const v = String(card.info.version || '').split('.'); return Number(v[0]) > 1 || (Number(v[0]) === 1 && Number(v[1]) >= 21); })(),
+      pinFirst: true,
       /* software 1.22 and on: a card with a PIN and no owner is a holder's with no phone, shown with VIEW AS GUEST and TIE OWNERSHIP
        * TO THIS PHONE; `guestRead`, the history it showed as a guest in this tap (`fcGuestRun`), which this phone keeps nowhere */
       guests: !!card.info.guests, guestRead: !!card.guest,
-      /* software 1.24 and on: a card with no owner is connected to a phone with money on it as well as empty (`claimFull`); and a card
-       * so connected whose backup is still to move here (the wallet's `cardRekeyDue`, `rekeyDue` on a read that could not ask) */
-      claimFull: !!card.info.claimFull,
-      rekeyDue: !!card.rekeyDue || !!(W && W.cardRekeyDue && W.cardRekeyDue(card)),
       // a set-up this phone began for the card's holder and did not finish (`cardSetUpFor`): not this phone's to set up as its own
       forHolder: !!card.forHolder,
       limit: (card.record && card.record.limit) || 0,
       day: card.day || null,
       // the limit on one tap: { known, limited, limit, left, turns }; `known` false on a card whose software has none
-      tap: card.tap || null,
+      tap: tapKept ? prior.tap : (card.tap || null),
+      tapHeard: tapHeard || tapKept,
       // the card's own log, where this phone is its owner and the card keeps one: counts, the last eight taps, what is new
       log: card.log || null,
       // its receipts, as this phone has them: { count, list, fresh }; and how far its clock is ahead of this phone's, in seconds
@@ -29744,6 +29786,8 @@ class Component extends DCLogic {
     stuck: 'CANNOT BE FINISHED',
     // software 1.22: a till bound it to a key that is not the mint's; the mint's answer goes on with the card's PIN (`fcMend`)
     mend: 'NEEDS THE CARD\u2019S PIN',
+    // 2.3: the card wasn't taught the keyset it's in; it goes on at the next tap with the PIN, which teaches it (08a `cardUnstickKeys`)
+    keys: 'GOES ON WHEN YOU NEXT ADD MONEY',
   };
 
   /* The mint was still being asked for the card's change when its owner's tap went on: when it has answered, the line
@@ -29807,7 +29851,6 @@ class Component extends DCLogic {
     const fc = this.state.fc;
     if (!fc || !x) return;
     // a card before 1.22 cannot give change up: said at once, with no warning first and nothing sent
-    if (!fc.guests) { this.fcFailed({ card: 'old-card', message: 'This card\u2019s software cannot do that.' }); return; }
     const price = this.fcPrice(x.amount, fc.unit);
     const cta = 'GIVE UP ' + price;
     this.blockedCard('fc-give-up', {
@@ -29959,10 +30002,8 @@ class Component extends DCLogic {
   }
 
   /* ---- a new card ----------------------------------------------------------
-   * A card of software 1.16 and on is set up with no PIN and asked for none: SET UP, then one tap that writes its record and,
-   * last, its owner, then the card's screen, with a line saying it is set up. A PIN is added later from that screen (ADD PIN,
-   * `fcPinAdd`), whenever its owner wants one. A card before 1.16 cannot be without a PIN, nor can one that has a PIN already (a
-   * set-up cut short after it): those are asked for one first, typed twice, and the one tap writes it as well. Every card
+   * A card is set up with its PIN, typed twice, then one tap that writes the PIN, its record and, last, its owner, then the
+   * card's screen, with a line saying it is set up (26j-card-wheel.js, `fcSetUpSteps`). Every card
    * is set up so that this phone can take its money back if it is lost, with nothing asked about it (the question IF THE
    * CARD IS LOST, `fcSetUpKind`, is no longer reached); and nothing is read between the PIN and the tap and
    * nothing after it (a notice that this phone becomes the owner, and one that
@@ -29980,14 +30021,9 @@ class Component extends DCLogic {
       this.fcFailed({ card: 'for-holder', message: 'This phone began setting this card up for the person who holds it. Send it money to finish.' });
       return;
     }
-    /* A card of 1.21 and on holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, what
-     * it holds, then its two numbers on SET AMOUNT, and one tap. */
-    if (fc.pinFirst) { this.fcSetUpSteps({}); return; }
-    /* At a mint with two balances the card is asked what it will hold first, on the CURRENCY screen, every time: a card
-     * holds one kind, chosen here and changed only by RESET and setting it up again. At a mint with one, nothing is asked:
-     * it holds bitcoin, as every card did. */
-    if (this.twoUnitsOn && this.twoUnitsOn()) { this.fcUnitAsk((unit) => this.fcSetUpIn(unit)); return; }
-    this.fcSetUpIn('');
+    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, what it holds, then
+     * its two numbers on SET AMOUNT, and one tap. */
+    this.fcSetUpSteps({});
   }
 
   /* WHAT WILL THIS CARD HOLD? (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow): the two balances' own
@@ -30007,31 +30043,6 @@ class Component extends DCLogic {
     this.fcUnitAsk(then, Object.assign({ question: '', foot: '', bal: null, short: {}, why: '' }, o || {}));
   }
 
-  /* Set-up, in `unit` ('' at a mint with one balance, which the wallet takes as bitcoin). */
-  fcSetUpIn(unit) {
-    const fc = this.state.fc;
-    if (!fc) return;
-    if (fc.noPinKnown && !fc.pinSet && !fc.pinFirst) { this.fcSetUpNoPin(unit); return; }
-    // no mint is asked: the card is told this phone's mint and given a key from this phone's words
-    const first = (warn) => this.fcAskPin({
-      title: 'CHOOSE A PIN',
-      subtitle: 'Four to eight digits. The card asks for it every time it pays.',
-      warn: warn || '',
-    }, (a) => this.fcAskPin({
-      title: 'TYPE IT AGAIN',
-      subtitle: 'So a mistyped digit does not become the card’s PIN.',
-    }, (b) => {
-      if (a !== b) { first('Those did not match. Start again.'); return; }
-      this.fcSetUpRun(a, true, unit);
-    }));
-    first('');
-  }
-
-  // the tap that sets a card up with no PIN: nothing is asked first
-  fcSetUpNoPin(unit) {
-    this.fcSetUpRun('', true, unit);
-  }
-
   fcSetUpRun(pin, recoverable, unit) {
     const W = this.fcW();
     // (the unit only where one was chosen: a card set up at a mint with one balance is set up as every card was)
@@ -30043,7 +30054,7 @@ class Component extends DCLogic {
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast(unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
-      }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit), pinAgain: () => this.fcSetUpIn(unit) }));
+      }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit), pinAgain: () => this.fcSetUp() }));
   }
 
   // (`unit`: the one chosen for the card, carried to the tap as `fcSetUpRun` takes it, so a choice of dollars is never lost here)
@@ -30179,9 +30190,19 @@ class Component extends DCLogic {
     return !!this.fcPinInfo() && this.fcCardPinFirst();
   }
 
-  // the sentence after "tap the card again": whether its PIN comes first
+  // the sentence after "tap the card again": whether its PIN comes first (none for the card's own change alone, which needs none)
   fcNoPinWords() {
-    return this.fcKnownPinFirst() ? 'Its PIN is asked first.' : 'No PIN is needed.';
+    return (this.fcKnownPinFirst() && !this.fcOwedOwnOnly()) ? 'Its PIN is asked first.' : 'No PIN is needed.';
+  }
+
+  /* Whether all that this phone owes the card on screen (or every card, with none on screen) is the card's own change, which goes on by
+   * LOAD_CHANGE with no PIN (2.3): its tap asks no PIN. */
+  fcOwedOwnOnly() {
+    const W = this.fcW();
+    const fc = this.state.fc;
+    const all = ((W && W.cardOwed && W.cardOwed()) || []);
+    const mine = fc && fc.key && all.some((r) => r.card === fc.key) ? all.filter((r) => r.card === fc.key) : all;
+    return mine.length > 0 && mine.every((r) => r && r.own);
   }
 
   fcAddAskPin(sats, prep, onBack) {
@@ -30623,8 +30644,7 @@ class Component extends DCLogic {
   /* `op.lift`: the tap takes money off the card, and this phone lifts the card's limits for it and puts them back (the wallet's
    * `cardUnderPin`); the one yes names that too (`fcMayLift` says where there is nothing to lift, and then it is not named, and a
    * yes to the lift alone is not asked at all). Every flow that takes money off the keeper's own card asks it: WITHDRAW, the SWAP's
-   * first tap, RENEW, RESET of a card with money on it, TRANSFER, the backup's move to this phone, and a per tap limit that
-   * recuts the money under it. */
+   * first tap, RENEW, RESET of a card with money on it, TRANSFER, and a per tap limit that recuts the money under it. */
   fcApprove(op) {
     const W = this.fcW();
     const fc = this.state.fc;
@@ -30673,28 +30693,6 @@ class Component extends DCLogic {
           // what the screen knew of the card is out of date: a blocked card is not blocked now
           if (was && this.state.fc) this.setState({ fc: Object.assign({}, this.state.fc, { pin: 'set' }) });
         }, (e) => this.fcFailed(e, { again: () => this.fcChangePin() }));
-    }));
-    fresh('');
-  }
-
-  /* ADD PIN, in CHANGE PIN's place on a card that has none: the owner's phone gives it one, as at set-up (a PIN, typed
-   * twice, and one tap). The card then asks for it for every payment until a no PIN limit is set. */
-  fcPinAdd() {
-    const fc = this.state.fc;
-    if (!fc) return;
-    const W = this.fcW();
-    if (!fc.owner) { this.fcFailed({ card: 'no-owner', message: 'This card has no owner, so a PIN cannot be added to it.' }); return; }
-    if (fc.ownedHere === false) { this.fcFailed({ card: 'not-owner' }); return; }
-    const fresh = (warn) => this.fcAskPin({
-      title: 'CHOOSE A PIN', subtitle: 'A card with no PIN is cash to whoever holds it. Four to eight digits.', warn: warn || '',
-    }, (a) => this.fcAskPin({ title: 'TYPE IT AGAIN', subtitle: 'So a mistyped digit does not become the card’s PIN.' }, (b) => {
-      if (a !== b) { fresh('Those did not match. Start again.'); return; }
-      this.fcTap({ flow: 'pin' }, (link, on) => { on('writing'); return W.cardAddPin(link, { pin: a }); })
-        .then((card) => {
-          this.fcShow(card);
-          this.haptic && this.haptic('success');
-          this.toast('PIN added. Every payment asks for it until you set a no-PIN limit.');
-        }, (e) => this.fcFailed(e, { again: () => this.fcPinAdd() }));
     }));
     fresh('');
   }
@@ -30766,14 +30764,14 @@ class Component extends DCLogic {
     this.blockedCard('fc-limit-warn', np ? {
       tone: 'warn', title: 'SET NO PIN MAXIMUM',
       // (from 1.21 the allowance is refilled each time the PIN is entered on the card, not by the day)
-      /* (1.25: a total of its own over 24 hours from the first payment without the PIN; contact with this phone, the owner's, ends the
-       * 24 hours, and the PIN alone does not: `noPinDay`) */
+      /* (2.3, a card that keeps a no-PIN window of its own, `noPinDay`: the owner's proof ends the window whatever its switch, so it is
+       * this phone that fills it again, and a PIN typed for a payment does not; the clock alone never does) */
       reason: (this.state.fc && this.state.fc.noPinDay
-        ? 'A \u201cNo PIN\u201d limit is the most this card pays by tap alone in 24 hours before it asks for your PIN. The 24 hours begin at its first payment without the PIN.\n\n'
-          + 'Once it is used up, the card says LIMIT REACHED and asks for the PIN, and a payment with the PIN goes through. Entering the PIN does not start the 24 hours over: they end after 24 hours, or when the card is next held to this phone.\n\n'
+        ? 'A \u201cNo PIN\u201d limit is how much this card can pay by tap alone before it asks for your PIN. It counts from its first payment without the PIN.\n\n'
+          + 'Once it\u2019s used up, the card says LIMIT REACHED and asks for the PIN, and a payment with the PIN goes through. A PIN typed for a payment doesn\u2019t fill it again. It fills again when the card is next held to this phone.\n\n'
         : this.state.fc && this.state.fc.pinFirst
         ? 'A \u201cNo PIN\u201d limit is how much this card can pay by tap alone before it asks for your PIN.\n\n'
-          + 'Once it is used up, the PIN is asked for, and entering it fills the limit again.\n\n'
+          + 'Once it\u2019s used up, the card says LIMIT REACHED and asks for the PIN. It fills again when the card next visits your phone.\n\n'
         : 'A \u201cNo PIN\u201d limit is the most this card will pay in one day without requiring your PIN.\n\n'
           + 'Once you reach your limit, the PIN is asked for every payment until the next day.\n\n')
         + 'Only this phone, or a phone restored from its seed phrase, can change or remove the limit.',
@@ -30796,7 +30794,7 @@ class Component extends DCLogic {
     if (this._fcLimitNoPin) {
       // (1.25: a 24-hour total of its own, `noPinDay`)
       if (this.state.fc && this.state.fc.noPinDay) return 'What is the most this card should pay in 24 hours without asking for your PIN?';
-      return (this.state.fc && this.state.fc.pinFirst) ? 'What is the most this card should pay by tap alone before it asks for its PIN?'
+      return (this.state.fc && this.state.fc.pinFirst) ? 'What\u2019s the most this card should pay in total before asking for a PIN?'
         : 'What is the most this card should pay in a day without its PIN?';
     }
     // (a card that waits for its limit: the figure typed is a rate, 26j-card-wheel.js)
@@ -30841,7 +30839,7 @@ class Component extends DCLogic {
         amount: fig(sats).main, amountSub: fig(sats).sub, rows: [],
         // (from 1.21 the PIN fills the allowance again, and no day does)
         warn: ((this.state.fc && this.state.fc.noPinDay) ? 'This card will pay up to this much in 24 hours without its PIN; the 24 hours end early when the card is held to this phone, not when the PIN is entered. '
-          : (this.state.fc && this.state.fc.pinFirst) ? 'This card will pay up to this much without its PIN, and entering the PIN fills it again. '
+          : (this.state.fc && this.state.fc.pinFirst) ? 'This card will pay up to this much without its PIN, until it next visits your phone. '
           : 'This card will pay up to this much a day without its PIN. ') + 'Over it, the PIN is asked for the whole payment. '
           + (((this.state.fcLimit || {}).usd > 0) ? 'It is kept at this many dollars: this phone sets the card again when the price has moved. ' : '')
           + 'Only this phone, or a phone restored from its seed phrase, can change or remove it.'
@@ -30927,12 +30925,12 @@ class Component extends DCLogic {
     if (done) done(sats, usd);
   }
 
-  /* A card of 1.23 that holds both currencies is not recut under a new limit on one payment (the wallet's `cardSetLimit` skips it: taking
-   * its money off would take both and put back one). What it holds in pieces larger than the limit, in each currency, is said as it is:
+  /* A card that holds both currencies is not recut under a new limit on one payment (the wallet's `cardSetLimit` skips it: taking its
+   * money off would take both and put back one). What it holds in pieces larger than the limit, in each currency, is said as it is:
    * they stay, and a till holds the card longer for them. '' for any other card, or none above. */
   fcAboveKept(card, limit, unit) {
     const W = this.fcW ? this.fcW() : null;
-    if (!card || !card.info || !card.info.cents || !W || !W.cardBoth || !W.cardBoth(card) || !W.cardInUnit) return '';
+    if (!card || !card.info || !(card.info.cents || card.info.units) || !W || !W.cardBoth || !W.cardBoth(card) || !W.cardInUnit) return '';
     const each = ['usd', 'sat'].map((u) => ({ u, n: this.fcAbove(W.cardInUnit(card, u), limit, unit) })).filter((x) => x.n > 0);
     if (!each.length) return '';
     return 'It holds ' + each.map((x) => this.fcBoth(x.n, x.u)).join(' and ') + ' in pieces larger than that. On a card that holds both currencies they are not recut: they stay as they are, and a till holds the card longer to pay with them. ';
@@ -30940,13 +30938,13 @@ class Component extends DCLogic {
 
   /* What a card holds in pieces larger than `limit`: the pieces a till holds
    * longer for. Only a card cut deep is cut to a limit; 0 for any other. */
-  /* (A card of 1.23: `limit` is in `unit` (cents for 'usd'), and each piece is weighed against it in cents at the card's rate, the figure said
-   * in the card's record's currency (the wallet's `cardAboveFor`). `recut`: for the promise that the pieces are recut under a new limit,
-   * which a card of both currencies is not: 0 for it.) */
+  /* (A card that keeps units, every card of 2.3: `limit` is in the card's own unit, and the pieces of that unit alone are weighed against
+   * it (the wallet's `cardAboveFor`); a card that counted in cents weighs each piece in cents at its rate. `recut`: for the promise that
+   * the pieces are recut under a new limit, which a card of both currencies is not: 0 for it.) */
   fcAbove(card, limit, unit, recut) {
     if (!card || !card.info || !card.info.wide || !card.info.many || !(limit > 0)) return 0;
     const W = this.fcW ? this.fcW() : null;
-    if (card.info.cents && W && W.cardAboveFor) {
+    if ((card.info.cents || card.info.units) && W && W.cardAboveFor) {
       if (recut && W.cardBoth && W.cardBoth(card)) return 0;
       return W.cardAboveFor(card, limit, unit || '', (this.px && this.px()) || 0);
     }
@@ -31105,7 +31103,8 @@ class Component extends DCLogic {
 
   /* One tap that sets the limit with this phone's proof that it is the owner. No PIN is asked, unless the card holds
    * pieces larger than a new limit on one tap (`pin`): then its money is recut under the limit in the same tap. */
-  /* `answer`: the owner's answer to the rate guard (software 1.23: `rate-far`, `fcRateFar`), { rateOk } or { keepRate }. */
+  /* `answer`: where given, what the limit's write is worked out with (`had`, the card's rate as last read). No price is asked about:
+   * the rate follows this phone's price at each visit with nobody asked (08a-flashcard.js `cardVisitLimits`). */
   /* `tx`: NO PIN AMOUNT chosen with the no PIN limit ({ n, unit, usd }, 26j-card-wheel.js `fcLimitTxNext`), kept on this phone once the
    * card has taken the limit. */
   fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) {
@@ -31156,13 +31155,6 @@ class Component extends DCLogic {
       this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) });
       return;
     }
-    /* (a card of 1.23 whose rate, as last read, is further than the wallet's band (CARD_RATE_BAND, a tenth) from this phone's: the price
-     * is asked about first, so the phone's alert comes once, after it, naming the rate the answer chose) */
-    if (v123 && !answer && had > 0 && figure.rate > 0 && Math.abs(figure.rate - had) > had * 0.10) {
-      this.fcRateFar({ now: Math.round(Number(more.price) || 0), was: Math.round(1e8 / had), had },
-                     (a) => this.fcLimitRun(typedSats, tap, usd, pin, Object.assign({ had }, a), typedTx));
-      return;
-    }
     // (a card of 1.23: and the rate written with it, which the phone's alert says in dollars for one bitcoin)
     this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
                                  v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
@@ -31175,9 +31167,6 @@ class Component extends DCLogic {
         this.haptic && this.haptic('success');
         this.toast((np ? 'No PIN maximum ' : (this.fcPacedNow && this.fcPacedNow()) ? 'Per second limit ' : 'Per tap limit ') + (sats > 0 ? 'set.' : 'removed.') + (card && card.recut ? ' The card\u2019s money is recut under it.' : ''));
       }, (e) => {
-        // the rate guard: asked once, and the limit written with the answer
-        // (with the card's rate as the guard said it, which a NO keeps and the yes's number is worked out at)
-        if (e && e.card === 'rate-far' && !answer) { this.fcRateFar(e, (a) => this.fcLimitRun(typedSats, tap, usd, pin, Object.assign({ had: e.had }, a), typedTx)); return; }
         this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx),
                            // (a wrong PIN for the recut: the pad again, not the same PIN)
                            pinAgain: pin ? () => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To recut its money under the new limit' }, (p2) => this.fcLimitRun(typedSats, tap, usd, p2, answer, typedTx)) : undefined });
@@ -31325,7 +31314,8 @@ class Component extends DCLogic {
     this._fcSwapWrote = null;
     this.fcTap({ flow: 'swap', amount: this.stageMoney(amount, unit), warm: true }, (link, on) => {
       on('mint');
-      return W.cardLook(link, { short: true }).then((card) => W.cardPrepare(card, amount, { unit, only }).then((m) => {
+      // (the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them: `cardKeysAsk`)
+      return W.cardLook(link, { short: true }).then((card) => (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => W.cardPrepare(card, amount, { unit, only })).then((m) => {
         if (!(back && back.amount > 0)) return m;
         if (m && m.hash) this.txIsNew(m.hash);
         return W.cardPrepare(card, back.amount, { unit: back.unit, only }).then((b) => {
@@ -31378,47 +31368,6 @@ class Component extends DCLogic {
         retry: 'TAP CARD', go: () => this.fcSwapOn(amount, unit, pin, sw, back, key),
         shut: { label: 'LEAVE IT', pill: true, tap: () => { this._swapCard = null; } },
       });
-    });
-  }
-
-  /* ---- the rate (software 1.23) ------------------------------------------------------------------------------------------
-   *
-   * A card of 1.23 weighs a payment in sats in cents, at a rate its owner's phone writes from the price it shows, and its owner's phone
-   * keeps that near the market without a word (08a-flashcard.js, `cardRepeg23`) while it stays near the card's own. A price further off,
-   * or a card's first, is asked about once before it is written, and the phone's own yes names it: a wrong price is the one way its
-   * owner's own phone could loosen the card's ceiling for sats. CHANGE LIMIT asks about a price more than twice the one the card last
-   * knew, or under half of it, and names the rate in the yes for the limit. */
-  fcRateWords(now, was) {
-    // (a card that has a limit and no price yet: it is given its first)
-    if (!(Number(was) > 0)) return 'Bitcoin\u2019s price is now $' + this.group(Math.round(Number(now) || 0)) + '. The card doesn\u2019t have one yet. Give it this one?';
-    return 'Bitcoin\u2019s price is now $' + this.group(Math.round(Number(now) || 0)) + '. The card still has $' + this.group(Math.round(Number(was) || 0)) + '. Update it?';
-  }
-
-  // from CHANGE LIMIT (the wallet's `rate-far`): YES writes this phone's rate with the limit, NO keeps the card's
-  fcRateFar(e, then) {
-    this.haptic && this.haptic('warning');
-    this.blockedCard('fc-rate-far', {
-      tone: 'ask', title: 'BITCOIN PRICE',
-      reason: this.fcRateWords(e.now, e.was),
-      retry: 'YES', go: () => then({ rateOk: true }),
-      shut: { label: 'NO', pill: true, tap: () => then({ keepRate: true }) },
-    });
-  }
-
-  // from the owner's read (`card.rateAsk`): YES is one tap that writes the rate, NO is not asked again at this price
-  fcRateAsk(card) {
-    const W = this.fcW();
-    const a = card && card.rateAsk;
-    if (!W || !a) return;
-    this.blockedCard('fc-rate-ask', {
-      tone: 'ask', title: 'BITCOIN PRICE',
-      reason: this.fcRateWords(a.now, a.was),
-      // the phone's own yes first, naming the rate: it signs no rate this far from the card's with nobody asked
-      retry: 'YES', go: () => this.fcApprove({ label: 'set-limit', rate: W.cardRateOf(a.now), card: card.key })
-        .then(() => this.fcTap({ flow: 'rate' }, (link, on) => { on('writing'); return W.cardSetRate(link, { price: a.now }); }))
-        .then((c) => { this.fcShow(c); this.haptic && this.haptic('success'); this.toast('The card has the new price.'); },
-              (e) => this.fcFailed(e, { again: () => this.fcRateAsk(card) })),
-      shut: { label: 'NO', pill: true, tap: () => { if (W.cardRateNo) W.cardRateNo(card.key, a.rate); } },
     });
   }
 
@@ -31991,7 +31940,6 @@ class Component extends DCLogic {
   fcReset() {
     const fc = this.state.fc;
     if (!fc) return;
-    if (!fc.resetKnown) { this.fcFailed({ card: 'old-card', message: 'This card\u2019s software cannot be reset.' }); return; }
     if (!fc.owner) { this.fcFailed({ card: 'no-owner', message: 'This card has no owner, so there is nothing to reset.' }); return; }
     // a locked card is not asked whether this phone is its owner; its own word is the proof, at the tap
     if (fc.ownedHere === false && !fc.locked) { this.fcFailed({ card: 'not-owner' }); return; }
@@ -32144,7 +32092,7 @@ class Component extends DCLogic {
           /* And a set-up cut short (1.22): a card with a PIN and no record yet, which any phone takes up again, or one this phone began
            * for its holder and did not finish (`forHolder`: its record written, the holder's two numbers perhaps not), while it is
            * empty. Its steps come up again; where the card has its record, its PIN is the holder's already and is asked once. */
-          const empty = !(card.info.unspent > 0) && !card.info.changeDue;
+          const empty = !(card.info.unspent > 0) && !card.info.changeOwed;
           const cut = !!card.info.guests && !card.info.owner && !card.info.locked && !!card.info.pinSet && empty
             && (!card.info.hasRecord || (!!card.forHolder && card.info.pin !== 'blocked'));
           if ((!card.info.setUp && !card.info.pinSet && !card.info.owner && card.info.guests && !card.info.locked) || cut) {
@@ -32191,7 +32139,8 @@ class Component extends DCLogic {
             x.sheetText = 'Enter the card\u2019s PIN';
             throw x;
           }
-          return this.fcSendPrepare(card, sats, unit, alt);
+          // the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them (`cardKeysAsk`)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => this.fcSendPrepare(card, sats, unit, alt));
         }).then((m) => {
           made = m;
           // said by this flow, so not announced as a payment sent (16-history-lists.js)
@@ -32704,9 +32653,9 @@ class Component extends DCLogic {
    *                                  history, which the screen shows with what it holds (the card's own log). A till that was
    *                                  handed the PIN for a payment does not hold a card that long, and the card shows nothing in a
    *                                  tap that paid. Nothing is paid in this tap, and nothing of the history is kept here.
-   *   CONNECT TO PHONE               its PIN, then the claim set-up makes (about four seconds of Keep holding): this phone is
-   *                                  then its owner. Before software 1.24 only an empty card: one with money on it is told to
-   *                                  spend or move it first. A card of 1.24 is connected with its money on it (`fcGuestTie`). */
+   *   CONNECT TO PHONE               its PIN, then the card reset by it and set up again as this phone's, under the same PIN and
+   *                                  as its holder had it (about a minute of Keep holding): this phone is then its owner. Only an
+   *                                  empty card: one with money on it is told to spend or move it first (`fcGuestTie`). */
   fcGuestView() {
     const fc = this.state.fc;
     if (!fc) return;
@@ -32729,22 +32678,20 @@ class Component extends DCLogic {
       }, (e) => this.fcFailed(e, { again: () => this.fcGuestRun(pin), pinAgain: () => this.fcGuestView() }));
   }
 
-  /* CONNECT TO PHONE: straight to the card's PIN ("To connect the card to this phone…", CONNECT), then the claim's held tap (about
-   * four seconds of Keep holding). Before software 1.24 only an empty card: one with money on it is told to spend or move it first,
-   * as its software would refuse it. A card of 1.24 is connected with its money on it, and its backup moves to this phone: in the same
-   * sheet where this phone has a route to the card's mint and is at it (the card is asked for once more: it signs nothing in the tap
-   * that claimed it), and otherwise the next time it has the card and a route (`fcRekeyMaybe`), the card's screen saying so meanwhile
-   * ("Backup moves to this phone next time you’re online."). */
+  /* CONNECT TO PHONE: straight to the card's PIN ("We set the card up again under this PIN…", CONNECT), then one held tap of about a
+   * minute: the card is reset by its PIN and set up again as this phone's, keeping its PIN, its mint, its currency, its design and
+   * its holder's limits (the wallet's `cardClaim`). Only an empty card: one with money on it is told to spend or move it first, as the
+   * card could not be reset with it. */
   fcGuestTie() {
     const fc = this.state.fc;
     if (!fc) return;
-    if ((fc.balance > 0 || fc.count > 0) && !fc.claimFull) {
+    if (fc.balance > 0 || fc.count > 0) {
       this.fcFailed({ card: 'has-money', message: 'Spend or move the money on this card first. Only an empty card can be tied to a phone.' });
       return;
     }
     this.fcAskPin({
       title: 'CARD PIN',
-      subtitle: 'To connect the card to this phone. Hold it still for about four seconds when you tap it.',
+      subtitle: 'We set the card up again under this PIN to connect it to this phone. Hold it still for about a minute when you tap it.',
       cta: 'CONNECT',
     }, (pin) => this.fcTieRun(pin));
   }
@@ -32752,67 +32699,15 @@ class Component extends DCLogic {
   fcTieRun(pin) {
     const W = this.fcW();
     if (!W) return;
-    const fc = this.state.fc;
-    const full = !!fc && (fc.balance > 0 || fc.count > 0);
-    // its money's backup moved in the same sheet only where that can be done now: a route, and this phone at the card's mint
-    const here = String((W.mintHost && W.mintHost()) || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const there = String((fc && fc.mint) || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const refresh = full && !this.offlineNow() && !!(W.cardOnline && W.cardOnline()) && !!here && (!there || there === here);
-    this.fcTap({ flow: 'card', warm: refresh }, (link, on, progress) => {
+    this.fcTap({ flow: 'card' }, (link, on) => {
       on('writing');
-      return W.cardClaim(link, { pin, onHold: () => on('writing'), refresh, on, progress });
+      // (the price: the holder's limits are written again with the card's rate at it, as at set-up)
+      return W.cardClaim(link, { pin, onHold: () => on('writing'), price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
     }).then((card) => {
-      (card && card.hashes || []).forEach((h) => this.txIsNew(h));
       this.fcShow(card);
-      if (full) { this.refreshBalance(); this.loadHistory(); }
       this.haptic && this.haptic('success');
-      this.toast(card && card.rekeyed ? 'Connected. Backup on this phone.' : 'Connected to this phone.');
+      this.toast('Connected to this phone.');
     }, (e) => this.fcFailed(e, { again: () => this.fcTieRun(pin), pinAgain: () => this.fcGuestTie() }));
-  }
-
-  /* A card connected with money on it whose backup is still to move here (software 1.24, `rekeyDue`): read by this phone with a route
-   * and at the card's mint, the move is begun at once, as a renewal is offered (`fcRefreshMaybe`): its PIN where it has one, and one
-   * tap. Begun once for a card in a session; the line on the card's screen begins it again (`fcRekey`). */
-  fcRekeyMaybe(card) {
-    const W = this.fcW();
-    const fc = this.state.fc;
-    if (!W || !card || !fc || fc.key !== card.key || this.state.screen !== 'flashcard' || !fc.rekeyDue || fc.ownedHere !== true) return;
-    this._fcRekeyAsked = this._fcRekeyAsked || {};
-    if (this._fcRekeyAsked[fc.key]) return;
-    if (!(W.cardOnline && W.cardOnline()) || this.offlineNow() || fc.locked) return;
-    const here = String((W.mintHost && W.mintHost()) || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    const there = String(fc.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-    if (!here || (there && there !== here)) return;
-    if (((W.cardOwed && W.cardOwed()) || []).some((r) => r && r.card === fc.key)) return;
-    this._fcRekeyAsked[fc.key] = true;
-    this.fcRekey();
-  }
-
-  /* Its backup moved: everything off the card and on again, made with this phone's refund key, the card's record given that key while
-   * it is empty (the wallet's `cardRekeyRun`). The card's mint is visited for it where this phone is at another. */
-  fcRekey() {
-    const W = this.fcW();
-    const fc = this.state.fc;
-    if (!W || !fc) return;
-    if (this.offlineNow() || !(W.cardOnline && W.cardOnline())) { this.toast('Backup moves to this phone next time you’re online.'); return; }
-    this.fcPinOr({
-      title: 'CARD PIN',
-      subtitle: 'To move this card’s backup to this phone: ' + this.fcWholeWords(fc) + '.',
-      cta: 'MOVE BACKUP',
-    }, (pin) => W.cardVisit(fc.mint || W.mintUrl).then((v) => this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
-      (link, on, progress) => W.cardRekeyRun(link, { pin, on, progress })))
-      .then((r) => {
-        v.end();
-        (r.hashes || []).forEach((h) => this.txIsNew(h));
-        this.fcWrote(r, { renewed: true });
-        this.toast('Backup on this phone.');
-      }, (e) => {
-        v.end();
-        ((e && e.hashes) || []).forEach((h) => this.txIsNew(h));
-        this.refreshBalance();
-        this.loadHistory();
-        this.fcFailed(e, { again: () => this.fcRekey() });
-      }), (e) => this.fcFailed(e, { again: () => this.fcRekey() })));
   }
 
   /* ---- RESTORE LOST CARD ------------------------------------------------------------------------------------------------
@@ -33608,8 +33503,6 @@ class Component extends DCLogic {
      * anywhere else): its balance, and VIEW AS GUEST and TIE OWNERSHIP TO THIS PHONE, and nothing that moves its money from here */
     const guest = !!fc && !!fc.guests && !fc.owner && !!fc.pinSet && !!fc.setUp && fc.pin !== 'blocked';
     const usable = !!fc && !!fc.setUp && fc.pin !== 'blocked' && !guest;
-    // a card that has no PIN is offered ADD PIN where a card that has one is offered CHANGE PIN
-    const addable = !!fc && !!fc.setUp && !fc.pinSet && !!fc.noPinKnown;
     // what a card with a PIN pays without it in a day: the no PIN limit and what is left of it today
     const noPin = (fc && fc.setUp && fc.pinSet && fc.noPin && fc.noPin.known && fc.noPin.set) ? fc.noPin : null;
     const near = !!fc && fc.mine && fc.first > 0 && fc.first - now < this.fcRenewSecs();
@@ -33633,14 +33526,8 @@ class Component extends DCLogic {
      * under what it holds how much of its limit is left. LIMITS is where
      * it is changed. */
     // a card with under FC_RENEW_DAYS left before its date: said in the warning box, and renewed from there
-    if (on && fc && near && !past && this.fcAnyMoney(fc) && !fc.rekeyDue) {
+    if (on && fc && near && !past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'This card must be renewed by ' + this.fcDay(fc.first) + '. Press here, then tap it.', tap: () => this.fcRenew() });
-    }
-    /* A card connected to this phone with money on it (software 1.24) whose backup has not moved here yet (the wallet's
-     * `cardRekeyDue`): said in the same box, and moved the next time this phone has the card and a route (`fcRekeyMaybe`), or now
-     * from here. */
-    if (on && fc && fc.rekeyDue && fc.ownedHere === true) {
-      notes.push({ text: 'Backup moves to this phone next time you\u2019re online.', tap: () => this.fcRekey() });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
     const moving = (on && fc && fc.key && W && W.cardTransfers) ? W.cardTransfers()[fc.key] : null;
@@ -33700,7 +33587,7 @@ class Component extends DCLogic {
     ]).concat(!usable ? [] : [
       { label: 'LIMITS', sub: noPinSub, tap: shut(() => this.fcSetLimit()),
         path: 'M4.6 16.8a8.2 8.2 0 1 1 14.8 0M12 13.6l3.7-4.4M12 14.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z' },
-      { label: addable ? 'ADD PIN' : 'CHANGE PIN', sub: '', tap: shut(() => (addable ? this.fcPinAdd() : this.fcChangePin())),
+      { label: 'CHANGE PIN', sub: '', tap: shut(() => this.fcChangePin()),
         path: 'M6.4 10.4V7.6a5.6 5.6 0 0 1 11.2 0v2.8M5.2 10.4h13.6a1.4 1.4 0 0 1 1.4 1.4v7.4a1.4 1.4 0 0 1-1.4 1.4H5.2a1.4 1.4 0 0 1-1.4-1.4v-7.4a1.4 1.4 0 0 1 1.4-1.4Z' },
     ]).concat(!transferable ? [] : [
       // TRANSFER: the whole card to another mint, in one tap (`fcSwitchMint`), with the swap arrows SWAP has
@@ -35623,7 +35510,7 @@ class Component extends DCLogic {
    *   NO PIN AMOUNT      SET AMOUNT for the most one payment may be without the PIN: this phone's own rule, kept on this phone
    *                      (the wallet's `cardSetNoPinTx`); the card has no such figure, and the phone asks for the PIN above it at
    *                      a tap it reads (`cardNeedsPin`)
-   *   NO PIN MAXIMUM     SET AMOUNT for the most the card pays without the PIN (in 24 hours on 1.25): the card's own allowance
+   *   NO PIN MAXIMUM     SET AMOUNT for the most the card pays without the PIN, until it next visits its holder's phone: the card's own allowance
    *   SPEND PER SECOND   "Do you want to limit how much the card pays each second?" YES or NO; YES opens MAX PER SECOND
    *                      (`fcSpeedOpen`): six figures a second to choose from, and the figure itself to type another on SET AMOUNT
    *
@@ -35877,15 +35764,14 @@ class Component extends DCLogic {
     return true;
   }
 
-  /* The second amount's words: NO PIN MAXIMUM, asked "in total" on 1.21 to 1.24, whose allowance the PIN fills again, and "in 24
-   * hours" on a card of 1.25, whose allowance is a 24-hour total. A card not read yet (SEND's set-up for a holder has none on show) is taken as the newest. */
+  /* The second amount's words: NO PIN MAXIMUM, asked "in total": the card's allowance has no window of 24 hours on a card set up here. */
   fcSuDayWords() {
     const fc = this.state.fc;
-    const refill = !!(fc && fc.pinFirst && !fc.noPinDay && fc.noPinKnown);
-    /* NO PIN MAXIMUM either way (the keeper's words, 2026-11-08); a card of 1.25 fills its allowance again every 24 hours, and its
-     * question says so. */
-    return refill ? { title: 'NO PIN MAXIMUM', question: 'What\u2019s the most this card should pay in total before asking for a PIN?' }
-      : { title: 'NO PIN MAXIMUM', question: 'What\u2019s the most this card should pay in 24 hours before asking for a PIN?' };
+    /* NO PIN MAXIMUM (the keeper's words, 2026-11-08). Every set-up writes the card's no-PIN window off (the wallet's `cardPinLimits`):
+     * the allowance is a total that comes back when the card next visits its holder's phone, so the question says so, whatever the
+     * card read before its set-up kept. */
+    void fc;
+    return { title: 'NO PIN MAXIMUM', question: 'What\u2019s the most this card should pay in total before asking for a PIN?' };
   }
 
   /* The line under the amount on SET AMOUNT for the rate: "It will take N seconds to pay $X." for the limit it makes (one second of
@@ -35915,16 +35801,16 @@ class Component extends DCLogic {
     return Number(v[0]) > 1 || (Number(v[0]) === 1 && Number(v[1]) >= 25);
   }
 
-  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 1.25 waits by a floor:
-   * every payment answers "not yet" three times before it signs, about 2.4 s from the card being found on a J3R180 (a wait is
-   * 579 ms), and each limit's worth past the first adds two more waits, about 1.2 s: 2.4 + 1.2 × (n − 1), the floor said even
-   * within the limit. A card before it signs a payment within its limit at once and waits about three seconds for each limit's
-   * worth after: 3 × (n − 1). */
-  FC_HOLD = { floor: 2.4, each: 1.2, eachBefore: 3 };
+  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 2.3 waits by a floor: every
+   * payment answers "not yet" three times before it signs, about 3 s from the card being found, and over the limit `over` more
+   * askings for the first limit's worth past it and `more` for each after (a wait is about 0.65 s on a card):
+   * 3 + 0.65 × (over + more × (n − 2)), the floor said even within the limit. A card before it signs a payment within its limit at
+   * once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
+  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3 };
   fcHoldSecs(n) {
     const k = Math.max(1, Math.round(Number(n) || 0));
     const H = this.FC_HOLD;
-    if (this.fcCard125()) return Math.round(H.floor + H.each * (k - 1));
+    if (this.fcCard125()) return Math.round(H.floor + (k > 1 ? H.wait * (this.fcWaitOver() + this.fcWaitMore() * (k - 2)) : 0));
     return H.eachBefore * (k - 1);
   }
 

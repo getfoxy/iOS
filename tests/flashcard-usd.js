@@ -190,7 +190,7 @@ async function pay(R, card, asks, o) {
     const look = await two.W.cardLook(card, { short: true, mine: true });
     await two.W.cardPrepare(look, 200, { moving: true });
     card.tap();
-    const wrote = await two.W.cardWrite(card, { owner: true });
+    const wrote = await two.W.cardWrite(card, { pin: '1234' });
     ok(card.state.record.mint === MINT2 && card.state.record.unit === 1 && wrote.unit === 'usd' && wrote.amount >= 200 && wrote.sats === 0,
        '2: a load made at the far mint repoints the card first, and its unit stays dollars', JSON.stringify({ mint: card.state.record.mint, unit: card.state.record.unit, amount: wrote.amount, sats: wrote.sats }));
     await two.W.connect(MINT, null, null, { remember: true });
@@ -244,11 +244,14 @@ async function pay(R, card, asks, o) {
     card.tap();
     const real = await H.W.cardLook(card, { mine: true, real: true });
     ok((await H.W.cardRealCheck(real)) === 'ok', '3: and the mint’s proofs went on with the pieces: the card’s money is real');
-    // typed in the other unit: refused before anything is asked of the mint
+    // typed in the other unit: a card holds both units at its one mint, so the sats go on as its second balance, and its record stays dollars
     card.tap();
-    const t0 = H.trace.length;
-    const r = await why(H.W.cardAdd(card, { amount: 2000, unit: 'sat', pin: '1234' }));
-    ok(r === 'wrong-unit' && mintPaths(H, t0).indexOf('/v1/swap') < 0, '3: a load of sats onto a dollar card is refused before the mint is asked', r + ' ' + mintPaths(H, t0).join(','));
+    const r = await H.W.cardAdd(card, { amount: 2000, unit: 'sat', pin: '1234' }).then((x) => x, (e) => ({ no: e }));
+    card.tap();
+    const both = await H.W.cardLook(card, { mine: true });
+    ok(!r.no && card.state.record.unit === 1 && both.record.unit === 'usd' && both.units && both.units.sat.balance === 2000 && both.units.usd.balance === made.amount,
+       '3: a load of sats onto a dollar card goes on as its second balance, beside its cents, and the card still keeps dollars',
+       r.no ? String(r.no.message) : JSON.stringify({ unit: both.record.unit, sat: both.units && both.units.sat.balance, usd: both.units && both.units.usd.balance }));
     booksGood('3', H);
     // at a mint that charges for dollar pieces: the fee is the dollar entry's own
     const F = await funded({ units: ['sat', 'usd'], mintOpts: { usdFeePpk: 100 } }, 1000);
@@ -301,6 +304,7 @@ async function pay(R, card, asks, o) {
     R.W.centsFor = function () { priced += 1; return c0.apply(this, arguments); };
     const t0 = R.trace.length, posted0 = R.mint.posted.length;
     const onCard = card.balance();
+    card.state.waited = 0;
     const got = await pay(R, card, [{ unit: 'usd', amount: 475 }]);
     R.W.quoteFor = q0; R.W.centsFor = c0;
     ok(got.unit === 'usd' && got.amount === 475 && got.sats === 0 && !got.refused, '5: a dollar card pays a dollar ask: 475 cents, sats 0', JSON.stringify({ unit: got.unit, amount: got.amount, sats: got.sats, refused: got.refused }));
@@ -315,7 +319,9 @@ async function pay(R, card, asks, o) {
     // (the test mint holds SIG_ALL as CDK and Nutshell do: one signature over these very outputs, or the swap is refused)
     ok(swapRows(R).length === 0 && swap.B_ && swap.B_.length >= 1 && card.balance() <= onCard - 475,
        '5: the mint took the swap the card signed once for, its outputs and no others, and its row is gone', JSON.stringify({ rows: swapRows(R).length, outs: swap.B_ && swap.B_.length }));
-    ok(count(card, '22') === 1 && count(card, '24') === 1, '5: one BEGIN and one signature');
+    // (begun once to check the pieces' proofs and once to sign; every payment waits a floor, SIGN asked again for each "not yet")
+    ok(count(card, '22') === 2 && count(card, '24') === card.state.waited + 1 && card.state.waited <= 3, '5: begun to check and to sign, and one signature after the floor’s waits',
+       card.sent.map((a) => a.slice(2, 4)).join(' '));
     booksGood('5', H, R);
   }
 
@@ -336,29 +342,32 @@ async function pay(R, card, asks, o) {
     booksGood('6', H, R);
   }
 
-  /* ---- 7: change this phone makes (before 1.12), and change too small to come back ----------------------- */
+  /* ---- 7: change this phone makes (more pieces than the card makes), and change too small to come back ----------------------- */
   if (want(7)) {
-    const { H, R, card } = await world({ binary: 128, card: { software: 11 }, rUsd: 500 });
+    // (a cent from a card of 128: 127 back, seven pieces; the card makes the four largest itself, and this phone the rest)
+    const { H, R, card } = await world({ binary: 128, rUsd: 500 });
     const usd0 = sum(usdPile(R));
-    const got = await pay(R, card, [{ unit: 'usd', amount: 100 }]);
+    const got = await pay(R, card, [{ unit: 'usd', amount: 1 }]);
     const e = entryOf(R, got.hash);
-    const owed = owedRows(R).filter((r) => r.kind === 'change')[0] || {};
+    const owed = owedRows(R).filter((r) => r.kind === 'change' && r.token)[0] || {};
     const tok = owed.token ? R.W.tokenInfo(owed.token) : { proofs: [] };
-    ok(got.unit === 'usd' && owed.unit === 'usd' && owed.amount > 0 && owed.amount <= 28 && owed.sats === 0 && tok.unit === 'usd'
+    const own = card.state.openings.filter((x) => x.state !== 'empty').reduce((n, x) => n + Number(x.amount), 0);
+    ok(got.unit === 'usd' && owed.unit === 'usd' && owed.amount > 0 && own > 0 && owed.amount + own === 127 && owed.sats === 0 && tok.unit === 'usd'
        && tok.proofs.every((p) => p.id === R.mint.usdId && /SIG_ALL/.test(p.secret) && /locktime/.test(p.secret)),
-       '7: change made here in cents, locked to the card with its date and its refund key', JSON.stringify({ owed: { unit: owed.unit, amount: owed.amount }, unit: tok.unit }));
-    ok(e.unit === 'usd' && e.amount <= 100 && e.amount >= 95 && e.changeState === 'not handed' && e.changeAmount === 28 && e.grossAmount === 128 && e.changeSats === undefined,
+       '7: the part of the change made here is in cents, locked to the card with its date and its refund key', JSON.stringify({ owed: { unit: owed.unit, amount: owed.amount }, own, unit: tok.unit }));
+    ok(e.unit === 'usd' && e.amount === 1 && e.grossAmount === 128 && e.changeAmount === 127 && e.changeSats === undefined,
        '7: the payment’s entry says the change in cents', JSON.stringify({ amount: e.amount, state: e.changeState, change: e.changeAmount, gross: e.grossAmount }));
     void usd0;
     card.tap();
-    const back = await R.W.cardWrite(card, { change: true });
-    ok(back.unit === 'usd' && back.amount === owed.amount && card.balance() === owed.amount, '7: and the next tap writes it', JSON.stringify({ amount: back.amount, card: card.balance() }));
+    // (the card's own change goes back with no PIN; what this phone made is a load, which wants it: the till asks for it)
+    const back = await R.W.cardWrite(card, { pin: '1234' });
+    ok(back.unit === 'usd' && card.balance() === 127 && owedRows(R).length === 0, '7: and the next tap writes it all', JSON.stringify({ amount: back.amount, card: card.balance() }));
     booksGood('7', H, R);
     // a cent over at a fee mint: too little to come back, and the payment keeps it
-    const F = await world({ binary: 101, mintOpts: { usdFeePpk: 100 }, card: { software: 11 }, rUsd: 500 });
+    const F = await world({ binary: 101, mintOpts: { usdFeePpk: 100 }, rUsd: 500 });
     const g2 = await pay(F.R, F.card, [{ unit: 'usd', amount: 100 }]);
     const e2 = entryOf(F.R, g2.hash);
-    ok(g2.unit === 'usd' && owedRows(F.R).length === 0 && e2.unit === 'usd' && !(e2.changeState === 'owed'),
+    ok(g2.unit === 'usd' && owedRows(F.R).length === 0 && e2.unit === 'usd' && !(e2.changeState === 'owed') && F.card.state.openings.every((x) => x.state === 'empty'),
        '7: a cent over at a fee mint is too little to come back: no change is owed, and the payment keeps it', JSON.stringify({ refused: g2.refused, change: e2.changeAmount, state: e2.changeState, owed: owedRows(F.R).length }));
     booksGood('7b', F.H, F.R);
   }
@@ -389,18 +398,19 @@ async function pay(R, card, asks, o) {
        && old.error.mint === MINT && old.error.pinSet === true && count(card, '40') === 0 && count(card, '22') === 0,
        '9: an old caller asking sats of a dollar card is told the card holds dollars, with what the screen needs, before the PIN and BEGIN',
        JSON.stringify({ refused: old.refused, e: old.error && { unit: old.error.unit, asked: old.error.asked, balance: old.error.balance } }));
-    // an owed row of sats for a dollar card is passed over, and stays owed; the card is unchanged
+    /* an owed row of sats for a dollar card, locked to the card's key alone and not to its keys for the pieces' date: a card holds both
+     * units at its one mint, so it is not the unit that stops it, it is the lock. Passed over, and it stays owed; the card is unchanged */
     const satTok = await H.W.sendToken(64, { unit: 'sat', lockTo: card.key, sigAll: true, denominations: [64] });
     const rows = owedRows(H).concat([{ id: 'planted-sat', card: card.key, token: satTok.token, unit: 'sat', sats: 64, kind: 'load', forHash: 'planted-sat', at: Date.now() }]);
     H.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows));
     const bal0 = card.balance();
     card.tap();
     const w1 = await H.W.cardWrite(card, { pin: '1234' });
-    ok(card.balance() === bal0 && owedRows(H).some((r) => r.id === 'planted-sat') && w1.why === 'wrong-unit', '9: a row of sats owed to a dollar card is passed over and stays owed', JSON.stringify({ why: w1.why, card: card.balance() - bal0 }));
+    ok(card.balance() === bal0 && owedRows(H).some((r) => r.id === 'planted-sat') && w1.why === 'keys-changed', '9: a row of sats owed to a dollar card, locked otherwise than the card signs, is passed over and stays owed', JSON.stringify({ why: w1.why, card: card.balance() - bal0 }));
     let misfit = '';
     const look = await (async () => { card.tap(); return H.W.cardLook(card, { mine: true }); })();
     try { H.W._cardPiecesOf(satTok.token, look); } catch (e) { misfit = (e && e.card) + ': ' + (e && e.message); }
-    ok(/^misfit/.test(misfit) && /this card’s money/.test(misfit), '9: and its pieces do not fit the card', misfit);
+    ok(/^misfit/.test(misfit) && /not locked to this card/.test(misfit), '9: and its pieces do not fit the card', misfit);
     H.storage.setItem('foxy.flashcard.owed', JSON.stringify(owedRows(H).filter((r) => r.id !== 'planted-sat')));
     // and the other way: a dollar row owed to a bitcoin card
     const satCard = newCard(H, undefined, { format: 4 });
@@ -409,7 +419,7 @@ async function pay(R, card, asks, o) {
     H.storage.setItem('foxy.flashcard.owed', JSON.stringify(owedRows(H).concat([{ id: 'planted-usd', card: satCard.key, token: usdTok.token, unit: 'usd', amount: usdTok.amount, sats: 0, kind: 'load', forHash: 'planted-usd', at: Date.now() }])));
     satCard.tap();
     const w2 = await H.W.cardWrite(satCard, { pin: '1234' });
-    ok(satCard.balance() === 0 && owedRows(H).some((r) => r.id === 'planted-usd') && w2.why === 'wrong-unit', '9: and a dollar row owed to a bitcoin card the same', JSON.stringify({ why: w2.why }));
+    ok(satCard.balance() === 0 && owedRows(H).some((r) => r.id === 'planted-usd') && w2.why === 'keys-changed', '9: and a dollar row owed to a bitcoin card the same', JSON.stringify({ why: w2.why }));
     H.storage.setItem('foxy.flashcard.owed', JSON.stringify(owedRows(H).filter((r) => r.id !== 'planted-usd')));
     // the money in those two tokens is still this phone's to account for: it left the pile on rows that are its own
     // a piece of sats planted on a dollar card (a card written wrong) is never offered to pay
@@ -468,14 +478,16 @@ async function pay(R, card, asks, o) {
 
   /* ---- 12: lost answers in cents ------------------------------------------------------------------------------ */
   if (want(12)) {
-    // the mint refuses the swap: what is still good goes back on the card, in dollars
+    /* the mint refuses the swap: the card never signs for a piece twice and keeps it on its paid list, so what is still good cannot go back on
+     * it; it is said in dollars, and comes back to the card's holder after its date. A till owes the card nothing for it */
     const W1 = await world({ load: 1000 });
     W1.R.fate = (m) => (new URL(m.url).pathname === '/v1/swap' ? '400\n' + JSON.stringify({ code: 11000, detail: 'no' }) : null);
     const r1 = await pay(W1.R, W1.card, [{ unit: 'usd', amount: 300 }]);
     W1.R.fate = null;
-    const put = owedRows(W1.R).filter((r) => r.kind === 'putback')[0] || {};
-    ok(r1.refused === 'putback' && put.unit === 'usd' && put.amount > 0 && put.sats === 0 && r1.error.cardUnit === 'usd' && R1tok(W1.R, put) === 'usd',
-       '12: a swap the mint refuses: the card’s pieces are owed back to it in dollars', JSON.stringify({ refused: r1.refused, put: { unit: put.unit, amount: put.amount } }));
+    const put = owedRows(W1.R).filter((r) => r.kind === 'putback');
+    ok(r1.refused === 'putback' && r1.error.unit === 'usd' && r1.error.cardUnit === 'usd' && r1.error.owed >= 300 && r1.error.noPutBack === true && put.length === 0
+       && /can.t go back onto the card/.test(r1.error.message),
+       '12: a swap the mint refuses: the card’s pieces are said in dollars, and none is owed back to the card', JSON.stringify({ refused: r1.refused, owed: r1.error && r1.error.owed, unit: r1.error && r1.error.unit, rows: put.length }));
     W1.card.tap();
     await W1.R.W.cardWrite(W1.card, { change: true }).then(() => null, () => null);
     booksGood('12a', W1.H, W1.R);
@@ -496,7 +508,7 @@ async function pay(R, card, asks, o) {
     const W3 = await world({ load: 1000 });
     W3.card.tap();
     W3.card.sent.length = 0;
-    W3.card.leaveBefore('24', 1);
+    W3.card.leaveAtSignature(1);
     const r3 = await W3.R.W.cardPay(W3.card, { asks: [{ unit: 'usd', amount: 200 }], pin: '1234' }).then((r) => r, (e) => ({ refused: e && e.card, error: e }));
     const again = await pay(W3.R, W3.card, [{ unit: 'usd', amount: 200 }]);
     ok(again.unit === 'usd' && again.amount === 200, '12: a card taken away as it signs is paid by the next tap', JSON.stringify({ first: r3.refused, then: again.unit + ' ' + again.amount + ' ' + again.refused }));
@@ -771,7 +783,7 @@ async function pay(R, card, asks, o) {
     const satRefused = await why(H.W.pay(inv.request || inv.bolt11 || inv.invoice, null, { held: r2.held, unit: 'sat' }));
     ok(/not here any more|pays in dollars/.test(String(satRefused)), '19: and a dollar card’s pieces are never melted in sats', String(satRefused));
     card.tap();
-    await H.W.cardWrite(card, { owner: true });
+    await H.W.cardWrite(card, { pin: '1234' });
     booksGood('19', H);
     void usd0;
   }
@@ -830,7 +842,7 @@ async function pay(R, card, asks, o) {
     const backed = await H.W.cardOutBack(r.held);
     ok(backed.unit === 'usd' && backed.made && backed.sats === 0, '21: and it goes back to the card in dollars', JSON.stringify(backed));
     card.tap();
-    await H.W.cardWrite(card, { owner: true });
+    await H.W.cardWrite(card, { pin: '1234' });
     booksGood('21', H);
   }
 
@@ -905,7 +917,7 @@ async function pay(R, card, asks, o) {
     online(H);
     await H.W.cardOutBack(r.held);
     card.tap();
-    await H.W.cardWrite(card, { owner: true });
+    await H.W.cardWrite(card, { pin: '1234' });
     // a row naming a unit this phone does not know: never read as sats (its sats are none), and never written to a card
     const rows = owedRows(H);
     H.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows.concat([{ id: 'odd-1', card: card.key, kind: 'change', mint: MINT, unit: 'eur', amount: 120, sats: 0, at: Date.now() },
@@ -930,6 +942,5 @@ async function pay(R, card, asks, o) {
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
 
 /* The kind of token a put-back row holds. */
-function R1tok(c, row) { try { return c.W.tokenInfo(row.token).unit; } catch (e) { return ''; } }
 /* Dollars at the second mint: an invoice there, as at the first. */
 async function fundUsd2(c, cents) { return c.W.claim((await c.W.invoice(cents, '', { unit: 'usd' })).hash); }

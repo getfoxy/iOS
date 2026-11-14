@@ -56,7 +56,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     const a = appOn(H);
     a.price = 60000;
     await a.refreshBalance();
-    const c = newCard(H, undefined, { format: 4, software: 22 });
+    const c = newCard(H);
     H.nfc = c;
     a.goFlashcard();
     await until('the new card to be read', () => !!a.state.fc);
@@ -159,7 +159,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     const a = appOn(H);
     a.price = 60000;
     await a.refreshBalance();
-    const c = newCard(H, undefined, { format: 4, software: 25 });
+    const c = newCard(H);
     H.nfc = c;
     a.goFlashcard();
     await until('the new card to be read', () => !!a.state.fc);
@@ -168,8 +168,6 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     pad(a).type('1357');
     pad(a).type('1357');
     amt(a).next();
-    ok(a.fcSuDayWords().title === 'NO PIN MAXIMUM' && a.fcSuDayWords().question === 'What’s the most this card should pay in 24 hours before asking for a PIN?',
-       'a card of 1.25, whose allowance fills again every 24 hours: NO PIN MAXIMUM, in 24 hours', JSON.stringify(a.fcSuDayWords()));
     amt(a).next();
     H.nfc = null;
     speed(a).next();
@@ -189,7 +187,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     const a = appOn(H);
     a.price = 60000;
     await a.refreshBalance();
-    const c = newCard(H, undefined, { format: 4, software: 22 });
+    const c = newCard(H);
     H.nfc = c;
     a.goFlashcard();
     await until('the new card to be read', () => !!a.state.fc);
@@ -258,7 +256,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
   {
     // TRY AGAIN with another blank card held up: refused, nothing written to it; the first card then takes its own entries
     const { H, a, c } = await offlineSetUp({ name: 'Card A' });
-    const c2 = newCard(H, undefined, { format: 4, software: 22 });
+    const c2 = newCard(H);
     H.nfc = c2;
     up(H);
     a.price = 60000;
@@ -296,7 +294,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     const a = appOn(H);
     a.price = 60000;
     await a.refreshBalance();
-    const c = newCard(H, undefined, { format: 4, software: 22 });
+    const c = newCard(H);
     H.nfc = c;
     a.goFlashcard();
     await until('the new card to be read', () => !!a.state.fc);

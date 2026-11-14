@@ -1,16 +1,16 @@
 'use strict';
-/* flashcard-proofs.js — the mint's proof, kept with each piece on a card of software 1.20, and checked by the phone that reads it.
+/* flashcard-proofs.js — the mint's proof, kept with each piece on a card, and checked by the phone that reads it.
  *
  *     node tests/flashcard-proofs.js
  *
  * A card's line "Verified At 11:42am" used to rest on the mint's word that its pieces are unspent (NUT-07) and nothing else, and a
- * made-up piece reads unspent until somebody tries to spend it: a card loaded by somebody else's modified wallet read Verified. From
- * software 1.20 the card keeps the mint's NUT-12 proof with a piece loaded with one (e, s and the blinding factor r: LOAD_PROOF with
- * P1 = 1, one piece to a command; GET_DLEQ gives it back) and checks nothing; the phone does. This pins:
+ * made-up piece reads unspent until somebody tries to spend it: a card loaded by somebody else's modified wallet read Verified. The
+ * card keeps the mint's NUT-12 proof with a piece loaded with one (e, s and the blinding factor r: LOAD_PROOF with P1 = 1, one piece
+ * to a command; GET_DLEQ gives it back) and checks nothing; the phone does. Every load names the pieces' unit first (P2 = 1). This
+ * pins:
  *
- *   writing: a piece that has a whole proof goes onto a card of 1.20 alone, with P1 = 1, and the proof reads back as it went; a card
- *     of 1.19 is sent the commands it always was, byte for byte; a card with no room for proofs is not an error; the one line a write
- *     leaves in the log has its numbers and nothing secret;
+ *   writing: a piece that has a whole proof goes onto a card alone, with P1 = 1, and the proof reads back as it went; a card with no
+ *     room for proofs is not an error; the one line a write leaves in the log has its numbers and nothing secret;
  *   what this phone knows is real (`foxy.flashcard.real`): the pieces it wrote from the mint's own answers, and the ones whose proof
  *     it checked; the caps; a card's own pieces written back are not made real by it;
  *   reading: the screen's read (`real`) asks for the proofs of the pieces not known real, two places to a command, and no read a
@@ -23,14 +23,14 @@
  *   checking: good proofs say 'ok'; a made-up piece, or another piece's proof, says 'fake'; no proof, or no keys at hand, says
  *     'unproven' and never 'fake';
  *   a tap cut short in the middle of a load with proofs, and one whose answer was lost: finished at the next, nothing lost or written twice;
- *   the card's own change, finished at the second tap, with the mint's proof for it;
- *   the line under the card's title: red, the time, or amber; and for a card before 1.20 exactly what it was.
+ *   the card's own change, finished at the second tap (LOAD_CHANGE), with the mint's proof for it;
+ *   the line under the card's title: red, the time, or amber.
  *
  * The card is the model (tests/flashcard-card.js), which is held to the applet's own conversation (tests/flashcard-model.js); the mint
  * is the test mint. A made-up piece is loaded the way a modified wallet would, with the card's PIN and a command of its own.
  */
 const crypto = require('crypto');
-const { funded, newCard, binaryLoad, settle, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, vals, card: shown } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -39,14 +39,34 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 const THIRD = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
-const SELECT = '00a404000af0464f5859434152440100';
+const SELECT = '00a404000bf04341534855434152440100';
 const hx = (n) => ('0' + n.toString(16)).slice(-2);
 const u32 = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
 // the commands of one instruction a card was sent
 const sentOf = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins);
 const count = (card, ins) => sentOf(card, ins).length;
+// LOAD_PROOF as the page sends it: P2 = 1, the unit (00, sats) first; one piece with its proof (P1 = 1), or pieces plain (P1 = 0)
+// LOAD_PROOF with the mint's proof (P1 = 1), P2 = 3: the pieces locked to the card's keys for their date (2.3), and the unit first
+const PROVED_LOAD = 'b0300103b200';
+const PLAIN_LOAD = 'b0300003';
+const plainLoad = (a) => a.slice(0, 8) === PLAIN_LOAD && a.slice(10, 12) === '00';
 // the places on a card that hold an unspent piece, with each one's nonce
 const placed = (card) => card.state.slots.map((x, i) => (x.status === 1 ? { i, nonce: x.data.substr(24, 64), amount: parseInt(x.data.substr(16, 8), 16) } : null)).filter(Boolean);
+/* Money onto a card cut in the powers of two the amount is made of, as the kit's `binaryLoad`, with the made-up drawer given in the
+ * card's own unit too (`units`), where the page now reads what a card holds; written under the PIN. */
+async function binaryLoad(ctx, card, sats) {
+  card.tap();
+  const seen = await ctx.W.cardLook(card);
+  const sizes = [];
+  for (let i = 0; i < 46; i++) for (let k = 0; k < 8; k++) sizes.push({ nonce: 'x'.repeat(i + 1) + k, amount: Math.pow(2, i) });
+  const u = seen.record.unit === 'usd' ? 'usd' : 'sat';
+  const units = Object.assign({}, seen.units, { [u]: Object.assign({}, seen.units[u], { pieces: seen.units[u].pieces.concat(sizes) }) });
+  await ctx.W.cardPrepare(Object.assign({}, seen, { pieces: seen.pieces.concat(sizes), units }), sats);
+  card.tap();
+  return ctx.W.cardWrite(card, { pin: '1234' });
+}
+// a write that was refused, as what it was refused with, so that the checks after it still run
+const tried = (p) => p.catch((e) => ({ refused: (e && e.card) || (e && e.message) || String(e) }));
 const rowsOwed = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.owed') || '[]');
 const realStore = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.real') || '{}');
 const realOf = (c, card) => (realStore(c)[card.key] || { nonces: [] }).nonces;
@@ -72,9 +92,9 @@ const said = (lines) => lines.filter((l) => /proved before they are named/.test(
   const m = /: \d+ of (\d+) proven.*\((\d+) more command/.exec(l);
   return m ? { places: n.places + Number(m[1]), asks: n.asks + Number(m[2]) } : n;
 }, { places: 0, asks: 0 });
-// a card set up by `c`, its PIN 1234, loaded with `sats` by its owner's proof; the loads (and every other command) it was sent are `card.sent`
+// a card set up by `c`, its PIN 1234, loaded with `sats` under the PIN; the loads (and every other command) it was sent are `card.sent`
 async function loaded(c, sats, o, bare) {
-  const card = (o && o.card) || newCard(c, undefined, Object.assign({ format: 4 }, o || {}));
+  const card = (o && o.card) || newCard(c, undefined, o || {});
   if (!(o && o.card)) await c.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   const seen = await c.W.cardLook(card, { mine: true, short: true });
@@ -91,7 +111,7 @@ async function loaded(c, sats, o, bare) {
   const want = proofsOwed(c);
   card.tap();
   card.sent.length = 0;
-  await c.W.cardWrite(card, { owner: true });
+  await c.W.cardWrite(card, { pin: '1234' });
   return { card, want };
 }
 // one tap's read by another phone, the way the card's own screen makes it, and what its check says of it
@@ -113,33 +133,26 @@ async function forge(ctx, card, o) {
   const C = o.C || Buffer.from(ctx.window.CashuTS.getPubKeyFromPrivKey(ctx.window.Uint8Array.from(crypto.randomBytes(32)))).toString('hex');
   // `date: 'same'`: the date of the card's first piece, so that one payment may name it beside that piece; `keyset`: the 16 hex of another
   const piece = (o.keyset || first.substr(0, 16)) + u32(o.amount || 8) + nonce + C + (o.date === 'same' ? first.substr(154, 8) : u32(o.date || 0));
-  const said = await card.send(o.proof === null ? 'b0300000' + hx(81) + piece + '01' : 'b0300100' + hx(177) + piece + o.proof + '02');
+  // (P2 bit 1: a wallet of 2.3 says its pieces are locked to the card's keys for their date; this one's are no ecash at all)
+  const said = await card.send(o.proof === null ? 'b0300002' + hx(81) + piece + '01' : 'b0300102' + hx(177) + piece + o.proof + '02');
   return { nonce, said };
 }
 
 (async () => {
-  /* ---- 1: this phone loads a card of 1.20, and one of 1.19 ---------------------------------------------------------- */
+  /* ---- 1: this phone loads a card ---------------------------------------------------------------------------------- */
   {
     const H = await funded({}, 40000);
-    const card = newCard(H, undefined, { format: 4 });
+    const card = newCard(H);
     await card.send(SELECT);
-    const info = H.W.cardParse.info((await card.send('b001010000')).slice(0, -4));
-    const old = newCard(H, undefined, { format: 4, software: 19 });
-    await old.send(SELECT);
-    const oldInfo = H.W.cardParse.info((await old.send('b001010000')).slice(0, -4));
-    const older = newCard(H, undefined, { format: 4, software: 16 });
-    await older.send(SELECT);
-    const olderInfo = H.W.cardParse.info((await older.send('b001010000')).slice(0, -4));
-    ok(card.version === 20 && info.version === '1.20' && info.proofs === true && oldInfo.version === '1.19' && oldInfo.proofs === false && olderInfo.proofs === false
-       && olderInfo.version === '1.16',
-       'the wallet reads a card of 1.20 as one that keeps proofs, and a card of 1.19 and before as one that does not (GET_INFO is the same in every form but for the version)', info.version + ' ' + oldInfo.version);
+    const info = H.W.cardParse.info((await card.send('b001040039')).slice(0, -4));
+    ok(info.version === '2.3' && info.proofs === true, 'the wallet reads a card of 2.3 as one that keeps proofs', info.version);
     // the read's line in the log says the card's software, so a log can answer which card was in hand
-    for (const sw of [25, 21]) {
-      const c = newCard(H, undefined, { format: 4, software: sw });
+    {
+      const c = newCard(H);
       const log = logging(H);
       await readAs(H, c);
       const lines = log.done().filter((l) => /card: read in \d+ ms/.test(l));
-      ok(lines.length >= 1 && lines.every((l) => l.endsWith('software 1.' + sw + ')') || l.indexOf('software 1.' + sw + ', design') > 0), 'the read’s own line names the card’s software, 1.' + sw, lines.join(' | '));
+      ok(lines.length >= 1 && lines.every((l) => l.endsWith('software 2.3)') || l.indexOf('software 2.3, design') > 0), 'the read’s own line names the card’s software, 2.3', lines.join(' | '));
     }
 
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
@@ -153,12 +166,12 @@ async function forge(ctx, card, o) {
     const log = logging(H);
     card.tap();
     card.sent.length = 0;
-    const wrote = await H.W.cardWrite(card, { owner: true });
+    const wrote = await H.W.cardWrite(card, { pin: '1234' });
     const lines = log.done();
     const loads = sentOf(card, '30');
     const here = placed(card);
-    ok(wrote.left === 0 && here.length === made && loads.length === made && loads.every((a) => a.slice(0, 10) === 'b0300100b1' && a.length === 2 * (4 + 1 + 177 + 1) && a.slice(-2) === '02'),
-       'on a card of 1.20 every piece goes alone, in a command of its own with P1 = 1: the 81 bytes of the piece, the 96 of its proof, and two bytes expected back', loads.length + ' loads for ' + here.length + ' pieces');
+    ok(wrote.left === 0 && here.length === made && loads.length === made && loads.every((a) => a.slice(0, 12) === PROVED_LOAD && a.length === 2 * (4 + 1 + 1 + 177 + 1) && a.slice(-2) === '02'),
+       'every piece goes alone, in a command of its own with P1 = 1: the unit, the 81 bytes of the piece, the 96 of its proof, and two bytes expected back', loads.length + ' loads for ' + here.length + ' pieces');
     ok(here.every((p) => card.state.dleq[p.i] === want[p.nonce]) && here.length === Object.keys(want).length,
        'and the card holds each piece’s proof exactly as the phone made it');
     // asked by anybody, in a tap of its own, with no PIN and no grant
@@ -173,21 +186,6 @@ async function forge(ctx, card, o) {
     const real = realOf(H, card);
     ok(real.length === made && here.every((p) => real.indexOf(p.nonce) >= 0),
        'every piece it wrote from the mint’s own answer is noted as real, by its nonce, once the card said it stored it', real.length + ' nonces');
-
-    // a card of 1.19: the commands it always was, byte for byte
-    const o = await loaded(H, 300, { software: 19 });
-    const oldLoads = sentOf(o.card, '30');
-    const slots = o.card.state.slots.filter((x) => x.status === 1).map((x) => x.data);
-    const chunks = [];
-    for (let at = 0; at < slots.length; at += 3) chunks.push(slots.slice(at, at + 3));
-    const today = chunks.map((some) => 'b0300000' + hx(some.length * 81) + some.join('') + hx(some.length));
-    ok(slots.length >= 4 && oldLoads.join() === today.join() && o.card.sent.every((a) => a.slice(0, 4) !== 'b01a'),
-       'a card of 1.19 is sent three pieces to a command with P1 = 0, as it always was: the commands are, byte for byte, the pieces in the order they went on', oldLoads.length + ' loads for ' + slots.length + ' pieces');
-    ok(o.card.state.dleq === null && Object.keys(o.want).length === slots.length && realOf(H, o.card).length === 0,
-       'it keeps no proof (it has no room for one), though the pieces this phone made for it had them; and nothing of it is noted in the store, which is for the cards that keep proofs');
-    const olderCard = await loaded(H, 100, { software: 16 });
-    ok(sentOf(olderCard.card, '30').every((a) => a.slice(0, 8) === 'b0300000') && olderCard.card.sent.every((a) => a.slice(0, 4) !== 'b01a') && !('dleq' in olderCard.card.state && olderCard.card.state.dleq),
-       'and so is a card of 1.16');
     await settle();
   }
 
@@ -273,7 +271,7 @@ async function forge(ctx, card, o) {
     // no proof: pieces put on by a build that sends none
     const bareLoad = await loaded(H, 100, undefined, true);
     const plain = sentOf(bareLoad.card, '30');
-    ok(Object.keys(bareLoad.want).length === 0 && plain.every((a) => a.slice(0, 8) === 'b0300000') && plain.length === Math.ceil(placed(bareLoad.card).length / 3)
+    ok(Object.keys(bareLoad.want).length === 0 && plain.every(plainLoad) && plain.length === Math.ceil(placed(bareLoad.card).length / 3)
        && bareLoad.card.state.dleq.every((x) => x === ''),
        'a card loaded by a build that sends no proofs is sent plain loads, three to a command, and keeps none');
     const amber = await readAs(R, bareLoad.card);
@@ -348,7 +346,7 @@ async function forge(ctx, card, o) {
     const { card, want } = await loaded(N, 300);
     const n = placed(card).length;
     const plain = sentOf(card, '30');
-    ok(Object.keys(want).length === 0 && n >= 4 && plain.length === Math.ceil(n / 3) && plain.every((a) => a.slice(0, 8) === 'b0300000'),
+    ok(Object.keys(want).length === 0 && n >= 4 && plain.length === Math.ceil(n / 3) && plain.every(plainLoad),
        'a mint that sends no DLEQ gives the pieces no proof to keep: plain loads, three to a command, as before', plain.length + ' loads for ' + n + ' pieces');
     ok(realOf(N, card).length === n, 'and this phone’s own pieces are real here all the same: they are the mint’s answer to its own swap');
     const again = await readAs(N, card, { mine: true });
@@ -362,18 +360,18 @@ async function forge(ctx, card, o) {
   /* ---- 4b: a card with no room for proofs, and a card that will not give them ---------------------------------------- */
   {
     const c = await funded({}, 20000);
-    const card = newCard(c, undefined, { format: 4, proofRoom: false });
+    const card = newCard(c, undefined, { proofRoom: false });
     await c.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await c.W.cardPrepare(await c.W.cardLook(card, { mine: true, short: true }), 300);
     const log = logging(c);
     card.tap();
     card.sent.length = 0;
-    const wrote = await c.W.cardWrite(card, { owner: true });
+    const wrote = await c.W.cardWrite(card, { pin: '1234' });
     const lines = log.done();
     const n = placed(card).length;
     const loads = sentOf(card, '30');
-    ok(wrote.left === 0 && n >= 4 && card.state.dleq === null && loads[0].slice(0, 10) === 'b0300100b1' && loads.slice(1).every((a) => a.slice(0, 8) === 'b0300000') && loads.length === 1 + Math.ceil((n - 1) / 3),
+    ok(wrote.left === 0 && n >= 4 && card.state.dleq === null && loads[0].slice(0, 12) === PROVED_LOAD && loads.slice(1).every(plainLoad) && loads.length === 1 + Math.ceil((n - 1) / 3),
        'a card the chip gave no room for proofs stores the piece and answers 00 for its proof: that is no error, and the rest of the write goes plain, three to a command', loads.length + ' loads for ' + n + ' pieces');
     ok(lines.filter((l) => /no room for the mint.s proofs/.test(l)).length === 1 && lines.filter((l) => /\bwrote \d+ piece\(s\), /.test(l)).length === 1
        && lines.filter((l) => /\bwrote \d+ piece\(s\), /.test(l))[0].indexOf('wrote ' + n + ' piece(s), 1 with the mint’s proof (0 kept by the card), in ') >= 0,
@@ -403,7 +401,7 @@ async function forge(ctx, card, o) {
   /* ---- 5: a tap cut in the middle of a load with proofs ----------------------------------------------------------- */
   {
     const c = await funded({}, 30000);
-    const card = newCard(c, undefined, { format: 4 });
+    const card = newCard(c);
     await c.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await c.W.cardPrepare(await c.W.cardLook(card, { mine: true, short: true }), 200);
@@ -411,14 +409,14 @@ async function forge(ctx, card, o) {
     const total = Object.keys(want).length;
     card.tap();
     card.leaveBefore('30', 5);                     // the card leaves as the fifth piece is sent
-    const cut = await c.W.cardWrite(card, { owner: true }).then(() => null, (e) => e);
+    const cut = await c.W.cardWrite(card, { pin: '1234' }).then(() => null, (e) => e);
     ok(cut && cut.card === 'gone' && cut.wrote === 4 && placed(card).length === 4 && c.W.cardOwed().length === 1 && total > 8,
        'the card taken away as the fifth piece is sent holds the four before it, and the phone still owes the rest', (cut && cut.card) + ', ' + placed(card).length + ' of ' + total);
     ok(placed(card).every((p) => card.state.dleq[p.i] === want[p.nonce]) && realOf(c, card).length === 4,
        'each of the four holds its own proof, and is noted real (the card said it stored it)');
     card.tap();
     card.sent.length = 0;
-    const fin = await c.W.cardWrite(card, { owner: true });
+    const fin = await c.W.cardWrite(card, { pin: '1234' });
     const nonces = placed(card).map((p) => p.nonce);
     ok(fin.left === 0 && nonces.length === total && new Set(nonces).size === total && c.W.cardOwed().length === 0 && placed(card).every((p) => card.state.dleq[p.i] === want[p.nonce]),
        'the next tap finishes it: every piece is on the card once, with its own proof, and nothing is owed', nonces.length + ' of ' + total);
@@ -426,18 +424,18 @@ async function forge(ctx, card, o) {
        'the four already there are sent again (the short read before a write lists no nonces) and refused by the card as pieces it holds, and nothing is lost by it: each piece is noted real', count(card, '30') + ' loads');
 
     // the same, with the answer lost: the card stored the third piece and nobody heard
-    const d = newCard(c, undefined, { format: 4 });
+    const d = newCard(c);
     await c.W.cardSetUp(d, { pin: '1234', recoverable: true });
     d.tap();
     await c.W.cardPrepare(await c.W.cardLook(d, { mine: true, short: true }), 200);
     const wantD = proofsOwed(c);
     d.tap();
     d.loseAnswerOf('30', 3);
-    const lost = await c.W.cardWrite(d, { owner: true }).then(() => null, (e) => e);
+    const lost = await c.W.cardWrite(d, { pin: '1234' }).then(() => null, (e) => e);
     ok(lost && lost.card === 'gone' && placed(d).length === 3 && realOf(c, d).length === 2, 'the card that does the third and is lost before it can say so holds three pieces, and the phone has heard of two', (lost && lost.card) + ', ' + placed(d).length + ' on it, ' + realOf(c, d).length + ' noted');
     d.tap();
     d.sent.length = 0;
-    const done = await c.W.cardWrite(d, { owner: true });
+    const done = await c.W.cardWrite(d, { pin: '1234' });
     const noncesD = placed(d).map((p) => p.nonce);
     ok(done.left === 0 && new Set(noncesD).size === noncesD.length && noncesD.length === Object.keys(wantD).length && c.W.cardOwed().length === 0
        && placed(d).every((p) => d.state.dleq[p.i] === wantD[p.nonce]),
@@ -454,11 +452,11 @@ async function forge(ctx, card, o) {
   {
     const owner = await funded({}, 9000);
     const till = await funded({ sharedMint: owner.mint, words: OTHER_WORDS }, 0);
-    const card = newCard(owner, undefined, { format: 4 });
+    const card = newCard(owner);
     await owner.W.cardSetUp(card, { pin: '1234', recoverable: true });
     await binaryLoad(owner, card, 2000);          // 1024 512 256 128 64 16: no exact set for 1000
     const CT = owner.window.CashuTS;
-    const blindedFor = (op) => CT.blindMessage(owner.window.Uint8Array.from(Buffer.from(owner.W.cardSecret(op.nonce, card.key, op.date, card.state.record.refund, 4), 'utf8')), BigInt('0x' + op.r)).B_.toHex(true);
+    const blindedFor = (op) => CT.blindMessage(owner.window.Uint8Array.from(Buffer.from(owner.W.cardSecret(op.nonce, card.groupKeys(op.date).P, op.date, card.groupKeys(op.date).R, 4), 'utf8')), BigInt('0x' + op.r)).B_.toHex(true);
     card.tap();
     const paid = await till.W.cardPay(card, { sats: 1000, pin: '1234' });
     const openings = card.state.openings.filter((x) => x.state === 'pending').map((x) => ({ nonce: x.nonce, r: x.r, date: x.date, amount: x.amount }));
@@ -468,12 +466,13 @@ async function forge(ctx, card, o) {
     card.tap();
     card.sent.length = 0;
     const log = logging(till);
-    const wrote = await till.W.cardWrite(card, { change: true });
+    const wrote = await tried(till.W.cardWrite(card, { change: true }));
     const lines = log.done();
-    const loads = sentOf(card, '30');
+    // LOAD_CHANGE (27): the card unblinds its own change and keeps e, s and its own r as the piece's proof
+    const loads = sentOf(card, '27');
     const written = placed(card).filter((p) => openings.some((op) => op.nonce === p.nonce));
-    ok(wrote.change > 0 && written.length === openings.length && loads.length === openings.length && loads.every((a) => a.slice(0, 10) === 'b0300100b1') && count(card, '40') === 0 && count(card, '45') === 0,
-       'at the second tap the change goes on a piece at a time, with P1 = 1, with no PIN sent to the card and no grant: the tap after a payment allows it', loads.length + ' loads');
+    ok(wrote.change > 0 && written.length === openings.length && loads.length === openings.length && count(card, '30') === 0 && count(card, '40') === 0 && count(card, '45') === 0,
+       'at the second tap the change goes on by LOAD_CHANGE, an opening at a time, with no PIN sent to the card and no grant', loads.length + ' loads ' + JSON.stringify(wrote.refused || ''));
     ok(openings.every((op) => {
       const at = placed(card).filter((p) => p.nonce === op.nonce)[0];
       const b = blind.filter((x) => x.B_ === blindedFor(op))[0];
@@ -515,10 +514,10 @@ async function forge(ctx, card, o) {
     const C = await funded({}, 3000);
     const cards = [];
     for (let k = 0; k < 22; k++) {
-      const c = newCard(C, undefined, { format: 4 });
+      const c = newCard(C);
       await C.W.cardSetUp(c, { pin: '1234', recoverable: true });
       c.tap();
-      await C.W.cardAdd(c, { sats: 3, owner: true });
+      await C.W.cardAdd(c, { sats: 3, pin: '1234' });
       cards.push(c);
     }
     const kept = realStore(C);
@@ -527,12 +526,12 @@ async function forge(ctx, card, o) {
 
     // at most 128 nonces a card: the newest kept
     const D = await funded({}, 5000);
-    const card = newCard(D, undefined, { format: 4 });
+    const card = newCard(D);
     await D.W.cardSetUp(card, { pin: '1234', recoverable: true });
     const junk = Array.from({ length: 126 }, (_, i) => crypto.createHash('sha256').update('junk ' + i).digest('hex'));
     D.storage.setItem('foxy.flashcard.real', JSON.stringify({ [card.key]: { at: Date.now(), nonces: junk } }));
     card.tap();
-    await D.W.cardAdd(card, { sats: 300, owner: true });
+    await D.W.cardAdd(card, { sats: 300, pin: '1234' });
     const m = placed(card).length;
     const have = realOf(D, card);
     ok(m > 10 && have.length === 128 && have.slice(-m).join() === placed(card).map((p) => p.nonce).join() && have[0] === junk[m - 2],
@@ -550,7 +549,7 @@ async function forge(ctx, card, o) {
     // pays from it, writes its change, and its holder takes some off
     const owner = await funded({}, 9000);
     const till = await funded({ sharedMint: owner.mint, words: OTHER_WORDS }, 0);
-    const card = newCard(owner, undefined, { format: 4 });
+    const card = newCard(owner);
     await owner.W.cardSetUp(card, { pin: '1234', recoverable: true });
     await binaryLoad(owner, card, 2000);
     card.tap();
@@ -563,7 +562,7 @@ async function forge(ctx, card, o) {
     const asks = [count(card, '1a')];
     card.tap();
     card.sent.length = 0;
-    await till.W.cardWrite(card, { change: true });
+    await tried(till.W.cardWrite(card, { change: true }));
     asks.push(count(card, '1a'));
     card.tap();
     card.sent.length = 0;
@@ -590,19 +589,14 @@ async function forge(ctx, card, o) {
     const refused = await R2.W.cardPay(card, { sats: 600, pin: '1234' }).then(() => null, (e) => e);
     R2.fate = null;
     const burned = card.state.slots.filter((x) => x.status === 2).map((x) => x.data.substr(24, 64));
-    ok(refused && refused.card === 'putback' && burned.length >= 1 && R2.W.cardOwed().length === 1 && R2.W.cardOwed()[0].kind === 'putback',
-       'a payment the mint refuses leaves the pieces the card signed owed back to it, as they came off it', refused && refused.card);
-    card.tap();
-    card.sent.length = 0;
-    const back = await R2.W.cardWrite(card, { pin: '1234' });
-    const loads = sentOf(card, '30');
-    ok(back.back > 0 && card.balance() === holds && loads.length > 0 && loads.every((a) => a.slice(0, 8) === 'b0300000'),
-       'they go back onto the card plain, three to a command (the row’s ecash has no proof: it is the card’s own pieces, rebuilt as they were)', loads.length + ' loads');
+    /* (2.3: the card never signs for a piece twice, and keeps the nonces it signed for on its paid list: the pieces of a payment the mint
+     * refused cannot go back on it. Nothing is owed to the card for them; they are its holder's to take back after their date) */
+    ok(refused && refused.card === 'putback' && refused.noPutBack === true && burned.length >= 1 && R2.W.cardOwed().length === 0,
+       'a payment the mint refuses leaves nothing owed to the card: the pieces it signed cannot go back on it', refused && refused.message);
     const again = placed(card).filter((p) => burned.indexOf(p.nonce) >= 0);
-    ok(again.length === burned.length && again.every((p) => card.state.dleq[p.i] === '') && burned.every((n) => realOf(R2, card).indexOf(n) < 0),
-       'the card keeps no proof for them, and the phone that wrote them back does not note them real: written back as they were, they are real only if they were known to be', again.length + ' pieces');
-    const outsider = await readAs(T, card);
-    ok(outsider.real === 'unproven' && outsider.seen.pieces.filter((p) => !p.dleq).length === burned.length, 'another phone reads the rest as proven and these as having no proof: unproven', outsider.real);
+    ok(again.length === 0 && burned.every((n) => realOf(R2, card).indexOf(n) < 0), 'none of them is on the card, and none is noted real here', again.length + ' pieces');
+    const filed = (H2.W.cardsKnown()[card.key] || {}).pieces || {};
+    ok(burned.every((n) => !!filed[n]), 'the phone that loaded them has each on its file of the card, for its take-back after their date');
     const loader = await readAs(H2, card, { mine: true });
     ok(loader.real === 'ok' && count(card, '1a') === 0, 'the phone that loaded the card had their nonces noted already, and says ok without asking', loader.real);
     await settle();
@@ -635,7 +629,7 @@ async function forge(ctx, card, o) {
       const lines = log.done();
       ok(no && no.card === 'not-enough' && no.balance === 2000 && no.fake === 1 && no.fakeAmount === 2048 && no.key === card.key && /holds 2,?000 sats/.test(no.message),
          'a till asked for 2,500 of a card whose real pieces hold 2,000 beside a piece nobody signed: not enough, said as the 2,000 it holds', no && (no.card + ': ' + no.message));
-      ok(count(card, '1a') >= 1 && count(card, '40') === 0 && count(card, '22') === 0 && count(card, '24') === 0 && real.every((p) => status(card, p.i) === 1) && status(card, fake.i) === 1,
+      ok(count(card, '1a') >= 1 && count(card, '40') === 0 && !card.sent.some((a) => /^b02202/.test(a)) && count(card, '24') === 0 && real.every((p) => status(card, p.i) === 1) && status(card, fake.i) === 1,
          'the chosen pieces’ proofs were read, and the card was sent no PIN, no BEGIN and no SIGN: every real piece is unspent on it', card.sent.map((a) => a.slice(2, 4)).join(' '));
       ok(lines.some((l) => /its pieces proved before they are named: \d+ of \d+ proven, 0 with no proof, 0 with no keys here, 1 that fail, in \d+ ms \(\d+ more command\(s\) to the card\)$/.test(l)) && !lines.some((l) => /[0-9a-f]{40}/.test(l)),
          'one line in the log says how many were proven and how many fail, with no nonce or point in it', lines.filter((l) => /proved before/.test(l)).join(' | '));
@@ -733,7 +727,7 @@ async function forge(ctx, card, o) {
       try { H9.W.cardOutBack(r.held); } catch (e) { /* the held pieces go back to this phone's pile */ }
     }
 
-    // pieces that prove are named as they always were: one GET_DLEQ for a set of one or two, none for a card of 1.19, none for its change
+    // pieces that prove are named as they always were: one GET_DLEQ for a set of one or two
     {
       const { card } = await loaded(H9, 2000);
       card.tap();
@@ -741,11 +735,6 @@ async function forge(ctx, card, o) {
       const one = await T9.W.cardPay(card, { sats: 1024, pin: '1234' });
       const named = card.state.slots.filter((x) => x.status === 2).length;
       ok(one.sats === 1024 && !one.fake && count(card, '1a') === Math.ceil(named / 2), 'an honest card: one GET_DLEQ for every two places named, and nothing put aside', count(card, '1a') + ' for ' + named);
-      const old = await loaded(H9, 300, { software: 19 });
-      old.card.tap();
-      old.card.sent.length = 0;
-      const p19 = await T9.W.cardPay(old.card, { sats: 100, pin: '1234' });
-      ok(p19.sats === 100 && count(old.card, '1a') === 0, 'a card of 1.19 keeps no proofs and is asked for none', String(count(old.card, '1a')));
       // pieces put on by a build that sends no proofs: asked for, `00` for each, and they pay as they always did
       const plain = await loaded(H9, 300, undefined, true);
       plain.card.tap();
@@ -775,7 +764,8 @@ async function forge(ctx, card, o) {
       // the secret the card writes for the piece, which is what the mint signs
       card.tap();
       const look = await H9.W.cardLook(card, { mine: true });
-      const sec = H9.W.cardSecret(nonce, look.key, date, look.record.refundKey, look.info.format);
+      // (2.3: under the card's keys for the piece's date)
+      const sec = H9.W.cardSecret(nonce, card.groupKeys(date).P, date, card.groupKeys(date).R, look.info.format);
       const r = CT.blindMessage(new TextEncoder().encode(sec));
       const C_ = CT.createBlindSignature(r.B_, priv, newId).C_;
       const d = CT.createDLEQProof(r.B_, priv);
@@ -817,7 +807,8 @@ async function forge(ctx, card, o) {
     const till = () => funded({ sharedMint: HB.mint, words: TILLS.shift() }, 0);
     const status = (card, i) => card.state.slots[i].status;
     // nothing but reads: no PIN, no BEGIN, no signature of either kind, no load
-    const onlyReads = (card) => ['40', '22', '23', '24', '20', '30', '31'].every((ins) => count(card, ins) === 0);
+    // (a BEGIN with P1 = 3 only asks the card the keys of a date, and pays nothing: keys per load, 2.3)
+    const onlyReads = (card) => ['40', '23', '24', '20', '30', '31'].every((ins) => count(card, ins) === 0) && !card.sent.some((a) => /^b02202/.test(a));
     const untouched = (card, list) => list.every((p) => status(card, p.i) === 1);
     const atMint = (nonce) => HB.mint.spentSecrets.some((sec) => sec.indexOf(nonce) >= 0);
     // a card of 2,000 sats, and a piece of 2,048 put on it beside them with a proof of made-up bytes and the same date
@@ -954,7 +945,7 @@ async function forge(ctx, card, o) {
       const seen = await HB.W.cardLook(C.card, { mine: true, short: true });
       await HB.W.cardPrepare(seen, 1000);
       C.card.tap();
-      await HB.W.cardWrite(C.card, { owner: true });
+      await HB.W.cardWrite(C.card, { pin: '1234' });
       const newer = placed(C.card).filter((p) => !C.real.some((q) => q.nonce === p.nonce) && p.nonce !== C.fake.nonce);
       ok(newer.length > 0 && newer.reduce((n, p) => n + p.amount, 0) === 1000, 'the card holds 1,000 more under the newer keys', String(newer.length));
       const T = await till();
@@ -981,7 +972,7 @@ async function forge(ctx, card, o) {
       const seenL = await HB.W.cardLook(L.card, { mine: true, short: true });
       await HB.W.cardPrepare(seenL, 1000);
       L.card.tap();
-      await HB.W.cardWrite(L.card, { owner: true });
+      await HB.W.cardWrite(L.card, { pin: '1234' });
       const realL = placed(L.card);
       await forge(HB, L.card, { amount: 2048, date: 'same', keyset: HB.mint.keysetId().slice(0, 16), proof: crypto.randomBytes(96).toString('hex') });
       keysAnswer(T, oldId, 'fail');
@@ -1018,7 +1009,7 @@ async function forge(ctx, card, o) {
       const seenG = await HB.W.cardLook(G.card, { mine: true, short: true });
       await HB.W.cardPrepare(seenG, 1000);
       G.card.tap();
-      await HB.W.cardWrite(G.card, { owner: true });
+      await HB.W.cardWrite(G.card, { pin: '1234' });
       const before = await HB.W.balanceSats();
       const hid3 = keysHidden(HB, oldId, 'fail');
       G.card.tap();
@@ -1039,7 +1030,7 @@ async function forge(ctx, card, o) {
       const seenK = await HB.W.cardLook(K.card, { mine: true, short: true });
       await HB.W.cardPrepare(seenK, 1000);
       K.card.tap();
-      await HB.W.cardWrite(K.card, { owner: true });
+      await HB.W.cardWrite(K.card, { pin: '1234' });
       const keptK = placed(K.card);
       const wasK = await HB.W.balanceSats();
       const hid4 = keysHidden(HB, oldId, 'fail');
@@ -1060,7 +1051,7 @@ async function forge(ctx, card, o) {
       // (the swap the card would sign for needs the older keyset's own figures, and with none to be had it is not made: as before)
       const no = await T.W.cardPay(plain.card, { sats: 100, pin: '1234' }).then(() => null, (e) => e);
       const lines = log.done();
-      ok(no && !no.keys && ['22', '23', '24', '20'].every((ins) => count(plain.card, ins) === 0) && placed(plain.card).length > 0 && asked.n === 1
+      ok(no && !no.keys && ['23', '24', '20'].every((ins) => count(plain.card, ins) === 0) && !plain.card.sent.some((x) => /^b02202/.test(x)) && placed(plain.card).length > 0 && asked.n === 1
          && lines.some((l) => /proved before they are named: 0 of \d+ proven, [1-9]\d* with no proof, 0 with no keys here, 0 that fail/.test(l)),
          'a card whose pieces have no proof is not refused by the check: its pieces have nothing to check, and no keys are asked for them', lines.filter((l) => /proved before/.test(l)).join(' | '));
       T.fate = null;
@@ -1153,26 +1144,12 @@ async function forge(ctx, card, o) {
       ok(a.text === 'Not Verified' && a.ink === AMBER && a.fc.real === 'unproven', 'a phone whose mint’s keys are not the ones that signed the card’s pieces says Not Verified in amber', a.text + ' ' + a.ink);
     }
 
-    // a card before 1.20 reads as it did: the mint’s word alone
-    {
-      const old = (await loaded(O, 100, { software: 19 })).card;
-      a = await read(other, V, old);
-      ok(VERIFIED_AT.test(a.text) && a.ink === DIM && a.fc.proofs === false && a.fc.real === undefined && count(old, '1a') === 0 && count(old, '30') === 0,
-         'a card of 1.19, which keeps no proof, says the time under its title as it always did, and is asked for none', a.text);
-      const older = (await loaded(O, 100, { software: 16 })).card;
-      a = await read(other, V, older);
-      ok(VERIFIED_AT.test(a.text) && a.fc.real === undefined && count(older, '1a') === 0, 'and so does a card of 1.16');
-    }
-
     // no connection: the mint cannot be asked, and the line says when it was last
     {
       const mine = (await loaded(O, 100)).card;
-      const old = (await loaded(O, 100, { software: 19 })).card;
       a = await read(own, O, mine);
       const at = O.W.cardCheckedAt(own._fcCard);
       ok(VERIFIED_AT.test(a.text) && at > 0, 'a card verified just now has a time on file', String(at));
-      a = await read(own, O, old);
-      const oldAt = O.W.cardCheckedAt(own._fcCard);
       a = await read(other, V, noProof);
       ok(a.fc.check === 'ok' && a.fc.real === 'unproven' && a.text === 'Not Verified', 'a card whose pieces the mint calls unspent and nobody has found real is asked about online', a.text);
       O.deaf = true;
@@ -1183,13 +1160,7 @@ async function forge(ctx, card, o) {
       // the mint’s word was had for these same pieces, and they are not all known real: it is worth nothing here
       a = await read(other, V, noProof);
       ok(a.fc.check === 'off' && V.W.cardCheckedAt(other._fcCard) === 0 && a.text === 'Not Verified' && a.ink === AMBER,
-         'the mint’s word on file answers nought for a card of 1.20 with a piece that is not known real, and the line is amber', a.text + ' ' + a.ink);
-      // the same card before 1.20: only the mint’s word counts, with the real store empty as well
-      const store = O.storage.getItem('foxy.flashcard.real');
-      O.storage.setItem('foxy.flashcard.real', '{}');
-      a = await read(own, O, old);
-      ok(oldAt > 0 && O.W.cardCheckedAt(own._fcCard) === oldAt && a.text === 'Verified At ' + own.fcAt(oldAt), 'and a card of 1.19 keeps saying the time, with the real store empty', a.text);
-      O.storage.setItem('foxy.flashcard.real', store);
+         'the mint’s word on file answers nought for a card with a piece that is not known real, and the line is amber', a.text + ' ' + a.ink);
       O.deaf = false;
       V.deaf = false;
     }

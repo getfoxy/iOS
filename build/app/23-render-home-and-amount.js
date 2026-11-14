@@ -308,7 +308,7 @@
    * well (`usdKeypad`, `centsTyped`). */
   keypadLocked() {
     const s = this.state;
-    return s.screen === 'amount' && /^card(Add|Wd|Limit|Send|SuNoPin|SuTap)$/.test(String(s.flow)) && !!(this.usdKeypad && this.usdKeypad());
+    return s.screen === 'amount' && /^card(Add|Wd|Limit|LimitTx|Send|SuNoPin|SuNoPinTx|SuTap)$/.test(String(s.flow)) && !!(this.usdKeypad && this.usdKeypad());
   }
 
   /* Is the keypad typing for a dollar balance, whose amount is cents? A
@@ -319,7 +319,7 @@
     const s = this.state;
     /* A dollar card's own amounts (ADD FUNDS, WITHDRAW, LIMITS), and money onto a card from the dollar balance: cents,
      * typed in dollars exactly, as the card holds them (26f-flashcard.js, `fcTypedUnit`). */
-    if (s.screen === 'amount' && /^card(Add|Wd|Limit|Send|SuNoPin|SuTap)$/.test(String(s.flow))) return !!(this.fcTypedUnit && this.fcTypedUnit() === 'usd');
+    if (s.screen === 'amount' && /^card(Add|Wd|Limit|LimitTx|Send|SuNoPin|SuNoPinTx|SuTap)$/.test(String(s.flow))) return !!(this.fcTypedUnit && this.fcTypedUnit() === 'usd');
     if (s.screen !== 'amount' || (s.flow !== 'receive' && s.flow !== 'send')) return false;
     if (!(this.twoUnitsOn && this.twoUnitsOn())) return false;
     if (this.walletNow(s.flow === 'receive' ? 'receive' : 'send') !== 'usd') return false;
@@ -640,8 +640,8 @@
         // a card's set-up (26j-card-wheel.js): LIMITS' own questions for the three
         // (one payment without the PIN: this phone's own rule, NO PIN AMOUNT; and from CARD LIMITS too)
         : (s.flow === 'cardSuNoPinTx' || s.flow === 'cardLimitTx') ? 'What is the most this card should pay in one transaction without asking for your PIN?'
-        // (the set-up's NO PIN MAXIMUM is the card's total without the PIN, over 24 hours on software 1.25, written to the allowance)
-        : s.flow === 'cardSuNoPin' ? (this.fcSuDayWords ? this.fcSuDayWords().question : 'What\u2019s the most this card should pay in 24 hours before asking for a PIN?')
+        // (the set-up's NO PIN MAXIMUM is the card's total without the PIN, written to the allowance with the no-PIN window off)
+        : s.flow === 'cardSuNoPin' ? (this.fcSuDayWords ? this.fcSuDayWords().question : 'What\u2019s the most this card should pay in total before asking for a PIN?')
         : s.flow === 'cardSuTap' ? 'What is the most this card should pay each second?'
         : s.flow === 'receive' ? 'How much to receive?'
         : s.flow === 'swap' ? 'How much to swap?'

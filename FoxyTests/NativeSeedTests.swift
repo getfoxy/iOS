@@ -23,7 +23,7 @@ final class NativeSeedTests: XCTestCase {
 
     // MARK: Which actions answer
 
-    func testTheSeedActionsAreTwentySixAndRunInEveryBuild() {
+    func testTheSeedActionsAreTwentySevenAndRunInEveryBuild() {
         XCTAssertEqual(FoxyBridge.nativeSeedActions, [
             "seedStatus", "seedCreate", "seedMigrate", "countersImport", "counterReserve", "counterReserveAt", "counterAdvance",
             "counterSnapshot", "restoreSecrets", "seedShow", "seedEnter", "seedAdopt", "seedCandidateForget", "seedWipe",
@@ -33,12 +33,14 @@ final class NativeSeedTests: XCTestCase {
             // a card's owner key, which stays in native code: its public half, and signatures for a fixed
             // list of labels (CardOwner, in Foxy/Keychain/NUT13.swift)
             "cardOwnerKey", "cardOwnerSign",
+            // and a card's c from the words, s sealed to the card's PIN key and never answered (Foxy/Keychain/CardOwnerC.swift)
+            "cardOwnerC",
             // the Cashu ID (Foxy/Keychain/CashuID.swift): public keys, one-time signatures, the proved name, a payment's base
             "cashuIdPublic", "cashuIdSign", "cashuIdTag", "cashuIdEphemeral",
             // and the ID key's own signature, for a delivery paid to it unblinded that the receiver takes anyway
             "cashuIdSignUnblinded",
         ])
-        XCTAssertEqual(FoxyBridge.nativeSeedActions.count, 26)
+        XCTAssertEqual(FoxyBridge.nativeSeedActions.count, 27)
         // the draft's action that handed the page a secret is gone, and so is the signed time
         XCTAssertNil(FoxyBridge.handlers["cardOwner"])
         XCTAssertNil(FoxyBridge.handlers["cardTime"])
@@ -256,7 +258,7 @@ final class NativeSeedTests: XCTestCase {
             }
         }
         // a label that is not one of the six, and in particular not a lock or a time, however it is written
-        for label in ["lock", "time", "auth", "FoxyCard/lock", "FoxyCard/time", "FoxyCard/load", "", "Load", "LOAD", "change-pin ", "set-allowance"] as [Any] {
+        for label in ["lock", "time", "auth", "tag", "FoxyCard/lock", "FoxyCard/time", "FoxyCard/load", "CashuCard/lock", "CashuCard/load", "", "Load", "LOAD", "change-pin ", "set-allowance"] as [Any] {
             XCTAssertEqual(FoxyBridge.cardOwnerSignCheck(body(label, "")), .refuse("bad request"), "label \(label)")
         }
         for label in [5, NSNull(), true, ["load"]] as [Any] {

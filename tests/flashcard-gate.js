@@ -5,7 +5,7 @@
  *
  * The phone signs the card's limit lifted, and put back, only against a yes the keeper gave before the card was held up
  * (NativeSeedBridge.swift `cardOwnerAllows`). Here the screens (build/app/26f-flashcard.js) run against the real wallet and the
- * model of a card of 1.25, with the phone's rule modelled in tests/harness.js (`cardGate`) and fed the card's own answers as the
+ * model of a card of 2.3, with the phone's rule modelled in tests/harness.js (`cardGate`) and fed the card's own answers as the
  * sheet carried them: WITHDRAW, RENEW, the backup's move to this phone, a per tap limit that recuts the money, the SWAP's first
  * tap, TRANSFER and RESET of a card with money. For each: one yes asked, naming the lift; no signature the rule refuses; the
  * money where it should be; and the card's limits as they were. With --record each flow's steps are written for FoxyTests to
@@ -78,10 +78,10 @@ const flows = [];
     return { gate, tapWas };
   };
 
-  const c = newCard(H, undefined, { format: 4, software: 25 });
+  const c = newCard(H);
   await setUp(c, 6000);
   await read(c);
-  ok(a.state.fc.tap && a.state.fc.tap.limited, 'a card of 1.25, this phone’s, with a limit on one payment', JSON.stringify(a.state.fc.tap));
+  ok(a.state.fc.tap && a.state.fc.tap.limited, 'a card of this phone’s, with a limit on one payment', JSON.stringify(a.state.fc.tap));
 
   // WITHDRAW
   {
@@ -96,14 +96,6 @@ const flows = [];
     let renewed = false;
     const r = await flow('RENEW', c, () => { a.fcRenew(); pad(a).type('1234'); }, () => (renewed = renewed || a.state.screen === 'paid'));
     ok(c.balance() === was && c.state.tapLimit === r.tapWas, 'RENEW: the same money on the card, and the limit back', c.balance() + ' / ' + c.state.tapLimit);
-  }
-  // the backup's move to this phone
-  {
-    await read(c);
-    const was = c.balance();
-    const r = await flow('BACKUP MOVE', c, () => { a.fcRekey(); until('the PIN pad', () => !!pad(a)).then(() => pad(a).type('1234')); },
-      () => a.toasts.indexOf('Backup on this phone.') >= 0);
-    ok(c.balance() === was && c.state.tapLimit === r.tapWas, 'BACKUP MOVE: the money back on, and the limit back', c.balance() + ' / ' + c.state.tapLimit);
   }
   // the SWAP's first tap: what the swap spends, taken off the card (the swap itself is not this suite's)
   {
@@ -125,7 +117,7 @@ const flows = [];
   }
   // TRANSFER, on a card of its own
   {
-    const d = newCard(H, undefined, { format: 4, software: 25 });
+    const d = newCard(H);
     await setUp(d, 3000);
     await read(d);
     const quote = await H.W.cardTransferQuote(a._fcCard, MINT2);
@@ -137,12 +129,12 @@ const flows = [];
 
   // a per tap limit that recuts the money under it
   {
-    // (on a card of 1.20, which takes a load with its owner's grant: a card of 1.21 and on wants its PIN for the money to go back on)
-    const e = newCard(H, undefined, { format: 4, software: 20 });
+    // (a card of its own, which holds pieces larger than the new limit once a little is taken off it)
+    const e = newCard(H);
     await setUp(e, 4000);
     await read(e);
     const was = e.balance();
-    await flow('WITHDRAW 1.20', e, () => a.fcWithdrawRun(300, '1234'), () => e.balance() < was);
+    await flow('WITHDRAW BEFORE A RECUT', e, () => a.fcWithdrawRun(300, '1234'), () => e.balance() < was);
     await read(e);
     ok(a.fcAbove(a._fcCard, 100, a.fcLimitUnit(), true) > 0, 'the card holds pieces larger than a limit of 100', JSON.stringify(a._fcCard.pieces.map((x) => x.amount)));
     let said = false;
@@ -150,10 +142,10 @@ const flows = [];
     ok(a.toasts.some((t) => /recut under it/.test(t)), 'RECUT: the money was recut under the new limit', a.toasts.slice(-1)[0]);
     ok(e.state.tapLimit === 100, 'RECUT: the new limit on one payment is on the card', String(e.state.tapLimit));
   }
-  /* A limit on one payment set from the card's screen on a card of 1.25, typed in sats: the yes carries the number the card is written
-   * with (cents, at the card's rate), the alert says it, and the phone signs that write and no other. */
+  /* A limit on one payment set from the card's screen of a bitcoin card, typed in sats: the yes carries the number the card is written
+   * with (sats, the card's own unit), the alert says it, and the phone signs that write and no other. */
   {
-    const v = newCard(H, undefined, { format: 4, software: 25 });
+    const v = newCard(H);
     await setUp(v, 2000);
     await read(v);
     const gate = cardGate();
@@ -165,15 +157,15 @@ const flows = [];
     await until('the limit to be set', () => a.toasts.some((t) => /limit set/.test(t)) && !(a._fcTaps > 0));
     await settle();
     const yes = H.phone.cardApprovals.filter((m) => m.label === 'set-limit' && m.figures);
-    ok(yes.length === 1 && yes[0].unit === 'usd' && yes[0].numbers && yes[0].numbers.tap === 300 && v.state.tapLimit === 300 && gate.declined.length === 0,
-       'LIMIT on a card of 1.25: 3,000 sats at 1,000 sats a dollar is asked as 300 cents, the number written, and signed',
+    ok(yes.length === 1 && yes[0].unit === 'sat' && yes[0].numbers && yes[0].numbers.tap === 3000 && v.state.tapLimit === 3000 && gate.declined.length === 0,
+       'LIMIT on a bitcoin card: 3,000 sats asked as 3,000 sats, the number written, and signed',
        JSON.stringify({ yes: yes.map((m) => [m.figures, m.numbers, m.unit]), written: v.state.tapLimit, declined: gate.declined }));
   }
 
   /* A move's record is signed against the yes kept for its card until the card takes it (SET_CARD answered 9000): a TRANSFER whose
    * card left before it was told its new mint is finished by TAP CARD, whose record is signed then. */
   {
-    const g = newCard(H, undefined, { format: 4, software: 25 });
+    const g = newCard(H);
     await setUp(g, 2000);
     await read(g);
     const quote = await H.W.cardTransferQuote(a._fcCard, MINT2);
@@ -200,7 +192,7 @@ const flows = [];
   /* SWITCH TO under ADD FUNDS: an empty card at another mint is told this phone's mint in the tap that writes the funds, under the
    * keeper's set-card yes asked before it is held up. */
   {
-    const f = newCard(H, undefined, { format: 4, software: 20 });
+    const f = newCard(H);
     H.nfc = f;
     f.tap();
     await H.W.cardSetUp(f, { pin: '1234' });
@@ -220,7 +212,7 @@ const flows = [];
     await until('the funds to be on the card at the new mint', () => /n\.test/.test(f.state.record.mint || '') && f.balance() === 500 && !(a._fcTaps > 0));
     await settle();
     const asked = H.phone.cardApprovals.map((m) => [m.label, m.mint, (m.units || []).join(), m.keep, m.card]);
-    ok(JSON.stringify(asked) === JSON.stringify([['set-card', MINT2, 'sat', true, f.key]]), 'SWITCH TO: one yes asked before the tap, for this card, at the new mint, in bitcoin', JSON.stringify(asked));
+    ok(JSON.stringify(asked) === JSON.stringify([['set-card', MINT2, '', true, f.key]]), 'SWITCH TO: one yes asked before the tap, for this card, at the new mint, in either currency (a card holds both)', JSON.stringify(asked));
     ok(gate.declined.length === 0, 'SWITCH TO: nothing it asked the phone to sign was refused', gate.declined.join(' / '));
     ok(/n\.test/.test(f.state.record.mint || '') && f.balance() === 500, 'SWITCH TO: the card is at the new mint with the funds', f.state.record.mint + ' / ' + f.balance());
     flows.push({ flow: 'SWITCH TO', lifts: false, steps: gate.trace });
@@ -236,38 +228,46 @@ const flows = [];
     const key = '02' + '79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
     const hx = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
     const R = 97000;
-    /* GET_INFO with these figures, and the rate (`o.rate`, else R) it says to its owner's grant, which a card that is not quick is
-     * read after (`o.owner`, by default), as its owner's phone reads it */
+    // the card's record (GET_CARD): its unit (1 dollars, 0 bitcoin), its mint, and its budget and no-PIN switch as a card says them unset
+    const record = (unit) => { const b = Buffer.alloc(106 + 14); b[2] = unit; b[105] = 14; Buffer.from('https://m.test').copy(b, 106); g.saw('b016000000', b.toString('hex') + '9000'); };
+    /* A card of 2.3 read as its owner's phone reads it: its record (`o.unit`, a dollar card by default), then GET_INFO P1 = 4 with these
+     * figures (59 bytes; `len` 30 for P1 = 0's thirty, which says nothing of the limit on one payment) and the rate (`o.rate`, else R),
+     * the limit on one payment and the rate said to its owner's grant alone, which the phone asks first (`o.owner`, unless `o.quick`:
+     * a read before the grant). */
     const info = (len, day, tap, noPin, o) => {
       if (o && o.owner !== undefined ? o.owner : !(o && o.quick)) grant();
-      const b = Buffer.alloc(len);
-      b[0] = 1; b[1] = (o && o.version) || 23; b[6] = (o && o.quick) ? 31 : 15; b[16] = 1;
+      record(o && o.unit !== undefined ? o.unit : 1);
+      const n = len === 30 ? 30 : 59;
+      const b = Buffer.alloc(n);
+      b[0] = 2; b[1] = 3; b[6] = 0xff; b[16] = 1;
       b.writeUInt32BE(day, 12);
-      if (len >= 42) { b.writeUInt32BE(tap, 30); b.writeUInt32BE(noPin, 34); }
-      if (len >= 51) b.writeUInt32BE(o && o.rate !== undefined ? o.rate : R, 44);
-      g.saw('b001' + (len === 30 ? '00' : len === 55 ? '04' : '03') + '0000', b.toString('hex') + '9000');
+      if (n >= 42) { b.writeUInt32BE(tap, 30); b.writeUInt32BE(noPin, 34); }
+      if (n >= 51) b.writeUInt32BE(o && o.rate !== undefined ? o.rate : R, 44);
+      g.saw('b001' + (n === 30 ? '00' : '04') + '0000', b.toString('hex') + '9000');
     };
     const sawKey = () => g.saw('b010000000', key + '9000');
     const grant = () => g.saw('b0450000033001009000'.slice(0, 16), '9000');
+    // SET_LIMIT's value: the figures given, and with all four the card's budget (7) before the rate, as 2.3 takes them (17 bytes)
     const sign = (want, why, ...fig) => {
-      const got = g.allows({ key, label: 'set-limit', nonce: '07'.repeat(16), value: fig.map(hx).join('') });
+      const value = fig.length === 4 ? hx(fig[0]) + hx(fig[1]) + hx(fig[2]) + '07' + hx(fig[3]) : fig.map(hx).join('');
+      const got = g.allows({ key, label: 'set-limit', nonce: '07'.repeat(16), value });
       ok(got === want, 'the rule ' + (want ? 'signs' : 'refuses') + ' ' + why, '[' + fig.join(', ') + ']');
     };
     // D and E: a quick card read before the grant says 0 for its limit on one payment
-    g.begin(); sawKey(); info(55, 1000, 0, 50, { quick: true, version: 25 });
+    g.begin(); sawKey(); info(59, 1000, 0, 50, { quick: true });
     sign(false, 'D: the limit on one payment written to 0 with nobody asked', 1000, 0, 50, R);
     g.end();
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(55, 1000, 0, 50, { quick: true, version: 25 });
+    g.begin(); sawKey(); info(59, 1000, 0, 50, { quick: true });
     sign(false, 'E: a lift from a figure read before the grant', 0, 0, 50, R);
-    grant(); info(55, 1000, 200, 50, { quick: true, version: 25 });
+    grant(); info(59, 1000, 200, 50, { quick: true });
     sign(true, 'the lift after the grant', 0, 0, 50, R);
     sign(false, 'E: the put-back without the limit on one payment', 1000, 0, 50, R);
     sign(true, 'the put-back as the card said it', 1000, 200, 50, R);
     g.end();
     // A, B: a part lift, a lift over a kept one, the day put back alone
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    g.begin(); sawKey(); info(59, 1000, 200, 50);
     sign(false, 'A: a part lift, the day alone', 0);
     sign(true, 'the lift', 0, 0);
     sign(false, 'A: a second lift over the kept one', 0, 0);
@@ -275,45 +275,45 @@ const flows = [];
     sign(false, 'B: the limit on one payment put back alone', 0, 200);
     sign(true, 'the put-back', 1000, 200);
     g.end();
-    // C: P1 = 0's thirty bytes from a card of 1.25
+    // C: P1 = 0's thirty bytes
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(30, 1000, 0, 0, { version: 25 });
+    g.begin(); sawKey(); info(30, 1000, 0, 0);
     sign(false, 'C: a lift from an answer that says nothing of the limit on one payment', 0, 0);
     g.end();
     // F, G: a put-back signed and never sent is not taken as done by GET_KEY or a P1 = 0 answer
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    g.begin(); sawKey(); info(59, 1000, 200, 50);
     sign(true, 'the lift', 0, 0, 50, R);
     sign(true, 'the put-back, never sent', 1000, 200, 50, R);
-    sawKey(); info(30, 1000, 0, 0, { version: 25 });
+    sawKey(); info(30, 1000, 0, 0);
     g.end();
-    g.begin(); sawKey(); info(51, 0, 0, 50);
+    g.begin(); sawKey(); info(59, 0, 0, 50);
     sign(true, 'F/G: the next tap that finds it lifted puts it back', 1000, 200, 50, R);
-    info(51, 1000, 200, 50);
+    info(59, 1000, 200, 50);
     g.end();
-    g.begin(); sawKey(); info(51, 0, 0, 50);
+    g.begin(); sawKey(); info(59, 0, 0, 50);
     sign(false, 'and once it is seen put back, nothing more', 1000, 200, 50, R);
     g.end();
     // N2: no key said in the tap; another card's
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); info(51, 1000, 200, 50);
+    g.begin(); info(59, 1000, 200, 50);
     sign(false, 'a lift with no key said in the tap', 0, 0, 50, R);
     g.saw('b010000000', '03' + '22'.repeat(32) + '9000');
     sign(false, 'a lift for another card than the one held', 0, 0, 50, R);
     g.end();
     // H: a yes to a limit is no yes to none (0, no limit), and none is signed only where the yes named it (`off`)
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 500 }, unit: 'usd' });
-    g.begin(); sawKey(); info(51, 0, 200, 50);
+    g.begin(); sawKey(); info(59, 0, 200, 50);
     sign(false, 'H: the limit on one payment taken off under a yes to a limit', 0, 0, 50, R);
     sign(true, 'the limit the yes was for', 0, 500, 50, R);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 0 }, unit: 'usd', off: ['tap'] });
-    g.begin(); sawKey(); info(51, 0, 500, 50);
+    g.begin(); sawKey(); info(59, 0, 500, 50);
     sign(false, 'H: a limit written under a yes to none', 0, 900, 50, R);
     sign(true, 'no limit, as the yes named it', 0, 0, 50, R);
     g.end();
     // I: "no owner" from a card that took its owner here (SET_OWNER answered 9000) signs nothing unasked
-    const unowned = () => { const b = Buffer.alloc(51); b[0] = 1; b[1] = 23; b[6] = 15; g.saw('b001030000', b.toString('hex') + '9000'); };
+    const unowned = () => { const b = Buffer.alloc(59); b[0] = 2; b[1] = 3; b[6] = 0xff; g.saw('b001040000', b.toString('hex') + '9000'); };
     g.begin(); sawKey(); unowned(); g.saw('b043000041' + '04' + '55'.repeat(64), '9000');
     sign(true, 'the set-up\u2019s own limits, in the tap the card took its owner', 0, 500, 100);
     g.end();
@@ -322,76 +322,76 @@ const flows = [];
     g.end();
     /* J: a yes to a limit binds its number, and what it is counted in. A yes to $10 without a PIN never signs 0xFFFFFFFF cents (no
      * limit in all but name), nor a daily limit likewise; a yes in sats is no yes to the same number of cents. */
-    const record = (unit) => { const b = Buffer.alloc(106 + 14); b[2] = unit; b[105] = 14; Buffer.from('https://m.test').copy(b, 106); g.saw('b016000000', b.toString('hex') + '9000'); };
     g.approve({ label: 'set-limit', figures: ['noPin'], numbers: { noPin: 1000 }, unit: 'usd' });
-    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    g.begin(); sawKey(); info(59, 2000, 1000, 500);
     sign(false, 'J: $42,949,672.95 without a PIN under a yes to $10', 2000, 1000, 4294967295, R);
     sign(false, 'J: a cent more than the yes was for', 2000, 1000, 1001, R);
     sign(true, 'the $10 the yes was for', 2000, 1000, 1000, R);
     g.end();
     g.approve({ label: 'set-limit', figures: ['day'], numbers: { day: 3000 }, unit: 'usd' });
-    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    g.begin(); sawKey(); info(59, 2000, 1000, 500);
     sign(false, 'J: the daily limit likewise', 4294967295, 1000, 500, R);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'sat' });
-    g.begin(); sawKey(); record(1); info(42, 0, 1000, 500, { version: 22 });
+    g.begin(); sawKey(); info(59, 0, 1000, 500, { unit: 1 });
     sign(false, 'J: 5,000 sats said yes to, $50 written to a dollar card', 0, 5000, 500);
-    sign(false, 'J: the same number on a card of 1.23, which counts cents', 0, 5000, 500, R);
+    sign(false, 'J: the same number with the rate, which the card counts in cents', 0, 5000, 500, R);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'sat' });
-    g.begin(); sawKey(); record(0); info(42, 0, 1000, 500, { version: 22 });
+    g.begin(); sawKey(); info(59, 0, 1000, 500, { unit: 0 });
     sign(true, 'the 5,000 sats the yes was for, on a bitcoin card', 0, 5000, 500);
     g.end();
     /* K: a lift and a yes to the daily limit in one tap. After the lift the card is seen lifted; the daily limit's yes holds the limit on
      * one payment to what it was before the lift, never the 0 the lift left. And a card left lifted by an earlier tap, its lift kept. */
     g.approve({ label: 'set-limit', lift: true });
     g.approve({ label: 'set-limit', figures: ['day'], numbers: { day: 3000 }, unit: 'usd' });
-    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    g.begin(); sawKey(); info(59, 2000, 1000, 500);
     sign(true, 'the lift', 0, 0, 500, R);
     sign(false, 'K: the daily limit’s yes taking off the limit on one payment', 3000, 0, 500, R);
     sign(true, 'the daily limit chosen, the limit on one payment as it was before the lift', 3000, 1000, 500, R);
     g.end();
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(51, 2000, 1000, 500);
+    g.begin(); sawKey(); info(59, 2000, 1000, 500);
     sign(true, 'a lift, and the card leaves lifted', 0, 0, 500, R);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd' });
-    g.begin(); sawKey(); info(51, 0, 0, 500);
+    g.begin(); sawKey(); info(59, 0, 0, 500);
     sign(false, 'K: a card left lifted: a yes to the limit on one payment leaving the daily limit lifted', 0, 700, 500, R);
     sign(true, 'the daily limit as it was before the lift', 2000, 700, 500, R);
     g.end();
-    /* L: a limit's rate is how the card weighs a payment in bitcoin against its limits. Written with nobody asked, it is within ten
-     * percent of the rate the card said to its owner's grant in this tap; further off, or a card's first, only under a yes that named
-     * it. A lift and its put-back carry a rate near the card's own. */
-    g.begin(); sawKey(); info(51, 1000, 200, 50, { owner: false });
+    /* L: a limit's rate is how the card weighs a payment in the other unit against its limits. Written with nobody asked, it is within
+     * half and twice the rate the card said to its owner's grant in this tap (NUT13.swift `rateNear`); further off, or a card's first,
+     * only under a yes that named it. A lift and its put-back carry a rate near the card's own. */
+    g.begin(); sawKey(); info(59, 1000, 200, 50, { owner: false });
     sign(false, 'L: a rate with nobody asked, the card having said none to its owner', 1000, 200, 50, R);
-    info(51, 1000, 200, 50);
+    info(59, 1000, 200, 50);
     sign(false, 'L: a rate that would make every limit nothing', 1000, 200, 50, 4294967295);
     sign(false, 'L: a rate that would make every payment too large', 1000, 200, 50, 1);
-    sign(false, 'L: a rate eleven percent above the card\u2019s own', 1000, 200, 50, 107700);
-    sign(true, 'a rate a tenth above the card\u2019s own, unasked', 1000, 200, 50, 106700);
-    sign(true, 'and a tenth above that, the card holding the last', 1000, 200, 50, 117000);
+    sign(false, 'L: a rate more than twice the card\u2019s own', 1000, 200, 50, 2 * R + 1);
+    sign(false, 'L: a rate under half the card\u2019s own', 1000, 200, 50, R / 2 - 1);
+    sign(true, 'a rate twice the card\u2019s own, unasked', 1000, 200, 50, 2 * R);
+    sign(true, 'and half as much again, the card holding the last', 1000, 200, 50, 3 * R);
     g.end();
-    g.begin(); sawKey(); info(51, 1000, 200, 50, { rate: 0 });
+    g.begin(); sawKey(); info(59, 1000, 200, 50, { rate: 0 });
     sign(false, 'L: a card\u2019s first rate, unasked', 1000, 200, 50, R);
     sign(true, 'and none written again', 1000, 200, 50, 0);
     g.end();
     g.approve({ label: 'set-limit', rate: 150000 });
-    g.begin(); sawKey(); info(51, 1000, 200, 50, { rate: 0 });
+    g.begin(); sawKey(); info(59, 1000, 200, 50, { rate: 0 });
     sign(false, 'L: another rate than the one the keeper was shown', 1000, 200, 50, 160000);
     sign(false, 'L: the rate shown, with a figure changed', 1000, 9, 50, 150000);
     sign(true, 'the rate the keeper was shown, as the card\u2019s first', 1000, 200, 50, 150000);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd' });
-    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    g.begin(); sawKey(); info(59, 1000, 200, 50);
     sign(false, 'L: a yes to a limit, with a rate far off that it did not name', 1000, 700, 50, 200000);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', rate: 200000 });
-    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    g.begin(); sawKey(); info(59, 1000, 200, 50);
     sign(true, 'the limit, at the rate the yes named', 1000, 700, 50, 200000);
     g.end();
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(51, 1000, 200, 50);
+    g.begin(); sawKey(); info(59, 1000, 200, 50);
     sign(false, 'L: a lift with a rate far off', 0, 0, 50, 4294967295);
     sign(true, 'the lift at the card\u2019s own rate', 0, 0, 50, R);
     sign(false, 'L: the put-back with a rate far off', 1000, 200, 50, 1);
@@ -411,31 +411,33 @@ const flows = [];
     if (x.step === 'sign') return 'sign ' + x.body.label + ':' + (x.body.label === 'set-limit' ? x.body.value : x.body.value.slice(0, 2) + x.body.value.slice(198)) + ':' + x.allowed;
     return x.step;
   }).join(' ');
-  /* A withdraw from a card with a per-second limit alone (a card of 1.25, no daily limit), its screen last drawn from the read after
+  /* A withdraw from a card with a per-second limit alone (no daily limit), its screen last drawn from the read after
    * a load, which a quick card answers without its owner's grant: 0 for its limit on one payment. The screen took that 0 for no limit
    * and asked nothing; the tap's own read, with the owner's grant, said the limit, lifted it, and the phone refused the lift. The rule the screen asks by is the wallet's own (`cardLiftWanted`), and a figure not said is asked about. */
   await H.W.connect(MINT, null, null, { remember: false });
   await H.W.claim((await H.W.invoice(20000, '')).hash);
   await a.refreshBalance();
   {
-    const w = newCard(H, undefined, { format: 4, software: 25 });
+    const w = newCard(H);
     await setUp(w, 3000);
     // read on its own screen with the owner's grant first, then drawn again from the read after a load
     await read(w);
+    const heard = JSON.stringify(a.state.fc.tap);
     H.nfc = w;
     w.tap();
     const afterLoad = await H.W.cardLook(w);
     a.setState({ screen: 'flashcard', stack: ['home'] });
     a.fcShow(afterLoad);
-    ok(!(a.state.fc.tap && a.state.fc.tap.limited) && !(Number(a.state.fc.limit) > 0) && H.W.cardLiftWanted(afterLoad) === 'unknown',
-       'the screen drawn from a read without the grant shows no limit on one payment, and the wallet says that is not known', JSON.stringify(a.state.fc.tap));
+    // (the screen keeps the limit its last read with the grant heard, never a 0 the card did not say; the wallet's rule asks)
+    ok(JSON.stringify(a.state.fc.tap) === heard && !(Number(a.state.fc.limit) > 0) && H.W.cardLiftWanted(afterLoad) === 'unknown',
+       'the screen drawn from a read without the grant keeps the limit the last read heard, and the wallet says that is not known', JSON.stringify(a.state.fc.tap));
     const was = w.balance();
     await flow('WITHDRAW AFTER A LOAD', w, () => a.fcWithdrawRun(300, '1234'), () => w.balance() < was);
     ok(w.state.tapLimit > 0, 'and the card’s per-second limit is back', String(w.state.tapLimit));
   }
   // a card with the no-PIN allowance alone: a taking-off is under the PIN, so nothing is lifted and nothing is asked
   {
-    const np = newCard(H, undefined, { format: 4, software: 25 });
+    const np = newCard(H);
     H.nfc = np;
     np.tap();
     await H.W.cardSetUp(np, { pin: '1234' });
@@ -450,7 +452,7 @@ const flows = [];
   }
   // a card with no limit at all
   {
-    const free = newCard(H, undefined, { format: 4, software: 25 });
+    const free = newCard(H);
     H.nfc = free;
     free.tap();
     await H.W.cardSetUp(free, { pin: '1234' });

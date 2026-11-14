@@ -25,8 +25,7 @@
  *   9  a mint that does not say it answers NUT-07: not asked, and the taking-off goes as it did before, by the card's own figure.
  * Every case ends with the books added up.
  *
- * The card is the model (tests/flashcard-card.js) of a card that signs once for a payment, as it says it is when chosen (1.20), and
- * 2 and 3 again as cards of 1.21, 1.23 and 1.25 (`SOFTWARE`); the mint is the test mint.
+ * The card is the model (tests/flashcard-card.js) of a Cashu Card 2.3, which signs once for a payment; the mint is the test mint.
  */
 const { page, funded, newCard, why, settle, history, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
@@ -47,8 +46,6 @@ function booksGood(name, ...pages) {
 const owed = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.owed') || '[]');
 // past a piece's date (fourteen days), as the take-back suite moves the page's clock, which the test mint reads too
 const MONTH = 31 * 24 * 3600 * 1000;
-// the card as it says it is when chosen, and the software that changed what a payment asks of it since: the PIN first, two currencies, the floor
-const SOFTWARE = [0, 21, 23, 25];
 function later(c, ms) {
   const real = c.window.Date.now.bind(c.window.Date);
   c.window.Date.now = () => real() + ms;
@@ -56,10 +53,10 @@ function later(c, ms) {
 }
 
 /* A holder (H) and a till (R) at one mint, and a card the holder set up with the PIN 1234 and `sats` on it. */
-async function world(sats, software) {
+async function world(sats) {
   const H = await funded({}, 9000);
   const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
-  const card = newCard(H, undefined, Object.assign({ format: 4 }, software ? { software } : {}));
+  const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   if (sats) { await H.W.cardAdd(card, { sats, pin: '1234' }); card.tap(); }
@@ -81,7 +78,7 @@ async function asked(H, card) {
     card.tap();
     // three loads answered, and the card leaves as the fourth is sent: some of the top-up is on it, and its row is still owed
     card.leaveBefore('30', 3);
-    const cut = await why(H.W.cardWrite(card, { owner: true }));
+    const cut = await why(H.W.cardWrite(card, { pin: '1234' }));
     const onAfterCut = card.balance();
     ok(cut === 'gone' && onAfterCut > 0 && onAfterCut < 2000 && owed(H).length === 1 && owed(H)[0].tried > 0,
        'a top-up cut short: part of it is on the card, its row is still owed, and the row says a write began on it', cut + ' ' + onAfterCut + ' ' + owed(H).length);
@@ -90,7 +87,7 @@ async function asked(H, card) {
     ok(paid && card.balance() === 0, 'the card pays a till with what went on, and holds nothing', String(card.balance()));
     await settle();
     card.tap();
-    await H.W.cardWrite(card, { owner: true });
+    await H.W.cardWrite(card, { pin: '1234' });
     const { check } = await asked(H, card);
     ok(check.spent === 0 && card.balance() === 2000 - onAfterCut,
        'the next write puts on only what the mint has not spent: the card holds the rest of the top-up and nothing spent (before, the same pieces went on again, spent)',
@@ -107,33 +104,32 @@ async function asked(H, card) {
       await W2.H.W.cardPrepare(await W2.H.W.cardLook(W2.card), 1000);
       W2.card.tap();
       W2.card.leaveBefore('30', 2);
-      await why(W2.H.W.cardWrite(W2.card, { owner: true }));
+      await why(W2.H.W.cardWrite(W2.card, { pin: '1234' }));
       const had = W2.card.balance();
       W2.H.deaf = true;
       W2.card.tap();
-      const quiet = await W2.H.W.cardWrite(W2.card, { owner: true }).then((r) => r, (e) => e);
+      const quiet = await W2.H.W.cardWrite(W2.card, { pin: '1234' }).then((r) => r, (e) => e);
       ok(W2.card.balance() === had && owed(W2.H).length === 1 && quiet && (quiet.left === 1 || quiet.card),
          'with the mint not answering, the rest of a row a write began on waits, owed, and nothing more goes on', JSON.stringify({ holds: W2.card.balance(), had, left: quiet && quiet.left, why: quiet && (quiet.why || quiet.card) }));
       W2.H.deaf = false;
       W2.card.tap();
-      await W2.H.W.cardWrite(W2.card, { owner: true });
+      await W2.H.W.cardWrite(W2.card, { pin: '1234' });
       ok(W2.card.balance() === 1000 && owed(W2.H).length === 0, 'and once it answers, the rest goes on', String(W2.card.balance()));
     }
     await settle();
   }
 
   /* ---- 2: a copy of the card paid with some of it ---------------------------------------------------------------------------- */
-  for (const software of SOFTWARE) {
-    const V = software ? ' (1.' + software + ')' : '';
-    const { H, R, card } = await world(2000, software);
+  {
+    const { H, R, card } = await world(2000);
     const twin = card.copy();
     twin.tap();
     const paid = await R.W.cardPay(twin, { sats: 300, pin: '1234' });
     await settle();
     const gone = 2000 - twin.balance();
-    ok(paid && gone >= 300 && card.balance() === 2000, 'a copy of the card pays 300 with pieces the card itself still lists' + V, 'the copy let go of ' + gone);
+    ok(paid && gone >= 300 && card.balance() === 2000, 'a copy of the card pays 300 with pieces the card itself still lists', 'the copy let go of ' + gone);
     const { check } = await asked(H, card);
-    ok(check.spent === gone && check.left === 2000 - gone && check.spentIn.sat === gone, 'the mint says how much of what the card lists is spent, and what is left' + V, JSON.stringify(check));
+    ok(check.spent === gone && check.left === 2000 - gone && check.spentIn.sat === gone, 'the mint says how much of what the card lists is spent, and what is left', JSON.stringify(check));
     card.tap();
     card.sent.length = 0;
     const before = await bal(H);
@@ -141,14 +137,14 @@ async function asked(H, card) {
     const after = await bal(H);
     const signs = card.sent.filter((a) => a.slice(0, 4) === 'b024').length;
     ok(out.amount === 2000 - gone && after - before === 2000 - gone && card.balance() === 0,
-       'WITHDRAW ALL takes what the mint has not spent, and the card holds nothing after it' + V, JSON.stringify({ amount: out.amount, got: after - before, holds: card.balance() }));
-    ok(out.spentOff === gone && signs >= 2, 'and the card let go of the spent pieces, signing for them apart (that signature is thrown away)' + V, JSON.stringify({ spentOff: out.spentOff, signs }));
-    ok(!card.sent.some((a) => a.slice(0, 4) === 'b034') || card.state.record.limit === 0, 'with no limit lifted where the card has none' + V);
-    ok(history(H).filter((e) => e.memo === 'from card').length === 1, 'one line in the history, for what came off' + V);
+       'WITHDRAW ALL takes what the mint has not spent, and the card holds nothing after it', JSON.stringify({ amount: out.amount, got: after - before, holds: card.balance() }));
+    ok(out.spentOff === gone && signs >= 2, 'and the card let go of the spent pieces, signing for them apart (that signature is thrown away)', JSON.stringify({ spentOff: out.spentOff, signs }));
+    ok(!card.sent.some((a) => a.slice(0, 4) === 'b034') || card.state.record.limit === 0, 'with no limit lifted where the card has none');
+    ok(history(H).filter((e) => e.memo === 'from card').length === 1, 'one line in the history, for what came off');
     card.tap();
     const reset = await H.W.cardReset(card);
-    ok(reset.reset === true && card.state.owner === null, 'and the card can be reset' + V, JSON.stringify(reset));
-    booksGood('a copy paid with part of it' + V, H, R);
+    ok(reset.reset === true && card.state.owner === null, 'and the card can be reset', JSON.stringify(reset));
+    booksGood('a copy paid with part of it', H, R);
     await settle();
   }
 
@@ -171,31 +167,30 @@ async function asked(H, card) {
   }
 
   /* ---- 3: everything on it spent ------------------------------------------------------------------------------------------- */
-  for (const software of SOFTWARE) {
-    const V = software ? ' (1.' + software + ')' : '';
-    const { H, card } = await world(2000, software);
+  {
+    const { H, card } = await world(2000);
     const twin = card.copy();
     twin.tap();
     await H.W.cardWithdraw(twin, { pin: '1234' });
-    ok(twin.balance() === 0 && card.balance() === 2000, 'a copy has all of it taken off; the card still lists 2,000' + V);
+    ok(twin.balance() === 0 && card.balance() === 2000, 'a copy has all of it taken off; the card still lists 2,000');
     card.tap();
     const refused = await why(H.W.cardReset(card));
-    ok(refused === 'has-money', 'a plain RESET is refused, as it was: the card counts what it lists' + V, refused);
+    ok(refused === 'has-money', 'a plain RESET is refused, as it was: the card counts what it lists', refused);
     card.tap();
     const before = await bal(H);
     const done = await H.W.cardEmptyAndReset(card, { pin: '1234' });
     ok(done.reset === true && done.withdrew === 0 && (await bal(H)) === before && card.state.owner === null,
-       'RESET (taking the money off first) takes nothing, lets the spent pieces go, and resets the card in the same tap' + V, JSON.stringify(done));
-    ok(history(H).filter((e) => e.memo === 'from card').length === 1, 'and writes no line for money that did not move' + V);
+       'RESET (taking the money off first) takes nothing, lets the spent pieces go, and resets the card in the same tap', JSON.stringify(done));
+    ok(history(H).filter((e) => e.memo === 'from card').length === 1, 'and writes no line for money that did not move');
     // no PIN given: nothing is let go
-    const W3 = await world(1000, software);
+    const W3 = await world(1000);
     const t3 = W3.card.copy();
     t3.tap();
     await W3.H.W.cardWithdraw(t3, { pin: '1234' });
     W3.card.tap();
     const noPin = await why(W3.H.W.cardEmptyAndReset(W3.card));
-    ok(noPin === 'pin-needed' && W3.card.balance() === 1000 && W3.card.state.owner !== null, 'with no PIN given, the card lets nothing go and is not reset' + V, noPin);
-    booksGood('everything spent' + V, H, W3.H);
+    ok(noPin === 'pin-needed' && W3.card.balance() === 1000 && W3.card.state.owner !== null, 'with no PIN given, the card lets nothing go and is not reset', noPin);
+    booksGood('everything spent', H, W3.H);
     await settle();
   }
 
@@ -305,7 +300,7 @@ async function asked(H, card) {
     await H.W.connect(MINT, null, null, { remember: true });
     await H.W.claim((await H.W.invoice(5000, '')).hash);
     await H.W.primeLocks();
-    const card = newCard(H, undefined, { format: 4, software: 21 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await H.W.cardPrepare(await H.W.cardLook(card), 1000);
@@ -340,7 +335,7 @@ async function asked(H, card) {
     await asked(H, card);
     card.tap();
     // the money's signature is the first SIGN; the card leaves as the second, the letting go, is sent
-    card.leaveBefore('24', 2);
+    card.leaveAtSignature(2);
     const before = await bal(H);
     const e = await H.W.cardWithdraw(card, { pin: '1234' }).then(() => null, (x) => x);
     ok(e && e.card === 'partial' && e.amount === 2000 - gone && e.left === 0 && e.spentLeft === gone && (await bal(H)) - before === 2000 - gone
@@ -363,7 +358,7 @@ async function asked(H, card) {
     await asked(H, card);
     card.tap();
     // the card signs for the money and its answer is lost: the money's pieces are gone from it, and only the spent ones are left
-    card.loseAnswerOf('24', 1);
+    card.loseSignature(1);
     const before = await bal(H);
     const lost = await why(H.W.cardWithdraw(card, { pin: '1234' }));
     card.tap();
@@ -378,7 +373,7 @@ async function asked(H, card) {
   {
     const H = await funded({ mintOpts: { nut07: false } }, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
-    const card = newCard(H, undefined, { format: 4 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await H.W.cardAdd(card, { sats: 1000, pin: '1234' });
@@ -399,16 +394,15 @@ async function asked(H, card) {
   const usedOf = (card) => card.state.slots.filter((x) => x.status === 2).length;
   const clears = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b031').length;
   const FRIEND = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-  for (const software of [0, 25]) {
-    const V = software ? ' (1.' + software + ')' : '';
-    const { H, R, card } = await world(2000, software);
+  {
+    const { H, R, card } = await world(2000);
     const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
     R.deaf = true;
     card.tap();
     const lost = await R.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
     await settle();
     const used = usedOf(card);
-    ok(used > 0 && card.balance() < 2000, 'a till paid with the card and could not reach the mint: the card signed, its places are used' + V,
+    ok(used > 0 && card.balance() < 2000, 'a till paid with the card and could not reach the mint: the card signed, its places are used',
        JSON.stringify({ used, holds: card.balance(), lost: lost && (lost.card || lost.message) }));
     // a friend tops it up with the PIN, on the phone's sheet: the mint has said nothing of those pieces, so none of the used places is freed
     card.sent.length = 0;
@@ -421,16 +415,16 @@ async function asked(H, card) {
       return r;
     }));
     await settle();
-    ok(clears(card) === 0 && usedOf(card) === used, 'a top-up frees none of the used places: the mint has not said their pieces are spent' + V,
+    ok(clears(card) === 0 && usedOf(card) === used, 'a top-up frees none of the used places: the mint has not said their pieces are spent',
        JSON.stringify({ clears: clears(card), used: usedOf(card) }));
-    ok(asks === 0 && F.trace.filter((x) => /checkstate/.test(x)).length >= 1, 'the mint is asked about them once the card is let go, never while it is held' + V,
+    ok(asks === 0 && F.trace.filter((x) => /checkstate/.test(x)).length >= 1, 'the mint is asked about them once the card is let go, never while it is held',
        JSON.stringify({ during: asks, after: F.trace.filter((x) => /checkstate/.test(x)).length }));
     // again: the mint holds them unspent, and they stay
     card.tap();
     card.sent.length = 0;
     await F.W.cardAdd(card, { sats: 100, pin: '1234' });
     await settle();
-    ok(clears(card) === 0 && usedOf(card) === used, 'nor does the next top-up, while the mint holds them unspent' + V, JSON.stringify({ clears: clears(card), used: usedOf(card) }));
+    ok(clears(card) === 0 && usedOf(card) === used, 'nor does the next top-up, while the mint holds them unspent', JSON.stringify({ clears: clears(card), used: usedOf(card) }));
     // the till reaches the mint: its swap goes through, and the pieces are spent
     R.deaf = false;
     await R.W.cardSettle();
@@ -439,15 +433,15 @@ async function asked(H, card) {
     card.sent.length = 0;
     await F.W.cardAdd(card, { sats: 100, pin: '1234' });
     await settle();
-    ok(clears(card) === 0, 'the first write after it asks again after the tap, and frees nothing yet' + V, String(clears(card)));
+    ok(clears(card) === 0, 'the first write after it asks again after the tap, and frees nothing yet', String(clears(card)));
     card.tap();
     card.sent.length = 0;
     await F.W.cardAdd(card, { sats: 100, pin: '1234' });
     await settle();
-    ok(clears(card) === 1 && usedOf(card) === 0, 'and the next one frees them all, the mint having said every one is spent' + V, JSON.stringify({ clears: clears(card), used: usedOf(card) }));
+    ok(clears(card) === 1 && usedOf(card) === 0, 'and the next one frees them all, the mint having said every one is spent', JSON.stringify({ clears: clears(card), used: usedOf(card) }));
     const said = JSON.parse(F.storage.getItem('foxy.flashcard.spentsaid') || '{}');
-    ok(!said[card.key], 'and what the mint said of them is let go with the places' + V, JSON.stringify(Object.keys(said)));
-    booksGood('used places freed only on the mint’s word' + V, H, R, F);
+    ok(!said[card.key], 'and what the mint said of them is let go with the places', JSON.stringify(Object.keys(said)));
+    booksGood('used places freed only on the mint’s word', H, R, F);
   }
 
   /* The phone that set the card up has the till's pieces on its file of the card, with the key that takes them back after their date: its
@@ -479,7 +473,7 @@ async function asked(H, card) {
   {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
-    const card = newCard(H, undefined, { format: 4, software: 25 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: false });
     card.tap();
     await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
@@ -501,9 +495,8 @@ async function asked(H, card) {
   /* The holder's own withdrawal: this phone's swap of the card's pieces is the mint's word that they are spent, so the next write frees
    * the places at once. In the same time in the field (a renew: the money off and back on in one tap), what was read of each place
    * says which piece is in it, and the card is asked nothing more for that. */
-  for (const software of [0, 25]) {
-    const V = software ? ' (1.' + software + ')' : '';
-    const { H, R, card } = await world(2000, software);
+  {
+    const { H, R, card } = await world(2000);
     card.tap();
     await H.W.cardWithdraw(card, { pin: '1234', sats: 700 });
     await settle();
@@ -512,7 +505,7 @@ async function asked(H, card) {
     card.sent.length = 0;
     await H.W.cardAdd(card, { sats: 300, pin: '1234' });
     await settle();
-    ok(used > 0 && clears(card) === 1 && usedOf(card) === 0, 'after the holder\u2019s own withdrawal the next top-up frees the used places at once' + V,
+    ok(used > 0 && clears(card) === 1 && usedOf(card) === 0, 'after the holder\u2019s own withdrawal the next top-up frees the used places at once',
        JSON.stringify({ used, clears: clears(card), left: usedOf(card) }));
     card.sent.length = 0;
     H.nfc = card;
@@ -523,10 +516,10 @@ async function asked(H, card) {
     const signs = card.sent.map((a, i) => (/^b02[045]/.test(a) ? i : -1)).filter((i) => i >= 0);
     const after = card.sent.slice(signs.length ? signs[signs.length - 1] + 1 : 0);
     const reread = after.filter((a) => a.slice(0, 4) === 'b013' || (a.slice(0, 4) === 'b017' && a.slice(6, 8) === '02'));
-    ok(!!renewed && clears(card) === 1 && card.balance() > 0, 'a renew in one tap frees the places its own withdrawal used' + V, JSON.stringify({ clears: clears(card), holds: card.balance() }));
-    ok(signs.length > 0 && reread.length === 0, 'and asks the card for no place it read whole in the same time in the field' + V,
+    ok(!!renewed && clears(card) === 1 && card.balance() > 0, 'a renew in one tap frees the places its own withdrawal used', JSON.stringify({ clears: clears(card), holds: card.balance() }));
+    ok(signs.length > 0 && reread.length === 0, 'and asks the card for no place it read whole in the same time in the field',
        JSON.stringify({ signs: signs.length, reread }));
-    booksGood('the holder\u2019s own withdrawal' + V, H, R);
+    booksGood('the holder\u2019s own withdrawal', H, R);
   }
 
   /* Pieces a friend's phone put on the card, under the record's key, that a till then paid with and the mint never saw: the phone
@@ -536,7 +529,7 @@ async function asked(H, card) {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
     const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
-    const card = newCard(H, undefined, { format: 4, software: 25 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await F.W.cardAdd(card, { sats: 2000, pin: '1234' });
@@ -562,7 +555,7 @@ async function asked(H, card) {
    * spent, lets the next top-up free their places at once. */
   {
     const H = await funded({}, 9000);
-    const card = newCard(H, undefined, { format: 4, software: 25 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: false });
     card.tap();
     await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
@@ -615,7 +608,7 @@ async function asked(H, card) {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
     const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
-    const card = newCard(H, undefined, { format: 4, software: 25 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await F.W.cardAdd(card, { sats: 1000, pin: '1234' });
@@ -653,7 +646,7 @@ async function asked(H, card) {
     const H = await funded({ second: true }, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
     const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
-    const card = newCard(H, undefined, { format: 4, software: 25 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await F.W.cardAdd(card, { sats: 2000, pin: '1234' });
@@ -698,7 +691,7 @@ async function asked(H, card) {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
     const F = await funded({ sharedMint: H.mint, words: FRIEND }, 9000);
-    const card = newCard(H, undefined, { format: 4, software: 25, places: 128 });
+    const card = newCard(H);
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
     await H.W.cardAdd(card, { sats: 2000, pin: '1234' });

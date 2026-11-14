@@ -12,7 +12,7 @@
  *
  * The screens are build/app/26f-flashcard.js and 26b-onchain.js with the send flow's own parts (flashcard-ui-kit.js,
  * `send: true`, `money: true`), over the real wallet, the test mint with its NUT-30 (tests/harness.js, `onchain`) and the
- * model of the card of software 1.20. What is checked is what a person sees, that the card and the mint say the money is
+ * model of the card. What is checked is what a person sees, that the card and the mint say the money is
  * where the screen says it is, and that this phone's books add up at every step (tests/harness.js, the books).
  */
 const fs = require('fs');
@@ -69,11 +69,11 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
   holder.price = 100000;
   await holder.refreshBalance();
 
-  // a card of software 1.20, set up by this phone with no PIN, and 30,000 on it
-  const c = newCard(H, undefined, { format: 4 });
-  await H.W.cardSetUp(c, {});
+  // a card set up by this phone with a PIN and 100,000 it pays with no PIN (its allowance), and 30,000 on it
+  const c = newCard(H);
+  await H.W.cardSetUp(c, { pin: '1234', noPin: 100000 });
   c.tap();
-  await H.W.cardAdd(c, { sats: 30000, owner: true });
+  await H.W.cardAdd(c, { sats: 30000, pin: '1234' });
 
   const books = () => booksWrong(H);
   const held = () => JSON.parse(H.storage.getItem('foxy.cashu.held') || '{}');
@@ -82,6 +82,13 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
   const update = () => { holder.syncCardOut(); holder.syncSend(); };
   const tapsDone = async (who) => { const a = who || holder; await until('the tap to be over', () => !(a._fcTaps > 0)); await settle(); };
   const closeCards = (a) => { for (let i = 0; i < 6 && a._blockedEl && a._blockedEl.parentNode; i++) a.dismissCard(a._blockedKind); };
+  // TAP CARD on money waiting for the card: it goes on under the card's PIN, as every load onto a card does
+  const tapCard = async (a) => {
+    card(a).press('TAP CARD');
+    await until('the PIN pad for the money waiting', () => !!pad(a));
+    ok(pad(a).title === 'CARD PIN', 'TAP CARD asks the card’s PIN to put the money on', pad(a).title);
+    pad(a).type('1234');
+  };
   const toCard = async (which) => {
     const k = which || c;
     closeCards(holder);
@@ -255,7 +262,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     again.fcMoneyWaiting();
     const was = c.balance();
     H.nfc = c;
-    card(again).press('TAP CARD');
+    await tapCard(again);
     await until('the change to be on the card', () => c.balance() === was + 32 && !H.W.cardOwed().length);
     await tapsDone(again);
     ok(c.balance() === was + 32 && c.balance() === paidFrom - 10064 + 32 && H.W.cardOwed().length === 0,
@@ -298,7 +305,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     ok(later.fcMoneyWaiting() === true && /₿12,064 back on it/.test(card(later).reason), 'and a launch would say YOUR CARD HAS MONEY WAITING', card(later) && card(later).reason);
     closeCards(later);
     H.nfc = c;
-    card(holder).press('TAP CARD');
+    await tapCard(holder);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before && books().length === 0, 'its next tap puts it all back, and the books add up', c.balance() + ' | ' + books().join(' / '));
@@ -337,11 +344,11 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     const out = history(H).find((e) => e.hash === 'onchain-' + q.quote) || {};
     ok(!sending().some((r) => r.quote === q.quote) && out.state === 'failed' && outsHeld().length === 0 && (await H.W.balanceSats()) === pile,
        'the mint says it never had it: the record goes, the entry is failed, and the pieces are the card’s again, owed to it, not this phone’s', out.state);
-    ok(/₿11,064 back on it/.test(card(back).reason) && back.toasts.some((t) => /did not go\. Nothing was paid from the card/.test(t)),
+    ok(!!card(back) && /₿11,064 back on it/.test(card(back).reason) && back.toasts.some((t) => /did not go\. Nothing was paid from the card/.test(t)),
        'said: that on-chain payment did not go, and YOUR CARD HAS MONEY WAITING', back.toasts.join(' / '));
     ok(books().length === 0, 'the books add up', books().join(' / '));
     H.nfc = c;
-    card(back).press('TAP CARD');
+    await tapCard(back);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone(back);
     ok(c.balance() === before && books().length === 0, 'TAP CARD puts it all back on, and the books add up', c.balance() + ' | ' + books().join(' / '));
@@ -368,7 +375,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     const launch = appOn(H, {}, { send: true });
     ok(launch.fcMoneyWaiting() === true && /₿10,064 back on it/.test(card(launch).reason), 'and the launch says YOUR CARD HAS MONEY WAITING', card(launch) && card(launch).reason);
     H.nfc = c;
-    card(launch).press('TAP CARD');
+    await tapCard(launch);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone(launch);
     ok(c.balance() === before && books().length === 0, 'TAP CARD puts it back, and the books add up', c.balance() + ' | ' + books().join(' / '));
@@ -394,7 +401,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     ok(!sending().some((r) => r.quote === holder.state.ocPlan.id), 'and nothing is followed as if it had been sent');
     ok(books().length === 0, 'the books add up', books().join(' / '));
     H.nfc = c;
-    card(holder).press('TAP CARD');
+    await tapCard(holder);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before && books().length === 0, 'TAP CARD puts it all back, and the books add up', c.balance() + ' | ' + books().join(' / '));
@@ -405,7 +412,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
   {
     // more on the card, for the payments that follow
     c.tap();
-    await H.W.cardAdd(c, { sats: 30200, owner: true });
+    await H.W.cardAdd(c, { sats: 30200, pin: '1234' });
     await toCard();
     const before = c.balance();
     await toConfirm(uri(10000));
@@ -442,7 +449,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
        'which the app asks for when the connect has caught up');
     ok(books().length === 0, 'the books add up', books().join(' / '));
     H.nfc = c;
-    card(relaunch).press('TAP CARD');
+    await tapCard(relaunch);
     await until('the change to be on the card', () => c.balance() === before - 10032 && H.W.cardOwed().length === 0);
     await tapsDone(relaunch);
     ok(c.balance() === before - 10032 && books().length === 0, 'TAP CARD puts the 32 on: the card paid 10,032 in all', c.balance() + ' | ' + books().join(' / '));
@@ -495,7 +502,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     const again = await H.W.onchainFollow(q);
     ok(!again.cardChange && H.W.cardOwed().filter((r) => r.out).length === 1, 'asked again, nothing more is restored');
     H.nfc = c;
-    card(holder).press('TAP CARD');
+    await tapCard(holder);
     await until('the change to be on the card', () => c.balance() === before - 10032 && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before - 10032 && (history(H).find((e) => e.hash === 'onchain-' + q) || {}).changeState === 'given back' && books().length === 0,
@@ -551,7 +558,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
        'it confirms: the change is restored and owed to the card, and the entry’s fee is what it cost, 32', JSON.stringify({ owed: owed.map((r) => r.sats), fee: entry.feeSats }));
     ok(books().length === 0, 'the books add up', books().join(' / '));
     H.nfc = c;
-    card(holder).press('TAP CARD');
+    await tapCard(holder);
     await until('the change to be on the card', () => c.balance() === before - 10032 && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before - 10032 && books().length === 0, 'TAP CARD puts it on', c.balance() + ' | ' + books().join(' / '));
@@ -564,10 +571,10 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
 
   /* ---- 7f: a card with a PIN: the launch's TAP CARD, then its PIN, puts the change on ---------------------------------- */
   {
-    const cp = newCard(H, undefined, { format: 4 });
+    const cp = newCard(H);
     await H.W.cardSetUp(cp, { pin: '1234' });
     cp.tap();
-    await H.W.cardAdd(cp, { sats: 11000, owner: true });
+    await H.W.cardAdd(cp, { sats: 11000, pin: '1234' });
     await toCard(cp);
     const before = cp.balance();
     await toConfirm(uri(10000));
@@ -579,15 +586,12 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     await tapsDone();
     closeCards(holder);
     ok(before - cp.balance() === 10064, 'the PIN card pays 10,064 for the payment on chain, its PIN asked', String(before - cp.balance()));
-    /* The tap after a payment loads with no PIN (the card's note that it has paid). A launch long after finds it used by
-     * some other tap, as here, and the next write is the PIN's. */
-    cp.state.changeDue = false;
     const launch = appOn(H, {}, { send: true, money: true });
     ok(launch.fcMoneyWaiting() === true && /₿32 back on it/.test(card(launch).reason), 'the launch says YOUR CARD HAS MONEY WAITING', card(launch) && card(launch).reason);
     H.nfc = cp;
     card(launch).press('TAP CARD');
     await until('the PIN pad', () => !!pad(launch));
-    ok(pad(launch).title === 'CARD PIN', 'TAP CARD, tried with no PIN, asks for the card’s PIN', pad(launch).title);
+    ok(pad(launch).title === 'CARD PIN', 'TAP CARD asks for the card’s PIN', pad(launch).title);
     pad(launch).type('1234');
     await until('the change to be on the card', () => cp.balance() === before - 10032 && !H.W.cardOwed().some((r) => r.card === cp.key));
     await tapsDone(launch);

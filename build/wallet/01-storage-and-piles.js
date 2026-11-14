@@ -785,11 +785,12 @@
         }
       }
     } catch (e) {}
-    checkIssued(list, 'store', w);
+    var at = url === undefined ? mintUrl : url;
+    // (said of the pile's own mint: pieces of another mint's pile, written while this wallet is open, say nothing of this mint)
+    checkIssued(list, 'store', w, at || '');
     /* And only pieces of this pile's unit (hard rule 1, 08c-units.js): a
      * usd piece in the sat pile is cents counted as sats. Refused before the
      * write, so the record that would bring them back stays where it is. */
-    var at = url === undefined ? mintUrl : url;
     if (at) unitGuard(list || [], at, unitOf(unit), w, load(key, []));
     /* What is kept out (`keptOut`) is read by no caller, so it is in no list a caller writes: it goes back with it. A write
      * that means to move those pieces lets them in first (`letIn`). */

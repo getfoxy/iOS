@@ -619,7 +619,7 @@ enum SeedActions {
     }
 
     /// cardOwnerSign {key, label, nonce, value} → {"sig"}: the owner key's
-    /// signature, DER as lowercase hex, over "FoxyCard/" and the label, the
+    /// signature, DER as lowercase hex, over "CashuCard/" and the label, the
     /// nonce and the value. The label is one of six and the value has the shape
     /// that label takes; anything else is refused before the seed is read, so the
     /// page cannot have the key sign LOCK_CARD, a time, or anything else it
@@ -657,6 +657,30 @@ enum SeedActions {
             }
             let sig = try CardOwner.signature(for: request, seed: seed)
             return .answer(json(["sig": NUT13.hex(sig)]))
+        } catch {
+            return .refuse(problem(error))
+        }
+    }
+
+    /// cardOwnerC {key, pinKey, pinSig} → {"envelope", "check"}, {key, c} → {"n"}, or {key, n} → {"c"}: the card's c from these words (CardOwnerC.swift).
+    /// The first: s for the card, sealed to its PIN key (whose signature by the card key was checked before this), and the sixteen
+    /// bytes a claim ends with; s itself is never answered. The second: which n from 1 the c the card gave back is, 0 where none:
+    /// a c the card took from somebody else's envelope. No counter moves and no window applies.
+    static func cardOwnerC(_ request: CardOwner.CRequest, env: SeedEnvironment) -> SeedReply {
+        guard CardOwner.isCardKey(request.card) else { return .refuse("bad request") }
+        do {
+            let seed = try readSavedSeed(env)
+            var s = CardOwner.ownerS(seed: seed, cardKey: request.card)
+            defer { NUT13.wipe(&s) }
+            switch request {
+            case .seal(_, let pinKey, _):
+                let envelope = try CardOwner.envelope(s: s, pinKey: pinKey)
+                return .answer(json(["envelope": NUT13.hex(envelope), "check": NUT13.hex(CardOwner.cCheck(s: s))]))
+            case .find(_, let c):
+                return .answer(json(["n": Int(CardOwner.cNumber(s: s, c: c) ?? 0)]))
+            case .derive(_, let n):
+                return .answer(json(["c": NUT13.hex(CardOwner.ownerC(s: s, n: n))]))
+            }
         } catch {
             return .refuse(problem(error))
         }

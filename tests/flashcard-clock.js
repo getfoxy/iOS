@@ -1,10 +1,9 @@
 'use strict';
-/* flashcard-clock.js — the clock of a card of software 1.15: Bitcoin block headers.
+/* flashcard-clock.js — the clock of a card: Bitcoin block headers.
  *
  *     node tests/flashcard-clock.js
  *
- * Until 1.15 a card was told the time under a signature by a key built into the app, which anyone could copy out of it.
- * Now its clock is the time written in the newest block header it has been shown (SET_HEADER): it hashes the 80 bytes
+ * A card's clock is the time written in the newest block header it has been shown (SET_HEADER): it hashes the 80 bytes
  * twice and believes the header for the work in it, and the phone's own time is a note it keeps (TELL_TIME) and trusts
  * for nothing. This pins both halves.
  *
@@ -15,9 +14,11 @@
  *      floor for the rules a real header cannot reach (the quarter of the hardest work, forward-only time)
  *   2  the phone fetching the newest header from two explorers over a fake Tor, and what it will and will not believe
  *   3  a tap: TELL_TIME once per time in the field, SET_HEADER only when the card is behind, neither one waiting for the fetch;
- *      3b a daily limit through the wallet, turning when a block of a day later reaches the card and not when a till says;
+ *      3b a daily limit through the wallet, turning when a block of a day later reaches the card and not when a till says, and
+ *         the rollover budget that bounds how often the day may turn between the owner's refreshes;
  *      3c a new record (an empty card told its mint) that keeps the clock
- *   4  the record, the log and the receipts a card of 1.15 gives (77 bytes and 20), and one before it (73 and 16)
+ *   4  the record a card gives (its clock's proof, the rolls, the budget, the arming and the no-PIN window), its log (20 bytes an
+ *      entry) and its receipts (77 bytes, and 78 with their units)
  *   5  the FOXY CARD screen: the block line under its title, and a log that shows the phone's time beside the block's
  *
  * The headers named TIP, OLD and GENESIS are real, and public: this checks their hashes with a sha256 of its own. */
@@ -32,11 +33,11 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 
-const SEL = '00a4040009f0464f58594341524400';
+const SEL = '00a404000bf04341534855434152440100';
 const u32 = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
 const headerCmd = (hex) => 'b0360000' + '50' + hex + '04';
 const tellCmd = (secs) => 'b0370000' + '04' + u32(secs);
-const INFO = 'b001010000';
+const INFO = 'b001040000';
 const RECORD = 'b016000000';
 const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
 const count = (card, ins) => insOf(card).filter((i) => i === ins).length;
@@ -71,10 +72,12 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
 (async () => {
   const P = page({});
   const W = P.W;
-  const mk = (o) => makeCard(Object.assign({ window: P.window, format: 4 }, o || {}));
+  const mk = (o) => makeCard(Object.assign({ window: P.window }, o || {}));
   const read = async (card, cmd) => { const a = await card.send(cmd); return { sw: a.slice(-4), data: a.slice(0, -4) }; };
   const infoOf = async (card) => W.cardParse.info((await read(card, INFO)).data);
   const recordOf = async (card) => W.cardParse.record((await read(card, RECORD)).data, await infoOf(card));
+  // a card with a PIN and no owner gives its history to a held tap: the same command asked again while it says keep holding (6A98)
+  const held = async (card, cmd) => { let r = await read(card, cmd); for (let i = 0; i < 12 && r.sw === '6a98'; i++) r = await read(card, cmd); return r; };
 
   /* ---- 0: the headers named here are what they are ----------------------------------------------------------------- */
   for (const [name, h] of [['TIP', TIP], ['OLD', OLD], ['GENESIS', GENESIS]]) {
@@ -135,11 +138,9 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
   /* ---- 1: the card: three real headers at the real floor -------------------------------------------------------------- */
   {
     const c = mk();
-    ok((await read(c, SEL)).data === '0114', 'a card of the latest software says 1.20 when chosen');
-    const c15 = mk({ software: 15 });
-    ok((await read(c15, SEL)).data === '010f', 'and the card of 1.15 before it still says 1.15');
+    ok((await read(c, SEL)).data === '0203', 'a card says 2.3 when chosen');
     const fresh = await infoOf(c);
-    ok(fresh.version === '1.20' && fresh.headers === true && fresh.now === 0 && fresh.headerTime === 0 && fresh.windowStart === 0 && fresh.format === 4,
+    ok(fresh.version === '2.3' && fresh.headers === true && fresh.now === 0 && fresh.headerTime === 0 && fresh.windowStart === 0 && fresh.format === 4,
        'and reads as a card whose clock is block headers, at no time yet', JSON.stringify({ v: fresh.version, now: fresh.now }));
     const blank = await recordOf(c);
     ok(blank.headerBits === '' && blank.headerHash === '', 'its record names no header yet', JSON.stringify([blank.headerBits, blank.headerHash]));
@@ -151,8 +152,15 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     const info = await infoOf(c);
     const rec = await recordOf(c);
     ok(info.now === TIP.time && info.headerTime === TIP.time, 'GET_INFO says it', String(info.now));
-    ok(rec.headerBits === TIP.hex.substr(144, 8) && rec.headerBits === 'f01e0217' && rec.headerHash === TIP.hash,
-       'GET_CARD says the hardest difficulty it has taken, as the header carries it, and the hash of the last header, as Bitcoin shows one', rec.headerBits + ' ' + rec.headerHash.slice(0, 24));
+    ok(rec.headerBits === TIP.hex.substr(144, 8) && rec.headerBits === 'f01e0217' && rec.headerHash === '',
+       'GET_CARD says the hardest difficulty it has taken, as the header carries it, to anyone; the hash of the last header is history, zeros to a reader not given the PIN', rec.headerBits + ' ' + rec.headerHash.slice(0, 24));
+    // given a PIN in this tap, the reader is told the hash, as Bitcoin shows one (chosen again after the PIN is set, so the first set-up,
+    // in which a header becomes the clock even where it is older, is over)
+    await c.send('b0410000' + '04' + '31323334');
+    await c.send(SEL);
+    await c.send('b0400000' + '04' + '31323334');
+    const told = await recordOf(c);
+    ok(told.headerBits === 'f01e0217' && told.headerHash === TIP.hash, 'and with the PIN given it says the hash of the last header, as Bitcoin shows one', told.headerHash.slice(0, 24));
     const older = await read(c, headerCmd(OLD.hex));
     const info2 = await infoOf(c), rec2 = await recordOf(c);
     ok(older.sw === '9000' && older.data === u32(TIP.time) && info2.now === TIP.time && rec2.headerHash === TIP.hash,
@@ -166,12 +174,11 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
        'a header of 79 or of 81 bytes is 6700');
     ok((await read(c, tellCmd(1791614000))).sw === '9000' && (await read(c, 'b0370000' + '03' + '6ac9dc')).sw === '6700' && (await read(c, 'b0370000' + '05' + '6ac9dc7500')).sw === '6700',
        'the phone’s time is four bytes, and is a note: it moves nothing', String((await infoOf(c)).now));
-    ok((await read(c, 'b0350000' + '00')).sw === '6d00', 'and SET_TIME, a time under a signature, is gone');
     ok((await infoOf(c)).now === TIP.time, 'the clock is the block’s, whatever the phone said');
-    // told twice in one tap, hours apart, which a card before 1.15 marked as a false time: a note is a note, and nothing is written down
+    // told twice in one tap, hours apart: a note is a note, and nothing is written down
     await read(c, tellCmd(1791614000));
     await read(c, tellCmd(1791614000 + 3 * 3600));
-    const quiet = W.cardParse.log((await read(c, 'b018000000')).data, true, true);
+    const quiet = W.cardParse.log((await held(c, 'b018000000')).data, true, true);
     ok(quiet.tampers === 0 && quiet.taps === 0 && (await infoOf(c)).now === TIP.time, 'told the time twice in one tap, three hours apart, it marks nothing and moves nothing', JSON.stringify([quiet.tampers, quiet.taps]));
   }
 
@@ -200,13 +207,14 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     // a limit written again begins its window at the clock it has
     await read(c, 'b0330000' + '04' + u32(2000));
     ok((await infoOf(c)).windowStart === TIP.time, 'a limit written again begins its day at the clock the card has');
-    // blocked by three wrong PINs, it still takes a header
-    const blocked = mk();
-    await blocked.send(SEL);
-    await blocked.send('b0410000' + '04' + '31323334');
-    for (let i = 0; i < 3; i++) await blocked.send('b0400000' + '04' + '39393939');
-    ok((await infoOf(blocked)).pin === 'blocked' && (await read(blocked, headerCmd(TIP.hex))).sw === '9000' && (await infoOf(blocked)).now === TIP.time,
-       'a card that is blocked takes a header all the same: nothing about it needs a key');
+    // three wrong PINs in a row: a card with no owner never blocks, it makes the next try wait; it still takes a header
+    const wrong = mk();
+    await wrong.send(SEL);
+    await wrong.send('b0410000' + '04' + '31323334');
+    const tries = [];
+    for (let i = 0; i < 12 && tries.filter((x) => /^63c/.test(x)).length < 3; i++) tries.push(await wrong.send('b0400000' + '04' + '39393939'));
+    ok(tries.filter((x) => /^63c/.test(x)).join(' ') === '63c1 63c2 63c3' && (await infoOf(wrong)).pin !== 'blocked' && (await read(wrong, headerCmd(TIP.hex))).sw === '9000' && (await infoOf(wrong)).now === TIP.time,
+       'a card with three wrong PINs in a row, which waits and never blocks, takes a header all the same: nothing about it needs a key', tries.join(' '));
   }
 
   /* the rules a real header cannot reach, with headers mined at a cheap floor (the model takes `floorBits`) */
@@ -235,7 +243,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     ok((await read(c, headerCmd(mineHeader(T + 800, 0x1f00ffff)))).data === 'ffffffff', 'and nothing before it moves the clock back');
   }
   {
-    // the ratchet, and the one way out of it: a new record. A card whose network has fallen under a quarter of its best would otherwise take no real header again.
+    // the ratchet, kept through a new record (2.3, the card program's D203): the hardest a card has taken stays the bar
     const c = mk({ floorBits: CHEAP });
     await c.send(SEL);
     await c.send('b0410000' + '04' + '31323334');
@@ -248,9 +256,9 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     ok((await read(c, headerCmd(mineHeader(T + 100, CHEAP)))).sw === '6a93', 'a header a million times easier than the hardest it has taken is refused');
     ok((await read(c, record)).sw === '9000', 'a new record is written');
     const rec = await recordOf(c);
-    ok(rec.headerBits === '' && rec.headerHash === hash && (await infoOf(c)).now === T, 'it lets the ratchet go: the difficulty is nothing, the last block’s hash and the clock stay');
-    ok((await read(c, headerCmd(mineHeader(T + 100, CHEAP)))).sw === '9000' && (await recordOf(c)).headerBits === 'ffff7f20',
-       'and the header that was refused is taken, and sets the ratchet afresh');
+    ok(rec.headerBits === 'ffff001f' && rec.headerHash === hash && (await infoOf(c)).now === T, 'it keeps the ratchet: the hardest difficulty, the last block’s hash and the clock stay');
+    ok((await read(c, headerCmd(mineHeader(T + 100, CHEAP)))).sw === '6a93' && (await recordOf(c)).headerBits === 'ffff001f',
+       'and the header that was refused is still refused');
   }
 
   {
@@ -263,12 +271,21 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       await c.send('b0400000' + '04' + '31323334');
       await c.send('b0320000' + '72' + '00' + '00'.repeat(33) + '00'.repeat(65) + '0e' + Buffer.from('https://m.test', 'latin1').toString('hex'));
       await c.send('b0330000' + '04' + u32(10));
-      await c.send('b0430000' + '41' + '04' + '33'.repeat(64));
-      ok((await read(c, 'b0300000' + '51' + '0102030405060708' + u32(64) + '9d'.repeat(32) + '02' + 'aa'.repeat(32) + u32(0) + '01')).sw === '9000', 'a card with a limit of 10 and a piece of 64' + (withBlock ? ' that has been shown a block' : ' that has been shown none'));
+      // the claim, with an owner key that is a point, asked again for as long as the card says keep holding (6A98)
+      const jwk = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'jwk' });
+      const ownerKey = '04' + Buffer.from(jwk.x, 'base64url').toString('hex') + Buffer.from(jwk.y, 'base64url').toString('hex');
+      for (let i = 0; i < 6; i++) if ((await c.send('b0430000' + '41' + ownerKey)) !== '6a98') break;
+      // no payment is signed in the time in the field of a claim: the card leaves and comes back, and is shown its PIN again
+      c.tap();
+      await c.send(SEL);
+      await c.send('b0400000' + '04' + '31323334');
+      // a piece above the day's limit is never loaded (6A8F): two pieces of 8, which one payment takes past the limit of 10
+      const piece = (nonce) => '0102030405060708' + u32(8) + nonce.repeat(32) + '02' + 'aa'.repeat(32) + u32(0);
+      ok((await read(c, 'b0300003' + 'a3' + '00' + piece('9d') + piece('9e') + '02')).sw === '9000', 'a card with a limit of 10 and two pieces of 8' + (withBlock ? ' that has been shown a block' : ' that has been shown none'));
       if (withBlock) await c.send(headerCmd(mineHeader(1700000000, CHEAP)));
       const said = [];
       for (let i = 0; i < 4; i++) {
-        await c.send('b0220000' + '01' + '00');
+        await c.send('b0220200' + '02' + '0001');
         said.push((await read(c, 'b0240000' + '00')).sw);
       }
       const log = W.cardParse.log((await read(c, 'b018000000')).data, true, true);
@@ -610,16 +627,15 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     const log = H.window.console.log, warn = H.window.console.warn;
     H.window.console.log = (...a) => { lines.push(a.join(' ')); };
     H.window.console.warn = (...a) => { lines.push('WARN ' + a.join(' ')); };
-    const c = newCard(H, undefined, { format: 4, floorBits: CHEAP });
+    const c = newCard(H, undefined, { floorBits: CHEAP });
     await HW.cardSetUp(c, { pin: '1234', recoverable: true });
     const setup = c.sent.map((a) => a.slice(0, 6));
-    ok(!H.phone.asks.some((a) => a.action === 'cardTime'), 'a card of 1.15 is not told a signed time: the page never asks the phone to sign one');
-    ok(c.state.now === 0 && c.state.record.timeKey === '00'.repeat(65) && !!c.state.owner,
-       'set up with no header kept: it has no clock, and its record has no time key (zeros where one was), and an owner', setup.join(' '));
-    // the SET_CARD the phone sent carried zeros where the time key was (a 1.14 phone sent the key)
+    ok(!H.phone.asks.some((a) => a.action === 'cardTime'), 'a card is not told a signed time: the page never asks the phone to sign one');
+    ok(c.state.now === 0 && !!c.state.owner, 'set up with no header kept: it has no clock, and an owner', setup.join(' '));
+    // SET_CARD: the unit, the refund key, 65 bytes the card does not read, the mint
     const setCard = c.sent.filter((a) => a.slice(0, 6) === 'b03200')[0] || '';
     ok(setCard.length > 0 && /^b0320000[0-9a-f]{2}[0-9a-f]{2}[0-9a-f]{66}0{130}[0-9a-f]{2}/.test(setCard) && setCard.substr(10 + 2 + 66, 130) === '0'.repeat(130),
-       'the record the phone wrote to it holds 65 zeros where a time key would be', setCard.slice(0, 40) + '…');
+       'the record the phone wrote to it holds zeros in the 65 bytes the card does not read', setCard.slice(0, 40) + '…');
 
     // a tap with no header kept: the time is told, no header is sent
     c.tap(); c.sent.length = 0;
@@ -643,8 +659,9 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     ok(insOf(c).slice(0, 5).join(' ') === '01 37 36 01 10', 'a tap with a newer header: GET_INFO, TELL_TIME, SET_HEADER, GET_INFO again, and then the rest', insOf(c).join(' '));
     ok(c.state.now === t1 && seen.info.now === c.state.now && seen.info.headerTime === c.state.now && seen.clock.sent && seen.clock.now === c.state.now && seen.clock.was === 0,
        'the card’s clock is the header’s time, and what the tap read of the card is what the card has now', JSON.stringify(seen.clock));
-    ok(seen.info.headerHash === hashOfHeader(h1) && seen.record.headerHash === hashOfHeader(h1) && seen.info.headerBits === 'ffff7f20',
-       'with the hash and the difficulty it took the clock from', seen.info.headerHash.slice(0, 12));
+    ok(seen.info.headerHash === '' && seen.record.headerHash === '' && seen.info.headerBits === 'ffff7f20',
+       'with the difficulty it took the clock from; the hash is history, not said to a tap with no PIN and no proof', seen.info.headerBits);
+    ok(c.state.headerHash === hashOfHeader(h1), 'and the card keeps the hash of the header it took the clock from', c.state.headerHash.slice(0, 12));
     ok(lines.some((l) => /its clock was 0, block \w{8} \(time \d+\) moved it to \d+/.test(l)), 'and the log has the clock before and after', lines.filter((l) => /clock/.test(l)).join(' | '));
     // the same header on the next tap: the card is current, so only the note
     c.tap(); c.sent.length = 0; lines.length = 0;
@@ -676,7 +693,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     }
     // a card that refuses the header (below its floor: the phone has a header the card thinks too easy)
     {
-      const strict = newCard(H, undefined, { format: 4 });   // the real floor
+      const strict = newCard(H);   // the real floor
       await strict.send(SEL);
       lines.length = 0;
       const seenStrict = await HW.cardLook(strict);
@@ -687,22 +704,10 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     }
     // gone while the header is being sent: a card that left is an error, as for any other command
     {
-      const brief = newCard(H, undefined, { format: 4, floorBits: CHEAP });
+      const brief = newCard(H, undefined, { floorBits: CHEAP });
       brief.leaveBefore('36', 1);
       ok((await why(HW.cardLook(brief))) === 'gone', 'a card that leaves as the header is sent has gone: the tap fails as it does for any command');
     }
-    // 1.14 is not told a time under a signature any more (the app has no signer): no 35, no header, no note, and the page never asks the phone
-    {
-      const old = newCard(H, undefined, { format: 4, floorBits: CHEAP, software: 14, noPhoneClock: true });
-      await HW.cardSetUp(old, { pin: '1234', recoverable: true });
-      ok(old.state.record.timeKey === '00'.repeat(65), 'a card of 1.14 is set up with zeros where its time key was: the app has no key to write');
-      old.tap(); old.sent.length = 0;
-      const readOld = await HW.cardLook(old);
-      ok(count(old, '35') === 0 && count(old, '36') === 0 && count(old, '37') === 0 && readOld.info.version === '1.14' && !readOld.info.headers && readOld.info.now === 0,
-         'a card of 1.14 is told no time: no signed time, no header, no note', insOf(old).join(' '));
-      ok(!H.phone.asks.some((a) => a.action === 'cardTime'), 'and the page never asked the phone to sign one');
-    }
-
     // a tap does not wait for the fetch
     {
       H.window.console.log = log; H.window.console.warn = warn;
@@ -717,7 +722,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       K.explorer = (host, path) => gate.then(() => answer(host, path));
       await KW.connect('https://m.test', null, null, { remember: true });
       await KW.primeLocks();
-      const slow = newCard(K, undefined, { format: 4, floorBits: CHEAP });
+      const slow = newCard(K, undefined, { floorBits: CHEAP });
       K.nfc = slow;
       const done = await KW.cardSession('Hold the card', (link) => KW.cardLook(link));
       ok(done && done.info && KW.headerKept() === null && K.explored.length >= 1,
@@ -760,25 +765,28 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     for (const c of [H, R]) c.window.Date.now = () => clock.sec * 1000;
     const T0 = clock.sec - 60;
     const show = async (page, at) => { tipIs(page, mineHeader(at, CHEAP)); await page.W.headerRefresh({ force: true }); };
-    const card = newCard(H, undefined, { format: 4, floorBits: CHEAP });
+    const card = newCard(H, undefined, { floorBits: CHEAP });
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
-    await H.W.cardAdd(card, { sats: 2000, owner: true });
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
     await show(H, T0);
     card.tap();
-    await H.W.cardSetLimit(card, { sats: 600 });
-    ok(card.state.now === T0 && card.state.windowStart === T0 && card.state.record.limit === 600, 'a limit of 600 a day, set when the card has been shown a block: its day begins at the block’s time', JSON.stringify([card.state.now - T0, card.state.windowStart - T0]));
+    // (the day holds a payment's pieces whole until its change is back on the card: 620, so that two payments of 300 whose pieces come to
+    // 300 and 320 fit, and with the change back the day has signed for 600 and has 20 left)
+    await H.W.cardSetLimit(card, { sats: 620 });
+    ok(card.state.now === T0 && card.state.windowStart === T0 && card.state.record.limit === 620, 'a limit of 620 a day, set when the card has been shown a block: its day begins at the block’s time', JSON.stringify([card.state.now - T0, card.state.windowStart - T0]));
     await show(R, T0);
     card.tap();
     const a = await R.W.cardPay(card, { sats: 300, pin: '1234' });
-    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }); }
+    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
     card.tap();
     const b = await R.W.cardPay(card, { sats: 300, pin: '1234' });
-    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }); }
+    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
     ok(a.sats === 300 && b.sats === 300 && card.state.spent >= 600 && card.state.spent <= 600 + 8, 'a till takes 600 in two payments: the day is used up', String(card.state.spent));
     card.tap();
     const third = await R.W.cardPay(card, { sats: 100, pin: '1234' }).then(() => null, (e) => e);
-    ok(third && third.card === 'limit' && third.turns === T0 + 86400, 'and a third is refused before the PIN, saying when the day turns: a day after the block, not a day after the phone’s clock', third && (third.card + ' ' + (third.turns - T0)));
+    // (a till is not told the day's count: the card says it only to its PIN or its owner's proof, so it is the card's own word that refuses)
+    ok(third && third.card === 'limit' && card.state.spent === 600 && card.state.windowStart === T0, 'and a third is refused by the card: its day is a day from the block, not from the phone’s clock', third && (third.card + ' ' + card.state.spent));
     // a second short of a day later, by the block’s time: the same day
     clock.sec = T0 + 86399 + 60;
     await show(R, T0 + 86399);
@@ -796,19 +804,41 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     await show(R, T0 + 86400);
     card.tap();
     const next = await R.W.cardPay(card, { sats: 100, pin: '1234' });
+    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
     ok(next.sats === 100 && card.state.windowStart === T0 + 86400 && card.state.spent >= 100 && card.state.spent <= 108,
        'a block at 86,400 seconds: a new day begins at its time, and the same payment goes', JSON.stringify([card.state.windowStart - T0, card.state.spent]));
-    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }); }
+    // the rollover budget (1 here, as the owner's SET_LIMIT may write it): the day may turn that often between the owner's refreshes
+    ok(card.state.rolls === 1, 'that new day was a roll: the first since the owner’s last refresh (the first day a card begins is none)', String(card.state.rolls));
+    card.state.budget = 1;
+    clock.sec = T0 + 2 * 86400 + 60;
+    await show(R, T0 + 2 * 86400);
+    card.tap();
+    const stays = await R.W.cardPay(card, { sats: 100, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
+    // (the day holds the pieces whole until the change is back: written back first, the day has the two payments of 100)
+    if (R.W.cardOwed().length) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
+    ok(!stays.no && card.state.now === T0 + 2 * 86400 && card.state.windowStart === T0 + 86400 && card.state.rolls === 1 && card.state.spent >= 200 && card.state.spent <= 216,
+       'past its budget the day stays where it is: at a block two days on, a payment counts in the day before', JSON.stringify([card.state.windowStart - T0, card.state.rolls, card.state.spent]));
+    card.tap();
+    const held = await H.W.cardLook(card, { mine: true });
+    // (the rolls are history: said to the PIN or the owner's proof, and the record is read before either is given)
+    ok(card.state.rolls === 1 && held.record.budget === 1 && held.record.rolls === 0, 'and the card keeps its rolls and its budget; a read before any proof is told the budget and not the rolls', JSON.stringify([card.state.rolls, held.record.rolls, held.record.budget]));
+    // the holder's own phone, holding a header newer than the card's clock, refreshes it (REFRESH): no rolls since, and the clock at that header
+    clock.sec = T0 + 2 * 86400 + 700;
+    await show(H, T0 + 2 * 86400 + 600);
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    ok(card.state.rolls === 0 && card.state.now === T0 + 2 * 86400 + 600, 'the holder’s own phone with a newer header refreshes the card: its rolls begin again from nothing',
+       JSON.stringify([card.state.rolls, card.state.now - T0]));
     await settle();
   }
 
   /* ---- 3c: a new record keeps the clock -------------------------------------------------------------------------------------------------- */
   {
-    // an empty card told its new mint, with the owner's proof: the record it is sent has zeros where a time key was (the phone's rules for what it will
-    // sign allow that), and the card keeps the clock and the hash of the last block it had, and lets the ratchet go (the hardest difficulty it has taken is
-    // forgotten, the next block sets it afresh); a card before 1.15 that was sent a different time key lost its clock instead
+    // an empty card told its new mint, with the owner's proof: the record it is sent has zeros in the 65 bytes the card does not read (the phone's
+    // rules for what it will sign allow that), and the card keeps the clock and the hash of the last block it had, and lets the ratchet go (the hardest
+    // difficulty it has taken is forgotten, the next block sets it afresh)
     const M = await funded({ second: true }, 0);
-    const c = newCard(M, undefined, { format: 4, floorBits: CHEAP });
+    const c = newCard(M, undefined, { floorBits: CHEAP });
     await M.W.cardSetUp(c, { pin: '1234', recoverable: true });
     tipIs(M, mineHeader(Math.floor(M.window.Date.now() / 1000) - 30, CHEAP));
     await M.W.headerRefresh({ force: true });
@@ -820,65 +850,57 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     c.tap();
     c.sent.length = 0;
     const moved = await M.W.cardRepoint(c);
-    // the command’s data is the owner’s proof (its length, then it) and then the record: unit (1), refund key (33), the time key's 65 bytes, the mint
+    // the command’s data is the owner’s proof (its length, then it) and then the record: unit (1), refund key (33), 65 bytes the card does not read, the mint
     const setCard = c.sent.filter((a) => a.slice(0, 4) === 'b032')[0] || '';
     const data = setCard.slice(10), proofLen = parseInt(data.substr(0, 2), 16), record = data.slice(2 + proofLen * 2);
     ok(moved.record.mint === MINT2 && c.state.record.mint === MINT2 && record.substr(34 * 2, 130) === '0'.repeat(130) && parseInt(record.substr(99 * 2, 2), 16) === MINT2.length,
-       'an empty card is told its new mint, in a record with zeros where a time key was, and the phone signed it', moved.record.mint + ' ' + record.substr(34 * 2, 12) + '…');
-    ok(c.state.now > 0 && c.state.now === was.now && c.state.headerHash === was.hash && moved.info.now === was.now && moved.record.headerHash === was.hash && moved.info.headerTime === was.now,
+       'an empty card is told its new mint, in a record with zeros in the bytes the card does not read, and the phone signed it', moved.record.mint + ' ' + record.substr(34 * 2, 12) + '…');
+    ok(c.state.now > 0 && c.state.now === was.now && c.state.headerHash === was.hash && moved.info.now === was.now && moved.info.headerTime === was.now,
        'and keeps its clock through the new record: the time, and the hash of the last block', JSON.stringify([c.state.now === was.now, c.state.headerHash === was.hash]));
-    ok(c.state.hardest === 0 && moved.record.headerBits === '' && moved.info.headerBits === '',
-       'but the new record lets the ratchet go: the hardest difficulty it had taken is nothing, as the record says', String(c.state.hardest));
+    ok(c.state.hardest === was.hardest && moved.record.headerBits !== '',
+       'and the hardest difficulty it had taken stays, as the record says (2.3)', String(c.state.hardest) + ' ' + moved.record.headerBits);
   }
 
-  /* ---- 4: what a card of 1.15 gives of its record, its log and its receipts -------------------------------------------------------- */
+  /* ---- 4: what a card gives of its record, its log and its receipts --------------------------------------------------------------- */
   {
-    // the layouts, by hand: the record, with the clock's proof where the time key was
-    const rec = '04' + '01' + '00' + '00000000' + '02' + '11'.repeat(32) + 'f01e0217' + TIP.hash + '00'.repeat(29) + '0e' + Buffer.from('https://m.test', 'latin1').toString('hex') + '000000';
-    const info15 = { headers: true };
-    const parsed = W.cardParse.record(rec, info15);
+    // the layouts, by hand: the record (GET_CARD P1 = 0), with the clock's proof, the rolls, the budget, the arming and the no-PIN window
+    const rec = '04' + '01' + '00' + '00000000' + '02' + '11'.repeat(32) + 'f01e0217' + TIP.hash + '03' + '00' + '01' + '00000000' + u32(1791600000) + '01' + '00'.repeat(17)
+      + '0e' + Buffer.from('https://m.test', 'latin1').toString('hex') + '000000';
+    const parsed = W.cardParse.record(rec);
     ok(parsed.headerBits === 'f01e0217' && parsed.headerHash === TIP.hash && parsed.mint === 'https://m.test',
-       'the record of a card of 1.15 is read with its difficulty and its last hash where the time key was', JSON.stringify([parsed.headerBits, parsed.headerHash.slice(0, 12)]));
-    const old = W.cardParse.record(rec, { headers: false });
-    ok(old.headerBits === '' && old.headerHash === '' && old.timeKey === undefined, 'and the same bytes are no clock to a card before it: the app reads no time key');
-    const zeros = W.cardParse.record(rec.replace('f01e0217' + TIP.hash + '00'.repeat(29), '00'.repeat(65)), info15);
+       'a card’s record is read with its difficulty and its last hash', JSON.stringify([parsed.headerBits, parsed.headerHash.slice(0, 12)]));
+    ok(parsed.rolls === 3 && parsed.budget === 7 && parsed.armed === true && parsed.noPinStart === 1791600000 && parsed.windowOff === true,
+       'and its rolls (byte 76), its budget (77, where 00 is the default, 7), the arming (78), the no-PIN window’s start (83 to 86) and its switch (87)',
+       JSON.stringify([parsed.rolls, parsed.budget, parsed.armed, parsed.noPinStart, parsed.windowOff]));
+    const zeros = W.cardParse.record(rec.replace('f01e0217' + TIP.hash, '00'.repeat(36)));
     ok(zeros.headerBits === '' && zeros.headerHash === '', 'a card that has taken no header says zeros, which read as none');
-    // the log: twenty bytes an entry
-    const head = '00000003' + '00000064' + '00000001' + '00000000';
+    // the log, as GET_LOG P1 = 2 gives it: the counts, the other unit's count, then twenty bytes an entry
+    const head = '00000003' + '00000064' + '00000001' + '00000000' + '00000000';
     const entry = (time, sats, pieces, refused, flags, loads, loaded, told) => u32(time) + u32(sats) + ('0' + pieces.toString(16)).slice(-2) + ('0' + refused.toString(16)).slice(-2)
       + ('0' + flags.toString(16)).slice(-2) + ('0' + loads.toString(16)).slice(-2) + u32(loaded) + u32(told);
     const logHex = head + entry(1791614069, 100, 3, 0, 2, 2, 50, 1791614100) + entry(1791614069, 0, 0, 1, 1, 0, 0, 0) + entry(0, 0, 0, 0, 4, 0, 0, 0);
-    const log = W.cardParse.log(logHex, true, true);
+    const log = W.cardParse.log(logHex, true, true, true, 'sat');
     ok(log.taps === 3 && log.sats === 100 && log.refused === 1 && log.last.length === 3, 'a log of three entries of twenty bytes is read', JSON.stringify([log.taps, log.last.length]));
     ok(log.last[0].time === 1791614069 && log.last[0].told === 1791614100 && log.last[0].sats === 100 && log.last[0].pieces === 3 && log.last[0].waited === true && log.last[0].loads === 2 && log.last[0].loaded === 50,
        'each with the card’s clock, the time its terminal told it, what was signed for and what was put on', JSON.stringify(log.last[0]));
     ok(log.last[1].tamper === true && log.last[1].told === 0 && log.last[1].refused === 1, 'a refusal run is marked, and no time was told');
-    ok(log.last[2].clock === false, 'the flag that once meant a clock moved twice is not read: a card of 1.15 never sets it');
-    let rejected = false;
-    try { W.cardParse.log(logHex, true, false); } catch (e) { rejected = true; }
-    ok(rejected, 'twenty-byte entries are not read as sixteen (a log of the wrong shape is no log)');
-    const sixteen = W.cardParse.log(head + '6b49d26e' + '00000064' + '01' + '00' + '05' + '00' + '00000000', true, false);
-    ok(sixteen.last[0].told === 0 && sixteen.last[0].time === 0x6b49d26e && sixteen.last[0].clock === true, 'and sixteen-byte entries (1.14 and before) are read as ever, with the flag, and told nothing');
-    // the receipts: seventy-seven bytes
-    const receipt = (time, told, sats, hash, out) => u32(time) + u32(told) + u32(sats) + hash + out;
-    const rHex = '00000002' + receipt(1791614069, 1791614100, 700, 'ab'.repeat(32), '02' + 'cd'.repeat(32)) + receipt(1791600000, 0, 20, 'ef'.repeat(32), '03' + '12'.repeat(32));
-    const receipts = W.cardParse.receipts(rHex, true);
+    ok(log.last[2].clock === false, 'bit 2 of the flags is not read as anything: a card never sets it');
+    // the receipts, as GET_LOG P1 = 3 gives them: seventy-seven bytes and the payment's unit
+    const receipt = (time, told, sats, hash, out, unit) => u32(time) + u32(told) + u32(sats) + hash + out + unit;
+    const rHex = '00000002' + receipt(1791614069, 1791614100, 700, 'ab'.repeat(32), '02' + 'cd'.repeat(32), '80') + receipt(1791600000, 0, 20, 'ef'.repeat(32), '03' + '12'.repeat(32), 'a0');
+    const receipts = W.cardParse.receipts(rHex, true, true, 'sat');
     ok(receipts.count === 2 && receipts.list.length === 2 && receipts.list[0].time === 1791614069 && receipts.list[0].told === 1791614100 && receipts.list[0].sats === 700
        && receipts.list[0].hash === 'ab'.repeat(32) && receipts.list[0].out === '02' + 'cd'.repeat(32) && receipts.list[1].told === 0 && receipts.list[1].sats === 20,
-       'receipts of seventy-seven bytes are read: the card’s clock, the time told, the sats, the hash and the output', JSON.stringify(receipts.list[0]).slice(0, 120));
-    const rOld = W.cardParse.receipts('00000001' + u32(1791614069) + u32(700) + 'ab'.repeat(32) + '02' + 'cd'.repeat(32), false);
-    ok(rOld.list[0].time === 1791614069 && rOld.list[0].sats === 700 && rOld.list[0].told === undefined && rOld.list[0].hash === 'ab'.repeat(32), 'and receipts of seventy-three (1.14 and before) as ever, with no time told');
-    let bad = false;
-    try { W.cardParse.receipts(rHex, false); } catch (e) { bad = true; }
-    ok(bad, 'seventy-seven-byte receipts are not read as seventy-three');
+       'receipts are read: the card’s clock, the time told, the amount, the hash and the output', JSON.stringify(receipts.list[0]).slice(0, 120));
+    ok(receipts.list[0].unit === 'sat' && receipts.list[1].unit === 'usd', 'each with its payment’s unit: 80 the card’s, A0 the other', JSON.stringify(receipts.list.map((x) => x.unit)));
     // and from the card itself: a payment, then what its owner reads
     const Hh = await funded({}, 6000);
     const Rr = await funded({ sharedMint: Hh.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' }, 0);
     const real = Hh.window.Date.now.bind(Hh.window.Date);
-    const card = newCard(Hh, undefined, { format: 4, floorBits: CHEAP });
+    const card = newCard(Hh, undefined, { floorBits: CHEAP });
     await Hh.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
-    await Hh.W.cardAdd(card, { sats: 1000, owner: true });
+    await Hh.W.cardAdd(card, { sats: 1000, pin: '1234' });
     const blockAt = Math.floor(real() / 1000) - 120;
     tipIs(Rr, mineHeader(blockAt, CHEAP));
     await Rr.W.headerRefresh({ force: true });
@@ -897,7 +919,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
        'and the receipt with both', JSON.stringify(own.receipts && own.receipts.list[0]).slice(0, 140));
     const saved = Hh.W.cardReceipts(card.key);
     ok(saved.length === 1 && saved[0].told === 1790000000, 'and keeps it, the told time too');
-    ok(own.log.last.every((x) => x.clock === false) && own.log.last.every((x) => !x.tamper), 'a card of 1.15 marks nothing as a false time, and the till’s clock being days out moved nothing');
+    ok(own.log.last.every((x) => x.clock === false) && own.log.last.every((x) => !x.tamper), 'a card marks nothing as a false time, and the till’s clock being days out moved nothing');
     // the day the card counts is by its block clock, and the till cannot move it
     ok(card.state.now === blockAt, 'the till’s false clock did not move the card’s: its day is where the block put it', String(card.state.now));
     await settle();
@@ -911,7 +933,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     await holder.refreshBalance();
     const real = H.window.Date.now.bind(H.window.Date);
     const t0 = Math.floor(real() / 1000);
-    const c = newCard(H, undefined, { format: 4, floorBits: CHEAP });
+    const c = newCard(H, undefined, { floorBits: CHEAP });
     await H.W.cardSetUp(c, { pin: '1234', recoverable: true });
     c.tap();
     H.nfc = c;
@@ -919,7 +941,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     await until('the card to be read', () => !!holder.state.fc && holder.state.fc.hasRecord);
     let v = vals(holder);
     ok(holder.state.fc.headers === true && v.fcBlockShown === undefined && v.fcBlockLine === undefined,
-       'a card of 1.15 that has been shown no block: its screen has no block line (it was taken off the top)', v.fcBlockLine);
+       'a card that has been shown no block: its screen has no block line (it was taken off the top)', v.fcBlockLine);
     // a block, shown
     const h = mineHeader(t0 - 90, CHEAP);
     tipIs(H, h);
@@ -930,35 +952,26 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     v = vals(holder);
     // its height where this phone has it (the source said it, or the phone fetched that block), else the eight digits after the zeros
     const height = H.W.headerHeightOf(hashOfHeader(h));
-    ok(holder.state.fc.clock.time === t0 - 90 && !!holder.state.fc.clock.hash && v.fcBlockLine === undefined,
+    // (the hash of its last block is history, said only to the PIN or the owner's proof: a look gives neither, and has the time alone)
+    ok(holder.state.fc.clock.time === t0 - 90 && holder.state.fc.clock.hash === '' && v.fcBlockLine === undefined,
        'a card that has a block is read at it, and its screen still has no block line', String(height));
     // the real tip, at the real floor: the eight digits after its nineteen zeros
-    const strict = newCard(H, undefined, { format: 4 });
+    const strict = newCard(H);
     await strict.send(SEL);
     await strict.send(headerCmd(TIP.hex));
     strict.tap();
     H.nfc = strict;
     holder.state.fc = null;
     holder.fcRead(true);
-    await until('the strict card to be read', () => holder.state.fc && holder.state.fc.clock && holder.state.fc.clock.short);
+    await until('the strict card to be read', () => holder.state.fc && holder.state.fc.clock && holder.state.fc.clock.time === TIP.time);
     v = vals(holder);
     ok(holder.state.fc.hasRecord === false && v.fcBlockShown === undefined, 'a card that is new (no PIN, no record) has no limits and no block line', v.fcBlockLine);
-    ok(holder.state.fc.clock.short === '1fa7ca83' && holder.state.fc.clock.time === TIP.time, 'the real tip reads as 1fa7ca83 and its time', holder.state.fc.clock.short);
-    // a card of 1.14 has no such line
-    const old = newCard(H, undefined, { format: 4, software: 14, floorBits: CHEAP });
-    await H.W.cardSetUp(old, { pin: '1234', recoverable: true });
-    old.tap();
-    H.nfc = old;
-    holder.state.fc = null;
-    holder.fcRead(true);
-    await until('the 1.14 card to be read', () => holder.state.fc && holder.state.fc.hasRecord);
-    v = vals(holder);
-    ok(holder.state.fc.headers === false && v.fcBlockShown === undefined && v.fcBlockLine === undefined, 'a card of 1.14 has no block line either: its clock is a signed time');
+    ok(holder.state.fc.clock.short === '' && holder.state.fc.clock.time === TIP.time, 'the real tip reads as its time; its hash is history, which a card with no PIN tells nobody', holder.state.fc.clock.short);
     // a limit set on a card with no block yet: the day begins with the first block (a phone that has none kept: H has one by now)
     const Z = await funded({ sharedMint: H.mint }, 6000);
     const zed = appOn(Z);
     zed.price = 100000;
-    const pending = newCard(Z, undefined, { format: 4, floorBits: CHEAP });
+    const pending = newCard(Z, undefined, { floorBits: CHEAP });
     await Z.W.cardSetUp(pending, { pin: '1234', recoverable: true });
     pending.tap();
     await Z.W.cardSetLimit(pending, { sats: 5000 });
@@ -975,7 +988,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     // and spends on trust, and the first block begins the day
     const till = await funded({ sharedMint: H.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' }, 0);
     pending.tap();
-    await Z.W.cardAdd(pending, { sats: 800, owner: true });
+    await Z.W.cardAdd(pending, { sats: 800, pin: '1234' });
     pending.tap();
     const paidOnTrust = await till.W.cardPay(pending, { sats: 200, pin: '1234' }).then((r) => r, (e) => e);
     ok(paidOnTrust && paidOnTrust.sats === 200, 'a card with a limit and no block spends its first day on trust: the till is paid', String(paidOnTrust && (paidOnTrust.sats || paidOnTrust.message)));
@@ -993,10 +1006,10 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     const Y = await funded({ sharedMint: X.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' }, 0);
     const owner = appOn(X);
     owner.price = 100000;
-    const card = newCard(X, undefined, { format: 4, floorBits: CHEAP });
+    const card = newCard(X, undefined, { floorBits: CHEAP });
     await X.W.cardSetUp(card, { pin: '1234', recoverable: true });
     card.tap();
-    await X.W.cardAdd(card, { sats: 2000, owner: true });
+    await X.W.cardAdd(card, { sats: 2000, pin: '1234' });
     const blockTime = Math.floor(real() / 1000) - 200;
     tipIs(Y, mineHeader(blockTime, CHEAP));
     await Y.W.headerRefresh({ force: true });
@@ -1004,13 +1017,13 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     Y.window.Date.now = () => (blockTime + 150) * 1000;
     await Y.W.cardPay(card, { sats: 400, pin: '1234' });
     Y.window.Date.now = real;
-    if (Y.W.cardOwed().length) { card.tap(); await Y.W.cardWrite(card, { pin: '1234' }); }
+    if (Y.W.cardOwed().length) { card.tap(); await Y.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
     X.nfc = card;
     card.tap();
     owner.goFlashcard();
     await until('the owner to read the card', () => !!owner.state.fc && !!owner.state.fc.log && !!owner.state.fc.receipts);
     const notes = vals(owner).fcNotes.map((x) => x.text).join(' | ');
-    ok(!/false time|TAMPER/.test(notes), 'the card’s screen has no talk of a false time for a card of 1.15', notes);
+    ok(!/false time|TAMPER/.test(notes), 'the card’s screen has no talk of a false time', notes);
     owner.fcLogCard();
     const lc = uiCard(owner);
     const paidLine = lc && lc.reason.split('\n').filter((l) => /signed|\$|sats|piece/.test(l) && /\(block /.test(l))[0];
@@ -1027,20 +1040,24 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     ok(/^Foxy card receipts$/.test(rows[0]) && /^card 0[23][0-9a-f]{64}$/.test(rows[1]) && /time \(UTC, as the phone that tapped it told the card\), block time \(UTC, the card.s clock\)/.test(rows[2]),
        'COPY RECEIPTS names both times in its heading', rows[2]);
     const row = rows.filter((l) => /^#1, /.test(l))[0] || '';
-    ok(new RegExp('^#1, ' + new Date((blockTime + 150) * 1000).toISOString().replace('.000Z', 'Z') + ', block ' + new Date(blockTime * 1000).toISOString().replace('.000Z', 'Z') + ', \\d+, [0-9a-f]{64}, 0[23][0-9a-f]{64}$').test(row),
+    // (each receipt says its unit, so the amount says it after it: sats on this bitcoin card)
+    ok(new RegExp('^#1, ' + new Date((blockTime + 150) * 1000).toISOString().replace('.000Z', 'Z') + ', block ' + new Date(blockTime * 1000).toISOString().replace('.000Z', 'Z') + ', \\d+ sats, [0-9a-f]{64}, 0[23][0-9a-f]{64}$').test(row),
        'and a payment has the time told first and the block’s beside it', row);
     // a card the owner's phone finds more than three hours ahead of the newest block it has kept: a line in the log (section 3), and nothing on the screens
     tipIs(X, mineHeader(blockTime, CHEAP));
     await X.W.headerRefresh({ force: true });
     card.state.now = blockTime + 5 * 3600;
     card.tap();
+    owner.state.fc = null;
     owner.fcRead();
-    await until('the card to be read ahead of the block', () => owner.state.fc && owner.state.fc.clock && owner.state.fc.clock.time === blockTime + 5 * 3600);
+    // (the owner's own phone brings a clock more than two hours past its newest block back to it, REFRESH's back form)
+    await until('the card to be read and its clock brought back to the block', () => owner.state.fc && owner.state.fc.clock && owner.state.fc.clock.time === blockTime);
+    ok(card.state.now === blockTime, 'the owner’s phone brings the clock five hours ahead back to its newest block', String(card.state.now - blockTime));
     const aheadNotes = vals(owner).fcNotes.map((x) => x.text).join(' | ');
     owner.fcLogCard();
     const ahead = uiCard(owner);
     ok(owner.state.fc.clockAhead === 0 && !/false time|TAMPER/.test(aheadNotes) && ahead && !/ahead of this phone|told this card the time twice/.test(ahead.reason),
-       'a card of 1.15 five hours ahead of the newest block this phone has is no accusation on any screen', aheadNotes.slice(0, 80));
+       'a card five hours ahead of the newest block this phone has is no accusation on any screen', aheadNotes.slice(0, 80));
     if (ahead) ahead.press('CLOSE');
     await settle();
   }

@@ -134,6 +134,7 @@ let package = Package(
                 "StoreSeedWireTests.swift",
                 "TextExportTests.swift",
                 "RetiredKeysTests.swift",
+                "CardSecretsTests.swift",
             ]
         ),
     ]

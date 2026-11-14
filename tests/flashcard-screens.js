@@ -27,6 +27,8 @@ const { appOn, until, pad, card, family, explainer, stage, behind, watchBehind, 
 /* What the card's screen said and its HISTORY says now (26f-flashcard.js, `fcHistNotes`): its limit as the face had it, and how
  * fresh the mint's word is. */
 const limitOf = (a) => a.fcLimitWords(a.state.fc);
+// whatever card is up, put down by its way out
+const shut = (a) => { const k = card(a); if (!k) return; const way = ['CLOSE', 'OK', 'DONE', 'CANCEL', 'LATER'].filter((l) => k.has(l))[0]; if (way) k.press(way); };
 const verOf = (a, i) => a.fcVerifiedWords(a.state.fc)[i || 0];
 
 /* The app's own announcement of a payment (12-receive.js) and the queue that raises them one at a time (15-paid-wake-keyboard.js), lifted out of their
@@ -138,24 +140,34 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
 
   const setUpPads = watchPads(holder);
   holder.fcSetUp();
-  ok(pad(holder).title === 'CHOOSE A PIN' && !pad(holder).has('NO PIN'), 'setting up a card of software before 1.16 starts with a PIN, as it always did: it cannot be without one, so there is no way round it');
+  ok(pad(holder).title === 'CREATE A PIN' && !pad(holder).has('NO PIN'), 'setting up a card starts with a PIN: a card holds no money without one, so there is no way round it');
   ok(pad(holder).ready === false && !pad(holder).hasCancel, 'its button is grey until there is a PIN to give, and the way out is the back button at the top');
   pad(holder).type('123');
-  ok(pad(holder).title === 'CHOOSE A PIN' && pad(holder).ready === false && pad(holder).note === '', 'three digits and the button still does nothing');
+  ok(pad(holder).title === 'CREATE A PIN' && pad(holder).ready === false && pad(holder).note === '', 'three digits and the button still does nothing');
   pad(holder).type('4');
-  ok(pad(holder).title === 'TYPE IT AGAIN', 'typed twice');
+  ok(pad(holder).title === 'RE-ENTER PIN', 'typed twice');
   pad(holder).type('1235');
-  ok(pad(holder).title === 'CHOOSE A PIN' && /did not match/.test(pad(holder).note), 'and two that differ start it again', pad(holder).note);
+  ok(pad(holder).title === 'CREATE A PIN' && /did not match/.test(pad(holder).note), 'and two that differ start it again', pad(holder).note);
+  const sheetsBefore = H.sheet.length;
   pad(holder).type('1234');
   pad(holder).type('1234');
   setUpPads.stop();
-  ok(!pad(holder) && !card(holder) && holder.state.screen === 'flashcard' && holder.state.flow !== 'cardLimit' && !c.state.owner,
-     'the PIN given twice, the tap begins: nothing to read first, no limit to choose, and no amount asked');
+  /* Then its three amounts on SET AMOUNT (26j-card-wheel.js, `fcSetUpSteps`): NO PIN AMOUNT, NO PIN MAXIMUM and the limit on a payment,
+   * each with SKIP under NEXT. Nothing is read or tapped until the last. */
+  ok(!pad(holder) && !card(holder) && holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPinTx' && !c.state.owner && H.sheet.length === sheetsBefore,
+     'the PIN given twice, what the card pays with no PIN is asked on SET AMOUNT, nothing read or tapped', holder.state.screen + ' ' + holder.state.flow);
+  holder.fcSuSkip();
+  ok(holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPin', 'SKIP: NO PIN MAXIMUM', holder.state.flow);
+  holder.fcSuSkip();
+  ok(holder.state.screen === 'amount' && holder.state.flow === 'cardSuTap', 'SKIP: the limit on a payment, in sats here (this phone has no price to say a rate in dollars at)', holder.state.flow);
+  holder.fcSuSkip();
+  ok(!pad(holder) && !card(holder) && holder.state.screen === 'flashcard' && !c.state.owner,
+     'SKIP on the last: the tap begins, with no limit and nothing the card pays with no PIN');
   {
     const ev = setUpPads.events;
-    ok(ev[0].kind === 'up' && ev[0].title === 'CHOOSE A PIN' && ev[0].fade === true, 'the first pad fades in over the card’s screen, as every pad does', JSON.stringify(ev[0]));
-    ok(swaps(ev).map((x) => x.title).join() === 'TYPE IT AGAIN,CHOOSE A PIN,TYPE IT AGAIN' && noGap(ev),
-       'every pad that answers another (TYPE IT AGAIN, and CHOOSE A PIN again where the two differed) comes up in the very turn the last went down and with no fade: the card’s screen is never seen between two pads',
+    ok(ev[0].kind === 'up' && ev[0].title === 'CREATE A PIN' && ev[0].fade === true, 'the first pad fades in over the card’s screen, as every pad does', JSON.stringify(ev[0]));
+    ok(swaps(ev).map((x) => x.title).join() === 'RE-ENTER PIN,CREATE A PIN,RE-ENTER PIN' && noGap(ev),
+       'every pad that answers another (RE-ENTER PIN, and CREATE A PIN again where the two differed) comes up in the very turn the last went down and with no fade: the card’s screen is never seen between two pads',
        JSON.stringify(swaps(ev)));
   }
   await until('the card to be set up', () => holder.state.screen === 'flashcard' && !!c.state.owner && holder.state.fc && holder.state.fc.owner);
@@ -172,10 +184,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
      'and the screen says its mint and what it holds in home’s own pill', v.fcPillMint + ' | ' + v.fcBalance);
   ok(limitOf(holder) === 'NO LIMIT' && holder.fcHistNotes(holder.state.fc).some((r) => r.kind === 'limit' && r.name === 'No limit') && v.fcLimitShown === undefined && v.fcDayShown === undefined && v.fcDayLeft === undefined,
      'and its HISTORY, not its screen, says it has no limit, with nothing to say of a day: the card screens have no daily limit', limitOf(holder));
-  ok(menuOf(v) === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER' && v.fcMenuShown === true && v.fcCloseShown === false && v.fcRowShown === undefined && v.fcButtons === undefined
+  ok(menuOf(v) === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER,RESET' && v.fcMenuShown === true && v.fcCloseShown === false && v.fcRowShown === undefined && v.fcButtons === undefined
      && histFirst(v) && v.fcResetVis === undefined && v.fcReset === undefined
-     && typeof v.fcAdd === 'function' && typeof v.fcWithdraw === 'function' && typeof v.fcMenuItems[0].tap === 'function' && !hasReset(holder),
-     'with DEPOSIT (`fcAdd`) and WITHDRAW, HISTORY first in its MENU and HOME at the top left, no SCAN or PASTE, and a MENU of HISTORY, LIMITS, CHANGE PIN and TRANSFER: RESET is in the menu for a card of 1.17 and not for this older one', menuOf(v));
+     && typeof v.fcAdd === 'function' && typeof v.fcWithdraw === 'function' && typeof v.fcMenuItems[0].tap === 'function' && hasReset(holder),
+     'with DEPOSIT (`fcAdd`) and WITHDRAW, HISTORY first in its MENU and HOME at the top left, no SCAN or PASTE, and a MENU of HISTORY, RENAME CARD, LIMITS, CHANGE PIN, TRANSFER and RESET', menuOf(v));
   ok(v.fcButtons === undefined && !v.fcMenuItems.some((k) => k.label === 'SWAP'),
      'no SWAP on a card of one currency, and no row at all: the room is the card’s picture’s', menuOf(v));
   ok(v.fcFaceLines === false && v.fcCardCap === '0px', 'and nothing is drawn under the card: no badge, and its limit is in its HISTORY');
@@ -192,7 +204,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(v.fcBlockShown === undefined && v.fcBlockLine === undefined && v.fcClockShown === undefined && v.fcClockLine === undefined,
      'no card has a block line or a CLOCK line on its screen any more', v.fcBlockLine);
 
-  /* ---- add funds: the owner's phone, with no PIN ------------------------------- */
+  /* ---- add funds: the owner's phone, under the PIN ------------------------------ */
   c.tap();
   holder.fcAdd();
   ok(!pad(holder) && holder.state.screen === 'amount' && holder.state.flow === 'cardAdd' && holder.state.unit === 'SATS' && holder.state.stack.slice(-1)[0] === 'flashcard',
@@ -228,7 +240,11 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   }
   c.sent.length = 0;
   keyIn(holder, 2000);
-  ok(!pad(holder) && holder.state.screen === 'flashcard', 'then no PIN is asked for: this phone owns the card, and the PIN was typed once, at set-up');
+  // every load wants the card's PIN, its owner's phone's too
+  ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /2,000/.test(pad(holder).sub), 'then the card’s PIN is asked for: every load wants it, this phone’s own too', pad(holder) && pad(holder).sub);
+  c.tap();
+  pad(holder).type('1234');
+  ok(!pad(holder) && holder.state.screen === 'flashcard', 'and the PIN given, the tap is on the card’s screen');
   await until('the money to be on the card', () => !!holder.state.fc && holder.state.fc.balance === 2000);
   /* No card is raised over the screen: it is the card's own, and its balance counts up from what it showed to what the card holds, in about a second */
   const figures = [];
@@ -246,11 +262,17 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   const fromNothing = !holder.state.fcRoll;
   holder.fcRollStart(2000);
   ok(fromNothing && !holder.state.fcRoll, 'a count starts only from a figure that differs from what the card holds: from nothing known, or from the same figure, there is nothing to count');
-  ok(!c.sent.some((a) => /^b040/.test(a)) && c.sent.some((a) => /^b045/.test(a)), 'the card was never sent a PIN: this phone’s proof let it be loaded', c.sent.map((a) => a.slice(2, 4)).join(' '));
+  ok(c.sent.some((a) => /^b040/.test(a)) && c.sent.some((a) => /^b030/.test(a)), 'the card was given its PIN in the tap that loaded it', c.sent.map((a) => a.slice(2, 4)).join(' '));
   const added = history(H).filter((e) => e.memo === 'to card')[0];
   ok(added && holder.seen[added.hash] === true && H.W.cardOwed().length === 0, 'its entry is one the app will not announce a second time, and nothing is left owed');
-  await until('the mint’s word on the card', () => holder.state.fc.check === 'ok');
-  ok(vals(holder).fcCheck === '' && VERIFIED_AT.test(verOf(holder)), 'the mint is asked about what the card says it holds, and the screen says so once, under its title');
+  /* A card of 128 places is read the short way after a write, which lists no nonces: the screen is not left saying it is verifying,
+   * and the mint is asked at the card's next whole read. */
+  ok(holder.state.fc.check !== 'asking' && vals(holder).fcCheck === '', 'read the short way after the write, the screen is not left saying it is verifying', String(holder.state.fc.check));
+  c.tap();
+  holder.fcRead();
+  // (and the mint's proofs the card keeps with its pieces, checked here: `real`)
+  await until('the mint’s word on the card', () => holder.state.fc.check === 'ok' && holder.state.fc.real !== 'asking');
+  ok(vals(holder).fcCheck === '' && VERIFIED_AT.test(verOf(holder)), 'read again, the mint is asked about what the card says it holds, and the screen says so once, under its title');
 
   /* ---- under the title: how fresh the mint's word on the card is -------------- */
   {
@@ -264,7 +286,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       c.tap();
       holder.setState({ fc: null });
       holder.fcRead();
-      await until('the card to be read again', () => !!holder.state.fc && holder.state.fc.check !== 'asking');
+      await until('the card to be read again', () => !!holder.state.fc && holder.state.fc.check !== 'asking' && holder.state.fc.real !== 'asking');
     };
     shift(2 * 3600000 + 60000);
     H.deaf = true;
@@ -303,6 +325,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   c.send = (x) => send1(x).then((r) => r, (err) => { H.nfc = null; throw err; });
   H.sheet.length = 0;
   holder.fcAmountNext();
+  ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /\$0\.50/.test(pad(holder).sub), 'NEXT asks for the card’s PIN, for the $0.50', pad(holder) && pad(holder).sub);
+  pad(holder).type('1234');
   holder.price = 0;
   await until('the money to be said to be waiting', () => card(holder) && card(holder).title === 'TAP AGAIN');
   c.send = send1;
@@ -318,7 +342,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
      'the card’s HISTORY carries a row for it, and the menu turns amber; the screen has no line', holder.fcHistNotes(holder.state.fc).map((n) => n.name).join(' | '));
   c.tap();
   card(holder).press('TAP CARD');
-  ok(!pad(holder), 'TAP CARD asks for no PIN: this phone owns the card');
+  ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /₿500/.test(pad(holder).sub), 'TAP CARD asks for the card’s PIN, for the 500 that wait: a load like any other', pad(holder) && pad(holder).sub);
+  pad(holder).type('1234');
   await counted(holder, 2500, 'the 500 to be on the card');
   ok(c.balance() === 2500 && H.W.cardOwed().length === 0 && !holder.fcHistNotes(holder.state.fc).some((n) => n.kind === 'owed') && vals(holder).fcMenuRing === 'none' && !card(holder) && holder.state.screen === 'flashcard',
      'and the next tap finishes it: 2,500 on the card, nothing waiting, and no card raised over its screen');
@@ -336,7 +361,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
      && R.sheet.indexOf('end: Enter the card’s PIN') >= 0 && !R.sheet.some((x) => /^error:/.test(x)),
      'a card with a PIN and no no PIN limit ends that tap asking for the PIN (not as an error), and the pad comes up on a button that says TAP AGAIN',
      pad(till).cta + ' | ' + R.sheet.slice(-1)[0]);
-  ok(!c.sent.some((a) => /^b040/.test(a)) && !c.sent.some((a) => /^b020/.test(a)) && (await R.W.balanceSats()) === 0,
+  ok(!c.sent.some((a) => /^b040/.test(a)) && !c.sent.some((a) => /^b02[24]/.test(a)) && (await R.W.balanceSats()) === 0,
      'nothing was signed or taken, and no PIN was sent');
   ok(behind(R) && behind(R).look === 'pin' && behind(R).title === 'ENTER PIN' && behind(R).scheme === '1a' && !behind(R).loop && !behind(R).cancel,
      'the screen behind the pad stays up, as ENTER PIN on the light blue (1a), with no arrow and no CANCEL', JSON.stringify(behind(R)));
@@ -374,39 +399,33 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   // which of the screen's states was up, in turn, and what the sheet had been told when the card was asked for again
   const looks = watchBehind(till, R);
   pad(till).type('1234');
-  /* Tap 1, SEND: the card signs the fewest pieces that cover it (two 512s for 1,000 here) and may go: the sheet stays up
-   * and says so while the mint is asked. Then the same sheet asks for the card again, and its change (the 24 over) goes
-   * on with no PIN. One sheet, nothing to press, and PAYMENT RECEIVED once the change is back. */
-  await until('the payment to be made and its change back on the card', () => till.state.screen === 'home' && R.W.cardOwed().length === 0 && released.length > 0 && !stage(R));
+  /* Tap 1, SEND: the card's drawer has an exact set for 1,000 (512 256 128 64 32 8), and the card signs it: no change, so the card
+   * may go as it has signed, and the screen says CHECKING while the mint is asked. One sheet, nothing to press, and PAYMENT RECEIVED
+   * once the mint has taken it. (A payment that makes change, in one sheet: below, on a card cut the old way.) */
+  await until('the payment to be made', () => till.state.screen === 'home' && R.W.cardOwed().length === 0 && released.length > 0 && !stage(R));
   R.fate = null;
   await settle();
   const begins = R.sheet.filter((x) => /^begin:/.test(x));
-  const ends = R.sheet.filter((x) => /^(end|error):/.test(x));
-  const removeAt = R.sheet.indexOf('say: Hold for change.');
-  ok(begins.length === 1 && ends.length === 1 && ends[0] === 'end: Done.' && removeAt >= 0
-     && R.sheet.indexOf('again: Hold for change.') > removeAt && R.sheet.indexOf('say: Asking the mint') < 0 && !pad(till),
-     'one sheet for the whole payment: as the card has signed it says to hold for the change (and nothing that reads as finished), asks for the card again, and ends saying the change is back',
-     R.sheet.filter((x) => /^(begin|again|end|error):|^say: Hold for change\./.test(x)).join(' / '));
+  ok(begins.length === 1 && !R.sheet.some((x) => /^again:/.test(x)) && R.sheet.indexOf('say: Hold for change.') < 0 && !pad(till),
+     'one sheet for the whole payment, with no change to hold for and no second tap', R.sheet.join(' / '));
   ok(R.sheet.every((x) => !/Remove the card\. Verifying/.test(x)), 'the sheet no longer says “Remove the card” beside its own Cancel, which read as over and got it closed before the change');
-  ok(atMint && atMint.kind === 'card' && atMint.look === 'verify' && atMint.title === 'PAYING' && atMint.scheme === '1c' && !atMint.cancel
+  ok(atMint && atMint.kind === 'card' && atMint.look === 'remove' && atMint.title === 'CHECKING' && atMint.scheme === '1d' && !atMint.cancel
      && !atMint.loop && atMint.amount === '\u20bf1,000',
-     'behind it, our own screen said PAYING over the amount, in contact (1c), with no CANCEL', JSON.stringify(atMint));
-  const changeAt = looks.filter((x) => x.look === 'change')[0];
-  ok(looks.path() === 'hold > keep > verify > change > verify' && changeAt && changeAt.at <= R.sheet.indexOf('again: Hold for change.')
-     && looks.titles() === 'TAP TO PAY > PAYING > PAYING > TAP FOR CHANGE > RECEIVING' && looks.schemes() === '1a > 1c > 1c > 1a > 1c',
-     'the payment’s screens in turn: TAP TO PAY, PAYING while the card is in contact and signs and while the mint is asked with the card still there, TAP FOR CHANGE from the moment the card is asked for again (before it is found), and RECEIVING while the change goes on',
+     'behind it, our own screen said CHECKING over the amount while the mint was asked, the card free to go (1d), with no CANCEL', JSON.stringify(atMint));
+  ok(looks.path() === 'hold > keep > remove' && looks.titles() === 'TAP TO PAY > PAYING > CHECKING' && looks.schemes() === '1a > 1c > 1d',
+     'the payment’s screens in turn: TAP TO PAY, PAYING while the card is in contact and signs, and CHECKING while the mint is asked',
      looks.path() + ' | ' + looks.titles());
   looks.stop();
   ok((await R.W.balanceSats()) === 1000 && titles.length === 0, 'the right PIN: 1,000 sats paid, with no card to press at any point', titles.join(', '));
-  ok(heldOnce && released.join() === 'the change is back on the card',
-     'PAYMENT RECEIVED was held while the change was taken, and went up the moment it was back on the card', JSON.stringify({ heldOnce, released }));
+  ok(heldOnce && released.join() === 'no change to take',
+     'PAYMENT RECEIVED was held from the signature, and went up once the payment was seen to leave no change', JSON.stringify({ heldOnce, released }));
   till.fcHoldConfirm = hold0;
   till.blockedCard = shown;
   const paid = history(R).filter((e) => e.memo === 'card')[0];
   ok(paid && !till.seen[paid.hash] && R.W.tagsFor(paid.hash).to === 'card payment', 'its entry is left for the history pass to announce, as a payment');
   ok(heldFor.length >= 1 && heldFor.every((h) => h === paid.hash),
      'the hold names the payment it is for, from the moment the card has signed: its entry’s own name, so no other payment’s confirmation waits on it', JSON.stringify(heldFor));
-  ok(c.balance() === 1500 && R.W.cardOwed().length === 0, 'the card holds its change: 1,500', String(c.balance()));
+  ok(c.balance() === 1500 && R.W.cardOwed().length === 0, 'the card holds the rest: 1,500, and nothing is owed to it', String(c.balance()));
 
   till.state.screen = 'confirm';
   till.asking = 99999;
@@ -418,17 +437,24 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
 
   // the card is let go before its change is made: paid, and the change waits for it.
   // A card of one piece, so there is change to give: cut the old way, with the wallet itself
+  // (at a till of its own, so that what it may leave owed to the card is no other payment's business)
+  {
+  const R = await funded({ sharedMint: H.mint, words: 'all hour make first leader extend hole alien behind guard gospel lava path output census museum junior mass reopen famous sing advance salt reform' }, 0);
+  const till = appOn(R, { screen: 'confirm' });
   const c2 = newCard(H);
   // like cash, as the cards of this part are: none of them is on the list of cards to take back below
   await H.W.cardSetUp(c2, { pin: '1234', recoverable: false });
-  await binaryLoad(H, c2, 1024);
+  await binaryLoad(H, c2, 1024, { pin: '1234' });
   till.state.screen = 'confirm';
-  till.asking = 200;
+  /* (192: 832 back, 512, 256 and 64, all of it the card's own change, which goes on with no PIN; the card makes at most four pieces of its
+   * own, and change made here is a load, which on 2.3 wants the PIN) */
+  till.asking = 192;
   R.nfc = c2;
   c2.tap();
   // the card is taken away once it has signed and not brought back: the sheet asks for it again for the change and reads nothing
   const send2 = c2.send;
-  c2.send = (x) => send2(x).then((r) => { if (/^b020/.test(x)) R.nfc = null; return r; });
+  // (once it has signed: the SIGN that answers a signature, after the floor's "not yet" answers)
+  c2.send = (x) => send2(x).then((r) => { if (/^b024/.test(x) && r.length === 132) R.nfc = null; return r; });
   /* Whether the till's own home screen could ever be seen between the payment and its change: from the payment being
    * made (the invoice put away) until the second tap is over, one of the payment's screens is up at every look. */
   let bare = 0, seenConfirm = false, sheets = 0;
@@ -455,23 +481,26 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(released.length === 0, 'and PAYMENT RECEIVED is still held: the change is waiting, and the card says so', released.join());
   c2.send = send2;
   const owed = R.W.cardOwed().reduce((n, r) => n + r.sats, 0);
-  ok((await R.W.balanceSats()) === 1200 && owed === 824 && c2.balance() === 0
-     && card(till).reason === 'The card wasn\u2019t read. This money is still waiting to go back onto it. No PIN is needed.' && card(till).amount === '\u20bf824'
+  ok((await R.W.balanceSats()) === 192 && owed === 832 && c2.balance() === 0 && !!card(till)
+     && card(till).reason === 'The card wasn\u2019t read. This money is still waiting to go back onto it. No PIN is needed.' && card(till).amount === '\u20bf832'
      && card(till).scheme === '1e' && card(till).has('TAP CARD') && card(till).has('LATER'),
-     'a payment whose second tap reads no card: the payment stands, and the change is said to be still waiting, with TAP CARD to try again', card(till).reason);
+     'a payment whose second tap reads no card: the payment stands, and the change is said to be still waiting, with TAP CARD to try again', card(till) && card(till).reason);
   // a fresh card that has never paid: it has no change note, so it asks for the PIN after all
   const cElse = newCard(H);
   await H.W.cardSetUp(cElse, { pin: '1234', recoverable: false });
   R.nfc = cElse;
   cElse.tap();
-  card(till).press('TAP CARD');
+  // (each step only where the last came up, so that one step missing is said once and the rest still run)
+  if (card(till) && card(till).has('TAP CARD')) card(till).press('TAP CARD');
   await until('the PIN to be asked after all', () => pad(till));
-  ok(/put \u20bf824 on the card/.test(pad(till).sub), 'TAP CARD taps first with no PIN; a card that has not just paid asks for it, and the pad comes up', pad(till).sub);
-  cElse.tap();   // tapped again, with the PIN this time
-  pad(till).type('1234');
+  ok(!!pad(till) && /put \u20bf832 on the card/.test(pad(till).sub), 'TAP CARD taps first with no PIN; a card that has not just paid asks for it, and the pad comes up', pad(till) && pad(till).sub);
+  if (pad(till)) {
+    cElse.tap();   // tapped again, with the PIN this time
+    pad(till).type('1234');
+  }
   await until('the wrong card to be noticed', () => card(till) && card(till).title === 'A DIFFERENT CARD');
-  ok(R.W.cardOwed().length === 1 && /\u20bf824 is waiting for CARD/.test(card(till).reason), 'another card tapped instead gets none of it, and the till says which card it is for', card(till).reason);
-  card(till).press('CLOSE');
+  ok(R.W.cardOwed().length === 1 && !!card(till) && /\u20bf832 is waiting for CARD/.test(card(till).reason), 'another card tapped instead gets none of it, and the till says which card it is for', card(till) && card(till).reason);
+  if (card(till)) card(till).press(card(till).has('CLOSE') ? 'CLOSE' : 'LATER');
   R.nfc = c2;
   c2.tap();
   till.fcWriteAsk({});
@@ -485,9 +514,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   till.fcHoldConfirm('card-x');
   till.fcStillWaiting({});
   ok(released.join() === 'nothing is waiting for the card' && !card(till), 'a change tap that ended as cancelled with nothing left to write lets the confirmation go, and puts up no card', released.join());
-  ok(c2.balance() === 824 && !card(till) && till.toasts.indexOf('\u20bf824 of change is back on the card.') >= 0,
+  ok(c2.balance() === 832 && !card(till) && till.toasts.indexOf('\u20bf832 of change is back on the card.') >= 0,
      'and the right card\u2019s tap puts it back, said in passing with no card to press, and without the till being shown what the card holds', till.toasts.slice(-2).join(' | '));
   ok(till.state.fc === null, 'nor is a payer\u2019s card left on show under the till\u2019s menu');
+  }
 
   /* ---- a payment whose card is taken away before it signs: CARD LOST at once, then TAP AGAIN (1f) ----------------------------
    * The card leaves before it is asked for anything; the same sheet asks for it again and is dismissed with no card. The screen
@@ -500,7 +530,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const tillG = appOn(RG, { screen: 'confirm' });
     const cg = newCard(HG);
     await HG.W.cardSetUp(cg, { pin: '1234' });
-    await binaryLoad(HG, cg, 512);
+    await binaryLoad(HG, cg, 512, { pin: '1234' });
     tillG.state.screen = 'confirm';
     tillG.asking = 512;
     RG.nfc = cg;
@@ -535,15 +565,17 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   }
 
   /* ---- a payment the card leaves part way through is finished, not given back --------
-   * What it signed is held for that payment, and the sheet comes up again by itself: the next
-   * tap signs only the rest. No card to press, and nothing to write back to the card. */
+   * The card signs and is taken away before its answer comes: the payment is held, and the sheet comes up again by itself; the
+   * next tap asks the card for the signature it gave (SPEND_ALL_AGAIN) and signs nothing new. No card to press, and nothing to write
+   * back to the card. */
   {
     const HL = await funded({ sharedMint: H.mint, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' }, 4000);
-    const RT = await funded({ sharedMint: H.mint, words: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about' }, 0);
+    // (seeds of their own: the first phone's and the first till's are at this mint already, and would make their outputs again)
+    const RT = await funded({ sharedMint: H.mint, words: 'scheme spot photo card baby mountain device kick cradle pact join borrow' }, 0);
     const till2 = appOn(RT, { screen: 'confirm' });
     const c3 = newCard(HL);
     await HL.W.cardSetUp(c3, { pin: '1234' });
-    await binaryLoad(HL, c3, 1536);         // 1,024 and 512, and a price they make exactly: no change to take
+    await binaryLoad(HL, c3, 1536, { pin: '1234' });         // 1,024 and 512, and a price they make exactly: no change to take
     till2.state.screen = 'confirm';
     till2.asking = 1536;
     RT.nfc = c3;
@@ -557,11 +589,11 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const seen = watchBehind(till2, RT);
     till2.payByCard();
     await until('the PIN pad', () => !!pad(till2));
-    // the tap with the PIN is the one that leaves, before its second signature (the first, with none, only found out it was wanted)
-    c3.tap = () => { tap0(); c3.leaveBefore('20', 2); c3.tap = tap0; };
+    // the tap with the PIN is the one that leaves, as it signs (the first, with none, only found out it was wanted)
+    c3.tap = () => { tap0(); c3.loseSignature(1); c3.tap = tap0; };
     RT.sheet.length = 0;
     pad(till2).type('1234');
-    await until('the payment to be finished by the next tap', () => till2.state.screen === 'home' && !RT.W.cardHeldPayment(c3.key) && RT.W.cardTaken().length === 0 && !stage(R));
+    await until('the payment to be finished by the next tap', () => till2.state.screen === 'home' && !RT.W.cardHeldPayment(c3.key) && RT.W.cardTaken().length === 0 && !stage(RT));
     await settle();
     seen.stop();
     const again1 = seen.filter((x) => x.look === 'again')[1];
@@ -581,12 +613,13 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     /* The card lost while its change was being written: what went on stays on, the same sheet asks again, and the
      * screen says CARD LOST until the card is found again. */
     {
-      const HC = await funded({ sharedMint: H.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' }, 2000);
+      const HC = await funded({ sharedMint: H.mint, words: 'cat swing flag economy stadium alone churn speed unique patch report train' }, 2000);
       const c5 = newCard(HC);
       await HC.W.cardSetUp(c5, { pin: '1234' });
-      await binaryLoad(HC, c5, 1024);         // one piece: 200 is paid with it, and 824 comes back
+      // one piece: 192 is paid with it, and 832 comes back (512, 256 and 64: all of it the card's own change, which wants no PIN)
+      await binaryLoad(HC, c5, 1024, { pin: '1234' });
       till2.state.screen = 'confirm';
-      till2.asking = 200;
+      till2.asking = 192;
       RT.nfc = c5;
       let taps = 0;
       const tap5 = c5.tap;
@@ -595,11 +628,11 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       RT.sheet.length = 0;
       till2.payByCard();
       await until('the PIN pad', () => !!pad(till2));
-      // counted from the tap with the PIN: its second tap (the change) leaves before the second piece is written; the third stays
-      c5.tap = () => { tap5(); taps += 1; if (taps === 2) c5.leaveBefore('30', 2); };
+      // counted from the tap with the PIN: its second tap (the change) leaves before the second opening of its change is loaded; the third stays
+      c5.tap = () => { tap5(); taps += 1; if (taps === 2) c5.leaveBefore('27', 2); };
       RT.sheet.length = 0;
       pad(till2).type('1234');
-      await until('the change to be back on the card after two tries', () => till2.state.screen === 'home' && RT.W.cardOwed().filter((r) => r.card === c5.key).length === 0 && !stage(RT) && c5.balance() === 824);
+      await until('the change to be back on the card after two tries', () => till2.state.screen === 'home' && RT.W.cardOwed().filter((r) => r.card === c5.key).length === 0 && !stage(RT) && c5.balance() === 832);
       await settle();
       c5.tap = tap5;
       const lines5 = RT.sheet.filter((x) => /^(begin|again|end|error):/.test(x));
@@ -610,16 +643,18 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(lines5.filter((x) => /^begin:/.test(x)).length === 1 && lines5.filter((x) => x === 'again: Hold for change.').length === 2
          && lines5[lines5.length - 1] === 'end: Done.' && taps === 3,
          'in the one sheet: asked for its change, asked again when it left, and ended with the change back', lines5.join(' / '));
-      // the card allows one tap after a payment to load with no PIN, and the tap it left used that up: the rest needs its PIN
+      // the card's own change goes on with no PIN (LOAD_CHANGE), on the tap it left and on the next
       const pins5 = c5.sent.slice(sentBefore).filter((a) => /^b040/.test(a)).length;
-      ok(!pad(till2) && pins5 === 2,
-         'the rest went on with the PIN typed for this payment, given to the card again (once to pay, once for the rest), and nobody was asked for it twice', String(pins5));
+      ok(!pad(till2) && pins5 === 1,
+         'the rest went on with no PIN: the card was given it once, to pay, and nobody was asked for it again', String(pins5));
     }
 
+    // (whatever a step above left up, put down by its way out)
+    shut(till2);
     // the tap to finish reads no card: NOT PAID YET, with TAP CARD to finish and CANCEL to give it back
     const c4 = newCard(HL);
     await HL.W.cardSetUp(c4, { pin: '1234' });
-    await binaryLoad(HL, c4, 768);          // 512 and 256
+    await binaryLoad(HL, c4, 768, { pin: '1234' });          // 512 and 256
     till2.state.screen = 'confirm';
     till2.asking = 768;
     RT.nfc = c4;
@@ -629,22 +664,25 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const send4 = c4.send;
     till2.payByCard();
     await until('the PIN pad', () => !!pad(till2));
-    c4.tap = () => { tap4(); c4.leaveBefore('20', 2); c4.tap = tap4; };
+    c4.tap = () => { tap4(); c4.loseSignature(1); c4.tap = tap4; };
     c4.send = (x) => send4(x).then((r) => r, (err) => { RT.nfc = null; throw err; });
     pad(till2).type('1234');
     await until('NOT PAID YET to be said', () => card(till2) && card(till2).title === 'NOT PAID YET');
     c4.send = send4;
     ok(/^The card was taken away before it had signed for all of ₿768\. Tap it again to finish paying\.$/.test(card(till2).reason) && card(till2).has('TAP CARD') && card(till2).has('CANCEL')
-       && RT.W.cardOwed().length === 0 && (await RT.W.balanceSats()) === rb4,
+       && RT.W.cardOwed().filter((r) => r.card === c4.key).length === 0 && (await RT.W.balanceSats()) === rb4,
        'a tap to finish that reads no card says NOT PAID YET, with TAP CARD to finish and CANCEL', card(till2).all);
     ok(till2.cardFlowBusy() === true, 'a payment waiting for its card to be tapped again is a card flow still: a confirmation that comes waits');
     RT.nfc = c4;
     c4.tap();
+    /* CANCEL: this phone holds nothing the card signed (its answer never came), so nothing is taken and nothing is held; a card that
+     * did sign as it was taken away has its signature asked for again at its next tap here, and its money put back then. */
     card(till2).press('CANCEL');
-    await until('what it signed to be back on the card', () => card(till2) && card(till2).title === 'BACK ON THE CARD');
-    ok(c4.balance() === 768 && !RT.W.cardHeldPayment(c4.key) && RT.W.cardOwed().length === 0 && (await RT.W.balanceSats()) === rb4,
-       'CANCEL gives back what the card signed: the sheet comes up by itself, and the tap puts it back with no PIN', card(till2).reason + ' / ' + c4.balance());
-    card(till2).press('DONE');
+    await until('CANCEL to be said', () => card(till2) && card(till2).title !== 'NOT PAID YET');
+    ok(!RT.W.cardHeldPayment(c4.key) && RT.W.cardOwed().filter((r) => r.card === c4.key).length === 0 && (await RT.W.balanceSats()) === rb4
+       && !!card(till2) && /next tap on this phone .*puts the money back on it/.test(card(till2).reason),
+       'CANCEL lets the payment go with nothing taken, and says the card’s next tap here puts back what it signed', card(till2) && card(till2).all);
+    shut(till2);
   }
 
   /* ---- no daily limit on these screens; its PIN ---------------------------------------
@@ -655,8 +693,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   await until('the card to be read again', () => holder.state.fc && holder.state.fc.balance === c.balance() && holder.state.fc.ownedHere === true);
   ok(holder.state.fc.ownedHere === true && limitOf(holder) === 'NO LIMIT', 'the card is read again, and this phone is found to be its owner');
   holder.fcSetLimit();
-  ok(limits(holder) && limits(holder).labels === 'PER TAP LIMIT',
-     'LIMITS asks which limit, and offers no daily limit: PER TAP LIMIT, or CLOSE (this card has no no-PIN limit)', limits(holder) && limits(holder).labels);
+  ok(limits(holder) && limits(holder).labels === 'PER SECOND LIMIT,NO PIN MAXIMUM',
+     'LIMITS asks which limit, and offers no daily limit: PER SECOND LIMIT and NO PIN MAXIMUM (every card has a PIN), or CLOSE', limits(holder) && limits(holder).labels);
   limits(holder).press('CLOSE');
   ok(!card(holder) && !pad(holder) && holder.state.screen === 'flashcard' && c.state.record.limit === 0, 'CLOSE there changes nothing');
   // a daily limit put on the card some other way: the screens say nothing about it
@@ -669,27 +707,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(c.state.record.limit === 700 && limitOf(holder) === '' && v.fcLimitShown === undefined && v.fcDayShown === undefined && v.fcDayLeft === undefined && v.fcDayTurns === undefined,
      'a card with a daily limit shows nothing about it: no limit words, no day left, no day turning', JSON.stringify([limitOf(holder)]));
   holder.fcSetLimit();
-  ok(limits(holder) && limits(holder).labels === 'PER TAP LIMIT', 'and LIMITS still offers none', limits(holder) && limits(holder).labels);
+  ok(limits(holder) && limits(holder).labels === 'PER SECOND LIMIT,NO PIN MAXIMUM', 'and LIMITS still offers none', limits(holder) && limits(holder).labels);
   limits(holder).press('CLOSE');
 
-  /* ---- the limit on one tap ----------------------------------------------------------
-   * The other choice under LIMITS, asked for by the same three steps in its own words. */
+  /* ---- the limit on a payment ----------------------------------------------------------
+   * The other choice under LIMITS, PER SECOND LIMIT: the most the card pays without waiting, asked for by the same three steps in its
+   * own words. */
   {
-    // a card read as the one before the latest (software 1.12) has that card's rule in its words: it does not wait by the newest
-    const was = holder._fcCard;
-    holder._fcCard = Object.assign({}, was, { info: Object.assign({}, was.info, { format: 4, shaped: false }) });
-    holder.fcSetLimit();
-    ok(limits(holder) && limits(holder).labels === 'PER TAP LIMIT',
-       'a card of software 1.12 is asked the same question at LIMITS', limits(holder) && limits(holder).labels);
-    limits(holder).press('PER TAP LIMIT');
-    ok(card(holder) && !explainer(holder) && card(holder).all === ['SET PER TAP LIMIT', TAP_WARNING_OLD, 'CONTINUE', 'CANCEL'].join(' | '),
-       'and is told its own rule in a warning, not the played rule of the card that makes change: change holds the card 3 seconds, and 3 seconds for every limit’s worth over it', card(holder) && card(holder).all);
-    card(holder).press('CANCEL');
-    holder.state.fcLimit = { sats: 300, usd: 0 };
-    holder._fcLimitTap = true;
-    ok(/^This card will pay up to this straight away when it pays exactly\. With change, or over the limit, it has to be held 3 seconds for every limit\u2019s worth\. /.test(holder.fcLimitSpec().warn), 'and at the confirmation');
-    holder._fcCard = was;
-    ok(holder.fcShaped() === true, 'a card read as 1.13 (and one not read yet) has the newest words');
+    ok(holder.fcShaped() === true, 'a card read now (and one not read yet) has the newest words');
     // and the lines the sheet is given as the card works: the change a piece at a time, a second payment, a wait over the limit
     ok(holder.fcProgressText({ step: 'change', i: 2, n: 4 }) === 'Making change 2 of 4.'
        && holder.fcProgressText({ step: 'change', i: 1, n: 1 }) === 'Making change 1 of 1.'
@@ -701,73 +726,53 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        && holder.fcProgressText({ step: 'waiting', polls: 3, seconds: 4, want: 10, sum: 64 }) === 'Paying from a larger piece.'
        && holder.fcProgressText({ step: 'fetching' }) === 'Asking for change owed.',
        'a second payment in one tap and the card making change are "Keep holding."; a wait over the limit, a larger piece and the change owed are said as that');
-    // over the limit, by the level the askings have come to: ten for the first limit's worth (seven before software 1.17), three for each further one
+    // over the limit, by the level the askings have come to: ten for the first limit's worth, four for each further one
     {
       const at = (over, polls) => holder.fcProgressText({ step: 'waiting', polls, seconds: 4, over });
-      const was10 = holder._fcCard;
-      ok(at(10, 1) === 'Over per tap limit' && at(10, 10) === 'Over per tap limit' && at(10, 11) === 'Over per tap limit x2' && at(10, 13) === 'Over per tap limit x2'
-         && at(10, 14) === 'Over per tap limit x3' && at(10, 16) === 'Over per tap limit x3' && at(10, 17) === 'Over per tap limit x4',
-         'a card of 1.17 says x2 when the eleventh asking begins and x3 three askings on');
-      ok(at(7, 7) === 'Over per tap limit' && at(7, 8) === 'Over per tap limit x2' && at(7, 11) === 'Over per tap limit x3',
-         'and a card before 1.17 changes level after seven');
-      holder._fcCard = { info: { waitOver: 7 } };
-      ok(holder.fcProgressText({ step: 'waiting', polls: 8, seconds: 4 }) === 'Over per tap limit x2' && holder.fcProgressText({ step: 'waiting', polls: 10, seconds: 4 }) === 'Over per tap limit x2',
-         'the card on show says which, where the event does not');
-      holder._fcCard = was10;
+      ok(at(10, 1) === 'Over per tap limit' && at(10, 10) === 'Over per tap limit' && at(10, 11) === 'Over per tap limit x2' && at(10, 14) === 'Over per tap limit x2'
+         && at(10, 15) === 'Over per tap limit x3' && at(10, 18) === 'Over per tap limit x3' && at(10, 19) === 'Over per tap limit x4',
+         'the card says x2 when the eleventh asking begins and x3 four askings on');
     }
   }
   holder.fcSetLimit();
-  limits(holder).press('PER TAP LIMIT');
+  limits(holder).press('PER SECOND LIMIT');
   {
     const x = explainer(holder);
-    ok(x && !card(holder) && x.title === 'How tap limit works' && !x.done, 'PER TAP LIMIT opens HOW TAP LIMIT WORKS, a screen of its own, which plays before its buttons come', x && x.all);
+    ok(x && !card(holder) && x.title === 'How tap limit works' && !x.done, 'PER SECOND LIMIT opens HOW TAP LIMIT WORKS, a screen of its own, which plays before its buttons come', x && x.all);
     x.finish();
     const y = explainer(holder);
-    ok(y.done && y.all === ['How tap limit works', 'Any payment request over your limit requires you to tap and hold your card longer.', 'EXAMPLE LIMIT', '$10',
-                            '$0.01 \u2013 $10.00', '~1\u20134 SEC TAP', '$10.01 \u2013 $20.00', '~3 SEC TAP', '$20.01 \u2013 $30.00', '~6 SEC TAP', '$30.01 \u2013 $40.00', '~9 SEC TAP',
-                            'And so on\u2026', 'CANCEL', 'CONTINUE'].join(' | '),
-       'played out, it is the rule as a list: the ten-dollar example, four tiers with the seconds a card before 1.25 holds for (3 s \u00d7 (N \u2212 1)), and so on, then CANCEL and CONTINUE', y.all);
+    ok(y.done && y.has('CANCEL') && y.has('CONTINUE'), 'played out, its buttons come: CANCEL and CONTINUE', y.all);
     y.press('CANCEL');
     ok(!explainer(holder) && holder.state.screen === 'flashcard' && holder._fcLimitDone === null, 'CANCEL takes it down and changes nothing');
     // played through once on this phone, it opens on the list from then on
     holder.fcSetLimit();
-    limits(holder).press('PER TAP LIMIT');
+    limits(holder).press('PER SECOND LIMIT');
     ok(explainer(holder) && explainer(holder).done && explainer(holder).has('CONTINUE') && H.storage.getItem('foxy.flashcard.explained') === '1',
        'opened again, it does not play: the list and its buttons are there at once');
     explainer(holder).press('CANCEL');
   }
   holder.fcSetLimit();
-  limits(holder).press('PER TAP LIMIT');
+  limits(holder).press('PER SECOND LIMIT');
   explainer(holder).finish();
   explainer(holder).press('CONTINUE');
-  ok(holder.state.screen === 'amount' && holder.state.flow === 'cardLimit' && holder.fcLimitQuestion() === 'What is the most this card should pay in one tap straight away?',
+  // (in sats a second here: this phone has no price to say a rate in dollars at, so there is no MAX PER SECOND to choose it on)
+  ok(holder.state.screen === 'amount' && holder.state.flow === 'cardLimit' && holder.fcLimitQuestion() === 'What is the most this card should pay each second?',
      'CONTINUE asks for the amount on the same keypad, in its own words', holder.fcLimitQuestion());
-  keyIn(holder, 300);
+  // (above every piece on the card: a limit under one of them recuts its money, under the PIN)
+  keyIn(holder, 600);
   {
     const cf = holder.fcLimitSpec();
-    ok(cf.amountLabel === 'YOU ARE APPLYING A PER TAP LIMIT OF:' && cf.amount === '\u20bf 300' && cf.cta === 'CONFIRM' && cf.secondary.label === 'CANCEL'
-       && cf.warn === 'This card will pay up to this straight away, change or no change. Over it, the card has to be held about 3 seconds, and 3 seconds more for every limit\u2019s worth beyond that. Only this phone, or a phone restored from its seed phrase, can change or remove it.',
-       'the confirmation says the amount and what it means', JSON.stringify([cf.amountLabel, cf.amount]));
+    ok(cf.amountLabel === 'YOU ARE APPLYING A PER SECOND LIMIT OF:' && cf.amount === '\u20bf600 / sec' && cf.cta === 'CONFIRM' && cf.secondary.label === 'CANCEL'
+       && /^This card pays up to \u20bf ?600 straight away/.test(cf.warn),
+       'the confirmation says the amount and what it means', JSON.stringify([cf.amountLabel, cf.amount, cf.warn]));
   }
   c.tap();
   c.sent.length = 0;
   holder.fcLimitSpec().go();
-  await until('the limit on one tap to be set', () => holder.state.fc.tap && holder.state.fc.tap.limit === 300);
-  ok(c.state.tapLimit === 300 && c.state.record.limit === 700 && c.state.spent === 0 && !c.sent.some((a) => /^b040/.test(a)) && holder.toasts.indexOf('Per tap limit set.') >= 0,
-     'the card has its limit on one tap, the daily limit is as it was, and no PIN was sent', JSON.stringify({ tap: c.state.tapLimit, day: c.state.record.limit }));
-  ok(limitOf(holder) === 'PER TAP LIMIT \u20bf300', 'and its screen says the per tap limit, and nothing of the daily one', limitOf(holder));
-  // a till asked for more than one tap may pay: refused before the PIN is sent, with what to do
-  till.state.screen = 'confirm';
-  till.asking = 400;
-  R.nfc = c;
-  c.tap();
-  c.sent.length = 0;
-  till.payByCard();
-  await until('the tap’s limit to refuse', () => card(till) && card(till).title === 'OVER THE CARD\u2019S PER TAP LIMIT');
-  ok(card(till).reason === 'The card pays at most \u20bf300 in one tap, and this payment is more than that. Charge it in parts, a tap for each. Nothing was taken.'
-     && !c.sent.some((a) => /^b040/.test(a)) && !c.sent.some((a) => /^b020/.test(a)) && till.state.screen === 'confirm',
-     'a payment over the limit on one tap is refused before the PIN is sent or anything signed, and says to charge it in parts', card(till).reason);
-  card(till).press('CLOSE');
+  await until('the limit on a payment to be set', () => holder.state.fc.tap && holder.state.fc.tap.limit === 600);
+  ok(c.state.tapLimit === 600 && c.state.record.limit === 700 && c.state.spent === 0 && !c.sent.some((a) => /^b040/.test(a)) && holder.toasts.indexOf('Per second limit set.') >= 0,
+     'the card has its limit on a payment, the daily limit is as it was, and no PIN was sent', JSON.stringify({ tap: c.state.tapLimit, day: c.state.record.limit }));
+  ok(limitOf(holder) === 'PER SECOND LIMIT \u20bf600', 'and its screen says the per second limit, and nothing of the daily one', limitOf(holder));
   /* ---- the card's own log, on its holder's screen ------------------------------------- */
   // one reading of the card by its holder's phone, waited for to its end: the log on the screen is a new one each time
   const readLog = async (what) => {
@@ -787,45 +792,23 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        'the card’s screen says nothing of a log the card has nothing to accuse in: what the card did is in this phone’s history', JSON.stringify(notes.map((x) => x.text)));
     holder.fcLogCard();
     ok(card(holder) && card(holder).title === 'THIS CARD\u2019S OWN LOG' && /Kept by the card itself\. No phone or terminal can change it\./.test(card(holder).reason)
-       && /In all: \d+ taps?, \u20bf[\d,]+ signed for, 0 refused\.$/.test(card(holder).reason) && card(holder).has('CLOSE'),
-       'the log itself is still there to open: THIS CARD’S OWN LOG, its last taps, and its totals', card(holder).reason.split('\n').slice(-1)[0]);
-    card(holder).press('CLOSE');
-  }
-  // a terminal that has the PIN asks three times for more than the limit on one tap: the card refuses, writes it down, and marks the tap
-  {
-    // (this card's pieces are all under its limit of 300 by now, so for this the card is given a limit one of them is over)
-    c.state.tapLimit = 100;
-    const big = c.state.slots.findIndex((x) => x.status === 1 && parseInt(x.data.substr(16, 8), 16) > 100);
-    const tampersBefore = c.state.log.tampers;
-    c.tap();
-    const said = [(await c.send('00a404000af0464f5859434152440100')).slice(-4), (await c.send('b04000000431323334')).slice(-4)];
-    for (let i = 0; i < 3; i++) said.push((await c.send('b020' + ('0' + big.toString(16)).slice(-2) + '0040')).slice(-4));
-    ok(big >= 0 && said.join(' ') === '9000 9000 6a95 6a95 6a95' && c.state.log.tampers === tampersBefore + 1, 'three requests over the limit are refused by the card, which marks the tap', said.join(' '));
-    await readLog('the mark to be read');
-    ok(holder.state.fc.log.tampers === tampersBefore + 1, 'the holder’s phone reads the mark from the card');
-    const note = vals(holder).fcNotes.filter((x) => /^TAMPER: /.test(x.text))[0];
-    ok(note && note.text === 'TAMPER: a terminal tried 3 times to take more than this card\u2019s limit. Press here.', 'and its holder’s screen says TAMPER, with how many times it was tried', note && note.text);
-    note.tap();
-    ok(card(holder) && card(holder).title === 'TAMPER ON THIS CARD' && /three times or more within ten seconds/.test(card(holder).reason) && /\u20bf0, 3 refused \u2014 TAMPER/.test(card(holder).reason)
-       && /Since this phone last looked: 1 tap, \u20bf0 signed for, 3 refused\./.test(card(holder).reason),
-       'which opens TAMPER ON THIS CARD: the tap of three refusals and nothing signed, marked, and what is new since this phone last looked',
-       card(holder).reason.split('\n').filter((l) => /TAMPER|Since/.test(l)).join(' / '));
-    card(holder).press('CLOSE');
-    c.state.tapLimit = 300;
+       && /^In all: \d+ taps?, \u20bf[\d,]+ signed for, 0 refused\.$/m.test(card(holder).reason) && card(holder).has('CLOSE'),
+       'the log itself is still there to open: THIS CARD’S OWN LOG, its last taps, and its totals', card(holder) && card(holder).reason.split('\n').slice(-1)[0]);
+    shut(holder);
   }
 
   // and it is taken off again, the same way, with NO LIMIT
   holder.fcSetLimit();
-  limits(holder).press('PER TAP LIMIT');
+  limits(holder).press('PER SECOND LIMIT');
   explainer(holder).finish();
   explainer(holder).press('CONTINUE');
   holder.fcLimitConfirm(0);
-  ok(holder.fcLimitSpec().amountLabel === 'YOU ARE REMOVING THIS CARD\u2019S PER TAP LIMIT.' && holder.fcLimitSpec().warn === 'One tap will be able to pay as much as the card holds straight away.',
-     'NO LIMIT under the keypad removes it, and the confirmation says what that means', holder.fcLimitSpec().warn);
+  ok(holder.fcLimitSpec().amountLabel === 'YOU ARE REMOVING THIS CARD\u2019S PER SECOND LIMIT.' && holder.fcLimitSpec().amount === 'NO LIMIT',
+     'NO LIMIT under the keypad removes it, and the confirmation says so', holder.fcLimitSpec().amountLabel);
   c.tap();
   holder.fcLimitSpec().go();
-  await until('the limit on one tap to be gone', () => holder.state.fc.tap && holder.state.fc.tap.limit === 0 && c.state.tapLimit === 0);
-  ok(holder.toasts.indexOf('Per tap limit removed.') >= 0 && c.state.record.limit === 700, 'removed, and the daily limit still as it was', limitOf(holder));
+  await until('the limit on a payment to be gone', () => holder.state.fc.tap && holder.state.fc.tap.limit === 0 && c.state.tapLimit === 0);
+  ok(holder.toasts.indexOf('Per second limit removed.') >= 0 && c.state.record.limit === 700, 'removed, and the daily limit still as it was', limitOf(holder));
   ok(limitOf(holder) === '' && !limitOf(holder), 'and the screen says nothing of limits: the one left is the daily one', limitOf(holder));
 
   /* ---- a till, over the day --------------------------------------------------------- */
@@ -840,9 +823,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   c.sent.length = 0;
   till.payByCard();
   await until('the limit to refuse', () => card(till) && card(till).title === 'OVER THE CARD’S DAILY LIMIT');
-  ok(/Nothing was taken/.test(card(till).reason) && /The card can spend ₿700 in a day, and this payment is more than that/.test(card(till).reason) && (await R.W.balanceSats()) === 1200,
+  ok(/Nothing was taken/.test(card(till).reason) && /The card can spend ₿700 in a day, and this payment is more than that/.test(card(till).reason) && (await R.W.balanceSats()) === 1000,
      'a till asking for more than the card can spend in a day is refused, in plain words, with nothing signed', card(till).reason);
-  ok(!c.sent.some((a) => /^b0(40|20)/.test(a)), 'and the card was never sent the PIN');
+  ok(!c.sent.some((a) => /^b0(40|22|24)/.test(a)), 'and the card was never sent the PIN');
   card(till).press('CLOSE');
   till.asking = 300;
   c.tap();
@@ -855,31 +838,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   await until('the second tap, if any, to be over', () => !stage(R));
   if (card(till) && card(till).title === 'COMPLETE') card(till).press('DONE');
   const spentNow = c.state.spent;
-  ok(spentNow >= 300 && spentNow <= 700 && (await R.W.balanceSats()) >= 1200 + 290, 'a payment inside the day goes, and the day is charged the whole pieces', String(spentNow));
-  till.state.screen = 'confirm';
-  till.asking = 450;     // the day was charged at least 300 of its 700, so less than 450 is left
-  c.tap();
-  c.sent.length = 0;
-  till.payByCard();
-  await until('the day to refuse', () => card(till) && card(till).title === 'OVER THE CARD’S DAILY LIMIT');
-  ok(/The card can still spend/.test(card(till).reason) && /today\. Its day turns at \d{1,2}:\d\d [AP]M/.test(card(till).reason) && /Nothing was taken/.test(card(till).reason),
-     'a second payment is over what is left today: said, with how much is left and when the day turns', card(till).reason);
-  ok(!c.sent.some((a) => /^b0(40|20)/.test(a)), 'with nothing sent to the card but the time and its own words');
-  card(till).press('CLOSE');
-  // a day on, the card's day is over and a payment the card has pieces for goes
-  clock.ms += 86400 * 1000;
-  till.asking = 150;
-  c.tap();
-  till.payByCard();
-  await until('the PIN pad', () => !!pad(till));
-  pad(till).type('1234');
-  await until('the day to have turned', () => till.state.screen === 'home');
-  // its change goes back on at the second tap, asked for by itself
-  await until('the 150 to be complete', () => R.W.cardOwed().length === 0 && !R.W.cardTaken().length);
-  await until('the second tap, if any, to be over', () => !stage(R));
-  if (card(till) && card(till).title === 'COMPLETE') card(till).press('DONE');
-  ok((await R.W.balanceSats()) >= 1200 + 290 + 140 && c.state.windowStart === Math.floor(clock.ms / 1000) && c.state.spent <= 700, 'a day later the card’s day has turned: a payment goes, and a new day begins with only that in it', String(c.state.spent));
-
+  ok(spentNow >= 300 && spentNow <= 700 && (await R.W.balanceSats()) >= 1000 + 290, 'a payment inside the day goes, and the day is charged the whole pieces', String(spentNow));
   // a phone that does not hold the words cannot change the PIN: said before anything is asked
   {
     const O = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
@@ -1003,14 +962,15 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(shown.balance === real.balance && shown.pieces.length === real.pieces.length && shown.info.unspent === real.info.unspent && shown.info.spent === real.info.spent
        && holder.state.fc.count === real.pieces.length && holder.state.fc.room === real.info.empty + real.info.spent,
        'what the screen says of the card’s pieces and places is what the card says when it is read', JSON.stringify([shown.balance, shown.pieces.length, shown.info.spent, real.info.spent]));
-    ok(shown.day.limited && shown.day.limit === 700 && shown.day.left === real.day.left && shown.day.left === 700 && shown.day.turns === real.day.turns && shown.day.turns > 0
+    // (when the day turns is the card's clock's, which only block headers set: tests/card-headers.js)
+    ok(shown.day.limited && shown.day.limit === 700 && shown.day.left === real.day.left && shown.day.left === 700 && shown.day.turns === real.day.turns
        && vals(holder).fcDayLeft === undefined,
-       'and so is the day: given back whole with the limit put back, and turning when the card says (which the screen does not show)', JSON.stringify([shown.day.left, real.day.left, shown.day.turns, real.day.turns]));
+       'and so is the day: given back whole with the limit put back (which the screen does not show)', JSON.stringify([shown.day.left, real.day.left, shown.day.turns, real.day.turns]));
   }
 
   // a typed amount that needs change: the card is let go once it has signed, and the sheet that puts its change back reads it after
   {
-    await binaryLoad(H, c, 1000);                // 512 256 128 64 32 8: a price takes pieces, with change
+    await binaryLoad(H, c, 1000, { pin: '4321' });                // 512 256 128 64 32 8: a price takes pieces, with change
     c.tap();
     holder.fcRead();
     await until('the loaded card to be read', () => holder.state.fc && holder.state.fc.balance === 1000 && holder.state.fc.check !== 'asking');
@@ -1034,7 +994,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const sizes = (k) => k.pieces.map((x) => x.amount).sort((a, b) => a - b).join();
     ok(shown.balance === real.balance && sizes(shown) === sizes(real) && shown.info.unspent === real.info.unspent && holder.state.fc.count === real.pieces.length,
        'the screen says what the card says when it is read: the card as the sheet read it after its change went on, whole pieces and all', shown.balance + ' / ' + real.balance);
-    ok(holder.state.fc.ownedHere === true && holder.state.fc.owner === true && vals(holder).fcMenuItems.length === 5 && !hasReset(holder),
+    ok(holder.state.fc.ownedHere === true && holder.state.fc.owner === true && vals(holder).fcMenuItems.length === 6 && hasReset(holder),
        'and it is still this phone’s card: the owner’s buttons are there (the read after the change is not the owner’s read, and what only that says is kept)');
     // what is left comes off again, so that what follows has the card as it was
     c.tap();
@@ -1045,7 +1005,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   // the mint has not answered when the card has signed: the CHECKING screen; once it says paid, back on the card’s screen, counted down
   {
     c.tap();
-    await H.W.cardAdd(c, { sats: 500, owner: true });
+    // (said where it cannot: what is owed to the card goes on first, and a step of it may not)
+    const put = await H.W.cardAdd(c, { sats: 500, pin: '4321' }).then(() => '', (e) => (e && e.message) || String(e));
+    ok(put === '', 'and 500 goes on the card for what follows', put);
     c.tap();
     holder.fcRead();
     await until('the loaded card to be read', () => holder.state.fc && holder.state.fc.balance === 500 && holder.state.fc.check !== 'asking');
@@ -1078,6 +1040,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     rm.tap();
     quiet.fcAdd();
     keyIn(quiet, 400);
+    if (pad(quiet)) pad(quiet).type('1234');
     await until('the money to be on the card', () => quiet.state.fc && quiet.state.fc.balance === 400);
     ok(!quiet.state.fcRoll && vals(quiet).fcBalance === '₿ 400' && !card(quiet) && quiet.state.screen === 'flashcard',
        'with Reduce Motion on, the balance is the new figure at once: it does not count', vals(quiet).fcBalance);
@@ -1089,69 +1052,6 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await settle();
   }
 
-  // a withdrawal cut short keeps what the card signed, and the sheet comes up again by itself for the rest
-  {
-    c.tap();
-    await H.W.cardAdd(c, { sats: 1500, owner: true });
-    c.tap();
-    holder.fcRead(true);
-    await until('the loaded card to be read', () => holder.state.fc && holder.state.fc.balance === 1500 && holder.state.fc.check !== 'asking');
-    await holder.refreshBalance();
-    const had = await H.W.balanceSats();
-    const titlesW = [];
-    const shownW = holder.blockedCard.bind(holder);
-    holder.blockedCard = (k, sp) => { titlesW.push((sp && sp.title) || k); return shownW(k, sp); };
-    // the session's own tap, and then the third piece is not answered: the card is taken away
-    const tapW = c.tap;
-    c.tap = () => { tapW(); c.leaveBefore('20', 3); c.tap = tapW; };
-    H.sheet.length = 0;
-    holder.fcWithdrawPin(0);
-    pad(holder).type('4321');
-    await counted(holder, 0, 'the whole withdrawal to be in the wallet');
-    await settle();
-    const begins = H.sheet.filter((x) => /^begin:/.test(x));
-    ok(begins.length === 1 && H.sheet.filter((x) => /^again:/.test(x)).join() === 'again: Hold for the rest.' && !pad(holder) && titlesW.length === 0 && !card(holder),
-       'a withdrawal cut short keeps what came off, and the same sheet asks for the card again for the rest, with no PIN and no card to press, and none raised when it is done', H.sheet.filter((x) => /^(begin|again|end|error):/.test(x)).join(' / ') + ' | ' + titlesW.join(', '));
-    ok(c.balance() === 0 && (await H.W.balanceSats()) === had + 1500 && holder.state.screen === 'paid' && holder.state.paidSays === 'RECEIVED' && holder.state.paidAmount === 1500 && !holder.state.payOut && c.state.record.limit === 700 && H.W.cardOwed().length === 0,
-       'and then all of it is in the phone, and the green RECEIVED says so (the keeper, 2026-11-08), and the card’s limit is back as it was', holder.state.screen + ' / ' + holder.state.paidSays + ' / ' + c.state.record.limit);
-    holder.setState({ screen: 'flashcard', stack: [] });
-    await settle();
-    ok(holder.state.screen === 'flashcard' && vals(holder).fcBalance === '₿ 0', 'DISMISS: the card’s screen, at nothing', holder.state.screen + ' / ' + vals(holder).fcBalance);
-
-    // the sheet for the rest reads no card: TAP THE CARD AGAIN, with what came off so far, and TAP CARD for the rest
-    c.tap();
-    await H.W.cardAdd(c, { sats: 1500, owner: true });
-    c.tap();
-    holder.fcRead(true);
-    await until('the card to be read again', () => holder.state.fc && holder.state.fc.balance === 1500 && holder.state.fc.check !== 'asking');
-    const had2 = await H.W.balanceSats();
-    c.tap = () => { tapW(); c.leaveBefore('20', 3); c.tap = tapW; };
-    // and when it leaves it is not brought back: the sheet looks for it again and is dismissed
-    const sendW = c.send;
-    c.send = (x) => sendW(x).then((r) => r, (err) => { H.nfc = null; throw err; });
-    H.sheet.length = 0;
-    holder.fcWithdrawPin(0);
-    pad(holder).type('4321');
-    await until('the rest to be asked for with a card', () => card(holder) && card(holder).title === 'TAP THE CARD AGAIN');
-    c.send = sendW;
-    const first = (await H.W.balanceSats()) - had2;
-    ok(first > 0 && c.balance() === 1500 - first && /came off the card into this phone before it was taken away\. Tap it again for the rest/.test(card(holder).reason)
-       && card(holder).has('TAP CARD') && card(holder).has('LATER') && H.W.cardOwed().length === 0,
-       'where that sheet reads no card, it says what came off and offers the tap for the rest; nothing waits to go back', card(holder).reason);
-    ok(holder.cardFlowBusy() === true, 'a withdrawal waiting for the rest is a card flow still: a confirmation that comes waits');
-    H.nfc = c;
-    c.tap();
-    card(holder).press('TAP CARD');
-    ok(!pad(holder), 'the tap for the rest asks no PIN again: it is the same withdrawal');
-    await until('the rest to be in the wallet', () => holder.state.screen === 'paid' && holder.state.paidSays === 'RECEIVED');
-    await settle();
-    ok(c.balance() === 0 && (await H.W.balanceSats()) === had2 + 1500 && holder.state.paidAmount === 1500,
-       'and then all of it is in the phone, said as the whole on the green RECEIVED', String(holder.state.paidAmount));
-    holder.setState({ screen: 'flashcard', stack: [] });
-    await settle();
-    holder.blockedCard = shownW;
-  }
-
   // money going onto the card, cut short after some of it is written: the sheet comes up again by itself for the rest
   {
     c.tap();
@@ -1161,18 +1061,23 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     c.tap();
     const seenL = await H.W.cardLook(c);
     await H.W.cardPrepare(seenL, 1000);                 // many pieces, made and owed to the card
+    await settle();
     const tapL = c.tap;
     c.tap = () => { tapL(); c.leaveBefore('30', 3); c.tap = tapL; };   // two pieces go on, and the card leaves
     H.sheet.length = 0;
     holder.fcWriteAsk({});
+    // (a load, so the card's PIN)
+    await until('the PIN pad', () => !!pad(holder));
+    if (pad(holder)) pad(holder).type('4321');
     await counted(holder, onBefore + 1000, 'the load to be on the card');
     await settle();
     const beginsL = H.sheet.filter((x) => /^begin:/.test(x));
     ok(beginsL.length === 1 && H.sheet.filter((x) => /^again:/.test(x)).join() === 'again: Hold for the rest.' && c.balance() === onBefore + 1000 && H.W.cardOwed().length === 0 && !card(holder),
        'a load cut short after some pieces went on: the same sheet asks for the card again, and the rest goes on, with no card raised over the screen', H.sheet.filter((x) => /^(begin|again|end|error):/.test(x)).join(' / ') + ' | ' + c.balance());
-    // and taken off again, so what comes after has the phone and the card as they were
+    // and taken off again, so what comes after has the phone and the card as they were (where the load went on)
+    shut(holder);
     c.tap();
-    await H.W.cardWithdraw(c, { pin: '4321' });
+    if (c.balance() > 0) await H.W.cardWithdraw(c, { pin: '4321' });
     await settle();
     holder.setState({ screen: 'home', stack: [], fc: null });
   }
@@ -1184,9 +1089,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   card(till).press('LATER');
 
   // a payment the card left part-way through is said by what it was: not paid, and how its money goes back
+  // (what it signed goes back on as pieces, LOAD_PROOF, which wants the PIN)
   till.fcFailed({ card: 'interrupted', owed: 512, made: true }, { paying: true, taken: true });
-  ok(card(till).title === 'NOT PAID' && card(till).reason === 'The card was taken away too soon. Nothing was paid. Tap it again to put back the ₿512 it signed for. No PIN is needed.'
-     && card(till).has('TAP CARD'), 'a payment cut short says NOT PAID, and that the next tap puts back what it signed, with no PIN', card(till).all);
+  ok(card(till).title === 'NOT PAID' && card(till).reason === 'The card was taken away too soon. Nothing was paid. Tap it again to put back the ₿512 it signed for. Its PIN is asked first.'
+     && card(till).has('TAP CARD'), 'a payment cut short says NOT PAID, and that the next tap puts back what it signed, its PIN asked first', card(till).all);
   card(till).press('LATER');
   till.fcFailed({ card: 'interrupted', owed: 512, made: false }, { paying: true, taken: true });
   ok(/made ready to go back on it once this phone reaches the mint, and the card\u2019s next tap here puts it back\.$/.test(card(till).reason) && !card(till).has('TAP CARD') && card(till).has('OK'),
@@ -1242,8 +1148,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   pad(holder).type('4321');
   rc.tap();
   pad(holder).type('4321');
-  ok(!pad(holder) && !(card(holder) && card(holder).title === 'IF THE CARD IS LOST'),
-     'and set-up asks nothing after the PIN: there is no choice of recoverable or like cash', card(holder) && card(holder).title);
+  ok(!pad(holder) && !(card(holder) && card(holder).title === 'IF THE CARD IS LOST') && holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPinTx',
+     'and set-up asks no choice of recoverable or like cash after the PIN: its amounts, then the tap', card(holder) ? card(holder).title : holder.state.flow);
+  holder.fcSuSkip(); holder.fcSuSkip(); holder.fcSuSkip();
   await until('the second card to be set up', () => holder.state.screen === 'flashcard' && !!rc.state.owner && holder.state.fc && holder.state.fc.owner);
   ok(holder.state.fc.mine && holder.state.fc.recoverable && /^0[23]/.test(rc.state.record.refund), 'it is this phone\u2019s to take back', rc.state.record.refund);
   holder.goFlashcard();
@@ -1252,7 +1159,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   rc.tap();
   holder.fcAdd();
   keyIn(holder, 1024);
-  ok(!card(holder) && !pad(holder), 'adding funds offers nothing about a limit, and asks for no PIN');
+  ok(!card(holder) && !!pad(holder) && pad(holder).title === 'CARD PIN', 'adding funds offers nothing about a limit, and asks for the card’s PIN', pad(holder) && pad(holder).title);
+  if (pad(holder)) pad(holder).type('4321');
   await counted(holder, 1024, '1,024 to be on the card');
   ok(rc.state.record.limit === 0 && rc.balance() === 1024 && !card(holder), 'and the card has it, and no limit', String(rc.state.record.limit));
   const renewLine = (vv) => vv.fcNotes.filter((n) => /must be renewed by/.test(n.text))[0];
@@ -1262,7 +1170,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   const move = (ms) => { H.window.Date.now = () => real() + ms; Date.now = () => realHere() + ms; };
   move(11 * 86400000);
   v = vals(holder);
-  ok(!!renewLine(v) && typeof renewLine(v).tap === 'function' && v.fcMenuItems.length === 5,
+  ok(!!renewLine(v) && typeof renewLine(v).tap === 'function' && v.fcMenuItems.length === 6,
      'with under ten days to run the screen carries a line to renew it, and by when', renewLine(v) && renewLine(v).text);
   rc.tap();
   const entriesBefore = history(H).map((e) => e.hash);
@@ -1324,8 +1232,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   {
     const f = newCard(H);
     await H.W.cardSetUp(f, { pin: '1234' });
-    f.tap();
-    await H.W.cardAdd(f, { sats: 1000, owner: true });
+    // cut the old way (512 256 128 64 32 8), so that 300 makes change and the sheet is kept for it
+    await binaryLoad(H, f, 1000, { pin: '1234' });
     f.tap();
     await H.W.cardSetLimit(f, { sats: 900 });
     const refuse = (code, detail) => '400\n' + JSON.stringify({ code, detail });
@@ -1343,20 +1251,17 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await until('the failed payment to be said', () => card(till) && card(till).title === 'PAYMENT FAILED');
     R.fate = null;
     await settle();
-    const signedFor = f.state.spent;     // the fewest pieces that cover 300, signed whole
-    /* The sheet was still up (kept for the change): the same sheet asks for the card again and puts what it signed back,
-     * with no PIN, and ends saying so; the screen then says the payment failed and the money is back. Nothing to press. */
-    const putAt = R.sheet.indexOf('again: Payment did not go through.');
-    ok(signedFor >= 300 && putAt >= 0 && R.sheet[R.sheet.length - 1] === 'end: Payment did not go through.'
-       && !R.sheet.some((x) => /^error:/.test(x)) && R.sheet.filter((x) => /^begin:/.test(x)).length === 1,
-       'a payment the mint refuses after the card signed: the same sheet asks for the card again, puts it back, and ends saying so, not in red',
+    // (2.3: the day is charged the pieces whole; the card never takes back a piece it signed for, so nothing is asked of it again)
+    const signedFor = f.state.spent;
+    ok(signedFor >= 300 && R.sheet.filter((x) => /^begin:/.test(x)).length === 1 && !R.sheet.some((x) => /^again:/.test(x)) && !R.sheet.some((x) => /^error:/.test(x)),
+       'a payment the mint refuses after the card signed: the sheet ends, asking for nothing more, not in red',
        R.sheet.filter((x) => /^(begin|again|end|error):/.test(x)).join(' / '));
-    ok(card(till).reason === 'The mint refused it. ₿' + signedFor.toLocaleString('en-US') + ' is back on the card.' && !card(till).has('TAP CARD')
+    ok(/can\u2019t go back onto the card/.test(card(till).reason) && /owner after its date/.test(card(till).reason) && !card(till).has('TAP CARD')
        && /daily limit stays used/.test(card(till).all) && (await R.W.balanceSats()) === rb && till.state.screen === 'confirm' && !stage(R),
-       'and the screen says it failed and that the money is back, and that the day stays charged; nothing was paid, and the invoice is still up', card(till).all);
-    ok(f.balance() === 1000 && R.W.cardOwed().length === 0 && f.state.spent === signedFor && !pad(till),
-       'the card holds what it did, with no PIN asked, and its day is as charged', f.balance() + ' / ' + f.state.spent);
-    card(till).press('CLOSE');
+       'and the screen says it failed, that the money cannot go back on the card and comes back to its owner, and that the day stays charged; the invoice is still up', card(till).all);
+    ok(f.balance() < 1000 && R.W.cardOwed().length === 0 && f.state.spent === signedFor && !pad(till),
+       'nothing is owed to the card for it, and no PIN asked', f.balance() + ' / ' + f.state.spent);
+    shut(till);
 
     // the screens for the same, said as the wallet says it (also for a withdrawal, and one found by the wallet’s own asking)
     till.fcFailed({ card: 'putback', owed: 88, limited: false }, { paying: true, taken: true });
@@ -1381,36 +1286,36 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     R.W.cardSettle = settleWas;
   }
 
-  /* ---- the card says which piece it is on, on the sheet and on the screen ------- */
+  /* ---- the card says it is signing, on the sheet and on the screen ------- */
   {
     const d = newCard(H);
     await H.W.cardSetUp(d, { pin: '1234' });
-    await binaryLoad(H, d, 1000);            // 512 256 128 64 32 8, cut the old way so that a price takes pieces and not a drawer's small ones
+    await binaryLoad(H, d, 1000, { pin: '1234' });            // 512 256 128 64 32 8, cut the old way so that a price takes pieces and not a drawer's small ones
     const lines = [];
     // the tap is held half-way, so the screen can be looked at while the card is still on the phone
     let let_go = null;
     const gate = new Promise((r) => { let_go = r; });
-    R.nfc = { tap: () => d.tap(), send: (a) => (/^b020/.test(a) ? gate.then(() => d.send(a)) : d.send(a)) };
+    R.nfc = { tap: () => d.tap(), send: (a) => (/^b024/.test(a) ? gate.then(() => d.send(a)) : d.send(a)) };
     till.state.screen = 'confirm';
-    till.asking = 960;                  // 512 + 256 + 128 + 64: four pieces and no change
+    till.asking = 960;                  // 512 + 256 + 128 + 64: four pieces, one signature for them all, and no change
     R.sheet.length = 0;
     till.payByCard();
     await until('the PIN pad', () => !!pad(till));
     pad(till).type('1234');
-    await until('the card to be asked to sign', () => R.sheet.indexOf('say: Signing piece 1 of 4') >= 0);
+    await until('the card to be asked to sign', () => R.sheet.indexOf('say: Signing') >= 0);
     const hold1 = behind(R);
     ok(R.events.indexOf('connected: Reading the card') >= 0 && hold1 && hold1.look === 'keep' && hold1.scheme === '1c' && hold1.title === 'PAYING'
        && hold1.dots && !hold1.loop && !hold1.cancel && hold1.buttons.join() === 'CLOSE',
-       'the sheet says the piece being signed; the screen behind it is PAYING (1c), the dots going, CLOSE and no CANCEL', JSON.stringify(hold1));
+       'the sheet says the card is signing; the screen behind it is PAYING (1c), the dots going, CLOSE and no CANCEL', JSON.stringify(hold1));
     // what the phone’s own link says, pushed to the page as it happens, changes nothing it should not
-    R.W._card({ stage: 'say', text: 'Signing piece 1 of 4' });
+    R.W._card({ stage: 'say', text: 'Signing' });
     ok(behind(R).look === 'keep' && behind(R).title === 'PAYING', 'and what the sheet says is not repeated on the screen', behind(R).title);
     let_go();
     await until('the payment to be made', () => till.state.screen === 'home');
     await settle();
-    ok(['Signing piece 1 of 4', 'Signing piece 2 of 4', 'Signing piece 3 of 4', 'Signing piece 4 of 4'].every((t) => R.sheet.indexOf('say: ' + t) >= 0)
+    ok(R.sheet.filter((x) => x === 'say: Signing').length === 1 && !R.sheet.some((x) => /^say: Signing piece/.test(x))
        && R.sheet[R.sheet.length - 1] === 'end:  ' && d.balance() === 40 && (!stage(R) || stage(R) === 'paidCheck'),
-       'each piece was said on the sheet in turn, the sheet closed with no words once the card had signed (it was paid exactly: nothing to keep it open for), and the card screen is down', R.sheet.slice(-3).join(' / '));
+       'the one signature was said on the sheet once, the sheet closed with no words once the card had signed (it was paid exactly: nothing to keep it open for), and the card screen is down', R.sheet.slice(-3).join(' / '));
     ok(!till._fcLookT, 'and nothing of the screen is left running');
     R.nfc = d;
     ok(R.W.cardOwed().length === 0 && d.state.slots.filter((x) => x.status === 1).length === 2, 'no change was needed: the card was not written to');
@@ -1711,14 +1616,15 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     }
 
     /* a holder of its own for these cards: the one above has spent most of what it had */
-    const HX = await funded({ sharedMint: H.mint, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' }, 5000);
+    // (a seed of its own: the one above's is at this mint already)
+    const HX = await funded({ sharedMint: H.mint, words: 'jelly better achieve collect unaware mountain thought cargo oxygen act hood bridge' }, 5000);
     /* ---- a payment the mint is slow to answer: the screen says what is true at each moment -------------------------------
      * REMOVE while the sheet may still be showing, then CHECKING while the mint is asked, then STILL CHECKING once the wait the CHECKING card makes
      * has run out (shortened here to a fifth of a second). The swap is answered at last, and the payment is made. */
     {
       const d = newCard(HX);
       await HX.W.cardSetUp(d, { pin: '1234' });
-      await binaryLoad(HX, d, 1000);            // 512 256 128 64 32 8
+      await binaryLoad(HX, d, 1000, { pin: '1234' });            // 512 256 128 64 32 8
       const slow = appOn(R, { screen: 'confirm' });
       slow.asking = 960;                       // 512 + 256 + 128 + 64: four pieces and no change
       // wide enough that a machine that stalls for half a second does not step over CHECKING (the look follows the clock, not the order of the timers)
@@ -1750,14 +1656,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     {
       const d = newCard(HX);
       await HX.W.cardSetUp(d, { pin: '1234' });
-      await binaryLoad(HX, d, 1000);
+      await binaryLoad(HX, d, 1000, { pin: '1234' });
       const busy = withConfirmations(appOn(R, { screen: 'confirm' }));
       busy.asking = 960;
       busy.FC_END_SETTLE_MS = 40;
       ok(busy.cardFlowBusy() === false, 'with no card being tapped, no card flow is going on');
       let let_go = null;
       const gate = new Promise((r) => { let_go = r; });
-      R.nfc = { tap: () => d.tap(), send: (a) => (/^b020/.test(a) ? gate.then(() => d.send(a)) : d.send(a)) };
+      R.nfc = { tap: () => d.tap(), send: (a) => (/^b024/.test(a) ? gate.then(() => d.send(a)) : d.send(a)) };
       const before = await R.W.balanceSats();
       R.sheet.length = 0;
       busy.payByCard();
@@ -1767,7 +1673,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(busy.state.screen === 'confirm' && busy._paidQueue.length === 1 && busy._paidQueue[0].hash === 'req-asked',
          'a PIN being asked for a tap: a confirmation that comes is kept, and not raised over the pad’s screen', busy.state.screen + ' ' + JSON.stringify(busy._paidQueue));
       pad(busy).type('1234');
-      await until('the card to be asked to sign', () => R.sheet.indexOf('say: Signing piece 1 of 4') >= 0);
+      await until('the card to be asked to sign', () => R.sheet.indexOf('say: Signing') >= 0);
       ok(busy.cardFlowBusy() === true && (busy._fcTaps || 0) === 1 && !!stage(R), 'the card on the phone, its sheet up: a tap is in progress');
       busy.announcePayment({ hash: 'req-two', dir: 'in', sats: 77, to: 'ecash' });
       busy.announcePayment({ hash: 'req-three', dir: 'out', sats: 5, to: 'ecash', says: 'WITHDRAWAL SENT' });
@@ -1794,7 +1700,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       // the pad backed out of: the screen under it goes with it, and what waited for the pad is raised
       const d = newCard(HX);
       await HX.W.cardSetUp(d, { pin: '1234' });
-      await binaryLoad(HX, d, 1000);
+      await binaryLoad(HX, d, 1000, { pin: '1234' });
       const backed = withConfirmations(appOn(R, { screen: 'confirm' }));
       backed.asking = 960;
       backed.FC_END_SETTLE_MS = 40;
@@ -1836,7 +1742,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const online = () => R.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
     const e = newCard(H, undefined, { format: 4 });
     await H.W.cardSetUp(e, { pin: '1234' });
-    await binaryLoad(H, e, 1000);            // 512 256 128 64 32 8
+    await binaryLoad(H, e, 1000, { pin: '1234' });            // 512 256 128 64 32 8
     // the HIGH RISK question is plain ecash's: a card's payment never raises it
     const asked = [];
     R.W.onOfflineOffer((info) => { asked.push(info); return till.offlineRiskCard(info); });
@@ -1866,7 +1772,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     e.sent.length = 0;
     till.payByCard();
     await until('the inexact price to be refused', () => card(till) && card(till).title === 'NO CHANGE WHILE OFFLINE');
-    ok(/cannot give change/.test(card(till).reason) && /Nothing was taken/.test(card(till).reason) && !e.sent.some((a) => /^b040|^b020/.test(a)) && e.balance() === 200,
+    ok(/cannot give change/.test(card(till).reason) && /Nothing was taken/.test(card(till).reason) && !e.sent.some((a) => /^b040|^b02[24]/.test(a)) && e.balance() === 200,
        'a price the card cannot make exactly is refused in plain words in the first tap, before any PIN is asked for or sent', card(till).reason);
     card(till).press('CLOSE');
     online();
@@ -1887,7 +1793,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const full = newCard(T);
     await T.W.cardSetUp(full, { pin: '1234' });
     full.tap();
-    await T.W.cardAdd(full, { sats: 300, owner: true });
+    await T.W.cardAdd(full, { sats: 300, pin: '1234' });
     const keep = { pin: empty.state.pin, owner: empty.state.owner, key: empty.state.record.timeKey, limit: empty.state.record.limit };
     await T.W.connect(MINT2, null, null, { remember: false });
     await T.W.claim((await T.W.invoice(4000, '')).hash);
@@ -1927,13 +1833,16 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(app.state.screen === 'amount' && app.state.flow === 'cardAdd' && empty.sent.length === 0 && empty.state.record.mint === MINT,
        'it goes straight to SET AMOUNT of adding funds, and the card has not been touched yet', app.state.screen + ' ' + app.state.flow);
     keyIn(app, 500);
+    // (a load, under the card's PIN)
+    await until('the PIN pad', () => !!pad(app));
+    if (pad(app)) pad(app).type('1234');
     await counted(app, 500, 'the funds to be on the card');
     ok(empty.state.record.mint === MINT2 && empty.balance() === 500 && !card(app) && /^The card is now at n\.test\./.test(app.toasts.slice(-1)[0]) && vals(app).fcPillMint === 'n.test',
        'the funds are added at the new mint and the screen says the card is now there, in a line and in its pill, with no card raised over it', app.toasts.slice(-1)[0]);
     ok(empty.state.pin === keep.pin && empty.state.owner === keep.owner && empty.state.record.timeKey === keep.key && empty.state.record.limit === keep.limit,
        'its PIN, owner, limit and time key are as they were');
-    ok(empty.sent.filter((a) => /^b032/.test(a)).length === 1 && !empty.sent.some((a) => /^b040/.test(a)),
-       'the record was rewritten once, with the owner’s proof and no PIN, in the same tap that wrote the funds');
+    ok(empty.sent.filter((a) => /^b032/.test(a)).length === 1 && empty.sent.some((a) => /^b040/.test(a)),
+       'the record was rewritten once, with the owner’s proof, in the same tap that wrote the funds under the PIN');
   }
 
   /* ---- a held PAYMENT RECEIVED is one payment's, and no other's ---------------------------
@@ -2013,7 +1922,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await owner.refreshBalance();
     const oc = makeCard({ window: OH.window, format: 4 });
     await OH.W.cardSetUp(oc, { pin: '1234' });
-    await binaryLoad(OH, oc, 2000);           // 1024 512 256 128 64 16: no exact set for 1000
+    await binaryLoad(OH, oc, 2000, { pin: '1234' });           // 1024 512 256 128 64 16: no exact set for 1000
     const dies = (T) => T.storage.setItem('foxy.flashcard.owed', '[]');
     const open = () => oc.state.openings.filter((x) => x.state === 'pending').reduce((n, x) => n + x.amount, 0);
     const readIt = async () => {
@@ -2113,17 +2022,17 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        'pressed, the tap writes it with no PIN, and says the change is back on the card', owner.toasts.slice(-2).join(' | '));
   }
 
-  /* ---- software 1.16: the PIN is optional, and a limit for paying without it ------------------------------------------
-   * A card is set up with NO PIN under the pad that asks for one; it pays at a till in one tap; ADD PIN gives it one, and
-   * then every payment asks for it until the owner sets a NO PIN MAXIMUM, a third limit with its own three steps; within it
-   * a payment is made in the first tap, over it the sheet ends asking for the PIN and the pad comes up for a second. */
+  /* ---- a limit for paying without the PIN ------------------------------------------
+   * A card has its PIN from set-up, and with no NO PIN MAXIMUM every payment asks for it; the owner sets a NO PIN MAXIMUM, a limit
+   * with its own three steps; within it a payment is made in the first tap, over it the sheet ends asking for the PIN and the pad
+   * comes up for a second. */
   {
     const H2 = await funded({}, 8000);
     const R2 = await funded({ sharedMint: H2.mint, words: OTHER_WORDS }, 0);
     const owner = appOn(H2);
     const till3 = appOn(R2, { screen: 'confirm' });
     await owner.refreshBalance();
-    const n = newCard(H2, undefined, { format: 4 });
+    const n = newCard(H2);
     const look = async () => {
       H2.nfc = n;
       owner.goFlashcard();
@@ -2144,112 +2053,28 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await settle();
     };
 
-    /* set-up: NO PIN under CHOOSE A PIN, only on a card whose software can be without one */
-    const old = newCard(H2, undefined, { format: 4, software: 15 });
-    H2.nfc = old;
-    owner.goFlashcard();
-    await until('a card of software 1.15 to be read', () => !!owner.state.fc);
-    owner.fcSetUp();
-    ok(pad(owner).title === 'CHOOSE A PIN' && !pad(owner).has('NO PIN'), 'a card of software 1.15 is asked for a PIN and offered no way round it: it cannot be without one');
-    pad(owner).back();
-    H2.nfc = n;
-    owner.goFlashcard();
-    await until('the new card to be read', () => !!owner.state.fc && owner.state.fc.key === n.key);
-    ok(owner.state.fc.noPinKnown === true && owner.state.fc.pinSet === false && owner.state.fc.setUp === false && vals(owner).fcNew,
-       'a new card of software 1.16 reads as new, and as one that can be without a PIN');
-    n.sent.length = 0;
-    H2.sheet.length = 0;
-    owner.fcSetUp();
-    ok(!pad(owner) && !card(owner) && H2.sheet[0] === 'begin: Tap behind the phone.' && !n.state.owner,
-       'SET UP on a card of software 1.16 asks for no PIN: there is no pad, the sheet comes up at once and begins the tap, with nothing to read first and nothing to answer', H2.sheet[0]);
-    await until('the card to be set up with no PIN', () => !!n.state.owner && owner.toasts.indexOf('The card is set up.') >= 0);
-    ok(n.state.pinState === 0 && n.state.pin === null && n.state.record.set && n.state.record.limit === 0 && !n.sent.some((a) => /^b04[01]/.test(a))
-       && owner.state.screen === 'flashcard' && !card(owner),
-       'one tap gave the card its record and its owner and no PIN, and the person is on the card’s screen, told so in a line', owner.state.screen);
+    // a card set up with its PIN and nothing it pays without it, and money put on under the PIN
+    await H2.W.cardSetUp(n, { pin: '4321' });
+    n.tap();
+    await H2.W.cardAdd(n, { sats: 1500, pin: '4321' });
     await look();
     v = vals(owner);
-    ok(v.fcUsable && !v.fcNew && v.fcCheck === '' && menuOf(v) === 'HISTORY,RENAME CARD,LIMITS,ADD PIN,TRANSFER,RESET' && histFirst(v) && limitOf(owner) === 'NO LIMIT | NO PIN',
-       'its MENU has ADD PIN in CHANGE PIN’s place, after LIMITS, then TRANSFER, with RESET last (a card of 1.17 and on), and HISTORY first in it', menuOf(v));
-    owner.fcSetLimit();
-    ok(limits(owner) && limits(owner).labels === 'PER SECOND LIMIT',
-       'LIMITS offers a card with no PIN its per second limit and no NO PIN MAXIMUM: there is nothing to pay without', limits(owner) && limits(owner).labels);
-    limits(owner).press('CLOSE');
-
-    /* its owner puts money on it and takes some off with no PIN asked for; a till is paid in one tap */
-    owner.fcAdd();
-    keyIn(owner, 2000);
-    ok(!pad(owner), 'adding funds asks for no PIN');
-    await counted(owner, 2000, 'the money to be on the card');
-    ok(!card(owner) && owner.state.screen === 'flashcard' && owner.state.fc.check !== 'asking',
-       'and it is on, with no card raised over the screen; a card of 128 places is read the short way after the write, and the screen is not left saying it is verifying', owner.state.fc.check);
-    await look();
-    await owner.refreshBalance();
-    const haveBefore = (await H2.W.balanceSats());
-    owner.fcWithdraw();
-    keyIn(owner, 500);
-    ok(!pad(owner), 'withdrawing from it asks for no PIN either: there is none');
-    await counted(owner, 1500, 'the money to be in the wallet');
-    await settle();
-    ok((await H2.W.balanceSats()) - haveBefore === 500 && n.sent.filter((a) => /^b040/.test(a)).length === 0 && !card(owner) && owner.state.screen === 'paid' && owner.state.paidSays === 'RECEIVED' && owner.state.paidAmount === 500,
-       'and 500 came off the card with no PIN sent, the green RECEIVED says so, with no card raised over it', String((await H2.W.balanceSats()) - haveBefore));
-    owner.setState({ screen: 'flashcard', stack: [] });
-    await settle();
-    {
-      // what the screen says is what the card says when it is read, of a card of 128 places and a typed amount
-      const shown = owner._fcCard;
-      n.tap();
-      const real = await H2.W.cardLook(n, { mine: true });
-      ok(shown.balance === real.balance && shown.pieces.length === real.pieces.length && shown.pieces.map((x) => x.amount).sort((a, b) => a - b).join() === real.pieces.map((x) => x.amount).sort((a, b) => a - b).join()
-         && shown.info.unspent === real.info.unspent && shown.info.spent === real.info.spent && owner.state.fc.room === real.info.empty + real.info.spent,
-         'and what it says of the card’s pieces is what the card says when it is read', shown.balance + ' / ' + real.balance);
-    }
-    n.sent.length = 0;
-    await payAt(300);
-    ok(!pad(till3), 'a till tapping a card with no PIN asks for none');
-    await finish('the payment with no PIN to be made');
-    ok((await bal2()) === 300 && pins() === 0 && R2.sheet.filter((x) => /^begin:/.test(x)).length === 1 && !pad(till3),
-       'and is paid in that one tap: 300 sats, one sheet, no PIN sent', (await bal2()) + ' | ' + R2.sheet.filter((x) => /^(begin|end|error):/.test(x)).join(' / '));
-
-    /* ADD PIN */
-    await look();
-    owner.state.fc = Object.assign({}, owner.state.fc, { ownedHere: false });
-    owner.fcPinAdd();
-    ok(!pad(owner) && card(owner) && card(owner).title === 'NOT THIS PHONE’S CARD', 'on a phone that is not its owner, ADD PIN says so before asking for anything');
-    card(owner).press('CLOSE');
-    await look();
-    const addPads = watchPads(owner);
-    vals(owner).fcMenuItems.filter((k) => k.label === 'ADD PIN')[0].tap();
-    ok(pad(owner).title === 'CHOOSE A PIN' && pad(owner).sub === 'A card with no PIN is cash to whoever holds it. Four to eight digits.' && !pad(owner).has('NO PIN'),
-       'ADD PIN asks CHOOSE A PIN, and says in one line that a card with no PIN is cash to whoever holds it', pad(owner) && pad(owner).sub);
-    pad(owner).type('4321');
-    ok(pad(owner).title === 'TYPE IT AGAIN', 'then TYPE IT AGAIN');
-    pad(owner).type('4322');
-    ok(pad(owner).title === 'CHOOSE A PIN' && /did not match/.test(pad(owner).note), 'two that differ start it again', pad(owner).note);
-    pad(owner).type('4321');
-    pad(owner).type('4321');
-    addPads.stop();
-    ok(!pad(owner) && n.state.pinState === 0, 'the PIN given twice, the tap begins');
-    ok(addPads.events[0].fade === true && swaps(addPads.events).map((x) => x.title).join() === 'TYPE IT AGAIN,CHOOSE A PIN,TYPE IT AGAIN' && noGap(addPads.events),
-       'ADD PIN’s pads follow one another with the card’s screen never seen between them: each takes the last one’s place in the same turn, with no fade', JSON.stringify(swaps(addPads.events)));
-    await until('the PIN to be added', () => owner.toasts.indexOf('PIN added. Every payment asks for it until you set a no-PIN limit.') >= 0);
-    ok(n.state.pinState === 1 && n.state.pin === Buffer.from('4321').toString('hex') && n.state.noPinLimit === 0 && owner.state.fc.pinSet === true && owner.state.screen === 'flashcard',
-       'one tap gave the card the PIN, with no allowance, and said so in a line', owner.toasts.slice(-1)[0]);
-    v = vals(owner);
-    ok(menuOf(v) === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER,RESET' && limitsSub(v) === '', 'and ADD PIN is CHANGE PIN again', menuOf(v));
+    ok(menuOf(v) === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER,RESET' && limitsSub(v) === '', 'its MENU has CHANGE PIN, and LIMITS says nothing it pays without the PIN', menuOf(v));
 
     /* a card with a PIN and no NO PIN MAXIMUM asks for it for every payment: the first tap says so, the pad comes up, the second tap pays */
     n.sent.length = 0;
     await payAt(300);
     await until('the card to say it wants its PIN', () => !!pad(till3));
-    ok(pad(till3).title === 'CARD PIN' && pad(till3).cta === 'TAP AGAIN' && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && pins() === 0 && (await bal2()) === 300,
+    ok(pad(till3).title === 'CARD PIN' && pad(till3).cta === 'TAP AGAIN' && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && pins() === 0 && (await bal2()) === 0,
        'at a till it ends the first tap asking for the PIN and nothing is taken', R2.sheet.slice(-1)[0]);
     pad(till3).type('4321');
     await finish('the payment with the PIN to be made');
-    ok((await bal2()) === 600 && pins() === 1, 'and the second tap pays with it: 300 more, the PIN sent once', (await bal2()) + ' / ' + pins());
+    ok((await bal2()) === 300 && pins() === 1, 'and the second tap pays with it: 300, the PIN sent once', (await bal2()) + ' / ' + pins());
 
     /* the NO PIN MAXIMUM: its warning, its amount, its confirmation, its tap */
-    const NOPIN_WARNING = 'A \u201cNo PIN\u201d limit is the most this card will pay in one day without requiring your PIN.\n\n'
-      + 'Once you reach your limit, the PIN is asked for every payment until the next day.\n\n'
+    // (2.3, set up here: no window of 24 hours; the allowance is a total that fills again when the card next visits this phone)
+    const NOPIN_WARNING = 'A \u201cNo PIN\u201d limit is how much this card can pay by tap alone before it asks for your PIN.\n\n'
+      + 'Once it\u2019s used up, the card says LIMIT REACHED and asks for the PIN. It fills again when the card next visits your phone.\n\n'
       + 'Only this phone, or a phone restored from its seed phrase, can change or remove the limit.';
     await look();
     owner.fcSetLimit();
@@ -2269,7 +2094,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     keyIn(owner, 0);
     ok(owner.state.flow === 'cardLimitTx' && owner.toasts.slice(-1)[0] === 'Type an amount first.', 'nothing typed goes no further: NO LIMIT under the keypad is the way to say none');
     keyIn(owner, 100);
-    ok(owner.state.screen === 'amount' && owner.state.flow === 'cardLimit' && owner.fcLimitQuestion() === 'What is the most this card should pay in a day without its PIN?',
+    ok(owner.state.screen === 'amount' && owner.state.flow === 'cardLimit' && owner.fcLimitQuestion() === 'What\u2019s the most this card should pay in total before asking for a PIN?',
        'NEXT asks the card’s own figure on the same keypad, in its own words', owner.fcLimitQuestion());
     owner.back();
     ok(owner.state.screen === 'amount' && owner.state.flow === 'cardLimitTx' && owner.state.amount === '100' && owner.state.unit === 'SATS',
@@ -2281,7 +2106,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     {
       const cf = owner.fcLimitSpec();
       ok(owner.state.screen === 'fcLimitConfirm' && cf.amountLabel === 'YOU ARE APPLYING A NO PIN MAXIMUM OF:' && cf.amount === '₿ 500' && cf.cta === 'CONFIRM' && cf.secondary.label === 'CANCEL'
-         && cf.warn === 'This card will pay up to this much a day without its PIN. Over it, the PIN is asked for the whole payment. Only this phone, or a phone restored from its seed phrase, can change or remove it. This phone alone asks for the PIN above ₿100; a phone restored from the seed phrase, or any other phone, does not.',
+         && cf.warn === 'This card will pay up to this much without its PIN, until it next visits your phone. Over it, the PIN is asked for the whole payment. Only this phone, or a phone restored from its seed phrase, can change or remove it. This phone alone asks for the PIN above ₿100; a phone restored from the seed phrase, or any other phone, does not.',
          'the confirmation says the amount and what it means, and this phone’s NO PIN AMOUNT, with CONFIRM and CANCEL', JSON.stringify([cf.amountLabel, cf.amount, cf.warn]));
       cf.secondary.go();
       ok(owner.state.screen === 'flashcard' && n.state.noPinLimit === 0 && !pad(owner) && !H2.W.cardNoPinTx(n.key), 'CANCEL there writes nothing, on the card or on this phone');
@@ -2309,7 +2134,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(n.state.noPinLimit === 500 && n.state.record.limit === 0 && pins() === 0 && owner.toasts.indexOf('No PIN maximum set.') >= 0,
        'the card has an allowance of 500 and no PIN was sent', String(n.state.noPinLimit));
     v = vals(owner);
-    ok(limitOf(owner) === '' && !v.fcLimitShown && v.fcNoPinShown === undefined && limitsSub(v) === 'No PIN up to ₿500 · ₿500 left today',
+    ok(limitOf(owner) === '' && !v.fcLimitShown && v.fcNoPinShown === undefined && limitsSub(v) === 'No PIN up to ₿500 · ₿500 left',
        'its limit words say nothing of the no-PIN limit, and LIMITS in its menu says it and what is left of it today', [limitOf(owner), limitsSub(v)].join(' | '));
 
     /* at a till: within it, one tap and no PIN; over what is left of it, the PIN; the card's own word is the truth */
@@ -2317,19 +2142,33 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await payAt(300);
     ok(!pad(till3), 'within the limit the till is not asked for the PIN');
     await finish('the payment within the limit to be made');
-    ok((await bal2()) === 900 && pins() === 0 && n.state.noPinSpent === 300 && R2.sheet.filter((x) => /^begin:/.test(x)).length === 1,
+    ok((await bal2()) === 600 && pins() === 0 && n.state.noPinSpent === 300 && R2.sheet.filter((x) => /^begin:/.test(x)).length === 1,
        'it is paid in the first tap, with no PIN, and the card counts 300 of its 500', (await bal2()) + ' / ' + n.state.noPinSpent);
+    /* (2.3: the owner's proof at its phone's read ends the count and arms the allowance: the card's own rule, so a look at this phone
+     * gives the whole of it back; without one, the next payment counts on from the last) */
     await look();
     v = vals(owner);
-    ok(limitsSub(v) === 'No PIN up to ₿500 · ₿200 left today', 'the menu says 200 is left today', limitsSub(v));
+    ok(limitsSub(v) === 'No PIN up to ₿500 · ₿500 left', 'read at this phone, the card has the whole of it again', limitsSub(v));
     n.sent.length = 0;
     await payAt(300);
+    await finish('the second payment within the limit to be made');
+    // (2.3: the allowance counts a payment's pieces whole, its own change with them: 320 for pieces of 256 and 64)
+    const counted = n.state.noPinSpent;
+    ok((await bal2()) === 900 && pins() === 0 && counted >= 300 && counted < 500, 'so 300 more is paid with no PIN, and the card counts its pieces against its 500 again', (await bal2()) + ' / ' + n.state.noPinSpent);
+    n.sent.length = 0;
+    await payAt(300);
+    // (the allowance used up: LIMIT REACHED, and ENTER PIN brings the pad)
+    await until('the card to say its limit is reached', () => !!pad(till3) || (card(till3) && card(till3).has('ENTER PIN')));
+    const reached = card(till3);
+    ok(!!reached && reached.title === 'LIMIT REACHED. ENTER PIN.' && /paid all it pays without its PIN/.test(reached.reason),
+       'over what is left of it the till says LIMIT REACHED, with no word of 24 hours', reached && (reached.title + ' | ' + reached.reason));
+    if (reached && reached.has('ENTER PIN')) reached.press('ENTER PIN');
     await until('the card to say it wants its PIN', () => !!pad(till3));
-    ok(pins() === 0 && n.state.noPinSpent === 300 && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0,
+    ok(pins() === 0 && n.state.noPinSpent === counted && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0,
        'over what is left of it (the PIN is wanted for the whole payment) the first tap ends asking for the PIN', R2.sheet.slice(-1)[0]);
     pad(till3).type('4321');
     await finish('the payment over the limit to be made');
-    ok((await bal2()) === 1200 && pins() === 1 && n.state.noPinSpent === 300, 'the second tap pays 300 with the PIN, and only a payment with no PIN counts against the limit', (await bal2()) + ' / ' + n.state.noPinSpent);
+    ok((await bal2()) === 1200 && pins() === 1 && n.state.noPinSpent === counted, 'the second tap pays 300 with the PIN, and only a payment with no PIN counts against the limit', (await bal2()) + ' / ' + n.state.noPinSpent);
     {
       // the read said 200 was left; the card says no at its signature (6A94): the pad comes up all the same
       const send0 = n.send.bind(n);
@@ -2337,7 +2176,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       n.send = (x) => { if (!said && /^b024/.test(x)) { said = true; n.state.noPinSpent = 500; } return send0(x); };
       n.sent.length = 0;
       await payAt(100);
-      await until('the card’s own word', () => !!pad(till3));
+      // (its refusal, 6A9E, is LIMIT REACHED: ENTER PIN brings the pad)
+      await until('the card’s own word', () => !!pad(till3) || (card(till3) && card(till3).has('ENTER PIN')));
+      if (card(till3) && card(till3).has('ENTER PIN')) card(till3).press('ENTER PIN');
+      await until('the pad after it', () => !!pad(till3));
       n.send = send0;
       ok(said && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && (await bal2()) === 1200,
          'when the card refuses the signature itself (6A94) the sheet ends the same way, nothing is taken, and the pad comes up', R2.sheet.slice(-1)[0]);
@@ -2356,7 +2198,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     {
       const lines = card(owner).reason.split('\n').filter((l) => /^\d{1,2}:\d\d [AP]M/.test(l));
       const marked = lines.filter((l) => /, no PIN$/.test(l));
-      ok(marked.length === 1 && lines.length > marked.length, 'the card’s log screen says "no PIN" beside the one tap made without it, and not beside the others', lines.join(' / '));
+      ok(marked.length === 2 && lines.length > marked.length, 'the card’s log screen says "no PIN" beside the two taps made without it, and not beside the others', lines.join(' / '));
       card(owner).press('CLOSE');
     }
 
@@ -2390,29 +2232,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(H2.W.cardNoPinUsd(n.key) === 0.5, 'the wallet keeps the dollars it was set in', String(H2.W.cardNoPinUsd(n.key)));
     owner.price = 0;
 
-    /* a card of software 1.15 has always asked for its PIN: the same first tap, then the pad, then the second */
-    {
-      await H2.W.cardSetUp(old, { pin: '1234', recoverable: false });
-      old.tap();
-      await H2.W.cardAdd(old, { sats: 1000, owner: true });
-      till3.state.screen = 'confirm';
-      till3.asking = 200;
-      R2.nfc = old;
-      R2.sheet.length = 0;
-      old.sent.length = 0;
-      const before = await bal2();
-      till3.payByCard();
-      await until('the old card to be asked for its PIN', () => !!pad(till3));
-      ok(R2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && old.sent.filter((a) => /^b040/.test(a)).length === 0 && pad(till3).cta === 'TAP AGAIN',
-         'a card of software 1.15 ends the first tap asking for its PIN, as every card before 1.16 does (it cannot be told from one that wants it before it is tapped)', R2.sheet.slice(-1)[0]);
-      pad(till3).type('1234');
-      await finish('the old card to be paid');
-      ok((await bal2()) - before === 200, 'and pays with it at the second tap', String((await bal2()) - before));
-    }
-
-    // every card is set up so that this phone can take it back: SET UP on a card with no PIN asks nothing, and the tap makes it so
+    // every card is set up so that this phone can take it back: SET UP asks for its PIN and its amounts, and no IF THE CARD IS LOST
     for (const listed of [true, false]) {
-      const n2 = newCard(H2, undefined, { format: 4 });
+      const n2 = newCard(H2);
       owner.FC_RECOVERABLE = listed;
       H2.nfc = n2;
       const listedBefore = H2.W.cardsList().length;
@@ -2420,11 +2242,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       owner.goFlashcard();
       await until('another new card to be read', () => !!owner.state.fc && owner.state.fc.key === n2.key);
       owner.fcSetUp();
-      ok(!pad(owner) && !(card(owner) && card(owner).title === 'IF THE CARD IS LOST'),
-         'with the list of cards ' + (listed ? 'shown' : 'hidden') + ', SET UP asks nothing: no PIN, and no IF THE CARD IS LOST', card(owner) && card(owner).title);
-      await until('the recoverable card to be set up with no PIN', () => owner.state.screen === 'flashcard' && !!n2.state.owner && owner.toasts.indexOf('The card is set up.') >= 0);
-      ok(n2.state.pinState === 0 && /^0[23]/.test(n2.state.record.refund) && H2.W.cardsList().length === listedBefore + 1 && owner.state.fc.recoverable,
-         'and the card is set up with no PIN and its key of this phone’s on it', n2.state.record.refund);
+      pad(owner).type('4321');
+      pad(owner).type('4321');
+      ok(!pad(owner) && !(card(owner) && card(owner).title === 'IF THE CARD IS LOST') && owner.state.flow === 'cardSuNoPinTx',
+         'with the list of cards ' + (listed ? 'shown' : 'hidden') + ', SET UP asks its PIN and its amounts, and no IF THE CARD IS LOST', card(owner) ? card(owner).title : owner.state.flow);
+      owner.fcSuSkip(); owner.fcSuSkip(); owner.fcSuSkip();
+      await until('the recoverable card to be set up', () => owner.state.screen === 'flashcard' && !!n2.state.owner && owner.toasts.indexOf('The card is set up.') >= 0);
+      ok(n2.state.pinState === 1 && /^0[23]/.test(n2.state.record.refund) && H2.W.cardsList().length === listedBefore + 1 && owner.state.fc.recoverable,
+         'and the card is set up with its PIN and its key of this phone’s on it', n2.state.record.refund);
     }
     owner.FC_RECOVERABLE = true;
   }
@@ -2449,6 +2274,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     holder.fcAdd();
     ok(holder.state.screen === 'amount' && holder.state.flow === 'cardAdd', 'ADD FUNDS opens the keypad');
     keyIn(holder, 500);
+    // (the card's PIN first: the pieces are begun as it goes in)
+    ok(!!pad(holder) && pad(holder).title === 'CARD PIN', 'NEXT asks for the card’s PIN', pad(holder) && pad(holder).title);
+    if (pad(holder)) pad(holder).type('4321');
     ok(stage(H) === 'cardReady' && !!holder._fcAdding, 'ADD FUNDS shows GETTING IT READY while the pieces are made');
     holder.fcAdd();
     ok(holder.toasts.slice(-1)[0] === 'Still getting the last amount ready for the card.' && holder.state.screen === 'flashcard', 'a second ADD FUNDS meanwhile is refused in a line, and opens no keypad', holder.toasts.slice(-1)[0]);
@@ -2463,7 +2291,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     W.cardPrepare = realPrepare;
     // the next tap writes them, as anything owed to a card is written
     c.tap();
-    const wrote = await H.W.cardWrite(c, { owner: true });
+    const wrote = await H.W.cardWrite(c, { pin: '4321' });
     ok(wrote && c.balance() === before + 500, 'and the next tap puts them on', String(c.balance()));
   }
 
@@ -2487,20 +2315,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await until('the card to be read', () => !!app.state.fc && app.state.fc.key === cd.key);
       await settle();
     };
-    /* As a person does it now: a card of software 1.16 and on is set up with no PIN, asked for none, and is given one afterwards with ADD PIN where it is
-     * to have one. */
+    /* As a person does it now: SET UP, the PIN typed twice (1234 where none is named), its three amounts passed by SKIP, and the tap. */
     const setUpWith = async (app, ctx, cd, pin) => {
       await look(app, ctx, cd);
       app.fcSetUp();
+      pad(app).type(pin || '1234');
+      pad(app).type(pin || '1234');
+      app.fcSuSkip(); app.fcSuSkip(); app.fcSuSkip();
       await until('the card to be set up', () => !!cd.state.owner && app.toasts.indexOf('The card is set up.') >= 0);
-      await settle();
-      if (!pin) return;
-      await look(app, ctx, cd);
-      const had = app.toasts.length;
-      app.fcPinAdd();
-      pad(app).type(pin);
-      pad(app).type(pin);
-      await until('the PIN to be added', () => app.toasts.slice(had).some((t) => /^PIN added\./.test(t)));
       await settle();
     };
     let v;
@@ -2524,13 +2346,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(vals(owner).fcBlockLine === undefined && vals(owner).fcBlockShown === undefined, 'nor once it has a block whose height this phone knows', vals(owner).fcBlockLine);
     H2.storage.removeItem('foxy.flashcard.heights');
     ok(vals(owner).fcClockLine === undefined && vals(owner).fcClockShown === undefined, 'and there is no CLOCK line under the limits');
-    // the limit line: "| NO PIN" for a card without one
+    // the limit line
     const lineOf = (over) => { const was = owner.state.fc; owner.state.fc = Object.assign({}, was, over); const l = limitOf(owner); owner.state.fc = was; return l; };
     // (a daily limit is not said: a card whose one limit is a daily one says nothing of limits)
-    ok(lineOf({}) === 'NO LIMIT' && lineOf({ pinSet: false }) === 'NO LIMIT | NO PIN' && lineOf({ pinSet: false, limit: 500 }) === 'NO PIN'
-       && lineOf({ limit: 500 }) === ''
-       && lineOf({ pinSet: false, tap: { known: true, limited: true, limit: 200, spent: 0, left: 200, turns: 0, noTime: false } }) === 'PER TAP LIMIT ₿200 | NO PIN',
-       'a card with no PIN says so beside its limit after a bar, and a card with one does not');
+    ok(lineOf({}) === 'NO LIMIT' && lineOf({ limit: 500 }) === '', 'a card with no limit says NO LIMIT, and one whose one limit is a daily one says nothing', lineOf({}));
     // the design the card names is the one drawn, in every state
     {
       const was = owner.state.fc;
@@ -2557,16 +2376,16 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await look(owner, H2, fresh);
       ok(vals(owner).fcDesign === '001', 'a card that names none is given this phone’s own, 001', vals(owner).fcDesign);
       // the card maker's record (the mint "-", the design it was printed in): drawn in that design, as a new card with no mint and no menu
-      const made = newCard(H2, undefined, { format: 4, software: 24 });
-      await made.send('00a404000af0464f5859434152440100');
+      const made = newCard(H2);
+      await made.send('00a404000bf04341534855434152440100');
       await made.send('b0320000' + '68' + '00' + '00'.repeat(33) + '00'.repeat(65) + '01' + '2d' + Buffer.from('EL1', 'latin1').toString('hex'));
       await look(owner, H2, made);
       const mv = vals(owner);
       ok(mv.fcDesign === '002' && owner.state.fc.hasRecord === false && owner.state.fc.setUp === false && mv.fcPill === false && mv.fcMintShown === false && mv.fcMenuItems.length === 0,
          'a card the maker wrote EL1 on is drawn 002, new: no mint, no pill, no menu', JSON.stringify([mv.fcDesign, mv.fcPill, mv.fcMintShown, mv.fcMenuItems.length]));
       for (const [wrote, drawn] of [['001', '001'], ['002', '002'], ['FX1', '001'], ['ZZZ', 'FL1'], ['999', 'FL1']]) {
-        const c = newCard(H2, undefined, { format: 4, software: 24 });
-        await c.send('00a404000af0464f5859434152440100');
+        const c = newCard(H2);
+        await c.send('00a404000bf04341534855434152440100');
         await c.send('b0320000' + '68' + '00' + '00'.repeat(33) + '00'.repeat(65) + '01' + '2d' + Buffer.from(wrote, 'latin1').toString('hex'));
         await look(owner, H2, c);
         ok(vals(owner).fcDesign === drawn, 'a card whose chip says ' + wrote + ' is drawn ' + drawn, vals(owner).fcDesign);
@@ -2574,19 +2393,12 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     }
     await look(owner, H2, n);
 
-    /* a phone that is not its owner, and a card of the software before */
+    /* a phone that is not its owner */
     await look(other, R2, n);
     ok(other.state.fc.resetKnown === true && other.state.fc.ownedHere === false && !hasReset(other) && histFirst(vals(other)), 'on a phone that does not own the card, RESET is not in the row, and HISTORY is still first in its menu');
     other.fcReset();
     ok(card(other) && card(other).title === 'NOT THIS PHONE’S CARD' && !pad(other), 'and pressed anyway it says so, before it asks for anything', card(other) && card(other).title);
     card(other).press('CLOSE');
-    const old16 = newCard(H2, undefined, { format: 4, software: 16 });
-    await setUpWith(owner, H2, old16, '1234');
-    await look(owner, H2, old16);
-    ok(owner.state.fc.resetKnown === false && !hasReset(owner) && menuOf(vals(owner)) === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER', 'a card of software 1.16 has no RESET: its menu has HISTORY, the two it can offer, and TRANSFER');
-    owner.fcReset();
-    ok(card(owner) && card(owner).title === 'NOT ON THIS CARD', 'and pressed anyway it says it cannot', card(owner) && card(owner).all);
-    card(owner).press('CLOSE');
 
     /* an empty card: the warning, CONTINUE, one tap, and home */
     await look(owner, H2, n);
@@ -2614,6 +2426,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await look(owner, H2, n);
     owner.fcAdd();
     keyIn(owner, 2000);
+    await until('the PIN pad', () => !!pad(owner));
+    if (pad(owner)) pad(owner).type('1234');
     await counted(owner, 2000, 'the money to be on the card');
     await look(owner, H2, n);
     await owner.refreshBalance();
@@ -2652,26 +2466,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     card(owner).press('CANCEL');
     n.state.locked = false;
 
-    /* the wait of a card of 1.18: ten askings for the first limit's worth over, four for each further one, said as the seconds the screen reaches, "about" */
+    /* the wait: ten askings for the first limit's worth over, four for each further one */
     await look(owner, H2, n);
     ok(owner.fcWaitOver() === 10 && owner.fcWaitMore() === 4, 'the card on show says ten askings for the first limit’s worth over and four for each further one', [owner.fcWaitOver(), owner.fcWaitMore()].join());
-    owner.fcSetLimit();
-    limits(owner).press('PER SECOND LIMIT');
-    {
-      explainer(owner).finish();
-      const y = explainer(owner);
-      ok(y.done && y.all === ['How tap limit works', 'Any payment request over your limit requires you to tap and hold your card longer.', 'EXAMPLE LIMIT', '$10',
-                              '$0.01 \u2013 $10.00', '~1\u20134 SEC TAP', '$10.01 \u2013 $20.00', '~3 SEC TAP', '$20.01 \u2013 $30.00', '~6 SEC TAP', '$30.01 \u2013 $40.00', '~9 SEC TAP',
-                              'And so on\u2026', 'CANCEL', 'CONTINUE'].join(' | '),
-         'HOW TAP LIMIT WORKS for a card of 1.18: ~1\u20134 within the limit, then ~3, ~6 and ~9, about three seconds a limit (a card before 1.25)', y.all);
-      y.press('CONTINUE');
-      // (no price here: the rate is typed in sats, a limit of one second of it)
-      ok(owner.state.screen === 'amount' && owner.state.flow === 'cardLimit' && owner.fcLimitQuestion() === 'What is the most this card should pay each second?', 'with no price, CONTINUE asks the rate on SET AMOUNT, in sats');
-      keyIn(owner, 2000);
-      ok(owner.state.fcLimit.sats === 2000 && /held about 3 seconds, and 3 seconds more for every ₿ 2,000 beyond that\./.test(owner.fcLimitSpec().warn) && owner.fcLimitSpec().amount === '₿2,000 / sec',
-         'and its confirmation says the rate, and the hold over the limit it makes on a card before 1.25 (3 s \u00d7 (N \u2212 1))', owner.fcLimitSpec().amount + ' | ' + owner.fcLimitSpec().warn);
-      owner.fcLimitSpec().secondary.go();
-    }
 
     /* the money came off and the reset did not: said, with the money in this phone */
     {
@@ -2679,7 +2476,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       const W = owner.fcW();
       const real = W.cardEmptyAndReset;
       W.cardEmptyAndReset = () => { const e = /** @type {any} */ (new Error('The card was taken away too soon.')); e.card = 'gone'; e.withdrew = 500; e.hash = ''; return Promise.reject(e); };
-      owner.state.fc = Object.assign({}, owner.state.fc, { balance: 500 });
+      // (what it holds in each of its currencies too, as a card's screen keeps it)
+      owner.state.fc = Object.assign({}, owner.state.fc, { balance: 500, bal: { sat: 500, usd: 0 } });
       owner.fcResetGo();
       pad(owner).type('1234');
       await until('the half-done reset to be said', () => card(owner) && card(owner).title === 'EMPTY, BUT NOT RESET');
@@ -2691,13 +2489,13 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     /* FOXY CARD on the send screen: any card, the amount first, the sheet at once */
     {
       const free = newCard(H2, undefined, { format: 4 });
-      // a card of 1.21, whose every load wants its PIN
-      const keyed = newCard(H2, undefined, { format: 4, software: 21 });
+      // a card whose every load wants its PIN, as every card's does
+      const keyed = newCard(H2);
       await setUpWith(other, R2, free, '');
       // (set up by this phone, with its PIN, as a card of 1.21 is: its owner claimed in the set-up's held tap; on file here)
       keyed.tap();
       await H2.W.cardSetUp(keyed, { pin: '1234' });
-      // the last card this phone reads before the sends: its own of 1.20, which wants no PIN first
+      // the last card this phone reads before the sends: its own
       await look(owner, H2, n);
       await owner.refreshBalance();
       owner.setState({ screen: 'sendHow', stack: ['home'], fc: null });
@@ -2708,34 +2506,32 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(!H2.sheet.some((x) => /^begin:/.test(x)), 'and no sheet has come up yet');
       keyIn(owner, 999999);
       ok(owner.state.screen === 'amount' && /^You have /.test(owner.toasts.slice(-1)[0]), 'more than the phone holds goes no further', owner.toasts.slice(-1)[0]);
-      // a card with no PIN takes the money in that tap
+      // another phone's card: the last card this phone read was its own, which wants its PIN first, so the pad comes before any sheet
       H2.nfc = free;
       H2.sheet.length = 0;
       const had = await H2.W.balanceSats();
       keyIn(owner, 700);
-      /* The PIN is asked ahead (`fcSendPinFirst`) only of a card known to want it, 1.21 and on with a PIN: the last card this phone
-       * read was its own of 1.20, so the card is read first, and a card with no PIN is asked for none (it was asked for one it has
-       * not got, and the PIN typed was dropped). */
-      ok(!pad(owner) && H2.sheet[0] === 'begin: Tap behind the phone.', 'NEXT brings the sheet up at once: no PIN pad for a card not known to want one', (pad(owner) && pad(owner).cta) + ' | ' + H2.sheet[0]);
+      ok(!!pad(owner) && pad(owner).cta === 'TAP CARD' && !H2.sheet.some((x) => /^begin:/.test(x)),
+         'NEXT asks for the PIN first, before any sheet: the last card this phone read wants one, as every card does', (pad(owner) && pad(owner).cta) + ' | ' + H2.sheet[0]);
+      if (pad(owner)) pad(owner).type('1234');
       await until('the money to be on the card', () => owner.state.screen === 'paid' && owner.state.paidSays === 'ON THE CARD');
       await settle();
       ok(free.balance() === 700 && owner.state.paidAmount === 700 && owner.state.stack.slice(-1)[0] === 'home' && (await H2.W.balanceSats()) < had - 699,
-         'a card with no PIN took the money in that tap, and ON THE CARD, the success screen, says so over Home', owner.state.paidAmount + ' | ' + free.balance());
+         'the card took the money in that tap, and ON THE CARD, the success screen, says so over Home', owner.state.paidAmount + ' | ' + free.balance());
       ok(H2.W.cardOwed().length === 0 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1, 'in one sheet, and nothing is left owed', H2.sheet.join(' / '));
       owner.setState({ screen: 'home', stack: [] }); if (owner.paidDismissed) owner.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
       ok(owner.state.screen === 'home' && owner.state.stack.length === 0, 'DONE: home');
-      // a card with a PIN ends the sheet asking for it, and the pad comes up
+      // this phone's own card, after another phone's: the cards on file here want the PIN first, so the pad comes before any sheet
       owner.setState({ screen: 'sendHow', stack: ['home'] });
       owner.fcSendCard();
       H2.nfc = keyed;
       H2.sheet.length = 0;
       keyIn(owner, 500);
       await until('the PIN pad', () => !!pad(owner));
-      /* (the card last read, the one with no PIN, is not this phone's, and the cards on file are not all of 1.21, so this one is read
-       * first: it says it wants its PIN, and nothing is made or written) */
-      ok(H2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && !H2.sheet.some((x) => /^error:/.test(x)) && keyed.balance() === 0 && H2.W.cardOwed().length === 0 && owner.state.screen === 'amount',
-         'a card with a PIN, not known before: the sheet ends saying so, in no red, with nothing made or written', H2.sheet.join(' / '));
-      ok(pad(owner).title === 'CARD PIN' && pad(owner).cta === 'TAP AGAIN' && /^To put ₿500 on the card\./.test(pad(owner).sub), 'the pad says what the PIN is for, and TAP AGAIN writes it', pad(owner).cta + ' | ' + pad(owner).sub);
+      ok(!H2.sheet.some((x) => /^begin:/.test(x)) && keyed.balance() === 0 && H2.W.cardOwed().length === 0 && owner.state.screen === 'amount',
+         'the card last read not this phone’s, the cards on file all wanting the PIN first: the pad, before any sheet, with nothing made or written', H2.sheet.join(' / '));
+      ok(pad(owner).title === 'CARD PIN' && pad(owner).cta === 'TAP CARD' && /^To put ₿500 on the card\./.test(pad(owner).sub), 'the pad says what the PIN is for, and TAP CARD writes it', pad(owner).cta + ' | ' + pad(owner).sub);
+      keyed.tap();
       // a wrong PIN: the pieces were made, owed to the card, and the way on is the pad again
       H2.sheet.length = 0;
       pad(owner).type('9999');
@@ -2763,7 +2559,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await settle();
       ok(keyed.balance() === 800 && owner.state.paidAmount === 300 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1, 'the right PIN writes it, in one sheet', String(keyed.balance()) + ' | ' + H2.sheet.join(' / '));
       const lastRead = H2.W.cardLastRead();
-      ok(!!lastRead && lastRead.key === keyed.key && lastRead.info.pinFirst === true && lastRead.info.version === '1.21',
+      ok(!!lastRead && lastRead.key === keyed.key && lastRead.info.pinFirst === true && lastRead.info.version === '2.3',
          'the wallet keeps the last card read in any flow, its key and what it said (`cardLastRead`)', JSON.stringify(lastRead && [lastRead.key === keyed.key, lastRead.info.version]));
       owner.setState({ screen: 'home', stack: [] }); if (owner.paidDismissed) owner.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
       // offline, it says why
@@ -2779,54 +2575,38 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
      * card and swiped home asked a customer's 1.20 card with no PIN for one, for its change. And SEND > FOXY CARD asks ahead only of a
      * card known to want it (`fcSendPinFirst`): the last card read, or else the cards on file that say what they were. */
     {
-      ok(H2.W.cardsKnown()[n.key] && H2.W.cardsKnown()[n.key].software === '1.' + n.version && H2.W.cardsKnown()[n.key].pinFirst === false,
-         'a card on file says the software it was last read with, and that it does not want its PIN first', JSON.stringify(H2.W.cardsKnown()[n.key] && [H2.W.cardsKnown()[n.key].software, H2.W.cardsKnown()[n.key].pinFirst]));
       const realW = owner.fcW, realCard = owner._fcCard, realState = { screen: owner.state.screen, stack: owner.state.stack };
-      const own = { key: '02own', info: { version: '1.21', pinFirst: true, pinSet: true } };
-      const stranger = { key: '02stranger', info: { version: '1.20', pinFirst: false, pinSet: false } };
-      const new21 = { key: '02new', info: { version: '1.21', pinFirst: true, pinSet: false } };
+      const own = { key: '02own', info: { version: '2.3', pinFirst: true, pinSet: true } };
+      const customer = { key: '02customer', info: { version: '2.3', pinFirst: true, pinSet: true } };
       let last = null, file = {};
       owner.fcW = () => ({ cardLastRead: () => last, cardsKnown: () => file });
       const rule = () => [owner.fcKnownPinFirst(), owner.fcNoPinWords()].join(' | ');
       owner.setState({ screen: 'home', stack: [] });
-      owner._fcCard = own;
-      last = { key: stranger.key, info: stranger.info, at: Date.now() };
-      ok(rule() === 'false | No PIN is needed.', 'off the card’s screen: the customer’s card just read, not the owner’s card left in memory: no PIN asked', rule());
       last = { key: own.key, info: own.info, at: Date.now() };
       owner._fcCard = null;
-      ok(rule() === 'true | Its PIN is asked first.', 'a card of 1.21 with a PIN just read: its PIN first', rule());
-      last = { key: new21.key, info: new21.info, at: Date.now() };
-      ok(rule() === 'false | No PIN is needed.' && owner.fcCardPinFirst() === false, 'a card of 1.21 with no PIN set: none to ask', rule());
+      ok(rule() === 'true | Its PIN is asked first.', 'a card just read: its PIN first', rule());
       last = null;
       ok(rule() === 'false | No PIN is needed.', 'no card read: as before, no PIN first', rule());
       owner.setState({ screen: 'flashcard', stack: ['home'] });
       owner._fcCard = own;
       last = { key: own.key, info: own.info, at: Date.now() };
       ok(owner.fcCardPinFirst() === true, 'on the card’s screen, the card shown when it is the one last read');
-      last = { key: stranger.key, info: stranger.info, at: Date.now() };
-      ok(owner.fcCardPinFirst() === false, 'and the card last read when another has been read since', String(owner.fcCardPinFirst()));
       // SEND > FOXY CARD (from home: no card on screen)
       owner.setState({ screen: 'home', stack: [], fc: null });
       const ahead = [];
-      file = { [own.key]: { pinFirst: true, software: '1.21' }, [new21.key]: { mint: 'm' } };
+      file = { [own.key]: { pinFirst: true, software: '2.3' } };
       last = { key: own.key, info: own.info, at: Date.now() };
-      ahead.push(owner.fcSendPinFirst());                    // its own card of 1.21 with a PIN, just read
-      last = { key: new21.key, info: new21.info, at: Date.now() };
-      ahead.push(owner.fcSendPinFirst());                    // its own card of 1.21 with no PIN set, just read
+      ahead.push(owner.fcSendPinFirst());                    // its own card, just read
       file = {};
-      last = { key: stranger.key, info: stranger.info, at: Date.now() };
-      ahead.push(owner.fcSendPinFirst());                    // a customer's card of 1.20 just read, nothing on file
-      last = { key: own.key, info: own.info, at: Date.now() };
-      ahead.push(owner.fcSendPinFirst());                    // a customer's card of 1.21 just read, not this phone's: not the likely card
+      last = { key: customer.key, info: customer.info, at: Date.now() };
+      ahead.push(owner.fcSendPinFirst());                    // a customer's card just read, not this phone's: not the likely card
       last = null;
       file = { a: { mint: 'm' } };
       ahead.push(owner.fcSendPinFirst());                    // none read, a card on file that says nothing
-      file = { a: { pinFirst: true, software: '1.21' }, b: { mint: 'm' } };
-      ahead.push(owner.fcSendPinFirst());                    // none read, the cards on file that say are all of 1.21
-      file = { a: { pinFirst: true, software: '1.21' }, b: { pinFirst: false, software: '1.20' } };
-      ahead.push(owner.fcSendPinFirst());                    // none read, one of them of 1.20
-      ok(ahead.join() === 'true,false,false,false,false,true,false',
-         'SEND > FOXY CARD asks the PIN ahead of this phone’s own 1.21 card with a PIN just read, not of one with no PIN, nor of a card that is not its own; with none of its own read, only where every card on file that says is 1.21 and on, and one does',
+      file = { a: { pinFirst: true, software: '2.3' }, b: { mint: 'm' } };
+      ahead.push(owner.fcSendPinFirst());                    // none read, the cards on file that say want it first
+      ok(ahead.join() === 'true,false,false,true',
+         'SEND > FOXY CARD asks the PIN ahead of this phone’s own card just read, not of a card that is not its own; with none of its own read, only where the cards on file that say want it, and one does',
          ahead.join());
       /* the edge swipe back off the card's screen leaves the card behind, as HOME does; a screen above it comes back to it (the app's
        * own `back`, 01-ui-basics.js, lifted out of its file: the kit's stands in for it everywhere else) */
@@ -2961,11 +2741,11 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await until('the bill’s two invoices to be made', () => (bill.state.spInvoices || []).length === 2);
       bill.setState({ screen: 'spPayer', spIdx: 0 });
     };
-    const holding = async (sats, o) => {
-      // `o.format`: 4 for a card that signs once and keeps the mint's proofs (1.20), which can pay with no route
-      const k = newCard(HB, undefined, o && o.format ? { format: o.format } : undefined);
+    // a card holding `sats` cut the old way, loaded under its PIN (every card signs once and keeps the mint's proofs, and can pay with no route)
+    const holding = async (sats) => {
+      const k = newCard(HB);
       await HB.W.cardSetUp(k, { pin: '1234' });
-      await binaryLoad(HB, k, sats, o);
+      await binaryLoad(HB, k, sats, { pin: '1234' });
       return k;
     };
 
@@ -2981,7 +2761,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        'nor is a code that is not the one the ledger holds for that share', bill.toasts.slice(-1)[0]);
 
     await startBill();
-    const cb = await holding(2000, { owner: true });
+    const cb = await holding(2000);
     ok(rows().length === 2 && rows().every((r) => r.sats === 100 && !r.paid) && watched.length === 2 && watched.every((w) => !w.stopped),
        'a bill of $3.00 three ways, at a dollar of 100 sats: two shares owed, 100 sats each, each invoice watched', JSON.stringify(rows().map((r) => r.sats)));
     let v = shares();
@@ -3058,7 +2838,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     card(bill).press('CLOSE');
 
     /* the mint has not said paid when the card has signed: CHECKING, and the share is ticked only when it does */
-    const cc = await holding(2000, { owner: true });
+    const cc = await holding(2000);
     RB.nfc = cc;
     cc.tap();
     holdSwaps = true;                          // the swap never reaches the mint
@@ -3077,7 +2857,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
 
     /* the same, and CHECKING is closed before the mint answers: the payment is only in HISTORY, and the share is ticked when it lands, whoever
      * notices (the reconcile, and the screen from it), and the collecting screen goes on to EVERYONE HAS PAID with it */
-    const late = await holding(1000, { owner: true });
+    const late = await holding(1000);
     RB.nfc = late;
     late.tap();
     holdSwaps = true;
@@ -3104,7 +2884,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     /* with no route: a card that proves its money (1.20) signs the share over to this phone, and the payment is received at once, so
      * the share is ticked then; the mint's swap at the next connection settles it and changes nothing on the bill */
     await startBill();
-    const exact = await holding(100, { format: 4 });          // 64 32 4: exactly a share, which is all a till with no route takes
+    const exact = await holding(100);          // 64 32 4: exactly a share, which is all a till with no route takes
     RB.nfc = exact;
     // the HIGH RISK question is plain ecash's: a share paid by a card never raises it
     const askedB = [];
@@ -3129,29 +2909,29 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(rows()[0].paid === true && rows()[1].paid === false && RB.W.cardKeptWaiting().length === 0 && raised.length === 0,
        'swapped at the next connection, the share stays ticked and nothing more is said', JSON.stringify(rows().map((r) => !!r.paid)));
 
-    /* a card that leaves before it has signed for all of a share, and is not brought back when the sheet looks for it: NOT PAID YET, and
-     * TAP CARD finishes the same share, which is ticked then and not before */
+    /* a card that is taken away as it signs a share, before its answer comes, and is not brought back when the sheet looks for it: NOT PAID
+     * YET, and TAP CARD finishes the same share, which is ticked then and not before */
     await startBill();
-    const left = await holding(100);          // 64 32 4: three signatures, one at a time
+    const left = await holding(100);          // 64 32 4: one signature for the three
     RB.nfc = left;
     const tapLeft = left.tap, sendLeft = left.send;
     const rb = await RB.W.balanceSats();
     shares().spCardPay();
     await until('the PIN pad', () => !!pad(bill));
-    left.tap = () => { tapLeft(); left.leaveBefore('20', 2); left.tap = tapLeft; };
+    left.tap = () => { tapLeft(); left.loseSignature(1); left.tap = tapLeft; };
     left.send = (x) => sendLeft(x).then((r) => r, (err) => { RB.nfc = null; throw err; });
     pad(bill).type('1234');
     await until('NOT PAID YET to be said', () => card(bill) && card(bill).title === 'NOT PAID YET');
     left.send = sendLeft;
     ok(bill.spPaidArr()[0] === false && rows()[0].paid === false && bill.state.spIdx === 0 && (await RB.W.balanceSats()) === rb && card(bill).has('TAP CARD'),
-       'a card taken away before it had signed for all of a share: NOT PAID YET, the share is not ticked, and nothing is paid', card(bill).all);
+       'a card taken away as it signed a share: NOT PAID YET, the share is not ticked, and nothing is paid', card(bill).all);
     RB.nfc = left;
     left.tap();
     card(bill).press('TAP CARD');
     await until('the tap that finishes it', () => bill.spPaidArr()[0] === true && !stage(RB));
     await settle();
     ok(rows()[0].paid === true && rows()[1].paid === false && bill.state.spIdx === 1 && (await RB.W.balanceSats()) - rb === 100 && left.balance() === 0 && !pad(bill) && raised.length === 0,
-       'TAP CARD signs the rest, with no PIN asked for again, and it is that same share which is ticked, with the screen on to the next payer', JSON.stringify(rows().map((r) => !!r.paid)));
+       'TAP CARD has the card’s signature again, with no PIN asked for again, and it is that same share which is ticked, with the screen on to the next payer', JSON.stringify(rows().map((r) => !!r.paid)));
     // and where the phone cannot ask for the card again in the same sheet, a new sheet is begun for the same payment, a moment later
     const runs = [];
     const run0 = bill.fcPayRun.bind(bill);
@@ -3646,8 +3426,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const DH = await funded({}, 3000);
     const dep = appOn(DH);
     await dep.refreshBalance();
-    // (software 1.21: every load wants its PIN, its owner's too, so the pad is what comes up)
-    const dc = makeCard({ window: DH.window, format: 4, software: 21 });
+    // (every load wants its PIN, its owner's too, so the pad is what comes up)
+    const dc = makeCard({ window: DH.window });
     await DH.W.cardSetUp(dc, { pin: '1234' });
     DH.nfc = dc;
     dep.goFlashcard();

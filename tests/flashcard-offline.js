@@ -3,7 +3,7 @@
  *
  *     node tests/flashcard-offline.js
  *
- * A card that signs once for a payment (format 4) and keeps the mint's proofs (software 1.20) can pay a till with no
+ * A card signs once for a payment and keeps the mint's proofs, so it can pay a till with no
  * route: the till sets the swap out from its own seed, reads the mint's proof for each piece the card is to pay with and
  * checks it against the mint's keys it kept, and the card signs the swap over to it. The till keeps the whole request
  * (`foxy.flashcard.kept`, and a row of the unclaimed store), counts it in its balance at once, and posts it the first
@@ -11,7 +11,7 @@
  *
  *   the tap: the proofs read for the picked places and no others, one signature, nothing asked of the mint, the record
  *     and the entry, the books; the switch; the week a piece must have left by the latest clock the till has evidence
- *     for, and a day for a till with a route; a card too old, one whose money does not prove, and one with no proofs;
+ *     for, and a day for a till with a route; a card whose money does not prove, and one with no proofs;
  *   settling: at the first connection; a keyset retired and a fee changed between the tap and the connection; the
  *     card's owner taking it back before and after; an answer lost, a repeat, and a copy of the request posted
  *     elsewhere; a mint that does not answer, and a payment late near its date;
@@ -21,7 +21,7 @@
  * holds SIG_ALL as CDK and Nutshell do. Every page ends with its books checked (tests/harness.js), and while a payment
  * waits the books are checked counting it as held.
  */
-const { funded, newCard, binaryLoad, settle, history, why, tipIs, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, history, why, tipIs, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { books, booksWrong } = require('./harness');
 
 let failed = 0;
@@ -34,6 +34,11 @@ const HOUR = 3600 * 1000;
 const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const bal = (c) => c.W.balanceSats();
 const count = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins).length;
+/* Cashu Card 2.3: every payment waits a floor before its signature, three SPEND_ALL_SIGN answered "not yet", two fewer for every
+ * three pieces of change the card made (`made`). A payment of one signature is this many SIGN commands, the signature the last. */
+const signsFor = (made) => 1 + Math.max(0, 3 - Math.floor(2 * (made || 0) / 3));
+// the BEGINs that start a payment (P1 = 2), and not the one that only says a date's keys and pays nothing (P1 = 3)
+const paying = (card) => card.sent.filter((a) => a.slice(0, 6) === 'b02202').length;
 const firstOf = (card, ins) => card.sent.findIndex((a) => a.slice(0, 4) === 'b0' + ins);
 const lastOf = (card, ins) => { let at = -1; card.sent.forEach((a, i) => { if (a.slice(0, 4) === 'b0' + ins) at = i; }); return at; };
 const slotDates = (card) => Array.from(new Set(card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(154, 8), 16))));
@@ -43,6 +48,21 @@ const unclaimedRows = (c) => JSON.parse(c.storage.getItem('foxy.req.unclaimed') 
 const entryOf = (c, hash) => history(c).filter((e) => e.hash === hash)[0] || {};
 const offline = (c) => c.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
 const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
+/* Money onto a card cut in the powers of two the amount is made of, as the kit's `binaryLoad`, with the made-up drawer given in the
+ * card's own unit too (`units`), where the page now reads what a card holds; written under the PIN. */
+async function binaryLoad(ctx, card, sats) {
+  card.tap();
+  const seen = await ctx.W.cardLook(card);
+  const sizes = [];
+  for (let i = 0; i < 46; i++) for (let k = 0; k < 8; k++) sizes.push({ nonce: 'x'.repeat(i + 1) + k, amount: Math.pow(2, i) });
+  const u = seen.record.unit === 'usd' ? 'usd' : 'sat';
+  const units = Object.assign({}, seen.units, { [u]: Object.assign({}, seen.units[u], { pieces: seen.units[u].pieces.concat(sizes) }) });
+  await ctx.W.cardPrepare(Object.assign({}, seen, { pieces: seen.pieces.concat(sizes), units }), sats);
+  card.tap();
+  return ctx.W.cardWrite(card, { pin: '1234' });
+}
+// a write that was refused, as what it was refused with, so that the checks after it still run
+const tried = (p) => p.catch((e) => ({ refused: (e && e.card) || (e && e.message) || String(e) }));
 // a page's clock moved, and put back by the function it answers
 function later(c, ms) {
   const real = c.window.Date.now.bind(c.window.Date);
@@ -70,13 +90,13 @@ const logging = (c) => {
 const listen = (c) => { const heard = []; c.W.onCardKeptLost((x) => heard.push(x)); return heard; };
 
 /* H, the card's owner, with the card set up (recoverable, as every card is) and 2,000 put on it; R, a stranger at the
- * same mint, with nothing. `o.card`: the model's options (format 4, the latest software, unless they say). `o.feePpk`:
+ * same mint, with nothing. `o.card`: the model's options (`proofRoom`, ...). `o.feePpk`:
  * the mint's input fee. */
 async function world(o) {
   const opts = o || {};
   const H = await funded({ feePpk: opts.feePpk, units: opts.units }, opts.fund || 9000);
   const R = await funded({ feePpk: opts.feePpk, sharedMint: H.mint, words: OTHER_WORDS }, 0);
-  const card = newCard(H, undefined, Object.assign({ format: 4 }, opts.card || {}));
+  const card = newCard(H, undefined, opts.card || {});
   await H.W.cardSetUp(card, { pin: '1234' });
   card.tap();
   if (opts.binary) await binaryLoad(H, card, opts.binary);
@@ -111,10 +131,15 @@ const booksGood = (name, ...pages) => {
     const got = await payOffline(R, card, 592);
     ok(got.kept === true && got.sats === 592 && got.change === null && /^req-card-/.test(got.hash) && got.date === loadDate,
        'with no route a card that proves its money pays: kept, 592, no change, and its date said', JSON.stringify({ kept: got.kept, sats: got.sats, refused: got.refused }));
-    const dleqAt = firstOf(card, '1a'), beginAt = firstOf(card, '22');
+    /* (2.3, keys per load: a till that does not know the keys of the pieces' date has the card say them first, with a BEGIN that pays
+     * nothing (P1 = 3), before it can check their proofs; the payment's own BEGIN says the same word, P1 = 2) */
+    const keysAt = card.sent.findIndex((a) => a.slice(0, 6) === 'b02203');
+    const dleqAt = firstOf(card, '1a'), beginAt = card.sent.findIndex((a) => a.slice(0, 6) === 'b02202');
     const asked = card.sent.filter((a) => a.slice(0, 4) === 'b01a').map((a) => [parseInt(a.substr(4, 2), 16), parseInt(a.substr(6, 2), 16)]);
-    ok(dleqAt >= 0 && lastOf(card, '1a') < beginAt && count(card, '22') === 1 && count(card, '23') >= 1 && count(card, '24') === 1 && count(card, '26') === 0,
-       'the card is asked for the mint’s proofs first (GET_DLEQ), then BEGIN, its outputs and one signature, and makes no change of its own',
+    ok(keysAt >= 0 && keysAt < dleqAt && card.sent.filter((a) => a.slice(0, 6) === 'b02202').length === 1 && count(card, '22') === 2,
+       'the card says the keys of the pieces\u2019 date first (a BEGIN that pays nothing), and is begun once more to pay', card.sent.filter((a) => a.slice(0, 4) === 'b022').map((a) => a.slice(0, 6)).join(' '));
+    ok(dleqAt >= 0 && lastOf(card, '1a') < beginAt && count(card, '23') >= 1 && count(card, '24') === signsFor(0) && count(card, '26') === 0,
+       'the card is asked for the mint’s proofs first (GET_DLEQ), then BEGIN, its outputs, the floor’s waits and one signature, and makes no change of its own',
        JSON.stringify({ dleq: count(card, '1a'), begin: count(card, '22'), outputs: count(card, '23'), sign: count(card, '24'), change: count(card, '26') }));
     ok(card.balance() === onCard - 592, 'the card is 592 lighter: it burned the pieces as it signed', String(onCard - card.balance()));
     ok(R.trace.slice(trace0).filter((x) => /^mint /.test(x)).length === 0 && R.circuits.length === circuits0, 'and the mint was asked nothing', R.trace.slice(trace0).join(','));
@@ -131,7 +156,7 @@ const booksGood = (name, ...pages) => {
        rec ? JSON.stringify({ inputs: rec.request.inputs.length, outputs: rec.request.outputs.length, proven: rec.proven }) : 'none');
     const proved = rec ? rec.request.inputs.length : 0;
     // the places BEGIN names are the ones signed for: the proofs asked for are those places, and no others
-    const begin = card.sent.filter((a) => a.slice(0, 4) === 'b022')[0] || '';
+    const begin = card.sent.filter((a) => a.slice(0, 6) === 'b02202')[0] || '';
     const named = (begin.substr(10, parseInt(begin.substr(8, 2), 16) * 2).match(/../g) || []).map((h) => parseInt(h, 16)).sort((a, b) => a - b);
     const askedFor = [].concat(...asked).filter((n) => n !== 255).sort((a, b) => a - b);
     ok(asked.length === Math.ceil(proved / 2) && named.length === proved && JSON.stringify(askedFor) === JSON.stringify(named),
@@ -295,7 +320,8 @@ const booksGood = (name, ...pages) => {
     const got = await payOffline(R, card, 592);
     const id = got.hash.slice(4);
     const date = slotDates(card)[0] * 1000;
-    const undoH = later(H, date + HOUR - Date.now()), undoR = later(R, date + HOUR - Date.now());
+    // (a day and an hour past the date: the owner takes back only a day after it)
+    const undoH = later(H, date + 86400000 + HOUR - Date.now()), undoR = later(R, date + 86400000 + HOUR - Date.now());
     const h0 = await bal(H);
     const back = await H.W.cardTakeBack(card.key);
     ok(back.sats === 2000 && (await bal(H)) === h0 + 2000, 'after the date, the owner takes back every piece it loaded, the ones signed to the till too', String(back.sats));
@@ -318,7 +344,7 @@ const booksGood = (name, ...pages) => {
     await settle();
     ok(W6b.R.W.cardKept(got6.hash.slice(4)).state === 'settled' && (await bal(W6b.R)) === 592, 'an hour before the date, the till settles', String(await bal(W6b.R)));
     uH(); uR();
-    uH = later(W6b.H, date6 + HOUR - Date.now());
+    uH = later(W6b.H, date6 + 86400000 + HOUR - Date.now());
     const hb = await bal(W6b.H);
     const back6 = await W6b.H.W.cardTakeBack(W6b.card.key);
     uH();
@@ -449,35 +475,25 @@ const booksGood = (name, ...pages) => {
 
   /* ---- 10: a card that cannot prove its money ----------------------------------------- */
   {
-    // software 1.19: no proofs. Refused offline before anything is asked of it, paid online
-    const W10 = await world({ card: { software: 19 } });
-    const old = await payOffline(W10.R, W10.card, 592);
-    ok(old.refused === 'offline-old' && count(W10.card, '40') === 0 && count(W10.card, '22') === 0 && W10.R.W.cardKeptWaiting().length === 0,
-       'a card of 1.19 is too old to pay with no route: refused, no PIN, nothing signed', String(old.refused));
-    online(W10.R);
-    W10.card.tap();
-    const paid = await W10.R.W.cardPay(W10.card, { sats: 592, pin: '1234' });
-    ok(paid.sats === 592 && !paid.kept, 'online, it pays as ever', String(paid.sats));
-
     // a piece whose C was changed on the card: its proof does not verify
     const W10b = await world();
     const live = W10b.card.state.slots.map((x, i) => (x.status === 1 ? i : -1)).filter((i) => i >= 0);
     const Cs = live.map((i) => W10b.card.state.slots[i].data.substr(88, 66));
     live.forEach((i, k) => { const s = W10b.card.state.slots[i]; s.data = s.data.slice(0, 88) + Cs[(k + 1) % Cs.length] + s.data.slice(154); });
     const fake = await payOffline(W10b.R, W10b.card, 592);
-    ok(fake.refused === 'fake' && /did not sign/.test(fake.error.message) && count(W10b.card, '40') === 0 && count(W10b.card, '22') === 0 && W10b.card.balance() === 2000,
+    ok(fake.refused === 'fake' && /did not sign/.test(fake.error.message) && count(W10b.card, '40') === 0 && paying(W10b.card) === 0 && count(W10b.card, '24') === 0 && W10b.card.balance() === 2000,
        'a card whose pieces do not prove (their C changed): refused as fake, before the PIN, nothing signed', fake.error && fake.error.message);
 
-    // a card of 1.20 whose pieces were loaded with no proofs
+    // a card whose pieces were loaded with no proofs
     const W10c = await world({ card: { proofRoom: false } });
     const none = await payOffline(W10c.R, W10c.card, 592);
-    ok(none.refused === 'offline-unproven' && /cannot prove its money/.test(none.error.message) && count(W10c.card, '22') === 0 && none.error.proven === 0,
+    ok(none.refused === 'offline-unproven' && /cannot prove its money/.test(none.error.message) && paying(W10c.card) === 0 && count(W10c.card, '24') === 0 && none.error.proven === 0,
        'a card that kept no proofs cannot prove its money offline: refused, nothing signed', none.error && none.error.message);
     online(W10c.R);
     W10c.card.tap();
     const paidC = await W10c.R.W.cardPay(W10c.card, { sats: 592, pin: '1234' });
     ok(paidC.sats === 592, 'and online it pays', String(paidC.sats));
-    booksGood('the books add up', W10.R, W10c.R, W10b.R);
+    booksGood('the books add up', W10c.R, W10b.R);
   }
 
   /* ---- 11: the online till read, its named pieces proved first ------------------------- */
@@ -489,7 +505,7 @@ const booksGood = (name, ...pages) => {
     card.sent.length = 0;
     const paid = await R.W.cardPay(card, { sats: 592, pin: '1234' });
     const named = card.state.slots.filter((x) => x.status === 2).length;
-    ok(paid.sats === 592 && !paid.kept && paid.change === null && count(card, '1a') === Math.ceil(named / 2) && count(card, '22') === 1 && count(card, '24') === 1
+    ok(paid.sats === 592 && !paid.kept && paid.change === null && count(card, '1a') === Math.ceil(named / 2) && paying(card) === 1 && count(card, '24') === signsFor(0)
        && keptRows(R).length === 0 && R.W.cardKeptWaiting().length === 0 && (await bal(R)) === 592,
        'online, a card pays as it did: the proofs of the places it names read first, two to a command, one signature, swapped at once, no kept record',
        JSON.stringify({ dleq: count(card, '1a'), named, kept: keptRows(R).length }));
@@ -504,7 +520,10 @@ const booksGood = (name, ...pages) => {
     online(R);
     card.tap();
     const paid = await R.W.cardPay(card, { sats: 200, pin: '1234' });
-    if (paid.change && paid.change.sats > 0 && !paid.change.written) { card.tap(); await R.W.cardWrite(card, { change: true }); }
+    if (paid.change && paid.change.sats > 0 && !paid.change.written) { card.tap(); await tried(R.W.cardWrite(card, { change: true })); }
+    // (2.3: the card's own 816 goes on with no PIN; the 8 made here are pieces, and a piece goes on only under the PIN)
+    await settle();
+    if (R.W.cardOwed().length) { card.tap(); await tried(R.W.cardWrite(card, { pin: '1234' })); }
     await settle();
     ok(paid.sats === 200 && card.balance() === 824 && slotDates(card).length === 1 && slotDates(card)[0] === date,
        'a stranger’s payment with change: the change the card holds after it keeps the date of the pieces it paid with', JSON.stringify({ dates: slotDates(card), date, card: card.balance() }));
@@ -513,8 +532,8 @@ const booksGood = (name, ...pages) => {
 
   /* ---- 13: the owner's renewal ----------------------------------------------------------- */
   {
-    // a card that signs for eight pieces at a time (no `many`), with more than sixteen pieces on it
-    const W13 = await world({ card: { software: 7 }, fund: 12000, sats: 3000 });
+    // a card with more than sixteen pieces on it
+    const W13 = await world({ fund: 12000, sats: 3000 });
     const { H, card } = W13;
     ok(H.W.cardRefreshLeft() === 10 * 86400, 'the owner renews a card with ten days left', String(H.W.cardRefreshLeft()));
     const n = card.state.slots.filter((x) => x.status === 1).length;
@@ -525,9 +544,9 @@ const booksGood = (name, ...pages) => {
     card.sent.length = 0;
     const renewed = await H.W.cardRenew(card, { pin: '1234' });
     const nowS = Math.floor(H.window.Date.now() / 1000);
-    ok(n > 16 && count(card, '24') === Math.ceil(n / 8) && renewed.sats === 3000 && card.balance() === 3000 && slotDates(card).length === 1
+    ok(n > 16 && count(card, '24') >= 1 && renewed.sats === 3000 && card.balance() === 3000 && slotDates(card).length === 1
        && Math.abs(slotDates(card)[0] - (nowS + 14 * 86400)) < 600 && (await bal(H)) === hb,
-       'with nine days left, renewed in one tap: every piece off in a signature for each eight, and on again with one date fourteen days on',
+       'with nine days left, renewed in one tap: every piece off, and on again with one date fourteen days on',
        JSON.stringify({ pieces: n, signatures: count(card, '24'), days: ((slotDates(card)[0] - nowS) / 86400).toFixed(2) }));
     undo();
 
@@ -555,7 +574,7 @@ const booksGood = (name, ...pages) => {
   /* ---- 14: set-up is recoverable ---------------------------------------------------------- */
   {
     const H = await funded({}, 3000);
-    const c = newCard(H, undefined, { format: 4 });
+    const c = newCard(H);
     const set = await H.W.cardSetUp(c, { pin: '1234' });
     c.tap();
     await H.W.cardAdd(c, { sats: 500, pin: '1234' });
@@ -805,7 +824,7 @@ const booksGood = (name, ...pages) => {
     const { R, card } = await world();
     offline(R);
     card.tap();
-    card.loseAnswerOf('24', 1);
+    card.loseSignature(1);
     const lost = await R.W.cardPay(card, { sats: 592, pin: '1234', offline: true }).then((r) => r, (e) => e);
     ok(lost && lost.card && card.balance() === 2000 - 592 && (await bal(R)) === 0, 'its signature’s answer lost: not paid yet, and the card has signed', lost && lost.card);
     const again = await payOffline(R, card, 592);
@@ -822,7 +841,7 @@ const booksGood = (name, ...pages) => {
     const { R, card } = await world();
     online(R);
     card.tap();
-    card.loseAnswerOf('24', 1);
+    card.loseSignature(1);
     const lost = await R.W.cardPay(card, { sats: 592, pin: '1234' }).then((r) => r, (e) => e);
     const again = await payOffline(R, card, 592);
     ok(lost && lost.card && again.refused === 'offline-unproven' && again.error.held === true && count(card, '24') === 0 && R.W.cardKeptWaiting().length === 0 && R.W.cardTaken().length === 1,
@@ -839,7 +858,7 @@ const booksGood = (name, ...pages) => {
   {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
-    const cash = newCard(H, undefined, { format: 4 });
+    const cash = newCard(H);
     await H.W.cardSetUp(cash, { pin: '1234', recoverable: false });
     cash.tap();
     await H.W.cardAdd(cash, { sats: 2000, pin: '1234' });
@@ -922,8 +941,8 @@ const booksGood = (name, ...pages) => {
   {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: THIRD }, 0);
-    const a = newCard(H, undefined, { format: 4 });
-    const b = newCard(H, undefined, { format: 4 });
+    const a = newCard(H);
+    const b = newCard(H);
     await H.W.cardSetUp(a, { pin: '1234' });
     await H.W.cardSetUp(b, { pin: '1234' });
     // `a` loaded five days before `b`: its date is nearer

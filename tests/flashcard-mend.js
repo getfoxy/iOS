@@ -1,25 +1,26 @@
 'use strict';
-/* flashcard-mend.js — change a till bound to a key that is not the mint's (card software 1.22): mended, or given up.
+/* flashcard-mend.js — change a till bound to a key that is not the mint's (Cashu Card 2.3): mended, or given up.
  *
  *     node tests/flashcard-mend.js
  *
- * A till names the mint's key for each piece of change a card of 1.21 and on makes for itself (SPEND_ALL_CHANGE), and the card keeps
- * it with the opening; LOAD_CHANGE then takes the mint's answer under that key and no other. A till that names another has made
- * change the mint's answer can never be loaded under. On 1.22 the holder mends it: the mint's answer under its real key, taken
- * under the PIN, in a tap that paid nothing, with the holder's say (the owner's grant, or with no owner the history held for). What
- * cannot be mended is given up: RESET_CARD with P1 = 1 and P2 = the opening's number, which writes bit 4 in the tap's log.
+ * A till names the mint's key for each piece of change a card makes for itself (SPEND_ALL_CHANGE), and the card keeps it with the
+ * opening; LOAD_CHANGE then takes the mint's answer under that key and no other, once the key is shown to be one of its keyset's
+ * (KEYSET_KEYS P1 = 3). A till that names another has made change the mint's answer can never be loaded under. The holder mends it:
+ * the opening bound to the mint's real key (KEYSET_KEYS P1 = 3 with that key), under the PIN, in a tap that paid nothing, with the
+ * holder's say (the owner's grant, or with no owner the history held for), and the mint's answer then loaded. What cannot be mended
+ * is given up: RESET_CARD with P1 = 1 and P2 = the opening's number, which writes bit 4 in the tap's log.
  *
- * Against the model of the card (tests/flashcard-card.js, `software: 22` and `software: 21`):
+ * Against the model of the card (tests/flashcard-card.js):
  *
- *   the card itself     LOAD_CHANGE under the bound key from anyone; another key 6A80 with no PIN, 6982 with the PIN and no
- *                       grant or hold, 6985 in a tap that paid, 6A80 for a proof that does not hold, taken with the PIN and the
- *                       grant or the hold; 1.21 takes no other key; the let-go's every refusal (6A83, 6A91, 6982, 6A97, 6985, 6700,
- *                       6B00, 6A88, 6A94), the log's bit 4, and 6B00 from 1.21;
+ *   the card itself     LOAD_CHANGE under the bound key from anyone; under the mint's key 6A9F until the opening is bound to it;
+ *                       the binding 6982 with no PIN, or with the PIN and no grant or hold, 6985 in a tap that paid, 6A80 for a
+ *                       path that does not reach the top, taken with the PIN and the grant or the hold; a proof that does not hold
+ *                       6A80; the let-go's every refusal (6A83, 6A91, 6982, 6A97, 6985, 6700, 6B00, 6A88, 6A94) and the log's bit 4;
  *   the wallet          a till that names a wrong key at SPEND_ALL_CHANGE, and the owner's phone that mends it at its next tap
- *                       (`cardMend`: VERIFY_PIN, ALLOW_LOAD, GET_CHANGE, LOAD_CHANGE under the mint's key), the card whole after;
- *                       a holder's card with no owner mended in VIEW AS GUEST's held tap, and by `cardMend` under the hold;
- *                       `cardGiveUp` by the owner's proof and under the PIN and the hold, with the bytes it sends, the log's
- *                       line for it, and 1.21's "This card’s software cannot do that.";
+ *                       (`cardMend`: VERIFY_PIN, ALLOW_LOAD, GET_CHANGE, KEYSET_KEYS, LOAD_CHANGE under the mint's key), the card
+ *                       whole after; a holder's card with no owner mended in VIEW AS GUEST's held tap, and by `cardMend` under the
+ *                       hold; `cardGiveUp` by the owner's proof and under the PIN and the hold, with the bytes it sends and the
+ *                       log's line for it;
  *   the screens         the owner's card screen: NEEDS THE CARD’S PIN and FINISH THIS CHANGE where the mint's answer is here,
  *                       GIVE UP THIS CHANGE only where an opening is stuck, and both run through the tap. */
 const crypto = require('crypto');
@@ -32,7 +33,7 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 
-const SELECT = '00a404000af0464f5859434152440100';
+const SELECT = '00a404000bf04341534855434152440100';
 const sw = (r) => String(r).slice(-4);
 const hexOf = (pin) => Buffer.from(pin, 'latin1').toString('hex');
 const two = (n) => ('0' + (n & 255).toString(16)).slice(-2);
@@ -45,11 +46,11 @@ const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const jwk = pair.publicKey.export({ format: 'jwk' });
 const OWNER_PUB = '04' + Buffer.from(jwk.x, 'base64url').toString('hex') + Buffer.from(jwk.y, 'base64url').toString('hex');
 const OTHER = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-// an owner's command: the proof's length, the proof over "FoxyCard/<label>", a nonce the card gives now and `value`, then `value`
+// an owner's command: the proof's length, the proof over "CashuCard/<label>", a nonce the card gives now and `value`, then `value`
 async function owned(card, label, valueHex, key) {
   const nonce = (await card.send('b044000010')).slice(0, 32);
   const value = Buffer.from(valueHex || '', 'hex');
-  const sig = crypto.sign('sha256', Buffer.concat([Buffer.from('FoxyCard/' + label), Buffer.from(nonce, 'hex'), value]), { key: key || pair.privateKey, dsaEncoding: 'der' });
+  const sig = crypto.sign('sha256', Buffer.concat([Buffer.from('CashuCard/' + label), Buffer.from(nonce, 'hex'), value]), { key: key || pair.privateKey, dsaEncoding: 'der' });
   return Buffer.concat([Buffer.from([sig.length]), sig, value]).toString('hex');
 }
 const apdu = (insHex, p1, p2, dataHex, le) => 'b0' + insHex + two(p1) + two(p2) + (dataHex ? two(dataHex.length / 2) + dataHex : '') + (le === undefined ? '' : two(le));
@@ -63,13 +64,14 @@ function poisoned(card, bad, nth) {
       if (p !== 'send') return t[p];
       return (a) => {
         let x = String(a).toLowerCase();
-        if (x.slice(0, 10) === 'b026000025') { k += 1; if (k === (nth || 1)) x = x.slice(0, 18) + bad + x.slice(84); }
+        // (SPEND_ALL_CHANGE: the amount (4), then K (33), then the keyset (8))
+        if (x.slice(0, 10) === 'b02600002d') { k += 1; if (k === (nth || 1)) x = x.slice(0, 18) + bad + x.slice(84); }
         return t.send(x);
       };
     },
   });
 }
-// GET_CHANGE of a card of 1.21 and on, read raw: each opening's number, amount, keyset, date, blinded message and key
+// GET_CHANGE, read raw: each opening's number, amount, keyset, date, blinded message and key
 async function openingsOf(card) {
   const out = [];
   for (let page = 0; page < 3; page++) {
@@ -82,6 +84,30 @@ async function openingsOf(card) {
     if (n < 3) break;
   }
   return out;
+}
+
+/* KEYSET_KEYS P1 = 3 with another key: the opening `k` (of `amount`, in `keyset`) bound to `K`, with the path that shows `K` to be one
+ * of the keyset's keys as the mint lists them (the card's tree: a leaf SHA-256(00 || amount (8) || K), a node SHA-256(01 || left ||
+ * right), a missing leaf SHA-256(02)). `good` reaches the keyset's top; `spoiled` has one bit of its path turned. */
+function showFor(ctx, keyset, k, amount, K) {
+  const sha = (b) => crypto.createHash('sha256').update(b).digest();
+  const got = String(ctx.mint.handle({ url: 'https://m.test/v1/keys/' + keyset, method: 'GET' }));
+  const keys = JSON.parse(got.slice(got.indexOf('\n') + 1)).keysets.filter((x) => x.id === keyset)[0].keys;
+  const wire = Object.keys(keys).map(Number).sort((a, b) => a - b).map((a) => a.toString(16).padStart(16, '0') + String(keys[a]).toLowerCase());
+  const leaf = amount.toString(16).padStart(16, '0') + String(K).toLowerCase();
+  const i = wire.indexOf(leaf);
+  let size = 1;
+  while (size < wire.length) size *= 2;
+  const levels = [wire.map((w) => sha(Buffer.from('00' + w, 'hex'))).concat(Array.from({ length: size - wire.length }, () => sha(Buffer.from([2]))))];
+  while (levels[levels.length - 1].length > 1) {
+    const low = levels[levels.length - 1], up = [];
+    for (let j = 0; j < low.length; j += 2) up.push(sha(Buffer.concat([Buffer.from([1]), low[j], low[j + 1]])));
+    levels.push(up);
+  }
+  const path = levels.slice(0, -1).map((level, h) => level[(i >> h) ^ 1].toString('hex')).join('');
+  const body = (p) => two(k) + two(i) + two(levels.length - 1) + p + String(K).toLowerCase();
+  const bad = path.slice(0, -2) + (parseInt(path.slice(-2), 16) ^ 1).toString(16).padStart(2, '0');
+  return { good: apdu('38', 3, 0, body(path)), spoiled: apdu('38', 3, 0, body(bad)) };
 }
 
 (async () => {
@@ -99,13 +125,13 @@ async function openingsOf(card) {
     const b = till.W.cardStuck().reduce((all, r) => all.concat(r.blind), []).filter((x) => String(x.B_).toLowerCase() === B)[0];
     return b ? { data: wide(b.C_) + wide(b.K) + b.dleq.e.toLowerCase() + b.dleq.s.toLowerCase(), K: String(b.K).toLowerCase(), amount: b.amount } : null;
   };
-  /* An owner's card (this phone's, `owner`) of `software`, one piece of 1,024 on it, paid 200 by `till` through a till that names a
+  /* An owner's card (this phone's, `owner`), one piece of 1,024 on it, paid 200 by `till` through a till that names a
    * wrong key for the first piece of change, and tapped again at the till for its change (with no PIN: the card's own change goes on
    * by LOAD_CHANGE; `cut`, never). The card makes 816 of the 824 itself (512 + 256 + 32 + 16); the till's own 8 waits for a PIN and is
    * not this suite's. Answers the card and the opening that was poisoned. */
-  const poisonedPayment = async (owner, till, software, o) => {
+  const poisonedPayment = async (owner, till, o) => {
     const opts = o || {};
-    const c = newCard(owner, undefined, { format: 4, software });
+    const c = newCard(owner);
     c.tap();
     if (opts.holder) await opts.holder.W.cardSetUpFor(c, { pin: '5555' });
     else await owner.W.cardSetUp(c, { pin: '1234' });
@@ -121,7 +147,7 @@ async function openingsOf(card) {
   /* ======== the card itself: LOAD_CHANGE ============================================================================ */
   {
     // the bound key, from anyone: an honest till's change goes on in the same tap
-    const c = newCard(H, undefined, { format: 4, software: 22 });
+    const c = newCard(H);
     c.tap();
     await H.W.cardSetUp(c, { pin: '1234' });
     await binaryLoad(H, c, 1024, { pin: '1234' });
@@ -131,57 +157,58 @@ async function openingsOf(card) {
     c.tap();
     c.sent.length = 0;
     await R.W.cardWrite(c, { change: true }).then(() => {}, () => {});
-    ok(c.balance() === WHOLE && c.state.openings.every((x) => x.state !== 'pending') && ins(c).includes('53') && !ins(c).includes('40') && !c.state.mended,
+    ok(c.balance() === WHOLE && c.state.openings.every((x) => x.state !== 'pending') && ins(c).includes('27') && !ins(c).includes('40'),
        'an honest till’s change: at the change tap, LOAD_CHANGE under the key each opening was bound to, from the till, with no PIN; the card has all 816 of its own change', String(c.balance()));
-    ok(c.sent.filter((a) => /^b053/.test(a)).every((a) => a.length === 2 * (5 + 194 + 1)), 'each LOAD_CHANGE is 194 bytes of data (C_, K, e, s) and asks 83 back');
+    ok(c.sent.filter((a) => /^b027/.test(a)).every((a) => a.length === 2 * (5 + 194 + 1)), 'each LOAD_CHANGE is 194 bytes of data (C_, K, e, s) and asks 83 back');
   }
   {
-    // another key: the rules, raw, on a card whose owner is this test's key
-    const { c, bad } = await poisonedPayment(H, R, 22);
+    /* another key: the rules, raw, on a card whose owner is this test's key. The opening is bound to the till's key, which is no key of
+     * the keyset, so the card loads nothing under the mint's until the holder binds the opening to it: KEYSET_KEYS P1 = 3 with the
+     * mint's key, the path that shows it to be one of the keyset's keys, under the PIN and the holder's say. */
+    const { c, bad } = await poisonedPayment(H, R);
     ok(!!bad && bad.amount > 0, 'a till that names a key of its own leaves that opening bound to it', bad && String(bad.amount));
     const real = answerFor(R, bad.B);
     ok(!!real && real.K !== BAD && R.W.cardStuck().some((r) => r.blind.some((b) => b.why === 'key')),
        'the till holds the mint’s real answer and keeps it as stuck for a key that is not the card’s (`key`), sending nothing it knows the card refuses');
     c.state.owner = OWNER_PUB;
     const n = bad.k;
-    const load = (data) => c.send(apdu('53', n, 0, data, 83)).then(sw);
+    const load = (data) => c.send(apdu('27', n, 2, data, 83)).then(sw);
+    const bind = showFor(H, bad.keyset, n, bad.amount, real.K);
+    const show = (data) => c.send(data).then(sw);
     c.tap(); await c.send(SELECT);
-    ok((await load(real.data)) === '6a80', 'another key with no PIN: 6A80, as for a key that is no key');
+    ok((await load(real.data)) === '6a9f', 'the mint’s answer before the opening is bound to its key: 6A9F, the key not shown');
+    ok((await show(bind.good)) === '6982', 'binding it to the mint’s key with no PIN: 6982');
     await c.send('b0400000' + '04' + hexOf('1234'));
-    ok((await load(real.data)) === '6982', 'with the PIN and no grant: 6982');
-    ok(sw(await c.send(apdu('45', 0, 0, await owned(c, 'load', '')))) === '9000', 'the owner’s grant (ALLOW_LOAD)');
+    ok((await show(bind.good)) === '6982', 'with the PIN and no grant: 6982');
+    ok(['9000', '6200'].includes(sw(await c.send(apdu('45', 0, 0, await owned(c, 'load', ''))))), 'the owner’s grant (ALLOW_LOAD)');
     c.state.tapPaid = true;
-    ok((await load(real.data)) === '6985', 'the PIN and the grant in a tap that paid: 6985');
+    ok((await show(bind.good)) === '6985', 'the PIN and the grant in a time in the field that paid: 6985');
     c.state.tapPaid = false;
+    ok((await show(bind.spoiled)) === '6a80', 'the PIN, the grant and a path that does not reach the keyset’s top: 6A80');
+    ok((await show(bind.good)) === '9000' && c.state.openings[n].K === real.K && c.state.openings[n].shown === true,
+       'with the PIN and the grant, the opening is bound to the mint’s key, shown to be one of its keyset’s', c.state.openings[n].K);
     const spoiled = real.data.slice(0, -2) + (parseInt(real.data.slice(-2), 16) ^ 1).toString(16).padStart(2, '0');
-    ok((await load(spoiled)) === '6a80', 'the PIN, the grant and a proof that does not hold: 6A80');
+    ok((await load(spoiled)) === '6a80', 'a proof that does not hold: 6A80');
     const before = c.balance();
-    const got = await c.send(apdu('53', n, 0, real.data, 83));
-    ok(sw(got) === '9000' && got.length === 2 * 83 + 4 && c.balance() === before + bad.amount && c.state.openings[n].state === 'empty' && c.state.mended === 1,
-       'with the PIN and the grant, the mint’s answer under its real key is taken: the piece, its place and its proof kept (83 bytes), and the opening let go', sw(got));
+    const got = await c.send(apdu('27', n, 2, real.data, 83));
+    ok(sw(got) === '9000' && got.length === 2 * 83 + 4 && c.balance() === before + bad.amount && c.state.openings[n].state === 'empty',
+       'and the mint’s answer under its real key is taken: the piece, its place and its proof kept (83 bytes), and the opening let go', sw(got));
     ok((await load(real.data)) === '6a88', 'and the opening is gone: 6A88');
     // with no owner: the hold in place of the grant
-    const h = await poisonedPayment(H, G, 22, { holder: L });
+    const h = await poisonedPayment(H, G, { holder: L });
     const hr = answerFor(G, h.bad.B);
-    const hload = () => h.c.send(apdu('53', h.bad.k, 0, hr.data, 83)).then(sw);
+    const hbind = showFor(H, h.bad.keyset, h.bad.k, h.bad.amount, hr.K);
     h.c.tap(); await h.c.send(SELECT);
     await h.c.send('b0400000' + '04' + hexOf('5555'));
-    ok((await hload()) === '6982', 'a card with no owner: the PIN and no hold, 6982');
+    ok(sw(await h.c.send(hbind.good)) === '6982', 'a card with no owner: the PIN and no hold, 6982');
     for (let i = 0; i < 10; i++) await h.c.send('b018000000');
-    ok(h.c.state.tapRead && (await hload()) === '9000', 'and with the history held for, the mint’s answer under its real key is taken');
-    // 1.21 takes no other key, whatever is in the tap
-    const old = await poisonedPayment(H, R, 21);
-    const or = answerFor(R, old.bad.B);
-    old.c.state.owner = OWNER_PUB;
-    old.c.tap(); await old.c.send(SELECT);
-    await old.c.send('b0400000' + '04' + hexOf('1234'));
-    await old.c.send(apdu('45', 0, 0, await owned(old.c, 'load', '')));
-    ok(sw(await old.c.send(apdu('53', old.bad.k, 0, or.data, 83))) === '6a80', 'a card of 1.21 takes the bound key and no other, PIN and grant or not: 6A80');
+    ok(h.c.state.tapRead && sw(await h.c.send(hbind.good)) === '9000' && sw(await h.c.send(apdu('27', h.bad.k, 2, hr.data, 83))) === '9000',
+       'and with the history held for, the opening is bound to the mint’s key and its answer taken');
   }
 
   /* ======== the card itself: the let-go (RESET_CARD, P1 = 1) ========================================================= */
   {
-    const { c, bad } = await poisonedPayment(H, R, 22);
+    const { c, bad } = await poisonedPayment(H, R);
     c.state.owner = OWNER_PUB;
     const n = bad.k;
     const go = (data, p2) => c.send(apdu('51', 1, p2 === undefined ? n : p2, data)).then(sw);
@@ -204,7 +231,7 @@ async function openingsOf(card) {
        'the tap’s log entry carries bit 4 (0x10), and the phone reads it as an opening given up (`letGo`)', JSON.stringify(log.last[0]));
     ok(log.last.slice(1).every((x) => !x.letGo), 'and no other tap does');
     // 6A94: the opening's piece is on the card already: let go, and nothing in the log
-    const { c: c2, bad: b2 } = await poisonedPayment(H, R, 22);
+    const { c: c2, bad: b2 } = await poisonedPayment(H, R);
     c2.state.owner = OWNER_PUB;
     const at = c2.state.slots.findIndex((x) => x.status === 0);
     c2.state.slots[at] = { status: 2, data: '00'.repeat(12) + c2.state.openings[b2.k].nonce + '00'.repeat(37) };
@@ -213,7 +240,7 @@ async function openingsOf(card) {
     ok((await c2.send(apdu('51', 1, b2.k, await owned(c2, 'reset', two(b2.k)))).then(sw)) === '6a94' && c2.state.openings[b2.k].state === 'empty'
        && c2.state.log.ring.map((e) => e.flags).join() === flagsBefore, 'an opening whose piece is on the card: 6A94, let go, and nothing written in the log');
     // with no owner: the PIN and the hold
-    const h = await poisonedPayment(H, G, 22, { holder: L });
+    const h = await poisonedPayment(H, G, { holder: L });
     const hgo = (data) => h.c.send(apdu('51', 1, h.bad.k, data)).then(sw);
     h.c.tap(); await h.c.send(SELECT);
     ok((await hgo(two(h.bad.k))) === '6982', 'with no owner: the PIN not given, 6982');
@@ -225,17 +252,14 @@ async function openingsOf(card) {
     for (let i = 0; i < 10; i++) await h.c.send('b018000000');
     ok((await hgo(two(h.bad.k) + '00')) === '6700' && (await hgo(two((h.bad.k + 1) & 7))) === '6b00', 'held: anything but the number is 6700, another number 6B00');
     ok((await hgo(two(h.bad.k))) === '9000' && h.c.state.openings[h.bad.k].state === 'empty', 'and the number alone under the PIN and the hold lets it go');
-    const bare = newCard(H, undefined, { format: 4, software: 22 });
+    const bare = newCard(H);
     await bare.send(SELECT);
     ok(sw(await bare.send(apdu('51', 1, 3, two(3)))) === '6a97', 'a card with no PIN: 6A97');
-    const old = newCard(H, undefined, { format: 4, software: 21 });
-    await old.send(SELECT);
-    ok(sw(await old.send(apdu('51', 1, 3, two(3)))) === '6b00', 'a card of 1.21 has no let-go: 6B00');
   }
 
   /* ======== the wallet: the owner's phone mends what a till spoiled ================================================= */
   {
-    const { c, bad } = await poisonedPayment(H, R, 22);
+    const { c, bad } = await poisonedPayment(H, R);
     const whole = WHOLE;
     ok(c.balance() === whole - bad.amount, 'after the payment the card is short by the poisoned piece of its change', c.balance() + ' of ' + whole);
     c.tap();
@@ -249,50 +273,45 @@ async function openingsOf(card) {
     const tail = c.sent.slice(from);
     const order = tail.map((a) => a.slice(2, 4));
     const at = (x) => order.indexOf(x);
-    const sent53 = tail.filter((a) => /^b053/.test(a));
-    ok(r.amount === bad.amount && c.balance() === whole && r.card.balance === whole && c.state.mended === 1 && c.state.openings.every((x) => x.state !== 'pending'),
+    const sent27 = tail.filter((a) => /^b027/.test(a));
+    const shown = tail.filter((a) => /^b0380300/.test(a));
+    const realK = answerFor(R, bad.B) ? answerFor(R, bad.B).K : '';
+    ok(r.amount === bad.amount && c.balance() === whole && r.card.balance === whole && c.state.openings.every((x) => x.state !== 'pending'),
        'the next tap, under the PIN, mends it: the card is whole', c.balance() + ' of ' + whole);
-    ok(at('40') > 0 && at('45') > at('40') && at('19') > at('45') && at('53') > at('19') && !order.slice(at('40'), at('53')).some((x) => x >= '22' && x <= '26'),
-       'in the order VERIFY_PIN, ALLOW_LOAD (the owner’s grant), GET_CHANGE, LOAD_CHANGE, and nothing paid in it', order.join(' '));
-    ok(sent53.length === 1 && sent53[0].slice(0, 10) === 'b05300c2'.slice(0, 4) + two(bad.k) + '00c2' && sent53[0].slice(140, 270) === wide(answerFor(R, bad.B) ? answerFor(R, bad.B).K : '') && sent53[0].slice(-2) === '53',
-       'the LOAD_CHANGE: B0 53 <the opening> 00 C2, C_ (65), the mint’s own key (65, not the till’s), e, s, and 53 back', sent53[0] && sent53[0].slice(0, 12));
-    console.log('      mend: ' + tail.filter((a) => /^b0(40|44|45|19|53)/.test(a)).map((a) => a.slice(0, 8) + (a.length > 12 ? '…' + (a.length / 2 - 5) + ' bytes' : a.slice(8))).join(' | '));
+    ok(at('40') > 0 && at('45') > at('40') && at('19') > at('45') && at('38') > at('19') && at('27') > at('38') && !order.slice(at('40'), at('27')).some((x) => x >= '22' && x <= '26'),
+       'in the order VERIFY_PIN, ALLOW_LOAD (the owner’s grant), GET_CHANGE, KEYSET_KEYS (the opening bound to the mint’s key), LOAD_CHANGE, and nothing paid in it', order.join(' '));
+    ok(shown.length === 1 && shown[0].slice(10, 12) === two(bad.k) && shown[0].slice(-66) === realK,
+       'the opening is bound to the mint’s own key (KEYSET_KEYS P1 = 3: the opening, the path, then that key, not the till’s)', shown[0] && shown[0].slice(0, 12));
+    ok(sent27.length === 1 && sent27[0].slice(0, 10) === 'b027' + two(bad.k) + '02c2' && sent27[0].slice(140, 270) === wide(realK) && sent27[0].slice(-2) === '53',
+       'the LOAD_CHANGE: B0 27 <the opening> 02 C2, C_ (65), the mint’s own key (65), e, s, and 53 back', sent27[0] && sent27[0].slice(0, 12));
+    console.log('      mend: ' + tail.filter((a) => /^b0(40|44|45|19|38|27)/.test(a)).map((a) => a.slice(0, 8) + (a.length > 12 ? '…' + (a.length / 2 - 5) + ' bytes' : a.slice(8))).join(' | '));
     c.tap();
     ok((await H.W.cardLook(c, { mine: true, change: true })).owes == null, 'read again, the card owes nothing');
-    // a card of 1.21 cannot be mended
-    const old = await poisonedPayment(H, R, 21);
-    old.c.tap();
-    const oldLook = await H.W.cardLook(old.c, { mine: true, change: true });
-    ok(oldLook.owes.parts.every((p) => p.state !== 'mend') && oldLook.owes.openings.some((x) => x.giveUp && x.state === 'stuck'),
-       'on a card of 1.21 the same opening cannot be finished: CANNOT BE FINISHED, and it may be given up', JSON.stringify(oldLook.owes.parts));
-    old.c.tap();
-    const e = await H.W.cardMend(old.c, { pin: '1234' }).then(() => null, (x) => x);
-    ok(e && e.card === 'old-card' && e.message === 'This card’s software cannot do that.', 'and cardMend says so before anything is sent', e && e.message);
   }
   {
     // a holder's card with no owner: VIEW AS GUEST's held tap mends it, and nothing is kept on the guest's phone
-    const { c, bad } = await poisonedPayment(H, G, 22, { holder: L });
+    const { c, bad } = await poisonedPayment(H, G, { holder: L });
     const whole = WHOLE;
     c.tap();
     const g = await H.W.cardGuestLook(c, { pin: '5555' });
     ok(g.guest && c.balance() === whole && g.owes && g.owes.wrote === bad.amount && g.balance === whole && !H.W.cardOwed().some((r) => r.card === c.key),
        'VIEW AS GUEST, in its held tap, puts the mint’s answer on under the mint’s key: the card is whole, and the guest’s phone keeps no row', c.balance() + ' of ' + whole);
     // and cardMend on such a card holds for the history in place of the grant
-    const two2 = await poisonedPayment(H, G, 22, { holder: L });
+    const two2 = await poisonedPayment(H, G, { holder: L });
     two2.c.tap();
     const from = two2.c.sent.length;
     const m = await H.W.cardMend(two2.c, { pin: '5555' });
     const order = two2.c.sent.slice(from).map((a) => a.slice(2, 4));
     ok(m.amount === two2.bad.amount && two2.c.balance() === whole && order.filter((x) => x === '18').length === 10 && order.indexOf('45') < 0
-       && order.lastIndexOf('18') < order.indexOf('19') && order.indexOf('19') < order.indexOf('53'),
-       'cardMend on a card with no owner: VERIFY_PIN, the history held for (ten askings), GET_CHANGE, LOAD_CHANGE; no grant', order.join(' '));
+       && order.lastIndexOf('18') < order.indexOf('19') && order.indexOf('19') < order.indexOf('38') && order.indexOf('38') < order.indexOf('27'),
+       'cardMend on a card with no owner: VERIFY_PIN, the history held for (ten askings), GET_CHANGE, KEYSET_KEYS, LOAD_CHANGE; no grant', order.join(' '));
   }
 
   /* ======== the wallet: an opening given up ========================================================================= */
   {
     // the owner's: the mint has no answer for a poisoned opening (its restore answers nothing), so it is stuck and may be given up
     const restoreNothing = (m) => (/\/v1\/restore$/.test(String(m.url || '')) ? '200\n' + JSON.stringify({ outputs: [], signatures: [] }) : null);
-    const { c, bad } = await poisonedPayment(H, R, 22, { cut: true });
+    const { c, bad } = await poisonedPayment(H, R, { cut: true });
     H.fate = restoreNothing;
     c.tap();
     const look = await H.W.cardLook(c, { mine: true, change: true });
@@ -316,18 +335,18 @@ async function openingsOf(card) {
     const nonce = heard.slice(0, i51).filter(([a]) => /^b0440000/.test(a)).slice(-1)[0][1].slice(0, 32);
     const data = Buffer.from(cmd.slice(10), 'hex');
     const sigLen = data[0];
-    const proofOk = crypto.verify('sha256', Buffer.concat([Buffer.from('FoxyCard/reset'), Buffer.from(nonce, 'hex'), Buffer.from([bad.k])]),
+    const proofOk = crypto.verify('sha256', Buffer.concat([Buffer.from('CashuCard/reset'), Buffer.from(nonce, 'hex'), Buffer.from([bad.k])]),
       { key: crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: Buffer.from(c.state.owner.slice(2, 66), 'hex').toString('base64url'), y: Buffer.from(c.state.owner.slice(66), 'hex').toString('base64url') }, format: 'jwk' }), dsaEncoding: 'der' },
       data.subarray(1, 1 + sigLen));
     ok(r.amount === bad.amount && c.state.openings[bad.k].state === 'empty' && cmd.slice(0, 8) === 'b05101' + two(bad.k) && data.length === 1 + sigLen + 1 && data[data.length - 1] === bad.k && proofOk,
-       'given up by the owner: GET_NONCE, then B0 51 01 <n> with the proof’s length, the owner’s proof over "FoxyCard/reset", the nonce and n, and n', cmd.slice(0, 12) + '… ' + data.length + ' bytes');
+       'given up by the owner: GET_NONCE, then B0 51 01 <n> with the proof’s length, the owner’s proof over "CashuCard/reset", the nonce and n, and n', cmd.slice(0, 12) + '… ' + data.length + ' bytes');
     console.log('      let-go (owner): b0440000 10 | ' + cmd.slice(0, 8) + ' ' + cmd.slice(8, 10) + ' ' + cmd.slice(10, 12) + ' <proof ' + sigLen + ' bytes> ' + cmd.slice(-2));
     H.fate = null;
     c.tap();
     const after = await H.W.cardLook(c, { mine: true });
     ok(after.log && after.log.last[0].letGo === true, 'and the card’s own log says it: an opening given up in that tap', JSON.stringify(after.log && after.log.last[0]));
     // under the PIN and the hold, on a card with no owner
-    const h = await poisonedPayment(H, G, 22, { holder: L, cut: true });
+    const h = await poisonedPayment(H, G, { holder: L, cut: true });
     h.c.tap();
     const from = h.c.sent.length;
     const gr = await G.W.cardGiveUp(h.c, { number: h.bad.k, B_: String(h.bad.B).toLowerCase(), pin: '5555' });
@@ -337,18 +356,11 @@ async function openingsOf(card) {
        && tail.map((a) => a.slice(2, 4)).filter((x) => x === '18').length === 10,
        'given up on a card with no owner: VERIFY_PIN, the history held for, and then exactly B0 51 01 n 01 n', last.join());
     console.log('      let-go (no owner): ' + last[0]);
-    // a card of 1.21 has no let-go (it would answer 6B00): said as its software being unable, and nothing is sent for it
-    const old = await poisonedPayment(H, R, 21);
-    old.c.tap();
-    const before21 = old.c.sent.length;
-    const e = await H.W.cardGiveUp(old.c, { number: old.bad.k, B_: String(old.bad.B).toLowerCase() }).then(() => null, (x) => x);
-    ok(e && e.card === 'old-card' && e.message === 'This card’s software cannot do that.' && old.c.state.openings[old.bad.k].state === 'pending'
-       && !old.c.sent.slice(before21).some((a) => /^b05101/.test(a) || /^b0440000/.test(a)), 'a card of 1.21: "This card’s software cannot do that." and nothing else, no nonce and no let-go sent, and it keeps the opening', e && e.message);
   }
   {
     // a number used again: the opening given up, a later payment's change takes its number, and a give-up of the old one changes nothing
     const restoreNothing = (m) => (/\/v1\/restore$/.test(String(m.url || '')) ? '200\n' + JSON.stringify({ outputs: [], signatures: [] }) : null);
-    const { c, bad } = await poisonedPayment(H, R, 22, { cut: true });
+    const { c, bad } = await poisonedPayment(H, R, { cut: true });
     const oldB = String(bad.B).toLowerCase();
     H.fate = restoreNothing;
     c.tap();
@@ -370,7 +382,7 @@ async function openingsOf(card) {
   }
   {
     // honest change, and the mint's keys not to be had for a moment: nothing may be given up, and the next read puts all of it on
-    const c = newCard(H, undefined, { format: 4, software: 22 });
+    const c = newCard(H);
     c.tap(); await H.W.cardSetUp(c, { pin: '1234' });
     await binaryLoad(H, c, 1024, { pin: '1234' });
     c.tap(); await R.W.cardPay(c, { sats: 200, pin: '1234' });
@@ -395,7 +407,7 @@ async function openingsOf(card) {
   }
   {
     // honest change the mint answers without its proof: not to be given up, as the till that made it can still put it on
-    const c = newCard(H, undefined, { format: 4, software: 22 });
+    const c = newCard(H);
     c.tap(); await H.W.cardSetUp(c, { pin: '1234' });
     await binaryLoad(H, c, 1024, { pin: '1234' });
     c.tap(); await R.W.cardPay(c, { sats: 200, pin: '1234' });
@@ -422,7 +434,7 @@ async function openingsOf(card) {
     const owner = appOn(H);
     owner.price = 60000;
     // the mint's answer is here: NEEDS THE CARD'S PIN, FINISH THIS CHANGE, and nothing to give up
-    const { c, bad } = await poisonedPayment(H, R, 22);
+    const { c, bad } = await poisonedPayment(H, R);
     H.nfc = c;
     owner.goFlashcard();
     await until('the card to be read', () => owner.state.fc && owner.state.fc.key === c.key);
@@ -441,7 +453,7 @@ async function openingsOf(card) {
        'and one tap later the card is whole, the line says the change went on, and there is nothing more to do', String(c.balance()) + ' | ' + owner.fcOwesWords(owner.state.fc).map((l) => l.text).join());
 
     // stuck: the mint has no answer for the poisoned opening: GIVE UP THIS CHANGE for it, and for no other
-    const s = await poisonedPayment(H, R, 22, { cut: true });
+    const s = await poisonedPayment(H, R, { cut: true });
     H.fate = (m) => (/\/v1\/restore$/.test(String(m.url || '')) ? '200\n' + JSON.stringify({ outputs: [], signatures: [] }) : null);
     H.nfc = s.c;
     owner.setState({ screen: 'home', stack: [], fc: null });
@@ -469,19 +481,6 @@ async function openingsOf(card) {
     ok(cardUi(owner) && /: change owed to the card given up/.test(cardUi(owner).reason), 'the card’s own log has the tap it was given up in as a line of its own', cardUi(owner) && cardUi(owner).reason.split('\n').filter((l) => /given up/.test(l)).join());
     cardUi(owner).press('CLOSE');
     await settle();
-
-    // a card of 1.21: the row is there for what is stuck, and the card's answer is said in one sentence
-    const o21 = await poisonedPayment(H, R, 21);
-    H.nfc = o21.c;
-    owner.setState({ screen: 'home', stack: [], fc: null });
-    owner.goFlashcard();
-    await until('the 1.21 card to be read', () => owner.state.fc && owner.state.fc.key === o21.c.key);
-    const row = vals(owner).fcChangeRows.filter((r) => /^GIVE UP/.test(r.name))[0];
-    const sent21 = o21.c.sent.length;
-    row.tap();
-    await until('the refusal', () => cardUi(owner) && cardUi(owner).title === 'NOT ON THIS CARD');
-    ok(cardUi(owner).reason === 'This card’s software cannot do that.' && o21.c.sent.length === sent21,
-       'and on a card of 1.21 GIVE UP says "This card’s software cannot do that." and nothing else: no warning that money is gone, no tap', cardUi(owner).reason);
   }
 
   console.log('\n' + (failed || until.failed ? (failed + until.failed) + ' flashcard-mend check(s) failed' : 'all flashcard-mend checks pass'));

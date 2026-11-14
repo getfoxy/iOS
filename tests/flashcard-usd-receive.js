@@ -40,10 +40,10 @@ async function world(mintOpts, tillSats) {
   await R.W.connect(MINT, null, null, { remember: true });
   if (tillSats) await fund(R, tillSats);
   await R.W.primeLocks();
-  const k = newCard(H, undefined, { format: 4 });
+  const k = newCard(H);
   await H.W.cardSetUp(k, { pin: '1234' });
   k.tap();
-  await H.W.cardAdd(k, { sats: 5000, owner: true });
+  await H.W.cardAdd(k, { sats: 5000, pin: '1234' });
   const till = appOn(R, { screen: 'confirm', flow: 'receive', stack: ['home', 'amount'], wallet: 'usd', unit: 'USD', amount: '1.00' },
                      { send: true, receive: true });
   // what the receive screen's values ask of the rest of the app, with no request or address on screen here

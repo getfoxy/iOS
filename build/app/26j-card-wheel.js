@@ -13,7 +13,7 @@
    *   NO PIN AMOUNT      SET AMOUNT for the most one payment may be without the PIN: this phone's own rule, kept on this phone
    *                      (the wallet's `cardSetNoPinTx`); the card has no such figure, and the phone asks for the PIN above it at
    *                      a tap it reads (`cardNeedsPin`)
-   *   NO PIN MAXIMUM     SET AMOUNT for the most the card pays without the PIN (in 24 hours on 1.25): the card's own allowance
+   *   NO PIN MAXIMUM     SET AMOUNT for the most the card pays without the PIN, until it next visits its holder's phone: the card's own allowance
    *   SPEND PER SECOND   "Do you want to limit how much the card pays each second?" YES or NO; YES opens MAX PER SECOND
    *                      (`fcSpeedOpen`): six figures a second to choose from, and the figure itself to type another on SET AMOUNT
    *
@@ -267,15 +267,14 @@
     return true;
   }
 
-  /* The second amount's words: NO PIN MAXIMUM, asked "in total" on 1.21 to 1.24, whose allowance the PIN fills again, and "in 24
-   * hours" on a card of 1.25, whose allowance is a 24-hour total. A card not read yet (SEND's set-up for a holder has none on show) is taken as the newest. */
+  /* The second amount's words: NO PIN MAXIMUM, asked "in total": the card's allowance has no window of 24 hours on a card set up here. */
   fcSuDayWords() {
     const fc = this.state.fc;
-    const refill = !!(fc && fc.pinFirst && !fc.noPinDay && fc.noPinKnown);
-    /* NO PIN MAXIMUM either way (the keeper's words, 2026-11-08); a card of 1.25 fills its allowance again every 24 hours, and its
-     * question says so. */
-    return refill ? { title: 'NO PIN MAXIMUM', question: 'What\u2019s the most this card should pay in total before asking for a PIN?' }
-      : { title: 'NO PIN MAXIMUM', question: 'What\u2019s the most this card should pay in 24 hours before asking for a PIN?' };
+    /* NO PIN MAXIMUM (the keeper's words, 2026-11-08). Every set-up writes the card's no-PIN window off (the wallet's `cardPinLimits`):
+     * the allowance is a total that comes back when the card next visits its holder's phone, so the question says so, whatever the
+     * card read before its set-up kept. */
+    void fc;
+    return { title: 'NO PIN MAXIMUM', question: 'What\u2019s the most this card should pay in total before asking for a PIN?' };
   }
 
   /* The line under the amount on SET AMOUNT for the rate: "It will take N seconds to pay $X." for the limit it makes (one second of
@@ -305,16 +304,16 @@
     return Number(v[0]) > 1 || (Number(v[0]) === 1 && Number(v[1]) >= 25);
   }
 
-  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 1.25 waits by a floor:
-   * every payment answers "not yet" three times before it signs, about 2.4 s from the card being found on a J3R180 (a wait is
-   * 579 ms), and each limit's worth past the first adds two more waits, about 1.2 s: 2.4 + 1.2 × (n − 1), the floor said even
-   * within the limit. A card before it signs a payment within its limit at once and waits about three seconds for each limit's
-   * worth after: 3 × (n − 1). */
-  FC_HOLD = { floor: 2.4, each: 1.2, eachBefore: 3 };
+  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 2.3 waits by a floor: every
+   * payment answers "not yet" three times before it signs, about 3 s from the card being found, and over the limit `over` more
+   * askings for the first limit's worth past it and `more` for each after (a wait is about 0.65 s on a card):
+   * 3 + 0.65 × (over + more × (n − 2)), the floor said even within the limit. A card before it signs a payment within its limit at
+   * once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
+  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3 };
   fcHoldSecs(n) {
     const k = Math.max(1, Math.round(Number(n) || 0));
     const H = this.FC_HOLD;
-    if (this.fcCard125()) return Math.round(H.floor + H.each * (k - 1));
+    if (this.fcCard125()) return Math.round(H.floor + (k > 1 ? H.wait * (this.fcWaitOver() + this.fcWaitMore() * (k - 2)) : 0));
     return H.eachBefore * (k - 1);
   }
 

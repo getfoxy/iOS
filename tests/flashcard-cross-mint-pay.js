@@ -100,18 +100,20 @@ async function world(o) {
   await till.refreshBalance();
   return { H, R, till };
 }
+/* A card with `n` on it. Every card has a PIN: with `pin` it asks for it at every payment, and with none (its PIN is 1234) it pays
+ * what these payments ask with no PIN, inside what it is set to pay without one. */
 async function satCard(H, n, pin) {
-  const k = newCard(H, undefined, { format: 4 });
-  await H.W.cardSetUp(k, pin ? { pin } : {});
+  const k = newCard(H);
+  await H.W.cardSetUp(k, pin ? { pin } : { pin: '1234', noPin: 100000 });
   k.tap();
-  if (n) await H.W.cardAdd(k, pin ? { sats: n, pin } : { sats: n, owner: true });
+  if (n) await H.W.cardAdd(k, { sats: n, pin: pin || '1234' });
   return k;
 }
 async function dollarCard(H, cents) {
-  const k = newCard(H, undefined, { format: 4 });
-  await H.W.cardSetUp(k, { unit: 'usd' });
+  const k = newCard(H);
+  await H.W.cardSetUp(k, { unit: 'usd', pin: '1234', noPin: 100000 });
   k.tap();
-  if (cents) await H.W.cardAdd(k, { amount: cents, unit: 'usd', owner: true });
+  if (cents) await H.W.cardAdd(k, { amount: cents, unit: 'usd', pin: '1234' });
   return k;
 }
 // a bitcoin receive of `n` on the till, its invoice made by B
@@ -129,6 +131,12 @@ const tapDone = (a, ctx) => until('the tap to be over', () => {
 });
 const home = (R) => until('the till to be home at B', () => bare(R.W.mintUrl) === MINT2);
 const spec = (a) => a.fcXmSpec();
+// what a payment that was not made puts back on the card is a load, and goes on under the card's PIN, typed by its holder at the till
+const pinAtTill = async (a) => {
+  await until('the PIN pad to put it back', () => !!pad(a));
+  ok(pad(a).title === 'CARD PIN' && /^PUT ₿[\d,]+ ON CARD$/.test(pad(a).cta), 'what goes back on the card goes on under its PIN', pad(a).title + ' | ' + pad(a).cta);
+  pad(a).type('1234');
+};
 const rowOf = (a, label) => (spec(a).rows || []).filter((r) => r.label === label)[0] || {};
 function booksGood(name, ...pages) {
   const wrong = [];
@@ -182,6 +190,10 @@ function booksGood(name, ...pages) {
     ok(/receive its ₿ ?8 of change/.test(card(till).reason) && card(till).has('TAP CARD'), 'the card is asked for its change tap, as after any till payment', card(till).all);
     k.tap();
     card(till).press('TAP CARD');
+    // what the reserve did not use is the mint's ecash for the card, and goes on under its PIN, typed by its holder at the till
+    await until('the PIN pad for the change', () => !!pad(till));
+    ok(pad(till).title === 'CARD PIN' && pad(till).cta === 'PUT ₿8 ON CARD', 'the change goes on under the card’s PIN', pad(till).title + ' | ' + pad(till).cta);
+    pad(till).type('1234');
     await until('the change on the card', () => cardBefore - k.balance() === 702);
     await settle();
     ok(cardBefore - k.balance() === 702, 'after the change tap the card paid the amount and the fee the payment used, and no more', String(cardBefore - k.balance()));
@@ -292,13 +304,13 @@ function booksGood(name, ...pages) {
     booksGood('a dollar card at another mint, a bitcoin ask', H, R);
   }
 
-  /* ---- 4b: a dollar card of 1.23 at A, holding bitcoin only, pays a bitcoin receive at B ---------------------------- */
+  /* ---- 4b: a dollar card at A, holding bitcoin only, pays a bitcoin receive at B ------------------------------------ */
   /* Its record says dollars and its pieces are sats: it pays in what it holds. It was asked in its record's currency, with its
    * record's balance of nothing, and the confirmation said "The card holds $0.00" of ₿95,000 (a card at Forge, a phone on Minibits,
    * 2026-11-01). */
   {
     const { H, R, till } = await world({ units: ['sat', 'usd'] });
-    const k = newCard(H, undefined, { format: 4, software: 23 });
+    const k = newCard(H);
     await H.W.cardSetUp(k, { unit: 'usd', pin: '1234', price: 76900 });
     k.tap();
     await H.W.cardAdd(k, { amount: 4000, unit: 'sat', pin: '1234', price: 76900 });
@@ -366,6 +378,7 @@ function booksGood(name, ...pages) {
     ok(R.mint2.quotes[q.hash].state === 'UNPAID' && saved(R) === MINT2 && bare(R.W.mintUrl) === MINT2, 'the invoice is unpaid, and the till is home');
     k.tap();
     card(till).press('TAP CARD');
+    await pinAtTill(till);
     await until('the card to be whole again', () => k.balance() === cardBefore);
     await settle();
     ok(k.balance() === cardBefore, 'put back from the till’s own mint, the card is whole', k.balance() + ' of ' + cardBefore);
@@ -516,6 +529,7 @@ function booksGood(name, ...pages) {
        'all of it is owed back to the card at its mint, made there on a visit, and the till is home', JSON.stringify({ held: R.W.cardOutHeld(), owed, at: R.W.mintUrl }));
     k.tap();
     till.fcWriteAsk({});
+    await pinAtTill(till);
     await waitFor(() => k.balance() === cardBefore, 20000);
     await settle();
     ok(k.balance() === cardBefore && R.mint2.quotes[q.hash].state === 'UNPAID' && R.W.balanceAt(MINT) === 0,
@@ -555,6 +569,7 @@ function booksGood(name, ...pages) {
        'the till keeps nothing at the card’s mint, and the invoice is unpaid', JSON.stringify({ a: R.W.balanceAt(MINT), b: R.W.balanceAt(MINT2) - atB }));
     k.tap();
     card(till).press('TAP CARD');
+    await pinAtTill(till);
     await waitFor(() => k.balance() === cardBefore, 20000);
     await settle();
     ok(k.balance() === cardBefore && !R.W.cardOwed().length, 'the card is whole at its next tap', k.balance() + ' of ' + cardBefore);

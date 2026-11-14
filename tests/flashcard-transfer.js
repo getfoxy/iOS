@@ -87,7 +87,7 @@ const at = (c, mint, unit) => {
     ok(!Object.keys(W.cardTransfers()).length, 'from there the owed pieces carry it, and no TRANSFER note is left');
     // its next tap, with the phone at the new mint (the visit still open)
     card.tap();
-    const w = await W.cardWrite(card, { owner: true });
+    const w = await W.cardWrite(card, { pin: '1234' });
     if (e && e.visit) await e.visit.end();
     ok(w.left === 0 && card.state.record.mint === MINT2 && card.balance() === q.lands && !W.cardOwed().length,
        'its next tap tells it its new mint, then writes them', JSON.stringify([card.state.record.mint, card.balance()]));

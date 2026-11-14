@@ -1339,7 +1339,6 @@ function cards() {
   add('card: restore lost card, a phone that loaded none', (a) => a.fcRestoreLost(), { wallet: { cardSession: () => Promise.resolve(), cardsList: () => [] } });
   // a card of software before 1.16 is asked for a PIN when it is set up (a card of 1.16 and on is not: it is set up with none), and the pad that adds a PIN says what a card with none is
   add('overlay: a new card\u2019s PIN, for a card of software before 1.16', (a) => { a.state.fc = { noPinKnown: false, pinSet: false, setUp: false }; a.fcSetUp(); });
-  add('overlay: ADD PIN, the first pad', (a) => { a.state.fc = { owner: true, ownedHere: true, setUp: true, pinSet: false, noPinKnown: true }; a.fcPinAdd(); });
   // a till whose first tap, with no PIN, found the card wants one
   add('overlay: a card\u2019s PIN, for the second tap', (a) => a.fcPayAsk(500));
   // the limit on one tap has a warning and a confirmation of its own (LIMITS' rows are the fcLimits views)
@@ -1452,7 +1451,6 @@ function cards() {
   add('card error, this card holds bitcoin, before the dollar code', (a) => a.fcFailed({ card: 'wrong-unit', cardUnit: 'sat', askUnit: 'usd', message: 'This card holds bitcoin here, not dollars.' },
     { paying: true, taken: true, dollarAsk: true, codeUp: false, usd: { cents: 100, bolt11: '' } }));
   // (software 1.23: the rate guard, and two of its refusals in their own words, 26f-flashcard.js)
-  add('card: the rate guard, a price far from the card\u2019s', (a) => a.fcRateFar({ now: 260000, was: 100000 }, () => {}));
   add('card error, a card of software 1.23 asked for both currencies at once', (a) => a.fcFailed({ card: 'two-units', message: 'The card was asked to pay from both currencies at once. Nothing was taken.' },
     { paying: true, taken: true }));
   add('card error, a new currency on a card, not its owner\u2019s phone', (a) => a.fcFailed({ card: 'owner-unit', message: 'Only the card\u2019s owner can add a new currency to it.' }, {}));
@@ -1516,7 +1514,6 @@ function cards() {
       quote: QUOTE({ unit: 'usd', toUnit: 'usd', have: 2000, lands: 1994, cost: 2000, worth: 1994, fees: { from: 2, lightning: 3, to: 1 }, fee: 6 }) }) }, { wallet: CARDS() }));
     put('paid, CARD MOVED, NOW AT the new mint', at('paid', { paidSays: 'CARD MOVED', paidUnit: 'usd', paidAmount: 1994, payOut: false, amount: '0', unit: 'SATS', asset: 'BITCOIN',
       paidPlace: { label: 'NOW AT', to: 'Flash Forge', dismiss: 'DONE' }, recv: { live: 'in' }, recvResolved: true }));
-    put('flashcard, connected with money on it, its backup still to move', at('flashcard', { fc: UFC({ rekeyDue: true }) }, { wallet: CARDS() }));
     put('flashcard, a TRANSFER not finished', at('flashcard', { fc: UFC({ balance: 0, count: 0 }) }, { wallet: CARDS({
       cardTransfers: () => ({ [KEY_A]: { from: MINT, to: OTHER, unit: 'usd', toUnit: 'usd', amount: 2000, stage: 'off', at: 0 } }) }) }));
     put('flashcard, a card of the beaker design, standing up', at('flashcard', { fc: UFC({ design: 'EL1' }) }, { wallet: CARDS() }));

@@ -1,30 +1,30 @@
 'use strict';
-/* flashcard-units.js — a card of software 1.23: dollars and bitcoin on one card at its one mint.
+/* flashcard-units.js — a card of Cashu Card 2.3: dollars and bitcoin on one card at its one mint.
  *
  *     node tests/flashcard-units.js
  *
- * The card's part is the card repository's docs/FOXY-CARD-KEYSETS.md (applet 1.23, `SELECT` answering 01 17): a table of the keysets it
- * holds and their units, one ceiling in cents for both units with a rate the owner's phone writes, one unit a payment, and the format
- * byte 5 while it holds a keyset of the other unit. The phone's part is design section 9, and this pins it against the model of the card
- * (tests/flashcard-card.js, `software: 23`, held to the applet's own recording by tests/flashcard-model.js) and the test mint with a sat
- * and a usd keyset:
+ * The card's part is the card program's spec/APDU.md (`SELECT` answering 02 03): a table of the keysets it holds and their units, its
+ * limits in its own unit, the other unit weighed at a rate the owner's phone writes, one unit a payment, and the format byte 5 while it
+ * holds a keyset of the other unit. The phone's part is design section 9, and this pins it against the model of the card
+ * (tests/flashcard-card.js, held to the applet's own recording by tests/flashcard-model.js) and the test mint with a sat and a usd
+ * keyset:
  *
  *   1  the model: the version, GET_INFO P1 = 3, the table and its mark, the cap on entries without it, the format by content, the
- *      conversion ceil(S x 100 / R), SET_LIMIT's lengths, 6A99 to 6A9D and 6B00 in the applet's order, GET_BALANCE P1 = 1, GET_LOG P1 = 2, 3
- *   2  a 1.23 card of one unit, as a 1.22 card is: set up, loaded, paid from, read, taken off; format 4, no table asked
+ *      conversion ceil(S x 100 / R), 6A99 to 6A9D and 6B00 in the applet's order, GET_BALANCE P1 = 1, GET_LOG P1 = 2, 3
+ *   2  a card of one unit: set up, loaded, paid from, read, taken off; format 4
  *   3  two units loaded and read: format 5, the table, each unit's pieces and balance, the record's balance alone in `balance`
- *   4  the bytes the phone sends a 1.23 card: a load of each unit (P2 = 1, the unit first), a limit with the rate (sixteen bytes), the PIN
- *      form at set-up (twelve), and a payment of each unit (the places of that unit alone)
- *   5  one ceiling across both units in cents: a sats payment weighed at the rate, the allowance counted across units, the PIN asked
- *   6  the rate: written at set-up and with every limit, re-pegged when the price moves past 2%, the guard far from the card's, never on a
- *      first write; CHANGE LIMIT in dollars or in sats
+ *   4  the bytes the phone sends: a load of each unit (P2 = 03, the unit first), a limit (the owner's form), the PIN form at set-up
+ *      (eighteen bytes, the rate and the no-PIN window with them), and a payment of each unit (the places of that unit alone)
+ *   5  one ceiling across both units in the card's own unit: a dollar payment weighed at the rate, the allowance counted across units,
+ *      the PIN asked
+ *   6  the rate at its owner's visit: it follows the price within half and twice of the card's own, and a bitcoin card's figures set in
+ *      dollars follow it past 2%; never a first rate unasked
  *   7  always ask: a till that asks both units of a card that holds both is told to ask (`choose-unit`); the holder's choice pays; a till
  *      of one unit, or a card that holds one, asks nothing
  *   8  SWAP between the two balances: off in one unit, swapped at the mint, on in the other; withdraw all of both in one tap
  *   9  the drawer: four of every size in each unit on a card of both, a refill of one unit never counting the other's pieces
  *   10 refusals in words: 6A9D a new currency by a phone that is not the owner, 6A99 sats onto a card with a limit and no rate (written
  *      first by the owner's phone), a format-5 card refused by a phone that knows no units
- *   11 the version gate: a card of 1.22 is sent nothing new
  *   12 the log and the receipts by unit (bit 5, the other unit's count, each receipt's unit)
  *   13 no format compared with 4 alone in the three files
  *   14 the screens: two pills, WITHDRAW asking which currency first on the CURRENCY screen and taking it off in that one, the till's
@@ -37,17 +37,17 @@
  *      on and the one that pays, end to end; a card of both short of sats at a bitcoin till pays from its dollars, end to end, and says
  *      why; the limit screen of a card of both says its pieces stay as they are, and asks no PIN to recut; set-up with no price says
  *      the card was not set up
- *   17 the set-up's CURRENCY step on a card of 1.23: DOLLARS, BITCOIN or BOTH, three cards of one shape; BOTH writes a dollar record
+ *   17 the set-up's CURRENCY step on a card: DOLLARS, BITCOIN or BOTH, three cards of one shape; BOTH writes a dollar record
  *      and ADD FUNDS asks which every time, sats going on after; BITCOIN alone never asks and refuses nothing the card can do (dollars
- *      put on it all the same make it a card of both, asked again), and SEND refuses dollars it cannot turn into sats; a card of 1.22
- *      shows the two rows and the old words; a set-up for somebody else asks no currency. The choice drives the card's screen: BOTH
+ *      put on it all the same make it a card of both, asked again), and SEND refuses dollars it cannot turn into sats; a set-up for
+ *      somebody else asks no currency. The choice drives the card's screen: BOTH
  *      shows two pills at nothing from the moment set-up ends, the ceiling said for both and SWAP greyed with its reason while a
  *      side is empty; DOLLARS or BITCOIN one pill and no question; a phone that did not set it up shows what the card holds
  *   18 what the owner found: ADD FUNDS asks the PIN of a card of 1.21 and on from the card just read, and a load the card refuses
  *      for want of it asks for it; SEND > FOXY CARD to a card of both in the currency the send was started in, or asked once the card
  *      is read, a card of one currency still refusing the other; the card's SEND asks the way to pay first and the currency only on
  *      the confirmation, where both could pay
- *   19 ADD FUNDS as the owner pressed it on the card's screen of a 1.23 card of both: the PIN pad before any card sheet, then one tap
+ *   19 ADD FUNDS as the owner pressed it on the card's screen of a card of both: the PIN pad before any card sheet, then one tap
  *      that writes; and money left waiting for the card (the row in its HISTORY, TAP CARD on NOT PAID) the same: PIN, then one tap,
  *      never a tap refused for want of the PIN and a second one after the pad
  *
@@ -90,14 +90,14 @@ const booksGood = (name, ...pages) => {
 };
 async function fundUsd(c, cents) { return c.W.claim((await c.W.invoice(cents, '', { unit: 'usd' })).hash); }
 
-/* H, the card's owner, with sats and dollars at a mint of both, and a card of 1.23 set up in `unit` with the holder's two numbers
+/* H, the card's owner, with sats and dollars at a mint of both, and a card set up in `unit` with the holder's two numbers
  * (dollars: $10.00 on one payment, $2.00 with no PIN) at PRICE; R, a stranger at the same mint (a till). */
 async function world(o) {
   const opts = o || {};
   const H = await funded({ units: ['sat', 'usd'] }, opts.sats === undefined ? 50000 : opts.sats);
   await fundUsd(H, opts.cents || 20000);
   const R = await funded({ units: ['sat', 'usd'], sharedMint: H.mint, words: OTHER_WORDS }, 0);
-  const card = newCard(H, undefined, Object.assign({ format: 4, software: 23 }, opts.card || {}));
+  const card = newCard(H, undefined, Object.assign({}, opts.card || {}));
   const setUp = Object.assign({ pin: '1234', unit: opts.unit || 'sat', price: PRICE }, opts.limits === false ? {} : { tapLimit: 10000, tapUsd: 10, noPin: 2000, noPinUsd: 2 });
   if (setUp.unit === 'usd' && opts.limits !== false) Object.assign(setUp, { tapLimit: 1000, tapUsd: 0, noPin: 200, noPinUsd: 0 });
   await H.W.cardSetUp(card, setUp);
@@ -110,31 +110,28 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
   /* ---- 1: the model ---------------------------------------------------------------------------------------------- */
   if (want(1)) {
     const c = await funded({ units: ['sat', 'usd'] }, 0);
-    const card = makeCard({ window: c.window, format: 4, software: 23 });
+    const card = makeCard({ window: c.window });
     const ask = (a) => card.send(a);
-    ok((await ask('00a4040009f0464f58594341524400')) === '01179000', 'SELECT answers 01 17');
+    ok((await ask('00a404000bf04341534855434152440100')) === '02039000', 'SELECT answers 02 03');
     const info3 = await ask('b001030000');
     ok(sw(info3) === '9000' && info3.length === 51 * 2 + 4 && info3.substr(16, 2) === '04' && info3.substr(86, 2) === '00',
        'GET_INFO P1 = 3: 51 bytes, format 4, no book before the first SET_CARD', info3);
-    const old = makeCard({ window: c.window, format: 4, software: 22 });
-    await old.send('00a4040009f0464f58594341524400');
-    ok(((await old.send('b001030000')).length - 4) / 2 === 30, 'a card of 1.22 answers P1 = 3 with the thirty bytes');
-    ok((await old.send('b016020000')).substr(0, 2) === '04' && ((await old.send('b016020000')).length - 4) / 2 > 100, 'and GET_CARD P1 = 2 with its record');
     // a card of sats with an owner and a PIN, as the phone sets one up
     const H = await funded({ units: ['sat', 'usd'] }, 0);
-    const c2 = newCard(H, undefined, { format: 4, software: 23 });
+    const c2 = newCard(H, undefined, {});
     await H.W.cardSetUp(c2, { pin: '1234', unit: 'sat', price: PRICE });
     ok(c2.state.book && c2.state.book.table.length === 6 && c2.state.book.table.every((x) => x.state === 0), 'the first SET_CARD makes the book: six free entries');
     const s = c2.state;
     const piece = (ks, amount, n) => ks + ('00000000' + amount.toString(16)).slice(-8) + ('0' + n).slice(-2).repeat(32) + '02' + 'ab'.repeat(32) + '00000000';
     const KS_A = 'aa00000000000001', KS_B = 'bb00000000000001', KS_C = 'aa00000000000002', KS_D = 'aa00000000000003', KS_E = 'aa00000000000004';
-    const load = (p2, body, p1) => '' + 'b030' + ('0' + (p1 || 0)).slice(-2) + ('0' + p2).slice(-2) + ('0' + (body.length / 2).toString(16)).slice(-2) + body;
+    // LOAD_PROOF: P2 bit 1 the loader's word on keys per load (always), bit 0 the unit first (`p2` 1); `p2` 4 a bit the card does not know
+    const load = (p2, body, p1) => '' + 'b030' + ('0' + (p1 || 0)).slice(-2) + ('0' + (p2 | 2).toString(16)).slice(-2) + ('0' + (body.length / 2).toString(16)).slice(-2) + body;
     c2.tap();
-    await c2.send('00a4040009f0464f58594341524400');
+    await c2.send('00a404000bf04341534855434152440100');
     await c2.send('b04000000431323334');
     ok(sw(await c2.send(load(0, piece(KS_A, 2000, 1)))) === '9000' && s.book.table[0].state === 0x40, 'a plain load enters its keyset as the record’s unit, unmarked (40)');
     ok(sw(await c2.send(load(1, '01' + piece(KS_B, 150, 2)))) === '6a9d', 'a new keyset labelled the other unit under the PIN alone: 6A9D, nothing written');
-    ok(sw(await c2.send(load(2, '01' + piece(KS_B, 150, 2)))) === '6b00', 'P2 = 2: 6B00');
+    ok(sw(await c2.send(load(4, '01' + piece(KS_B, 150, 2)))) === '6b00', 'a P2 with a bit the card does not know: 6B00');
     ok(sw(await c2.send(load(1, '02' + piece(KS_B, 150, 2)))) === '6a80', 'a unit over 01: 6A80');
     ok(sw(await c2.send(load(1, '01' + piece(KS_B, 150, 2).slice(0, 160)))) === '6700', 'a labelled length that is not 82, 163, 244 or 178: 6700');
     // ask the wallet for a real owner's grant through a tap of its own
@@ -150,9 +147,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     ok((await c2.send('b011000000')) === '000007d09000', 'GET_BALANCE P1 = 0: the record’s unit alone');
     // a payment of both units at once
     c2.tap();
-    await c2.send('00a4040009f0464f58594341524400');
+    await c2.send('00a404000bf04341534855434152440100');
     await c2.send('b04000000431323334');
-    ok(sw(await c2.send('b02200000200' + '01')) === '6a9a', 'SPEND_ALL_BEGIN of a sats place and a dollar place: 6A9A');
+    ok(sw(await c2.send('b02203000200' + '01')) === '6a9a', 'SPEND_ALL_BEGIN of a sats place and a dollar place: 6A9A');
     // the cap on entries without the mark: a third unmarked keyset is 6A9C while two live ones lack it
     ok(sw(await c2.send(load(0, piece(KS_C, 300, 4)))) === '9000', 'a second sats keyset under the PIN alone, unmarked');
     ok(sw(await c2.send(load(0, piece(KS_D, 400, 5)))) === '6a9c', 'a third unmarked one while two live ones lack the mark: 6A9C');
@@ -161,25 +158,25 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     ok(toCents(1, 1000) === 1 && toCents(1000, 1000) === 100 && toCents(1001, 1000) === 101 && toCents(4294967295, 100) === 4294967295 && toCents(4294967295, 99) === 4294967295,
        'the conversion is ceil(S x 100 / R), past four bytes taken as FF FF FF FF (U16)');
     // SET_LIMIT's lengths on a sats record (the owner's form): sixteen taken, the old twelve refused
-    ok(c2.state.rate === 1000 && c2.state.tapLimit === 0, 'a card set up with no limit is given its rate all the same, while it is empty (the PIN form, twelve bytes)');
+    ok(c2.state.rate === 1000 && c2.state.tapLimit === 0, 'a card set up with no limit is given its rate all the same, while it is empty (the PIN form)');
     void KS_E;
     // GET_LOG P1 = 4: 6A86
     ok(sw(await c2.send('b018040000')) === '6a86', 'GET_LOG with P1 = 4: 6A86');
     booksGood('the model', c, H);
   }
 
-  /* ---- 2: a 1.23 card of one unit is a 1.22 card to this phone -------------------------------------------------- */
+  /* ---- 2: a card of one unit ------------------------------------------------------------------------------------- */
   if (want(2)) {
     const { H, R, card } = await world({ limits: false });
     const r = await add(H, card, 3000, 'sat');
-    ok(r.amount === 3000 && r.unit === 'sat', 'a load of sats onto a card of 1.23 in sats', JSON.stringify(r && { amount: r.amount, unit: r.unit }));
+    ok(r.amount === 3000 && r.unit === 'sat', 'a load of sats onto a card in sats', JSON.stringify(r && { amount: r.amount, unit: r.unit }));
     card.tap();
     card.sent.length = 0;
     const seen = await H.W.cardLook(card, { mine: true, price: PRICE });
-    ok(seen.info.format === 4 && seen.info.units === true && !seen.table && cmds(card, '16').every((a) => a.substr(4, 2) === '00'),
-       'read: format 4, the table never asked (GET_CARD P1 = 0 alone)');
+    ok(seen.info.format === 4 && seen.info.units === true && !seen.info.twoUnits,
+       'read: format 4, one currency', JSON.stringify([seen.info.format, seen.info.units, !!seen.table, cmds(card, '16').map((a) => a.substr(4, 2))]));
     ok(seen.balance === 3000 && seen.units.sat.balance === 3000 && seen.units.usd.balance === 0, 'its balance, all of it the record’s unit');
-    ok(cmds(card, '01').every((a) => a.substr(4, 2) === '03'), 'GET_INFO is asked with P1 = 3 on a card of 1.23');
+    ok(cmds(card, '01').length > 0 && cmds(card, '01').every((a) => a.substr(4, 2) === '04'), 'GET_INFO is asked with P1 = 4', cmds(card, '01').map((a) => a.substr(4, 2)).join());
     const p = await pay(R, card, { sats: 250 });
     ok(p.amount === 250 && p.unit === 'sat', 'a till paid 250 sats from it, nothing asked of the holder', JSON.stringify(p.refused || p.amount));
     ok(!cmds(card, '16').some((a) => a.substr(4, 2) === '02'), 'the till never asks for the table of a card of one unit');
@@ -200,11 +197,11 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const u1 = await add(H, card, 500, 'usd');
     const usdLoads = cmds(card, '30');
     ok(s1.amount === 3000 && s1.unit === 'sat' && u1.amount === 500 && u1.unit === 'usd', 'sats and dollars loaded onto one card', JSON.stringify([s1.amount, u1.amount, u1.unit]));
-    ok(satLoads.length > 0 && satLoads.every((a) => a.substr(6, 2) === '01' && a.substr(10, 2) === '00'), 'every sats load is labelled (P2 = 1), its unit byte 00 first', satLoads[0]);
-    ok(usdLoads.length > 0 && usdLoads.every((a) => a.substr(6, 2) === '01' && a.substr(10, 2) === '01'), 'every dollar load is labelled, its unit byte 01 first', usdLoads[0]);
+    ok(satLoads.length > 0 && satLoads.every((a) => a.substr(6, 2) === '03' && a.substr(10, 2) === '00'), 'every sats load is labelled (P2 = 03: keys per load, and the unit first), its unit byte 00 first', satLoads[0]);
+    ok(usdLoads.length > 0 && usdLoads.every((a) => a.substr(6, 2) === '03' && a.substr(10, 2) === '01'), 'every dollar load is labelled, its unit byte 01 first', usdLoads[0]);
     ok(satLoads.every((a) => ['52', 'a3', 'f4', 'b2'].indexOf(a.substr(8, 2)) >= 0), 'of the lengths a labelled load is: 82, 163, 244, or 178 with the proof',
        satLoads.map((a) => a.substr(8, 2)).join(' '));
-    ok(card.state.book.table.filter((x) => x.state).map((x) => x.state).sort().join(',') === '192,193', 'the owner’s loads entered both keysets marked (C0, C1)',
+    ok(card.state.book.table.filter((x) => x.state).map((x) => x.state).sort().join(',') === '194,195', 'the owner’s loads entered both keysets marked and their keys taught (C2, C3)',
        JSON.stringify(card.state.book.table));
     card.tap();
     card.sent.length = 0;
@@ -224,7 +221,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const placesOf = (beg) => (beg.substr(10, parseInt(beg.substr(8, 2), 16) * 2).match(/../g) || []).map((h) => parseInt(h, 16));
     const unitOfPlace = (i) => (card.state.book.table.find((x) => x.keyset === card.state.slots[i].data.substr(0, 16)) || { state: -1 }).state & 1;
     ok(ps.amount === 100 && ps.unit === 'sat' && placesOf(begSat).every((i) => unitOfPlace(i) === 0), 'a sats payment names sats places alone', begSat);
-    ok(pu.amount === 100 && pu.unit === 'usd' && placesOf(begUsd).every((i) => unitOfPlace(i) === 1), 'a dollar payment names dollar places alone', begUsd);
+    ok(pu.amount === 100 && pu.unit === 'usd' && placesOf(begUsd).every((i) => unitOfPlace(i) === 1), 'a dollar payment names dollar places alone', begUsd + ' ' + JSON.stringify(pu.refused || [pu.amount, pu.unit]));
     if (want(4)) {
       console.log('BYTES  a sats load (header, then the unit byte):     ' + satLoads[0].slice(0, 12) + '… (' + satLoads[0].length / 2 + ' bytes)');
       console.log('BYTES  a dollar load (header, then the unit byte):   ' + usdLoads[0].slice(0, 12) + '… (' + usdLoads[0].length / 2 + ' bytes)');
@@ -238,40 +235,42 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
   /* ---- 4: a limit with the rate, and the PIN form at set-up --------------------------------------------------------- */
   if (want(4)) {
     const H = await funded({ units: ['sat', 'usd'] }, 0);
-    const card = newCard(H, undefined, { format: 4, software: 23 });
+    const card = newCard(H, undefined, {});
     await H.W.cardSetUp(card, { pin: '1234', unit: 'sat', price: PRICE, tapLimit: 10000, tapUsd: 10, noPin: 2000, noPinUsd: 2 });
     const pinForm = cmds(card, '33')[0] || '';
-    ok(pinForm === 'b03300000c' + '000003e8' + '000000c8' + '000003e8', 'set-up: the PIN form of twelve bytes, $10.00 and $2.00 in cents and 1,000 sats a dollar', pinForm);
-    ok(card.state.tapLimit === 1000 && card.state.noPinLimit === 200 && card.state.rate === 1000, 'the card holds them so');
+    ok(pinForm === 'b033000012' + '00000000' + '00002710' + '000007d0' + '07' + '000003e8' + '01',
+       'set-up: the PIN form of eighteen bytes: no daily limit, 10,000 and 2,000 sats (the card’s own unit), the budget, 1,000 sats a dollar, and the no-PIN window off', pinForm);
+    ok(card.state.tapLimit === 10000 && card.state.noPinLimit === 2000 && card.state.rate === 1000, 'the card holds them so');
     card.tap();
     card.sent.length = 0;
     await H.W.cardSetLimit(card, { sats: 2500, tap: true, usd: 25, unit: 'sat', price: PRICE });
     const lim = cmds(card, '34')[0] || '';
-    const value = lim.slice(-32);
-    ok(lim && parseInt(lim.substr(8, 2), 16) === parseInt(lim.substr(10, 2), 16) + 1 + 16 && value === '00000000' + '000009c4' + '000000c8' + '000003e8',
-       'CHANGE LIMIT: the owner’s form of sixteen bytes, no daily limit, $25.00 on one payment, the allowance as it was, the rate', value);
+    const value = lim.slice(-16);
+    ok(lim && parseInt(lim.substr(8, 2), 16) === parseInt(lim.substr(10, 2), 16) + 1 + 8 && value === '00000000' + '000009c4'
+       && card.state.tapLimit === 2500 && card.state.noPinLimit === 2000 && card.state.rate === 1000,
+       'CHANGE LIMIT: the owner’s form of eight bytes, no daily limit and 2,500 sats on one payment; the allowance and the rate as the card has them', value);
     console.log('BYTES  a limit with the rate, SET_LIMIT (0x34):      ' + lim.slice(0, 10) + ' <proof> ' + value);
     console.log('BYTES  the PIN form at set-up, SET_LIMIT (0x33):     ' + pinForm);
   }
 
-  /* ---- 5: one ceiling in cents across both units -------------------------------------------------------------------- */
+  /* ---- 5: one ceiling across both units, in the card's own unit ------------------------------------------------------ */
   if (want(5)) {
     const { H, R, card } = await world({});
     // the till is not told the card's rate: it guesses at its own price, as the card's answer has the last word
     R.W._rate = PRICE; R.W._rateAt = Date.now();
     await add(H, card, 3000, 'sat');
     await add(H, card, 500, 'usd');
-    // no PIN: 150 sats at 1,000 sats a dollar is 15 cents of the $2.00 allowance
+    // no PIN: 150 sats of the 2,000 sats' allowance (the card's own unit, $2.00 at 1,000 sats a dollar)
     const p1 = await pay(R, card, { sats: 150, pin: '' });
-    ok(p1.amount === 150 && card.state.noPinSpent === toC(card.state, 150), 'a sats payment with no PIN, weighed at the rate: 15 cents of the allowance',
+    ok(p1.amount === 150 && card.state.noPinSpent === 150, 'a sats payment with no PIN: 150 sats of the allowance',
        JSON.stringify([p1.refused || p1.amount, card.state.noPinSpent]));
-    // dollars with no PIN: what is left of the $2.00 is the same allowance
+    // dollars with no PIN: weighed at the rate into the same allowance, $1.50 at 1,000 sats a dollar being 1,500 sats
     const p2 = await pay(R, card, { asks: [{ unit: 'usd', amount: 150 }], pin: '', from: 'usd' });
-    ok(p2.amount === 150 && card.state.noPinSpent === 165, 'a dollar payment with no PIN counts into the same allowance: 15 + 150 cents', JSON.stringify([p2.refused || p2.amount, card.state.noPinSpent]));
+    ok(p2.amount === 150 && card.state.noPinSpent === 1650, 'a dollar payment with no PIN counts into the same allowance at the rate: 150 + 1,500 sats', JSON.stringify([p2.refused || p2.amount, card.state.noPinSpent]));
     card.tap();
     const asTill = await R.W.cardLook(card, { noAuth: true });
     ok(R.W.cardNeedsPin(R.W.cardInUnit(asTill, 'sat'), 400) === true && R.W.cardNeedsPin(R.W.cardInUnit(asTill, 'sat'), 300) === false,
-       'the till’s guess at its own price: 400 sats is 40 cents, over the 35 left, and asks the PIN first; 300 does not');
+       'the till’s reading: 400 sats is over the 350 left, and asks the PIN first; 300 does not');
     const p3 = await pay(R, card, { sats: 900, pin: '' });
     ok(p3.refused === 'pin-needed', 'and sats over what is left of it: the PIN, asked before anything is signed', JSON.stringify(p3.refused || p3.amount));
     const p4 = await pay(R, card, { sats: 900 });
@@ -280,62 +279,37 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     booksGood('one ceiling', H, R);
   }
 
-  /* ---- 6: the rate -------------------------------------------------------------------------------------------------- */
+  /* ---- 6: the rate and the figures set in dollars, at its owner's visit -------------------------------------------------
+   * At each visit of its owner's phone the card's rate follows today's price, within half and twice of its own (the phone signs no
+   * other unasked), and a bitcoin card's figures set in dollars are made the sats those dollars are worth now, where they have drifted
+   * more than 2%: one SET_LIMIT, nobody asked. */
   if (want(6)) {
     const { H, card } = await world({});
     await add(H, card, 3000, 'sat');
-    // under 2% moved: nothing written
-    card.tap(); card.sent.length = 0;
-    await H.W.cardLook(card, { mine: true, price: PRICE * 1.01 });
-    ok(cmds(card, '34').length === 0 && card.state.rate === 1000, 'the price moved 1%: the rate is left as it is');
-    // past 2%: written, with nothing said, the figures as they are
-    card.tap(); card.sent.length = 0;
-    const r2 = await H.W.cardLook(card, { mine: true, price: 104000 });
-    ok(card.state.rate === Math.floor(1e8 / 104000) && r2.repegged === Math.floor(1e8 / 104000) && card.state.tapLimit === 1000 && card.state.noPinLimit === 200,
-       'the price moved 4%: the rate written again, the figures kept', JSON.stringify([card.state.rate, card.state.tapLimit, card.state.noPinLimit]));
-    // more than a tenth off: the phone signs no such rate with nobody asked, so it is not written, and its owner is asked
-    card.tap(); card.sent.length = 0;
-    const r15 = await H.W.cardLook(card, { mine: true, price: 119600 });
-    ok(cmds(card, '34').length === 0 && r15.rateAsk && r15.rateAsk.rate === H.W.cardRateOf(119600) && r15.rateAsk.was === Math.round(1e8 / card.state.rate)
-       && card.state.rate === Math.floor(1e8 / 104000), 'the price moved 15%: nothing written, and its owner asked', JSON.stringify(r15.rateAsk));
-    card.tap(); card.sent.length = 0;
-    const r9 = await H.W.cardLook(card, { mine: true, price: 113000 });
-    ok(!r9.rateAsk && card.state.rate === Math.floor(1e8 / 113000), 'the price moved 9%: written with nothing said', JSON.stringify([card.state.rate, r9.rateAsk]));
-    // far off: not written, and asked
-    card.tap(); card.sent.length = 0;
-    const r3 = await H.W.cardLook(card, { mine: true, price: 260000 });
-    ok(cmds(card, '34').length === 0 && r3.rateAsk && r3.rateAsk.now === 260000 && r3.rateAsk.was === Math.round(1e8 / card.state.rate),
-       'the price more than twice the card’s: nothing written, and the owner asked', JSON.stringify(r3.rateAsk));
-    card.tap();
-    await H.W.cardSetRate(card, { price: 260000 });
-    ok(card.state.rate === Math.floor(1e8 / 260000), 'the owner said yes: the rate written');
-    // CHANGE LIMIT at a far price asks; with the answer, writes
-    card.tap();
-    const far = await why(H.W.cardSetLimit(card, { sats: 3000, tap: true, usd: 30, unit: 'sat', price: 90000 }));
-    ok(far === 'rate-far' && card.state.tapLimit === 1000, 'CHANGE LIMIT at a price far from the card’s: asked first, nothing written', far);
-    card.tap();
-    await H.W.cardSetLimit(card, { sats: 3000, tap: true, usd: 30, unit: 'sat', price: 90000, keepRate: true });
-    ok(card.state.tapLimit === 3000 && card.state.rate === Math.floor(1e8 / 260000), 'answered NO: the limit written ($30.00) with the card’s own rate');
-    // a limit typed in sats: turned into cents at the rate written with it
-    card.tap();
-    await H.W.cardSetLimit(card, { sats: 5000, noPin: true, unit: 'sat', price: 250000 });
-    ok(card.state.noPinLimit === Math.ceil(5000 * 100 / card.state.rate), 'a limit typed in sats is cents at the rate written in the same tap', String(card.state.noPinLimit));
-    // CHANGE LIMIT on a card with no rate: its first is written with the limit, at the rate the yes for the limit names
-    const w2 = await world({ limits: false });
-    const fig = w2.H.W.cardLimitFigure({ v123: true, cardUnit: 'sat', sats: 500, usd: 5, unit: 'sat', price: 50000, had: 0 });
-    ok(fig.n === 500 && fig.unit === 'usd' && fig.rate === 2000, 'the yes for a limit on a card of 1.23 names the rate written with it', JSON.stringify(fig));
-    w2.card.state.rate = 0;
-    w2.card.tap();
-    await w2.H.W.cardSetLimit(w2.card, { sats: 500, tap: true, usd: 5, unit: 'sat', price: 50000 });
-    ok(w2.card.state.rate === 2000 && w2.card.state.tapLimit === 500, 'a first rate is written with the limit, no price asked about');
-    ok(!('rate' in w2.H.W.cardLimitFigure({ v123: false, cardUnit: 'sat', sats: 500 })), 'a card before 1.23 has no rate to name');
-    // a card that has a limit and no rate, read by its owner: its first rate is not written unasked, and its owner is asked
+    const visit = async (price) => { card.tap(); card.sent.length = 0; return H.W.cardLook(card, { mine: true, price }); };
+    await visit(101000);
+    ok(cmds(card, '34').length === 1 && card.state.rate === H.W.cardRateOf(101000) && card.state.tapLimit === 10000 && card.state.noPinLimit === 2000,
+       'the price moved 1%: the rate follows it, and the figures set in dollars, within 2% of their sats, stay', JSON.stringify([card.state.rate, card.state.tapLimit, card.state.noPinLimit]));
+    const r4 = await visit(104000);
+    ok(card.state.rate === Math.floor(1e8 / 104000) && r4.repaced === 9615 && card.state.tapLimit === 9615 && card.state.noPinLimit === 1923,
+       'the price moved 4%: the rate, and the figures set in dollars made the sats they are worth now, rounded down', JSON.stringify([card.state.rate, card.state.tapLimit, card.state.noPinLimit]));
+    await visit(104000);
+    ok(cmds(card, '34').length === 0, 'read again at the same price: nothing written');
+    const was = card.state.rate;
+    await visit(260000);
+    ok(card.state.rate === was && card.state.tapLimit === Math.floor(10 / 260000 * 1e8),
+       'a price more than twice the card’s own: its rate left as it is; the figures set in dollars still the sats they are worth (the phone’s own rule holds those near what the keeper set, tests/flashcard-gate.js)',
+       JSON.stringify([card.state.rate, card.state.tapLimit]));
+    // a card that has a limit and no rate, read by its owner: its first rate is not written unasked
     const w3 = await world({});
     w3.card.state.rate = 0;
     w3.card.tap(); w3.card.sent.length = 0;
-    const r0 = await w3.H.W.cardLook(w3.card, { mine: true, price: PRICE });
-    ok(cmds(w3.card, '34').length === 0 && w3.card.state.rate === 0 && r0.rateAsk && r0.rateAsk.was === 0 && r0.rateAsk.rate === 1000,
-       'a card with a limit and no rate: its first not written unasked, and its owner asked', JSON.stringify(r0.rateAsk));
+    await w3.H.W.cardLook(w3.card, { mine: true, price: PRICE });
+    ok(cmds(w3.card, '34').length === 0 && w3.card.state.rate === 0, 'a card with a limit and no rate: its first not written unasked');
+    // the number a limit is written with, for the keeper's yes: in the card's own unit
+    ok(JSON.stringify(H.W.cardLimitFigure({ cardUnit: 'sat', sats: 500 })) === JSON.stringify({ n: 500, unit: 'sat' })
+       && JSON.stringify(H.W.cardLimitFigure({ cardUnit: 'usd', sats: 500 })) === JSON.stringify({ n: 500, unit: 'usd' }),
+       'the yes for a limit names its number in the card’s own unit: sats, or cents on a dollar card');
     // the phone's yes names the rate: alone, or with a limit's figures; a rate that is no whole number of sats per dollar is never sent
     const asked = (w3.H.phone.cardApprovals || []).length;
     await w3.H.W.cardApprove({ label: 'set-limit', rate: 1000, card: w3.card.key });
@@ -444,44 +418,29 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     card.tap();
     const no = await why(R.W.cardAdd(card, { amount: 200, unit: 'usd', pin: '1234' }));
     ok(no === 'owner-unit', 'a new currency by a phone that is not the card’s owner: refused in words (6A9D)', no);
-    // a card with a limit and no rate (set so by something else): the owner's phone writes the rate first
+    // a card with a limit and no rate (set so by something else): its own unit goes on as ever; the other is weighed at the rate, which
+    // the owner's phone writes first
     card.state.rate = 0;
-    const r = await add(H, card, 200, 'sat');
-    ok(r.amount === 200 && card.state.rate === 1000, 'sats onto a card with a limit and no rate: the owner’s phone writes the rate first, and they go on', JSON.stringify([r.amount, card.state.rate]));
+    const own = await add(H, card, 200, 'sat');
+    ok(own.amount === 200 && card.state.rate === 0, 'sats onto a sats card with a limit and no rate: they go on, no rate asked for', JSON.stringify([own.amount, card.state.rate]));
+    const r = await add(H, card, 300, 'usd');
+    ok(r.amount === 300 && card.state.rate === 1000, 'dollars onto it: the owner’s phone writes the rate first, and they go on', JSON.stringify([r.amount, card.state.rate]));
     card.state.rate = 0;
     card.tap();
-    const p = await pay(R, card, { sats: 100 });
-    ok(p.refused === 'no-rate' && /cannot pay in bitcoin/.test(p.error.message), 'a sats payment with a limit and no rate: 6A99, in words', JSON.stringify(p.refused));
+    const p = await pay(R, card, { asks: [{ unit: 'usd', amount: 100 }], from: 'usd' });
+    ok(p.refused === 'no-rate' && /can’t pay in that currency/.test(p.error.message) && !/bitcoin/i.test(p.error.message),
+       'a dollar payment from a sats card with a limit and no rate: 6A99, in words that name no currency it is not', JSON.stringify([p.refused, p.error && p.error.message]));
     card.state.rate = 1000;
     // a phone that knows no units, reading format 5, is the old page's refusal; this page reads it
-    await add(H, card, 300, 'usd');
     card.tap();
     const seen = await H.W.cardLook(card, { mine: true, price: PRICE });
     ok(seen.info.format === 5, 'format 5 is read by this phone');
     card.tap();
-    await card.send('00a4040009f0464f58594341524400');
-    const said = H.W.cardParse.info((await card.send('b001030000')).slice(0, -4));
-    ok(said.format === 5 && said.units && said.twoUnits && said.book && said.book.entries === 2, 'GET_INFO P1 = 3 of a card of both parsed: format 5, the book', JSON.stringify(said.book));
+    await card.send('00a404000bf04341534855434152440100');
+    const said = H.W.cardParse.info((await card.send('b001040000')).slice(0, -4));
+    ok(said.format === 5 && said.units && said.twoUnits && said.book && said.book.entries === 2, 'GET_INFO P1 = 4 of a card of both parsed: format 5, the book', JSON.stringify(said.book));
     await settle();
     booksGood('refusals', H, R);
-  }
-
-  /* ---- 11: the version gate ----------------------------------------------------------------------------------------- */
-  if (want(11)) {
-    const H = await funded({ units: ['sat', 'usd'] }, 20000);
-    const card = newCard(H, undefined, { format: 4, software: 22 });
-    await H.W.cardSetUp(card, { pin: '1234', unit: 'sat', price: PRICE, tapLimit: 10000, tapUsd: 10, noPin: 2000, noPinUsd: 2 });
-    await add(H, card, 2000, 'sat');
-    card.tap();
-    await H.W.cardSetLimit(card, { sats: 20000, tap: true, usd: 20, price: PRICE });
-    card.tap();
-    await H.W.cardLook(card, { mine: true, price: PRICE });
-    ok(!card.sent.some((a) => a.slice(0, 8) === 'b0010300'), 'a card of 1.22 is never asked GET_INFO P1 = 3');
-    ok(!card.sent.some((a) => a.slice(0, 4) === 'b030' && a.substr(6, 2) === '01'), 'nor sent a labelled load');
-    ok(cmds(card, '33').every((a) => a.substr(8, 2) === '08') && cmds(card, '34').length > 0
-       && cmds(card, '34').every((a) => { const n = parseInt(a.substr(8, 2), 16), proof = parseInt(a.substr(10, 2), 16); return [4, 8, 12].indexOf(n - 1 - proof) >= 0; }),
-       'nor a limit of twelve bytes (0x33) or sixteen (0x34)');
-    ok(card.state.tapLimit === 20000, 'its limit is in sats, as ever');
   }
 
   /* ---- 12: the log and the receipts by unit ------------------------------------------------------------------------- */
@@ -531,10 +490,10 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     await until('the card read', () => !!holder.state.fc && !(holder._fcTaps > 0));
     await uiSettle();
     const fc = holder.state.fc;
-    ok(fc.v123 && fc.cents && fc.bal && fc.bal.usd === 500 && fc.bal.sat === 3000 && holder.fcTwoUnits(fc), 'the card\u2019s screen knows it holds both, and each balance');
+    ok(fc.v123 && fc.bal && fc.bal.usd === 500 && fc.bal.sat === 3000 && holder.fcTwoUnits(fc), 'the card\u2019s screen knows it holds both, and each balance', JSON.stringify([fc.v123, fc.bal]));
     const v = vals(holder);
     ok(v.fcPillRows.length === 2 && v.fcPillRows[0].big === '5.00' && v.fcPillRows[1].big === '3,000', 'two pills: dollars, then bitcoin', JSON.stringify(v.fcPillRows.map((x) => x.big)));
-    ok(/^PER SECOND LIMIT \$10\b/.test(holder.fcLimitWords(fc)) && /both currencies$/.test(limitsSub(v)), 'the ceiling once, in dollars, for both: $10.00 a payment, $10 a second (one second of it, software 1.25)', holder.fcLimitWords(fc) + ' / ' + limitsSub(v));
+    ok(/^PER SECOND LIMIT \$10\b/.test(holder.fcLimitWords(fc)) && /both currencies$/.test(limitsSub(v)), 'the ceiling once, in dollars, for both: $10.00 a payment, $10 a second (one second of it)', holder.fcLimitWords(fc) + ' / ' + limitsSub(v));
     ok(v.fcMenuItems.some((x) => x.label === 'SWAP') && v.fcButtons === undefined, 'SWAP is in the card’s menu, not on its screen');
     holder.fcWithdraw();
     ok(holder.state.screen === 'currency' && holder.state.currencyFlow === 'card' && holder.state.curCard && holder.state.curCard.question === 'WITHDRAW WHICH?'
@@ -547,7 +506,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     holder.fcAmountNext();
     await until('the PIN pad', () => !!pad(holder));
     pad(holder).type('1234');
-    await until('the money to come off', () => !(holder._fcTaps > 0) && card.state.slots.filter((x) => x.status === 1 && (card.state.book.table.find((e) => e.keyset === x.data.substr(0, 16)) || {}).state === 0xc1)
+    await until('the money to come off', () => !(holder._fcTaps > 0) && card.state.slots.filter((x) => x.status === 1 && ((card.state.book.table.find((e) => e.keyset === x.data.substr(0, 16)) || {}).state & 0x41) === 0x41)
       .reduce((n, x) => n + parseInt(x.data.substr(16, 8), 16), 0) === 400);
     await uiSettle();
     ok(cardUp(holder) === null || !/WRONG|NOT/.test(cardUp(holder).title || ''), 'and $1.00 came off in dollars, the sats left alone', cardUp(holder) && cardUp(holder).all);
@@ -560,87 +519,20 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     till.currencyPick = pick.currencyPick;
     till.currencyPick('sat');
     ok(again === 1 && till._fcFrom && till._fcFrom.unit === 'sat' && till._fcFrom.key === card.key, 'the one chosen is this payment\u2019s, for this card, and the payment goes on');
-    // the rate guard, from the owner's read
+    /* the rate, from its owner's read: no question about the price (the keeper's rule); one more than twice the card's own is not
+     * written, and the card keeps its own */
     holder.price = 260000;
     card.tap();
     holder.fcRead();
-    await until('the question', () => !!cardUp(holder) && cardUp(holder).title === 'BITCOIN PRICE');
-    ok(/now \$260,000\. The card still has \$100,000\. Update it\?/.test(cardUp(holder).reason) && card.state.rate === 1000, 'a price far from the card\u2019s: asked once, nothing written yet',
-       cardUp(holder).reason);
+    await until('the card read at a far price', () => !!holder.state.fc && !(holder._fcTaps > 0));
+    await uiSettle();
+    ok(!cardUp(holder) && card.state.rate === 1000, 'a price far from the card’s: nothing asked, and the card keeps its own rate', JSON.stringify([cardUp(holder) && cardUp(holder).title, card.state.rate]));
+    holder.price = 101000;
     card.tap();
-    cardUp(holder).press('YES');
-    await until('the rate written', () => card.state.rate === Math.floor(1e8 / 260000) && !(holder._fcTaps > 0));
-    ok(card.state.rate === Math.floor(1e8 / 260000), 'YES: the rate written in one tap');
-    const yesRate = H.phone.cardApprovals.slice(-1)[0] || {};
-    ok(yesRate.label === 'set-limit' && yesRate.rate === Math.floor(1e8 / 260000) && !yesRate.figures && yesRate.card === card.key,
-       'YES: the phone\u2019s own yes first, naming that rate', JSON.stringify(yesRate));
+    holder.fcRead();
+    await until('the card read at 1% more', () => !!holder.state.fc && !(holder._fcTaps > 0) && card.state.rate === Math.floor(1e8 / 101000));
     await uiSettle();
-    /* Under the phone's rule (harness.js `cardGate`): a rate within a tenth of the card's own is written in the read with nothing said; one
-     * further off, or a card's first, is asked about, and the phone's yes names it; CHANGE LIMIT names the rate with the limit; and a
-     * first rate a load needs is refused without that yes, nothing put on the card. */
-    const declined0 = H.phone.gate.declined.length;
-    const readAt = async (price, what) => {
-      holder.price = price;
-      card.tap();
-      holder.fcRead();
-      await until(what, () => !(holder._fcTaps > 0) && (!!cardUp(holder) || true));
-      await uiSettle();
-    };
-    await readAt(270000, 'the card read at 4% more');
-    ok(card.state.rate === Math.floor(1e8 / 270000) && !(cardUp(holder) && cardUp(holder).title === 'BITCOIN PRICE'), 'the price moved 4%: written in the read, nothing asked', String(card.state.rate));
-    await readAt(310000, 'the card read at 15% more');
-    ok(card.state.rate === Math.floor(1e8 / 270000) && !!cardUp(holder) && /now \$310,000\. The card still has \$270,\d{3}\. Update it\?/.test(cardUp(holder).reason),
-       'the price moved 15%: asked, nothing written', cardUp(holder) && cardUp(holder).reason);
-    cardUp(holder).press('NO');
-    await uiSettle();
-    ok(card.state.rate === Math.floor(1e8 / 270000), 'NO: the card keeps its own');
-    card.state.rate = 0;
-    await readAt(PRICE, 'the card read with no rate');
-    ok(card.state.rate === 0 && !!cardUp(holder) && /now \$100,000\. The card doesn’t have one yet\. Give it this one\?/.test(cardUp(holder).reason),
-       'a card with a limit and no rate: its first asked about, nothing written', cardUp(holder) && cardUp(holder).reason);
-    card.tap();
-    cardUp(holder).press('YES');
-    await until('the first rate written', () => card.state.rate === 1000 && !(holder._fcTaps > 0));
-    ok(card.state.rate === 1000 && (H.phone.cardApprovals.slice(-1)[0] || {}).rate === 1000, 'YES: its first rate, under the yes that named it');
-    await uiSettle();
-    // CHANGE LIMIT at a price 30% from the card's: the yes for the limit names the rate written with it
-    holder.price = 130000;
-    card.tap();
-    const before = H.phone.cardApprovals.length;
-    holder.fcLimitRun(2000, true, 20, null, null, null);
-    // 30% is past the band: the page asks first, and its YES writes this phone's rate with the limit
-    await until('the price asked about', () => !!cardUp(holder) && /now \$130,000\. The card still has \$100,000\. Update it\?/.test(cardUp(holder).reason || ''));
-    ok(card.state.rate === 1000 && H.phone.cardApprovals.length === before, 'CHANGE LIMIT at 30%: asked first, nothing written or approved', JSON.stringify([card.state.rate, card.state.tapLimit, H.phone.cardApprovals.length - before]));
-    card.tap();
-    cardUp(holder).press('YES');
-    await until('the limit written', () => card.state.rate === Math.floor(1e8 / 130000) && !(holder._fcTaps > 0));
-    const limYes = H.phone.cardApprovals.slice(before)[0] || {};
-    ok(card.state.rate === Math.floor(1e8 / 130000) && limYes.rate === Math.floor(1e8 / 130000) && (limYes.figures || []).join() === 'tap' && card.state.tapLimit === limYes.numbers.tap,
-       'CHANGE LIMIT: the limit and the rate, as the yes named them', JSON.stringify([card.state.rate, card.state.tapLimit, limYes]));
-    await uiSettle();
-    // a load of sats onto a card with a limit and no rate: its first rate is the keeper's, so the load stops with nothing put on it
-    card.state.rate = 0;
-    holder.price = PRICE;
-    const onCard = card.balance(), inPhone = H.W.balanceOf('sat');
-    card.tap();
-    let cardFailWords = '';
-    const load = await holder.fcTap({ flow: 'add' }, (link) => H.W.cardAdd(link, { amount: 200, unit: 'sat', pin: '1234', price: PRICE }))
-      .then(() => 'went through', (e) => { cardFailWords = String((e && e.message) || ''); return (e && e.card) || cardFailWords; });
-    ok(load === 'no-rate' && card.state.rate === 0 && card.balance() === onCard, 'a load that needs a first rate, with no yes for it: refused in words, nothing put on the card', load);
-    ok(/no Bitcoin price, so nothing went on it/.test(cardFailWords), 'in those words', cardFailWords);
-    await uiSettle();
-    const owed = H.W.cardOwed().filter((r) => r.card === card.key && r.unit === 'sat').reduce((n, r) => n + r.amount, 0);
-    ok(owed === 200 && H.W.balanceOf('sat') + owed === inPhone, 'and what was made for it is kept for it, owed to the card, none of it lost',
-       JSON.stringify([H.W.balanceOf('sat'), owed, inPhone]));
-    await holder.fcApprove({ label: 'set-limit', rate: 1000, card: card.key });
-    card.tap();
-    const load2 = await why(holder.fcTap({ flow: 'add' }, (link) => H.W.cardAdd(link, { amount: 200, unit: 'sat', pin: '1234', price: PRICE })));
-    ok(load2 === 'went through' && card.state.rate === 1000 && card.balance() === onCard + 400
-       && !H.W.cardOwed().some((r) => r.card === card.key), 'with the yes that named it: the rate written first, and what it was owed goes on with the load',
-       JSON.stringify([load2, card.state.rate, card.balance(), onCard]));
-    await uiSettle();
-    ok(H.phone.gate.declined.length === declined0 + 1, 'and the phone refused nothing else the screens asked', H.phone.gate.declined.slice(declined0).join(' / '));
-    await uiSettle();
+    ok(card.state.rate === Math.floor(1e8 / 101000) && !cardUp(holder) && card.state.tapLimit === 10000, 'the price moved 1%: the rate written in the read, nothing asked, the figures as they were', String(card.state.rate));
     booksGood('the screens', H, R);
   }
 
@@ -729,7 +621,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const H = await funded({ units: ['sat', 'usd'] }, 50000);
       await fundUsd(H, 20000);
       const R = await funded({ units: ['sat', 'usd'], mint: MINT2, words: OTHER_WORDS }, 0);
-      const card = newCard(H, undefined, { format: 4, software: 23 });
+      const card = newCard(H, undefined, {});
       await H.W.cardSetUp(card, { pin: '1234', unit: 'sat', price: PRICE, tapLimit: 10000, tapUsd: 10, noPin: 2000, noPinUsd: 2 });
       await add(H, card, 100, 'sat');
       await add(H, card, 3000, 'usd');
@@ -759,10 +651,10 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       booksGood('review 4', H, R);
     }
 
-    // (5) a card of one currency on 1.23 says no pieces above its limit where a card of 1.22 says none
+    // (5) a card of one currency says no pieces above its limit
     {
-      for (const software of [22, 23]) {
-        const { H, card } = await world({ card: { software } });
+      {
+        const { H, card } = await world({});
         await add(H, card, 20000, 'sat');
         H.nfc = card;
         const holder = appOn(H, { screen: 'flashcard', stack: ['home'] });
@@ -770,8 +662,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
         holder.fcRead();
         await until('the card read', () => !!holder.state.fc && !(holder._fcTaps > 0));
         await uiSettle();
-        ok(holder.state.fc.above === 0, 'review 5: a sats card of 1.' + software + ' with $10 a tap and 20,000 sats: nothing above the limit', String(holder.state.fc.above));
-        if (software === 23) {
+        ok(holder.state.fc.above === 0, 'review 5: a sats card with $10 a tap and 20,000 sats: nothing above the limit', String(holder.state.fc.above));
+        {
           const c = holder._fcCard;
           ok(holder.fcAbove(c, 100, 'usd') > 0 && holder.fcAbove(c, 100, 'usd') === H.W.cardAboveFor(c, 100, 'usd', PRICE), 'review 5: under a $1.00 limit its pieces above $1.00 are counted, in sats');
         }
@@ -789,28 +681,29 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await settle();
     }
 
-    // (6) no price, no write
+    /* (6) no price, no write: a bitcoin card's figures typed in dollars are made sats at this phone's own price just before the write,
+     * and with none nothing is written (26j-card-wheel.js `fcSuAtPrice`, 26f-flashcard.js `fcLimitRun`); the wallet writes the sats it
+     * is given, the card's own unit, and needs no price for them */
     {
       const H = await funded({ units: ['sat', 'usd'] }, 50000);
       const R = await funded({ units: ['sat', 'usd'], sharedMint: H.mint, words: OTHER_WORDS }, 0);
       H.W._rate = null; H.W._rateAt = 0;
-      const card = newCard(H, undefined, { format: 4, software: 23 });
+      const card = newCard(H, undefined, {});
       await H.W.cardSetUp(card, { pin: '1234', unit: 'sat' });
       await add(H, card, 3000, 'sat', { price: 0 });
       card.tap();
-      const r = await H.W.cardSetLimit(card, { sats: 500, tap: true, usd: 5, unit: 'usd' }).then(() => 'written', (e) => e.card);
-      ok(r === 'no-price' && card.state.tapLimit === 0 && card.state.rate === 0, 'review 6: CHANGE LIMIT with no price on a card of bitcoin: refused, nothing written', JSON.stringify([r, card.state.tapLimit]));
+      const r = await H.W.cardSetLimit(card, { sats: 500, tap: true, unit: 'sat' }).then(() => 'written', (e) => e.card);
+      ok(r === 'written' && card.state.tapLimit === 500 && card.state.rate === 0, 'review 6: CHANGE LIMIT in sats with no price: the sats written, no rate', JSON.stringify([r, card.state.tapLimit]));
       const p = await pay(R, card, { sats: 100 });
       ok(p.amount === 100, 'review 6: and its sats still pay');
-      const card2 = newCard(H, undefined, { format: 4, software: 23 });
-      const s2 = await why(H.W.cardSetUp(card2, { pin: '1234', unit: 'sat', tapLimit: 10000, tapUsd: 10 }));
-      ok(s2 === 'no-price' && !card2.state.owner && !card2.state.hasRecord, 'review 6: set-up with limits and no price: refused before anything is written', JSON.stringify([s2, card2.state.owner]));
-      const card3 = newCard(H, undefined, { format: 4, software: 23 });
-      R.W._rate = null; R.W._rateAt = 0;
-      const s3 = await why(R.W.cardSetUpFor(card3, { pin: '1234', unit: 'sat', tapLimit: 10000, tapUsd: 10 }));
-      ok(s3 === 'no-price' && !card3.state.hasRecord, 'review 6: and set-up for a holder too', String(s3));
-      const card4 = newCard(H, undefined, { format: 4, software: 23 });
-      const s4 = await H.W.cardSetUp(card4, { pin: '1234', unit: 'usd', tapLimit: 1000, noPin: 200 }).then(() => 'set up', (e) => e.card);
+      const a = appOn(H, { screen: 'flashcard' });
+      a.fcRatePrice = () => 0;
+      ok(a.fcSuAtPrice({ tapLimit: 10000, tapUsd: 10, noPin: 0, noPinUsd: 0 }) === null && a.fcSuAtPrice({ tapLimit: 10000, tapUsd: 0 }).tapLimit === 10000,
+         'review 6: set-up figures typed in dollars, with no price: nothing to write; typed in sats: as typed');
+      const e = a.fcSuNoPrice();
+      ok(e.card === 'no-price' && /the card was not set up/.test(e.message), 'review 6: and that set-up says the card was not set up', e.message);
+      const card4 = newCard(H, undefined, {});
+      const s4 = await H.W.cardSetUp(card4, { pin: '1234', unit: 'usd', tapLimit: 1000, noPin: 200 }).then(() => 'set up', (x) => x.card);
       ok(s4 === 'set up' && card4.state.tapLimit === 1000, 'review 6: a dollar card needs no price for its limits, as before', String(s4));
       await settle();
     }
@@ -820,7 +713,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const { H, R, card } = await world({});
       await add(H, card, 9000, 'sat');
       card.tap();
-      await H.W.cardSetLimit(card, { sats: 100, usd: 1, unit: 'usd', price: PRICE });
+      // (a daily limit of $1.00 on a bitcoin card: 1,000 sats at the price, the card's own unit)
+      await H.W.cardSetLimit(card, { sats: 1000, unit: 'sat', price: PRICE });
       // (the till's own price, which it weighs the card's sats at: the card says its rate to its holder alone)
       R.W._rate = PRICE; R.W._rateAt = Date.now();
       const p = await pay(R, card, { sats: 5000 });
@@ -899,7 +793,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       till.mintNameOf = (x) => String(x || '').replace(/\/+$/, '').replace(/^https?:\/\//, '');
       till.mintName = () => till.mintNameOf(R.W.mintUrl);
       till.currencyPick = new Function('return {' + liftFrom('01-ui-basics.js', 'currencyPick(unit) {') + '}')().currencyPick;
-      const card = newCard(H, undefined, { format: 4, software: 23 });
+      const card = newCard(H, undefined, {});
       await H.W.cardSetUp(card, { pin: '1234', unit: 'sat', price: PRICE });
       await add(H, card, 3000, 'sat');
       await add(H, card, 3000, 'usd');
@@ -957,6 +851,14 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(/^Its ₿ 200 in bitcoin is not enough\. They asked for ₿ 1,000\./.test(said), 'review 4 again: the till says the card’s bitcoin is short, then what its dollars pay', said);
       card.tap();
       if (pad(till)) pad(till).type('1234'); else till.fcOuSpec().go();
+      /* (2.3: the card counts the pieces whole against its no-PIN allowance, so dollar pieces worth more than what is left of it want
+       * the PIN: LIMIT REACHED. ENTER PIN., then the PIN pad, and the same payment) */
+      const limitUp = () => !!cardUp(till) && cardUp(till).title === 'LIMIT REACHED. ENTER PIN.';
+      await until('LIMIT REACHED. ENTER PIN.', () => limitUp());
+      cardUp(till).press('ENTER PIN');
+      await until('the PIN pad', () => !!pad(till));
+      card.tap();
+      pad(till).type('1234');
       await until('the invoice to be paid', () => ['PAID', 'ISSUED'].indexOf(R.mint.quotes[q.hash].state) >= 0, 4000);
       await until('the tap to be over', () => !(till._fcTaps > 0));
       await settle();
@@ -993,15 +895,6 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await settle();
     }
 
-    // (6) set-up with limits and no price: said as a card not set up
-    {
-      const H = await funded({ units: ['sat', 'usd'] }, 50000);
-      H.W._rate = null; H.W._rateAt = 0;
-      const card2 = newCard(H, undefined, { format: 4, software: 23 });
-      const e = await H.W.cardSetUp(card2, { pin: '1234', unit: 'sat', tapLimit: 10000, tapUsd: 10 }).then(() => null, (x) => x);
-      ok(e && e.card === 'no-price' && /the card was not set up/.test(e.message) && !card2.state.hasRecord, 'review 6 again: set-up with no price says the card was not set up', e && e.message);
-      await settle();
-    }
   }
 
   /* ---- 17: the set-up's CURRENCY step ------------------------------------------------------------------------------ */
@@ -1046,7 +939,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
      * into the one tap: a card of 1.23 keeps both in cents, a dollar card's typed in dollars, a bitcoin card's typed in dollars too. */
     for (const [i, name] of [[0, 'DOLLARS'], [1, 'BITCOIN']]) {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await toCurrency(a, c);
       cur(a).curCards[i].tap();
       const unitNow = a.fcTypedUnit();
@@ -1067,12 +960,14 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(!cardUp(a) && speed(a) && speed(a).chosen === '$10' && speed(a).alt === 'SKIP', name + ': NEXT opens MAX PER SECOND, in dollars, at $10 a second, SKIP under NEXT', JSON.stringify(speed(a)));
       speed(a).other();
       a.setState({ amount: '10.00' });
-      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take 9 seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure', a.fcSuAmountLine());
+      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take 15 seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure (the floor, then the wait past the limit)', a.fcSuAmountLine());
       c.tap();
       a.fcAmountNext();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
-      ok(c.state.noPinLimit === 200 && c.state.tapLimit === 1000, name + ': NEXT wrote them to the card in the one tap, $2.00 and $10.00 a second ($10.00) in cents', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
+      // (in the card's own unit: cents on a dollar card, sats on a bitcoin card, at 1,000 sats a dollar)
+      const k = i === 0 ? 1 : 10;
+      ok(c.state.noPinLimit === 200 * k && c.state.tapLimit === 1000 * k, name + ': NEXT wrote them to the card in the one tap, $2.00 and $10.00 a second ($10.00) in its own unit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
       const tx = a.fcW().cardNoPinTx(c.key);
       ok(!!tx && (i === 0 ? tx.unit === 'usd' && tx.n === 100 : tx.unit === 'sat' && tx.usd === 1), name + ': and $1.00 for one payment, NO PIN AMOUNT, kept on this phone', JSON.stringify(tx));
       // one currency chosen: one pill from the moment set-up ends, the ceiling said with no "both", and ADD FUNDS asks nothing
@@ -1087,11 +982,11 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     // BOTH: three cards of one shape, the words; a dollar record, and ADD FUNDS asks which, sats going on after
     {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await toCurrency(a, c);
       const v = cur(a);
       ok(a.state.screen === 'currency' && v.curQuestion === 'What will this card hold?' && v.curCards.map((x) => x.name).join() === 'DOLLARS,BITCOIN,BOTH',
-         'a card of 1.23: "What will this card hold?" with DOLLARS, BITCOIN and BOTH', v.curCards.map((x) => x.name).join());
+         'a card: "What will this card hold?" with DOLLARS, BITCOIN and BOTH', v.curCards.map((x) => x.name).join());
       const b = v.curCards[2];
       ok(b.balance === '' && b.labelShown === false && v.curCards.every((x) => x.labelShown === false && x.balance === '')
          && v.curCards.every((x) => x.labelPx === '40px' && x.radius === '30px' && (x.signOne ? !!x.sign : x.signTwo) && !x.balShown && typeof x.tap === 'function'),
@@ -1239,7 +1134,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
      * dollars into sats on the empty side; the card then holds both. */
     {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await setUpAs(a, c, 2);
       await add(H, c, 1000, 'usd');
       c.tap();
@@ -1307,10 +1202,10 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
      * swap's sats on it. */
     {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await setUpAs(a, c, 2);
       await add(H, c, 600, 'usd');
-      const c2 = newCard(H, undefined, { format: 4, software: 23 });
+      const c2 = newCard(H, undefined, {});
       await setUpAs(screens(), c2, 2);
       await add(H, c2, 300, 'usd');
       H.nfc = c;
@@ -1363,7 +1258,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
      * it up), the card falls back to what it holds: one pill while it holds one currency, two once it holds both. */
     {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await toCurrency(a, c);
       cur(a).curCards[2].tap();
       a.fcSuSkip();
@@ -1399,7 +1294,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     // BITCOIN alone: never asked, refuses nothing the card can do, and dollars on it all the same make it a card of both
     {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await setUpAs(a, c, 1);
       ok(c.state.record.unit === 0 && (H.W.cardsKnown()[c.key] || {}).hold === 'sat' && a.state.fc.only === 'sat', 'BITCOIN: a bitcoin record, and BITCOIN kept for it on this phone',
          JSON.stringify({ unit: c.state.record.unit, hold: (H.W.cardsKnown()[c.key] || {}).hold, only: a.state.fc.only }));
@@ -1445,22 +1340,10 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       booksGood('the set-up’s currency', H, R);
     }
 
-    // a card of 1.22: the two rows and the old words
+    // a set-up for somebody else (SEND > FOXY CARD to a new card) asks no currency: the card holds what is sent
     {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 22 });
-      await toCurrency(a, c);
-      const v = cur(a);
-      ok(a.state.screen === 'currency' && v.curCards.map((x) => x.name).join() === 'DOLLARS,BITCOIN' && v.curCards.every((x) => x.badgePx === '60px' && x.labelShown === false && x.balance === '')
-         && v.curFoot === 'A card holds one of them. To change it later, RESET the card and set it up again.' && v.curFootShown === false,
-         'a card of 1.22: DOLLARS and BITCOIN as designed, the old words kept and not shown', JSON.stringify([v.curCards.map((x) => x.name), v.curFoot]));
-      v.curBack();
-    }
-
-    // a set-up for somebody else (SEND > FOXY CARD to a new card of 1.23) asks no currency: the card holds what is sent
-    {
-      const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       a.fcSendSetUp(500, 'sat', null, null);
       pad(a).type('1234');
       pad(a).type('1234');
@@ -1512,7 +1395,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     };
     for (const lapsed of [false, true]) {
       const a = screens();
-      const c = newCard(H, undefined, { format: 4, software: 23 });
+      const c = newCard(H, undefined, {});
       await setUpAs(a, c, 2);
       await add(H, c, 1000, 'usd');
       c.tap();
@@ -1580,10 +1463,10 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       a.satUsd = () => PRICE / 1e8;
       return a;
     };
-    const both = newCard(H, undefined, { format: 4, software: 23 });
+    const both = newCard(H, undefined, {});
     both.tap();
     await H.W.cardSetUp(both, { pin: '1234', unit: 'usd', hold: 'both', price: PRICE });
-    const usdOnly = newCard(H, undefined, { format: 4, software: 23 });
+    const usdOnly = newCard(H, undefined, {});
     usdOnly.tap();
     await H.W.cardSetUp(usdOnly, { pin: '1234', unit: 'usd', hold: 'usd', price: PRICE });
     const readOn = async (a, c) => {
@@ -1600,7 +1483,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     {
       const a = phone();
       await readOn(a, both);
-      ok(a.state.fc.ownedHere === true && a.fcCardPinFirst() === true, 'the owner’s card of 1.23, just read: every load wants its PIN');
+      ok(a.state.fc.ownedHere === true && a.fcCardPinFirst() === true, 'the owner’s card, just read: every load wants its PIN');
       delete a.state.fc.pinFirst;
       a.fcAddPin(300);
       ok(!!pad(a) && pad(a).title === 'CARD PIN' && /^ADD /.test(pad(a).cta), 'ADD FUNDS asks the PIN, with nothing of the screen’s to say so', pad(a) && pad(a).cta);
@@ -1733,7 +1616,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     await fundUsd(H, 20000);
     const lifted = new Function('return {' + [['01-ui-basics.js', 'currencyPick(unit) {'], ['01-ui-basics.js', 'unitWord(unit) {'],
       ['01-ui-basics.js', 'unitFigure(amount, unit) {'], ['01-ui-basics.js', 'centsTyped() {']].map(([f, sig]) => liftFrom(f, sig)).join(',\n') + '}')();
-    const both = newCard(H, undefined, { format: 4, software: 23 });
+    const both = newCard(H, undefined, {});
     both.tap();
     await H.W.cardSetUp(both, { pin: '1234', unit: 'usd', hold: 'both', price: PRICE });
     const a = appOn(H, { screen: 'home' });
@@ -1749,7 +1632,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     a.goFlashcard();
     await until('the card read', () => !!a.state.fc && a.state.fc.key === both.key && !(a._fcTaps > 0));
     await uiSettle();
-    ok(a.state.fc.ownedHere === true && a.state.fc.v123 === true, 'the owner’s card of 1.23, of both, read on its screen');
+    ok(a.state.fc.ownedHere === true && a.state.fc.v123 === true, 'the owner’s card of both, read on its screen');
     // what is asked, in order: each card sheet and each PIN pad
     const asked = [];
     const tap = a.fcTap.bind(a), askPin = a.fcAskPin.bind(a);

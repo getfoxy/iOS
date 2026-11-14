@@ -13,40 +13,57 @@ import Foundation
 ///
 /// Nothing here touches NFC, so FoxyTests can hold it to its rules.
 enum CardGate {
-    /// The applet on a Foxy card (applet/build.xml in
-    /// https://github.com/getfoxy/card): its package's nine bytes and 01.
-    static let applet = Data([0xF0, 0x46, 0x4F, 0x58, 0x59, 0x43, 0x41, 0x52, 0x44, 0x01])
+    /// The applet on a Cashu Card (applet/build.xml in
+    /// https://github.com/cashucard/cashucard): F0, "CASHUCARD" and 01. Its
+    /// package's ten bytes also begin the names of the card's opener and its
+    /// tag, so it is chosen by this whole name and by nothing shorter.
+    static let applet = Data([0xF0, 0x43, 0x41, 0x53, 0x48, 0x55, 0x43, 0x41, 0x52, 0x44, 0x01])
+
+    /// The least minor a card may say on being chosen: 02 03, the first that
+    /// finishes its own change. A later minor adds to the commands and takes
+    /// none away, so any is read.
+    static let leastMinor: UInt8 = 0x03
 
     /// The applet's class byte.
     static let appletClass: UInt8 = 0xB0
 
-    /// The instructions the page uses, and no others the applet has: thirty-three.
-    /// tests/flashcard-model.js holds this list to the page's own (`CARD_INS`,
-    /// build/wallet/08a-flashcard.js), both ways: an instruction the page sends and
-    /// the phone does not carry is a card that cannot be used.
+    /// The instructions a phone uses with a card of 2.3, and no others the
+    /// applet has: thirty-six. tests/flashcard-model.js holds this list to the
+    /// page's own (`CARD_INS`, build/wallet/08a-flashcard.js), both ways: an
+    /// instruction the page sends and the phone does not carry is a card that
+    /// cannot be used.
     ///
-    /// Two the applet has stay out, because the page does not send them, so the
-    /// phone will not carry them for a page that had been got at: the count of
-    /// proofs (12), and locking a card for good (50).
+    /// Those the applet has and the page does not send stay out, so the phone
+    /// will not carry them for a page that had been got at: the count of
+    /// proofs (12), the record a reader keeps to settle a payment for the card
+    /// (1B), locking a card for good (50), switching its tag (52) and sealing
+    /// its certificate (54). 20, a signature for one piece, is no command of
+    /// 2.3's. The keys of one date's pieces (1D) are asked under the PIN or the
+    /// owner's grant; the inbox (1E) is carried for the pickup of money sent
+    /// to a card, which the card answers under the same say.
     static let instructions: Set<UInt8> = [
         0x01, 0x10, 0x11, 0x13, 0x14, 0x15, 0x16, 0x17,   // what it is, its key, what it holds, proof it is the card, its record, which pieces it holds
         0x18,                                       // the card's own log (it gives it to its owner, or under its PIN)
-        0x19,                                       // the openings of the change the card made for itself (software 1.12), to finish its pieces
-        0x1A,                                       // the mint's proof the card keeps with an unspent piece (software 1.20), for a phone to check; and 30 with P1 = 1 writes a piece with it
-        0x20,                                       // sign for a piece (a card that signs for each)
+        0x19,                                       // the openings of the change the card made for itself, to finish its pieces
+        0x1A,                                       // the mint's proof the card keeps with an unspent piece, for a phone to check; and 30 with P1 = 1 writes a piece with it
+        0x1C,                                       // the card's certificate, read: who made it
+        0x1D,                                       // the card's keys for one date, which a load's pieces are locked to (under the PIN or the owner's grant)
+        0x1E,                                       // the card's inbox: money sent to the card, picked up
         0x22, 0x23, 0x24, 0x25,                     // one signature for a payment: its pieces, its outputs, the signature, and the last one again
-        0x26,                                       // one output of a payment's change, which the card makes for itself (software 1.12)
+        0x26,                                       // one output of a payment's change, which the card makes for itself
+        0x27,                                       // one opening of that change made into its piece on the card, under the mint's answer for it
         0x30, 0x31, 0x32,                           // write a piece, free used places, its record
-        0x33,                                       // the holder's limits under the PIN, on a card with no owner (software 1.21): its set-up's two numbers
+        0x33,                                       // the holder's limits under the PIN, on a card with no owner
         0x34,                                       // set the card's limits (the owner's proof, no PIN)
-        0x36,                                       // show a card of software 1.15 and on a Bitcoin block header: its clock is the time in the newest it has taken
-        0x37,                                       // tell a card of 1.15 and on this phone's own time, a note it keeps for the tap and trusts for nothing
+        0x36,                                       // show the card a Bitcoin block header: its clock is the time in the newest it has taken
+        0x37,                                       // tell the card this phone's own time, a note it keeps for the tap and trusts for nothing
+        0x38,                                       // teach the card a keyset's keys, or show it the key an opening of its change is bound to
         0x40, 0x41, 0x42,                           // its PIN: check, set, change
         0x43,                                       // give it its owner key, or change it
         0x44,                                       // a nonce to answer with the owner's proof
-        0x45,                                       // the owner's grant to load, in this tap, with no PIN
-        0x51,                                       // reset the card to what it was in its packet (software 1.17), under the owner's proof; or (P1 = 1, 1.22) give up one opening of its change
-        0x53,                                       // the card's own change loaded, the card taking its blinding factor off itself (software 1.21); under another key with the PIN and the holder's say (1.22)
+        0x45,                                       // the owner's grant, in this tap
+        0x51,                                       // reset the card to what it was in its packet, under the owner's proof; or (P1 = 1) give up one opening of its change
+        0x53,                                       // the card's clock let roll again: a newer block header, under the owner's proof or (no owner) the PIN
     ]
 
     /// A short command at its longest: four of header, a length, 255 of data
@@ -113,8 +130,17 @@ enum CardGate {
         return .applet(b[1])
     }
 
+    /// Whether the card's answer to the choosing says it is a card this phone
+    /// speaks to: two bytes, 02 and a minor of `leastMinor` or more, then 9000.
+    /// A card of 02 00 to 02 02, the card's opener (9000 with no version) and
+    /// anything else is not chosen, and is carried nothing but the choosing.
+    static func chosen(_ answer: Data) -> Bool {
+        let b = [UInt8](answer)
+        return b.count == 4 && b[0] == 0x02 && b[1] >= leastMinor && b[2] == 0x90 && b[3] == 0x00
+    }
+
     /// Whether to carry it now. Until the applet has answered that it was
-    /// chosen, the only thing said to a card is the choosing.
+    /// chosen (`chosen`), the only thing said to a card is the choosing.
     static func allows(_ apdu: Data, selected: Bool) -> Bool {
         switch read(apdu) {
         case .select: return true
@@ -133,15 +159,17 @@ enum CardGate {
     /// sheet's line is told how far it has got between batches.
     static let batchMost = 16
 
-    /// A batch from the page, as commands: one to `batchMost` of them, each a load (LOAD, 0x30) to this app's own applet once
-    /// it has been chosen; never the choosing itself, never any other command. Nil, with nothing to be sent, where any one is
-    /// not.
+    /// A batch from the page, as commands: one to `batchMost` of them, each a load (LOAD, 0x30) or a part of a keyset's keys
+    /// (KEYSET_KEYS with P1 = 1) to this app's own applet once it has been chosen; never the choosing itself, never any other
+    /// command. Nil, with nothing to be sent, where any one is not.
     static func batch(_ hexes: [String], selected: Bool) -> [Data]? {
         guard selected, !hexes.isEmpty, hexes.count <= batchMost else { return nil }
         var out = [Data]()
         for hex in hexes {
-            // a card's load (LOAD, 0x30) and nothing else: the one command a load sends many of
-            guard let apdu = bytes(hex: hex), read(apdu) == .applet(0x30) else { return nil }
+            // the two commands that are sent many at a time: a card's load, and the keys taught it, six to a command
+            guard let apdu = bytes(hex: hex) else { return nil }
+            let command = read(apdu)
+            guard command == .applet(0x30) || (command == .applet(0x38) && apdu[apdu.startIndex + 2] == 0x01) else { return nil }
             out.append(apdu)
         }
         return out

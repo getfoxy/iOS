@@ -1,5 +1,5 @@
 'use strict';
-/* gen-card-owner-vectors.js — a Foxy card's owner key, worked out apart from
+/* gen-card-owner-vectors.js — a Cashu Card's owner key, worked out apart from
  * the Swift that derives it, for the native side (Foxy/Keychain/NUT13.swift,
  * CardOwner) and the page's stand-in for it (tests/harness.js) to match.
  *
@@ -29,11 +29,11 @@ const sha256 = (...parts) => crypto.createHash('sha256').update(Buffer.concat(pa
 /* BIP-39's seed: PBKDF2-HMAC-SHA512, 2048 rounds, salt "mnemonic", over the NFKD form of the words */
 const bip39Seed = (words) => crypto.pbkdf2Sync(Buffer.from(words.normalize('NFKD')), 'mnemonic', 2048, 64, 'sha512');
 
-/* h(counter) = HMAC-SHA256(seed, "FoxyCard/owner" || 0x00 || cardKey || (counter > 0 ? [counter] : [])),
+/* h(counter) = HMAC-SHA256(seed, "CashuCard/owner" || 0x00 || cardKey || (counter > 0 ? [counter] : [])),
  * d = h mod n, and the next counter while d is 0. */
 function ownerScalar(seed, cardKey) {
   for (let counter = 0; counter < 256; counter++) {
-    const message = Buffer.concat([Buffer.from('FoxyCard/owner'), Buffer.from([0]), cardKey,
+    const message = Buffer.concat([Buffer.from('CashuCard/owner'), Buffer.from([0]), cardKey,
       counter > 0 ? Buffer.from([counter]) : Buffer.alloc(0)]);
     const h = crypto.createHmac('sha256', seed).update(message).digest();
     const d = BigInt('0x' + hex(h)) % N;
@@ -61,7 +61,7 @@ function keyObjects(d, pub) {
 const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 const MINUS_G = '03' + G.slice(2);
 const A_CARD = '02fa05ed0a3649886270bacec5ddc1a3643009a759bee996f9a6ac060c9992a82e';
-/* a P-256 point (public) as a card's time key, which a record of 1.14 and before carried; a record may still hold one */
+/* a P-256 point (public) in the 65 bytes of a record the card does not read: a record may hold one there, or zeros */
 const TIME_KEY = '04403d6dc56a7e17ce887410e510f6214ff8699d5e09bf43dbbbb4159a9856cd0fe0737a186bbc8cbdaa924c49c3e5bc390968348d30c1c5406ba530a040fb17f8';
 
 const MNEMONIC_1 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -80,29 +80,33 @@ const owners = SETUPS.map((s) => {
 /* a value of each label's shape, different for each card */
 function values(i) {
   const next = owners[(i + 1) % owners.length];
-  const mints = ['https://mint.example.com', 'x', 'https://' + 'm'.repeat(72)];   // 24, 1 and 80 bytes
+  const mints = ['https://mint.example.com', 'x', 'https://' + 'm'.repeat(69)];   // 24, 1 and 77 bytes, the longest a card takes
   const mint = Buffer.from(mints[i]);
   const unit = Buffer.from([[1], [2], [1]][i]);
   const record = Buffer.concat([unit, Buffer.from(owners[i].cardKey, 'hex'), Buffer.from(TIME_KEY, 'hex'), Buffer.from([mint.length]), mint]);
   return {
     'change-pin': Buffer.from(['123456', '0000', '99999999'][i]),
     'set-limit': Buffer.from(['000186a0', '00000000', 'ffffffff'][i], 'hex'),
-    'set-owner': next.pub,
+    // the new owner's key, and for the third card a Bitcoin block header after it, the anchor of the card's clock
+    'set-owner': i === 2 ? Buffer.concat([next.pub, sha256(Buffer.from('a header')), sha256(Buffer.from('of eighty')), sha256(Buffer.from('bytes')).subarray(0, 16)]) : next.pub,
     'set-card': record,
     'load': Buffer.alloc(0),
     'reset': Buffer.alloc(0),
+    // REFRESH: a Bitcoin block header (80 bytes), and for the second card the owner's back form, the header and 01
+    'refresh': i === 1 ? Buffer.concat([sha256(Buffer.from('a header')), sha256(Buffer.from('of eighty')), sha256(Buffer.from('bytes')).subarray(0, 16), Buffer.from([1])])
+      : Buffer.concat([sha256(Buffer.from('a header')), sha256(Buffer.from('of eighty')), sha256(Buffer.from('bytes')).subarray(0, 16)]),
   };
 }
 
-/* what a card verifies: "FoxyCard/" + label || nonce (16) || value */
-const LABELS = ['change-pin', 'set-limit', 'set-owner', 'set-card', 'load', 'reset'];
+/* what a card verifies: "CashuCard/" + label || nonce (16) || value */
+const LABELS = ['change-pin', 'set-limit', 'set-owner', 'set-card', 'load', 'reset', 'refresh'];
 
 const cases = owners.map((o, i) => {
   const { priv, pub } = keyObjects(o.d, o.pub);
   const given = values(i);
   const signatures = LABELS.map((label) => {
     const nonce = sha256(Buffer.from('nonce ' + i + ' ' + label)).subarray(0, 16);
-    const message = Buffer.concat([Buffer.from('FoxyCard/' + label), nonce, given[label]]);
+    const message = Buffer.concat([Buffer.from('CashuCard/' + label), nonce, given[label]]);
     const sig = crypto.sign('sha256', message, priv);   // DER
     if (!crypto.verify('sha256', message, pub, sig)) throw new Error('Node did not verify its own signature');
     return { label, nonce: hex(nonce), value: hex(given[label]), message: hex(message), sig: hex(sig) };
@@ -115,17 +119,17 @@ const MAX = (1n << 256n) - 1n;
 const reductions = [0n, 1n, 1n << 255n, N - 1n, N, N + 1n, MAX - 1n, MAX].map((x) => ({ hash: hex32(x), reduced: hex32(x % N) }));
 
 const COMMENT = [
-  'A Foxy card\'s owner key, worked out by tools/gen-card-owner-vectors.js with Node\'s own crypto and not with Foxy\'s code.',
+  'A Cashu Card\'s owner key, worked out by tools/gen-card-owner-vectors.js with Node\'s own crypto and not with Foxy\'s code.',
   'cases[]: one seed and one card.',
   '  mnemonic: the BIP-39 words the seed came from, or null where the seed is only bytes. The words hold nothing.',
   '  seed: the 64-byte BIP-39 seed, hex: PBKDF2-HMAC-SHA512, 2048 rounds, salt "mnemonic", over the NFKD words (no passphrase).',
   '  cardKey: the card\'s 33-byte compressed public key, hex.',
   '  scalar: the owner private key, 32 bytes hex, which never leaves native code in the app. d = HMAC-SHA256(key = seed,',
-  '    message = utf8("FoxyCard/owner") || 0x00 || cardKey) taken mod n; where that is 0 the message gets a counter byte 0x01,',
+  '    message = utf8("CashuCard/owner") || 0x00 || cardKey) taken mod n; where that is 0 the message gets a counter byte 0x01,',
   '    then 0x02 and so on, added at its end. None of these three needs one.',
   '  pub: the owner public key, 65 bytes hex, 04 || X || Y. It is what cardOwnerKey answers (lowercase).',
-  '  signatures[]: one for each label the page may ask for. label is the short name, so the label signed is "FoxyCard/" + label.',
-  '    nonce: 16 bytes hex. value: hex, of the shape that label takes. message: what is signed, hex: utf8("FoxyCard/" + label) || nonce || value.',
+  '  signatures[]: one for each label the page may ask for. label is the short name, so the label signed is "CashuCard/" + label.',
+  '    nonce: 16 bytes hex. value: hex, of the shape that label takes. message: what is signed, hex: utf8("CashuCard/" + label) || nonce || value.',
   '    sig: ECDSA over P-256 with SHA-256 of message, by scalar, DER, hex. ECDSA signatures are randomised, so a test VERIFIES it',
   '    against pub (and against message built from label, nonce and value) and never compares it with a signature of its own.',
   'reductions[]: hash is a 32-byte value as the HMAC would give it, reduced is hash mod n, 32 bytes hex (before the check for 0).',

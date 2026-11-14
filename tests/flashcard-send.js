@@ -13,7 +13,7 @@
  *
  * The screens are build/app/26f-flashcard.js and the send flow's own parts, lifted out of their files
  * (flashcard-ui-kit.js, `send: true`), over the real wallet, the test mint (tests/harness.js) and the model of the card
- * of software 1.20 (tests/flashcard-card.js). What is checked is what a person sees, that the card and the mint say the
+ * (tests/flashcard-card.js). What is checked is what a person sees, that the card and the mint say the
  * money is where the screen says it is, and that this phone's books add up (tests/harness.js, the books).
  */
 const fs = require('fs');
@@ -83,11 +83,11 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
   pane.setAttribute('data-qr-vignette', '1');
   H.window.document.body.appendChild(pane);
 
-  // a card of software 1.20 (the one that signs once for a payment), set up by this phone with no PIN, and 2,000 on it
-  const c = newCard(H, undefined, { format: 4 });
-  await H.W.cardSetUp(c, {});
+  // a card set up by this phone with a PIN and 5,000 it pays with no PIN (its allowance), and 2,000 on it
+  const c = newCard(H);
+  await H.W.cardSetUp(c, { pin: '1234', noPin: 5000 });
   c.tap();
-  await H.W.cardAdd(c, { sats: 2000, owner: true });
+  await H.W.cardAdd(c, { sats: 2000, pin: '1234' });
   await holder.refreshBalance();
 
   /* The card's screen, with this card read on it, from home. */
@@ -120,6 +120,15 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
   const books = () => booksWrong(H);
   // the tap that is going on is over (its sheet, and what it reads after), so the card can be spoken to by itself again
   const tapsDone = async () => { await until('the tap to be over', () => !(holder._fcTaps > 0)); await settle(); };
+  /* TAP CARD on a payment that was not made: what the card paid goes back on under its PIN, as every load onto a card does. */
+  const putBack = async (k, sats) => {
+    H.nfc = k;
+    card(holder).press('TAP CARD');
+    await until('the PIN pad to put it back', () => !!pad(holder));
+    ok(pad(holder).title === 'CARD PIN' && pad(holder).cta === 'PUT ₿' + sats.toLocaleString('en-US') + ' ON CARD',
+       'TAP CARD asks the card’s PIN to put the ' + sats + ' back on it', pad(holder).title + ' | ' + pad(holder).cta);
+    pad(holder).type('1234');
+  };
 
   await toCard();
   ok(holder.state.screen === 'flashcard' && holder.state.fc.balance === 2000, 'the card is read on its own screen, with 2,000 on it', String(holder.state.fc.balance));
@@ -167,7 +176,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(holder.state.screen === 'flashcard' && holder.state.sendFrom === '' && !holder.fcOutMode(), 'back is the card’s screen, and card mode is over', holder.state.sendFrom);
     // an empty card has nothing to send
     const real = holder.state.fc;
-    holder.state.fc = Object.assign({}, real, { balance: 0 });
+    holder.state.fc = Object.assign({}, real, { balance: 0, bal: { sat: 0, usd: 0 } });
     holder.toasts.length = 0;
     holder.fcOutOpen();
     ok(holder.state.screen === 'flashcard' && holder.toasts.indexOf('There is nothing on this card.') >= 0, 'on a card with nothing on it it says so, and goes nowhere');
@@ -225,7 +234,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     await sentDone();
     await tapsDone();
     ok(before - c.balance() === 510, 'NEXT reads the payment’s total off the card: its 500 and the 10 of fee the confirmation showed, and no more', (before - c.balance()) + ' sats');
-    ok(H.sheet.some((x) => /^begin: /.test(x)) && !pad(holder), 'in one sheet, as a till reads a card with no PIN');
+    ok(H.sheet.some((x) => /^begin: /.test(x)) && !pad(holder), 'in one sheet, with no PIN asked: the payment is within what the card pays with none');
     const log = history(H);
     const out = log.find((e) => e.dir === 'out' && e.memo === 'paid from card');
     const inn = log.find((e) => e.dir === 'in' && e.memo === 'card' && e.card === c.key && e.sats === 510);
@@ -260,8 +269,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
        'NOT PAID, and the 310 the card paid goes back on it at a tap; the person is on the confirmation', card(holder).reason);
     ok(c.balance() === before - 310 && outsHeld().length === 0 && melting().length === 0 && H.W.cardOwed().length === 1 && H.W.cardOwed()[0].kind === 'refund',
        'what the card paid is made into pieces for it and owed to it, and nothing is held or melting', JSON.stringify(H.W.cardOwed().map((r) => [r.kind, r.sats])));
-    H.nfc = c;
-    card(holder).press('TAP CARD');
+    await putBack(c, 310);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     await settle();
@@ -288,8 +296,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     await until('the payment to be given up', () => !!card(holder) && card(holder).title === 'NOT PAID');
     H.fate = addressServer;
     ok(c.balance() === before - 260 && H.W.cardOwed().length === 1 && outsHeld().length === 0, 'the card paid 260, and all of it is owed back to it', card(holder).reason);
-    H.nfc = c;
-    card(holder).press('TAP CARD');
+    await putBack(c, 260);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before && books().length === 0, 'and its next tap puts it back', books().join(' / '));
@@ -320,7 +327,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     await pasted(invoice(600));
     holder.confirmSpec().go();
     await until('the card to refuse', () => !!card(holder));
-    ok(/PER TAP LIMIT/.test(card(holder).title) && c.balance() === now && outsHeld().length === 0, 'a total too long to hold the card for: OVER THE CARD’S PER TAP LIMIT, and nothing taken', card(holder).title);
+    ok(!!card(holder) && /PER TAP LIMIT/.test(card(holder).title) && c.balance() === now && outsHeld().length === 0, 'a total too long to hold the card for: OVER THE CARD’S PER TAP LIMIT, and nothing taken', card(holder) && card(holder).title);
     holder.dismissCard(holder._blockedKind);
     c.tap();
     await H.W.cardSetLimit(c, { sats: 0, tap: true });
@@ -329,10 +336,10 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
 
   /* ---- 9: a card with a PIN, as at a till --------------------------------------------------------------------- */
   {
-    const cp = newCard(H, undefined, { format: 4 });
+    const cp = newCard(H);
     await H.W.cardSetUp(cp, { pin: '1234' });
     cp.tap();
-    await H.W.cardAdd(cp, { sats: 1000, owner: true });
+    await H.W.cardAdd(cp, { sats: 1000, pin: '1234' });
     await toCard(cp);
     holder.fcOutOpen();
     update();
@@ -356,10 +363,10 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
 
   /* ---- 10: the wrong card held to the phone ------------------------------------------------------------------- */
   {
-    const other = newCard(H, undefined, { format: 4 });
-    await H.W.cardSetUp(other, {});
+    const other = newCard(H);
+    await H.W.cardSetUp(other, { pin: '1234', noPin: 5000 });
     other.tap();
-    await H.W.cardAdd(other, { sats: 600, owner: true });
+    await H.W.cardAdd(other, { sats: 600, pin: '1234' });
     await toCard();
     holder.fcOutOpen();
     update();
@@ -468,7 +475,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(back.length === 1 && back[0].made && outsHeld().length === 0 && H.W.cardOwed().length === 1 && H.W.cardOwed()[0].sats === 120,
        'one left behind goes back to the card, owed to it', JSON.stringify(back));
     c.tap();
-    await H.W.cardWrite(c, { owner: true });
+    await H.W.cardWrite(c, { pin: '1234' });
     ok(c.balance() === before && H.W.cardOwed().length === 0, 'and the card’s next tap puts it back', String(c.balance()));
     ok(books().length === 0, 'the books add up', books().join(' / '));
   }
@@ -498,7 +505,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     const back = await H.W.cardOutsLeft();
     ok(back.length === 0 && H.W.cardOwed().length === 1, 'and the connect’s sweep after it finds nothing more to give back: they are owed once', JSON.stringify(back));
     c.tap();
-    await H.W.cardWrite(c, { owner: true });
+    await H.W.cardWrite(c, { pin: '1234' });
     ok(c.balance() === before && books().length === 0, 'the card’s next tap puts them back, and the books add up', c.balance() + ' | ' + books().join(' / '));
   }
 
@@ -520,7 +527,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(back.length === 1 && back[0].made && outsHeld().length === 0 && H.W.cardOwed().length === 1 && H.W.cardOwed()[0].sats === 120,
        'online, the next sweep gives the hold back to the card at once', JSON.stringify({ back, outs: outsHeld().length, owed: H.W.cardOwed().map((x) => x.sats) }));
     c.tap();
-    await H.W.cardWrite(c, { owner: true });
+    await H.W.cardWrite(c, { pin: '1234' });
     ok(c.balance() === before && H.W.cardOwed().length === 0 && books().length === 0, 'and the card’s next tap puts it back, and the books add up', c.balance() + ' | ' + books().join(' / '));
   }
 
@@ -535,7 +542,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     // the card's answer to its signature is lost at the first tap (it signed, and the phone did not hear it)
     const send0 = c.send.bind(c);
     let armed = false;
-    c.send = (a) => { if (!armed) { armed = true; c.loseAnswerOf('24', 1); } return send0(a); };
+    c.send = (a) => { if (!armed) { armed = true; c.loseSignature(1); } return send0(a); };
     holder.confirmSpec().go();
     await sentDone();
     await tapsDone();
@@ -567,8 +574,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(c.balance() === before - 250 && /fee went up/.test(card(holder).reason) && H.W.cardOwed().length === 1 && H.W.cardOwed()[0].sats === 250
        && outsHeld().length === 0 && melting().length === 0 && !history(H).some((e) => e.dir === 'out' && e.sats === 240),
        'the card was charged 250, the mint now wants more: nothing is paid, and all 250 is owed back to the card', card(holder).reason);
-    H.nfc = c;
-    card(holder).press('TAP CARD');
+    await putBack(c, 250);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before && books().length === 0, 'and its next tap puts it back', books().join(' / '));
@@ -607,7 +613,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     H.window.Date.now = realW;
     Date.now = realN;
     c.tap();
-    await H.W.cardWrite(c, { owner: true });
+    await H.W.cardWrite(c, { pin: '1234' });
     ok(c.balance() === before && outsHeld().length === 0 && H.W.cardOwed().length === 0 && books().length === 0,
        'and they go back to the card once, with the books adding up', c.balance() + ' | ' + books().join(' / '));
   }
@@ -635,22 +641,22 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(melting().length === 0 && outsHeld().length === 0 && refunds.length === 1 && refunds[0].sats === 130,
        'the sweep that finds it UNPAID owes the card’s pieces back to it then, without waiting for the next connection', JSON.stringify({ held: outsHeld(), owed: H.W.cardOwed().map((x) => x.sats) }));
     c.tap();
-    await H.W.cardWrite(c, { owner: true });
+    await H.W.cardWrite(c, { pin: '1234' });
     ok(c.balance() === before && books().length === 0, 'and the card’s next tap puts them back', c.balance() + ' | ' + books().join(' / '));
   }
 
   /* ---- 20: a mint that takes only so many outputs in a request: the swap the card signs for keeps to it ---------------- */
   {
     const H2 = await funded({ maxArray: 16 }, 34000);
-    const c2 = newCard(H2, undefined, { format: 4 });
-    await H2.W.cardSetUp(c2, {});
+    const c2 = newCard(H2);
+    await H2.W.cardSetUp(c2, { pin: '1234' });
     c2.tap();
-    await H2.W.cardAdd(c2, { sats: 32000, owner: true });
+    await H2.W.cardAdd(c2, { sats: 32000, pin: '1234' });
     for (const want of [16383, 15359, 8191, 6143, 2047]) {
       c2.tap();
       const from = H2.mint.posted.length;
       const was = c2.balance();
-      const r = await H2.W.cardPay(c2, { sats: want, holdFor: true, only: c2.key }).then((x) => x, (e) => ({ error: e }));
+      const r = await H2.W.cardPay(c2, { sats: want, pin: '1234', holdFor: true, only: c2.key }).then((x) => x, (e) => ({ error: e }));
       const most = Math.max(0, ...H2.mint.posted.slice(from).filter((p) => p.path === '/v1/swap').map((p) => p.B_.length));
       ok(!r.error && r.held && most <= 16,
          'paying ' + want + ' out of this phone at a mint that takes 16 outputs: the card’s swap has ' + most + ' of them, and its pieces are held',
@@ -658,20 +664,20 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
       if (r.held) await H2.W.cardOutBack(r.held);
       if (r.change && r.change.sats && !r.change.written) { c2.tap(); await H2.W.cardWrite(c2, { change: true }).catch(() => {}); }
       c2.tap();
-      await H2.W.cardWrite(c2, { owner: true }).catch(() => {});
+      await H2.W.cardWrite(c2, { pin: '1234' }).catch(() => {});
       ok(c2.balance() === was && H2.W.cardOwed().length === 0, 'and all of it back on the card after', c2.balance() + ' of ' + was);
     }
     ok(booksWrong(H2).length === 0, 'the books add up', booksWrong(H2).join(' / '));
     // a mint that takes 13: 8,191 is thirteen pieces of powers of two, and what the card pays over it more, so the swap is cut as ever, and all of it held
     const H3 = await funded({ maxArray: 13 }, 12000);
-    const c3 = newCard(H3, undefined, { format: 4 });
-    await H3.W.cardSetUp(c3, {});
+    const c3 = newCard(H3);
+    await H3.W.cardSetUp(c3, { pin: '1234' });
     c3.tap();
-    await H3.W.cardAdd(c3, { sats: 10000, owner: true });
+    await H3.W.cardAdd(c3, { sats: 10000, pin: '1234' });
     c3.tap();
     const was3 = c3.balance();
     const from3 = H3.mint.posted.length;
-    const r3 = await H3.W.cardPay(c3, { sats: 8191, holdFor: true, only: c3.key }).then((x) => x, (e) => ({ error: e }));
+    const r3 = await H3.W.cardPay(c3, { sats: 8191, pin: '1234', holdFor: true, only: c3.key }).then((x) => x, (e) => ({ error: e }));
     const most3 = Math.max(0, ...H3.mint.posted.slice(from3).filter((p) => p.path === '/v1/swap').map((p) => p.B_.length));
     ok(!r3.error && r3.held && r3.heldSats >= 8191 && most3 <= 13,
        'at a mint that takes 13 outputs, 8,191 from the card: its swap has ' + most3 + ', and at least the price is held', r3.error ? String(r3.error.message) : String(r3.heldSats));
@@ -755,6 +761,9 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(s.screen === 'amount' && s.flow === 'cardWd' && s.stack[s.stack.length - 1] === 'flashcard' && s.sendFrom === '',
        'WITHDRAW asks how much on the keypad, over the card’s screen, out of card mode', JSON.stringify({ screen: s.screen, flow: s.flow, stack: s.stack }));
     holder.fcWithdrawPin(0);
+    await until('the PIN pad to withdraw', () => !!pad(holder));
+    ok(pad(holder).title === 'ENTER PIN TO WITHDRAW' && pad(holder).cta === 'WITHDRAW ALL', 'ALL OF IT asks the card’s PIN', pad(holder).title + ' | ' + pad(holder).cta);
+    pad(holder).type('1234');
     await until('the card to be emptied', () => c.balance() === 0 && !!holder.state.fc && holder.state.fc.balance === 0 && !holder.state.fcRoll);
     await settle();
     ok(holder.state.screen === 'paid' && holder.state.paidSays === 'RECEIVED' && holder.state.paidAmount === onCard && !card(holder) && (await H.W.balanceSats()) === had + onCard,
@@ -773,10 +782,10 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     await T.W.claim((await T.W.invoice(500, '', { unit: 'usd' })).hash);
     const two = appOn(T, {}, { send: true });
     await two.refreshBalance();
-    const k = newCard(T, undefined, { format: 4 });
-    await T.W.cardSetUp(k, {});
+    const k = newCard(T);
+    await T.W.cardSetUp(k, { pin: '1234', noPin: 5000 });
     k.tap();
-    await T.W.cardAdd(k, { sats: 1500, owner: true });
+    await T.W.cardAdd(k, { sats: 1500, pin: '1234' });
     await two.refreshBalance();
     const upd = () => { two.syncCardOut(); two.syncSend(); };
     const usdBefore = T.W.balanceOf('usd');

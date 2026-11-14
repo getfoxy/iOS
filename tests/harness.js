@@ -556,6 +556,8 @@ function fakeMint(w, opts) {
         4: { methods: methods({ options: { confirmations: CHAIN.confirmations } }), disabled: false },
         5: { methods: methods().map((m) => (o.amountless && (m.unit === 'sat' || o.amountless === 'both') ? Object.assign({ options: { amountless: true } }, m) : m)), disabled: false },
         7: { supported: true }, 8: { supported: true }, 9: { supported: true } };
+      // its signatures proved (NUT-12), as it sends them: a mint that sends none (o.dleq === false) does not say it does
+      if (o.dleq !== false) nuts[12] = { supported: true };
       // o.nut07 === false: a mint that does not say it answers which pieces are spent (NUT-07)
       if (o.nut07 === false) delete nuts[7];
       // an on-chain quote is locked to a key of the wallet's (NUT-20), so a mint
@@ -896,6 +898,8 @@ function fakeMint(w, opts) {
     lockRefused: () => lockSaid,
     // the input fee it charges from now on, in ppk (and says it charges, at /v1/keysets): a mint that changes its fee
     feeIs: (ppk) => { o.feePpk = Math.max(0, Math.round(Number(ppk) || 0)); },
+    // the mint's signatures from now on with their proofs (NUT-12) or without, and its info saying so
+    dleqIs: (on) => { o.dleq = on ? undefined : false; },
     /* A PENDING melt (o.meltPending) settles: 'paid' pays the invoice and keeps
      * the change for whoever asks; 'failed' gives the inputs back as unspent. */
     settleMelt: (quote, how) => {
@@ -1216,17 +1220,50 @@ function schnorrSign(k, msg) {
  * derived per card from the seed and never leaves native; the page gets the
  * public half and signatures, and that is what these answer. */
 const P256_ORDER = BigInt('0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551');
-/* The labels native signs for, and no others (never "lock", never "time"). */
-const CARD_LABELS = ['change-pin', 'set-limit', 'set-owner', 'set-card', 'load', 'reset'];
+/* The labels native signs for, and no others (never "lock", never "tag"). What is signed is "CashuCard/" and the label. */
+const CARD_LABELS = ['change-pin', 'set-limit', 'set-owner', 'set-card', 'load', 'reset', 'refresh'];
 function cardOwnerScalar(seed, cardKeyHex) {
   for (let counter = 0; ; counter++) {
-    const message = Buffer.concat([Buffer.from('FoxyCard/owner', 'utf8'), Buffer.from([0]), Buffer.from(cardKeyHex, 'hex'),
+    const message = Buffer.concat([Buffer.from('CashuCard/owner', 'utf8'), Buffer.from([0]), Buffer.from(cardKeyHex, 'hex'),
       counter ? Buffer.from([counter]) : Buffer.alloc(0)]);
     const d = BigInt('0x' + crypto.createHmac('sha256', seed).update(message).digest('hex')) % P256_ORDER;
     if (d !== 0n) return d;
   }
 }
 const scalarBytes = (d) => Buffer.from(d.toString(16).padStart(64, '0'), 'hex');
+/* The card's c from the words (CardOwnerC.swift): s = HMAC-SHA256(seed, "CashuCard/c" || 00 || P), c = SHA-256("CashuCard/c" || s || n),
+ * and the envelope that seals s to the card's PIN key Q: E (65) || s XOR block 1 || block 0's first sixteen, block i =
+ * SHA-256("CashuCard/c" || i || x(e*Q) || E [|| the sealed bytes, for block 0]). */
+function cardOwnerS(seed, cardKeyHex) {
+  return crypto.createHmac('sha256', seed).update(Buffer.concat([Buffer.from('CashuCard/c', 'utf8'), Buffer.from([0]), Buffer.from(cardKeyHex, 'hex')])).digest();
+}
+function cardOwnerCOf(s, n) {
+  const count = Buffer.alloc(4); count.writeUInt32BE(n >>> 0, 0);
+  return sha(Buffer.from('CashuCard/c'), s, count).toString('hex');
+}
+function cardOwnerEnvelope(s, pinKeyHex, eHex) {
+  const e = eHex ? BigInt('0x' + eHex) : fmod(big(crypto.randomBytes(32)), SECP_ORDER - 1n) + 1n;
+  const Ep = ptMul(e, SECP_G);
+  const E = Buffer.concat([Buffer.from([4]), n32(Ep[0]), n32(Ep[1])]);
+  const x = n32(ptMul(e, ptParse(Buffer.from(pinKeyHex, 'hex')))[0]);
+  const block = (i, more) => sha(Buffer.from('CashuCard/c'), Buffer.from([i]), x, E, more || Buffer.alloc(0));
+  const b1 = block(1);
+  const sealed = Buffer.from(Buffer.from(s).map((v, k) => v ^ b1[k]));
+  return Buffer.concat([E, sealed, block(0, sealed).subarray(0, 16)]).toString('hex');
+}
+// BIP-340 verification of `sigHex` over a 32-byte digest by the x of a compressed key
+function schnorrVerify(keyHex, digest, sigHex) {
+  try {
+    const P0 = ptParse(Buffer.from(keyHex, 'hex'));
+    const P = P0[1] & 1n ? [P0[0], SECP_P - P0[1]] : P0;
+    const sig = Buffer.from(sigHex, 'hex');
+    const r = big(sig.subarray(0, 32)), sv = big(sig.subarray(32, 64));
+    if (r >= SECP_P || sv >= SECP_ORDER) return false;
+    const e = big(tagged('BIP0340/challenge', sig.subarray(0, 32), n32(P[0]), digest)) % SECP_ORDER;
+    const R = ptAdd(ptMul(sv, SECP_G), ptMul(SECP_ORDER - e, P));
+    return !!R && (R[1] & 1n) === 0n && R[0] === r;
+  } catch (x) { return false; }
+}
 function p256Public(d) {
   const ecdh = crypto.createECDH('prime256v1');
   ecdh.setPrivateKey(scalarBytes(d));
@@ -1264,25 +1301,43 @@ function cardGate() {
   const figuresOf = (v) => { const o = {}; if (v.length >= 4) o.day = u32(v, 0); if (v.length >= 8) o.tap = u32(v, 4); if (v.length >= 12) o.noPin = u32(v, 8); return o; };
   const limitsSeen = (a, granted) => {
     if (a.length === 29 || a.length === 30) return (a[0] === 0 || (a[0] === 1 && a[1] < 3)) ? { day: u32(a, 12) } : null;
-    if (![42, 51, 55].includes(a.length)) return null;
+    if (![42, 43, 51, 55, 59].includes(a.length)) return null;
     const o = { day: u32(a, 12), noPin: u32(a, 34) };
     if (granted || (a[6] & 16) === 0) o.tap = u32(a, 30);
     return o;
   };
   const recordMint = (v) => (v.length > 100 && v.length >= 100 + v[99]) ? { unit: v[0], mint: hex(v.slice(100, 100 + v[99])) } : null;
   // `setUp`: the card keys seen take an owner (SET_OWNER answered 9000, or limits signed in a set-up), as the phone keeps them (`CardsSetUp`)
-  const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [] };
-  const fresh = () => ({ limits: null, unowned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false, rate: null });
+  const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [], pegs: [] };
+  const fresh = () => ({ limits: null, unowned: false, owned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false, rate: null,
+    budget: null, window: null });
   g.seen = fresh();
-  /* a limit's rate (sixteen bytes) is within ten percent of the rate the card said to its owner's grant in this tap, 0 near none but
-   * none; a shorter limit carries none (CardOwner.rateKept) */
-  const rateOf = (v) => (v.length === 16 ? u32(v, 12) : null);
-  const near = (r, c) => c != null && Math.abs(r - c) * 100 <= c * 10;
+  /* a limit's rate (17 or 18 bytes, at 13) is within half and twice the rate the card said to its owner's grant in this tap, 0 near
+   * none but none; a shorter limit carries none (CardOwner.rateKept); its budget (byte 12) and no-PIN switch (byte 17) the card's own
+   * as its record said them in this tap (CardOwner.settingsKept) */
+  const rateOf = (v) => (v.length === 17 || v.length === 18 ? u32(v, 13) : null);
+  const near = (r, c) => c != null && (c === 0 ? r === 0 : r * 2 >= c && r <= c * 2);
   const rateKept = (v) => rateOf(v) === null || near(rateOf(v), g.seen.rate);
+  const settingsKept = (v) => (v.length < 13 || v[12] === g.seen.budget) && (v.length !== 18 || v[17] === g.seen.window);
+  // figures the keeper set in dollars on a bitcoin card, re-pegged within half and twice of the sats they were set at (CardOwner.repegged)
+  const repegged = (key, v) => {
+    const l = g.seen.limits;
+    if (!l) return false;
+    const peg = g.seen.unit === 0 ? ((g.pegs.find((x) => x.card === key) || {}).figures || {}) : {};
+    return Object.entries(figuresOf(v)).every(([f, n]) => {
+      if (l[f] === n) return true;
+      if (peg[f] === undefined) return false;
+      return peg[f] === 0 ? n === 0 : n * 2 >= peg[f] && n <= peg[f] * 2;
+    });
+  };
+  const keepPeg = (key, figs) => {
+    const had = (g.pegs.find((x) => x.card === key) || {}).figures || {};
+    g.pegs = g.pegs.filter((x) => x.card !== key).concat([{ card: key, figures: Object.assign({}, had, figs) }]).slice(-64);
+  };
   const isLift = (asked, seen, value) => {
     const l = seen.limits;
     if (!l || !((l.day || 0) > 0 || (l.tap || 0) > 0) || !rateKept(value)) return false;
-    if (!Object.keys(asked).every((f) => l[f] !== undefined) || asked.day !== 0) return false;
+    if (!settingsKept(value) || !Object.keys(asked).every((f) => l[f] !== undefined) || asked.day !== 0) return false;
     if (l.tap !== undefined && asked.tap !== 0) return false;
     if (asked.noPin !== undefined && asked.noPin !== l.noPin) return false;
     return true;
@@ -1310,11 +1365,11 @@ function cardGate() {
       // the rate alone: that rate, every figure the card's own (`held`)
       if (!a.figures) {
         const others = held(m.key);
-        return a.rate != null && rateOf(value) === a.rate && !!others && Object.keys(asked).every((f) => others[f] === asked[f]);
+        return a.rate != null && rateOf(value) === a.rate && settingsKept(value) && !!others && Object.keys(asked).every((f) => others[f] === asked[f]);
       }
-      // the numbers in what the card counts: cents on a card of 1.23 (sixteen bytes), else in its record's unit as it said it
+      // the numbers in its record's unit as it said it, its budget and switch its own
       if (!a.numbers || typeof a.cents !== 'boolean') return false;
-      if (value.length === 16 ? !a.cents : (g.seen.unit == null || (g.seen.unit === 1) !== a.cents)) return false;
+      if (g.seen.unit == null || (g.seen.unit === 1) !== a.cents || !settingsKept(value)) return false;
       const set = a.figures || [];
       if (!set.every((f) => asked[f] !== undefined)) return false;
       // each figure named at the number the keeper was shown; every other held to the card's own (`held`)
@@ -1326,9 +1381,9 @@ function cardGate() {
   const unasked = (m, value) => {
     if (m.label === 'set-limit') {
       if (g.seen.unowned && !g.seen.setUpBefore) return true;
-      const l = g.seen.limits, asked = figuresOf(value);
-      return value.length === 16 && rateKept(value) && !!l && Object.keys(asked).every((f) => l[f] === asked[f]);
+      return rateOf(value) !== null && rateKept(value) && settingsKept(value) && repegged(m.key, value);
     }
+    if (m.label === 'refresh') return g.seen.owned && g.seen.key === m.key;
     if (m.label === 'set-card') { const r = recordMint(value); return !!r && g.seen.unit != null && r.unit === g.seen.unit && r.mint === g.seen.mint; }
     return false;
   };
@@ -1368,16 +1423,19 @@ function cardGate() {
   g.end = () => { g.trace.push({ step: 'end' }); g.open = false; g.seen = fresh(); g.approvals = g.approvals.filter((x) => x.session === null); };
   g.saw = (apdu, answer) => {
     const c = bytes(apdu), a = bytes(answer);
-    if (c.length < 4 || a.length < 2 || a[a.length - 2] !== 0x90 || a[a.length - 1] !== 0x00) return;
+    // a card of 2.3 answers its owner's grant 6200 (the grant given, nothing written); every other answer read here is 9000
+    const grantGiven = c.length >= 4 && c[1] === 0x45 && a.length === 2 && a[0] === 0x62 && a[1] === 0x00;
+    if (c.length < 4 || a.length < 2 || !(grantGiven || (a[a.length - 2] === 0x90 && a[a.length - 1] === 0x00))) return;
     // (only the answers the rule reads: GET_INFO, GET_KEY, GET_CARD and the owner's grant)
-    if ([0x01, 0x10, 0x16, 0x32, 0x43, 0x45].includes(c[1])) g.trace.push({ step: 'saw', apdu, answer });
+    if ([0x01, 0x10, 0x16, 0x32, 0x33, 0x43, 0x45, 0x51].includes(c[1])) g.trace.push({ step: 'saw', apdu, answer });
     const body = a.slice(0, -2);
     if (c[1] === 0x01) {
       const l = limitsSeen(body, g.seen.granted);
       if (l) { g.seen.limits = l; settle(l); }
-      if ([29, 30, 42, 51, 55].includes(body.length) && body[16] === 0) g.seen.unowned = true;
+      if ([29, 30, 42, 43, 51, 55, 59].includes(body.length) && body[16] === 0) g.seen.unowned = true;
+      if ([29, 30, 42, 43, 51, 55, 59].includes(body.length) && body[16] === 1) g.seen.owned = true;
       // the rate, said to its owner's grant alone
-      if (g.seen.granted && (body.length === 51 || body.length === 55)) g.seen.rate = u32(body, 44);
+      if (g.seen.granted && (body.length === 51 || body.length === 55 || body.length === 59)) g.seen.rate = u32(body, 44);
     } else if (c[1] === 0x10) {
       if (body.length === 33) {
         if (g.seen.key !== hex(body)) g.seen.setUpBefore = g.setUp.includes(hex(body));
@@ -1387,7 +1445,14 @@ function cardGate() {
     else if (c[1] === 0x16) {
       if (body.length >= 107 && body[105] >= 1 && body[105] <= 80 && (body.length === 106 + body[105] || body.length === 109 + body[105])) {
         g.seen.unit = body[2]; g.seen.mint = hex(body.slice(106, 106 + body[105]));
+        g.seen.budget = body[77] === 0 ? 7 : body[77]; g.seen.window = body[87];
       }
+    } else if (c[1] === 0x33) {
+      // the holder's numbers at a first set-up, pegged at those sats (CardsPegs)
+      const v = c.slice(5, 5 + c[4]);
+      if (g.seen.key && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(g.seen.key, figuresOf(v));
+    } else if (c[1] === 0x51 && c[2] === 0) {
+      if (g.seen.key) { g.setUp = g.setUp.filter((k) => k !== g.seen.key); g.pegs = g.pegs.filter((x) => x.card !== g.seen.key); }
     } else if (c[1] === 0x45) g.seen.granted = true;
     else if (c[1] === 0x32 && g.seen.moveSigned) { const k = g.seen.moveSigned; g.moves = g.moves.filter((x) => x.card !== k); g.seen.moveSigned = null; }
   };
@@ -1413,12 +1478,14 @@ function cardGate() {
       // a card set up in this tap is kept as one that has taken an owner
       if (m.label === 'set-limit' && g.seen.unowned && !g.setUp.includes(key)) g.setUp.push(key);
     }
-    else if (m.label === 'set-limit' && g.seen.limits && rateKept(value) && g.lifts.some((x) => x.card === key && asked.day === x.from.day
+    else if (m.label === 'set-limit' && g.seen.limits && rateKept(value) && settingsKept(value) && g.lifts.some((x) => x.card === key && asked.day === x.from.day
              && (x.from.tap === undefined || asked.tap === x.from.tap) && Object.keys(asked).every((f) => x.from[f] === asked[f])
              && g.seen.limits.day === 0 && (x.from.tap === undefined || g.seen.limits.tap === 0))) yes = true;
     else {
       const i = g.approvals.findIndex((x) => inSession(x) && !x.a.lift && matches(r, value, x.a));
       if (i >= 0) {
+        // a bitcoin card's figures the keeper set, pegged at the sats signed now
+        if (m.label === 'set-limit' && g.seen.unit === 0 && g.approvals[i].a.numbers && g.approvals[i].a.cents === false) keepPeg(key, g.approvals[i].a.numbers);
         g.approvals.splice(i, 1);
         if (m.label === 'set-limit') g.lifts = g.lifts.filter((x) => x.card !== key);
         yes = true;
@@ -1453,6 +1520,7 @@ function nativePhone(opts) {
     counters: new Map(),        // words -> Map(keysetId -> next): each seed's counter file
     locks: new Map(),           // words -> next: each seed's foxy-p2pk.json
     lockServed: 0,              // the end of the furthest p2pkPubkeys range this app session
+    cardSecrets: new Map(),     // card key -> [{ c, refundKey }], the newest last: the keychain's card secrets (CardSecrets.swift)
     aside: [],
     candidates: new Map(),      // id -> { words, served: Map(slot -> highest end) }
     served: new Map(),          // slot -> the highest end restoreSecrets served for the saved seed this app session
@@ -1854,7 +1922,7 @@ function nativePhone(opts) {
     },
     /* handleCardOwnerKey, SeedActions.cardOwnerKey: the owner PUBLIC key for a
      * card, 04 || X || Y. The private half is HMAC-SHA256 keyed with the seed over
-     * "FoxyCard/owner", a zero byte and the card's key (33 bytes), taken mod the
+     * "CashuCard/owner", a zero byte and the card's key (33 bytes), taken mod the
      * order of P-256, and it never leaves here: the key is checked before the seed
      * is read, no counter moves and no window applies. */
     cardOwnerKey(m) {
@@ -1865,7 +1933,7 @@ function nativePhone(opts) {
       return ok({ pub: p256Public(cardOwnerScalar(seedNow(), key)) });
     },
     /* handleCardOwnerSign, SeedActions.cardOwnerSign: a signature (ECDSA, SHA-256,
-     * DER) over "FoxyCard/" + label || nonce (16) || value, for one of six fixed
+     * DER) over "CashuCard/" + label || nonce (16) || value, for one of six fixed
      * labels and the shape each takes. Every check comes before the seed is read.
      * Nothing else is signed: not "lock", not "time". */
     cardOwnerSign(m) {
@@ -1879,17 +1947,22 @@ function nativePhone(opts) {
       const design = (d) => d.length === 3 && (d.every((b) => b === 0) || d.every((b) => (b >= 0x41 && b <= 0x5a) || (b >= 0x30 && b <= 0x39)));
       const shaped = {
         'change-pin': value.length >= 4 && value.length <= 8 && value.every((b) => b >= 0x30 && b <= 0x39),
-        // (16: card software 1.23's, the three figures in cents and the rate)
-        'set-limit': value.length === 4 || value.length === 8 || value.length === 12 || value.length === 16,
-        'set-owner': value.length === 65 && value[0] === 4,
-        // the time key (65 bytes from 34) starts 04, or is all zeros: a card of software 1.15 has none; and after the mint
-        // there is nothing, or the card's design, whose mint is 77 bytes at the most (CardOwner.Label.setCard)
-        'set-card': value.length >= 101 && value.length <= 180 && value[99] >= 1
-          && ((value[99] <= 80 && value.length === 100 + value[99]) || (value[99] <= 77 && design(value.subarray(100 + value[99]))))
+        // (Cashu Card 2.3: the three figures, then the rollover budget 1 to 30, then the rate, then the no-PIN window's switch 00 or 01)
+        'set-limit': [4, 8, 12, 13, 17, 18].includes(value.length) && (value.length < 13 || (value[12] >= 1 && value[12] <= 30))
+          && (value.length !== 18 || value[17] <= 1),
+        /* the new owner's key, and after it nothing or the Bitcoin block header (80) that anchors the card's clock, and after those
+         * the check of the owner's c (16) where it is given (CardOwner.Label.setOwner) */
+        'set-owner': [65, 145, 81, 161].includes(value.length) && value[0] === 4,
+        // the 65 bytes from 34 the card does not read start 04, or are all zeros; the mint is 1 to 77 bytes; and after it
+        // there is nothing, or the card's design (CardOwner.Label.setCard)
+        'set-card': value.length >= 101 && value.length <= 180 && value[99] >= 1 && value[99] <= 77
+          && (value.length === 100 + value[99] || design(value.subarray(100 + value[99])))
           && (value[34] === 4 || value.subarray(34, 99).every((b) => b === 0)),
         'load': value.length === 0,
         // RESET (card software 1.17): the proof is over the label and a nonce alone; and its let-go (1.22): over the number of one opening, 0 to 7
-        'reset': value.length === 0 || (value.length === 1 && value[0] <= 7),
+        'reset': value.length === 0 || (value.length === 1 && value[0] <= 7) || value.length === 80,
+        // REFRESH: a block header, or the header and 01 (the owner's back form)
+        'refresh': value.length === 80 || (value.length === 81 && value[80] === 1),
       }[m.label];
       if (!shaped) return no(SAYS.bad);
       // a record's refund key, only where it is this phone's own: derived again at the lock-key index the page names
@@ -1899,8 +1972,57 @@ function nativePhone(opts) {
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cardOwnerSign', 'read')) return no(SAYS.unreadable);
       if (m.label === 'set-card' && lockPubs(words(), m.refundIndex, 1)[0] !== value.subarray(1, 34).toString('hex')) return no('Nothing was changed on the card.');
-      const message = Buffer.concat([Buffer.from('FoxyCard/' + m.label, 'ascii'), Buffer.from(m.nonce, 'hex'), value]);
+      const message = Buffer.concat([Buffer.from('CashuCard/' + m.label, 'ascii'), Buffer.from(m.nonce, 'hex'), value]);
       return ok({ sig: p256Sign(cardOwnerScalar(seedNow(), key), message) });
+    },
+    /* handleCardOwnerC, SeedActions.cardOwnerC (CardOwnerC.swift): the card's c from the words. With the card's PIN key and the card
+     * key's BIP-340 signature over it (checked first): s = HMAC-SHA256(seed, "CashuCard/c" || 00 || P) sealed to that key, and the
+     * check; with a c, the n from 1 that c = SHA-256("CashuCard/c" || s || n) is, 0 for none. s is never answered. Only for the card
+     * held in this tap, where the suite holds the phone to its session (`gate`). */
+    cardOwnerC(m) {
+      const key = typeof m.key === 'string' ? m.key.toLowerCase() : '';
+      if (!/^0[23][0-9a-f]{64}$/.test(key)) return no(SAYS.bad);
+      if (m.n !== undefined) {
+        if (!(Number.isInteger(m.n) && m.n >= 1 && m.n <= 256) || m.c !== undefined || m.pinKey !== undefined) return no(SAYS.bad);
+        if (!words()) return no(SAYS.noSeed);
+        if (!unlock('cardOwnerC', 'read')) return no(SAYS.unreadable);
+        return ok({ c: cardOwnerCOf(cardOwnerS(seedNow(), key), m.n) });
+      }
+      const hasC = typeof m.c === 'string';
+      if (hasC ? (!/^[0-9a-f]{64}$/.test(m.c) || m.pinKey !== undefined || m.pinSig !== undefined)
+        : !(typeof m.pinKey === 'string' && /^0[23][0-9a-f]{64}$/.test(m.pinKey) && typeof m.pinSig === 'string' && /^[0-9a-f]{128}$/.test(m.pinSig)
+            && schnorrVerify(key, sha(Buffer.from('CashuCard/pinkey'), Buffer.from(m.pinKey, 'hex')), m.pinSig))) return no(SAYS.bad);
+      if (phone.gate && phone.gate.open && phone.gate.seen.key !== key) return no(SAYS.bad);
+      if (!words()) return no(SAYS.noSeed);
+      if (!unlock('cardOwnerC', 'read')) return no(SAYS.unreadable);
+      const s = cardOwnerS(seedNow(), key);
+      phone.cardOwnerCAsked = (phone.cardOwnerCAsked || 0) + 1;
+      if (hasC) {
+        for (let n = 1; n <= 256; n++) if (cardOwnerCOf(s, n) === m.c) return ok({ n });
+        return ok({ n: 0 });
+      }
+      return ok({ envelope: cardOwnerEnvelope(s, m.pinKey), check: sha(Buffer.from('CashuCard/c'), s).subarray(0, 16).toString('hex') });
+    },
+    /* handleCardSecretKeep, CardSecrets.keep: a card's secret c kept under the card's key, beside any kept for it before, the newest
+     * last (the same c is moved last, never kept twice), at most 64; with the refund key its record named, or '' for none. No seed is
+     * read. handleCardSecretRead, CardSecrets.read: that list, [] for none. */
+    cardSecretKeep(m) {
+      const key = typeof m.key === 'string' && /^0[23][0-9a-f]{64}$/.test(m.key) ? m.key : '';
+      const c = typeof m.c === 'string' && /^[0-9a-f]{64}$/.test(m.c) && !/^0+$/.test(m.c) ? m.c : '';
+      const r = m.refundKey === '' ? '' : (typeof m.refundKey === 'string' && /^0[23][0-9a-f]{64}$/.test(m.refundKey) ? m.refundKey : null);
+      if (!key || !c || r === null) return no(SAYS.bad);
+      const had = phone.cardSecrets.get(key) || [];
+      const last = had[had.length - 1];
+      if (last && last.c === c && last.refundKey === r) return ok({ kept: true });
+      const list = had.filter((x) => x.c !== c).concat([{ c, refundKey: r }]);
+      if (list.length > 64) return no('too many secrets kept for that card');
+      phone.cardSecrets.set(key, list);
+      return ok({ kept: true });
+    },
+    cardSecretRead(m) {
+      const key = typeof m.key === 'string' && /^0[23][0-9a-f]{64}$/.test(m.key) ? m.key : '';
+      if (!key) return no(SAYS.bad);
+      return ok({ secrets: (phone.cardSecrets.get(key) || []).map((x) => ({ c: x.c, refundKey: x.refundKey })) });
     },
     /* handleCardOwnerApprove: the keeper's yes before an owner's command, in the phone's own alert. Yes unless a test's hook
      * says no (`phone.hooks.cardApprove`); which yes a signature needs is the Swift's to hold (CardOwner.matches, FoxyTests). */
@@ -2035,7 +2157,7 @@ function nativePhone(opts) {
   return phone;
 }
 
-module.exports = { cardGate, load, proof, stubCashu, connected, loadReal, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
+module.exports = { cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
                    p2pkParent, p2pkAt, cardOwnerScalar, p256Public, p256Sign, p256Verify, CARD_LABELS,
                    cashuIdKeys, cashuIdOneTime, cashuIdBlind, cashuIdTag, cashuIdPayBase, cashuIdPieceKey, cashuIdBindDigest,
                    p2bkTweak, sharedX, schnorrSign, cashuIdDropTweak, cashuIdAnyTweak, cashuIdDropKey, cashuIdAnyKey, cashuIdMovedSecret,

@@ -47,7 +47,7 @@ const hist = (v) => v.fcMenuItems.filter((m) => m.label === 'HISTORY')[0] || {};
   /* ---- 1 to 3: a card a copy of which spent some of it, and money waiting for a card ------------------------------------------ */
   const H = await funded({}, 9000);
   const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
-  const card = newCard(H, undefined, { format: 4 });
+  const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
@@ -140,8 +140,8 @@ const hist = (v) => v.fcMenuItems.filter((m) => m.label === 'HISTORY')[0] || {};
   ok(holder.fcHistNotes(holder.state.fc).every((r) => r.kind !== 'limit' && r.kind !== 'verified'), '2  a blocked card has no limit or verified row');
   holder.state.fc = spentFc;
 
-  /* ---- 2b: the amber row does what the box did, by the real write-ask: back to the card's screen, then the owner's own proof with
-   * no PIN; and money for this card at another mint is a visit there for the tap, not A DIFFERENT MINT ---------------------------- */
+  /* ---- 2b: the amber row does what the box did, by the real write-ask: back to the card's screen, then the card's PIN asked for the
+   * write; and money for this card at another mint is a visit there for the tap, not A DIFFERENT MINT ---------------------------- */
   {
     const log = [];
     const keep = { run: holder.fcWriteRun, pin: holder.fcAskPin, move: holder.fcMoveWrite, card: holder.blockedCard };
@@ -164,8 +164,9 @@ const hist = (v) => v.fcMenuItems.filter((m) => m.label === 'HISTORY')[0] || {};
     holder.fcWriteAsk({});
     const fromBox = log.splice(0).join(' ; ');
     const said = await fromRow();
-    ok(ownedAt === true && said === fromBox && said === 'run {"owner":true}' && holder.state.screen === 'flashcard',
-       '2b  the owner’s card: the row goes back to the card’s screen and writes with the owner’s proof and no PIN, as the box did', said + ' / ' + fromBox);
+    // (every load wants the card's PIN, its owner's included: the PIN is asked before the card is)
+    ok(ownedAt === true && said === fromBox && said === 'pin CARD PIN' && holder.state.screen === 'flashcard',
+       '2b  the owner’s card: the row goes back to the card’s screen and asks the card’s PIN for the write, as the box did', said + ' / ' + fromBox);
     H.W.cardOwed = () => [{ card: card.key, sats: 255, out: true, mint: 'https://other.example' }];
     const away = await fromRow();
     ok(away === 'visit' && holder.state.screen === 'flashcard', '2b  money for the card at another mint: the row visits that mint for the tap, as the box did', away);

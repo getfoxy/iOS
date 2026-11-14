@@ -205,6 +205,13 @@ check "flashcard holder" 1 node tests/flashcard-holder.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js
 check "flashcard owner key" 1 node tests/flashcard-owner-vectors.js
+check "flashcard name and labels" 1 node tests/flashcard-select.js
+check "flashcard 2.3 reading" 1 node tests/flashcard-read23.js
+check "flashcard keys per load" 1 node tests/flashcard-keys.js
+check "flashcard keyset keys and change" 1 node tests/flashcard-teach.js
+check "flashcard change in another keyset, and kept for the holder" 1 node tests/flashcard-change-moved.js
+check "flashcard set-up, visits and the claim's c" 1 node tests/flashcard-visit-claim.js
+check "flashcard certificate" 1 node tests/flashcard-cert.js
 check "flashcard money" 1 node tests/flashcard-money.js
 check "flashcard one signature" 1 node tests/flashcard-sigall.js
 check "flashcard stale lift" 1 node tests/flashcard-stale-lift.js

@@ -1694,7 +1694,9 @@ cashuid31 = {'secp256k1_ec_pubkey_parse', 'secp256k1_ec_pubkey_tweak_mul', 'secp
              'secp256k1_keypair_xonly_pub', 'secp256k1_xonly_pubkey_serialize', 'secp256k1_schnorrsig_sign32',
              'secp256k1_schnorrsig_verify',
              # NUT-28's blinding: P + r·G, and the negated point and key for a payer that blinded the other parity
-             'secp256k1_ec_pubkey_tweak_add', 'secp256k1_ec_pubkey_negate', 'secp256k1_ec_seckey_negate'}
+             'secp256k1_ec_pubkey_tweak_add', 'secp256k1_ec_pubkey_negate', 'secp256k1_ec_seckey_negate',
+             # a card's c from the words (CardOwnerC.swift): the card key's BIP-340 signature over its PIN key, checked by its x
+             'secp256k1_xonly_pubkey_parse'}
 for path31 in swift_files:
     text = open(path31, encoding='utf8').read()
     calls = set(re.findall(r'\b(secp256k1_\w+)\s*\(', text)) - {'secp256k1_pubkey', 'secp256k1_keypair',
@@ -1855,8 +1857,9 @@ actions32 = ['seedStatus', 'seedCreate', 'seedMigrate', 'countersImport', 'count
              'seedProtection', 'seedProtect',
              # the keys a payment request locks ecash to, at NUT-13's P2PK path
              'p2pkReserve', 'p2pkPubkeys', 'p2pkKey',
-             # a card's owner key, from the seed and the card's key: its public half, and signatures for a fixed list of labels
-             'cardOwnerKey', 'cardOwnerSign',
+             # a card's owner key, from the seed and the card's key: its public half, and signatures for a fixed list of labels;
+             # and its c from the words, s sealed to the card's PIN key, never answered (CardOwnerC.swift)
+             'cardOwnerKey', 'cardOwnerSign', 'cardOwnerC',
              # the Cashu ID: its public keys, signatures by a payment's one-time key (never the key), the payer's
              # proved name, and the base of this phone's own throwaway keys for what it pays
              'cashuIdPublic', 'cashuIdSign', 'cashuIdTag', 'cashuIdEphemeral',
@@ -1864,7 +1867,7 @@ actions32 = ['seedStatus', 'seedCreate', 'seedMigrate', 'countersImport', 'count
              'cashuIdSignUnblinded']
 declared32 = re.search(r'static let nativeSeedActions: Set<String> = \[(.*?)\]', native32, re.S)
 if not declared32 or sorted(re.findall(r'"(\w+)"', declared32.group(1))) != sorted(actions32):
-    problems32.append('nativeSeedActions is not the twenty-six seed actions')
+    problems32.append('nativeSeedActions is not the twenty-seven seed actions')
 # a card's owner key signs every label but load only against the keeper's yes, asked before the card session and never in it
 sign32 = bridge_handler(both32, 'cardOwnerSign') or ''
 # (the handler asks cardOwnerAllows, whose body is the rule, as the tests drive it)

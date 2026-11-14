@@ -4,13 +4,14 @@
  *     node tests/flashcard-setup.js
  *
  * The card here is the model (tests/flashcard-card.js), which answers as the
- * applet does (tests/flashcard-model.js). No money moves in this suite: it is
- * the card's own state, the PIN, the daily limit, the owner, and what the phone
- * writes down about a card before it trusts it with any.
+ * applet does (tests/flashcard-model.js). Little money moves in this suite
+ * (only in its last part, what a payment waits): it is the card's own state,
+ * the PIN, the daily limit, the owner, and what the phone writes down about a
+ * card before it trusts it with any.
  *
  * A new card has no owner and is open: it takes a PIN and a record from anybody
- * and cannot be loaded. Set-up gives it a PIN, its record (with the key its time
- * is checked against) and, last, this phone as its owner, which is native's
+ * and cannot be loaded. Set-up gives it a PIN, its record (its mint, and the key
+ * that can take its money back) and, last, this phone as its owner, which is native's
  * public key for the card; the owner's private key never reaches the page. It
  * asks for no limit. Changing the PIN and setting the limit are the owner's, by
  * proof, and no PIN is typed for them.
@@ -28,6 +29,9 @@ const ok = (good, name, detail) => {
 };
 
 const hexOfPin = (pin) => Buffer.from(pin, 'latin1').toString('hex');
+// a real block header (the network's tip on a day in 2026, as tests/flashcard-clock.js names it), whose time is a card's clock once shown
+const TIP = { time: 1791614069,
+  hex: '00c02133b973a14eab498ae41fd2054685e7250b36c4bd758ca801000000000000000000ba4fd6d57bfebf73fcf0552a92d5430b78b735cf59c6c58243b2fc48d4669b5a75dcc96af01e021736a8ee8c' };
 const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
 
 (async () => {
@@ -38,15 +42,20 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   /* ---- a new card -------------------------------------------------------- */
   const card = newCard(P);
   const seen = await W.cardLook(card);
-  ok(seen.key === card.key && seen.info.pin === 'none' && !seen.info.hasRecord && seen.balance === 0 && seen.info.slots === 64,
-     'a new card says it is new: no PIN, no record, nothing on it', JSON.stringify(seen.info));
-  ok(seen.info.format === 3 && seen.info.limit === 0 && !seen.info.owner && seen.info.windowStart === 0 && seen.info.spentToday === 0,
-     'in format 3, with no limit and no owner', JSON.stringify(seen.info));
+  ok(seen.key === card.key && seen.info.pin === 'none' && !seen.info.hasRecord && seen.balance === 0 && seen.info.slots === 128,
+     'a new card says it is new: no PIN, no record, nothing on it, 128 places', JSON.stringify(seen.info));
+  ok(seen.info.format === 4 && seen.info.limit === 0 && !seen.info.owner && seen.info.windowStart === 0 && seen.info.spentToday === 0,
+     'in format 4, with no limit and no owner', JSON.stringify(seen.info));
   ok(card.sent.some((a) => a.slice(2, 4) === '15'), 'and is made to prove it holds its key');
-  ok(!insOf(card).includes('35'), 'and no tap sends it SET_TIME: the app has no signed time to tell', insOf(card).join());
 
   /* ---- not a card, or not the card it says ------------------------------- */
-  ok((await why(W.cardLook({ send: () => Promise.resolve('6a82') }))) === 'not-a-card', 'something that does not answer to the card’s name is not a card');
+  // 6A82 to the 2.3 name is what a card of older software answers: it is told it needs an update, and asked nothing more
+  {
+    const sent = [];
+    const old = { send: (a) => { sent.push(a); return Promise.resolve('6a82'); } };
+    ok((await why(W.cardLook(old))) === 'needs-update' && sent.length === 1, 'a card that does not answer to the 2.3 name needs an update, and is asked nothing more', sent.length + ' sent');
+  }
+  ok((await why(W.cardLook({ send: () => Promise.resolve('6d00') }))) === 'not-a-card', 'something that answers the name with any other refusal is not a card');
   ok((await why(W.cardLook({ send: () => Promise.reject(new Error('x')) }))) === 'gone', 'a card that answers nothing has gone');
   {
     // a pretend card: it relays a real card's answers and cannot sign for its key
@@ -54,7 +63,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     const liar = { send: (a) => real.send(a).then((r) => (a.slice(2, 4) === '15' ? '00'.repeat(80) + '9000' : r)) };
     ok((await why(W.cardLook(liar))) === 'not-a-card', 'a card that cannot sign for the key it shows is refused');
     const other = newCard(P);
-    await other.send('00a4040009f0464f58594341524400');
+    await other.send('00a404000bf04341534855434152440100');
     const swap = { send: (a) => (a.slice(2, 4) === '15' ? other.send(a) : real.send(a)) };
     real.tap();
     ok((await why(W.cardLook(swap))) === 'not-a-card', 'and so is one whose proof was signed by another card’s key');
@@ -64,22 +73,25 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   {
     // the same card, saying another version when it is chosen (the first two bytes of its answer); nothing else is changed
     const says = (major, minor) => {
-      const real = newCard(P, undefined, { format: 4, software: 25 });
+      const real = newCard(P);
       const v = ('0' + major.toString(16)).slice(-2) + ('0' + minor.toString(16)).slice(-2);
       const sent = [];
       return { sent, send: (a) => { sent.push(a); return real.send(a).then((r) => (a.slice(0, 8) === '00a40400' && r.slice(-4) === '9000' ? v + '9000' : r)); } };
     };
-    for (const [major, minor, name] of [[2, 0, '2.0'], [2, 25, '2.25'], [3, 1, '3.1'], [1, 0xe1, '1 with 0xE1, a build made to try something out'], [1, 0xe0, '1 with 0xE0'], [1, 0xff, '1 with 0xFF'], [1, 0x1c, '1.28']]) {
+    // 02 00 to 02 02: a card that needs an update; another major, or none, is no card; either way nothing more is asked of it
+    for (const [major, minor, name, kind] of [[2, 0, '2.0', 'needs-update'], [2, 1, '2.1', 'needs-update'], [2, 2, '2.2', 'needs-update'],
+                                             [1, 0x19, '1.25', 'not-a-card'], [3, 1, '3.1', 'not-a-card'], [0, 3, '0.3', 'not-a-card']]) {
       const c = says(major, minor);
       const e = await W.cardLook(c).then(() => null, (x) => x);
-      ok(!!e && e.card === 'not-a-card' && e.message === 'That card is a kind this Foxy does not know.' && c.sent.length === 1,
-         'a card that says it is software ' + name + ' is a kind this phone does not know: refused with nothing more asked of it', e ? e.card + ' ' + e.message + ' ' + c.sent.length : 'read');
+      ok(!!e && e.card === kind && c.sent.length === 1,
+         'a card that says it is software ' + name + ' is refused (' + kind + ') with nothing more asked of it', e ? e.card + ' ' + e.message + ' ' + c.sent.length : 'read');
     }
-    for (const [minor, name] of [[0x19, '1.25'], [0x1a, '1.26'], [0x1b, '1.27']]) {
-      const c = says(1, minor);
+    // 02 03 and any later minor: read, its limits asked with P1 = 4
+    for (const [minor, name] of [[0x03, '2.3'], [0x04, '2.4'], [0xe1, '2 with 0xE1'], [0xff, '2 with 0xFF']]) {
+      const c = says(2, minor);
       const got = await W.cardLook(c).then((x) => x, (x) => x);
       ok(!!got && !!got.key && !!got.info && c.sent.some((a) => a.slice(0, 8) === 'b0010400'),
-         'a card that says it is software ' + name + ' is read as a card of 1.25: its limits asked with P1 = 4', got && got.card ? got.card + ' ' + got.message : '');
+         'a card that says it is software ' + name + ' is read: its limits asked with P1 = 4', got && got.card ? got.card + ' ' + got.message : '');
     }
   }
 
@@ -97,23 +109,31 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
      'and no key to check a time against: the wallet has none to write, and the record read has none');
   {
     // the owner goes in last, so that no step before it needs a proof, and no limit is set: one tap
+    // (each PIN goes sealed to the PIN key the card gives with a nonce, GET_NONCE P1 = 1, just before it)
     const ins = insOf(card);
     const at = ins.lastIndexOf('41');
-    ok(at >= 0 && ins.slice(at, at + 4).join() === '41,40,32,43', 'in the order PIN, PIN checked, record, owner', ins.slice(at, at + 4).join());
-    const until = ins.slice(0, at + 4);
-    ok(!until.includes('34') && !until.includes('44') && !until.includes('45'), 'with no limit set, and no nonce asked for: nothing before the owner is given needs a proof', until.join());
+    /* (2.3: and the holder's numbers in SET_LIMIT_PIN, written at every set-up with the no-PIN window off, then the PIN key again for
+     * the envelope of the card's c from this phone's words, SET_OWNER P1 = 1, and the claim) */
+    ok(at >= 1 && ins.slice(at - 1, at + 8).join() === '44,41,44,40,32,33,44,43,43', 'in the order PIN, PIN checked, record, numbers, the c, owner, each PIN sealed to the card’s PIN key', ins.slice(at - 1, at + 8).join());
+    const cmds = card.sent.filter((a) => a.slice(0, 2) === 'b0');
+    const until = cmds.slice(0, at + 5).map((a) => a.slice(2, 6));
+    ok(!until.some((a) => a.slice(0, 2) === '34' || a.slice(0, 2) === '45' || a === '4400'),
+       'with no limit set, and no nonce asked for an owner’s proof: nothing before the owner is given needs a proof', until.join());
     // the owner is native's public key for this card, from this phone's words and the card's key, and the same on any phone that has the words
     const want = p256Public(cardOwnerScalar(seed, card.key));
     ok(card.state.owner === want, 'the owner the card holds is the P-256 public key of the key derived from the seed and the card’s key', String(card.state.owner).slice(0, 12));
     ok(!card.sent.some((a) => a.indexOf(PHONE_WORDS.split(' ')[0]) >= 0), 'and nothing the card was sent holds the words');
     // the page never held the private key, nor any secret from the seed: no answer of the phone has one in it
     const scalar = cardOwnerScalar(seed, card.key).toString(16).padStart(64, '0');
-    const raw = crypto.createHmac('sha256', seed).update(Buffer.concat([Buffer.from('FoxyCard/owner\0', 'latin1'), Buffer.from(card.key, 'hex')])).digest('hex');
+    const raw = crypto.createHmac('sha256', seed).update(Buffer.concat([Buffer.from('CashuCard/owner\0', 'latin1'), Buffer.from(card.key, 'hex')])).digest('hex');
     const heard = P.phone.said.map((x) => x.text).join('\n');
     ok(!heard.includes(scalar) && !heard.includes(raw) && !heard.includes(seed.toString('hex')), 'no answer the phone gave the page holds the owner’s private key, the secret it came from, or the seed');
     ok(!P.phone.said.some((x) => /"(secret|priv|privkey|seed)"/.test(String(x.text)) && x.action.indexOf('card') === 0), 'and no answer of a card action has a field for one');
     const asked = new Set(P.phone.asks.map((a) => a.action).filter((a) => /^card/.test(a)));
-    ok([...asked].every((a) => ['cardOwnerKey', 'cardOwnerSign'].includes(a)), 'the page asked native for a card’s owner key and a signature, and for nothing else', [...asked].join());
+    // (and, 2.3, the card's secret c kept in the phone's keychain and read back from it: keys per load, CardSecrets.swift)
+    // (and its c from these words, sealed to the card's PIN key, and the n of the c it gave back: cardOwnerC, CardOwnerC.swift)
+    ok([...asked].every((a) => ['cardOwnerKey', 'cardOwnerSign', 'cardSecretKeep', 'cardSecretRead', 'cardOwnerC'].includes(a)) && asked.has('cardSecretKeep'),
+       'the page asked native for a card’s owner key and a signature, and to keep the card’s secret, and for nothing else', [...asked].join());
     ok(!P.phone.asks.some((a) => a.action === 'cardOwner'), 'and the action that once handed it a secret is not asked');
   }
   const known = W.cardsKnown()[card.key] || {};
@@ -154,34 +174,46 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   ok(c2.record.refundKey === '' && !W.cardsKnown()[cash.key], 'a card set up as cash carries no key of anybody’s, and nothing is kept about it', JSON.stringify(c2.record));
   ok(c2.mine === true, 'and the phone that set it up is its owner, as the card says when asked', String(c2.mine));
 
-  /* ---- a set-up cut off: every step is allowed again while the card has no owner -- */
+  /* ---- a set-up cut off: a card with a PIN and no owner keeps its PIN, and is set up again only after a reset by it (2.3) -- */
   const half = newCard(P);
-  half.leaveAfter(6);     // the five commands of a look of an empty card (select, info, key, proof, record) and SET_PIN, then gone before the PIN is checked
+  half.leaveAfter(8);     // the six commands of a look of an empty card (select, info, the phone's time, key, proof, record), the PIN key and SET_PIN, then gone before the PIN is checked
   const gap = await why(W.cardSetUp(half, { pin: '5555' }));
   ok(gap === 'gone' && half.state.pinState === 1 && !half.state.owner && !half.state.record.set, 'a card taken away right after its PIN was set has a PIN, and no record and no owner', gap);
   half.tap();
-  const resumed = await W.cardSetUp(half, { pin: '6666' });
-  ok(resumed.info.pin === 'set' && resumed.info.hasRecord && resumed.info.owner && half.state.pin === hexOfPin('6666'),
-     'tapped again, the set-up goes on from there, with whatever PIN is typed then: an open card has nobody’s PIN to protect');
+  const stuck = await W.cardPrepare(await W.cardLook(half), 100).then(() => null, (e) => e);
+  ok(stuck && stuck.card === 'no-record' && W.cardOwed().length === 0, 'it cannot be loaded, and no money is made for it', stuck && stuck.message);
+  half.tap();
+  const halfOther = await W.cardSetUp(half, { pin: '6666' }).then(() => null, (e) => e);
+  ok(halfOther && halfOther.card === 'wrong-pin' && halfOther.waits === true && halfOther.tries === undefined && half.state.pin === hexOfPin('5555') && !half.state.owner,
+     'tapped again with another PIN, it is a wrong PIN that waits, not one that counts down: the card keeps its own', halfOther && halfOther.message);
+  half.tap();
+  const halfKey = half.key;
+  const resumed = await W.cardSetUp(half, { pin: '5555' });
+  ok(resumed.info.pin === 'set' && resumed.info.hasRecord && resumed.info.owner && half.state.pin === hexOfPin('5555') && half.key !== halfKey,
+     'tapped again with its own PIN, the card is reset by it (through the wait the wrong one left) and set up as new under that PIN');
   const cut = newCard(P);
-  cut.leaveAfter(8);      // a look, SET_PIN, VERIFY_PIN and SET_CARD, then gone before the owner is given
+  cut.leaveAfter(12);     // a look, SET_PIN, SET_HEADER and VERIFY_PIN (after the PIN key) and SET_CARD, then gone before the owner is given
   const first = await why(W.cardSetUp(cut, { pin: '4321', recoverable: true }));
   ok(first === 'gone' && cut.state.pinState === 1 && !cut.state.owner && cut.state.record.set, 'a card taken away before its owner was given has its PIN and its record and no owner', first);
+  // a PIN on a card with a record is kept: the set-up tried again with another is a wrong PIN that changes nothing
   cut.tap();
-  const stuck = await W.cardPrepare(await W.cardLook(cut), 100).then(() => null, (e) => e);
-  ok(stuck && stuck.card === 'no-owner' && W.cardOwed().length === 0, 'it cannot be loaded, and no money is made for it', stuck && stuck.message);
+  const other = await why(W.cardSetUp(cut, { pin: '9999', recoverable: true }));
+  ok(other === 'wrong-pin' && cut.state.pin === hexOfPin('4321') && !cut.state.owner, 'tapped again with another PIN, it is a wrong PIN, and the card keeps its own and has no owner', other);
   cut.tap();
-  const done = await W.cardSetUp(cut, { pin: '9999', recoverable: true });
-  ok(done.info.hasRecord && done.info.owner && cut.state.pin === hexOfPin('9999') && done.record.refundKey === W.cardsKnown()[cut.key].refundKey,
-     'tapped again, the set-up is finished with the key first written down for it');
+  const done = await W.cardSetUp(cut, { pin: '4321', recoverable: true });
+  ok(done.info.hasRecord && done.info.owner && cut.state.pin === hexOfPin('4321') && cut.state.tries === 3 && done.record.refundKey === W.cardsKnown()[cut.key].refundKey,
+     'and with its own PIN the set-up is finished, with the key first written down for it');
 
   /* ---- a card with a PIN and no owner: set up by something else ------------------ */
   const foreign = newCard(P);
-  await foreign.send('00a4040009f0464f585943415244');
+  await foreign.send('00a404000bf043415348554341524401');
   ok((await foreign.send('b04100000431323334')) === '9000', 'a reader that knows nothing of owners gives a card a PIN');
   foreign.tap();
-  const taken = await W.cardSetUp(foreign, { pin: '5678' });
-  ok(taken.info.owner && foreign.state.pin === hexOfPin('5678') && taken.mine === true, 'and this phone, which is the first to give it an owner, sets it up: until then it is nobody’s');
+  const notIts = await why(W.cardSetUp(foreign, { pin: '5678' }));
+  ok(notIts === 'wrong-pin' && foreign.state.pin === hexOfPin('1234') && !foreign.state.owner, 'a PIN on it is kept (2.3): set up with another, it is a wrong PIN and nothing changes', notIts);
+  foreign.tap();
+  const taken = await W.cardSetUp(foreign, { pin: '1234' });
+  ok(taken.info.owner && foreign.state.pin === hexOfPin('1234') && taken.mine === true, 'and with the PIN it has, this phone resets it by that PIN and sets it up: until then it is nobody’s');
 
   /* ---- a card with another phone's owner --------------------------------------- */
   const O = await funded({ words: OTHER_WORDS }, 0);
@@ -211,11 +243,14 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   ok((await W.cardWrite(card, { pin: '246810' })).card.info.tries === 3, 'and the new one does');
 
   /* ---- the daily limit, by the owner ------------------------------------------------ */
+  // the card's clock is the time in the newest block header it has been shown: this one is a real block's
+  card.tap();
+  await card.send('00a404000bf04341534855434152440100');
+  ok((await card.send('b0360000' + '50' + TIP.hex + '04')).slice(-4) === '9000', 'the card is shown a block header');
   card.tap();
   const b2 = card.sent.length;
   const lim = await W.cardSetLimit(card, { sats: 5000 });
-  // within a second: the two are read a moment apart, and the clock ticked between them once in a check-all (2026-11-01)
-  ok(lim.info.limit === 5000 && lim.record.limit === 5000 && Math.abs(lim.info.windowStart - lim.info.now) <= 1 && lim.info.spentToday === 0 && lim.info.now > 0,
+  ok(lim.info.limit === 5000 && lim.record.limit === 5000 && lim.info.now === TIP.time && lim.info.windowStart === TIP.time && lim.info.spentToday === 0,
      'the owner sets the limit, and a day begins at the card’s clock with nothing spent', JSON.stringify({ limit: lim.info.limit, start: lim.info.windowStart, now: lim.info.now }));
   ok(!card.sent.slice(b2).some((a) => a.slice(2, 4) === '40'), 'with no PIN sent');
   ok(lim.day.limited && lim.day.limit === 5000 && lim.day.left === 5000 && lim.day.spent === 0, 'and the card’s day is read as the whole limit left', JSON.stringify(lim.day));
@@ -250,7 +285,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     ok(card.state.tries === 3 && card.state.pinState === 1, 'wrong proofs three times over leave the card’s tries as they were');
     // a card with no owner has nobody to change anything
     const nobody = newCard(P);
-    await nobody.send('00a4040009f0464f585943415244');
+    await nobody.send('00a404000bf043415348554341524401');
     await nobody.send('b04100000431323334');
     nobody.tap();
     const none = await W.cardChangePin(nobody, { newPin: '5678' }).then(() => null, (e) => e);
@@ -321,10 +356,10 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
    * new, in that design, and set-up writes its own mint over the record and keeps the design. */
   {
     const maker = (design) => 'b0320000' + '68' + '00' + '00'.repeat(33) + '00'.repeat(65) + '01' + '2d' + Buffer.from(design, 'latin1').toString('hex');
-    const printed = newCard(P, undefined, { format: 4, software: 24 });
-    await printed.send('00a404000af0464f5859434152440100');
+    const printed = newCard(P);
+    await printed.send('00a404000bf04341534855434152440100');
     ok((await printed.send(maker('EL1'))).slice(-4) === '9000' && printed.state.record.set && printed.state.record.mint === '-' && printed.state.record.design === 'EL1',
-       'a blank card of 1.24 takes the card maker’s record from anyone: the mint "-" and the design EL1');
+       'a blank card takes the card maker’s record from anyone: the mint "-" and the design EL1');
     ok((await printed.send('b0320000' + '65' + '00' + '00'.repeat(33) + '00'.repeat(65) + '00' + Buffer.from('EL1', 'latin1').toString('hex'))).slice(-4) === '6700',
        'and refuses one with no mint at all (6700): "-" is the shortest record it takes');
     printed.tap();
@@ -340,13 +375,13 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     printed.tap();
     ok((await W.cardLook(printed)).design === 'EL1', 'and reads EL1 afterwards');
     // one with no design on it is given the app's own
-    const plain = newCard(P, undefined, { format: 4, software: 24 });
+    const plain = newCard(P);
     plain.tap();
     const plainMade = await W.cardSetUp(plain, { pin: '2580', design: '001' });
     ok(plain.state.record.design === '001' && plainMade.design === '001', 'a card that names none is set up in the app’s 001, three digits on the chip', plain.state.record.design);
     // a set-up cut off after its PIN and before its record: the card keeps that PIN (it has a record, the maker's), and the same set-up tried again finishes it under it
-    const cut = newCard(P, undefined, { format: 4, software: 24 });
-    await cut.send('00a404000af0464f5859434152440100');
+    const cut = newCard(P);
+    await cut.send('00a404000bf04341534855434152440100');
     await cut.send(maker('EL1'));
     cut.tap();
     cut.leaveBefore('32', 1);
@@ -359,7 +394,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     cut.tap();
     const cutMade = await W.cardSetUp(cut, { pin: '2580', design: '001' });
     ok(cutMade.mine === true && !!cut.state.owner && cut.state.record.mint === MINT && cut.state.record.design === 'EL1',
-       'and the same set-up tried again finishes it, the PIN shown first, at this phone’s mint, still EL1', JSON.stringify([cut.state.record.mint, cut.state.record.design]));
+       'and the same set-up tried again finishes it after a reset by that PIN, at this phone’s mint, still EL1', JSON.stringify([cut.state.record.mint, cut.state.record.design]));
   }
 
   /* ---- the keeper's yes, asked before the card is held up ------------------- */
@@ -410,82 +445,67 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     ok(P.phone.cardApprovals.length === before, 'and the phone was asked nothing for any of them');
   }
 
-  /* ---- 2026-11-03: the per second limit made true (software 1.25) ------------------------------------------------------
-   * The card of 1.25 waits one second for each limit's worth after the first, and signs nothing earlier than two seconds into
-   * the tap. So a rate of R a second is a limit of R (FC_SPEED_SECS 1: "$5 a second" sends $5), and what the screens say a
-   * payment of N limits' worth takes is 2 s + 1 s × (N − 1) on a 1.25 card, 3 s × (N − 1) on one before it (`fcHoldSecs`). */
+  /* ---- the per second limit, and what a payment waits -------------------------------------------------------------------
+   * A rate of R a second is a limit of R on one payment (FC_SPEED_SECS 1: "$5 a second" sends $5). The card waits by its own
+   * work (spec/APDU.md, "Every payment waits"): every payment answers "not yet" a floor of three times before its signature,
+   * within its limit or not, and over the limit ten more for the first limit's worth and four for each after, less two for every
+   * three outputs of its own change. */
   {
     const { appOn } = require('./flashcard-ui-kit');
     const H = await funded({}, 0);
     const a = appOn(H, { screen: 'flashcard', stack: ['home'] });
     a.price = 50000;
     ok(a.FC_SPEED_SECS === 1 && a.fcSpeedLimit(5, 'usd') === 500 && a.fcSpeedLimit(5, 'sat') === 10000,
-       '1.25: "$5 a second" is a limit of $5.00 (500 cents, or 10,000 sats at $50,000)', [a.fcSpeedLimit(5, 'usd'), a.fcSpeedLimit(5, 'sat')].join());
-    const on = (version) => { a._fcCard = version ? { info: { version } } : null; };
-    on('1.25');
-    ok(a.fcCard125() && [1, 2, 3, 4, 10].map((n) => a.fcHoldSecs(n)).join() === '2,4,5,6,13',
-       'a card of 1.25 holds about 2.4 s + 1.2 s \u00d7 (N \u2212 1) for N limits\u2019 worth, the floor even within the limit', [1, 2, 3, 4, 10].map((n) => a.fcHoldSecs(n)).join());
-    ok(a.fcWaitLine(1000, 'usd', 'usd') === 'It will take 6 seconds to pay $40.00.', 'its SET AMOUNT line: $10 a second, four limits\u2019 worth, six seconds', a.fcWaitLine(1000, 'usd', 'usd'));
-    on('1.26');
-    ok(a.fcCard125() && a.fcHoldSecs(4) === 6, 'and so does a card after it');
-    on('1.24');
-    ok(!a.fcCard125() && [1, 2, 3, 4].map((n) => a.fcHoldSecs(n)).join() === '0,3,6,9', 'a card before 1.25 still waits about three seconds a limit: 3 s \u00d7 (N \u2212 1), nothing within it',
-       [1, 2, 3, 4].map((n) => a.fcHoldSecs(n)).join());
-    ok(a.fcWaitLine(1000, 'usd', 'usd') === 'It will take 9 seconds to pay $40.00.', 'and its SET AMOUNT line says nine seconds for the same', a.fcWaitLine(1000, 'usd', 'usd'));
-    on('');
-    ok(a.fcCard125() && a.fcHoldSecs(4) === 6, 'a card not read yet is taken as the newest');
-    // the sheet's words while a 1.25 card waits: its floor is not "over the limit"
-    ok(a.fcProgressText({ step: 'waiting', floor: 3, more: 2, polls: 2 }) === 'Keep holding.' && a.fcProgressText({ step: 'waiting', floor: 3, more: 2, polls: 3 }) === 'Keep holding.'
-       && a.fcProgressText({ step: 'waiting', floor: 3, more: 2, polls: 4 }) === 'Over per tap limit x2' && a.fcProgressText({ step: 'waiting', floor: 3, more: 2, polls: 6 }) === 'Over per tap limit x3',
-       'on 1.25 the floor\u2019s waits are "Keep holding", and only a wait past it is over the limit, x2 and x3 by two waits a limit',
-       [2, 3, 4, 6].map((n) => a.fcProgressText({ step: 'waiting', floor: 3, more: 2, polls: n })).join(' | '));
-    ok(a.fcProgressText({ step: 'waiting', over: 10, more: 4, polls: 3 }) === 'Over per tap limit', 'and a card before it is over its limit from its first wait, as ever');
+       '"$5 a second" is a limit of $5.00 (500 cents, or 10,000 sats at $50,000)', [a.fcSpeedLimit(5, 'usd'), a.fcSpeedLimit(5, 'sat')].join());
+    a._fcCard = { info: { version: '2.3', waitFloor: 3, waitOver: 10, waitMore: 4 } };
+    const holds = [1, 2, 3, 4].map((n) => a.fcHoldSecs(n));
+    ok(holds[0] > 0, 'a payment within the limit holds the card for the floor', holds.join());
+    // ten askings against four: the step from one limit's worth to two is longer than the next by about six askings' work
+    ok(holds[1] - holds[0] > holds[2] - holds[1] + 1 && holds[3] > holds[2],
+       'the first limit’s worth past the limit holds the card longer than each after it, and each after it longer again', holds.join());
+    // the sheet's words while the card waits: the floor is not "over the limit"; the ten askings after it are, and each four more one level up
+    const say = (n) => a.fcProgressText({ step: 'waiting', floor: 3, over: 10, more: 4, polls: n });
+    ok(say(1) === 'Keep holding.' && say(3) === 'Keep holding.' && say(4) === 'Over per tap limit' && say(13) === 'Over per tap limit'
+       && say(14) === 'Over per tap limit x2' && say(17) === 'Over per tap limit x2' && say(18) === 'Over per tap limit x3',
+       'the floor’s waits are "Keep holding", the ten after it are over the limit, and each four after them one level more',
+       [1, 3, 4, 13, 14, 17, 18].map(say).join(' | '));
     a._fcCard = null;
 
-    // the wallet against the card itself: 1.25 waits its floor and two a limit past it; 1.24 signs within its limit at once
-    for (const software of [25, 24]) {
-      const R = await funded({}, 20000);
-      const card = newCard(R, undefined, { format: 4, software });
-      const PRICE = 100000;
-      await R.W.cardSetUp(card, { pin: '1234', unit: 'sat', price: PRICE });
-      card.tap();
-      await R.W.cardAdd(card, { amount: 9000, unit: 'sat', pin: '1234', price: PRICE });
-      card.tap();
-      const read = await R.W.cardLook(card, { mine: true, price: PRICE });
-      const i = read.info || {};
-      if (software === 25) {
-        ok(i.waitFloor === 3 && i.waitMore === 2 && i.waitOver === 5, '1.25 says its wait: a floor of 3, two more a limit (and 5 for the first past it)', JSON.stringify([i.waitFloor, i.waitMore, i.waitOver]));
-      } else {
-        ok(i.waitFloor === 0 && i.waitMore === 4 && i.waitOver === 10, 'a card of 1.24 has no floor: four a limit, ten for the first past it', JSON.stringify([i.waitFloor, i.waitMore, i.waitOver]));
-      }
-      // (a card of 1.23 and on keeps its limits in cents: $2.00, 2,000 sats at the price)
-      card.state.tapLimit = 200;
-      const w0 = card.state.waited || 0;
-      card.tap();
-      const small = await R.W.cardPay(card, { sats: 512, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
-      const w1 = card.state.waited || 0;
-      ok(!small.no && w1 - w0 === (software === 25 ? 3 : 0), software === 25
-        ? '1.25: a payment within its limit waits the floor, three, and is signed (the floor is not read as over the limit)'
-        : '1.24: a payment within its limit is signed at once', (small.no ? String(small.no.message) : '') + ' waited ' + (w1 - w0));
-      card.tap();
-      const big = await R.W.cardPay(card, { sats: 6000, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
-      const w2 = card.state.waited || 0;
-      ok(!big.no && w2 - w1 === (software === 25 ? 7 : 14), software === 25
-        ? '1.25: three limits\u2019 worth waits the floor and two a limit past the first: 3 + 2 \u00d7 2'
-        : '1.24: three limits\u2019 worth waits ten and four: 14', (big.no ? String(big.no.message) : '') + ' waited ' + (w2 - w1));
-    }
+    // the wallet against the card itself
+    const R = await funded({}, 20000);
+    const card = newCard(R);
+    const PRICE = 100000;
+    await R.W.cardSetUp(card, { pin: '1234', unit: 'sat', price: PRICE });
+    card.tap();
+    await R.W.cardAdd(card, { amount: 9000, unit: 'sat', pin: '1234', price: PRICE });
+    card.tap();
+    const read = await R.W.cardLook(card, { mine: true, price: PRICE });
+    const i = read.info || {};
+    ok(i.waitFloor === 3 && i.waitMore === 4 && i.waitOver === 10, 'the card says its wait: a floor of 3, then 10 for the first limit’s worth past it and 4 for each after',
+       JSON.stringify([i.waitFloor, i.waitMore, i.waitOver]));
+    // a limit of 2,000 sats on one payment, in the card's own unit
+    card.state.tapLimit = 2000;
+    const w0 = card.state.waited || 0;
+    card.tap();
+    const small = await R.W.cardPay(card, { sats: 512, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
+    const w1 = card.state.waited || 0;
+    ok(!small.no && w1 - w0 === 3, 'a payment within its limit waits the floor, three, and is signed (the floor is not read as over the limit)',
+       (small.no ? String(small.no.message) : '') + ' waited ' + (w1 - w0));
+    card.tap();
+    const big = await R.W.cardPay(card, { sats: 6000, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
+    const w2 = card.state.waited || 0;
+    ok(!big.no && w2 - w1 === 17, 'three limits’ worth waits the floor, ten and four: 17', (big.no ? String(big.no.message) : '') + ' waited ' + (w2 - w1));
     {
       // the signing loop's "a cheaper set" turn is made at the first wait past the floor, never at the floor's own first "not yet"
       const wsrc = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
       ok(/var floorWaits = \(card && card\.info && Number\(card\.info\.waitFloor\) > 0\)[\s\S]{0,200}if \(polls === floorWaits && other && other\.group && other\.group\.length\)/.test(wsrc)
          && !/if \(polls === 0 && other && other\.group/.test(wsrc),
-         'on 1.25 a payment with another set of pieces is not dropped at the floor\u2019s first "not yet": the turn to a cheaper set is past the floor', 'signing loop');
+         'a payment with another set of pieces is not dropped at the floor’s first "not yet": the turn to a cheaper set is past the floor', 'signing loop');
     }
     const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26g-tap-limit-explainer.js'), 'utf8');
     ok(/\[2, 3, 4\]\.map\(\(n\) => String\(this\.fcHoldSecs\(n\)\)\)/.test(src), 'HOW TAP LIMIT WORKS takes its tiers from the same (`fcHoldSecs`)', 'explainer');
     const wheel = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26j-card-wheel.js'), 'utf8');
-    ok(!/three seconds of|L = 3 \u00d7 R|L \/ 3/.test(wheel), 'and no word of the card wheel still says a limit is three seconds of the rate', 'wording');
-    a._fcCard = null;
+    ok(!/three seconds of|L = 3 × R|L \/ 3/.test(wheel), 'and no word of the card wheel still says a limit is three seconds of the rate', 'wording');
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-setup check(s) failed' : 'all flashcard-setup checks pass'));

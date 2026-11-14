@@ -161,6 +161,8 @@ function relaunch(c) {
   const phone = nativePhone({ words: PHONE_WORDS });
   phone.counters = c.phone.counters;
   phone.locks = c.phone.locks;
+  // (and the keychain's card secrets, which a relaunch keeps as it keeps the counters: CardSecrets.swift)
+  phone.cardSecrets = c.phone.cardSecrets;
   const again = page({ storage: all, phone, sharedMint: c.mint });
   again.booksFrom = {};
   return again;
@@ -200,8 +202,8 @@ const PATHS = {
   claim: (c) => c.W.claim(c.quoteIn),
   'card withdrawal': (c) => { c.full.tap(); return c.W.cardWithdraw(c.full, { pin: '1234' }); },
 };
-// what a card is asked to sign or spend with: SPEND, BEGIN, the outputs, SIGN_ALL, again, change (`CARD_INS`)
-const SIGNS = /^b0(20|22|23|24|25|26)/;
+// what a card is asked to sign or spend with: BEGIN, the outputs, SIGN_ALL, again, change (`CARD_INS`)
+const SIGNS = /^b0(22|23|24|25|26)/;
 const signsAsked = (card, from) => card.sent.slice(from).filter((a) => SIGNS.test(a));
 
 /* The pieces the page holds, each asked of the mint: none of them spent. */
@@ -423,7 +425,7 @@ async function judge(c, name, how) {
   {
     const c = await world({ full: true });
     const send = c.full.send.bind(c.full);
-    c.full.send = (a) => (/^b0(22|20|24)/.test(String(a).toLowerCase()) ? new Promise((r) => setTimeout(r, 400)).then(() => send(a)) : send(a));
+    c.full.send = (a) => (/^b0(22|24)/.test(String(a).toLowerCase()) ? new Promise((r) => setTimeout(r, 400)).then(() => send(a)) : send(a));
     let frozenAt = 0;
     c.W._onArm = () => { if (!frozenAt) { frozenAt = bytesOf(c.storage); c.cap = frozenAt; } };
     const before = await c.W.balanceSats(), onCard = c.full.balance();
@@ -777,7 +779,8 @@ async function judge(c, name, how) {
     c.refuse = null;
     const files = get(c, 'foxy.flashcard.cards', {});
     const pieces = c.W.tokenInfo(token).proofs;
-    const onFile = pieces.filter((p) => { const j = JSON.parse(p.secret)[1]; return files[j.data] && files[j.data].pieces && files[j.data].pieces[j.nonce]; }).length;
+    // (the card's file is by the card's key: a piece's secret names the card's key for its date, 2.3)
+    const onFile = pieces.filter((p) => { const j = JSON.parse(p.secret)[1]; return files[c.card.key] && files[c.card.key].pieces && files[c.card.key].pieces[j.nonce]; }).length;
     const mm = get(c, 'foxy.txmeta', {});
     for (let i = 0; i < 10; i++) mm['later-' + i] = { kept: 'cashuB' + 'k'.repeat(20000) + i };
     c.storage.setItem('foxy.txmeta', JSON.stringify(mm));
@@ -790,7 +793,7 @@ async function judge(c, name, how) {
     c.card.tap();
     await c.W.cardLook(c.card);
     const files2 = get(c, 'foxy.flashcard.cards', {});
-    const onFile2 = pieces.filter((p) => { const j = JSON.parse(p.secret)[1]; return files2[j.data] && files2[j.data].pieces && files2[j.data].pieces[j.nonce]; }).length;
+    const onFile2 = pieces.filter((p) => { const j = JSON.parse(p.secret)[1]; return files2[c.card.key] && files2[c.card.key].pieces && files2[c.card.key].pieces[j.nonce]; }).length;
     c.W._trimStore(true);
     ok(onFile2 === pieces.length && !(get(c, 'foxy.txmeta', {})[hash] || {}).token, 'and once the card is read again with the file writable, its pieces are on file and the text may go', onFile2 + '/' + pieces.length);
   }

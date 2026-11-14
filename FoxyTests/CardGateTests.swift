@@ -5,7 +5,7 @@ import XCTest
 /// (Foxy/Flashcard/CardGate.swift).
 final class CardGateTests: XCTestCase {
     private func bytes(_ hex: String) -> Data { CardGate.bytes(hex: hex)! }
-    private let select = "00a404000af0464f5859434152440100"
+    private let select = "00a404000bf04341534855434152440100"
 
     func testHexIsWholeBytesAndNothingElse() {
         XCTAssertEqual(CardGate.bytes(hex: "00A4b0ff"), Data([0x00, 0xA4, 0xB0, 0xFF]))
@@ -18,13 +18,18 @@ final class CardGateTests: XCTestCase {
 
     func testTheAppletIsChosenByItsWholeNameOnly() {
         XCTAssertEqual(CardGate.read(bytes(select)), .select)
-        XCTAssertEqual(CardGate.read(bytes("00a404000af0464f58594341524401")), .select, "with no length expected back")
-        // its package's nine bytes, a longer name, another applet, another kind of SELECT, a payment card's directory
-        for other in ["00a4040009f0464f58594341524400",
-                      "00a404000bf0464f5859434152440100",
-                      "00a404000af0464f58594341524402",
-                      "00a400000af0464f58594341524401",
-                      "00a404020af0464f58594341524401",
+        XCTAssertEqual(CardGate.read(bytes("00a404000bf043415348554341524401")), .select, "with no length expected back")
+        // its package's ten bytes, a longer name, the card's opener, its tag, another kind of SELECT, the name a card had before
+        // (F0 "FOXYCARD" 01), a payment card's directory
+        for other in ["00a404000af043415348554341524400",
+                      "00a404000af0434153485543415244",
+                      "00a404000cf04341534855434152440100",
+                      "00a404000bf04341534855434152444d",
+                      "00a404000bf043415348554341524454",
+                      "00a404000bf043415348554341524402",
+                      "00a400000bf043415348554341524401",
+                      "00a404020bf043415348554341524401",
+                      "00a404000af0464f58594341524401",
                       "00a404000e325041592e5359532e444446303100",
                       "00a4040007d276000085010100",
                       "00a40400"] {
@@ -33,24 +38,40 @@ final class CardGateTests: XCTestCase {
     }
 
     func testOnlyTheInstructionsThePageUsesAreCarried() {
-        // every command build/wallet/08a-flashcard.js builds: class B0, and one of these thirty-two
-        let carried = ["01", "10", "11", "13", "14", "15", "16", "17", "18", "19", "1a", "20", "22", "23", "24", "25", "26",
-                       "30", "31", "32", "33", "34", "36", "37", "40", "41", "42", "43", "44", "45", "51", "53"]
-        XCTAssertEqual(carried.count, 32)
+        // every command a phone sends a card of 2.3: class B0, and one of these thirty-six
+        let carried = ["01", "10", "11", "13", "14", "15", "16", "17", "18", "19", "1a", "1c", "1d", "1e", "22", "23", "24", "25", "26", "27",
+                       "30", "31", "32", "33", "34", "36", "37", "38", "40", "41", "42", "43", "44", "45", "51", "53"]
+        XCTAssertEqual(carried.count, 36)
         XCTAssertEqual(CardGate.instructions, Set(carried.map { UInt8($0, radix: 16)! }), "exactly these, and the table says so")
         for ins in carried {
             XCTAssertNotNil(CardGate.read(bytes("b0" + ins + "0000")), "instruction \(ins)")
         }
         XCTAssertEqual(CardGate.read(bytes("b040000004" + "31323334")), .applet(0x40), "a PIN to check")
-        XCTAssertEqual(CardGate.read(bytes("b020050040")), .applet(0x20), "sign for the piece in place 5")
+        XCTAssertNil(CardGate.read(bytes("b020050040")), "a signature for one piece is no command of 2.3's")
+        // the keys of one date (its four bytes, and 98 back), and a payment begun with the keys-per-load word and its 69-byte answer
+        XCTAssertEqual(CardGate.read(bytes("b01d0000" + "04" + "6b1e2f00" + "62")), .applet(0x1D), "the card's keys for a date")
+        XCTAssertEqual(CardGate.read(bytes("b0220200" + "02" + "0005" + "45")), .applet(0x22), "a payment begun, keys per load said")
+        XCTAssertNil(CardGate.read(bytes("b01b000000")), "the record a reader keeps to settle a payment is not carried")
         // one signature for a payment: the places, the outputs (37 bytes each), the signature, and the last one again
         XCTAssertEqual(CardGate.read(bytes("b0220000" + "03" + "000507" + "04")), .applet(0x22), "the places a payment is made of")
         XCTAssertEqual(CardGate.read(bytes("b0230000" + "25" + String(repeating: "ab", count: 37))), .applet(0x23), "one output of its swap")
         XCTAssertEqual(CardGate.read(bytes("b0230000" + "de" + String(repeating: "ab", count: 222))), .applet(0x23), "six of them")
         XCTAssertEqual(CardGate.read(bytes("b024000040")), .applet(0x24), "sign for the payment")
         XCTAssertEqual(CardGate.read(bytes("b025000040")), .applet(0x25), "the last signature again")
-        // the change a card of software 1.12 makes for itself: one output of it (the amount), and the openings to finish its pieces with
-        XCTAssertEqual(CardGate.read(bytes("b0260000" + "04" + "00000040" + "21")), .applet(0x26), "one output of the card's own change")
+        // the change the card makes for itself: one output of it (the amount and the mint's key for it), and the openings to finish its pieces with
+        XCTAssertEqual(CardGate.read(bytes("b0260000" + "25" + "00000040" + "02" + String(repeating: "ab", count: 32) + "21")), .applet(0x26), "one output of the card's own change")
+        // an opening made into its piece: C_ (65), the mint's key (65), e and s, and the 83 bytes of the piece back
+        XCTAssertEqual(CardGate.read(bytes("b0270300" + "c2" + String(repeating: "ab", count: 194) + "53")), .applet(0x27), "an opening of the change put on the card")
+        // a keyset's keys taught (begin, six keys, finish), and an opening's key shown with its path
+        XCTAssertEqual(CardGate.read(bytes("b0380000" + "08" + "00ad268c4d1f5826")), .applet(0x38), "a keyset begun")
+        XCTAssertEqual(CardGate.read(bytes("b0380100" + "f6" + String(repeating: "ab", count: 246))), .applet(0x38), "six keys of it")
+        XCTAssertEqual(CardGate.read(bytes("b038020000")), .applet(0x38), "the keyset finished, its ID back")
+        XCTAssertEqual(CardGate.read(bytes("b0380300" + "c3" + "000506" + String(repeating: "ab", count: 192))), .applet(0x38), "an opening's key shown")
+        // the certificate read: its length first, then a page of it
+        XCTAssertEqual(CardGate.read(bytes("b01cff0000")), .applet(0x1C), "the certificate's length")
+        XCTAssertEqual(CardGate.read(bytes("b01c000000")), .applet(0x1C), "its first page")
+        // the clock let roll again: the owner's proof and a block header, or (no owner) the header alone
+        XCTAssertEqual(CardGate.read(bytes("b0530100" + "50" + String(repeating: "ab", count: 80) + "04")), .applet(0x53), "a newer header, under the PIN")
         XCTAssertEqual(CardGate.read(bytes("b019000000")), .applet(0x19), "the openings of that change, the first page")
         XCTAssertEqual(CardGate.read(bytes("b019020000")), .applet(0x19), "and the last")
         XCTAssertEqual(CardGate.read(bytes("b018000000")), .applet(0x18), "the card's own log")
@@ -71,10 +92,10 @@ final class CardGateTests: XCTestCase {
         XCTAssertEqual(CardGate.read(bytes("b017400000")), .applet(0x17), "the next page of them")
         XCTAssertTrue(CardGate.allows(bytes("b017000000"), selected: true))
         XCTAssertFalse(CardGate.allows(bytes("b017000000"), selected: false), "not before the applet is chosen")
-        // 50 (lock the card for good) is not sent by the page, so it is refused; and the others are ones the page never asks
-        // for, the signing upstream had, and nothing at all. (33, the holder's limits under the PIN on a card with no owner, is
-        // sent from software 1.21: the set-up's two numbers.)
-        for ins in ["50", "12", "21", "27", "00", "ff", "a4"] {
+        // 50 (lock the card for good), 52 (its tag), 54 (seal its certificate), 12 (its count of proofs) and 1B (a reader's
+        // record to settle a payment) are not sent by the page, so they are refused; and the others are ones no card of 2.3 has
+        // (20, 21, 35) and nothing at all. (33, the holder's limits under the PIN on a card with no owner, is sent: the set-up's numbers.)
+        for ins in ["50", "52", "54", "12", "1b", "20", "21", "35", "00", "ff", "a4"] {
             XCTAssertNil(CardGate.read(bytes("b0" + ins + "0000")), "instruction \(ins) is not one the page sends")
         }
         XCTAssertEqual(CardGate.read(bytes("b033000008" + "0000012c00000032")), .applet(0x33), "the PIN form of the limits, with its eight bytes")
@@ -111,6 +132,14 @@ final class CardGateTests: XCTestCase {
         XCTAssertTrue(CardGate.allows(verify, selected: true))
         XCTAssertTrue(CardGate.allows(bytes(select), selected: true), "choosing again is how a session starts over")
         XCTAssertFalse(CardGate.allows(bytes("00b2010c00"), selected: true), "reading a payment card's record, even after ours was chosen")
+        // chosen: a card of 02 03 or later, whatever the minor; not one of 02 00 to 02 02, the card's opener, nor anything else
+        for answer in ["02039000", "02049000", "02df9000", "02e09000", "02ff9000"] {
+            XCTAssertTrue(CardGate.chosen(bytes(answer)), "\(answer) is a card this phone speaks to")
+        }
+        for answer in ["02009000", "02019000", "02029000", "9000", "01199000", "03039000", "00039000", "0203", "020390", "0203009000",
+                       "02036a82", "6a82", "6d00", "0203900000"] {
+            XCTAssertFalse(CardGate.chosen(bytes(answer)), "\(answer) is not")
+        }
         XCTAssertTrue(CardGate.succeeded(bytes("01009000")))
         XCTAssertTrue(CardGate.succeeded(bytes("9000")))
         XCTAssertFalse(CardGate.succeeded(bytes("6a82")))
@@ -192,7 +221,7 @@ final class CardGateTests: XCTestCase {
     /// which builds the command that chooses it. They must be one name.
     func testTheAppletHasOneNameEverywhere() throws {
         let name = CardGate.hex(CardGate.applet)
-        XCTAssertEqual(name, "f0464f58594341524401")
+        XCTAssertEqual(name, "f043415348554341524401")
         let root = repoRoot()
         for file in ["tools/app.plist", "tools/debug-url-scheme.plist"] {
             let data = try Data(contentsOf: root.appendingPathComponent(file))
@@ -212,8 +241,18 @@ final class CardGateTests: XCTestCase {
         XCTAssertEqual(CardGate.batch([load, load], selected: true)?.count, 2)
         XCTAssertNil(CardGate.batch([load], selected: false), "not before the applet is chosen")
         XCTAssertNil(CardGate.batch([], selected: true), "an empty batch is none")
-        let select = "00a40400" + "0a" + "f0464f58594341524401" + "00"
+        let select = "00a40400" + "0b" + "f043415348554341524401" + "00"
         XCTAssertNil(CardGate.batch([load, select], selected: true), "the choosing is said alone")
+        // a keyset's keys, six to a command (KEYSET_KEYS with P1 = 1), go many at a time too, beside a load or alone; its beginning,
+        // its end and an opening's key shown do not
+        let keys = "b0380100" + "f6" + String(repeating: "ab", count: 246)
+        XCTAssertEqual(CardGate.batch([keys, keys, keys], selected: true)?.count, 3)
+        XCTAssertEqual(CardGate.batch([load, keys], selected: true)?.count, 2)
+        XCTAssertNil(CardGate.batch([keys], selected: false), "not before the applet is chosen")
+        for other in ["b0380000" + "08" + "00ad268c4d1f5826", "b038020000", "b0380300" + "c3" + "000506" + String(repeating: "ab", count: 192),
+                      "b0380400" + "f6" + String(repeating: "ab", count: 246)] {
+            XCTAssertNil(CardGate.batch([keys, other], selected: true), "\(other.prefix(8)) is said alone")
+        }
         XCTAssertNil(CardGate.batch([load, "b030"], selected: true), "one that is not well formed refuses the batch")
         let verify = "b0400000" + "04" + "31323334"
         XCTAssertNotNil(CardGate.bytes(hex: verify))
