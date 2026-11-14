@@ -245,8 +245,8 @@ async function world(o) {
     R.nfc = card;
     R.sheet.length = 0;
     const sheeted = await R.W.cardSession('Hold the card to the top of the phone', (link) => R.W.cardPay(link, { sats: 100 })).then(() => null, (e) => e);
-    ok(sheeted && sheeted.card === 'pin-needed' && R.sheet[R.sheet.length - 1] === 'end: Enter the card’s PIN' && R.sheet.filter((l) => /^error/.test(l)).length === 0,
-       'in the till’s sheet it ends saying so (a note, not an error): Enter the card’s PIN', R.sheet.join(' | '));
+    ok(sheeted && sheeted.card === 'pin-needed' && R.sheet[R.sheet.length - 1] === 'error: Enter the card’s PIN on the screen.' && R.sheet.filter((l) => /^end/.test(l)).length === 0,
+       'in the till’s sheet it ends with the "!" (not the tick), saying what to do next: Enter the card’s PIN on the screen.', R.sheet.join(' | '));
     card.tap();
     const paid = await R.W.cardPay(card, { sats: 100, pin: '1234' });
     ok(paid.sats === 100 && (await bal(R)) === 100 && card.balance() === 1900, 'and with the PIN it pays', String(card.balance()));

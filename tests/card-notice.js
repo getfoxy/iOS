@@ -25,7 +25,7 @@
 const fs = require('fs');
 const path = require('path');
 const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
-const { appOn, until, vals } = require('./flashcard-ui-kit');
+const { appOn, until, vals, card: uiCard } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -238,6 +238,13 @@ const hist = (v) => v.fcMenuItems.filter((m) => m.label === 'HISTORY')[0] || {};
     holder.fcWithdrawRun(500, '1234', 0, undefined, 'sat');
     await until('the 500 to come off', () => !(holder._fcTaps > 0) && card.balance() <= 2000 - 500 && !!holder.state.fc && holder.state.fc.check && holder.state.fc.check !== 'asking', 20000);
     await settle();
+    // (the card is let go once it has signed: the change it is owed is asked for with the change tap)
+    if (uiCard(holder) && uiCard(holder).title === 'TAP TO RECEIVE') {
+      card.tap();
+      uiCard(holder).press('TAP CARD');
+      await until('the change tap to be over', () => !(holder._fcTaps > 0), 20000);
+      await settle();
+    }
     holder.setState({ screen: 'flashcard', stack: [] });   // (DONE on the green RECEIVED that ended it)
     await settle();
     ok(vals(holder).fcMenuRingInk === RED && holder.fcHistNotes(holder.state.fc)[0].kind === 'spent', '6  a typed withdrawal leaves the spent pieces on the card: still red, the red row first',

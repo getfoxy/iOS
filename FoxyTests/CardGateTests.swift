@@ -283,3 +283,27 @@ final class CardGateTests: XCTestCase {
         }
     }
 }
+
+/// How the card sheet ends (`CardGate.endMarks`): the tick only for a tap that finished what it was for.
+final class CardEndMarkTests: XCTestCase {
+    func testOnlyAFinishedTapEndsWithTheTick() {
+        XCTAssertEqual(CardGate.endMark("done"), .check)
+        XCTAssertEqual(CardGate.endMark("released"), .check)
+        let needsMore = ["pin-needed", "limit-reached", "wrong-pin", "tap-again", "tap-limit", "keep-holding", "partial", "gone",
+                         "interrupted", "cancelled", "waiting", "no-route", "payment-failed", "other-mint", "not-enough", "error"]
+        for outcome in needsMore { XCTAssertEqual(CardGate.endMark(outcome), .bang, "\(outcome) is not a success") }
+        let checks = CardGate.endMarks.filter { $0.value == .check }.map { $0.key }.sorted()
+        XCTAssertEqual(checks, ["done", "released"], "nothing else ends with the tick")
+    }
+
+    func testAnOutcomeNobodyKnowsIsNeverATick() {
+        XCTAssertEqual(CardGate.endMark("a-new-way-to-end"), .bang)
+        XCTAssertEqual(CardGate.endMark("a-new-way-to-end", failed: false), .bang)
+    }
+
+    func testWithNoOutcomeNamedAnErrorIsTheBangAndNothingElseIsTheTick() {
+        XCTAssertEqual(CardGate.endMark(nil, failed: true), .bang)
+        XCTAssertEqual(CardGate.endMark("", failed: true), .bang)
+        XCTAssertEqual(CardGate.endMark(nil), .check)
+    }
+}

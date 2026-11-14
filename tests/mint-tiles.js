@@ -428,6 +428,68 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ screen: 'home', stack: [], holdPick: '' });
   }
 
+  // ---- 8. MY CARDS, the same tiles for the cards this phone owns, and a card's screen as last seen (26u-my-cards.js) -----------------
+  {
+    const KEY = (n) => '02' + String(n).repeat(64);
+    const days = (n) => Math.floor(Date.now() / 1000) + n * 86400;
+    const rows = {
+      [KEY(1)]: { key: KEY(1), name: 'LUNCH', mint: FORGE, unit: 'sat', design: '001', handed: false, removable: false,
+        seen: { at: Date.now() - 2 * 3600 * 1000, src: 'phone', usd: 0, sat: 42816, unit: 'sat', units: ['sat'], design: '001', blocked: false, locked: false, date: days(12), v: '2.3' } },
+      [KEY(2)]: { key: KEY(2), name: 'MAYA', mint: FORGE, unit: 'usd', design: '002', handed: false, removable: false,
+        seen: { at: Date.now() - 5 * 3600 * 1000, src: 'phone', usd: 3250, sat: 0, unit: 'usd', units: ['usd'], design: '002', blocked: false, locked: false, date: days(2), v: '2.3' } },
+      [KEY(3)]: { key: KEY(3), name: 'DAD', mint: FORGE, unit: 'usd', design: 'FL1', handed: true, removable: true,
+        seen: { at: Date.now() - 72 * 3600 * 1000, src: 'phone', usd: 0, sat: 0, unit: 'usd', units: ['usd'], design: 'FL1', blocked: false, locked: false, date: 0, v: '2.3', handed: Date.UTC(2026, 10, 3, 12) } },
+    };
+    W.cardsMine = () => Object.keys(rows).map((k) => rows[k]);
+    W.cardTakeOff = (k) => { if (!rows[k] || !rows[k].removable) return false; delete rows[k]; return true; };
+    W.cardSeenNote = () => false;
+    W.cardName = (k) => (rows[k] && rows[k].name) || '';
+    W.cardHoldSecs = () => 14 * 86400;
+    // what a card's screen asks of the wallet while it draws: nothing owed, nothing moving
+    W.cardOwed = () => [];
+    W.cardTransfers = () => ({});
+    W.cardKnownHere = (k) => !!rows[k];
+    W.cardSpentSaid = () => 0;
+    A.cardButton();
+    await settle();
+    const page = textOf(w);
+    ok(A.state.screen === 'switchMint' && A.state.myCards === true && /MY CARDS/.test(page) && /ADD ANOTHER CARD/.test(page) && !/ADD A MINT/.test(page),
+       'CARD on home opens MY CARDS in the mint list’s tiles, with ADD ANOTHER CARD at the foot and no ADD A MINT', page.slice(0, 200));
+    ok(/LUNCH/.test(page) && /As of 2 hours ago, at this phone/.test(page) && /42,816/.test(page) && /\$32\.50/.test(page) && /Renew by /.test(page)
+       && /Handed over on 3 Nov/.test(page), 'a tile has its name, when it was seen, what it held and its warning', page.slice(0, 400));
+    const pics = Array.from(w.document.querySelectorAll('[data-template="list"] [data-card-portrait]'));
+    ok(pics.length === 3 && pics.map((e) => e.getAttribute('data-card-design')).sort().join() === '001,002,FL1',
+       'each tile draws the card’s picture in its design', pics.map((e) => e.getAttribute('data-card-design')).join());
+    ok(!!w.document.querySelector('[aria-label="Edit the mint list"]'), 'the pencil, because a card can be taken off');
+    // a tile opens the card as last seen, with the back arrow, the grey line and no tap
+    const before = (A._fcTaps || 0);
+    clickLabel('LUNCH');
+    await settle();
+    const card = textOf(w);
+    ok(A.state.screen === 'flashcard' && !!A.state.fc && !!A.state.fc.asOf && /As of 2 hours ago, at this phone\. Press here, then tap it\./.test(card) && (A._fcTaps || 0) === before,
+       'a tile opens the card’s screen as last seen, with the “as of” line under the balance', card.slice(0, 300));
+    const home = w.document.querySelector('[data-home-button]');
+    ok(!!home && !!home.querySelector('path[d="M19.5 12H5m0 0 6-6m-6 6 6 6"]') && !home.querySelector('path[d^="M3.8 11.4"]'), 'the round button at the top left is the back arrow');
+    home.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    ok(A.state.screen === 'switchMint' && A.state.myCards === true, 'and it goes back to MY CARDS');
+    // the handed over card: its screen has REMOVE FROM MY CARDS, and removing it takes its tile away
+    clickLabel('DAD');
+    await settle();
+    const gone = textOf(w);
+    ok(/You handed this card over on 3 Nov\. It belongs to another phone now\./.test(gone) && /REMOVE FROM MY CARDS/.test(gone) && !/DEPOSIT/.test(gone),
+       'a handed over card’s screen says so, offers REMOVE FROM MY CARDS and no DEPOSIT', gone.slice(0, 300));
+    A.myCardsRemove(KEY(3));
+    await settle();
+    ok(A.state.screen === 'switchMint' && !/DAD/.test(textOf(w)) && !w.document.querySelector('[aria-label="Edit the mint list"]'), 'removed: back on the list without it, and no pencil now');
+    // SWITCH MINT afterwards is SWITCH MINT
+    A.setState({ screen: 'home', stack: [], fc: null });
+    A.goSwitchMint();
+    await settle();
+    ok(V().mintTitle === 'SWITCH MINT' && !/ADD ANOTHER CARD/.test(textOf(w)), 'and SWITCH MINT afterwards is SWITCH MINT');
+    A.setState({ screen: 'home', stack: [], myCards: false, fc: null });
+  }
+
   const real = errors.filter((e) => !/Not implemented|navigation/i.test(e));
   ok(real.length === 0, 'no errors in the page', real.slice(0, 3).join(' | '));
   console.log('\n' + (failed ? passed + ' passed, ' + failed + ' failed' : 'all ' + passed + ' mint tile checks pass'));

@@ -294,8 +294,9 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     H.fate = null;
     await tapsDone();
     const owed = H.W.cardOwed().filter((r) => r.out);
-    ok(before - c.balance() === 12064 && owed.length === 1 && owed[0].sats === 12064 && owed[0].kind === 'refund',
-       'the card paid 12,064, the mint took none of it, and all of it is owed back to the card', JSON.stringify(owed.map((r) => [r.kind, r.sats])));
+    /* (the card is let go once it has signed, so the change it made of its own pieces is not on it yet either: both go back at its next tap) */
+    ok(before - c.balance() >= 12064 && owed.length === 1 && owed[0].sats === 12064 && owed[0].kind === 'refund',
+       'the card paid 12,064, the mint took none of it, and all of it is owed back to the card, its own change with it', JSON.stringify(owed.map((r) => [r.kind, r.sats])));
     ok(/12,064 goes back on the card/.test(card(holder).reason) && card(holder).has('TAP CARD'), 'NOT PAID, saying so, with TAP CARD', card(holder).reason);
     const out = history(H).find((e) => e.hash === 'onchain-' + q.quote) || {};
     ok(out.state === 'failed' && outsHeld().length === 0 && !sending().some((r) => r.quote === q.quote), 'its entry is failed, and nothing is left held or followed', out.state);

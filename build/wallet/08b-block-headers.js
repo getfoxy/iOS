@@ -10,18 +10,15 @@
    * nobody has tomorrow's work, so a phone, a till and a stranger's reader all carry its clock
    * forward the same way and none of them is trusted for it (docs/CARD.md, "The time").
    *
-   * This phone's part is to bring the card the newest header it can get. It asks two block
-   * explorers, mempool.space and Blockstream, each at its onion address (no exit can turn an onion
-   * away, and neither learns where this phone is), each on a circuit of its own; when neither onion
-   * gave a header it could use (a fresh Tor can take longer to reach an onion service than the ask
-   * allows), it asks the same two by their ordinary names through a Tor exit, as the price falls
-   * back from mempool's onion to the clearnet; and it keeps the newest header that passes what is
-   * checked below. A tap uses what is kept and never waits for
-   * the fetch (`cardClock`, 08a-flashcard.js): the fetch happens when Tor comes up, when the app
-   * comes back to the front, when a card is tapped and when a DEPOSIT's invoice goes up and its money comes in
-   * (`headerWarm`), if the one kept is older than two minutes
-   * and the phone is online, and never more than once a minute after a failure. There is no timer
-   * here: nothing runs that has to be stopped.
+   * This phone's part is to bring the card the newest header it can get. It asks four block explorers at once: mempool.space
+   * and Blockstream each at its onion address (no exit can turn an onion away, and neither learns where this phone is) and
+   * each by its ordinary name through a Tor exit, every one on a circuit of its own, and takes the first answer that passes what
+   * is checked below. A source gets eight seconds in all, and one that answers 429 (too many) is left alone for five minutes.
+   * A header fetched in the last ten minutes is kept and reused. A tap uses what is kept and never waits for the fetch
+   * (`cardClock`, 08a-flashcard.js): the fetch happens when Tor comes up, when the app comes back to the front, when a card is
+   * tapped, when a DEPOSIT's invoice goes up and its money comes in (`headerWarm`), and every ten minutes while a card or the
+   * till is on screen (26u-header-warm.js), if the one kept is older than ten minutes and the phone is online, and never more
+   * than once a minute after a failure. There is no timer here: nothing runs that has to be stopped.
    *
    * What is checked before a header is believed:
    *   - it is 80 bytes of hex, and it is the block the source named as its tip (the hash of the
@@ -29,8 +26,7 @@
    *   - its hash is at or under its own target: the work is real, whoever sent it;
    *   - its time is within three hours of this phone's clock, ahead or behind, so a source that is
    *     stale, or a phone whose clock is wrong, is not taken for the network's time;
-   *   - the two sources name the same tip. With only one answering, or one of the two failing the
-   *     checks, the other is taken if it passes them, and the log says so.
+   *   - the first source to pass these is taken; the log names the others that gave nothing, and why.
    * Whatever the card thinks of it is the card's to say (a header under its floor is refused 6A93):
    * the floor rises with the network, in the card's software, and is not copied here.
    *
@@ -57,13 +53,16 @@
     { name: 'blockstream.info (exit)', url: 'https://blockstream.info' },
   ];
   // a kept header is refreshed when it is older than this (when it was fetched, not when its block was made)
-  var HEADER_FRESH_MS = 2 * 60 * 1000;   // a tap brings the card up to date within a couple of minutes of a block
+  var HEADER_FRESH_MS = 10 * 60 * 1000;   // a block comes about every ten minutes: one kept this long is reused
   // and not asked for again sooner than this after a try that kept nothing
   var HEADER_RETRY_MS = 60 * 1000;
   // how far a header's time may be from this phone's clock, in seconds
   var HEADER_SKEW = 3 * 3600;
-  // one request to one source: it is an onion, so a cold circuit is seconds of work
-  var HEADER_ASK_MS = 25000;
+  // one source, all its requests together: it is an onion, so a cold circuit is seconds of work, and no more than this is waited for
+  var HEADER_ASK_MS = 8000;
+  // a source that answered 429 (too many requests) is not asked again for this long
+  var HEADER_SKIP_MS = 5 * 60 * 1000;
+  var headerSkipped = {};
 
   /* The target a header's `bits` name (the card's `targetOf`), as 64 hex digits: the three-byte mantissa placed
    * `exponent` bytes up from the bottom of 32. `bits` is the header's four bytes read little-endian, so the exponent
@@ -153,9 +152,9 @@
   }
 
   // a promise that gives up, and lets go of its timer whichever way it ends
-  function headerWithin(promise, ms, label) {
+  function headerWithin(promise, ms, label, whole) {
     return new Promise(function (ok, no) {
-      var timer = setTimeout(function () { no(new Error(label + ' did not answer within ' + Math.round(ms / 1000) + 's.')); }, ms);
+      var timer = setTimeout(function () { no(new Error(label + ' did not answer within ' + Math.round((whole || ms) / 1000) + 's.')); }, ms);
       Promise.resolve(promise).then(function (v) { clearTimeout(timer); ok(v); }, function (e) { clearTimeout(timer); no(e); });
     });
   }
@@ -168,14 +167,18 @@
   /* One source's tip and its header, on the circuit `label` (all its requests ride it). Rejects with why not.
    * Two rounds over Tor, not three: the tip's hash, then its header and its height together. Each round to an onion is seconds
    * (a phone's log, 2026-11-06: three in series took 10.3 s), and the height waited on the header for nothing. */
-  function headerAsk(source, label) {
+  function headerAsk(source, label, live) {
+    var ask = Number(FoxyWallet._headerAskMs) || HEADER_ASK_MS;
+    var until = Date.now() + ask;
     var get = function (path) {
       return headerWithin(FoxyWallet.nativeRequest({ endpoint: source.url + path, method: 'GET', foxyText: true, foxyCircuit: label }),
-                          Number(FoxyWallet._headerAskMs) || HEADER_ASK_MS, source.name);
+                          Math.max(1, until - Date.now()), source.name, ask);
     };
     return Promise.resolve().then(function () { return get('/api/blocks/tip/hash'); }).then(function (text) {
       var tip = headerText(text).toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(tip)) throw new Error('what it called the tip is not a block hash');
+      // another source has answered already: no second round is made
+      if (live && !live()) throw new Error('another source answered first');
       /* Its height, for the screen alone ("Block #…"): a header does not carry it, the source says it, and nothing is
        * decided by it. A source that will not say it leaves it 0. Asked beside the header, and its failure fails nothing. */
       var height = get('/api/blocks/tip/height').then(function (h) {
@@ -198,62 +201,55 @@
   function headerFetch() {
     var began = Date.now();
     var nowSec = function () { return Math.floor(Date.now() / 1000); };
-    // one wave of sources, asked together, each on a circuit of its own: what each gave, or why not
-    var wave = function (sources) {
-      var labels = sources.map(function () { return newCircuitLabel(); });
-      return Promise.all(sources.map(function (src, i) {
-        return headerAsk(src, labels[i]).then(function (got) { return { name: src.name, got: got, why: '' }; },
-                                              function (e) { return { name: src.name, got: null, why: String((e && e.message) || e) }; });
-      }));
-    };
     var notes = [];
-    var sift = function (results) {
-      var usable = [];
-      var at = nowSec();
-      results.forEach(function (r) {
-        if (!r.got) { notes.push(r.name + ': ' + r.why); return; }
-        var problem = headerProblem(r.got.header, at);
-        if (problem) { notes.push(r.name + ': ' + problem); return; }
-        usable.push(r.got);
+    var say = function (words) { console.log('[foxy] card clock: ' + words + ' (' + (Date.now() - began) + ' ms)'); };
+    var sources = HEADER_SOURCES.concat(HEADER_SOURCES_EXIT).filter(function (src) {
+      var until = headerSkipped[src.name] || 0;
+      if (until > Date.now()) { notes.push(src.name + ': left alone, it said too many requests a moment ago'); return false; }
+      return true;
+    });
+    // all of them at once, each on a circuit of its own: the first that gives a header this phone can use is the answer
+    var first = new Promise(function (done) {
+      var open = sources.length, over = false;
+      var live = function () { return !over; };
+      if (!open) { done(null); return; }
+      var out = function () { open -= 1; if (!open && !over) { over = true; done(null); } };
+      sources.forEach(function (src) {
+        headerAsk(src, newCircuitLabel(), live).then(function (got) {
+          var problem = headerProblem(got.header, nowSec());
+          if (problem) { notes.push(src.name + ': ' + problem); out(); return; }
+          if (over) return;
+          over = true;
+          done(got);
+        }, function (e) {
+          var why = String((e && e.message) || e);
+          if (/another source answered first/.test(why)) { out(); return; }
+          if (Number(e && e.status) === 429 || /\b429\b|turning requests away/.test(why)) headerSkipped[src.name] = Date.now() + HEADER_SKIP_MS;
+          notes.push(src.name + ': ' + why);
+          out();
+        });
       });
-      return usable;
-    };
-    return wave(HEADER_SOURCES).then(function (results) {
-      var usable = sift(results);
-      if (usable.length) return usable;
-      // neither onion answered with a header this phone could use: the same two by their ordinary addresses, through an exit
-      return wave(HEADER_SOURCES_EXIT).then(sift);
-    }).then(function (usable) {
+    });
+    return first.then(function (got) {
       var before = headerKept();
-      var say = function (words) { console.log('[foxy] card clock: ' + words + ' (' + (Date.now() - began) + ' ms)'); };
-      if (!usable.length) {
+      if (!got) {
         say('no block header could be used: ' + notes.join('; '));
         return { kept: before, fetched: false, why: 'none' };
       }
-      var tips = usable.map(function (u) { return u.tip; }).filter(function (t, i, a) { return a.indexOf(t) === i; });
-      if (tips.length > 1) {
-        say('the sources name different tips (' + tips.map(headerShort).join(', ') + '); nothing is kept');
-        return { kept: before, fetched: false, why: 'disagree' };
-      }
-      var chosen = usable[0].header;
-      if (usable.length === 1) {
-        say('only ' + usable[0].source + ' gave a header this phone could use (' + notes.join('; ') + '); block ' + headerShort(chosen.hash)
-            + ' (time ' + chosen.time + ') taken on its word alone');
-      }
+      var chosen = got.header;
       if (before && before.time > chosen.time) {
         say('the block ' + headerShort(chosen.hash) + ' is older than the one kept, ' + headerShort(before.hash) + '; the one kept stands');
         return { kept: before, fetched: false, why: 'older' };
       }
-      var height = usable.map(function (u) { return u.height; }).filter(function (n) { return n > 0; })[0] || 0;
-      var rec = { hex: chosen.hex, time: chosen.time, hash: chosen.hash, at: Date.now(), height: height };
+      var rec = { hex: chosen.hex, time: chosen.time, hash: chosen.hash, at: Date.now(), height: got.height };
       save(CARD_HEADER, rec);
-      headerRemember(chosen.hash, height, chosen.time);
-      if (usable.length >= 2) say('block ' + headerShort(chosen.hash) + ' (time ' + chosen.time + ') is the tip of ' + usable.map(function (u) { return u.source; }).join(' and '));
-      return { kept: headerKept(), fetched: true, why: usable.length >= 2 ? 'agree' : 'one' };
+      headerRemember(chosen.hash, got.height, chosen.time);
+      say('block ' + headerShort(chosen.hash) + ' (time ' + chosen.time + ') is the tip, first from ' + got.source + (notes.length ? ' (' + notes.join('; ') + ')' : ''));
+      return { kept: headerKept(), fetched: true, why: 'first' };
     });
   }
 
-  /* The newest header, fetched when the one kept is older than two minutes and the phone has a route; the one in
+  /* The newest header, fetched when the one kept is older than ten minutes and the phone has a route; the one in
    * flight is shared. `opts.force` asks regardless of age and of the minute's rest. Resolves { kept, fetched, why }
    * and never rejects. */
   function headerRefresh(opts) {

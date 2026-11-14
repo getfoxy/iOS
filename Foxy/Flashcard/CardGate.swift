@@ -206,6 +206,42 @@ enum CardGate {
         return "window.FoxyWallet && window.FoxyWallet._card && window.FoxyWallet._card({\"stage\":\"" + stage + "\",\"text\":" + quoted + "})"
     }
 
+    /// How the phone's card sheet ends: with the tick, or with the "!" (iOS's own icons: `invalidate()` and `invalidate(errorMessage:)`).
+    enum EndMark: Equatable { case check, bang }
+
+    /// How a tap ended, as the page names it (`cardEnd`'s `outcome`), and the mark the sheet ends with. The tick is only for a tap that
+    /// finished what it was for: paid, loaded, change on, set up, read for a screen that needs nothing more (`done`), and a card let
+    /// go once it has signed (`released`). Whatever else ends a tap, because the person has something more to do (the PIN, tap again,
+    /// hold longer), or because it failed, is the "!" with a line that says what to do next. An outcome this table does not know is
+    /// the "!" too, so a new way for a tap to end is never shown as a success until it is put here. tests/card-end-marks.js holds the
+    /// page's outcomes to this table.
+    static let endMarks: [String: EndMark] = [
+        "done": .check,
+        "released": .check,
+        "pin-needed": .bang,
+        "limit-reached": .bang,
+        "wrong-pin": .bang,
+        "tap-again": .bang,
+        "tap-limit": .bang,
+        "keep-holding": .bang,
+        "partial": .bang,
+        "gone": .bang,
+        "interrupted": .bang,
+        "cancelled": .bang,
+        "waiting": .bang,
+        "no-route": .bang,
+        "payment-failed": .bang,
+        "other-mint": .bang,
+        "not-enough": .bang,
+        "error": .bang,
+    ]
+
+    /// The mark for a tap's end. With no outcome named it is a success only where no error was said.
+    static func endMark(_ outcome: String?, failed: Bool = false) -> EndMark {
+        guard let outcome, !outcome.isEmpty else { return failed ? .bang : .check }
+        return endMarks[outcome] ?? .bang
+    }
+
     /// A line for the phone's own card sheet: one line, nothing that is not
     /// print, and short. The page chooses the words; it does not get to put a
     /// paragraph, or a control character, on a system sheet.

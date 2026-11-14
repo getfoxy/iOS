@@ -299,7 +299,9 @@
     if (this.state.fcRoll) this.setState({ fcRoll: null });
     if (this.FC_RECOVERABLE) {
       // (from the card's own screen, which a card's address can come to, it is not put on the stack again)
-      this.setState(p => ({ fc: null, screen: 'flashcard', stack: p.screen === 'flashcard' ? p.stack : p.stack.concat([p.screen]) }));
+      // (`fcFrom`: from MY CARDS, whose list the card's round button then goes back to, 26u-my-cards.js)
+      this.setState(p => ({ fc: null, screen: 'flashcard', stack: p.screen === 'flashcard' ? p.stack : p.stack.concat([p.screen]),
+        fcFrom: p.screen === 'flashcard' ? (p.fcFrom || '') : (p.screen === 'switchMint' && p.myCards) ? 'myCards' : '' }));
       this.fcRead(false, own);
       return;
     }
@@ -620,6 +622,8 @@
       const on = (step, info) => {
         const line = this.FC_STEPS[step];
         if (line === undefined) return;
+        // the bar behind the sheet moves with the card's work (26h-tap-screen.js, `fcTapBar`)
+        this.fcTapBarStep(step);
         // the card has been let go and the sheet is gone: nothing to say on it, and "remove the card" has been said
         if (link.released && step === 'done') return;
         // a card that says which design it is (a till does not know until it has read it)
@@ -637,8 +641,7 @@
          * needs to hear. */
         /* The card has signed and something is coming back to it in this sheet (`info.change`: its change, or a payment held
          * for another amount): the page asks for three buzzes, so that whoever holds the card would know a second tap is
-         * coming. iOS plays no haptic of an app's while its own sheet is up, so they are not felt today; the sheet's words
-         * ("Hold for change.", 08a-flashcard.js `cardLetGo`) are what says it. Nothing else in the
+         * coming (the card has been let go, `cardLetGo`, and its change is asked for when the mint has answered). Nothing else in the
          * app asks for three. */
         if ((step === 'checking' || step === 'mint') && info && info.change) this.fcChangeBuzz();
         if (step === 'checking') {
@@ -662,6 +665,9 @@
       let saidAt = 0;
       const progress = (p) => {
         if (p && Object.prototype.hasOwnProperty.call(p, 'design')) this.fcTapSeen(p.design);
+        // the bar behind the sheet moves with the piece or the wait (26h-tap-screen.js)
+        this.fcTapBarProgress(p);
+        if (this.stageUp && this.stageUp('card')) this.fcTapDraw();
         // a piece being written: some of the change is going on, and contact breaking now breaks it part way
         if (p && p.step === 'writing' && Math.round(Number(p.i)) > 0) this.fcTapState().wrote = true;
         const text = this.fcProgressText(p);
@@ -2118,7 +2124,8 @@
          * phone's minute ran out): the second tap is asked for at once, with
          * TAP TO CONFIRM up from now until it is over, so the till is never
          * looking at its home screen between a payment and its change. */
-        if (receiving) this.fcReceiveNow(owe, paid, { unit });
+        // (the PIN typed for the payment goes with it, so that what the card cannot take with no PIN goes on at that tap and nobody is asked for it twice)
+        if (receiving) this.fcReceiveNow(owe, paid, { unit, paidPin: pin });
         // not made: this phone tries again when it connects, and says so
         if (ch && ch.unmade && owe > 0) this.fcChangeLater(owe, paid, unit);
         /* A payment of this card's held for another amount was let go as this
@@ -2995,7 +3002,7 @@
         return;
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
-                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}));
+                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin) ? { paidPin: o.paidPin } : {}));
     }, 2500);
   }
 
@@ -3008,14 +3015,14 @@
 
   /* The second tap of a payment: RECEIVE. `paid` is what was paid, where
    * this phone was the till; a holder's own withdrawal with change has none. */
-  fcChangeWaiting(sats, paid, unit) {
+  fcChangeWaiting(sats, paid, unit, paidPin) {
     const p = Math.round(Number(paid) || 0);
     this.blockedCard('fc-change', {
       tone: 'warn', title: 'TAP TO RECEIVE',
       reason: (p > 0 ? 'Paid ' + this.fcSats(p, unit) + '. ' : 'The money is off the card. ')
         + 'Tap the card again to receive its ' + this.fcSats(sats, unit) + ' of change. ' + this.fcNoPinWords(),
       chip: (p > 0 ? 'Tap 2 of 2. ' : '') + 'The change is kept for that card and no other.',
-      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {})),
+      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, paidPin ? { paidPin } : {})),
       shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the change is left for later') },
     });
   }
@@ -3122,10 +3129,24 @@
     const looks = opt.receive ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit) : {};
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
-                 sheet: opt.sheet || (opt.receive ? 'Hold for change.' : ''),
+                 sheet: opt.sheet || '',
                  // what went on stays on: the same sheet asks for the card again for the rest
-                 again: (e) => (e && e.card === 'gone') ? 'Hold for the rest.' : '' },
-               (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
+                 again: (e) => (e && e.card === 'gone') ? (opt.receive || opt.change ? this.FC_STEPS.hold : 'Hold for the rest.') : '' },
+               (link, on, progress) => {
+                 on(opt.receive || opt.change ? 'change' : 'writing');
+                 /* The change tap after a payment: the card's own change goes on with no PIN, and what the card cannot take with none goes on in
+                  * the same tap with the PIN typed for the payment, so nobody is asked for it twice (`paidPin`). Only once the card has taken some of
+                  * its change (so it is the card that is owed it): a card that took none and wants a PIN is asked for it, as any other, and the PIN of
+                  * one card is never put to another. */
+                 if (opt.change && opt.paidPin) {
+                   const first = (w) => W.cardWrite(link, Object.assign({ progress }, w));
+                   return first({ change: true }).then((w) => {
+                     if (!(w && w.left > 0 && w.why === 'pin-needed')) return w;
+                     return first({ pin: opt.paidPin }).then((w2) => Object.assign({}, w2, { amount: (Number(w.amount) || 0) + (Number(w2.amount) || 0), sats: (Number(w.sats) || 0) + (Number(w2.sats) || 0) }));
+                   });
+                 }
+                 return W.cardWrite(link, Object.assign({ progress }, how));
+               })
       .then((r) => this.fcWrote(r, opt),
             /* Not the owner after all (another card was tapped), or not the tap
              * after a payment after all: the PIN is what writes then. */
@@ -3178,7 +3199,7 @@
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
-        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; lost(); return once('Hold for the rest.'); }
+        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; lost(); return once(this.FC_STEPS.hold); }
         // written when nothing made for this payment is still owed to a card
         const still = ((W.cardOwed && W.cardOwed()) || []).some((x) => x && r && x.forHash === r.hash);
         ch.written = !!(w && !(w.left > 0) && !still);
@@ -3192,11 +3213,11 @@
         return r;
       }, (e) => {
         // taken away while it was written: what went on stays on, and the same sheet asks again
-        if (e && e.card === 'gone' && tries < 3) { tries += 1; lost(); return once('Hold for change.'); }
+        if (e && e.card === 'gone' && tries < 3) { tries += 1; lost(); return once(this.FC_STEPS.hold); }
         return r;
       });
     }, () => r);
-    return once('Hold for change.');
+    return once(this.FC_STEPS.hold);
   }
 
   /* The mint refused a payment after the card had signed, with the sheet still
@@ -3218,7 +3239,7 @@
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
-        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; return once('Hold for the rest.'); }
+        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; return once(this.FC_STEPS.hold); }
         if (w && w.back > 0 && !(w.left > 0)) {
           e.putBackDone = w.back;
           e.sheetText = 'Payment did not go through.';
@@ -3348,7 +3369,7 @@
 
   fcWriteAgain(o) {
     clearTimeout(this._fcResumeT);
-    this._fcResumeT = setTimeout(() => this.fcWriteAsk(Object.assign({}, o, { sheet: 'Hold for the rest.', lost: true })), 2500);
+    this._fcResumeT = setTimeout(() => this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })), 2500);
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)
@@ -3627,7 +3648,7 @@
    *
    * And it is the read that asks a card of software 1.20 for the mint's proofs of the pieces this phone
    * does not know to be real (`real`): they are checked once the card is let go (`fcReal`). */
-  fcRead(open, own) {
+  fcRead(open, own, after) {
     const W = this.fcW();
     if (!W) return;
     // with the price, so that a limit this phone set in dollars is kept at those dollars (08a-flashcard.js, `cardLook`)
@@ -3643,6 +3664,8 @@
       }))
       .then((card) => {
         this.fcShow(card, open);
+        // (what was pressed on a card's screen as last seen goes on once the card is read: `fcLiveFirst`, 26u-my-cards.js)
+        if (typeof after === 'function') after(card);
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
@@ -3656,19 +3679,27 @@
   fcShow(card, open) {
     if (!card || !card.key) return;
     if (this.state.screen !== 'flashcard') {
-      // (and never onto it in the till, which has no card screen: 26m-till.js)
-      if (!open || this.state.till) return;
-      this.setState(p => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]) }));
+      /* The card this screen already says something of, read again away from its screen (the change tap after a payment or a
+       * withdrawal, which is its own tap, once the card has been let go): what the screen says is brought up to date where it stands. */
+      const same = !open && !this.state.till && !!this.state.fc && this.state.fc.key === card.key;
+      if (!same) {
+        // (and never onto it in the till, which has no card screen: 26m-till.js)
+        if (!open || this.state.till) return;
+        this.setState(p => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fcFrom: (p.screen === 'switchMint' && p.myCards) ? 'myCards' : '' }));
+      }
     }
     const W = this.fcW();
     const dates = (card.pieces || []).map(x => x.date).filter(Boolean);
     // what the screen already says of this same card
-    const prior = (this.state.fc && this.state.fc.key === card.key) ? this.state.fc : null;
+    // (a card's screen as last seen is not a read: it tells nothing of what this one found, `myCardFc`)
+    const prior = (this.state.fc && this.state.fc.key === card.key && !this.state.fc.asOf) ? this.state.fc : null;
     /* The limit on one payment is said to the card's holder alone (its owner's proof, or the PIN in a held tap): a read that gave neither
      * (a load under the PIN, a till's) hears 0, which is not "no limit". The screen keeps what the holder's last read heard of it. */
     const tapHeard = !!(card.info && card.info.tapSaid);
     const tapKept = !tapHeard && !!prior && prior.tapHeard === true;
     this._fcCard = card;
+    // what MY CARDS shows of a card this phone owns: when it was read and what it held (the wallet keeps it for cards on file only)
+    try { if (W && W.cardSeenNote) W.cardSeenNote(card); } catch (e) { /* MY CARDS is not worth a failed read */ }
     this.setState({ fc: {
       /* The one kind of money it holds, from its record: 'usd' for a dollar card, 'sat' for any other. Its balance, its
        * limits and every figure the screen says of it are in that unit: cents for a dollar card. */
@@ -4317,7 +4348,7 @@
       flow: 'receive', wallet: u, walletAuto: false, asset: 'BITCOIN', network: 'LIGHTNING', depositVia: '',
     }));
     this.openReceive();
-    /* The newest block header for the card's clock, asked for as the invoice goes up and kept (two minutes, 08b-block-headers.js): the tap uses what is
+    /* The newest block header for the card's clock, asked for as the invoice goes up and kept (ten minutes, 08b-block-headers.js): the tap uses what is
      * kept and never waits for a fetch, and a fetch begun at the tap is for the tap after. Nothing waits on it here either. */
     const W = this.fcW();
     if (W && W.headerWarm) { try { W.headerWarm().then(null, () => {}); } catch (e) { /* the clock is the next tap's then */ } }
@@ -4537,7 +4568,7 @@
         // and on to the mint WITHDRAW TO chose, where it was another (26n-card-withdraw-to.js, `fcWdCross`)
         if (this.fcWdCross) this.fcWdCross(took + this.fcAmt(r), u);
         const ch = r && r.change;
-        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u);
+        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin);
       }, (e) => {
         absorb(e);
         /* The sheet looked for the card again and was dismissed, or a sheet for
@@ -6802,7 +6833,7 @@
   fcGoHome() {
     if (this._pinLocked || this.cardTapOver() || this.cardFlowBusy()) return false;
     this._fcCard = null;
-    this.setState({ screen: 'home', stack: [], fc: null, open0: false });
+    this.setState({ screen: 'home', stack: [], fc: null, open0: false, fcFrom: '' });
     return true;
   }
 
@@ -6865,10 +6896,12 @@
     if (s.till) return false;
     if (s.screen === 'home' && dir === 'left') {
       console.log('[foxy] swipe: to the card');
-      this.goFlashcard('swipe');
+      this.cardButton('swipe');
       return true;
     }
     if (s.screen === 'flashcard' && dir === 'right') {
+      // from MY CARDS, back to its list (26u-my-cards.js)
+      if (this.fcFromList()) { console.log('[foxy] swipe: back to MY CARDS'); return this.fcBackToList(); }
       console.log('[foxy] swipe: home');
       return this.fcGoHome();
     }
@@ -7443,12 +7476,17 @@
     const now = Math.floor(Date.now() / 1000);
     const AMBER = '#F7931A';
     const RED = '#FF5C5C';
+    /* A card's screen as last seen (`fc.asOf`, 26u-my-cards.js `myCardFc`): what needs the card asks for it first (`live`), and a card
+     * that is another phone's now (`fc.handed`) is offered nothing that moves money. */
+    const asOf = !!(fc && fc.asOf);
+    const handed = !!(fc && fc.handed);
+    const live = (go) => (asOf ? () => this.fcLiveFirst(go) : go);
 
     /* What this phone owes cards is not on this screen: it is a row at the top of the card's HISTORY (`fcHistNotes`), and the
      * menu button turns amber and HISTORY in the menu glows until it is written (`fcAlert`). What is left in the warning box is
      * what the card itself is waiting on: a tamper it marked, a renewal, a backup to move, a transfer to finish. */
     /* A card with no record has no menu, so no HISTORY to say it in: its screen keeps the amber line, as before. */
-    const notes = !(on && fc && !fc.hasRecord) ? [] : this.fcOwedWords(fc).map((o) => ({ text: o.text + '. ' + o.sub, tap: () => this.fcWriteAsk({}) }));
+    const notes = !(on && fc && !fc.hasRecord) ? [] : this.fcOwedWords(fc).map((o) => ({ text: o.text + '. ' + o.sub, tap: live(() => this.fcWriteAsk({})) }));
 
     /* The card's own log, which only the card writes, is on this screen only
      * when the card has something to accuse: a tap it marked (a terminal
@@ -7485,7 +7523,7 @@
     /* software 1.22: a card with a PIN and no owner is a holder's with no phone (set up here as the first phone to send it money, or
      * anywhere else): its balance, and VIEW AS GUEST and TIE OWNERSHIP TO THIS PHONE, and nothing that moves its money from here */
     const guest = !!fc && !!fc.guests && !fc.owner && !!fc.pinSet && !!fc.setUp && fc.pin !== 'blocked';
-    const usable = !!fc && !!fc.setUp && fc.pin !== 'blocked' && !guest;
+    const usable = !!fc && !!fc.setUp && fc.pin !== 'blocked' && !guest && !handed;
     // what a card with a PIN pays without it in a day: the no PIN limit and what is left of it today
     const noPin = (fc && fc.setUp && fc.pinSet && fc.noPin && fc.noPin.known && fc.noPin.set) ? fc.noPin : null;
     const near = !!fc && fc.mine && fc.first > 0 && fc.first - now < this.fcRenewSecs();
@@ -7510,12 +7548,17 @@
      * it is changed. */
     // a card with under FC_RENEW_DAYS left before its date: said in the warning box, and renewed from there
     if (on && fc && near && !past && this.fcAnyMoney(fc)) {
-      notes.push({ text: 'This card must be renewed by ' + this.fcDay(fc.first) + '. Press here, then tap it.', tap: () => this.fcRenew() });
+      notes.push({ text: 'This card must be renewed by ' + this.fcDay(fc.first) + '. Press here, then tap it.', tap: live(() => this.fcRenew()) });
+    }
+    /* A card's screen as last seen whose money is past its date: what the card can do is renewed by a tap, and what cannot be is taken
+     * back from RESTORE LOST CARD. (REMOTE DELIVERY, not built: the note for money waiting for pickup goes here too.) */
+    if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
+      notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
     const moving = (on && fc && fc.key && W && W.cardTransfers) ? W.cardTransfers()[fc.key] : null;
     if (moving) {
-      notes.push({ text: 'Moving this card to ' + this.mintNameOf(moving.to) + ' is not finished. Press here, then tap it.', tap: () => this.fcMoveResume() });
+      notes.push({ text: 'Moving this card to ' + this.mintNameOf(moving.to) + ' is not finished. Press here, then tap it.', tap: live(() => this.fcMoveResume()) });
     }
 
     /* RESET, for the card's owner (software 1.17 and on): a locked card is not asked whether this phone owns it, so it is offered to
@@ -7560,6 +7603,7 @@
     const swapEarly = swappable && !!fc.bal && !(fc.bal.usd > 0) && !(fc.bal.sat > 0);
     // (a card this phone set up or claimed: the wallet's `cardKnownHere`)
     const renamable = !!(fc && fc.key && W && typeof W.cardKnownHere === 'function' && W.cardKnownHere(fc.key));
+    // (REMOTE DELIVERY, not built: SHARE DROP OFF ID is a row of this menu, after RENAME CARD, and is drawn here when it is built)
     const menu = !(fc && fc.hasRecord) ? [] : [
       Object.assign({ label: 'HISTORY', sub: '', tap: shut(() => this.fcHistory()),
         path: 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z' }, alert.row),
@@ -7568,22 +7612,22 @@
       { label: 'RENAME CARD', sub: '', tap: shut(() => this.fcRename()),
         path: 'M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20ZM13.8 6l4.2 4.2' },
     ]).concat(!usable ? [] : [
-      { label: 'LIMITS', sub: noPinSub, tap: shut(() => this.fcSetLimit()),
+      { label: 'LIMITS', sub: noPinSub, tap: shut(live(() => this.fcSetLimit())),
         path: 'M4.6 16.8a8.2 8.2 0 1 1 14.8 0M12 13.6l3.7-4.4M12 14.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z' },
-      { label: 'CHANGE PIN', sub: '', tap: shut(() => this.fcChangePin()),
+      { label: 'CHANGE PIN', sub: '', tap: shut(live(() => this.fcChangePin())),
         path: 'M6.4 10.4V7.6a5.6 5.6 0 0 1 11.2 0v2.8M5.2 10.4h13.6a1.4 1.4 0 0 1 1.4 1.4v7.4a1.4 1.4 0 0 1-1.4 1.4H5.2a1.4 1.4 0 0 1-1.4-1.4v-7.4a1.4 1.4 0 0 1 1.4-1.4Z' },
     ]).concat(!transferable ? [] : [
       // TRANSFER: the whole card to another mint, in one tap (`fcSwitchMint`), with the swap arrows SWAP has
-      { label: 'TRANSFER', sub: '', tap: shut(() => this.fcSwitchMint()),
+      { label: 'TRANSFER', sub: '', tap: shut(live(() => this.fcSwitchMint())),
         path: 'M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5' },
     ]).concat(!(usable && swappable) ? [] : [
       /* SWAP, which moves money between a card's two balances (software 1.23, `fcSwap`), for a card of two currencies only. A card
        * that holds nothing at all says why when it is pressed; offline the swap says why itself. It was a button under DEPOSIT and
        * WITHDRAW. */
-      { label: 'SWAP', sub: '', tap: shut(() => (swapEarly ? this.toast('Put money on the card to swap.', true) : this.fcSwap())),
+      { label: 'SWAP', sub: '', tap: shut(live(() => (swapEarly ? this.toast('Put money on the card to swap.', true) : this.fcSwap()))),
         path: 'M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5' },
     ]).concat(!resettable ? [] : [
-      { label: 'RESET', sub: '', tap: shut(() => this.fcReset()),
+      { label: 'RESET', sub: '', tap: shut(live(() => this.fcReset())),
         path: 'M3.8 12a8.2 8.2 0 1 0 2.5-5.9M3.8 4.2v4.4h4.4' },
     ]).map((m) => Object.assign({ indent: '0', glow: 'none', ringInk: 'transparent', ringInk2: 'transparent', ring: 'none', labelInk: 'var(--ink)' }, m));
     // what the balance says now: what the card holds, or, while it counts after money went on or off, where it has got to
@@ -7692,7 +7736,7 @@
       fcGuestTie: () => this.fcGuestTie(),
       fcBlocked: blocked,
       fcUnblock: unblock,
-      fcUnblockTap: () => this.fcChangePin(),
+      fcUnblockTap: live(() => this.fcChangePin()),
       /* A blocked card's money: gone, where the card is cash; the loader's to
        * take back, where it is not (and here, where this phone can). */
       fcBlockedLine: (fc && fc.ownedHere)
@@ -7707,13 +7751,27 @@
       fcUsable: usable,
       fcTap: () => this.fcRead(),
       // DEPOSIT: money onto the card, on SET AMOUNT ("How much to deposit?")
-      fcAdd: () => this.fcAdd(),
+      // (on a card's screen as last seen DEPOSIT reads the card first: sending money for a pickup is not built, 26u-my-cards.js)
+      fcAdd: live(() => this.fcAdd()),
       // WITHDRAW: money off the card into this phone, straight to SET AMOUNT ("How much to withdraw?", with ALL OF IT under NEXT)
-      fcSend: () => this.fcWithdraw(),
-      fcWithdraw: () => this.fcWithdraw(),
+      fcSend: live(() => this.fcWithdraw()),
+      fcWithdraw: live(() => this.fcWithdraw()),
       fcSetUp: () => this.fcSetUp(),
       // HOME, the round button at the top left
-      fcHome: () => { if (this.fcGoHome() && this.haptic) this.haptic('light'); },
+      fcHome: () => { if ((this.fcFromList() ? this.fcBackToList() : this.fcGoHome()) && this.haptic) this.haptic('light'); },
+      // the round button at the top left: the back arrow where the card was opened from MY CARDS, HOME otherwise
+      fcBackGlyph: !!on && this.fcFromList(),
+      fcHomeGlyph: !(on && this.fcFromList()),
+      /* A card's screen as last seen says so, under its balance, in the grey line a card's other states have; pressing it reads the card
+       * (REMOTE DELIVERY, not built: "As of 5 hours ago, when it picked up $20.00." is this line for a record from a pickup) */
+      fcAsOfShown: asOf,
+      fcAsOfLine: asOf ? this.myCardWhen({ at: fc.asOf.at }) + '. Press here, then tap it.' : '',
+      fcAsOfTap: () => this.fcRead(false),
+      // a card another phone owns now: said in the same grey, with REMOVE FROM MY CARDS once nothing of this phone's is tied to it
+      fcHanded: handed,
+      fcHandedLine: handed ? 'You handed this card over on ' + this.fcDayShort(Math.round(fc.handed / 1000)) + '. It belongs to another phone now.' : '',
+      fcRemoveShown: handed && this.myCardsRemovable(fc.key),
+      fcRemove: () => this.myCardsRemove(fc && fc.key),
     };
   }
 

@@ -526,18 +526,18 @@ let L0 = null;
     ok(P.card.state.tapLimit === 300 && P.card.state.record.limit === 0 && set.tap && set.tap.known && set.tap.limited && set.tap.limit === 300 && !set.day.limited,
        'the owner’s phone sets a limit of 300 on one payment, with its proof and no PIN, and the card has no daily limit still', JSON.stringify(set.tap));
 
-    // within it: signed after the floor every payment waits (2.3: three "not yet", then the signature)
+    // within it: signed at the first asking (2.3 after D205: no floor to wait out)
     P.card.tap();
     P.card.sent.length = 0;
     const paid = await P.R.W.cardPay(P.card, { sats: 64, pin: '1234' });
-    ok(paid.sats === 64 && signs(P.card) === 4, '64 is within it: signed after the floor alone, at the fourth asking', ins(P.card).join(' '));
+    ok(paid.sats === 64 && signs(P.card) === 1, '64 is within it: signed at the first asking', ins(P.card).join(' '));
 
     // over it: 400 is the 256, the 128 and the 16, exactly, and a limit's worth over: ten askings answered "not yet", then the signature
     P.card.tap();
     P.card.sent.length = 0;
     const over = await P.R.W.cardPay(P.card, { sats: 400, pin: '1234' }).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) }));
-    ok(over.sats === 400 && signs(P.card) === 14 && P.card.balance() === 2000 - 64 - 400,
-       '400 is over it: not refused, the card waits ten askings on top of the floor and then signs', JSON.stringify({ refused: over.refused, signs: signs(P.card) }));
+    ok(over.sats === 400 && signs(P.card) === 11 && P.card.balance() === 2000 - 64 - 400,
+       '400 is over it: not refused, the card waits ten askings and then signs', JSON.stringify({ refused: over.refused, signs: signs(P.card) }));
 
     // the daily limit beside it, set alone: the payment's is left as it is
     P.card.tap();
@@ -554,9 +554,9 @@ let L0 = null;
     P.card.sent.length = 0;
     const all = await P.H.W.cardWithdraw(P.card, { pin: '1234' });
     const seq = ins(P.card);
-    ok(all.sats === onIt && P.card.balance() === 0 && (await bal(P.H)) === hNow + onIt && seq.filter((i) => i === '34').length === 2 && signs(P.card) === 4
+    ok(all.sats === onIt && P.card.balance() === 0 && (await bal(P.H)) === hNow + onIt && seq.filter((i) => i === '34').length === 2 && signs(P.card) === 1
        && P.card.state.record.limit === 600 && P.card.state.tapLimit === 300 && !JSON.parse(P.H.storage.getItem('foxy.flashcard.lifted') || '{}')[P.card.key],
-       'the owner’s phone empties the card whatever the limits, with no wait but the floor: both lifted in one command and both put back in one, and nothing left written down as lifted',
+       'the owner’s phone empties the card whatever the limits, signed at the first asking: both lifted in one command and both put back in one, and nothing left written down as lifted',
        JSON.stringify({ got: all.sats, day: P.card.state.record.limit, tap: P.card.state.tapLimit, seq: seq.join(' ') }));
 
     // a tap that ends between the two leaves a note, and this phone's next reading of the card puts both back

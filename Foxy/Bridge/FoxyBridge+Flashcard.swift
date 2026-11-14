@@ -225,8 +225,12 @@ extension FoxyBridge {
     /// a card.
     func handleCardEnd(id: String, body: [String: Any]) {
         let failed = body["error"] as? String
-        let error = failed.map { CardGate.line($0) }
-        let text = CardGate.line(body["text"] as? String)
+        let said = CardGate.line(failed ?? (body["text"] as? String))
+        /* The sheet ends with the tick only where the page says the tap finished what it was for; every other end is the "!" with a
+         * line that says what to do next (`CardGate.endMarks`). */
+        let bang = CardGate.endMark(body["outcome"] as? String, failed: failed != nil) == .bang
+        let error: String? = bang ? (said.isEmpty ? "See the screen." : said) : nil
+        let text = bang ? "" : said
         DispatchQueue.main.async {
             let link = self.cardLink
             // the link tells the page it has ended while it is still the session in hand

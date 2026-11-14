@@ -488,19 +488,19 @@ async function world(o) {
   }
 
   /* ---- 7: what a payment waits: a floor of three, then ten for the first limit's worth over and four for each after ---------
-   * (spec/APDU.md, "Every payment waits": max(0, 3 + W - floor(2 x outputs / 3)), W 0 within the limit, 10 + 4 x (N - 2) for N
+   * (spec/APDU.md, "Every payment waits": max(0, W - floor(2 x outputs / 3)), W 0 within the limit, 10 + 4 x (N - 2) for N
    * limits' worth leaving the card, and 10 for a second payment in the time in the field) */
   {
     const i = P.W.cardParse.info('02' + '03' + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03' + '00' + '01' + '00000000' + '01' + '00000000'.repeat(3) + '00'
       + '00000000'.repeat(3) + '00' + '01' + '00000000' + '01' + '00' + '00' + '00000000' + 'ff' + '03' + '012c');
-    ok(i.waitOver === 10 && i.waitMore === 4 && i.waitFloor === 3, 'a card waits a floor of 3, then 10 for the first limit’s worth over and 4 for each after', JSON.stringify([i.waitFloor, i.waitOver, i.waitMore]));
+    ok(i.waitOver === 10 && i.waitMore === 4 && i.waitFloor === 0, 'a card waits no floor (D205): 10 for the first limit’s worth over and 4 for each after', JSON.stringify([i.waitFloor, i.waitOver, i.waitMore]));
     // the wallet's sums: a limit of 100 and a payment that leaves 250 is three limits' worth, the first over and one further
     const sums = (limit, leaves, made, second) => P.W.cardWaitSigns(limit, leaves, made, second, true, i.waitOver, i.waitMore, i.waitFloor);
-    ok(sums(100, 250, 0, false) === 17 && sums(100, 150, 0, false) === 13 && sums(100, 100, 0, false) === 3,
-       'cardWaitSigns: three limits’ worth is 3 + 10 + 4 = 17, one over is 3 + 10 = 13, and within the limit the floor, 3', [sums(100, 250, 0, false), sums(100, 150, 0, false), sums(100, 100, 0, false)].join());
-    ok(sums(0, 50, 0, true) === 13 && sums(0, 50, 0, false) === 3,
-       'a second payment in the same time in the field, with no limit set, waits the floor and ten; the first the floor alone', [sums(0, 50, 0, true), sums(0, 50, 0, false)].join());
-    ok(sums(100, 150, 3, false) === 11 && sums(100, 100, 6, false) === 0, 'the change the card makes takes two for every three of its outputs off, never below nothing',
+    ok(sums(100, 250, 0, false) === 14 && sums(100, 150, 0, false) === 10 && sums(100, 100, 0, false) === 0,
+       'cardWaitSigns: three limits’ worth is 10 + 4 = 14, one over is 10, and within the limit nothing', [sums(100, 250, 0, false), sums(100, 150, 0, false), sums(100, 100, 0, false)].join());
+    ok(sums(0, 50, 0, true) === 10 && sums(0, 50, 0, false) === 0,
+       'a second payment in the same time in the field, with no limit set, waits ten; the first nothing', [sums(0, 50, 0, true), sums(0, 50, 0, false)].join());
+    ok(sums(100, 150, 3, false) === 8 && sums(100, 100, 6, false) === 0, 'the change the card makes takes two for every three of its outputs off, never below nothing',
        [sums(100, 150, 3, false), sums(100, 100, 6, false)].join());
     ok(P.W.cardWait(100, 250, 0, false, true, 10, 4, 3) > P.W.cardWait(100, 150, 0, false, true, 10, 4, 3), 'and the seconds follow');
 
@@ -514,8 +514,8 @@ async function world(o) {
     const open = w.card.state.openings.map((x) => x.state === 'empty' ? '' : x.nonce);
     const paid = await w.R.W.cardPay(w.card, { sats: 500, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
     const outs = w.card.state.openings.filter((x, k) => x.state !== 'empty' && x.nonce !== open[k]).length;
-    ok(!paid.no && paid.sats === 500 && w.card.state.waited === Math.max(0, 3 + 10 + 4 - Math.floor(2 * outs / 3)),
-       'a payment of 500 against a limit of 200: the card waits the floor, ten and four, less two for every three outputs of the change it made', (paid.no ? String(paid.no.message) + ' ' : '') + w.card.state.waited + ' waited, ' + outs + ' outputs');
+    ok(!paid.no && paid.sats === 500 && w.card.state.waited === Math.max(0, 10 + 4 - Math.floor(2 * outs / 3)),
+       'a payment of 500 against a limit of 200: the card waits ten and four, less two for every three outputs of the change it made', (paid.no ? String(paid.no.message) + ' ' : '') + w.card.state.waited + ' waited, ' + outs + ' outputs');
     // the wait itself, at the byte: a payment begun and signed against a limit, counted by the answers 0001
     const c = newCard(P);
     await c.send(SEL);
@@ -525,7 +525,7 @@ async function world(o) {
     await c.send('b0220200' + '01' + '00');
     let n = 0;
     for (let k = 0; k < 40; k++) { const r = await c.send('b024000040'); if (r.slice(0, 4) === '0001' && r.length === 8) n += 1; else break; }
-    ok(n === 13, 'at the byte: one limit’s worth over the limit is 13 answers of “not yet”, the floor’s three and ten', String(n));
+    ok(n === 10, 'at the byte: one limit’s worth over the limit is 10 answers of “not yet”', String(n));
     await settle();
   }
 

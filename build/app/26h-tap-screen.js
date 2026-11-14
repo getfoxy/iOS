@@ -91,6 +91,55 @@
   FC_TAP_CARD_H = 'clamp(160px, calc(100vh - 540px), 360px)';
   // how long REMOVE is said after the card has signed, if the sheet has not been seen to go before then
   FC_TAP_REMOVE_MS = 1500;
+  /* The bar under the dots while the card is in contact (1c): how far the card's work has got, from 0 to 1. It moves with the work (the read,
+   * each SIGN asked, each piece of change, each piece written of the total, each held asking, each wait of a card that makes its holder wait),
+   * never goes back, and is not whole before the card has finished: it stops short of the whole until the tap is done, and goes with the
+   * screen when the card is let go or the sheet ends. */
+  FC_TAP_BAR_MAX = 0.95;
+  // an asking held on a card of software 1.21 and on is answered "keep holding" some nine times: each moves the bar by a share of what is left
+  FC_TAP_BAR_HOLD = 0.15;
+  fcTapBar(v) {
+    const t = this.fcTapState();
+    const n = Math.max(0, Math.min(this.FC_TAP_BAR_MAX, Number(v) || 0));
+    if (n > (t.bar || 0)) t.bar = n;
+    return t.bar || 0;
+  }
+  // a step of the tap (`on` in `fcTap`)
+  fcTapBarStep(step) {
+    const t = this.fcTapState();
+    if (step === 'reading') this.fcTapBar(0.06);
+    else if (step === 'signing') this.fcTapBar(0.2);
+    else if (step === 'change') this.fcTapBar(0.3);
+    else if (step === 'writing' || step === 'resetting') {
+      // (with no piece to count, each asking of a held tap)
+      t.holds = (t.holds || 0) + 1;
+      // (the card's own count of askings for this tap, `holdAskings` in the tap budget: a claim 4, a history 5, a reset by the PIN 20; a count past it
+      // goes on slowly, and the bar is never whole before the card has answered)
+      const W = this.fcW && this.fcW();
+      const asks = (W && W.cardTapBudget && W.cardTapBudget().holdAskings) || {};
+      const flow = String((this._fcTapO && this._fcTapO.flow) || '');
+      const want = Number(flow === 'reset' ? asks.reset : flow === 'read' ? asks.history : flow === 'setup' ? asks.claim : 0) || 0;
+      if (want > 0) this.fcTapBar(0.1 + 0.85 * (t.holds / (Math.max(t.holds, want) + 1)));
+      else this.fcTapBar(0.1 + 0.8 * (1 - Math.pow(1 - this.FC_TAP_BAR_HOLD, t.holds)));
+    } else if (step === 'done') t.bar = 1;
+  }
+  // a report of the wallet's work (`progress` in `fcTap`): which piece of how many, and the card's waits
+  fcTapBarProgress(p) {
+    if (!p) return;
+    const i = Math.round(Number(p.i)), n = Math.round(Number(p.n));
+    const share = (i > 0 && n > 0) ? Math.min(1, i / n) : 0;
+    if (p.step === 'signing') this.fcTapBar(0.15 + 0.15 * share);
+    else if (p.step === 'change') this.fcTapBar(0.3 + 0.3 * share);
+    else if (p.step === 'writing' && share > 0) this.fcTapBar(0.1 + 0.85 * share);
+    else if (p.step === 'fetching') this.fcTapBar(0.5);
+    else if (p.step === 'waiting') {
+      // the card's own wait: the bar fills with its askings (its floor and the limit's worth over it)
+      const floor = Math.max(0, Math.round(Number(p.floor) || 0)), over = Math.max(1, Math.round(Number(p.over) || this.fcWaitOver()));
+      const polls = Math.max(0, Math.round(Number(p.polls) || 0));
+      this.fcTapBar(0.6 + 0.35 * Math.min(1, polls / (floor + over)));
+    }
+  }
+
   // the steps that mean the card is in the field, whether or not the phone has said so
   FC_TAP_CONTACT = { reading: 1, signing: 1, writing: 1, resetting: 1, mint: 1, change: 1 };
 
@@ -281,6 +330,8 @@
       return spec;
     }
     spec.dots = 'fast';
+    // (in contact: how far the card's work has got; the card let go has none, the work being over)
+    if (k.scheme === '1c') spec.bar = Math.max(0.04, t.bar || 0);
     spec.plain = close;
     spec.title = k.scheme === '1c' ? (t.forChange ? this.FC_TAP_FLOWS.change.contact : f.contact) : (k.key === 'still' ? 'STILL ' : '') + f.check;
     return spec;
@@ -331,6 +382,10 @@
       + '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"></svg><span></span></div>'
       + '<div data-tp-dots style="margin-top:22px;display:flex;gap:10px">'
       + '<span data-tp-move></span><span data-tp-move></span><span data-tp-move></span></div>'
+      // how far the card's work has got, while it is in contact (`fcTapBar`)
+      + '<div data-tp-bar role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="display:none;position:relative;margin-top:18px;width:min(280px,70vw);height:8px;border-radius:999px;overflow:hidden">'
+      + '<div style="position:absolute;inset:0;background:currentColor;opacity:.2"></div>'
+      + '<div data-tp-fill style="position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:currentColor;transition:width .25s ease"></div></div>'
       + '</div>';
     const foot = document.createElement('div');
     foot.setAttribute('data-tp-foot', '1');
@@ -407,6 +462,16 @@
         el.style.cssText = 'width:12px;height:12px;border-radius:50%;background:currentColor;'
           + (spec.dots ? 'animation:tpDot ' + pace[0] + 's ease-in-out ' + (i * pace[1]).toFixed(2) + 's infinite' : '');
       });
+    }
+    // the bar of a card in contact: its share of the work done, as a whole number of a hundred, which the screen says on itself too (`data-bar`)
+    const bar = q('[data-tp-bar]');
+    if (bar) {
+      const pct = spec.bar > 0 ? Math.max(1, Math.min(100, Math.round(spec.bar * 100))) : 0;
+      shown(bar, pct > 0);
+      const fill = /** @type {HTMLElement | null} */ (bar.querySelector('[data-tp-fill]'));
+      if (fill) fill.style.width = pct + '%';
+      bar.setAttribute('aria-valuenow', String(pct));
+      root.setAttribute('data-bar', String(pct));
     }
     const pill = (el, b, solid) => {
       if (!el) return;

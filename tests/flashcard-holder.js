@@ -97,15 +97,15 @@ function amt(a) {
        && sw(await c.send(setCard)) === '9000', 'its first PIN begins its first set-up, and in it the card takes a record');
     ok(sw(await c.send(limits(300, 50))) === '9000' && c.state.tapLimit === 300 && c.state.noPinLimit === 50 && c.state.record.limit === 0,
        'and SET_LIMIT’s PIN form: the limit on one payment and the no-PIN allowance, and no daily limit', JSON.stringify([c.state.tapLimit, c.state.noPinLimit]));
-    // the claim: five askings answered keep holding, the sixth claims; another command between begins the count again
+    // the claim: three askings answered keep holding, the fourth claims; another command between begins the count again
     const key = p256();
     const claim = () => c.send('b0430000' + '41' + key).then(sw);
-    const firstFour = [await claim(), await claim(), await claim(), await claim()];
+    const firstThree = [await claim(), await claim(), await claim()];
     await c.send('b001010000');
     const again = [];
-    for (let i = 0; i < 6; i++) again.push(await claim());
-    ok(firstFour.every((x) => x === '6a98') && again.slice(0, 5).every((x) => x === '6a98') && again[5] === '9000' && c.state.owner === key,
-       'the claim: five askings answer 6A98, keep holding, and the sixth claims; a GET_INFO between begins the count again', again.join());
+    for (let i = 0; i < 4; i++) again.push(await claim());
+    ok(firstThree.every((x) => x === '6a98') && again.slice(0, 3).every((x) => x === '6a98') && again[3] === '9000' && c.state.owner === key,
+       'the claim: three askings answer 6A98, keep holding, and the fourth claims (about 3 s); a GET_INFO between begins the count again', again.join());
     ok(sw(await c.send('b0220000' + '01' + '00')) === '6985', 'and no payment follows a claim in its own tap: 6985');
     await sel(c);
     await c.send('b0400000' + '04' + hexOf('1234'));
@@ -146,8 +146,8 @@ function amt(a) {
     ok(sw(await c.send('b018000000')) === '6982', 'the history of a card with a PIN and no owner wants its PIN in the tap: 6982');
     await c.send('b0400000' + '04' + hexOf('2468'));
     const askings = [];
-    for (let i = 0; i < 10; i++) askings.push(sw(await c.send('b018000000')));
-    ok(askings.slice(0, 9).every((x) => x === '6a98') && askings[9] === '9000', 'with it, nine askings in a row are 6A98, keep holding, and the tenth answers', askings.join(' '));
+    for (let i = 0; i < 7; i++) askings.push(sw(await c.send('b018000000')));
+    ok(askings.slice(0, 6).every((x) => x === '6a98') && askings[6] === '9000', 'with it, six askings in a row are 6A98, keep holding, and the seventh answers (about 4 s)', askings.join(' '));
     ok(sw(await c.send('b018010000')) === '9000' && sw(await c.send(SELECT)) === '9000' && sw(await c.send('b018000000')) === '6982'
        && sw(await c.send('b0400000' + '04' + hexOf('2468'))) === '9000' && sw(await c.send('b018000000')) === '9000',
        'once answered, the receipts are open in the same tap, and the log after a SELECT with the PIN given again, with no hold');
@@ -156,11 +156,11 @@ function amt(a) {
     c.tap();
     await c.send(SELECT);
     await c.send('b0400000' + '04' + hexOf('2468'));
-    for (let i = 0; i < 5; i++) await c.send('b018000000');
+    for (let i = 0; i < 4; i++) await c.send('b018000000');
     await c.send('b001010000');
     const after = [];
-    for (let i = 0; i < 10; i++) after.push(sw(await c.send('b018000000')));
-    ok(after.slice(0, 9).every((x) => x === '6a98') && after[9] === '9000', 'another command between askings begins the count again', after.join(' '));
+    for (let i = 0; i < 7; i++) after.push(sw(await c.send('b018000000')));
+    ok(after.slice(0, 6).every((x) => x === '6a98') && after[6] === '9000', 'another command between askings begins the count again', after.join(' '));
     // a tap that paid shows no history
     c.tap();
     const paid = await G.W.cardPay(c, { sats: 800, pin: '2468' });
@@ -183,8 +183,8 @@ function amt(a) {
     ok(made.info.owner && made.mine === true && c.state.tapLimit === 2000 && c.state.noPinLimit === 400 && c.state.record.limit === 0,
        'set up with its two numbers: its owner is this phone, its limit on one payment 2,000 and its no-PIN allowance 400, and no daily limit');
     const claims = c.sent.filter((a) => /^b0430000/.test(a)).length;
-    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && claims === 6 && held.length === 6,
-       'in the order PIN, PIN shown, record, SET_LIMIT’s PIN form, then six askings of the claim, each told to the screen', tail.join());
+    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && claims === 4 && held.length === 4,
+       'in the order PIN, PIN shown, record, SET_LIMIT’s PIN form, then four askings of the claim, each told to the screen', tail.join());
     ok(H.W.cardPaceUsd(c.key) === 1.2 && H.W.cardNoPinUsd(c.key) === 0.25, 'and the dollars they were chosen in are kept, so the sats follow the price');
     const none = card4(H);
     none.tap();
@@ -252,8 +252,8 @@ function amt(a) {
     c.tap();
     const asked = [];
     const g = await G.W.cardGuestLook(c, { pin: '5555', onHold: (n) => asked.push(n) });
-    ok(g.guest && g.balance === 1200 && g.log && g.log.last.length >= 1 && g.receipts && g.receipts.guest && asked.length === 10 && g.tap.limit === 300,
-       'VIEW AS GUEST: the PIN, ten askings told to the screen, the log, the receipts and the limit on one payment', JSON.stringify([asked.length, g.log.last.length, g.tap.limit]));
+    ok(g.guest && g.balance === 1200 && g.log && g.log.last.length >= 1 && g.receipts && g.receipts.guest && asked.length === 7 && g.tap.limit === 300,
+       'VIEW AS GUEST: the PIN, seven askings told to the screen, the log, the receipts and the limit on one payment', JSON.stringify([asked.length, g.log.last.length, g.tap.limit]));
     ok(!keptFor(G, c.key), 'and the guest’s phone keeps none of it');
     c.tap();
     ok((await why(G.W.cardGuestLook(c, { pin: '0000' }))) === 'wrong-pin', 'a wrong PIN is the card’s own refusal, with its tries');
@@ -404,7 +404,7 @@ function amt(a) {
        'one tap wrote the PIN, the amount without it and the limit on one payment in sats at the price (MAX PER SECOND come back to at its $10 default: $10), and no daily limit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(3 / 60000 * 1e8), unit: 'sat', usd: 3 }) && c.state.noPinLimit !== Math.round(3 / 60000 * 1e8) && c.state.tapLimit !== Math.round(3 / 60000 * 1e8),
        'and NO PIN AMOUNT, $3.00 for one payment, is kept on this phone and not on the card, which has no such figure', JSON.stringify(H.W.cardNoPinTx(c.key)));
-    ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= 6 && holder.toasts.indexOf('The card is set up.') >= 0,
+    ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= 4 && holder.toasts.indexOf('The card is set up.') >= 0,
        'the sheet said Keep holding at every asking of the claim, and the screen said it is set up', String(H.sheet.filter((x) => x === 'say: Keep holding.').length));
     v = vals(holder);
     ok(v.fcUsable && !v.fcGuest && limitOf(holder) === 'PER SECOND LIMIT $10' && v.fcLimitLine === undefined && !welcome(holder) && v.fcNoPinShown === undefined && /^No PIN up to \$5\.00 · \$[\d,.]+ left$/.test(limitsSub(v)) && v.fcDayShown === undefined,
@@ -633,7 +633,7 @@ function amt(a) {
     named(payer).type('Mum').next();
     ok(pad(payer) && pad(payer).title === 'CREATE A PIN' && pad(payer).sub === '4 to 8 digits' && R.W.cardOwed().length === 0,
        'a new card held to the phone: nothing is made for it, and the set-up begins with CREATE A PIN, 4 to 8 digits', pad(payer).sub);
-    ok(R.sheet.some((x) => x === 'end: Set up the card first'), 'the sheet ended calmly, saying the card is to be set up first', R.sheet.slice(-1)[0]);
+    ok(R.sheet.some((x) => x === 'error: Set up the card first'), 'the sheet ended with the "!", saying the card is to be set up first', R.sheet.slice(-1)[0]);
     pad(payer).type('8642');
     ok(pad(payer).title === 'RE-ENTER PIN' && pad(payer).sub === 'Type it again', 'RE-ENTER PIN, in the same words', pad(payer).sub);
     pad(payer).type('8642');
@@ -689,8 +689,8 @@ function amt(a) {
     cash.tap();
     pad(friend).type('8642');
     await until('the log to be shown', () => card(friend) && /OWN LOG/.test(card(friend).title));
-    ok(G.sheet.filter((x) => x === 'say: Keep holding.').length >= 9 && cash.state.tapRead === true,
-       'the sheet says Keep holding while the card is held for (ten askings), and the card has read its history out', String(G.sheet.filter((x) => x === 'say: Keep holding.').length));
+    ok(G.sheet.filter((x) => x === 'say: Keep holding.').length >= 6 && cash.state.tapRead === true,
+       'the sheet says Keep holding while the card is held for (seven askings), and the card has read its history out', String(G.sheet.filter((x) => x === 'say: Keep holding.').length));
     ok(/Shown as a guest: nothing of it is kept on this phone\./.test(card(friend).reason) && / put on/.test(card(friend).reason) && !card(friend).has('COPY RECEIPTS'),
        'the card’s own log, said to be shown as a guest, with the money put on and nothing to copy', card(friend).reason);
     card(friend).press('CLOSE');
@@ -726,7 +726,7 @@ function amt(a) {
     pad(friend).type('8642');
     await until('the claim', () => friend.state.fc && friend.state.fc.ownedHere === true);
     v = vals(friend);
-    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= 60 && friend.toasts.indexOf('Connected to this phone.') >= 0
+    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= 20 && friend.toasts.indexOf('Connected to this phone.') >= 0
        && v.fcUsable && !v.fcGuest && friend.state.fc.recoverable,
        'the claim, Keep holding at every asking: this phone owns the card now, with its own key in it, and its screen is an owner’s', friend.toasts.slice(-1)[0]);
   }
@@ -816,6 +816,7 @@ function amt(a) {
     H.sheet.length = 0;
     own.tap();
     b.goFlashcard();
+    await until('the sheet', () => H.sheet.some((x) => /^begin: /.test(x)));
     ok(b.state.screen === 'flashcard' && !b.state.fc && H.sheet.some((x) => /^begin: /.test(x)), 'CARD again asks for the tap again');
     await until('the card read again', () => b.state.fc && b.state.fc.key === own.key && !(b._fcTaps > 0));
     vals(b).fcHome();
@@ -835,7 +836,14 @@ function amt(a) {
     own.tap();
     touch('touchstart', 300, 400);
     touch('touchend', 150, 410);
-    ok(b.state.screen === 'flashcard' && !b.state.fc && H.sheet.some((x) => /^begin: /.test(x)), 'a swipe to the left on home is CARD: the card’s screen, asking for the tap', H.sheet.join(' / '));
+    // (this phone owns cards: CARD, by a swipe as by the button, is MY CARDS, 26u-my-cards.js; a swipe to the left opens no sheet)
+    ok(b.state.screen === 'switchMint' && b.state.myCards === true && !b.state.fc && !H.sheet.some((x) => /^begin: /.test(x)), 'a swipe to the left on home is CARD: MY CARDS, as it is for a phone that owns a card', b.state.screen);
+    b.setState({ screen: 'home', stack: [], myCards: false });
+    // (and the card's own screen, by CARD on a phone that owns none, or from MY CARDS: asked for here as CARD asks)
+    own.tap();
+    b.goFlashcard('swipe');
+    await until('the sheet', () => H.sheet.some((x) => /^begin: /.test(x)));
+    ok(b.state.screen === 'flashcard' && !b.state.fc && H.sheet.some((x) => /^begin: /.test(x)), 'the card’s screen asks for the tap', H.sheet.join(' / '));
     await until('the card read by the swipe', () => b.state.fc && b.state.fc.key === own.key && !(b._fcTaps > 0));
     v = vals(b);
     ok(!('swipeDots' in v) && !('swipeHintShown' in v) && !('pageTabs' in v) && !('fcMemoLine' in v), 'and the card’s screen draws nothing for it either');
@@ -848,7 +856,10 @@ function amt(a) {
     touch('touchend', 200, 400);
     touch('touchstart', 300, 400);
     touch('touchend', 150, 400);
-    ok(b.state.screen === 'flashcard' && H.sheet.filter((x) => /^begin: /.test(x)).length === 1, 'a swipe from the left edge is the back gesture’s, not this one');
+    ok(b.state.screen === 'switchMint' && b.state.myCards === true && H.sheet.filter((x) => /^begin: /.test(x)).length === 0, 'a swipe from the left edge is the back gesture’s, not this one: only the second opened MY CARDS');
+    b.setState({ screen: 'home', stack: [], myCards: false });
+    own.tap();
+    b.goFlashcard('swipe');
     await until('the card read again by the swipe', () => b.state.fc && b.state.fc.key === own.key && !(b._fcTaps > 0));
     touch('touchstart', 10, 400);
     touch('touchend', 200, 400);
@@ -1017,7 +1028,7 @@ function amt(a) {
     payer.fcSendCard();
     keyIn(payer, 1500);
     await throughWelcome(payer, 'the set-up pad again');
-    ok(pad(payer).title === 'CREATE A PIN' && R.sheet.some((x) => x === 'end: Finish setting up the card'),
+    ok(pad(payer).title === 'CREATE A PIN' && R.sheet.some((x) => x === 'error: Finish setting up the card'),
        'a later send to it takes its set-up up again, from CREATE A PIN (the card has no record, so it takes the PIN typed now)', pad(payer).title);
     pad(payer).type('8642'); pad(payer).type('8642');
     skipBoth(payer);

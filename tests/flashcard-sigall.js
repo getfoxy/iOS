@@ -53,7 +53,7 @@ const DAY = 24 * 3600 * 1000;
  * (or a thirty-second over it, or with no limit), 10 for the first limit's worth over it and 4 for each after, whole or in part, a
  * second payment in a time in the field (`second`) at least one limit's worth over; less two for every three pieces of change the
  * card made (`made`) */
-const FLOOR = 3;
+const FLOOR = 0;   // (D205: no floor; a payment within its limit is signed at its first SIGN)
 const waitsOf = (sats, limit, made, second) => {
   let units = !(limit > 0) || sats <= limit + Math.floor(limit / 32) ? 1 : Math.min(255, Math.ceil(sats / limit));
   if (second && units <= 1) units = 2;
@@ -275,8 +275,8 @@ async function world(feePpk, sats, make) {
     const over = await L.R.W.cardPay(L.card, { sats: 500, pin: '1234', on: (st) => steps.push(st), progress: (p) => { if (p.step === 'waiting') said.push(p.polls); } });
     L.card.send = send0;
     const overWaits = waitsOf(500, 400, ownChange(L.card));
-    ok(over.sats === 500 && (await bal(L.R)) === 1300 && ownChange(L.card) === 0 && overWaits === 13 && count(L.card, '24') === 1 + overWaits,
-       'a payment of 500 is made, after the card has been asked thirteen times to wait: the floor’s three and ten more, over the limit of 400, which is the first limit’s worth over it', count(L.card, '24') + ' SIGN commands');
+    ok(over.sats === 500 && (await bal(L.R)) === 1300 && ownChange(L.card) === 0 && overWaits === 10 && count(L.card, '24') === 1 + overWaits,
+       'a payment of 500 is made, after the card has been asked ten times to wait, over the limit of 400, which is the first limit’s worth over it', count(L.card, '24') + ' SIGN commands');
     ok(said.join(',') === Array.from({ length: overWaits }, (x, i) => i + 1).join(',') && answers.join(',') === new Array(overWaits).fill('0001').join(','),
        'the card says only "not yet", never how many waits are left, and the screen counts what has been', said.join(',') + ' / ' + answers.join(','));
     ok(L.card.state.log.ring.some((e) => (e.flags & 2) === 2), 'and the card’s own log marks that tap as over its limit');
@@ -1832,7 +1832,7 @@ async function world(feePpk, sats, make) {
     await until('the PIN pad', () => !!pad(till));
     UB.R.sheet.length = 0;
     pad(till).type('1234');
-    await until('the payment and its change to be finished', () => UB.R.sheet.some((x) => /^(end|error):/.test(x)) && !stage(UB.R));
+    await until('the payment and its change to be finished', () => UB.R.sheet.filter((x) => /^(end|error):/.test(x)).length >= 2 && UB.R.W.cardOwed().length === 0 && !stage(UB.R));
     await settle();
     const piece = (k) => 'Making change ' + k + ' of 4.';
     const asked = UB.card.sent.filter((a) => a.slice(0, 4) === 'b026').length;
@@ -1847,10 +1847,10 @@ async function world(feePpk, sats, make) {
     ok(order[0] >= 0 && order[1] > order[0] && order[2] > order[1], 'after "Signing", before anything else', JSON.stringify(order));
     const buzz = felt.filter((f) => f.kind !== 'light');
     const threes = buzz.filter((f) => f.kind === 'triple');
-    ok(threes.length === 1 && threes[0].silent === true && threes[0].signed === true && threes[0].ended === false && !buzz.some((f) => f.kind === 'tap') && buzz[buzz.length - 1].kind === 'success',
-       'the page asks for the three buzzes once, as the card has signed and its sheet is kept for the change, and for no single tap beside them; the payment’s own buzz comes when it is paid',
+    ok(threes.length === 1 && threes[0].silent === true && threes[0].signed === true && threes[0].ended === true && !buzz.some((f) => f.kind === 'tap') && buzz[buzz.length - 1].kind === 'success',
+       'the page asks for the three buzzes once, as the card has signed and been let go with its change still to come, and for no single tap beside them; the payment’s own buzz comes when it is paid',
        JSON.stringify(buzz.map((f) => f.kind + (f.silent ? ' (silent)' : '') + (f.ended ? ' [sheet ended]' : ''))));
-    ok(UB.card.balance() === 2465 && UB.R.W.cardOwed().length === 0, 'and the change is written back in the same sheet', 'the card has ' + UB.card.balance());
+    ok(UB.card.balance() === 2465 && UB.R.W.cardOwed().length === 0, 'and the change is written back at the change tap', 'the card has ' + UB.card.balance());
 
     // a payment with no change: no three buzzes; the quiet tap it always had
     const UC = await world(0, 9000);

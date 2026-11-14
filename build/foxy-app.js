@@ -190,6 +190,8 @@ class Component extends DCLogic {
       mintSel: '',
       // nor a removal's TO WHICH MINT?, nor edit mode, which opens off (26s-mint-remove.js)
       mrMint: '', mrEdit: false,
+      // nor MY CARDS, the same tiles for a phone's cards (26u-my-cards.js)
+      myCards: false,
     }, extra || {}));
   }
   back() {
@@ -14484,7 +14486,7 @@ class Component extends DCLogic {
     (this._dlT || []).forEach(clearTimeout);
     this.unwatchKeyboard();
     // every timer this component can start, or an orphan keeps running after unmount
-    ['_cardBalT','_otpTick','_eta','_balT','_bkT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
+    ['_cardBalT','_otpTick','_eta','_balT','_bkT','_headerWarmT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
     ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
     Object.keys(this).filter(k => k.indexOf('_afT_') === 0).forEach(k => { (this[k] || []).forEach(clearTimeout); this[k] = null; });
     (this._fullT || []).forEach(clearTimeout); this._fullT = null;
@@ -15681,6 +15683,8 @@ class Component extends DCLogic {
     if (this.syncOcAddr) this.syncOcAddr();
     // the till: home turned into its SET AMOUNT, the cashier's clock, PAID's words (26m-till.js)
     if (this.syncTill) this.syncTill(prevState);
+    // a card's screen or the till open: the newest block for the card's clock, asked for now and every ten minutes (26u-header-warm.js)
+    if (this.syncHeaderWarm) this.syncHeaderWarm();
     this.syncMenuScroll(prevState);
     this.syncTap();
     this.syncClaim();
@@ -16703,14 +16707,14 @@ class Component extends DCLogic {
      * the person holding the phone and has nothing to arm, so a button here
      * would do nothing but take up a third of the row. Holding this phone
      * against a merchant's still works; it just never needed asking for. */
-    /* And CARD, third: the card's screen, which asks for the card to be tapped (26f-flashcard.js, `goFlashcard`); with no
-     * card yet, the same tap shows a new card's set-up. It was SWAP's place at a mint with two balances; SWAP is the
+    /* And CARD, third: MY CARDS where this phone owns a card (26u-my-cards.js, `cardButton`), else the card's screen, which asks for the card
+     * to be tapped (26f-flashcard.js, `goFlashcard`); with no card yet, the same tap shows a new card's set-up. It was SWAP's place at a mint with two balances; SWAP is the
      * menu's now, under MINTS. */
     v.homeButtons = [
       // the fur turned around on SCAN; its icon and label are turned back
       { label: 'SCAN', path: MENU_ICON.scan, tap: v.goScan, spin: 'rotate(180deg)' },
       { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste, pasteHere: '1' },
-      { label: 'CARD', path: MENU_ICON.card, tap: () => this.goFlashcard() },
+      { label: 'CARD', path: MENU_ICON.card, tap: () => this.cardButton() },
     ].map(b => Object.assign({ pasteHere: '', spin: 'none' }, b));
     // the same row at a mint with two balances, one pill or two
     const twoHere = this.twoUnitsOn();
@@ -20664,7 +20668,7 @@ class Component extends DCLogic {
     this._trWas = window.FoxyWallet.mintUrl || '';
     this.setState(p => ({
       screen: 'switchMint', stack: p.stack.concat([p.screen]),
-      trStep: 'from', trFrom: '', trTo: '', trUnit: 'sat', trSats: 0, trPlan: null, trFee: null, trErr: '', mrMint: '', mrEdit: false, fcPick: false, wdPick: false, bankPick: false, tillPick: false, histPick: false,
+      trStep: 'from', trFrom: '', trTo: '', trUnit: 'sat', trSats: 0, trPlan: null, trFee: null, trErr: '', mrMint: '', mrEdit: false, myCards: false, fcPick: false, wdPick: false, bankPick: false, tillPick: false, histPick: false,
     }));
   }
 
@@ -26316,7 +26320,9 @@ class Component extends DCLogic {
     if (this.state.fcRoll) this.setState({ fcRoll: null });
     if (this.FC_RECOVERABLE) {
       // (from the card's own screen, which a card's address can come to, it is not put on the stack again)
-      this.setState(p => ({ fc: null, screen: 'flashcard', stack: p.screen === 'flashcard' ? p.stack : p.stack.concat([p.screen]) }));
+      // (`fcFrom`: from MY CARDS, whose list the card's round button then goes back to, 26u-my-cards.js)
+      this.setState(p => ({ fc: null, screen: 'flashcard', stack: p.screen === 'flashcard' ? p.stack : p.stack.concat([p.screen]),
+        fcFrom: p.screen === 'flashcard' ? (p.fcFrom || '') : (p.screen === 'switchMint' && p.myCards) ? 'myCards' : '' }));
       this.fcRead(false, own);
       return;
     }
@@ -26637,6 +26643,8 @@ class Component extends DCLogic {
       const on = (step, info) => {
         const line = this.FC_STEPS[step];
         if (line === undefined) return;
+        // the bar behind the sheet moves with the card's work (26h-tap-screen.js, `fcTapBar`)
+        this.fcTapBarStep(step);
         // the card has been let go and the sheet is gone: nothing to say on it, and "remove the card" has been said
         if (link.released && step === 'done') return;
         // a card that says which design it is (a till does not know until it has read it)
@@ -26654,8 +26662,7 @@ class Component extends DCLogic {
          * needs to hear. */
         /* The card has signed and something is coming back to it in this sheet (`info.change`: its change, or a payment held
          * for another amount): the page asks for three buzzes, so that whoever holds the card would know a second tap is
-         * coming. iOS plays no haptic of an app's while its own sheet is up, so they are not felt today; the sheet's words
-         * ("Hold for change.", 08a-flashcard.js `cardLetGo`) are what says it. Nothing else in the
+         * coming (the card has been let go, `cardLetGo`, and its change is asked for when the mint has answered). Nothing else in the
          * app asks for three. */
         if ((step === 'checking' || step === 'mint') && info && info.change) this.fcChangeBuzz();
         if (step === 'checking') {
@@ -26679,6 +26686,9 @@ class Component extends DCLogic {
       let saidAt = 0;
       const progress = (p) => {
         if (p && Object.prototype.hasOwnProperty.call(p, 'design')) this.fcTapSeen(p.design);
+        // the bar behind the sheet moves with the piece or the wait (26h-tap-screen.js)
+        this.fcTapBarProgress(p);
+        if (this.stageUp && this.stageUp('card')) this.fcTapDraw();
         // a piece being written: some of the change is going on, and contact breaking now breaks it part way
         if (p && p.step === 'writing' && Math.round(Number(p.i)) > 0) this.fcTapState().wrote = true;
         const text = this.fcProgressText(p);
@@ -28135,7 +28145,8 @@ class Component extends DCLogic {
          * phone's minute ran out): the second tap is asked for at once, with
          * TAP TO CONFIRM up from now until it is over, so the till is never
          * looking at its home screen between a payment and its change. */
-        if (receiving) this.fcReceiveNow(owe, paid, { unit });
+        // (the PIN typed for the payment goes with it, so that what the card cannot take with no PIN goes on at that tap and nobody is asked for it twice)
+        if (receiving) this.fcReceiveNow(owe, paid, { unit, paidPin: pin });
         // not made: this phone tries again when it connects, and says so
         if (ch && ch.unmade && owe > 0) this.fcChangeLater(owe, paid, unit);
         /* A payment of this card's held for another amount was let go as this
@@ -29012,7 +29023,7 @@ class Component extends DCLogic {
         return;
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
-                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}));
+                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin) ? { paidPin: o.paidPin } : {}));
     }, 2500);
   }
 
@@ -29025,14 +29036,14 @@ class Component extends DCLogic {
 
   /* The second tap of a payment: RECEIVE. `paid` is what was paid, where
    * this phone was the till; a holder's own withdrawal with change has none. */
-  fcChangeWaiting(sats, paid, unit) {
+  fcChangeWaiting(sats, paid, unit, paidPin) {
     const p = Math.round(Number(paid) || 0);
     this.blockedCard('fc-change', {
       tone: 'warn', title: 'TAP TO RECEIVE',
       reason: (p > 0 ? 'Paid ' + this.fcSats(p, unit) + '. ' : 'The money is off the card. ')
         + 'Tap the card again to receive its ' + this.fcSats(sats, unit) + ' of change. ' + this.fcNoPinWords(),
       chip: (p > 0 ? 'Tap 2 of 2. ' : '') + 'The change is kept for that card and no other.',
-      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {})),
+      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, paidPin ? { paidPin } : {})),
       shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the change is left for later') },
     });
   }
@@ -29139,10 +29150,24 @@ class Component extends DCLogic {
     const looks = opt.receive ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit) : {};
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
-                 sheet: opt.sheet || (opt.receive ? 'Hold for change.' : ''),
+                 sheet: opt.sheet || '',
                  // what went on stays on: the same sheet asks for the card again for the rest
-                 again: (e) => (e && e.card === 'gone') ? 'Hold for the rest.' : '' },
-               (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
+                 again: (e) => (e && e.card === 'gone') ? (opt.receive || opt.change ? this.FC_STEPS.hold : 'Hold for the rest.') : '' },
+               (link, on, progress) => {
+                 on(opt.receive || opt.change ? 'change' : 'writing');
+                 /* The change tap after a payment: the card's own change goes on with no PIN, and what the card cannot take with none goes on in
+                  * the same tap with the PIN typed for the payment, so nobody is asked for it twice (`paidPin`). Only once the card has taken some of
+                  * its change (so it is the card that is owed it): a card that took none and wants a PIN is asked for it, as any other, and the PIN of
+                  * one card is never put to another. */
+                 if (opt.change && opt.paidPin) {
+                   const first = (w) => W.cardWrite(link, Object.assign({ progress }, w));
+                   return first({ change: true }).then((w) => {
+                     if (!(w && w.left > 0 && w.why === 'pin-needed')) return w;
+                     return first({ pin: opt.paidPin }).then((w2) => Object.assign({}, w2, { amount: (Number(w.amount) || 0) + (Number(w2.amount) || 0), sats: (Number(w.sats) || 0) + (Number(w2.sats) || 0) }));
+                   });
+                 }
+                 return W.cardWrite(link, Object.assign({ progress }, how));
+               })
       .then((r) => this.fcWrote(r, opt),
             /* Not the owner after all (another card was tapped), or not the tap
              * after a payment after all: the PIN is what writes then. */
@@ -29195,7 +29220,7 @@ class Component extends DCLogic {
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
-        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; lost(); return once('Hold for the rest.'); }
+        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; lost(); return once(this.FC_STEPS.hold); }
         // written when nothing made for this payment is still owed to a card
         const still = ((W.cardOwed && W.cardOwed()) || []).some((x) => x && r && x.forHash === r.hash);
         ch.written = !!(w && !(w.left > 0) && !still);
@@ -29209,11 +29234,11 @@ class Component extends DCLogic {
         return r;
       }, (e) => {
         // taken away while it was written: what went on stays on, and the same sheet asks again
-        if (e && e.card === 'gone' && tries < 3) { tries += 1; lost(); return once('Hold for change.'); }
+        if (e && e.card === 'gone' && tries < 3) { tries += 1; lost(); return once(this.FC_STEPS.hold); }
         return r;
       });
     }, () => r);
-    return once('Hold for change.');
+    return once(this.FC_STEPS.hold);
   }
 
   /* The mint refused a payment after the card had signed, with the sheet still
@@ -29235,7 +29260,7 @@ class Component extends DCLogic {
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
-        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; return once('Hold for the rest.'); }
+        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; return once(this.FC_STEPS.hold); }
         if (w && w.back > 0 && !(w.left > 0)) {
           e.putBackDone = w.back;
           e.sheetText = 'Payment did not go through.';
@@ -29365,7 +29390,7 @@ class Component extends DCLogic {
 
   fcWriteAgain(o) {
     clearTimeout(this._fcResumeT);
-    this._fcResumeT = setTimeout(() => this.fcWriteAsk(Object.assign({}, o, { sheet: 'Hold for the rest.', lost: true })), 2500);
+    this._fcResumeT = setTimeout(() => this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })), 2500);
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)
@@ -29644,7 +29669,7 @@ class Component extends DCLogic {
    *
    * And it is the read that asks a card of software 1.20 for the mint's proofs of the pieces this phone
    * does not know to be real (`real`): they are checked once the card is let go (`fcReal`). */
-  fcRead(open, own) {
+  fcRead(open, own, after) {
     const W = this.fcW();
     if (!W) return;
     // with the price, so that a limit this phone set in dollars is kept at those dollars (08a-flashcard.js, `cardLook`)
@@ -29660,6 +29685,8 @@ class Component extends DCLogic {
       }))
       .then((card) => {
         this.fcShow(card, open);
+        // (what was pressed on a card's screen as last seen goes on once the card is read: `fcLiveFirst`, 26u-my-cards.js)
+        if (typeof after === 'function') after(card);
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
@@ -29673,19 +29700,27 @@ class Component extends DCLogic {
   fcShow(card, open) {
     if (!card || !card.key) return;
     if (this.state.screen !== 'flashcard') {
-      // (and never onto it in the till, which has no card screen: 26m-till.js)
-      if (!open || this.state.till) return;
-      this.setState(p => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]) }));
+      /* The card this screen already says something of, read again away from its screen (the change tap after a payment or a
+       * withdrawal, which is its own tap, once the card has been let go): what the screen says is brought up to date where it stands. */
+      const same = !open && !this.state.till && !!this.state.fc && this.state.fc.key === card.key;
+      if (!same) {
+        // (and never onto it in the till, which has no card screen: 26m-till.js)
+        if (!open || this.state.till) return;
+        this.setState(p => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fcFrom: (p.screen === 'switchMint' && p.myCards) ? 'myCards' : '' }));
+      }
     }
     const W = this.fcW();
     const dates = (card.pieces || []).map(x => x.date).filter(Boolean);
     // what the screen already says of this same card
-    const prior = (this.state.fc && this.state.fc.key === card.key) ? this.state.fc : null;
+    // (a card's screen as last seen is not a read: it tells nothing of what this one found, `myCardFc`)
+    const prior = (this.state.fc && this.state.fc.key === card.key && !this.state.fc.asOf) ? this.state.fc : null;
     /* The limit on one payment is said to the card's holder alone (its owner's proof, or the PIN in a held tap): a read that gave neither
      * (a load under the PIN, a till's) hears 0, which is not "no limit". The screen keeps what the holder's last read heard of it. */
     const tapHeard = !!(card.info && card.info.tapSaid);
     const tapKept = !tapHeard && !!prior && prior.tapHeard === true;
     this._fcCard = card;
+    // what MY CARDS shows of a card this phone owns: when it was read and what it held (the wallet keeps it for cards on file only)
+    try { if (W && W.cardSeenNote) W.cardSeenNote(card); } catch (e) { /* MY CARDS is not worth a failed read */ }
     this.setState({ fc: {
       /* The one kind of money it holds, from its record: 'usd' for a dollar card, 'sat' for any other. Its balance, its
        * limits and every figure the screen says of it are in that unit: cents for a dollar card. */
@@ -30334,7 +30369,7 @@ class Component extends DCLogic {
       flow: 'receive', wallet: u, walletAuto: false, asset: 'BITCOIN', network: 'LIGHTNING', depositVia: '',
     }));
     this.openReceive();
-    /* The newest block header for the card's clock, asked for as the invoice goes up and kept (two minutes, 08b-block-headers.js): the tap uses what is
+    /* The newest block header for the card's clock, asked for as the invoice goes up and kept (ten minutes, 08b-block-headers.js): the tap uses what is
      * kept and never waits for a fetch, and a fetch begun at the tap is for the tap after. Nothing waits on it here either. */
     const W = this.fcW();
     if (W && W.headerWarm) { try { W.headerWarm().then(null, () => {}); } catch (e) { /* the clock is the next tap's then */ } }
@@ -30554,7 +30589,7 @@ class Component extends DCLogic {
         // and on to the mint WITHDRAW TO chose, where it was another (26n-card-withdraw-to.js, `fcWdCross`)
         if (this.fcWdCross) this.fcWdCross(took + this.fcAmt(r), u);
         const ch = r && r.change;
-        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u);
+        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin);
       }, (e) => {
         absorb(e);
         /* The sheet looked for the card again and was dismissed, or a sheet for
@@ -32819,7 +32854,7 @@ class Component extends DCLogic {
   fcGoHome() {
     if (this._pinLocked || this.cardTapOver() || this.cardFlowBusy()) return false;
     this._fcCard = null;
-    this.setState({ screen: 'home', stack: [], fc: null, open0: false });
+    this.setState({ screen: 'home', stack: [], fc: null, open0: false, fcFrom: '' });
     return true;
   }
 
@@ -32882,10 +32917,12 @@ class Component extends DCLogic {
     if (s.till) return false;
     if (s.screen === 'home' && dir === 'left') {
       console.log('[foxy] swipe: to the card');
-      this.goFlashcard('swipe');
+      this.cardButton('swipe');
       return true;
     }
     if (s.screen === 'flashcard' && dir === 'right') {
+      // from MY CARDS, back to its list (26u-my-cards.js)
+      if (this.fcFromList()) { console.log('[foxy] swipe: back to MY CARDS'); return this.fcBackToList(); }
       console.log('[foxy] swipe: home');
       return this.fcGoHome();
     }
@@ -33460,12 +33497,17 @@ class Component extends DCLogic {
     const now = Math.floor(Date.now() / 1000);
     const AMBER = '#F7931A';
     const RED = '#FF5C5C';
+    /* A card's screen as last seen (`fc.asOf`, 26u-my-cards.js `myCardFc`): what needs the card asks for it first (`live`), and a card
+     * that is another phone's now (`fc.handed`) is offered nothing that moves money. */
+    const asOf = !!(fc && fc.asOf);
+    const handed = !!(fc && fc.handed);
+    const live = (go) => (asOf ? () => this.fcLiveFirst(go) : go);
 
     /* What this phone owes cards is not on this screen: it is a row at the top of the card's HISTORY (`fcHistNotes`), and the
      * menu button turns amber and HISTORY in the menu glows until it is written (`fcAlert`). What is left in the warning box is
      * what the card itself is waiting on: a tamper it marked, a renewal, a backup to move, a transfer to finish. */
     /* A card with no record has no menu, so no HISTORY to say it in: its screen keeps the amber line, as before. */
-    const notes = !(on && fc && !fc.hasRecord) ? [] : this.fcOwedWords(fc).map((o) => ({ text: o.text + '. ' + o.sub, tap: () => this.fcWriteAsk({}) }));
+    const notes = !(on && fc && !fc.hasRecord) ? [] : this.fcOwedWords(fc).map((o) => ({ text: o.text + '. ' + o.sub, tap: live(() => this.fcWriteAsk({})) }));
 
     /* The card's own log, which only the card writes, is on this screen only
      * when the card has something to accuse: a tap it marked (a terminal
@@ -33502,7 +33544,7 @@ class Component extends DCLogic {
     /* software 1.22: a card with a PIN and no owner is a holder's with no phone (set up here as the first phone to send it money, or
      * anywhere else): its balance, and VIEW AS GUEST and TIE OWNERSHIP TO THIS PHONE, and nothing that moves its money from here */
     const guest = !!fc && !!fc.guests && !fc.owner && !!fc.pinSet && !!fc.setUp && fc.pin !== 'blocked';
-    const usable = !!fc && !!fc.setUp && fc.pin !== 'blocked' && !guest;
+    const usable = !!fc && !!fc.setUp && fc.pin !== 'blocked' && !guest && !handed;
     // what a card with a PIN pays without it in a day: the no PIN limit and what is left of it today
     const noPin = (fc && fc.setUp && fc.pinSet && fc.noPin && fc.noPin.known && fc.noPin.set) ? fc.noPin : null;
     const near = !!fc && fc.mine && fc.first > 0 && fc.first - now < this.fcRenewSecs();
@@ -33527,12 +33569,17 @@ class Component extends DCLogic {
      * it is changed. */
     // a card with under FC_RENEW_DAYS left before its date: said in the warning box, and renewed from there
     if (on && fc && near && !past && this.fcAnyMoney(fc)) {
-      notes.push({ text: 'This card must be renewed by ' + this.fcDay(fc.first) + '. Press here, then tap it.', tap: () => this.fcRenew() });
+      notes.push({ text: 'This card must be renewed by ' + this.fcDay(fc.first) + '. Press here, then tap it.', tap: live(() => this.fcRenew()) });
+    }
+    /* A card's screen as last seen whose money is past its date: what the card can do is renewed by a tap, and what cannot be is taken
+     * back from RESTORE LOST CARD. (REMOTE DELIVERY, not built: the note for money waiting for pickup goes here too.) */
+    if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
+      notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
     const moving = (on && fc && fc.key && W && W.cardTransfers) ? W.cardTransfers()[fc.key] : null;
     if (moving) {
-      notes.push({ text: 'Moving this card to ' + this.mintNameOf(moving.to) + ' is not finished. Press here, then tap it.', tap: () => this.fcMoveResume() });
+      notes.push({ text: 'Moving this card to ' + this.mintNameOf(moving.to) + ' is not finished. Press here, then tap it.', tap: live(() => this.fcMoveResume()) });
     }
 
     /* RESET, for the card's owner (software 1.17 and on): a locked card is not asked whether this phone owns it, so it is offered to
@@ -33577,6 +33624,7 @@ class Component extends DCLogic {
     const swapEarly = swappable && !!fc.bal && !(fc.bal.usd > 0) && !(fc.bal.sat > 0);
     // (a card this phone set up or claimed: the wallet's `cardKnownHere`)
     const renamable = !!(fc && fc.key && W && typeof W.cardKnownHere === 'function' && W.cardKnownHere(fc.key));
+    // (REMOTE DELIVERY, not built: SHARE DROP OFF ID is a row of this menu, after RENAME CARD, and is drawn here when it is built)
     const menu = !(fc && fc.hasRecord) ? [] : [
       Object.assign({ label: 'HISTORY', sub: '', tap: shut(() => this.fcHistory()),
         path: 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z' }, alert.row),
@@ -33585,22 +33633,22 @@ class Component extends DCLogic {
       { label: 'RENAME CARD', sub: '', tap: shut(() => this.fcRename()),
         path: 'M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20ZM13.8 6l4.2 4.2' },
     ]).concat(!usable ? [] : [
-      { label: 'LIMITS', sub: noPinSub, tap: shut(() => this.fcSetLimit()),
+      { label: 'LIMITS', sub: noPinSub, tap: shut(live(() => this.fcSetLimit())),
         path: 'M4.6 16.8a8.2 8.2 0 1 1 14.8 0M12 13.6l3.7-4.4M12 14.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z' },
-      { label: 'CHANGE PIN', sub: '', tap: shut(() => this.fcChangePin()),
+      { label: 'CHANGE PIN', sub: '', tap: shut(live(() => this.fcChangePin())),
         path: 'M6.4 10.4V7.6a5.6 5.6 0 0 1 11.2 0v2.8M5.2 10.4h13.6a1.4 1.4 0 0 1 1.4 1.4v7.4a1.4 1.4 0 0 1-1.4 1.4H5.2a1.4 1.4 0 0 1-1.4-1.4v-7.4a1.4 1.4 0 0 1 1.4-1.4Z' },
     ]).concat(!transferable ? [] : [
       // TRANSFER: the whole card to another mint, in one tap (`fcSwitchMint`), with the swap arrows SWAP has
-      { label: 'TRANSFER', sub: '', tap: shut(() => this.fcSwitchMint()),
+      { label: 'TRANSFER', sub: '', tap: shut(live(() => this.fcSwitchMint())),
         path: 'M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5' },
     ]).concat(!(usable && swappable) ? [] : [
       /* SWAP, which moves money between a card's two balances (software 1.23, `fcSwap`), for a card of two currencies only. A card
        * that holds nothing at all says why when it is pressed; offline the swap says why itself. It was a button under DEPOSIT and
        * WITHDRAW. */
-      { label: 'SWAP', sub: '', tap: shut(() => (swapEarly ? this.toast('Put money on the card to swap.', true) : this.fcSwap())),
+      { label: 'SWAP', sub: '', tap: shut(live(() => (swapEarly ? this.toast('Put money on the card to swap.', true) : this.fcSwap()))),
         path: 'M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5' },
     ]).concat(!resettable ? [] : [
-      { label: 'RESET', sub: '', tap: shut(() => this.fcReset()),
+      { label: 'RESET', sub: '', tap: shut(live(() => this.fcReset())),
         path: 'M3.8 12a8.2 8.2 0 1 0 2.5-5.9M3.8 4.2v4.4h4.4' },
     ]).map((m) => Object.assign({ indent: '0', glow: 'none', ringInk: 'transparent', ringInk2: 'transparent', ring: 'none', labelInk: 'var(--ink)' }, m));
     // what the balance says now: what the card holds, or, while it counts after money went on or off, where it has got to
@@ -33709,7 +33757,7 @@ class Component extends DCLogic {
       fcGuestTie: () => this.fcGuestTie(),
       fcBlocked: blocked,
       fcUnblock: unblock,
-      fcUnblockTap: () => this.fcChangePin(),
+      fcUnblockTap: live(() => this.fcChangePin()),
       /* A blocked card's money: gone, where the card is cash; the loader's to
        * take back, where it is not (and here, where this phone can). */
       fcBlockedLine: (fc && fc.ownedHere)
@@ -33724,13 +33772,27 @@ class Component extends DCLogic {
       fcUsable: usable,
       fcTap: () => this.fcRead(),
       // DEPOSIT: money onto the card, on SET AMOUNT ("How much to deposit?")
-      fcAdd: () => this.fcAdd(),
+      // (on a card's screen as last seen DEPOSIT reads the card first: sending money for a pickup is not built, 26u-my-cards.js)
+      fcAdd: live(() => this.fcAdd()),
       // WITHDRAW: money off the card into this phone, straight to SET AMOUNT ("How much to withdraw?", with ALL OF IT under NEXT)
-      fcSend: () => this.fcWithdraw(),
-      fcWithdraw: () => this.fcWithdraw(),
+      fcSend: live(() => this.fcWithdraw()),
+      fcWithdraw: live(() => this.fcWithdraw()),
       fcSetUp: () => this.fcSetUp(),
       // HOME, the round button at the top left
-      fcHome: () => { if (this.fcGoHome() && this.haptic) this.haptic('light'); },
+      fcHome: () => { if ((this.fcFromList() ? this.fcBackToList() : this.fcGoHome()) && this.haptic) this.haptic('light'); },
+      // the round button at the top left: the back arrow where the card was opened from MY CARDS, HOME otherwise
+      fcBackGlyph: !!on && this.fcFromList(),
+      fcHomeGlyph: !(on && this.fcFromList()),
+      /* A card's screen as last seen says so, under its balance, in the grey line a card's other states have; pressing it reads the card
+       * (REMOTE DELIVERY, not built: "As of 5 hours ago, when it picked up $20.00." is this line for a record from a pickup) */
+      fcAsOfShown: asOf,
+      fcAsOfLine: asOf ? this.myCardWhen({ at: fc.asOf.at }) + '. Press here, then tap it.' : '',
+      fcAsOfTap: () => this.fcRead(false),
+      // a card another phone owns now: said in the same grey, with REMOVE FROM MY CARDS once nothing of this phone's is tied to it
+      fcHanded: handed,
+      fcHandedLine: handed ? 'You handed this card over on ' + this.fcDayShort(Math.round(fc.handed / 1000)) + '. It belongs to another phone now.' : '',
+      fcRemoveShown: handed && this.myCardsRemovable(fc.key),
+      fcRemove: () => this.myCardsRemove(fc && fc.key),
     };
   }
 
@@ -34020,6 +34082,55 @@ class Component extends DCLogic {
   FC_TAP_CARD_H = 'clamp(160px, calc(100vh - 540px), 360px)';
   // how long REMOVE is said after the card has signed, if the sheet has not been seen to go before then
   FC_TAP_REMOVE_MS = 1500;
+  /* The bar under the dots while the card is in contact (1c): how far the card's work has got, from 0 to 1. It moves with the work (the read,
+   * each SIGN asked, each piece of change, each piece written of the total, each held asking, each wait of a card that makes its holder wait),
+   * never goes back, and is not whole before the card has finished: it stops short of the whole until the tap is done, and goes with the
+   * screen when the card is let go or the sheet ends. */
+  FC_TAP_BAR_MAX = 0.95;
+  // an asking held on a card of software 1.21 and on is answered "keep holding" some nine times: each moves the bar by a share of what is left
+  FC_TAP_BAR_HOLD = 0.15;
+  fcTapBar(v) {
+    const t = this.fcTapState();
+    const n = Math.max(0, Math.min(this.FC_TAP_BAR_MAX, Number(v) || 0));
+    if (n > (t.bar || 0)) t.bar = n;
+    return t.bar || 0;
+  }
+  // a step of the tap (`on` in `fcTap`)
+  fcTapBarStep(step) {
+    const t = this.fcTapState();
+    if (step === 'reading') this.fcTapBar(0.06);
+    else if (step === 'signing') this.fcTapBar(0.2);
+    else if (step === 'change') this.fcTapBar(0.3);
+    else if (step === 'writing' || step === 'resetting') {
+      // (with no piece to count, each asking of a held tap)
+      t.holds = (t.holds || 0) + 1;
+      // (the card's own count of askings for this tap, `holdAskings` in the tap budget: a claim 4, a history 5, a reset by the PIN 20; a count past it
+      // goes on slowly, and the bar is never whole before the card has answered)
+      const W = this.fcW && this.fcW();
+      const asks = (W && W.cardTapBudget && W.cardTapBudget().holdAskings) || {};
+      const flow = String((this._fcTapO && this._fcTapO.flow) || '');
+      const want = Number(flow === 'reset' ? asks.reset : flow === 'read' ? asks.history : flow === 'setup' ? asks.claim : 0) || 0;
+      if (want > 0) this.fcTapBar(0.1 + 0.85 * (t.holds / (Math.max(t.holds, want) + 1)));
+      else this.fcTapBar(0.1 + 0.8 * (1 - Math.pow(1 - this.FC_TAP_BAR_HOLD, t.holds)));
+    } else if (step === 'done') t.bar = 1;
+  }
+  // a report of the wallet's work (`progress` in `fcTap`): which piece of how many, and the card's waits
+  fcTapBarProgress(p) {
+    if (!p) return;
+    const i = Math.round(Number(p.i)), n = Math.round(Number(p.n));
+    const share = (i > 0 && n > 0) ? Math.min(1, i / n) : 0;
+    if (p.step === 'signing') this.fcTapBar(0.15 + 0.15 * share);
+    else if (p.step === 'change') this.fcTapBar(0.3 + 0.3 * share);
+    else if (p.step === 'writing' && share > 0) this.fcTapBar(0.1 + 0.85 * share);
+    else if (p.step === 'fetching') this.fcTapBar(0.5);
+    else if (p.step === 'waiting') {
+      // the card's own wait: the bar fills with its askings (its floor and the limit's worth over it)
+      const floor = Math.max(0, Math.round(Number(p.floor) || 0)), over = Math.max(1, Math.round(Number(p.over) || this.fcWaitOver()));
+      const polls = Math.max(0, Math.round(Number(p.polls) || 0));
+      this.fcTapBar(0.6 + 0.35 * Math.min(1, polls / (floor + over)));
+    }
+  }
+
   // the steps that mean the card is in the field, whether or not the phone has said so
   FC_TAP_CONTACT = { reading: 1, signing: 1, writing: 1, resetting: 1, mint: 1, change: 1 };
 
@@ -34210,6 +34321,8 @@ class Component extends DCLogic {
       return spec;
     }
     spec.dots = 'fast';
+    // (in contact: how far the card's work has got; the card let go has none, the work being over)
+    if (k.scheme === '1c') spec.bar = Math.max(0.04, t.bar || 0);
     spec.plain = close;
     spec.title = k.scheme === '1c' ? (t.forChange ? this.FC_TAP_FLOWS.change.contact : f.contact) : (k.key === 'still' ? 'STILL ' : '') + f.check;
     return spec;
@@ -34260,6 +34373,10 @@ class Component extends DCLogic {
       + '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"></svg><span></span></div>'
       + '<div data-tp-dots style="margin-top:22px;display:flex;gap:10px">'
       + '<span data-tp-move></span><span data-tp-move></span><span data-tp-move></span></div>'
+      // how far the card's work has got, while it is in contact (`fcTapBar`)
+      + '<div data-tp-bar role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="display:none;position:relative;margin-top:18px;width:min(280px,70vw);height:8px;border-radius:999px;overflow:hidden">'
+      + '<div style="position:absolute;inset:0;background:currentColor;opacity:.2"></div>'
+      + '<div data-tp-fill style="position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:currentColor;transition:width .25s ease"></div></div>'
       + '</div>';
     const foot = document.createElement('div');
     foot.setAttribute('data-tp-foot', '1');
@@ -34336,6 +34453,16 @@ class Component extends DCLogic {
         el.style.cssText = 'width:12px;height:12px;border-radius:50%;background:currentColor;'
           + (spec.dots ? 'animation:tpDot ' + pace[0] + 's ease-in-out ' + (i * pace[1]).toFixed(2) + 's infinite' : '');
       });
+    }
+    // the bar of a card in contact: its share of the work done, as a whole number of a hundred, which the screen says on itself too (`data-bar`)
+    const bar = q('[data-tp-bar]');
+    if (bar) {
+      const pct = spec.bar > 0 ? Math.max(1, Math.min(100, Math.round(spec.bar * 100))) : 0;
+      shown(bar, pct > 0);
+      const fill = /** @type {HTMLElement | null} */ (bar.querySelector('[data-tp-fill]'));
+      if (fill) fill.style.width = pct + '%';
+      bar.setAttribute('aria-valuenow', String(pct));
+      root.setAttribute('data-bar', String(pct));
     }
     const pill = (el, b, solid) => {
       if (!el) return;
@@ -41195,6 +41322,276 @@ class Component extends DCLogic {
       shut: { label: 'LATER' },
     });
   }
+  /* ---- THE NEWEST BLOCK FOR A CARD'S CLOCK, KEPT FRESH ON HOME AND WHILE A CARD OR THE TILL IS ON SCREEN ----
+   *
+   * A card's clock is the newest Bitcoin block header it has been shown (08b-block-headers.js), and a tap never waits for one to be
+   * fetched. So on home (the keeper: found as the app arrives on home, so a card tapped next is ready to go), and while a card's
+   * screen or the till is open, one is asked for as it opens and then every ten minutes (the wallet
+   * asks for no more than that: one kept for ten minutes is reused). One timer, started and stopped by `syncHeaderWarm` after
+   * every render, and cleared when the page goes (`componentWillUnmount`). */
+  headerWarmOn() {
+    const s = this.state || {};
+    return !!(s.till || s.fc || s.screen === 'home' || /^(flashcard|fc[A-Z])/.test(String(s.screen || '')));
+  }
+
+  syncHeaderWarm() {
+    const W = window.FoxyWallet;
+    const on = this.headerWarmOn() && !!W && !!W.headerWarm;
+    if (on && !this._headerWarmT) {
+      const ask = () => { try { W.headerWarm().then(null, () => {}); } catch (e) { /* the next tap fetches it */ } };
+      ask();
+      this._headerWarmT = setInterval(() => { if (this.headerWarmOn()) ask(); }, 10 * 60 * 1000);
+    } else if (!on && this._headerWarmT) {
+      clearInterval(this._headerWarmT);
+      this._headerWarmT = null;
+    }
+  }
+
+  /* ---- MY CARDS -------------------------------------------------------------------------------------------------------------
+   *
+   * CARD on home opens it once this phone owns at least one card (`cardButton`); with none, CARD is what it always was
+   * (`goFlashcard`). It is SWITCH MINT's screen of tiles in its own mode, `myCards` (27-render-mints-restore-backup.js, the way the
+   * till's lists use it): one tile for each card this phone owns, ADD ANOTHER CARD at the foot, and the pencil only while a card can
+   * be taken off. A tile shows the card's name and picture, a grey line saying when it was last read at this phone, what it held
+   * then, and one warning where the card needs the person.
+   *
+   * Everything on it is read from this phone (the wallet's `cardsMine`, `cardSeen`): no tap, no mint. A tile opens that card's own
+   * screen as it was last seen (`myCardOpen`), the same screen as after a tap with the "as of" line under the balance; whatever needs
+   * the card asks for it first (`fcLiveFirst`). ADD ANOTHER CARD is CARD as it is with none (`goFlashcard`).
+   *
+   * A card another phone owns now (`handed`) stays at the end of the list, greyed, and can be taken off once nothing of this phone's
+   * money is tied to it (`myCardsRemove`).
+   *
+   * REMOTE DELIVERY is not built. Where it will go: a tile's line for money waiting for pickup (`myCardTile`), the "from a pickup"
+   * source of the "as of" line (`myCardWhen`), the note on the card's screen for money waiting (`myCardFc`'s notes in `renderFlashcard`)
+   * and SHARE DROP OFF ID in the card screen's menu. */
+
+  // how near its date a tile says RENEW BY: the last three of a fourteen day hold, scaled with a shortened one (as `fcRenewSecs`)
+  FC_TILE_RENEW_DAYS = 3;
+  fcTileRenewSecs() {
+    const W = this.fcW ? this.fcW() : null;
+    const hold = (W && W.cardHoldSecs) ? Number(W.cardHoldSecs()) || 0 : 0;
+    return hold > 0 ? Math.round(hold * this.FC_TILE_RENEW_DAYS / this.FC_HOLD_DAYS) : this.FC_TILE_RENEW_DAYS * 86400;
+  }
+
+  // a day as a tile says it, with no year: "17 Nov"
+  fcDayShort(secs) {
+    const d = new Date((Number(secs) || 0) * 1000);
+    return d.getDate() + ' ' + this.FC_MONTHS[d.getMonth()];
+  }
+
+  /* CARD, on home and as a swipe to the left: MY CARDS where this phone owns a card, today's CARD where it owns none. A list that
+   * cannot be read says so and goes nowhere. `how` as `goFlashcard` takes it. */
+  cardButton(how) {
+    const W = this.fcW ? this.fcW() : null;
+    // (as `goFlashcard` is called from home: with no argument for the press itself)
+    const card = () => (how === undefined ? this.goFlashcard() : this.goFlashcard(how));
+    if (this.state.till || !W || typeof W.cardsMine !== 'function') { card(); return; }
+    let rows = null;
+    try { rows = W.cardsMine(); } catch (e) { rows = null; }
+    if (rows === null) { this.myCardsUnreadable(); return; }
+    if (!rows.length) { card(); return; }
+    this.goMyCards();
+  }
+
+  myCardsUnreadable() {
+    this.blockedCard('fc-my-cards', { tone: 'warn', title: 'MY CARDS',
+      reason: 'Foxy could not read the cards on this phone. Close Foxy and open it again.' });
+  }
+
+  goMyCards() {
+    if (this.state.till) return;
+    this._fcCard = null;
+    clearInterval(this._fcRollT);
+    this.goSwitchMint({ myCards: true, fc: null, fcFrom: '', fcRoll: null, open0: false });
+  }
+
+  /* When a card was last read, in the tile's grey line and under the card's balance. REMOTE DELIVERY (not built): a record from a
+   * pickup says "from a pickup" here, and "when it picked up $20.00" on the card's screen. */
+  myCardWhen(rec) {
+    const ago = this.agoWords(Math.max(0, Date.now() - (Number(rec && rec.at) || 0)));
+    return 'As of ' + ago + ', at this phone';
+  }
+
+  /* What needs the person on a card, by the first that is true: { rank, text, ink }, `ink` red, amber or grey; null for none. A card
+   * with no record, or with no money on it, has no date to warn of. */
+  myCardWarn(row, now) {
+    const rec = row.seen;
+    if (!rec) return null;
+    if (rec.handed) return { rank: 6, text: 'Handed over on ' + this.fcDayShort(Math.round(rec.handed / 1000)), ink: 'rgba(var(--ink-rgb),.55)' };
+    const money = (Number(rec.usd) || 0) > 0 || (Number(rec.sat) || 0) > 0;
+    const date = Number(rec.date) || 0;
+    if (rec.blocked) return { rank: 1, text: 'Blocked', ink: '#FF5C5C' };
+    if (money && date > 0 && date <= now) return { rank: 2, text: 'Its date has passed', ink: '#F7931A' };
+    if (money && date > 0 && date - now < this.fcTileRenewSecs()) return { rank: 3, text: 'Renew by ' + this.fcDayShort(date), ink: '#F7931A', date };
+    if (rec.locked) return { rank: 4, text: 'Locked', ink: '#F7931A' };
+    return null;
+  }
+
+  /* The order: the cards that need the person first (blocked, date passed, renew by with the soonest date first, locked), then every
+   * other card with the newest "as of" first, and the handed over last. */
+  myCardsOrder(rows) {
+    const now = Math.floor(Date.now() / 1000);
+    const keyed = rows.map((r) => {
+      const w = this.myCardWarn(r, now);
+      const rank = w ? w.rank : 5;
+      return { r, w, rank, date: w && w.date ? w.date : 0, at: Number(r.seen && r.seen.at) || 0 };
+    });
+    keyed.sort((a, b) => a.rank - b.rank
+      || (a.rank === 3 ? a.date - b.date : 0)
+      || (a.rank === 5 ? b.at - a.at : 0)
+      || (a.rank === 6 ? b.at - a.at : 0)
+      || (a.r.key < b.r.key ? -1 : a.r.key > b.r.key ? 1 : 0));
+    return keyed;
+  }
+
+  // what a tile says a card held: dollars first, then bitcoin, with what the bitcoin comes to in dollars where there is a price
+  myCardBalance(rec) {
+    const usd = Math.max(0, Math.round(Number(rec.usd) || 0));
+    const sat = Math.max(0, Math.round(Number(rec.sat) || 0));
+    const dol = (c) => '$' + this.usd(c / 100);
+    const rate = (this.satUsd && this.satUsd()) || 0;
+    if (usd > 0 && sat > 0) return { sym: false, main: dol(usd) + ' + ₿ ' + this.group(sat), about: '' };
+    if (usd > 0 || (rec.unit === 'usd' && !(sat > 0))) return { sym: false, main: dol(usd), about: '' };
+    return { sym: true, main: this.group(sat), about: rate > 0 && sat > 0 ? '≈ ' + dol(Math.round(sat * rate * 100)) : '' };
+  }
+
+  // a tile, in the fields the mint list's tiles have (27-render-mints-restore-backup.js, `row`), at the size a card's lists use
+  myCardTile(item, editing) {
+    const r = item.r, rec = r.seen, w = item.w;
+    const bal = rec ? this.myCardBalance(rec) : null;
+    const name = String(this.fcName(r.key));
+    const design = this.fcDesignOf({ design: r.design });
+    return {
+      name, host: rec ? this.myCardWhen(rec) : 'Not seen since this phone was restored',
+      big: name.toUpperCase(),
+      lineBal: !!bal, lineWait: false,
+      // REMOTE DELIVERY (not built): `lineFee`, the accent line "$20.00 TO PICK UP" with "BY 20 NOV", is drawn here
+      lineFee: false,
+      balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
+      wait: '', fee: '', feeNote: '', feeNoteShown: false,
+      linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
+      edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
+      down: false, downText: '',
+      warn: !!w, warnText: w ? w.text : '', warnInk: w ? w.ink : '',
+      initial: name.slice(0, 1).toUpperCase(), tint: 'var(--chip)', logo: 'none',
+      here: false, notHere: true,
+      // the card's picture, in its design (build/markup.html, `data-card-portrait`)
+      picShown: true, picDesign: design,
+      picBg: design === '001' ? 'transparent' : design === '002' ? '#0B0C0D'
+        : 'linear-gradient(146deg,#3A3B3D 0%,#1B1C1E 38%,#101113 72%,#26272A 100%)',
+      trash: editing && r.removable, trashTap: () => this.myCardsRemove(r.key),
+      text: '', ink: 'var(--ink)', busy: false,
+      bg: 'var(--surface)', border: 'rgba(var(--ink-rgb),.12)',
+      tap: editing ? (() => {}) : (() => this.myCardOpen(r.key)),
+    };
+  }
+
+  // MY CARDS' values for the mint list's screen (`renderMints`): { rows, canEdit }, or null outside it
+  myCardsVals() {
+    const W = this.fcW ? this.fcW() : null;
+    let rows = [];
+    try { rows = (W && W.cardsMine) ? W.cardsMine() : []; } catch (e) { rows = []; }
+    const editing = rows.some((r) => r.removable) && !!this.state.mrEdit;
+    return { rows: this.myCardsOrder(rows).map((it) => this.myCardTile(it, editing)), canEdit: rows.some((r) => r.removable) };
+  }
+
+  // ADD ANOTHER CARD: the phone's sheet, as CARD does with no card of its own; a card read comes to its screen, and the back button returns here
+  myCardsAdd() {
+    this.goFlashcard();
+  }
+
+  /* A tile: that card's screen as it was last seen. No tap and no network. A card with no record (after a restore from the words) has
+   * nothing to show, and asks for the card instead. */
+  myCardOpen(key) {
+    const W = this.fcW ? this.fcW() : null;
+    let row = null;
+    try { row = (W && W.cardsMine ? W.cardsMine() : []).filter((r) => r.key === key)[0] || null; } catch (e) { row = null; }
+    if (!row || !row.seen) { this.myCardsAdd(); return; }
+    this._fcCard = null;
+    clearInterval(this._fcRollT);
+    this.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fc: this.myCardFc(row), fcRoll: null, fcFrom: 'myCards', open0: false }));
+  }
+
+  /* A card's screen as last seen: the fields a read gives (`fcShow`), from the record, with `asOf` saying so. Nothing it cannot know is
+   * made up: no limit, no log, no receipts, no change owed. A card that is another phone's now says so (`handed`) and is offered
+   * nothing that moves money. */
+  myCardFc(row) {
+    const rec = row.seen;
+    const unit = rec.unit === 'usd' ? 'usd' : 'sat';
+    const usd = Math.max(0, Math.round(Number(rec.usd) || 0));
+    const sat = Math.max(0, Math.round(Number(rec.sat) || 0));
+    const units = (Array.isArray(rec.units) && rec.units.length) ? rec.units.slice() : [unit];
+    const handed = !!rec.handed;
+    return {
+      asOf: { at: Number(rec.at) || 0, src: rec.src === 'pickup' ? 'pickup' : 'phone' },
+      handed: handed ? Number(rec.handed) : 0,
+      unit, key: row.key, balance: unit === 'usd' ? usd : sat, count: 0, room: 0,
+      pin: rec.blocked ? 'blocked' : 'set', locked: !!rec.locked, hasRecord: true,
+      setUp: true, pinSet: true, noPinKnown: false, noPin: null, noPinDay: false, pinFirst: true,
+      guests: true, guestRead: false, forHolder: false,
+      limit: 0, day: null, tap: null, tapHeard: false, log: null, receipts: null, clockAhead: 0, headers: true, clock: null,
+      owner: true, resetKnown: !handed, ownedHere: !handed,
+      mint: row.mint || '', v123: true, cents: true, units, bal: { usd, sat }, only: '', both: units.length > 1, rate: 0,
+      recoverable: true, mine: !handed,
+      first: Number(rec.date) || 0, last: Number(rec.date) || 0,
+      check: 'none', checkedAt: undefined, proofs: false, real: undefined,
+      design: String(rec.design || ''), above: 0, owes: null,
+    };
+  }
+
+  /* What needs the card asks for it first. On a card's screen as last seen (`fc.asOf`) the sheet comes up, the card is read, and what
+   * was pressed goes on if it is the same card; on a live screen it goes on at once. A sheet closed, or another card, goes on with
+   * nothing: the screen is that card's, as a read shows it. */
+  fcLiveFirst(go) {
+    const fc = this.state.fc;
+    if (!fc || !fc.asOf) { go(); return; }
+    const key = fc.key;
+    this.fcRead(false, null, (card) => {
+      const now = this.state.fc;
+      if (card && card.key === key && now && now.key === key && !now.asOf) go();
+    });
+  }
+
+  // whether the card's screen was opened from MY CARDS, with MY CARDS under it
+  fcFromList() {
+    const s = this.state;
+    const stk = s.stack || [];
+    return s.screen === 'flashcard' && s.fcFrom === 'myCards' && stk[stk.length - 1] === 'switchMint';
+  }
+
+  // the card's round button at the top left, from MY CARDS: back to the list, with the card let go as HOME lets it go
+  fcBackToList() {
+    if (this._pinLocked || this.cardTapOver() || this.cardFlowBusy()) return false;
+    this._fcCard = null;
+    // (the screen under the card's is MY CARDS: `fcFromList`; it is gone back to, not opened, so it is named by the stack)
+    this.setState((p) => ({ screen: (p.stack || []).length ? p.stack[p.stack.length - 1] : 'home', stack: (p.stack || []).slice(0, -1), fc: null, fcFrom: '', open0: false }));
+    return true;
+  }
+
+  // whether a card can be taken off the list now (the wallet's `cardsMine`)
+  myCardsRemovable(key) {
+    const W = this.fcW ? this.fcW() : null;
+    try { return !!(W && W.cardsMine && W.cardsMine().some((r) => r.key === key && r.removable)); } catch (e) { return false; }
+  }
+
+  /* The bin on a tile, and REMOVE FROM MY CARDS on a card's screen: only a card that is another phone's now, with nothing of this
+   * phone's money tied to it (the wallet's `cardTakeOff`). No question first. The last card gone, CARD is today's CARD again. */
+  myCardsRemove(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardTakeOff) return false;
+    let done = false;
+    try { done = !!W.cardTakeOff(key); } catch (e) { done = false; }
+    if (!done) return false;
+    let left = [];
+    try { left = W.cardsMine(); } catch (e) { left = []; }
+    this._fcCard = null;
+    if (!left.length) { this.setState({ screen: 'home', stack: [], fc: null, fcFrom: '', myCards: false, mrEdit: false, open0: false }); return true; }
+    this.setState((p) => (p.screen === 'flashcard'
+      ? { screen: (p.stack || []).length ? p.stack[p.stack.length - 1] : 'home', stack: (p.stack || []).slice(0, -1), fc: null, fcFrom: '', mrEdit: left.some((r) => r.removable) && !!p.mrEdit }
+      : { mrEdit: left.some((r) => r.removable) && !!p.mrEdit }));
+    return true;
+  }
 
   /* switchMint: the mint list. */
   /** @param {RenderContext} c */
@@ -41203,6 +41600,9 @@ class Component extends DCLogic {
     /* And the till's lists, in the same rows (26p-till-tips.js, `tillListVals`): who its tips go to, a group's shares, and its
      * CASHIER CODES with those that have ended under PAST. Null outside them. */
     const L = (sc === 'switchMint' && s.tillList && this.tillListVals) ? this.tillListVals() : null;
+    /* And MY CARDS, a tile for each card this phone owns (26u-my-cards.js, `myCardsVals`): the card's own tiles, ADD ANOTHER CARD at the
+     * foot in the till lists' second button, and the pencil while a card can be taken off. Null outside it. */
+    const MC = (sc === 'switchMint' && s.myCards && !L && this.myCardsVals) ? this.myCardsVals() : null;
     /* The lists of mints are drawn as tiles (the keeper's design of 2026-11-06, "To which mint?"): the name large, its host, a rule,
      * and under it what is held there. The till's lists of people and codes keep their rows; BANK ACCOUNT's exchanges are tiles too. */
     const tiles = !L;
@@ -41215,6 +41615,7 @@ class Component extends DCLogic {
     const cardNextOn = cardList && !!this.fcListNextOn && this.fcListNextOn();
     const tillOn = L ? !!L.next.on : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
     const nowLine = L ? L.line
+      : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
       : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || 'its mint') + '.'
       : s.wdPick ? (this.fcWdLine ? this.fcWdLine() : '')
@@ -41231,7 +41632,7 @@ class Component extends DCLogic {
       : this.mintHost() ? '' : 'Connected to no mint.';
     /* The pencil at the top right while switching (the keeper's words, 2026-11-07): edit mode puts a bin on each tile and a
      * tick where the pencil was; a tile tapped then switches nothing (26s-mint-remove.js). */
-    const editable = sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
+    const editable = MC ? MC.canEdit : sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
       && !s.bankPick && !s.mrMint;
     const editing = editable && !!s.mrEdit;
     const FUR = "radial-gradient(120% 84% at 26% 0%,rgba(255,240,220,.26),rgba(255,240,220,0) 62%),"
@@ -41246,12 +41647,12 @@ class Component extends DCLogic {
       mintRowsShown: !tiles,
       // the tiles sit closer to the screen's edges than the rows did, as designed, and a card's list closer to each other
       mintListPad: tiles ? '22px 18px 12px' : '12px 24px 12px',
-      mintListGap: cardList ? '12px' : tiles ? '16px' : '12px',
+      mintListGap: (cardList || MC) ? '12px' : tiles ? '16px' : '12px',
       // the foot holds NEXT, or the till's second button; with neither, only the room the screen's edge wants
-      mintFootPad: (L ? (!!L.next.shown || !!L.add.shown) : (cardList || s.tillPick === 'set')) ? '12px 24px 30px' : '0 0 22px',
+      mintFootPad: (L ? (!!L.next.shown || !!L.add.shown) : (cardList || MC || s.tillPick === 'set')) ? '12px 24px 30px' : '0 0 22px',
       // adding a mint belongs to switching, not to picking one to move between
       // (and a removal's TO WHICH MINT?, where the money can go to a mint added now, through the gate as ever)
-      mintPickers: (!s.trStep || (!!s.mrMint && s.trStep === 'to')) && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick && !s.bankPick,
+      mintPickers: !MC && (!s.trStep || (!!s.mrMint && s.trStep === 'to')) && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick && !s.bankPick,
       /* The same list does three jobs: switching, and the two steps of a
        * transfer between your own mints. */
       /* And a fourth, for a card: which mint it moves to (26f-flashcard.js).
@@ -41262,6 +41663,7 @@ class Component extends DCLogic {
       // and a card's WITHDRAW TO (26n-card-withdraw-to.js, `wdPick`): where all of it lands, the cheapest first
       // and SEND's BANK ACCOUNT (26q-bank.js, `bankPick`): the exchanges, in the list's look
       mintTitle: L ? L.title
+        : MC ? 'MY CARDS'
         : s.bankPick ? 'BANK ACCOUNT'
         : histPick ? 'WHICH MINT\u2019S HISTORY?'
         : s.wdPick ? 'WITHDRAW TO'
@@ -41276,7 +41678,7 @@ class Component extends DCLogic {
       /* The mint you are on comes first and looks different. It used to be
        * filtered out, which left the screen showing every mint except the one
        * that matters. */
-      mintRows: L ? L.rows : (() => {
+      mintRows: L ? L.rows : MC ? MC.rows : (() => {
         const all = this.allMints();
         const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
         const row = (m, here) => {
@@ -41376,9 +41778,9 @@ class Component extends DCLogic {
       tillNext: L ? L.next.tap : cardList ? () => this.fcListNext() : () => this.tillSetNext(),
       tillNextLabel: L ? L.next.label : 'NEXT',
       // the till's lists' second button (ADD, PASTE A CASHU ID), and CASHIER CODES' PAST
-      tillAddShown: !!(L && L.add.shown),
-      tillAddLabel: L ? L.add.label : '',
-      tillAdd: L ? L.add.tap : () => {},
+      tillAddShown: !!(L && L.add.shown) || !!MC,
+      tillAddLabel: L ? L.add.label : MC ? 'ADD ANOTHER CARD' : '',
+      tillAdd: L ? L.add.tap : MC ? () => this.myCardsAdd() : () => {},
       tillPastShown: !!(L && L.past.length),
       tillPastRows: L ? L.past : [],
       tillNextBg: tillOn ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',

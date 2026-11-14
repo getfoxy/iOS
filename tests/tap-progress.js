@@ -1,0 +1,102 @@
+'use strict';
+/* tap-progress.js — the bar on the screen behind a card's sheet (26h-tap-screen.js, `fcTapBar`).
+ *
+ *     node tests/tap-progress.js
+ *
+ * While a card is in contact (PAYING, RECEIVING, READING, ...) the screen behind the phone's sheet shows a bar of how far the card's
+ * work has got, so that a person holding the card can see it is still working. It moves with the real work (the read, each SIGN
+ * asked, each piece of change, each piece written of the total, each held asking, each wait of a card that makes its holder wait),
+ * never goes back, is never whole before the card has finished, and goes when the card is let go or the sheet ends. */
+const { funded, newCard } = require('./flashcard-kit');
+const { appOn, until, settle } = require('./flashcard-ui-kit');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
+  if (!good) failed += 1;
+};
+
+(async () => {
+  const H = await funded({}, 5000);
+  const card = newCard(H);
+  H.nfc = card;
+  const app = appOn(H, { screen: 'home' });
+  const bar = () => {
+    const root = H.window.document.getElementById('foxy-stage');
+    if (!root) return null;
+    const el = root.querySelector('[data-tp-bar]');
+    return { pct: Number(root.getAttribute('data-bar')), shown: !!el && el.style.display !== 'none', look: root.getAttribute('data-look') };
+  };
+
+  /* A load: the piece count moves it, each piece a share, a step with no count adds nothing beyond a held asking. */
+  const seen = [];
+  card.tap();
+  await app.fcTap({ flow: 'load', amount: '$1.00' }, async (link, on, progress) => {
+    on('writing');
+    seen.push(['writing', bar()]);
+    for (let i = 1; i <= 4; i++) {
+      progress({ step: 'writing', i, n: 4 });
+      seen.push(['piece ' + i, bar()]);
+    }
+    // a report that says less than what has been shown does not move it back
+    progress({ step: 'writing', i: 1, n: 4 });
+    seen.push(['back', bar()]);
+    return { amount: 0 };
+  }).catch(() => null);
+  const pcts = seen.map((x) => x[1] && x[1].pct);
+  ok(seen.every((x) => x[1] && x[1].shown && x[1].look === 'keep'), 'in contact the bar is shown on the screen behind the sheet', JSON.stringify(seen.map((x) => x[1])));
+  ok(pcts.slice(1, 5).every((p, i, a) => i === 0 || p > a[i - 1]), 'a piece written moves it, each piece further than the one before', JSON.stringify(pcts));
+  ok(pcts[5] === pcts[4] && pcts.every((p) => p < 100), 'it does not go back, and is not whole before the card has finished (the last piece of four is short of the whole)', JSON.stringify(pcts));
+  ok(!bar(), 'and it goes with the screen when the tap ends');
+
+  /* A held tap (claim, reset, history): each asking moves it, and a dozen of them never reach the whole. */
+  const holds = [];
+  card.tap();
+  await app.fcTap({ flow: 'reset' }, async (link, on) => {
+    for (let i = 0; i < 12; i++) { on('writing'); holds.push(bar().pct); }
+    return {};
+  }).catch(() => null);
+  ok(holds.every((p, i) => i === 0 || p > holds[i - 1]) && holds[holds.length - 1] < 95, 'each held asking moves it, and a dozen never fill it', JSON.stringify(holds));
+
+  /* The card's own count of askings: a history 7, a reset by the PIN 24; the bar is a share of them, and short of the whole at the last */
+  for (const [flow, askings] of [['read', 7], ['reset', 24]]) {
+    const run = [];
+    card.tap();
+    await app.fcTap({ flow }, async (link, on) => {
+      for (let i = 0; i < askings; i++) { on('writing'); run.push(bar().pct); }
+      return {};
+    }).catch(() => null);
+    ok(run.every((p, i) => i === 0 || p > run[i - 1]) && run[run.length - 1] > 80 && run[run.length - 1] < 95,
+       'a ' + flow + ' of ' + askings + ' askings: each moves the bar, and the last of them brings it near the end but not to it', JSON.stringify(run));
+  }
+
+  /* A payment: the read, each SIGN, the change, and the card's waits fill it. */
+  const steps = [];
+  card.tap();
+  await app.fcTap({ flow: 'pay', paying: true, amount: '$1.00' }, async (link, on, progress) => {
+    steps.push(bar().pct);
+    on('signing'); steps.push(bar().pct);
+    progress({ step: 'signing', i: 1, n: 1, all: true }); steps.push(bar().pct);
+    progress({ step: 'change', i: 1, n: 2 }); steps.push(bar().pct);
+    progress({ step: 'change', i: 2, n: 2 }); steps.push(bar().pct);
+    for (let polls = 1; polls <= 6; polls++) { progress({ step: 'waiting', over: 7, more: 3, floor: 3, polls, seconds: polls }); steps.push(bar().pct); }
+    return {};
+  }).catch(() => null);
+  ok(steps.every((p, i) => i === 0 || p >= steps[i - 1]) && steps[steps.length - 1] > steps[4] && steps[steps.length - 1] < 100,
+     'a payment: the read, the signature asked, each piece of change and each wait of a card that makes its holder wait fill it, short of the whole', JSON.stringify(steps));
+
+  /* The card let go (the work over): no bar; the screen is CHECKING. */
+  let after = null;
+  card.tap();
+  await app.fcTap({ flow: 'pay', paying: true, amount: '$1.00' }, async (link, on) => {
+    on('signing');
+    await link.release(' ');
+    on('checking', { hash: 'x' });
+    after = bar();
+    return {};
+  }).catch(() => null);
+  ok(after && after.look !== 'keep' && !after.shown, 'once the card is let go the bar is gone, and the screen says CHECKING', JSON.stringify(after));
+
+  console.log('\n' + (failed ? failed + ' tap-progress check(s) failed' : 'all tap-progress checks pass'));
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

@@ -14,6 +14,17 @@ const EXPLORERS = { mempool: 'mempoolhqx4isw62xs7abwphsq7ldayuidyx2v2oethdhhj6ml
   // the same two by their ordinary names, which the page asks through a Tor exit only when neither onion gave a header
   mempoolExit: 'mempool.space', blockstreamExit: 'blockstream.info' };
 
+/* What the phone does with `cardEnd`: the tick or the "!" by the one table in Foxy/Flashcard/CardGate.swift (`endMarks`), read from there. */
+const endMarks = {};
+{
+  const swift = require('fs').readFileSync(require('path').join(__dirname, '..', 'Foxy', 'Flashcard', 'CardGate.swift'), 'utf8');
+  const table = /static let endMarks: \[String: EndMark\] = \[([\s\S]*?)\n    \]/.exec(swift);
+  const rx = /"([a-z-]+)": \.(check|bang)/g;
+  let m;
+  while (table && (m = rx.exec(table[1]))) endMarks[m[1]] = m[2];
+}
+const endMark = (outcome, failed) => (!outcome ? (failed ? 'bang' : 'check') : (endMarks[outcome] || 'bang'));
+
 const MINT = 'https://m.test';
 // a second mint, for a card that is moved from one to another (`page({ second: true })`)
 const MINT2 = 'https://n.test';
@@ -134,11 +145,15 @@ function page(o) {
         return reply(w, m.id, 'ok');
       }
       if (m.action === 'cardEnd') {
-        ctx.sheet.push(m.error ? 'error: ' + m.error : 'end: ' + m.text);
-        ctx.trace.push(m.error ? 'error' : 'end');
+        // as the phone ends the sheet: the tick or the "!" by the table in CardGate.swift (`endMarks`), whatever the page said besides
+        const bang = endMark(m.outcome, !!m.error) === 'bang';
+        const said = m.error || m.text;
+        ctx.sheet.push(bang ? 'error: ' + said : 'end: ' + said);
+        ctx.ends.push({ outcome: m.outcome || '', mark: bang ? 'bang' : 'check', text: said });
+        ctx.trace.push(bang ? 'error' : 'end');
         ctx.ended = true;
         if (phone.gate) phone.gate.end();
-        report(w, 'end', m.error || m.text);
+        report(w, 'end', said);
         return reply(w, m.id, 'ok');
       }
       const got = phone.answer(w, m);
@@ -161,9 +176,13 @@ function page(o) {
   // a first load cut as before 2026-11-06 (eight deep), for a suite whose subject is such a drawer (`deepFirstLoads`)
   if (firstDepth) ctx.W._cardFirstDepth = firstDepth;
   if (tapUncapped) ctx.W._cardTapUncapped = true;
+  /* A load's tap is costed as it was before 2026-11-14 (1.8 s of its own and 110 ms a piece), so that the suites whose subject is a drawer cut
+   * as it was cut hold; the suite whose subject is the time a tap takes asks for the measured costs (`realTapCosts`). */
+  if (!opts.realTapCosts) ctx.W._tapCosts = { loadOwn: 1800, provedPiece: 110 };
   ctx.hang = null;
   ctx.nfc = null;
   ctx.sheet = [];
+  ctx.ends = [];
   ctx.batches = [];
   ctx.events = [];
   ctx.trace = [];
@@ -282,5 +301,5 @@ const history = (c) => JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]');
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
-module.exports = { deepFirstLoads, uncappedTaps, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
+module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
                     EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits };

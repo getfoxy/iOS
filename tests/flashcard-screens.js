@@ -358,8 +358,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(!pad(till) && R.sheet.length > 0 && /^begin: /.test(R.sheet[0]), 'CARD on the receive screen brings up the sheet at once, with no PIN asked for first', R.sheet[0]);
   await until('the card to say it wants its PIN', () => !!pad(till));
   ok(pad(till).title === 'CARD PIN' && /To pay ₿1,000/.test(pad(till).sub) && pad(till).cta === 'TAP AGAIN' && !pad(till).hasCancel
-     && R.sheet.indexOf('end: Enter the card’s PIN') >= 0 && !R.sheet.some((x) => /^error:/.test(x)),
-     'a card with a PIN and no no PIN limit ends that tap asking for the PIN (not as an error), and the pad comes up on a button that says TAP AGAIN',
+     && R.sheet.indexOf('error: Enter the card’s PIN on the screen.') >= 0 && !R.sheet.some((x) => /^end:/.test(x)),
+     'a card with a PIN and no no PIN limit ends that tap with the "!" asking for the PIN (not the tick), and the pad comes up on a button that says TAP AGAIN',
      pad(till).cta + ' | ' + R.sheet.slice(-1)[0]);
   ok(!c.sent.some((a) => /^b040/.test(a)) && !c.sent.some((a) => /^b02[24]/.test(a)) && (await R.W.balanceSats()) === 0,
      'nothing was signed or taken, and no PIN was sent');
@@ -632,17 +632,19 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       c5.tap = () => { tap5(); taps += 1; if (taps === 2) c5.leaveBefore('27', 2); };
       RT.sheet.length = 0;
       pad(till2).type('1234');
+      // (the card is let go once it has signed; its change is asked for with the change tap, a new sheet a moment after the mint has answered)
       await until('the change to be back on the card after two tries', () => till2.state.screen === 'home' && RT.W.cardOwed().filter((r) => r.card === c5.key).length === 0 && !stage(RT) && c5.balance() === 832);
       await settle();
       c5.tap = tap5;
       const lines5 = RT.sheet.filter((x) => /^(begin|again|end|error):/.test(x));
       seen5.stop();
-      ok(seen5.path() === 'hold > keep > pin > again > keep > verify > change > verify > again > verify' && seen5[8].title === 'CARD LOST' && seen5[8].scheme === '1g'
+      // (the card is let go at once with the payment's own sheet, REMOVE then CHECKING, and its change is asked for with a sheet of its own)
+      ok(seen5.path() === 'hold > keep > pin > again > keep > remove > change > verify > again > verify' && seen5[8].title === 'CARD LOST' && seen5[8].scheme === '1g'
          && seen5[8].chip === 'Only this card can receive it.' && seen5[9].scheme === '1c',
          'the card lost part way through taking its change: CARD LOST (1g), with the lock (the change is the card\u2019s alone), and in contact again (1c) while the rest goes on', seen5.path() + ' | ' + seen5.titles() + ' | ' + seen5.schemes());
-      ok(lines5.filter((x) => /^begin:/.test(x)).length === 1 && lines5.filter((x) => x === 'again: Hold for change.').length === 2
+      ok(lines5.filter((x) => /^begin:/.test(x)).length === 2 && lines5.filter((x) => x === 'again: Tap behind the phone.').length === 1
          && lines5[lines5.length - 1] === 'end: Done.' && taps === 3,
-         'in the one sheet: asked for its change, asked again when it left, and ended with the change back', lines5.join(' / '));
+         'the payment’s sheet lets the card go; the change tap is a sheet of its own, asked again when the card left, and ended with the change back', lines5.join(' / '));
       // the card's own change goes on with no PIN (LOAD_CHANGE), on the tap it left and on the next
       const pins5 = c5.sent.slice(sentBefore).filter((a) => /^b040/.test(a)).length;
       ok(!pad(till2) && pins5 === 1,
@@ -980,10 +982,16 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await until('the PIN pad', () => !!pad(holder));
     c.tap();
     pad(holder).type('4321');
+    // (the card is let go once it has signed: its change is asked for with TAP TO RECEIVE, and goes on at that tap)
+    await until('the change tap to be asked for', () => !!card(holder) && card(holder).title === 'TAP TO RECEIVE');
+    c.tap();
+    card(holder).press('TAP CARD');
+    await until('the change to be asked its PIN or written', () => !!pad(holder) || (holder.state.fc && holder.state.fc.balance === 700));
+    if (pad(holder)) { c.tap(); pad(holder).type('4321'); }
     await counted(holder, 700, 'the 300 to be off the card');
     await settle();
-    ok(holder.state.screen === 'paid' && holder.state.paidSays === 'RECEIVED' && holder.state.paidAmount === 300 && !card(holder) && c.balance() === 700 && H.W.cardOwed().length === 0 && H.sheet.indexOf('again: Hold for change.') >= 0,
-       'a typed amount that needs change: the card is let go once it has signed, its change goes back in the same sheet, and the green RECEIVED says the 300, with no card raised over it',
+    ok(holder.state.screen === 'paid' && holder.state.paidSays === 'RECEIVED' && holder.state.paidAmount === 300 && !card(holder) && c.balance() === 700 && H.W.cardOwed().length === 0,
+       'a typed amount that needs change: the card is let go once it has signed, its change goes back at the change tap, and the green RECEIVED says the 300, with no card raised over it',
        H.sheet.filter((x) => /^(begin|again|end|error):/.test(x)).join(' / ') + ' | ' + holder.state.screen + ' / ' + holder.state.paidAmount);
     holder.setState({ screen: 'flashcard', stack: [] });
     await settle();
@@ -2065,7 +2073,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     n.sent.length = 0;
     await payAt(300);
     await until('the card to say it wants its PIN', () => !!pad(till3));
-    ok(pad(till3).title === 'CARD PIN' && pad(till3).cta === 'TAP AGAIN' && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && pins() === 0 && (await bal2()) === 0,
+    ok(pad(till3).title === 'CARD PIN' && pad(till3).cta === 'TAP AGAIN' && R2.sheet.indexOf('error: Enter the card’s PIN on the screen.') >= 0 && pins() === 0 && (await bal2()) === 0,
        'at a till it ends the first tap asking for the PIN and nothing is taken', R2.sheet.slice(-1)[0]);
     pad(till3).type('4321');
     await finish('the payment with the PIN to be made');
@@ -2164,7 +2172,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        'over what is left of it the till says LIMIT REACHED, with no word of 24 hours', reached && (reached.title + ' | ' + reached.reason));
     if (reached && reached.has('ENTER PIN')) reached.press('ENTER PIN');
     await until('the card to say it wants its PIN', () => !!pad(till3));
-    ok(pins() === 0 && n.state.noPinSpent === counted && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0,
+    ok(pins() === 0 && n.state.noPinSpent === counted && R2.sheet.indexOf('error: Limit reached. Enter the PIN on the screen.') >= 0,
        'over what is left of it (the PIN is wanted for the whole payment) the first tap ends asking for the PIN', R2.sheet.slice(-1)[0]);
     pad(till3).type('4321');
     await finish('the payment over the limit to be made');
@@ -2181,7 +2189,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       if (card(till3) && card(till3).has('ENTER PIN')) card(till3).press('ENTER PIN');
       await until('the pad after it', () => !!pad(till3));
       n.send = send0;
-      ok(said && R2.sheet.indexOf('end: Enter the card’s PIN') >= 0 && (await bal2()) === 1200,
+      ok(said && R2.sheet.indexOf('error: Limit reached. Enter the PIN on the screen.') >= 0 && (await bal2()) === 1200,
          'when the card refuses the signature itself (6A94) the sheet ends the same way, nothing is taken, and the pad comes up', R2.sheet.slice(-1)[0]);
       pad(till3).type('4321');
       await finish('the payment to be made with the PIN');
@@ -2796,7 +2804,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        'the collecting screen ticks it from the same list it ticks the others from', shares('spWaiting').spWaitRows.map((r) => r.status).join());
 
     // one share to a tap: nothing came up for the next payer by itself, and the paid one has no CARD
-    ok(begins() === 2, 'it took the tap and the tap again for the PIN, and no sheet came up for the next share', String(begins()));
+    ok(begins() === 3, 'it took the tap, the tap again for the PIN, and the change tap (the card is let go once it has signed), and no sheet came up for the next share', String(begins()));
     bill.setState({ spIdx: 0 });
     v = shares();
     ok(v.spCardShown === false && v.spButtonsW === '300px' && v.spPayerIsQr === true, 'a share that is paid has no CARD, and its row is as wide as it was');
@@ -2822,8 +2830,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await settle();
     ok(rows().every((r) => r.paid) && RB.W.splitRecord().done === true && bill.spPaidArr().every(Boolean) && watched.every((w) => w.stopped),
        'TRY AGAIN paid the same share, and with every share paid the screen is EVERYONE HAS PAID', bill.state.screen);
-    ok(begins() === 5 && (await RB.W.balanceSats()) === 200 && raised.length === 0 && cb.balance() === 1800,
-       'each share was its own tap (the second took the first tap, the wrong PIN, and the right one): 200 paid, the card’s change back, and nothing announced',
+    ok(begins() === 6 && (await RB.W.balanceSats()) === 200 && raised.length === 0 && cb.balance() === 1800,
+       'each share was its own tap (the first took a change tap too; the second took the first tap, the wrong PIN, the right one and the change tap): 200 paid, the card’s change back, and nothing announced',
        JSON.stringify({ sheets: begins(), till: await RB.W.balanceSats(), card: cb.balance(), raised: raised.length }));
 
     /* a card that holds too little: refused as at the receive screen, before the PIN, and nothing is ticked */

@@ -130,6 +130,18 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     pad(holder).type('1234');
   };
 
+  /* The card is let go once it has signed, so the change it is owed is asked for with the change tap when the mint has answered (TAP TO RECEIVE):
+   * this taps it, where that is on screen. */
+  const changeTap = async () => {
+    if (card(holder) && card(holder).title === 'TAP TO RECEIVE') {
+      H.nfc = c;
+      c.tap();
+      card(holder).press('TAP CARD');
+      await tapsDone();
+      await settle();
+    }
+  };
+
   await toCard();
   ok(holder.state.screen === 'flashcard' && holder.state.fc.balance === 2000, 'the card is read on its own screen, with 2,000 on it', String(holder.state.fc.balance));
 
@@ -267,9 +279,10 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     H.fate = addressServer;
     ok(/310 goes back on the card/.test(card(holder).reason) && card(holder).has('TAP CARD') && holder.state.screen === 'sendConfirm',
        'NOT PAID, and the 310 the card paid goes back on it at a tap; the person is on the confirmation', card(holder).reason);
-    ok(c.balance() === before - 310 && outsHeld().length === 0 && melting().length === 0 && H.W.cardOwed().length === 1 && H.W.cardOwed()[0].kind === 'refund',
+    // (the card is let go once it has signed: the 10 of its own change that was to go back at once is owed to it with the 310)
+    ok(c.balance() === before - 320 && outsHeld().length === 0 && melting().length === 0 && H.W.cardOwed().length === 2 && H.W.cardOwed().some((r) => r.kind === 'refund' && r.sats === 310) && H.W.cardOwed().some((r) => r.kind === 'change' && r.sats === 10),
        'what the card paid is made into pieces for it and owed to it, and nothing is held or melting', JSON.stringify(H.W.cardOwed().map((r) => [r.kind, r.sats])));
-    await putBack(c, 310);
+    await putBack(c, 320);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     await settle();
@@ -408,6 +421,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     s2.go();
     await sentDone();
     await tapsDone();
+    await changeTap();
     ok(before - c.balance() === 310 && history(H).some((e) => e.memo === 'paid from card' && e.sats === 300 && e.fromCard === c.key),
        'NEXT pays the address’s invoice from the card: 310 off it, and the payment made', String(before - c.balance()));
     holder.price = 0;
@@ -571,10 +585,12 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     holder.confirmSpec().go();
     await until('the payment to be given up', () => !!card(holder) && card(holder).title === 'NOT PAID');
     H.fate = addressServer;
-    ok(c.balance() === before - 250 && /fee went up/.test(card(holder).reason) && H.W.cardOwed().length === 1 && H.W.cardOwed()[0].sats === 250
+    // (the card is let go once it has signed: whatever it made of its own change is owed to it with the 250)
+    const owedAll = H.W.cardOwed().reduce((n, r) => n + r.sats, 0);
+    ok(c.balance() === before - owedAll && owedAll >= 250 && /fee went up/.test(card(holder).reason) && H.W.cardOwed().some((r) => r.kind === 'refund' && r.sats === 250)
        && outsHeld().length === 0 && melting().length === 0 && !history(H).some((e) => e.dir === 'out' && e.sats === 240),
        'the card was charged 250, the mint now wants more: nothing is paid, and all 250 is owed back to the card', card(holder).reason);
-    await putBack(c, 250);
+    await putBack(c, owedAll);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     ok(c.balance() === before && books().length === 0, 'and its next tap puts it back', books().join(' / '));

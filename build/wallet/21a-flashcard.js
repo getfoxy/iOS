@@ -22,14 +22,14 @@
     /* The clock of a card of software 1.15 and on is the newest Bitcoin block header it has been shown, and this phone keeps
      * the newest it can get, from two block explorers over Tor (08b-block-headers.js). A tap uses what is kept and never
      * waits for the fetch. `headerKept` is { hex, time, hash, bits, at } or null; `headerRefresh` fetches if what is kept is
-     * older than two minutes and there is a route (`opts.force`: regardless), and resolves { kept, fetched, why };
+     * older than ten minutes and there is a route (`opts.force`: regardless), and resolves { kept, fetched, why };
      * `headerShort` is a block hash as a line of text says it. `_headersOff` is for the suites: the fetches that happen on
      * their own (Tor up, the app back, a card tapped) are not made. */
     headerKept: function () { return headerKept(); },
     headerHeightOf: function (hash) { return headerHeightOf(hash); },
     headerRefresh: function (opts) { return headerRefresh(opts); },
     /* The same, asked by a screen for a tap soon to come (a DEPOSIT's invoice up, its money in): fetched where what is kept is older
-     * than two minutes, never waited on by the tap; off where the suites turn the fetches that happen on their own off. */
+     * than ten minutes, never waited on by the tap; off where the suites turn the fetches that happen on their own off. */
     /* Whether a card's sheet is up, and work to do once none is (08a-flashcard.js, `cardAfter`): at once where none is. */
     cardSheetUp: function () { return cardSheetUp(); },
     cardAfter: function (fn) { cardAfter(fn); },
@@ -41,8 +41,8 @@
     _headersOff: false,
     // how long after Tor comes up, or the app comes back, the header is asked for, in ms (the suites set it short)
     _headerAfterMs: 4000,
-    // how long one request to one explorer may take before that explorer is given up on, in ms (the suites set it short)
-    _headerAskMs: 25000,
+    // how long one explorer may take, all its requests together, before it is given up on, in ms (the suites set it short)
+    _headerAskMs: 8000,
     cardPick: function (w, have, want, cap, card, tapCap) { return cardPick(w, have, want, cap, card, tapCap); },
     // a token's pieces as the card would hold them, or the refusal (`misfit`): for the suites, which hold it to the card's unit
     _cardPiecesOf: function (token, card) { return cardPiecesOf(token, card); },
@@ -65,12 +65,19 @@
     /* The five seconds a tap (08a-flashcard.js, "five seconds a tap"): how many pieces a load and a payment's change write at
      * most, the first load's depth, and the time a tap of `pieces` holds the card for by that budget. */
     cardTapBudget: function () {
-      return { tapMs: CARD_TAP_MS, pieceMs: CARD_PIECE_MS, loadOwnMs: CARD_LOAD_OWN_MS, payOwnMs: CARD_PAY_OWN_MS,
-               load: CARD_TAP_LOAD, change: CARD_TAP_CHANGE, firstDepth: CARD_FIRST_DEPTH, deep: CARD_DEEP, deepTop: CARD_DEEP_TOP,
+      return { tapMs: CARD_TAP_MS, pieceMs: CARD_PIECE_MS, provedPieceMs: cardProvedMs(), loadOwnMs: cardLoadOwnMs(), payOwnMs: CARD_PAY_OWN_MS,
+               load: cardTapLoad(), change: CARD_TAP_CHANGE, firstDepth: CARD_FIRST_DEPTH, deep: CARD_DEEP, deepTop: CARD_DEEP_TOP,
                // (2.3: a load in a tap that also teaches the card its mint's keys, `cardTeachKeys`)
-               teachMs: CARD_TEACH_MS, loadTeaching: CARD_TAP_LOAD_TEACHING };
+               teachMs: CARD_TEACH_MS, loadTeaching: cardTapLoadTeaching(),
+               // (the held taps: the askings the card wants and how long one takes)
+               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, CARD_HOLD_ASKINGS) };
     },
     cardTapEstimate: function (kind, pieces) { return cardTapEstimate(kind, pieces); },
+    // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
+    _cardProvedCount: function () { return cardProvedOrder.length; },
+    _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
+    // what a piece held as proved is held by (for the suites)
+    _cardProvedKey: function (p) { return cardProvedKey(p); },
     /* How many keysets a write with the PIN onto `card` (as read) would teach it, and the most pieces such a tap writes, a load ('load') or
      * change ('change'), with that teaching's time kept (08a-flashcard.js `cardTeachCount`, `cardTapCap`). */
     cardTeachCount: function (card) { return cardTeachCount(card); },
@@ -83,6 +90,8 @@
     _cardFirstDepth: 0,
     // for the suites: no five-second cap on the pieces of one tap (a drawer written in one go, as before 2026-11-06)
     _cardTapUncapped: false,
+    // { loadOwn, provedPiece }: a load's tap costed another way (08a-flashcard.js, `cardLoadOwnMs`); for the suites only
+    _tapCosts: null,
     /* What a card holds, as the amounts of its pieces, for cutting more for it. */
     cardHeld: function (card, except) { return cardHeldAmounts(card, except); },
     // (`unit`: the card's; a dollar card's largest piece is the dollar keyset's, in cents)
@@ -810,6 +819,12 @@
 
     /* A card's name on this phone ('' for none: the app then says what it always said), and naming it (`name` '' takes it off). The
      * name is cut at 24 characters and trimmed; what is kept is answered. Nothing is told to the card. */
+    /* MY CARDS (08a-flashcard.js): the cards this phone owns with what each held when last read here, a card's last-seen record, and
+     * taking off the list a card this phone no longer owns. Nothing here asks a card or a mint. */
+    cardsMine: function () { return cardsMine(); },
+    cardSeen: function (key) { var r = cardSeenAll()[key]; return r && typeof r === 'object' ? Object.assign({}, r) : null; },
+    cardSeenNote: function (card) { return cardSeenNote(card); },
+    cardTakeOff: function (key) { return cardTakeOff(key); },
     cardName: function (key) { return cardNameOf(key); },
     cardSetName: function (key, name) { return cardNameKeep(key, name); },
 
@@ -1974,8 +1989,11 @@
      * `cardStop` takes the sheet down from the page's side: a session waiting
      * for a card then ends as cancelled, and one in the middle of a card as
      * the card having gone. */
-    cardStop: function () { return bridgeAsk('cardEnd', { error: 'Cancelled' }, 5000).then(null, function () {}); },
+    cardStop: function () { return bridgeAsk('cardEnd', { outcome: 'cancelled', error: 'Cancelled' }, 5000).then(null, function () {}); },
 
+    // the sheet's words for each outcome that leaves the person something to do, and the outcome a failure is named as (08a-flashcard.js, `cardEndOf`)
+    cardEndWords: function () { return Object.assign({}, CARD_END_WORDS); },
+    cardEndOf: function (e) { return cardEndOf(e); },
     /* `opts.again(e)`: where `fn` failed because the card left part way through
      * and what was done stands (a payment held, a withdrawal kept, pieces
      * written), the line for the sheet to ask for the card again with, and
@@ -2030,7 +2048,7 @@
           if (link.released) return Promise.resolve();
           link.released = true;
           sheetDown();
-          return bridgeAsk('cardEnd', { text: String(line || 'Done.') }, 5000).then(function () {}, function () {});
+          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || 'Done.') }, 5000).then(function () {}, function () {});
         },
         /* The card left part way through: the sheet stays up and looks for it
          * again (`cardAgain`). Resolves when a card is there. Rejects
@@ -2058,22 +2076,13 @@
       if (opts && opts.warm) { try { FoxyWallet.warmMint(); } catch (e) {} }
       // and the newest block header, if the one kept is old: for the next tap, not this one (`cardClock`); a throw here must not leave the sheet counted up
       try { headerSoon(); } catch (eH) { /* the next tap fetches it */ }
+      /* How the sheet ends, named for the phone (`outcome`), which holds the one table of outcomes to the tick or the "!" (Foxy/Flashcard/
+       * CardGate.swift, `endMarks`): the tick is for a tap that finished what it was for (`done`, `released`), and anything that leaves the
+       * person with something more to do, or that failed, is the "!" with a line that says what to do next (`cardEndLine`). The
+       * words of the outcomes the screen explains are the app's own where it has them (`FoxyWallet.cardEndWords`). */
       var ended = function (e) {
-        /* `e.sheetText`: the flow put things right in the sheet before it
-         * failed (a refused payment's pieces put back on the card), and the
-         * sheet ends saying so, not in red. */
-        if (e && e.sheetText) return bridgeAsk('cardEnd', { text: String(e.sheetText).slice(0, 110) }, 5000).then(function () { throw e; }, function () { throw e; });
-        /* A refusal the app's own screen explains (the card holds the other currency, is at another mint, has not enough, wants
-         * its PIN, is somebody else's): the sheet ends with its tick and "Card read", and the screen says the rest. Red is for the
-         * card itself going wrong: taken away too soon, lost, the sheet cancelled, a chip error. Taken away too soon includes a card
-         * not held long enough (`keep-holding`, 6A98) and one taken away before it signed for all of it (`partial`). Red too for a
-         * card that is not what it claims (`fraud`): a fake, a piece with a bad signature or the wrong signer, or pieces a copy of
-         * the card has already spent; a tick on such a card would be the wrong word. */
-        var physical = { gone: 1, cancelled: 1, interrupted: 1, partial: 1, 'keep-holding': 1, lost: 1, timeout: 1, unknown: 1, chip: 1 };
-        var fraud = { fake: 1, 'bad-signature': 1, 'wrong-signer': 1, spent: 1 };
-        if (e && e.card && !physical[String(e.card)] && !fraud[String(e.card)]) return bridgeAsk('cardEnd', { text: 'Card read' }, 5000).then(function () { throw e; }, function () { throw e; });
-        var say = (e && e.card === 'gone') ? 'Card taken away too soon.' : String((e && e.message) || 'That did not work').slice(0, 90);
-        return bridgeAsk('cardEnd', { error: say }, 5000).then(function () { throw e; }, function () { throw e; });
+        var end = cardEndOf(e);
+        return bridgeAsk('cardEnd', end, 5000).then(function () { throw e; }, function () { throw e; });
       };
       var tries = 0;
       /* The error that said what was kept (a payment held, a withdrawal taken
@@ -2085,7 +2094,9 @@
         return Promise.resolve().then(function () { return fn(link); }).then(function (r) {
           if (link.released) return r;
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
-          return bridgeAsk('cardEnd', { text: String(link.doneText || 'Done.') }, 5000).then(function () { return r; }, function () { return r; });
+          /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
+          var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
+          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || 'Done.') }, 5000).then(function () { return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
           if (link.released) throw e;

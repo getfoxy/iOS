@@ -185,6 +185,8 @@
     if (this.syncOcAddr) this.syncOcAddr();
     // the till: home turned into its SET AMOUNT, the cashier's clock, PAID's words (26m-till.js)
     if (this.syncTill) this.syncTill(prevState);
+    // a card's screen or the till open: the newest block for the card's clock, asked for now and every ten minutes (26u-header-warm.js)
+    if (this.syncHeaderWarm) this.syncHeaderWarm();
     this.syncMenuScroll(prevState);
     this.syncTap();
     this.syncClaim();

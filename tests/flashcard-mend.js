@@ -302,9 +302,9 @@ function showFor(ctx, keyset, k, amount, K) {
     const from = two2.c.sent.length;
     const m = await H.W.cardMend(two2.c, { pin: '5555' });
     const order = two2.c.sent.slice(from).map((a) => a.slice(2, 4));
-    ok(m.amount === two2.bad.amount && two2.c.balance() === whole && order.filter((x) => x === '18').length === 10 && order.indexOf('45') < 0
+    ok(m.amount === two2.bad.amount && two2.c.balance() === whole && order.filter((x) => x === '18').length === 7 && order.indexOf('45') < 0
        && order.lastIndexOf('18') < order.indexOf('19') && order.indexOf('19') < order.indexOf('38') && order.indexOf('38') < order.indexOf('27'),
-       'cardMend on a card with no owner: VERIFY_PIN, the history held for (ten askings), GET_CHANGE, KEYSET_KEYS, LOAD_CHANGE; no grant', order.join(' '));
+       'cardMend on a card with no owner: VERIFY_PIN, the history held for (seven askings), GET_CHANGE, KEYSET_KEYS, LOAD_CHANGE; no grant', order.join(' '));
   }
 
   /* ======== the wallet: an opening given up ========================================================================= */
@@ -353,7 +353,7 @@ function showFor(ctx, keyset, k, amount, K) {
     const tail = h.c.sent.slice(from);
     const last = tail.filter((a) => /^b051/.test(a));
     ok(gr.amount === h.bad.amount && h.c.state.openings[h.bad.k].state === 'empty' && last.length === 1 && last[0] === 'b05101' + two(h.bad.k) + '01' + two(h.bad.k)
-       && tail.map((a) => a.slice(2, 4)).filter((x) => x === '18').length === 10,
+       && tail.map((a) => a.slice(2, 4)).filter((x) => x === '18').length === 7,
        'given up on a card with no owner: VERIFY_PIN, the history held for, and then exactly B0 51 01 n 01 n', last.join());
     console.log('      let-go (no owner): ' + last[0]);
   }

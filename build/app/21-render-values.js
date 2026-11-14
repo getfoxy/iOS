@@ -114,14 +114,14 @@
      * the person holding the phone and has nothing to arm, so a button here
      * would do nothing but take up a third of the row. Holding this phone
      * against a merchant's still works; it just never needed asking for. */
-    /* And CARD, third: the card's screen, which asks for the card to be tapped (26f-flashcard.js, `goFlashcard`); with no
-     * card yet, the same tap shows a new card's set-up. It was SWAP's place at a mint with two balances; SWAP is the
+    /* And CARD, third: MY CARDS where this phone owns a card (26u-my-cards.js, `cardButton`), else the card's screen, which asks for the card
+     * to be tapped (26f-flashcard.js, `goFlashcard`); with no card yet, the same tap shows a new card's set-up. It was SWAP's place at a mint with two balances; SWAP is the
      * menu's now, under MINTS. */
     v.homeButtons = [
       // the fur turned around on SCAN; its icon and label are turned back
       { label: 'SCAN', path: MENU_ICON.scan, tap: v.goScan, spin: 'rotate(180deg)' },
       { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste, pasteHere: '1' },
-      { label: 'CARD', path: MENU_ICON.card, tap: () => this.goFlashcard() },
+      { label: 'CARD', path: MENU_ICON.card, tap: () => this.cardButton() },
     ].map(b => Object.assign({ pasteHere: '', spin: 'none' }, b));
     // the same row at a mint with two balances, one pill or two
     const twoHere = this.twoUnitsOn();

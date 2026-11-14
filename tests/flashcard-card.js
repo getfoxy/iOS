@@ -76,9 +76,10 @@ const RESET_CONFIRM = 0xad, LOCK_CONFIRM = 0xde;
 const WAIT_OVER = 10, WAIT_MORE = 4, UNITS_MOST = 255;
 const WAIT_MOST = WAIT_OVER + WAIT_MORE * (UNITS_MOST - 2);
 // every payment is at least this many askings of the card's work from SPEND_ALL_BEGIN to its own signature
-const WAIT_FLOOR = 4;
+// (D205: no floor, so a payment within its limit signs at its first SPEND_ALL_SIGN; `o.legacy` is the build before it, the one recorded in the transcript)
+const WAIT_FLOOR_OLD = 4, WAIT_FLOOR_NEW = 1;
 // the held taps: the claim, the history, the reset by the PIN; the PIN's wait a stretch at a time, and the most it owes
-const CLAIM_ASKINGS = 6, HISTORY_ASKINGS = 10, RESET_ASKINGS = 60, PIN_STRETCH = 16, PIN_OWED_MOST = 0x4000;
+const CLAIM_ASKINGS_OLD = 6, HISTORY_ASKINGS_OLD = 10, RESET_ASKINGS_OLD = 60, CLAIM_ASKINGS_NEW = 4, HISTORY_ASKINGS_NEW = 7, RESET_ASKINGS_NEW = 17, PIN_STRETCH = 16, PIN_OWED_MOST = 0x4000;
 const HELD_HISTORY = 0x80, HELD_PIN = 0x40, HELD_RESET = 0xc0;
 // the paid list's rows, the pieces loaded in a day, the certificate's room
 const PAID_ROWS = 1024, LOADS_A_DAY = 300, CERT_MOST = 1024, CERT_PAGE_IN = 240, CERT_DEEPEST = 16;
@@ -149,6 +150,8 @@ const freshMarks = () => ({ wrong: 0, owed: 0, first: false, loadDay: 0, loads: 
 
 function makeCard(opts) {
   const o = opts || {};
+  const WAIT_FLOOR = o.legacy ? WAIT_FLOOR_OLD : WAIT_FLOOR_NEW;
+  const CLAIM_ASKINGS = o.legacy ? CLAIM_ASKINGS_OLD : CLAIM_ASKINGS_NEW, HISTORY_ASKINGS = o.legacy ? HISTORY_ASKINGS_OLD : HISTORY_ASKINGS_NEW, RESET_ASKINGS = o.legacy ? RESET_ASKINGS_OLD : RESET_ASKINGS_NEW;
   if (o.software !== undefined || (o.format !== undefined && o.format !== 4) || (o.places !== undefined && o.places !== SLOTS) || o.burnMost !== undefined) {
     throw new Error('flashcard-card.js models the Cashu Card 2.3 only: `software`, `format: 3`, `places` and `burnMost` are cards before it (the suite that asks waits to be moved to 2.3)');
   }
@@ -1860,7 +1863,7 @@ function makeCard(opts) {
     leaveAfter(n) { leaveIn = n; },
     /* Another card with this one's keys and everything on it as it is now: what a copied card would be. */
     copy() {
-      const twin = makeCard({ window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
+      const twin = makeCard({ legacy: o.legacy, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
       Object.assign(twin.state, JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(tapState)));
       return twin;
     },

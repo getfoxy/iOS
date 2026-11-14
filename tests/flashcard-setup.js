@@ -324,8 +324,8 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     P.sheet.length = 0;
     const refused = await W.cardSession('Hold the card', (link) => W.cardSetLimit(link, { sats: 1 })).then(() => null, (e) => e);
     // (a refusal the app's screen explains ends the sheet with its tick and "Card read", not in red)
-    ok(refused && refused.card === 'no-owner' && P.sheet.join(' | ') === 'begin: Hold the card | end: Card read',
-       'what the card refuses comes back as it was, and the sheet closes calmly with "Card read" for the screen to explain', P.sheet.join(' | '));
+    ok(refused && refused.card === 'no-owner' && P.sheet.join(' | ') === 'begin: Hold the card | error: See the screen.',
+       'what the card refuses comes back as it was, and the sheet closes with the "!" and "See the screen." for the screen to explain', P.sheet.join(' | '));
     P.sheet.length = 0;
     // set once the tap has begun: the card arriving is what clears what it was told before
     const left = await W.cardSession('Hold the card', (link) => { tapped.leaveAfter(3); return W.cardLook(link); }).then(() => null, (e) => e);
@@ -481,7 +481,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     card.tap();
     const read = await R.W.cardLook(card, { mine: true, price: PRICE });
     const i = read.info || {};
-    ok(i.waitFloor === 3 && i.waitMore === 4 && i.waitOver === 10, 'the card says its wait: a floor of 3, then 10 for the first limit’s worth past it and 4 for each after',
+    ok(i.waitFloor === 0 && i.waitMore === 4 && i.waitOver === 10, 'the card says its wait: no floor, 10 for the first limit’s worth past the limit and 4 for each after',
        JSON.stringify([i.waitFloor, i.waitMore, i.waitOver]));
     // a limit of 2,000 sats on one payment, in the card's own unit
     card.state.tapLimit = 2000;
@@ -489,12 +489,12 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     card.tap();
     const small = await R.W.cardPay(card, { sats: 512, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
     const w1 = card.state.waited || 0;
-    ok(!small.no && w1 - w0 === 3, 'a payment within its limit waits the floor, three, and is signed (the floor is not read as over the limit)',
+    ok(!small.no && w1 - w0 === 0, 'a payment within its limit waits nothing, and is signed at the first asking',
        (small.no ? String(small.no.message) : '') + ' waited ' + (w1 - w0));
     card.tap();
     const big = await R.W.cardPay(card, { sats: 6000, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
     const w2 = card.state.waited || 0;
-    ok(!big.no && w2 - w1 === 17, 'three limits’ worth waits the floor, ten and four: 17', (big.no ? String(big.no.message) : '') + ' waited ' + (w2 - w1));
+    ok(!big.no && w2 - w1 === 14, 'three limits’ worth waits ten and four: 14', (big.no ? String(big.no.message) : '') + ' waited ' + (w2 - w1));
     {
       // the signing loop's "a cheaper set" turn is made at the first wait past the floor, never at the floor's own first "not yet"
       const wsrc = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');

@@ -38,7 +38,7 @@ const online = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true, unpro
 /* Cashu Card 2.3: every payment waits a floor before its signature, three SPEND_ALL_SIGN answered "not yet" within its limit, two
  * fewer for every three pieces of change the card made (`made`), and more over the limit or for a second payment (`over`). So a
  * payment of one signature is this many SIGN commands, the last of them the signature. */
-const signsFor = (made, over) => 1 + Math.max(0, 3 + (over || 0) - Math.floor(2 * (made || 0) / 3));
+const signsFor = (made, over) => 1 + Math.max(0, (over || 0) - Math.floor(2 * (made || 0) / 3));   // (D205: no floor)
 const CMD = { select: '00a4', time: 'b037', info: 'b001', key: 'b010', auth: 'b015', record: 'b016', pieces: 'b017', slots: 'b014', proof: 'b013', pin: 'b040', spend: 'b024', load: 'b030' };
 
 /* A small deterministic generator, so a failure can be run again. */
@@ -612,11 +612,11 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     c.sent.length = 0;
     const steps = [];
     const hb = await bal(P);
-    // (the floor's waits are said to the screen as they go, as `waiting`; the signatures are what is counted here)
+    // (the waits over a limit are said to the screen as they go, as `waiting`; the signatures are what is counted here)
     const waitsSaid = [];
     const out = await P.W.cardWithdraw(c, { pin: '1234', progress: (p) => (p.step === 'waiting' ? waitsSaid.push(p.polls) : steps.push(p.i + '/' + p.n)) });
     const spends = count(c, CMD.spend);
-    ok(out.sats === left && (await bal(P)) === hb + left && c.balance() === 0 && spends === signsFor(0) && count(c, 'b026') === 0 && steps.join(' ') === '1/1' && waitsSaid.join() === '1,2,3',
+    ok(out.sats === left && (await bal(P)) === hb + left && c.balance() === 0 && spends === signsFor(0) && count(c, 'b026') === 0 && steps.join(' ') === '1/1' && waitsSaid.join() === '',
        'a full withdrawal of pieces of one date is one signature for all of them, and says so', spends + ' SIGN, ' + pieces + ' pieces, ' + left + ' sats, ' + out.sats + ' off, steps ' + steps.join(' ') + ', waits said ' + waitsSaid.join());
     console.log('      withdrawing ' + left + ' sats: ' + pieces + ' pieces in one signature (' + spends + ' SIGN), ' + (c.sent.length - spends) + ' other commands');
 

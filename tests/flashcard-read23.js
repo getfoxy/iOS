@@ -52,7 +52,7 @@ function record(o) {
     ok(said.book && said.book.entries === 2 && said.book.unmarked === 1 && said.book.last === 'record', 'and the table’s entries, the unmarked, the last unit', JSON.stringify(said.book));
     ok(said.cents === false && said.units === true && said.headers === true && said.proofs === true && said.ownChange === true,
        'limits in the card’s own unit, not cents; and every card read keeps both units, a header clock, proofs and its own change');
-    ok(said.waitOver === 10 && said.waitMore === 4 && said.waitFloor === 3, 'its wait: ten for the first limit’s worth over, four for each after, on top of a floor of three', [said.waitOver, said.waitMore, said.waitFloor].join());
+    ok(said.waitOver === 10 && said.waitMore === 4 && said.waitFloor === 0, 'its wait: ten for the first limit’s worth over, four for each after, and no floor (D205)', [said.waitOver, said.waitMore, said.waitFloor].join());
     ok(W.cardParse.info(info({ 29: 0 })).changeOwed === false, 'and byte 29 at 00 is no change owed');
     ok(said.loadsLeft === 300 && W.cardParse.info(info({ 57: 0, 58: 7 })).loadsLeft === 7, 'bytes 57 and 58 are the pieces the card will still load today', String(said.loadsLeft));
     ok(W.cardParse.info(info({ 55: 0xfd })).version === '2.3', 'a card that keeps no no-PIN window (byte 55 bit 1) is read: Foxy does not need it');

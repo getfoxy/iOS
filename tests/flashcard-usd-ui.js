@@ -933,10 +933,14 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     await until('the payment to be made', () => holder.state.screen === 'paid' || (holder.state.screen === 'sendDone' && holder.state.sendPhase === 'settled'));
     await until('the tap to be over', () => !(holder._fcTaps > 0));
     await settle();
-    /* The change the card made of its own pieces goes back on in the payment's own sheet, with no PIN (LOAD_CHANGE): nothing is left
-     * owed to the card, and no TAP TO RECEIVE is raised for it. */
-    ok(!(card(holder) && card(holder).title === 'TAP TO RECEIVE') && H.W.cardOwed().length === 0,
-       'the card’s own change goes back on in the same sheet, with no PIN: nothing is owed to it', card(holder) && card(holder).all);
+    /* The card is let go once it has signed. The change it made of its own pieces is asked for with the change tap (TAP TO RECEIVE) when
+     * the mint has answered, and goes on with no PIN (LOAD_CHANGE): nothing is owed to the card after it. */
+    ok(card(holder) && card(holder).title === 'TAP TO RECEIVE', 'the card is let go at once; its own change is asked for with TAP TO RECEIVE', card(holder) && card(holder).title);
+    k.tap();
+    card(holder).press('TAP CARD');
+    await until('the change tap to be over', () => !(holder._fcTaps > 0) && H.W.cardOwed().length === 0);
+    await settle();
+    ok(H.W.cardOwed().length === 0, 'and its own change goes back on at that tap, with no PIN: nothing is owed to it', JSON.stringify(H.W.cardOwed().length));
     // (LATER, where it is: the payment's own confirmation, held for the change, goes up after it)
     if (card(holder) && card(holder).title === 'TAP TO RECEIVE') { card(holder).press('LATER'); await settle(); }
     if (holder.state.screen === 'paid') {

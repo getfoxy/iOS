@@ -188,6 +188,8 @@ class Component extends DCLogic {
       mintSel: '',
       // nor a removal's TO WHICH MINT?, nor edit mode, which opens off (26s-mint-remove.js)
       mrMint: '', mrEdit: false,
+      // nor MY CARDS, the same tiles for a phone's cards (26u-my-cards.js)
+      myCards: false,
     }, extra || {}));
   }
   back() {

@@ -8,7 +8,7 @@
  * writes the secret as it writes its own pieces' (locked to its keys for the payment's date), hashes it to the curve and blinds it,
  * and signs for the blinded message with the rest of the payment. It keeps the opening (GET_CHANGE: its number, amount, keyset, date,
  * blinded message and key) until the piece comes back by LOAD_CHANGE. The day and the allowance hold the pieces whole; the wait is
- * held to what leaves the card for good, the pieces less that change: every payment waits a floor, three askings, and over the limit
+ * held to what leaves the card for good, the pieces less that change: every payment within its limit is signed at its first asking (no floor, D205), and over the limit
  * on one payment ten for the first limit's worth and four for each after, less two for every three pieces of change.
  *
  * Each rule here is the applet's; tests/flashcard-model.js replays the applet's own conversation against the model, and
@@ -153,7 +153,7 @@ const states = (card) => card.state.openings.map((x) => x.state[0]).join('');
 // thirty-second over), else ten for the first limit's worth over and four for each after
 const over = (net, one) => (!one || net <= one + Math.floor(one / 32) ? 0 : 10 + 4 * (Math.ceil(net / one) - 2));
 // the askings a payment waits in all: the floor and what is past it, less two for every three pieces of change, never below none
-const waitsOf = (net, one, made) => Math.max(0, 3 + over(net, one) - Math.floor(2 * made / 3));
+const waitsOf = (net, one, made) => Math.max(0, over(net, one) - Math.floor(2 * made / 3));
 
 (async () => {
   /* ---- 1: the arithmetic this file holds the card's point to is NUT-00's --------------------------------------- */
@@ -205,7 +205,7 @@ const waitsOf = (net, one, made) => Math.max(0, 3 + over(net, one) - Math.floor(
        'the card makes change of 32 and of 16, and answers a blinded message for each: 33 bytes, a point, not the same', dat(a).slice(0, 12) + ' / ' + dat(b).slice(0, 12));
     ok(states(card) === 'ddeeeeee', 'both openings are drafts, in the first places', states(card));
     const paid = await signed(card);
-    ok(!!paid.signature && paid.waits === waitsOf(136, 0, 2), 'with no limit on a payment it waits the floor alone, less what its change took off: ' + waitsOf(136, 0, 2) + ' askings', String(paid.waits));
+    ok(!!paid.signature && paid.waits === waitsOf(136, 0, 2), 'with no limit on a payment it waits nothing: ' + waitsOf(136, 0, 2) + ' askings', String(paid.waits));
     const outs = [[136, terminal], [32, dat(a)], [16, dat(b)]];
     ok(verifies(card, paid.signature, message(card, [0, 1], outs), date), 'one signature, by the card’s key for the date, over the pieces, the terminal’s output and then the card’s two change outputs, in that order');
     ok(!verifies(card, paid.signature, message(card, [0, 1], outs.slice(0, 1)), date), 'and not over the terminal’s output alone');
@@ -330,16 +330,16 @@ const waitsOf = (net, one, made) => Math.max(0, 3 + over(net, one) - Math.floor(
       const want = waitsOf(x.net, 64, x.made);
       rows.push([x.net, x.made, paid.waits, want, !!paid.signature]);
     }
-    ok(rows.every((r) => r[2] === r[3] && r[4]), 'every payment waits max(0, 3 + W - floor(2 x change / 3)), W none within the limit, else 10 + 4 x (N - 2): the table',
+    ok(rows.every((r) => r[2] === r[3] && r[4]), 'every payment waits max(0, W - floor(2 x change / 3)), W none within the limit, else 10 + 4 x (N - 2): the table',
        rows.map((r) => r[0] + '/' + r[1] + ': ' + r[2] + (r[2] === r[3] ? '' : ' (want ' + r[3] + ')')).join(', '));
-    ok(rows.filter((r) => r[1] === 0).map((r) => r[2]).join() === '3,13,17,21', 'with no change: 3 within the limit, 13 for two limits’ worth, 17 for three, 21 for four',
+    ok(rows.filter((r) => r[1] === 0).map((r) => r[2]).join() === '0,10,14,18', 'with no change: none within the limit, 10 for two limits’ worth, 14 for three, 18 for four',
        rows.filter((r) => r[1] === 0).map((r) => r[2]).join());
     // a thirty-second over the limit is within it
     const c = await newCard([64, 2]);
     limits(c, 0, 64);
     await begin(c, [0, 1]);
     await output(c, 66, POINT(4));
-    ok((await signed(c)).waits === 3, 'a thirty-second over the limit is within it: the floor alone');
+    ok((await signed(c)).waits === 0, 'a thirty-second over the limit is within it: signed at the first asking');
     // the waits are not counted down by anything but the signature itself: another command gives the payment up
     const d = await newCard([128]);
     limits(d, 0, 64);

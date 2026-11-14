@@ -520,7 +520,7 @@
 </div>
 </div>
 <!-- on document.body -->
-<div id="foxy-stage" data-stage="card" data-tp="1" style="position: fixed; inset: 0px; z-index: 2147483300; overflow: hidden; box-sizing: border-box; font-family: Sora, system-ui, sans-serif; animation: foxyIn .18s ease; background: linear-gradient(180deg, rgb(255, 154, 92) 0%, rgb(235, 106, 46) 60%, rgb(217, 86, 28) 100%); color: rgb(26, 10, 2);" data-look="keep" data-loop="0" data-scheme="1c">
+<div id="foxy-stage" data-stage="card" data-tp="1" style="position: fixed; inset: 0px; z-index: 2147483300; overflow: hidden; box-sizing: border-box; font-family: Sora, system-ui, sans-serif; animation: foxyIn .18s ease; background: linear-gradient(180deg, rgb(255, 154, 92) 0%, rgb(235, 106, 46) 60%, rgb(217, 86, 28) 100%); color: rgb(26, 10, 2);" data-look="keep" data-loop="0" data-scheme="1c" data-bar="4">
 <div data-tp-hint="" style="position: absolute; left: 0px; right: 0px; top: 0px; height: 110px; overflow: hidden; pointer-events: none; display: none;">
 <div style="position:absolute;left:0;right:0;top:max(28px, env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;gap:2px">
 <svg data-tp-move="" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="animation:tpArrow 1.2s ease-in-out infinite">
@@ -552,6 +552,12 @@
 </span>
 <span data-tp-move="" style="width: 12px; height: 12px; border-radius: 50%; background: currentcolor; animation: tpDot 0.8s ease-in-out 0.24s infinite;">
 </span>
+</div>
+<div data-tp-bar="" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4" style="position: relative; margin-top: 18px; height: 8px; border-radius: 999px; overflow: hidden;">
+<div style="position:absolute;inset:0;background:currentColor;opacity:.2">
+</div>
+<div data-tp-fill="" style="position: absolute; left: 0px; top: 0px; bottom: 0px; width: 4%; border-radius: 999px; background: currentcolor; transition: width .25s ease;">
+</div>
 </div>
 </div>
 <div data-tp-foot="1" style="position: absolute; left: 0px; right: 0px; bottom: 0px; display: flex; flex-direction: column; gap: 12px;">

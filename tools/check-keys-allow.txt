@@ -11,3 +11,9 @@ tests/fixtures/cashu-id-vectors.json:95edcd9e7bbb1e33def6787d1fb576a1e8322da0a54
 tests/fixtures/cashu-id-vectors.json:c20815d5de53b43aee88fd79498b039b7a6c32ea2193d4924d377504599f9ba6 | a drop-box test vector made from public test words, not a wallet's key
 tests/fixtures/cashu-id-vectors.json:c3721f652c0943ca918eb3e50c8ecbd9638b86e1aace7fb26b75b879b9e2b2de | a drop-box test vector made from public test words, not a wallet's key
 tests/fixtures/cashu-id-vectors.json:252df67537b6d26db4c4766c1a8c989661c59adba0b92254f842666ee1c461ee | a drop-box test vector made from public test words, not a wallet's key
+# 2026-11-14: the published test vectors of the Cashu Card certificate profile (cashucard/nut profiles/certificate.md); test keys only, no card or issuer holds them.
+tests/fixtures/cashucard-cert-vectors.json:b1dd5491eaa6cfd0ec86a64609c3508e07aa880f277ced17b2b6e67fbd786ba7 | a published certificate-profile test vector (test key only), not a card's or an issuer's key
+tests/fixtures/cashucard-cert-vectors.json:cf5f10ae0c999a0db5ea97023a78a94ec54baca950978208e27e59458e94dce9 | a published certificate-profile test vector (test key only), not a card's or an issuer's key
+tests/fixtures/cashucard-cert-vectors.json:a1340683b76547f04e1e803886f1e9b0107b29ed478fb9042599b0699f485b9f | a published certificate-profile test vector (test key only), not a card's or an issuer's key
+tests/fixtures/cashucard-cert-vectors.json:b95551f203713a61f7100b79b9f490f11fca5fb901ac0ca8951953b8907a80bc | a published certificate-profile test vector (test key only), not a card's or an issuer's key
+tests/fixtures/cashucard-cert-vectors.json:86da2016da4e06f9b287e0d36feb444a4fb012a7cc58023b5a2591c9eb57a936 | a published certificate-profile test vector (test key only), not a card's or an issuer's key

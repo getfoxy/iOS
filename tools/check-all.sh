@@ -202,6 +202,7 @@ check "flashcard change" 1 node tests/flashcard-change.js
 check "flashcard owed change" 1 node tests/flashcard-owed.js
 check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
+check "my cards" 1 node tests/my-cards.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js
 check "flashcard owner key" 1 node tests/flashcard-owner-vectors.js
@@ -238,6 +239,8 @@ check "flashcard in dollars" 1 node tests/flashcard-usd.js
 check "flashcard in dollars, screens" 1 node tests/flashcard-usd-ui.js
 check "flashcard of two units (1.23)" 1 node tests/flashcard-units.js
 check "flashcard five seconds a tap" 1 node tests/flashcard-tap-time.js
+check "tap progress bar" 1 node tests/tap-progress.js
+check "card sheet ends"   1 node tests/card-end-marks.js
 check "switch guard"   1 node tests/switch-guard.js
 check "transfer quote"  1 node tests/transfer-quote.js
 check "transfer dollars" 1 node tests/transfer-dollars.js

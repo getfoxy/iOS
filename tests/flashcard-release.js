@@ -54,7 +54,7 @@ function tap(ctx, card, how, opts) {
 }
 /* Cashu Card 2.3: every payment waits a floor before its signature, three SPEND_ALL_SIGN answered "not yet", two fewer for every
  * three pieces of change the card made (`made`). A payment of one signature is this many SIGN commands, the signature the last. */
-const signsFor = (made) => 1 + Math.max(0, 3 - Math.floor(2 * (made || 0) / 3));
+const signsFor = (made) => 1;   // (D205: no floor; the card signs at its first asking within its limit)
 const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
 
 (async () => {
@@ -105,7 +105,7 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     const ins = card.sent.map((a) => a.slice(0, 6));
     // (the floor's waits are SPEND_ALL_SIGN commands answered "not yet": the last of them is the signature)
     ok(/^b024/.test(ins[ins.length - 1]) && ins.filter((a) => /^b024/.test(a)).length === signsFor(0) && ins.slice(-signsFor(0)).every((a) => /^b024/.test(a)),
-       'the last things the card was asked are the floor’s waits and its one signature', ins.join(' '));
+       'the last thing the card was asked is its one signature', ins.join(' '));
   }
 
   /* ---- 1c: a payment with change: the card makes its own, the rest is made after the swap, and the next tap takes it ---- */
@@ -171,9 +171,9 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
      * (it is proved before it is named), the sealed PIN, and the payment: its piece, this phone's outputs, one signature. */
     /* (2.3: a till learns the keys of the pieces' date by a SPEND_ALL_BEGIN that is given up, before the piece is named; and the
      * floor every payment waits is three SPEND_ALL_SIGN answered "not yet" before the one that signs) */
-    const want = 'select info time key record pieces begin pieces proof nonce pin begin outputs sign sign sign sign';
+    const want = 'select info time key record pieces begin pieces proof nonce pin begin outputs sign';
     ok(got.sats === 1024 && cmds.filter((x, i) => !(x === 'outputs' && cmds[i - 1] === 'outputs')).join(' ') === want && signs === signsFor(0) && !cmds.includes('auth'),
-       'a payment of one piece holds the card for ' + cmds.length + ' commands, the floor’s three waits and one signature', cmds.join(' '));
+       'a payment of one piece holds the card for ' + cmds.length + ' commands, ending in its one signature', cmds.join(' '));
     console.log('      held: ' + cmds.length + ' commands, the floor’s waits and one signature: about ' + secs.toFixed(1) + ' s of the card’s work (0.06 s a command, 0.74 s a signature or a wait), and then the sheet ends');
   }
 

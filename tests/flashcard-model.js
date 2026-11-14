@@ -51,7 +51,7 @@ const verifyText = (sig, text, key) => { try { return CT.schnorrVerifyMessage(si
 
 /* The recording, replayed into a model with the recording's own keys. */
 async function replay(T, keys) {
-  const card = makeCard({ window: W, key: keys.card, pinKey: keys.pin, c: keys.c, install: keys.install });
+  const card = makeCard({ legacy: true, window: W, key: keys.card, pinKey: keys.pin, c: keys.c, install: keys.install });
   const after = {}, newC = {}, byHand = {};
   (keys.afterReset || []).forEach((x) => { after[x.at] = x; });
   (keys.newC || []).forEach((x) => { newC[x.at] = x; });
@@ -168,7 +168,7 @@ async function setUp(card) {
 
   /* ---- the model's own ------------------------------------------------------------------------------------------------- */
   {
-    const c = makeCard({ window: W });
+    const c = makeCard({ legacy: true, window: W });
     ok((await c.send('b001000000')) === '6999', 'a card not yet chosen answers nothing else');
     ok((await c.send('00a404000af0464f5859434152440100')) === '6a82', 'the AID of a card before 2.3 is no application here');
     ok((await c.send(SELECT)) === VERSION + '9000' && AID === 'f043415348554341524401', 'the whole AID is chosen, 02 03');
@@ -185,15 +185,15 @@ async function setUp(card) {
        'CERT_READ says no certificate, KEYSET_KEYS wants a PIN, INBOX a record');
     ok((await c.send('b0200000')) === '6d00' && (await c.send('b0350000')) === '6d00' && (await c.send('b02e0000')) === '6d00' && (await c.send('b01f0000')) === '6d00', 'and 20, 35, 2E and 1F are no command at all');
     let threw = '';
-    try { makeCard({ window: W, software: 22 }); } catch (e) { threw = e.message; }
+    try { makeCard({ legacy: true, window: W, software: 22 }); } catch (e) { threw = e.message; }
     ok(/2\.3 only/.test(threw), 'a suite that asks for a card before 2.3 is told the model is 2.3 only', threw);
-    const given = makeCard({ window: W, c: '11'.repeat(32), install: '22'.repeat(32) });
+    const given = makeCard({ legacy: true, window: W, c: '11'.repeat(32), install: '22'.repeat(32) });
     ok(given.state.c === '11'.repeat(32) && given.state.install === '22'.repeat(32), 'a card made with its c and its installation keeps them');
   }
 
   /* ---- set up, loaded, paid with change, the change loaded back by the mint's answer -------------------------------------- */
   {
-    const c = makeCard({ window: W });
+    const c = makeCard({ legacy: true, window: W });
     ok((await setUp(c)).sw === '9000', 'set up: a PIN, the record and an owner claimed under the PIN at the sixth asking');
     ok((await say(c, 'b0300102' + lc(K.piece(KS.id, 64, nonceOf('a')) + 'cd'.repeat(96) + '00'))).sw === '6700', 'LOAD_PROOF with P2 = 2 reads no unit byte: a P1 = 1 load with one more byte is 6700');
     ok((await say(c, 'b0300004' + lc(K.piece(KS.id, 64, nonceOf('a'))))).sw === '6b00', 'and a P2 with bit 2 is 6B00');
@@ -255,7 +255,7 @@ async function setUp(card) {
 
   /* ---- a payment's answer lost on the air, the card pulled before it, and a copy ---------------------------------------- */
   {
-    const c = makeCard({ window: W });
+    const c = makeCard({ legacy: true, window: W });
     await setUp(c);
     await say(c, 'b0300002' + lc(K.piece(KS.id, 8, nonceOf('c')) + K.piece(KS.id, 4, nonceOf('d'))));
     c.tap(); await say(c, SELECT); await say(c, 'b0400000' + lc('31323334'));
@@ -278,7 +278,7 @@ async function setUp(card) {
 
   /* ---- the sealed PIN, with the helper a reader seals with ---------------------------------------------------------------- */
   {
-    const c = makeCard({ window: W });
+    const c = makeCard({ legacy: true, window: W });
     await say(c, SELECT);
     await say(c, 'b0410000' + lc('31323334'));
     const pk = (await say(c, 'b044010071')).data;
@@ -297,7 +297,7 @@ async function setUp(card) {
 
   /* ---- the hooks a recording needs ---------------------------------------------------------------------------------------- */
   {
-    const c = makeCard({ window: W, key: '33'.repeat(32), c: '44'.repeat(32) });
+    const c = makeCard({ legacy: true, window: W, key: '33'.repeat(32), c: '44'.repeat(32) });
     await setUp(c);
     c.setNextC('55'.repeat(32));
     c.setNewKey('66'.repeat(32), '77'.repeat(32));
@@ -313,7 +313,7 @@ async function setUp(card) {
 
   /* ---- the rules a recording does not reach (tests/flashcard-card-cases.js, held to the applet by flashcard-applet.js) ------ */
   await runCases({
-    fresh: async () => { const c = makeCard({ window: W, floorBits: 0x207fffff }); return { send: (a) => c.send(a), tap: async () => c.tap() }; },
+    fresh: async () => { const c = makeCard({ legacy: true, window: W, floorBits: 0x207fffff }); return { send: (a) => c.send(a), tap: async () => c.tap() }; },
     ok, CT,
   });
 

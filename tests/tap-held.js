@@ -171,8 +171,9 @@ const TALKING = { _tapTalking: true };
    * wrong one, as payer or as receiver. It tears down no link, and it does
    * nothing while a tap is live (section 6 holds it). `syncOcAddr` lets an
    * on-chain address go once its screen is not up (26b-onchain.js), and
-   * touches no link. */
-  const known = ['syncAccent', 'syncAwake', 'syncCardOut', 'syncShake', 'syncFlip', 'syncClaim', 'syncHaptics', 'syncHome', 'syncInbox',
+   * touches no link. `syncHeaderWarm` asks for the newest block for a card's clock while a card's screen or the till is up
+   * (26u-header-warm.js): it asks the wallet's fetch and touches no link. */
+  const known = ['syncAccent', 'syncAwake', 'syncCardOut', 'syncShake', 'syncFlip', 'syncClaim', 'syncHaptics', 'syncHeaderWarm', 'syncHome', 'syncInbox',
                  'syncOcAddr', 'syncPreview', 'syncQueue', 'syncReqQr', 'syncSend', 'syncSlide', 'syncSnow',
                  'syncTap', 'syncTokenQr', 'syncUnit'].sort();
   ok('the passes that run on every update are the ones this file knows about',

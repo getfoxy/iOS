@@ -36,7 +36,7 @@ const bal = (c) => c.W.balanceSats();
 const count = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins).length;
 /* Cashu Card 2.3: every payment waits a floor before its signature, three SPEND_ALL_SIGN answered "not yet", two fewer for every
  * three pieces of change the card made (`made`). A payment of one signature is this many SIGN commands, the signature the last. */
-const signsFor = (made) => 1 + Math.max(0, 3 - Math.floor(2 * (made || 0) / 3));
+const signsFor = (made) => 1;   // (D205: no floor; the card signs at its first asking within its limit)
 // the BEGINs that start a payment (P1 = 2), and not the one that only says a date's keys and pays nothing (P1 = 3)
 const paying = (card) => card.sent.filter((a) => a.slice(0, 6) === 'b02202').length;
 const firstOf = (card, ins) => card.sent.findIndex((a) => a.slice(0, 4) === 'b0' + ins);

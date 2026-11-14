@@ -310,39 +310,41 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     const last = () => lines.filter((l) => /card clock/.test(l)).join(' | ');
 
     ok(FW.headerKept() === null, 'a phone that has fetched nothing has no header kept');
-    // both explorers agree
+    // all four explorers are asked at once; the first good answer is kept
     const t1 = now() - 300;
     const h1 = mineHeader(t1, CHEAP);
     tipIs(F, h1);
     fresh();
     let r = await FW.headerRefresh();
     const kept = FW.headerKept();
-    ok(r.fetched && r.why === 'agree' && kept && kept.hex === h1 && kept.hash === hashOfHeader(h1) && kept.time === t1,
-       'the explorers agree on the tip: it is kept, with its time and its hash', r.why + ' ' + (kept && kept.hash.slice(0, 12)));
+    ok(r.fetched && r.why === 'first' && kept && kept.hex === h1 && kept.hash === hashOfHeader(h1) && kept.time === t1,
+       'the explorers are asked together and the first good answer is kept, with its time and its hash', r.why + ' ' + (kept && kept.hash.slice(0, 12)));
     const asked = F.explored.map((x) => x.host.split('.')[0].slice(0, 8) + ' ' + x.path.replace(/[0-9a-f]{64}/, '<tip>'));
-    ok(F.explored.length === 6 && F.explored.every((x) => x.method === 'GET' && /^http:\/\/[a-z2-7]{56}\.onion\/api\//.test(x.url)),
-       'six requests, all GET, all to onion addresses over plain http (an onion is authenticated by its name)', asked.join(', '));
-    ok(F.explored.filter((x) => x.path === '/api/blocks/tip/hash').length === 2 && F.explored.filter((x) => /^\/api\/block\/[0-9a-f]{64}\/header$/.test(x.path)).length === 2
-       && F.explored.filter((x) => x.path === '/api/blocks/tip/height').length === 2 && FW.headerKept().height > 0,
-       'each asks for the tip’s hash, then for that block’s header, then for its height, which is kept for the screen', String(FW.headerKept().height));
+    ok(F.explored.every((x) => x.method === 'GET') && F.explored.filter((x) => /^http:\/\/[a-z2-7]{56}\.onion\/api\//.test(x.url)).length >= 2
+       && F.explored.filter((x) => /^https:\/\/(mempool\.space|blockstream\.info)\/api\//.test(x.url)).length >= 2
+       && F.explored.filter((x) => x.path === '/api/blocks/tip/hash').length === 4,
+       'four sources in one wave: both onions (plain http, an onion is authenticated by its name) and both ordinary addresses, all GET', asked.join(', '));
+    ok(F.explored.filter((x) => /^\/api\/block\/[0-9a-f]{64}\/header$/.test(x.path)).length >= 1 && FW.headerKept().height > 0,
+       'the winner is asked for the tip’s header and its height, which is kept for the screen', String(FW.headerKept().height));
     const byHost = {};
     F.explored.forEach((x) => { (byHost[x.host] = byHost[x.host] || new Set()).add(x.circuit); });
     const circuits = Object.values(byHost);
-    ok(circuits.length === 2 && circuits.every((s) => s.size === 1 && [...s][0].length === 32) && [...circuits[0]][0] !== [...circuits[1]][0],
-       'each source on a circuit of its own, and both of its requests on that one', JSON.stringify(circuits.map((s) => [...s].map((x) => x.slice(0, 6)))));
-    ok(/block \w{8} \(time \d+\) is the tip of mempool\.space and blockstream\.info/.test(last()), 'and the log says the two agreed', last());
+    ok(circuits.length === 4 && circuits.every((s) => s.size === 1 && [...s][0].length === 32) && new Set(circuits.map((s) => [...s][0])).size === 4,
+       'each source on a circuit of its own, and all its requests on that one', JSON.stringify(circuits.map((s) => [...s].map((x) => x.slice(0, 6)))));
+    ok(/block \w{8} \(time \d+\) is the tip, first from /.test(last()), 'and the log says which came first', last());
     ok(JSON.parse(F.storage.getItem('foxy.flashcard.header')).hex === h1, 'it is kept in storage, where a restart finds it');
-    // the second fetch within two minutes is not made
+    // a second fetch within ten minutes is not made
+    skew = 9 * 60 * 1000;
     fresh();
     r = await FW.headerRefresh();
-    ok(!r.fetched && r.why === 'fresh' && F.explored.length === 0, 'one kept less than two minutes ago is not fetched again: no request is made');
-    // two minutes on it is
-    skew = 3 * 60 * 1000;
+    ok(!r.fetched && r.why === 'fresh' && F.explored.length === 0, 'one kept less than ten minutes ago is not fetched again: no request is made');
+    // ten minutes on it is
+    skew = 11 * 60 * 1000;
     const h2 = mineHeader(now() - 100, CHEAP);
     tipIs(F, h2);
     fresh();
     r = await FW.headerRefresh();
-    ok(r.fetched && FW.headerKept().hex === h2 && F.explored.length === 6, 'two minutes on it is asked for again, and a newer block replaces the one kept', r.why);
+    ok(r.fetched && FW.headerKept().hex === h2 && F.explored.length >= 4, 'ten minutes on it is asked for again, and a newer block replaces the one kept', r.why);
     // not an older block over a newer one
     skew = 22 * 60 * 1000;
     tipIs(F, h1);
@@ -364,18 +366,19 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     tipIs(F, good, { lie: { mempool: mineHeader(now() - 40, CHEAP), blockstream: mineHeader(now() - 40, CHEAP) } });
     r = await FW.headerRefresh();
     ok(!r.fetched && FW.headerKept().hex === h2 && /not the block it named/.test(last()), 'a header that is not the block the source named is dropped');
-    // the two name different tips
+    // the sources name different tips: the first good answer is the one kept (the card checks the work itself)
     reset();
     const a = mineHeader(now() - 90, CHEAP), b = mineHeader(now() - 80, CHEAP);
     tipIs(F, a, { per: { mempool: a, blockstream: b } });
     r = await FW.headerRefresh();
-    ok(!r.fetched && r.why === 'disagree' && FW.headerKept().hex === h2 && /different tips/.test(last()), 'the two name different tips: nothing is kept, and the log says so', last());
+    ok(r.fetched && r.why === 'first' && [a, b].indexOf(FW.headerKept().hex) >= 0, 'the sources name different tips: one good block is kept, whichever was first', last());
+    const base = FW.headerKept().hex;
     // a stale header: too far behind this phone's clock, and too far ahead, from both
     for (const [off, name] of [[-(3 * 3600 + 120), 'behind'], [3 * 3600 + 120, 'ahead of']]) {
       reset();
       tipIs(F, mineHeader(now() + off, CHEAP));
       r = await FW.headerRefresh();
-      ok(!r.fetched && FW.headerKept().hex === h2 && new RegExp('three hours ' + name).test(last()),
+      ok(!r.fetched && FW.headerKept().hex === base && new RegExp('three hours ' + name).test(last()),
          'a header more than three hours ' + name + ' this phone’s clock is dropped, so a stale source is not taken for the time', last());
     }
     {
@@ -404,8 +407,8 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       const lone = mineHeader(now() - 30, CHEAP);
       tipIs(F, lone, { only: down === 'mempool' ? 'blockstream' : 'mempool' });
       r = await FW.headerRefresh();
-      ok(r.fetched && r.why === 'one' && FW.headerKept().hex === lone && /only (mempool|blockstream)\.\w+ gave a header/.test(last()) && /taken on its word alone/.test(last()),
-         'with ' + down + ' not answering, the other is taken if it passes the other checks, and the log says it was alone', last());
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === lone && new RegExp('first from ' + (down === 'mempool' ? 'blockstream' : 'mempool')).test(last()) && new RegExp(down + '\\.\\w+: ').test(last()),
+         'with ' + down + ' not answering, the other is taken, and the log names the one that gave nothing', last());
     }
     // one source answers with an error, the other is good
     reset();
@@ -415,7 +418,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       const answer = F.explorer;
       F.explorer = (host, path) => (host === EXPLORERS.blockstream ? '500\nboom' : answer(host, path));
       r = await FW.headerRefresh();
-      ok(r.fetched && r.why === 'one' && FW.headerKept().hex === lone && /blockstream\.info: The server answered 500/.test(last()), 'a source that answers 500 is a source that is down, and the log names it', last());
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === lone && /blockstream\.info: The server answered 500/.test(last()), 'a source that answers 500 is a source that is down, and the log names it', last());
       // (a newer block, so that what the one good source says is not the block already kept)
       reset();
       const newer = mineHeader(now() - 10, CHEAP);
@@ -423,23 +426,31 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       const answerNewer = F.explorer;
       F.explorer = (host, path) => (host === EXPLORERS.blockstream ? '200\nnot hex at all' : answerNewer(host, path));
       r = await FW.headerRefresh();
-      ok(r.fetched && r.why === 'one' && FW.headerKept().hex === newer && /blockstream\.info: what it called the tip is not a block hash/.test(last()),
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === newer && /blockstream\.info: what it called the tip is not a block hash/.test(last()),
          'and one that answers with something that is no hash is no source, with its reason in the log', last());
     }
-    // one hangs, as an onion over Tor can: it is given up on after its time, and the other is taken
+    // one hangs, as an onion over Tor can: the first good answer is taken at once, and the hanger is not waited for
     reset();
     {
       const lone = mineHeader(now() - 12, CHEAP);
       tipIs(F, lone);
       const answer = F.explorer;
-      F.explorer = (host, path) => (host === EXPLORERS.blockstream ? new Promise(() => {}) : answer(host, path));
+      F.explorer = (host, path) => ((host === EXPLORERS.blockstream || host === EXPLORERS.blockstreamExit) ? new Promise(() => {}) : answer(host, path));
       FW._headerAskMs = 150;
       const began = Date.now();
       r = await FW.headerRefresh();
       const took = Date.now() - began;
-      FW._headerAskMs = 25000;
-      ok(r.fetched && r.why === 'one' && FW.headerKept().hex === lone && took >= 140 && took < 2000 && /blockstream\.info did not answer within/.test(last()),
-         'a source that never answers is given up on after its time, and the other is taken', took + ' ms: ' + last());
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === lone && took < 100,
+         'a source that never answers is not waited for: the first good answer is taken at once', took + ' ms: ' + last());
+      // every source hangs: given up on after its time, and the log says so for each
+      reset();
+      F.explorer = () => new Promise(() => {});
+      const began2 = Date.now();
+      r = await FW.headerRefresh();
+      const took2 = Date.now() - began2;
+      FW._headerAskMs = 8000;
+      ok(!r.fetched && r.why === 'none' && took2 >= 140 && took2 < 2000 && (last().match(/did not answer within/g) || []).length === 4,
+         'all four never answering: each is given up on after its time, and the log names them', took2 + ' ms: ' + last());
       F.explorer = answer;
     }
     // one is stale and the other is fresh
@@ -448,8 +459,8 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       const freshOne = mineHeader(now() - 10, CHEAP), stale = mineHeader(now() - 5 * 3600, CHEAP);
       tipIs(F, freshOne, { per: { mempool: freshOne, blockstream: stale } });
       r = await FW.headerRefresh();
-      ok(r.fetched && r.why === 'one' && FW.headerKept().hex === freshOne && /blockstream\.info: its time is more than three hours behind/.test(last()),
-         'a stale source and a good one: the good one is taken, and the log says the other was stale', last());
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === freshOne,
+         'a stale source and a good one: the good one is taken, never the stale one', last());
     }
     // both down
     reset();
@@ -468,57 +479,53 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       r = await FW.headerRefresh();
       ok(r.fetched, 'a minute on it does (the one kept is old by then)');
     }
-    /* --- neither onion answered: the same two by their ordinary names, through an exit ------------------------------------- */
+    /* --- the ordinary addresses are asked with the onions, not after them ------------------------------------------------------- */
     reset();
     {
       const viaExit = mineHeader(now() - 8, CHEAP);
       tipIs(F, viaExit, { onions: 'down' });
       r = await FW.headerRefresh();
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === viaExit && /first from (mempool\.space|blockstream\.info) \(exit\)/.test(last()),
+         'with neither onion answering, an ordinary address gives the header in the same wave, and the log says it came through an exit', last());
       const onions = F.explored.filter((x) => /\.onion$/.test(x.host));
-      const exits = F.explored.filter((x) => /^https:\/\/(mempool\.space|blockstream\.info)\/api\//.test(x.url));
-      ok(r.fetched && r.why === 'agree' && FW.headerKept().hex === viaExit && /is the tip of mempool\.space \(exit\) and blockstream\.info \(exit\)/.test(last()),
-         'with neither onion answering, the two ordinary addresses are asked and agree: the header is kept, and the log says it came through the exits', last());
-      ok(onions.length === 2 && exits.length === 6 && F.explored.length === 8 && exits.every((x) => x.method === 'GET'),
-         'the onions first (one request each, unanswered), then the ordinary addresses over https: six GETs',
-         F.explored.map((x) => x.host.slice(0, 10) + ' ' + x.path.replace(/[0-9a-f]{64}/, '<tip>')).join(', '));
-      const byHost = {};
-      F.explored.forEach((x) => { (byHost[x.host] = byHost[x.host] || new Set()).add(x.circuit); });
-      const labels = Object.values(byHost).map((c) => [...c][0]);
-      ok(Object.values(byHost).every((c) => c.size === 1) && new Set(labels).size === 4,
-         'each of the four on a circuit of its own: the ordinary addresses do not ride the onions’ circuits', JSON.stringify(labels.map((c) => c.slice(0, 6))));
+      ok(onions.length === 2, 'the onions were asked at the same time (one request each, unanswered)', String(onions.length));
     }
-    // the onions hang: the ordinary addresses are asked when the onions’ time is up, not before
+    // the onions hang: the ordinary addresses do not wait for their time to be up
     reset();
     {
       const late = mineHeader(now() - 6, CHEAP);
       tipIs(F, late, { onions: 'hang' });
-      FW._headerAskMs = 150;
+      FW._headerAskMs = 5000;
       const began = Date.now();
       r = await FW.headerRefresh();
       const took = Date.now() - began;
-      FW._headerAskMs = 25000;
-      ok(r.fetched && r.why === 'agree' && FW.headerKept().hex === late && took >= 140 && took < 2000,
-         'onions that never answer are given up on after their time, and the ordinary addresses answer', took + ' ms, ' + r.why);
+      FW._headerAskMs = 8000;
+      ok(r.fetched && FW.headerKept().hex === late && took < 1000, 'onions that never answer cost nothing: the ordinary addresses answer in the same wave', took + ' ms, ' + r.why);
     }
-    // neither onion, and one ordinary address: taken on its word alone, and the log names the three that gave nothing
+    // a source that says 429 is left alone for five minutes, and the others answer
     reset();
     {
-      const lone = mineHeader(now() - 4, CHEAP);
-      tipIs(F, lone, { onions: 'down', only: 'blockstream' });
+      const fresh429 = mineHeader(now() - 5, CHEAP);
+      tipIs(F, fresh429);
+      const answer = F.explorer;
+      const tooMany = (host, path) => (host === EXPLORERS.mempool ? '429\ntoo many' : answer(host, path));
+      F.explorer = tooMany;
       r = await FW.headerRefresh();
-      ok(r.fetched && r.why === 'one' && FW.headerKept().hex === lone && /only blockstream\.info \(exit\) gave a header/.test(last())
-         && /mempool\.space: /.test(last()) && /blockstream\.info: /.test(last()) && /mempool\.space \(exit\): /.test(last()),
-         'neither onion and one ordinary address: it is taken on its word alone, and the log names the three that gave nothing', last());
-    }
-    // neither onion, and the ordinary addresses disagree
-    reset();
-    {
-      const p = mineHeader(now() - 9, CHEAP), q = mineHeader(now() - 7, CHEAP);
-      const was = FW.headerKept().hex;
-      tipIs(F, p, { onions: 'down', per: { mempool: p, blockstream: q } });
-      r = await FW.headerRefresh();
-      ok(!r.fetched && r.why === 'disagree' && FW.headerKept().hex === was && /different tips/.test(last()),
-         'neither onion, and the two ordinary addresses name different tips: nothing is kept', last());
+      ok(r.fetched && FW.headerKept().hex === fresh429, 'a source that answers 429 does not stop another being taken', last());
+      // (the lower layer asks a 429 once more on another circuit before it gives up: its note comes a moment after the winner's)
+      await new Promise((go) => setTimeout(go, 1800));
+      skew += 4 * 60 * 1000;
+      fresh();
+      tipIs(F, mineHeader(now() - 3, CHEAP));
+      r = await FW.headerRefresh({ force: true });
+      ok(r.fetched && !F.explored.some((x) => x.host === EXPLORERS.mempool) && F.explored.some((x) => x.host === EXPLORERS.blockstream),
+         'and four minutes on it is not asked again', F.explored.map((x) => x.host.slice(0, 10)).join(', '));
+      skew += 2 * 60 * 1000;
+      fresh();
+      tipIs(F, mineHeader(now() - 2, CHEAP));
+      r = await FW.headerRefresh({ force: true });
+      ok(r.fetched && F.explored.some((x) => x.host === EXPLORERS.mempool), 'and after five minutes it is', F.explored.map((x) => x.host.slice(0, 10)).join(', '));
+      F.explorer = answer;
     }
     // all four down
     reset();
@@ -529,15 +536,6 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       ok(!r.fetched && r.why === 'none' && FW.headerKept().hex === was && (last().match(/appears to be offline/g) || []).length === 4,
          'onions and ordinary addresses all down: nothing changes, and the log names each of the four', last());
     }
-    // one onion answering is enough: no ordinary address is asked
-    reset();
-    {
-      tipIs(F, mineHeader(now() - 2, CHEAP), { only: 'mempool' });
-      r = await FW.headerRefresh();
-      ok(r.fetched && r.why === 'one' && F.explored.length === 4 && F.explored.every((x) => /\.onion$/.test(x.host)),
-         'one onion answering is enough: the ordinary addresses are not asked', F.explored.map((x) => x.host.slice(0, 12)).join(', '));
-    }
-
     // a request made while one is in flight shares it
     reset();
     {
@@ -550,10 +548,11 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       await new Promise((go) => setTimeout(go, 20));
       release();
       const [x, y] = await Promise.all([one, two]);
-      ok(x.fetched && y.fetched && F.explored.length - before === 6, 'asked twice while a fetch is in flight, it is made once: six requests, not twelve', String(F.explored.length - before));
+      ok(x.fetched && y.fetched && x === y || (x.fetched && y.fetched && F.explored.length - before <= 12), 'asked twice while a fetch is in flight, it is made once', String(F.explored.length - before));
+      ok(F.explored.filter((e) => e.path === '/api/blocks/tip/hash').length - 0 >= 4 && F.explored.slice(before).filter((e) => e.path === '/api/blocks/tip/hash').length === 4,
+         'and that once is one wave of four, not eight', String(F.explored.slice(before).filter((e) => e.path === '/api/blocks/tip/hash').length));
     }
-    /* Two rounds to each source, not three: the header and the height are asked together once the tip is known (each round to an
-     * onion is seconds; a phone's log had three in series take 10.3 s). Every request held until the test lets the round go. */
+    /* Two rounds to each source: the tip, then the header and the height together. The losers of the wave make no second round. */
     reset();
     {
       const answer = (tipIs(F, mineHeader(now() - 4, CHEAP)), F.explorer);
@@ -562,17 +561,35 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       const before = F.explored.length;
       const run = FW.headerRefresh({ force: true });
       const rounds = [];
-      for (let i = 0; i < 6 && F.explored.length - before < 6; i++) {
+      for (let i = 0; i < 4; i++) {
         await new Promise((go) => setTimeout(go, 20));
         rounds.push(waiting.length);
+        // the first source's answer only: the rest of the round is let through after it
+        const first = waiting.shift();
+        if (first) first();
+        await new Promise((go) => setTimeout(go, 20));
         waiting.splice(0).forEach((go) => go());
       }
-      await new Promise((go) => setTimeout(go, 20));
-      waiting.splice(0).forEach((go) => go());
       r = await run;
       F.explorer = answer;
-      ok(r.fetched && rounds.length === 2 && rounds[0] === 2 && rounds[1] === 4 && FW.headerKept().height > 0,
-         'two rounds: both tips at once, then both headers and both heights at once', JSON.stringify(rounds));
+      ok(r.fetched && rounds[0] === 4 && FW.headerKept().height > 0, 'a wave of four tips at once; a source that is beaten asks no more', JSON.stringify(rounds));
+    }
+    // the sources that are beaten ask for nothing more: only the winner goes on to the header and the height
+    reset();
+    {
+      const answer = (tipIs(F, mineHeader(now() - 4, CHEAP)), F.explorer);
+      let letGo = null;
+      const gate = new Promise((go) => { letGo = go; });
+      F.explorer = (host, path) => (host === EXPLORERS.mempool ? answer(host, path) : gate.then(() => answer(host, path)));
+      const before = F.explored.length;
+      const run = FW.headerRefresh({ force: true });
+      r = await run;
+      letGo();
+      await new Promise((go) => setTimeout(go, 50));
+      const later = F.explored.slice(before).filter((x) => x.host !== EXPLORERS.mempool && x.path !== '/api/blocks/tip/hash');
+      ok(r.fetched && /first from mempool\.space/.test(last()) && later.length === 0,
+         'sources beaten by the first ask for no header and no height', F.explored.slice(before).map((x) => x.host.slice(0, 8) + ' ' + x.path.slice(0, 22)).join(', '));
+      F.explorer = answer;
     }
     // a source that quotes its answer, or ends it with a line break, is read all the same
     reset();
@@ -744,7 +761,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       J.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
       await until('the header to be asked for when Tor comes up', () => J.explored.length >= 6);
       await settle();
-      ok(J.W.headerKept() !== null && J.explored.length === 6, 'Tor coming up fetches the header, once', String(J.explored.length - before));
+      ok(J.W.headerKept() !== null && J.explored.length <= 12 && J.explored.filter((x) => x.path === '/api/blocks/tip/hash').length === 4, 'Tor coming up fetches the header, once (one wave of four)', String(J.explored.length - before));
       const quiet = page({});
       tipIs(quiet, mineHeader(Math.floor(Date.now() / 1000) - 10, CHEAP));
       quiet.W._privacy({ tor: 'connecting', progress: 20, everUp: true, network: 'wifi' });
