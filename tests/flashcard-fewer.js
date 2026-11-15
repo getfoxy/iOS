@@ -583,7 +583,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     const c = newCard(P);
     await P.W.cardSetUp(c, { pin: '1234' });
     c.tap();
-    const writes = [];
+    const writes = [], reports = [];
     await P.W.cardAdd(c, { sats: 11165, pin: '1234' });
     ok(amounts(c).length === 45 && c.balance() === 11165, '11,165 sats on a card is 45 pieces: the small sizes stocked within the 45 of a first load', amounts(c).join('+'));
     // the same, with a screen listening
@@ -593,8 +593,13 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     const seen = await P.W.cardLook(c3);
     await P.W.cardPrepare(seen, 1000);
     c3.tap();
-    await P.W.cardWrite(c3, { pin: '1234', progress: (p) => writes.push(p.step + ' ' + p.i + '/' + p.n) });
-    ok(writes.length === 38 && writes.every((x, i) => x === 'writing ' + (i + 1) + '/38'), 'a card being written to says which piece, of how many (1,000 is thirty-eight)', writes.join(', '));
+    await P.W.cardWrite(c3, { pin: '1234', progress: (p) => { writes.push(p.step + ' ' + p.i + '/' + p.n); reports.push(p); } });
+    // the plan is reported once, first (the keeper, 2026-11-15: it paces the tap's bar), with the pieces to write and the keysets to teach; then the pieces as before
+    const planAt = reports.map((p, i) => p.step === 'plan' ? i : -1).filter((i) => i >= 0);
+    ok(planAt.length === 1 && planAt[0] === 0 && reports[0].n === 38 && reports[0].teach === 1,
+      'a card being written to reports its plan once, first: the pieces to write (1,000 is thirty-eight) and the one keyset to teach', JSON.stringify(reports[0]));
+    const written = writes.slice(1);
+    ok(written.length === 38 && written.every((x, i) => x === 'writing ' + (i + 1) + '/38'), 'then says which piece, of how many (1,000 is thirty-eight)', writes.join(', '));
 
     const signs = [];
     c.tap();

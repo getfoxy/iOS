@@ -243,7 +243,8 @@
      *   SETTINGS: SET PIN · FACE ID LOCK · BACKUP · RESTORE · RESTORE LOST CARD · TEST LOGS
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
-     * Every section is open until it is tapped shut (`menuShut`, which remembers the shut ones while Foxy is open). Each
+     * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
+     * `false` for one tapped open, and a section it does not name is shut). Each
      * heading after the first has the gap over it that the eye sees between MENU and WALLET (`headTop`). The card is home's CARD button
      * (`homeButtons`), not a row here; SWAP is a row here, not home's. MY CASHU ID is also home's round button at the top
      * left (`cidHomeGo`), and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
@@ -258,7 +259,9 @@
         return list.filter(m => W22.balanceAt && W22.balanceAt(String((m && m.id) || m)) > 0).length;
       } catch (e) { return 0; }
     })();
-    const shutNow = this.state.menuShut || {};
+    // (a section is shut unless tapped open: `menuShut[key] === false`)
+    const shutMap = this.state.menuShut || {};
+    const shutNow = new Proxy(shutMap, { get: (o, k) => o[k] !== false });
     const tapAuto = this.tapAutoArms();
     const faceOn = !!(W22 && W22.secureChoice && W22.secureChoice() === 'device');
     const inSection = (m) => Object.assign({ indent: '10px' }, m);
@@ -272,7 +275,7 @@
     const section = (key, label, path, rows) => /** @type {any[]} */ ([{ label, path, hasChev: true, section: key,
       labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: (key !== 'wallet' || unbacked) ? '14px' : '0px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
-      tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: !(p.menuShut || {})[key] }) })) }])
+      tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) }])
       .concat(shutNow[key] ? [] : rows.map(inSection));
     const backupTop = { label: 'BACKUP ACCOUNT', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)),
       glow: 'alertGlow 10.4s ease-in-out infinite',

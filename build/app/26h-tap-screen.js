@@ -104,9 +104,40 @@
     if (n > (t.bar || 0)) t.bar = n;
     return t.bar || 0;
   }
+  /* A long tap's bar paced by the clock: from the moment the card was found (`t.contactAt`) over `total` ms, the time the whole tap is
+   * known to take on a phone (the wallet's `cardTapBudget().bar`, measured), so it moves evenly and is not stuck at one end while the card
+   * works at the other. What the card reports still moves it (never back), and it stops short of the whole until the tap is done. */
+  fcTapPace(total) {
+    const t = this.fcTapState();
+    const ms = Math.max(1000, Number(total) || 0);
+    if (!t.contactAt) t.contactAt = Date.now();
+    t.paceTotal = ms;
+    clearInterval(t.paceT);
+    const o = this._fcTapO;
+    const tick = () => {
+      // (gone with its tap: another tap, the card let go, the bar whole, or long past its time)
+      const el = Date.now() - t.contactAt;
+      if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) { clearInterval(t.paceT); t.paceT = null; return; }
+      const before = t.bar || 0;
+      this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
+      if ((t.bar || 0) !== before && this.stageUp('card')) this.fcTapDraw();
+    };
+    t.paceT = setInterval(tick, 100);
+    tick();
+  }
+  fcTapBarBudget() {
+    const W = this.fcW && this.fcW();
+    const b = (W && W.cardTapBudget && W.cardTapBudget().bar) || null;
+    return b || { pieceMs: 157, teachMs: 1160, readMs: 780, afterMs: 190, setupMs: 9600 };
+  }
   // a step of the tap (`on` in `fcTap`)
   fcTapBarStep(step) {
     const t = this.fcTapState();
+    if (step === 'reading' && !t.contactAt) {
+      t.contactAt = Date.now();
+      // the set-up's one long tap: paced over its whole measured time
+      if (String((this._fcTapO && this._fcTapO.flow) || '') === 'setup') this.fcTapPace(this.fcTapBarBudget().setupMs);
+    }
     if (step === 'reading') this.fcTapBar(0.06);
     else if (step === 'signing') this.fcTapBar(0.2);
     else if (step === 'change') this.fcTapBar(0.3);
@@ -130,7 +161,21 @@
     const share = (i > 0 && n > 0) ? Math.min(1, i / n) : 0;
     if (p.step === 'signing') this.fcTapBar(0.15 + 0.15 * share);
     else if (p.step === 'change') this.fcTapBar(0.3 + 0.3 * share);
-    else if (p.step === 'writing' && share > 0) this.fcTapBar(0.1 + 0.85 * share);
+    else if (p.step === 'plan' && n > 0) {
+      /* a write's plan (its pieces and the keysets taught after them): the bar paced over the read, the pieces, the teaching and the
+       * read after, as a phone takes them */
+      const b = this.fcTapBarBudget();
+      const teach = Math.max(0, Math.round(Number(p.teach) || 0));
+      const tt = this.fcTapState();
+      tt.pacePiece = { readMs: b.readMs, pieceMs: b.pieceMs };
+      this.fcTapPace(b.readMs + n * b.pieceMs + teach * b.teachMs + b.afterMs);
+    }
+    else if (p.step === 'writing' && share > 0) {
+      const tt = this.fcTapState();
+      // (on a paced bar, a piece written is where it falls in the whole time; else its share of the pieces)
+      if (tt.paceTotal && tt.pacePiece) this.fcTapBar(0.04 + 0.91 * Math.min(1, (tt.pacePiece.readMs + i * tt.pacePiece.pieceMs) / tt.paceTotal));
+      else this.fcTapBar(0.1 + 0.85 * share);
+    }
     else if (p.step === 'fetching') this.fcTapBar(0.5);
     else if (p.step === 'waiting') {
       // the card's own wait: the bar fills with its askings (its floor and the limit's worth over it)

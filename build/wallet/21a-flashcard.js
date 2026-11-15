@@ -70,7 +70,9 @@
                // (2.3: a load in a tap that also teaches the card its mint's keys, `cardTeachKeys`)
                teachMs: CARD_TEACH_MS, loadTeaching: cardTapLoadTeaching(),
                // (the held taps: the askings the card wants and how long one takes)
-               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, CARD_HOLD_ASKINGS) };
+               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, CARD_HOLD_ASKINGS),
+               // (what the bar of a long tap is paced by, measured on a phone: 08a-flashcard.js CARD_BAR_*)
+               bar: { pieceMs: CARD_BAR_PIECE_MS, teachMs: CARD_BAR_TEACH_MS, readMs: CARD_BAR_READ_MS, afterMs: CARD_BAR_AFTER_MS, setupMs: CARD_BAR_SETUP_MS } };
     },
     cardTapEstimate: function (kind, pieces) { return cardTapEstimate(kind, pieces); },
     /* The small pieces a top-up stocks first (08a-flashcard.js, "the small pieces kept stocked"): the stock each small size is brought to,
@@ -235,9 +237,15 @@
       var card, design = '';
       // the newest block this phone holds, the card's clock from its first set-up (none where this phone holds no fresh one)
       var tip = cardFreshHeader();
-      // read the short way: what is on the card is no part of setting it up
-      return cardLook(link, { short: true }).then(function (c) {
+      /* read the short way: what is on the card is no part of setting it up. The card proves it is genuine (AUTH) at the first scan,
+       * before SET UP YOUR CARD; this tap takes that proof for the same card (`o.only`, its key, proved in this run of the app within
+       * `cardProvedLately`) instead of asking again, most of a second, and a card held up with another key is refused below. A set-up
+       * with no such proof asks the card here, as before. */
+      var setUpAuth = !!o.only && cardProvedLately(o.only);
+      return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c) {
         card = c;
+        // (proved at the first scan: said for this sheet too, so that the read after the set-up asks no proof either, `cardProvedHere`)
+        if (setUpAuth && card.key === o.only) { card.proved = true; cardProvedHere(link, card.key); }
         /* `o.only`: the key of the card the set-up began on (its entries kept after NO CONNECTION, 26j-card-wheel.js `fcSetUpSteps`).
          * Any other card held up is refused before anything is written to it. */
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
@@ -256,10 +264,10 @@
          * its PIN, anchored at that block (`cardResetForSetUp`), and goes on with the card as it reads after it.) */
         if (!card.info.pinSet) return null;
         return cardResetForSetUp(t, link, card, pin, tip, o.onHold).then(function () {
-          return cardLook(link, { short: true }).then(function (c2) { card = c2; });
+          return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c2) { card = c2; if (setUpAuth && card.key === o.only) card.proved = true; });
         });
       }).then(function () {
-        return cardFirstSetUp(t, card, { pin: pin, mint: mint, unit: unit, design: design, recoverable: recoverable, tip: tip,
+        return cardFirstSetUp(t, card, { pin: pin, mint: mint, unit: unit, hold: hold, design: design, recoverable: recoverable, tip: tip,
                                          tapLimit: tapLimit, noPin: noPinLimit, price: o.price, onHold: o.onHold });
       }).then(function () {
         // the dollars a bitcoin card's figures were chosen in, so that its sats follow the price
@@ -1246,6 +1254,10 @@
        * the card's own screen, which is where the bookkeeping is. */
       // (and its table of keysets, under the PIN: the write teaches it the keysets it was not taught, `cardTeachKeys`)
       var how = pin ? { short: true, table: true } : { short: true };
+      /* The tap after a payment, putting its change on, does not ask the card to prove its key (AUTH, most of a second): the change is
+       * the payer's own, the card checks the mint's proof of each piece as it takes it, and a pretend card gains nothing, since the
+       * openings stay on the real card and its change is asked of the mint again at its next tap. */
+      if (o.change && !o.owner && !pin) how.noAuth = true;
       var before = null;
       // (a link that is not a sheet of the phone's, a card held to a reader in a suite, is timed from this write's own read)
       if (link && !link.one) { try { link.firstAnswerAt = 0; } catch (e0) {} }
@@ -1297,7 +1309,8 @@
         // (not for the owner's own read after, which asks what only its owner is told: its limits and its rate)
         var after = asOwner ? null : cardAfterWrite(before, r);
         if (after) return after;
-        return cardLook(link, asOwner ? { mine: true, short: true } : { short: true });
+        // (the change tap's read after it asks no proof of the key either, as its read before did not: `how.noAuth`)
+        return cardLook(link, asOwner ? { mine: true, short: true } : { short: true, noAuth: !!how.noAuth });
       }).then(function (card) {
         /* The line a phone test of the five seconds is read from: the pieces this write put on, the milliseconds from its first load
          * command to its last answer, and the card's time in the field, from its first answer in this sheet to its last. */

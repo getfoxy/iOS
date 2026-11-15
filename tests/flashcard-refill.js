@@ -109,8 +109,8 @@ function rng(seed) {
   /* ---- 3: a top-up stocks the small sizes first ------------------------------------------------------------------------------ */
   {
     const B = W.cardTapBudget();
-    ok(W.cardSmallStock() === 5 && W.cardSmallTop('sat') === 1024 && W.cardSmallTop('usd') === 64,
-       'five of each small size; small is up to 1,024 sats with no price known, and 64 cents on a dollar card');
+    ok(W.cardSmallStock() === 8 && W.cardSmallTop('sat') === 1024 && W.cardSmallTop('usd') === 64,
+       'eight of each small size; small is up to 1,024 sats with no price known, and 64 cents on a dollar card');
     // an empty card is given 4,000: five of each size from 1 to 1,024 first (55 pieces, 10,235 would be all of them), the rest after
     const cut = W.cardStockCut('sat', 4000, 112, 0, [], 8, false);
     const d = cut.denominations;
@@ -124,10 +124,10 @@ function rng(seed) {
        'seventy more onto a card with one of each size: the small sizes first, not a 64 and a few', small.join(' '));
     // a stocked card gets nothing extra: the cut is what it was
     const full = [];
-    for (let a = 1; a <= 1024; a *= 2) for (let i = 0; i < 5; i++) full.push(a);
+    for (let a = 1; a <= 1024; a *= 2) for (let i = 0; i < 8; i++) full.push(a);
     const asBefore = W.cardDeepLadder(3000, 112, 0, full, 8, true, false).denominations.join(',');
     ok(W.cardStockCut('sat', 3000, 112, 0, full, 8, false).denominations.join(',') === asBefore,
-       'a card that holds five of every small size is cut as it always was');
+       'a card that holds eight of every small size is cut as it always was');
     // a first load is stocked too, within its pieces, and its rest stays exact for every price (the sizes already cut count towards the reach)
     const stockedFirst = W.cardStockCut('sat', 2500, 45, 0, [], 1, true).denominations;
     ok(sum(stockedFirst) === 2500 && stockedFirst.length > 16 && stockedFirst.length <= 45 && countOf(stockedFirst, 1) >= 3 && W.cardReach(stockedFirst) === 2500,

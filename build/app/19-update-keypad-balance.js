@@ -221,7 +221,8 @@
    * (21-render-values.js, `menuShut`). (Both drawers carry the mark, home's and the card screen's: whichever is up scrolls;
    * the other is not drawn.) */
   syncMenuScroll(prevState) {
-    const opened = (key) => !(this.state.menuShut || {})[key] && !!(prevState && (prevState.menuShut || {})[key]);
+    // (a section is shut unless tapped open: `menuShut[key] === false`)
+    const opened = (key) => (this.state.menuShut || {})[key] === false && !!(prevState && (prevState.menuShut || {})[key] !== false);
     if (!opened('settings') && !opened('limits')) return;
     const els = (typeof document !== 'undefined') ? document.querySelectorAll('[data-menu-drawer]') : [];
     if (!els.length) return;

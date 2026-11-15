@@ -153,8 +153,10 @@
     this.goFlashcard();
   }
 
-  /* A tile: that card's screen as it was last seen. No tap and no network. A card with no record (after a restore from the words) has
-   * nothing to show, and asks for the card instead. */
+  /* A tile: that card's screen as it was last seen, and the phone's sheet up over it at once, so the card can be tapped to bring the
+   * screen up to date (`fcRead`). CANCEL on the sheet leaves the screen as last seen; another card tapped shows that card. A card that
+   * is another phone's now (`handed`) gets no sheet. A card with no record (after a restore from the words) has nothing to show, and
+   * asks for the card instead. */
   myCardOpen(key) {
     const W = this.fcW ? this.fcW() : null;
     let row = null;
@@ -162,7 +164,10 @@
     if (!row || !row.seen) { this.myCardsAdd(); return; }
     this._fcCard = null;
     clearInterval(this._fcRollT);
-    this.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fc: this.myCardFc(row), fcRoll: null, fcFrom: 'myCards', open0: false }));
+    const fc = this.myCardFc(row);
+    this.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fc, fcRoll: null, fcFrom: 'myCards', open0: false }), () => {
+      if (!fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) this.fcRead(false, null);
+    });
   }
 
   /* A card's screen as last seen: the fields a read gives (`fcShow`), from the record, with `asOf` saying so. Nothing it cannot know is

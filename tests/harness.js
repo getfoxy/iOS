@@ -2157,7 +2157,22 @@ function nativePhone(opts) {
   return phone;
 }
 
-module.exports = { cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
+/* A person opening the menu sees only its headings (the keeper, 2026-11-15): this taps the heading named `label` open, if it is shut, and waits
+   for the screen to draw. It returns the heading's row. A section already open is left as it is. */
+async function openMenuSection(A, label, ms) {
+  const head = () => A.renderVals().menuItems.find((m) => m.section && m.label === label);
+  let h = head();
+  if (!h) throw new Error('no menu heading ' + label + ' among ' + A.renderVals().menuItems.map((m) => m.label).join(', '));
+  if (h.chevRot === 'rotate(0deg)') { h.tap(); await new Promise((r) => setTimeout(r, ms || 60)); h = head(); }
+  return h;
+}
+
+/* The same for every heading the menu has just now. */
+async function openAllMenuSections(A, ms) {
+  for (const l of A.renderVals().menuItems.filter((m) => m.section).map((m) => m.label)) await openMenuSection(A, l, ms);
+}
+
+module.exports = { openMenuSection, openAllMenuSections, cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
                    p2pkParent, p2pkAt, cardOwnerScalar, p256Public, p256Sign, p256Verify, CARD_LABELS,
                    cashuIdKeys, cashuIdOneTime, cashuIdBlind, cashuIdTag, cashuIdPayBase, cashuIdPieceKey, cashuIdBindDigest,
                    p2bkTweak, sharedX, schnorrSign, cashuIdDropTweak, cashuIdAnyTweak, cashuIdDropKey, cashuIdAnyKey, cashuIdMovedSecret,

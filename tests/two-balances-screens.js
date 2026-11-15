@@ -22,6 +22,7 @@ process.env.TZ = 'UTC';
 const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
+const { openMenuSection } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 
 let failed = 0;
@@ -293,7 +294,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(v.homePillRows[0].ink === '#10161B' && v.homePillRows[1].ink === '#FFFFFF', 'frost has dark ink, fur white');
     eq(v.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CARD'], 'two pills: SCAN / PASTE / CARD, no SWAP on home');
     {
-      const l = v.menuItems.map((m) => m.label);
+      await openMenuSection(A, 'MINTS');
+      const l = V().menuItems.map((m) => m.label);
       ok(l.indexOf('SWAP') > l.indexOf('MINTS') && l.indexOf('SWAP') < l.indexOf('TOOLS') && l.indexOf('SWAP') === Math.max(l.indexOf('SWITCH/ADD MINTS'), l.indexOf('TRANSFER MONEY')) + 1,
         'two pills: SWAP is a row of MINTS, under TRANSFER MONEY (or SWITCH/ADD MINTS where there is none)', l.join(', '));
     }
@@ -316,7 +318,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const d = V();
     eq(d.homePillRows.map((p) => p.sym), ['$'], 'Dollars: one frost pill');
     eq(d.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CARD'], 'one pill: SCAN / PASTE / CARD');
-    ok(d.menuItems.some((m) => m.label === 'SWAP'), 'one pill: SWAP is a row in the menu');
+    await openMenuSection(A, 'MINTS');
+    ok(V().menuItems.some((m) => m.label === 'SWAP'), 'one pill: SWAP is a row in the menu');
     // money held is never hidden
     W.st.sat = 1200;
     await fresh(W, { balSats: 1200 });
@@ -330,6 +333,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const off = twoWallet({ choice: { hold: 'both' }, online: false });
     await fresh(off);
     ok(!V().homeButtonsTwo.some((b) => b.label === 'SWAP'), 'offline: no SWAP on home either');
+    await openMenuSection(A, 'MINTS');
     const sw = V().menuItems.find((m) => m.label === 'SWAP');
     sw.tap();
     eq(toasts.pop(), 'Swapping needs the mint.', 'offline: a tap on SWAP says it needs the mint');
@@ -486,6 +490,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ screen: 'home', stack: [] }); await settle();
     // SETTINGS: no RECEIVE IN or SEND IN rows
     A.setState({ menuSettingsOpen: true, menuSecurityOpen: true });
+    await openMenuSection(A, 'SETTINGS');
     const labels = V().menuItems.map((m) => m.label);
     ok(labels.indexOf('SET PIN') >= 0 && labels.indexOf('RECEIVE IN') < 0 && labels.indexOf('SEND IN') < 0,
       'SETTINGS has no RECEIVE IN or SEND IN rows', labels.join(','));
@@ -1015,7 +1020,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const v = V();
     eq(v.homePillRows.map((p) => p.sym), ['₿'], 'Bitcoin, nothing in dollars: one fur pill');
     eq(v.homeButtonsTwo.map((b) => b.label), ['SCAN', 'PASTE', 'CARD'], 'and SCAN / PASTE / CARD, no SWAP');
-    ok(v.menuItems.some((m) => m.label === 'SWAP') && v.menuItems.some((m) => m.label === 'CURRENCIES'), 'SWAP and CURRENCIES are menu rows');
+    await openMenuSection(A, 'MINTS');
+    ok(V().menuItems.some((m) => m.label === 'SWAP') && V().menuItems.some((m) => m.label === 'CURRENCIES'), 'SWAP and CURRENCIES are menu rows');
     V().goReceive(); await settle();
     ok(A.state.screen === 'amount' && A.walletNow('receive') === 'sat', 'holding Bitcoin: RECEIVE goes straight to SET AMOUNT, in bitcoin');
     eq(V().swapVis, 'visible', 'a bitcoin receive keeps its ⇅ toggle, as today');
@@ -1068,7 +1074,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(A.state.screen, 'home', 'and not asked again until the next launch');
     // MENU › CURRENCIES asks it again, with the answer given outlined
     W.st.choice.hold = 'dollars';
-    V().menuItems.find((m) => m.label === 'CURRENCIES').tap(); await settle();
+    (await openMenuSection(A, 'MINTS'), V().menuItems.find((m) => m.label === 'CURRENCIES')).tap(); await settle();
     eq([A.state.screen, V().holdRows.map((h) => h.outline !== 'none')], ['holdChoice', [true, false, false]], 'MENU › CURRENCIES: the question, Dollars outlined');
   }
   {
@@ -1246,7 +1252,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     return run;
   };
   const openCurrencies = async () => {
-    V().menuItems.find((m) => m.label === 'CURRENCIES').tap();
+    (await openMenuSection(A, 'MINTS'), V().menuItems.find((m) => m.label === 'CURRENCIES')).tap();
     await settle();
   };
   {
@@ -1451,7 +1457,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.refreshUsd(); await settle();
     eq([V().homePillRows.map((p) => p.sym), V().homeLeftShown], [['₿', '$'], false], 'the dollars left where they are, still their own pill, bitcoin first');
     // from the menu, offline, it is NEXT and says the swap needs the mint
-    V().menuItems.find((m) => m.label === 'CURRENCIES').tap(); await settle();
+    (await openMenuSection(A, 'MINTS'), V().menuItems.find((m) => m.label === 'CURRENCIES')).tap(); await settle();
     V().holdRows[0].tap(); await settle();
     V().holdDone(); await settle();
     ok(A.state.screen === 'holdChoice' && toasts.pop() === 'Swapping needs the mint.' && W.st.choice.hold === 'bitcoin', 'from the menu offline: the swap needs the mint, nothing changes');

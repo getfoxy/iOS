@@ -20,6 +20,7 @@ process.env.TZ = 'UTC';
 const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
+const { openMenuSection } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 
 let failed = 0;
@@ -461,6 +462,9 @@ const STATES = [
     const went = [];
     const realGo = A.goFlashcard;
     A.goFlashcard = function () { went.push([...arguments]); };
+    A.setState({ open0: true }); await settle();
+    await openMenuSection(A, 'WALLET');
+    A.setState({ open0: false }); await settle();
     const v = V();
     const fcBtn = v.homeButtons.find((b) => b.label === 'CARD'), histRow = v.menuItems.find((m) => m.label === 'HISTORY');
     fcBtn.tap();
@@ -496,7 +500,8 @@ const STATES = [
      * if the card is lost (`fcRestoreLost`). With no card on file it says so; with cards, RESTORE CARD (the design). */
     A.setState({ screen: 'home', stack: [], open0: false });
     await settle();
-    // (under SETTINGS, open as every section is)
+    // (under SETTINGS, tapped open)
+    await openMenuSection(A, 'SETTINGS');
     const labels = V().menuItems.map((m) => m.label);
     const rv = V().menuItems.find((m) => m.label === 'RESTORE LOST CARD');
     ok(!!rv && labels.indexOf('RESTORE LOST CARD') > labels.indexOf('SETTINGS') && labels.indexOf('RESTORE LOST CARD') === labels.indexOf('RESTORE') + 1

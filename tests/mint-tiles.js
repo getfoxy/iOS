@@ -461,13 +461,20 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(pics.length === 3 && pics.map((e) => e.getAttribute('data-card-design')).sort().join() === '001,002,FL1',
        'each tile draws the card’s picture in its design', pics.map((e) => e.getAttribute('data-card-design')).join());
     ok(!!w.document.querySelector('[aria-label="Edit the mint list"]'), 'the pencil, because a card can be taken off');
-    // a tile opens the card as last seen, with the back arrow, the grey line and no tap
+    /* a tile opens the card as last seen, with the back arrow and the grey line, and the phone's sheet comes up over it at once to
+     * bring it up to date; CANCEL on the sheet leaves the screen as last seen */
     const before = (A._fcTaps || 0);
+    let sheets = 0;
+    const realSession = W.cardSession;
+    W.cardSession = () => { sheets += 1; const x = new Error('The card was not tapped.'); x.card = 'cancelled'; return Promise.reject(x); };
     clickLabel('LUNCH');
     await settle();
+    await settle();
+    W.cardSession = realSession;
     const card = textOf(w);
+    ok(sheets === 1, 'a tile brings the phone’s sheet up once, to tap the card and bring its screen up to date', String(sheets));
     ok(A.state.screen === 'flashcard' && !!A.state.fc && !!A.state.fc.asOf && /As of 2 hours ago, at this phone\. Press here, then tap it\./.test(card) && (A._fcTaps || 0) === before,
-       'a tile opens the card’s screen as last seen, with the “as of” line under the balance', card.slice(0, 300));
+       'CANCEL on the sheet: the card’s screen as last seen, with the “as of” line under the balance', card.slice(0, 300));
     const home = w.document.querySelector('[data-home-button]');
     ok(!!home && !!home.querySelector('path[d="M19.5 12H5m0 0 6-6m-6 6 6 6"]') && !home.querySelector('path[d^="M3.8 11.4"]'), 'the round button at the top left is the back arrow');
     home.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));

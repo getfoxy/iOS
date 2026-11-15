@@ -17,7 +17,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
-const { loadReal } = require('./harness');
+const { loadReal, openMenuSection } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -255,6 +255,7 @@ function remindStub(o) {
     for (const st of [{ eligible: true, on: true }, { eligible: true, on: false }, { eligible: false }]) {
       const W = remindStub(st);
       await fresh(W);
+      await openMenuSection(A, 'SETTINGS');
       const L = labels();
       ok(L.indexOf(ROW) < 0 && L.indexOf('PUSH NOTIFICATIONS') < 0, 'no REMIND ME AFTER 15 DAYS row (' + JSON.stringify(st) + ')', L.join(', '));
       const i = L.indexOf('SETTINGS');
@@ -296,6 +297,7 @@ function remindStub(o) {
     // MY CASHU ID being shown never puts the card over its code; the next return past the lock asks
     const W = remindStub({ eligible: true, status: 'ask' });
     await fresh(W, { open0: true });
+    await openMenuSection(A, 'WALLET');
     V().menuItems.find((m) => m.label === 'MY CASHU ID').tap();
     await settle(); await settle();
     ok(card() === '' && !(A._cardQueue || []).length, 'showing MY CASHU ID puts no card over its code', card());

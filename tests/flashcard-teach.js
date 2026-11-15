@@ -29,21 +29,21 @@ const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter adv
   const T = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS }, 0);
   const KS = H.mint.keysetId().slice(0, 16);
 
-  /* ---- 1: the set-up teaches the card its mint's keyset, right after the claim; the first load and the next teach nothing ------- */
+  /* ---- 1: the set-up teaches nothing; the first load teaches the card its mint's keyset, after its pieces; the next teaches nothing -- */
   const card = newCard(H);
   card.sent.length = 0;
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   {
-    const teach = sentLike(card, 'b038');
-    const p1 = teach.map((a) => a.slice(4, 6));
-    ok(p1.join() === '00,01,01,01,02' && teach[0].slice(10, 26) === KS, '1  at set-up: KEYSET_KEYS begun for the mint’s keyset, its sixteen keys six a command, and finished', p1.join());
-    const claim = card.sent.map((a) => a.slice(0, 4)).lastIndexOf('b043');
-    ok(claim >= 0 && card.sent.indexOf(teach[0]) > claim, '1  taught after the claim, in the same tap');
-    ok(taughtOf(card).indexOf(KS) >= 0, '1  and the card marks the keyset taught (its table, bit 1)', taughtOf(card).join());
+    ok(sentLike(card, 'b038').length === 0 && taughtOf(card).length === 0, '1  at set-up: no KEYSET_KEYS sent, and the card’s table holds no taught keyset', taughtOf(card).join());
     card.tap();
     card.sent.length = 0;
     await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
-    ok(sentLike(card, 'b038').length === 0 && card.sent.some((a) => /^b030/.test(a)), '1  the first load writes its pieces and teaches nothing: the card was taught at set-up', String(sentLike(card, 'b038').length));
+    const teach = sentLike(card, 'b038');
+    const p1 = teach.map((a) => a.slice(4, 6));
+    ok(p1.join() === '00,01,01,01,02' && teach[0].slice(10, 26) === KS, '1  the first load teaches: KEYSET_KEYS begun for the mint’s keyset, its sixteen keys six a command, and finished', p1.join());
+    const lastLoad = card.sent.map((a) => a.slice(0, 4)).lastIndexOf('b030');
+    ok(lastLoad >= 0 && card.sent.indexOf(teach[0]) > lastLoad, '1  taught after its pieces were written, in the same tap');
+    ok(taughtOf(card).indexOf(KS) >= 0, '1  and the card marks the keyset taught (its table, bit 1)', taughtOf(card).join());
     card.tap();
     card.sent.length = 0;
     await H.W.cardAdd(card, { sats: 300, pin: '1234' });

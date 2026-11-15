@@ -28,7 +28,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
 process.env.TZ = 'UTC';
 const fs = require('fs');
 const path = require('path');
-const { loadReal, fakeMint, nativePhone, books, PHONE_WORDS } = require('./harness');
+const { loadReal, fakeMint, nativePhone, books, PHONE_WORDS, openMenuSection } = require('./harness');
 
 const ROOT = path.join(__dirname, '..');
 const appSrc = fs.readFileSync(path.join(ROOT, 'build', 'foxy-app.js'), 'utf8');
@@ -734,6 +734,8 @@ async function part2() {
   await settle();
   let v = A.renderVals();
   ok(!v.homeButtonsTwo.some((b) => b.label === 'SWAP'), 'home has no SWAP: it is the menu’s, under MINTS');
+  await openMenuSection(A, 'MINTS');
+  v = A.renderVals();
   const swapBtn = v.menuItems.find((m) => m.label === 'SWAP');
   ok(!!swapBtn, 'the menu has SWAP');
   swapBtn.tap();

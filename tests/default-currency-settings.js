@@ -24,7 +24,7 @@ process.env.TZ = 'UTC';
 const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
-const { loadReal } = require('./harness');
+const { loadReal, openMenuSection } = require('./harness');
 const ROOT = path.join(__dirname, '..');
 
 let failed = 0;
@@ -200,6 +200,17 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
   {
     const W = twoWallet({ units: ['sat'], real: realChoice({ hold: 'both' }) });
     await fresh(W);
+    // the menu opens with every section shut (the keeper, 2026-11-15): only headings show; a tap on a heading opens its rows, another shuts them
+    {
+      const heads = V().menuItems;
+      ok(heads.length > 0 && heads.every((m) => m.section && m.hasChev && m.chevRot === 'rotate(0deg)') && labels().indexOf('SET PIN') < 0,
+        'the menu opens with every section shut: only the headings show', labels().join(', '));
+      row('SETTINGS').tap(); await settle();
+      ok(labels().indexOf('SET PIN') >= 0 && row('SETTINGS').chevRot === 'rotate(90deg)', 'a tap on SETTINGS opens its rows (SET PIN is there)', labels().join(', '));
+      row('SETTINGS').tap(); await settle();
+      ok(labels().indexOf('SET PIN') < 0 && row('SETTINGS').chevRot === 'rotate(0deg)', 'a second tap shuts them again', labels().join(', '));
+    }
+    await openMenuSection(A, 'SETTINGS');
     ok(labels().indexOf('SET PIN') >= 0, 'one balance: SETTINGS is open (SET PIN is there)');
     ok(noRows(), 'one balance: no RECEIVE IN or SEND IN');
     eq(A.walletNow('receive'), 'sat', 'one balance: a receive is in bitcoin');
@@ -207,11 +218,13 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
   for (const hold of ['dollars', 'bitcoin', 'both', '']) {
     const W = twoWallet({ real: realChoice({ hold }) });
     await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
     ok(labels().indexOf('SET PIN') >= 0 && noRows(), 'two balances, holding ' + (hold || 'nothing chosen') + ': no RECEIVE IN or SEND IN in SETTINGS');
   }
   {
     const W = twoWallet({ real: realChoice({ hold: 'both' }) });
     await fresh(W);
+    await openMenuSection(A, 'SETTINGS');
     const l = labels();
     ok(l.indexOf('FACE ID LOCK') === l.indexOf('SETTINGS') + 1 && l.indexOf('SET PIN') === l.indexOf('SETTINGS') + 2 && l.indexOf('BLUETOOTH TAP') === l.indexOf('SETTINGS') + 3 && l.indexOf('AUTO TAP TO PAY') < 0,
       'holding both: SETTINGS opens with FACE ID LOCK, SET PIN, BLUETOOTH TAP, with no AUTO TAP TO PAY', l.join(', '));
@@ -288,6 +301,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const W = twoWallet({ real, usd: 0 });
     await fresh(W);
     const before = store(real);
+    await openMenuSection(A, 'MINTS');
     row('CURRENCIES').tap();
     await settle();
     eq([A.state.screen, A.state.holdPick], ['holdChoice', 'both'], 'MENU › CURRENCIES opens on Both');

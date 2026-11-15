@@ -1,18 +1,22 @@
 'use strict';
-/* flashcard-setup-teach.js: the mint's keys taught at set-up, and a card's first load in one long tap (Cashu Card 2.3).
+/* flashcard-setup-teach.js: no keys taught at set-up, the first load teaches them, in one long tap (Cashu Card 2.3).
  *
  *     node tests/flashcard-setup-teach.js
  *
- * A 2.3 card takes the teaching of a keyset it holds no piece of yet (KEYSET_KEYS P1 = 0 enters the keyset in its table), so:
+ * A 2.3 card takes the teaching of a keyset it holds no piece of yet (KEYSET_KEYS P1 = 0 enters the keyset in its table). The keeper
+ * decided (2026-11-15) that the set-up teaches nothing: the tap is about 1.2 s shorter, and a card of both currencies has each keyset
+ * entered in its own unit by its first piece (a version 00 keyset ID names no unit). So:
  *
- *   1  the set-up of a card with an owner teaches the mint's keyset of the card's unit right after the claim, in the same tap
- *      (the keys six a command, then finished), and the card's table says it was taught;
- *   2  a card of an older file answers 6A88 to that: the set-up goes on, counts nothing taught, and the first load teaches it as
- *      it always did; a card whose table does not hold the mint's keyset any more (the mint moved on) is taught by the deposit;
+ *   1  the set-up of a card with an owner sends no KEYSET_KEYS and the card's table holds no taught keyset; the first load writes its
+ *      pieces and then teaches the keyset of the pieces' unit, in the same tap, under the PIN (a dollar card the dollar keyset, a
+ *      bitcoin card the bitcoin one); a keyset the mint has retired is not taught;
+ *   2  a card of an older file answers 6A88 to the teaching: the set-up has nothing to be refused, so it goes on as ever, and the first
+ *      load teaches as it always did; a card whose table holds no keyset of the mint's (the mint moved on) is taught by the deposit;
  *   3  a card with no owner (a holder with no phone) is taught nothing at its set-up and at its first deposit;
- *   4  the first load of a card is one long tap of up to 45 pieces with no teaching in it, a progress of pieces written of the
+ *   4  the first load of a card is one long tap of up to 45 pieces with the teaching after them, a progress of pieces written of the
  *      whole, and later top-ups keep the five seconds (and the time of a teaching where they teach);
- *   5  a card lifted part way through that long tap keeps what was written, and the rest is owed to the next tap, nothing twice.
+ *   5  a card lifted part way through that long tap keeps what was written, and the rest is owed to the next tap: the teaching is
+ *      done in whichever tap finishes the load, and never twice.
  */
 const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
 
@@ -32,51 +36,67 @@ const loadsOf = (card) => sentLike(card, 'b030');
   const B = W.cardTapBudget();
   const KS = H.mint.keysetId().slice(0, 16);
 
-  /* ---- 1: the set-up teaches the keyset, after the claim, in its tap ---------------------------------------------------------------- */
+  /* ---- 1: the set-up teaches nothing; the first load writes its pieces and then teaches the keyset, in its tap -------------------------- */
   {
     const card = newCard(H);
     card.sent.length = 0;
     await W.cardSetUp(card, { pin: '1234', recoverable: true });
-    const all = card.sent.map((a) => a.slice(0, 6));
-    const teach = sentLike(card, 'b038');
-    ok(teach.map((a) => a.slice(4, 6)).join() === '00,01,01,01,02' && teach[0].slice(10, 26) === KS,
-       '1  the set-up teaches the mint’s keyset: begun with its name, sixteen keys six a command, and finished', teach.map((a) => a.slice(4, 6)).join());
-    ok(all.lastIndexOf('b04300') >= 0 && all.indexOf('b03800') > all.lastIndexOf('b04300'), '1  and after the claim (SET_OWNER), in the same tap');
-    ok(taughtOf(card).join() === KS && card.state.book.table.filter((x) => x.state & 0x40).length === 1,
-       '1  the card’s table holds the keyset, taught, and holds no other', taughtOf(card).join());
-    ok(card.balance() === 0 && card.state.owner, '1  no piece was written to teach it: nothing is on the card, and it has its owner');
-    // the first load: pieces, and no teaching, the card read as taught
+    ok(sentLike(card, 'b038').length === 0, '1  the set-up sends no KEYSET_KEYS', String(sentLike(card, 'b038').length));
+    ok(card.state.owner && taughtOf(card).length === 0 && card.state.book.table.filter((x) => x.state & 0x40).length === 0,
+       '1  and the card has its owner, and its table holds no keyset, taught or entered', JSON.stringify(card.state.book.table.filter((x) => x.state)));
+    ok(card.balance() === 0, '1  nothing is on the card');
+    // the first load: pieces, then the teaching
     card.tap();
     card.sent.length = 0;
     const r = await W.cardAdd(card, { sats: 3000, pin: '1234' });
-    ok(r.amount === 3000 && card.balance() === 3000 && loadsOf(card).length > 0 && sentLike(card, 'b038').length === 0,
-       '1  the first load writes its pieces and teaches nothing', JSON.stringify({ pieces: loadsOf(card).length, teaching: sentLike(card, 'b038').length }));
+    const teach = sentLike(card, 'b038');
+    const lastLoad = card.sent.map((a) => a.slice(0, 4)).lastIndexOf('b030');
+    ok(r.amount === 3000 && card.balance() === 3000 && loadsOf(card).length > 0, '1  the first load writes its pieces', String(loadsOf(card).length));
+    ok(teach.map((a) => a.slice(4, 6)).join() === '00,01,01,01,02' && teach[0].slice(10, 26) === KS,
+       '1  and teaches the mint’s keyset: begun with its name, sixteen keys six a command, and finished', teach.map((a) => a.slice(4, 6)).join());
+    ok(lastLoad >= 0 && card.sent.indexOf(teach[0]) > lastLoad, '1  after the pieces, in the same tap');
+    ok(taughtOf(card).join() === KS && card.state.book.table.filter((x) => x.state & 0x40).length === 1,
+       '1  the card’s table now holds the keyset, taught, and holds no other', taughtOf(card).join());
+    // the next load teaches nothing: the card says it was taught
+    card.tap();
+    card.sent.length = 0;
+    await W.cardAdd(card, { sats: 300, pin: '1234' });
+    ok(sentLike(card, 'b038').length === 0, '1  a second load teaches nothing', String(sentLike(card, 'b038').length));
   }
 
-  /* ---- 1b: a dollar card is taught the mint's dollar keyset, a bitcoin card its bitcoin one ------------------------------------------ */
+  /* ---- 1b: a dollar card is taught the mint's dollar keyset at its first load, a bitcoin card its bitcoin one ------------------------- */
   {
     const U = await funded({ feePpk: 0, realTapCosts: true, units: ['sat', 'usd'] }, 1000);
-    const dollars = newCard(U);
-    await U.W.cardSetUp(dollars, { pin: '1234', recoverable: true, unit: 'usd' });
+    await U.W.claim((await U.W.invoice(2000, '', { unit: 'usd' })).hash);
     const usd = U.mint.usdId.slice(0, 16), sat = U.mint.keysetId().slice(0, 16);
     const rows = (c) => c.state.book.table.filter((x) => (x.state & 0x40) && (x.state & ENTRY_KEYS)).map((x) => x.keyset + ':' + (x.state & 1));
-    ok(rows(dollars).join() === usd + ':1', '1b a dollar card is taught the mint’s dollar keyset and not the bitcoin one', rows(dollars).join());
+    const dollars = newCard(U);
+    await U.W.cardSetUp(dollars, { pin: '1234', recoverable: true, unit: 'usd' });
+    ok(rows(dollars).length === 0, '1b a dollar card is taught nothing at its set-up', rows(dollars).join());
+    dollars.tap();
+    await U.W.cardAdd(dollars, { amount: 500, unit: 'usd', pin: '1234' });
+    ok(rows(dollars).join() === usd + ':1', '1b its first load teaches the mint’s dollar keyset and not the bitcoin one', rows(dollars).join());
     const bits = newCard(U);
     await U.W.cardSetUp(bits, { pin: '1234', recoverable: true });
-    ok(rows(bits).join() === sat + ':0', '1b a bitcoin card at the same mint is taught the bitcoin keyset and not the dollar one', rows(bits).join());
+    ok(rows(bits).length === 0, '1b a bitcoin card at the same mint is taught nothing at its set-up', rows(bits).join());
+    bits.tap();
+    await U.W.cardAdd(bits, { sats: 700, pin: '1234' });
+    ok(rows(bits).join() === sat + ':0', '1b its first load teaches the bitcoin keyset and not the dollar one', rows(bits).join());
   }
 
-  /* ---- 1c: a mint that has moved on: only the keyset in use is taught --------------------------------------------------------------- */
+  /* ---- 1c: a mint that has moved on: only the keyset in use is taught, at the first load --------------------------------------------------------------- */
   {
     const R = await funded({ feePpk: 0, realTapCosts: true }, 1000);
     const old = R.mint.keysetId().slice(0, 16);
     R.mint.rotate();
     const fresh = R.mint.keysetId().slice(0, 16);
-    const P = await funded({ feePpk: 0, realTapCosts: true, sharedMint: R.mint, words: OTHER_WORDS }, 0);
+    const P = await funded({ feePpk: 0, realTapCosts: true, sharedMint: R.mint, words: OTHER_WORDS }, 1000);
     const c = newCard(P);
     await P.W.cardSetUp(c, { pin: '1234', recoverable: true });
+    c.tap();
+    await P.W.cardAdd(c, { sats: 500, pin: '1234' });
     const rows = c.state.book.table.filter((x) => (x.state & 0x40) && (x.state & ENTRY_KEYS)).map((x) => x.keyset);
-    ok(old !== fresh && rows.join() === fresh, '1c the keyset the mint signs in now is taught, and the one it retired is not', JSON.stringify({ old, fresh, taught: rows }));
+    ok(old !== fresh && rows.join() === fresh, '1c at its first load the keyset the mint signs in now is taught, and the one it retired is not', JSON.stringify({ old, fresh, taught: rows }));
   }
 
   /* ---- 2: an older file answers 6A88: nothing counted taught, the first load teaches ------------------------------------------------ */
@@ -85,8 +105,8 @@ const loadsOf = (card) => sentLike(card, 'b030');
     old.sent.length = 0;
     const set = await W.cardSetUp(old, { pin: '2222', recoverable: true }).then(() => 'set', (e) => (e && e.card) || (e && e.message));
     const t = sentLike(old, 'b038');
-    ok(set === 'set' && t.length === 1 && t[0].slice(4, 6) === '00' && old.state.owner && taughtOf(old).length === 0,
-       '2  a card that answers 6A88: one try, no keys sent, the set-up goes on and the card has its owner, nothing taught', JSON.stringify({ set, teach: t.map((a) => a.slice(4, 6)), taught: taughtOf(old) }));
+    ok(set === 'set' && t.length === 0 && old.state.owner && taughtOf(old).length === 0,
+       '2  a card that answers 6A88: nothing asked of it at set-up, so the set-up goes on and the card has its owner, nothing taught', JSON.stringify({ set, teach: t.map((a) => a.slice(4, 6)), taught: taughtOf(old) }));
     old.tap();
     old.sent.length = 0;
     const r = await W.cardAdd(old, { sats: 3000, pin: '2222' });
@@ -121,7 +141,7 @@ const loadsOf = (card) => sentLike(card, 'b030');
     ok(taughtOf(holder).join() === KS && sentLike(holder, 'b038').length === 5, '3  its first deposit teaches the keyset', JSON.stringify(taughtOf(holder)));
   }
 
-  /* ---- 4: the first load is one long tap, up to 45 pieces, with no teaching in it ----------------------------------------------------- */
+  /* ---- 4: the first load is one long tap, up to 45 pieces, with the teaching after them ----------------------------------------------------- */
   {
     // (a debug build's `-FoxyFirstDepth 4`: a first load that is more than five seconds of pieces)
     W._cardFirstDepth = 4;
@@ -139,7 +159,9 @@ const loadsOf = (card) => sentLike(card, 'b030');
     H.nfc = long;
     const r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234', progress: (p) => { if (p.step === 'writing') steps.push(p.i + '/' + p.n); } }));
     ok(r.amount === 2500 && long.balance() === 2500 && loadsOf(long).length === made.pieces, '4  written in one tap: all its pieces, all of the money', loadsOf(long).length + ' pieces');
-    ok(sentLike(long, 'b038').length === 0, '4  and no teaching of the mint’s keys in it');
+    const teach4 = sentLike(long, 'b038');
+    ok(teach4.map((a) => a.slice(4, 6)).join() === '00,01,01,01,02' && long.sent.indexOf(teach4[0]) > long.sent.map((a) => a.slice(0, 4)).lastIndexOf('b030') && taughtOf(long).join() === KS,
+       '4  and the teaching of the mint’s keys after them, in the same tap', teach4.map((a) => a.slice(4, 6)).join());
     const at = steps.map((x) => Number(x.split('/')[0]));
     ok(at.length > 1 && steps.every((x) => x.split('/')[1] === String(made.pieces)) && at.every((n, i) => n >= 1 && n <= made.pieces && (i === 0 || n > at[i - 1])) && at[at.length - 1] > made.pieces - 8,
        '4  the progress says the piece it is at of the whole, ' + made.pieces + ', rising to the last list', steps[0] + ' ... ' + steps[steps.length - 1]);
@@ -217,11 +239,14 @@ const loadsOf = (card) => sentLike(card, 'b030');
     const owed = W.cardOwed().filter((x) => x.card === cut.key);
     ok(!!gone && gone.card === 'gone' && part > 0 && part < 2500 && owed.length > 0,
        '5  lifted part way: what was written is on the card and the rest stays owed to it', JSON.stringify({ e: gone && gone.card, bal: part, owed: owed.length }));
+    const teachedFirst = sentLike(cut, 'b038').length;
     cut.tap();
     cut.sent.length = 0;
     const r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
-    ok(cut.balance() === 2500 && W.cardOwed().filter((x) => x.card === cut.key).length === 0 && sentLike(cut, 'b038').length === 0,
-       '5  the next tap finishes it: all the money, nothing owed, nothing taught again', JSON.stringify({ bal: cut.balance(), wrote: loadsOf(cut).length, of: made.pieces, amount: r.amount }));
+    const teach5 = sentLike(cut, 'b038');
+    ok(cut.balance() === 2500 && W.cardOwed().filter((x) => x.card === cut.key).length === 0 && teachedFirst === 0
+       && teach5.map((a) => a.slice(4, 6)).join() === '00,01,01,01,02' && taughtOf(cut).join() === KS,
+       '5  the next tap finishes it: all the money, nothing owed, the keyset taught once, in the tap that finished it and not in the lifted one', JSON.stringify({ bal: cut.balance(), wrote: loadsOf(cut).length, of: made.pieces, amount: r.amount }));
     ok(new Set(cut.state.slots.filter((x) => x.status === 1).map((x) => x.data)).size === made.pieces, '5  and no piece is on the card twice');
     W._cardFirstDepth = 0;
   }

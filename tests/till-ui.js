@@ -59,7 +59,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
-const { loadReal } = require('./harness');
+const { loadReal, openMenuSection, openAllMenuSections } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -454,6 +454,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     // from the menu: POINT OF SALE with no lock, CREATE PIN, and the person lands in POS mode, not the menu
     const W = stubWallet({});
     await fresh(W, { open0: true });
+    await openMenuSection(A, 'TOOLS');
     V().menuItems.find((m) => m.label === 'POINT OF SALE').tap();
     await settle();
     ok(/SET A LOCK FIRST/.test(card()), 'MENU > POINT OF SALE with no lock: SET A LOCK FIRST');
@@ -470,6 +471,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
   {
     const W = stubWallet({});
     await fresh(W, { open0: true });
+    await openMenuSection(A, 'TOOLS');
     V().menuItems.find((m) => m.label === 'POINT OF SALE').tap();
     await settle();
     press(A._blockedEl, 'USE FACE ID'); await settle();
@@ -643,10 +645,11 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const W = stubWallet({ pin: '2468' });
     await fresh(W, { open0: true });
     const labels = () => V().menuItems.map((m) => m.label);
+    await openAllMenuSections(A);
     let l = labels();
     ok(l.indexOf('TOOLS') > l.indexOf('MINTS') && l.indexOf('TOOLS') < l.indexOf('SETTINGS') && l.indexOf('POINT OF SALE') === l.indexOf('TOOLS') + 1
        && l.indexOf('SPLIT A BILL') === l.indexOf('TOOLS') + 2 && l.indexOf('CASHIER CODE') < 0 && l.indexOf('RESTORE LOST CARD') > l.indexOf('SETTINGS'),
-      'TOOLS, open to start with, between MINTS and SETTINGS: POINT OF SALE, SPLIT A BILL; no CASHIER CODE row (that is the till’s own screen’s); RESTORE LOST CARD is SETTINGS’', l.join(', '));
+      'TOOLS, tapped open, between MINTS and SETTINGS: POINT OF SALE, SPLIT A BILL; no CASHIER CODE row (that is the till’s own screen’s); RESTORE LOST CARD is SETTINGS’', l.join(', '));
     V().menuItems.find((m) => m.label === 'TOOLS').tap(); await settle();
     l = labels();
     ok(l.indexOf('POINT OF SALE') < 0 && l.indexOf('SPLIT A BILL') < 0 && A.state.open0 === true, 'TOOLS tapped shut: its rows go, and the drawer stays', l.join(', '));
@@ -667,7 +670,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       ok(!!drawer && scrolled.length >= 1, 'opening SETTINGS again scrolls the drawer to its end', JSON.stringify([!!drawer, scrolled]));
       A.setState({ menuShut: { tools: true } }); await settle();
       const n = scrolled.length;
-      A.setState({ menuShut: {} }); await settle();
+      A.setState({ menuShut: { tools: false } }); await settle();
       ok(scrolled.length === n, 'opening TOOLS does not', String(scrolled.length - n));
     }
     ok(/POINT OF SALE/.test(textOf(w)) && !/CASHIER CODE/.test(textOf(w)), 'and drawn in the drawer, with no CASHIER CODE row anywhere in it');

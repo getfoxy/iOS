@@ -59,7 +59,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   ok(first.length <= B.firstLoad && first.length >= 8 && first.reduce((a, b) => a + b, 0) === 2500,
      '$25.00 (2,500 cents) as a first load: no more pieces than the first load\u2019s tap holds, all of the money in them, the small sizes stocked', first.join(' '));
   ok(W.cardTapEstimate('load', first.length) <= W.cardTapEstimate('load', B.firstLoad),
-     'and its tap, the one long tap and by the budget, with no teaching in it (the set-up taught the keys): ' + W.cardTapEstimate('load', first.length) + ' ms');
+     'and its tap, the one long tap and by the budget, with the teaching of the mint’s keys after the pieces (the set-up taught none): ' + W.cardTapEstimate('load', first.length) + ' ms');
 
   // a real card, loaded for the first time by its owner, through the phone's sheet
   const card = newCard(H);
@@ -74,13 +74,13 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   card.sent.length = 0;
   // (under the PIN, as every load is)
   let r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
-  // (the mint's keys were taught at the set-up, so no list of them is in the load)
-  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === made.pieces && H.batches.every((n) => n <= 8) && H.batches.reduce((a, b) => a + b, 0) === made.pieces,
-     'written in lists of at most eight to the phone, a command a piece as ever, and no list of the mint’s keys', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
+  // (the set-up taught no keys: the load's tap teaches the card the mint's keyset after its pieces, 00 then 01s then 02)
+  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === made.pieces && H.batches.every((n) => n <= 8) && H.batches.reduce((a, b) => a + b, 0) >= made.pieces,
+     'written in lists of at most eight to the phone, a command a piece as ever, and the mint’s keys taught after them', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
   ok(loads(card).every((a) => a.length === loads(card)[0].length), 'every load command the same size', String(loads(card)[0].length / 2));
   const after = card.sent.slice(card.sent.indexOf(loads(card).slice(-1)[0]) + 1);
-  ok(card.sent.filter((a) => /^b038/.test(a)).length === 0 && !after.some((a) => /^b03/.test(a)) && r.card.balance === 2500 && r.card.info.unspent === made.pieces,
-     'no teaching of the mint’s keys in the load: what the card holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 6)), bal: r.card.balance }));
+  ok(after.map((a) => a.slice(0, 6)).join() === 'b03800,b03801,b03801,b03801,b03802' && card.sent.filter((a) => /^b038/.test(a)).length === 5 && r.card.balance === 2500 && r.card.info.unspent === made.pieces,
+     'the mint’s keys taught after the pieces, and only then: what the card holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 6)), bal: r.card.balance }));
 
   /* ---- 3: later taps deepen it, five seconds at a time ----------------------------------------------------------------------- */
   let have = first.slice();

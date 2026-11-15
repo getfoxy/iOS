@@ -37,7 +37,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
-const { loadReal } = require('./harness');
+const { loadReal, openMenuSection, openAllMenuSections } = require('./harness');
 
 let failed = 0;
 let passed = 0;
@@ -212,6 +212,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   {
     const W = stubWallet();
     await fresh(W, { open0: true });
+    await openMenuSection(A, 'WALLET');
     const row = V().menuItems.find((m) => m.label === 'MY CASHU ID');
     ok(!!row, 'MY CASHU ID is a row of the menu', V().menuItems.map((m) => m.label).join(', '));
     row.tap();
@@ -375,7 +376,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!card() && toasts.some((t) => t === 'That payment is no longer waiting.'), 'one no longer waiting says so');
     // SETTINGS > OTHER MINTS, only while something is remembered
     A.setState({ screen: 'home', open0: true, menuSettingsOpen: true });
-    await settle();
+    await settle(); await openAllMenuSections(A);
     ok(!V().menuItems.some((m) => m.label === 'OTHER MINTS'), 'with nothing remembered, SETTINGS has no OTHER MINTS');
     choices = [{ host: 'forge.example.com', choice: 'home' }, { host: 'home.example', choice: 'back' }];
     A.setState({ menuTick: 1 });
@@ -609,6 +610,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   {
     const W = stubWallet();
     await fresh(W, { open0: true });
+    await openAllMenuSections(A);
     const PROFILE = 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4';
     const items = V().menuItems;
     ok(items[0].label === 'WALLET' && items[1].label === 'MY CASHU ID' && !items.some((m) => m.label === 'FOXY CARD'),
@@ -753,6 +755,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const labels = () => V().menuItems.map((m) => m.label);
     // money, words checked: no BACKUP ACCOUNT
     await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
+    await openAllMenuSections(A);
     ok(JSON.stringify(labels()) === JSON.stringify(ORDER), 'the keeper’s order, every section open', labels().join(', '));
     const items = V().menuItems;
     const heads = ['WALLET', 'MINTS', 'TOOLS', 'SETTINGS', 'OFFLINE LIMITS'];
