@@ -210,6 +210,7 @@ check "flashcard name and labels" 1 node tests/flashcard-select.js
 check "flashcard 2.3 reading" 1 node tests/flashcard-read23.js
 check "flashcard keys per load" 1 node tests/flashcard-keys.js
 check "flashcard keyset keys and change" 1 node tests/flashcard-teach.js
+check "flashcard keys taught at set-up, and a first load in one long tap" 1 node tests/flashcard-setup-teach.js
 check "flashcard change in another keyset, and kept for the holder" 1 node tests/flashcard-change-moved.js
 check "flashcard set-up, visits and the claim's c" 1 node tests/flashcard-visit-claim.js
 check "flashcard certificate" 1 node tests/flashcard-cert.js
@@ -231,6 +232,7 @@ check "flashcard transfer" 1 node tests/flashcard-transfer.js
 check "flashcard claimed with money" 1 node tests/flashcard-claim-money.js
 check "flashcard from another mint" 1 node tests/flashcard-cross-mint-pay.js
 check "flashcard fewer" 1 node tests/flashcard-fewer.js
+check "flashcard refill" 1 node tests/flashcard-refill.js
 check "flashcard release" 1 node tests/flashcard-release.js
 check "flashcard proofs" 1 node tests/flashcard-proofs.js
 check "flashcard offline" 1 node tests/flashcard-offline.js

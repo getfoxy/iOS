@@ -935,10 +935,14 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     await settle();
     /* The card is let go once it has signed. The change it made of its own pieces is asked for with the change tap (TAP TO RECEIVE) when
      * the mint has answered, and goes on with no PIN (LOAD_CHANGE): nothing is owed to the card after it. */
-    ok(card(holder) && card(holder).title === 'TAP TO RECEIVE', 'the card is let go at once; its own change is asked for with TAP TO RECEIVE', card(holder) && card(holder).title);
-    k.tap();
-    card(holder).press('TAP CARD');
-    await until('the change tap to be over', () => !(holder._fcTaps > 0) && H.W.cardOwed().length === 0);
+    // (a payment the card's pieces make exactly has no change: the card is let go and nothing is asked for)
+    const asked = !!(card(holder) && card(holder).title === 'TAP TO RECEIVE');
+    ok(asked || H.W.cardOwed().length === 0, 'the card is let go at once; where it made change of its own, that is asked for with TAP TO RECEIVE', card(holder) && card(holder).title);
+    if (asked) {
+      k.tap();
+      card(holder).press('TAP CARD');
+      await until('the change tap to be over', () => !(holder._fcTaps > 0) && H.W.cardOwed().length === 0);
+    }
     await settle();
     ok(H.W.cardOwed().length === 0, 'and its own change goes back on at that tap, with no PIN: nothing is owed to it', JSON.stringify(H.W.cardOwed().length));
     // (LATER, where it is: the payment's own confirmation, held for the change, goes up after it)

@@ -66,13 +66,18 @@
      * most, the first load's depth, and the time a tap of `pieces` holds the card for by that budget. */
     cardTapBudget: function () {
       return { tapMs: CARD_TAP_MS, pieceMs: CARD_PIECE_MS, provedPieceMs: cardProvedMs(), loadOwnMs: cardLoadOwnMs(), payOwnMs: CARD_PAY_OWN_MS,
-               load: cardTapLoad(), change: CARD_TAP_CHANGE, firstDepth: CARD_FIRST_DEPTH, deep: CARD_DEEP, deepTop: CARD_DEEP_TOP,
+               load: cardTapLoad(), firstLoad: CARD_FIRST_LOAD_PIECES, change: CARD_TAP_CHANGE, firstDepth: CARD_FIRST_DEPTH, deep: CARD_DEEP, deepTop: CARD_DEEP_TOP,
                // (2.3: a load in a tap that also teaches the card its mint's keys, `cardTeachKeys`)
                teachMs: CARD_TEACH_MS, loadTeaching: cardTapLoadTeaching(),
                // (the held taps: the askings the card wants and how long one takes)
                holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, CARD_HOLD_ASKINGS) };
     },
     cardTapEstimate: function (kind, pieces) { return cardTapEstimate(kind, pieces); },
+    /* The small pieces a top-up stocks first (08a-flashcard.js, "the small pieces kept stocked"): the stock each small size is brought to,
+     * the largest small size of a unit, and a deep card's load cut with them (`unit` 'usd' or 'sat'; `exact`: a first load, not stocked). */
+    cardSmallStock: function () { return CARD_SMALL_STOCK; },
+    cardSmallTop: function (unit) { return cardSmallTop(null, unit === 'usd' ? 'usd' : 'sat'); },
+    cardStockCut: function (unit, sats, most, biggest, have, depth, exact) { return cardStockCut(cardSmallTop(null, unit === 'usd' ? 'usd' : 'sat'), sats, most, biggest, have, depth || CARD_DEEP, exact); },
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },

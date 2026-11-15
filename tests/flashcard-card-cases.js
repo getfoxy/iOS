@@ -99,6 +99,8 @@ function caseKit(CT) {
 
 async function runCases(opts) {
   const { fresh, ok, CT } = opts;
+  // a card that enters a keyset in no entry at its teaching, not the older file that answers 6A88 to it
+  const entered = opts.teachEntered === true;
   const { G, piece, record, REFUND, refundD, mintAnswer, mintKeyset } = caseKit(CT);
   const say = async (card, apdu) => { const r = await card.send(apdu); return { sw: r.slice(-4), data: r.slice(0, -4) }; };
   const owner = async (card, label, ins, p1, p2, value, d) => {
@@ -223,8 +225,19 @@ async function runCases(opts) {
     const kk = KS.keyOf(16);
     ok((await pay(card, [0], 16, kk.K, KS.id)).sw === '6a9f', 'cases: change in a keyset whose keys the card was not taught: 6A9F');
     await again(card, true);
-    ok((await say(card, 'b0380000' + lc(KS.id.slice(0, 2) + 'ff'.repeat(7)))).sw === '6a88', 'cases: KEYSET_KEYS begun for a keyset in no entry: 6A88');
-    ok((await say(card, 'b0380000' + lc(KU.id + hex(Buffer.from('|unit:usd'))))).sw === '6a88', 'cases: and for one the card holds no piece of: 6A88');
+    if (!entered) {
+      ok((await say(card, 'b0380000' + lc(KS.id.slice(0, 2) + 'ff'.repeat(7)))).sw === '6a88', 'cases: KEYSET_KEYS begun for a keyset in no entry: 6A88');
+      ok((await say(card, 'b0380000' + lc(KU.id + hex(Buffer.from('|unit:usd'))))).sw === '6a88', 'cases: and for one the card holds no piece of: 6A88');
+    }
+    if (entered) {
+      // (a keyset in no entry is entered at its teaching, before any piece of it: taught, it is marked taught, 42; another command gives a begun one up)
+      const fresh2 = await setUp();
+      ok((await say(fresh2, 'b0380000' + lc(KS.id.slice(0, 2) + 'ff'.repeat(7)))).sw === '9000', 'cases: KEYSET_KEYS begun for a keyset in no entry enters it: 9000');
+      const none = await setUp();
+      const taught0 = await teach(none, KS);
+      ok(taught0.sw === '9000' && taught0.data === KS.answer && (await say(none, 'b016020000')).data === '01' + KS.id + '42',
+         'cases: and a keyset taught before any piece of it is on the card is entered taught: its ID answered, its entry marked (state 42)', taught0.sw);
+    }
     ok((await say(card, KS.teach[1])).sw === '6985', 'cases: keys with no teaching begun: 6985');
     await say(card, KS.teach[0]);
     ok((await say(card, 'b0380100' + lc(u32(0) + u32(2) + KS.keys[1].K))).sw === '6a80', 'cases: a first key of version 00 that is not of 1: 6A80, the teaching given up');

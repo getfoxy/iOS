@@ -34,6 +34,7 @@
  *     makeCard({ window, room: { dleq: false } })   // a card refused the room for the mint's proofs at its first SET_CARD;
  *                                                // also book (the keyset table), openKeys (the change's keys), outbox,
  *                                                // paid (the paid list: a card refused it takes no piece) and cert
+ *     makeCard({ window, teachNoEntry: false })     // an older 2.3 file: a keyset in no entry of its table is not taught before a piece (6A88)
  *     makeCard({ window, floorBits: 0x207fffff })   // the least work a block header must show: the real floor unless a test mines its own
  *     const answer = await card.send('b001000000');
  *     card.tap();                                // the card leaves and comes back: a new time in the field
@@ -155,6 +156,8 @@ function makeCard(opts) {
   if (o.software !== undefined || (o.format !== undefined && o.format !== 4) || (o.places !== undefined && o.places !== SLOTS) || o.burnMost !== undefined) {
     throw new Error('flashcard-card.js models the Cashu Card 2.3 only: `software`, `format: 3`, `places` and `burnMost` are cards before it (the suite that asks waits to be moved to 2.3)');
   }
+  // (a keyset in no entry is entered at its teaching. The build the recording was made with, `legacy`, answers 6A88 to it, as does a card of an older file, `teachNoEntry: false`)
+  const ENTER_AT_TEACH = o.teachNoEntry !== undefined ? !!o.teachNoEntry : !o.legacy;
   const CT = o.window.CashuTS;
   // the library checks for its own realm's Uint8Array, which a Node Buffer is not
   const own = (buf) => o.window.Uint8Array.from(buf);
@@ -1358,14 +1361,25 @@ function makeCard(opts) {
         if (p1 === 0) {
           s.teach = null;
           if (data.length < 8 || data.length > 8 + TAIL_MOST) return '6700';
-          const e = entryOf(hex(data.subarray(0, 8)));
-          if (e < 0) return '6a88';
+          let e = entryOf(hex(data.subarray(0, 8)));
+          // (a keyset in no entry is entered at its teaching, as its first piece would enter it; an older file answers 6A88)
+          if (e < 0 && !ENTER_AT_TEACH) return '6a88';
           const version = data[0];
           if (version !== 0 && version !== 1) return '6a80';
           if (version === 0 && data.length !== 8) return '6700';
           if (version === 1) {
-            const unitTail = (s.book.table[e].state & 1) ? '|unit:usd' : '|unit:sat';
+            const unitTail = e >= 0 ? ((s.book.table[e].state & 1) ? '|unit:usd' : '|unit:sat')
+              : (data.length >= 17 && data.subarray(8, 17).toString('latin1') === '|unit:usd' ? '|unit:usd' : '|unit:sat');
             if (data.length < 17 || data.subarray(8, 17).toString('latin1') !== unitTail || (data.length > 17 && data[17] !== 0x7c)) return '6a80';
+          }
+          if (e < 0) {
+            const unit = version === 1 && data.subarray(8, 17).toString('latin1') === '|unit:usd' ? 1 : (version === 1 ? 0 : s.record.unit);
+            const mayEnter = holderSays();
+            const last = s.book.last === 0x80 ? s.record.unit : s.book.last === 0xa0 ? 1 - s.record.unit : -1;
+            if (!mayEnter && unit !== s.record.unit && unit !== last) return '6a9d';
+            e = freeEntry(mayEnter);
+            if (e < 0) { reclaim(); e = freeEntry(mayEnter); if (e < 0) return '6a9c'; }
+            enter(e, hex(data.subarray(0, 8)), ENTRY_USED | unit | (mayEnter ? ENTRY_MARK : 0));
           }
           s.teach = { e, version, tail: hex(data.subarray(8)), n: 0, last: 0n, id: [], leaves: [] };
           return '9000';
@@ -1863,7 +1877,7 @@ function makeCard(opts) {
     leaveAfter(n) { leaveIn = n; },
     /* Another card with this one's keys and everything on it as it is now: what a copied card would be. */
     copy() {
-      const twin = makeCard({ legacy: o.legacy, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
+      const twin = makeCard({ legacy: o.legacy, teachNoEntry: o.teachNoEntry, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
       Object.assign(twin.state, JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(tapState)));
       return twin;
     },

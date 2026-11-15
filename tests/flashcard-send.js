@@ -279,10 +279,10 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     H.fate = addressServer;
     ok(/310 goes back on the card/.test(card(holder).reason) && card(holder).has('TAP CARD') && holder.state.screen === 'sendConfirm',
        'NOT PAID, and the 310 the card paid goes back on it at a tap; the person is on the confirmation', card(holder).reason);
-    // (the card is let go once it has signed: the 10 of its own change that was to go back at once is owed to it with the 310)
-    ok(c.balance() === before - 320 && outsHeld().length === 0 && melting().length === 0 && H.W.cardOwed().length === 2 && H.W.cardOwed().some((r) => r.kind === 'refund' && r.sats === 310) && H.W.cardOwed().some((r) => r.kind === 'change' && r.sats === 10),
+    // (the card, its first load stocked with the small sizes, pays the 310 exactly: it has no change of its own to go back at once)
+    ok(c.balance() === before - 310 && outsHeld().length === 0 && melting().length === 0 && H.W.cardOwed().length === 1 && H.W.cardOwed().some((r) => r.kind === 'refund' && r.sats === 310),
        'what the card paid is made into pieces for it and owed to it, and nothing is held or melting', JSON.stringify(H.W.cardOwed().map((r) => [r.kind, r.sats])));
-    await putBack(c, 320);
+    await putBack(c, 310);
     await until('the money to be back on the card', () => c.balance() === before && H.W.cardOwed().length === 0);
     await tapsDone();
     await settle();
@@ -471,6 +471,10 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(rowsShown(sendVals()).join() === 'PASTE,SEND ECASH,CONTACTS,TYPE,FOXY CARD,BANK ACCOUNT', 'and home’s SEND afterwards is this phone’s, with no WITHDRAW', rowsShown(sendVals()).join());
     ok(c.balance() === before && H.W.cardOwed().length === 0 && H.W.cardTaken().length === 0 && outsHeld().length === 0, 'nothing came off the card');
   }
+
+  // (a top-up stocks the card's small sizes, so that the payments below are made of exact pieces, as a card in use has them)
+  c.tap();
+  await H.W.cardAdd(c, { sats: 1000, pin: '1234' });
 
   /* ---- 14: Foxy closed between the card paying and the melt: the hold goes back to the card -------------------- */
   {

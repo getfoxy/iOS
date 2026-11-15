@@ -51,13 +51,15 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   ok(B.teachMs > 0 && B.loadTeaching === Math.floor((5000 - B.loadOwnMs - B.teachMs) / B.provedPieceMs) && W.cardTapEstimate('load', B.loadTeaching) + B.teachMs <= 5000
      && W.cardTapEstimate('load', B.loadTeaching + 1) + B.teachMs > 5000 && B.loadTeaching >= 10 && B.loadTeaching <= 16,
      'a load that also teaches the card its mint’s keys writes what fits the five seconds after the teaching', B.loadTeaching + ' pieces, ' + B.teachMs + ' ms of teaching');
+  ok(B.firstLoad === 45 && B.firstLoad > B.load && W.cardTapEstimate('load', B.firstLoad) > 5000 && W.cardTapEstimate('load', B.firstLoad) < 12000,
+     'a card\u2019s first load is the one long tap, up to 45 pieces (about eight seconds), whatever the five seconds hold for the taps after it', B.firstLoad + ' pieces, ' + W.cardTapEstimate('load', B.firstLoad) + ' ms by the budget');
 
   /* ---- 2: the first load is one binary set -------------------------------------------------------------------------------- */
-  const first = W.cardDeepLadder(2500, B.loadTeaching, 0, [], B.firstDepth, true, true).denominations;
-  ok(first.length <= B.loadTeaching && first.length >= 8 && first.reduce((a, b) => a + b, 0) === 2500,
-     '$25.00 (2,500 cents) as a first load: no more pieces than five seconds hold, all of the money in them', first.join(' '));
-  ok(W.cardTapEstimate('load', first.length) + B.teachMs <= 5000,
-     'and its tap, by the budget, with the first teaching of the mint\u2019s keys: ' + (W.cardTapEstimate('load', first.length) + B.teachMs) + ' ms');
+  const first = W.cardStockCut('sat', 2500, B.firstLoad, 0, [], B.firstDepth, true).denominations;
+  ok(first.length <= B.firstLoad && first.length >= 8 && first.reduce((a, b) => a + b, 0) === 2500,
+     '$25.00 (2,500 cents) as a first load: no more pieces than the first load\u2019s tap holds, all of the money in them, the small sizes stocked', first.join(' '));
+  ok(W.cardTapEstimate('load', first.length) <= W.cardTapEstimate('load', B.firstLoad),
+     'and its tap, the one long tap and by the budget, with no teaching in it (the set-up taught the keys): ' + W.cardTapEstimate('load', first.length) + ' ms');
 
   // a real card, loaded for the first time by its owner, through the phone's sheet
   const card = newCard(H);
@@ -66,19 +68,19 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   let seen = await W.cardLook(card, { mine: true, short: true });
   ok(seen.info.wide && seen.info.many, 'a card of 128 places, cut deep');
   let made = await W.cardPrepare(seen, 2500);
-  ok(made.pieces === first.length, 'the first load onto it is the cut above, as many pieces as the five seconds hold', String(made.pieces));
+  ok(made.pieces === first.length, 'the first load onto it is the cut above, the small sizes stocked within the 45 pieces', String(made.pieces));
   H.nfc = card;
   H.batches.length = 0;
   card.sent.length = 0;
   // (under the PIN, as every load is)
   let r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
-  // (and the mint's keys taught after, in one list of their own: sixteen keys, six a command, `cardTeachKeys`)
-  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === made.pieces && H.batches.slice(0, -1).every((n) => n <= 8) && H.batches.slice(0, -1).reduce((a, b) => a + b, 0) === made.pieces,
-     'written in lists of at most eight to the phone, a command a piece as ever, then the mint’s keys in one list', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
+  // (the mint's keys were taught at the set-up, so no list of them is in the load)
+  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === made.pieces && H.batches.every((n) => n <= 8) && H.batches.reduce((a, b) => a + b, 0) === made.pieces,
+     'written in lists of at most eight to the phone, a command a piece as ever, and no list of the mint’s keys', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
   ok(loads(card).every((a) => a.length === loads(card)[0].length), 'every load command the same size', String(loads(card)[0].length / 2));
   const after = card.sent.slice(card.sent.indexOf(loads(card).slice(-1)[0]) + 1);
-  ok(after.map((a) => a.slice(0, 6)).join() === 'b03800,b03801,b03801,b03801,b03802' && r.card.balance === 2500 && r.card.info.unspent === made.pieces,
-     'after the last piece only the teaching of the mint’s keys: what it holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 6)), bal: r.card.balance }));
+  ok(card.sent.filter((a) => /^b038/.test(a)).length === 0 && !after.some((a) => /^b03/.test(a)) && r.card.balance === 2500 && r.card.info.unspent === made.pieces,
+     'no teaching of the mint’s keys in the load: what the card holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 6)), bal: r.card.balance }));
 
   /* ---- 3: later taps deepen it, five seconds at a time ----------------------------------------------------------------------- */
   let have = first.slice();
@@ -88,10 +90,10 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     have = have.concat(add);
     table.push({ tap: 'top-up ' + t, wrote: add.length, onCard: have.length, sets: sets(have), ms: W.cardTapEstimate('load', add.length) });
   }
-  ok(table.every((x) => x.wrote <= B.load && x.ms <= 5000), 'every tap writes no more than five seconds of pieces', JSON.stringify(table.map((x) => x.wrote)));
+  ok(table.slice(1).every((x) => x.wrote <= B.load && x.ms <= 5000) && table[0].wrote <= B.firstLoad, 'every tap after the first writes no more than five seconds of pieces, the first no more than its 45', JSON.stringify(table.map((x) => x.wrote)));
   ok(table[1].sets >= 1 && table[4].sets > table[3].sets && table[3].sets > table[2].sets && table[2].sets > table[1].sets,
      'a whole set deeper with every top-up, as the pieces of a tap allow (a first load of this size is cut too short for a whole set)', JSON.stringify(table.map((x) => x.sets)));
-  ok(JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])) === JSON.stringify([[13, 13, 0], [12, 25, 1], [14, 39, 2], [9, 48, 3], [16, 64, 5]]),
+  ok(JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])) === JSON.stringify([[36, 36, 1], [8, 44, 2], [7, 51, 3], [10, 61, 4], [17, 78, 6]]),
      'the drawer after the first load and four top-ups of $25.00', JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])));
   // the change of a payment, cut into the drawer's gaps, a whole set at a time and the smallest first, within the change's pieces
   const short = [1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1];
@@ -110,7 +112,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   seen = await W.cardLook(card, { mine: true, short: true });
   made = await W.cardPrepare(seen, 2500);
   const topPieces = made.pieces;
-  ok(topPieces === 12 && W.cardTapEstimate('load', made.pieces) <= 5000, 'the card’s first top-up: twelve pieces, inside five seconds', String(made.pieces));
+  ok(topPieces >= 12 && topPieces <= B.load && W.cardTapEstimate('load', made.pieces) <= 5000, 'the card’s first top-up: its small sizes stocked first, in no more pieces than five seconds hold', String(made.pieces));
 
   /* ---- 4: a phone that cannot send a list, a refusal, a card that leaves -------------------------------------------------------- */
   H.noMany = true;
@@ -182,8 +184,8 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     c4.tap();
     const s4 = await D.W.cardLook(c4, { mine: true, short: true });
     const m4 = await D.W.cardPrepare(s4, 2500);
-    // (its tap teaches the card the mint's keys too: what fits after the teaching)
-    const want4 = D.W.cardDeepLadder(2500, B.loadTeaching, 0, [], 4, true).denominations;
+    // (a first load is the one long tap)
+    const want4 = D.W.cardStockCut('sat', 2500, B.firstLoad, 0, [], 4, true).denominations;
     ok(m4.pieces === want4.length && lines.some((l) => /a first load is cut 4 deep for this run/.test(l)),
        '-FoxyFirstDepth 4: a first load is cut four deep for that run, and the log says so once', m4.pieces + ' pieces');
     D.nfc = c4;
@@ -229,25 +231,31 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
     const pay = (sats, o) => { k.tap(); return T.W.cardPay(k, Object.assign({ sats, pin: '1234' }, o || {})).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) })); };
     offline(T);
-    const one = await pay(700, { offline: true });
-    const two = await pay(700, { offline: true });
-    const two3 = await pay(700, { offline: true });
-    ok(one.sats === 700 && two.sats === 700 && two3.refused === 'inexact' && k.balance() === 2600,
-       'offline, two loads (two sets) pay one price exactly twice, and the same price again is refused for want of exact pieces (NO CHANGE WHILE OFFLINE)',
-       JSON.stringify({ one: one.refused || one.sats, two: two.refused || two.sats, three: two3.refused, card: k.balance() }));
+    /* (the first load is a whole binary set and the second load stocks the small sizes: the drawer pays the price exactly more than
+     * once, one after another, and then it is refused for want of exact pieces, never paid with change while offline) */
+    let exactPaid = 0, stoppedBy = null;
+    for (let i = 0; i < 8 && !stoppedBy; i++) {
+      const got = await pay(700, { offline: true });
+      if (got.refused) stoppedBy = got.refused; else if (got.sats === 700) exactPaid += 1; else stoppedBy = 'odd';
+    }
+    ok(exactPaid >= 2 && stoppedBy === 'inexact' && k.balance() === 4000 - 700 * exactPaid,
+       'offline, the drawer of two loads pays one price exactly more than once, and then the same price is refused for want of exact pieces (NO CHANGE WHILE OFFLINE)',
+       JSON.stringify({ paid: exactPaid, stoppedBy, card: k.balance() }));
     online(T);
     await T.W.claimUnclaimed().catch(() => {});
     // online, the same price is paid with change, and the change is cut and written inside its tap's pieces
+    const heldBefore = k.balance();
     const three = await pay(700);
     const owedChange = T.W.cardOwed().filter((r) => r.card === k.key);
     const changePieces = owedChange.reduce((n, r) => n + (T.W.tokenInfo(r.token) || { proofs: [] }).proofs.length, 0);
     k.tap();
     // (the card's own change goes back on with LOAD_CHANGE: a refusal of it is this check's to say, below)
     await T.W.cardWrite(k, { change: true }).catch(() => T.W.cardWrite(k, { pin: '1234' })).catch((e) => e);
-    ok(three.sats === 700 && !three.refused && changePieces <= B.change && k.balance() === 1900,
+    ok(three.sats === 700 && !three.refused && changePieces <= B.change && k.balance() === heldBefore - 700,
        'online, the price is paid with change, cut inside a payment\u2019s pieces and written at the change tap', JSON.stringify({ card: k.balance(), change: three.change, changePieces }));
     // a top-up through the card deepens it
     k.tap();
+    const balBefore = k.balance();
     const before = sets((await O.W.cardLook(k, { mine: true })).pieces.map((x) => x.amount));
     k.tap();
     const seenK = await O.W.cardLook(k, { mine: true, short: true });
@@ -256,7 +264,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     await O.W.cardWrite(k, { pin: '1234' });
     k.tap();
     const afterK = await O.W.cardLook(k, { mine: true });
-    ok(top.pieces <= B.load && k.balance() === 4400 && sets(afterK.pieces.map((x) => x.amount)) > before,
+    ok(top.pieces <= B.load && k.balance() === balBefore + 2500 && sets(afterK.pieces.map((x) => x.amount)) > before,
        'a top-up through the card: inside the tap\u2019s pieces, and a whole set deeper', JSON.stringify({ pieces: top.pieces, before, sets: sets(afterK.pieces.map((x) => x.amount)) }));
   }
 

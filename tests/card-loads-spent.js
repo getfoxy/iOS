@@ -250,6 +250,8 @@ async function connectAndSettle(c, ms) {
     // one load of them with a piece unspent, as one at the phone's mint was
     c.said[loads[3][1].ys[5]] = 'UNSPENT';
     putLoads(c, loads);
+    // (the history the set-up and the first load wrote is let go first, as a tap's own room check would, so that what is left is all that nothing can trim)
+    c.W._trimStore(true);
     // the rest of the store filled with what nothing can trim, to what the phone had in use (3,958,169 bytes)
     const room = 3958169 - bytesOf(c.storage, true) - wk('test.filler');
     c.storage.setItem('test.filler', 'z'.repeat(Math.max(0, room)));

@@ -140,8 +140,9 @@ function record(o) {
     card.tap();
     await W.cardAdd(card, { sats: 1000, pin: '1234' });
     card.tap();
+    const lookFrom = card.sent.length;   // (the look's own commands: a first load of up to 45 pieces sends many more before it)
     const seen = await W.cardLook(card, { mine: true });
-    ok(card.sent.slice(-12).some((a) => a.slice(0, 6) === 'b01602') && Array.isArray(seen.keysets) && seen.keysets.length >= 1,
+    ok(card.sent.slice(lookFrom).some((a) => a.slice(0, 6) === 'b01602') && Array.isArray(seen.keysets) && seen.keysets.length >= 1,
        'its holder’s read asks for the table of keysets, whatever the format', JSON.stringify(seen.keysets));
     ok(card.sent.filter((a) => a.slice(0, 4) === 'b001').every((a) => a.slice(0, 10) === 'b001040000'), 'GET_INFO is always asked with P1 = 4');
     ok((await why(W.cardAdd(card, { sats: 100, owner: true }))) === 'bad-pin', 'the owner’s grant alone makes no money for a load: a load wants the PIN');

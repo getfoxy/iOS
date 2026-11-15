@@ -2183,7 +2183,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       let said = false;
       n.send = (x) => { if (!said && /^b024/.test(x)) { said = true; n.state.noPinSpent = 500; } return send0(x); };
       n.sent.length = 0;
-      await payAt(100);
+      // (40, which the card's small pieces make exactly within the 180 the allowance has left: it signs, and the card says no)
+      await payAt(40);
       // (its refusal, 6A9E, is LIMIT REACHED: ENTER PIN brings the pad)
       await until('the card’s own word', () => !!pad(till3) || (card(till3) && card(till3).has('ENTER PIN')));
       if (card(till3) && card(till3).has('ENTER PIN')) card(till3).press('ENTER PIN');
@@ -2193,7 +2194,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
          'when the card refuses the signature itself (6A94) the sheet ends the same way, nothing is taken, and the pad comes up', R2.sheet.slice(-1)[0]);
       pad(till3).type('4321');
       await finish('the payment to be made with the PIN');
-      ok((await bal2()) === 1300, 'and the second tap pays', String(await bal2()));
+      ok((await bal2()) === 1240, 'and the second tap pays', String(await bal2()));
       n.state.noPinSpent = 300;
     }
 

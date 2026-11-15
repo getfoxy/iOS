@@ -2411,6 +2411,8 @@
             var files = cardsOnFile();
             if (files[card.key]) { files[card.key] = Object.assign({}, files[card.key], { ownerC: 'claimed' }); mustSave(CARDS, files); }
           }
+          // and the mint's keys taught to it in this same tap, so that its first load teaches nothing (`cardTeachAtSetUp`)
+          return cardTeachAtSetUp(t, s.mint, s.unit);
         });
       });
     });
@@ -4152,6 +4154,11 @@
    * units two of them. CARD_TAP_LOAD_TEACHING is a load that teaches one. */
   var CARD_TEACH_MS = 800;
   function cardTapLoadTeaching() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs() - CARD_TEACH_MS) / cardProvedMs()); }
+  /* A card's first load is one long tap, whatever the five seconds say: up to this many pieces in it (`cardRoomFor`), measured on a card at
+   * about 7.8 seconds for 45 with the keys already taught. The rest is cut as a lean first load is (one binary set, below), and what
+   * a stocked drawer would add stays for the top-ups after it, which keep the five seconds. If the card is lifted part way, what went on
+   * stays on and the rest stays owed to the next tap. */
+  var CARD_FIRST_LOAD_PIECES = 45;
   // how many of each size a card's first load is: one binary set
   var CARD_FIRST_DEPTH = 1;
   /* For a phone test, a debug build launched with `-FoxyFirstDepth N` (Foxy/FoxyWebView.swift) cuts first loads N deep for that
@@ -4169,6 +4176,64 @@
   // the time a tap holds the card for, by the budget above: `kind` 'load' or 'change', `pieces` written in it
   function cardTapEstimate(kind, pieces) {
     return (kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs()) + Math.max(0, Math.floor(Number(pieces) || 0)) * (kind === 'change' ? CARD_PIECE_MS : cardProvedMs());
+  }
+
+  /* ---- the small pieces kept stocked -------------------------------------------------------------------------------------------
+   * A payment is exact where any set of the card's pieces makes its price, and that needs a few of each small size on the card. So
+   * every top-up (a load) first brings each small size that the card holds fewer than CARD_SMALL_STOCK of up to that many, the smallest
+   * first and level by level, as far as the money, the tap's pieces and the places go; the rest is cut as it always was. A payment's
+   * change is never cut to stock the drawer: it is made in as few pieces as it can be.
+   *
+   * "Small" is a size worth up to about a dollar in the card's own money: 1 to 64 on a dollar card (cents), and on a bitcoin card the
+   * largest power of two a dollar is worth at the card's rate, or at most CARD_SMALL_TOP_SATS where no rate is known. A card's first
+   * load is one binary set and is not cut this way (it is kept short, `cardFirstDepthNow`); the top-ups after it are. */
+  var CARD_SMALL_STOCK = 5;
+  var CARD_SMALL_TOP_SATS = 1024;
+  var CARD_SMALL_TOP_CENTS = 64;
+  /* The largest small size of a card's unit ('usd' or 'sat'). */
+  function cardSmallTop(card, unit) {
+    if (unit === 'usd') return CARD_SMALL_TOP_CENTS;
+    var rate = 0;
+    try { rate = Math.round(Number(cardRateNow(card)) || 0); } catch (e) { rate = 0; }
+    if (!(rate > 0)) return CARD_SMALL_TOP_SATS;
+    var p = 1;
+    while (p * 2 <= rate) p *= 2;
+    return Math.max(1, Math.min(p, CARD_SMALL_TOP_SATS));
+  }
+  /* The small pieces a load of `sats` brings the card up to CARD_SMALL_STOCK with, smallest first, a level at a time (every size one,
+   * then every size two, and so on), where the money allows and the rest still fits `most` pieces. `have`: the amounts the card holds. */
+  function cardStockFirst(small, sats, most, biggest, have) {
+    var top = Math.max(0, Math.floor(Number(biggest) || 0));
+    var cap = Math.max(1, Math.floor(Number(most) || 1));
+    var held = {};
+    (Array.isArray(have) ? have : []).forEach(function (a) {
+      var v = Math.floor(Number(a) || 0);
+      if (v > 0) held[v] = (held[v] || 0) + 1;
+    });
+    var out = [], rest = Math.max(0, Math.floor(Number(sats) || 0)), added = {};
+    for (var level = 1; level <= CARD_SMALL_STOCK; level++) {
+      for (var d = 1; d <= small && (!top || d <= top); d *= 2) {
+        if ((held[d] || 0) + (added[d] || 0) >= level) continue;
+        if (rest < d || out.length + 1 + (rest - d > 0 ? cardBinary(rest - d, top).length : 0) > cap) continue;
+        out.push(d);
+        added[d] = (added[d] || 0) + 1;
+        rest -= d;
+      }
+    }
+    return out;
+  }
+  /* A deep card's load cut: its small sizes stocked first (`cardStockFirst`), then the rest as `cardDeepLadder` cuts it. `exact`
+   * (a first load) is stocked too, within the pieces it has (the first load's 45), and its rest is cut so that every price up to
+   * the whole stays exact, counting the stock. */
+  var cardFirstUnstocked = false;
+  function cardStockCut(small, sats, most, biggest, have, depth, exact) {
+    var first = (exact && cardFirstUnstocked) ? [] : cardStockFirst(small, sats, most, biggest, have);
+    if (!first.length) return cardDeepLadder(sats, most, biggest, have, depth, true, exact);
+    var sum = first.reduce(function (a, b) { return a + b; }, 0);
+    var left = Math.max(0, Math.floor(Number(sats) || 0)) - sum;
+    var more = left > 0 ? cardDeepLadder(left, Math.max(1, Math.floor(Number(most) || 1) - first.length), biggest, (Array.isArray(have) ? have : []).concat(first), depth, true, !!exact)
+                        : { sats: 0, extra: 0, denominations: [] };
+    return { sats: sum + more.sats, extra: more.extra, denominations: first.concat(more.denominations).sort(function (a, b) { return b - a; }) };
   }
 
   /* As `cardLadder`, for a card with a deep drawer. `extra` is always 0, but
@@ -4310,7 +4375,9 @@
    * the places for one, and the drawer of a card of sixty-four where not. */
   /* `depth`, where given: how deep the drawer is cut on this card (a deep card's first load, CARD_FIRST_DEPTH). */
   function cardCutFor(card, sats, most, biggest, have, depth, exact) {
-    return cardIsDeep(card) ? cardDeepLadder(sats, most, biggest, have, depth || cardDepthFor(card), true, exact) : cardLadder(sats, most, biggest, have);
+    if (!cardIsDeep(card)) return cardLadder(sats, most, biggest, have);
+    var unit = (card && (card.viewUnit || (card.record && card.record.unit))) === 'usd' ? 'usd' : 'sat';
+    return cardStockCut(cardSmallTop(card, unit), sats, most, biggest, have, depth || cardDepthFor(card), exact);
   }
 
   /* Whether a card is cut deep: it has the places for it (`wide`), and it
@@ -4412,7 +4479,7 @@
    * online payment's change (a large piece's worth, cut in halves, is at
    * most a dozen pieces) always has somewhere to go. */
   var CARD_CHANGE_ROOM = 12;
-  function cardRoomFor(card, signed, keep) {
+  function cardRoomFor(card, signed, keep, first) {
     var info = (card && card.info) || {};
     var hold = Math.max(4, Number(keep) || 0);
     var room = (Number(info.empty) || 0) + (Number(info.spent) || 0) + ((signed && signed.length) || 0) - hold;
@@ -4421,7 +4488,9 @@
     // (`_cardTapUncapped`: for the suites whose subject is a drawer written in one tap, as before 2026-11-06)
     var timed = !FoxyWallet._cardTapUncapped;
     // (a write into keysets the card has not been taught: its tap teaches them too, `cardTeachKeys`, and writes that much less, `cardTapCap`)
-    var most = !cardIsDeep(card) ? CARD_LOAD_PIECES : (Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
+    // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, with no keys taught in it where the set-up taught them: `first`)
+    var most = !cardIsDeep(card) ? CARD_LOAD_PIECES : (first === true ? (timed ? Math.min(CARD_WIDE_LOAD, CARD_FIRST_LOAD_PIECES) : CARD_WIDE_LOAD)
+                                                                     : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
                                                                       : (timed ? Math.min(CARD_WIDE_CHANGE, cardTapCap(card, 'change')) : CARD_WIDE_CHANGE));
     return Math.max(1, Math.min(most, room));
   }
@@ -4445,8 +4514,17 @@
       && !cardStore(CARD_OWED).some(function (r) { return r && r.card === card.key && !r.stuck; });
     var first = empty && cardIsDeep(card);
     var firstDepth = Number(FoxyWallet._cardFirstDepth) > 0 ? Math.floor(Number(FoxyWallet._cardFirstDepth)) : cardFirstDepthNow();
-    var ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM), cardLimitCap(card, biggest), biggest, have,
-                              first ? Math.min(firstDepth, cardDepthFor(card)) : 0, first);
+    /* A first load is stocked with the small sizes (`cardStockCut`) unless the mint charges for each piece: the library cannot always split
+     * a long cut of money and the fee on its pieces, so a mint that charges gets the lean binary set. */
+    var charges = false;
+    if (first) { try { var probe = []; for (var q = 0; q < CARD_FIRST_LOAD_PIECES; q++) probe.push({ id: w.keysetId, amount: 1 }); charges = swapFeeFor(w, probe) > 0; } catch (eF) { charges = false; } }
+    // (`_cardFirstDepth`: for the suites whose subject is a drawer cut deep as a first load, which is not stocked)
+    cardFirstUnstocked = charges || Number(FoxyWallet._cardFirstDepth) > 0;
+    var ladder;
+    try {
+      ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM, first), cardLimitCap(card, biggest), biggest, have,
+                            first ? Math.min(firstDepth, cardDepthFor(card)) : 0, first);
+    } finally { cardFirstUnstocked = false; }
     var room = card.info.empty + card.info.spent;
     return { ladder: ladder, room: room, full: ladder.denominations.length + 4 > room };
   }
@@ -4801,6 +4879,29 @@
       if (e && e.card === 'gone') throw e;
       console.warn('[foxy] card: its keysets could not be taught in this tap: ' + ((e && e.message) || e));
       return taught;
+    });
+  }
+
+  /* A card with an owner is taught its mint's keysets of its unit in its set-up, right after the claim, in the tap in which its PIN is given:
+   * a 2.3 card takes the teaching of a keyset it holds no piece of yet, so the first load writes pieces and nothing else. A card whose file
+   * is older answers 6A88 to that (it has no entry for a keyset until a piece is on it): nothing is counted taught here, and the first
+   * load teaches it as it always did. A card that has no owner (a holder with no phone) is taught at its first deposit. Never fails a
+   * set-up but for a card that leaves: what was not taught is taught at the next write with the PIN. Resolves how many were taught. */
+  function cardTeachAtSetUp(t, mint, unit) {
+    var w = wallet;
+    if (!w || !(t.pinShown) || canonicalMint(mintOf(w)) !== canonicalMint(mint || '')) return Promise.resolve(0);
+    var u = unit === 'usd' ? 'usd' : 'sat';
+    var at = mintOf(w), sets = keysetsOf(at, w);
+    var list = keysetIdsFor(w).filter(function (id) {
+      var ks = keysetFor(w, id);
+      return !!ks && ks.isActive !== false && keysetUnit(at, id, w, sets) === u && !!cardShortId(id);
+    }).map(function (id) { return { keyset: cardShortId(id), unit: u, marked: false, keys: false }; });
+    if (!list.length) return Promise.resolve(0);
+    // a card just set up holds no keyset yet: its table, as this tap knows it, has none taught
+    var fresh = { record: { mint: mint, unit: u }, keysets: list, pinGiven: true };
+    return cardTeachKeys(t, fresh, []).then(function (n) {
+      if (n < list.length) console.log('[foxy] card: its mint\u2019s keys were not all taught at its set-up (' + n + ' of ' + list.length + '); its first load teaches the rest');
+      return n;
     });
   }
 
@@ -7730,13 +7831,13 @@
     var one = (tapCap === null || tapCap === undefined) ? null : Math.max(0, Number(tapCap) || 0);
     var upper = bound === null ? one : (one === null ? bound : Math.min(bound, one));
     var groups = cardDateGroups(have);
-    var pass = function (many) {
+    var pass = function (many, only) {
       var i;
       for (i = 0; i < groups.length; i++) {
         var exact = /** @type {any} */ (cardExactPick(w, groups[i], want, upper));
         if (exact && exact.length && exact.length <= many) return exact;
       }
-      if (exactOnly) return null;
+      if (exactOnly || only) return null;
       /* `least`: a card that waits. Before 1.12 it waits by what its pieces come
        * to (`cardWaitSignsBefore`), so the set that overpays the least is the
        * quickest, whatever its size. From 1.12 by what leaves it (`cardWaitSigns`),
@@ -7781,7 +7882,10 @@
      * drawer holds its money in small pieces, and a payment of most of it
      * is many. */
     var any = !!(card && card.info && card.info.many);
-    var picked = pass(any ? CARD_ALL_EASY : CARD_ALL_MOST);
+    /* An exact set is taken wherever one is, however many pieces it is (up to what one signature takes): a payment that makes no change
+     * is better than any that does, so no set with change is taken before the wide search for an exact one has been made. */
+    var picked = any ? pass(CARD_ALL_WIDE, true) : null;
+    if (!picked) picked = pass(any ? CARD_ALL_EASY : CARD_ALL_MOST);
     if (!picked && any) picked = pass(CARD_ALL_WIDE);
     return picked;
   }
@@ -7801,15 +7905,21 @@
   var CARD_TIDY_TRIES = 48;
   // and how much more than the least a set may overpay for it to bring back change that few pieces make (an eighth of the price, and this much at the least)
   var CARD_TIDY_MIN = 64;
-  function cardTidySet(w, pool, want, from, to, bound, many, room, top) {
-    var tried = 0;
+  /* `below`: the change must be fewer pieces than this; of the changes that are, the fewest pieces wins, the least change among those. */
+  function cardTidySet(w, pool, want, from, to, bound, many, room, top, below) {
+    var tried = 0, best = null, bestN = Math.min(Math.floor(Number(below) || 0) || Infinity, room + 1);
     for (var c = Math.max(1, Math.floor(from)); c <= to && tried < CARD_TIDY_TRIES; c++) {
-      if (cardPlainPieces(c, top) > room) continue;
+      var n = cardPlainPieces(c, top);
+      if (n >= bestN) continue;
       tried += 1;
       var set = /** @type {any} */ (cardExactPick(w, pool, want + c, bound));
-      if (set && set.length && set.length <= many) return set;
+      if (set && set.length && set.length <= many) {
+        best = set;
+        bestN = n;
+        if (n <= 1) break;
+      }
     }
-    return null;
+    return best;
   }
 
   /* The set a card of software 1.13 is paid with when no set comes to the price
@@ -7832,9 +7942,11 @@
     var top = cardMaxPiece(w);
     var room = cardChangeRoom(w, card, cheap);
     var least = cardOverOf(w, cheap, want);
-    if (cardPlainPieces(least, top) <= room) return cheap;
+    var have = cardPlainPieces(least, top);
+    // a change of one piece cannot be beaten; more than one is looked at again for a set that brings back fewer
+    if (have <= 1) return cheap;
     var slack = Math.min(CARD_REFILL_MOST, Math.max(CARD_TIDY_MIN, Math.floor(want / 8)));
-    return cardTidySet(w, pool, want, least + 1, least + slack, most, many, room, top) || cheap;
+    return cardTidySet(w, pool, want, least + 1, least + slack, most, many, room, top, have) || cheap;
   }
 
   /* Change worth going back for, on a card with a deep drawer.

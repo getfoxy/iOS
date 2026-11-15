@@ -372,6 +372,12 @@ function tillWords(ctx, r) {
     const c1 = newCard(H);
     await H.W.cardSetUp(c1, { pin: '9292', recoverable: true });
     c1.tap();
+    // (taught at its set-up, it has nothing to teach: a load and a change tap keep no time for it)
+    const s0 = await H.W.cardLook(c1, { mine: true, short: true });
+    ok(H.W.cardTeachCount(s0) === 0 && H.W.cardTapCap(s0, 'load') === B.load, '9  a card taught at its set-up has no teaching to keep time for', JSON.stringify({ n: H.W.cardTeachCount(s0), load: H.W.cardTapCap(s0, 'load') }));
+    // (a card that was not: an older file, or a mint that has moved on)
+    untaught(c1);
+    c1.tap();
     const s1 = await H.W.cardLook(c1, { mine: true, short: true });
     ok(H.W.cardTeachCount(s1) === 1 && H.W.cardTapCap(s1, 'change') === Math.floor((B.tapMs - B.payOwnMs - B.teachMs) / B.pieceMs) && H.W.cardTapCap(s1, 'load') === B.loadTeaching,
        '9  one keyset to teach: one teaching kept, for a load and for change', JSON.stringify({ n: H.W.cardTeachCount(s1), change: H.W.cardTapCap(s1, 'change') }));

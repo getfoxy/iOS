@@ -86,8 +86,8 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     const seen = await H.W.cardLook(card);
     const held = seen.pieces.length;
     const pagesFor = Math.ceil(held / 3);
-    // (a first load is one binary set of the amount, 1 to 512 once, and the rest in powers of two: 512, 256, 128, 64, 16 and 1)
-    ok(held === 16 && seen.balance === 2000, 'a card holding sixteen pieces (2,000 sats, a first load) is read', JSON.stringify(seen.pieces.map((x) => x.amount)));
+    // (a first load is stocked with the small sizes within its 45 pieces, and the rest is cut so every price up to the whole is exact)
+    ok(held === 43 && seen.balance === 2000, 'a card holding forty-three pieces (2,000 sats, a first load stocked with the small sizes) is read', JSON.stringify(seen.pieces.map((x) => x.amount)));
     ok(count(card, CMD.pieces) === pagesFor && count(card, CMD.slots) === 0 && count(card, CMD.proof) === 0,
        'in ' + pagesFor + ' pages, three pieces to a page, and no read of the states or of any piece by itself', card.sent.map((a) => a.slice(0, 6)).join(' '));
     ok(card.sent.length === 6 + pagesFor && count(card, CMD.time) === 1,
@@ -268,27 +268,27 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
         if (gotOver < 0) { coverBad += 1; continue; }
         const least = leastSum - want - Math.ceil(leastCount * ppk / 1000);
         const slack = Math.min(1024, Math.max(64, Math.floor(want / 8)));
-        // the changes a set that overpays more by up to `slack` could bring back, in the order they are asked about: those the card makes whole, the first 48
-        const asked = [];
-        for (let c = least + 1; c <= least + slack && asked.length < 48; c++) if (bits(c) <= 4) asked.push(c);
-        const first = asked.filter((c) => overs.has(c))[0];
-        if (bits(least) <= 4) {
-          // the least overpaying set is taken, whatever else there is
-          if (gotOver !== least) { leastBad += 1; if (leastBad < 4) console.log('  least missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, got: got.map((p) => p.amount), gotOver })); }
-        } else if (first !== undefined) {
-          tidyHad += 1;
-          if (gotOver !== first) { tidyBad += 1; if (tidyBad < 4) console.log('  tidy missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, first, got: got.map((p) => p.amount), gotOver })); }
-        } else {
-          noneHad += 1;
-          if (gotOver !== least) { noneBad += 1; if (noneBad < 4) console.log('  none missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, got: got.map((p) => p.amount), gotOver })); }
+        /* The change taken is the fewest powers of two: where the least change is more than one piece, the changes up to `slack` more are
+         * asked about in order (48 of those that are fewer pieces than the best so far, none more than four), and the set whose change is the
+         * fewest pieces, the least such change among those, is taken; where none is fewer, the least change stands. */
+        let expect = least;
+        if (bits(least) > 1) {
+          let bestN = Math.min(bits(least), 5), tried = 0, best = -1;
+          for (let c = least + 1; c <= least + slack && tried < 48; c++) {
+            const nb = bits(c);
+            if (nb >= bestN) continue;
+            tried += 1;
+            if (overs.has(c)) { best = c; bestN = nb; if (nb <= 1) break; }
+          }
+          if (best >= 0) expect = best;
         }
-        // a set that is more than the card makes whole of change is taken only where nothing the card makes whole was within reach
-        if (bits(gotOver) > 4 && (bits(least) <= 4 || first !== undefined)) plainBad += 1;
+        if (expect === least) noneHad += 1; else tidyHad += 1;
+        if (gotOver !== expect) { tidyBad += 1; if (tidyBad < 4) console.log('  missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, expect, got: got.map((p) => p.amount), gotOver })); }
+        // a change of more pieces than the least's is never taken
+        if (bits(gotOver) > bits(least)) plainBad += 1;
       }
       ok(coverBad === 0 && cases2 > 200, 'a card is paid with a set that covers the price and the fee, over ' + cases2 + ' random drawers with no exact set', coverBad + ' did not');
-      ok(leastBad === 0, 'where the set that overpays least brings back change of four powers of two or fewer, that is the set taken', leastBad + ' missed');
-      ok(tidyHad > 30 && tidyBad === 0 && plainBad === 0, 'where it brings back more, and a set that overpays a little more (an eighth of the price, 64 sats at the least) brings back four or fewer, that one is taken: the least such', tidyHad + ' of them had one, ' + tidyBad + ' missed, ' + plainBad + ' were left with a longer change');
-      ok(noneHad > 30 && noneBad === 0, 'and where none does, the set that overpays least stands, and the tail of its change is the till’s to make after the swap', noneHad + ' of them had none, ' + noneBad + ' missed');
+      ok(tidyHad > 30 && noneHad > 30 && tidyBad === 0 && plainBad === 0, 'where none is exact, the set taken is the one whose change is the fewest pieces (a set that overpays a little more, an eighth of the price and 64 sats at the least, where that brings back fewer), the least change standing where none does', tidyHad + ' took a larger change of fewer pieces, ' + noneHad + ' kept the least, ' + tidyBad + ' missed, ' + plainBad + ' were left with more pieces');
     }
 
     // one price both ways: online a tap signs two pieces and takes change; offline, with no change to be had, it pays exactly
@@ -511,8 +511,8 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     await P.W.cardSetUp(c, { pin: '1234' });
     c.tap();
     const added = await P.W.cardAdd(c, { sats: 1000, pin: '1234' });
-    // (a first load: 1 to 256 once, and the 489 left in powers of two, 256, 128, 64, 32, 8 and 1)
-    ok(amounts(c).join('+') === '256+256+128+128+64+64+32+32+16+8+8+4+2+1+1' && added.card.balance === 1000 && amounts(c).length === 15,
+    // (a first load, stocked with the small sizes)
+    ok(amounts(c).join('+') === '256+128+128+64+64+64+32+32+32+32+16+16+16+16+16+8+8+8+8+8+8+4+4+4+4+4+4+2+2+2+2+2+1+1+1+1+1+1' && added.card.balance === 1000 && amounts(c).length === 38,
        'a card loaded from a wallet that has just cut its own small change holds the first load of the amount, and none of that change', amounts(c).join('+'));
 
     // a card with pieces on it is given what it lacks
@@ -546,7 +546,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
   /* ---- 4b: what a payment signs, on a card cut that way ---------------------------------- */
   {
     // (first loads: one binary set of the amount, and the rest in powers of two)
-    for (const [load, pieces] of [[2000, 16], [11000, 21]]) {
+    for (const [load, pieces] of [[2000, 43], [11000, 45]]) {
       const P = await funded({ feePpk: 0 }, load + 200);
       const Rv = await funded({ sharedMint: P.mint, words: OTHER_WORDS }, 0);
       const c = newCard(P);
@@ -585,7 +585,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     c.tap();
     const writes = [];
     await P.W.cardAdd(c, { sats: 11165, pin: '1234' });
-    ok(amounts(c).length === 21 && c.balance() === 11165, '11,165 sats on a card is twenty-one pieces: 1 to 4096 once, and the rest in powers of two', amounts(c).join('+'));
+    ok(amounts(c).length === 45 && c.balance() === 11165, '11,165 sats on a card is 45 pieces: the small sizes stocked within the 45 of a first load', amounts(c).join('+'));
     // the same, with a screen listening
     const c3 = newCard(P);
     await P.W.cardSetUp(c3, { pin: '1234' });
@@ -594,7 +594,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     await P.W.cardPrepare(seen, 1000);
     c3.tap();
     await P.W.cardWrite(c3, { pin: '1234', progress: (p) => writes.push(p.step + ' ' + p.i + '/' + p.n) });
-    ok(writes.length === 15 && writes.every((x, i) => x === 'writing ' + (i + 1) + '/15'), 'a card being written to says which piece, of how many (1,000 is fifteen)', writes.join(', '));
+    ok(writes.length === 38 && writes.every((x, i) => x === 'writing ' + (i + 1) + '/38'), 'a card being written to says which piece, of how many (1,000 is thirty-eight)', writes.join(', '));
 
     const signs = [];
     c.tap();

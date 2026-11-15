@@ -39,8 +39,8 @@ let L0 = null;
   ok(added.sats === 2000 && added.left === 0 && added.card.balance === 2000 && card.balance() === 2000,
      '2,000 sats are put on a card', JSON.stringify({ sats: added.sats, card: card.balance() }));
   ok((await bal(H)) === before - 2000, 'and are out of the phone', (await bal(H)) + ' of ' + before);
-  ok(amounts(card).join('+') === '512+512+256+256+128+128+64+64+32+16+16+8+4+2+1+1',
-     'cut as a first load: every power of two to 512 once, and the rest of the amount in powers of two (512, 256, 128, 64, 16 and 1)', amounts(card).join('+'));
+  ok(amounts(card).join('+') === '512+256+256+128+128+128+64+64+64+64+32+32+32+32+32+16+16+16+16+16+16+8+8+8+8+8+4+4+4+4+4+4+2+2+2+2+2+1+1+1+1+1+1',
+     'cut as a first load: the small sizes stocked (five or six of each up to 64) and the rest in powers of two, 43 pieces', amounts(card).join('+'));
   const loadRow = history(H).filter((e) => e.dir === 'out')[0] || {};
   ok(loadRow.sats === 2000 && loadRow.memo === 'to card' && loadRow.card === card.key, 'with one entry, to the card', JSON.stringify({ sats: loadRow.sats, memo: loadRow.memo }));
   ok(H.W.cardOwed().length === 0, 'and nothing left owed to it');
@@ -51,7 +51,7 @@ let L0 = null;
     const known = (H.W.cardsKnown()[card.key] || {}).pieces || {};
     // (the write's answer is the card read the short way, with no nonces: what it put there is what the card holds)
     const onCard = card.state.slots.filter((x) => x.status === 1).map((x) => ({ nonce: x.data.substr(24, 64), amount: parseInt(x.data.substr(16, 8), 16) }));
-    ok(Object.keys(known).length === 16 && onCard.length === 16 && onCard.every((x) => known[x.nonce] && known[x.nonce].amount === x.amount),
+    ok(Object.keys(known).length === 43 && onCard.length === 43 && onCard.every((x) => known[x.nonce] && known[x.nonce].amount === x.amount),
        'and the phone has written down what it put there', String(Object.keys(known).length));
   }
 
@@ -145,12 +145,16 @@ let L0 = null;
   card.tap();
   card.leaveBefore('30', 2);       // the second piece is not written
   const cut = await H.W.cardAdd(card, { sats: 48, pin: '1234' }).then((r) => r, (e) => ({ why: e.card || e.message }));
-  ok(cut.why === 'gone' && H.W.cardOwed().length === 1 && card.balance() === onCardBefore + 300 + 32,
+  ok(cut.why === 'gone' && H.W.cardOwed().length === 1 && card.balance() > onCardBefore + 300 && card.balance() < onCardBefore + 348,
      'a card taken away between two pieces holds the first, and the phone still owes it the rest', JSON.stringify({ why: cut.why, card: card.balance() }));
+  const heldFirst = card.balance();
   card.tap();
+  card.sent.length = 0;
   const fin = await H.W.cardWrite(card, { pin: '1234' });
+  const finLoads = card.sent.filter((a) => /^b030/.test(a)).length;
   ok(fin.left === 0 && card.balance() === onCardBefore + 348 && H.W.cardOwed().length === 0, 'the next tap writes what was left', String(card.balance()));
-  ok(card.balance() === onCardBefore + 348 && amounts(card).length === piecesBefore + 6, 'and the piece already there is not written twice: six pieces for 300 and 48, and no more', amounts(card).join('+'));
+  // (a top-up cuts the small sizes first, so how many pieces 48 is cut into is the cut's: the first piece stays, and only the rest is written)
+  ok(card.balance() === onCardBefore + 348 && finLoads >= 1 && amounts(card).length - piecesBefore >= finLoads + 1 && heldFirst < card.balance(), 'and the piece already there is not written twice: the pieces on the card are the first one and those written after it', amounts(card).join('+') + ' ' + finLoads);
   ok((await bal(H)) === hBefore23 - 348, 'the phone is out exactly what it put on the card');
 
   /* ---- 5: exact pieces need no change -------------------------------------- */

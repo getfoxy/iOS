@@ -549,7 +549,11 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
    up to the whole, and any number online. **A second payment to a phone that
    is offline is refused** unless its price happens to be made of what is left
    (NO CHANGE WHILE OFFLINE): the drawer deepens at the next online tap that
-   writes to the card. A debug build launched with `-FoxyFirstDepth N` cuts
+   writes to the card. A card's first load is the one tap that is not held to
+   the five seconds: it writes up to 45 pieces in one long tap (about eight
+   seconds by the budget, `CARD_FIRST_LOAD_PIECES`), with the card's progress
+   bar saying the piece it is at of the whole; a card lifted part way keeps
+   what was written, and the rest is owed to the next tap. A debug build launched with `-FoxyFirstDepth N` cuts
    first loads N deep for that run, to test the depth on a phone (DEVICE-TESTS
    §23g). Every later tap that writes, a
    top-up or a payment's change, deepens the drawer with what it writes, the
@@ -1416,7 +1420,12 @@ and puts a piece of that change on only under a key shown to be one of them.
   P1 = 1 with every key in increasing amount, six a command, sent to the phone
   as one list, and P1 = 2, which the card answers with the ID it worked out.
   Nothing else comes between. The phone counts a keyset taught only where that
-  ID is the keyset's own name. After every write under the PIN (a top-up, the
+  ID is the keyset's own name. A card with an owner is taught the mint's keyset
+  of its unit in its set-up, right after the claim, in the same tap
+  (`cardTeachAtSetUp`): a 2.3 card takes a teaching before any piece of the
+  keyset is on it, so its first load teaches nothing. A card whose file answers
+  6A88 to that is counted taught nothing, and its first load teaches it after
+  the pieces. A card with no owner is taught at its first deposit. After every write under the PIN (a top-up, the
   holder's change tap, a mend) the phone teaches the card the keysets of its
   mint, still in use, that the card holds and was not taught, those of the
   pieces just written among them (`cardTeachKeys`). A write under the PIN reads

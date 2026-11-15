@@ -646,6 +646,7 @@ function wire(port) {
       fresh: async () => { await w.ask('ctl new'); await w.ask('tap'); return { send: (a) => applet(a), tap: async () => { await w.ask('tap'); } }; },
       ok: (good, name, detail) => { n += 1; if (!good) ok(false, name + ' (on the applet)', detail); },
       CT,
+      teachEntered: true,
     });
     ok(failed === before, 'the ' + n + ' checks of tests/flashcard-card-cases.js answer on the applet as check-all holds the model to');
   }
