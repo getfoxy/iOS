@@ -70,9 +70,9 @@
         /* This wallet's own seed on the phone is restored only up to 1000
          * counters past the phone's next one. The walk stops there (walkKeyset),
          * so the phone's counters are read first, per mint, as they are now. */
-        var limits = null;
+        var limits = null, reaches = {};
         var ready = target.own
-          ? nativeSnapshot().then(function (c) { limits = c; return m.loaded; })
+          ? nativeSnapshot().then(function (c) { limits = c; reaches = Object.assign({}, snapshotReach); return m.loaded; })
           : m.loaded;
 
         return ready
@@ -187,7 +187,9 @@
               var homeHere = !!(homes[counterSlot(id)] && keysetWalkedAt(id, url, homes));
               /* The phone's window for this wallet's own seed; none otherwise.
                * A batch that would reach past it is cut to end there. */
-              var limit = limits ? (Number(limits[String(id).toLowerCase()]) || 0) + NATIVE_RESTORE_WINDOW : Infinity;
+              /* (or past how far typed words were read when adopted, where that is further: review W2) */
+              var limit = limits ? Math.max(Number(limits[String(id).toLowerCase()]) || 0, Number(reaches[counterSlot(id)]) || 0)
+                + NATIVE_RESTORE_WINDOW : Infinity;
               var step = size;
               function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
               function batch(tries) {
@@ -279,7 +281,7 @@
                 }
                 var end = last;
                 if (loose != null && (end == null || loose > end)) end = loose;
-                var res = /** @type {any} */ ({ proofs: found, aside: aside, last: to, end: end, failed: failed });
+                var res = /** @type {any} */ ({ proofs: found, aside: aside, last: to, end: end, proved: last != null, failed: failed });
                 if (why) res.why = why;
                 return res;
               }
@@ -301,7 +303,7 @@
                   seen[key] = 1; asideAll.push(p);
                 });
                 if (res.last != null) marks[id] = res.last + 1;
-                if (res.end != null) ends[id] = res.end + 1;
+                if (res.end != null && res.proved) ends[id] = res.end + 1;
                 if (res.failed) {
                   failures++;
                   failedIds.push(id);
@@ -337,7 +339,7 @@
                             seen[key] = 1; asideU.push(p);
                           });
                           if (res.last != null) marks[id] = res.last + 1;
-                          if (res.end != null) ends[id] = res.end + 1;
+                          if (res.end != null && res.proved) ends[id] = res.end + 1;
                           if (res.failed) {
                             failures++;
                             failedU.push(id);
@@ -604,7 +606,8 @@
         (rows || []).concat(seenRows).forEach(function (r) {
           if (!r || r.state !== 'done' || !r.walkEnds) return;
           Object.keys(r.walkEnds).forEach(function (id) {
-            if (keysetWalkedAt(id, r.url, homes)) walkEndKeep(r.url, id, Number(r.walkEnds[id]) || 0, Number(counted[id]) || 0);
+            // (a row's walk ends are only the walks that proved their keyset: `ends`, above)
+            if (keysetWalkedAt(id, r.url, homes)) walkEndKeep(r.url, id, Number(r.walkEnds[id]) || 0, Number(counted[id]) || 0, true);
           });
         });
         // the phone's counters move before any pile is written

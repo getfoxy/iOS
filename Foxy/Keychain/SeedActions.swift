@@ -313,10 +313,14 @@ enum SeedActions {
         }
     }
 
-    /// counterSnapshot {} → {"counters": {...}}.
+    /// counterSnapshot {} → {"counters": {...}, "reach": {slot: end}}: the reach is
+    /// how far a restore from typed words read each slot (CounterStore.reach).
     static func counterSnapshot(_ env: SeedEnvironment) -> SeedReply {
         do {
-            return .answer(countersReply(try env.counters.snapshot()))
+            let counters = try env.counters.snapshot()
+            let reach = env.counters.reachAll()
+            return .answer(json(["counters": counters.mapValues { NSNumber(value: $0) },
+                                 "reach": reach.mapValues { NSNumber(value: $0) }]))
         } catch {
             return .refuse(problem(error))
         }
@@ -382,7 +386,8 @@ enum SeedActions {
             if let candidate = request.candidate {
                 seed = try env.candidates.serve(candidate, keysetId: range.keysetId, start: range.start, count: range.count)
             } else {
-                let next = try env.counters.next(range.keysetId)
+                // as far as the counter, or as far as an adopted restore already read (CounterStore.reach)
+                let next = max(try env.counters.next(range.keysetId), env.counters.reach(range.keysetId))
                 guard RestoreWindow.savedSeedAllowed(start: range.start, count: range.count, next: next) else {
                     throw Refusal(message: "outside the restore window")
                 }
@@ -723,6 +728,7 @@ enum SeedActions {
             } catch {
                 return .refuse(problem(error))
             }
+            env.counters.raiseReach(ends)
             return .answer(json(["adopted": false, "same": true]))
         case .found, .absent:
             break
@@ -761,6 +767,7 @@ enum SeedActions {
         } catch {
             return .refuse("the seed was replaced, but its counters could not be raised")
         }
+        env.counters.raiseReach(ends)
         print(deleted
               ? "[foxy] seed: replaced by typed words; the old counters could not be set aside, so they were deleted, and the new ones raised to what was served"
               : "[foxy] seed: replaced by typed words; the old counters set aside, the new ones raised to what was served")

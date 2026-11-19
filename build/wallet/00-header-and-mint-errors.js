@@ -1039,6 +1039,8 @@
    * SKIP_BUDGET keeps it there across every attempt in a session, not only
    * within one. */
   var COUNTER_SKIPS = [10, 50, 100];
+  // the most steps toward a restore's walk end one request takes (`walkEndJump`, 900 each)
+  var WALK_END_STEPS = 30;
 
   /* The mint refusing the keyset a request's outputs were set out on: NUT error 12001 (not known) or 12002 (inactive),
    * cashu-ts's StaleKeysetError for either, or the words a mint gives them. A mint that rotated its keys answers this to
@@ -1055,7 +1057,7 @@
   /** @param {(function(): *)=} quotePaid */
   function onceMoreIfSigned(w, label, run, quotePaid) {
     var tries = 0;
-    var jumped = false;
+    var jumps = 0;
     var keysetsRead = false;
     function attempt() {
       return run().catch(function (e) {
@@ -1081,11 +1083,13 @@
             : Promise.resolve(false);
         return used.then(function (yes) {
           if (!yes) throw e;
-          /* First, once: where a restore's walk at this mint really ended, when the counter is behind it (review T2). */
-          if (!jumped) {
-            jumped = true;
+          /* First, a step toward where a restore's walk at this mint really ended, one step a refusal while the mint keeps
+           * refusing (review T2, W2), and no more than WALK_END_STEPS of them for one request. */
+          if (jumps < WALK_END_STEPS) {
+            jumps++;
             return walkEndJump(w).then(function (moved) {
               if (moved) return attempt();
+              jumps = WALK_END_STEPS;
               return skipOn();
             });
           }

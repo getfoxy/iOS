@@ -824,10 +824,23 @@
     return e;
   }
 
+  /* How far typed words were read when they were adopted, per slot, as the phone last said with its counters
+   * (`counterSnapshot`'s `reach`, CounterStore.reach): the saved seed is restored that far and 1000 past, though the
+   * counter is behind it (review W2). Empty from a phone that does not say. */
+  var snapshotReach = /** @type {Object<string, number>} */ ({});
+
   /* The phone's counters, { keysetId: next }. */
   function nativeSnapshot() {
     return nativeReady().then(function () { return nativeJson('counterSnapshot'); }).then(function (j) {
       if (!j.counters || typeof j.counters !== 'object') throw new Error('the phone’s counters were not understood');
+      var reach = /** @type {Object<string, number>} */ ({});
+      if (j.reach && typeof j.reach === 'object' && !Array.isArray(j.reach)) {
+        Object.keys(j.reach).forEach(function (slot) {
+          var n = Number(j.reach[slot]);
+          if (Number.isSafeInteger(n) && n > 0) reach[String(slot)] = n;
+        });
+      }
+      snapshotReach = reach;
       var out = {};
       Object.keys(j.counters).forEach(function (k) {
         var n = Number(j.counters[k]);
@@ -1461,15 +1474,16 @@
    * same mint jumps the counter there (`walkEndJump`), once. Never where another mint this phone knows lists the slot:
    * a mint copying another's keyset would push the other's counter. At most WALK_ENDS_MOST, newest kept. */
   var WALK_ENDS_MOST = 200;
-  function walkEndKeep(url, keysetId, end, counter) {
+  function walkEndKeep(url, keysetId, end, counter, proved) {
     var at = canonicalMint(String(url || '')), slot = counterSlot(keysetId);
-    if (!at || !slot || !(end > counter)) return;
+    // only a walk that proved the keyset is this mint's own (review W1)
+    if (!at || !slot || !proved || !(end > counter)) return;
     var all = load(K.walkEnds, {});
     if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
     var key = at + '|' + slot;
     var had = all[key];
     if (had && Number(had.end) >= end) return;
-    all[key] = { end: end, id: String(keysetId).toLowerCase(), at: Date.now() };
+    all[key] = { end: end, id: String(keysetId).toLowerCase(), at: Date.now(), proved: true };
     var keys = Object.keys(all);
     if (keys.length > WALK_ENDS_MOST) {
       keys.sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); })
@@ -1492,8 +1506,12 @@
     } catch (e) { return false; }
   }
 
-  /* On "already signed" at the mint `w` is on: the counter of its keyset moved to where a restore's walk there really
-   * ended, when that is ahead of it. Resolves true when it moved. The record goes either way: it is used once. */
+  /* On "already signed" at the mint `w` is on: the counter of its keyset moved toward where a restore's walk there
+   * really ended, at most WALK_END_STEP at a time, one step a refusal, while the mint keeps refusing. Only walks that
+   * proved the keyset is the mint's own are kept (`walkEndKeep`): a mint copying another's keyset answered made-up
+   * signatures, then one free refusal pushed the other mint's counter to 20,003 (review W1). Resolves true when it
+   * moved. The record goes once the counter is there. */
+  var WALK_END_STEP = 900;
   function walkEndJump(w) {
     var at = '', id = '';
     try { at = canonicalMint(mintOf(w)); id = String(w.keysetId || '').toLowerCase(); } catch (e) { return Promise.resolve(false); }
@@ -1501,15 +1519,15 @@
     if (!at || !slot) return Promise.resolve(false);
     var all = load(K.walkEnds, {});
     var rec = all && typeof all === 'object' ? all[at + '|' + slot] : null;
-    if (!rec || !(Number(rec.end) > 0)) return Promise.resolve(false);
-    delete all[at + '|' + slot];
-    save(K.walkEnds, all);
-    if (slotElsewhere(slot, at)) return Promise.resolve(false);
+    if (!rec || !(Number(rec.end) > 0) || !rec.proved) return Promise.resolve(false);
+    if (slotElsewhere(slot, at)) { delete all[at + '|' + slot]; save(K.walkEnds, all); return Promise.resolve(false); }
     var end = Number(rec.end);
     return nativeSnapshot().then(function (now) {
-      if ((Number(now[id]) || 0) >= end) return false;
-      console.warn('[foxy] ' + hostOf(at) + ' has signed these before: the counter for ' + id + ' jumps to where the restore found its last signature, ' + end);
-      return nativeAdvanceServed(id, end).then(function () { return true; });
+      var here = Number(now[id]) || 0;
+      if (here >= end) { delete all[at + '|' + slot]; save(K.walkEnds, all); return false; }
+      var to = Math.min(end, here + WALK_END_STEP);
+      console.warn('[foxy] ' + hostOf(at) + ' has signed these before: the counter for ' + id + ' steps to ' + to + ' toward where the restore found its last signature, ' + end);
+      return nativeAdvanceServed(id, to).then(function () { return true; });
     }, function () { return false; });
   }
 

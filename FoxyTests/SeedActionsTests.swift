@@ -361,6 +361,25 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(capped.values.min(), 45, "the 256 highest are kept")
     }
 
+    // Review W2: the saved seed may be restored as far as typed words were read when they were adopted, without the
+    // counter moving there; a new seed drops it.
+    func testTheSavedSeedIsRestoredAsFarAsAdoptedWordsWereRead() throws {
+        let aliases = CounterRulesTests.aliases
+        let id = try env.candidates.add(saved)
+        for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
+            XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
+        }
+        XCTAssertEqual(run(SeedActions.adopt(id, counters: [aliases[0]: 900], env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(try env.counters.next(aliases[0]), 900, "the counter is the page's, not the walk's end")
+        XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 20_000, 100), candidate: nil), env: env)).error,
+                     "the saved seed reads past the counter, as far as the words were read and 1000 more")
+        XCTAssertEqual(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 21_000, 100), candidate: nil), env: env)).error,
+                       "outside the restore window")
+        XCTAssertNotNil(parsed(run(SeedActions.counterSnapshot(env)))["reach"] as? [String: Any])
+        try env.counters.moveAside()
+        XCTAssertEqual(env.counters.reach(aliases[0]), 0, "a seed change drops it")
+    }
+
     func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {
         let aliases = CounterRulesTests.aliases
         let id = try env.candidates.add(saved)

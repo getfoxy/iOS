@@ -1040,6 +1040,8 @@
    * SKIP_BUDGET keeps it there across every attempt in a session, not only
    * within one. */
   var COUNTER_SKIPS = [10, 50, 100];
+  // the most steps toward a restore's walk end one request takes (`walkEndJump`, 900 each)
+  var WALK_END_STEPS = 30;
 
   /* The mint refusing the keyset a request's outputs were set out on: NUT error 12001 (not known) or 12002 (inactive),
    * cashu-ts's StaleKeysetError for either, or the words a mint gives them. A mint that rotated its keys answers this to
@@ -1056,7 +1058,7 @@
   /** @param {(function(): *)=} quotePaid */
   function onceMoreIfSigned(w, label, run, quotePaid) {
     var tries = 0;
-    var jumped = false;
+    var jumps = 0;
     var keysetsRead = false;
     function attempt() {
       return run().catch(function (e) {
@@ -1082,11 +1084,13 @@
             : Promise.resolve(false);
         return used.then(function (yes) {
           if (!yes) throw e;
-          /* First, once: where a restore's walk at this mint really ended, when the counter is behind it (review T2). */
-          if (!jumped) {
-            jumped = true;
+          /* First, a step toward where a restore's walk at this mint really ended, one step a refusal while the mint keeps
+           * refusing (review T2, W2), and no more than WALK_END_STEPS of them for one request. */
+          if (jumps < WALK_END_STEPS) {
+            jumps++;
             return walkEndJump(w).then(function (moved) {
               if (moved) return attempt();
+              jumps = WALK_END_STEPS;
               return skipOn();
             });
           }
@@ -4678,10 +4682,23 @@
     return e;
   }
 
+  /* How far typed words were read when they were adopted, per slot, as the phone last said with its counters
+   * (`counterSnapshot`'s `reach`, CounterStore.reach): the saved seed is restored that far and 1000 past, though the
+   * counter is behind it (review W2). Empty from a phone that does not say. */
+  var snapshotReach = /** @type {Object<string, number>} */ ({});
+
   /* The phone's counters, { keysetId: next }. */
   function nativeSnapshot() {
     return nativeReady().then(function () { return nativeJson('counterSnapshot'); }).then(function (j) {
       if (!j.counters || typeof j.counters !== 'object') throw new Error('the phone’s counters were not understood');
+      var reach = /** @type {Object<string, number>} */ ({});
+      if (j.reach && typeof j.reach === 'object' && !Array.isArray(j.reach)) {
+        Object.keys(j.reach).forEach(function (slot) {
+          var n = Number(j.reach[slot]);
+          if (Number.isSafeInteger(n) && n > 0) reach[String(slot)] = n;
+        });
+      }
+      snapshotReach = reach;
       var out = {};
       Object.keys(j.counters).forEach(function (k) {
         var n = Number(j.counters[k]);
@@ -5315,15 +5332,16 @@
    * same mint jumps the counter there (`walkEndJump`), once. Never where another mint this phone knows lists the slot:
    * a mint copying another's keyset would push the other's counter. At most WALK_ENDS_MOST, newest kept. */
   var WALK_ENDS_MOST = 200;
-  function walkEndKeep(url, keysetId, end, counter) {
+  function walkEndKeep(url, keysetId, end, counter, proved) {
     var at = canonicalMint(String(url || '')), slot = counterSlot(keysetId);
-    if (!at || !slot || !(end > counter)) return;
+    // only a walk that proved the keyset is this mint's own (review W1)
+    if (!at || !slot || !proved || !(end > counter)) return;
     var all = load(K.walkEnds, {});
     if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
     var key = at + '|' + slot;
     var had = all[key];
     if (had && Number(had.end) >= end) return;
-    all[key] = { end: end, id: String(keysetId).toLowerCase(), at: Date.now() };
+    all[key] = { end: end, id: String(keysetId).toLowerCase(), at: Date.now(), proved: true };
     var keys = Object.keys(all);
     if (keys.length > WALK_ENDS_MOST) {
       keys.sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); })
@@ -5346,8 +5364,12 @@
     } catch (e) { return false; }
   }
 
-  /* On "already signed" at the mint `w` is on: the counter of its keyset moved to where a restore's walk there really
-   * ended, when that is ahead of it. Resolves true when it moved. The record goes either way: it is used once. */
+  /* On "already signed" at the mint `w` is on: the counter of its keyset moved toward where a restore's walk there
+   * really ended, at most WALK_END_STEP at a time, one step a refusal, while the mint keeps refusing. Only walks that
+   * proved the keyset is the mint's own are kept (`walkEndKeep`): a mint copying another's keyset answered made-up
+   * signatures, then one free refusal pushed the other mint's counter to 20,003 (review W1). Resolves true when it
+   * moved. The record goes once the counter is there. */
+  var WALK_END_STEP = 900;
   function walkEndJump(w) {
     var at = '', id = '';
     try { at = canonicalMint(mintOf(w)); id = String(w.keysetId || '').toLowerCase(); } catch (e) { return Promise.resolve(false); }
@@ -5355,15 +5377,15 @@
     if (!at || !slot) return Promise.resolve(false);
     var all = load(K.walkEnds, {});
     var rec = all && typeof all === 'object' ? all[at + '|' + slot] : null;
-    if (!rec || !(Number(rec.end) > 0)) return Promise.resolve(false);
-    delete all[at + '|' + slot];
-    save(K.walkEnds, all);
-    if (slotElsewhere(slot, at)) return Promise.resolve(false);
+    if (!rec || !(Number(rec.end) > 0) || !rec.proved) return Promise.resolve(false);
+    if (slotElsewhere(slot, at)) { delete all[at + '|' + slot]; save(K.walkEnds, all); return Promise.resolve(false); }
     var end = Number(rec.end);
     return nativeSnapshot().then(function (now) {
-      if ((Number(now[id]) || 0) >= end) return false;
-      console.warn('[foxy] ' + hostOf(at) + ' has signed these before: the counter for ' + id + ' jumps to where the restore found its last signature, ' + end);
-      return nativeAdvanceServed(id, end).then(function () { return true; });
+      var here = Number(now[id]) || 0;
+      if (here >= end) { delete all[at + '|' + slot]; save(K.walkEnds, all); return false; }
+      var to = Math.min(end, here + WALK_END_STEP);
+      console.warn('[foxy] ' + hostOf(at) + ' has signed these before: the counter for ' + id + ' steps to ' + to + ' toward where the restore found its last signature, ' + end);
+      return nativeAdvanceServed(id, to).then(function () { return true; });
     }, function () { return false; });
   }
 
@@ -34056,9 +34078,9 @@
         /* This wallet's own seed on the phone is restored only up to 1000
          * counters past the phone's next one. The walk stops there (walkKeyset),
          * so the phone's counters are read first, per mint, as they are now. */
-        var limits = null;
+        var limits = null, reaches = {};
         var ready = target.own
-          ? nativeSnapshot().then(function (c) { limits = c; return m.loaded; })
+          ? nativeSnapshot().then(function (c) { limits = c; reaches = Object.assign({}, snapshotReach); return m.loaded; })
           : m.loaded;
 
         return ready
@@ -34173,7 +34195,9 @@
               var homeHere = !!(homes[counterSlot(id)] && keysetWalkedAt(id, url, homes));
               /* The phone's window for this wallet's own seed; none otherwise.
                * A batch that would reach past it is cut to end there. */
-              var limit = limits ? (Number(limits[String(id).toLowerCase()]) || 0) + NATIVE_RESTORE_WINDOW : Infinity;
+              /* (or past how far typed words were read when adopted, where that is further: review W2) */
+              var limit = limits ? Math.max(Number(limits[String(id).toLowerCase()]) || 0, Number(reaches[counterSlot(id)]) || 0)
+                + NATIVE_RESTORE_WINDOW : Infinity;
               var step = size;
               function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
               function batch(tries) {
@@ -34265,7 +34289,7 @@
                 }
                 var end = last;
                 if (loose != null && (end == null || loose > end)) end = loose;
-                var res = /** @type {any} */ ({ proofs: found, aside: aside, last: to, end: end, failed: failed });
+                var res = /** @type {any} */ ({ proofs: found, aside: aside, last: to, end: end, proved: last != null, failed: failed });
                 if (why) res.why = why;
                 return res;
               }
@@ -34287,7 +34311,7 @@
                   seen[key] = 1; asideAll.push(p);
                 });
                 if (res.last != null) marks[id] = res.last + 1;
-                if (res.end != null) ends[id] = res.end + 1;
+                if (res.end != null && res.proved) ends[id] = res.end + 1;
                 if (res.failed) {
                   failures++;
                   failedIds.push(id);
@@ -34323,7 +34347,7 @@
                             seen[key] = 1; asideU.push(p);
                           });
                           if (res.last != null) marks[id] = res.last + 1;
-                          if (res.end != null) ends[id] = res.end + 1;
+                          if (res.end != null && res.proved) ends[id] = res.end + 1;
                           if (res.failed) {
                             failures++;
                             failedU.push(id);
@@ -34590,7 +34614,8 @@
         (rows || []).concat(seenRows).forEach(function (r) {
           if (!r || r.state !== 'done' || !r.walkEnds) return;
           Object.keys(r.walkEnds).forEach(function (id) {
-            if (keysetWalkedAt(id, r.url, homes)) walkEndKeep(r.url, id, Number(r.walkEnds[id]) || 0, Number(counted[id]) || 0);
+            // (a row's walk ends are only the walks that proved their keyset: `ends`, above)
+            if (keysetWalkedAt(id, r.url, homes)) walkEndKeep(r.url, id, Number(r.walkEnds[id]) || 0, Number(counted[id]) || 0, true);
           });
         });
         // the phone's counters move before any pile is written
@@ -50910,4 +50935,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1f7f01c38480d6654cdfa711f6db4248fd6eff154bc61b526ecfa14477a23040';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fc59cab1d6f50fe4de02c3c1a83e48468648774d53d9a38a7cf22714ae95d6ca';

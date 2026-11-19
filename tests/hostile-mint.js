@@ -344,7 +344,7 @@ function dearerAtA(c) {
     });
   }
 
-  await test('N1, T2: at a mint that proves nothing, a restore finds everything, holds the counter, and the first refusal jumps it past', async () => {
+  await test('N1, W2: at a mint that proves nothing, a restore finds everything and holds the counter; RESTORE reads as far as the words were read', async () => {
     const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
     await c.W.connect(A, null, null, { remember: true });
     history(c, A, 0, 1500);
@@ -354,16 +354,58 @@ function dearerAtA(c) {
     if (rows[0].sats !== 1500) return 'found ' + rows[0].sats + ' of 1500';
     const held = await counterOf(d, d.mints[A].id);
     if (held > 900) return 'the counter moved to ' + held + ' on signatures nothing proves';
-    // the next receives there: the first "already signed" jumps to where the walk ended, and they go through
+    // the saved seed's RESTORE reads past the counter, as far as the words were read (CounterStore.reach)
+    d.storage.setItem('foxy.cashu.proofs.' + A, '[]');
+    const again = await d.W.scanSeed(null, [A]);
+    if (again[0].sats !== 1500) return 'a RESTORE of the saved seed finds ' + again[0].sats + ' of 1500';
+    return null;
+  });
+
+  await test('W2 (Q2 past the phone’s reach): money a restore from the words could not reach is found by RESTORE of the saved seed', async () => {
+    const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
+    await c.W.connect(A, null, null, { remember: true });
+    history(c, A, 0, 3000);
+    const inv = await c.W.invoice(700, ''); await c.W.claim(inv.hash);
+    const { d, cand } = await newPhone(c, [A], { candidateMax: 3000 });
+    const rows = await d.W.scanSeed({ candidate: cand }, [A]);
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    if (rows[0].sats !== 3000) return 'the restore from the words found ' + rows[0].sats + ' of the 3,000 it can reach';
+    const own = await d.W.scanSeed(null, [A]);
+    if (own[0].sats !== 3700) return 'a RESTORE of the saved seed finds ' + own[0].sats + ' of 3,700';
+    if (await counterOf(d, d.mints[A].id) > 900) return 'the counter moved to ' + await counterOf(d, d.mints[A].id);
+    return null;
+  });
+
+  await test('W1 (Q10): a copying mint’s one free “already signed” does not push A’s counter to the walk end it made up', async () => {
+    const X = 'https://x.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [X]: { fill: 7, quoteFrom: 900000, dleq: false } } });
+    await fund(c, A, 100, 2);
+    const id = c.mints[A].id;
+    const { d, cand } = await newPhone(c, [A, X], { candidateMax: 3000 });
+    let refuseOnce = false;
+    d.rewrite = (origin, path, method, body) => {
+      if (origin !== X) return undefined;
+      if (path === '/v1/restore') {
+        const outs = (body.outputs || []).slice(0, 100);
+        return answer({ outputs: outs.map((x) => ({ id: x.id, amount: 1, B_: x.B_ })), signatures: outs.map((x) => ({ id: x.id, amount: 1, C_: x.B_ })) });
+      }
+      if (refuseOnce && path === '/v1/mint/bolt11') { refuseOnce = false; return '400\n{"code":10002,"detail":"Blinded Message is already signed."}'; }
+      return undefined;
+    };
+    const rows = await d.W.scanSeed({ candidate: cand }, [X]);
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    await d.W.connect(X, null, null, { remember: true });
+    refuseOnce = true;
+    try { const inv = await d.W.invoice(50, ''); await d.W.claim(inv.hash); } catch (e) {}
+    d.rewrite = null;
+    noBooks(d, 'restored at a lying mint');
+    const after = await counterOf(d, id);
+    if (after > 1000) return 'A’s counter was pushed to ' + after;
     await d.W.connect(A, null, null, { remember: true });
-    const tries = [];
-    for (let i = 0; i < 3; i++) {
-      try { const inv = await d.W.invoice(50, ''); await d.W.claim(inv.hash); tries.push('ok'); }
-      catch (e) { tries.push('FAIL ' + String(e && e.message).slice(0, 60)); }
-    }
-    noBooks(d, 'restored, then received');
-    if (tries.some((t) => t !== 'ok')) return 'receives: ' + tries.join(' | ');
-    if (await counterOf(d, d.mints[A].id) < 1500) return 'the counter is ' + await counterOf(d, d.mints[A].id) + ' after them';
+    const inv = await d.W.invoice(700, ''); await d.W.claim(inv.hash);
+    const { d: e, cand: c2 } = await newPhone(c, [A]);
+    const again = await e.W.scanSeed({ candidate: c2 }, [A]);
+    if (again[0].sats !== 900) return 'a later restore from the words finds ' + again[0].sats + ' of 900';
     return null;
   });
 

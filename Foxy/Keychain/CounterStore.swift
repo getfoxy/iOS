@@ -79,6 +79,8 @@ final class CounterStore {
 
     /// The lock-key index, in its own file for the reason the class comment gives.
     static let p2pkFileName = "foxy-p2pk.json"
+    /// Per slot, how far typed words were read when they were adopted (`raiseReach`).
+    static let reachFileName = "foxy-reach.json"
 
     /// UserDefaults: countersImport has answered on this install. It goes with
     /// the app on an uninstall, as the counter file does.
@@ -93,6 +95,7 @@ final class CounterStore {
     let directory: URL
     var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
     var p2pkURL: URL { directory.appendingPathComponent(Self.p2pkFileName) }
+    var reachURL: URL { directory.appendingPathComponent(Self.reachFileName) }
 
     private let now: () -> Date
     private let lock = NSLock()
@@ -107,6 +110,8 @@ final class CounterStore {
     /// like `served`, and for the same reason: it widens what may be asked for
     /// only while the app that did the asking is still running.
     private var p2pkServedEnd: UInt64 = 0
+    /// `foxy-reach.json` as last read or written; nil until first read.
+    private var reachStored: [String: UInt64]?
 
     /// `directory` and `now` are for FoxyTests; the app uses `shared`.
     init(directory: URL, now: @escaping () -> Date = Date.init) {
@@ -116,6 +121,69 @@ final class CounterStore {
 
     func snapshot() throws -> [String: UInt64] {
         try locked { try load() }
+    }
+
+    // MARK: How far a restore read (review W2, 2026-11-19)
+
+    /// Per slot (CounterRules.slot), the end of what a restore from typed words
+    /// was served when they were adopted. The saved seed may be restored that far
+    /// and RestoreWindow.beyond past it: reading only, the counter does not move
+    /// with it. A mint that signs nothing it can prove keeps the counter 900 past
+    /// the last proved signature (the page's rule), and money it signed past that
+    /// was found only after a refused receive; now RESTORE finds it. Those
+    /// secrets were already handed out by the restore, so nothing new is exposed.
+    /// A file of its own, deleted when the seed changes. Not money: an unreadable
+    /// file widens nothing.
+    func reach(_ keysetId: String) -> UInt64 {
+        guard let slot = CounterRules.slot(keysetId) else { return 0 }
+        return locked { loadReach()[slot] ?? 0 }
+    }
+
+    func reachAll() -> [String: UInt64] {
+        locked { loadReach() }
+    }
+
+    /// Raised to `ends` (by keyset id), never lowered; at most mostKeysets slots.
+    func raiseReach(_ ends: [String: UInt64]) {
+        locked {
+            var r = loadReach()
+            let before = r
+            for (id, end) in ends {
+                guard let slot = CounterRules.slot(id), let version = NUT13.keysetVersion(id), end > 0 else { continue }
+                guard r[slot] != nil || r.count < CounterRules.mostKeysets else { continue }
+                r[slot] = max(r[slot] ?? 0, CounterRules.capped(end, version: version))
+            }
+            guard r != before else { return }
+            do {
+                try write(r.mapValues { NSNumber(value: $0) }, to: reachURL)
+                reachStored = r
+            } catch {
+                print("[foxy] counters: how far the restore read was not saved (\(error))")
+            }
+        }
+    }
+
+    /// Lock held.
+    private func loadReach() -> [String: UInt64] {
+        if let reachStored { return reachStored }
+        var out: [String: UInt64] = [:]
+        if let data = try? Data(contentsOf: reachURL),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for (slot, value) in object {
+                guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { continue }
+                let double = number.doubleValue
+                guard double.isFinite, double >= 0, double.rounded(.towardZero) == double, double <= Double(Self.largestNext) else { continue }
+                out[slot] = UInt64(double)
+            }
+        }
+        reachStored = out
+        return out
+    }
+
+    /// Lock held. The reach is the seed's that is going.
+    private func dropReach() {
+        try? FileManager.default.removeItem(at: reachURL)
+        reachStored = [:]
     }
 
     /// The counter of this id's entry: another id with the same derivation
@@ -292,6 +360,7 @@ final class CounterStore {
             /* The served window is this app session's, and the session is now
              * looking at a different seed. Cleared whatever the moves do. */
             p2pkServedEnd = 0
+            dropReach()
             guard hasCounters || hasIndex else {
                 counters = [:]
                 p2pkStored = 0
@@ -357,6 +426,7 @@ final class CounterStore {
                 }
             }
             p2pkServedEnd = 0
+            dropReach()
             let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
             counters = gone ? [:] : nil
             p2pkStored = gone ? 0 : nil
