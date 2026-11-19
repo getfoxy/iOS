@@ -639,9 +639,11 @@
     // this tap's own options, for what its screen saw (a later tap, or a pause that stands in for one, puts others in their place)
     const tapO = this._fcTapO;
     this.fcStage('hold');
+    // one line for the whole tap, written as it settles (26v-card-tap-log.js)
+    if (this.fcTapLogBegin) this.fcTapLogBegin(o);
     /* What the phone's own link says is happening, as it says it: the card found, the card lost. The sheet's lines are
      * ours already, and the screen behind it does not repeat them. */
-    if (W.onCard) W.onCard((ev) => this.fcTapEvent(ev));
+    if (W.onCard) W.onCard((ev) => { if (this.fcTapLogEvent) this.fcTapLogEvent(ev); this.fcTapEvent(ev); });
     /* The screen comes down with the tap, except when the sheet ended asking for the PIN: it stays up under the pad, and
      * the tap that follows takes it up again. */
     const over = (pinNeeded) => {
@@ -658,6 +660,7 @@
     const after = (start) => (lead > 0 ? new Promise((go) => setTimeout(go, lead)).then(start) : start());
     return after(() => W.cardSession((o && o.sheet) || this.FC_STEPS.hold, (link) => {
       const on = (step, info) => {
+        if (this.fcTapLogStep) this.fcTapLogStep(step, info, link);
         const line = this.FC_STEPS[step];
         if (line === undefined) return;
         // the bar behind the sheet moves with the card's work (26h-tap-screen.js, `fcTapBar`)
@@ -702,6 +705,7 @@
        * and a change to its sheet, and a card's load is many pieces in a few seconds. */
       let saidAt = 0;
       const progress = (p) => {
+        if (this.fcTapLogProgress) this.fcTapLogProgress(p);
         if (p && Object.prototype.hasOwnProperty.call(p, 'design')) this.fcTapSeen(p.design);
         // the bar behind the sheet moves with the piece or the wait (26h-tap-screen.js)
         this.fcTapBarProgress(p);
@@ -727,7 +731,7 @@
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); over(false); this.fcFakeSeen(r); return r; },
+    } : null }).then((r) => { free(); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
             (e) => {
               this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
@@ -736,7 +740,7 @@
               if (e && typeof e === 'object') {
                 try { e.tapLost = !!seen.lost; e.tapSigned = !!seen.signed; e.tapAmount = String(tapO.amount || ''); } catch (x) { /* a frozen error says nothing more */ }
               }
-              free(); over(!!(e && e.card === 'pin-needed')); throw e;
+              free(); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
             }));
   }
 
