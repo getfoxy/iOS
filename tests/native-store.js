@@ -171,22 +171,25 @@ function plan() {
 
 function decide(found) {
   const f = Object.assign({ unreadableStreak: 0, reached: null, hint: null, seedTag: 'none', old: 'empty', leftoversDone: false,
-    onchainOwed: false, onchainDone: false }, found);
+    leftoversLight: false, onchainOwed: false, onchainDone: false }, found);
+  const wasWallet = (f.hint == null ? 0 : f.hint) >= 3 || (f.reached == null ? 0 : f.reached) >= 3;
   if (f.onchainOwed && !f.onchainDone) {
-    // on-chain records that may be money go into a new file only; a file that is the wallet already is never merged into,
-    // and a file that has been the wallet keeps its own stops
+    // on-chain records no file was given go into a new file with it, or into the wallet's file as a bring-in round (the
+    // check runs for it); a file that has been the wallet keeps its own stops
     const q = decide(Object.assign({}, f, { onchainOwed: false }));
     if (q.open === 'go' && q.newFile) return q;
-    const wasWallet = (f.hint == null ? 0 : f.hint) >= 3 || (f.reached == null ? 0 : f.reached) >= 3;
+    if (q.open === 'go') { q.check = true; return q; }
     if (q.open === 'stop' && (q.stop === 'newer' || wasWallet)) return q;
-    if (q.open === 'go' || q.open === 'stop') return Object.assign(plan(), { open: 'stop', stop: 'oldStore' });
+    if (q.open === 'stop') return Object.assign(plan(), { open: 'stop', stop: 'oldStore' });
     return q;
   }
   if (f.old === 'leftovers') {
-    // as over history, the mints asked where the page would open; every other stop is the old store's
+    // as over history, the mints asked where the page would open; a file that has been the wallet keeps its own stops,
+    // and so does any file where the leftovers are not money by the record; every other stop is the old store's
     const q = decide(Object.assign({}, f, { old: 'history' }));
     if (q.open === 'go') { q.check = !f.leftoversDone; return q; }
-    if (q.open === 'stop' && q.stop !== 'newer') return Object.assign(plan(), { open: 'stop', stop: 'oldStore' });
+    if (q.open === 'stop' && (q.stop === 'newer' || wasWallet || f.leftoversLight)) return q;
+    if (q.open === 'stop') return Object.assign(plan(), { open: 'stop', stop: 'oldStore' });
     return q;
   }
   const p = plan();

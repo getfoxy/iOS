@@ -233,8 +233,17 @@ enum WebStore {
         /// with the rest of `onchain`, and stop the launch anywhere else (StoreStages, `Found.onchainOwed`).
         var onchainLive = false
         /// The money-like keys a mint can say are done with (`Leftovers`), sorted, when nothing else money-like was found
-        /// beside them in the same store.
+        /// beside them in the same store; and the keys a new file is given that are not money by the record
+        /// (`Leftovers.kept`: guard records, a keeper's open cashier codes, invoices whose time ran out).
         var leftovers: [String] = []
+        /// Every leftover is one of those kept keys: nothing in them is money by the record, so they never stop a launch
+        /// that would have gone over history (StoreStages, `Found.leftoversLight`).
+        var leftoversLight = true
+        /// Where every money-like key of the old stores is one a person may choose to leave there (`LetGo`): its print
+        /// and what it is. nil where anything else may be money.
+        var letGo: LetGo?
+        /// Every on-chain value read is a list `carryOnchain` takes whole, from a store read exactly.
+        var onchainCarriable = true
         /// Each store that holds such leftovers, its print and its rows (`Leftovers.Store`), in the order read.
         var leftoverStores: [Leftovers.Store] = []
         /// The stores looked at, and how many held something of the wallet.
@@ -265,6 +274,7 @@ enum WebStore {
         out.unread = scan.unread
         var found = Set<String>()
         var left = Set<String>()
+        var letGo: [LetGo]? = []
         for b in scan.buckets where !taken.contains(b.path) {
             out.stores += 1
             guard b.contents.keys > 0 else { continue }
@@ -273,9 +283,14 @@ enum WebStore {
                 let (items, repaired) = try items(of: b.file, scratch: scratch)
                 let sorted = sort(items, now: now)
                 found.formUnion(sorted.money)
+                if !sorted.money.isEmpty {
+                    // what a person may leave there, by their own choice: only where every store holding money is such
+                    if repaired == 0, let one = LetGo(items: items, money: sorted.money) { letGo?.append(one) } else { letGo = nil }
+                }
                 let here = sorted.leftovers
                 for pair in items where pair.count == 2 && walletName(pair[0]) == onchainKey {
                     out.onchain.append(pair[1])
+                    if repaired > 0 || !onchainCarriable(pair[1]) { out.onchainCarriable = false }
                     guard moneyLike(name: onchainKey, value: pair[1], now: now) else { continue }
                     /* Records that may be money come into a new file whole. A store whose text could not be read exactly
                      * cannot be carried as it is: they are money now. (`sort` names a value that cannot be carried.) */
@@ -283,9 +298,11 @@ enum WebStore {
                 }
                 guard !here.isEmpty else { continue }
                 /* A store whose text could not be read exactly (a lone surrogate replaced) cannot be carried as it is: what
-                 * it leaves is money now, as anything that cannot be checked is. */
-                if repaired > 0 { found.formUnion(here); continue }
+                 * it leaves that may be money is money now, as anything that cannot be checked is, and what is not money by
+                 * the record (`sorted.light`) stays behind, as history does. */
+                if repaired > 0 { found.formUnion(here.subtracting(sorted.light)); continue }
                 left.formUnion(here)
+                if !here.isSubset(of: sorted.light) { out.leftoversLight = false }
                 out.leftoverStores.append(Leftovers.Store(items: items))
             } catch {
                 out.unread.append("\(short(b.path)): \(error)")
@@ -296,19 +313,79 @@ enum WebStore {
         if out.onchainLive && onchainConflict(out.onchain, now: now) { found.insert(said(onchainKey)) }
         out.money = found.sorted()
         out.leftovers = left.sorted()
+        if !out.money.isEmpty, out.unread.isEmpty, let all = letGo, !all.isEmpty, Set(all.flatMap(\.families)) == Set(out.money) {
+            out.letGo = LetGo.joined(all)
+        }
         return out
     }
 
-    /// One store's money-like keys, by family (`said`): money now, and leftovers a mint can be asked about (`Leftovers`).
-    /// On-chain records that can be carried whole are neither: `look` takes them (`Old.onchainLive`).
-    static func sort(_ items: [[String]], now: Date) -> (money: Set<String>, leftovers: Set<String>) {
-        var money = Set<String>(), left = Set<String>()
+    /// One store's money-like keys, by family (`said`): money now, and leftovers a mint can be asked about (`Leftovers`),
+    /// with the keys a new file is given though they are not money by the record (`Leftovers.kept`), which are `light`
+    /// unless they are money-like too. On-chain records that can be carried whole are neither: `look` takes them
+    /// (`Old.onchainLive`).
+    static func sort(_ items: [[String]], now: Date) -> (money: Set<String>, leftovers: Set<String>, light: Set<String>) {
+        var money = Set<String>(), left = Set<String>(), light = Set<String>()
         for pair in items where pair.count == 2 {
-            guard let name = walletName(pair[0]), moneyLike(name: name, value: pair[1], now: now) else { continue }
+            guard let name = walletName(pair[0]) else { continue }
+            guard moneyLike(name: name, value: pair[1], now: now) else {
+                if Leftovers.kept(name: name, value: pair[1], now: now) { light.insert(said(name)) }
+                continue
+            }
             if name == onchainKey && onchainCarriable(pair[1]) { continue }
             if Leftovers.checkable(name: name, value: pair[1], now: now) { left.insert(said(name)) } else { money.insert(said(name)) }
         }
-        return (money, left)
+        light.subtract(left)
+        return (money, left.union(light), light)
+    }
+
+    /* What a person may choose to leave in the previous version's store (the LEAVE IT THERE stop, StoreLaunch): money
+     * the previous version itself cannot move out either. The words of an older wallet it kept beside the phone's own,
+     * a few sats or cents too small to pay a mint's fee with (`dustMost` in each unit, all piles of the store together),
+     * and pieces owed to a card. Nothing here is ever let go unasked: the stop says what it is, and only the person's
+     * tap, behind the system's confirmation, names the store's print as left (`StoreLaunch.letGoKey`). */
+    struct LetGo: Equatable {
+        static let families: Set<String> = ["foxy.seed.v1", "foxy.cashu.proofs.*", "foxy.flashcard.owed"]
+        /// The most a store's piles may hold together, in each unit, to be left there.
+        static let dustMost = 5
+
+        /// The prints of the stores, sorted and joined: the same stores holding the same give the same print.
+        var print: String
+        var families: [String]
+        /// Each unit's pieces in the piles ("sat", "usd"), summed.
+        var dust: [String: Int] = [:]
+
+        init?(items: [[String]], money: Set<String>) {
+            guard !money.isEmpty, money.isSubset(of: Self.families) else { return nil }
+            var dust: [String: Int] = [:]
+            for pair in items where pair.count == 2 {
+                guard let name = walletName(pair[0]), isPile(name), moneyLike(name: name, value: pair[1], now: Date()) else { continue }
+                let unit = name.range(of: "@", options: .backwards).map { String(name[$0.upperBound...]) }.flatMap { $0.count <= 16 && $0.allSatisfy(\.isLetter) ? $0 : nil } ?? "sat"
+                guard let list = Leftovers.json(pair[1]) as? [Any] else { return nil }
+                for p in list {
+                    guard let o = p as? [String: Any] else { return nil }
+                    let a = WebStore.number(o["amount"])
+                    guard a >= 0, a == a.rounded() else { return nil }
+                    dust[unit, default: 0] += Int(a)
+                }
+            }
+            guard dust.values.allSatisfy({ $0 <= Self.dustMost }) else { return nil }
+            let rows = items.filter { $0.count == 2 }.sorted { Array($0[0].utf8).lexicographicallyPrecedes(Array($1[0].utf8)) }
+            print = Leftovers.Store.print(rows)
+            families = money.sorted()
+            self.dust = dust.filter { $0.value > 0 }
+        }
+
+        private init(print: String, families: [String], dust: [String: Int]) {
+            self.print = print
+            self.families = families
+            self.dust = dust
+        }
+
+        static func joined(_ all: [LetGo]) -> LetGo {
+            var dust: [String: Int] = [:]
+            all.forEach { $0.dust.forEach { dust[$0.key, default: 0] += $0.value } }
+            return LetGo(print: all.map(\.print).sorted().joined(separator: ","), families: Array(Set(all.flatMap(\.families))).sorted(), dust: dust)
+        }
     }
 
     /// Where the host reads WebKit's stores from, and the copies it reads them in.
@@ -805,6 +882,40 @@ enum Leftovers {
         text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0, options: [.fragmentsAllowed]) }
     }
 
+    // MARK: What a new file is given that is not money by the record
+
+    /* Rows that hold no piece, and that the wallet still needs: what a later payment is opened or listened for with, and
+     * a card's guards. A sale sent to a keeper's open cashier code is only listened for while the code is in the wallet
+     * (08d-till.js, `tillListenNow`), a payment locked to a key from before the words is only opened with its row in
+     * `foxy.req.lockkeys`, and a card's lifted limit and change due are put right at its next tap. Each comes into the
+     * file with the leftovers' round, whole, and the page joins it to what the file holds (09-bring-in.js): a name the
+     * file has already keeps the file's. */
+    static let tillPasses = "foxy.till.passes"
+    static let carried: Set<String> = [tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover"]
+    /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
+    static let tillListenAfter: TimeInterval = 7 * 86400
+
+    /* Whether a value that is not money by the record is still kept for the new file (`WebStore.sort`'s `light`): one of
+     * the `carried` rows with something in it (a cashier code only while its sales are still listened for); or an
+     * invoice whose own record says it ran out, which its mint can be asked about. The wallet drops an invoice once its
+     * mint says it was collected or ran out unpaid, so a record still there is one no mint has settled: it may have been
+     * paid before it ran out and never collected. */
+    static func kept(name: String, value: String, now: Date) -> Bool {
+        guard let parsed = json(value) else { return false }
+        switch name {
+        case quotes, quotesOld:
+            return ((parsed as? [Any]) ?? []).contains { quoteAsk($0) != nil }
+        case tillPasses:
+            let s = now.timeIntervalSince1970
+            return ((parsed as? [Any]) ?? []).contains { e in
+                guard let r = e as? [String: Any] else { return false }
+                return WebStore.number(r["exp"]) + tillListenAfter > s
+            }
+        default:
+            return carried.contains(name) && !WebStore.blank(parsed)
+        }
+    }
+
     // MARK: Which can be asked
 
     /// Whether a money-like value of one of the four keys can be put to its mints in full.
@@ -1176,7 +1287,10 @@ enum Leftovers {
                         items.append([name, kept.count == entries.count ? value : "{" + kept.map { $0.keyText + ":" + $0.value }.joined(separator: ",") + "}"])
                     }
                 default:
-                    break
+                    // a row the file is given whole, whatever the mints said (`carried`), when nothing in it is money
+                    if carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
+                        items.append(r)
+                    }
                 }
             }
             guard !items.isEmpty else { return nil }
@@ -1221,6 +1335,16 @@ enum Leftovers {
         // the cut must give the map back whole
         guard let whole = json(t) as? [String: Any], whole.count == out.count else { return nil }
         return out
+    }
+
+    /// A round of the on-chain address records the old stores hold (`WebStore.carryOnchain`), for a file that is the
+    /// wallet already and was not given them: an address made on a trip back to the previous version, whose key is in
+    /// that record alone. The page joins each record by its quote, and a quote the file has already keeps the file's.
+    static func onchainRound(_ values: [String], at: Int) -> String? {
+        guard let c = WebStore.carryOnchain(values) else { return nil }
+        let fp = Store.print([[WebStore.onchainKey, c.value]])
+        return "{\"fp\":\"\(fp)\",\"at\":\(at),\"items\":[[" + StoreScript.jsonString(WebStore.onchainKey as NSString) + ","
+            + StoreScript.jsonString(c.value as NSString) + "]]}"
     }
 
     /// The bring-in record with `rounds` after the rounds a record already in the file holds, as they were; nil when

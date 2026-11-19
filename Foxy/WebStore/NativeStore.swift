@@ -654,14 +654,22 @@ final class NativeStore {
         return Int(s.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    static func writeHint(folder: URL, reached: Int) {
+    /// Whether it was written. A launch whose file is past the hint writes it again (StoreLaunch.act).
+    @discardableResult
+    static func writeHint(folder: URL, reached: Int) -> Bool {
         let url = folder.appendingPathComponent(hintName)
-        #if os(iOS)
-        try? Data(String(reached).utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try? Data(String(reached).utf8).write(to: url, options: [.atomic])
-        #endif
+        var ok = true
+        do {
+            #if os(iOS)
+            try Data(String(reached).utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            #else
+            try Data(String(reached).utf8).write(to: url, options: [.atomic])
+            #endif
+        } catch {
+            ok = false
+        }
         protect(folder)
+        return ok
     }
 
     // MARK: The seed's tag

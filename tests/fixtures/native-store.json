@@ -1476,7 +1476,7 @@
       }
     },
     {
-      "name": "leftovers over a damaged file: the old store's stop, as over money",
+      "name": "leftovers over the wallet's damaged file: the file's own stop, with START EMPTY",
       "found": {
         "file": "bad",
         "reached": 3,
@@ -1485,7 +1485,7 @@
       },
       "plan": {
         "open": "stop",
-        "stop": "oldStore",
+        "stop": "damaged",
         "setAside": false,
         "newFile": false,
         "advance": false,
@@ -1493,7 +1493,7 @@
       }
     },
     {
-      "name": "leftovers over a file missing under its hint: the old store's stop",
+      "name": "leftovers over a file missing under its hint: the file's own stop, with START EMPTY",
       "found": {
         "file": "missing",
         "hint": 3,
@@ -1501,7 +1501,7 @@
       },
       "plan": {
         "open": "stop",
-        "stop": "oldStore",
+        "stop": "damaged",
         "setAside": false,
         "newFile": false,
         "advance": false,
@@ -1509,7 +1509,7 @@
       }
     },
     {
-      "name": "leftovers with another seed: the old store's stop, as over money",
+      "name": "leftovers with another seed: the seed's own stop, with START EMPTY",
       "found": {
         "file": "good",
         "reached": 3,
@@ -1519,7 +1519,7 @@
       },
       "plan": {
         "open": "stop",
-        "stop": "oldStore",
+        "stop": "seedChanged",
         "setAside": false,
         "newFile": false,
         "advance": false,
@@ -1527,7 +1527,7 @@
       }
     },
     {
-      "name": "leftovers with a seed to check: the old store's stop, as over money",
+      "name": "leftovers with a seed to check: CHECK",
       "found": {
         "file": "good",
         "reached": 3,
@@ -1538,7 +1538,7 @@
       },
       "plan": {
         "open": "stop",
-        "stop": "oldStore",
+        "stop": "seedUnknown",
         "setAside": false,
         "newFile": false,
         "advance": false,
@@ -1576,6 +1576,96 @@
         "newFile": false,
         "advance": false,
         "check": false
+      }
+    },
+    {
+      "name": "leftovers over a damaged stage-2 file nothing says was the wallet: the old store's stop, as over money",
+      "found": {
+        "file": "bad",
+        "reached": 2,
+        "hint": 2,
+        "old": "leftovers"
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "oldStore",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "rows that are not money over a damaged stage-2 file: the file's own stop",
+      "found": {
+        "file": "bad",
+        "reached": 2,
+        "hint": 2,
+        "old": "leftovers",
+        "leftoversLight": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "damaged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "rows that are not money with another seed over a stage-2 file: the seed's own stop",
+      "found": {
+        "file": "good",
+        "reached": 2,
+        "hint": 2,
+        "seedTag": "different",
+        "old": "leftovers",
+        "leftoversLight": true
+      },
+      "plan": {
+        "open": "stop",
+        "stop": "seedChanged",
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": false
+      }
+    },
+    {
+      "name": "rows that are not money, no file: brought in with the new file",
+      "found": {
+        "file": "missing",
+        "old": "leftovers",
+        "leftoversLight": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": true,
+        "advance": false,
+        "check": true
+      }
+    },
+    {
+      "name": "on-chain records over the wallet's file beside leftovers it was given: the round alone, then the page",
+      "found": {
+        "file": "good",
+        "reached": 3,
+        "hint": 3,
+        "seedTag": "same",
+        "old": "leftovers",
+        "leftoversDone": true,
+        "onchainOwed": true
+      },
+      "plan": {
+        "open": "go",
+        "stop": null,
+        "setAside": false,
+        "newFile": false,
+        "advance": false,
+        "check": true
       }
     },
     {
@@ -1645,7 +1735,7 @@
       }
     },
     {
-      "name": "on-chain records that may be money over the wallet's file that was not given them: the old store's stop",
+      "name": "on-chain records over the wallet's file that was not given them: brought in as a round, then the page",
       "found": {
         "file": "good",
         "reached": 3,
@@ -1655,11 +1745,12 @@
         "onchainOwed": true
       },
       "plan": {
-        "open": "stop",
-        "stop": "oldStore",
+        "open": "go",
+        "stop": null,
         "setAside": false,
         "newFile": false,
-        "advance": false
+        "advance": false,
+        "check": true
       }
     },
     {
@@ -1702,7 +1793,7 @@
       }
     },
     {
-      "name": "on-chain records that may be money over a stage-2 file not given them: the old store's stop",
+      "name": "on-chain records over a stage-2 file not given them: stage 3 committed, brought in as a round",
       "found": {
         "file": "good",
         "reached": 2,
@@ -1711,11 +1802,12 @@
         "onchainOwed": true
       },
       "plan": {
-        "open": "stop",
-        "stop": "oldStore",
+        "open": "go",
+        "stop": null,
         "setAside": false,
         "newFile": false,
-        "advance": false
+        "advance": true,
+        "check": true
       }
     },
     {
@@ -1852,7 +1944,7 @@
       }
     },
     {
-      "name": "on-chain records that may be money beside leftovers over the wallet's damaged file: the old store's stop, as leftovers have",
+      "name": "on-chain records beside leftovers over the wallet's damaged file: the file's own stop",
       "found": {
         "file": "bad",
         "reached": 3,
@@ -1862,7 +1954,7 @@
       },
       "plan": {
         "open": "stop",
-        "stop": "oldStore",
+        "stop": "damaged",
         "setAside": false,
         "newFile": false,
         "advance": false

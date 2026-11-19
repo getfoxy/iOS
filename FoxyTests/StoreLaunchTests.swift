@@ -275,8 +275,16 @@ final class StoreLaunchTests: XCTestCase {
             try oldStore(history + [(key, value)], name: "M\(i)")
             let before = webKitNow()
             let r = launch()
-            XCTAssertEqual(kind(r.outcome), "oldStore", "\(key): \(r.lines)")
-            XCTAssertNil(r.launch.stopButton, "no button pretends to move the money")
+            if let name = WebStore.walletName(key), ["foxy.seed.v1", "foxy.flashcard.owed"].contains(name) {
+                /* what the previous version cannot move out either: its own stop, the way back, and LEAVE IT THERE, which
+                 * only the person's tap uses (StoreLeftBehindTests) */
+                guard case .stop(let words) = r.outcome else { return XCTFail("\(key): \(r.lines)") }
+                XCTAssertTrue(words.hasPrefix("SOMETHING IS LEFT IN THE PREVIOUS VERSION"), "\(key): \(words)")
+                XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton, key)
+            } else {
+                XCTAssertEqual(kind(r.outcome), "oldStore", "\(key): \(r.lines)")
+                XCTAssertNil(r.launch.stopButton, "no button pretends to move the money")
+            }
             XCTAssertNil(r.launch.link)
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "\(key): nothing made")
             XCTAssertEqual(webKitNow(), before, "\(key): the old store is left byte for byte")
@@ -740,15 +748,26 @@ extension StoreLaunchTests {
 
     /// A file that is the wallet already and was not given these records (the previous version used again after it,
     /// and an address shown there): the stop as before, the file left byte for byte. Never a merge into the wallet.
-    func testARecordShownLatelyAfterTheFileWasMadeStopsAndKeepsTheFile() throws {
+    /// A record made on a trip back to the previous version, after the file was made: it comes into the wallet as a
+    /// bring-in round, with the meta naming it, and the wallet is as it was (red team 2026-11-19, S4).
+    func testARecordShownLatelyAfterTheFileWasMadeComesInAsARound() throws {
         let first = launch()
         write(first, [(pile, piece)])
         first.launch.abandon()
-        try oldStore(history + [(Self.onchainKey, "[" + Self.shownLately() + "]")])
-        let file = folderNow()
+        let list = "[" + Self.shownLately() + "]"
+        try oldStore(history + [(Self.onchainKey, list)])
         let r = launch()
-        XCTAssertEqual(kind(r.outcome), "oldStore", "\(r.lines)")
-        XCTAssertEqual(folderNow(), file, "the file is left byte for byte")
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        r.launch.abandon()
+        let f = try XCTUnwrap(fileNow())
+        XCTAssertEqual(f.rows[pile], piece, "the wallet as it was")
+        XCTAssertTrue((f.rows[Leftovers.recordKey] ?? "").contains(StoreScript.jsonString(list as NSString)), "\(f.rows)")
+        XCTAssertEqual(f.meta["onchain"], WebStore.onchainGiven([list]))
+        let file = folderNow()
+        let again = launch()
+        XCTAssertEqual(kind(again.outcome), "load")
+        again.launch.abandon()
+        XCTAssertEqual(folderNow(), file, "given once")
     }
 
     /// A kill at each write of the first launch over a record shown lately: the file is either not yet the wallet (set
@@ -890,7 +909,8 @@ extension StoreLaunchTests {
         XCTAssertEqual(kind(r.outcome), "leftoversUnchecked", "\(r.lines)")
         XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("Open Foxy again when you're online."))
         XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("Install \(StoreLaunch.previousBuild)."))
-        XCTAssertNil(r.launch.stopButton)
+        // and LEAVE IT THERE, for a mint closed for good, which only the person's tap uses (StoreLeftBehindTests)
+        XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "nothing made")
         XCTAssertEqual(webKitNow(), before)
         // no route in time: the same
@@ -1209,13 +1229,17 @@ extension StoreLaunchTests {
             others.append(("changed " + field, changed))
         }
         for (what, other) in others {
-            // the store the file was given, as it is now (a second copy with the other text would be two copies of one record)
+            // the store the file was given, as it is now (a second copy with the other text would be two copies of one record):
+            // a record new or changed since comes in as a round, which the page joins by its quote (red team 2026-11-19, S4)
             try FileManager.default.removeItem(at: webKit)
             try oldStore(history + [(Self.onchainKey, other)])
-            let file = folderNow()
             let s = launch()
-            XCTAssertEqual(kind(s.outcome), "oldStore", "\(what): \(s.lines)")
-            XCTAssertEqual(folderNow(), file, "\(what): the file is left byte for byte")
+            XCTAssertEqual(kind(s.outcome), "load", "\(what): \(s.lines)")
+            s.launch.abandon()
+            let f = try XCTUnwrap(fileNow())
+            XCTAssertEqual(f.rows[pile], piece, "\(what): the wallet as it was")
+            XCTAssertTrue((f.rows[Leftovers.recordKey] ?? "").contains(StoreScript.jsonString(other as NSString)), what)
+            XCTAssertEqual(f.meta["onchain"], WebStore.onchainGiven([other]), what)
         }
     }
 
@@ -1347,14 +1371,16 @@ extension StoreLaunchTests {
         XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
         again.launch.abandon()
         XCTAssertEqual(folderNow(), file, "nothing written again")
-        // rows by then: nothing given, the stop as over a wallet not given them
+        // rows by then: nothing given in place, and the records come as a round, as to any wallet not given them
         try flagged([NativeStore.Change(key: pile as NSString, value: piece as NSString)])
         try oldStore(history + [(Self.onchainKey, list)])
         let h = launch()
-        XCTAssertEqual(kind(h.outcome), "oldStore", "\(h.lines)")
+        XCTAssertEqual(kind(h.outcome), "load", "\(h.lines)")
         h.launch.abandon()
-        XCTAssertEqual(fileNow()?.rows, [pile: piece], "nothing put into a file that holds rows")
-        XCTAssertNil(fileNow()?.meta["onchain"])
+        XCTAssertEqual(fileNow()?.rows[pile], piece, "nothing put over a file that holds rows")
+        XCTAssertNil(fileNow()?.rows[Self.onchainKey])
+        XCTAssertTrue((fileNow()?.rows[Leftovers.recordKey] ?? "").contains(Self.key("f8")))
+        XCTAssertEqual(fileNow()?.meta["onchain"], WebStore.onchainGiven([list]))
         // money in the old stores: nothing written at all
         try flagged([])
         try oldStore(history + [(Self.onchainKey, list), (pile, piece)])

@@ -357,13 +357,25 @@
   }
 
   /* What joined that a person would look for: sent tokens this wallet did not have (the last token made and the tokens on
-   * notes, each text once), and invoices it did not have (by their id). For the words said once it is in. */
+   * notes, each text once), and invoices it did not have (by their id). For the words said once it is in. A load put
+   * onto a card keeps its token on its note too (`to: 'card'`, for a lost card's take-back): it was never handed to
+   * anyone, so it is not a sent token nobody claimed, and is not counted as one. */
   function bringJoined(touched, cur, fileText) {
     var had = function (k) { return bringParse(fileText(k)); };
     var tokens = {}, haveTokens = {};
-    var tokenOf = function (o) { return o && typeof o === 'object' && typeof o.token === 'string' && o.token ? o.token : ''; };
+    var tokenOf = function (o) {
+      return o && typeof o === 'object' && o.to !== 'card' && typeof o.token === 'string' && o.token ? o.token : '';
+    };
     var notesHad = had('foxy.txmeta');
     if (bringIsMap(notesHad)) Object.keys(notesHad).forEach(function (h) { var t = tokenOf(notesHad[h]); if (t) haveTokens[t] = true; });
+    // the last token made, when it is a card's load, is on that load's note: not counted either
+    [notesHad, cur['foxy.txmeta']].forEach(function (n) {
+      if (!bringIsMap(n)) return;
+      Object.keys(n).forEach(function (h) {
+        var m = n[h];
+        if (m && typeof m === 'object' && m.to === 'card' && typeof m.token === 'string' && m.token) haveTokens[m.token] = true;
+      });
+    });
     var lastHad = tokenOf(had(K.outtok));
     if (lastHad) haveTokens[lastHad] = true;
     if (touched.indexOf(K.outtok) >= 0) { var t0 = tokenOf(cur[K.outtok]); if (t0 && !haveTokens[t0]) tokens[t0] = true; }

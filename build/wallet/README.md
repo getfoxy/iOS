@@ -26,7 +26,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `08h-card-log.js` | 46 | `cardSizesSaid`, `cardRungsOf`, `cardExactShort`, `cardPaidLine` |
 | `08i-remind.js` | 74 | `remindLoad`, `remindSave`, `remindView`, `remindStatus`, `remindTurnOn`, `remindTurnOff`, `remindNotNow` |
 | `08j-beta.js` | 81 | `betaMintName`, `betaCardSoftware`, `betaCardOutcome`, `betaNative`, `betaStep`, `betaReports` |
-| `09-bring-in.js` | 428 | `bringSkipped`, `bringRecord`, `bringParse`, `bringIsMap`, `bringBlank`, `bringSame`, `bringPieces`, `bringHeldNow`, `bringPileOf`, `bringIsPile`, `bringPlan`, `bringJoined`, `bringWrite`, `bringAsk` |
+| `09-bring-in.js` | 440 | `bringSkipped`, `bringRecord`, `bringParse`, `bringIsMap`, `bringBlank`, `bringSame`, `bringPieces`, `bringHeldNow`, `bringPileOf`, `bringIsPile`, `bringPlan`, `bringJoined`, `bringWrite`, `bringAsk` |
 | `10-connection.js` | 250 | `awayClaiming`, `whenHome`, `wipeDevice`, `mints`, `mintUsedBefore`, `mintChosen`, `chooseMint`, `forgetMintFromList`, `mintRemoveHolds`, `mintUnclaimedSent`, `removeMint`, `mintsHidden`, `mintHidden`, `mintReturned`, `unchooseMint`, `unhideAllMints`, `saved` |
 | `11-routing.js` | 641 | `_privacy`, `privacy`, `setOffline`, `routeComing`, `routeOpen`, `routeWords`, `routeSoon`, `refreshPrivacy`, `torRetry`, `orbotRefresh`, `orbotAccess`, `setUnprotected`, `fromCache`, `switchTo`, `switchWaits`, `connectPending`, `mintCached`, `offlineReady`, `connect` |
 | `12-reading-and-price.js` | 454 | `balanceSats`, `balances`, `balanceIn`, `formatAmount`, `unitName`, `pieces`, `transactions`, `rate`, `agreedRate`, `rateInFlight`, `_rateFetch`, `candles`, `_keepLine`, `keptLine`, `lastPrice`, `claimQuote` |
