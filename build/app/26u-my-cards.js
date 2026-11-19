@@ -130,7 +130,7 @@
       here: false, notHere: true,
       // the card's picture, in its design (build/markup.html, `data-card-portrait`)
       picShown: true, picDesign: design,
-      picBg: design === '001' ? 'transparent' : design === '002' ? '#0B0C0D'
+      picBg: (design === '001' || design === 'OBP') ? 'transparent' : design === '002' ? '#0B0C0D'
         : 'linear-gradient(146deg,#3A3B3D 0%,#1B1C1E 38%,#101113 72%,#26272A 100%)',
       trash: editing && r.removable, trashTap: () => this.myCardsRemove(r.key),
       text: '', ink: 'var(--ink)', busy: false,

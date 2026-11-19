@@ -99,12 +99,19 @@ img[data-logo-lt]{display:none !important;}
 @media (prefers-reduced-motion:reduce){[data-el1],[data-el1] *{animation:none!important}}
 [data-el1]{display:none}
 /* 001, the Foxy design: the face is its picture (chip, fox, bearer mark all in it), drawn over the same card with only the app's own lines kept (its badge, and the limit line, which sits at the bottom left as BEARER does at the bottom right: the same margins, and the picture's own ink) */
-[data-card-portrait]:not([data-card-design="001"]) [data-card-picture]{display:none}
+[data-card-portrait]:not([data-card-design="001"]):not([data-card-design="OBP"]) [data-card-picture]{display:none}
 [data-card-stage="1"]{touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}[data-card-stage="1"] [data-card-portrait]{backface-visibility:hidden;-webkit-backface-visibility:hidden}
-[data-card-portrait][data-card-design="001"] [data-card-turn]{display:none}
+[data-card-portrait][data-card-design="001"] [data-card-turn]{display:none}[data-card-portrait][data-card-design="OBP"] [data-card-turn]{display:none}
 [data-card-design="001"] [data-card-face]{background:url(img/card-fx1.png) center/cover no-repeat !important;border:0 !important;box-shadow:0 .9cqw 3cqw rgba(0,0,0,.35) !important}
 [data-card-design="001"] [data-card-face]>div:not([data-card-lines]),[data-card-design="001"] [data-card-face]>sc-if>div:not([data-card-lines]){display:none !important}
 [data-card-design="001"] [data-card-lines]{left:8.2cqw !important;bottom:5.45cqw !important}
+/* OBP, the green design (No name, no account; Offline, Borderless, Private): its picture stands up, its face lies down, its back is a picture too; the app's lines sit where 001's do */
+[data-card-design="OBP"] [data-card-picture]{background-image:url(img/card-obp-portrait.jpg) !important}
+[data-card-design="OBP"] [data-card-face]{background:url(img/card-obp.png) center/cover no-repeat !important;border:0 !important;box-shadow:0 .9cqw 3cqw rgba(0,0,0,.35) !important}
+[data-card-design="OBP"] [data-card-face]>div:not([data-card-lines]),[data-card-design="OBP"] [data-card-face]>sc-if>div:not([data-card-lines]){display:none !important}
+[data-card-design="OBP"] [data-card-lines]{left:8.2cqw !important;bottom:5.45cqw !important}
+[data-card-design="OBP"] [data-card-back],[data-card-spin]:has([data-card-design="OBP"]) [data-card-back]{background:url(img/card-obp-back.jpg) center/cover no-repeat !important}
+[data-card-design="OBP"] [data-card-back]>*,[data-card-spin]:has([data-card-design="OBP"]) [data-card-back]>*{display:none !important}
 /* 002: its own block is shown and the drawn face's parts hidden; the app's lines sit at BEARER's margins in BEARER's grey */
 [data-card-design="002"] [data-card-face]{background:#0B0C0D !important;border:0 !important;box-shadow:0 .19cqw 0 #1C1C1C,0 .38cqw 0 #171717,0 .58cqw 0 #121212,0 .77cqw 0 #0E0E0E,0 .96cqw .19cqw rgba(0,0,0,.9),0 2.7cqw 3.5cqw rgba(0,0,0,.45),0 6.5cqw 11.5cqw rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px rgba(255,255,255,.05) !important}
 [data-card-design="002"] [data-card-face]>div:not([data-card-lines]):not([data-el1]),[data-card-design="002"] [data-card-face]>sc-if>div:not([data-card-lines]){display:none !important}
