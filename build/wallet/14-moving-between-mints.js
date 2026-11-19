@@ -651,7 +651,7 @@
         : null;
       var payBegan = Date.now();
       var meltMs = 0;
-      var payHow = /** @type {any} */ (keptQuote ? { quote: keptQuote } : undefined);
+      var payHow = /** @type {any} */ (keptQuote ? { quote: keptQuote, what: 'transfer' } : { what: 'transfer' });
       if (planUnit !== 'sat') payHow = Object.assign({}, payHow || {}, { unit: planUnit });
       var moved = FoxyWallet.pay(plan.mintQuote.request, stage, payHow).then(null, function (e) {
         /* It did not go. If nothing is being held for it, nothing is on its

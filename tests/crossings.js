@@ -369,6 +369,32 @@ async function run() {
     await settle();
     ok(t.payer.W.balanceAt(THEIR) >= 3000 - 6, 'and the payer, online again, has it back less the mint’s fees', t.payer.W.balanceAt(THEIR) + ' of 3000');
   }
+  /* the payer's mint names a dearer fee for the way home than the plan's (review 2026-11-19, LOW): nothing left, nobody
+   * said no, so a fresh way home is asked and the payment is not sent back as twice refused */
+  {
+    const t = await carry();
+    const all = jobs(t.rx);
+    all[0].refusals = 1;                                   // the mint said no once before
+    t.rx.storage.setItem('foxy.cashu.carry', JSON.stringify(all));
+    const plan = Object.assign({}, t.terms.plan, { quotedAt: Date.now() - 3600000 });
+    const mint = t.rx.mints[THEIR];
+    const was = mint.handle;
+    let dearer = 1;
+    mint.handle = (m) => {
+      const text = was(m);
+      if (dearer > 0 && m.method === 'POST' && /\/v1\/melt\/quote\/bolt11$/.test(m.url) && /^200/.test(text)) {
+        dearer--;
+        const q = JSON.parse(text.slice(text.indexOf('\n') + 1));
+        if (mint.melts[q.quote]) mint.melts[q.quote].fee_reserve = 5000;
+        return '200\n' + JSON.stringify(Object.assign(q, { fee_reserve: 5000 }));
+      }
+      return text;
+    };
+    const r = await t.rx.W.carryHome(t.id, plan, () => {});
+    mint.handle = was;
+    ok(r.state === 'home' && t.rx.W.balanceAt(HOME) >= t.sats,
+       'a fee gone up on the way home is asked again, not counted as the mint saying no', r.state + (r.why ? ': ' + String(r.why).slice(0, 80) : ''));
+  }
   /* the money is no longer at their mint: nothing is carried */
   {
     const t = await carry();

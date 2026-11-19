@@ -573,6 +573,12 @@
         job.state = 'paid';
         delete job.quote; delete job.invoice;
         putCarryJob(job);
+        /* The source mint's fee went up past the plan's (`pay`'s e.repriced): nothing left, and nobody said no. A fresh
+         * way home is asked, once; it is not counted as a refusal, two of which send the payment back. */
+        if (e && e.repriced) {
+          if (!again) return quoted(true);
+          return { state: 'retry', why: why, job: job };
+        }
         if (e && e.definite) {
           // the mint tried and said no: once more with a fresh way home, and the second no is for good
           job.refusals = (Number(job.refusals) || 0) + 1; putCarryJob(job);

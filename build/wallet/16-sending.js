@@ -175,8 +175,12 @@
         stage('quote');
         var owed = satsOf(quote.amount) + satsOf(quote.fee_reserve);
         if (!reuse && ((shownMost > 0 && owed > shownMost) || noneShown)) {
+          /* A move between mints (`opts.what`, 14-moving-between-mints.js `moveRun`) is a transfer to the person. */
           var dearer = /** @type {any} */ (new Error(noneShown
             ? 'This payment needs ' + moneyWords(owed, unit) + ' with the mint\u2019s fees. Nothing was sent. Check the total, then pay.'
+            : (opts && opts.what === 'transfer')
+              ? (unit === 'sat' ? 'The mint\u2019s fee went up' : 'The mint\u2019s price moved') + '. This transfer now needs ' + moneyWords(owed, unit)
+                + ' with the mint\u2019s fees, not the ' + moneyWords(shownMost, unit) + ' you confirmed. Nothing was sent.'
             : (unit === 'sat' ? 'The mint’s fee went up' : 'The mint’s price moved') + ': this payment now needs ' + moneyWords(owed, unit)
               + ' with the mint\u2019s fees, not the ' + moneyWords(shownMost, unit) + ' you confirmed. Nothing was sent.'));
           dearer.definite = true;

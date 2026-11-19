@@ -945,12 +945,20 @@ extension FoxyBridge {
         guard SeedCandidates.shared.contains(candidate) else {
             return resolve(id: id, text: nil, error: "unknown candidate")
         }
+        // the counters the page's scans proved, where it sends them: what the phone raises to (review R6)
+        var counters: [String: UInt64]? = nil
+        if body["counters"] != nil {
+            switch Self.countersImportCheck(body) {
+            case .refuse(let why): return resolve(id: id, text: nil, error: why)
+            case .ok(let given): counters = given
+            }
+        }
         guard beginSeedChange(id: id) else { return }
         // On seedQueue for the whole change, alert and passcode included: no
         // counter is reserved against either seed between the yes and the
         // counters going aside.
         Self.seedQueue.async {
-            let reply = SeedActions.adopt(candidate, env: .live) {
+            let reply = SeedActions.adopt(candidate, counters: counters, env: .live) {
                 guard self.confirmSeedChangeAndWait(
                     title: Self.replaceSeedTitle, message: Self.noPasscodeNote(Self.replaceSeedMessage, "replaced"),
                     action: "Replace") else { return false }

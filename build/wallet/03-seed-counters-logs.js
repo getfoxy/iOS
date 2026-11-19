@@ -900,14 +900,24 @@
    * Resolves true when the seed was replaced, false when the candidate is this
    * wallet's own seed already ("same"). A No, or an unknown candidate, rejects
    * as a refused keychain write always has, and nothing here has changed. */
-  function adoptCandidate(candidate) {
+  /* `counters`: { keysetId: next } the page's scans found, which the phone raises to (no further than it served the
+   * words for each); without them an older phone raises each to what it served, less 1,000. */
+  function adoptCandidate(candidate, counters) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
      * the adopted seed. A phone that cannot finish them adopts nothing. */
     return nativeReady().then(function () {
       return refuseWhileSettling(candidate);
     }).then(function () {
-      return nativeJson('seedAdopt', { candidate: candidate }, PERSON_MS).then(function (j) {
+      var ask = /** @type {any} */ ({ candidate: candidate });
+      if (counters && typeof counters === 'object') {
+        ask.counters = {};
+        Object.keys(counters).forEach(function (id) {
+          var n = Number(counters[id]);
+          if (NATIVE_KEYSET.test(String(id).toLowerCase()) && Number.isSafeInteger(n) && n > 0) ask.counters[String(id).toLowerCase()] = n;
+        });
+      }
+      return nativeJson('seedAdopt', ask, PERSON_MS).then(function (j) {
         if (j.adopted === true) {
           clearNativeSecrets(true, false);   // anything held was for the seed before
           nativeSeedKnown = true;
@@ -1254,19 +1264,40 @@
     return '00:' + (BigInt('0x' + id) % BigInt(2147483647)).toString();
   }
 
+  /* What `noteKeysetHome` wrote: { slot: { mint, id } }, each mint a URL and each id a keyset id the phone derives for.
+   * Anything else in the record is not read (review: only string URLs). */
   function keysetHomesSaved() {
     var all = load(K.keysetHomes, {});
-    return (all && typeof all === 'object' && !Array.isArray(all)) ? /** @type {Object<string, string>} */ (all) : {};
+    var out = /** @type {Object<string, {mint: string, id: string}>} */ ({});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) return out;
+    Object.keys(all).forEach(function (slot) {
+      var h = all[slot];
+      var mint = h && typeof h === 'object' && typeof h.mint === 'string' ? h.mint : '';
+      var id = h && typeof h === 'object' && typeof h.id === 'string' ? h.id.toLowerCase() : '';
+      if (!/^https?:\/\/[^\s]+$/.test(mint) || !NATIVE_KEYSET.test(id) || counterSlot(id) !== slot) return;
+      out[slot] = { mint: canonicalMint(mint), id: id };
+    });
+    return out;
   }
 
-  /* The first mint outputs were reserved at on this keyset's slot; never written over. */
+  /* The slot's mint, written once, on the first reserve on it this phone makes, and never against what the phone already
+   * holds: where its piles or its audit trail show the slot at another mint, that mint is written instead. A receive
+   * asked at a second address (or a mint copying the keyset) claimed the slot before, and a RESTORE at the real mint then
+   * skipped its own keyset: 0 of 300 found (review R4). */
   function noteKeysetHome(keysetId, url) {
     var slot = counterSlot(keysetId), at = canonicalMint(String(url || ''));
     if (!slot || !at) return;
     var all = keysetHomesSaved();
     if (all[slot]) return;
-    all[slot] = at;
-    save(K.keysetHomes, all);
+    var id = String(keysetId).toLowerCase();
+    var known = keysetHomesKnown()[slot];
+    var home = known
+      ? { mint: known.mints.indexOf(at) >= 0 ? at : known.mints[0], id: known.id }
+      : { mint: at, id: id };
+    var raw = load(K.keysetHomes, {});
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
+    raw[slot] = home;
+    save(K.keysetHomes, raw);
   }
 
   /* The phone's counters, as a wallet at `url` reserves them: the same store (`sharedCounters`), with each slot's first
@@ -1289,18 +1320,20 @@
     });
   }
 
-  /* Every slot's mint, as far as this phone can tell: what `noteKeysetHome` wrote, and for a slot used before that was
-   * written (an older build), the mint whose pile holds pieces of it, or whose audit trail shows outputs or inputs on
-   * it. A slot found at two mints that way is nobody's: skipping it at the honest one would leave money a restore does
-   * not find, so it is walked as before. */
+  /* Every slot's home, as far as this phone can tell: { slot: { id, mints } }, the keyset (its id, which its public keys
+   * make) and the mints it is walked at. What `noteKeysetHome` wrote comes first; then the mints whose piles hold pieces
+   * of the slot, or whose audit trail shows outputs or inputs on it. The same keyset at two addresses the phone holds
+   * pieces at is one home, walked at both (one mint under two addresses). Pieces of a different keyset on the slot are
+   * not this home's. A slot with no record and pieces of two keysets on it is nobody's: skipping it anywhere could leave
+   * money a restore does not find, so it is walked as before. */
   function keysetHomesKnown() {
-    var out = /** @type {Object<string, string>} */ (Object.assign({}, keysetHomesSaved()));
-    var seen = /** @type {Object<string, string>} */ ({});
-    var see = function (id, url) {
+    var saved = keysetHomesSaved();
+    var seen = /** @type {Object<string, Object<string, Object<string, boolean>>>} */ ({});   // slot -> id -> mints
+    var see = function (keysetId, url) {
+      var id = String(keysetId || '').toLowerCase();
       var slot = counterSlot(id), at = canonicalMint(String(url || ''));
-      if (!slot || !at || out[slot]) return;
-      if (seen[slot] === undefined) seen[slot] = at;
-      else if (seen[slot] !== at) seen[slot] = '';
+      if (!slot || !at) return;
+      ((seen[slot] = seen[slot] || {})[id] = seen[slot][id] || {})[at] = true;
     };
     try {
       piles().forEach(function (p) {
@@ -1309,12 +1342,60 @@
     } catch (e) {}
     try {
       (load(K.audit, []) || []).forEach(function (a) {
-        if (!a || !a.mint) return;
+        if (!a || typeof a.mint !== 'string') return;
         (a.inputs || []).concat(a.outputs || []).forEach(function (x) { if (x && x.id) see(x.id, a.mint); });
       });
     } catch (e) {}
-    Object.keys(seen).forEach(function (slot) { if (seen[slot]) out[slot] = seen[slot]; });
+    var out = /** @type {Object<string, {id: string, mints: Array<string>}>} */ ({});
+    Object.keys(saved).forEach(function (slot) {
+      var h = saved[slot];
+      var mints = [h.mint];
+      Object.keys((seen[slot] || {})[h.id] || {}).forEach(function (m) { if (mints.indexOf(m) < 0) mints.push(m); });
+      out[slot] = { id: h.id, mints: mints };
+    });
+    Object.keys(seen).forEach(function (slot) {
+      if (out[slot]) return;
+      var ids = Object.keys(seen[slot]);
+      if (ids.length !== 1) return;
+      out[slot] = { id: ids[0], mints: Object.keys(seen[slot][ids[0]]) };
+    });
     return out;
+  }
+
+  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. */
+  function keysetWalkedAt(keysetId, url, homes) {
+    var slot = counterSlot(keysetId), home = slot ? homes[slot] : null;
+    return !home || home.mints.indexOf(canonicalMint(String(url || ''))) >= 0;
+  }
+
+  /* ---- pieces set aside by a restore --------------------------------------
+   *
+   * A mint that says it proves its signatures (NUT-12) answered a restore with pieces that carry no proof. Made up, or
+   * an honest mint's older signatures from before it kept proofs: nobody can tell from here. So they are neither filed
+   * as balance (a mint's made-up answers filed 32,768,000 sats: hostile mint M6, the keeper's decision A) nor dropped
+   * (1,000 of an honest 1,300 were lost: review R1). Kept here, by mint and unit, each piece once, for the person to act
+   * on later; nothing swaps them. */
+  function setAsideRows() {
+    var all = load(K.unprovedAside, []);
+    return Array.isArray(all) ? all.filter(function (r) { return r && typeof r.mint === 'string' && Array.isArray(r.proofs); }) : [];
+  }
+
+  /* Keeps these pieces aside at `url` in `unit`; answers what was new, in that unit. A piece already in a pile there, or
+   * already aside, is not kept again. Throws when the write does not land, as a pile's does. */
+  function setAsideKeep(url, unit, list) {
+    var at = canonicalMint(String(url || '')), u = unitOf(unit) || 'sat';
+    if (!at || !Array.isArray(list) || !list.length) return 0;
+    var rows = setAsideRows();
+    var had = {};
+    rows.forEach(function (r) { r.proofs.forEach(function (p) { if (p && p.secret) had[p.secret] = 1; }); });
+    everyHeldProof().forEach(function (p) { if (p && p.secret) had[p.secret] = 1; });
+    var fresh = list.filter(function (p) { return p && p.secret && !had[p.secret] && (had[p.secret] = 1); });
+    if (!fresh.length) return 0;
+    var row = rows.filter(function (r) { return r.mint === at && (unitOf(r.unit) || 'sat') === u; })[0];
+    if (!row) { row = { mint: at, unit: u, proofs: [], at: Date.now() }; rows.push(row); }
+    row.proofs = row.proofs.concat(fresh);
+    mustSave(K.unprovedAside, rows);
+    return sumProofs(fresh);
   }
 
   /* A pause before a background check at a mint.
@@ -1421,8 +1502,8 @@
           .then(function (j) {
             var seen = keysetsAgainst(mine, keysetFacts((j && j.keysets) || []));
             if (!seen.unseen.length && !seen.differ.length && !seen.many.length) return;
-            // a keyset rotated between the two asks is not a mark: asked once more, later, on another circuit
-            if (tries < 1 && (seen.unseen.length || seen.differ.length)) {
+            // a keyset rotated between the two asks is not a mark: asked once more, later, on another circuit, whatever was seen
+            if (tries < 1) {
               keysetsChecked[u] = false;
               checkKeysetsElsewhere(u, w, tries + 1);
               return;

@@ -702,12 +702,18 @@ enum SeedActions {
     /// multi-unit test). A script that walked the words further than
     /// the scan still holds no more than the 300 counters past the raised one. The
     /// candidate is kept: scans still running with it can finish (M6).
-    static func adopt(_ candidate: String, env: SeedEnvironment, confirmReplace: () -> Bool) -> SeedReply {
+    ///
+    /// `counters`, where the page sends them: the counters its scans proved, which
+    /// are raised to instead, each no further than its keyset was served
+    /// (RestoreWindow.adoptedCounters(_:proved:), review R6).
+    static func adopt(_ candidate: String, counters: [String: UInt64]? = nil, env: SeedEnvironment,
+                      confirmReplace: () -> Bool) -> SeedReply {
         guard let words = env.candidates.phrase(candidate),
               let typed = try? env.candidates.seed(candidate) else {
             return .refuse("unknown candidate")
         }
-        let served = RestoreWindow.adoptedCounters(env.candidates.servedEnds(candidate))
+        let ends = env.candidates.servedEnds(candidate)
+        let served = counters.map { RestoreWindow.adoptedCounters(ends, proved: $0) } ?? RestoreWindow.adoptedCounters(ends)
         switch env.savedSeed() {
         case .failed:
             return .refuse("the seed could not be read")

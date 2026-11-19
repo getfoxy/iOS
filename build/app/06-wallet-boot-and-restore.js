@@ -97,28 +97,21 @@
         if (W.onMintTrouble) {
           W.onMintTrouble((t) => {
             if (t.badSignatures) { this.badSignatureCard(t.mint, t.where); return; }
-            if (t.keysetsUnseen) {
+            /* A mint marking this wallet: keys shown to it alone; or every keyset shown to all, and a different one
+             * marked active (or at another fee) for this wallet; or more than one active for one currency, so each
+             * wallet can be handed its own (red team 2026-11-12, hostile mint M4). Words through the FOXY voice. */
+            if (t.keysetsUnseen || t.keysetsDiffer || t.keysetsMany) {
+              const privacy = 'This is about privacy. The mint may be able to tell which payments are yours. '
+                + 'Your money is safe. Think about moving your balance to another mint.';
               this.blockedCard('mintTrouble', {
                 tone: 'warn',
-                title: 'THIS MINT MAY BE MARKING THIS WALLET',
-                reason: t.mint + ' gave this wallet signing keys it does not show to anyone else. '
-                  + 'Ecash signed with them could be recognised wherever it is spent. '
-                  + 'Your ecash is kept. Consider moving your balance to another mint.',
-              });
-              return;
-            }
-            /* The same mark made another way: every keyset shown to all, and a different one marked active (or at
-             * another fee) for this wallet; or more than one active for one currency, so each wallet can be handed
-             * its own (red team 2026-11-12, hostile mint M4). */
-            if (t.keysetsDiffer || t.keysetsMany) {
-              this.blockedCard('mintTrouble', {
-                tone: 'warn',
-                title: 'THIS MINT MAY BE MARKING THIS WALLET',
-                reason: (t.keysetsDiffer
-                  ? t.mint + ' told this wallet to use signing keys, or a fee, that it does not tell everyone else. '
-                  : t.mint + ' uses more than one set of signing keys for the same currency, so it can give each wallet its own. ')
-                  + 'Ecash signed with them could be recognised wherever it is spent. '
-                  + 'Your ecash is kept. Consider moving your balance to another mint.',
+                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE MARKING THIS WALLET',
+                reason: (t.keysetsUnseen
+                  ? t.mint + ' gave this wallet keys it doesn\u2019t show anyone else. '
+                  : t.keysetsDiffer
+                    ? t.mint + ' told this wallet to use keys, or a fee, that it doesn\u2019t give anyone else. '
+                    : t.mint + ' uses more than one set of keys for the same currency, so it can give each wallet its own. ')
+                  + privacy,
               });
               return;
             }
@@ -128,6 +121,16 @@
               reason: t.mint + ' issued ' + t.invalid + ' proof' + (t.invalid === 1 ? '' : 's')
                 + ' whose signature does not match the keys it publishes. The ecash is kept, '
                 + 'but a mint doing this may be marking this wallet. Consider moving your balance to another mint.',
+            });
+          });
+        }
+        /* A restore kept pieces aside, out of the balance: their mint says it proves its money and sent no proof with
+         * them (13-restore.js adoptScan, review R1). One line each, with what they come to. Words through the FOXY voice. */
+        if (W.onSetAside) {
+          W.onSetAside((list) => {
+            (list || []).forEach((a) => {
+              const amount = a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
+              this.toast('Foxy set aside ' + amount + ' from ' + a.host + '. The mint sent it with no proof it\u2019s real, so it\u2019s not in your balance.', true);
             });
           });
         }

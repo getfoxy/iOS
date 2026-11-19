@@ -2095,8 +2095,20 @@ function nativePhone(opts) {
       if (typeof m.candidate !== 'string' || !m.candidate) return no(SAYS.bad);
       const cand = phone.candidates.get(m.candidate);
       if (!cand) return no(SAYS.unknown);
+      /* The page's counters, when it sends them (`counters`, its proved finds): each raised to at most what the words
+       * were served for its slot, and no slot it does not name (RestoreWindow.adoptedCounters, review R6). */
+      const given = m.counters && typeof m.counters === 'object' ? m.counters : null;
+      if (given && Object.entries(given).some(([id, n]) => !/^(00[0-9a-f]{14}|01[0-9a-f]{64})$/i.test(id) || !Number.isSafeInteger(n) || n < 0)) return no(SAYS.bad);
       const raise = () => {
         const b = book(words());
+        if (given) {
+          for (const [id, n] of Object.entries(given)) {
+            const end = cand.served.get(counterSlot(id)) || 0;
+            const to = Math.min(n, end);
+            if (to > nextIn(b, id)) store(b, id, to);
+          }
+          return;
+        }
         for (const [slot, end] of cand.served) {
           // served is kept by slot; the counter file by the first id stored for it
           const id = cand.ids && cand.ids.get(slot);

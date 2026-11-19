@@ -147,6 +147,17 @@
     /** @type {?function(*): void} */
     _onMintTrouble: null,
     onMintTrouble: function (fn) { FoxyWallet._onMintTrouble = fn; },
+    /* Pieces a restore set aside, out of the balance, because their mint says it proves its signatures and sent no proof
+     * with them: [{ host, mint, unit, amount }] (13-restore.js adoptScan). */
+    /** @type {?function(*): void} */
+    _onSetAside: null,
+    onSetAside: function (fn) { FoxyWallet._onSetAside = fn; },
+    // What is set aside: [{ mint, unit, amount, count }], for the person to act on later. Never in a balance.
+    unprovedAside: function () {
+      return setAsideRows().map(function (r) {
+        return { mint: r.mint, unit: unitOf(r.unit) || 'sat', amount: sumProofs(r.proofs), count: r.proofs.length };
+      });
+    },
 
     /* What Foxy has been doing, for the ERRORS and LOGS screens: the native
      * lines and the page's own in one list, oldest first, each

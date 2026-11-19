@@ -80,10 +80,10 @@
              * on the same derivation index) was handed every output this wallet had signed at that mint and
              * the next thousand, and its answers moved that mint's counter (red team 2026-11-12, hostile mint
              * M1, M3). Said in the log and on the row (`elsewhere`). */
-            var homes = keysetHomesKnown(), here = canonicalMint(url), elsewhere = [];
+            var homes = keysetHomesKnown(), elsewhere = [];
             var ownHere = function (id) {
-              var slot = counterSlot(id), home = slot ? homes[slot] : '';
-              if (!home || home === here) return true;
+              if (keysetWalkedAt(id, url, homes)) return true;
+              var home = homes[counterSlot(id)].mints[0];
               elsewhere.push({ id: id, mint: home });
               console.warn('[foxy]', host, 'lists keyset', id, 'whose counters are', hostOf(home) + '\u2019s; not walked here');
               return false;
@@ -96,6 +96,8 @@
             var proves = false;
             try { proves = !!w.getMintInfo().isSupported(12).supported; } catch (e) {}
             var unproved = { count: 0, sats: 0 };
+            // how far a signature not proved moves a counter past the last proved one, and how far a walk goes on such answers
+            var UNPROVED_COUNTERS = 900, UNPROVED_WALK = 5000;
 
             /* And every other unit the mint offers, from its keyset list
              * (/v1/keysets, already loaded). The wallet above sees only sat
@@ -119,7 +121,7 @@
               console.log('[foxy]', host, 'also has', unitIds[u].length, u, 'keysets:', unitIds[u].join(' '));
             });
 
-            var all = [], marks = {}, seen = {}, failures = 0, failedIds = [];
+            var all = [], marks = {}, seen = {}, failures = 0, failedIds = [], asideAll = [];
 
             function take(found, label) {
               var got = (found && found.proofs) || [];
@@ -163,7 +165,7 @@
                * the batch, and a refused batch ends the walk — which for a
                * restore means ecash that is there and not found. */
               var size = Math.min(FoxyWallet.RESTORE_BATCH || 100, mintArrayCap(ww));
-              var start = 0, empty = 0, last = null, found = [];
+              var start = 0, empty = 0, last = null, found = [], aside = [], loose = null, looseSeen = false;
               /* The phone's window for this wallet's own seed; none otherwise.
                * A batch that would reach past it is cut to end there. */
               var limit = limits ? (Number(limits[String(id).toLowerCase()]) || 0) + NATIVE_RESTORE_WINDOW : Infinity;
@@ -190,7 +192,14 @@
                    * the counter, by the counter each one's secret is (`restoreFrom`'s counterOf); the mint's own
                    * "last counter with a signature" is not taken on its word. */
                   var counterOf = (r && r.counterOf) || {};
-                  var proved = got.filter(function (p) { return dleqAudit(ww, [p]).valid === 1; });
+                  /* Proved, wrong (a proof that does not check), or with no proof to check (none sent, or no keys
+                   * loaded for it). An honest mint that says NUT-12 now can still hold signatures it made before it
+                   * kept proofs, so a piece with none is not called false: it is set aside (red team review R1). */
+                  var proved = [], wrong = [], bare = [];
+                  got.forEach(function (p) {
+                    var a = dleqAudit(ww, [p]);
+                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) wrong.push(p); else bare.push(p);
+                  });
                   proved.forEach(function (p) {
                     var c = counterOf[p.secret];
                     if (typeof c === 'number' && (last == null || c > last)) last = c;
@@ -198,32 +207,64 @@
                   // every signature of the batch proved: its last one is too
                   var lastSaid = r && r.lastCounterWithSignature;
                   if (got.length && proved.length === got.length && typeof lastSaid === 'number' && (last == null || lastSaid > last)) last = lastSaid;
+                  /* The furthest counter of a signature with no proof, which moves a counter only so far (below). One
+                   * whose proof is wrong moves none. */
+                  if (wrong.length || bare.length) looseSeen = true;
+                  bare.forEach(function (p) {
+                    var c = counterOf[p.secret];
+                    if (typeof c === 'number' && (loose == null || c > loose)) loose = c;
+                  });
                   var keep = proves ? proved : got;
-                  if (proves && keep.length < got.length) {
-                    var dropped = got.filter(function (p) { return proved.indexOf(p) < 0; });
-                    unproved.count += dropped.length;
-                    unproved.sats += sumProofs(dropped);
-                    console.warn('[foxy]', host, 'restore of keyset', id, 'from', start, ':', dropped.length,
-                                 'signature(s) without a proof from a mint that says it proves them; not kept');
+                  if (proves && wrong.length) {
+                    unproved.count += wrong.length;
+                    unproved.sats += sumProofs(wrong);
+                    console.warn('[foxy]', host, 'restore of keyset', id, 'from', start, ':', wrong.length,
+                                 'signature(s) whose proof does not check against the keys the mint publishes; not kept');
                   }
-                  if (keep.length) { found = found.concat(keep); empty = 0; } else { empty++; }
+                  if (proves && bare.length) {
+                    aside = aside.concat(bare);
+                    console.warn('[foxy]', host, 'restore of keyset', id, 'from', start, ':', bare.length,
+                                 'signature(s) with no proof from a mint that says it proves them; set aside, not in the balance');
+                  }
+                  if (keep.length || (proves && bare.length)) { found = found.concat(keep); empty = 0; } else { empty++; }
                   start += step;
+                  /* A mint answering with signatures it does not prove is not walked for ever: a walk ends this far past
+                   * its last proved one (from 0 where none is), whatever the mint keeps answering (review R6). */
+                  if (looseSeen && start - (last == null ? 0 : last + 1) >= UNPROVED_WALK) {
+                    return finish(true, 'the mint kept answering with signatures it does not prove, '
+                      + UNPROVED_WALK + ' counters past the last one it proves');
+                  }
                   // the gap NUT-13 scans across: ten empty batches of 100, the phone's window (RESTORE_GAP)
-                  if (empty * size >= RESTORE_GAP) return { proofs: found, last: last, failed: false };
+                  if (empty * size >= RESTORE_GAP) return finish(false);
                   /* At the end of the phone's window without ten empty
                    * batches: the mint signed on counters the phone's next one
                    * is behind, and there may be more past it. Kept, and marked
                    * partial; adopting this moves the counter, and a scan after
                    * that looks further. */
                   if (start >= limit) {
-                    return { proofs: found, last: last, failed: true,
-                             why: 'the phone restores this seed only to ' + NATIVE_RESTORE_WINDOW
-                               + ' counters past its next one, ' + (limit - NATIVE_RESTORE_WINDOW) };
+                    return finish(true, 'the phone restores this seed only to ' + NATIVE_RESTORE_WINDOW
+                      + ' counters past its next one, ' + (limit - NATIVE_RESTORE_WINDOW));
                   }
                   return more();
                 }, function (e) {
-                  return { proofs: found, last: last, failed: true, why: (e && e.message) || String(e) };
+                  return finish(true, (e && e.message) || String(e));
                 });
+              }
+              /* What the walk found, and the counter it moves to: past every proved signature, and past one not proved
+               * only up to UNPROVED_COUNTERS beyond the last proved one (from 0 where none is). Less than the gap a
+               * restore from the words walks across, so a mint answering with made-up signatures (M1) cannot move a
+               * counter past where a restore stops, while an honest mint that proves nothing still moves it past its
+               * own signatures. */
+              function finish(failed, why) {
+                var to = last;
+                if (loose != null) {
+                  var most = (last == null ? -1 : last) + UNPROVED_COUNTERS;
+                  var lo = Math.min(loose, most);
+                  if (to == null || lo > to) to = lo;
+                }
+                var res = { proofs: found, aside: aside, last: to, failed: failed };
+                if (why) res.why = why;
+                return res;
               }
               return more();
             }
@@ -232,11 +273,16 @@
               if (k >= ids.length) {
                 console.log('[foxy]', host, 'walked', ids.length, 'keysets,',
                             failures, 'did not finish,', all.length, 'proofs total');
-                return { proofs: all, counters: marks, failed: failedIds, elsewhere: elsewhere, unproved: unproved };
+                return { proofs: all, aside: asideAll, counters: marks, failed: failedIds, elsewhere: elsewhere, unproved: unproved };
               }
               var id = ids[k];
               return walkKeyset(id).then(function (res) {
                 take({ proofs: res.proofs }, 'keyset ' + id);
+                (res.aside || []).forEach(function (p) {
+                  var key = String(p.secret || '') + '|' + String(p.C || '');
+                  if (seen[key]) return;
+                  seen[key] = 1; asideAll.push(p);
+                });
                 if (res.last != null) marks[id] = res.last + 1;
                 if (res.failed) {
                   failures++;
@@ -256,8 +302,8 @@
               found.units = {};
               return Object.keys(unitIds).sort().reduce(function (chain, u) {
                 return chain.then(function () {
-                  var got = [], failedU = [];
-                  found.units[u] = { proofs: got, failed: failedU };
+                  var got = [], failedU = [], asideU = [];
+                  found.units[u] = { proofs: got, failed: failedU, aside: asideU };
                   return unitWallet(w, u, scanOpts).then(function (uw) {
                     return unitIds[u].reduce(function (c2, id) {
                       return c2.then(function () {
@@ -266,6 +312,11 @@
                             var key = String(p.secret || '') + '|' + String(p.C || '');
                             if (seen[key]) return;
                             seen[key] = 1; got.push(p);
+                          });
+                          (res.aside || []).forEach(function (p) {
+                            var key = String(p.secret || '') + '|' + String(p.C || '');
+                            if (seen[key]) return;
+                            seen[key] = 1; asideU.push(p);
                           });
                           if (res.last != null) marks[id] = res.last + 1;
                           if (res.failed) {
@@ -289,39 +340,37 @@
             return Promise.resolve(nextKeyset(0)).then(walkUnits);
           })
           .then(function (found) {
-            var got = found.proofs || [];
+            /* One state check for every list: the sat pieces, each other unit's, and those set aside in each unit.
+             * A state is asked by secret, whatever the unit. UNSPENT only: a PENDING proof is held by a payment still
+             * routing, and a scan filed it as balance. */
             var names = Object.keys(found.units || {});
-            // one state check for every unit: a state is asked by secret, whatever the unit
-            var asked = got.slice(), spans = {};
+            var lists = [{ key: 'sat', list: found.proofs || [] }, { key: 'aside:sat', list: found.aside || [] }];
             names.forEach(function (u) {
-              spans[u] = asked.length;
-              asked = asked.concat(found.units[u].proofs);
+              lists.push({ key: 'unit:' + u, list: found.units[u].proofs || [] });
+              lists.push({ key: 'aside:' + u, list: found.units[u].aside || [] });
             });
-            function units(states) {
-              var out = {};
-              names.forEach(function (u) {
-                var list = found.units[u].proofs;
-                out[u] = { proofs: states ? list.filter(function (p, k) {
-                  var s = states[spans[u] + k];
-                  return (s && (s.state || s.State)) === 'UNSPENT';
-                }) : [], failed: found.units[u].failed };
+            var asked = [];
+            lists.forEach(function (g) { g.from = asked.length; asked = asked.concat(g.list); });
+            function shaped(states) {
+              var live = {};
+              lists.forEach(function (g) {
+                live[g.key] = states ? g.list.filter(function (p, k) {
+                  var st = states[g.from + k];
+                  return (st && (st.state || st.State)) === 'UNSPENT';
+                }) : [];
               });
-              return out;
+              var units = {}, aside = {};
+              if (live['aside:sat'].length) aside.sat = live['aside:sat'];
+              names.forEach(function (u) {
+                units[u] = { proofs: live['unit:' + u], failed: found.units[u].failed };
+                if (live['aside:' + u].length) aside[u] = live['aside:' + u];
+              });
+              return { proofs: live.sat, counters: found.counters, failed: found.failed, units: units, aside: aside,
+                       elsewhere: found.elsewhere, unproved: found.unproved };
             }
             // no proofs left is not no counters: spent proofs used them too
-            if (!asked.length) return { proofs: [], counters: found.counters, failed: found.failed, units: units(null),
-                                        elsewhere: found.elsewhere, unproved: found.unproved };
-            return withTimeout(w.checkProofsStates(asked), 45000, host + ' state check')
-              .then(function (states) {
-                /* UNSPENT only. A PENDING proof is held by a payment still
-                 * routing: it was kept here, and a scan filed it as balance. */
-                var live = got.filter(function (p, k) {
-                  var st = states[k] && (states[k].state || states[k].State);
-                  return st === 'UNSPENT';
-                });
-                return { proofs: live, counters: found.counters, failed: found.failed, units: units(states),
-                         elsewhere: found.elsewhere, unproved: found.unproved };
-              });
+            if (!asked.length) return shaped(null);
+            return withTimeout(w.checkProofsStates(asked), 45000, host + ' state check').then(shaped);
           })
           .then(function (r) {
             var row = {
@@ -339,9 +388,20 @@
               dleqInvalid: [],
               // keysets listed here whose counters are another mint's, not walked: [{ id, mint }]
               elsewhere: r.elsewhere || [],
-              // signatures without a proof, from a mint that says it proves them: not kept, { count, sats }
+              // signatures whose proof does not check, from a mint that says it proves them: not kept, { count, sats }
               unproved: r.unproved || { count: 0, sats: 0 },
+              /* Pieces with no proof, from a mint that says it proves them: out of the balance, and kept aside by
+               * adoptScan for the person to act on later (`unprovedAside`): { unit: [proofs] }, and their sats. */
+              aside: r.aside || {},
+              asideSats: sumProofs((r.aside || {}).sat || []),
             };
+            /* Not all there is: a keyset whose counters are another mint's was not walked here, or pieces were set
+             * aside. Said on the row, and the RESTORE screen says it is not finished. */
+            if (row.elsewhere.length) {
+              row.partial = true;
+              row.elsewhere.forEach(function (e) { if (row.missing.indexOf(e.id) < 0) row.missing.push(e.id); });
+            }
+            if (Object.keys(row.aside).length) row.partial = true;
             dleqAudit(w, r.proofs, row.dleqInvalid);
             Object.keys(r.units || {}).forEach(function (u) {
               var ur = r.units[u];
@@ -391,8 +451,24 @@
        * piles, in a promise. */
       var newSeed = false;
       if (o.words) return Promise.reject(new Error(WORDS_STAY + ' Enter the words on the phone to restore them.'));
+      /* The counters the rows found, each past the last signature its scan proved (13-restore.js `finish`), and never
+       * one whose slot belongs to another mint (`keysetHomesKnown`): a row that names one, from a mint listing another
+       * mint's keyset, would move that mint's counter past what a restore from the words looks across (red team
+       * 2026-11-12, hostile mint M1). `scanSeed` does not walk them; this is for any other row. Words typed on the
+       * phone are adopted with these and no others: the phone raised every counter to the end the walk was served,
+       * which a mint answering made-up signatures pushed to 19,000 (review R6). */
+      var counted = /** @type {Object<string, number>} */ ({});
+      var homes = keysetHomesKnown();
+      (rows || []).forEach(function (r) {
+        if (!r || r.state !== 'done') return;
+        Object.keys(r.counters || {}).forEach(function (id) {
+          var n = Number(r.counters[id]) || 0;
+          if (!(n > 0) || !keysetWalkedAt(id, r.url, homes)) return;
+          counted[id] = Math.max(Number(counted[id]) || 0, n);
+        });
+      });
       if (o.candidate) {
-        return adoptCandidate(String(o.candidate)).then(function (replaced) {
+        return adoptCandidate(String(o.candidate), counted).then(function (replaced) {
           newSeed = replaced;
           return adopt();
         });
@@ -483,16 +559,7 @@
         /* And never a counter whose slot belongs to another mint (`keysetHomesKnown`): a row that names one, from a
          * mint listing another mint's keyset, would move that mint's counter past what a restore from the words looks
          * across (red team 2026-11-12, hostile mint M1). `scanSeed` does not walk them; this is for any other row. */
-        var homes = keysetHomesKnown();
-        (rows || []).forEach(function (r) {
-          if (r.state !== 'done') return;
-          var here = canonicalMint(String(r.url || ''));
-          Object.keys(r.counters || {}).forEach(function (id) {
-            var slot = counterSlot(id), home = slot ? homes[slot] : '';
-            if (home && home !== here) return;
-            c[id] = Math.max(Number(c[id]) || 0, Number(r.counters[id]) || 0);
-          });
-        });
+        Object.keys(counted).forEach(function (id) { c[id] = counted[id]; });
         // the phone's counters move before any pile is written
         return nativeAdvanceAll(c).then(writePiles);
 
@@ -515,7 +582,25 @@
               else skippedUnits.push({ host: r.host, unit: u });
             });
           });
-          return { kept: kept, skipped: skipped, units: keptUnits, skippedUnits: skippedUnits };
+          /* Pieces with no proof, from a mint that says it proves its signatures: kept aside, out of the balance, and
+           * said once, with what they come to (`_onSetAside`). */
+          var aside = [];
+          (rows || []).forEach(function (r) {
+            if (r.state !== 'done' || !r.aside) return;
+            Object.keys(r.aside).sort().forEach(function (name) {
+              var u = unitOf(name) || 'sat';
+              var added = setAsideKeep(r.url, u, r.aside[name]);
+              if (added > 0) aside.push({ host: r.host || hostOf(r.url), mint: canonicalMint(String(r.url || '')), unit: u, amount: added });
+            });
+          });
+          if (aside.length) {
+            console.warn('[foxy] restore: set aside, out of the balance, pieces with no proof: '
+              + aside.map(function (a) { return formatAmount(a.amount, a.unit) + ' at ' + a.host; }).join(', '));
+            if (typeof FoxyWallet._onSetAside === 'function') {
+              try { FoxyWallet._onSetAside(aside); } catch (x) {}
+            }
+          }
+          return { kept: kept, skipped: skipped, units: keptUnits, skippedUnits: skippedUnits, setAside: aside };
         }
       }
     },

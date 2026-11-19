@@ -31,6 +31,27 @@ enum RestoreWindow {
         servedEnds.mapValues { $0 > beyond ? $0 - beyond : 0 }
     }
 
+    /// What seedAdopt raises each counter to when the page sends the counters its
+    /// scans proved: each named keyset to that value, but never past the end its
+    /// slot was served (a page cannot name a counter the words were not walked to),
+    /// and no keyset it does not name. Raising every slot to its served end less
+    /// 1000 let a mint that answered a restore with made-up signatures push a
+    /// counter to 19,000, past every later restore (review R6, 2026-11-19).
+    static func adoptedCounters(_ servedEnds: [String: UInt64], proved: [String: UInt64]) -> [String: UInt64] {
+        var bySlot: [String: UInt64] = [:]
+        for (id, end) in servedEnds {
+            guard let slot = CounterRules.slot(id) else { continue }
+            bySlot[slot] = max(bySlot[slot] ?? 0, end)
+        }
+        var out: [String: UInt64] = [:]
+        for (id, value) in proved {
+            guard let slot = CounterRules.slot(id), let end = bySlot[slot] else { continue }
+            let to = min(value, end)
+            if to > 0 { out[id.lowercased()] = max(out[id.lowercased()] ?? 0, to) }
+        }
+        return out
+    }
+
     /// Typed words: scanned from 0, each request starting no more than 1000 past
     /// the furthest this candidate was served for the keyset, and none past 20,000.
     static func candidateAllowed(start: UInt64, count: Int, servedEnd: UInt64) -> Bool {

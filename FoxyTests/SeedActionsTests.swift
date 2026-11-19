@@ -338,6 +338,28 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(try env.counters.next(v01), 240)
     }
 
+    // Review R6 (2026-11-19): a walk served to 20,000 by a mint answering made-up signatures raised the counter to 19,000.
+    // With the page's proved counters, only those are raised to, and each no further than its slot was served.
+    func testAdoptedCountersFromThePageAreHeldToWhatWasServed() {
+        let aliases = CounterRulesTests.aliases
+        XCTAssertEqual(RestoreWindow.adoptedCounters([aliases[0]: 20_000, v01: 250], proved: [aliases[1]: 37]),
+                       [aliases[1].lowercased(): 37], "a slot served to 20,000 is raised to what was proved, by its other id too")
+        XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [v01: 900]), [v01: 250], "never past what was served")
+        XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [v00: 40]), [:], "nothing for a keyset never served")
+        XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [:]), [:], "and none where nothing was proved")
+    }
+
+    func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {
+        let aliases = CounterRulesTests.aliases
+        let id = try env.candidates.add(saved)
+        for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
+            XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
+        }
+        let reply = run(SeedActions.adopt(id, counters: [aliases[0]: 37], env: env) { XCTFail("the saved words need no yes"); return true })
+        XCTAssertEqual(reply.text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(try env.counters.next(aliases[0]), 37, "not 19,000")
+    }
+
     func testReplacingTheSeedSetsCountersAsideThenRaisesThemAndKeepsTheCandidate() throws {
         run(SeedActions.counterReserve(range(v00, 0, 7_000), env: env))
         let id = try env.candidates.add(typedOther)
