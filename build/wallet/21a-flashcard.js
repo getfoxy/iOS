@@ -728,7 +728,8 @@
       var late = function (e) { if (e && typeof e === 'object' && withdrew > 0) { e.withdrew = withdrew; e.unit = unit; e.hash = hash; if (also) e.also = also; } throw e; };
       return cardResetLook(link, t, Object.assign({}, o, { money: true }), pin).then(function (card) {
         if (!(card.info.unspent > 0)) return null;
-        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+        // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
+        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
@@ -1187,6 +1188,9 @@
       if (!card.info.owner && !(card.info.guests && card.info.pinSet)) return Promise.reject(cardError('no-owner', 'This card has no owner, so it cannot be loaded.'));
       // nor a set-up stopped before its claim: a refund key in its record and no owner (`cardHalfSetUp`)
       if (cardHalfSetUp(card)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      // nor a card that said it has no room for proofs (`cardNoRoomNote`), nor at a mint that gives none (`cardMintProves`)
+      if (cardNoRoomOf(card.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      if (!cardMintProves(w)) return Promise.reject(cardNoProofMint(mintOf(w)));
       /* The amount is cut like a cash drawer, to fill the gaps in what the card
        * holds (and has owed to it): the small rungs a few deep for paying small
        * amounts offline with exact change, the big value in a handful of large

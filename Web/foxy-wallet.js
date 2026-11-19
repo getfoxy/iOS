@@ -16593,12 +16593,16 @@
       read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
       return cardPayKeys(w, Object.keys(need));
     }).then(function () {
-      var bad = [], away = [], unproved = [], unread = [], proven = 0, none = 0;
+      var bad = [], away = [], unproved = [], unread = [], proven = 0, none = 0, own = 0;
       read.forEach(function (x) {
         var p = x.p, d = cardDleqOf(x.raw);
         seen[String(p.slot)] = true;
-        // none given: nothing says this piece is the mint's, and nothing says it is not, so it is not named in this tap
-        if (!x.raw) { none += 1; (x.said ? unproved : unread).push(p); return; }
+        /* none given: a piece exactly as this phone itself put it on this card is checked by that (`cardLoadedHas`); any other is not named
+         * in this tap */
+        if (!x.raw) {
+          if (cardLoadedHas(card.key, p)) { proven += 1; own += 1; proved[String(p.slot)] = true; return; }
+          none += 1; (x.said ? unproved : unread).push(p); return;
+        }
         // an answer in the shape of a proof that is no proof (all zeros) is a proof that fails, as a read says it
         if (!d) { p.dleqRead = x.raw; bad.push(p); return; }
         var ks = keysOf(p);
@@ -16610,7 +16614,7 @@
         catch (e) { good = false; }
         if (good) { proven += 1; cardProvedNote(p); proved[String(p.slot)] = true; } else { p.dleqRead = x.raw; bad.push(p); }
       });
-      console.log('[foxy] card: its pieces proved before they are named: ' + (proven + before) + ' of ' + (read.length + before) + ' proven' + (before ? ' (' + before + ' at an earlier tap)' : '') + ', ' + none + ' with no proof, ' + away.length
+      console.log('[foxy] card: its pieces proved before they are named: ' + (proven + before) + ' of ' + (read.length + before) + ' proven' + (before ? ' (' + before + ' at an earlier tap)' : '') + (own ? ' (' + own + ' by this phone\u2019s own record of loading them)' : '') + ', ' + none + ' with no proof, ' + away.length
         + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
       return { bad: bad, away: away, none: unproved, unread: unread };
     });
@@ -17210,6 +17214,75 @@
     var keys = Object.keys(all).sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); });
     while (keys.length > CARD_REAL_CARDS) { var oldest = keys.shift(); if (oldest !== undefined) delete all[oldest]; }
     save(CARD_REAL, all);
+  }
+
+  /* ---- what this phone itself put on a card -------------------------------------------------------------------------------------
+   *
+   * Every piece this phone writes onto a card from its own swap (a top-up, change, a refund, the card's own change: a row's pieces
+   * `fromMint`, never a put-back of the card's own pieces), by card and by nonce: its keyset (eight bytes), amount and point C, as they
+   * went on. In the wallet's own store (`save`, the same as every card store here), so it is kept across a relaunch. A piece with no
+   * mint's proof on the card (a card with no room for proofs, or a load made before this record was kept with none) that is exactly one
+   * of these (`cardLoadedHas`: the same card, keyset, amount, C and nonce) is checked by this record, and is named as a proved one is
+   * (`cardPayProve`): the keeper's choice of 2026-11-19, "trust own loads, refuse proofless". A piece with no proof and no record here
+   * is never named. Loads written before this record existed have no row: such a card's proofless pieces stay unchecked.
+   * At most CARD_LOADED_MOST pieces a card, the newest kept, and CARD_LOADED_CARDS cards. */
+  var CARD_LOADED = 'foxy.flashcard.loaded';
+  var CARD_LOADED_MOST = 512;
+  var CARD_LOADED_CARDS = 64;
+  function cardLoadedAll() {
+    var o = load(CARD_LOADED, {});
+    return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+  }
+  // `pieces`: { keyset, amount, nonce, C } as written
+  function cardLoadedNote(cardKey, pieces) {
+    if (!cardKey || !Array.isArray(pieces) || !pieces.length) return;
+    var all = cardLoadedAll();
+    var row = all[cardKey] && typeof all[cardKey] === 'object' ? all[cardKey] : { at: 0, order: [], pieces: {} };
+    var order = Array.isArray(row.order) ? row.order.map(String) : [];
+    var map = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
+    var added = 0;
+    pieces.forEach(function (x) {
+      var nonce = String((x && x.nonce) || '').toLowerCase();
+      var ks = cardShortId(x && x.keyset);
+      if (!/^[0-9a-f]{64}$/.test(nonce) || !ks || !(satsOf(x.amount) > 0) || !x.C) return;
+      if (!map[nonce]) order.push(nonce);
+      map[nonce] = { keyset: ks, amount: satsOf(x.amount), C: String(x.C).toLowerCase() };
+      added += 1;
+    });
+    if (!added) return;
+    while (order.length > CARD_LOADED_MOST) delete map[order.shift()];
+    all[cardKey] = { at: Date.now(), order: order, pieces: map };
+    var keys = Object.keys(all).sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); });
+    while (keys.length > CARD_LOADED_CARDS) { var oldest = keys.shift(); if (oldest !== undefined) delete all[oldest]; }
+    try { save(CARD_LOADED, all); } catch (e) { console.warn('[foxy] card: what this phone put on a card could not be written down: ' + ((e && e.message) || e)); }
+  }
+  // whether `p` (a piece as it is named: id, amount, C, secret) is exactly one this phone put on the card `cardKey`
+  function cardLoadedHas(cardKey, p) {
+    var row = cardLoadedAll()[cardKey];
+    var parts = cardSecretParts(p && p.secret);
+    if (!row || !row.pieces || !parts || !parts.nonce) return false;
+    var rec = row.pieces[String(parts.nonce).toLowerCase()];
+    return !!rec && rec.keyset === cardShortId(p.id) && satsOf(rec.amount) === satsOf(p.amount) && rec.C === String(p.C || '').toLowerCase();
+  }
+
+  /* A card that answered a load with "no room for proofs" (LOAD_PROOF's second byte 00): no more money is put on it (the keeper's choice of
+   * 2026-11-19); what went on in that write is on this phone's record (`cardLoadedNote`), and pays. By card, the time it was seen. */
+  var CARD_NO_ROOM = 'foxy.flashcard.noroom';
+  function cardNoRoomOf(cardKey) {
+    var o = load(CARD_NO_ROOM, {});
+    return !!(o && typeof o === 'object' && cardKey && o[cardKey]);
+  }
+  function cardNoRoomNote(cardKey) {
+    if (!cardKey || cardNoRoomOf(cardKey)) return;
+    var o = load(CARD_NO_ROOM, {});
+    var all = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
+    all[cardKey] = Date.now();
+    try { save(CARD_NO_ROOM, all); } catch (e) {}
+  }
+  var CARD_NO_ROOM_WORDS = 'This card has no room left to keep the mint\u2019s proofs, so it can\u2019t take more money.';
+  // a mint whose signatures carry no proof (NUT-12, `cardMintProves`): no card is loaded there
+  function cardNoProofMint(mint) {
+    return cardError('mint-no-proofs', hostOf(mint) + ' doesn\u2019t send the proof a card needs to check its money, so this card can\u2019t be loaded there.', { mint: canonicalMint(mint || '') });
   }
 
   /* The fields of a locked piece's secret: its nonce, the key it is locked
@@ -19217,7 +19290,7 @@
               if (h.length === 4 && h.substr(2, 2) === '01') kept += 1;
               else if (h.length === 4 && h.substr(2, 2) === '00' && !noRoom) {
                 noRoom = true;
-                console.log('[foxy] card: this card has no room for the mint\u2019s proofs; its pieces go on without them');
+                console.log('[foxy] card: this card has no room for the mint\u2019s proofs; this write finishes without them, and no more money is put on it');
               }
             }, function (e) {
               // a piece the card holds already (a tap cut short wrote it, with its proof), or one its paid list holds (`refusedAt`)
@@ -19249,7 +19322,7 @@
                 if (h.length === 4 && h.substr(2, 2) === '01') kept += 1;
                 else if (h.length === 4 && h.substr(2, 2) === '00' && !noRoom) {
                   noRoom = true;
-                  console.log('[foxy] card: this card has no room for the mint\u2019s proofs; its pieces go on without them');
+                  console.log('[foxy] card: this card has no room for the mint\u2019s proofs; this write finishes without them, and no more money is put on it');
                 }
               }
               batches += 1;
@@ -19327,6 +19400,14 @@
        * how many pieces, how many of them were sent with the mint's proof (and how many of those the card kept), and the milliseconds from
        * the first load command to the last answer. No secret, nonce or point in it. */
       if (fresh.length && card.info && card.info.proofs) { try { cardRealNote(card.key, fresh); } catch (xr) {} }
+      // and what this phone itself put on it, piece by piece, for a later payment to know it by (`cardLoadedNote`)
+      if (fresh.length) {
+        var mine = {};
+        fresh.forEach(function (n) { mine[String(n)] = true; });
+        cardLoadedNote(card.key, newly.filter(function (x) { return !!x && mine[String(x.nonce)]; }));
+      }
+      // a card with no room for proofs takes no more money (`cardNoRoomNote`); what went on in this write is on the record above
+      if (noRoom) cardNoRoomNote(card.key);
       if (written > 0) {
         console.log('[foxy] card: wrote ' + written + ' piece(s), ' + sentWith + ' with the mint\u2019s proof' + (sentWith ? ' (' + kept + ' kept by the card)' : '')
           + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : ''));
@@ -22036,7 +22117,8 @@
       var all = load(store, {});
       if (all && typeof all === 'object' && !Array.isArray(all) && Object.prototype.hasOwnProperty.call(all, key)) { delete all[key]; save(store, all); }
     };
-    [CARD_PACE, CARD_RECEIPTS, CARD_LIFTED, CARD_CHECKED, CARD_REAL, CARD_DESIGNS, CARD_LOG_SEEN, CARD_SEEN, CARD_FOR_HOLDER, CARD_NAMES, CARD_LET_GO, CARD_SPENT_SAID].forEach(drop);
+    [CARD_PACE, CARD_RECEIPTS, CARD_LIFTED, CARD_CHECKED, CARD_REAL, CARD_DESIGNS, CARD_LOG_SEEN, CARD_SEEN, CARD_FOR_HOLDER, CARD_NAMES, CARD_LET_GO, CARD_SPENT_SAID,
+     CARD_LOADED, CARD_NO_ROOM].forEach(drop);
     /* (2.3: a reset draws a new secret: the keys learnt and the week's date go, and the new secret is read at the next read with the
      * grant; the old one stays in the keychain for what was locked under it, `cardKeysForget`) */
     cardKeysForget(key);
@@ -23284,8 +23366,10 @@
         return cardError('unproved', 'This phone couldn\u2019t check some of the money on this card, so the card wasn\u2019t asked for anything. Try again.',
                          { unproved: unprovedN, retry: true, cardUnit: cu });
       }
-      // (checked money left on the card: a piece proved in this tap or an earlier one, still among those it can pay with)
+      /* (checked money left on the card: a piece proved in this tap or an earlier one, still among those it can pay with; never for all of a
+       * card, which a smaller amount is not) */
       if ((card.pieces || []).some(function (x) { return !!x && provedGood[String(x.i)]; })) {
+        if (o.all) return cardError('unproved', 'Some of the money on this card can\u2019t be checked, so nothing was taken.', { unproved: unprovedN, cardUnit: cu });
         return cardError('unproved', 'Some of the money on this card can\u2019t be checked, so nothing was taken. Try a smaller amount.',
                          { unproved: unprovedN, smaller: true, cardUnit: cu });
       }
@@ -23739,7 +23823,20 @@
           }
           if (none.length) {
             unprovedNow(none);
-            if (o.all) throw unprovedRefusal();
+            if (o.all) {
+              /* All of a card, on its owner's own phone with its PIN given: pieces with no proof that this phone did not put on it can be
+               * let go of, signed for apart as pieces the mint has spent are (`burnPieces`, `cardBurnPlan`), so that the card can be emptied
+               * and reset. Only once its owner has said yes to that, with the amount shown (`opts.dropUnchecked`, the card's key): until
+               * then the taking-off is refused, saying how much (`unchecked-drop`). Not for a proof that could not be read in this tap,
+               * which another tap may read. */
+              if (unprovedLate || !own || !pin || !o.lift || !cardIsAll(card)) throw unprovedRefusal();
+              if (o.dropUnchecked !== card.key) {
+                throw cardError('unchecked-drop', 'This card holds ' + ((cu === 'sat' && unprovedSum === 1) ? '1 sat' : cardSaid(unprovedSum, cu)) + ' that can\u2019t be checked, so it can\u2019t be spent. Remove it so the card can be emptied? This can\u2019t be undone.',
+                                { amount: unprovedSum, key: card.key, cardUnit: cu });
+              }
+              none.forEach(function (p) { burnPieces.push(p); });
+              console.warn('[foxy] card: its owner said yes: ' + cardSaid(sumProofs(none), cu) + ' with no proof, not put on by this phone, is let go of with the rest');
+            }
           }
           /* The set chosen again without them, and what is left holds too little where they would have made it up: said as the mint
            * not answering (or, for pieces with no proof, as money this phone could not check). Where the card holds too little with them
@@ -24556,6 +24653,7 @@
       if (c0.info.locked) return Promise.reject(cardRefused('6986'));
       if (!c0.info.owner && !(c0.info.guests && c0.info.pinSet)) return Promise.reject(cardError('no-owner', 'This card has no owner, so it cannot be loaded.'));
       if (cardHalfSetUp(c0)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      if (cardNoRoomOf(c0.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
     }
     var dest;
     try { dest = newWallet(to, cu === 'sat' ? undefined : { unit: cu }); } catch (e1) { return Promise.reject(e1); }
@@ -24572,6 +24670,8 @@
       }
       var misfit = cardMintMisfit(dest);
       if (misfit) throw misfit;
+      // a mint that gives no proof of its signatures loads no card (`cardMintProves`): said before anything has moved
+      if (!cardMintProves(dest)) throw cardNoProofMint(to);
       // the pieces, cut for the card as `cardPrepare` will cut them at its mint: what lands is what they come to
       var card = o.card || null;
       if (card && cardIs123(card) && card.record && !card.units) cardSortUnits(card);
@@ -46897,7 +46997,8 @@
       var late = function (e) { if (e && typeof e === 'object' && withdrew > 0) { e.withdrew = withdrew; e.unit = unit; e.hash = hash; if (also) e.also = also; } throw e; };
       return cardResetLook(link, t, Object.assign({}, o, { money: true }), pin).then(function (card) {
         if (!(card.info.unspent > 0)) return null;
-        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+        // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
+        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
@@ -47356,6 +47457,9 @@
       if (!card.info.owner && !(card.info.guests && card.info.pinSet)) return Promise.reject(cardError('no-owner', 'This card has no owner, so it cannot be loaded.'));
       // nor a set-up stopped before its claim: a refund key in its record and no owner (`cardHalfSetUp`)
       if (cardHalfSetUp(card)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      // nor a card that said it has no room for proofs (`cardNoRoomNote`), nor at a mint that gives none (`cardMintProves`)
+      if (cardNoRoomOf(card.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      if (!cardMintProves(w)) return Promise.reject(cardNoProofMint(mintOf(w)));
       /* The amount is cut like a cash drawer, to fill the gaps in what the card
        * holds (and has owed to it): the small rungs a few deep for paying small
        * amounts offline with exact change, the big value in a handful of large
@@ -50437,4 +50541,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'cdba4fa4fbb29051351b9c22311a2fe48d620300c2ec9758c9d0b84de4114dbb';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '64a23baffe3354271b0cbaaa36baba391ed54dd92d6ede298fd7271fed18f13e';

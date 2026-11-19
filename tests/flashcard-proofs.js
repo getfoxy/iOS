@@ -342,20 +342,16 @@ async function forge(ctx, card, o) {
     }
   }
 
-  /* ---- 4: a mint that gives no NUT-12 proofs ------------------------------------------------------------------------ */
+  /* ---- 4: a mint that gives no NUT-12 proofs: no card is loaded there (the keeper's choice of 2026-11-19, "refuse proofless") ------ */
   {
     const N = await funded({ dleq: false }, 20000);
-    const { card, want } = await loaded(N, 300);
-    const n = placed(card).length;
-    const plain = sentOf(card, '30');
-    ok(Object.keys(want).length === 0 && n >= 4 && plain.length === Math.ceil(n / 3) && plain.every(plainLoad),
-       'a mint that sends no DLEQ gives the pieces no proof to keep: plain loads, three to a command, as before', plain.length + ' loads for ' + n + ' pieces');
-    ok(realOf(N, card).length === n, 'and this phone’s own pieces are real here all the same: they are the mint’s answer to its own swap');
-    const again = await readAs(N, card, { mine: true });
-    ok(again.real === 'ok' && count(card, '1a') === 0, 'so its own screen says ok of the card and asks it for nothing');
-    const R2 = await funded({ sharedMint: N.mint, words: OTHER_WORDS }, 0);
-    const other = await readAs(R2, card);
-    ok(other.real === 'unproven' && other.seen.pieces.every((p) => p.dleq === null), 'another phone is told `00` for each piece and cannot say they are real: unproven', other.real);
+    const card = newCard(N, undefined, {});
+    await N.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    const before = await N.W.balanceSats();
+    card.tap();
+    const r = await N.W.cardPrepare(await N.W.cardLook(card, { mine: true, short: true }), 300).then((x) => x, (e) => e);
+    ok(r.card === 'mint-no-proofs' && (await N.W.balanceSats()) === before && rowsOwed(N).length === 0 && placed(card).length === 0,
+       'a mint that sends no DLEQ loads no card: refused before any money is made for it', r && r.message);
     await settle();
   }
 

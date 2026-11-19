@@ -26608,6 +26608,17 @@ class Component extends DCLogic {
     this.goFlashcard('tap');
   }
 
+  /* The owner's REMOVE on MONEY THAT CAN'T BE CHECKED (`fcFailed`'s `unchecked-drop`): the key of the card it was said for, for the WITHDRAW
+   * ALL or RESET run again just after it, and for no other card or later run. Taken once. */
+  FC_DROP_OK_MS = 120000;
+  fcDropOkFor() {
+    const ok = this._fcDropOk;
+    const fc = this.state && this.state.fc;
+    this._fcDropOk = null;
+    if (!ok || !ok.key || !fc || fc.key !== ok.key || Date.now() - ok.at > this.FC_DROP_OK_MS) return undefined;
+    return ok.key;
+  }
+
   // how long after a `new` tag's tap its read may still go straight on to the set-up (`fcTagNewSetUp`)
   FC_TAG_NEW_MS = 90000;
   /* After the read a `new` tag began (`cardTapAct`): where it found a card this phone can set up (`fcWelcomeCard`), the set-up's first
@@ -27226,6 +27237,11 @@ class Component extends DCLogic {
       'storage-full': () => ({ tone: 'warn', title: 'PHONE STORAGE FULL', reason: said, chip: 'Nothing was taken.' }),
       'no-route': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'NO CONNECTION',
         reason: 'The mint could not be reached.' + safe }, again),
+      /* money on the card that can't be checked and that this phone did not put on it, on its owner's WITHDRAW ALL or RESET: asked whether
+       * to let it go, with the amount (08a-flashcard.js, `unchecked-drop`); REMOVE is the yes, for this card, and the same flow again */
+      'unchecked-drop': () => ({ tone: 'ask', title: 'MONEY THAT CAN\u2019T BE CHECKED', reason: said,
+        retry: 'REMOVE', go: () => { this._fcDropOk = { key: String((e && e.key) || ''), at: Date.now() }; if (typeof opt.again === 'function') opt.again(); },
+        shut: { label: 'CANCEL', tap: () => { this._fcDropOk = null; } } }),
       // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)
       // (TRY AGAIN only where another tap may read what this one could not: `e.retry`)
       'unproved': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'THAT DID NOT WORK', reason: said }, (e && e.retry) ? again : {}),
@@ -30704,7 +30720,7 @@ class Component extends DCLogic {
                    return (e && e.card === 'gone') ? 'Tap behind the phone.' : '';
                  } },
                // (a card of 1.23: in the currency chosen, `unit`; all of it in that one)
-               (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true },
+               (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor() },
                                                                           named ? { unit: u } : {}))
                  .then((r) => this.fcChangeInSheet(link, on, progress, r, pin))))
       .then((r) => {
@@ -32170,7 +32186,7 @@ class Component extends DCLogic {
         // the card is held through the money coming off and the reset: the steps that say it may go are not said
         const held = (step, info) => { if (step !== 'done' && step !== 'checking') on(step, info); };
         on('resetting');
-        return W.cardEmptyAndReset(link, { pin: pin || undefined, on: held, progress });
+        return W.cardEmptyAndReset(link, { pin: pin || undefined, on: held, progress, dropUnchecked: this.fcDropOkFor() });
       }))
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
