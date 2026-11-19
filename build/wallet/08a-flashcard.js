@@ -1952,12 +1952,14 @@
         console.log('[foxy] card: its clock is at ' + info.now + ', not behind this phone’s newest block ' + headerShort(kept.hash) + ' (time ' + kept.time + '): nothing to show it');
         return card;
       }
-      var block = headerShort(kept.hash), blockTime = kept.time;
+      var block = headerShort(kept.hash), blockTime = kept.time, blockHash = kept.hash;
       card.clock.sent = true;
       return t.ask(cardCommand(CARD_INS.header, 0, kept.hex, 4)).then(function (r) {
         if (r.sw !== '9000' || r.data.length !== 8) {
           card.clock.refused = r.sw;
           console.warn('[foxy] card: it would not take block ' + block + ' (' + r.sw + '); its clock stays at ' + info.now);
+          // (a header the card finds too weak, or not one at all: let go, so the next fetch is not held back by it)
+          if (cardHeaderBad(r.sw)) headerDrop(blockHash, 'the card refused it (' + r.sw + ')');
           return card;
         }
         var now = cardU32(r.data, 0);
@@ -2287,6 +2289,8 @@
       });
     });
   }
+  // a card's answer to a block header it will not take: too little work for it (6A93), or a difficulty no block carries (6A80)
+  function cardHeaderBad(sw) { var w = String(sw || '').toLowerCase(); return w === '6a93' || w === '6a80'; }
   // the newest block header this phone holds, where it is within CARD_REFRESH_FRESH of this phone's clock; else null
   function cardFreshHeader() {
     var kept = headerKept();
@@ -2314,8 +2318,9 @@
         mark('seal');
         return t.ask(apdu).then(function (r) {
           asked = 1;
-          if (anchor && (r.sw === '6a93' || r.sw === '6a80')) {
+          if (anchor && cardHeaderBad(r.sw)) {
             console.warn('[foxy] card: it took no anchor for its clock (' + r.sw + '); claimed without one');
+            headerDrop(anchor.hash, 'the card refused it as its anchor (' + r.sw + ')');
             return ask(null);
           }
           var held = r.sw === '9000' ? Promise.resolve() : r.sw === '6a98'
@@ -2342,6 +2347,7 @@
     return t.ask(cardCommand(CARD_INS.header, 0, tip.hex, 4)).then(function (r) {
       if (r.sw !== '9000' || r.data.length !== 8) {
         console.warn('[foxy] card: it took no first set-up\u2019s header (' + r.sw + '); its clock stays as it was');
+        if (cardHeaderBad(r.sw)) headerDrop(tip.hash, 'the card refused it at its first set-up (' + r.sw + ')');
         return null;
       }
       var now = cardU32(r.data, 0);
@@ -2376,7 +2382,16 @@
         kept = { tapLimit: Number(said.tapLimit) || 0, noPin: Number(said.noPin && said.noPin.limit) || 0 };
       });
     }).then(function () {
-      return cardHoldOn(t, cardCommand(CARD_INS.reset, 0, tip ? tip.hex : '', undefined, CARD_RESET_CONFIRM), onHold, 'its reset', CARD_RESET_ASKINGS + 2);
+      var reset = function (anchor) { return cardHoldOn(t, cardCommand(CARD_INS.reset, 0, anchor ? anchor.hex : '', undefined, CARD_RESET_CONFIRM), onHold, 'its reset', CARD_RESET_ASKINGS + 2); };
+      /* An anchor the card will not take (6A93, 6A80) is refused before anything is written: the header is let go and the reset asked
+       * again without one, as the claim is (`cardClaimSend`), so a bad header kept here never stops a set-up being finished. */
+      return reset(tip).then(null, function (e) {
+        if (!tip || !e || !(e.card === 'wrong-signer' || (e.card === 'refused' && cardHeaderBad(e.sw)))) throw e;
+        console.warn('[foxy] card: it took no anchor for its reset (' + (e.sw || '6a93') + '); reset without one');
+        headerDrop(tip.hash, 'the card refused it as its reset\u2019s anchor');
+        tip = null;
+        return reset(null);
+      });
     }).then(function () {
       // a new card key (where it has no certificate) and a new PIN key: nothing this tap learnt of it stands
       if (link && link.one) { link.one.key = null; link.one.proved = null; }
@@ -5373,6 +5388,7 @@
     }).then(function (r) {
       if (r.sw !== '9000' || !cardHexOk(r.data, 4)) {
         console.warn('[foxy] card: it took no REFRESH (' + r.sw + '); its clock stays at ' + clock);
+        if (String(r.sw).toLowerCase() === '6a93') headerDrop(tipHash, 'the card refused it at REFRESH (6a93)');
         c.refreshed = { back: back, moved: false, refused: r.sw, now: clock };
         return c;
       }
