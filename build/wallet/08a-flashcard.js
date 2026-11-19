@@ -10348,6 +10348,7 @@
        * done with Foxy's own screen saying so (`cardLetGo`). */
       // whether anything is coming back to the card in this sheet: its change, or a payment held for another amount
       var changeComing = row.over > 0 || row.cardChange > 0 || !!letGoAfter;
+      try { console.log('[foxy] card: ' + cardPaidLine(card, cu, want, signed, (Number(row.over) || 0) + (Number(row.cardChange) || 0), !!o.all)); } catch (eL) {}
       return cardLetGo(link, o, changeComing).then(function () {
         released = !o.hold;
         if (!o.hold) console.log('[foxy] card: let go ' + (Date.now() - signedAt) + ' ms after it signed' + (changeComing ? ' (its change is asked for when the mint has answered)' : ''));

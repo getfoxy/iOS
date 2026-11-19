@@ -90,7 +90,71 @@ enum FieldLog {
                                         * because it kept neither line. */
                                        "[foxy] screen ", "[foxy] paste control",
                                        // and the banner: a report without a build number is a guess
-                                       "[foxy] Foxy "]
+                                       "[foxy] Foxy ",
+                                       // and which page ran: every test build says the same build number
+                                       "[foxy] page hash"]
+
+    /* More, in a test build only (a Debug build or TestFlight; never the App Store's).
+     * These say what a card held, which request went where and how long it took, and
+     * why the seed could not be read: what a tester's report about money rests on, and
+     * more of a person's payments than the diary above was meant to hold. */
+    private static let keepInTesting = [
+        /* The card's taps: what each step took, what it wrote, what a payment was made
+         * of, and the one line for the whole tap. A card load or payment that went
+         * wrong is usually followed by a restart, and the buffer that held its lines
+         * went with it. Matches "card:" and "card clock". */
+        "[foxy] card",
+        // each request: where, on which circuit, how long, and the answer
+        "[foxy] net:",
+        // the seed and the keychain: a put-away that could not read the seed says so here
+        "[foxy] keychain", "[foxy] seed:"]
+
+    /// Which kind of build this is: "Debug", "TestFlight" or "App Store".
+    static let channel: String = {
+        #if DEBUG
+        return "Debug"
+        #else
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "TestFlight" : "App Store"
+        #endif
+    }()
+
+    private static func kept(_ text: String) -> Bool {
+        if keepPrefixes.contains(where: { text.contains($0) }) { return true }
+        return channel != "App Store" && keepInTesting.contains(where: { text.contains($0) })
+    }
+
+    /* ---- Tor's circuit lines, folded --------------------------------------
+     *
+     * A set-up writes a line for every circuit launched, extended and built:
+     * a log of 4,158 lines handed over on 2026-11-18 was mostly these, and the
+     * kept diary holds 3,000, so they pushed out the lines a report rests on.
+     * Every one is kept until the route opens, which is the part a stalled
+     * start is read from. After that the ordinary ones are counted, not kept,
+     * and said as one line; a circuit that failed (a timeout, destroyed) is
+     * still kept on its own line. */
+    private static var torOpening = true
+    private static var torFolded = 0
+    private static var torFoldedBuilt = 0
+    private static var torFoldedSince: Date?
+
+    private static func torChatter(_ text: String) -> Bool {
+        guard text.contains("[foxy] tor: set-up +") else { return false }
+        if text.contains("relay connection") { return !text.contains("failed") }
+        guard text.contains(" circuit ") else { return false }
+        if text.contains("not built") || text.contains("(timeout)") || text.contains("(destroyed)") { return false }
+        return text.hasSuffix(" launched") || text.contains(" extended, ") || text.contains(" built, ") || text.contains(" closed, ")
+    }
+
+    /// The folded count as one line; called with the lock held.
+    private static func torFoldOut(_ now: Date) {
+        guard torFolded > 0 else { return }
+        let secs = torFoldedSince.map { now.timeIntervalSince($0) } ?? 0
+        let line = Line(at: now, text: "[foxy] tor: \(torFolded) circuit lines folded after the route opened (\(torFoldedBuilt) built) over \(String(format: "%.1f", secs)) s",
+                        bad: false)
+        ring.append(line)
+        keep.append(line)
+        torFolded = 0; torFoldedBuilt = 0; torFoldedSince = nil
+    }
     /* And more of the diary that survives a relaunch.
      *
      * This is the subset a bug report actually rests on, and 120 lines of it
@@ -177,7 +241,11 @@ enum FieldLog {
         let device = UIDevice.current
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        write("[foxy] Foxy \(version) (\(build)) on \(device.systemName) \(device.systemVersion)")
+        // the date too: a diary's times carry none, and a kept run read the next day said 13:28 after 19:13
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd"
+        write("[foxy] Foxy \(version) (\(build)) \(channel) on \(device.systemName) \(device.systemVersion), \(day.string(from: Date()))")
         // the app switcher opens on this, and a swipe from it may be the last thing a run does
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
                                                object: nil, queue: nil) { _ in saveForNextRun() }
@@ -188,9 +256,23 @@ enum FieldLog {
         let low = text.lowercased()
         let line = Line(at: Date(), text: text, bad: troubles.contains { low.contains($0) })
         lock.lock()
+        // a new set-up, or Foxy going away: what was folded is said first, and the next opening is kept whole
+        if text.contains("tor: set-up +0 ms") || text.contains("app: in the background") || text.contains("tor: off the network") {
+            torFoldOut(line.at)
+            if text.contains("tor: set-up +0 ms") { torOpening = true }
+        }
+        if !torOpening && torChatter(text) {
+            if torFolded == 0 { torFoldedSince = line.at }
+            torFolded += 1
+            if text.contains(" built, ") { torFoldedBuilt += 1 }
+            if torFolded >= 500 { torFoldOut(line.at) }
+            lock.unlock()
+            return
+        }
+        if text.contains("route is open") || text.contains("tor: circuit established") { torOpening = false }
         ring.append(line)
         if ring.count > capacity { ring.removeFirst(ring.count - capacity) }
-        if keepPrefixes.contains(where: { text.contains($0) }) {
+        if kept(text) {
             keep.append(line)
             if keep.count > keepCapacity { keep.removeFirst(keep.count - keepCapacity) }
             saveSoon()
