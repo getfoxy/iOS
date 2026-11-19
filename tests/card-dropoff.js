@@ -265,6 +265,8 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     const wk = b.weeks.filter((x) => x[0] === W)[0];
     const m = { v: 1, type: 'foxy-card-drop', W, j: 1, id: '56'.repeat(16), D: b.dates[1][0], token: own.token, tag };
     m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+    // (with the person's own mark: it is theirs, and still not the card's money)
+    m.mark = S.W._dropOffMark(decode(code).g, m);
     relay.push({ to: wk[1], body: JSON.stringify(m) });
     await H.W.cardDropOwnerLook();
     ok(!H.W.cardDropRows().some((r) => r.id === m.id), '9b a drop-off whose pieces are not locked to the card’s keys is not filed by the owner');
@@ -308,6 +310,8 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     const post = (token, D, tagged) => {
       const m = { v: 1, type: 'foxy-card-drop', W, j: 1, id: crypto.randomBytes(16).toString('hex'), D: D || date[0], token, tag: tagged || tag };
       m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+      // (the holder's own mark, from their code: the owner keeps nothing in their box without it)
+      m.mark = S.W._dropOffMark(inside.g, m);
       relay.push({ to: wk[1], body: JSON.stringify(m) });
       return m.id;
     };

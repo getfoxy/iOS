@@ -102,9 +102,20 @@ final class NostrInbox {
     var relaysWanted = 1
     /// How many relays have answered every REQ to its end so far.
     private(set) var relaysEnded = 0
-    /// Whether a relay sent a full page with no page left to ask for and more
-    /// before it: what came back was cut short (`pageEnded`).
-    private(set) var cutShort = false
+    /// The REQs a relay cut short (a full page with no page left to ask for and
+    /// more before it, `pageEnded`), by the relay's place and the REQ's.
+    private var cutBy: [Int: Set<Int>] = [:]
+    /// The relays that answered every REQ to its end, by place: only their cuts count.
+    private var endedPlaces = Set<Int>()
+    /// The REQs cut short by a relay that is counted (one that answered every REQ to
+    /// its end; a relay let go, or one that failed, cuts nothing), in order.
+    var cutAsks: [Int] {
+        var all = Set<Int>()
+        for place in endedPlaces { all.formUnion(cutBy[place] ?? []) }
+        return all.sorted()
+    }
+    /// Whether what came back was cut short at any counted relay.
+    var cutShort: Bool { !cutAsks.isEmpty }
     /// The REQs each relay has answered to their end (EOSE, and no page left to ask), by the relay's place.
     private var finished: [Int: Set<Int>] = [:]
     /// Called once: for an inbox at every relay, when each relay it opened has
@@ -477,7 +488,7 @@ final class NostrInbox {
         p.count = 0
         p.oldest = Int.max
         // (a full page, older wraps before it, and no page left to ask: the answer is cut short, and the look says so)
-        if full, p.asked >= pages, oldest != Int.max, oldest > since { cutShort = true }
+        if full, p.asked >= pages, oldest != Int.max, oldest > since { cutBy[relay, default: []].insert(index) }
         guard full, p.asked < pages, oldest != Int.max, oldest > since else { return nil }
         // a page whose wraps all sat in one second is asked past it, or the same page comes back for ever
         let until = (p.until.map { oldest >= $0 } ?? false) ? oldest - 1 : oldest
@@ -537,6 +548,7 @@ final class NostrInbox {
             guard finished[relay]?.count == asks.count else { return }
             if oneRelay {
                 relaysEnded += 1
+                endedPlaces.insert(relay)
                 // (more relays wanted, and one left to ask: this one is let go and the next asked the same)
                 if answer != nil, relaysEnded < relaysWanted, tried < order.count, let socket = relaySockets[relay] {
                     deadline?.cancel()
@@ -548,6 +560,7 @@ final class NostrInbox {
                 if let ended = onEnded { onEnded = nil; ended() }
             } else {
                 endedAll = true
+                endedPlaces.insert(relay)
                 settled.insert(relay)
                 endedCheck()
             }

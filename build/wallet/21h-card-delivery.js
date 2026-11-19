@@ -64,3 +64,5 @@
     _dropOffCopyRead: function (j) { return doGrantsCopyOne(j); },
     // (tests: a code's batch as it was signed, to be held to the card's own keys)
     _dropIdBatch: function (text) { return cdTests() ? doRead(text).batch : null; },
+    // (tests: a person's own mark on a message for their box, from their code's g, `doMark`)
+    _dropOffMark: function (gHex, m) { return cdTests() ? doMark(m, gHex) : null; },

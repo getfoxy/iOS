@@ -80,6 +80,8 @@ const decode = (code) => JSON.parse(Buffer.from(code.slice('foxydrop1'.length).r
   const post = (token, D) => {
     const m = { v: 1, type: 'foxy-card-drop', W, j: shared.j, id: crypto.randomBytes(16).toString('hex'), D, token, tag };
     m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+    // (the holder's own mark, from their code: the owner keeps nothing in their box without it)
+    m.mark = S.W._dropOffMark(decode(shared.code).g, m);
     relay.push({ to: wk[1], body: JSON.stringify(m) });
   };
   const lockOne = (date, amount) => S.W.sendToken(amount || 1, { unit: 'sat', lockTo: date[1], lockUntil: date[0], refundTo: date[2], sigAll: true, denominations: [amount || 1], purpose: 'card' });
@@ -166,6 +168,7 @@ const decode = (code) => JSON.parse(Buffer.from(code.slice('foxydrop1'.length).r
       const tok = (await S.W.sendToken(64, { unit: 'sat', lockTo: date[1], lockUntil: date[0], refundTo: date[2], sigAll: true, denominations: [64], purpose: 'card' })).token;
       const m = { v: 1, type: 'foxy-card-drop', W, j: shared2.j, id: crypto.randomBytes(16).toString('hex'), D: date[0], token: tok, tag: tag2 };
       m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk2[2]);
+      m.mark = S.W._dropOffMark(decode(shared2.code).g, m);
       relay.push({ to: wk2[1], body: JSON.stringify(m) });
     }
     const posted = 5 + 5 * later.length;

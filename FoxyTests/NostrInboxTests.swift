@@ -272,7 +272,8 @@ final class NostrInboxTests: XCTestCase {
         XCTAssertFalse(inbox.cutShort, "a full first page asks for the next: nothing is cut yet")
         page(from: since + 4999, count: 500)
         inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 1)
-        XCTAssertTrue(inbox.cutShort, "a full last page with older wraps before it is cut short")
+        // (a cut counts only from a relay that answered every REQ to its end: this inbox opened none, so the cut is held by its place)
+        XCTAssertFalse(inbox.cutShort, "a relay not counted cuts nothing")
         let two = try XCTUnwrap(NostrInbox(secret: secret, since: since, label: "two", pages: 2, onPayment: { _ in }))
         defer { two.close() }
         two.sendAsk = { _, _ in }
