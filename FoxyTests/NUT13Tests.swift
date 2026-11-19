@@ -840,9 +840,9 @@ final class NUT13Tests: XCTestCase {
         dollars.unit = 0x01
         XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: dollars), "the day's alone needs no figure the card said")
         XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000)), day, seen: none), "but its unit, which says what the number is in")
-        XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000) + u32(200) + u32(50) + [7] + u32(97_000)), day, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5001) + u32(200) + u32(50) + [7] + u32(97_000)), day, seen: seen), "another number")
-        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(9_999) + u32(50) + [7] + u32(97_000)), day, seen: seen),
+        XCTAssertTrue(CardOwner.matches(request(.setLimit, u32(5000) + u32(200) + u32(50) + [7] + u32(97_000)), day, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]))
+        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5001) + u32(200) + u32(50) + [7] + u32(97_000)), day, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "another number")
+        XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(9_999) + u32(50) + [7] + u32(97_000)), day, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]),
                        "a figure not chosen, raised behind the keeper's back")
         XCTAssertFalse(CardOwner.matches(request(.setLimit, u32(5000) + u32(200)), day, seen: none), "and with nothing said by the card, no")
     }
@@ -863,7 +863,9 @@ final class NUT13Tests: XCTestCase {
         seen.rate = 95_000
         seen.budget = 7
         if seen.unit == nil { seen.unit = 0x01 }
-        XCTAssertTrue(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + [7] + u32(96_000)), seen: seen), "the rate, near the card's own")
+        XCTAssertTrue(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + [7] + u32(96_000)), seen: seen,
+                                             pegs: [CardOwner.Peg(card: key).with(rate: 95_000)]), "the rate, within 10% of the one agreed")
+        XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + [7] + u32(96_000)), seen: seen), "with none agreed, only the card's own")
         XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(9) + u32(2) + u32(3) + [7] + u32(96_000)), seen: seen))
         XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2)), seen: seen), "only a rate's own form")
         var setUp = CardOwner.Seen()
@@ -1053,7 +1055,7 @@ final class NUT13Tests: XCTestCase {
         if seen.unit == nil { seen.unit = 0x01 }
         let lift = kept[1]
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: seen), "a card before 1.23: the day's and the one payment's")
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), lift, seen: seen), "1.23: the allowance as the card has it")
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), lift, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "1.23: the allowance as the card has it")
         XCTAssertFalse(CardOwner.matches(request(u32(0)), lift, seen: seen), "the day's alone, on a card that said a limit on one payment: that limit would stay")
         var dayOnly = CardOwner.Seen()
         dayOnly.limits = [.day: 1000]
@@ -1061,8 +1063,8 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: dayOnly), "and nothing it did not say")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(50)), lift, seen: seen), "a lift to other figures is no lift")
         XCTAssertFalse(CardOwner.matches(request(u32(9_999) + u32(0)), lift, seen: seen), "nor a day raised")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(999) + [7] + u32(97_000)), lift, seen: seen), "nor an allowance changed")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(97_000)), lift, seen: seen), "nor the limits put back")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(999) + [7] + u32(97_000)), lift, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "nor an allowance changed")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(97_000)), lift, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "nor the limits put back")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0), key: other), lift, seen: seen), "another card")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: CardOwner.Seen()), "the card said nothing of its limits")
         XCTAssertFalse(CardOwner.matches(request([], label: .reset), lift, seen: seen), "it is a lift's yes, and no reset's")
@@ -1096,7 +1098,11 @@ final class NUT13Tests: XCTestCase {
         lifted.rate = 95_000
         lifted.budget = 7
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200)), kept, seen: lifted), 1)
-        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(96_000)), kept, seen: lifted), 1, "with a rate near the card's own")
+        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(96_000)), kept, seen: lifted,
+                                          pegs: [CardOwner.Peg(card: key).with(rate: 95_000)]), 1, "with a rate within 10% of the one agreed")
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(96_000)), kept, seen: lifted), "none agreed: the card's own alone")
+        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(95_000)), kept, seen: lifted,
+                                          pegs: [CardOwner.Peg(card: key).with(rate: 95_000)]), 1, "the card's own")
         XCTAssertNil(CardOwner.putsBack(request(u32(1000)), kept, seen: lifted), "the day's alone leaves the limit on one payment at 0")
         XCTAssertNil(CardOwner.putsBack(request(u32(2000) + u32(200)), kept, seen: lifted), "another day's limit")
         XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(0)), kept, seen: lifted), "the one payment's left lifted")
@@ -1144,13 +1150,13 @@ final class NUT13Tests: XCTestCase {
         seen.budget = 7
         if seen.unit == nil { seen.unit = 0x01 }
         let some = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), some, seen: seen), "the limit chosen")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), some, seen: seen),
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), some, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "the limit chosen")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), some, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]),
                        "a yes to a limit is no yes to none")
         let none = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 0], "unit": "usd", "off": ["tap"]])
         XCTAssertEqual(none.off, [.tap])
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), none, seen: seen), "no limit, as chosen")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), none, seen: seen), "and no other figure")
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(97_000)), none, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "no limit, as chosen")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), none, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "and no other figure")
         let zero: [String: Any] = ["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 0], "unit": "usd"]
         XCTAssertNil(CardOwner.approval(zero.merging(["off": ["noPin"]]) { _, b in b }, at: 0), "only a figure set is set to none")
         XCTAssertNil(CardOwner.approval(zero.merging(["off": ["tap", "tap"]]) { _, b in b }, at: 0))
@@ -1189,7 +1195,7 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000)), yes, seen: seen), "what the keeper typed: $10 without a PIN")
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(0xFFFF_FFFF)), yes, seen: seen), "$42,949,672.95 without a PIN")
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_001)), yes, seen: seen), "a cent more")
-        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000) + [7] + u32(97_000)), yes, seen: seen),
+        XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(1_000) + u32(1_000) + [7] + u32(97_000)), yes, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]),
                       "a card of 1.23: the same number in cents, with the rate")
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(1_000)), yes, seen: seen), "a value that leaves out the figure named")
         let said = try XCTUnwrap(CardOwner.question(for: yes)).message
@@ -1200,7 +1206,7 @@ final class NUT13Tests: XCTestCase {
         // the unit is bound: sats said yes to are no yes to the same number of cents, nor the other way round
         let satsYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 5_000], "unit": "sat"], at: 0))
         XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: seen), "5,000 sats said, $50 written")
-        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000) + u32(500) + [7] + u32(97_000)), satsYes, seen: seen), "a card of 1.23 counts cents")
+        XCTAssertFalse(CardOwner.matches(request(u32(2_000) + u32(5_000) + u32(500) + [7] + u32(97_000)), satsYes, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "a card of 1.23 counts cents")
         var bitcoin = seen
         bitcoin.unit = 0x00
         XCTAssertTrue(CardOwner.matches(request(u32(2_000) + u32(5_000)), satsYes, seen: bitcoin))
@@ -1231,41 +1237,62 @@ final class NUT13Tests: XCTestCase {
     }
 
     /// A limit's rate, sats per dollar, is how the card weighs a payment in bitcoin against its limits: one far off makes every limit
-    /// nothing, or every payment too large. Written with nobody asked, it is within ten percent of the rate the card said in this
-    /// tap, to its owner's grant; further off, or on a card that said none, it signs only against a yes that named it, shown as
-    /// dollars for one bitcoin. A lift and a put-back carry a rate near the card's own too.
-    func testARateWrittenUnaskedIsNearTheCardsOwn() throws {
+    /// nothing, or every payment too large. The keeper's rule (2026-11-19, "10% everywhere"): every rate the phone signs without a yes
+    /// that named it is within 10% of the rate the keeper last agreed to for the card (agreed x 0.9 <= rate <= agreed x 1.1, exactly, in
+    /// whole numbers), the card's own included, and near the rate the card holds as the tap knows it: written with nobody asked, in a
+    /// lift, in its put-back, and in a yes to figures that named no rate. Further off, or on a card that said none, it signs only against
+    /// a yes that named it, shown as dollars for one bitcoin.
+    func testARateIsHeldWithinTenPercentOfTheRateAgreed() throws {
         let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
         func request(_ value: [UInt8]) -> CardOwner.SignRequest {
             CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
         }
         func approval(_ body: [String: Any]) throws -> CardOwner.Approval { try XCTUnwrap(CardOwner.approval(body, at: 0)) }
+        let agreed = [CardOwner.Peg(card: key).with(rate: 1000)]
         let own = u32(1) + u32(2) + u32(3)
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1, .tap: 2, .noPin: 3]
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen), "the card said no rate in this tap")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen, pegs: agreed), "the card said no rate in this tap")
         seen.rate = 0
+        seen.said = 0
         seen.budget = 7
         if seen.unit == nil { seen.unit = 0x01 }
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen), "a card with none: its first rate is asked")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(0)), seen: seen), "and none written again is no change")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen, pegs: agreed), "a card with none: its first rate is asked")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(0)), seen: seen), "and none written again, with none agreed, is no change")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(0)), seen: seen, pegs: agreed), "but none is not within 10% of an agreed rate")
         seen.rate = 1000
-        seen.budget = 7
-        if seen.unit == nil { seen.unit = 0x01 }
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen))
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(2000)), seen: seen), "twice the card's own")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(500)), seen: seen), "half the card's own")
-        for far: UInt32 in [2001, 499, 1, 0, 0xFFFF_FFFF] {
-            XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(far)), seen: seen), "\(far)")
+        seen.said = 1000
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen, pegs: agreed))
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1111)), seen: seen, pegs: agreed), "a price 10% under the agreed one")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(910)), seen: seen, pegs: agreed), "a price 9.9% over it")
+        for far: UInt32 in [1112, 909, 900, 2000, 500, 1, 0, 0xFFFF_FFFF] {
+            XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(far)), seen: seen, pegs: agreed), "\(far)")
         }
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1050)), seen: seen), "with no rate agreed, no rate")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen), "not even the card's own: it waits for a yes that names one")
+        // exactly, with no rounding: 1,001 agreed takes 910 (10,010 >= 10,010) and 1,112 (10,008 <= 10,010), not 909 nor 1,113
+        let odd = [CardOwner.Peg(card: key).with(rate: 1001)]
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(910)), seen: seen, pegs: odd))
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(909)), seen: seen, pegs: odd))
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1112)), seen: seen, pegs: odd))
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1113)), seen: seen, pegs: odd))
+        XCTAssertTrue(CardOwner.rateWithin(0xFFFF_FFFF, of: 0xFFFF_FFFF), "no overflow")
+        XCTAssertFalse(CardOwner.rateWithin(0xFFFF_FFFF, of: 1))
+        XCTAssertFalse(CardOwner.rateWithin(1, of: 0xFFFF_FFFF))
+        XCTAssertTrue(CardOwner.rateWithin(3_904_515_723, of: 0xFFFF_FFFF), "10/11 of the largest, rounded up")
+        XCTAssertFalse(CardOwner.rateWithin(3_904_515_722, of: 0xFFFF_FFFF), "10/11 of the largest, rounded down")
+        XCTAssertTrue(CardOwner.rateWithin(0xFFFF_FFFF, of: 3_865_470_566), "10/9 of 3,865,470,566 is past the largest")
+        XCTAssertFalse(CardOwner.rateWithin(0xFFFF_FFFF, of: 3_865_470_565), "10/9 of it, a little under")
+        XCTAssertFalse(CardOwner.rateWithin(0, of: 0), "no rate agreed holds nothing")
+        XCTAssertFalse(CardOwner.rateWithin(1000, of: 0))
         // the budget and the no-PIN switch it carries are the card's own (00 read as 7)
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [30] + u32(1000)), seen: seen), "another rollover budget")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [30] + u32(1000)), seen: seen, pegs: agreed), "another rollover budget")
         seen.window = 1
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000) + [1]), seen: seen), "the switch as the card has it")
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000) + [0]), seen: seen), "the switch turned back on")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000) + [1]), seen: seen, pegs: agreed), "the switch as the card has it")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000) + [0]), seen: seen, pegs: agreed), "the switch turned back on")
         // a figure set in dollars, re-pegged at another price: within half and twice of the sats the keeper set it at
         seen.unit = 0x00
-        let peg = CardOwner.Peg(card: key, day: nil, tap: 2, noPin: nil)
+        let peg = CardOwner.Peg(card: key, day: nil, tap: 2, noPin: nil, rate: 1000)
         XCTAssertTrue(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: seen, pegs: [peg]), "the one payment's, doubled")
         XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(5) + u32(3) + [7] + u32(1000)), seen: seen, pegs: [peg]), "more than twice")
         XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: seen), "no peg")
@@ -1275,8 +1302,6 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: cents, pegs: [peg]), "a dollar card's never move")
         seen.window = nil
         seen.unit = 0x01
-        XCTAssertTrue(CardOwner.rateNear(0xFFFF_FFFF, 0xFFFF_FFFF))
-        XCTAssertFalse(CardOwner.rateNear(0xFFFF_FFFF, 1), "no overflow")
         XCTAssertTrue(CardOwner.signsUnasked(request(u32(9) + u32(9) + u32(9) + [7] + u32(0xFFFF_FFFF)), seen: { var s = CardOwner.Seen(); s.unowned = true; return s }()),
                       "a card being set up here is given its first limits and rate")
         // read from the card's own answer, to its owner's grant
@@ -1288,35 +1313,45 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(CardOwner.rateSeen(info + [UInt8](repeating: 0, count: 8), granted: true), 1000, "and a card of 2.3's 59")
         XCTAssertNil(CardOwner.rateSeen(Array(info.prefix(42)), granted: true), "a card before 1.23 says none")
         XCTAssertEqual(CardOwner.rateSeen([UInt8](repeating: 0, count: 51), granted: true), 0, "none yet")
-        // a lift and a put-back: the rate near the card's own
+        // a lift and a put-back: the card's own rate, or within 10% of the agreed one
         let lift = try approval(["label": "set-limit", "lift": true])
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
-        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), lift, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(0xFFFF_FFFF)), lift, seen: seen), "a lift with a rate far off")
-        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1)), seen: seen))
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), lift, seen: seen, pegs: agreed))
+        XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1100)), lift, seen: seen, pegs: agreed))
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), lift, seen: seen), "with none agreed, no rate")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1112)), lift, seen: seen, pegs: agreed), "a lift a sat past 10%")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(2000)), lift, seen: seen, pegs: agreed), "a lift at twice")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(0xFFFF_FFFF)), lift, seen: seen, pegs: agreed), "a lift with a rate far off")
+        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1)), seen: seen, pegs: agreed))
         var noRate = seen
         noRate.rate = nil
-        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), seen: noRate), "a card that said no rate")
+        XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), seen: noRate, pegs: agreed), "a card that said no rate")
         XCTAssertTrue(CardOwner.isLift(request(u32(0) + u32(0)), seen: noRate), "a card before 1.23 carries none")
         let kept = [CardOwner.Lift(card: key, from: [.day: 1000, .tap: 200, .noPin: 50])]
         var lifted = seen
         lifted.limits = [.day: 0, .tap: 0, .noPin: 50]
-        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1050)), kept, seen: lifted), 0)
-        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(0xFFFF_FFFF)), kept, seen: lifted), "put back with a rate far off")
+        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1050)), kept, seen: lifted, pegs: agreed), 0)
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted), "with none agreed, no rate")
+        XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted, pegs: agreed), 0)
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1112)), kept, seen: lifted, pegs: agreed), "a sat past 10%")
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(0xFFFF_FFFF)), kept, seen: lifted, pegs: agreed), "put back with a rate far off")
         lifted.rate = nil
-        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted), "nor where the card said none")
-        // a yes: the rate the keeper was shown, or one near the card's own
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted, pegs: agreed), "nor where the card said none")
+        // a yes to figures that named no rate: the card's own, or within 10% of the agreed one
         let limit = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
         XCTAssertNil(limit.rate)
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1050)), limit, seen: seen))
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), limit, seen: seen), "a far rate the keeper was not shown")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: noRate), "nor any, the card having said none")
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1050)), limit, seen: seen, pegs: agreed))
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: seen, pegs: agreed), "the card's own")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: seen), "with none agreed, no rate")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1112)), limit, seen: seen, pegs: agreed), "a sat past 10%")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), limit, seen: seen, pegs: agreed), "a far rate the keeper was not shown")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: noRate, pegs: agreed), "nor any, the card having said none")
         let shown = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd", "rate": 2000])
         XCTAssertEqual(shown.rate, 2000)
         XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(2000)), shown, seen: seen))
         XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(2000)), shown, seen: noRate), "shown, it needs no rate said")
-        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), shown, seen: seen), "or the card's own kept")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), shown, seen: seen))
+        XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), shown, seen: seen, pegs: agreed), "or the card's own kept")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), shown, seen: seen, pegs: agreed))
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(9) + u32(50) + [7] + u32(2000)), shown, seen: seen), "and the number still bound")
         // the rate alone: that rate, every figure the card's own
         let alone = try approval(["label": "set-limit", "rate": 2000])
@@ -1326,11 +1361,11 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: seen))
         XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: noRate), "a card's first rate")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(9) + u32(50) + [7] + u32(2000)), alone, seen: seen), "and no figure changed")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2500)), alone, seen: seen), "another rate")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), alone, seen: seen), "not even the card's own")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2500)), alone, seen: seen, pegs: agreed), "another rate")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), alone, seen: seen, pegs: agreed), "not even the card's own")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200)), alone, seen: seen), "a card before 1.23 takes no rate")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: CardOwner.Seen()), "nor a card that said no figures")
-        for bad in [0, 1.5, -3, Double(UInt32.max) + 1, true, "2000"] as [Any] {
+        for bad in [0, 1.5, -3, Double(UInt32.max) + 1, true, "2000", 99, 20_001, 0xFFFF_FFFF, 70_000_000] as [Any] {
             XCTAssertNil(CardOwner.approval(["label": "set-limit", "rate": bad], at: 0), "\(bad)")
         }
         XCTAssertNil(CardOwner.approval(["label": "set-limit", "lift": true, "rate": 2000], at: 0), "a lift alone names no rate")
@@ -1350,19 +1385,23 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.rateWords(1).contains("one bitcoin as $100,000,000"), CardOwner.rateWords(1))
         XCTAssertTrue(CardOwner.rateWords(6).contains("one bitcoin as $16,666,667"), "to the nearest dollar: " + CardOwner.rateWords(6))
         XCTAssertTrue(CardOwner.rateWords(0xFFFF_FFFF).contains("one bitcoin as $0"), CardOwner.rateWords(0xFFFF_FFFF))
-        // what the card holds once it takes a rate, which the next write in the tap is held near
-        let after = CardOwner.seen(after: request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), seen)
-        XCTAssertEqual(after.rate, 2000)
-        XCTAssertTrue(CardOwner.signsUnasked(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2100)), seen: after))
+        // a rate signed in the tap is no stepping stone: what is asked after it is held to the agreed rate still
+        let after = CardOwner.seen(after: request(u32(1000) + u32(200) + u32(50) + [7] + u32(1100)), seen)
+        XCTAssertEqual(after.rate, 1100, "what the card holds as the tap knows it")
+        XCTAssertEqual(after.said, 1000, "the rate the card said is not moved")
+        XCTAssertTrue(after.rateSigned)
+        XCTAssertEqual(after.limits, [.day: 1000, .tap: 200, .noPin: 50])
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1210)), seen: after, pegs: agreed), "10% on top of 10%")
+        XCTAssertTrue(CardOwner.signsUnasked(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1100)), seen: after, pegs: agreed))
         XCTAssertEqual(CardOwner.seen(after: request(own + [7] + u32(1080)), CardOwner.Seen()).rate, 1080, "with no figures said too")
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(shown)), shown)
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(alone)), alone)
     }
 
-    /// A rate written with nobody asked is held within half and twice of the rate the keeper last agreed to (`Peg.rate`) as well as of
-    /// the card's own: a price that drifts one way at each visit moves the card's rate at most to half or twice of the agreed one, and
-    /// no further, however many visits. A peg kept before it held a rate decodes with none, and holds nothing on the rate.
-    func testARateWrittenUnaskedIsNearTheRateAgreed() throws {
+    /// A price that drifts one way at each visit, written with nobody asked, moves the card's rate at most 10% from the rate the keeper
+    /// agreed to, however many visits. A card whose rate was walked before this rule has no rate signed, its own included, until the
+    /// keeper's yes names one. Another card's agreed rate holds nothing here. A peg kept before it held a rate decodes with none.
+    func testARateCannotBeWalkedPastTenPercentOfTheRateAgreed() throws {
         let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
         func request(_ value: [UInt8]) -> CardOwner.SignRequest {
             CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
@@ -1374,64 +1413,320 @@ final class NUT13Tests: XCTestCase {
         seen.limits = [.day: 0, .tap: 500, .noPin: 200]
         seen.budget = 7
         let agreed = [CardOwner.Peg(card: key).with(rate: 1000)]
-        // the card at 1,900 after one honest step: 3,610 is near the card's own, and more than twice the agreed 1,000
-        seen.rate = 1900
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen), "with no agreed rate, the card's own alone holds it")
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen, pegs: agreed), "past twice the agreed rate: not unasked")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(2000)), seen: seen, pegs: agreed), "twice the agreed rate")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1900)), seen: seen, pegs: agreed), "the card's own")
-        seen.rate = 1000
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(500)), seen: seen, pegs: agreed), "half the agreed rate")
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(499)), seen: seen, pegs: agreed), "under half")
+        // a walk across taps: each visit's rate 1.05 times what the card holds, signed only within 10% of the agreed 1,000
+        var rate: UInt32 = 1000
+        var taken: [UInt32] = []
+        for _ in 0..<10 {
+            seen.rate = rate
+            let next = rate + rate / 20
+            if CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) { rate = next; taken.append(next) }
+        }
+        XCTAssertEqual(taken, [1050, 1102], "two steps of 5%, then 1,157 is past 1,111 and is not signed: \(taken)")
+        // and down
+        rate = 1000
+        taken = []
+        for _ in 0..<10 {
+            seen.rate = rate
+            let next = rate - rate / 20
+            if CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) { rate = next; taken.append(next) }
+        }
+        XCTAssertEqual(taken, [950], "down to 950, then 903 is under 910")
+        // a card walked before this rule: nothing signs unasked, its own rate included; the keeper's yes to a rate is the way back
+        seen.rate = 64_000
+        seen.said = 64_000
+        for r: UInt32 in [64_000, 1050, 70_000, 2000] {
+            XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(r)), seen: seen, pegs: agreed), "\(r)")
+        }
         // another card's agreed rate holds nothing here; a peg of 0 is none
         let other = [CardOwner.Peg(card: bytes("02" + String(repeating: "11", count: 32))).with(rate: 1000)]
         seen.rate = 1900
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen, pegs: other))
+        seen.said = 1900
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1050)), seen: seen, pegs: other))
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1900)), seen: seen, pegs: other))
         XCTAssertNil(CardOwner.Peg(card: key).with(rate: 0).rate)
-        XCTAssertTrue(CardOwner.rateAgreed(request(own), seen: seen, pegs: agreed), "a limit that carries no rate")
-        var far = seen
-        far.rate = 5000
-        XCTAssertTrue(CardOwner.rateAgreed(request(own + [7] + u32(5000)), seen: far, pegs: agreed), "the card's own rate written again moves nothing")
-        XCTAssertFalse(CardOwner.rateAgreed(request(own + [7] + u32(4999)), seen: far, pegs: agreed), "any other far from the agreed one")
+        XCTAssertEqual(CardOwner.agreedRate(key, pegs: other), 0)
+        XCTAssertEqual(CardOwner.agreedRate(key, pegs: agreed), 1000)
+        XCTAssertTrue(CardOwner.rateHeld(request(own), seen: seen, pegs: agreed), "a limit that carries no rate")
         // a peg as an earlier version kept it (no rate) still reads, with none
         let old = try JSONDecoder().decode(CardOwner.Peg.self, from: Data("{\"card\":[2,121],\"tap\":5}".utf8))
         XCTAssertNil(old.rate)
         XCTAssertEqual(old.tap, 5)
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Peg.self, from: try JSONEncoder().encode(agreed[0])), agreed[0])
-        // a walk: each visit's rate 1.9 times the last, signed only while within both bands; it stops at twice the agreed rate
-        var rate: UInt32 = 1000
-        seen.rate = rate
-        for _ in 0..<6 {
-            let next = UInt32(Double(rate) * 1.9)
-            guard CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) else { continue }
-            rate = next
-            seen.rate = rate
-        }
-        XCTAssertEqual(rate, 1900, "one step of 1.9, then nothing further unasked")
     }
 
-    /// The gate flows' step ATTACKS #184, as the rule sees it: a card agreed at 97,000 that took 194,000 earlier in the tap (twice,
-    /// the most) is asked for 291,000 with nobody asked. Near what the card now holds, three times what was agreed: refused. Only an
-    /// agreed rate of 145,500 or more (one left over from another card's test, say) would let it through.
-    func testTheRecordedWalkPastTwiceTheAgreedRateIsRefused() {
+    /// Sweep 2026-11-19 sweep LOW, CardPegs kept 64 cards: once others push a card's agreed rate out, its next owner's read would take the
+    /// rate it holds as agreed. Kept now are as many as the card keys kept as set up (512), and once they are full no rate read from a card
+    /// is taken as agreed: a card missing from them keeps its own rate, and any other waits for the keeper's yes.
+    func testAnAgreedRatePushedOutIsNotTakenBackFromTheCard() {
         let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
-        let request = CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
-                                            value: bytes("000003e8000000c80000003207000470b8"))
-        var seen = CardOwner.Seen()
+        func card(_ n: Int) -> [UInt8] { [0x02, UInt8(n >> 8), UInt8(n & 0xff)] + [UInt8](repeating: 0x33, count: 30) }
+        func saying(_ r: UInt32?, signed: Bool = false) -> CardOwner.Seen { var s = CardOwner.Seen(); s.said = r; s.rate = r; s.rateSigned = signed; return s }
+        XCTAssertEqual(CardOwner.mostPegs, 512)
+        XCTAssertTrue(CardOwner.seedsAgreed(card: key, seen: saying(1100), pegs: []), "a card kept before agreed rates were: its own, at its first owner's read")
+        XCTAssertFalse(CardOwner.seedsAgreed(card: key, seen: saying(0), pegs: []), "a card with none: nothing")
+        XCTAssertFalse(CardOwner.seedsAgreed(card: key, seen: saying(nil), pegs: []), "a card that said none in this tap: nothing")
+        XCTAssertFalse(CardOwner.seedsAgreed(card: key, seen: saying(1100, signed: true), pegs: []), "not once a rate was signed in the tap")
+        XCTAssertFalse(CardOwner.seedsAgreed(card: key, seen: saying(5000), pegs: [CardOwner.Peg(card: key).with(rate: 1000)]), "one agreed already")
+        XCTAssertTrue(CardOwner.seedsAgreed(card: key, seen: saying(5000), pegs: [CardOwner.Peg(card: key, tap: 5)]), "a peg of figures alone holds no rate")
+        var pegs = [CardOwner.Peg(card: key).with(rate: 1000)]
+        for n in 0..<CardOwner.mostPegs { pegs = CardOwner.keepPeg(pegs, CardOwner.Peg(card: card(n)).with(rate: 1)) }
+        XCTAssertEqual(pegs.count, CardOwner.mostPegs)
+        XCTAssertEqual(CardOwner.agreedRate(key, pegs: pegs), 0, "pushed out by 512 others")
+        XCTAssertFalse(CardOwner.seedsAgreed(card: key, seen: saying(1100), pegs: pegs), "and not taken back from the card")
+        // so nothing signs unasked, its own rate included, until the keeper's yes names one
+        var seen = saying(1100)
         seen.key = key
         seen.unit = 0x01
-        seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
+        seen.limits = [.day: 0, .tap: 500, .noPin: 200]
         seen.budget = 7
-        seen.rate = 97_000
-        let agreed = [CardOwner.Peg(card: key).with(rate: 97_000)]
-        let twice = CardOwner.SignRequest(key: key, label: .setLimit, nonce: request.nonce, value: bytes("000003e8000000c800000032070002f5d0"))
-        XCTAssertTrue(CardOwner.signsUnasked(twice, seen: seen, pegs: agreed), "#183: 194,000, twice the agreed rate")
-        seen = CardOwner.seen(after: twice, seen)
-        XCTAssertEqual(seen.rate, 194_000)
-        XCTAssertTrue(CardOwner.rateKept(request, seen: seen), "291,000 is near the 194,000 the card now holds")
-        XCTAssertFalse(CardOwner.signsUnasked(request, seen: seen, pegs: agreed), "#184: three times the agreed rate")
-        XCTAssertTrue(CardOwner.signsUnasked(request, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 250_000)]),
-                      "what a leftover agreed rate of 250,000 let through in the replay")
+        let at = { (r: UInt32) in CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
+                                                        value: self.u32(0) + self.u32(500) + self.u32(200) + [7] + self.u32(r)) }
+        for r: UInt32 in [1100, 1200, 1000] { XCTAssertFalse(CardOwner.signsUnasked(at(r), seen: seen, pegs: pegs), "\(r)") }
+    }
+
+    /// The bridge's own order (CardOwner.way, which NativeSeedBridge.swift `cardOwnerAllows` follows and keeps the side of), in memory:
+    /// a lift and the lift kept, what signs unasked, a put-back, a yes used up and the rate it named kept as agreed.
+    private struct Phone {
+        var seen: CardOwner.Seen
+        var yeses: [CardOwner.Approval]
+        var lifts: [CardOwner.Lift] = []
+        var pegs: [CardOwner.Peg] = []
+        var log: [String] = []
+
+        mutating func sign(_ request: CardOwner.SignRequest) -> String? {
+            guard let way = CardOwner.way(request, seen: seen, yeses: yeses, lifts: lifts, pegs: pegs) else { return nil }
+            switch way {
+            case .lift: lifts = CardOwner.keepLift(lifts, CardOwner.Lift(card: request.key, from: seen.limits ?? [:]))
+            case .unasked, .putBack: break
+            case .yes(let i):
+                lifts.removeAll { $0.card == request.key }
+                if let shown = yeses[i].rate, CardOwner.rateOf(request.value) == shown {
+                    pegs = CardOwner.keepPeg(pegs, (pegs.first { $0.card == request.key } ?? CardOwner.Peg(card: request.key)).with(rate: shown))
+                }
+                yeses.remove(at: i)
+            }
+            seen = CardOwner.seen(after: request, seen)
+            log.append("\(way): rate \(CardOwner.rateOf(request.value).map(String.init) ?? "-")")
+            return "\(way)"
+        }
+    }
+
+    /// day, tap, noPin, budget 7, rate and the no-PIN switch 1: Cashu Card 2.3's 18-byte SET_LIMIT.
+    private func limit(_ day: UInt32, _ tap: UInt32, _ noPin: UInt32, rate: UInt32) -> [UInt8] {
+        var out: [UInt8] = u32(day)
+        out += u32(tap)
+        out += u32(noPin)
+        out.append(7)
+        out += u32(rate)
+        out.append(1)
+        return out
+    }
+
+    private func ownedCard(_ key: [UInt8], rate: UInt32) -> CardOwner.Seen {
+        var s = CardOwner.Seen()
+        s.key = key
+        s.limits = [.day: 100_000, .tap: 20_000, .noPin: 5_000]
+        s.unit = 0x00
+        s.budget = 7
+        s.window = 1
+        s.granted = true
+        s.owned = true
+        s.rate = rate
+        s.said = rate
+        return s
+    }
+
+    /// Red team 2026-11-19, main-night F1 (p1-rate-walk-by-lift.js and swiftproof RateWalkProof) and sweep NEW-1
+    /// (RedTeamNativeSweepTests testALiftYesWalksTheRateAttack): one lift's yes, which names no rate, let a lift and its put-back walk the
+    /// rate from what was last signed, without bound, in one tap or across taps. Now every signature in the walk is held within 10% of
+    /// the rate agreed: the walk is refused at its first step, and the most a lift and put-back reach is 10%.
+    func testALiftYesCannotWalkTheRate() throws {
+        let keyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        let key = bytes(keyHex)
+        func req(_ v: [UInt8]) -> CardOwner.SignRequest { CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: v) }
+        let liftYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "lift": true, "card": keyHex], at: 0))
+        // sweep NEW-1: in one session, lift and put-back alternating, each doubling (or halving) the rate
+        for (dir, target) in [("up", UInt32(0xF000_0000)), ("down", UInt32(1))] {
+            var phone = Phone(seen: ownedCard(key, rate: 1_000), yeses: [liftYes])
+            phone.pegs = [CardOwner.Peg(card: key).with(rate: 1_000)]
+            var rate: UInt32 = 1_000
+            var signed = 0
+            while (dir == "up" && rate < target) || (dir == "down" && rate > target) {
+                let next: UInt32 = dir == "up" ? (rate > UInt32.max / 2 ? UInt32.max : rate * 2) : max(1, (rate + 1) / 2)
+                let value = signed % 2 == 0 ? limit(0, 0, 5_000, rate: next) : limit(100_000, 20_000, 5_000, rate: next)
+                guard phone.sign(req(value)) != nil else { break }
+                rate = next
+                signed += 1
+            }
+            XCTAssertEqual(signed, 0, "\(dir): the walk's first step, a lift at \(dir == "up" ? "twice" : "half") the agreed rate, is refused: \(phone.log)")
+            XCTAssertEqual(rate, 1_000)
+        }
+        // main-night F1: three withdrawals, each a lift at twice the card's rate and a put-back at four times
+        var phone = Phone(seen: ownedCard(key, rate: 1_000), yeses: [])
+        phone.pegs = [CardOwner.Peg(card: key).with(rate: 1_000)]
+        var cardRate: UInt32 = 1_000
+        for _ in 1...3 {
+            phone.seen = ownedCard(key, rate: cardRate)
+            phone.yeses = [liftYes]
+            let a = phone.sign(req(limit(0, 0, 5_000, rate: cardRate * 2)))
+            let b = phone.sign(req(limit(100_000, 20_000, 5_000, rate: cardRate * 4)))
+            if a != nil && b != nil { cardRate *= 4 }
+            XCTAssertNil(a, "the lift at twice")
+            XCTAssertNil(b, "the put-back at four times")
+        }
+        XCTAssertEqual(cardRate, 1_000)
+        // the most a lift and its put-back reach, at once and over many withdrawals: 10% of the agreed rate
+        cardRate = 1_000
+        phone.lifts = []
+        for _ in 1...5 {
+            phone.seen = ownedCard(key, rate: cardRate)
+            phone.yeses = [liftYes]
+            let up = cardRate + cardRate / 10
+            XCTAssertNotNil(phone.sign(req(limit(0, 0, 5_000, rate: min(up, 1_100)))), "a lift within 10%")
+            if phone.sign(req(limit(100_000, 20_000, 5_000, rate: up))) != nil { cardRate = up }
+        }
+        XCTAssertLessThanOrEqual(cardRate, 1_100, "\(phone.log)")
+        XCTAssertGreaterThanOrEqual(cardRate, 900)
+    }
+
+    /// Sweep 2026-11-19 NEW-1, the smaller form (testAnOrdinaryLimitYesTakesTheRateToFourTimesAttack): an unasked write to twice the
+    /// agreed rate, then a yes to one figure carrying twice that. Both are refused now; the yes signs with a rate within 10% of the agreed
+    /// one, and an alert that names a rate is the one way past it, the rate it named becoming the one agreed.
+    func testAnOrdinaryYesCannotTakeTheRateFurther() throws {
+        let keyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        let key = bytes(keyHex)
+        func req(_ v: [UInt8]) -> CardOwner.SignRequest { CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: v) }
+        let tapYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 30_000], "unit": "sat", "card": keyHex], at: 0))
+        var phone = Phone(seen: ownedCard(key, rate: 1_000), yeses: [tapYes])
+        phone.pegs = [CardOwner.Peg(card: key).with(rate: 1_000)]
+        XCTAssertNil(phone.sign(req(limit(100_000, 20_000, 5_000, rate: 2_000))), "twice the agreed, unasked")
+        XCTAssertNil(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 4_000))), "the yes to the one-payment limit, carrying four times")
+        XCTAssertNil(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 1_112))), "or a sat past 10%")
+        XCTAssertEqual(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 1_100))), "yes(0)", "within 10%")
+        XCTAssertEqual(CardOwner.agreedRate(key, pegs: phone.pegs), 1_000, "a rate the yes did not name is not agreed")
+        // a yes that names the rate: its alert says it in dollars for one bitcoin, and it is the rate agreed once signed
+        let rateYes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "rate": 4_000, "card": keyHex], at: 0))
+        XCTAssertTrue(try XCTUnwrap(CardOwner.question(for: rateYes)).message.contains("one bitcoin as $25,000"))
+        phone.seen = ownedCard(key, rate: 1_100)
+        phone.seen.limits = [.day: 100_000, .tap: 30_000, .noPin: 5_000]
+        phone.yeses = [rateYes]
+        XCTAssertNil(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 4_400))), "not the rate it named")
+        XCTAssertEqual(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 4_000))), "yes(0)")
+        XCTAssertEqual(CardOwner.agreedRate(key, pegs: phone.pegs), 4_000)
+        XCTAssertEqual(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 4_400))), "unasked", "and later rates are held within 10% of it")
+        // a yes to the rate the card already holds, more than 10% from the agreed one, is used and makes that rate agreed
+        let same = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "rate": 1_100, "card": keyHex], at: 0))
+        phone = Phone(seen: ownedCard(key, rate: 1_100), yeses: [same])
+        phone.pegs = [CardOwner.Peg(card: key).with(rate: 2_000)]
+        XCTAssertEqual(phone.sign(req(limit(100_000, 20_000, 5_000, rate: 1_100))), "yes(0)")
+        XCTAssertEqual(CardOwner.agreedRate(key, pegs: phone.pegs), 1_100)
+        XCTAssertTrue(phone.yeses.isEmpty)
+    }
+
+    /// The page's model of the rule (tests/harness.js `cardGate`) and the phone's own (CardOwner.way) answer every case in
+    /// tests/fixtures/card-rate-vectors.json the same: the rate at and around 10% of the agreed one, the card's own and none, with and
+    /// without a rate agreed, under no yes, a lift's, a figure's with and without a rate, a rate's alone, a lift kept, a card seen lifted,
+    /// and the pegs full. Written by `node tests/flashcard-rate-ten.js --record`.
+    func testThePagesModelAndThePhoneAgreeOnEveryRate() throws {
+        let url = repoRoot().appendingPathComponent("tests/fixtures/card-rate-vectors.json")
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as? [String: Any])
+        func u(_ v: Any?) -> UInt32? { (v as? NSNumber).map { $0.uint32Value } }
+        func figures(_ v: Any?) -> [CardOwner.Figure: UInt32]? {
+            guard let d = v as? [String: Any] else { return nil }
+            var out: [CardOwner.Figure: UInt32] = [:]
+            for (k, n) in d { if let f = CardOwner.Figure(rawValue: k), let n = u(n) { out[f] = n } }
+            return out
+        }
+        let key = try XCTUnwrap((all["key"] as? String).flatMap { CardOwner.key(from: $0) })
+        let shapes = try XCTUnwrap(all["shapes"] as? [String])
+        let seens: [CardOwner.Seen] = try XCTUnwrap(all["seens"] as? [[String: Any]]).map { s in
+            var seen = CardOwner.Seen()
+            seen.key = (s["key"] as? String).flatMap { CardOwner.key(from: $0) }
+            seen.limits = figures(s["limits"])
+            seen.rate = u(s["rate"])
+            seen.said = u(s["said"])
+            seen.unit = u(s["unit"]).map { UInt8($0) }
+            seen.budget = u(s["budget"]).map { UInt8($0) }
+            seen.window = u(s["window"]).map { UInt8($0) }
+            seen.owned = s["owned"] as? Bool ?? false
+            seen.rateSigned = s["rateSigned"] as? Bool ?? false
+            seen.granted = true
+            return seen
+        }
+        let yeses: [[CardOwner.Approval]] = try XCTUnwrap(all["yeses"] as? [[[String: Any]]]).map { set in
+            try set.flatMap { body in CardOwner.split(try XCTUnwrap(CardOwner.approval(body, at: 0), "\(body)")) }
+        }
+        let lifts: [[CardOwner.Lift]] = try XCTUnwrap(all["lifts"] as? [[[String: Any]]]).map { set in
+            set.compactMap { l in
+                guard let card = (l["card"] as? String).flatMap({ CardOwner.key(from: $0) }), let from = figures(l["from"]) else { return nil }
+                return CardOwner.Lift(card: card, from: from)
+            }
+        }
+        let pegs: [[CardOwner.Peg]] = try XCTUnwrap(all["pegs"] as? [[[String: Any]]]).map { set in
+            set.compactMap { p in
+                guard let card = (p["card"] as? String).flatMap({ CardOwner.key(from: $0) }) else { return nil }
+                return CardOwner.Peg(card: card).with(figures(p["figures"]) ?? [:]).with(rate: u(p["rate"]) ?? 0)
+            }
+        }
+        func limit(_ shape: String, _ r: UInt32) -> [UInt8] {
+            switch shape {
+            case "own": return Array(self.limit(1000, 200, 50, rate: r).dropLast())
+            case "lift": return Array(self.limit(0, 0, 50, rate: r).dropLast())
+            case "tap": return Array(self.limit(1000, 700, 50, rate: r).dropLast())
+            case "repeg": return Array(self.limit(1000, 400, 50, rate: r).dropLast())
+            default: return u32(1000) + u32(200) + u32(50)
+            }
+        }
+        let cases = try XCTUnwrap(all["cases"] as? [[Any]])
+        XCTAssertGreaterThan(cases.count, 1000)
+        var off: [String] = []
+        var ways: [String: Int] = [:]
+        for (n, c) in cases.enumerated() {
+            guard c.count == 7, let si = (c[0] as? NSNumber)?.intValue, let yi = (c[1] as? NSNumber)?.intValue, let li = (c[2] as? NSNumber)?.intValue,
+                  let pi = (c[3] as? NSNumber)?.intValue, let shape = (c[4] as? NSNumber)?.intValue, let rate = u(c[5]), let want = c[6] as? String else {
+                XCTFail("#\(n): not a case")
+                continue
+            }
+            let request = CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 0, count: 16), value: limit(shapes[shape], rate))
+            let said: String
+            switch CardOwner.way(request, seen: seens[si], yeses: yeses[yi], lifts: lifts[li], pegs: pegs[pi]) {
+            case nil: said = "none"
+            case .lift?: said = "lift"
+            case .unasked?: said = "unasked"
+            case .putBack?: said = "putBack"
+            case .yes(let i)?: said = "yes:\(i)"
+            }
+            ways[said, default: 0] += 1
+            if said != want { off.append("#\(n) \(shapes[shape]) at \(rate), card said \(seens[si].rate.map(String.init) ?? "none"), agreed \(pegs[pi].first?.rate ?? 0): model \(want), phone \(said)") }
+        }
+        XCTAssertTrue(off.isEmpty, "\(off.count) of \(cases.count) cases differ: " + off.prefix(10).joined(separator: "; "))
+        XCTAssertEqual(ways.count, 5, "every way is in the cases: \(ways)")
+        // whether a card's rate at an owner's read is taken as agreed, with the pegs this full
+        for s in try XCTUnwrap(all["seeds"] as? [[Any]]) {
+            let filler = (s[0] as? NSNumber)?.intValue ?? 0, agreed = u(s[1]) ?? 0, rate = u(s[2]) ?? 0, want = s[3] as? Bool
+            var list = (0..<filler).map { n in CardOwner.Peg(card: [0x02, UInt8(n >> 8), UInt8(n & 0xff)] + [UInt8](repeating: 0x33, count: 30)).with(rate: 1) }
+            if agreed > 0 { list.append(CardOwner.Peg(card: key).with(rate: agreed)) }
+            var seen = CardOwner.Seen()
+            seen.said = rate
+            XCTAssertEqual(CardOwner.seedsAgreed(card: key, seen: seen, pegs: list), want, "\(s)")
+        }
+        // what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do, as the model's own `saw` does them
+        let other = [UInt8]([0x03] + [UInt8](repeating: 0x22, count: 32))
+        for s in try XCTUnwrap(all["saws"] as? [[Any]]) {
+            var seen = CardOwner.Seen()
+            seen.key = key
+            seen.unowned = s[0] as? Bool ?? false
+            seen.setUpBefore = s[1] as? Bool ?? false
+            switch (s[2] as? NSNumber)?.intValue { case 1: seen.resetSigned = key; case 2: seen.resetSigned = other; default: break }
+            XCTAssertEqual(CardOwner.pegsAtSetUp(seen: seen), s[3] as? Bool, "pegs at the set-up: \(s)")
+            XCTAssertEqual(CardOwner.dropsAtReset(seen: seen, key: key), s[4] as? Bool, "drops at the reset: \(s)")
+        }
+        // yeses the phone refuses to ask, as the model refuses to keep them
+        for r in try XCTUnwrap(all["refused"] as? [[Any]]) {
+            let body = try XCTUnwrap(r[0] as? [String: Any])
+            XCTAssertEqual(r[1] as? Bool, true, "the model refuses \(body)")
+            XCTAssertNil(CardOwner.approval(body, at: 0), "the phone refuses \(body)")
+        }
     }
 
     /// A yes to one figure never leaves another lifted. After a lift in the same tap the card is seen lifted (`seen(after:)`); a yes to
@@ -1563,9 +1858,13 @@ final class NUT13Tests: XCTestCase {
         // the list: a key once, the newest last, and no longer than its most
         let a = bytes("03" + String(repeating: "11", count: 32)), b = bytes("02" + String(repeating: "22", count: 32))
         XCTAssertEqual(CardOwner.keepSetUp(CardOwner.keepSetUp([a], b), a), [b, a])
-        var many: [[UInt8]] = []
+        // review R2: none is pushed out; once full a new key is not kept, and the keeper's card stays however many others are set up
+        var many: [[UInt8]] = [a]
         for i in 0..<(CardOwner.mostSetUp + 3) { many = CardOwner.keepSetUp(many, [0x02] + [UInt8](repeating: UInt8(i & 0xff), count: 31) + [UInt8(i >> 8)]) }
         XCTAssertEqual(many.count, CardOwner.mostSetUp)
+        XCTAssertEqual(many.first, a, "the first card set up is still kept")
+        XCTAssertFalse(many.contains([0x02] + [UInt8](repeating: UInt8(CardOwner.mostSetUp & 0xff), count: 31) + [UInt8(CardOwner.mostSetUp >> 8)]), "the 513th is not")
+        XCTAssertEqual(CardOwner.keepSetUp(many, a).last, a, "one kept already moves to the end")
     }
 }
 

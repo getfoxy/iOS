@@ -359,46 +359,53 @@ const flows = [];
     sign(false, 'K: a card left lifted: a yes to the limit on one payment leaving the daily limit lifted', 0, 700, 500, R);
     sign(true, 'the daily limit as it was before the lift', 2000, 700, 500, R);
     g.end();
-    /* L: a limit's rate is how the card weighs a payment in the other unit against its limits. Written with nobody asked, it is within
-     * half and twice the rate the card said to its owner's grant in this tap (NUT13.swift `rateNear`); further off, or a card's first,
-     * only under a yes that named it. A lift and its put-back carry a rate near the card's own. */
+    /* L: a limit's rate is how the card weighs a payment in the other unit against its limits. The keeper's rule (2026-11-19, "10%
+     * everywhere"): every rate signed without a yes that named it has a price within 10% of the agreed one for the card (taken at the first
+     * owner's read where none was kept), the card's own included, and near what the card holds; further off, or a card's first, only
+     * under a yes that named it, which becomes the rate agreed. A lift and its put-back are held the same. */
     g.begin(); sawKey(); info(59, 1000, 200, 50, { owner: false });
     sign(false, 'L: a rate with nobody asked, the card having said none to its owner', 1000, 200, 50, R);
     info(59, 1000, 200, 50);
     sign(false, 'L: a rate that would make every limit nothing', 1000, 200, 50, 4294967295);
     sign(false, 'L: a rate that would make every payment too large', 1000, 200, 50, 1);
-    sign(false, 'L: a rate more than twice the card\u2019s own', 1000, 200, 50, 2 * R + 1);
-    sign(false, 'L: a rate under half the card\u2019s own', 1000, 200, 50, R / 2 - 1);
-    sign(true, 'a rate twice the card\u2019s own, unasked', 1000, 200, 50, 2 * R);
-    /* (and held within half and twice of the rate the keeper last agreed to as well: a card kept before one was takes the rate it holds
-     * at the first owner's read as that one, so a second step the same way, near the card's new rate, is not signed unasked) */
-    sign(false, 'L: and half as much again, past twice the rate agreed (the card\u2019s at this first read)', 1000, 200, 50, 3 * R);
-    sign(true, 'and the card\u2019s own rate written again', 1000, 200, 50, 2 * R);
+    sign(false, 'L: a rate twice the card\u2019s own and the agreed one', 1000, 200, 50, 2 * R);
+    sign(false, 'L: a rate whose price is a sat more than 10% under the agreed one (the card\u2019s at this first read)', 1000, 200, 50, Math.floor(R * 10 / 9) + 1);
+    sign(false, 'L: a rate whose price is a sat more than 10% over it', 1000, 200, 50, Math.ceil(R * 10 / 11) - 1);
+    sign(true, 'a rate whose price is 10% under the agreed one, unasked', 1000, 200, 50, Math.floor(R * 10 / 9));
+    sign(false, 'L: and 10% on top of that, a rate signed in the tap being no stepping stone', 1000, 200, 50, Math.floor(R * 1.21));
+    sign(true, 'and the card\u2019s own rate written again', 1000, 200, 50, R);
     g.end();
     g.begin(); sawKey(); info(59, 1000, 200, 50, { rate: 0 });
     sign(false, 'L: a card\u2019s first rate, unasked', 1000, 200, 50, R);
-    sign(true, 'and none written again', 1000, 200, 50, 0);
+    sign(false, 'L: and none written again, none not being within 10% of the agreed rate', 1000, 200, 50, 0);
     g.end();
-    g.approve({ label: 'set-limit', rate: 150000 });
+    g.approve({ label: 'set-limit', rate: 1500 });
     g.begin(); sawKey(); info(59, 1000, 200, 50, { rate: 0 });
-    sign(false, 'L: another rate than the one the keeper was shown', 1000, 200, 50, 160000);
-    sign(false, 'L: the rate shown, with a figure changed', 1000, 9, 50, 150000);
-    sign(true, 'the rate the keeper was shown, as the card\u2019s first', 1000, 200, 50, 150000);
+    sign(false, 'L: another rate than the one the keeper was shown', 1000, 200, 50, 1600);
+    sign(false, 'L: the rate shown, with a figure changed', 1000, 9, 50, 1500);
+    sign(true, 'the rate the keeper was shown, as the card\u2019s first, and the rate agreed from here', 1000, 200, 50, 1500);
     g.end();
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd' });
-    g.begin(); sawKey(); info(59, 1000, 200, 50);
-    sign(false, 'L: a yes to a limit, with a rate far off that it did not name', 1000, 700, 50, 200000);
+    g.begin(); sawKey(); info(59, 1000, 200, 50, { rate: 1500 });
+    sign(false, 'L: a yes to a limit, with a rate past 10% of the agreed one that it did not name', 1000, 700, 50, 2000);
+    sign(true, 'a yes to a limit, with a rate within 10% of the agreed one', 1000, 700, 50, 1600);
     g.end();
-    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', rate: 200000 });
-    g.begin(); sawKey(); info(59, 1000, 200, 50);
-    sign(true, 'the limit, at the rate the yes named', 1000, 700, 50, 200000);
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 800 }, unit: 'usd', rate: 2000 });
+    g.begin(); sawKey(); info(59, 1000, 700, 50, { rate: 1600 });
+    sign(true, 'the limit, at the rate the yes named, now the rate agreed', 1000, 800, 50, 2000);
     g.end();
     g.approve({ label: 'set-limit', lift: true });
-    g.begin(); sawKey(); info(59, 1000, 200, 50);
+    g.begin(); sawKey(); info(59, 1000, 800, 50, { rate: 2000 });
     sign(false, 'L: a lift with a rate far off', 0, 0, 50, 4294967295);
-    sign(true, 'the lift at the card\u2019s own rate', 0, 0, 50, R);
-    sign(false, 'L: the put-back with a rate far off', 1000, 200, 50, 1);
-    sign(true, 'the put-back at the card\u2019s own rate', 1000, 200, 50, R);
+    sign(false, 'L: a lift at twice the agreed rate', 0, 0, 50, 4000);
+    sign(true, 'the lift at the card\u2019s own rate', 0, 0, 50, 2000);
+    sign(false, 'L: the put-back with a rate far off', 1000, 800, 50, 1);
+    sign(false, 'L: the put-back at twice the agreed rate (F1: a lift\u2019s yes walked it so)', 1000, 800, 50, 4000);
+    sign(true, 'the put-back at the card\u2019s own rate', 1000, 800, 50, 2000);
+    g.end();
+    g.approve({ label: 'set-limit', lift: true });
+    g.begin(); sawKey(); info(59, 1000, 800, 50, { rate: R });
+    sign(false, 'L: a lift at the card\u2019s own rate, more than 10% from the agreed one (a card walked before the rule, or a tap torn after a yes)', 0, 0, 50, R);
     g.end();
     flows.push({ flow: 'ATTACKS', lifts: false, steps: g.trace });
   }

@@ -29930,9 +29930,11 @@ class Component extends DCLogic {
       unit: (card.record && card.record.unit === 'usd') ? 'usd' : 'sat',
       key: card.key, balance: card.balance, count: (card.pieces || []).length,
       room: card.info.empty + card.info.spent,
-      /* the rate (sats a dollar) today's price wants where it is more than twice, or less than half, of the card's own or of the one
-       * its owner last agreed to: kept, and asked of the owner from its screen (`fcRateAsk`); 0 for none */
+      /* the rate (sats a dollar) today's price wants where it is more than 10% from the one its owner last agreed to, or where the card
+       * holds none (`rateAskNone`), or one the phone would not sign with nobody asked: kept, and asked of the owner from its screen
+       * (`fcRateAsk`); 0 for none */
       rateAsk: Number(card.rateAsk) > 0 ? Number(card.rateAsk) : 0,
+      rateAskNone: Number(card.rateAsk) > 0 && !!card.info.rateSaid && !(Number(card.info.rate) > 0),
       pin: card.info.pin, locked: !!card.info.locked, hasRecord: !!card.info.hasRecord,
       /* software 1.16 and on: the PIN is optional. `setUp`: the card has its record (and, before 1.16, a PIN); `pinSet`: it has a PIN (a blocked one does);
        * `noPinKnown`: its software can be without one and has the no PIN limit; `noPin`: that limit and what is left of it today (`known`, `set`, `limit`, `left`) */
@@ -30899,6 +30901,8 @@ class Component extends DCLogic {
    * alone ("Change this card's Bitcoin price?", `fcApprove`), then the owner's read, which writes that rate and nothing else
    * (`fcRead`'s `rate`). A no changes nothing, and the note stays until the price comes back near or a later yes. */
   FC_RATE_ASK_NOTE = 'This card\u2019s Bitcoin price is out of date. Press here, then tap it.';
+  // a card that holds no price at all (set up while this phone had none): the same question, its first
+  FC_RATE_NONE_NOTE = 'This card doesn\u2019t have a Bitcoin price yet. Press here, then tap it.';
   fcRateAsk() {
     const fc = this.state.fc;
     const rate = fc && Number(fc.rateAsk) > 0 ? Number(fc.rateAsk) : 0;
@@ -33827,10 +33831,11 @@ class Component extends DCLogic {
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
     }
-    /* Its owner's read found today's price far from the card's rate or the one its owner last agreed to (the wallet's
-     * `cardVisitLimits`): nothing was moved, and the phone's own question for the card's Bitcoin price is asked from here. */
+    /* Its owner's read found today's price more than 10% from the one its owner last agreed to, or a card with no price, or a price
+     * the phone would not write with nobody asked (the wallet's `cardVisitLimits`): nothing was moved, and the phone's own question for
+     * the card's Bitcoin price is asked from here. */
     if (on && fc && !asOf && !handed && fc.mine && fc.rateAsk > 0) {
-      notes.push({ text: this.FC_RATE_ASK_NOTE, tap: () => this.fcRateAsk() });
+      notes.push({ text: fc.rateAskNone ? this.FC_RATE_NONE_NOTE : this.FC_RATE_ASK_NOTE, tap: () => this.fcRateAsk() });
     }
     /* A card this phone owns whose c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): a card set up before its c
      * came from the words, or one whose seal was left out at its set-up. The card cannot be given a new c in place, so the person is told

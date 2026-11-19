@@ -547,12 +547,14 @@ extension FoxyBridge {
     /// (CardOwner.isLift); what they were is kept on the phone (CardLifts) and the
     /// set-limit that puts exactly that back signs, in this tap or a later one.
     /// Two things sign with no yes because they change nothing the keeper chose
-    /// (CardOwner.signsUnasked): a rate near the one the card said in this tap,
-    /// with the card's own figures, and a record at the card's own mint and unit,
-    /// whose refund key SeedActions checks is this phone's. Every rate a limit
-    /// carries is near the card's own, or the one the keeper's yes named. These
-    /// are looked at before any yes, so that none of them uses up a yes the
-    /// keeper gave for something else.
+    /// (CardOwner.signsUnasked): a rate within 10% of the one the keeper last
+    /// agreed to, with the card's own figures, and a record at the card's own mint
+    /// and unit, whose refund key SeedActions checks is this phone's. Every rate a
+    /// limit carries (a lift's, a put-back's, a yes's to figures, the card's own
+    /// written again) is within 10% of the one agreed, or the one the keeper's yes
+    /// named (CardOwner.rateHeld). These are looked at before any yes, so that none
+    /// of them uses up a yes the keeper gave for something else; and
+    /// a rate a yes named becomes the one agreed once its limit is signed (CardOwner.way).
     /// Nothing is asked during the tap. Anything else is CardOwner.declined.
     func handleCardOwnerSign(id: String, body: [String: Any]) {
         let request: CardOwner.SignRequest
@@ -585,8 +587,11 @@ extension FoxyBridge {
         }
         let inSession: ((approval: CardOwner.Approval, session: Int?)) -> Bool = { $0.session == self.cardSession && self.cardSessionOpen }
         let lifts = request.label == .setLimit ? CardLifts.kept() : []
-        if cardApprovals.contains(where: { inSession($0) && $0.approval.lift == true && CardOwner.matches(request, $0.approval, seen: cardSeen) }),
-           CardOwner.mayLift(request.key, seen: cardSeen, kept: lifts), let limits = cardSeen.limits {
+        // the rates the keeper agreed to: every rate a limit carries is the card's own or within 10% of its, but under a yes that named it
+        let pegs = request.label == .setLimit ? CardPegs.kept() : []
+        let open = cardApprovals.indices.filter { inSession(cardApprovals[$0]) }
+        let way = CardOwner.way(request, seen: cardSeen, yeses: open.map { cardApprovals[$0].approval }, lifts: lifts, pegs: pegs)
+        if way == .lift, let limits = cardSeen.limits {
             // kept for its session: a card of two currencies is lifted once for each, and put back between
             guard CardLifts.keep(CardOwner.Lift(card: request.key, from: limits)) else {
                 // a lift with nothing kept to put it back from would leave the card with no limit
@@ -594,18 +599,18 @@ extension FoxyBridge {
                 return false
             }
             print("[foxy] card: its limit lifted against the keeper's yes before the tap; what it was is kept until it is put back")
-        } else if CardOwner.signsUnasked(request, seen: cardSeen, pegs: request.label == .setLimit ? CardPegs.kept() : []) {
+        } else if way == .unasked {
             // a card set up in this tap: its key is kept as one that has taken an owner, or nothing is signed for it
             if request.label == .setLimit, cardSeen.unowned, !CardsSetUp.keep(request.key) {
                 print("[foxy] card: set-limit not signed: the card being set up could not be noted on the phone")
                 return false
             }
             print("[foxy] card: \(request.label.rawValue) signed unasked: it changes nothing the keeper chose")
-        } else if CardOwner.putsBack(request, lifts, seen: cardSeen) != nil {
+        } else if case .putBack = way {
             // kept until the card is seen holding it (cardSaw): one that never reached the card is asked again
             print("[foxy] card: its limit put back as it was before it was lifted")
-        } else if let i = cardApprovals.firstIndex(where: { inSession($0) && $0.approval.lift != true
-                                                           && CardOwner.matches(request, $0.approval, seen: cardSeen, kept: lifts) }) {
+        } else if case .yes(let n) = way {
+            let i = open[n]
             /* limits the keeper has just chosen: a lift from before them is not put back over them, so one that stays kept signs nothing.
              * Every figure the keeper did not name was held to what it was before that lift (CardOwner.held), so letting it go leaves
              * none of them lifted. */
@@ -620,7 +625,7 @@ extension FoxyBridge {
                 print("[foxy] card: set-limit not signed: the sats the keeper's figures were set at could not be kept on the phone")
                 return false
             }
-            // a rate the keeper's yes named, written: the rate agreed for the card, which a rate written unasked is held near (CardOwner.rateAgreed)
+            // a rate the keeper's yes named, written: the rate agreed for the card, which every later rate is held within 10% of (CardOwner.rateHeld)
             if request.label == .setLimit, let shown = cardApprovals[i].approval.rate, CardOwner.rateOf(request.value) == shown,
                !CardPegs.keep(card: request.key, rate: shown) {
                 print("[foxy] card: set-limit not signed: the rate the keeper agreed to could not be kept on the phone")
@@ -638,6 +643,8 @@ extension FoxyBridge {
         }
         // what the card holds once it takes this, for what is asked after it in the tap
         cardSeen = CardOwner.seen(after: request, cardSeen)
+        // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
+        if request.label == .reset { cardSeen.resetSigned = request.key }
         return true
     }
 
@@ -754,17 +761,16 @@ extension FoxyBridge {
             // the rate the card said to its owner in this tap, which a rate written with nobody asked is held near
             if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) {
                 cardSeen.rate = rate
-                /* a card this phone kept no agreed rate for (one set up before it was kept): the rate it holds now is taken as the one
-                 * agreed, at this first owner's read, so that every later rate written unasked is held near it (CardOwner.rateAgreed) */
-                if rate > 0, let key = cardSeen.key, CardPegs.rate(card: key) == 0, !CardPegs.keep(card: key, rate: rate) {
-                    print("[foxy] card: the rate it holds could not be kept on the phone as the one agreed")
-                }
+                cardSeen.said = rate
+                if let key = cardSeen.key { adoptRate(key) }
             }
         case 0x10:
             guard body.count == 33 else { break }
             // whether this key has taken an owner before, as it stood when the card first gave it in this tap
             if cardSeen.key != body { cardSeen.setUpBefore = CardsSetUp.has(body) }
             cardSeen.key = body
+            // the rate the card said before its key, where a tap asked them in that order
+            adoptRate(body)
         // the card took an owner (SET_OWNER): its key is kept as one that has, for good
         case 0x43:
             if let key = cardSeen.key, !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
@@ -778,21 +784,23 @@ extension FoxyBridge {
         /* the holder's numbers written at a card's first set-up (SET_LIMIT_PIN, under the PIN, before this phone claims it): the figures
          * the keeper chose, pegged at those sats for the re-peg at a later price (CardOwner.repegged) */
         case 0x33:
-            if let key = cardSeen.key, c.count >= 5 {
+            // only in the tap that sets the card up (it said no owner, and its key never took one here): any other 9000 moves nothing
+            if let key = cardSeen.key, c.count >= 5, CardOwner.pegsAtSetUp(seen: cardSeen) {
                 let value = Array(c.dropFirst(5).prefix(Int(c[4])))
                 if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                     print("[foxy] card: the holder's numbers could not be pegged on the phone")
                 }
-                // and the rate written with them, the rate agreed at its set-up (CardOwner.rateAgreed)
+                // and the rate written with them, the rate agreed at its set-up (CardOwner.rateHeld)
                 if let rate = CardOwner.rateOf(value), rate > 0, !CardPegs.keep(card: key, rate: rate) {
                     print("[foxy] card: the rate written at its set-up could not be kept on the phone")
                 }
             }
         // a reset this phone signed (RESET_CARD P1 = 0): the card is nobody's, and what this phone kept for its key goes (a card that keeps its key after a reset is set up again under it)
         case 0x51:
-            if c[2] == 0x00, let key = cardSeen.key {
+            if c[2] == 0x00, let key = cardSeen.key, CardOwner.dropsAtReset(seen: cardSeen, key: key) {
                 if !CardsSetUp.drop(key) { print("[foxy] card: a card reset could not be let go on the phone") }
                 _ = CardPegs.drop(card: key)
+                cardSeen.resetSigned = nil
             }
         // the owner's grant (6200 on a card of 2.3; 9000 in the flows recorded before it): from here the card says its limit on one payment
         case 0x45: cardSeen.granted = true
@@ -804,6 +812,15 @@ extension FoxyBridge {
             }
         default: break
         }
+    }
+
+    /* A card this phone kept no agreed rate for (one set up before it was kept): the rate it said in this tap is taken as the one agreed,
+     * at this first owner's read, whichever of its key and its rate the tap read first, so that every rate signed after it is held within
+     * 10% of it (CardOwner.rateAgreed). Not once a rate was signed in the tap, and never once the pegs kept are full, when a card missing
+     * from them may have been pushed out (CardOwner.seedsAgreed). */
+    func adoptRate(_ key: [UInt8]) {
+        guard let said = cardSeen.said, CardOwner.seedsAgreed(card: key, seen: cardSeen, pegs: CardPegs.kept()) else { return }
+        if !CardPegs.keep(card: key, rate: said) { print("[foxy] card: the rate it holds could not be kept on the phone as the one agreed") }
     }
 
     /// The keeper's yes waits on its own queue, so Face ID holds up no counter
@@ -1111,8 +1128,9 @@ enum CardLifts {
 /// The cards this phone has seen take an owner (SET_OWNER answered 9000), by key, in the Keychain beside nothing else,
 /// this device only. A card is set up once under a key: one that is given back to how it came takes a new key with it.
 /// So a card that gives a key on this list and says it has no owner is not taken at its word (CardOwner.Seen.setUpBefore).
-/// A bitcoin card's figures set in dollars, as sats at the moment they were chosen (CardOwner.Peg), by card, sixty-four at the
-/// most: what a re-peg at a later price, signed with nobody asked, is held within half and twice of (CardOwner.repegged).
+/// A bitcoin card's figures set in dollars, as sats at the moment they were chosen (CardOwner.Peg), and the rate the keeper last
+/// agreed to for a card of either unit, by card, CardOwner.mostPegs at the most: what a re-peg at a later price, signed with nobody
+/// asked, is held within half and twice of (CardOwner.repegged), and what every rate signed is held within 10% of (CardOwner.rateHeld).
 enum CardPegs {
     static let key = "foxy.card.pegs"
 
@@ -1139,7 +1157,7 @@ enum CardPegs {
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
     }
 
-    /// Whether the card's peg now holds `rate` as the rate the keeper agreed to (CardOwner.rateAgreed): written, and read back. A rate
+    /// Whether the card's peg now holds `rate` as the rate the keeper agreed to (CardOwner.rateHeld): written, and read back. A rate
     /// of 0 keeps nothing.
     @discardableResult
     static func keep(card: [UInt8], rate: UInt32) -> Bool {

@@ -1874,6 +1874,11 @@ sign32 = bridge_handler(both32, 'cardOwnerSign') or ''
 if 'cardOwnerAllows(request)' in sign32:
     allows32 = re.search(r'func cardOwnerAllows\(_ request: CardOwner\.SignRequest\) -> Bool \{(.*?)\n    \}\n', both32, re.S)
     sign32 += allows32.group(1) if allows32 else ''
+# (and cardOwnerAllows asks CardOwner.way, NUT13.swift, whose body is the order of the rule)
+if 'CardOwner.way(request' in sign32:
+    nut32 = open(os.path.join('Foxy', 'Keychain', 'NUT13.swift'), encoding='utf8').read()
+    way32 = re.search(r'static func way\(_ request: SignRequest,.*?\{(.*?)\n    \}\n', nut32, re.S)
+    sign32 += way32.group(1).replace('matches(request', 'CardOwner.matches(request').replace('signsUnasked(request', 'CardOwner.signsUnasked(request') if way32 else ''
 approve32 = bridge_handler(both32, 'cardOwnerApprove') or ''
 if 'confirmSeedChange' in sign32 or 'deviceOwnerApproves' in sign32:
     problems32.append('cardOwnerSign asks during the card session again, where the alert sits under the card sheet')

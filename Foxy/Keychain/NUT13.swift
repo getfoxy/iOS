@@ -590,7 +590,8 @@ enum CardOwner {
             var rate: UInt32?
             if let given = body["rate"] {
                 guard let n = given as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
-                      let whole = UInt32(exactly: n.doubleValue), whole > 0, n.doubleValue == Double(whole) else { return nil }
+                      let whole = UInt32(exactly: n.doubleValue), n.doubleValue == Double(whole),
+                      (rateLowest...rateHighest).contains(whole) else { return nil }
                 rate = whole
             }
             // the rate alone: no figure the keeper sets, nothing lifted (a lift alone names no rate), every figure the card's own
@@ -673,9 +674,18 @@ enum CardOwner {
         /// The card's key, when it gave it in this tap, was one this phone had already seen take an owner: such a card is not
         /// set up again under the same key, so its saying it has no owner is not taken.
         var setUpBefore = false
-        /// The rate the card said in this tap, sats per dollar, 0 for none (card software 1.23, said to its owner's grant alone): what
-        /// a rate written with nobody asked is held near (`rateKept`).
+        /// The rate the card holds as this tap knows it, sats per dollar, 0 for none: the one it said (card software 1.23, said to its
+        /// owner's grant alone), or the one signed after it in this tap (`seen(after:)`). What is asked next is held within half and
+        /// twice of it (`rateKept`), as well as within 10% of the rate agreed (`rateAgreed`).
         var rate: UInt32?
+        /// The rate the card itself said in this tap (GET_INFO), never moved by what is signed after it: what is taken as agreed for a
+        /// card with none kept (`seedsAgreed`), and the one card with none agreed that may be written none (`rateAgreed`).
+        var said: UInt32?
+        /// A rate was signed in this tap: what the card says after it is never taken as agreed (the keeper's 2026-11-19 rule).
+        var rateSigned = false
+        /// The card key this phone signed a reset for in this tap (against the keeper's yes): only a RESET_CARD answered 9000 after it lets
+        /// the phone forget that card's set-up and its agreed rate (`dropsAtReset`).
+        var resetSigned: [UInt8]?
         /// The card's rollover budget (its record, GET_CARD byte 77, 00 read as the default 7) and its no-PIN window's switch (byte 87),
         /// as it said them in this tap (Cashu Card 2.3): a limit written with nobody asked carries them as they are.
         var budget: UInt8?
@@ -728,15 +738,32 @@ enum CardOwner {
         return answer[44..<48].reduce(0) { $0 << 8 | UInt32($1) }
     }
 
-    /// A rate written with nobody asked (the rate the phone writes at each visit, at its own price, with no question: the keeper's
-    /// rule) is held within half and twice the card's own: past that the page keeps the card's rate, and nothing is asked.
-    static let rateBandLow: UInt64 = 1, rateBandHigh: UInt64 = 2
+    /// The keeper's rule for a card's rate (2026-11-19, "10% everywhere"): every limit the phone signs that carries a rate carries one
+    /// whose price (dollars for one bitcoin, 100,000,000 / rate) is within 10% of the price the keeper last agreed to for that card
+    /// (`Peg.rate`), the card's own included, up or down. That holds for the rate written at a visit with nobody asked, a lift, its
+    /// put-back and a yes to limits that named no rate. Further off needs the keeper's yes to that rate, whose alert names it in dollars
+    /// for one bitcoin (`rateWords`), and which becomes the rate agreed once signed.
+    static let priceTenthsLow: UInt64 = 9, priceTenthsHigh: UInt64 = 11
 
-    /// Whether `rate` is within half and twice `card`, the rate the card said. A card that said none (0) is near no rate but none:
-    /// its first rate comes with its set-up, or with the keeper's yes.
+    /// Whether the price `rate` means is within 10% of the price `agreed` means: agreed price x 0.9 <= price <= agreed price x 1.1, so
+    /// agreed / 1.1 <= rate <= agreed / 0.9, worked out exactly in whole numbers (rate x 11 >= agreed x 10 and rate x 9 <= agreed x 10, in
+    /// 64 bits, which no 32-bit rate overflows): nothing is rounded. No rate agreed (0) holds nothing within it.
+    static func rateWithin(_ rate: UInt32, of agreed: UInt32) -> Bool {
+        guard agreed > 0 else { return false }
+        let r = UInt64(rate), a = UInt64(agreed) * 10
+        return r * priceTenthsHigh >= a && r * priceTenthsLow <= a
+    }
+
+    /// The rates a yes may name, sats per dollar: those of the prices the page's own price check takes, $5,000 to $1,000,000 for one
+    /// bitcoin (20,000 to 100 sats a dollar). A yes to any other is refused before it is asked, so the alert never names a price no one
+    /// could have meant ("$0", "$1").
+    static let rateLowest: UInt32 = 100, rateHighest: UInt32 = 20_000
+
+    /// Whether `rate` is within half and twice `card`, the rate the card holds as this tap knows it. A card that holds none (0) is near
+    /// no rate but none.
     static func rateNear(_ rate: UInt32, _ card: UInt32) -> Bool {
         guard card > 0 else { return rate == 0 }
-        return UInt64(rate) * 2 >= UInt64(card) * rateBandLow && UInt64(rate) <= UInt64(card) * rateBandHigh
+        return UInt64(rate) * 2 >= UInt64(card) && UInt64(rate) <= UInt64(card) * 2
     }
 
     /// The rate a limit of 17 or 18 bytes carries (bytes 13 to 16); nil for a shorter one, which carries none. (A card before 2.3
@@ -760,22 +787,48 @@ enum CardOwner {
         return true
     }
 
-    /// Whether a limit's rate is one the card's own holds it near: none carried, or one within `rateBand` of the rate the card
-    /// said in this tap. A card that said no rate in this tap holds nothing near.
-    static func rateKept(_ request: SignRequest, seen: Seen) -> Bool {
-        guard let rate = rateOf(request.value) else { return true }
-        guard let said = seen.rate else { return false }
-        return rateNear(rate, said)
+    /// The rate the keeper last agreed to for `card` (`Peg.rate`), 0 for none kept.
+    static func agreedRate(_ card: [UInt8], pegs: [Peg]) -> UInt32 {
+        pegs.first(where: { $0.card == card })?.rate ?? 0
     }
 
-    /// The card as it will be once it takes a limit just signed: its figures in
-    /// the value, every other as it said it. So a lift is seen as lifted, and a
-    /// second lift before it is put back is no lift (`isLift`).
+    /// Whether a limit's rate is near the one the card holds as this tap knows it (`rateNear`): none carried, or one within half and
+    /// twice of `seen.rate`. A card that said no rate in this tap holds nothing near.
+    static func rateKept(_ request: SignRequest, seen: Seen) -> Bool {
+        guard let rate = rateOf(request.value) else { return true }
+        guard let held = seen.rate else { return false }
+        return rateNear(rate, held)
+    }
+
+    /// Whether a limit's rate is one the keeper agreed to for this card holds (the keeper's rule of 2026-11-19, "10% everywhere"):
+    /// none carried, or one within 10% of the rate the keeper last agreed to (`Peg.rate`, `rateWithin`). The card's own rate is no
+    /// exception: one more than 10% from the agreed rate (a card walked before this rule) waits for the keeper's yes to a rate, whose
+    /// alert names it, like any other. With no rate agreed, only a card that said it holds none may be written none.
+    static func rateAgreed(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
+        guard let rate = rateOf(request.value) else { return true }
+        let agreed = agreedRate(request.key, pegs: pegs)
+        guard agreed > 0 else { return rate == 0 && seen.said == 0 }
+        return rateWithin(rate, of: agreed)
+    }
+
+    /// Both (`rateKept`, `rateAgreed`): what every rate signed without a yes that named it is held to, unasked, in a lift, in its
+    /// put-back, and in a yes to figures that named no rate.
+    static func rateHeld(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
+        rateKept(request, seen: seen) && rateAgreed(request, seen: seen, pegs: pegs)
+    }
+
+    /// The card as it will be once it takes a limit just signed: its figures and its
+    /// rate in the value, every other as it said it. So a lift is seen as lifted, and a
+    /// second lift before it is put back is no lift (`isLift`). A rate signed is never
+    /// taken as agreed (`rateSigned`, `seedsAgreed`), and what is asked after it is held
+    /// within 10% of the agreed rate all the same (`rateAgreed`).
     static func seen(after request: SignRequest, _ seen: Seen) -> Seen {
         guard request.label == .setLimit else { return seen }
         var out = seen
-        // the rate it takes, which what is asked after it in the tap is held near
-        if let rate = rateOf(request.value) { out.rate = rate }
+        if let rate = rateOf(request.value) {
+            out.rate = rate
+            out.rateSigned = true
+        }
         guard var limits = seen.limits else { return out }
         for (figure, number) in figures(request.value) { limits[figure] = number }
         out.limits = limits
@@ -785,11 +838,13 @@ enum CardOwner {
     /// A lift: the limits taken off for the money the tap takes off the card. The
     /// day's figure 0, and the one payment's 0, carried wherever the card said one;
     /// the no-PIN allowance (where the value carries it) as the card said it; no
-    /// figure the card did not say; a rate near the card's own (`rateKept`); and a card
-    /// that said in this tap that it has a limit to lift. Nothing else is a lift.
-    static func isLift(_ request: SignRequest, seen: Seen) -> Bool {
+    /// figure the card did not say; a rate near the card's and within 10% of the one
+    /// agreed (`rateHeld`: the lift's yes names none); and a card that said in this
+    /// tap that it has a limit to lift. Nothing else is a lift.
+    static func isLift(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
         guard request.label == .setLimit, let limits = seen.limits,
-              (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0, rateKept(request, seen: seen), settingsKept(request, seen: seen) else { return false }
+              (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0, rateHeld(request, seen: seen, pegs: pegs),
+              settingsKept(request, seen: seen) else { return false }
         let asked = figures(request.value)
         guard asked.keys.allSatisfy({ limits[$0] != nil }), asked[.day] == 0 else { return false }
         if limits[.tap] != nil, asked[.tap] != 0 { return false }
@@ -840,12 +895,14 @@ enum CardOwner {
     /// carries the day's figure, and the one payment's where the lift has one, each
     /// the card's before it was lifted, and no other figure but those; to a card seen
     /// lifted (the day's 0, and the one payment's 0 where the lift has one), in this
-    /// tap or a later one. A rate after them is near the card's own (`rateKept`).
+    /// tap or a later one. A rate after them is near the card's and within 10% of the
+    /// one agreed (`rateHeld`), as a lift's is: never one walked from what was signed.
     /// It is not used up by being signed: the lift is done with when the card is seen
     /// holding its figures (`holds`), so a put-back that never reached the card is
     /// asked again at the next tap.
-    static func putsBack(_ request: SignRequest, _ kept: [Lift], seen: Seen) -> Int? {
-        guard request.label == .setLimit, let limits = seen.limits, rateKept(request, seen: seen), settingsKept(request, seen: seen) else { return nil }
+    static func putsBack(_ request: SignRequest, _ kept: [Lift], seen: Seen, pegs: [Peg] = []) -> Int? {
+        guard request.label == .setLimit, let limits = seen.limits, rateHeld(request, seen: seen, pegs: pegs),
+              settingsKept(request, seen: seen) else { return nil }
         let asked = figures(request.value)
         return kept.firstIndex { lift in
             lift.card == request.key
@@ -902,8 +959,9 @@ enum CardOwner {
         return limits
     }
 
-    /// Whether `request` is what `approval` said yes to. `kept`: the lifts kept on the phone (`held`).
-    static func matches(_ request: SignRequest, _ approval: Approval, seen: Seen, kept: [Lift] = []) -> Bool {
+    /// Whether `request` is what `approval` said yes to. `kept`: the lifts kept on the phone (`held`); `pegs`: the rates agreed, which a
+    /// limit's rate the yes did not name is held within 10% of (`rateHeld`).
+    static func matches(_ request: SignRequest, _ approval: Approval, seen: Seen, kept: [Lift] = [], pegs: [Peg] = []) -> Bool {
         guard approval.label == request.label.rawValue else { return false }
         if let card = approval.card, card != request.key { return false }
         switch request.label {
@@ -916,9 +974,9 @@ enum CardOwner {
             return approval.units.map { $0.contains(record.unit) } ?? true
         case .setLimit:
             // a yes to a lift is matched by a lift, and by nothing else
-            if approval.lift == true { return isLift(request, seen: seen) }
-            // the rate the keeper was shown, or one near the card's own as it said it in this tap
-            if let rate = rateOf(request.value), rate != approval.rate, !rateKept(request, seen: seen) { return false }
+            if approval.lift == true { return isLift(request, seen: seen, pegs: pegs) }
+            // the rate the keeper was shown, or one near the card's and within 10% of the one agreed
+            if let rate = rateOf(request.value), rate != approval.rate, !rateHeld(request, seen: seen, pegs: pegs) { return false }
             // the rate alone: that rate, every figure the card's own
             if approval.figures == nil {
                 guard let rate = approval.rate, rateOf(request.value) == rate, settingsKept(request, seen: seen),
@@ -964,10 +1022,23 @@ enum CardOwner {
     /// The most card keys kept as having taken an owner (`keepSetUp`).
     static let mostSetUp = 512
 
-    /// The card keys seen taking an owner, with `key` last, `mostSetUp` at the most.
+    /// The card keys seen taking an owner, with `key` last, `mostSetUp` at the most. None is ever pushed out: a key out of the list could
+    /// say it has no owner and be set up again with any limit (`signsUnasked`), so once the list is full a new key is not kept (and the
+    /// set-up that needs it signs nothing) until a reset this phone signed frees a place.
     static func keepSetUp(_ kept: [[UInt8]], _ key: [UInt8]) -> [[UInt8]] {
-        Array((kept.filter { $0 != key } + [key]).suffix(mostSetUp))
+        if kept.contains(key) { return kept.filter { $0 != key } + [key] }
+        guard kept.count < mostSetUp else { return kept }
+        return kept + [key]
     }
+
+    /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only
+    /// in a tap where the card said it had no owner and its key was never seen take one here (the tap that sets it up). Any other device
+    /// that answers 9000 to it moves nothing.
+    static func pegsAtSetUp(seen: Seen) -> Bool { seen.unowned && !seen.setUpBefore && seen.key != nil }
+
+    /// Whether a RESET_CARD (P1 = 0) answered 9000 lets this phone forget `key`'s set-up and its pegs: only after this phone signed a
+    /// reset for that key in this tap, against the keeper's yes. A device that answers 9000 to a reset nobody signed moves nothing.
+    static func dropsAtReset(seen: Seen, key: [UInt8]) -> Bool { seen.resetSigned == key }
 
     /// A bitcoin card's figures as the keeper set them in dollars, in the sats they were at the moment the keeper chose them (a limit
     /// signed against the keeper's yes, or the holder's numbers written at its set-up): a later write of the same dollars at another
@@ -975,8 +1046,9 @@ enum CardOwner {
     /// set in dollars, which a re-peg leaves as the card has it.
     /// `rate`: the card's rate (sats to the dollar) the keeper last agreed to, on a card of either unit: the one written at its set-up,
     /// or one a yes named (the rate alone, or with figures), or, for a card kept before this was, the rate it said at the first owner's
-    /// read that found none here. A rate written with nobody asked is held within half and twice of it as well as of the card's own
-    /// (`rateAgreed`), so that a price that drifts the same way at each visit cannot walk it. Nil, or 0, is none kept yet.
+    /// read that found none here (`seedsAgreed`). Every rate signed without a yes that named it is within 10% of it (`rateAgreed`), so
+    /// neither a price that drifts the same way at each visit nor a lift and its put-back can walk it. A rate signed in
+    /// a tap is never taken as agreed. Nil, or 0, is none kept yet.
     struct Peg: Codable, Equatable {
         let card: [UInt8]
         var day: UInt32?
@@ -1013,19 +1085,23 @@ enum CardOwner {
         }
     }
 
-    /// Whether a limit's rate is one the keeper agreed to for this card holds it near: none carried, the card's own as it said it in
-    /// this tap (which moves nothing), none agreed and kept for the card (or 0), or one within half and twice of the agreed rate
-    /// (`Peg.rate`, `rateNear`).
-    static func rateAgreed(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
-        guard let rate = rateOf(request.value) else { return true }
-        if let said = seen.rate, said == rate { return true }
-        guard let agreed = pegs.first(where: { $0.card == request.key })?.rate, agreed > 0 else { return true }
-        return rateNear(rate, agreed)
+    /// The most pegs kept (`keepPeg`): as many as the card keys kept as set up (`mostSetUp`).
+    static let mostPegs = 512
+
+    /// The pegs kept, with this card's replaced by `peg`, `mostPegs` at the most.
+    static func keepPeg(_ kept: [Peg], _ peg: Peg) -> [Peg] {
+        Array((kept.filter { $0.card != peg.card } + [peg]).suffix(mostPegs))
     }
 
-    /// The pegs kept, with this card's replaced by `peg`, 64 at the most.
-    static func keepPeg(_ kept: [Peg], _ peg: Peg) -> [Peg] {
-        Array((kept.filter { $0.card != peg.card } + [peg]).suffix(64))
+    /// Whether the rate a card says to its owner's grant (`rate`) is taken as the one agreed, at an owner's read: only for a card with
+    /// no agreed rate kept (one set up before this phone kept one), only a rate it holds (not 0), and only while the pegs kept have room.
+    /// Once `mostPegs` are kept, a card missing from them may have been pushed out by others, and the rate it holds now is no more than
+    /// what was last signed for it: it is not taken as agreed, and a rate other than its own waits for the keeper's yes.
+    /// Either order of the tap's reads takes it: the bridge asks at GET_INFO with the key known, and at GET_KEY with the rate said. Not
+    /// once a rate was signed in the tap (`rateSigned`): a rate signed never counts as agreed.
+    static func seedsAgreed(card: [UInt8], seen: Seen, pegs: [Peg]) -> Bool {
+        guard let said = seen.said, said > 0, !seen.rateSigned else { return false }
+        return agreedRate(card, pegs: pegs) == 0 && pegs.count < mostPegs
     }
 
     /// Whether every figure a limit carries is the card's own as it said it in this tap, or a figure pegged for this card whose sats
@@ -1047,10 +1123,10 @@ enum CardOwner {
     ///    no-PIN figures are the card's own, said in this tap, or figures the keeper
     ///    set in dollars re-pegged at today's price within half and twice of the sats
     ///    they were set at (`repegged`); whose rollover budget and no-PIN switch are
-    ///    the card's own; and whose rate is within half and twice of the rate the card
-    ///    said in this tap and of the rate the keeper last agreed to (`rateAgreed`: the
-    ///    rate follows the phone's price, and cannot be walked away from that one); a
-    ///    card that said none is not given its first this way;
+    ///    the card's own; and whose rate is near the one the card holds and within 10%
+    ///    of the rate the keeper last agreed to (`rateHeld`: the rate follows the phone's
+    ///    price, and cannot be walked away from that one); a card that said none (0) is
+    ///    not given its first this way;
     ///  - REFRESH, for the card held, which said in this tap that it has an owner: a
     ///    block header is the time and moves nothing the keeper chose;
     ///  - a limit written in the tap that sets a card up, the card having said in it
@@ -1063,8 +1139,7 @@ enum CardOwner {
         switch request.label {
         case .setLimit:
             if seen.unowned && !seen.setUpBefore { return true }
-            guard rateOf(request.value) != nil, rateKept(request, seen: seen), rateAgreed(request, seen: seen, pegs: pegs),
-                  settingsKept(request, seen: seen) else { return false }
+            guard rateOf(request.value) != nil, rateHeld(request, seen: seen, pegs: pegs), settingsKept(request, seen: seen) else { return false }
             return repegged(request, seen: seen, pegs: pegs)
         case .refresh:
             return seen.owned && seen.key == request.key
@@ -1074,6 +1149,29 @@ enum CardOwner {
         default:
             return false
         }
+    }
+
+    /// How the owner key signs a request (any label but load), as the bridge decides it (NativeSeedBridge.swift `cardOwnerAllows`,
+    /// which keeps and uses up what each way says), in this order: a lift under a lift's yes; what signs unasked; a put-back of a kept
+    /// lift; a yes it matches, used up. `yeses` are the yeses for this session alone; the index is into them.
+    enum Way: Equatable {
+        case lift
+        case unasked
+        case putBack(Int)
+        case yes(Int)
+    }
+
+    static func way(_ request: SignRequest, seen: Seen, yeses: [Approval], lifts: [Lift], pegs: [Peg]) -> Way? {
+        // the card held gave its key in this tap (GET_KEY), and what is signed is for it
+        guard let key = seen.key, key == request.key else { return nil }
+        if request.label == .setLimit, seen.limits != nil, yeses.contains(where: { $0.lift == true && matches(request, $0, seen: seen, pegs: pegs) }),
+           mayLift(request.key, seen: seen, kept: lifts) {
+            return .lift
+        }
+        if signsUnasked(request, seen: seen, pegs: pegs) { return .unasked }
+        if let i = putsBack(request, lifts, seen: seen, pegs: pegs) { return .putBack(i) }
+        if let i = yeses.firstIndex(where: { $0.lift != true && matches(request, $0, seen: seen, kept: lifts, pegs: pegs) }) { return .yes(i) }
+        return nil
     }
 
     /// What the phone asks in its own alert, outside the page, before a yes is

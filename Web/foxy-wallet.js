@@ -13688,7 +13688,7 @@
   }
 
   /* The rate the keeper last agreed to for a card this phone owns (its set-up's, or one a yes named), kept on its row (`rateAgreed`):
-   * what the rate written at a visit with nobody asked is held within half and twice of, as the phone holds it (CardOwner.rateAgreed,
+   * what every rate written without a yes that named it is held within 10% of, as the phone holds it (CardOwner.rateHeld,
    * `cardVisitLimits`). 0 for none kept. */
   function cardRateAgreed(cardKey) {
     var row = cardsOnFile()[cardKey];
@@ -13696,6 +13696,13 @@
     return r > 0 ? r : 0;
   }
   // (`fresh`: a set-up's, which replaces whatever an earlier set-up of the same card left, none with it)
+  /* Whether the price `rate` means (100,000,000 / rate, dollars for one bitcoin) is within 10% of the price `agreed` means, up or down,
+   * the keeper's rule (2026-11-19, "10% everywhere"): rate x 11 >= agreed x 10 and rate x 9 <= agreed x 10, exactly, as the phone works
+   * it out (CardOwner.rateWithin; each side a whole number under 2^36, which a double holds exactly). None agreed (0) holds nothing. */
+  function cardRateWithin(rate, agreed) {
+    var r = Number(rate), a = Number(agreed);
+    return a > 0 && r >= 0 && r * 11 >= a * 10 && r * 9 <= a * 10;
+  }
   function cardRateAgreedNote(cardKey, rate, fresh) {
     var r = Math.round(Number(rate) || 0);
     var files = cardsOnFile();
@@ -18585,12 +18592,16 @@
   /* At an owner's visit (its grant given in this tap, `cardLook`'s `mine`): the card's limits as the keeper set them, at today's price,
    * with nobody asked (the keeper's rule: limits set in dollars, the rate updated at each visit, no question about the price):
    *   - the rate: floor(100,000,000 / price), at a price this phone holds fresh (`cardPriceFor`: none, or one too old, writes nothing,
-   *     so a figure is never moved on an old price), and only where the card said its own rate and the new one is within half and
-   *     twice of it AND of the rate the keeper last agreed to (`cardRateAgreed`; the phone's CardOwner.rateKept and rateAgreed: it
-   *     signs no other unasked). So a price that drifts one way at each visit moves the rate at most to half or twice of the agreed
-   *     one. Further off, the card keeps its rate and the read says so (`c.rateAsk`, the rate wanted): its screen asks the keeper,
-   *     with the phone's own question for the rate alone, and the read after that yes writes that rate (`rate`), every figure the
-   *     card's own, and makes it the one agreed;
+   *     so a figure is never moved on an old price), and only where the card said its own rate (not 0) and the new one's price is
+   *     within 10% of the price the keeper last agreed to (`cardRateWithin`, `cardRateAgreed`; the phone's CardOwner.rateHeld: it signs
+   *     no other unasked). So a price that drifts one way at each visit moves the card's price at most 10% from the agreed one. Further
+   *     off, the card
+   *     keeps its rate and the read says so (`c.rateAsk`, the rate wanted): its screen asks the keeper, with the phone's own question
+   *     for the rate alone, and the read after that yes writes that rate (`rate`), every figure the card's own, and makes it the one
+   *     agreed. The same for a card that holds no rate at all (0: set up with no price) once this phone has a fresh one, for a card
+   *     whose own price is more than 10% from the agreed one (the phone signs no rate of it, its own included, without that yes), and
+   *     for a rate the phone declined to sign with nobody asked (its own agreed rate is the one that counts, and may differ from this
+   *     row's);
    *   - on a bitcoin card, the limit on one payment and the no-PIN allowance set in dollars (`cardPaceNote`, `cardPaceNoPinNote`): the
    *     sats those dollars are worth now, rounded down, where they have drifted more than CARD_PACE_DRIFT (the phone signs these
    *     within half and twice of the sats the keeper set, CardOwner.repegged). A dollar card's figures are cents and never move.
@@ -18603,10 +18614,10 @@
     // a card kept before an agreed rate was: the rate it holds now, at this first owner's read (as the phone takes it, `cardSaw`)
     var agreed = cardRateAgreed(c.key);
     if (!(agreed > 0) && had > 0) { cardRateAgreedNote(c.key, had); agreed = had; }
-    // the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved
+    /* the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved,
+     * written even where the card holds it already, so that the phone uses the yes and keeps the rate as the one agreed (CardOwner.way) */
     var yes = Math.round(Number(asked) || 0);
     if (yes > 0) {
-      if (yes === had) { cardRateAgreedNote(c.key, yes); return Promise.resolve(c); }
       return cardLimitWrite(t, c, { rate: yes }).then(function () {
         cardRateAgreedNote(c.key, yes);
         console.log('[foxy] card: its rate is set to ' + yes + ' sats a dollar, as its owner said yes to');
@@ -18621,11 +18632,13 @@
     var px = cardPriceFor(price);
     if (!(px > 0)) return Promise.resolve(c);
     var want = cardRateOf(px);
-    var near = function (r, of) { return of > 0 && r * 2 >= of && r <= of * 2; };
-    var rate = (had > 0 && want > 0 && near(want, had) && near(want, agreed)) ? want : had;
-    if (had > 0 && want > 0 && rate === had && want !== had) {
+    var rate = (had > 0 && want > 0 && cardRateWithin(want, agreed)) ? want : had;
+    /* (a card that holds a rate more than 10% from the agreed one, walked before this rule, is asked about even at that price: the phone
+     * signs no rate of it, not even its own, until the owner says yes to one) */
+    if (want > 0 && rate === had && (want !== had || !cardRateWithin(had, agreed))) {
       c.rateAsk = want;
-      console.log('[foxy] card: today\u2019s price is more than twice, or less than half, of the rate it holds or its owner agreed to; its rate is kept and its owner is asked');
+      if (had > 0) console.log('[foxy] card: today\u2019s price is more than 10% from the one its owner agreed to; its rate is kept and its owner is asked');
+      else console.log('[foxy] card: it holds no rate, and this phone has a price now; its owner is asked');
     }
     var fig = { rate: rate };
     if (c.record && c.record.unit === 'sat') {
@@ -18643,6 +18656,9 @@
     }, function (e) {
       if (e && e.card === 'gone') throw e;
       console.warn('[foxy] card: its limits were left as they are at this visit:', (e && e.message) || e);
+      /* the phone would not sign a new rate with nobody asked (its own agreed rate, the one that counts, is not this row's): the owner is
+       * asked from the card's screen rather than nothing happening */
+      if (e && e.card === 'declined' && rate !== had) c.rateAsk = rate;
       return c;
     });
   }
@@ -50728,4 +50744,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5bebe998df94ade46c1f3705b55e6c7891b0660ac162d85be683a4acb906c60a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3d215efc25e4cead17a29e452496ae76736357fd12e0b6391d9bfa9a6e8e55f9';
