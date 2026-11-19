@@ -1,20 +1,20 @@
 # Tor for Foxy, built by tools/build-tor.sh from signed sources. Not edited by hand:
 # rebuild, and this file is rewritten. Smoke check 18 compares Vendor/TorPod against it.
 #
-# Tor 0.4.9.12 with OpenSSL 3.6.4, libevent 2.1.13 and xz 5.8.4, for iOS arm64 and the arm64 simulator.
+# Tor 0.4.9.17 with OpenSSL 3.6.5, libevent 2.1.13 and xz 5.8.4, for iOS arm64 and the arm64 simulator.
 # sources (name, tag, commit, primary key of the tag's signer):
 #   xz        v5.8.4                 d3e650e63c110e830fd5391e7f8b45df0b91d3da 3690C240CE51B4670D30AD1C38EE757D69184620
-#   openssl   openssl-3.6.4          d3c1b1169b3569ff3069e5b399f47b2b28e03d79 B146647E45A7B33947AB226B2A2C87D161692D40
+#   openssl   openssl-3.6.5          c8bd5a57108599ac650bbae77fcabe3109dab2e8 B146647E45A7B33947AB226B2A2C87D161692D40
 #   libevent  release-2.1.13-stable  79ddfb460847999b807cba76d04e73891f29c6ee 2133BC600AB133E1D826D173FE43009C4607B1FB
-#   tor       tor-0.4.9.12           78923280eed3eff6a77910bba59ecc1fa2244e02 B74417EDDF22AC9F9E90F49142E86A2A11F48D36
+#   tor       tor-0.4.9.17           a00b3e0bd288e9ae8eada8af2258a3002dfab6ff B74417EDDF22AC9F9E90F49142E86A2A11F48D36
 # toolchain: Xcode 26.3 (Build version 17C529), Apple clang version 17.0.0 (clang-1700.6.4.2), iOS SDK 26.2
 #            autoconf (GNU Autoconf) 2.73; automake (GNU automake) 1.19; glibtool (GNU libtool) 2.6.2; /private/tmp/foxy-autotools/bin/autopoint (GNU gettext-tools) 1.0; perl 5.34.1
 # A rebuild with this toolchain makes these bytes: bash tools/build-tor.sh --verify
 #
 # tor.xcframework: the SHA-256 of its listing (every file's hash and every link, sorted)
-8cc5d7e99ef06ca507728df6c61b7732d33c0dd488f2597cf6449046a5567c1a  tor.xcframework
-ee2365e2270b61e831ceaf6d89db79263d914023960d6a55e2a56ad3186b6be4  tor.xcframework/ios-arm64-simulator/tor.framework/Versions/A/tor
-dbedbbfeed978d9b136135a99e4aef2be051cd8e7d154fe51d144e4e2fa5ac7c  tor.xcframework/ios-arm64/tor.framework/Versions/A/tor
+c163beb354d4659f6c58a8f39d9ab0e30dc06d4b939f5eb32292b168fa248e1f  tor.xcframework
+d1e3a7b2165d33704ad69a095bc43af763bfdcb42ece6ee0e007794e633406eb  tor.xcframework/ios-arm64-simulator/tor.framework/Versions/A/tor
+3534dee5fa8671be1753bda659c77beec196c4625a00537e45342eaf9ac6abef  tor.xcframework/ios-arm64/tor.framework/Versions/A/tor
 # the Objective-C wrapper, Tor.framework 727f628a (v409.11.2), compiled into Foxy by CocoaPods
 12ca2ee9832ba3a29d9f471c640b7d1766d434071757d562998dce5186ff75fa  Tor/Classes/CTor/TORLogging.h
 c718d2e091b6488ef619602ed1e683ee1f68b18348caf9fe58a05b4192bb95ca  Tor/Classes/CTor/TORLogging.m
