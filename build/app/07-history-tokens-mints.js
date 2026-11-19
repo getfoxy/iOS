@@ -895,7 +895,11 @@
     if (!req || req.unit === 'usd' || !(theirs > 0) || !(usd > 0) || !(sats > 0) || !W || !W.lastPrice) return false;
     const seen = W.lastPrice();
     const mine = Math.round(Number(seen && seen.rate) || 0);
-    if (!(mine > 0) || Math.abs(theirs - mine) / mine <= 0.02) return false;
+    // this phone's own price only while it can be believed (`priceTooOld`, a day): an older one weighs nothing
+    if (!(mine > 0) || (W.priceTooOld && W.priceTooOld(seen.at))) return false;
+    // and the request's own figures only where they add up (the wallet's `decodeRequest` reads them as none otherwise)
+    if (Math.abs(sats - Math.ceil(usd * 1e6 / theirs)) > 1) return false;
+    if (Math.abs(theirs - mine) / mine <= 0.02) return false;
     const atMine = Math.ceil(usd * 1e6 / mine);
     console.log('[foxy] request: priced at $ ' + this.group(theirs) + ' a bitcoin, this phone’s is $ ' + this.group(mine) + '; asked first');
     this.blockedCard('reqPriceAsk', {
@@ -904,6 +908,8 @@
         + this.group(sats) + '.\nYour price is $ ' + this.group(mine) + ' a bitcoin, which makes it ₿ ' + this.group(atMine) + '.',
       chip: 'Their phone worked out this price with no connection.',
       retry: 'GO AHEAD', go: () => {},
+      // what GO AHEAD pays: their figure, and what it is in dollars at this phone's price
+      retryNote: 'GO AHEAD pays \u20bf ' + this.group(sats) + ', which is ' + this.unitFigure(Math.round(sats * mine / 1e6), 'usd') + ' at your price.',
       shut: { label: 'CANCEL', pill: true, tap: () => {
         if (req.viaTap && W.tapQuote) W.tapQuote(JSON.stringify({ gaveUp: 'The payer cancelled.' })).catch(() => {});
         this.setState({ screen: 'home', stack: [], req: null, note: '', noteDraft: '', tapQuoteFor: '' });

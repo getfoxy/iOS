@@ -194,12 +194,22 @@
      * here should not depend on that. */
     /* Only what an address is made of, and no sign-in, query or fragment: a mint address is a place the wallet adds
      * /v1/... to. A cashier code carried <style>, <div> and <meta> in its mint's path, which `new URL` takes, and the
-     * page showed it as markup (red team 2026-11-12, bridge F1); and a mint chosen was saved as it came. */
-    if (/[^A-Za-z0-9\-._~:\/@!$&()*+,;=%\[\]]/.test(s)) return 'That mint address has characters a mint address can’t have. Check it and try again.';
+     * page showed it as markup (red team 2026-11-12, bridge F1); and a mint chosen was saved as it came. The host may be
+     * written in any script, as people write it ("mint.bücher.example"): `canonicalMint` keeps it as the URL parser
+     * spells it (punycode). Sign-in ("user@", even an empty "@"), a query and a fragment are more than an address. */
+    var parts = /^(https?:\/\/)([^\/]*)(.*)$/i.exec(s);
+    if (!parts) return 'Give the mint\u2019s full address, starting with https://';
+    var authority = parts[2], path = parts[3];
+    if (authority.indexOf('@') >= 0 || /[?#]/.test(authority + path)) {
+      return 'That\u2019s more than a mint address. Check it and try again.';
+    }
+    if (!authority || /[\s<>"'`{}|\\^%]/.test(authority) || /[^A-Za-z0-9\-._~:\/@!$&()*+,;=%\[\]]/.test(path)) {
+      return 'That mint address has characters a mint address can\u2019t have. Check it and try again.';
+    }
     var url;
     try { url = new URL(s); } catch (e) { return 'That mint address could not be read. Check it and try again.'; }
-    if (url.username || url.password || url.search || url.hash || /[?#]/.test(s)) {
-      return 'That’s more than a mint address. Check it and try again.';
+    if (url.username || url.password || url.search || url.hash) {
+      return 'That\u2019s more than a mint address. Check it and try again.';
     }
     if (url.protocol === 'https:') return null;
     if (url.protocol === 'http:' && /\.onion$/i.test(url.hostname)) return null;

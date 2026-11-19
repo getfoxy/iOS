@@ -1744,8 +1744,9 @@
     }
     var wanted = amountOfRecord(open);
     var amount = Math.round(satsOf(x.amount != null ? x.amount : x.sats));
-    /* A cashier's sale asked with no route, at a price that may be old: within 2% under it is told go, as `readPayment`
-     * takes it (08d-till.js `tillNearPrice`). Further under is told no here, before the payer makes anything. */
+    /* A cashier's sale asked with no route, at a price that may be old, paid in the other unit: within 2% under it is
+     * told go, as `readPayment` takes it (08d-till.js `tillNearPrice`). In its own unit its figure is exact. Further under
+     * is told no here, before the payer makes anything. */
     var nearOk = function (v) { return open.purpose === 'till' && !!tillPricedOf(open) && tillNearPrice(v, wanted); };
     if (across) {
       var worth = tillWorth(amount, theirUnit, openUnit);
@@ -1754,7 +1755,7 @@
         return no('That payment would be ' + moneyWords(amount, theirUnit) + ', worth ' + moneyWords(worth.value, openUnit)
           + ' at this till\u2019s bitcoin price. The request is for ' + moneyWords(wanted, openUnit) + '.');
       }
-    } else if (wanted > 0 && amount < wanted && !nearOk(amount)) {
+    } else if (wanted > 0 && amount < wanted) {
       if (openUnit === 'sat') return no('That payment would be ' + amount + ' sats; the request is for ' + wanted + '.');
       return no('That payment would be ' + moneyWords(amount, openUnit) + '; the request is for ' + moneyWords(wanted, openUnit) + '.');
     }
@@ -3029,14 +3030,16 @@
     // in the other unit: what it is worth in the request's, after the fee, at the price it is counted at
     var worth = across ? tillWorth(Math.max(0, amount - inFee), paidIn, unit) : null;
     if (across && !worth) throw paymentRefused(422, tillNoPriceWords(paidIn, unit));
-    /* A cashier's sale asked with no route, in sats at a price that may be old (08d-till.js `tillPricedOf`): within 2%
-     * under its figure pays it; further under is put to the cashier (`short`, `tillRequestPaid`), never refused here,
-     * since a payer holding a price 2% off was asked before it paid. */
+    /* A cashier's sale asked with no route, in sats at a price that may be old (08d-till.js `tillPricedOf`). Paid in its
+     * own unit, the figure it asks is exact: the price was the till's to choose and the payer's to accept, and a payment
+     * short of it is put to the cashier (`short`, `tillRequestPaid`). Paid in the other unit, at this phone's price now,
+     * within 2% under pays it, the two prices being apart by that much at most; further under is put to the cashier.
+     * Never refused here: it is locked to the keeper, and a refusal would strand it. */
     var priced = open.purpose === 'till' && asked > 0 ? tillPricedOf(open) : null;
     var got = worth ? worth.value : Math.max(0, amount - inFee);
     var shortAsk = false;
     if (priced && got < asked && (worth ? !tillValuePays(got, asked, true) : true)) {
-      if (!tillNearPrice(got, asked)) shortAsk = true;
+      if (!(worth && tillNearPrice(got, asked))) shortAsk = true;
     } else if (worth && !tillValuePays(worth.value, asked, true)) {
       throw refundable(paymentRefused(422, 'That payment is ' + moneyWords(amount, paidIn)
         + (inFee > 0 ? ', ' + moneyWords(amount - inFee, paidIn) + ' after this mint\u2019s fee' : '')

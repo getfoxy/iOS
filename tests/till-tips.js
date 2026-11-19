@@ -420,14 +420,14 @@ async function run() {
   const list2 = K.W.tillPassList();
   ok((list2.past.find((v) => v.id === noTips.id) || {}).how === 'expired', 'a code run out is under PAST, expired');
   ok(list2.past[0].until >= list2.past[list2.past.length - 1].until, 'PAST newest first');
-  // eight at most at once, while none has run out
+  // eight in use at most at once (an ENDed one is not in use)
   const sNow = Math.floor(Date.now() / 1000);
-  const keepRows = K.store('foxy.till.passes', []).filter((r) => r.exp > sNow);
+  const keepRows = K.store('foxy.till.passes', []).filter((r) => r.exp > sNow && !r.endedAt);
   const base = keepRows[0];
   const fakes = Array.from({ length: 8 - keepRows.length }, (_, i) => Object.assign({}, base, { id: 'e' + String(i).repeat(15), made: Date.now() + i, endedAt: undefined }));
   K.put('foxy.till.passes', keepRows.concat(fakes));
   const ninth = await K.W.tillPassMake({ fresh: true }).then(() => '', (e) => e.message);
-  ok(/^You have 8 cashier codes open or ended in the last week\. .* You can make a new one in \d+ (hours?|days)\.$/.test(ninth), 'a ninth while eight are out is refused, in words', ninth);
+  ok(/^You have 8 cashier codes in use\. END one you no longer need, or wait for one to run out in \d+ (hours?|days)\.$/.test(ninth), 'a ninth while eight are out is refused, in words', ninth);
   // and the list survives the rows: a code dropped with its keys stays under PAST
   K.put('foxy.till.passes', []);
   ok(K.W.tillPassList().past.some((v) => v.id === code.id), 'the list outlives the rows and their keys');

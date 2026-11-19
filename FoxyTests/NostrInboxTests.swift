@@ -201,6 +201,56 @@ final class NostrInboxTests: XCTestCase {
         XCTAssertEqual(payments, [#"{"id":"abc"}"#], "the same payment was announced twice")
     }
 
+    // MARK: the till's one inbox for every code (review of 9a4478a1, M3)
+
+    /// The keeper listens on all its cashier codes, up to forty, in one inbox of one REQ per relay, and
+    /// hands each payment on under the code whose key opened it (`onPaymentTo`). Eight inboxes of one key
+    /// each were four sockets apiece, so the phone took eight codes at most.
+    func testOneInboxOfManyKeysSaysWhichKeyEachPaymentCameTo() throws {
+        var secrets = [[UInt8]]()
+        for _ in 0..<40 { secrets.append(try NostrCrypto.newKey()) }
+        let keys = try secrets.map { NostrEvent.hex(try NostrCrypto.publicKey(of: $0)).lowercased() }
+        var plain = [String]()
+        var got = [(String, String)]()
+        let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: secrets, since: 1_700_000_000)],
+                                             label: "test till", everyRelay: true, onPayment: { plain.append($0) }))
+        defer { inbox.close() }
+        inbox.onPaymentTo = { body, key in got.append((body, key)) }
+        XCTAssertEqual(inbox.asks.count, 1, "forty codes are one REQ")
+        XCTAssertEqual(inbox.asks[0].pubkeys.count, NostrInbox.askKeys, "padded to the same size whatever the count")
+        XCTAssertFalse(inbox.oneRelay, "at every relay, as each code's own inbox was")
+        let sub = inbox.subscription
+        for i in [0, 17, 39] {
+            let wrap = try NostrEvent.giftWrapped(payload: #"{"n":\#(i)}"#, receiver: try NostrCrypto.publicKey(of: secrets[i]))
+            inbox.took(#"["EVENT","\#(sub)",\#(NostrEvent.json(wrap))]"#)
+        }
+        // one to a key the inbox does not hold is not opened
+        let stranger = try NostrEvent.giftWrapped(payload: "{}", receiver: try NostrCrypto.publicKey(of: try NostrCrypto.newKey()))
+        inbox.took(#"["EVENT","\#(sub)",\#(NostrEvent.json(stranger))]"#)
+        XCTAssertEqual(plain, [], "a payment went to the inbox's plain callback instead of saying its key")
+        XCTAssertEqual(got.map(\.0), [#"{"n":0}"#, #"{"n":17}"#, #"{"n":39}"#])
+        XCTAssertEqual(got.map(\.1), [keys[0], keys[17], keys[39]], "each payment named the key that opened it")
+    }
+
+    /// The bridge's side of that one inbox: a payment's key names its code, a code dropped (its key thrown away)
+    /// is taken off so nothing more is handed on for it, and closing forgets them all.
+    func testTheTillInboxNamesEachKeysCodeAndForgetsADroppedOne() throws {
+        let a = try NostrCrypto.newKey(), b = try NostrCrypto.newKey()
+        let ka = NostrEvent.hex(try NostrCrypto.publicKey(of: a)).lowercased()
+        let kb = NostrEvent.hex(try NostrCrypto.publicKey(of: b)).lowercased()
+        let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [a, b], since: 1_700_000_000)],
+                                             label: "test till", everyRelay: true, onPayment: { _ in }))
+        let boxes = FoxyBridge.TillInboxes()
+        boxes.start(["codes": inbox], codes: [ka: "aaaaaaaaaaaaaaaa", kb: "bbbbbbbbbbbbbbbb"]) { _ in }
+        XCTAssertEqual(boxes.code(for: ka), "aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(boxes.code(for: kb.uppercased()), "bbbbbbbbbbbbbbbb", "a key is read in either case")
+        boxes.drop("aaaaaaaaaaaaaaaa")
+        XCTAssertNil(boxes.code(for: ka), "a dropped code still had its payments handed on")
+        XCTAssertEqual(boxes.code(for: kb), "bbbbbbbbbbbbbbbb", "dropping one code took another off")
+        boxes.close()
+        XCTAssertNil(boxes.code(for: kb))
+    }
+
     // MARK: paging back (the Cashu ID's inbox, M1)
 
     /// A relay answers at most `limit` wraps to one REQ. The Cashu ID's inbox

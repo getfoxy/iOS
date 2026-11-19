@@ -903,6 +903,11 @@
     if (!m) return s.replace(/\/+$/, '');
     var scheme = m[1].toLowerCase();
     var host = m[2].toLowerCase();
+    /* A host written in another script ("mint.bücher.example") as the URL parser spells it, in punycode
+     * ("mint.xn--bcher-kva.example"): the one name the mint has, whichever way it was typed (`mintUrlProblem`). */
+    if (/[^\x00-\x7f]/.test(host)) {
+      try { host = new URL(scheme + '://' + host).host.toLowerCase(); } catch (e) { /* left as it was: `mintUrlProblem` refuses what does not read */ }
+    }
     var rest = (m[3] || '').replace(/\/+$/, '');
     var defaultPort = scheme === 'https' ? ':443' : ':80';
     if (host.slice(-defaultPort.length) === defaultPort) {

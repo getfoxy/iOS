@@ -4207,7 +4207,11 @@ class Component extends DCLogic {
     if (!req || req.unit === 'usd' || !(theirs > 0) || !(usd > 0) || !(sats > 0) || !W || !W.lastPrice) return false;
     const seen = W.lastPrice();
     const mine = Math.round(Number(seen && seen.rate) || 0);
-    if (!(mine > 0) || Math.abs(theirs - mine) / mine <= 0.02) return false;
+    // this phone's own price only while it can be believed (`priceTooOld`, a day): an older one weighs nothing
+    if (!(mine > 0) || (W.priceTooOld && W.priceTooOld(seen.at))) return false;
+    // and the request's own figures only where they add up (the wallet's `decodeRequest` reads them as none otherwise)
+    if (Math.abs(sats - Math.ceil(usd * 1e6 / theirs)) > 1) return false;
+    if (Math.abs(theirs - mine) / mine <= 0.02) return false;
     const atMine = Math.ceil(usd * 1e6 / mine);
     console.log('[foxy] request: priced at $ ' + this.group(theirs) + ' a bitcoin, this phone’s is $ ' + this.group(mine) + '; asked first');
     this.blockedCard('reqPriceAsk', {
@@ -4216,6 +4220,8 @@ class Component extends DCLogic {
         + this.group(sats) + '.\nYour price is $ ' + this.group(mine) + ' a bitcoin, which makes it ₿ ' + this.group(atMine) + '.',
       chip: 'Their phone worked out this price with no connection.',
       retry: 'GO AHEAD', go: () => {},
+      // what GO AHEAD pays: their figure, and what it is in dollars at this phone's price
+      retryNote: 'GO AHEAD pays \u20bf ' + this.group(sats) + ', which is ' + this.unitFigure(Math.round(sats * mine / 1e6), 'usd') + ' at your price.',
       shut: { label: 'CANCEL', pill: true, tap: () => {
         if (req.viaTap && W.tapQuote) W.tapQuote(JSON.stringify({ gaveUp: 'The payer cancelled.' })).catch(() => {});
         this.setState({ screen: 'home', stack: [], req: null, note: '', noteDraft: '', tapQuoteFor: '' });
@@ -8723,6 +8729,8 @@ class Component extends DCLogic {
       this._blockedEl.remove();
     }
     this._blockedKind = kind;
+    // what drew it, so a card that must come first (a till's SHORT PAYMENT, `tillShortCard`) can put it back in the queue
+    this._blockedOver = over;
 
     /* Three tones. Red is something that failed, amber something to be
      * careful of — and `ask` is neither: a card that offers a choice rather
@@ -10632,6 +10640,8 @@ class Component extends DCLogic {
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
     /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
      * says whether it pays it, the payer waiting on the answer. */
+    // the wallet's answer to a payment put to the cashier, final: its SHORT PAYMENT card comes down (26m-till.js)
+    const shortEnded = !!(ev.till && (ev.stage === 'paid' || ev.stage === 'failed') && this.tillShortEnd && this.tillShortEnd(ev));
     if (ev.stage === 'ask') {
       clearTimeout(this._recvProgT);
       this._recvProg = false;
@@ -10678,7 +10688,12 @@ class Component extends DCLogic {
     if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
     if (ev.stage !== 'paid') {
       // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
-      if (ev.tillNotSale) { this.loadHistory(); if (onIt) this.toast('Not paid. The sale still asks its whole price.', true); return; }
+      if (ev.tillNotSale) {
+        this.loadHistory();
+        // (the clock's own word, `tillShortEnd`, is said already; this is NOT PAID pressed, or a tap's short payment)
+        if (onIt && !shortEnded) this.toast('Not paid. The sale still asks its whole price.', true);
+        return;
+      }
       if (onIt) this.toast('A payment arrived but could not be redeemed. Ask them to try again.', true);
       return;
     }
@@ -13977,6 +13992,11 @@ class Component extends DCLogic {
          * which its own screen reports. */
         const usdHere = t.unit === 'usd' && !!(this.twoUnitsOn && this.twoUnitsOn());
         if (t.kind === 'swap') { this.txIsNew(t.hash); return; }
+        /* A till payment that is no sale (NOT PAID, short, at a mint the sale did not name, extra): it went to the keeper to
+         * give back, and its own card said so where it was taken. Raised here it was PAYMENT RECEIVED, SENT TO THE KEEPER,
+         * behind the NOT PAID card (review of 9a4478a1, H1). Never raised on the cashier's phone, and not marked seen
+         * either: a paying row under the same name (a row from before each had its own) is still raised when it lands. */
+        if (t.tillNotSale && t.forKeeper) return;
         /* In the till, nothing from before it opened is a new arrival: a till at another mint than the phone had been on loads that
          * mint's whole past, and on the phone every row of it came up as PAYMENT RECEIVED, one after another, for minutes. Marked seen,
          * never raised. */
@@ -38964,24 +38984,70 @@ class Component extends DCLogic {
     });
   }
 
-  /* A payment more than 2% under a sale the till asked for with no route, in sats at its last bitcoin price (the keeper,
-   * 2026-11-19): the cashier says whether it pays the sale. `ev` is the wallet's { words, ... } (`tillShortWords`);
+  /* A payment short of a sale the till asked for with no route, in sats at its last bitcoin price (the keeper,
+   * 2026-11-19): the cashier says whether it pays the sale. `ev` is the wallet's { id, words, ... } (`tillShortWords`);
    * `then(yes)` hears the answer. TAKE AS PAID closes the sale; NOT PAID leaves it asking its whole price, and the money
-   * still goes to the keeper, who can give it back. Closed with neither, it is NOT PAID. */
+   * still goes to the keeper, who can give it back. Closed with neither, it is NOT PAID.
+   *
+   * One card for each payment asked about (`id`), never one put over another: two at once wait in turn. Ahead of any
+   * other card, which goes back in the queue, since the payer's post is waiting on the answer. And taken down when the
+   * wallet's answer is final (`tillShortEnd`): its clock ran out, and a card left up offered TAKE AS PAID for a payment
+   * already taken as no sale (review of 9a4478a1, M1). */
   tillShortCard(ev, then) {
-    let said = false;
-    const answer = (yes) => { if (said) return; said = true; then(yes === true); };
-    this.blockedCard('tillShort', {
+    const id = String((ev && ev.id) || 'short');
+    const kind = 'tillShort:' + id;
+    this._tillAsks = this._tillAsks || {};
+    const ask = { said: false, kind: kind };
+    this._tillAsks[id] = ask;
+    const answer = (yes) => {
+      if (ask.said) return;
+      ask.said = true;
+      if (this._tillAsks[id] === ask) delete this._tillAsks[id];
+      then(yes === true);
+    };
+    ask.answer = answer;
+    // ahead of any other card: the one up goes back to the head of the queue, and comes back once this is answered
+    if (this._blockedEl && !/^tillShort:/.test(String(this._blockedKind || ''))) {
+      const back = { kind: this._blockedKind, over: this._blockedOver };
+      this._blockedEl.remove();
+      this._blockedEl = null; this._blockedKind = null;
+      this._cardQueue = [back].concat((this._cardQueue || []).filter((c) => c.kind !== back.kind));
+    }
+    this.blockedCard(kind, {
       tone: 'ask', title: 'SHORT PAYMENT',
       reason: String((ev && ev.words) || 'That payment is less than this sale asks.')
         + '\nThis till worked out its price with no connection, so the price may be old.',
-      chip: 'If NOT PAID, it still goes to the keeper, who can give it back.',
+      chip: 'Closing this card counts as NOT PAID. The sale stays open, and the money still goes to the keeper, who can give it back.',
       retry: 'TAKE AS PAID',
       go: () => answer(true),
       shut: { label: 'NOT PAID', pill: true, tap: () => answer(false) },
       // a tap outside is NOT PAID; a tick later, so a button pressed has spoken first (`close` runs this before it)
       onClose: () => setTimeout(() => answer(false), 0),
     });
+  }
+
+  /* The wallet's answer to a payment put to the cashier is final (`requestPaidHere`: 'paid' or 'failed' for that id):
+   * its card comes down, or leaves the queue, unanswered. Ended by the wallet's clock before the cashier spoke, it says
+   * so: it was not taken as paid. */
+  // (answers whether it said so, so the screen does not say NOT PAID's own words as well)
+  tillShortEnd(ev) {
+    const id = String((ev && ev.id) || '');
+    const ask = id && this._tillAsks && this._tillAsks[id];
+    if (!ask || ask.said) return false;
+    ask.said = true;
+    delete this._tillAsks[id];
+    this._cardQueue = (this._cardQueue || []).filter((c) => c.kind !== ask.kind);
+    if (this._blockedEl && this._blockedKind === ask.kind) {
+      this._blockedEl.remove();
+      this._blockedEl = null; this._blockedKind = null;
+      // the next card waiting, as a close would
+      setTimeout(() => {
+        while (!this._blockedEl && (this._cardQueue || []).length) { const n = this._cardQueue.shift(); this.blockedCard(n.kind, n.over); }
+      }, 0);
+    }
+    if (ev.stage === 'paid') return false;
+    this.toast('No answer in time, so that payment counts as NOT PAID. The sale still asks its whole price.', true);
+    return true;
   }
 
   // SCAN on a cashier's receive screen: the camera, then the till's own way in for a token (`tillTokenIn`)

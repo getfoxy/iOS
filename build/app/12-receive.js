@@ -486,6 +486,8 @@
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
     /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
      * says whether it pays it, the payer waiting on the answer. */
+    // the wallet's answer to a payment put to the cashier, final: its SHORT PAYMENT card comes down (26m-till.js)
+    const shortEnded = !!(ev.till && (ev.stage === 'paid' || ev.stage === 'failed') && this.tillShortEnd && this.tillShortEnd(ev));
     if (ev.stage === 'ask') {
       clearTimeout(this._recvProgT);
       this._recvProg = false;
@@ -532,7 +534,12 @@
     if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
     if (ev.stage !== 'paid') {
       // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
-      if (ev.tillNotSale) { this.loadHistory(); if (onIt) this.toast('Not paid. The sale still asks its whole price.', true); return; }
+      if (ev.tillNotSale) {
+        this.loadHistory();
+        // (the clock's own word, `tillShortEnd`, is said already; this is NOT PAID pressed, or a tap's short payment)
+        if (onIt && !shortEnded) this.toast('Not paid. The sale still asks its whole price.', true);
+        return;
+      }
       if (onIt) this.toast('A payment arrived but could not be redeemed. Ask them to try again.', true);
       return;
     }

@@ -139,6 +139,16 @@
        * and must refuse (or read `unit` first). */
       var reqUnit = (unitOf(str(r.unit)) || str(r.unit)) || 'sat';
       var amount = isFinite(sats) ? sats : 0;
+      /* The dollars and price a request says beside a sat amount (a cashier's asked with no route, 20-helpers.js
+       * `paymentRequest`) are believed only where they make that amount: the sats rounded up from the dollars at that
+       * price, give or take one. Otherwise they are nobody's figures and are read as none, so a request asking 50,000
+       * sats for "$5.00 at $90,000" is an ordinary request for 50,000 sats, not a price to weigh (review of 9a4478a1, L2). */
+      var said = /foxy1 usd=(\d{1,9})/.exec(String(r.description || ''));
+      var saidRate = /foxy1 [^\n]*rate=(\d{1,12})/.exec(String(r.description || ''));
+      var saidAt = /foxy1 [^\n]*at=(\d{1,12})/.exec(String(r.description || ''));
+      var usdSaid = said ? Number(said[1]) : 0, rateSaid = saidRate ? Number(saidRate[1]) : 0;
+      if (reqUnit === 'sat' && amount > 0 && usdSaid > 0
+          && !(rateSaid > 0 && Math.abs(amount - Math.ceil(usdSaid * 1e6 / rateSaid)) <= 1)) { usdSaid = 0; rateSaid = 0; saidAt = null; }
       return {
         id: str(r.id),
         unit: reqUnit,
@@ -161,18 +171,9 @@
          * amount in cents and the price it last saw, both written into the
          * description (`paymentRequest`). Zeroes when this is an ordinary
          * request, which is every request with a sat amount on it. */
-        usd: (function () {
-          var m = /foxy1 usd=(\d{1,9})/.exec(String(r.description || ''));
-          return m ? Number(m[1]) : 0;
-        })(),
-        theirRate: (function () {
-          var m = /foxy1 [^\n]*rate=(\d{1,12})/.exec(String(r.description || ''));
-          return m ? Number(m[1]) : 0;
-        })(),
-        theirRateAt: (function () {
-          var m = /foxy1 [^\n]*at=(\d{1,12})/.exec(String(r.description || ''));
-          return m ? Number(m[1]) * 1000 : 0;
-        })(),
+        usd: usdSaid,
+        theirRate: rateSaid,
+        theirRateAt: saidAt ? Number(saidAt[1]) * 1000 : 0,
         transports: (r.transport || []).map(function (x) { return x && x.type; }).filter(Boolean),
         // how Foxy pays it straight to them, when it can (07-request-delivery.js)
         delivery: deliveryFor(r.transport),

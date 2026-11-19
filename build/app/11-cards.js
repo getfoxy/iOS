@@ -23,6 +23,8 @@
       this._blockedEl.remove();
     }
     this._blockedKind = kind;
+    // what drew it, so a card that must come first (a till's SHORT PAYMENT, `tillShortCard`) can put it back in the queue
+    this._blockedOver = over;
 
     /* Three tones. Red is something that failed, amber something to be
      * careful of — and `ask` is neither: a card that offers a choice rather

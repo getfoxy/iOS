@@ -52,6 +52,12 @@ final class NostrInbox {
     /// distinct wrap; the page decides whether it answers a request it knows.
     let onPayment: (_ body: String) -> Void
 
+    /// Where an inbox of several keys says which one a payment came to: the
+    /// payment JSON and the x-only public key it opened with, in lowercase hex,
+    /// in place of `onPayment` (the till's one inbox for all its codes,
+    /// FoxyBridge+Till.swift). Nil for every other inbox.
+    var onPaymentTo: ((_ body: String, _ key: String) -> Void)?
+
     /// The secret of every key asked for, by its x-only public half in hex; a
     /// wrap is opened with the one its `p` tag names.
     private var secrets: [String: [UInt8]] = [:]
@@ -565,7 +571,8 @@ final class NostrInbox {
 
         // the key the wrap names; an inbox of one key tries that key whatever it names
         let named = wrap.tags.first { $0.count >= 2 && $0[0] == "p" }?[1].lowercased()
-        guard let secret = named.flatMap({ secrets[$0] }) ?? (secrets.count == 1 ? secrets.values.first : nil),
+        let key = named.flatMap({ secrets[$0] != nil ? $0 : nil }) ?? (secrets.count == 1 ? secrets.keys.first : nil)
+        guard let key, let secret = secrets[key],
               let rumor = NostrEvent.unwrap(wrap, to: secret) else {
             #if DEBUG
             print("[foxy] \(label): a wrap did not open, or did not check out")
@@ -575,7 +582,7 @@ final class NostrInbox {
         if seen.count >= seenCap { seen.removeAll() }
         seen.insert(wrap.id)
         print("[foxy] \(label): a payment arrived")
-        onPayment(rumor.content)
+        if let to = onPaymentTo { to(rumor.content, key) } else { onPayment(rumor.content) }
     }
 
     /// End the keys and the sockets. The relays keep whatever they were given;

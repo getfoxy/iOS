@@ -47,11 +47,16 @@
    * (`tillListenNow`), so the whole week is inside what they are asked for. */
   var TILL_LISTEN_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
   var TILL_SEND_UNTIL_MS = TILL_LISTEN_AFTER_MS;
-  /* Eight codes at most, live or ended within the week a payment by one may
-   * still arrive in, and the phone listens on all of them (TillInboxes.most in
-   * FoxyBridge+Till.swift says the same): a keeper may have several cashiers
-   * at once, each by a code of their own (CASHIER CODE's list, 26m-till.js). */
-  var TILL_PASSES_MAX = 8;
+  /* Eight codes live at once at most (not run out, not ENDed): a keeper may
+   * have several cashiers at once, each by a code of their own (CASHIER CODE's
+   * list, 26m-till.js). And forty kept at most, live or ended within the week a
+   * payment by one may still arrive in, every one listened on, in one inbox of
+   * one REQ per relay (TillInboxes.most in FoxyBridge+Till.swift says the
+   * same). A code ending or running out frees a live place; its week then
+   * runs in the forty. Eight in all made a keeper with three cashiers on
+   * three-day codes wait days for a ninth (review of 9a4478a1, M3). */
+  var TILL_LIVE_MAX = 8;
+  var TILL_PASSES_MAX = 40;
   // the most a cashier code's label holds, and the list of codes kept to show under PAST
   var TILL_LABEL_MAX = 24;
   var TILL_LOG_MAX = 40;
@@ -573,7 +578,7 @@
    * and two tills on one code took one locked payment as two sales (the
    * payer, who made the pieces, kept a copy and paid the second till with
    * it). A code is never dropped while it is live, nor in the week after it
-   * ends: eight at most are out (`tillPassMakeNew`). The list of codes
+   * ends: eight in use and forty kept at most (`tillPassMakeNew`). The list of codes
    * (CASHIER CODES, 26p-till-tips.js) shows a code again to the cashier it was
    * made for. */
   /* The mints a new code takes payments at: those the screen names
@@ -595,14 +600,33 @@
     return tillPassMakeNew(opts);
   }
 
-  /* Why a ninth code is not made: eight are out or ended within their week, and when the first of them frees its place
-   * (a week after it ends). */
+  // a code in use: not run out, and not ENDed (`tillPassEnd`)
+  function tillLive(r, now) { return Number(r.exp) * 1000 > now && !r.endedAt; }
+
+  /* Why no new code is made, or '': eight in use (one ENDed or run out frees a place), or forty kept within their week
+   * (one a week past its end frees a place). Each says when the first place frees. */
+  function tillFullWhy(rows) {
+    var now = Date.now();
+    var live = rows.filter(function (r) { return tillLive(r, now); });
+    var when = function (at) {
+      var hours = Math.max(1, Math.ceil((at - now) / 3600000));
+      return hours < 48 ? 'in ' + hours + ' hour' + (hours === 1 ? '' : 's') : 'in ' + Math.ceil(hours / 24) + ' days';
+    };
+    if (live.length >= TILL_LIVE_MAX) {
+      var runs = Math.min.apply(null, live.map(function (r) { return Number(r.exp) * 1000; }));
+      return 'You have ' + TILL_LIVE_MAX + ' cashier codes in use. END one you no longer need, or wait for one to run out '
+        + when(runs) + '.';
+    }
+    if (rows.length >= TILL_PASSES_MAX) {
+      var frees = Math.min.apply(null, rows.map(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS; }));
+      return 'You have ' + TILL_PASSES_MAX + ' cashier codes in use, ended or run out in the last week. Their cashiers may still send'
+        + ' sales with them. You can make a new one ' + when(frees) + '.';
+    }
+    return '';
+  }
+
   function tillFullError(rows) {
-    var free = Math.min.apply(null, rows.map(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS; }));
-    var hours = Math.max(1, Math.ceil((free - Date.now()) / 3600000));
-    var when = hours < 48 ? 'in ' + hours + ' hour' + (hours === 1 ? '' : 's') : 'in ' + Math.ceil(hours / 24) + ' days';
-    var e = new Error('You have ' + TILL_PASSES_MAX + ' cashier codes open or ended in the last week. Their cashiers may still'
-      + ' send sales with them. You can make a new one ' + when + '.');
+    var e = new Error(tillFullWhy(rows));
     /** @type {any} */ (e).tillFull = true;
     return e;
   }
@@ -630,12 +654,12 @@
     var tips;
     try { tips = o.tips !== undefined ? tipsCheck(o.tips) : tillTipsNow(); } catch (eT) { return Promise.reject(eT); }
     var label = tillLabelClean(o.label);
-    /* Eight at most, live or ended within the week a payment by one may still arrive in, and none of them is dropped
-     * for a ninth. The oldest ended one was, with its keys: its cashier's late sales were then read by nobody, and
-     * deleted from the cashier's phone a week on (red team 2026-11-12, till M3). A ninth waits for one to be a week
-     * past its end (`tillPrune`). */
+    /* Eight in use at most, and forty kept, live or ended within the week a payment by one may still arrive in; none
+     * of them is dropped for a new one. The oldest ended one was, with its keys: its cashier's late sales were then read
+     * by nobody, and deleted from the cashier's phone a week on (red team 2026-11-12, till M3). A ninth in use waits for
+     * one to be ENDed or run out; a forty-first kept, for one to be a week past its end (`tillPrune`). */
     var kept = tillPrune();
-    if (kept.length >= TILL_PASSES_MAX) return Promise.reject(tillFullError(kept));
+    if (tillFullWhy(kept)) return Promise.reject(tillFullError(kept));
     var raw = new Uint8Array(8);
     (window.crypto || window.msCrypto).getRandomValues(raw);
     var id = hexOf(raw);
@@ -659,10 +683,10 @@
           tillForget(row);
           throw new Error('The till’s mints’ addresses are too long for one cashier code. Take fewer mints.');
         }
-        /* Eight at most, none dropped for this one (above). Made by two screens at once, the second over the eight is
-         * not handed out: never another code's row, which is a week of a cashier's late sales. */
+        /* Eight in use and forty kept at most, none dropped for this one (above). Made by two screens at once, the
+         * second over either is not handed out: never another code's row, which is a week of a cashier's late sales. */
         var rows = tillPrune();
-        if (rows.length >= TILL_PASSES_MAX) { tillForget(row); throw tillFullError(rows); }
+        if (tillFullWhy(rows)) { tillForget(row); throw tillFullError(rows); }
         rows = rows.concat([row]);
         try { mustSave(K.tillPasses, rows); }
         catch (e) { tillForget(row); throw e; }
@@ -1184,18 +1208,26 @@
   }
 
   /* The keeper's rule for a sale asked at a price that may be old (2026-11-19, "if more different than 2%, ask"): a
-   * payment within 2% under it pays it, as one at or over it does. One further under is put to the cashier. */
+   * payment in the other unit, worth within 2% under it at the till's price now, pays it, as one at or over it does.
+   * In the sale's own unit its figure is exact (`readPayment`, `tillTake`). One further under is put to the cashier. */
   var TILL_PRICE_SLACK = 0.02;
   function tillNearPrice(value, asked) {
     var v = Math.floor(Number(value) || 0), a = Math.floor(Number(asked) || 0);
     return a > 0 && v >= 1 && v >= a * (1 - TILL_PRICE_SLACK);
   }
 
-  /* A payment more than 2% under a sale asked with no route, put to the cashier (`tillShortAsk`): every listener of
-   * `onRequestPaid` hears stage 'ask' with `decide(yes)`. Resolves true for TAKE AS PAID, false for NOT PAID, or false
-   * once a minute has gone with no answer (`_tillAskMs`): a post waits on this, and the payer's phone gives up at a
-   * hundred seconds. */
-  var TILL_ASK_MS = 60000;
+  /* A payment short of a sale asked with no route, put to the cashier by post (`tillShortAsk`): every listener of
+   * `onRequestPaid` hears stage 'ask' with its `id` and `decide(yes)`. Resolves true for TAKE AS PAID, false for NOT
+   * PAID, or false once twelve seconds have gone with no answer (`_tillAskMs`). The payer's post waits on it, and the
+   * payer's phone waits thirty seconds for its onion's answer, five more for the bridge (07-request-delivery.js
+   * `ONION_REACH_MS`): twelve leaves the mint's check before it, and the write after, inside that. A minute ran past it,
+   * and the payer gave up while the cashier was still asked (review of 9a4478a1, M2). The answer is the payer's in that
+   * same post: 200 paid, or 422 with the words that it does not cover the sale, so NOT PAID never reads as paid there.
+   * Over a tap nobody is asked (`tillRequestPaid`): the tap's own check refuses a short payment before the payer makes
+   * it (`answerIntent`), and the receiver's 25-second clock has no room for a person. While one payment to a sale is
+   * being taken, this question included, a second to the same sale waits for it (`tillAskWait`). */
+  var TILL_ASK_MS = 12000;
+  var tillAskWait = Object.create(null);
   function tillShortAsk(ev) {
     var ms = Number(FoxyWallet._tillAskMs) > 0 ? Number(FoxyWallet._tillAskMs) : TILL_ASK_MS;
     return new Promise(function (done) {
@@ -1214,12 +1246,21 @@
     });
   }
 
-  // a short payment's words for the cashier, and for a payer's post that was not taken as paid
+  /* A short payment's words for the cashier: in dollars first where the sale was asked in dollars with no route
+   * ("$ 1.00 of the $ 5.00 this sale asks"), what came in sats at the till's own price for it; and the sats beside. */
   function tillShortWords(kept, unit, value, forUnit, asked, priced) {
+    var price = priced ? ' at $ ' + Number(priced.rate).toLocaleString('en-US') + ' a bitcoin' : '';
+    if (priced && unit === 'usd') {
+      return 'That payment is ' + moneyWords(kept, 'usd') + ' of the ' + moneyWords(priced.usd, 'usd') + ' this sale asks. The sale is '
+        + moneyWords(asked, forUnit) + price + '.';
+    }
+    if (priced && unit === 'sat') {
+      return 'That payment is ' + moneyWords(tillAtRate(kept, 'sat', 'usd', priced.rate), 'usd') + ' of the '
+        + moneyWords(priced.usd, 'usd') + ' this sale asks. That’s ' + moneyWords(kept, 'sat') + ' of ' + moneyWords(asked, 'sat') + price + '.';
+    }
     return 'That payment is ' + moneyWords(kept, unit)
       + (forUnit !== unit ? ', worth ' + moneyWords(value, forUnit) + ' at this till’s bitcoin price. This sale asks '
-        : ', and this sale asks ') + moneyWords(asked, forUnit)
-      + (priced ? ' (' + moneyWords(priced.usd, 'usd') + ' at $ ' + Number(priced.rate).toLocaleString('en-US') + ' a bitcoin)' : '') + '.';
+        : ', and this sale asks ') + moneyWords(asked, forUnit) + '.';
   }
 
   // why a payment in `paidIn` cannot count toward a sale in `unit` with no fresh price
@@ -1522,7 +1563,32 @@
    * which takes plain ecash only, so what is locked to the keeper is never
    * swapped here. */
   /* `loaded`: the keys of the mint it was paid at were asked for once already. */
-  function tillRequestPaid(p, answer, body, over, loaded) {
+  /* `closed`: the open request as it was when this payment came, which a payment waiting on a cashier's answer about
+   * another payment to the same sale keeps (`tillAskWait`); given, that sale was paid in the meantime, and this one is
+   * taken for the keeper as extra, no sale, to give back. */
+  function tillRequestPaid(p, answer, body, over, loaded, closed) {
+    /* One payment to a sale at a time, from its mint check to its answer, a cashier's question included: a second that
+     * comes meanwhile waits for the first, then is read again against the sale as it then stands, whole or not. It was
+     * answered 409 at once, and its ecash, locked to the keeper, was held by nobody (review of 9a4478a1, L3). */
+    var first = !closed && tillAskWait[p.id];
+    if (first) {
+      console.log('[foxy] till: a payment came while another to the same sale is being taken; it waits for that one');
+      return first.done.then(function () {
+        var still = Object.prototype.hasOwnProperty.call(openRequests, p.id);
+        return tillRequestPaid(p, answer, body, over, loaded, still ? null : first.snap);
+      });
+    }
+    if (closed) return tillRequestPaidRun(p, answer, body, over, loaded, closed);
+    var entry = { snap: Object.assign({}, openRequests[p.id] || {}), done: null };
+    var run = tillRequestPaidRun(p, answer, body, over, loaded, null);
+    entry.done = run.then(function () {}, function () {});
+    tillAskWait[p.id] = entry;
+    var clear = function () { if (tillAskWait[p.id] === entry) delete tillAskWait[p.id]; };
+    run.then(clear, clear);
+    return run;
+  }
+
+  function tillRequestPaidRun(p, answer, body, over, loaded, closed) {
     var pu = unitOf(p.unit) || 'sat';
     // the keys of the mint it was paid at: another of the code's is checked by what is on file for it (`tillKeysAt`)
     var dw = tillKeysAt(p.mint, pu);
@@ -1531,7 +1597,7 @@
      * the keeper, so a refusal for want of keys is money the payer cannot take
      * back. */
     if (!dw && !loaded && routeOpen() && canonicalMint(String(p.mint || '')) !== canonicalMint(mintUrl || '')) {
-      var again = function () { return tillRequestPaid(p, answer, body, over, true); };
+      var again = function () { return tillRequestPaidRun(p, answer, body, over, true, closed); };
       return tillMintLoad(p.mint).then(again, again);
     }
     var said = function (n) { return pu === 'sat' ? n + ' sats' : moneyWords(n, pu); };
@@ -1563,8 +1629,9 @@
       if (back && over === 'tap') refundRefused(body, refundable(new Error(why)));
       return false;
     };
-    var lock = tillRequestLock(p.id);
-    var open = openRequests[p.id] || {};
+    var open = closed || openRequests[p.id] || {};
+    var lock = closed ? (TILL_LOCK.test(String(closed.tillLock || '').toLowerCase()) ? String(closed.tillLock).toLowerCase() : '')
+      : tillRequestLock(p.id);
     if (!lock || !open.tillPass || !TILL_TO.test(String(open.tillTo || ''))) {
       return Promise.resolve(no(422, 'This till has nothing on file for that request. Ask for a new one.', true));
     }
@@ -1600,19 +1667,27 @@
         var gone = /spent|taken that ecash already/.test(why);
         return no(gone ? 409 : 422, why, !gone && !/needs a connection|could not ask/.test(why));
       }
-      /* More than 2% under a sale asked with no route (`readPayment`'s `short`): the cashier says whether it pays it,
-       * the payer's post waiting on the answer. It is locked to this sale's key, so a no cannot hand it back: it goes
-       * to the keeper as no sale, to give back, and the sale stays open asking its whole price. */
+      // its sale paid while it waited: extra, no sale
+      if (closed) return take(false, true);
+      /* Short of a sale asked with no route (`readPayment`'s `short`): the cashier says whether it pays it, the payer's
+       * post waiting on the answer (`tillShortAsk`). It is locked to this sale's key, so a no cannot hand it back: it goes
+       * to the keeper as no sale, to give back, and the sale stays open asking its whole price. Over a tap nobody is
+       * asked: it is no sale at once. */
       if (!p.short) return take(true);
+      if (over === 'tap') return take(false);
       var words = tillShortWords(kept, pu, worth, su, Number(p.asked), p.priced);
       return tillShortAsk({ id: p.id, purpose: 'till', unit: pu, amount: kept, forUnit: su, value: worth, asked: Number(p.asked),
-                            priced: p.priced, words: words }).then(take);
+                            priced: p.priced, words: words }).then(function (yes) { return take(yes); });
     }, function (e) {
       return no(422, 'This till could not check that ecash, so it was not taken. Try again. (' + String((e && e.message) || e).slice(0, 80) + ')');
     });
-    function take(sale) {
-      var hash = 'till-' + p.id;
-      var notPaid = 'That payment doesn’t cover this sale. It went to the till’s keeper, who can give it back.';
+    /* `paidBefore`: its sale was paid while it waited on another payment's question. A payment that is no sale has a
+     * row of its own, by its pieces, so the sale's paying row ('till-' and the request's id) is never written over or
+     * marked with it (review of 9a4478a1, H1b). */
+    function take(sale, paidBefore) {
+      var hash = sale ? 'till-' + p.id : 'till-' + piecesFingerprint(p.proofs);
+      var notPaid = paidBefore ? 'This sale was already paid. That payment went to the till’s keeper, who can give it back.'
+        : 'That payment doesn’t cover this sale. It went to the till’s keeper, who can give it back.';
       try {
         // the tip in what came, at the price it was counted at (none on one that is no sale)
         var tipIn = !sale ? 0 : across ? tillAtRate(Number(open.tillTip) || 0, su, pu, across.rate) : Number(open.tillTip) || 0;
@@ -1629,8 +1704,9 @@
         delete FoxyWallet._requestsBeingPaid[p.id];
         console.log('[foxy] till: a payment short of its sale was taken for the keeper as no sale; the sale stays open');
         tell('failed', { amount: 0, sats: 0, refused: notPaid, tillNotSale: true });
-        // 409: gone from the payer, as ecash the mint has spent is, so it watches its token rather than asking again
-        answer(409, notPaid);
+        /* 422 with the words: a refusal on the payer's phone, never "sent" (a 409 read as delivered and unconfirmed, and
+         * the token's watch then showed it paid once the keeper took it). Nothing goes back: it is locked to the keeper. */
+        answer(422, notPaid);
         tillDeliverSoon();
         return false;
       }
@@ -1825,7 +1901,7 @@
     var any = want ? tillIssuedAny(want) : null;
     var late = any && !(row && row.pass && row.pass.id === any.pass) ? tillLateFor(any, at, row && row.pass, row && row.since) : null;
     if (any && !late && !(row && row.pass && row.pass.id === any.pass)) {
-      return Promise.reject(new Error('That ecash pays a sale at a till you worked before. This phone has no address for that till’s keeper, so it wasn’t taken.'));
+      return Promise.reject(new Error('That ecash is for a sale at a till you worked before. This phone has no address for that till’s keeper, so it wasn’t taken. Ask the keeper what to do with it.'));
     }
     if (!late && (!row || !row.pass)) return Promise.reject(new Error('This phone is not working a till.'));
     var pass = late || row.pass;
@@ -1876,7 +1952,7 @@
     // to the address the sale's key was issued for (`tillSaleAddress`), never to whatever code is worked now by default
     var saleTo = late ? late.to : issued ? tillSaleAddress(issued, pass, row && row.since) : pass.to;
     if (issued && !saleTo) {
-      return Promise.reject(new Error('That ecash pays a sale at a till you worked before. This phone has no address for that till’s keeper, so it wasn’t taken.'));
+      return Promise.reject(new Error('That ecash is for a sale at a till you worked before. This phone has no address for that till’s keeper, so it wasn’t taken. Ask the keeper what to do with it.'));
     }
     var lockNo = proofs.length ? tillLockWhy(proofs, lockNow) : '';
     if (lockNo || !sale) return Promise.reject(new Error(lockNo || 'That ecash is not locked to the keeper, so this till cannot take it. Pay the request on screen.'));
@@ -1913,17 +1989,17 @@
         if (!w) { notFor = tillNoPriceWords(unit, terms.unit); valued = false; }
         else { value = w.value; across = { unit: terms.unit, value: w.value, rate: w.rate }; }
       }
-      /* A sale asked with no route, in sats at a price that may be old: within 2% under it pays it (`tillNearPrice`), and
-       * further under is the cashier's to say (`opts.short`). Asked nothing yet, nothing is taken: the screen asks, and
+      /* A sale asked with no route, in sats at a price that may be old: in the other unit, within 2% under it pays it
+       * (`tillNearPrice`); in its own unit its figure is exact. Further under is the cashier's to say (`opts.short`). Asked nothing yet, nothing is taken: the screen asks, and
        * scans it again with the answer. A sale with no amount at all is one the cashier asked any amount for. */
       var whole = !notFor && (extra || !(asked.asked > 0) || tillValuePays(value, asked.asked, !!across)
-        || (!!asked.priced && tillNearPrice(value, asked.asked)));
+        || (!!asked.priced && !!across && tillNearPrice(value, asked.asked)));
       if (!whole && !extra && !notFor && asked.priced) {
         if (opts.short === 'paid') whole = true;
         else if (opts.short !== 'not') {
           free();
           console.log('[foxy] till: a token more than 2% under a sale asked with no route; the cashier is asked');
-          return { ask: true, till: true, unit: unit, amount: kept, mint: at, value: value, forUnit: terms ? terms.unit : unit,
+          return { ask: true, till: true, id: hash, unit: unit, amount: kept, mint: at, value: value, forUnit: terms ? terms.unit : unit,
                    asked: asked.asked, priced: asked.priced,
                    words: tillShortWords(kept, unit, value, terms ? terms.unit : unit, asked.asked, asked.priced) };
         }
@@ -1978,7 +2054,7 @@
   /* ---- listening, joining, leaving ---- */
 
   /* The keeper's phone told to listen on every code whose payments can still
-   * arrive, newest eight (the phone takes no more), then what was kept for this
+   * arrive, forty at most (`TILL_PASSES_MAX`, one inbox on the phone), then what was kept for this
    * mint taken. Shared while it runs; called again, it asks the phone again,
    * which closes the set it had and opens this one: so a call after the phone
    * closed them for the background opens them again. */

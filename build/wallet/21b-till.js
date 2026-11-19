@@ -30,7 +30,7 @@
      * once none is. `opts.unit` ('sat' or
      * 'usd') picks a new one's unit; without it, dollars where this phone
      * holds dollars at a mint that issues them. A live code is never
-     * dropped; up to eight are kept, and only one run out goes.
+     * dropped, nor one in the week after it ends: eight in use and forty kept at most.
      * `opts.fresh`: another code whatever is live, for another cashier (the
      * list's ADD); `opts.tips` its own answer to ACCEPT TIPS? (the open till's
      * otherwise), and `opts.label` a name for its row. Resolves also { tips,
