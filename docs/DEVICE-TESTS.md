@@ -69,7 +69,7 @@ or the move from the prebuilt pod): in Xcode, Product → Clean Build Folder
 (⇧⌘K), then Run. Xcode keeps its own copy of `tor.xcframework` and did not
 refresh it when the pod moved to `Vendor/TorPod`, so a simulator app kept
 linking the old prebuilt Tor 0.4.9.11. **Pass:** at launch Console shows
-`Tor 0.4.9.12` and `OpenSSL 3.6.4` on the line that begins `Tor 0.4.9`. If it
+`Tor 0.4.9.17` and `OpenSSL 3.6.5` on the line that begins `Tor 0.4.9`. If it
 still says `Tor 0.4.9.11`, quit Xcode, delete
 `~/Library/Developer/Xcode/DerivedData/Foxy-*`, and run again.
 

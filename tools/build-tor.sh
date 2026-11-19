@@ -67,11 +67,11 @@ WORK=/private/tmp/foxy-tor-build        # fixed on purpose: see above
 # name      url                                             tag                    commit                                     primary key of the tag's signer
 SOURCES="
 xz          https://github.com/tukaani-project/xz.git       v5.8.4                 d3e650e63c110e830fd5391e7f8b45df0b91d3da   3690C240CE51B4670D30AD1C38EE757D69184620
-openssl     https://github.com/openssl/openssl.git          openssl-3.6.4          d3c1b1169b3569ff3069e5b399f47b2b28e03d79   B146647E45A7B33947AB226B2A2C87D161692D40
+openssl     https://github.com/openssl/openssl.git          openssl-3.6.5          c8bd5a57108599ac650bbae77fcabe3109dab2e8   B146647E45A7B33947AB226B2A2C87D161692D40
 libevent    https://github.com/libevent/libevent.git        release-2.1.13-stable  79ddfb460847999b807cba76d04e73891f29c6ee   2133BC600AB133E1D826D173FE43009C4607B1FB
-tor         https://gitlab.torproject.org/tpo/core/tor.git  tor-0.4.9.12           78923280eed3eff6a77910bba59ecc1fa2244e02   B74417EDDF22AC9F9E90F49142E86A2A11F48D36
+tor         https://gitlab.torproject.org/tpo/core/tor.git  tor-0.4.9.17           a00b3e0bd288e9ae8eada8af2258a3002dfab6ff   B74417EDDF22AC9F9E90F49142E86A2A11F48D36
 "
-TOR_VERSION=0.4.9.12
+TOR_VERSION=0.4.9.17
 MIN_IOS=15.0
 PATCH_SHA256=338f0b32031b0dd1c5c71454d2d5fe28e1f62584c257fd52f9ea4d8d81768c79
 FIXINC_SHA256=78b92bc2736fe455e5e7fbe6d46370d6c9306c57a3296819fc8835ceb1e10a1a
@@ -453,7 +453,7 @@ case "${1:-}" in
       echo "# Tor for Foxy, built by tools/build-tor.sh from signed sources. Not edited by hand:"
       echo "# rebuild, and this file is rewritten. Smoke check 18 compares Vendor/TorPod against it."
       echo "#"
-      echo "# Tor $TOR_VERSION with OpenSSL 3.6.4, libevent 2.1.13 and xz 5.8.4, for iOS arm64 and the arm64 simulator."
+      echo "# Tor $TOR_VERSION with OpenSSL 3.6.5, libevent 2.1.13 and xz 5.8.4, for iOS arm64 and the arm64 simulator."
       echo "# sources (name, tag, commit, primary key of the tag's signer):"
       printf '%s\n' "$SOURCES" | awk 'NF { printf "#   %-9s %-22s %s %s\n", $1, $3, $4, $5 }'
       toolchain

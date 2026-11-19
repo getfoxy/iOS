@@ -20,7 +20,7 @@ Details are in `THREAT-MODEL.md` (the layers and the bridge), `STORAGE.md`
     │   Swift                                                                      │
     │     bridge             Foxy/Bridge                                           │
     │     seed, lock keys    Foxy/Keychain   (keychain; libsecp256k1)              │
-    │     network            Foxy/Network, Foxy/Tor   (Tor 0.4.9.12, in process)   │
+    │     network            Foxy/Network, Foxy/Tor   (Tor 0.4.9.17, in process)   │
     │     tap to pay         Foxy/Bluetooth  (CoreBluetooth, CryptoKit)            │
     │     camera, Nostr, onion inbox, notifications                                │
     │                                                                              │

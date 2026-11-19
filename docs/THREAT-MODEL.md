@@ -46,7 +46,7 @@ things the web cannot do — including every network request.
 | Gate | `Web/foxy-tor-gate.js` | the screens shown while Tor connects or cannot; decides nothing |
 | Host | `Foxy/FoxyWebView.swift`, `Foxy/WebStore/` | stages `Web/` into Caches and serves it at `foxy-app://wallet`, opens the wallet's store before the page runs, blocks the page's network, covers the app-switcher snapshot, detects a reinstall, and takes a card's address (`Foxy/Flashcard/CardAddress.swift`) |
 | Bridge | `Foxy/Bridge/`, `Foxy/Tor/`, `Foxy/Network/`, `Foxy/Keychain/`, `Foxy/Scanner/`, `Foxy/Bluetooth/`, `Foxy/Nostr/`, `Foxy/TorSeed/` | camera, clipboard, share, notifications, keychain, Bluetooth tap to pay, Nostr delivery, and the network: `TorService`, `Bridges`, `Route`, `OrbotLink`, the onion inbox and post, and the relay directory a first run starts Tor from |
-| Tor | Tor 0.4.9.12, built here from signed sources (`tools/build-tor.sh`), with Tor.framework 409.11.2's Objective-C wrapper, as a local CocoaPods pod | the Tor daemon, in the app's process |
+| Tor | Tor 0.4.9.17, built here from signed sources (`tools/build-tor.sh`), with Tor.framework 409.11.2's Objective-C wrapper, as a local CocoaPods pod | the Tor daemon, in the app's process |
 | Transports | `Vendor/IPtProxy.xcframework` | obfs4 and Snowflake, built from source by `tools/build-iptproxy.sh` |
 
 The bridge exposes exactly these actions:
@@ -1108,7 +1108,7 @@ code gets:
 - **Tor is kept current.** `tools/vendor/check-tor-fresh.sh`, in the weekly CI
   vendor job, fails when a newer release of Tor, OpenSSL, libevent or xz ships
   in the series `tools/build-tor.sh` pins. Foxy was once found five security
-  releases behind; it now builds Tor 0.4.9.12, OpenSSL 3.6.4 and xz 5.8.4
+  releases behind; it now builds Tor 0.4.9.17, OpenSSL 3.6.5 and xz 5.8.4
   itself.
 - **The keychain no longer hands the seed over silently, once Face ID is on.**
   Its item then needs Face ID or the passcode for every read, the read after a
