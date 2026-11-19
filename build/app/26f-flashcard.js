@@ -3648,7 +3648,7 @@
    *
    * And it is the read that asks a card of software 1.20 for the mint's proofs of the pieces this phone
    * does not know to be real (`real`): they are checked once the card is let go (`fcReal`). */
-  fcRead(open, own, after) {
+  fcRead(open, own, after, ended) {
     const W = this.fcW();
     if (!W) return;
     // with the price, so that a limit this phone set in dollars is kept at those dollars (08a-flashcard.js, `cardLook`)
@@ -3670,7 +3670,11 @@
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
         this.fcRefreshMaybe(card);
-      }, (e) => this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null }));
+      }, (e) => {
+        // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
+        if (typeof ended === 'function') ended(e);
+        this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null });
+      });
   }
 
   /* What a card said, kept for the screen. Only on the FOXY CARD screen, or

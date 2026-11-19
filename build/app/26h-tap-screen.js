@@ -112,12 +112,18 @@
     const ms = Math.max(1000, Number(total) || 0);
     if (!t.contactAt) t.contactAt = Date.now();
     t.paceTotal = ms;
+    // (what the log says of the bar: times and percents only)
+    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact, at ' + Math.round(100 * (t.bar || 0)) + '%');
     clearInterval(t.paceT);
     const o = this._fcTapO;
     const tick = () => {
       // (gone with its tap: another tap, the card let go, the bar whole, or long past its time)
       const el = Date.now() - t.contactAt;
-      if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) { clearInterval(t.paceT); t.paceT = null; return; }
+      if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) {
+        clearInterval(t.paceT); t.paceT = null;
+        console.log('[foxy] card tap: bar ended at ' + Math.round(100 * (t.bar || 0)) + '% after ' + el + ' ms of ' + ms + ' ms (' + (this._fcTapO !== o ? 'another tap' : t.gone ? 'card let go' : (t.bar || 0) >= this.FC_TAP_BAR_MAX ? 'bar full' : 'past its time') + ')');
+        return;
+      }
       const before = t.bar || 0;
       this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
       if ((t.bar || 0) !== before && this.stageUp('card')) this.fcTapDraw();

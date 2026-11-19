@@ -29673,7 +29673,7 @@ class Component extends DCLogic {
    *
    * And it is the read that asks a card of software 1.20 for the mint's proofs of the pieces this phone
    * does not know to be real (`real`): they are checked once the card is let go (`fcReal`). */
-  fcRead(open, own, after) {
+  fcRead(open, own, after, ended) {
     const W = this.fcW();
     if (!W) return;
     // with the price, so that a limit this phone set in dollars is kept at those dollars (08a-flashcard.js, `cardLook`)
@@ -29695,7 +29695,11 @@ class Component extends DCLogic {
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
         this.fcRefreshMaybe(card);
-      }, (e) => this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null }));
+      }, (e) => {
+        // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
+        if (typeof ended === 'function') ended(e);
+        this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null });
+      });
   }
 
   /* What a card said, kept for the screen. Only on the FOXY CARD screen, or
@@ -34107,12 +34111,18 @@ class Component extends DCLogic {
     const ms = Math.max(1000, Number(total) || 0);
     if (!t.contactAt) t.contactAt = Date.now();
     t.paceTotal = ms;
+    // (what the log says of the bar: times and percents only)
+    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact, at ' + Math.round(100 * (t.bar || 0)) + '%');
     clearInterval(t.paceT);
     const o = this._fcTapO;
     const tick = () => {
       // (gone with its tap: another tap, the card let go, the bar whole, or long past its time)
       const el = Date.now() - t.contactAt;
-      if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) { clearInterval(t.paceT); t.paceT = null; return; }
+      if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) {
+        clearInterval(t.paceT); t.paceT = null;
+        console.log('[foxy] card tap: bar ended at ' + Math.round(100 * (t.bar || 0)) + '% after ' + el + ' ms of ' + ms + ' ms (' + (this._fcTapO !== o ? 'another tap' : t.gone ? 'card let go' : (t.bar || 0) >= this.FC_TAP_BAR_MAX ? 'bar full' : 'past its time') + ')');
+        return;
+      }
       const before = t.bar || 0;
       this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
       if ((t.bar || 0) !== before && this.stageUp('card')) this.fcTapDraw();
@@ -41562,8 +41572,16 @@ class Component extends DCLogic {
     this._fcCard = null;
     clearInterval(this._fcRollT);
     const fc = this.myCardFc(row);
+    // (what the log says of this: times and words only, never which card, its figures or its mint)
+    const began = Date.now();
+    console.log('[foxy] my cards: a card opened as last seen' + (fc.handed ? ', another phone’s now, so no sheet' : ''));
     this.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fc, fcRoll: null, fcFrom: 'myCards', open0: false }), () => {
-      if (!fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) this.fcRead(false, null);
+      if (!fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) {
+        console.log('[foxy] my cards: sheet up after ' + (Date.now() - began) + ' ms');
+        this.fcRead(false, null,
+          () => console.log('[foxy] my cards: card read after ' + (Date.now() - began) + ' ms, screen brought up to date'),
+          (e) => console.log('[foxy] my cards: sheet ended with no read (' + (String((e && e.card) || '').replace(/[^a-z-]/g, '') || 'failed') + ') after ' + (Date.now() - began) + ' ms, screen left as last seen'));
+      }
     });
   }
 
