@@ -746,9 +746,9 @@ async function forge(ctx, card, o) {
       const log = logging(T9);
       const pPlain = await T9.W.cardPay(plain.card, { sats: 100, pin: '1234' }).then((r) => r, (e) => e);
       const told = said(log.done());
-      ok(pPlain.card === 'unproved' && /Try again\.$/.test(pPlain.message) && told.places > 0 && count(plain.card, '1a') === told.asks
+      ok(pPlain.card === 'unproved' && pPlain.message === 'This card\u2019s money can\u2019t be checked, so nothing was taken.' && !pPlain.retry && told.places > 0 && count(plain.card, '1a') === told.asks
          && ['23', '24', '20'].every((ins) => count(plain.card, ins) === 0) && keptPlain.every((p) => plain.card.state.slots[p.i].status === 1),
-         'a card whose pieces were put on with no proof is not paid from: they are never named, nothing is signed, and the tap is refused "try again"', JSON.stringify({ paid: pPlain.sats, refused: pPlain.card, places: told.places }));
+         'a card whose pieces were put on with no proof is not paid from: they are never named, nothing is signed, and with no checked money left no retry is suggested', JSON.stringify({ paid: pPlain.sats, refused: pPlain.card, msg: pPlain.message, places: told.places }));
     }
 
     /* After the mint changes its keys: a piece put on under the old keyset's name and signed with the new keys, its proof the new key's
@@ -1225,13 +1225,28 @@ async function forge(ctx, card, o) {
     const burned = () => real.filter((x) => card.state.slots[x.i].status === 2 && !atMint(x.nonce)).length;
     card.tap();
     const big = await T.W.cardPay(card, { sats: 3000, pin: '1234' }).then((r) => r, (e) => e);
-    ok(/9000$/.test(forged) && big.card === 'unproved' && /Try again\.$/.test(big.message) && burned() === 0 && card.state.slots.filter((x) => x.status === 2).length === 0,
-       'a payment that would need a made-up piece with no proof is refused "try again": nothing is signed, nothing burns', JSON.stringify({ refused: big.card, burned: burned() }));
+    ok(/9000$/.test(forged) && big.card === 'unproved' && big.message === 'Some of the money on this card can\u2019t be checked, so nothing was taken. Try a smaller amount.' && !big.retry
+       && burned() === 0 && card.state.slots.filter((x) => x.status === 2).length === 0,
+       'a payment that would need a made-up piece with no proof is refused, a smaller amount suggested: nothing is signed, nothing burns', JSON.stringify({ refused: big.card, msg: big.message, burned: burned() }));
     card.tap();
     const small = await T.W.cardPay(card, { sats: 500, pin: '1234' }).then((r) => r, (e) => e);
     const forgedAt = card.state.slots.findIndex((x) => x.status !== 0 && x.data.substr(24, 64) === nonce);
     ok(small.sats === 500 && burned() === 0 && forgedAt >= 0 && card.state.slots[forgedAt].status === 1,
        'one the real pieces cover is paid from them alone: the made-up piece is never named, and stays on the card', JSON.stringify({ paid: small.sats, refused: small.card, burned: burned() }));
+    // proofs the card does not answer for in this tap (GET_DLEQ refused): never named, and "try again", since another tap may read them
+    const send = card.send.bind(card);
+    card.send = (apdu) => (/^b01a/i.test(String(apdu)) ? Promise.resolve('6f00') : send(apdu));
+    card.tap();
+    // (a till that has proved none of them before: a proof read at an earlier tap is not read again, `cardProvedBefore`)
+    const T3 = await funded({ sharedMint: H.mint, words: 'void come effort suffer camp survey warrior heavy shoot primary clutch crush' }, 0);
+    const late = await T3.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    card.send = send;
+    ok(late.card === 'unproved' && late.retry === true && late.message === 'This phone couldn\u2019t check some of the money on this card, so the card wasn\u2019t asked for anything. Try again.'
+       && burned() === 0,
+       'proofs the card did not answer for in this tap: nothing named, nothing signed, and "try again"', JSON.stringify({ refused: late.card, msg: late.message }));
+    card.tap();
+    const again = await T3.W.cardPay(card, { sats: 300, pin: '1234' }).then((r) => r, (e) => e);
+    ok(again.sats === 300 && burned() === 0, 'and the next tap, the proofs read, pays', JSON.stringify({ paid: again.sats, refused: again.card, msg: again.message, burned: burned() }));
     await settle();
   }
 

@@ -16362,7 +16362,10 @@
       whole = false;
       break;
     }
-    if (!whole || at !== h.length) return Array.from({ length: n }, function () { return null; });
+    /* (`whole` on the list: whether the card's answer read through, so that a piece it said `00` for, no proof kept, is told from one whose
+     * answer could not be read at all, `cardPayProve`) */
+    if (!whole || at !== h.length) { var none = Array.from({ length: n }, function () { return null; }); none.whole = false; return none; }
+    list.whole = true;
     return list;
   }
 
@@ -16537,26 +16540,30 @@
    * piece that carries it. A card that keeps no proofs is asked nothing. A piece with no proof (`00`: loaded with none, or by a
    * build that sends none) is never named either (the keeper's rule of 2026-11-13: a piece this phone could not check is not named,
    * and the tap is refused with "try again" where it is needed): a made-up piece loaded with no proof, named beside real ones, has
-   * the whole swap refused after the card has signed for all of them, and the real ones burn. It is answered in `none`. A piece with a
+   * the whole swap refused after the card has signed for all of them, and the real ones burn. It is answered in `none` where the card
+   * said it keeps no proof for it (`00`), which no second try changes, and in `unread` where its answer could not be read (a refusal, or
+   * one cut short), which a second try may. A piece with a
    * proof whose keyset's keys are not had here is never named: its keys are asked for, twice at the most
    * within CARD_PAY_KEYS_MS (`cardPayKeys`), and where they do not come it is answered in `away`. `done` is the places proved in
    * this tap already, by place, which are not asked for again; each place read is noted in it.
    *
-   * Resolves { bad, away, none }: the pieces that fail, the pieces that could not be checked for want of keys, and the pieces with no
-   * proof, as they were given. A card that leaves rejects, as it does in any read. One line in the log: counts, commands and time,
+   * Resolves { bad, away, none, unread }: the pieces that fail, the pieces that could not be checked for want of keys, the pieces with no
+   * proof, and those whose proof could not be read, as they were given. A card that leaves rejects, as it does in any read. One line in the log: counts, commands and time,
    * never a nonce or a point. */
-  function cardPayProve(t, card, picked, w, done) {
+  function cardPayProve(t, card, picked, w, done, good) {
     var CT = window.CashuTS;
     var seen = done || {};
+    // (`good`: each place proved, in this tap or before, for the caller to know what checked money the card holds)
+    var proved = good || {};
     var all = (picked || []).filter(function (p) { return !!p && Number.isInteger(p.slot) && !seen[String(p.slot)]; });
-    if (!all.length || !(card && card.info && card.info.proofs)) return Promise.resolve({ bad: [], away: [], none: [] });
+    if (!all.length || !(card && card.info && card.info.proofs)) return Promise.resolve({ bad: [], away: [], none: [], unread: [] });
     var began = Date.now();
     /* A piece proved at an earlier tap is not read again: what is proved is that the mint signed this point for this secret, the amount
      * and the keyset's key, and that does not change with the tap. It is held by all of those, as they are read now, so a piece the card
      * answers differently for is a different piece and is read and proved. In memory only, and let go with the page. */
     var list = [], before = 0;
     all.forEach(function (p) {
-      if (cardProvedBefore(p)) { before += 1; seen[String(p.slot)] = true; } else list.push(p);
+      if (cardProvedBefore(p)) { before += 1; seen[String(p.slot)] = true; proved[String(p.slot)] = true; } else list.push(p);
     });
     var read = [];
     var cmds = [];
@@ -16567,7 +16574,8 @@
     }
     var take = function (c, r) {
       var got = r.sw === '9000' ? cardDleqParse(r.data, c.two.length) : c.two.map(function () { return null; });
-      c.two.forEach(function (p, k) { read.push({ p: p, raw: got[k] }); });
+      var said = r.sw === '9000' && got.whole === true;
+      c.two.forEach(function (p, k) { read.push({ p: p, raw: got[k], said: said }); });
     };
     var walk = cmds.reduce(function (chain, c) {
       return chain.then(function () { return t.ask(c.cmd).then(function (r) { take(c, r); }); });
@@ -16585,12 +16593,12 @@
       read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
       return cardPayKeys(w, Object.keys(need));
     }).then(function () {
-      var bad = [], away = [], unproved = [], proven = 0, none = 0;
+      var bad = [], away = [], unproved = [], unread = [], proven = 0, none = 0;
       read.forEach(function (x) {
         var p = x.p, d = cardDleqOf(x.raw);
         seen[String(p.slot)] = true;
         // none given: nothing says this piece is the mint's, and nothing says it is not, so it is not named in this tap
-        if (!x.raw) { none += 1; unproved.push(p); return; }
+        if (!x.raw) { none += 1; (x.said ? unproved : unread).push(p); return; }
         // an answer in the shape of a proof that is no proof (all zeros) is a proof that fails, as a read says it
         if (!d) { p.dleqRead = x.raw; bad.push(p); return; }
         var ks = keysOf(p);
@@ -16600,11 +16608,11 @@
         var good = false;
         try { good = !!CT && CT.hasValidDleq({ id: String(p.id), amount: satsOf(p.amount), C: String(p.C), secret: String(p.secret), dleq: d }, ks, { require: true }) === true; }
         catch (e) { good = false; }
-        if (good) { proven += 1; cardProvedNote(p); } else { p.dleqRead = x.raw; bad.push(p); }
+        if (good) { proven += 1; cardProvedNote(p); proved[String(p.slot)] = true; } else { p.dleqRead = x.raw; bad.push(p); }
       });
       console.log('[foxy] card: its pieces proved before they are named: ' + (proven + before) + ' of ' + (read.length + before) + ' proven' + (before ? ' (' + before + ' at an earlier tap)' : '') + ', ' + none + ' with no proof, ' + away.length
         + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
-      return { bad: bad, away: away, none: unproved };
+      return { bad: bad, away: away, none: unproved, unread: unread };
     });
   }
 
@@ -23247,9 +23255,11 @@
     /* And those that could not be checked, the keys of their keyset not had in time (`awayNow`): not named in this tap, with the
      * pieces of the same keyset not read yet, and not counted in what the card can pay in it. Nothing says they are not the mint's. */
     var awayN = 0, awaySum = 0, awayKept = /** @type {any[]} */ ([]);
-    /* And those with no proof at all (`cardPayProve`'s `none`): never named, and not counted in what the card can pay. Nothing says they
-     * are not the mint's either; a payment they would have made up is refused "try again" (`unprovedRefusal`). */
-    var unprovedN = 0, unprovedSum = 0, unprovedKept = /** @type {any[]} */ ([]);
+    /* And those with no proof at all, or whose proof could not be read (`cardPayProve`'s `none` and `unread`): never named, and not counted
+     * in what the card can pay. Nothing says they are not the mint's either; a payment they would have made up is refused
+     * (`unprovedRefusal`). `unprovedLate`: some proof could not be read in this tap, which another tap may read. */
+    var unprovedN = 0, unprovedSum = 0, unprovedKept = /** @type {any[]} */ ([]), unprovedLate = false;
+    var provedGood = /** @type {Object<string, boolean>} */ ({});
     var unprovedNow = function (list) {
       var named = /** @type {Object<string, boolean>} */ ({});
       list.forEach(function (p) { named[String(p.slot)] = true; });
@@ -23266,9 +23276,20 @@
       card.balance = Math.max(0, (Number(card.balance) || 0) - off);
       console.warn('[foxy] card: ' + n + ' piece(s) of ' + cardSaid(off, card.record.unit) + ' carry no proof from the mint; not named in this tap');
     };
+    /* Said by what a second try could change: a proof that could not be read may be read at the next tap ("Try again", `retry`); a piece
+     * the card keeps no proof for never will, so a smaller payment is suggested where the card holds checked money, and nothing where it
+     * holds none. */
     var unprovedRefusal = function () {
-      return cardError('unproved', 'This phone couldn\u2019t check some of the money on this card, so the card wasn\u2019t asked for anything. Try again.',
-                       { unproved: unprovedN, cardUnit: cu });
+      if (unprovedLate) {
+        return cardError('unproved', 'This phone couldn\u2019t check some of the money on this card, so the card wasn\u2019t asked for anything. Try again.',
+                         { unproved: unprovedN, retry: true, cardUnit: cu });
+      }
+      // (checked money left on the card: a piece proved in this tap or an earlier one, still among those it can pay with)
+      if ((card.pieces || []).some(function (x) { return !!x && provedGood[String(x.i)]; })) {
+        return cardError('unproved', 'Some of the money on this card can\u2019t be checked, so nothing was taken. Try a smaller amount.',
+                         { unproved: unprovedN, smaller: true, cardUnit: cu });
+      }
+      return cardError('unproved', 'This card\u2019s money can\u2019t be checked, so nothing was taken.', { unproved: unprovedN, cardUnit: cu });
     };
     var asideNow = function (bad) {
       var gone = /** @type {Object<string, any>} */ ({});
@@ -23706,8 +23727,9 @@
         if (offline) return (picked && picked.length) ? cardOfflineProve(t, card, picked, w).then(function (n) { card.offlineProven = n; }) : undefined;
         /* Online: the pieces chosen held to the mint's keys before the PIN. One that fails is put aside and the set chosen again
          * from what is left, which pays if it covers the payment and is refused as any card that holds too little is if not. */
-        return cardPayProve(t, card, picked, w, provedSlots).then(function (r) {
-          var none = r.none || [];
+        return cardPayProve(t, card, picked, w, provedSlots, provedGood).then(function (r) {
+          var none = (r.none || []).concat(r.unread || []);
+          if ((r.unread || []).length) unprovedLate = true;
           if (!r.bad.length && !r.away.length && !none.length) return undefined;
           if (r.bad.length) asideNow(r.bad);
           if (r.away.length) {
@@ -50415,4 +50437,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bde4fc2a2605076ca9e6d61eeb4b2e25d4180d6e8fb4a2bd905d08791ba05649';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'cdba4fa4fbb29051351b9c22311a2fe48d620300c2ec9758c9d0b84de4114dbb';

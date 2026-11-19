@@ -1157,7 +1157,8 @@
       'no-route': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'NO CONNECTION',
         reason: 'The mint could not be reached.' + safe }, again),
       // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)
-      'unproved': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'THAT DID NOT WORK', reason: said }, again),
+      // (TRY AGAIN only where another tap may read what this one could not: `e.retry`)
+      'unproved': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'THAT DID NOT WORK', reason: said }, (e && e.retry) ? again : {}),
       /* A till, and the card's day has too little left for this payment: said
        * before the PIN was sent, in the amounts a person reads, with when the
        * day turns. */
