@@ -544,7 +544,7 @@ final class CardApprovalTests: XCTestCase {
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
         // the card says 97,000 to its owner; with none agreed on file, that is taken as the rate agreed at this first owner's read,
-        // so 98,000 is within half and twice of both
+        // so 98,000 is within 10% of it
         XCTAssertEqual(bridge.cardSeen.rate, 97_000)
         XCTAssertEqual(CardPegs.rate(card: key), 97_000, "the rate agreed, taken at the first owner's read")
         // a dollar card: the yes's numbers are in the card's own unit, which its record says in this tap
@@ -708,10 +708,10 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSessionEnded()
     }
 
-    /// The rate the card says to its owner's grant in this tap is what a rate written with nobody asked is held near: read before
-    /// the grant it is not the card's. A rate further off, or a card's first, signs only against a yes that named it; a lift and its
-    /// put-back carry a rate near the card's own.
-    func testARateIsHeldNearWhatTheCardSaidToItsOwner() throws {
+    /// The keeper's rule (2026-11-19, "10% everywhere"): every rate signed without a yes that named it is within 10% of the rate
+    /// agreed for the card (taken at the first owner's read where none was kept, whichever of the key and the rate the tap read first),
+    /// the card's own included; a rate a yes named is signed and becomes the one agreed. A rate signed in the tap is never taken as agreed.
+    func testARateIsHeldWithinTenPercentOfTheRateAgreed() throws {
         SeedStore.deleteIfPresent(key: CardLifts.key)
         defer { SeedStore.deleteIfPresent(key: CardLifts.key) }
         let bridge = FoxyBridge()
@@ -722,13 +722,15 @@ final class CardApprovalTests: XCTestCase {
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "no rate said to its owner: nothing unasked")
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
         XCTAssertEqual(bridge.cardSeen.rate, 97_000)
+        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "taken as agreed at this first owner's read")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 0xFFFF_FFFF)), "a rate that would make every limit nothing")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 1)), "or every payment too large")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 195_000)), "past twice the card's")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 48_000)), "under half the card's")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 106_701)), "10% and a sat past the agreed")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 87_299)), "10% and a sat under it")
         XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 104_000)), "the price moved 7%")
-        XCTAssertEqual(bridge.cardSeen.rate, 104_000, "and the card holds that from here")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 190_000)), "and moved again, within twice that")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 110_000)), "and 10% on top of that, in the same tap")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 106_700)), "10% past the agreed, exactly")
+        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "a rate signed is not agreed")
         bridge.cardSessionEnded()
         // a card with no rate yet: its first is asked
         bridge.cardSessionBegan()
@@ -745,17 +747,29 @@ final class CardApprovalTests: XCTestCase {
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 9, 50, 250_000)), "nor with a figure changed")
         XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 250_000)), "the rate the keeper was shown")
         XCTAssertTrue(bridge.cardApprovals.isEmpty, "used up")
+        XCTAssertEqual(CardPegs.rate(card: key), 250_000, "and agreed")
         bridge.cardSessionEnded()
-        // a lift and its put-back: the card's own rate, not one far from it
+        // a lift and its put-back: within 10% of the agreed rate, the card's own included
         try given(bridge, ["label": "set-limit", "lift": true])
         bridge.cardSessionBegan()
         sawKey(bridge)
-        sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
+        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 97_000)
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "a lift at the card's own rate, more than 10% from the agreed one")
+        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 250_000)
         XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 0xFFFF_FFFF)), "a lift with a rate far off")
         XCTAssertTrue(CardLifts.kept().isEmpty)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "the lift")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 250_000)), "the lift")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 0xFFFF_FFFF)), "put back with a rate far off")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "put back as it was")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 500_000)), "put back at twice, from the lift's yes")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 250_000)), "put back as it was")
+        bridge.cardSessionEnded()
+        // the rate read before the key: taken as agreed all the same
+        SeedStore.deleteIfPresent(key: CardPegs.key)
+        bridge.cardSessionBegan()
+        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 98_000)
+        XCTAssertEqual(CardPegs.rate(card: key), 0, "no key yet")
+        sawKey(bridge)
+        XCTAssertEqual(CardPegs.rate(card: key), 98_000, "the key after the rate")
         bridge.cardSessionEnded()
     }
 

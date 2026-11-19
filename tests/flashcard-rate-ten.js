@@ -1,0 +1,364 @@
+'use strict';
+/* flashcard-rate-ten.js — the keeper's rule of 2026-11-19 for a card's rate, "10% everywhere", and the red team's proofs against the
+ * rule before it, each now refused.
+ *
+ *     node tests/flashcard-rate-ten.js            (--record writes tests/fixtures/card-rate-vectors.json)
+ *
+ * Every limit the phone signs that carries a rate (sats to the dollar) carries one within 10% of the rate the keeper last agreed to for
+ * that card (agreed x 9 <= rate x 10 <= agreed x 11, exactly), the card's own included, or the rate a yes named, whose alert names it in
+ * dollars for one bitcoin and which becomes the rate agreed once signed. That holds for the rate written at a visit with nobody asked,
+ * a lift, its put-back and a yes to figures that named no rate. A rate signed in a tap is never taken as agreed. With none agreed, only
+ * none, on a card that said none. The agreed rate is taken at the first owner's read whichever of the key and the rate comes first.
+ *
+ *   A  red team main-night F1 (p1-rate-walk-by-lift.js): three withdrawals' lifts and put-backs walked an agreed 1,000 to 64,000
+ *   B  red team sweep NEW-1: one lift's yes walked the rate anywhere in one tap; an ordinary yes to one figure took it to 4x
+ *   C  red team main-night F4 (p4-no-rate-never-asked.js): a card set up with no price stayed at rate 0 and its owner was never asked
+ *   D  red team main-night F5: an unasked rate the phone refused left nobody asked
+ *   E  red team sweep LOW, the pegs kept 64 cards: a card pushed out took the rate it held as agreed at its next owner's read
+ *   F  the page's model (harness.js `cardGate`) against every case of tests/fixtures/card-rate-vectors.json, which FoxyTests replays
+ *      through CardOwner.way (NUT13Tests testThePagesModelAndThePhoneAgreeOnEveryRate): the model and the phone answer each the same
+ *   G  the card's own rate is no exception (a card walked before the rule waits for a yes), and the order of the reads
+ */
+const fs = require('fs');
+const path = require('path');
+const { cardGate } = require('./harness');
+const { funded, newCard, OTHER_WORDS, CHEAP } = require('./flashcard-kit');
+const { appOn, vals } = require('./flashcard-ui-kit');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
+  if (!good) failed += 1;
+};
+const quiet = console.log;
+console.log = (...a) => { const s = a.join(' '); if (!/^\[(foxy|gate)\]/.test(s)) quiet(s); };
+
+const KEY = '02' + '11'.repeat(32);
+const u32 = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
+const limit = (day, tap, noPin, rate) => u32(day) + u32(tap) + u32(noPin) + '07' + u32(rate);
+
+/* A card of 2.3 read by its owner's phone in the model, as p1 read it: its key, the owner's grant, GET_INFO (59 bytes) with its figures
+ * and rate, and its record (a dollar card at https://m.test). */
+function ownerRead(g, key, lim, rate) {
+  const info = Buffer.alloc(59);
+  info[16] = 1;
+  info.writeUInt32BE(lim.day, 12); info.writeUInt32BE(lim.tap, 30); info.writeUInt32BE(lim.noPin, 34); info.writeUInt32BE(rate, 44);
+  const mint = Buffer.from('https://m.test', 'ascii');
+  const rec = Buffer.alloc(109 + mint.length);
+  rec[1] = 1; rec[2] = 1; rec[77] = 7; rec[87] = 0; rec[105] = mint.length; mint.copy(rec, 106);
+  g.saw('b0100000', key + '9000');
+  g.saw('b0450000', '6200');
+  g.saw('b0010400', info.toString('hex') + '9000');
+  g.saw('b0160000', rec.toString('hex') + '9000');
+}
+const sign = (g, key, v) => g.allows({ key, label: 'set-limit', nonce: '00', value: v });
+
+const priceAt = (ctx, rate) => { ctx.W.lastPrice = () => (rate ? { rate, at: Date.now(), ageMs: 0 } : null); };
+function watched(H, card) {
+  const g = H.phone.gate;
+  const send = card.send.bind(card);
+  card.send = (a) => Promise.resolve(send(a)).then((r) => { g.saw(a, r); return r; });
+  return async (fn) => { g.begin(); try { return await fn(); } finally { g.end(); } };
+}
+const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.cardLook(card, Object.assign({ mine: true, price }, more || {}))); };
+
+(async () => {
+  /* ---- A: main-night F1, the page's model of the rule (as p1 ran it) ------------------------------------------------------------ */
+  {
+    const g = cardGate();
+    let cardRate = 1000;
+    const lim = { day: 5000, tap: 500, noPin: 200 };
+    const visitOf = (fn) => { g.begin(); ownerRead(g, KEY, lim, cardRate); const r = fn(); g.end(); return r; };
+    visitOf(() => null);
+    ok(g.agreedOf(KEY) === 1000, 'A  the agreed rate taken at the first owner’s read: 1,000', String(g.agreedOf(KEY)));
+    ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 4000))), 'A  control: four times the agreed rate, unasked: refused');
+    ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 2000))), 'A  twice the agreed rate, unasked: refused now (half and twice before)');
+    ok(visitOf(() => sign(g, KEY, limit(5000, 500, 200, 1100))), 'A  10% past it, unasked: signed');
+    ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 1101))), 'A  10% and a sat past it: refused');
+    const walk = [];
+    for (let w = 1; w <= 3; w++) {
+      g.approve({ label: 'set-limit', lift: true, card: KEY });
+      const res = visitOf(() => {
+        const a = sign(g, KEY, limit(0, 0, 200, cardRate * 2));
+        const b = sign(g, KEY, limit(5000, 500, 200, cardRate * 4));
+        if (a && b) cardRate *= 4;
+        return { liftSigned: a, putBackSigned: b };
+      });
+      walk.push(res);
+    }
+    ok(walk.every((x) => !x.liftSigned && !x.putBackSigned) && cardRate === 1000, 'A  p1: three withdrawals, lift at twice and put-back at four times: none signed, the card stays at 1,000',
+       JSON.stringify(walk));
+    // what an honest withdrawal still does: the lift and the put-back at the card's own rate
+    g.approve({ label: 'set-limit', lift: true, card: KEY });
+    const honest = visitOf(() => [sign(g, KEY, limit(0, 0, 200, cardRate)), sign(g, KEY, limit(5000, 500, 200, cardRate))]);
+    ok(honest[0] && honest[1], 'A  an honest withdrawal’s lift and put-back at the card’s own rate still sign', JSON.stringify(honest));
+    // the most a lift and a put-back reach, withdrawal after withdrawal: 10% of the agreed rate
+    for (let w = 1; w <= 5; w++) {
+      g.approve({ label: 'set-limit', lift: true, card: KEY });
+      const up = Math.floor(cardRate * 1.1);
+      const res = visitOf(() => [sign(g, KEY, limit(0, 0, 200, Math.min(up, 1100))), sign(g, KEY, limit(5000, 500, 200, up))]);
+      if (res[0] && res[1]) cardRate = up;
+    }
+    ok(cardRate === 1100 && g.agreedOf(KEY) === 1000, 'A  five withdrawals each reaching for 10% more: the card stops at 1,100, the agreed rate stays 1,000',
+       JSON.stringify({ cardRate, agreed: g.agreedOf(KEY) }));
+  }
+
+  /* ---- B: sweep NEW-1, the walk in one session under one lift's yes; and an ordinary yes to one figure ------------------------- */
+  {
+    for (const dir of ['up', 'down']) {
+      const g = cardGate();
+      g.begin(); ownerRead(g, KEY, { day: 100000, tap: 20000, noPin: 5000 }, 1000); g.end();
+      g.approve({ label: 'set-limit', lift: true, card: KEY });
+      g.begin(); ownerRead(g, KEY, { day: 100000, tap: 20000, noPin: 5000 }, 1000);
+      let rate = 1000, signed = 0;
+      for (let i = 0; i < 40; i++) {
+        const next = dir === 'up' ? Math.min(4294967295, rate * 2) : Math.max(1, Math.ceil(rate / 2));
+        const v = signed % 2 === 0 ? limit(0, 0, 5000, next) : limit(100000, 20000, 5000, next);
+        if (!sign(g, KEY, v)) break;
+        rate = next; signed += 1;
+      }
+      g.end();
+      ok(signed === 0 && rate === 1000, 'B  NEW-1 ' + dir + ': one lift’s yes, lift and put-back alternating at ' + (dir === 'up' ? 'twice' : 'half') + ' each: the first is refused',
+         JSON.stringify({ signed, rate }));
+    }
+    const g = cardGate();
+    g.begin(); ownerRead(g, KEY, { day: 100000, tap: 20000, noPin: 5000 }, 1000); g.end();
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 30000 }, unit: 'usd', card: KEY });
+    g.begin(); ownerRead(g, KEY, { day: 100000, tap: 20000, noPin: 5000 }, 1000);
+    const a = sign(g, KEY, limit(100000, 20000, 5000, 2000));
+    const c = sign(g, KEY, limit(100000, 30000, 5000, 4000));
+    const d = sign(g, KEY, limit(100000, 30000, 5000, 1100));
+    g.end();
+    ok(!a && !c && d && g.agreedOf(KEY) === 1000, 'B  NEW-1 small: unasked 2,000 and a figure’s yes carrying 4,000 refused; the yes signs at 1,100, and 1,100 is not agreed',
+       JSON.stringify({ unasked: a, yes4000: c, yes1100: d, agreed: g.agreedOf(KEY) }));
+    // the rate written in a tap is no stepping stone: 1,100 then 1,210 in the same tap
+    g.begin(); ownerRead(g, KEY, { day: 100000, tap: 30000, noPin: 5000 }, 1000);
+    const s1 = sign(g, KEY, limit(100000, 30000, 5000, 1100));
+    const s2 = sign(g, KEY, limit(100000, 30000, 5000, 1210));
+    g.end();
+    ok(s1 && !s2, 'B  1,100 signed, then 1,210 in the same tap refused: a rate signed in a tap is not the card’s, nor agreed', JSON.stringify([s1, s2]));
+    // nor across taps: the card holding 1,100 says so, and 1,210 is still 10% past the agreed 1,000
+    g.begin(); ownerRead(g, KEY, { day: 100000, tap: 30000, noPin: 5000 }, 1100);
+    ok(!sign(g, KEY, limit(100000, 30000, 5000, 1210)) && sign(g, KEY, limit(100000, 30000, 5000, 1100)), 'B  the next tap: 1,210 refused, the card’s own 1,100 signed');
+    g.end();
+  }
+
+  /* ---- C: main-night F4, a card set up with no price is asked for one once this phone has a price ------------------------------ */
+  {
+    const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 200000);
+    priceAt(H, 0);
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    const tap = watched(H, card);
+    await tap(() => H.W.cardSetUp(card, { pin: '1234', recoverable: true, unit: 'usd', hold: 'both', tapLimit: 500, noPin: 200 }));
+    ok(card.state.rate === 0, 'C  set up with no price: the card holds no rate', String(card.state.rate));
+    priceAt(H, 100000);
+    const asks = [];
+    let seen = null;
+    for (let v = 0; v < 2; v++) { seen = await visit(H, card, tap, 100000); asks.push(seen.rateAsk || 0); }
+    ok(asks.every((x) => x === 1000) && card.state.rate === 0 && H.phone.gate.declined.length === 0, 'C  each owner’s visit at $100,000 asks for 1,000 and writes nothing unasked',
+       JSON.stringify({ asks, rate: card.state.rate }));
+    const a = appOn(H, { screen: 'flashcard' });
+    a.fcShow(seen);
+    const notes = vals(a).fcNotes.map((n) => n.text);
+    ok(notes.includes('This card doesn’t have a Bitcoin price yet. Press here, then tap it.'), 'C  its screen says it has no Bitcoin price yet', notes.join(' | '));
+    await H.W.cardApprove({ label: 'set-limit', rate: 1000, card: card.key });
+    const after = await visit(H, card, tap, 100000, { rate: 1000 });
+    ok(card.state.rate === 1000 && !(after.rateAsk > 0) && H.phone.gate.agreedOf(card.key) === 1000 && Number(H.W.cardsKnown()[card.key].rateAgreed) === 1000,
+       'C  after the owner’s yes the card holds 1,000, agreed on the row and on the phone', JSON.stringify({ rate: card.state.rate, phone: H.phone.gate.agreedOf(card.key) }));
+    // with no fresh price, nothing is asked: there is no rate to ask about
+    const H2 = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
+    priceAt(H2, 0);
+    const card2 = newCard(H2, undefined, { floorBits: CHEAP });
+    const tap2 = watched(H2, card2);
+    await tap2(() => H2.W.cardSetUp(card2, { pin: '1234', recoverable: true, unit: 'usd', tapLimit: 500, noPin: 200 }));
+    const none = await visit(H2, card2, tap2, 0);
+    ok(!(none.rateAsk > 0), 'C  with no fresh price, nothing to ask', String(none.rateAsk));
+  }
+
+  /* ---- D: main-night F5, a rate the phone declined is asked about; the phone's agreed rate and the row's come back together ----- */
+  {
+    const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
+    priceAt(H, 100000);
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    const tap = watched(H, card);
+    await tap(() => H.W.cardSetUp(card, { pin: '1234', recoverable: true, unit: 'usd', tapLimit: 500, noPin: 200, price: 100000 }));
+    // the phone's agreed rate moved where this row did not see it (another flow's yes, say): the row says 1,000, the phone 1,300
+    H.phone.gate.pegs.forEach((p) => { if (p.card === card.key) p.rate = 1300; });
+    const c = await visit(H, card, tap, 95000);
+    ok(card.state.rate === 1000 && H.phone.gate.declined.length === 1 && c.rateAsk === 1052, 'D  1,052 unasked: within 10% of the row’s 1,000, past the phone’s 1,300: declined, and the owner is asked',
+       JSON.stringify({ rate: card.state.rate, declined: H.phone.gate.declined.length, ask: c.rateAsk }));
+    await H.W.cardApprove({ label: 'set-limit', rate: c.rateAsk, card: card.key });
+    await visit(H, card, tap, 95000, { rate: c.rateAsk });
+    ok(card.state.rate === 1052 && H.phone.gate.agreedOf(card.key) === 1052 && Number(H.W.cardsKnown()[card.key].rateAgreed) === 1052, 'D  the yes: 1,052 written, and agreed on both',
+       JSON.stringify({ rate: card.state.rate, phone: H.phone.gate.agreedOf(card.key) }));
+    // a yes to the rate the card already holds is written and used, so the phone takes it as agreed too
+    H.phone.gate.pegs.forEach((p) => { if (p.card === card.key) p.rate = 2000; });
+    await H.W.cardApprove({ label: 'set-limit', rate: 1052, card: card.key });
+    await visit(H, card, tap, 95000, { rate: 1052 });
+    ok(H.phone.gate.agreedOf(card.key) === 1052, 'D  a yes to the card’s own rate makes it the phone’s agreed one as well', String(H.phone.gate.agreedOf(card.key)));
+  }
+
+  /* ---- E: sweep LOW, the pegs pushed out by other cards: the rate the card holds is not taken back as agreed ------------------- */
+  {
+    const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
+    priceAt(H, 100000);
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    const tap = watched(H, card);
+    await tap(() => H.W.cardSetUp(card, { pin: '1234', recoverable: true, unit: 'usd', tapLimit: 500, noPin: 200, price: 100000 }));
+    await visit(H, card, tap, 92000);
+    ok(card.state.rate === 1086 && H.phone.gate.agreedOf(card.key) === 1000, 'E  an honest visit: 1,086, agreed still 1,000', String(card.state.rate));
+    // 600 other cards read by this phone's owner (a relay's made-up keys, say): the rates read fill the pegs, and push nothing out
+    const g = H.phone.gate;
+    const fake = (n) => '02' + ('0000' + n.toString(16)).slice(-4) + '33'.repeat(30);
+    for (let n = 0; n < 600; n++) { g.begin(); ownerRead(g, fake(n), { day: 0, tap: 500, noPin: 200 }, 1); g.end(); }
+    ok(g.pegs.length === 512 && g.agreedOf(card.key) === 1000, 'E  600 others read: 511 of their rates kept and this card’s agreed rate stays (a read takes one only with room)',
+       JSON.stringify({ kept: g.pegs.length, agreed: g.agreedOf(card.key) }));
+    // 512 others set up (each a SET_LIMIT_PIN the phone saw, with its rate): those do push it out
+    for (let n = 0; n < 512; n++) {
+      g.begin();
+      g.saw('b0100000', fake(1000 + n) + '9000');
+      g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
+      g.end();
+    }
+    ok(g.pegs.length === 512 && g.agreedOf(card.key) === 0, 'E  512 others kept: this card’s agreed rate is pushed out', String(g.pegs.length));
+    const c = await visit(H, card, tap, 95000);
+    ok(g.agreedOf(card.key) === 0, 'E  its next owner’s read does not take the 1,086 it holds as agreed (the pegs are full)', String(g.agreedOf(card.key)));
+    ok(card.state.rate === 1086 && c.rateAsk === 1052 && g.declined.length === 1, 'E  1,052 unasked is declined (the row would allow it) and the owner is asked',
+       JSON.stringify({ rate: card.state.rate, ask: c.rateAsk, declined: g.declined.length }));
+    ok(g.seedsAgreed('02' + '44'.repeat(32), 1000) === false && cardGate().seedsAgreed('02' + '44'.repeat(32), 1000) === true,
+       'E  with room, a card’s first owner’s read still takes its rate as agreed (an older card)');
+  }
+
+  /* ---- G: the card's own rate is no exception; the agreed rate is taken whichever read comes first ---------------------------- */
+  {
+    const g = cardGate();
+    const lim = { day: 5000, tap: 500, noPin: 200 };
+    g.begin(); ownerRead(g, KEY, lim, 1000); g.end();
+    // a card walked before this rule: it says 64,000 to a phone that agreed 1,000
+    g.begin(); ownerRead(g, KEY, lim, 64000);
+    const own = sign(g, KEY, limit(5000, 500, 200, 64000));
+    g.end();
+    g.approve({ label: 'set-limit', lift: true, card: KEY });
+    g.begin(); ownerRead(g, KEY, lim, 64000);
+    const lift = sign(g, KEY, limit(0, 0, 200, 64000));
+    g.end();
+    ok(!own && !lift && g.agreedOf(KEY) === 1000, 'G  a card walked to 64,000: its own rate written again, or in a lift, is refused; it waits for the keeper’s yes',
+       JSON.stringify({ own, lift }));
+    g.approve({ label: 'set-limit', rate: 64000, card: KEY });
+    g.begin(); ownerRead(g, KEY, lim, 64000);
+    const yes = sign(g, KEY, limit(5000, 500, 200, 64000));
+    g.end();
+    ok(yes && g.agreedOf(KEY) === 64000, 'G  the keeper’s yes to 64,000 signs it and makes it the agreed rate', String(g.agreedOf(KEY)));
+    // its page: the read at a price that wants exactly the walked rate still asks
+    const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
+    priceAt(H, 100000);
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    const tap = watched(H, card);
+    await tap(() => H.W.cardSetUp(card, { pin: '1234', recoverable: true, unit: 'usd', tapLimit: 500, noPin: 200, price: 100000 }));
+    card.state.rate = 1562;
+    const c = await visit(H, card, tap, 63980);
+    ok(card.state.rate === 1562 && c.rateAsk === 1562 && H.phone.gate.declined.length === 0, 'G  page: a card holding 1,562 against an agreed 1,000, at the price that wants 1,562: nothing written, its owner asked',
+       JSON.stringify({ rate: card.state.rate, ask: c.rateAsk }));
+    // the order of the reads: GET_INFO (the rate, after the grant) before GET_KEY
+    const o = cardGate();
+    o.begin();
+    const info = Buffer.alloc(59); info[16] = 1; info.writeUInt32BE(5000, 12); info.writeUInt32BE(500, 30); info.writeUInt32BE(200, 34); info.writeUInt32BE(1000, 44);
+    o.saw('b0450000', '6200');
+    o.saw('b0010400', info.toString('hex') + '9000');
+    o.saw('b0100000', KEY + '9000');
+    o.end();
+    ok(o.agreedOf(KEY) === 1000, 'G  the rate read before the key is taken as agreed all the same', String(o.agreedOf(KEY)));
+    // and a read after a rate was signed in the tap is not
+    const q = cardGate();
+    q.begin(); ownerRead(q, KEY, lim, 0);
+    q.approve({ label: 'set-limit', rate: 900, card: KEY });
+    q.end();
+    q.begin(); ownerRead(q, KEY, lim, 0);
+    const first = sign(q, KEY, limit(5000, 500, 200, 900));
+    q.pegs = [];
+    ownerRead(q, KEY, lim, 900);
+    q.end();
+    ok(first && q.agreedOf(KEY) === 0, 'G  a rate read after one was signed in the same tap is not taken as agreed', String(q.agreedOf(KEY)));
+  }
+
+  /* ---- F: the model and the phone, case by case ------------------------------------------------------------------------------- */
+  {
+    const fix = path.join(__dirname, 'fixtures', 'card-rate-vectors.json');
+    const v = vectors();
+    if (process.argv.includes('--record')) {
+      fs.writeFileSync(fix, JSON.stringify(v).replace(/\],\[/g, '],\n[') + '\n');
+      quiet('wrote ' + fix + ' (' + v.cases.length + ' cases)');
+    } else {
+      const kept = JSON.parse(fs.readFileSync(fix, 'utf8'));
+      ok(JSON.stringify(kept) === JSON.stringify(v), 'F  tests/fixtures/card-rate-vectors.json holds what the model answers now (run with --record after a change)',
+         kept.cases.length + ' cases kept, ' + v.cases.length + ' now');
+    }
+    const ways = {};
+    v.cases.forEach((c) => { ways[c[6]] = (ways[c[6]] || 0) + 1; });
+    ok(Object.keys(ways).length === 5, 'F  every way is in the cases: ' + JSON.stringify(ways));
+  }
+
+  console.log('\n' + (failed ? failed + ' flashcard-rate-ten check(s) failed' : 'all flashcard-rate-ten checks pass'));
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { quiet('THREW ' + ((e && e.stack) || e)); process.exit(1); });
+
+/* The cases, compact: tables of seen states, yes sets, kept lifts and pegs, and each case as [seen, yeses, lifts, pegs, shape, rate, way].
+ * The phone builds each the same way (NUT13Tests testThePagesModelAndThePhoneAgreeOnEveryRate). Rates around 10% of the agreed one and
+ * the card's own, with none agreed, 1,000 agreed and an agreed rate near the 32-bit top. */
+function vectors() {
+  const key = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+  const full = { day: 1000, tap: 200, noPin: 50 }, lifted = { day: 0, tap: 0, noPin: 50 };
+  const shapes = {
+    own: (r) => limit(1000, 200, 50, r),
+    lift: (r) => limit(0, 0, 50, r),
+    tap: (r) => limit(1000, 700, 50, r),
+    short: () => u32(1000) + u32(200) + u32(50),
+  };
+  const shapeNames = Object.keys(shapes);
+  const out = { key, shapes: shapeNames, seens: [], yeses: [], lifts: [[], [{ card: key, from: full }]], pegs: [], cases: [], seeds: [] };
+  const top = 4294967295;
+  const cap = (n) => Math.max(0, Math.min(top, Math.floor(n)));
+  for (const agreed of [0, 1000, 4000000000]) {
+    const B = agreed || 1000;
+    const pegIdx = out.pegs.push(agreed ? [{ card: key, rate: agreed }] : []) - 1;
+    const yesSets = [
+      [],
+      [{ label: 'set-limit', lift: true, card: key }],
+      [{ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', card: key }],
+      [{ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', card: key, rate: cap(B * 2) }],
+      [{ label: 'set-limit', rate: cap(B + B / 20), card: key }],
+    ];
+    const yesIdx = yesSets.map((y) => out.yeses.push(y) - 1);
+    const rates = [...new Set([0, 1, B, Math.floor(B * 9 / 10), Math.ceil(B * 9 / 10), Math.ceil(B * 9 / 10) - 1, Math.floor(B * 11 / 10), Math.floor(B * 11 / 10) + 1,
+      B + Math.floor(B / 20), B * 2, Math.floor(B / 2), top].map(cap))];
+    for (const [limits, liftIdx] of [[full, 0], [lifted, 1], [full, 1]]) {
+      for (const said of [null, 0, B, cap(B * 2)]) {
+        const seen = { key, limits, rate: said, said, unit: 1, budget: 7, window: 0, owned: true };
+        const seenIdx = out.seens.push(seen) - 1;
+        for (const yi of yesIdx) {
+          for (const shape of shapeNames) {
+            for (const r of (shape === 'short' ? [0] : rates)) {
+              const g = cardGate();
+              out.yeses[yi].forEach((b) => g.approve(b));
+              g.begin();
+              Object.assign(g.seen, seen, { limits: Object.assign({}, limits), granted: true });
+              g.pegs = out.pegs[pegIdx].map((p) => ({ card: p.card, figures: {}, rate: p.rate }));
+              g.lifts = out.lifts[liftIdx].map((l) => ({ card: l.card, from: Object.assign({}, l.from) }));
+              const way = g.way({ key, label: 'set-limit', nonce: '00', value: shapes[shape](r) }) || 'none';
+              out.cases.push([seenIdx, yi, liftIdx, pegIdx, shapeNames.indexOf(shape), r, way.replace('yes:', 'yes:')]);
+            }
+          }
+        }
+      }
+    }
+  }
+  // whether a card's rate at an owner's read is taken as agreed: with room, none agreed and a rate; never with the pegs full
+  for (const [filler, agreed, rate] of [[0, 0, 1000], [0, 0, 0], [0, 1000, 1200], [511, 0, 1000], [512, 0, 1000], [512, 1000, 1000]]) {
+    const g = cardGate();
+    g.pegs = [];
+    for (let n = 0; n < filler; n++) g.pegs.push({ card: '02' + ('0000' + n.toString(16)).slice(-4) + '33'.repeat(30), figures: {}, rate: 1 });
+    if (agreed) g.pegs.push({ card: key, figures: {}, rate: agreed });
+    out.seeds.push([filler, agreed, rate, g.seedsAgreed(key, rate)]);
+  }
+  return out;
+}
