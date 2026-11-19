@@ -7564,7 +7564,8 @@
       if (budget && budget.left <= 0) break;
       var most = Infinity;
       if (feeOf) {
-        if (best && fee > feeOf[best.length]) break;
+        var bestSoFar = /** @type {?any[]} */ (best);
+        if (bestSoFar && fee > feeOf[bestSoFar.length]) break;
         most = feeOf.lastIndexOf(fee);
         if (most < 1) continue;
       }
