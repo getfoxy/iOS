@@ -1,0 +1,409 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* beta-reports.js — beta reports, the page's half (build/wallet/08j-beta.js, build/app/26v-beta.js) and the lists the
+ * phone holds (Foxy/Debug/BetaReports.swift, whose own rules FoxyTests/BetaReportsTests.swift holds on a Mac).
+ *
+ *     node tests/beta-reports.js
+ *
+ *   1  the wallet hands the phone only step, ms, outcome, code, counts, mint and card: anything else it was given stays
+ *      behind, a mint goes as a shipped name or "other", counts only as numbers, and the time is measured from when the
+ *      step began, never a number of the caller's; with no phone, or a phone that said it is not a beta, nothing at all
+ *   2  every call in the page's sources names a step, an outcome and a code on the phone's lists, gives only those
+ *      fields, and passes when its step began; the address the phone sends to is empty; the shipped mints agree
+ *   3  docs/BETA-REPORTS.md, the server's contract, lists exactly the phone's steps, codes and other lists
+ *   4  the page: off a beta build no notice and no rows; a beta not yet told gets the notice (OK and TURN OFF); SETTINGS
+ *      has the switch and BETA REPORTS; off says so; the screen shows every waiting step word for word and DELETE asks
+ *
+ * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
+process.env.TZ = 'UTC';
+const { JSDOM, VirtualConsole } = require('jsdom');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+const { loadReal, openMenuSection } = require('./harness');
+
+let failed = 0;
+let passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const read = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch (e) { return ''; } };
+
+// ---- the phone's lists, read from the Swift ---------------------------------------------------------------------------
+const SWIFT = read('Foxy/Debug/BetaReports.swift');
+const setOf = (name) => {
+  const m = new RegExp('static let ' + name + ': Set<String> = \\[([\\s\\S]*?)\\]').exec(SWIFT);
+  return new Set(m ? [...m[1].replace(/\/\/[^\n]*/g, '').matchAll(/"([^"]*)"/g)].map((x) => x[1]) : []);
+};
+const STEPS = setOf('steps');
+const OUTCOMES = setOf('outcomes');
+const CODES = setOf('codes');
+const MINTS = setOf('mints');
+const CARDS = setOf('cards');
+const NETS = setOf('nets');
+const COUNTS = setOf('countNames');
+const FIELDS = setOf('eventFields');
+const SHIPPED = (() => {
+  const m = /static let shippedMintHosts: \[String: String\] = \[([\s\S]*?)\]/.exec(SWIFT);
+  return m ? Object.fromEntries([...m[1].matchAll(/"([^"]+)": "([^"]+)"/g)].map((x) => [x[1], x[2]])) : {};
+})();
+
+(async () => {
+  // ---- 1: the wallet over a stand-in phone ----
+  {
+    const sent = [];
+    let answer = { beta: true, on: true, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
+    const ctx = loadReal({
+      bridge: (w, m) => {
+        if (m.action !== 'betaStep' && m.action !== 'betaReports') return;
+        sent.push(JSON.parse(JSON.stringify(m)));
+        setTimeout(() => w.FoxyWallet._scanResult(m.id, m.action === 'betaStep' ? 'kept' : JSON.stringify(answer), null), 0);
+      },
+    });
+    const W = ctx.W;
+    ok(typeof W.betaStep === 'function' && typeof W.betaReports === 'function', 'the wallet has betaStep and betaReports');
+    const began = Date.now() - 5635;
+    W.betaStep('mint.swap', began, 'ok', {
+      code: 'http.200', mint: 'https://mint.minibits.cash/Bitcoin', card: '2.3',
+      counts: { pieces: 21, outputs: 3, amount: 'twenty-one hundred sats', note: { a: 1 } },
+      amount: 2100, host: 'mint.minibits.cash', token: 'cashuBo2Ftd', invoice: 'lnbc21u1p', name: 'Bob', error: 'reset by 203.0.113.9',
+    });
+    await wait(30);
+    const m = sent.find((x) => x.action === 'betaStep') || {};
+    const keys = Object.keys(m).filter((k) => ['action', 'id', 'w', 'wg', 'dl'].indexOf(k) < 0).sort();
+    ok(JSON.stringify(keys) === JSON.stringify(['card', 'code', 'counts', 'mint', 'ms', 'outcome', 'step']),
+      'only the listed fields reach the phone', JSON.stringify(m));
+    ok(m.mint === 'minibits', 'a shipped mint goes by its name, never its address', m.mint);
+    ok(JSON.stringify(m.counts) === '{"pieces":21,"outputs":3}', 'counts go only as numbers', JSON.stringify(m.counts));
+    ok(m.ms >= 5635 && m.ms < 5635 + 2000, 'the time is measured from when the step began', String(m.ms));
+    const text = JSON.stringify(m);
+    ok(['2100', 'cashuB', 'lnbc', 'Bob', '203.0.113', 'mint.minibits.cash', 'twenty'].every((s) => text.indexOf(s) < 0),
+      'nothing private rides along', text);
+
+    sent.length = 0;
+    W.betaStep('mint.info', began, 'ok', { mint: 'https://my-own-mint.example/' });
+    W.betaStep('mint.info', 'not a time', 'ok');
+    W.betaStep('mint.info', Date.now() + 60000, 'ok');
+    await wait(30);
+    ok(sent.length === 1 && sent[0].mint === 'other', 'a mint the person added is "other"; a step with no real start is not sent',
+      JSON.stringify(sent));
+
+    // a phone that says it is not a beta: nothing more is sent
+    answer = { beta: false, on: false, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
+    const v = await W.betaReports('state');
+    ok(v.beta === false, 'betaReports reads the phone\'s answer');
+    sent.length = 0;
+    W.betaStep('mint.info', began, 'ok');
+    await wait(30);
+    ok(sent.length === 0, 'off a beta build the page sends nothing more', JSON.stringify(sent));
+
+    // switched off: nothing either
+    answer = { beta: true, on: false, seen: true, count: 0, addressed: false, envelope: '', waiting: [] };
+    await W.betaReports('off');
+    ok(sent.length === 1 && sent[0].op === 'off', 'the switch goes to the phone as op "off"', JSON.stringify(sent));
+    sent.length = 0;
+    W.betaStep('mint.info', began, 'ok');
+    await wait(30);
+    ok(sent.length === 0, 'switched off, the page sends nothing', JSON.stringify(sent));
+
+    // no phone at all
+    const bare = loadReal({}).W;
+    let threw = false;
+    try { bare.betaStep('mint.info', began, 'ok'); } catch (e) { threw = true; }
+    const none = await bare.betaReports('state');
+    ok(!threw && none.beta === false, 'with no phone: nothing, no error, not a beta');
+    ok(W.betaMintName('https://forge.flashapp.me') === 'forge' && W.betaMintName('https://FORGE.flashapp.me/') === 'forge'
+      && W.betaMintName('https://forge.flashapp.me.evil.example') === 'other' && W.betaMintName('') === 'other',
+    'betaMintName: shipped names only');
+  }
+
+  // ---- 2: every call in the sources, against the phone's lists ----
+  {
+    ok(STEPS.size > 10 && CODES.size > 30 && OUTCOMES.size === 4 && FIELDS.size === 7, 'the phone\'s lists were read',
+      [STEPS.size, CODES.size, OUTCOMES.size, FIELDS.size].join(' '));
+    const files = ['build/app', 'build/wallet'].flatMap((d) => fs.readdirSync(path.join(ROOT, d))
+      .filter((f) => f.endsWith('.js')).map((f) => path.join(d, f)));
+    const calls = [];
+    for (const f of files) {
+      const src = read(f);
+      // the calls, not the definition: betaStep( or .betaStep( followed by a quoted step
+      for (const c of src.matchAll(/betaStep\(\s*'([^']*)',\s*([^,]+),\s*([^,)]+)(?:,\s*(\{[^;]*?\}))?\s*\)/g)) {
+        calls.push({ file: f, step: c[1], began: c[2].trim(), outcome: c[3].trim(), more: c[4] || '' });
+      }
+    }
+    ok(calls.length >= 6, 'the page measures steps in ' + calls.length + ' places', calls.map((c) => c.step).join(' '));
+    for (const c of calls) {
+      const where = c.file + ' ' + c.step;
+      ok(STEPS.has(c.step), where + ': the step is on the phone\'s list');
+      const outs = [...c.outcome.matchAll(/'([^']*)'/g)].map((x) => x[1]);
+      ok(outs.every((o) => OUTCOMES.has(o)) && (outs.length > 0 || /^betaCardOutcome\(/.test(c.outcome)),
+        where + ': its outcome is ' + (outs.join('/') || c.outcome));
+      ok(/^(began|loadBegan|performance\.timeOrigin)$/.test(c.began), where + ': timed from when it began (' + c.began + ')');
+      const given = [...c.more.matchAll(/(?:^\{|,)\s*([a-zA-Z]+):/g)].map((x) => x[1]);
+      ok(given.every((k) => ['code', 'counts', 'mint', 'card'].indexOf(k) >= 0 || COUNTS.has(k)),
+        where + ': gives only code, counts, mint and card', given.join(' '));
+      for (const lit of [...c.more.matchAll(/code:\s*'([^']*)'/g)].map((x) => x[1])) ok(CODES.has(lit), where + ': code ' + lit);
+      for (const k of [...c.more.matchAll(/counts:\s*\{([^}]*)\}/g)].flatMap((x) => [...x[1].matchAll(/([a-zA-Z]+):/g)].map((y) => y[1]))) {
+        ok(COUNTS.has(k), where + ': count ' + k);
+      }
+    }
+    // the native measurements, the same way
+    const native = ['Foxy/Bridge/FoxyBridge.swift', 'Foxy/Tor/TorService.swift'].map(read).join('\n');
+    for (const c of native.matchAll(/BetaReports\.note\(\s*([^,]+),/g)) {
+      const lits = [...c[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+      ok(lits.every((s) => STEPS.has(s)) && (lits.length > 0 || /BetaSchema\.mintStep\(/.test(c[1])),
+        'native step ' + c[1].trim() + ' is on the list');
+    }
+    ok(/static let destination = ""\n/.test(SWIFT), 'the address beta reports go to is empty: nothing is sent until the keeper says yes');
+    ok(/static let capacity = 500\n/.test(SWIFT), 'the queue holds at most 500 steps');
+    ok(!/URLSession|https:\/\//.test(SWIFT.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')),
+      'BetaReports.swift has no way out but the transport it is given');
+    const app = read('Foxy/Debug/BetaReportsApp.swift');
+    ok(/OnionPost\.send\(/.test(app) && !/URLSession|Route\.start|httpsPost/.test(app), 'the app sends a batch only with OnionPost, which is Tor alone');
+    // the shipped mints: the phone's, the wallet's and the app's list agree
+    const wallet = read('build/wallet/08j-beta.js');
+    const js = Object.fromEntries([...(/BETA_MINTS = \{([^}]*)\}/.exec(wallet) || ['', ''])[1].matchAll(/'([^']+)': '([^']+)'/g)].map((x) => [x[1], x[2]]));
+    ok(JSON.stringify(js) === JSON.stringify(SHIPPED) && Object.keys(SHIPPED).length === 3, 'the page and the phone name the same shipped mints',
+      JSON.stringify(js) + ' ' + JSON.stringify(SHIPPED));
+    const defaults = [...read('build/app/06-wallet-boot-and-restore.js').matchAll(/host: '([^']+)', tint/g)].map((x) => x[1]).sort();
+    ok(JSON.stringify(defaults) === JSON.stringify(Object.keys(SHIPPED).sort()), 'and they are the mints the app ships with', defaults.join(' '));
+    ok([...Object.values(SHIPPED), 'other'].every((n) => MINTS.has(n)), 'each named mint is on the list');
+  }
+
+  // ---- 3: the server's contract says the same ----
+  {
+    const doc = read('docs/BETA-REPORTS.md');
+    const listIn = (heading) => {
+      const at = doc.indexOf(heading);
+      if (at < 0) return new Set();
+      const end = doc.indexOf('\n\n', at);
+      return new Set([...doc.slice(at, end < 0 ? undefined : end).matchAll(/`([^`]+)`/g)].map((x) => x[1]));
+    };
+    const same = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+    ok(doc.length > 0, 'docs/BETA-REPORTS.md exists');
+    ok(same(listIn('Steps:'), STEPS), 'its steps are the phone\'s');
+    ok(same(listIn('Codes:'), CODES), 'its codes are the phone\'s');
+    ok(same(listIn('Outcomes:'), OUTCOMES), 'its outcomes are the phone\'s');
+    ok(same(listIn('Mints:'), MINTS), 'its mints are the phone\'s');
+    ok(same(listIn('Cards:'), CARDS), 'its card software is the phone\'s');
+    ok(same(listIn('Networks:'), NETS), 'its networks are the phone\'s');
+    ok(same(listIn('Counts:'), COUNTS), 'its counts are the phone\'s');
+  }
+
+  // ---- 4: the page ----
+  const page = buildPage();
+  const { w, errors } = mount(page);
+  for (let t = 0; t < 100 && !w.__logic; t++) await wait(100);
+  await wait(400);
+  const A = w.__logic;
+  if (!A) { console.log('FAIL  the app did not mount\n      ' + errors.join(' | ')); process.exit(1); }
+  try { w.sessionStorage.setItem('foxyBallRolled', '1'); } catch (e) {}
+  const initial = Object.assign({}, A.state);
+  let toasts = [];
+  A.toast = (msg) => { toasts.push(String(msg)); };
+  A.copySecret = (t) => { A._copied = String(t); return true; };
+  const V = () => A.renderVals();
+  const card = () => (A._blockedEl && A._blockedEl.parentNode ? A._blockedEl.textContent : '');
+  const shutCard = () => { if (A._blockedEl) A._blockedEl.remove(); A._blockedEl = null; A._blockedKind = null; A._cardQueue = []; };
+  const press = (root, label) => {
+    const el = root && Array.prototype.slice.call(root.querySelectorAll('div')).filter((d) => d.textContent === label).pop();
+    if (!el) return false;
+    el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    return true;
+  };
+  const settle = async () => { for (let i = 0; i < 8; i++) await wait(15); };
+  const STEP_TEXT = '{"code":"http.200","hour":"2026-11-14T16:00Z","mint":"minibits","ms":5600,"net":"wifi","outcome":"ok","step":"mint.swap"}';
+  const ENVELOPE = '{"build":"27","ios":"26","phone":"iPhone17,1","tag":"0123456789abcdef","v":1}';
+  const stub = (view) => {
+    const W = stubWallet();
+    let v = Object.assign({ beta: true, on: true, seen: true, count: 1, addressed: false, envelope: ENVELOPE,
+      waiting: [{ hour: '2026-11-14T16:00Z', text: STEP_TEXT }] }, view);
+    W.ops = [];
+    W.betaStep = () => {};
+    W.betaReports = (op) => {
+      W.ops.push(op);
+      if (op === 'off') v = Object.assign({}, v, { on: false, seen: true, count: 0, waiting: [] });
+      if (op === 'on') v = Object.assign({}, v, { on: true, seen: true });
+      if (op === 'seen') v = Object.assign({}, v, { seen: true });
+      if (op === 'clear') v = Object.assign({}, v, { count: 0, waiting: [] });
+      return Promise.resolve(v);
+    };
+    return W;
+  };
+  const fresh = async (W, state) => {
+    w.FoxyWallet = W;
+    shutCard();
+    A.hideStage();
+    toasts = [];
+    A._betaAsked = false; A._beta = null;
+    A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, balUsdCents: null, livePrice: 80000,
+      satUsd: 80000 / 1e8, screen: 'home', stack: [], open0: false, menuSettingsOpen: false, till: null, history: [] }, state || {}));
+    await settle();
+  };
+  const labels = () => V().menuItems.map((x) => x.label);
+
+  {
+    // an App Store build: nothing
+    const W = stub({ beta: false, on: false, seen: false, count: 0, envelope: '', waiting: [] });
+    await fresh(W);
+    A.betaNoticeMaybe();
+    await settle();
+    ok(card() === '', 'off a beta build: no notice', card());
+    await fresh(W, { open0: true }); A._betaAsked = false; A.betaNoticeMaybe(); await settle();
+    await openMenuSection(A, 'SETTINGS');
+    ok(labels().indexOf('SHARE BETA REPORTS') < 0 && labels().indexOf('BETA REPORTS') < 0, 'and no rows in SETTINGS', labels().join(', '));
+    ok(W.ops.every((op) => op === 'state'), 'and nothing is set on the phone', W.ops.join(' '));
+  }
+  {
+    // a beta never told: the notice, once
+    const W = stub({ seen: false });
+    await fresh(W);
+    A.betaNoticeMaybe();
+    await settle();
+    ok(/BETA REPORTS/.test(card()) && card().indexOf(A.BETA_NOTICE) >= 0, 'a beta not yet told: the notice', card());
+    ok(/Never an amount, an address, a key, a mint you added or anything you type\./.test(card()) && /over Tor/.test(card()),
+      'it says what is never sent, and that it goes over Tor');
+    ok(/OK/.test(card()) && /TURN OFF/.test(card()), 'OK and TURN OFF');
+    press(A._blockedEl, 'OK');
+    await settle();
+    ok(W.ops.indexOf('seen') >= 0 && W.ops.indexOf('off') < 0, 'OK tells the phone it was seen', W.ops.join(' '));
+    A._betaAsked = false;
+    A.betaNoticeMaybe();
+    await settle();
+    ok(card() === '', 'and it is not shown again', card());
+  }
+  {
+    const W = stub({ seen: false });
+    await fresh(W);
+    A.betaNoticeMaybe();
+    await settle();
+    press(A._blockedEl, 'TURN OFF');
+    await settle();
+    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /Beta reports are off/.test(t)), 'TURN OFF turns it off', W.ops.join(' '));
+  }
+  {
+    // SETTINGS: the switch, and the screen
+    const W = stub({});
+    await fresh(W, { open0: true });
+    A.betaNoticeMaybe();
+    await settle();
+    ok(card() === '', 'told already: no notice');
+    await openMenuSection(A, 'SETTINGS');
+    let row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
+    ok(!!row && row.hasSwitch && row.swX === '18px', 'SHARE BETA REPORTS, a switch, on', JSON.stringify(row && { s: row.hasSwitch, x: row.swX }));
+    ok(labels().indexOf('BETA REPORTS') > labels().indexOf('SHARE BETA REPORTS'), 'and BETA REPORTS under it');
+    V().menuItems.find((x) => x.label === 'BETA REPORTS').tap();
+    await settle(); await settle();
+    const s = V();
+    ok(A.state.screen === 'fieldLog' && s.flTitle === 'BETA REPORTS', 'BETA REPORTS opens the logs screen as BETA REPORTS', s.flTitle);
+    ok(s.flPills === false, 'with no ALL / CONNECTION / ERRORS row');
+    ok(s.flRows.length === 2 && s.flRows[0].text === STEP_TEXT && s.flRows[0].time === '16:00' && s.flRows[1].text === ENVELOPE,
+      'each waiting step word for word, under its hour, and the batch line', JSON.stringify(s.flRows));
+    ok(s.flSub === '1 waiting, newest first', 'the count', s.flSub);
+    ok(/Nothing has been sent yet/.test(s.flNote) && /over Tor only/.test(s.flNote), 'the note says nothing is sent yet, and Tor only', s.flNote);
+    ok(s.flClearLabel === 'DELETE', 'DELETE, not CLEAR');
+    s.flCopy();
+    ok((A._copied || '').indexOf(STEP_TEXT) >= 0 && (A._copied || '').indexOf(ENVELOPE) >= 0, 'COPY copies what is shown');
+    s.flClear();
+    await settle();
+    ok(/DELETE BETA REPORTS\?/.test(card()), 'DELETE asks first', card());
+    press(A._blockedEl, 'DELETE');
+    await settle(); await settle();
+    ok(W.ops.indexOf('clear') >= 0 && V().flSub === 'Nothing waiting.', 'and deletes', V().flSub);
+    // the log's own screen is as it was
+    A.goFieldLog(false);
+    await settle();
+    ok(V().flTitle === 'LOGS' && V().flPills === true && V().flClearLabel === 'CLEAR', 'the LOGS screen keeps its views and CLEAR');
+
+    await fresh(W, { open0: true });
+    A._beta = { beta: true, on: true, seen: true };
+    await openMenuSection(A, 'SETTINGS');
+    row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
+    row.tap();
+    await settle();
+    ok(W.ops[W.ops.length - 1] === 'off' && toasts.some((t) => t === 'Beta reports are off. Everything waiting was deleted.'),
+      'the switch turns it off, and says what went', toasts.join('|'));
+    row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
+    ok(row && row.swX === '0px' && labels().indexOf('BETA REPORTS') < 0, 'off: the switch shows off and BETA REPORTS is gone');
+    row.tap();
+    await settle();
+    ok(W.ops[W.ops.length - 1] === 'on', 'and back on');
+  }
+
+  console.log('');
+  console.log(failed ? failed + ' failed, ' + passed + ' passed' : passed + ' passed, 0 failed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });
+
+// ---- the page, as render-snapshots.js builds it -------------------------------------------------
+function buildPage() {
+  const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
+  const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'build', 'foxy-app.js'), 'utf8');
+  const open = shell.open.replace(/data-props="([^"]*)"/, (m, v) => {
+    const props = JSON.parse(v.replace(/&quot;/g, '"'));
+    props.startStatic = { default: true };
+    return 'data-props="' + JSON.stringify(props).replace(/"/g, '&quot;') + '"';
+  });
+  return markup.replace(/<script src="64b433ba-[^"]*"><\/script>/, '').replace(shell.marker, () => open + app + '</script>');
+}
+
+function mount(page) {
+  const assets = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'manifest.json'), 'utf8'));
+  const unpack = (uuid) => fs.readFileSync(path.join(ROOT, assets.find((a) => a.uuid === uuid).file), 'utf8');
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('error', (...a) => errors.push(a.map(String).join(' ').slice(0, 300)));
+  vc.on('jsdomError', (e) => errors.push('jsdom: ' + String(e && e.message).slice(0, 300)));
+  const dom = new JSDOM(page, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://foxy.test/index.html', virtualConsole: vc });
+  const w = dom.window;
+  w.matchMedia = w.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }));
+  w.ResizeObserver = w.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.IntersectionObserver = w.IntersectionObserver || class { observe() {} unobserve() {} disconnect() {} };
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.scrollTo = () => {};
+  const run = (text) => { const s = w.document.createElement('script'); s.textContent = text; w.document.head.appendChild(s); };
+  run('(function(){var n=Number.prototype.toLocaleString;Number.prototype.toLocaleString=function(l,o){return n.call(this,l===undefined?"en-US":l,o);};})();');
+  run(unpack('8d4aa6b2-16cb-4c42-a6f2-d85feb8c0047'));
+  run(unpack('93c76fbd-259d-463c-a60d-5ed97ad7e690'));
+  const dc = w.document.querySelector('script[type="text/x-dc"]');
+  run('window.__foxyComponentFactory = function (DCLogic, StreamableLogic, React) {\n' + dc.textContent
+    + '\n;return (typeof Component!=="undefined"&&Component)||undefined;\n};');
+  run('(function(){var f=window.__foxyComponentFactory;window.__foxyComponentFactory=function(a,b,R){'
+    + 'var C=f(a,b,R);return class extends C{constructor(p){super(p);window.__logic=this;}};};})();');
+  run(fs.readFileSync(path.join(ROOT, 'build', 'foxy-render.js'), 'utf8'));
+  return { dom, w, errors };
+}
+
+// ---- a stand-in wallet with what the home screen and the menu read (as tests/remind.js) -------------------------------
+function stubWallet() {
+  const MINT = 'https://forge.example.com';
+  const W = {
+    connected: true, mintUrl: MINT,
+    mintHost() { return String(W.mintUrl).replace(/^https?:\/\//, ''); },
+    mints: () => [MINT],
+    qr: (text) => 'data:image/svg+xml;stub,' + encodeURIComponent(String(text).slice(0, 24)),
+    tagsFor: () => ({}), tag() {}, backedUp: () => true,
+    pinIsSet: () => false, faceLock: () => false, screenLocked: () => false, secureChoice: () => 'none',
+    reason: (e) => String((e && e.message) || e),
+    unitName: (u) => String(u).toUpperCase(),
+    balances: () => [{ unit: 'sat', amount: 50000, mint: MINT }],
+    balanceAt: () => 50000, balanceSats: () => Promise.resolve(50000), balanceOf: (u) => (u === 'usd' ? 0 : 50000),
+    rate: () => Promise.resolve(80000), agreedRate: () => Promise.resolve(80000),
+    transactions: () => Promise.resolve([]),
+    book: () => [], remember() {},
+    listen() { return () => {}; },
+    privacy: () => ({ tor: 'up', progress: 100, everUp: true, unprotected: false, offline: false, network: 'wifi', orbot: 'none', vpn: false }),
+    mintUnits: () => ['sat'], twoUnits: () => false, walletChoice: () => ({ hold: '' }), heldIn: () => 0, recoveringIn: () => 0,
+    primeLocks: () => Promise.resolve(1), openInbox: () => Promise.reject(new Error('no inbox here')), closeInbox() {},
+    watch: () => () => {}, warm: () => Promise.resolve(true), defaultRail: () => 'LIGHTNING',
+    lastToken: () => ({}), clearLastToken() {}, pendingMelts: () => [], splitPending: () => null,
+    stopPreview() {}, stopPasteButton() {}, notify() {},
+    share() { return true; },
+    fieldLog: () => Promise.resolve([{ at: Date.now(), text: '[foxy] a line', bad: false }]),
+  };
+  return W;
+}

@@ -7425,6 +7425,14 @@ class Component extends DCLogic {
      * (`tillResume`). Its inbox and outbox the wallet asks itself at every connect. */
     // what a build that collected shop sales left, said once (26t-shop-left.js)
     this.pinUnlocked().then(() => this.shopLeftMaybe()).catch(() => {});
+    // beta reports, in a beta build only: told once, before anything is kept (26v-beta.js)
+    this.pinUnlocked().then(() => this.betaNoticeMaybe()).catch(() => {});
+    /* and, once a page, how long from the page's start to here (the wallet ready, the home screen up): the phone keeps it
+     * only in a beta build, past the notice, with the switch on */
+    if (!this._betaLaunchSaid && window.FoxyWallet.betaStep && typeof performance !== 'undefined' && performance.timeOrigin) {
+      this._betaLaunchSaid = true;
+      window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
+    }
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;
       this.pinUnlocked().then(() => this.tillResume()).catch(() => {});
@@ -16976,7 +16984,13 @@ class Component extends DCLogic {
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of
          * any kind behind it. */
         { label: 'TEST LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
-      ]);
+      ],
+      /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
+       * waiting while it is on. A build from the App Store has neither row. */
+      (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE BETA REPORTS', path: MENU_ICON.logs,
+        tap: () => this.betaToggle() }, sw(!!this._beta.on))] : [],
+      (this._beta && this._beta.beta && this._beta.on)
+        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : []);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],
       section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),
@@ -17099,14 +17113,16 @@ class Component extends DCLogic {
     const { s, sc } = c;
     const lines = s.flLines;
     // everything, the connection diary, or the errors (26c-field-log.js)
-    const flView = s.flView === 'bad' || s.flView === 'net' ? s.flView : 'all';
+    const flView = s.flView === 'bad' || s.flView === 'net' || s.flView === 'beta' ? s.flView : 'all';
+    const beta = flView === 'beta';
     /* Drawn: the newest 1,500. The log holds 10,000 while Foxy is in testing,
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
     const FL_SHOWN = 1500;
     const rows = (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
-      time: this.flStamp(l.at),
+      // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
+      time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
       text: String(l.text || ''),
       ink: l.bad ? '#FF5C5C' : 'var(--ink)',
     }));
@@ -17145,8 +17161,9 @@ class Component extends DCLogic {
         + ' them up by itself when it has one.',
       chShort: short > 0,
       isFieldLog: sc === 'fieldLog',
-      flTitle: flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
+      flTitle: beta ? 'BETA REPORTS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
+        : beta ? (rows.length > 1 ? (rows.length - 1) + ' waiting, newest first' : 'Nothing waiting.')
         : !rows.length ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
@@ -17162,16 +17179,19 @@ class Component extends DCLogic {
       flNetFg: flView === 'net' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
       flBadBg: flView === 'bad' ? 'var(--acc)' : 'transparent',
       flBadFg: flView === 'bad' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
+      // the three views are the log's; BETA REPORTS has none
+      flPills: !beta,
       flShowAll: () => this.flShow('all'),
       flShowNet: () => this.flShow('net'),
       flShowBad: () => this.flShow('bad'),
       /* Said before anything is copied, not after. Tokens and invoices are
        * already gone; what is left still says who you bank with. */
-      flNote: 'Kept on this phone only — Foxy sends none of this anywhere. '
+      flNote: beta ? this.betaNote() : 'Kept on this phone only — Foxy sends none of this anywhere. '
         + 'Tokens, invoices, payment requests, Lightning addresses and keys are already removed. '
         + 'Mint names and amounts are not, so paste it somewhere you trust.',
       // what is shown is what is copied: the whole log, or only this view's lines
       flCopyLabel: s.flCopied ? 'COPIED' : flView === 'all' ? 'COPY ALL' : 'COPY',
+      flClearLabel: beta ? 'DELETE' : 'CLEAR',
       flCopy: () => this.copyFieldLog(),
       // the share sheet, because a session's worth of log is an attachment
       // rather than a paste — and on a Release build this screen is the only
@@ -21668,6 +21688,8 @@ class Component extends DCLogic {
   }
 
   loadFieldLog(view) {
+    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-beta.js)
+    if (view === 'beta') { this.betaLoad(); return; }
     const W = window.FoxyWallet;
     // only the newest question's answer is shown: a tap on another view overtakes the one before
     const ask = (this._flAsk = (this._flAsk || 0) + 1);
@@ -21696,6 +21718,11 @@ class Component extends DCLogic {
 
   /* `lines` newest first, as the screen holds them; `view` names the heading. */
   flTextOf(lines, view) {
+    if (view === 'beta') {
+      // every word that would be sent, oldest first, the batch line on top
+      return 'Foxy beta reports waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
+        + lines.slice().reverse().map(l => String(l.hour || '') + '  ' + String(l.text || '')).join('\n') + '\n';
+    }
     const head = 'Foxy ' + (view === 'bad' ? 'errors' : view === 'net' ? 'connection diary' : 'log') + ', '
       + lines.length + ' line' + (lines.length === 1 ? '' : 's')
       + ', newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and '
@@ -21738,6 +21765,7 @@ class Component extends DCLogic {
   }
 
   clearFieldLog() {
+    if (this.state.flView === 'beta') { this.betaDeleteAsk(); return; }
     const W = window.FoxyWallet;
     this.blockedCard('clearLog', {
       tone: 'ask',
@@ -41694,6 +41722,100 @@ class Component extends DCLogic {
       ? { screen: (p.stack || []).length ? p.stack[p.stack.length - 1] : 'home', stack: (p.stack || []).slice(0, -1), fc: null, fcFrom: '', mrEdit: left.some((r) => r.removable) && !!p.mrEdit }
       : { mrEdit: left.some((r) => r.removable) && !!p.mrEdit }));
     return true;
+  }
+  /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
+   *
+   * Only in a beta build (TestFlight, or Xcode): the phone says which, and a build from the App Store shows none of this.
+   * Told once, at the first launch past the lock (`betaNoticeMaybe`), before anything is kept: OK keeps it on, TURN OFF
+   * turns it off. In SETTINGS, SHARE BETA REPORTS is the switch (off deletes everything waiting at once) and BETA REPORTS
+   * opens the LOGS screen on what is waiting, every word of it, with DELETE. */
+
+  BETA_NOTICE = 'While Foxy is in testing, it sends us how long things take and whether they worked, so we can fix '
+    + 'what’s slow or broken. Never an amount, an address, a key, a mint you added or anything you type. Reports go '
+    + 'over Tor, hours later, with no name for your phone. You can see what’s waiting, or turn this off, in the MENU '
+    + 'under SETTINGS.';
+
+  /* Once a launch, past the lock: the phone's answer for the menu, and the notice if it has never been shown. */
+  betaNoticeMaybe() {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports || this._betaAsked) return;
+    this._betaAsked = true;
+    Promise.resolve(W.betaReports('state')).then((v) => {
+      this.betaKeep(v);
+      if (v && v.beta && !v.seen) this.betaNoticeCard();
+    }).catch(() => {});
+  }
+
+  betaNoticeCard() {
+    this.blockedCard('betaNotice', {
+      tone: 'ask', title: 'BETA REPORTS', reason: this.BETA_NOTICE,
+      retry: 'OK', go: () => this.betaSet('seen'),
+      shut: { label: 'TURN OFF', tap: () => this.betaSet('off', 'Beta reports are off.') },
+    });
+  }
+
+  betaKeep(v) {
+    this._beta = v || null;
+    this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+  }
+
+  betaSet(op, said) {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports) return Promise.resolve(null);
+    return Promise.resolve(W.betaReports(op)).then((v) => {
+      this.betaKeep(v);
+      if (said) this.toast(said);
+      if (this.state.screen === 'fieldLog' && this.state.flView === 'beta') this.betaShow(v);
+      return v;
+    });
+  }
+
+  // SHARE BETA REPORTS, in SETTINGS: off at once, and everything waiting with it
+  betaToggle() {
+    const on = !!(this._beta && this._beta.on);
+    if (on) this.betaSet('off', 'Beta reports are off. Everything waiting was deleted.');
+    else this.betaSet('on', 'Beta reports are on.');
+  }
+
+  // BETA REPORTS, in SETTINGS: the LOGS screen, on what is waiting
+  goBetaReports() {
+    this.setState(p => ({
+      screen: 'fieldLog', stack: p.stack.concat([p.screen]),
+      flLines: null, flView: 'beta', flCopied: false,
+    }));
+    this.betaLoad();
+  }
+
+  betaLoad() {
+    const W = window.FoxyWallet;
+    if (!W || !W.betaReports) { this.betaShow(null); return; }
+    Promise.resolve(W.betaReports('state')).then((v) => { this.betaKeep(v); this.betaShow(v); }, () => this.betaShow(null));
+  }
+
+  /* The screen's lines, newest first: each step word for word as it would go, and last of all (first sent) the line every
+   * batch carries. */
+  betaShow(v) {
+    const waiting = (v && v.waiting) || [];
+    const lines = waiting.map(w => ({ at: 0, hour: w.hour, text: w.text, bad: false })).reverse();
+    if (v && v.envelope) lines.push({ at: 0, hour: 'batch', text: v.envelope, bad: false });
+    this.setState({ flLines: lines });
+  }
+
+  betaNote() {
+    const v = this._beta;
+    return 'This is every word Foxy would send: each step, and the batch line with the build, the iOS version, the phone '
+      + 'model and this week’s random tag. It goes over Tor only, hours after each step. Never amounts, addresses, '
+      + 'keys, mints you added or anything you type.'
+      + (v && v.addressed ? '' : ' Nothing has been sent yet: these stay on this phone until our server is ready.');
+  }
+
+  betaDeleteAsk() {
+    this.blockedCard('betaDelete', {
+      tone: 'ask', title: 'DELETE BETA REPORTS?',
+      reason: 'Everything waiting is deleted from this phone. Beta reports stay on: turn them off in SETTINGS.',
+      retry: 'DELETE', go: () => this.betaSet('clear', 'Deleted'),
+      shut: { label: 'KEEP THEM' },
+    });
   }
 
   /* switchMint: the mint list. */

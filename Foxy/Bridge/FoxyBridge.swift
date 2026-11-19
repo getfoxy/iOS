@@ -424,6 +424,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "log": FoxyBridge.handleLog,
         "fieldLog": FoxyBridge.handleFieldLog,
         "fieldLogClear": FoxyBridge.handleFieldLogClear,
+        // beta reports: a step for the queue, and the switch, the notice and what is waiting (BetaReports.swift)
+        "betaStep": FoxyBridge.handleBetaStep,
+        "betaReports": FoxyBridge.handleBetaReports,
         "covered": FoxyBridge.handleCovered,
         "price": FoxyBridge.handlePrice,
         "candles": FoxyBridge.handleCandles,
@@ -677,6 +680,27 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         FieldLog.clear()
         print("[foxy] the log was cleared from the LOGS screen")
         resolve(id: id, text: "ok", error: nil)
+    }
+
+    /// One step for the beta reports' queue. Every field is checked against the
+    /// fixed lists there and the whole step dropped on any mismatch; off a beta
+    /// build, before the notice, or with the switch off, nothing is kept.
+    private func handleBetaStep(id: String, body: [String: Any]) {
+        resolve(id: id, text: BetaReports.shared.record(body) ? "kept" : "dropped", error: nil)
+    }
+
+    /// The BETA REPORTS switch, the notice, DELETE, and what is waiting, word for
+    /// word. `op` is one of five words; anything else only reads.
+    private func handleBetaReports(id: String, body: [String: Any]) {
+        let beta = BetaReports.shared
+        switch body["op"] as? String {
+        case "seen": beta.markSeen()
+        case "on": beta.setOn(true)
+        case "off": beta.setOn(false)
+        case "clear": beta.clear()
+        default: break
+        }
+        resolve(id: id, text: beta.pageState(), error: nil)
     }
 
     /// The price, fetched natively. Two reasons: a file-loaded page cannot
@@ -1716,6 +1740,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             let ms = Int(Date().timeIntervalSince(began) * 1000)
             print(NetDiary.line(method: method, host: NetDiary.host(of: url), path: url.path,
                                 circuit: circuit, ms: ms, outcome: outcome, mark: mark))
+            /* and for the beta reports: what it asked, a shipped mint by name or
+             * "other", and the outcome as a fixed code. Never the host or the path. */
+            if !warm {
+                let said = BetaSchema.fromDiary(outcome)
+                BetaReports.note(BetaSchema.mintStep(path: url.path), ms: ms, outcome: said.outcome,
+                                 code: said.code, mint: BetaSchema.mintName(host: url.host))
+            }
             #if canImport(Tor)
             if warm {
                 let circuit = circuit, outcome = outcome

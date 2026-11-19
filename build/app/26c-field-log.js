@@ -57,6 +57,8 @@
   }
 
   loadFieldLog(view) {
+    // BETA REPORTS: what is waiting, from the phone's queue rather than its log (26v-beta.js)
+    if (view === 'beta') { this.betaLoad(); return; }
     const W = window.FoxyWallet;
     // only the newest question's answer is shown: a tap on another view overtakes the one before
     const ask = (this._flAsk = (this._flAsk || 0) + 1);
@@ -85,6 +87,11 @@
 
   /* `lines` newest first, as the screen holds them; `view` names the heading. */
   flTextOf(lines, view) {
+    if (view === 'beta') {
+      // every word that would be sent, oldest first, the batch line on top
+      return 'Foxy beta reports waiting, ' + Math.max(0, lines.length - 1) + ', as they would be sent.\n\n'
+        + lines.slice().reverse().map(l => String(l.hour || '') + '  ' + String(l.text || '')).join('\n') + '\n';
+    }
     const head = 'Foxy ' + (view === 'bad' ? 'errors' : view === 'net' ? 'connection diary' : 'log') + ', '
       + lines.length + ' line' + (lines.length === 1 ? '' : 's')
       + ', newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and '
@@ -127,6 +134,7 @@
   }
 
   clearFieldLog() {
+    if (this.state.flView === 'beta') { this.betaDeleteAsk(); return; }
     const W = window.FoxyWallet;
     this.blockedCard('clearLog', {
       tone: 'ask',
