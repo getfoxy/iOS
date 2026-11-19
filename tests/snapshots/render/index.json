@@ -61,8 +61,8 @@
  },
  "screen fcWelcome": {
   "file": "556-screen-fcwelcome.html",
-  "markup": "c1a122c102b1289de4a3e1d6680c8d74beb86aaefb79672e4a51fec66060bf9a",
-  "vals": "2c126c8263a8470bd264ab80c15e17049d6c04801a513b501bd5eba1857b6186"
+  "markup": "ad7c8f32952dc7a27cae2192804e9e908401c74ae5921418c88bf1d62202b95b",
+  "vals": "52e03ddd3d815d64cde801b5b39554b04a60f61dfac89f336833e028c95e6204"
  },
  "screen fieldLog": {
   "file": "211-screen-fieldlog.html",
@@ -346,18 +346,18 @@
  },
  "flashcard, a new card: WELCOME TO YOUR FOXY CARD": {
   "file": "683-flashcard-a-new-card-welcome-to-your-foxy-card.html",
-  "markup": "6e1e3827c6c36e934d68ca6d82a90ed24528c47390b4fce9d58669b35c562a0a",
-  "vals": "dd21c38413759e58b6df0c69c30d244bca783f8f23a2c995c88ea959496fbcd6"
+  "markup": "ad0c6a60bc68f3a4320e609457d397e5a7727a0076a7225b501797cc4fe287ef",
+  "vals": "e2abe0b262427d1d06e2eb8bea18dd002af52e9cebe43a4f721e925de4528300"
  },
  "flashcard, a set-up cut short: the welcome, saying so": {
   "file": "558-flashcard-a-set-up-cut-short-the-welcome-saying-so.html",
-  "markup": "9219e545492503e10864201e26d4180ac118ac023d9ae600ad6102f785e59d68",
-  "vals": "4d11ed29dc310ad5f31813cb00eab59612ac9e3888edb32e27b579b0246e1745"
+  "markup": "2d1d0c4421290436e67e6d45610380877af051eec6ccdf5887f209b5df6c159c",
+  "vals": "e6c516046c26244999a58682104d229c296e26788d6022bc122fc05354e9315e"
  },
  "fcWelcome, a new card met by SEND > FOXY CARD": {
   "file": "757-fcwelcome-a-new-card-met-by-send-foxy-card.html",
-  "markup": "c1a122c102b1289de4a3e1d6680c8d74beb86aaefb79672e4a51fec66060bf9a",
-  "vals": "53d96be2acf9bf34808815e2d78d6dde00a46863e7b2a0a178e3fbb0d1aaec2a"
+  "markup": "ad7c8f32952dc7a27cae2192804e9e908401c74ae5921418c88bf1d62202b95b",
+  "vals": "fa52b05e767f0d12a6082f647e19ce19f48424c623bdd82c5cc50582b8403bc6"
  },
  "fcName, NAME CARD in the set-up, empty, SKIP under NEXT": {
   "file": "579-fcname-name-card-in-the-set-up-empty-skip-under-next.html",
@@ -711,8 +711,8 @@
  },
  "flashcard, a new card": {
   "file": "263-flashcard-a-new-card.html",
-  "markup": "6e1e3827c6c36e934d68ca6d82a90ed24528c47390b4fce9d58669b35c562a0a",
-  "vals": "625f81efa5178ebc4264b4326e8c5c3858230a043e6042754dabe0432e29ba11"
+  "markup": "ad0c6a60bc68f3a4320e609457d397e5a7727a0076a7225b501797cc4fe287ef",
+  "vals": "d1f31f7bd3f8723a0aef15aba0f012e87d5c8b8a975cd7d2759b63fc63c92ddc"
  },
  "flashcard, a card with no PIN, with ADD PIN": {
   "file": "337-flashcard-a-card-with-no-pin-with-add-pin.html",
@@ -761,8 +761,8 @@
  },
  "flashcard, a new card: welcome, SET UP CARD and CANCEL": {
   "file": "583-flashcard-a-new-card-welcome-set-up-card-and-cancel.html",
-  "markup": "6e1e3827c6c36e934d68ca6d82a90ed24528c47390b4fce9d58669b35c562a0a",
-  "vals": "dd21c38413759e58b6df0c69c30d244bca783f8f23a2c995c88ea959496fbcd6"
+  "markup": "ad0c6a60bc68f3a4320e609457d397e5a7727a0076a7225b501797cc4fe287ef",
+  "vals": "e2abe0b262427d1d06e2eb8bea18dd002af52e9cebe43a4f721e925de4528300"
  },
  "flashcard, a cash card the mint says is spent": {
   "file": "266-flashcard-a-cash-card-the-mint-says-is-spent.html",
@@ -2496,12 +2496,12 @@
  },
  "stage: 1a tap to read, the card turning": {
   "file": "733-stage-1a-tap-to-read-the-card-turning.html",
-  "markup": "9b0504e791bf4c3dfb4dd45ae1e2f1da0557b828a2c918b21ff9efe07ede334b",
+  "markup": "e204a591c0c2c487ffef7373b22d2d04f0c79a435c590714fbc4dc01dfb2bc23",
   "vals": "aa09c07d059575fb478f258fa5f9feb543cc1af903984be718305639b6c71536"
  },
  "stage: 1c reading, the card turning": {
   "file": "734-stage-1c-reading-the-card-turning.html",
-  "markup": "5df52682e05ddcf5fee65359bd972b595b3a9e032da0524a2e10523f5a956c53",
+  "markup": "e909b5a4ff903646d43d145fbe89b00f6d77cdad6408527734a05557437dcbce",
   "vals": "aa09c07d059575fb478f258fa5f9feb543cc1af903984be718305639b6c71536"
  },
  "stage: 1g card lost on a read, no card shown": {
@@ -2511,7 +2511,7 @@
  },
  "stage: FOXY CARD, visit the website, the card turning": {
   "file": "736-stage-foxy-card-visit-the-website-the-card-turning.html",
-  "markup": "131b3b073276d83b3cec16669a79aacfa7d612665a7f23fd18d355e7a49b4a06",
+  "markup": "589f2c0d935c379062dd5578b9c384e1ab5e7d89ab9eaf59b497b3dd4f266a5e",
   "vals": "aa09c07d059575fb478f258fa5f9feb543cc1af903984be718305639b6c71536"
  },
  "stage: 1a tap to withdraw": {
