@@ -28,7 +28,8 @@ const sum = (l) => (l || []).reduce((n, p) => n + Number(p.amount), 0);
  * c.asked keeps every request. */
 function page(o) {
   const opts = o || {};
-  const phone = opts.phone || nativePhone({ words: opts.words || PHONE_WORDS });
+  // o.candidateMax: the phone's reach for typed words (20,000 on a phone), smaller where a test walks to it
+  const phone = opts.phone || nativePhone({ words: opts.words || PHONE_WORDS, candidateMax: opts.candidateMax });
   let ctx = null;
   const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
   ctx = loadReal({
@@ -232,8 +233,8 @@ function dearerAtA(c) {
     book.set(key, Math.max(Number(book.get(key)) || 0, to));
   };
   // a new phone with the same words, on `c`'s mint objects; the scan of `urls` and its candidate
-  const newPhone = async (c, urls) => {
-    const d = page({ mints: {}, words: OTHER });
+  const newPhone = async (c, urls, more) => {
+    const d = page(Object.assign({ mints: {}, words: OTHER }, more || {}));
     for (const u of urls) d.mints[u] = c.mints[u];
     d.phone.hooks.enter = () => PHONE_WORDS;
     const cand = await d.W.enterSeedNative();
@@ -343,7 +344,7 @@ function dearerAtA(c) {
     });
   }
 
-  await test('N1: at a mint that proves nothing, a restore from the words moves the counter past every signature', async () => {
+  await test('N1, T2: at a mint that proves nothing, a restore finds everything, holds the counter, and the first refusal jumps it past', async () => {
     const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
     await c.W.connect(A, null, null, { remember: true });
     history(c, A, 0, 1500);
@@ -351,8 +352,74 @@ function dearerAtA(c) {
     const rows = await d.W.scanSeed({ candidate: cand }, [A]);
     await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
     if (rows[0].sats !== 1500) return 'found ' + rows[0].sats + ' of 1500';
-    const after = await counterOf(d, d.mints[A].id);
-    if (after < 1500) return 'the counter is ' + after + ' with 1,500 used';
+    const held = await counterOf(d, d.mints[A].id);
+    if (held > 900) return 'the counter moved to ' + held + ' on signatures nothing proves';
+    // the next receives there: the first "already signed" jumps to where the walk ended, and they go through
+    await d.W.connect(A, null, null, { remember: true });
+    const tries = [];
+    for (let i = 0; i < 3; i++) {
+      try { const inv = await d.W.invoice(50, ''); await d.W.claim(inv.hash); tries.push('ok'); }
+      catch (e) { tries.push('FAIL ' + String(e && e.message).slice(0, 60)); }
+    }
+    noBooks(d, 'restored, then received');
+    if (tries.some((t) => t !== 'ok')) return 'receives: ' + tries.join(' | ');
+    if (await counterOf(d, d.mints[A].id) < 1500) return 'the counter is ' + await counterOf(d, d.mints[A].id) + ' after them';
+    return null;
+  });
+
+  await test('T2: a mint copying A’s keyset, alone in the scan, moves A’s counter less than a restore’s gap', async () => {
+    const X = 'https://x.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [X]: { fill: 7, quoteFrom: 900000, dleq: false } } });
+    await fund(c, A, 100, 2);
+    const id = c.mints[A].id;
+    const { d, cand } = await newPhone(c, [A, X], { candidateMax: 3000 });
+    madeUp(d, X, 1);
+    const rows = await d.W.scanSeed({ candidate: cand }, [X]);
+    d.rewrite = null;
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    const after = await counterOf(d, id);
+    if (after > 900) return 'A’s counter was moved to ' + after;
+    await d.W.connect(A, null, null, { remember: true });
+    const inv = await d.W.invoice(700, ''); await d.W.claim(inv.hash);
+    const { d: e, cand: c2 } = await newPhone(c, [A]);
+    const again = await e.W.scanSeed({ candidate: c2 }, [A]);
+    if (again[0].sats !== 900) return 'a later restore from the words finds ' + again[0].sats + ' of 900';
+    return null;
+  });
+
+  await test('T3: a mint answering every restore with no proof holds up no other mint in the scan', async () => {
+    const X = 'https://x.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [X]: { fill: 9, quoteFrom: 900000 } } });
+    await fund(c, A, 100, 2);
+    const { d, cand } = await newPhone(c, [X, A], { candidateMax: 3000 });
+    madeUp(d, X, 1);
+    const order = [];
+    await d.W.scanSeed({ candidate: cand }, [X, A], (r) => { if (r.state === 'done') order.push(canon(r.url)); });
+    if (order[0] !== A) return 'done in the order ' + order.join(', ');
+    return null;
+  });
+
+  await test('T4: each mint has its own room for pieces set aside, and the line says when some were left', async () => {
+    const mints = ['https://n1.test', 'https://n2.test', 'https://n3.test'];
+    const o = { [A]: { fill: 7 } };
+    mints.forEach((u, i) => { o[u] = { fill: 20 + i, quoteFrom: 100000 * (i + 1) }; });
+    const c = page({ mints: o });
+    await fund(c, A, 100, 1);
+    const told = [];
+    c.W.onSetAside((list) => told.push(...list));
+    c.rewrite = (origin, path, method, body) => {
+      if (mints.indexOf(origin) < 0 || path !== '/v1/restore') return undefined;
+      const outs = (body.outputs || []).slice(0, 100);
+      return answer({ outputs: outs.map((x) => ({ id: x.id, amount: 1, B_: x.B_ })),
+                      signatures: outs.map((x) => ({ id: x.id, amount: 1, C_: x.B_ })) });
+    };
+    for (const u of mints) {
+      const rows = await c.W.scanSeed(null, [u]);
+      await c.W.adoptScan(rows, { merge: true });
+    }
+    const aside = c.W.unprovedAside();
+    if (aside.length !== 3 || aside.some((a) => a.count !== 200)) return 'kept: ' + JSON.stringify(aside);
+    if (!(told.length === 3 && told.every((t) => t.left > 0))) return 'said: ' + JSON.stringify(told);
     return null;
   });
 
@@ -469,11 +536,11 @@ function dearerAtA(c) {
     return null;
   });
 
-  await test('N5: a mint that moved, naming its old address (NUT-06), is walked at the new one', async () => {
+  await test('N5: a mint whose own info named a new address (NUT-06) is walked at that address', async () => {
     const A2 = 'https://a2.test';
-    const c = page({ mints: { [A]: { fill: 7 } } });
+    const c = page({ mints: { [A]: { fill: 7, urls: [A, A2] } } });
     await fund(c, A, 100, 3);
-    c.mints[A2] = fakeMint(c.window, { fill: 7, urls: [A2, A], quoteFrom: 700000 });
+    c.mints[A2] = fakeMint(c.window, { fill: 7, quoteFrom: 700000 });
     // the new address is the same mint: it answers the restore as the old one would
     c.rewrite = (origin, path, method, body, text, m) => {
       if (origin !== A2 || path !== '/v1/restore') return undefined;
@@ -484,6 +551,16 @@ function dearerAtA(c) {
     await c.W.connect(A2, null, null, { remember: true });
     const rows = await c.W.scanSeed(null, [A2]);
     if (rows[0].sats !== 300) return 'RESTORE at the new address found ' + rows[0].sats + ' of 300; elsewhere ' + JSON.stringify(rows[0].elsewhere);
+    return null;
+  });
+
+  await test('T1: a mint naming A’s address as its own (NUT-06) is still not walked on A’s keyset', async () => {
+    const B = 'https://b.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [B]: { fill: 7, quoteFrom: 900000, urls: [B, A] } } });
+    await fund(c, A, 21, 6);
+    await c.W.scanSeed(null, [B]);
+    const sent = c.asked.filter((x) => x.origin === B && x.path === '/v1/restore').length;
+    if (sent) return sent + ' restore request(s) on A’s keyset went to B';
     return null;
   });
 

@@ -5555,6 +5555,7 @@ const eq = (got, want, what) =>
       const { router, mints, want } = await threeMints({ farAtC: true });
       const B = nsPage({ words: NS_WORDS, mint: router });
       B.W.RESTORE_RETRY_MS = 1;
+      B.W._scanAtOnce = 1;   // one mint after another, so the words are adopted while the others are still walked
       await B.W.seedReady();
       B.phone.hooks.enter = () => NS_OTHER;
       const candidate = await B.W.enterSeedNative();
@@ -5597,6 +5598,7 @@ const eq = (got, want, what) =>
       const { router, want } = await threeMints();
       const B = nsPage({ words: NS_WORDS, mint: router });
       B.W.RESTORE_RETRY_MS = 1;
+      B.W._scanAtOnce = 1;   // one mint after another, so the words are adopted while the others are still walked
       await B.W.seedReady();
       B.phone.hooks.enter = () => NS_OTHER;
       const candidate = await B.W.enterSeedNative();

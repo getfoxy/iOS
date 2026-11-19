@@ -1370,16 +1370,14 @@
     return out;
   }
 
-  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. The mint's
-   * own other addresses count as itself (NUT-06 `urls`): the ones `url` names (`alsoAt`, from its info), and the ones a
-   * home's mint named in the info this phone keeps of it (review N5: an honest mint moved to a new address). */
-  function keysetWalkedAt(keysetId, url, homes, alsoAt) {
+  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints, or an
+   * address the home's mint names as its own (NUT-06 `urls`) in the info this phone keeps of it (review N5: an honest
+   * mint moved). Never the scanned mint's word about itself: anyone can write the victim's address there (review T1). */
+  function keysetWalkedAt(keysetId, url, homes) {
     var slot = counterSlot(keysetId), home = slot ? homes[slot] : null;
     if (!home) return true;
     var here = canonicalMint(String(url || ''));
     if (home.mints.indexOf(here) >= 0) return true;
-    var said = (alsoAt || []).map(function (u) { return canonicalMint(String(u || '')); });
-    if (home.mints.some(function (m) { return said.indexOf(m) >= 0; })) return true;
     return home.mints.some(function (m) {
       var kept = mintCacheFor(m);
       var urls = (kept && kept.info && Array.isArray(kept.info.urls)) ? kept.info.urls : [];
@@ -1399,9 +1397,10 @@
     return Array.isArray(all) ? all.filter(function (r) { return r && typeof r.mint === 'string' && Array.isArray(r.proofs); }) : [];
   }
 
-  /* How much is kept aside: at most this many pieces at one mint in one unit, and this many characters in all. A mint
-   * answering every output of a restore with no proof filled 2.82 MB from three keysets (review N4). The largest pieces
-   * are kept first; what does not fit is left at the mint, where a later restore finds it again. */
+  /* How much is kept aside: at most this many pieces at one mint in one unit, and this many characters at one mint, so
+   * one mint's answers never take another's room (review T4). A mint answering every output of a restore with no proof
+   * filled 2.82 MB from three keysets (review N4). The largest pieces are kept first; what does not fit is left at the
+   * mint, where a later restore finds it again. */
   var ASIDE_PER_MINT = 200, ASIDE_MOST_CHARS = 100000;
 
   /* Keeps these pieces aside at `url` in `unit`: { added, left } in that unit, what was kept and what did not fit. A
@@ -1421,7 +1420,7 @@
     var row = rows.filter(function (r) { return r.mint === at && (unitOf(r.unit) || 'sat') === u; })[0];
     if (!row) { row = { mint: at, unit: u, proofs: [], at: Date.now() }; rows.push(row); }
     var room = Math.max(0, ASIDE_PER_MINT - row.proofs.length);
-    var size = JSON.stringify(rows).length;
+    var size = rows.filter(function (r) { return r.mint === at; }).reduce(function (n, r) { return n + JSON.stringify(r).length; }, 0);
     var kept = [];
     fresh.forEach(function (p) {
       if (kept.length >= room) return;
@@ -1454,6 +1453,66 @@
     return gone;
   }
 
+  /* ---- where a restore's walk really ended -------------------------------
+   *
+   * A counter moves at most 900 past the last proved signature where nothing shows a keyset is the mint's own (13-restore
+   * `finish`, review T2). An honest mint that proves nothing then signed past the counter, and its next request was
+   * refused "already signed". So the walk's real end is kept, per mint and slot, and the first such refusal at that
+   * same mint jumps the counter there (`walkEndJump`), once. Never where another mint this phone knows lists the slot:
+   * a mint copying another's keyset would push the other's counter. At most WALK_ENDS_MOST, newest kept. */
+  var WALK_ENDS_MOST = 200;
+  function walkEndKeep(url, keysetId, end, counter) {
+    var at = canonicalMint(String(url || '')), slot = counterSlot(keysetId);
+    if (!at || !slot || !(end > counter)) return;
+    var all = load(K.walkEnds, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    var key = at + '|' + slot;
+    var had = all[key];
+    if (had && Number(had.end) >= end) return;
+    all[key] = { end: end, id: String(keysetId).toLowerCase(), at: Date.now() };
+    var keys = Object.keys(all);
+    if (keys.length > WALK_ENDS_MOST) {
+      keys.sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); })
+        .slice(0, keys.length - WALK_ENDS_MOST).forEach(function (k) { delete all[k]; });
+    }
+    save(K.walkEnds, all);
+  }
+
+  /* Another mint this phone knows lists this slot: in its homes, or in the keysets it keeps (K.mintCache). */
+  function slotElsewhere(slot, at) {
+    var home = keysetHomesKnown()[slot];
+    if (home && home.mints.some(function (m) { return m !== at; })) return true;
+    try {
+      var cache = load(K.mintCache, {}) || {};
+      return Object.keys(cache).some(function (m) {
+        if (canonicalMint(m) === at) return false;
+        var ks = (cache[m] && cache[m].keys && cache[m].keys.keysets) || [];
+        return ks.some(function (k) { return k && counterSlot(k.id) === slot; });
+      });
+    } catch (e) { return false; }
+  }
+
+  /* On "already signed" at the mint `w` is on: the counter of its keyset moved to where a restore's walk there really
+   * ended, when that is ahead of it. Resolves true when it moved. The record goes either way: it is used once. */
+  function walkEndJump(w) {
+    var at = '', id = '';
+    try { at = canonicalMint(mintOf(w)); id = String(w.keysetId || '').toLowerCase(); } catch (e) { return Promise.resolve(false); }
+    var slot = counterSlot(id);
+    if (!at || !slot) return Promise.resolve(false);
+    var all = load(K.walkEnds, {});
+    var rec = all && typeof all === 'object' ? all[at + '|' + slot] : null;
+    if (!rec || !(Number(rec.end) > 0)) return Promise.resolve(false);
+    delete all[at + '|' + slot];
+    save(K.walkEnds, all);
+    if (slotElsewhere(slot, at)) return Promise.resolve(false);
+    var end = Number(rec.end);
+    return nativeSnapshot().then(function (now) {
+      if ((Number(now[id]) || 0) >= end) return false;
+      console.warn('[foxy] ' + hostOf(at) + ' has signed these before: the counter for ' + id + ' jumps to where the restore found its last signature, ' + end);
+      return nativeAdvanceServed(id, end).then(function () { return true; });
+    }, function () { return false; });
+  }
+
   /* What each scan saw, by the seed it scanned (a candidate's words, or this wallet's seed in this epoch): its done rows'
    * counters and set-aside pieces. A restore adopts the rows the person keeps; the counters and pieces of every row the
    * scan saw go with them, so a mint with nothing left keeps its counter and one with only pieces set aside keeps
@@ -1464,7 +1523,7 @@
     if (!row || row.state !== 'done' || !row.url) return;
     var k = scanSeenKey(candidate);
     (scansSeen[k] = scansSeen[k] || {})[canonicalMint(String(row.url))] =
-      { url: row.url, host: row.host, state: 'done', counters: row.counters || {}, aside: row.aside || {} };
+      { url: row.url, host: row.host, state: 'done', counters: row.counters || {}, aside: row.aside || {}, walkEnds: row.walkEnds || {} };
   }
   function scanSeenRows(candidate) {
     var k = scanSeenKey(candidate), all = scansSeen[k] || {};

@@ -167,6 +167,7 @@
     meltShort: 'foxy.cashu.melt.short',   // mints that once kept part of a melt's change: paid only the need there
     mintCache: 'foxy.cashu.mint.cache',   // each mint's keysets and info, so a phone with no route can still hold a wallet
     keysetHomes: 'foxy.cashu.keyset.homes', // each counter slot's first mint, so a walk elsewhere skips it (`noteKeysetHome`)
+    walkEnds: 'foxy.cashu.walk.ends',     // where a restore's walk at a mint really ended, for its first "already signed" (`walkEndJump`)
     /* Pieces a restore found with no proof from a mint that says it proves its signatures (NUT-12): kept here, out of the
      * balance, never swapped by Foxy on its own, for the person to act on later (`setAsideKeep`, 13-restore.js). Money,
      * perhaps: an honest mint's older signatures, made before it kept proofs. */
@@ -1055,6 +1056,7 @@
   /** @param {(function(): *)=} quotePaid */
   function onceMoreIfSigned(w, label, run, quotePaid) {
     var tries = 0;
+    var jumped = false;
     var keysetsRead = false;
     function attempt() {
       return run().catch(function (e) {
@@ -1079,7 +1081,19 @@
             ? Promise.resolve().then(quotePaid).then(function (paid) { return !!paid; }, function () { return false; })
             : Promise.resolve(false);
         return used.then(function (yes) {
-          if (!yes || tries >= COUNTER_SKIPS.length) throw e;
+          if (!yes) throw e;
+          /* First, once: where a restore's walk at this mint really ended, when the counter is behind it (review T2). */
+          if (!jumped) {
+            jumped = true;
+            return walkEndJump(w).then(function (moved) {
+              if (moved) return attempt();
+              return skipOn();
+            });
+          }
+          return skipOn();
+        });
+        function skipOn() {
+          if (tries >= COUNTER_SKIPS.length) throw e;
           var by = COUNTER_SKIPS[tries++];
           console.warn('[foxy] ' + label + ': the mint has seen these outputs before (' +
             String((e && e.message) || e).slice(0, 60) + '); moving the counters on by ' + by + ' and trying again');
@@ -1087,7 +1101,7 @@
             if (!moved) throw e;
             return attempt();
           });
-        });
+        }
       });
     }
     return attempt();
@@ -5210,16 +5224,14 @@
     return out;
   }
 
-  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. The mint's
-   * own other addresses count as itself (NUT-06 `urls`): the ones `url` names (`alsoAt`, from its info), and the ones a
-   * home's mint named in the info this phone keeps of it (review N5: an honest mint moved to a new address). */
-  function keysetWalkedAt(keysetId, url, homes, alsoAt) {
+  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints, or an
+   * address the home's mint names as its own (NUT-06 `urls`) in the info this phone keeps of it (review N5: an honest
+   * mint moved). Never the scanned mint's word about itself: anyone can write the victim's address there (review T1). */
+  function keysetWalkedAt(keysetId, url, homes) {
     var slot = counterSlot(keysetId), home = slot ? homes[slot] : null;
     if (!home) return true;
     var here = canonicalMint(String(url || ''));
     if (home.mints.indexOf(here) >= 0) return true;
-    var said = (alsoAt || []).map(function (u) { return canonicalMint(String(u || '')); });
-    if (home.mints.some(function (m) { return said.indexOf(m) >= 0; })) return true;
     return home.mints.some(function (m) {
       var kept = mintCacheFor(m);
       var urls = (kept && kept.info && Array.isArray(kept.info.urls)) ? kept.info.urls : [];
@@ -5239,9 +5251,10 @@
     return Array.isArray(all) ? all.filter(function (r) { return r && typeof r.mint === 'string' && Array.isArray(r.proofs); }) : [];
   }
 
-  /* How much is kept aside: at most this many pieces at one mint in one unit, and this many characters in all. A mint
-   * answering every output of a restore with no proof filled 2.82 MB from three keysets (review N4). The largest pieces
-   * are kept first; what does not fit is left at the mint, where a later restore finds it again. */
+  /* How much is kept aside: at most this many pieces at one mint in one unit, and this many characters at one mint, so
+   * one mint's answers never take another's room (review T4). A mint answering every output of a restore with no proof
+   * filled 2.82 MB from three keysets (review N4). The largest pieces are kept first; what does not fit is left at the
+   * mint, where a later restore finds it again. */
   var ASIDE_PER_MINT = 200, ASIDE_MOST_CHARS = 100000;
 
   /* Keeps these pieces aside at `url` in `unit`: { added, left } in that unit, what was kept and what did not fit. A
@@ -5261,7 +5274,7 @@
     var row = rows.filter(function (r) { return r.mint === at && (unitOf(r.unit) || 'sat') === u; })[0];
     if (!row) { row = { mint: at, unit: u, proofs: [], at: Date.now() }; rows.push(row); }
     var room = Math.max(0, ASIDE_PER_MINT - row.proofs.length);
-    var size = JSON.stringify(rows).length;
+    var size = rows.filter(function (r) { return r.mint === at; }).reduce(function (n, r) { return n + JSON.stringify(r).length; }, 0);
     var kept = [];
     fresh.forEach(function (p) {
       if (kept.length >= room) return;
@@ -5294,6 +5307,66 @@
     return gone;
   }
 
+  /* ---- where a restore's walk really ended -------------------------------
+   *
+   * A counter moves at most 900 past the last proved signature where nothing shows a keyset is the mint's own (13-restore
+   * `finish`, review T2). An honest mint that proves nothing then signed past the counter, and its next request was
+   * refused "already signed". So the walk's real end is kept, per mint and slot, and the first such refusal at that
+   * same mint jumps the counter there (`walkEndJump`), once. Never where another mint this phone knows lists the slot:
+   * a mint copying another's keyset would push the other's counter. At most WALK_ENDS_MOST, newest kept. */
+  var WALK_ENDS_MOST = 200;
+  function walkEndKeep(url, keysetId, end, counter) {
+    var at = canonicalMint(String(url || '')), slot = counterSlot(keysetId);
+    if (!at || !slot || !(end > counter)) return;
+    var all = load(K.walkEnds, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    var key = at + '|' + slot;
+    var had = all[key];
+    if (had && Number(had.end) >= end) return;
+    all[key] = { end: end, id: String(keysetId).toLowerCase(), at: Date.now() };
+    var keys = Object.keys(all);
+    if (keys.length > WALK_ENDS_MOST) {
+      keys.sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); })
+        .slice(0, keys.length - WALK_ENDS_MOST).forEach(function (k) { delete all[k]; });
+    }
+    save(K.walkEnds, all);
+  }
+
+  /* Another mint this phone knows lists this slot: in its homes, or in the keysets it keeps (K.mintCache). */
+  function slotElsewhere(slot, at) {
+    var home = keysetHomesKnown()[slot];
+    if (home && home.mints.some(function (m) { return m !== at; })) return true;
+    try {
+      var cache = load(K.mintCache, {}) || {};
+      return Object.keys(cache).some(function (m) {
+        if (canonicalMint(m) === at) return false;
+        var ks = (cache[m] && cache[m].keys && cache[m].keys.keysets) || [];
+        return ks.some(function (k) { return k && counterSlot(k.id) === slot; });
+      });
+    } catch (e) { return false; }
+  }
+
+  /* On "already signed" at the mint `w` is on: the counter of its keyset moved to where a restore's walk there really
+   * ended, when that is ahead of it. Resolves true when it moved. The record goes either way: it is used once. */
+  function walkEndJump(w) {
+    var at = '', id = '';
+    try { at = canonicalMint(mintOf(w)); id = String(w.keysetId || '').toLowerCase(); } catch (e) { return Promise.resolve(false); }
+    var slot = counterSlot(id);
+    if (!at || !slot) return Promise.resolve(false);
+    var all = load(K.walkEnds, {});
+    var rec = all && typeof all === 'object' ? all[at + '|' + slot] : null;
+    if (!rec || !(Number(rec.end) > 0)) return Promise.resolve(false);
+    delete all[at + '|' + slot];
+    save(K.walkEnds, all);
+    if (slotElsewhere(slot, at)) return Promise.resolve(false);
+    var end = Number(rec.end);
+    return nativeSnapshot().then(function (now) {
+      if ((Number(now[id]) || 0) >= end) return false;
+      console.warn('[foxy] ' + hostOf(at) + ' has signed these before: the counter for ' + id + ' jumps to where the restore found its last signature, ' + end);
+      return nativeAdvanceServed(id, end).then(function () { return true; });
+    }, function () { return false; });
+  }
+
   /* What each scan saw, by the seed it scanned (a candidate's words, or this wallet's seed in this epoch): its done rows'
    * counters and set-aside pieces. A restore adopts the rows the person keeps; the counters and pieces of every row the
    * scan saw go with them, so a mint with nothing left keeps its counter and one with only pieces set aside keeps
@@ -5304,7 +5377,7 @@
     if (!row || row.state !== 'done' || !row.url) return;
     var k = scanSeenKey(candidate);
     (scansSeen[k] = scansSeen[k] || {})[canonicalMint(String(row.url))] =
-      { url: row.url, host: row.host, state: 'done', counters: row.counters || {}, aside: row.aside || {} };
+      { url: row.url, host: row.host, state: 'done', counters: row.counters || {}, aside: row.aside || {}, walkEnds: row.walkEnds || {} };
   }
   function scanSeenRows(candidate) {
     var k = scanSeenKey(candidate), all = scansSeen[k] || {};
@@ -33952,10 +34025,8 @@
 
       function say(r) { if (typeof onEach === 'function') { try { onEach(r); } catch (e) {} } }
 
-      /* Every mint's keysets first, so a walk knows which of its keysets another mint in the list (or one this phone
-       * has been to) lists as well: only there are signatures with no proof held back (`shared`, below). A walk at a
-       * mint whose keyset is its own alone goes as far as the phone serves, and moves the counter past every
-       * signature, as an honest mint that proves nothing needs (review N1). */
+      /* Every mint's wallet made and its keysets asked for at once; the walks then go three mints at a time
+       * (`SCAN_AT_ONCE`), so a mint that keeps a walk going to the phone's 20,000 holds up no other (review T3). */
       var made = list.map(function (u) {
         var url = String(u).trim().replace(/\/+$/, '');
         var scanOpts = {
@@ -33971,34 +34042,10 @@
         m.loaded.then(null, function () {});
         return m;
       });
-      var slotsAt = /** @type {Object<string, Object<string, boolean>>} */ ({});
-      var listedAll = Promise.all(made.map(function (m) {
-        return m.loaded.then(function () {
-          var at = slotsAt[canonicalMint(m.url)] = slotsAt[canonicalMint(m.url)] || {};
-          try {
-            var ks = m.w.keyChain && m.w.keyChain.keysets;
-            (Array.isArray(ks) ? ks : Object.values(ks || {})).forEach(function (k) { var sl = k && counterSlot(k.id); if (sl) at[sl] = true; });
-          } catch (e) {}
-        }, function () {});
-      }));
-      /* Whether another mint lists this slot: one in this scan, or one whose keysets this phone keeps (K.mintCache). */
-      function shared(slot, url) {
-        if (!slot) return false;
-        var here = canonicalMint(url);
-        var other = Object.keys(slotsAt).some(function (m) { return m !== here && slotsAt[m][slot]; });
-        if (other) return true;
-        try {
-          var cache = load(K.mintCache, {}) || {};
-          return Object.keys(cache).some(function (m) {
-            if (canonicalMint(m) === here) return false;
-            var ks = (cache[m] && cache[m].keys && cache[m].keys.keysets) || [];
-            return ks.some(function (k) { return k && counterSlot(k.id) === slot; });
-          });
-        } catch (e) { return false; }
-      }
-
-      function step(i) {
-        if (i >= list.length) return out;
+      // (tests that need one mint after another set FoxyWallet._scanAtOnce = 1)
+      var SCAN_AT_ONCE = Number(FoxyWallet._scanAtOnce) > 0 ? Math.floor(Number(FoxyWallet._scanAtOnce)) : 3;
+      var rowsAt = /** @type {Array<any>} */ ([]);
+      function runOne(i) {
         var m = made[i];
         var url = m.url;
         var host = hostOf(url);
@@ -34033,11 +34080,11 @@
              * the next thousand, and its answers moved that mint's counter (red team 2026-11-12, hostile mint
              * M1, M3). Said in the log and on the row (`elsewhere`). */
             var homes = keysetHomesKnown(), elsewhere = [];
-            // the mint's own other addresses (NUT-06 `urls`): a home at one of them is this mint's (review N5)
-            var alsoAt = [];
-            try { alsoAt = ((w.getMintInfo().cache || {}).urls || []).filter(function (x) { return typeof x === 'string'; }); } catch (e) {}
+            /* Only the home mint's word counts for another address of it (its NUT-06 `urls`, kept from its info): the
+             * scanned mint's word about itself is anyone's to write, and a mint naming the victim's address was walked
+             * on its keyset (review T1). */
             var ownHere = function (id) {
-              if (keysetWalkedAt(id, url, homes, alsoAt)) return true;
+              if (keysetWalkedAt(id, url, homes)) return true;
               var home = homes[counterSlot(id)].mints[0];
               elsewhere.push({ id: id, mint: home });
               console.warn('[foxy]', host, 'lists keyset', id, 'whose counters are', hostOf(home) + '\u2019s; not walked here');
@@ -34052,7 +34099,7 @@
             try { proves = !!w.getMintInfo().isSupported(12).supported; } catch (e) {}
             var unproved = { count: 0, sats: 0 };
             // how far a signature not proved moves a counter past the last proved one, and how far a walk goes on such answers
-            var UNPROVED_COUNTERS = 900, UNPROVED_WALK = 5000;
+            var UNPROVED_COUNTERS = 900;
 
             /* And every other unit the mint offers, from its keyset list
              * (/v1/keysets, already loaded). The wallet above sees only sat
@@ -34076,7 +34123,7 @@
               console.log('[foxy]', host, 'also has', unitIds[u].length, u, 'keysets:', unitIds[u].join(' '));
             });
 
-            var all = [], marks = {}, seen = {}, failures = 0, failedIds = [], asideAll = [];
+            var all = [], marks = {}, ends = {}, seen = {}, failures = 0, failedIds = [], asideAll = [];
 
             function take(found, label) {
               var got = (found && found.proofs) || [];
@@ -34121,9 +34168,9 @@
                * restore means ecash that is there and not found. */
               var size = Math.min(FoxyWallet.RESTORE_BATCH || 100, mintArrayCap(ww));
               var start = 0, empty = 0, last = null, found = [], aside = [], loose = null, looseSeen = false;
-              /* Held back only where another mint lists this keyset's slot (`shared`): the shape of a mint that copies
-               * another's keyset and answers made-up signatures with no proof (review R6). */
-              var capped = shared(counterSlot(id), url);
+              /* This mint's own keyset, as far as anything shows: this phone has used it here (`keysetHomesKnown`). A
+               * proved signature in the walk shows it as well (`finish`). */
+              var homeHere = !!(homes[counterSlot(id)] && keysetWalkedAt(id, url, homes));
               /* The phone's window for this wallet's own seed; none otherwise.
                * A batch that would reach past it is cut to end there. */
               var limit = limits ? (Number(limits[String(id).toLowerCase()]) || 0) + NATIVE_RESTORE_WINDOW : Infinity;
@@ -34186,14 +34233,6 @@
                   }
                   if (keep.length || (proves && bare.length)) { found = found.concat(keep); empty = 0; } else { empty++; }
                   start += step;
-                  /* A mint answering with signatures it does not prove, on a keyset another mint lists too, is not walked
-                   * for ever: the walk ends this far past its last proved one (from 0 where none is), whatever it keeps
-                   * answering (review R6). At a mint that says it proves its signatures, answers with none keep the walk
-                   * going, and the counter's cap alone holds them back (review N1). */
-                  if (capped && !proves && looseSeen && start - (last == null ? 0 : last + 1) >= UNPROVED_WALK) {
-                    return finish(true, 'the mint kept answering with signatures it does not prove, '
-                      + UNPROVED_WALK + ' counters past the last one it proves');
-                  }
                   // the gap NUT-13 scans across: ten empty batches of 100, the phone's window (RESTORE_GAP)
                   if (empty * size >= RESTORE_GAP) return finish(false);
                   /* At the end of the phone's window without ten empty
@@ -34210,21 +34249,23 @@
                   return finish(true, (e && e.message) || String(e));
                 });
               }
-              /* What the walk found, and the counter it moves to: past every proved signature, and past one not proved
-               * only up to UNPROVED_COUNTERS beyond the last proved one (from 0 where none is). Less than the gap a
-               * restore from the words walks across, so a mint answering with made-up signatures (M1) cannot move a
-               * counter past where a restore stops, while an honest mint that proves nothing still moves it past its
-               * own signatures. */
+              /* The walk goes as far as the phone serves (review N1); the counter goes past every signature only where
+               * something shows the keyset is this mint's (a proved signature, or this phone's own use of it here), and
+               * otherwise at most UNPROVED_COUNTERS past the last proved one: a mint copying another's keyset, alone in
+               * the scan, pushed that mint's counter to 20,000 (review T2). Where the walk went further, its real end
+               * (`end`) is kept for the mint, and the first "already signed" there jumps to it (`walkEndJump`). */
               function finish(failed, why) {
                 var to = last;
-                // a keyset this mint alone lists: past every signature it signed (review N1)
-                if (loose != null && !capped && (to == null || loose > to)) to = loose;
-                if (loose != null && capped) {
+                var owned = last != null || homeHere;
+                if (loose != null && owned && (to == null || loose > to)) to = loose;
+                if (loose != null && !owned) {
                   var most = (last == null ? -1 : last) + UNPROVED_COUNTERS;
                   var lo = Math.min(loose, most);
                   if (to == null || lo > to) to = lo;
                 }
-                var res = { proofs: found, aside: aside, last: to, failed: failed };
+                var end = last;
+                if (loose != null && (end == null || loose > end)) end = loose;
+                var res = /** @type {any} */ ({ proofs: found, aside: aside, last: to, end: end, failed: failed });
                 if (why) res.why = why;
                 return res;
               }
@@ -34235,7 +34276,7 @@
               if (k >= ids.length) {
                 console.log('[foxy]', host, 'walked', ids.length, 'keysets,',
                             failures, 'did not finish,', all.length, 'proofs total');
-                return { proofs: all, aside: asideAll, counters: marks, failed: failedIds, elsewhere: elsewhere, unproved: unproved };
+                return { proofs: all, aside: asideAll, counters: marks, ends: ends, failed: failedIds, elsewhere: elsewhere, unproved: unproved };
               }
               var id = ids[k];
               return walkKeyset(id).then(function (res) {
@@ -34246,6 +34287,7 @@
                   seen[key] = 1; asideAll.push(p);
                 });
                 if (res.last != null) marks[id] = res.last + 1;
+                if (res.end != null) ends[id] = res.end + 1;
                 if (res.failed) {
                   failures++;
                   failedIds.push(id);
@@ -34281,6 +34323,7 @@
                             seen[key] = 1; asideU.push(p);
                           });
                           if (res.last != null) marks[id] = res.last + 1;
+                          if (res.end != null) ends[id] = res.end + 1;
                           if (res.failed) {
                             failures++;
                             failedU.push(id);
@@ -34327,7 +34370,7 @@
                 units[u] = { proofs: live['unit:' + u], failed: found.units[u].failed };
                 if (live['aside:' + u].length) aside[u] = live['aside:' + u];
               });
-              return { proofs: live.sat, counters: found.counters, failed: found.failed, units: units, aside: aside,
+              return { proofs: live.sat, counters: found.counters, ends: found.ends, failed: found.failed, units: units, aside: aside,
                        elsewhere: found.elsewhere, unproved: found.unproved };
             }
             // no proofs left is not no counters: spent proofs used them too
@@ -34339,6 +34382,8 @@
               url: url, host: host, state: 'done',
               sats: sumProofs(r.proofs), count: r.proofs.length,
               proofs: r.proofs, counters: r.counters,
+              // where each keyset's walk really ended, past signatures that moved no counter (`walkEndKeep`)
+              walkEnds: r.ends || {},
               // a keyset that did not answer: what is here may not be all there is
               partial: !!(r.failed && r.failed.length), missing: r.failed || [],
               /* Other units, each in its own: { usd: { amount, count, proofs,
@@ -34380,19 +34425,28 @@
             });
             console.log('[foxy] scan', host, '->', row.sats, 'sats in', row.count, 'proofs');
             scanSeenNote(target.candidate, row);
-            out.push(row); say(row);
-            return step(i + 1);
+            rowsAt[i] = row; say(row);
           })
           .catch(function (e) {
             var row = { url: url, host: host, state: 'failed',
                         sats: 0, count: 0, why: (e && e.message) || String(e) };
             console.warn('[foxy] scan', host, 'failed:', row.why);
-            out.push(row); say(row);
-            return step(i + 1);
+            rowsAt[i] = row; say(row);
           });
       }
 
-      return listedAll.then(function () { return step(0); }).then(function (r) { release(); return r; }, function (e) { release(); throw e; });
+      var nextAt = 0;
+      function worker() {
+        if (nextAt >= made.length) return Promise.resolve();
+        var i = nextAt++;
+        return runOne(i).then(worker);
+      }
+      var workers = [];
+      for (var wk = 0; wk < Math.min(SCAN_AT_ONCE, made.length); wk++) workers.push(worker());
+      return Promise.all(workers).then(function () {
+        rowsAt.forEach(function (r) { if (r) out.push(r); });
+        return out;
+      }).then(function (r) { release(); return r; }, function (e) { release(); throw e; });
     },
 
     /* Keep what a scan found.
@@ -34532,6 +34586,13 @@
          * mint listing another mint's keyset, would move that mint's counter past what a restore from the words looks
          * across (red team 2026-11-12, hostile mint M1). `scanSeed` does not walk them; this is for any other row. */
         Object.keys(counted).forEach(function (id) { c[id] = counted[id]; });
+        /* Where each walk really ended, kept per mint for the first "already signed" there (`walkEndJump`). */
+        (rows || []).concat(seenRows).forEach(function (r) {
+          if (!r || r.state !== 'done' || !r.walkEnds) return;
+          Object.keys(r.walkEnds).forEach(function (id) {
+            if (keysetWalkedAt(id, r.url, homes)) walkEndKeep(r.url, id, Number(r.walkEnds[id]) || 0, Number(counted[id]) || 0);
+          });
+        });
         // the phone's counters move before any pile is written
         return nativeAdvanceAll(c).then(writePiles);
 
@@ -50849,4 +50910,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd256e8005f9a644c167f6c3965cd14c8042865f2d38b8554f0f841cab18e6464';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1f7f01c38480d6654cdfa711f6db4248fd6eff154bc61b526ecfa14477a23040';

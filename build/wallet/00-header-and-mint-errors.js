@@ -166,6 +166,7 @@
     meltShort: 'foxy.cashu.melt.short',   // mints that once kept part of a melt's change: paid only the need there
     mintCache: 'foxy.cashu.mint.cache',   // each mint's keysets and info, so a phone with no route can still hold a wallet
     keysetHomes: 'foxy.cashu.keyset.homes', // each counter slot's first mint, so a walk elsewhere skips it (`noteKeysetHome`)
+    walkEnds: 'foxy.cashu.walk.ends',     // where a restore's walk at a mint really ended, for its first "already signed" (`walkEndJump`)
     /* Pieces a restore found with no proof from a mint that says it proves its signatures (NUT-12): kept here, out of the
      * balance, never swapped by Foxy on its own, for the person to act on later (`setAsideKeep`, 13-restore.js). Money,
      * perhaps: an honest mint's older signatures, made before it kept proofs. */
@@ -1054,6 +1055,7 @@
   /** @param {(function(): *)=} quotePaid */
   function onceMoreIfSigned(w, label, run, quotePaid) {
     var tries = 0;
+    var jumped = false;
     var keysetsRead = false;
     function attempt() {
       return run().catch(function (e) {
@@ -1078,7 +1080,19 @@
             ? Promise.resolve().then(quotePaid).then(function (paid) { return !!paid; }, function () { return false; })
             : Promise.resolve(false);
         return used.then(function (yes) {
-          if (!yes || tries >= COUNTER_SKIPS.length) throw e;
+          if (!yes) throw e;
+          /* First, once: where a restore's walk at this mint really ended, when the counter is behind it (review T2). */
+          if (!jumped) {
+            jumped = true;
+            return walkEndJump(w).then(function (moved) {
+              if (moved) return attempt();
+              return skipOn();
+            });
+          }
+          return skipOn();
+        });
+        function skipOn() {
+          if (tries >= COUNTER_SKIPS.length) throw e;
           var by = COUNTER_SKIPS[tries++];
           console.warn('[foxy] ' + label + ': the mint has seen these outputs before (' +
             String((e && e.message) || e).slice(0, 60) + '); moving the counters on by ' + by + ' and trying again');
@@ -1086,7 +1100,7 @@
             if (!moved) throw e;
             return attempt();
           });
-        });
+        }
       });
     }
     return attempt();

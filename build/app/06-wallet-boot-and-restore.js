@@ -133,7 +133,9 @@
               const large = a.unit === 'sat' ? a.amount >= 1000000 : a.amount >= 100000;
               const amount = large ? 'a large amount'
                 : a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
-              this.toast('Foxy found ' + amount + ' at ' + a.host + ' that it can\u2019t check yet. It\u2019s kept apart and isn\u2019t in your balance.', true);
+              /* And where some did not fit (the record's caps, 03-seed-counters-logs.js `setAsideKeep`): where the rest is (review T4). */
+              const more = a.left > 0 ? ' There was more than Foxy could keep. The rest is still at ' + a.host + ', and a later restore can find it again.' : '';
+              this.toast('Foxy found ' + amount + ' at ' + a.host + ' that it can\u2019t check yet. It\u2019s kept apart and isn\u2019t in your balance.' + more, true);
             });
           });
         }
