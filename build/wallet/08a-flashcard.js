@@ -7386,7 +7386,8 @@
    * is not searched: with a deep drawer that search found nothing, slowly, and
    * left no steps for the fee that was right. No more than `bound` in all,
    * when there is one. */
-  function cardExactPick(w, pool, want, bound) {
+  /* `budget` (optional, `{ left }`): steps shared with other searches of one payment, so that many asked in a row stay bounded. */
+  function cardExactPick(w, pool, want, bound, budget) {
     var list = (pool || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
     if (!list.length || !(want > 0)) return null;
     // pieces of one size together, largest size first
@@ -7411,23 +7412,41 @@
       if (isFinite(f) && f >= 0 && f < feeLeast) feeLeast = f;
     });
     if (!isFinite(feeLeast)) feeLeast = 0;
+    /* Pieces of one keyset are charged by how many they are and nothing else: then the fee of n pieces is known before any set is
+     * (`feeOf[n]`), a fee no count is charged is not searched, a set for a fee is searched only up to the most pieces that are charged
+     * it, and once a set is found no larger fee (more pieces) can beat it. A deep drawer at a mint that charges a sat a piece took a
+     * quarter of a second without this. */
+    var feeOf = list.every(function (p) { return p.id === list[0].id; }) ? [0] : null;
+    for (var n = 1; feeOf && n <= list.length; n++) {
+      var fn = swapFeeFor(w, list.slice(0, n));
+      if (!isFinite(fn) || fn < 0) feeOf = null; else feeOf.push(fn);
+    }
     /** @type {?any[]} */
     var best = null;
     var steps = 0;
     for (var fee = Math.min(feeLeast, feeMost); fee <= feeMost; fee++) {
       var target = want + fee;
       if (target > total || (bound !== null && bound !== undefined && target > bound)) break;
+      if (budget && budget.left <= 0) break;
+      var most = Infinity;
+      if (feeOf) {
+        if (best && fee > feeOf[best.length]) break;
+        most = feeOf.lastIndexOf(fee);
+        if (most < 1) continue;
+      }
       var picked = [];
       steps = 0;
       var walk = function (i, rem) {
         if (steps++ > 30000) return;
+        if (budget && budget.left-- <= 0) return;
         if (rem === 0) {
           if (picked.length && (!best || picked.length < best.length) && swapFeeFor(w, picked) === fee) best = picked.slice();
           return;
         }
         if (i >= sizes.length || left[i] < rem) return;
-        // more pieces cannot beat a set already found with this many
+        // more pieces cannot beat a set already found with this many, nor be charged this fee
         if (best && picked.length + 1 >= best.length) return;
+        if (picked.length + Math.ceil(rem / sizes[i]) > most) return;
         var a = sizes[i], group = bySize[a];
         for (var c = Math.min(group.length, Math.floor(rem / a)); c >= 0; c--) {
           for (var k = 0; k < c; k++) picked.push(group[k]);
@@ -7551,8 +7570,8 @@
    *              (`cardDateFor`), so it is mostly of one date;
    *   exactly    signing costs the same for one piece as for thirty-two, so a
    *              payment is made of pieces that come to exactly the price
-   *              where the card holds them (`cardPickAll`): no change, and no
-   *              second tap to take it back;
+   *              where the card holds them, up to CARD_EXACT_MOST pieces
+   *              (`cardPickAll`): no change, and no second tap to take it back;
    *   all or nothing   the card burns every piece as it signs, in one
    *              transaction. A card that leaves before its answer arrives has
    *              signed or it has not, and its next tap here says which: the
@@ -7912,6 +7931,8 @@
     var one = (tapCap === null || tapCap === undefined) ? null : Math.max(0, Number(tapCap) || 0);
     var upper = bound === null ? one : (one === null ? bound : Math.min(bound, one));
     var groups = cardDateGroups(have);
+    // a card that signs any number of pieces once and makes its own change (every card this phone reads): `cardPickShaped`
+    if (card && card.info && card.info.many && cardIsShaped(card)) return cardPickShaped(w, groups, want, upper, card, exactOnly);
     var pass = function (many, only) {
       var i;
       for (i = 0; i < groups.length; i++) {
@@ -7963,7 +7984,8 @@
      * drawer holds its money in small pieces, and a payment of most of it
      * is many. */
     var any = !!(card && card.info && card.info.many);
-    /* An exact set is taken wherever one is, however many pieces it is (up to what one signature takes): a payment that makes no change
+    /* (A card that makes its own change, every card this phone reads, was answered above by `cardPickShaped`; what follows is for the
+     * others.) An exact set is taken wherever one is, however many pieces it is (up to what one signature takes): a payment that makes no change
      * is better than any that does, so no set with change is taken before the wide search for an exact one has been made. */
     var picked = any ? pass(CARD_ALL_WIDE, true) : null;
     if (!picked) picked = pass(any ? CARD_ALL_EASY : CARD_ALL_MOST);
@@ -7975,6 +7997,95 @@
   function cardOverOf(w, set, want) {
     var fee = swapFeeFor(w, set);
     return sumProofs(set) - ((isFinite(fee) && fee > 0) ? fee : 0) - want;
+  }
+
+  /* An exact set of up to this many pieces is always taken over any set that makes change. Each piece more adds about 30 ms to the
+   * card's one signature, and change costs a second tap or a slow pick-up at the next one. A Cashu Card 2.3 signs up to 128 places in
+   * one payment (its pieces are burned outside the chip's transaction), and its settlement record holds 32 inputs: twenty is under both. */
+  var CARD_EXACT_MOST = 20;
+  // the steps the search for one payment's exact set may take, and as many again its search for change (`cardChangePick`), so that a deep drawer is answered at once
+  var CARD_PICK_STEPS = 200000;
+
+  /* The pieces a card that signs once for any number and makes its own change pays `want` with (`groups`: its pieces by date, the
+   * earliest first, one date to a payment):
+   *   1  an exact set (the price and the mint's fee on those very pieces) of CARD_EXACT_MOST pieces or fewer, whatever else there is;
+   *   2  with no route (`exactOnly`), an exact set of any size up to what one signature takes, or nothing;
+   *   3  otherwise a set with change (`cardChangePick`) of up to CARD_ALL_EASY pieces, where it is fewer pieces than the fewest
+   *      exact set; then that exact set; then a set with change of up to CARD_ALL_WIDE.
+   * The same on every road: a till, a SEND from the card, the owner's own phone, the fee a confirmation shows. */
+  function cardPickShaped(w, groups, want, upper, card, exactOnly) {
+    var i, exacts = [], looked = { left: CARD_PICK_STEPS };
+    for (i = 0; i < groups.length; i++) {
+      var e = /** @type {any} */ (cardExactPick(w, groups[i], want, upper, looked));
+      exacts.push(e && e.length && e.length <= CARD_ALL_WIDE ? e : null);
+      if (exacts[i] && exacts[i].length <= CARD_EXACT_MOST) return exacts[i];
+    }
+    var longer = exacts.filter(function (x) { return !!x; })[0] || null;
+    if (exactOnly) return longer;
+    var budget = { left: CARD_PICK_STEPS };
+    var change = function (many) {
+      for (var j = 0; j < groups.length; j++) {
+        var c = cardChangePick(w, groups[j], want, upper, card, many, budget);
+        if (c) return c;
+      }
+      return null;
+    };
+    var easy = change(CARD_ALL_EASY);
+    if (easy && (!longer || easy.length < longer.length)) return easy;
+    return longer || change(CARD_ALL_WIDE);
+  }
+
+  /* The set of `pool` that pays `want` and the mint's fee on it with change, of `many` pieces at the most, or null. Of the sets that
+   * overpay no more than a little over the least (an eighth of the price, CARD_TIDY_MIN at the least, CARD_REFILL_MOST at the most),
+   * the one whose change is the fewest pieces: ONE (a power of two) wherever there is one. Each piece of change is about half a
+   * second of the card's own work while it is held (CARD_CHANGE_PIECES; more than it makes go on at a second tap), and each piece
+   * in about 30 ms, so of those the fewest
+   * pieces in, and then the least change. Each change is asked of `cardExactPick` as a price that much higher (the fewest pieces
+   * that come to it and the fee on them): the changes of one power of two first, then of two, and so on, up to the count of pieces
+   * the best set so far brings back, with CARD_CHANGE_TRIES changes asked about at the most, under one `budget` of steps. */
+  var CARD_CHANGE_TRIES = 160;
+  function cardChangePick(w, pool, want, bound, card, many, budget) {
+    var most = bound === null || bound === undefined ? 281474976710655 : bound;
+    // (a sat over at the least: an exact set is `cardPickShaped`'s to weigh, and is not taken here as one with change)
+    var cheap = /** @type {any} */ (cardPickUnder(w, pool, want + 1, most));
+    if (!cheap || !cheap.length || cheap.length > many) cheap = cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null);
+    if (!cheap || !cheap.length || cheap.length > many) return null;
+    var least = cardOverOf(w, cheap, want);
+    var top = cardMaxPiece(w);
+    var slack = Math.min(CARD_REFILL_MOST, Math.max(CARD_TIDY_MIN, Math.floor(want / 8)));
+    // (more pieces of change than the card makes itself, `cardChangeRoom`, are all one second tap: counted as one more than it makes)
+    var rank = function (set) { var c = cardOverOf(w, set, want); return [Math.min(cardPlainPieces(c, top), cardChangeRoom(w, card, set) + 1), set.length, c]; };
+    var best = cheap, bestRank = rank(cheap);
+    var consider = function (set) {
+      if (!set || !set.length || set.length > many) return;
+      var r = rank(set);
+      if (!(r[2] > 0) || r[2] > least + slack) return;
+      for (var k = 0; k < r.length; k++) {
+        if (r[k] !== bestRank[k]) {
+          if (r[k] < bestRank[k]) { best = set; bestRank = r; }
+          return;
+        }
+      }
+    };
+    consider(cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null));
+    /* the changes in the window by how many powers of two each is, from as far below the least-overpaying set's change as the fee
+     * on more pieces can make it (that set is the least the pieces come to, and a set of more pieces may bring back less) */
+    var below = swapFeeFor(w, pool);
+    var byBits = [];
+    for (var c = Math.max(1, least - ((isFinite(below) && below > 0) ? below : 0)); c <= least + slack; c++) {
+      var bits = 0;
+      for (var x = c; x > 0; x = Math.floor(x / 2)) bits += x % 2;
+      (byBits[bits] = byBits[bits] || []).push(c);
+    }
+    var tried = 0;
+    for (var n = 1; n < byBits.length && n <= bestRank[0] && tried < CARD_CHANGE_TRIES; n++) {
+      var these = byBits[n] || [];
+      for (var i = 0; i < these.length && tried < CARD_CHANGE_TRIES; i++) {
+        tried += 1;
+        consider(cardExactPick(w, pool, want + these[i], bound, budget));
+      }
+    }
+    return best;
   }
 
   /* The set of this `pool` that brings back the least change from `from` to `to`
