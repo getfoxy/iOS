@@ -199,6 +199,7 @@ check "flashcard reset" 1 node tests/flashcard-reset.js
 check "spent pieces on a card" 1 node tests/card-spent-on-card.js
 check "card notices in its history" 1 node tests/card-notice.js
 check "flashcard change" 1 node tests/flashcard-change.js
+check "flashcard change tap" 1 node tests/flashcard-change-tap.js
 check "flashcard owed change" 1 node tests/flashcard-owed.js
 check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
