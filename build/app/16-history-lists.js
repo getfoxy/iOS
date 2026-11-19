@@ -7,12 +7,12 @@
       .sort((a, b) => String(a.name || a.handle)
         .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
     return list.map(c => ({
-      name: c.name || c.handle,
-      // a Cashu ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
-      handle: c.cid ? 'CASHU ID' : c.handle,
-      ini: String(c.name || c.handle).charAt(0).toUpperCase(),
+      name: this.legacyName(c.name || c.handle),
+      // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
+      handle: c.cid ? 'ECASH ID' : c.handle,
+      ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
       tint: c.tint || 'var(--acc)',
-      // a Cashu ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
+      // an Ecash ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
       tap: c.cid ? () => this.cidPayStart(c) : () => this.setState(p => ({
         screen: 'amount',
         stack: p.stack.concat([p.screen]),
@@ -468,7 +468,7 @@
       const named = this.txCardName(t);
       return named ? (this.CARD_NAMED[t.memo] || 'From ') + named : this.CARD_MEMOS[t.memo];
     }
-    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return t.memo.trim();
+    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return this.legacyName(t.memo.trim());
     return t.dir === 'in' ? 'Received' : 'Sent';
   }
 
@@ -714,7 +714,7 @@
         });
       }
 
-      /* Payments to this phone’s Cashu ID at a mint it does not use, waiting for an answer (26o-cashu-id.js): listed
+      /* Payments to this phone’s Ecash ID at a mint it does not use, waiting for an answer (26o-cashu-id.js): listed
        * where they arrived, pending, in no balance. */
       (this.cidWaitingRows ? this.cidWaitingRows() : []).forEach(t => {
         const d = new Date(t.atMs || Date.now());
@@ -736,7 +736,7 @@
       const merged = W.book().map((c, i) => Object.assign({
         name: c.name, handle: c.handle,
         tint: ['var(--acc)', '#5B45D0', '#0E9E93', '#D4409A', '#2E7CF6', '#E0602E'][i % 6],
-      // a Cashu ID's two keys go with its name: they are how it is paid (26o-cashu-id.js)
+      // an Ecash ID's two keys go with its name: they are how it is paid (26o-cashu-id.js)
       }, c.cid ? { cid: c.cid } : {}));
 
       // Everything settled that has not been announced yet. Incoming ones queue

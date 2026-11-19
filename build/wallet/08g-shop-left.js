@@ -1,7 +1,7 @@
   /* ---- what a build that collected shop sales left behind ----------------------------------------------------------
    *
-   * Build 26 and earlier collected a shop's sales on the keeper's phone. This build does not: a shop now pays a Cashu ID
-   * as any phone does (CASHU-ID.md). Three things such a build may have left are dealt with here, and only here:
+   * Build 26 and earlier collected a shop's sales on the keeper's phone. This build does not: a shop now pays an Ecash ID
+   * as any phone does (ECASH-ID.md). Three things such a build may have left are dealt with here, and only here:
    *
    *   foxy.shops       the shops this phone collected for. Kept as it is, read only for the card below, so a return to
    *                    Build 26 still finds its shops and can take what their old engine still holds.

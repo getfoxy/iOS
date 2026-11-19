@@ -1,5 +1,5 @@
 'use strict';
-/* engine-share.js — a shop's payment engine pays a Cashu ID as any phone does (docs/CASHU-ID.md, "Shops").
+/* engine-share.js — a shop's payment engine pays an Ecash ID as any phone does (docs/ECASH-ID.md, "Shops").
  *
  *     node tests/engine-share.js
  *
@@ -10,7 +10,7 @@
  *
  *   A  the share is the shape the app sends (no `from`, no `tag`, a note, a pad; every piece locked to the ID blinded by
  *      its own E, a locktime and a blinded refund key, nothing else; the mint's DLEQ on each), its wraps go to the drop
- *      keys of two days running, and the holder's page takes it: 'taken', the amount in the balance, "From a Cashu ID"
+ *      keys of two days running, and the holder's page takes it: 'taken', the amount in the balance, "From an Ecash ID"
  *      and the note; the same message again is 'seen'
  *   B  changed three ways it is not taken, and nothing is signed for it: the bare ID key as the lock ('unblinded', its
  *      receiver asked), a locktime under a day out, a second key beside the blinded ID (each 'refused')
@@ -105,7 +105,7 @@ async function run() {
   ok(JSON.stringify(keysAnswer.keysets.map((k) => k.id)) === JSON.stringify(F.mint.keysets.map((k) => k.id)),
     'the fake mint here is the fixture’s: the same keyset from the same seed', JSON.stringify(keysAnswer.keysets.map((k) => k.id)));
   const mine = await A.W.cashuIdMine();
-  ok(mine && mine.id === F.holder.id && mine.text === F.holder.text, 'the page’s Cashu ID is the one the share was paid to');
+  ok(mine && mine.id === F.holder.id && mine.text === F.holder.text, 'the page’s Ecash ID is the one the share was paid to');
 
   /* ---- A: the share ------------------------------------------------------- */
   const msg = JSON.parse(F.content);
@@ -155,7 +155,7 @@ async function run() {
   ok((await balance(A)) - before === F.amount, 'A the amount is in the balance', String((await balance(A)) - before));
   ok(A.said.sign > signs, 'A signed on the phone, by the one-time key of each piece (cashuIdSign)');
   const row = logRows(A).find((e) => e.dir === 'in') || {};
-  ok(row.memo === 'From a Cashu ID' && row.cid === 'in', 'A its history row: From a Cashu ID', JSON.stringify({ memo: row.memo, cid: row.cid }));
+  ok(row.memo === 'From an Ecash ID' && row.cid === 'in', 'A its history row: From an Ecash ID', JSON.stringify({ memo: row.memo, cid: row.cid }));
   const meta = A.store('foxy.txmeta', {}) || {};
   ok(meta[row.hash] && meta[row.hash].note === F.note, 'A with its note', JSON.stringify(meta[row.hash] || null));
   ok((await A.W._cashuIdArrived(F.content)) === 'seen' && (await balance(A)) - before === F.amount, 'A the same message again: seen, nothing more');

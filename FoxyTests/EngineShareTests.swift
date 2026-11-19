@@ -3,7 +3,7 @@ import CryptoKit
 import CSecp256k1
 @testable import Foxy
 
-/// A share a shop's payment engine delivers to a Cashu ID (docs/CASHU-ID.md, "Shops"), held to
+/// A share a shop's payment engine delivers to an Ecash ID (docs/ECASH-ID.md, "Shops"), held to
 /// tests/fixtures/engine-share.json: its two gift wraps open on this phone's native side, with the drop-box secret of
 /// the day and slot each was sent to and with nothing else, and hold the engine's message (each wrap under a pad of its own); and CashuID.sign signs every
 /// piece by its own one-time key, as it does a payment from another phone. tests/engine-share.js holds the page to

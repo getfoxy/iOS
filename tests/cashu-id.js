@@ -1,9 +1,9 @@
 'use strict';
-/* cashu-id.js — the Cashu ID, the wallet's half (build/wallet/08e-cashu-id.js).
+/* cashu-id.js — the Ecash ID, the wallet's half (build/wallet/08e-cashu-id.js).
  *
  *     node tests/cashu-id.js
  *
- * A wallet shows MY CASHU ID; another Foxy keeps it as a contact and pays it by
+ * A wallet shows MY ECASH ID; another Foxy keeps it as a contact and pays it by
  * NUT-28 (pay-to-blinded-key), as cashu-ts does with `blindKeys`: for each piece
  * a throwaway key e, E = e·G on the proof (`p2pk_e`), the ID blinded at slot 0
  * and the payer's refund key at slot 1 (rᵢ = SHA-256("Cashu_P2BK_v1" ‖ x(e·P) ‖ i),
@@ -185,27 +185,27 @@ async function run() {
     && cashuIdPieceKey(V.base, 1).toString(16).padStart(64, '0') === V.piece1, 'and each piece’s throwaway key from it');
 
   /* ---- the string ------------------------------------------------------ */
-  ok(/^foxyid1[A-Za-z0-9_-]{179}$/.test(mine.text) && mine.text.length === 186, 'the ID string: foxyid1 and 179 characters of base64url (version 2, signed)', mine.text);
+  ok(/^ecashid1[A-Za-z0-9_-]{179}$/.test(mine.text) && mine.text.length === 187, 'the ID string: ecashid1 and 179 characters of base64url (version 2, signed)', mine.text);
   ok(mine.text === A.W._cashuIdEncode(V.id, V.nostr, V.bindSig), 'built from the two keys and the signature');
-  const docs = fs.readFileSync(path.join(__dirname, '..', 'docs', 'CASHU-ID.md'), 'utf8');
-  ok(docs.indexOf(mine.text) >= 0, 'the ID string of the vectors’ words is the one CASHU-ID.md shows', mine.text);
+  const docs = fs.readFileSync(path.join(__dirname, '..', 'docs', 'ECASH-ID.md'), 'utf8');
+  ok(docs.indexOf(mine.text) >= 0, 'the ID string of the vectors’ words is the one ECASH-ID.md shows', mine.text);
   const dec = A.W.cashuIdDecode(mine.text);
   ok(dec && dec.id === V.id && dec.nostr === V.nostr, 'and read back to them');
   ok(A.W.classify(mine.text) === 'cashuid' && A.W.classify('  ' + mine.text + '\n') === 'cashuid', 'classify says cashuid');
   const flip = (t, at) => t.slice(0, at) + (t[at] === 'A' ? 'B' : 'A') + t.slice(at + 1);
   let refused = 0;
-  for (let at = 7; at < mine.text.length; at++) if (A.W.cashuIdDecode(flip(mine.text, at)) === null) refused += 1;
-  ok(refused === mine.text.length - 7, 'one character changed anywhere is refused', String(refused));
-  ok(A.W.cashuIdProblem(flip(mine.text, 40)) === 'That is not a Cashu ID.', 'in those words');
-  ok(A.W.classify(flip(mine.text, 40)) === 'cashuid' && A.W.classify(mine.text.slice(0, 60)) === 'cashuid', 'a mistyped or cut one is still named a Cashu ID');
+  for (let at = 8; at < mine.text.length; at++) if (A.W.cashuIdDecode(flip(mine.text, at)) === null) refused += 1;
+  ok(refused === mine.text.length - 8, 'one character changed anywhere is refused', String(refused));
+  ok(A.W.cashuIdProblem(flip(mine.text, 40)) === 'That is not an Ecash ID.', 'in those words');
+  ok(A.W.classify(flip(mine.text, 40)) === 'cashuid' && A.W.classify(mine.text.slice(0, 60)) === 'cashuid', 'a mistyped or cut one is still named an Ecash ID');
   ok(A.W.cashuIdDecode(mine.text.slice(0, 60)) === null && A.W.cashuIdDecode(mine.text + 'A') === null, 'cut short or too long: refused');
   const v1 = A.W._cashuIdEncode(V.id, V.nostr);
-  ok(v1.length === 101 && A.W.cashuIdDecode(v1) === null && A.W.cashuIdProblem(v1) === 'That is not a Cashu ID.' && A.W.classify(v1) === 'cashuid',
-    'version 1 (no signature, 101 characters) is refused: That is not a Cashu ID.', A.W.cashuIdProblem(v1));
+  ok(v1.length === 102 && A.W.cashuIdDecode(v1) === null && A.W.cashuIdProblem(v1) === 'That is not an Ecash ID.' && A.W.classify(v1) === 'cashuid',
+    'version 1 (no signature, 102 characters) is refused: That is not an Ecash ID.', A.W.cashuIdProblem(v1));
   let v1No = '';
   try { await A.W.cashuIdCheck(v1); } catch (e) { v1No = e.message; }
-  ok(v1No === 'That is not a Cashu ID.', 'and refused when pasted or scanned', v1No);
-  const resum = (bytes) => 'foxyid1' + Buffer.from(bytes.concat([...crypto.createHash('sha256').update(Buffer.from(bytes)).digest().subarray(0, 4)])).toString('base64url');
+  ok(v1No === 'That is not an Ecash ID.', 'and refused when pasted or scanned', v1No);
+  const resum = (bytes) => 'ecashid1' + Buffer.from(bytes.concat([...crypto.createHash('sha256').update(Buffer.from(bytes)).digest().subarray(0, 4)])).toString('base64url');
   const v3 = resum([3].concat([...Buffer.from(V.id, 'hex')], [...Buffer.from(V.nostr, 'hex')], [...Buffer.from(V.bindSig, 'hex')]));
   ok(/newer Foxy/.test(A.W.cashuIdProblem(v3)), 'a newer version is said to be from a newer Foxy', A.W.cashuIdProblem(v3));
   // a signed string whose delivery key is not the one the ID signed: refused, checksum and all
@@ -215,7 +215,7 @@ async function run() {
   ok(A.W.cashuIdDecode(forged) === null && A.W.cashuIdDecode(forged2) === null, 'a version 2 string whose signature is not the ID’s over its own delivery key is not an ID');
   let threw = 0, read = 0;
   for (let i = 0; i < 300; i++) {
-    const t = 'foxyid1' + crypto.randomBytes(i % 2 ? 70 : 134).toString('base64url');
+    const t = 'ecashid1' + crypto.randomBytes(i % 2 ? 70 : 134).toString('base64url');
     try { if (A.W.cashuIdDecode(t)) read += 1; A.W.cashuIdProblem(t); A.W.classify(t); } catch (e) { threw += 1; }
   }
   ok(threw === 0 && read === 0, 'three hundred random strings: none throws and none reads', threw + '/' + read);
@@ -225,7 +225,7 @@ async function run() {
   ok(own.own === true, 'pasting your own ID is seen as yours');
   let ownNo = '';
   try { await A.W.cashuIdAdd(mine.text, 'Me'); } catch (e) { ownNo = e.message; }
-  ok(ownNo === 'That is your own Cashu ID.', 'and is not added', ownNo);
+  ok(ownNo === 'That is your own Ecash ID.', 'and is not added', ownNo);
   const check = await B.W.cashuIdCheck(mine.text);
   ok(check.own === false && check.name === '' && check.id === V.id && !('conflict' in check), 'on another phone it is a new ID');
   const added = await B.W.cashuIdAdd(mine.text, 'Alice');
@@ -236,9 +236,28 @@ async function run() {
   ok(book.filter((c) => c.cid && c.cid.id === V.id).length === 1 && book.find((c) => c.cid).name === 'Alicia', 'the same ID again updates the contact, never a second one');
   await B.W.cashuIdAdd(mine.text, 'Alice');
   ok((await B.W.cashuIdCheck(mine.text)).name === 'Alice', 'and the check names it');
+  /* the rename: a string from before ('foxyid1…') is the same ID, and one contact */
+  {
+    const old = 'foxyid1' + mine.text.slice(8);
+    const dOld = A.W.cashuIdDecode(old);
+    ok(dOld && dOld.id === V.id && dOld.nostr === V.nostr, 'an old foxyid1 string is read to the same keys');
+    ok(A.W.classify(old) === 'cashuid' && A.W.cashuIdProblem(old) === '', 'and is named an Ecash ID, not refused');
+    ok(A.W.cashuIdDecode('foxyid1' + flip(mine.text, 50).slice(8)) === null, 'a changed old string is refused like a new one');
+    const chk = await B.W.cashuIdCheck(old);
+    ok(chk.id === V.id && chk.name === 'Alice', 'the check of the old form finds the contact kept under the new form', JSON.stringify(chk));
+    await B.W.cashuIdAdd(old, 'Alice2');
+    let bk = B.store('foxy.contacts', []).filter((c) => c.cid && c.cid.id === V.id);
+    ok(bk.length === 1 && bk[0].name === 'Alice2', 'the old form added again updates the one contact', JSON.stringify(bk.map((c) => c.handle.slice(0, 9))));
+    const all = B.store('foxy.contacts', []).map((c) => c.cid && c.cid.id === V.id ? Object.assign({}, c, { handle: old }) : c);
+    B.put('foxy.contacts', all);
+    ok((await B.W.cashuIdCheck(mine.text)).name === 'Alice2', 'a contact stored by its old foxyid1 handle still loads and is found by the new form');
+    await B.W.cashuIdAdd(mine.text, 'Alice');
+    bk = B.store('foxy.contacts', []).filter((c) => c.cid && c.cid.id === V.id);
+    ok(bk.length === 1 && bk[0].name === 'Alice', 'the new form over the old handle: still one contact, no history lost');
+  }
   let badNo = '';
   try { await B.W.cashuIdAdd(flip(mine.text, 50), 'X'); } catch (e) { badNo = e.message; }
-  ok(badNo === 'That is not a Cashu ID.', 'a mistyped one is refused at the add too', badNo);
+  ok(badNo === 'That is not an Ecash ID.', 'a mistyped one is refused at the add too', badNo);
   ok(B.W.cashuIdContacts().length === 1, 'cashuIdContacts lists the one');
 
   /* L1: Alice's ID with somebody else's delivery key and no signature (version 1) is not an ID at all */
@@ -246,7 +265,7 @@ async function run() {
   let swapNo = '', swapChk = '';
   try { await B.W.cashuIdCheck(swapped); } catch (e) { swapChk = e.message; }
   try { await B.W.cashuIdAdd(swapped, 'Alice'); } catch (e) { swapNo = e.message; }
-  ok(swapChk === 'That is not a Cashu ID.' && swapNo === 'That is not a Cashu ID.' && B.W.cashuIdContacts()[0].cid.nostr === V.nostr
+  ok(swapChk === 'That is not an Ecash ID.' && swapNo === 'That is not an Ecash ID.' && B.W.cashuIdContacts()[0].cid.nostr === V.nostr
     && B.W.cashuIdContacts()[0].cid.sig === V.bindSig, 'L1: an unsigned string naming a contact’s ID with another address is refused, the contact unchanged', swapNo);
 
   /* ---- paying a contact ---------------------------------------------------- */
@@ -317,7 +336,7 @@ async function run() {
   ok(B.phone.said.every((x) => x.text.indexOf(keysB.d.toString(16)) < 0 && x.text.indexOf(keysB.pay.toString(16)) < 0), 'no answer from the phone holds the ID key or the paying key');
   let selfNo = '';
   try { await A.W.cashuIdPay(mine.text, 10); } catch (e) { selfNo = e.message; }
-  ok(selfNo === 'That is your own Cashu ID.', 'paying your own ID is refused', selfNo);
+  ok(selfNo === 'That is your own Ecash ID.', 'paying your own ID is refused', selfNo);
 
   /* ---- receiving ---------------------------------------------------------- */
   const aBefore = await balance(A);
@@ -326,7 +345,7 @@ async function run() {
   ok((await balance(A)) === aBefore + 100, 'and holds 100 more', String(await balance(A)));
   ok(A.said.sign === 1, 'the phone signed for it once (the key itself never left it)');
   const inRow = logRows(A).filter((e) => e.dir === 'in')[0] || {};
-  ok(inRow.memo === 'From a Cashu ID' && inRow.cid === 'in', 'a payer that names nobody: From a Cashu ID', JSON.stringify(inRow));
+  ok(inRow.memo === 'From an Ecash ID' && inRow.cid === 'in', 'a payer that names nobody: From an Ecash ID', JSON.stringify(inRow));
   ok(A.phone.said.every((x) => x.text.indexOf(V.k) < 0 && x.text.indexOf(V.d) < 0 && x.text.indexOf(keysA.d.toString(16)) < 0),
     'no answer from the phone holds the ID key or a one-time key');
   ok(A.store('foxy.cid.seen', []).every((s) => /^[0-9a-f]{32}$/.test(s)), 'what was taken is remembered by a hash of each secret, not the secret');
@@ -353,7 +372,7 @@ async function run() {
   ok(!('cidPeer' in proved) && !('cidPeer' in inRow) && proved.cid === 'in', 'the row of a proved payer keeps no ID key, as the row of one that named nobody',
     JSON.stringify([proved.cidPeer, inRow.cidPeer]));
   ok(typeof A.W.cashuMsgPayments === 'undefined' && typeof A.W.cashuMsgSend === 'undefined' && typeof A.W._cashuMsgArrived === 'undefined',
-    'no messages between Cashu IDs in the wallet');
+    'no messages between Ecash IDs in the wallet');
   {
     // a message's first, as an older Foxy sends it to the delivery key, is no payment: refused, nothing kept
     const before = await balance(A);
@@ -372,14 +391,14 @@ async function run() {
   relay = [];
   await D.W.cashuIdPay(mine.text, 7);
   const spoof = envelope(relay[0].body, { from: bId.id });
-  ok((await A.W._cashuIdArrived(spoof)) === 'taken' && (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From a Cashu ID',
-    'H1: a delivery naming Bob with somebody else’s tag: From a Cashu ID, not From Bob');
+  ok((await A.W._cashuIdArrived(spoof)) === 'taken' && (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From an Ecash ID',
+    'H1: a delivery naming Bob with somebody else’s tag: From an Ecash ID, not From Bob');
   relay = [];
   await D.W.cashuIdPay(mine.text, 6);
   const noTag = JSON.parse(relay[0].body);
   delete noTag.tag;
   noTag.from = bId.id;
-  ok((await A.W._cashuIdArrived(JSON.stringify(noTag))) === 'taken' && (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From a Cashu ID',
+  ok((await A.W._cashuIdArrived(JSON.stringify(noTag))) === 'taken' && (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From an Ecash ID',
     'H1: and one naming Bob with no tag at all');
 
   /* ---- deliveries that are not this ID's ------------------------------------ */
@@ -391,7 +410,7 @@ async function run() {
   const pm3 = proofsOf(B, m3.token);
   const wrongE = envelope(relay[0].body, { token: reToken(B, MINT, 'sat', pm3.map((p) => Object.assign({}, p, { p2pk_e: msg1.E }))) });
   ok((await A.W._cashuIdArrived(wrongE)) === 'refused', 'the right pieces with another payment’s E are refused');
-  ok(A.phone.refusals.some((x) => x.action === 'cashuIdSign' && /not locked to this Cashu ID/.test(x.error)), 'by the phone: not locked to this Cashu ID');
+  ok(A.phone.refusals.some((x) => x.action === 'cashuIdSign' && /not locked to this Ecash ID/.test(x.error)), 'by the phone: not locked to this Ecash ID');
   ok(A.store('foxy.cid.inbox', []).length === 0, 'and nothing of it is kept');
   // a payment to C's ID delivered to A
   const cId = await C.W.cashuIdMine();
@@ -447,7 +466,7 @@ async function run() {
     const payload = JSON.stringify({ id: 'req1', memo: 'from another wallet', mint: MINT, unit: 'sat', proofs: op });
     const aMid = await balance(A);
     ok((await A.W._cashuIdArrived(payload)) === 'taken' && (await balance(A)) === aMid + 11, 'a NUT-18 payload from another wallet, no locktime or refund, is taken');
-    ok((logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From a Cashu ID', 'and names nobody');
+    ok((logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From an Ecash ID', 'and names nobody');
   }
 
   /* ---- with no route: kept, and taken when the route comes back -------------- */
@@ -470,7 +489,7 @@ async function run() {
   // a fresh page: A had shown nothing yet
   const A2opens = A.said.open.length;
   await A.W.cashuIdListen();
-  ok(A.said.open.length === A2opens, 'before MY CASHU ID was ever shown the phone is not asked to listen');
+  ok(A.said.open.length === A2opens, 'before MY ECASH ID was ever shown the phone is not asked to listen');
   await A.W.cashuIdShown();
   {
     const o = A.said.open[A.said.open.length - 1] || {};
@@ -749,11 +768,12 @@ async function run() {
   relay = [];
   await B.W.cashuIdDeliver();
   ok(relay.length === 0, 'L2: past its locktime a payment is not sent again');
+  { const rs = B.store('foxy.cid.outbox', []); rs.forEach((r) => { if (r.id === early.row) r.name = 'a Foxy ID'; }); B.put('foxy.cid.outbox', rs); }
   const after = await B.W.cashuIdWatch();
   ok(after.back === 1, 'after it, the payer’s refund key brings it back', JSON.stringify(after));
   ok((await balance(B)) === bMid, 'the whole 40', String(await balance(B)));
   ok((B.store('foxy.cid.outbox', []).find((r) => r.id === early.row) || {}).state === 'back', 'its row says back');
-  ok((logRows(B).filter((e) => e.dir === 'in')[0] || {}).memo === 'Came back: Alice did not collect it', 'and the history: Came back: Alice did not collect it');
+  ok((logRows(B).filter((e) => e.dir === 'in')[0] || {}).memo === 'Came back: an Ecash ID did not collect it', 'and the history: a row stored with the old placeholder "a Foxy ID" says Came back: an Ecash ID did not collect it');
   ok((await B.W.cashuIdWatch()).back === 0, 'once');
 
   /* M3: a payment no relay ever took comes back after its locktime too (attack.js P4) */
@@ -827,7 +847,7 @@ async function run() {
     await B.W.cashuIdCopies();
     ok(relay.length === 0, 'R2: once');
     const myId = await B.W.cashuIdMine();
-    ok(Object.keys(myId).indexOf('recovery') < 0 && myId.text.length === 186 && myId.text.indexOf(keysB.recovery) < 0,
+    ok(Object.keys(myId).indexOf('recovery') < 0 && myId.text.length === 187 && myId.text.indexOf(keysB.recovery) < 0,
       'R2: the recovery key is in nothing the screens are given, nor in the ID string');
     // a copy sent only once a relay took the payment
     {
@@ -905,10 +925,10 @@ async function run() {
     ok(F.every((x) => x === 'refused') && B3.W.cashuIdOutbox().length === 0, 'R5: forged copies (another key, index, locktime or contact, bad shape, another seed’s) are dropped', F.join(','));
     ok((await B3.W._cashuIdCopy(copyMsg.body)) === 'collected' && B3.W.cashuIdOutbox().length === 0, 'R4: and the real copy, once its money came back, is nothing to rebuild');
     ok((await A.W._cashuIdArrived(copyMsg.body)) === 'refused', 'R5: and a copy delivered to an ID’s delivery key is not a payment');
-    ok(/words/i.test(docs) && /recovery key/i.test(docs), 'and CASHU-ID.md says how a restore finds them');
+    ok(/words/i.test(docs) && /recovery key/i.test(docs), 'and ECASH-ID.md says how a restore finds them');
   }
 
-  /* L10: words restored on a phone: it listens without MY CASHU ID being opened */
+  /* L10: words restored on a phone: it listens without MY ECASH ID being opened */
   {
     const R = page(THIRD_WORDS);
     await R.W.seedReady();
@@ -932,7 +952,7 @@ async function run() {
     const o0 = Q.said.open.length;
     Q.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
     Q.W._privacy({ tor: 'up', progress: 100, everUp: true });
-    ok(await until(() => Q.said.open.length === o0 + 1, 2000), 'S1: Tor coming up opens the Cashu ID inbox at once, not after the next connect',
+    ok(await until(() => Q.said.open.length === o0 + 1, 2000), 'S1: Tor coming up opens the Ecash ID inbox at once, not after the next connect',
       String(Q.said.open.length - o0));
     await wait(50);
     const o1 = Q.said.open.length;
@@ -1009,7 +1029,7 @@ async function run() {
       'DROP: the first to today’s, the second, the same envelope, to tomorrow’s', two.map(toDay).join(','));
     {
       ok(typeof JSON.parse(two[0].body).pad === 'string' && JSON.parse(two[0].body).pad !== JSON.parse(two[1].body).pad,
-        'DROP (L4): each wrap carries filler of its own random length (their NIP-44 size buckets often still match: CASHU-ID.md, Posting)',
+        'DROP (L4): each wrap carries filler of its own random length (their NIP-44 size buckets often still match: ECASH-ID.md, Posting)',
         [JSON.parse(two[0].body).pad.length, JSON.parse(two[1].body).pad.length].join(' '));
     }
     B.W._cashuIdAheadMs = 3600000;
@@ -1106,8 +1126,29 @@ async function run() {
   {
     const P = page(PHONE_WORDS, { release: true });
     P.W._cashuIdLockS = 2;
+    ok(P.W._cashuIdBackTo(V.id) === null, 'L6: a release page answers no test hook _cashuIdBackTo');
     ok(P.W.cashuIdLockSeconds() === 30 * DAY && P.W._cashuIdBlind(V.id, V.e) === null && P.W._cashuIdEncode(V.id, V.nostr) === null,
       'L6: a page in the app ignores _cashuIdLockS and answers no test arithmetic');
+  }
+
+  /* legacyName: the words of before the rename are shown as today's; stored data is not touched, other text comes back as it is */
+  {
+    const L = A.W.legacyName;
+    ok(L('Cashu ID') === 'Ecash ID' && L('Foxy ID') === 'Ecash ID' && L('Ecash ID') === 'Ecash ID', 'legacyName: a contact’s old default name becomes Ecash ID');
+    ok(L('a Cashu ID') === 'an Ecash ID' && L('a Foxy ID') === 'an Ecash ID' && L('an Ecash ID') === 'an Ecash ID', 'legacyName: an old placeholder becomes an Ecash ID');
+    ok(L('From a Cashu ID') === 'From an Ecash ID' && L('From a Foxy ID, brought home') === 'From an Ecash ID, brought home', 'legacyName: a stored memo starting From a Cashu ID is shown as From an Ecash ID');
+    ok(L('Dana') === 'Dana' && L('Cashu ID Club') === 'Cashu ID Club' && L('') === '' && L(null) === '', 'legacyName: any other text is as it was');
+  }
+
+  /* the placeholder name of old outbox rows: a build that wrote 'a Cashu ID' or 'a Foxy ID' (and now 'an Ecash ID') is no name */
+  {
+    const P = page(PHONE_WORDS, { release: false });
+    const names = [['a Cashu ID', ''], ['a Foxy ID', ''], ['an Ecash ID', ''], ['Dana', 'Dana']];
+    for (const [stored, shown] of names) {
+      P.put('foxy.cid.outbox', [{ id: 'old' + stored.length, contact: V.id, to: V.nostr, name: stored, token: 'cashuBold', state: 'out' }]);
+      const got = P.W._cashuIdBackTo(V.id);
+      ok(got && got.name === shown, 'an old outbox row named "' + stored + '" shows ' + (shown ? 'its name' : 'no name'), JSON.stringify(got));
+    }
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

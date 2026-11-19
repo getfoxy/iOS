@@ -101,7 +101,7 @@ Status:
 | 25 | BOLT12 | Refused | `lno1…` is recognised (`20-helpers.js`); the app says mints cannot pay it yet (`build/app/12-receive.js`) | — |
 | 26 | Bech32m payment requests | Partial | cashu-ts's decoder reads `creqB` as well as `creqA`; handled as NUT-18 | `nut-vectors.js`: the spec's 17 request pairs through cashu-ts's decoder and through Foxy's own reader |
 | 27 | Nostr mint backup | No | — | — |
-| 28 | P2BK | Partial | Made and read for a payment to a Cashu ID (`08e-cashu-id.js`, `CASHU-ID.md`): every key of the lock is blinded for each piece by a throwaway key of its own, whose public half goes on the proof (`p2pk_e`) and is taken off before the mint sees the proof; the phone the ID belongs to works its key back out and claims | `tests/cashu-id.js`, `tests/cashu-id-any.js` |
+| 28 | P2BK | Partial | Made and read for a payment to an Ecash ID (`08e-cashu-id.js`, `ECASH-ID.md`): every key of the lock is blinded for each piece by a throwaway key of its own, whose public half goes on the proof (`p2pk_e`) and is taken off before the mint sees the proof; the phone the ID belongs to works its key back out and claims | `tests/cashu-id.js`, `tests/cashu-id-any.js` |
 | 29 | Batched minting | No | — | — |
 | 30 | On-chain | Yes | `16a-onchain.js` through cashu-ts's NUT-30 calls: an address to be paid into (`onchainAddress`, a NUT-20 signed quote), claimed once the mint's confirmations are in (`onchainClaim`), and a payout quoted with the mint's fee options and followed to `PAID` (`onchainQuote`, `onchainPay`, `onchainFollow`). Offered only where the mint's info says so, per direction. | `address-vectors.js`; `tests/fuzz-parsers.js` |
 

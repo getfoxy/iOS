@@ -72,7 +72,7 @@ means one pass is all a partial recovery gets (`16a-onchain.js`).
 ## Several accounts in one Foxy
 
 Asked for 2026-11-09. One Foxy holds several accounts, each with its own words,
-its own Cashu ID, its own mints and balances, and a name the person gives it: a
+its own Ecash ID, its own mints and balances, and a name the person gives it: a
 personal one, and one for each business or website, so streams of money stay
 cleanly apart. An account shows the total across its mints; switching accounts
 switches everything (ID, drop boxes, history).
@@ -84,13 +84,13 @@ What arrived since the last look is shown on a notifications screen rather than
 only in each mint's history.
 
 Not designed yet: where the words of the other accounts live (the keychain holds
-one seed today), how the per-account Cashu ID inbox is listened to without
+one seed today), how the per-account Ecash ID inbox is listened to without
 multiplying relay traffic, and what the check-in costs over Tor with many mints.
 
-## Several Cashu IDs, one per purpose
+## Several Ecash IDs, one per purpose
 
-Asked for 2026-11-09. Foxy holds one Cashu ID per wallet today. Instead, every
-visit to MY CASHU ID shows the next fresh ID from the same words, so each
+Asked for 2026-11-09. Foxy holds one Ecash ID per wallet today. Instead, every
+visit to MY ECASH ID shows the next fresh ID from the same words, so each
 person ever given one holds their own, and a holder can count only what they
 themselves sent. Every ID stays open and keeps taking payments. A list under
 the screen names the ones kept on purpose (a market tip jar printed once and
@@ -106,7 +106,7 @@ visits, most never shared; the rules below keep that cheap.
 - All of a phone's IDs are asked together on the same circuits: a relay learns
   that they share one listener, not who it is. Asking each on its own circuit
   does not scale and the counts were possible for any holder already.
-- CHECK NOW under MY CASHU ID asks every known ID's boxes at once, for the
+- CHECK NOW under MY ECASH ID asks every known ID's boxes at once, for the
   person who expects a payment from someone who has not paid in a while and
   does not want to wait for the weekly turn.
 - Restore from the words must bring the IDs back. The words give the keys at
@@ -115,7 +115,7 @@ visits, most never shared; the rules below keep that cheap.
   activity rule: any index that gets paid wakes up, the rest cost a weekly
   request; a payment waits thirty days, so a restore has a month of slack. The
   names ride in the copies the phone sends its own recovery key, read back
-  while the relays still hold them, otherwise an ID comes back as "Cashu ID 7"
+  while the relays still hold them, otherwise an ID comes back as "Ecash ID 7"
   to be renamed.
 
 ## Context files for AI assistants, and a chat on the website
@@ -124,7 +124,7 @@ Asked for 2026-11-09. Two parts.
 
 1. **Context files.** A plain briefing any AI assistant can read (an `llms.txt`
    at getfoxy.io and a longer file beside it) covering the code and how it is
-   laid out, Cashu, Tor, the Cashu ID, mints and currencies, tap to pay, the
+   laid out, Cashu, Tor, the Ecash ID, mints and currencies, tap to pay, the
    Foxy Card and the engine, and, just as much, how to use the app: every
    screen, where each feature lives, how to do each thing (receive, pay, switch
    mint, set a lock, set up a card, restore). Written for a
@@ -147,9 +147,9 @@ nothing without them), after the engine rebuild.
 ## Tip or donate to an artist from the shop
 
 Asked for 2026-11-09. Every collaborator in a shop's products file already has
-a Cashu ID, so a card's page on the shop can carry a TIP THE ARTIST button. A
-tip is a payment to the shop's engine with one split, the artist's Cashu ID,
-and the engine sends it to the artist's drop boxes as an ordinary Cashu ID
+an Ecash ID, so a card's page on the shop can carry a TIP THE ARTIST button. A
+tip is a payment to the shop's engine with one split, the artist's Ecash ID,
+and the engine sends it to the artist's drop boxes as an ordinary Ecash ID
 payment; nothing on the artist's phone changes. Needs: a tip page or a line
 under each card on the shop's site.
 
