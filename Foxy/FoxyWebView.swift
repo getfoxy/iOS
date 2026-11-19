@@ -346,7 +346,12 @@ final class WebHostController: UIViewController {
          * yet, answers nothing, and the question is asked again. */
         CardTapDelivery.shared.tell = { [weak self] done in
             guard let webView = self?.webView else { done(false); return }
-            webView.evaluateJavaScript(CardAddress.pageCall) { answer, _ in done((answer as? Bool) == true) }
+            webView.evaluateJavaScript(CardTapDelivery.shared.pageCall) { answer, _ in done((answer as? Bool) == true) }
+        }
+        /* The cards this phone owns, with their c, for a rotating tag's check (CardTag): read from the keychain where c is
+         * already kept (CardSecrets), only when a tagged address arrives, and let go when the check is done. */
+        CardTapDelivery.shared.ownedCards = {
+            CardSecrets.ownedForTag(most: CardTag.mostCards).map { CardTag.Owned(card: $0.card, c: $0.c) }
         }
         /* And on a first run, the address that opened Foxy is kept for the end of the set-up and asked of the page,
          * which answers "keep", "shown" or "over" (CardTapDelivery, `Arrival`). */

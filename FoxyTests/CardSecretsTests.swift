@@ -116,4 +116,47 @@ final class CardSecretsTests: XCTestCase {
                            "and never written over: what was there may be a secret a take-back needs")
         }
     }
+
+    /// The rotating tag's check reads each card's newest c from the items already kept, at most `most` cards, and passes over
+    /// every other item (the seed's among them) and every list that will not read; a keychain that does not answer is no cards.
+    func testTheTagsCheckReadsEachCardsNewestC() {
+        let saved = SeedStore.calls
+        defer { SeedStore.calls = saved }
+        let other = "03" + String(repeating: "ef", count: 32)
+        let third = "02" + String(repeating: "01", count: 32)
+        var items: [String: Data] = [
+            CardSecrets.prefix + card: Data(CardSecrets.encode([.init(c: c1, refundKey: refund), .init(c: c2, refundKey: refund)]).utf8),
+            CardSecrets.prefix + other: Data(CardSecrets.encode([.init(c: c1, refundKey: "")]).utf8),
+            CardSecrets.prefix + third: Data("not a list".utf8),
+            CardSecrets.prefix + "nope": Data(CardSecrets.encode([.init(c: c1, refundKey: "")]).utf8),
+            "foxy.seed.v1": Data("words".utf8),
+        ]
+        var stuck = false
+        var asked: [String] = []
+        SeedStore.calls = SeedStore.Calls(
+            update: { _, _ in errSecIO }, add: { _ in errSecIO }, delete: { _ in errSecIO },
+            copy: { q, out in
+                if stuck { return errSecIO }
+                let d = q as NSDictionary
+                if (d[kSecMatchLimit as String] as? String) == (kSecMatchLimitAll as String) {
+                    out?.pointee = items.keys.map { [kSecAttrAccount as String: $0] } as CFArray
+                    return errSecSuccess
+                }
+                let k = (d[kSecAttrAccount as String] as? String) ?? ""
+                asked.append(k)
+                guard let v = items[k] else { return errSecItemNotFound }
+                out?.pointee = v as CFData
+                return errSecSuccess
+            })
+        let hex = { (b: [UInt8]) in b.map { String(format: "%02x", $0) }.joined() }
+        let found = CardSecrets.ownedForTag(most: 32)
+        XCTAssertEqual(found.map { $0.card }, [card, third, other].sorted().filter { $0 != third }, "the two that read, by key")
+        XCTAssertEqual(found.first { $0.card == card }.map { hex($0.c) }, c2, "the newest c")
+        XCTAssertEqual(found.first { $0.card == other }.map { hex($0.c) }, c1)
+        XCTAssertFalse(asked.contains("foxy.seed.v1"), "the seed is never read")
+        XCTAssertEqual(CardSecrets.ownedForTag(most: 2).count, 1, "at most `most` cards tried, by key: the unreadable one and one other")
+        items[CardSecrets.prefix + card] = nil
+        stuck = true
+        XCTAssertEqual(CardSecrets.ownedForTag(most: 32).count, 0)
+    }
 }

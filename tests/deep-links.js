@@ -331,7 +331,7 @@ function link(hash, opts) {
     'the phone\'s one message to the page is a call with nothing in it', call);
   const boot = read('build', 'app', '06-wallet-boot-and-restore.js');
   const lock = boot.indexOf('if (!this._lockedOnce && this.pinLock) this.pinLock();');
-  const reg = boot.indexOf('W._cardTapped = () => this.cardTapped();');
+  const reg = boot.indexOf('W._cardTapped = (kind, key) => this.cardTapped(kind, key);');
   ok(lock > 0 && reg > lock && boot.split('W._cardTapped =').length === 2,
     'and the page puts it on the wallet once, after it has decided whether it is locked: before that it answers nothing, and the phone asks again');
   const web = read('Foxy', 'FoxyWebView.swift');
@@ -367,7 +367,7 @@ function link(hash, opts) {
   ok(hooks.every((i) => i > 0 && !inDebug(i)) && recvs.every((i) => i > 0 && !inDebug(i)),
     'a Release build takes a universal link both ways SwiftUI hands one over, as a URL and as a browsing-web activity');
   const delivery = read('Foxy', 'Flashcard', 'CardTapDelivery.swift');
-  ok(/func received\(_ url: URL\?\) \{\s*if CardAddress\.isCard\(url\) \{\s*if !arrive\(\.card\) \{ cardTapped\(\) \}\s*return\s*\}\s*guard firstRun, let url else \{ return \}/.test(delivery),
+  ok(/func received\(_ url: URL\?\) \{\s*if CardAddress\.isCard\(url\) \{\s*unread = firstRun \? nil : url\s*route = \.plain\s*if !arrive\(\.card\) \{ cardTapped\(\) \}\s*return\s*\}\s*guard firstRun, let url else \{ return \}/.test(delivery),
     'and both end where the card\'s address is the only thing let through (a tap, or on a first run an arrival), and anything else is dropped without a word off a first run');
 
   // the entitlement that lets iOS hand the address over
@@ -650,6 +650,72 @@ const nap = (ms) => new Promise((go) => setTimeout(go, ms));
     await nap(80);
     ok(quick.app._cardTapAt === 0 && !quick.app._cardTapT && quick.app.acted === 0, 'it lapses by itself when nobody comes');
   }
+  // ---- a rotating tag's route (Foxy/Flashcard/CardTag.swift): a hint for the first screen, nothing more ----
+  {
+    const tag = fs.readFileSync(path.join(ROOT, 'Foxy', 'Flashcard', 'CardTag.swift'), 'utf8');
+    const web = fs.readFileSync(path.join(ROOT, 'Foxy', 'FoxyWebView.swift'), 'utf8');
+    ok(/case \.new: return call \+ "\('new'\)"/.test(tag) && /case \.other: return call \+ "\('other'\)"/.test(tag)
+       && /case \.mine\(let card\): return isCardKey\(card\) \? call \+ "\('mine', '\\\(card\)'\)" : CardAddress\.pageCall/.test(tag),
+      'the phone\'s calls for a route are the three this page takes, the card\'s key only where it is one');
+    ok(web.indexOf('webView.evaluateJavaScript(CardTapDelivery.shared.pageCall)') > 0 && web.indexOf('evaluateJavaScript(CardAddress.pageCall)') < 0,
+      'and the phone tells the page the route\'s call, the plain one for a plain address');
+    const KEY = '02' + 'a1'.repeat(32), KEY2 = '03' + 'b2'.repeat(32);
+    const routed = (start, rows) => {
+      const t = pageApp(start);
+      t.app.received = 0;
+      t.app.opened = [];
+      t.app.goReceiveAmount = () => { t.app.received += 1; t.app.state.screen = 'amount'; };
+      t.app.myCardOpen = (key) => { t.app.opened.push(key); t.app.state.screen = 'flashcard'; };
+      t.win.FoxyWallet = { cardSession: () => null, cardsMine: () => (rows || [{ key: KEY, seen: { at: 1 } }]) };
+      t.app.fcW = () => t.win.FoxyWallet;
+      return t;
+    };
+    const runs = (start, rows, ...args) => { const t = routed(start, rows); t.app.cardTapped(...args); return t.app; };
+    let a = runs(null, null, 'mine', KEY);
+    ok(a.opened.join() === KEY && a.acted === 0 && a.received === 0, 'one of this phone\'s cards: its screen, as MY CARDS opens it', JSON.stringify(a.opened));
+    a = runs(null, null, 'other');
+    ok(a.received === 1 && a.acted === 0 && a.opened.length === 0, 'somebody else\'s card: SET AMOUNT for a receive');
+    a = runs(null, null, 'new');
+    ok(a.acted === 1 && a.received === 0 && a.opened.length === 0, 'a card with no owner: the card screen and the sheet, where its set-up begins');
+    a = runs(null, null);
+    ok(a.acted === 1 && a.received === 0 && a.opened.length === 0, 'the plain address of an older card, with cards on this phone: what it always did');
+    a = runs(null, []);
+    ok(a.acted === 1 && a.received === 0, 'and with none: the same');
+    a = runs(null, null, 'mine', KEY2);
+    ok(a.acted === 1 && a.opened.length === 0, 'a card this phone does not list: what it always did');
+    a = runs(null, [{ key: KEY, seen: null }], 'mine', KEY);
+    ok(a.acted === 1 && a.opened.length === 0, 'a card listed with no record (after a restore from the words): what it always did');
+    a = runs({ screen: 'flashcard' }, null, 'mine', KEY);
+    ok(a.acted === 1 && a.opened.length === 0, 'from a card\'s own screen: what it always did, with no second card screen stacked');
+    // anything else the call might carry is the plain address, never markup or code
+    const bad = [['mine', KEY.toUpperCase()], ['mine', KEY + '00'], ['mine', ''], ['mine'], ['mine', '02\');alert(1);(\''], ['MINE', KEY],
+      ['other ', ''], ['<script>alert(1)</script>'], [{ kind: 'mine' }, KEY], [['new']], [7], ['constructor'], ['__proto__'], ['new\u0000']];
+    const wrong = bad.filter((args) => { const x = runs(null, null, ...args); return !(x.acted === 1 && x.received === 0 && x.opened.length === 0); });
+    ok(wrong.length === 0, 'anything else the call carries is the plain address', JSON.stringify(wrong));
+    ok(routed().app.cardTapRouteOf('mine', KEY).key === KEY && routed().app.cardTapRouteOf('x', KEY).key === '', 'a card\'s key is kept only for mine');
+    // the rule still decides first: mid-payment, a route is ignored like any tap; locked, it waits and goes where it said
+    a = runs({ screen: 'sendConfirm' }, null, 'other');
+    ok(a.received === 0 && a.acted === 0, 'a route does not pull the person out of a payment either');
+    const locked = routed();
+    locked.app._pinLocked = true;
+    locked.app.cardTapped('mine', KEY);
+    locked.app.cardTapped('other');
+    await nap(20);
+    ok(locked.app.opened.length === 0 && locked.app.received === 0, 'locked: kept, and a second address while it waits is the same tap');
+    locked.app._pinLocked = false;
+    await nap(40);
+    ok(locked.app.opened.join() === KEY && locked.app.received === 0, 'unlocked: it goes where the first said');
+    // no line says the route's card
+    cardLines.length = 0;
+    runs(null, null, 'mine', KEY);
+    runs(null, null, 'other');
+    ok(cardLines.length === 2 && cardLines.every((l) => l.indexOf(KEY) < 0 && !/mine|other|SET AMOUNT/.test(l)), 'the lines name no card and no route', JSON.stringify(cardLines));
+    // the first run's arrival opens what a plain address opens
+    const first = routed();
+    first.app.arrivalOpen({ kind: 'card', code: '' });
+    ok(first.app.acted === 1 && first.app.opened.length === 0 && first.app.received === 0, 'an arrival on a first run is the plain tap, as before');
+  }
+
   // the timer is cleared when the app goes (componentWillUnmount lists it)
   ok(/\['_toastT',[^\]]*'_cardTapT'\]/.test(fs.readFileSync(path.join(ROOT, 'build', 'app', '18-lifecycle-and-chart.js'), 'utf8')),
     'the timer a kept request runs on is cleared when the app is taken down');

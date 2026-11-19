@@ -201,7 +201,7 @@
          * wallet only now, after the lock has been decided: the phone asks again
          * until this is there, and a request taken before the page knew whether
          * it was locked would be acted on past the lock. */
-        W._cardTapped = () => this.cardTapped();
+        W._cardTapped = (kind, key) => this.cardTapped(kind, key);
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
         this.arrivalWatch();

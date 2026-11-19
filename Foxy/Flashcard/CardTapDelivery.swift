@@ -24,8 +24,10 @@ import Foundation
 ///  - Once. Addresses that arrive while one waits are the same tap, and a yes ends
 ///    it. iOS can hand SwiftUI one address in more than one way.
 ///
-/// The page is told a fixed message (CardAddress.pageCall). Nothing of the address is
-/// here, and nothing of it is logged. Main thread only.
+/// The page is told a fixed message (CardAddress.pageCall), or, for a Cashu Card 2.3 whose
+/// tag rotates, one of three fixed messages naming its route (CardTag: set-up, one of this
+/// phone's cards by its key, or someone else's card). Nothing else of the address is here,
+/// and nothing of it, nor the route, is logged. Main thread only.
 ///
 /// An arrival. A person without Foxy who taps a card is sent to get it; once it is
 /// installed they tap the card again, and that address opens a Foxy that has no wallet
@@ -110,10 +112,28 @@ final class CardTapDelivery {
     private var arrivalSince: Date?
     private var askingArrival = false
 
+    /// The cards this phone owns, with their c, for the tag's check (CardTag): asked only for a
+    /// tagged address, off a first run, and only once the page can be asked, so a launch from
+    /// the banner, whose address comes before the web view's controller has set this, is checked
+    /// against the cards and not against none. The controller sets it from the keychain
+    /// (CardSecrets.ownedForTag); none by default.
+    var ownedCards: () -> [CardTag.Owned] = { [] }
+    /// The card's address not yet read for its route, in memory only, until the page is first asked.
+    private var unread: URL?
+    /// Where the address waiting to be told sends the person (CardTag.Route): a hint for the
+    /// first screen, and nothing more. Back to plain once told or given up.
+    private(set) var route: CardTag.Route = .plain
+    /// What the page is told for the address waiting: CardAddress.pageCall for a plain one.
+    var pageCall: String { CardTag.pageCall(route) }
+
     /// An address arrived, by whichever way iOS delivered it. Anything but the card's own is
     /// dropped without a word, except on a first run, where a build's own readers may know it.
+    /// The card's own is read for its route (CardTag) off a first run; on a first run it is the
+    /// arrival it always was, whatever its fragment.
     func received(_ url: URL?) {
         if CardAddress.isCard(url) {
+            unread = firstRun ? nil : url
+            route = .plain
             if !arrive(.card) { cardTapped() }
             return
         }
@@ -215,10 +235,16 @@ final class CardTapDelivery {
         guard let began = since else { return }
         if now().timeIntervalSince(began) >= Self.lapse {
             since = nil
+            unread = nil
+            route = .plain
             say("given up, the page did not take it within a minute")
             return
         }
         guard ready, !asking, let tell else { return }
+        if let url = unread {
+            unread = nil
+            route = CardTag.route(url, owned: ownedCards)
+        }
         asking = true
         tell { [weak self] taken in
             guard let self else { return }
@@ -226,6 +252,7 @@ final class CardTapDelivery {
             guard self.since != nil else { return }
             if taken {
                 self.since = nil
+                self.route = .plain
                 self.say("told the page")
                 return
             }

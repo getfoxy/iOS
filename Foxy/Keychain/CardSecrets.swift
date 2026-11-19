@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 
 /// A Cashu Card's secret c, kept for each card whose refund key is this phone's.
 ///
@@ -121,6 +122,62 @@ enum CardSecrets {
         if had.last == request.entry { return .success(()) }
         guard let next = merged(had, request.entry) else { return .failure(Refusal("too many secrets kept for that card")) }
         return SeedStore.save(encode(next), key: account(request.card)) ? .success(()) : .failure(Refusal("the keychain did not keep it"))
+    }
+
+    /// The card's key an item of this list is kept under, or nil for any other item.
+    static func card(fromAccount account: String) -> String? {
+        guard account.hasPrefix(prefix) else { return nil }
+        return pointHex(String(account.dropFirst(prefix.count)))
+    }
+
+    /// The c a card holds now: the newest kept for it, as 32 bytes; nil for none or for a list that will not read.
+    static func newestC(_ text: String) -> [UInt8]? {
+        guard let entry = decode(text)?.last else { return nil }
+        let chars = Array(entry.c.utf8)
+        var out: [UInt8] = []
+        var i = 0
+        while i + 1 < chars.count {
+            guard let byte = UInt8(String(decoding: chars[i...i + 1], as: UTF8.self), radix: 16) else { return nil }
+            out.append(byte)
+            i += 2
+        }
+        return out.count == 32 ? out : nil
+    }
+
+    /// The cards this phone keeps a c for, each with its newest c, at most `most` of them, for the rotating tag's check
+    /// (Foxy/Flashcard/CardTag.swift): the same items, under the same protection, that the page reads them from
+    /// (`cardSecretRead`); no copy is made, and the caller lets the bytes go when the check is done. Read with nothing
+    /// printed, so neither a card's key nor its secret reaches the log. A keychain that does not answer is no cards.
+    static func ownedForTag(most: Int) -> [(card: String, c: [UInt8])] {
+        var find: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: "io.getfoxi.foxy",
+            kSecReturnAttributes: true,
+            kSecMatchLimit: kSecMatchLimitAll,
+        ]
+        // never a Face ID question for the items behind it (the seed's): those are skipped, and are not a card's anyway
+        let quiet = LAContext()
+        quiet.interactionNotAllowed = true
+        find[kSecUseAuthenticationContext] = quiet
+        var out: CFTypeRef?
+        guard SeedStore.calls.copy(find as CFDictionary, &out) == errSecSuccess, let items = out as? [[CFString: Any]] else { return [] }
+        let cards = items.compactMap { ($0[kSecAttrAccount] as? String).flatMap(card(fromAccount:)) }
+        var owned: [(card: String, c: [UInt8])] = []
+        for card in Set(cards).sorted().prefix(most) {
+            find = [
+                kSecClass: kSecClassGenericPassword,
+                kSecAttrService: "io.getfoxi.foxy",
+                kSecAttrAccount: account(card),
+                kSecReturnData: true,
+                kSecMatchLimit: kSecMatchLimitOne,
+                kSecUseAuthenticationContext: quiet,
+            ]
+            var data: CFTypeRef?
+            guard SeedStore.calls.copy(find as CFDictionary, &data) == errSecSuccess, let bytes = data as? Data,
+                  let text = String(data: bytes, encoding: .utf8), let c = newestC(text) else { continue }
+            owned.append((card: card, c: c))
+        }
+        return owned
     }
 
     /// The bridge's answers, as JSON text or a plain refusal.
