@@ -361,6 +361,33 @@ function dearerAtA(c) {
     return null;
   });
 
+  /* Q3, ACCEPTED by the keeper (2026-11-19, option A): after a restore at a mint that proves nothing, the counter is
+   * held 900 past the last proved signature, and that mint's own older signatures past it are cleared only by the skip
+   * ladder (10, 50, 100: 160 a session). A receive there is refused "already signed" until the ladder catches up, and its
+   * paid quote is kept to be collected later; no one-off outputs. Pinned here so a later change is noticed: a jump
+   * would also let a mint copying another's keyset push that mint's counter (W1, Q10). */
+  await test('Q3 (accepted): a receive after a restore at a mint that proves nothing waits on the skip ladder, and its quote is kept', async () => {
+    const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
+    await c.W.connect(A, null, null, { remember: true });
+    history(c, A, 0, 1500);
+    const { d, cand } = await newPhone(c, [A]);
+    const rows = await d.W.scanSeed({ candidate: cand }, [A]);
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    await d.W.connect(A, null, null, { remember: true });
+    const inv = await d.W.invoice(50, '');
+    let why = '';
+    try { await d.W.claim(inv.hash); } catch (e) { why = String((e && e.message) || e); }
+    noBooks(d, 'restored; the receive waits');
+    const id = d.mints[A].id;
+    const counter = await counterOf(d, id);
+    if (!/already signed/i.test(why)) return 'the receive was not refused as already signed (' + (why || 'it went through') + '): the accepted behaviour changed';
+    // 900, the ladder's 160, and the few outputs each try reserved: nowhere near the 1,500 the mint signed
+    if (counter > 900 + 160 + 50) return 'the counter moved to ' + counter + ', past the skip ladder';
+    const kept = (d.W.pendingQuotes() || []).some((q) => q && (q.quote === inv.hash || q.hash === inv.hash));
+    if (!kept) return 'the paid quote was not kept to be collected later';
+    return null;
+  });
+
   await test('W2 (Q2 past the phone’s reach): money a restore from the words could not reach is found by RESTORE of the saved seed', async () => {
     const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
     await c.W.connect(A, null, null, { remember: true });
