@@ -4181,6 +4181,8 @@ class Component extends DCLogic {
     this.setState(p => Object.assign({ screen: 'reqOffer', stack: p.stack.concat([p.screen]), req: req,
       // a note left on an earlier send is not this payment's note
       note: '', noteDraft: '' }, unitPick));
+    // a till's sale priced with no route, at a price more than 2% from this phone's: asked first (`reqPriceAsk`)
+    if (this.reqPriceAsk) this.reqPriceAsk(req);
     /* With enough at more than one mint: which pays, before the offer (PAY FROM, 26l-pay-from.js), the request's own
      * mint first and chosen. Nothing is said to the phone in hand yet: this phone may hold enough elsewhere. */
     /* Paid at a mint it names where this phone holds enough, chosen before the offer (`opts.payAt`, a tap's ecash at
@@ -4194,6 +4196,41 @@ class Component extends DCLogic {
     if (this.pfRequest && this.pfRequest(req)) return;
     // a payer that cannot cover it tells the phone it is touching, before the offer is looked at
     this.tellPayerShort(req);
+  }
+
+  /* A till with no route asks in sats at the last bitcoin price it saw, and says that price beside the dollars (the
+   * wallet's `paymentRequest`, read back as `usd` and `theirRate`). Where it is more than 2% from this phone's own, the
+   * payer is asked whether to go ahead, with both prices (the keeper, 2026-11-19): GO AHEAD leaves the offer as it is,
+   * CANCEL leaves it, as the offer's own X does. Within 2%, or with no price on this phone, nothing is asked. */
+  reqPriceAsk(req) {
+    const W = window.FoxyWallet;
+    const theirs = Math.round(Number(req && req.theirRate) || 0);
+    const usd = Math.round(Number(req && req.usd) || 0);
+    const sats = Math.round(Number(req && req.sats) || 0);
+    if (!req || req.unit === 'usd' || !(theirs > 0) || !(usd > 0) || !(sats > 0) || !W || !W.lastPrice) return false;
+    const seen = W.lastPrice();
+    const mine = Math.round(Number(seen && seen.rate) || 0);
+    // this phone's own price only while it can be believed (`priceTooOld`, a day): an older one weighs nothing
+    if (!(mine > 0) || (W.priceTooOld && W.priceTooOld(seen.at))) return false;
+    // and the request's own figures only where they add up (the wallet's `decodeRequest` reads them as none otherwise)
+    if (Math.abs(sats - Math.ceil(usd * 1e6 / theirs)) > 1) return false;
+    if (Math.abs(theirs - mine) / mine <= 0.02) return false;
+    const atMine = Math.ceil(usd * 1e6 / mine);
+    console.log('[foxy] request: priced at $ ' + this.group(theirs) + ' a bitcoin, this phone’s is $ ' + this.group(mine) + '; asked first');
+    this.blockedCard('reqPriceAsk', {
+      tone: 'warn', title: 'PRICES DIFFER',
+      reason: 'They priced ' + this.unitFigure(usd, 'usd') + ' at $ ' + this.group(theirs) + ' a bitcoin, so they ask ₿ '
+        + this.group(sats) + '.\nYour price is $ ' + this.group(mine) + ' a bitcoin, which makes it ₿ ' + this.group(atMine) + '.',
+      chip: 'Their phone worked out this price with no connection.',
+      retry: 'GO AHEAD', go: () => {},
+      // what GO AHEAD pays: their figure, and what it is in dollars at this phone's price
+      retryNote: 'GO AHEAD pays \u20bf ' + this.group(sats) + ', which is ' + this.unitFigure(Math.round(sats * mine / 1e6), 'usd') + ' at your price.',
+      shut: { label: 'CANCEL', pill: true, tap: () => {
+        if (req.viaTap && W.tapQuote) W.tapQuote(JSON.stringify({ gaveUp: 'The payer cancelled.' })).catch(() => {});
+        this.setState({ screen: 'home', stack: [], req: null, note: '', noteDraft: '', tapQuoteFor: '' });
+      } },
+    });
+    return true;
   }
 
   /* Is the mint this request is paid at the one this phone is on, or does it
@@ -5096,6 +5133,21 @@ class Component extends DCLogic {
          * seen at a mint they had not chosen; the card below says where the
          * sats are, and the mint list shows them. */
         crossDone();
+        /* A till's no for a payment it took for its keeper anyway (the wallet's `foxyKeeperHas`): locked to the keeper,
+         * so it is theirs now, to give back. Said so, with no token to show and no HIGH RISK: there is nothing for this
+         * phone to do with it but ask (review 2 of b19/till, R1 and R5). */
+        if (e.foxyKeeperHas) {
+          this.blockedCard('theyRefused', {
+            tone: 'warn',
+            title: 'NOT PAID',
+            reason: W.reason(e),
+            chip: 'To get your ' + (madeUsd ? this.unitFigure(Math.round(Number(made.amount != null ? made.amount : amt) || 0), 'usd')
+              : '\u20bf ' + this.group(made.sats)) + ' back, ask the cashier.',
+            shut: { label: 'CLOSE', tap: () => this.setState({ screen: 'home', stack: [] }) },
+          });
+          if (this.loadHistory) this.loadHistory();
+          return;
+        }
         this.blockedCard('theyRefused', {
           tone: 'warn',
           title: 'THEY DID NOT TAKE IT',
@@ -7762,6 +7814,12 @@ class Component extends DCLogic {
     }
     if (this.satUsd()) return;
     console.log('[foxy] no price, so the keypad goes back to sats');
+    /* A till with no route asks in sats at its last price (the wallet's `paymentRequest`): with none ever seen it can
+     * ask in sats only, and the cashier is told so once, not left to wonder where the dollars went. */
+    if (this.state.till && this.state.flow === 'receive' && this.offlineNow() && !this._tillNoPriceSaid) {
+      this._tillNoPriceSaid = true;
+      this.toast('This phone has never had a bitcoin price, so the till asks in sats until it’s online.', true);
+    }
     this.setState({ unit: 'SATS' });
   }
 
@@ -8689,6 +8747,8 @@ class Component extends DCLogic {
       this._blockedEl.remove();
     }
     this._blockedKind = kind;
+    // what drew it, so a card that must come first (a till's SHORT PAYMENT, `tillShortCard`) can put it back in the queue
+    this._blockedOver = over;
 
     /* Three tones. Red is something that failed, amber something to be
      * careful of — and `ask` is neither: a card that offers a choice rather
@@ -10596,6 +10656,18 @@ class Component extends DCLogic {
     if (this.hideStage) this.hideStage('waitPayer');
     const split = /^split:(\d+)$/.exec(String(ev.purpose || ''));
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
+    /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
+     * says whether it pays it, the payer waiting on the answer. */
+    // the wallet's answer to a payment put to the cashier, final: its SHORT PAYMENT card comes down (26m-till.js)
+    const shortEnded = !!(ev.till && (ev.stage === 'paid' || ev.stage === 'failed') && this.tillShortEnd && this.tillShortEnd(ev));
+    if (ev.stage === 'ask') {
+      clearTimeout(this._recvProgT);
+      this._recvProg = false;
+      this.hideMelt();
+      if (this.tillShortCard && typeof ev.decide === 'function') this.tillShortCard(ev, ev.decide);
+      else if (typeof ev.decide === 'function') ev.decide(false);
+      return;
+    }
     if (ev.stage === 'arrived') {
       // it is all here: the percentage's screen gives way to the ordinary one
       clearTimeout(this._recvProgT);
@@ -10633,6 +10705,13 @@ class Component extends DCLogic {
      * costs nothing. */
     if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
     if (ev.stage !== 'paid') {
+      // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
+      if (ev.tillNotSale) {
+        this.loadHistory();
+        // (the clock's own word, `tillShortEnd`, is said already; this is NOT PAID pressed, or a tap's short payment)
+        if (onIt && !shortEnded) this.toast('Not paid. The sale still asks its whole price.', true);
+        return;
+      }
       if (onIt) this.toast('A payment arrived but could not be redeemed. Ask them to try again.', true);
       return;
     }
@@ -11306,6 +11385,9 @@ class Component extends DCLogic {
 
     // A bearer token is not something to pay TO — it is money handed to you,
     // so take it rather than calling it a bad address.
+    /* One locked to a sale this phone asked for as a cashier, shown after it left that till: that till's keeper's
+     * (08d-till.js `tillLateFor`), taken for them and sent on, never this phone's. */
+    if (kind === 'token' && W.tillLateToken && W.tillLateToken(t) && this.tillTokenIn) { this.tillTokenIn(t); return true; }
     if (kind === 'token') { this.takeTokenFromPaste(t); return true; }
     if (kind === 'request') { this.openRequest(t); return true; }
     if (kind === 'fedimint') {
@@ -13724,6 +13806,9 @@ class Component extends DCLogic {
           /* Refused over the link with nothing sent back, or locked to a
            * phone that then refused it: seen by them, not safe yet. */
           highRisk: !!t.highRisk,
+          /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
+           * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
+          tillKept: !!t.tillKept,
           /* An over-payment and its change are one transaction, and the list
            * shows the net. These carry the other two figures through to the
            * detail screen, which is where a person looks when a payment did not
@@ -13928,6 +14013,11 @@ class Component extends DCLogic {
          * which its own screen reports. */
         const usdHere = t.unit === 'usd' && !!(this.twoUnitsOn && this.twoUnitsOn());
         if (t.kind === 'swap') { this.txIsNew(t.hash); return; }
+        /* A till payment that is no sale (NOT PAID, short, at a mint the sale did not name, extra): it went to the keeper to
+         * give back, and its own card said so where it was taken. Raised here it was PAYMENT RECEIVED, SENT TO THE KEEPER,
+         * behind the NOT PAID card (review of 9a4478a1, H1). Never raised on the cashier's phone, and not marked seen
+         * either: a paying row under the same name (a row from before each had its own) is still raised when it lands. */
+        if (t.tillNotSale && t.forKeeper) return;
         /* In the till, nothing from before it opened is a new arrival: a till at another mint than the phone had been on loads that
          * mint's whole past, and on the phone every row of it came up as PAYMENT RECEIVED, one after another, for minutes. Marked seen,
          * never raised. */
@@ -20076,6 +20166,8 @@ class Component extends DCLogic {
           : t.cidWait ? (t.cidLine || 'Waiting \u00b7 tap to decide')
           // a till's sale whose tip could not be passed on: it stayed in this balance (26p-till-tips.js)
           : (t.tillTipFailed && t.tillTipFailed.length) ? 'Tip not sent to ' + t.tillTipFailed.join(', ') + ' \u00b7 kept'
+          // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
+          : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
@@ -20366,7 +20458,7 @@ class Component extends DCLogic {
        * then says what that means. "Pending" on its own is what a broadcast
        * says, and a broadcast cannot be taken away from anybody. */
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
-      txStatus: tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -25690,9 +25782,21 @@ class Component extends DCLogic {
     })(),
   };
 
+  /* A stage's title or body as markup that is text: every character escaped, then only <br> and <strong>…</strong>
+   * given back. Both carried words from outside, a cashier code's mint address and a mint's own name, and the page
+   * parsed them: a style tag, a full-screen div, a meta refresh, and an element named FOXY_DEBUG that switched
+   * on the debug links (red team 2026-11-12, bridge F1 and F2). */
+  stageText(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+      .replace(/&lt;br\s*\/?&gt;/gi, '<br>').replace(/&lt;(\/?)strong&gt;/gi, '<$1strong>');
+  }
+
   /* `o`: art ('phone' | 'mints' | ''), title (may hold <br>), amount, body (may
    * hold <br> and <strong>), code (the four digits), qr (text to draw), dots,
-   * button, go, and `keep` to leave the screen up after the button. */
+   * button, go, and `keep` to leave the screen up after the button. Title and
+   * body are text with those tags only (`stageText`): anything else in them is
+   * shown as it is written, never parsed. */
   stageScreen(kind, o) {
     this.hideStage();
     // the fox, for a fee being checked or money moving (26r-fox-wait.js)
@@ -25708,13 +25812,13 @@ class Component extends DCLogic {
       + "color:#13333C;font-family:Sora,system-ui,sans-serif;animation:foxyIn .18s ease";
     const hasQr = !!(o.qr && W && W.qr);
     const head = '<h1 style="margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;'
-      + 'text-transform:uppercase;color:#13333C">' + o.title + '</h1>';
+      + 'text-transform:uppercase;color:#13333C">' + this.stageText(o.title) + '</h1>';
     const amount = o.amount
       ? '<div style="font-weight:800;font-size:44px;line-height:1;letter-spacing:-.03em;color:#13333C">'
         + esc(o.amount) + '</div>' : '';
     const body = o.body
       ? '<p style="margin:0;max-width:300px;text-align:center;font-family:Figtree,Sora,system-ui,sans-serif;'
-        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + o.body + '</p>' : '';
+        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + this.stageText(o.body) + '</p>' : '';
     /* The four digits, where this screen covers the one that was showing
      * them. They are what the two people compare, and a waiting screen that
      * hid them would hide the one check the tap has. */
@@ -38856,14 +38960,26 @@ class Component extends DCLogic {
   /* A token taken at a cashier's till: never into this phone's pile. The wallet takes it only locked to the keeper's key,
    * signed by the mint and unspent, and sends it on (`tillTakeToken`); the confirmation is the history's, as a scanned
    * token's is (`announceTaken`). */
-  tillTokenIn(text) {
+  /* `short`: the cashier's answer about a payment more than 2% under a sale asked with no route, 'paid' or 'not', where
+   * the first scan answered { ask } and nothing was taken (`tillShortCard`). */
+  tillTokenIn(text, short) {
     const W = window.FoxyWallet;
     if (!W || !W.tillTakeToken) { this.toast('This till cannot take a token.', true); return; }
     if (this.state.screen === 'confirm') this.closeReceive();
     this.showMelt('Receiving ecash…');
-    Promise.resolve(W.tillTakeToken(String(text || '').trim())).then((r) => {
+    Promise.resolve(W.tillTakeToken(String(text || '').trim(), short ? { short: short } : undefined)).then((r) => {
       this.hideMelt();
+      if (r && r.ask) {
+        this.tillShortCard(r, (yes) => this.tillTokenIn(text, yes ? 'paid' : 'not'));
+        return;
+      }
       this.loadHistory();
+      /* For a sale of a till this phone worked before (left, ended, or another code): it went to that till's keeper, and
+       * is nothing of this phone's, so no PAID here. */
+      if (r && r.late) {
+        this.toast('That paid a sale at a till you worked before. It went to that till’s keeper.');
+        return;
+      }
       /* Short of its sale, at a mint the sale did not name, or in the other unit with no fresh price to count it by: taken
        * for the keeper, since nobody else could ever spend it, but it pays nothing toward the sale, and payments are never
        * added up. Said as not paid, never as PAID: the sale still asks its whole price, in one payment. */
@@ -38889,6 +39005,71 @@ class Component extends DCLogic {
         chip: 'Nothing was taken.',
       });
     });
+  }
+
+  /* A payment short of a sale the till asked for with no route, in sats at its last bitcoin price (the keeper,
+   * 2026-11-19): the cashier says whether it pays the sale. `ev` is the wallet's { id, words, ... } (`tillShortWords`);
+   * `then(yes)` hears the answer. TAKE AS PAID closes the sale; NOT PAID leaves it asking its whole price, and the money
+   * still goes to the keeper, who can give it back. Closed with neither, it is NOT PAID.
+   *
+   * One card for each payment asked about (`id`), never one put over another: two at once wait in turn. Ahead of any
+   * other card, which goes back in the queue, since the payer's post is waiting on the answer. And taken down when the
+   * wallet's answer is final (`tillShortEnd`): its clock ran out, and a card left up offered TAKE AS PAID for a payment
+   * already taken as no sale (review of 9a4478a1, M1). */
+  tillShortCard(ev, then) {
+    const id = String((ev && ev.id) || 'short');
+    const kind = 'tillShort:' + id;
+    this._tillAsks = this._tillAsks || {};
+    const ask = { said: false, kind: kind };
+    this._tillAsks[id] = ask;
+    const answer = (yes) => {
+      if (ask.said) return;
+      ask.said = true;
+      if (this._tillAsks[id] === ask) delete this._tillAsks[id];
+      then(yes === true);
+    };
+    ask.answer = answer;
+    // ahead of any other card: the one up goes back to the head of the queue, and comes back once this is answered
+    if (this._blockedEl && !/^tillShort:/.test(String(this._blockedKind || ''))) {
+      const back = { kind: this._blockedKind, over: this._blockedOver };
+      this._blockedEl.remove();
+      this._blockedEl = null; this._blockedKind = null;
+      this._cardQueue = [back].concat((this._cardQueue || []).filter((c) => c.kind !== back.kind));
+    }
+    this.blockedCard(kind, {
+      tone: 'ask', title: 'SHORT PAYMENT',
+      reason: String((ev && ev.words) || 'That payment is less than this sale asks.'),
+      chip: 'Closing counts as NOT PAID.',
+      retry: 'TAKE AS PAID',
+      go: () => answer(true),
+      shut: { label: 'NOT PAID', pill: true, tap: () => answer(false) },
+      // a tap outside is NOT PAID; a tick later, so a button pressed has spoken first (`close` runs this before it)
+      onClose: () => setTimeout(() => answer(false), 0),
+    });
+  }
+
+  /* The wallet's answer to a payment put to the cashier is final (`requestPaidHere`: 'paid' or 'failed' for that id):
+   * its card comes down, or leaves the queue, unanswered. Ended by the wallet's clock before the cashier spoke, it says
+   * so: it was not taken as paid. */
+  // (answers whether it said so, so the screen does not say NOT PAID's own words as well)
+  tillShortEnd(ev) {
+    const id = String((ev && ev.id) || '');
+    const ask = id && this._tillAsks && this._tillAsks[id];
+    if (!ask || ask.said) return false;
+    ask.said = true;
+    delete this._tillAsks[id];
+    this._cardQueue = (this._cardQueue || []).filter((c) => c.kind !== ask.kind);
+    if (this._blockedEl && this._blockedKind === ask.kind) {
+      this._blockedEl.remove();
+      this._blockedEl = null; this._blockedKind = null;
+      // the next card waiting, as a close would
+      setTimeout(() => {
+        while (!this._blockedEl && (this._cardQueue || []).length) { const n = this._cardQueue.shift(); this.blockedCard(n.kind, n.over); }
+      }, 0);
+    }
+    if (ev.stage === 'paid') return false;
+    this.toast('No answer in time, so that payment counts as NOT PAID. The sale still asks its whole price.', true);
+    return true;
   }
 
   // SCAN on a cashier's receive screen: the camera, then the till's own way in for a token (`tillTokenIn`)
@@ -40891,7 +41072,7 @@ class Component extends DCLogic {
       '<div style="position:absolute;left:0;right:0;top:' + top + ';display:flex;flex-direction:column;align-items:center;'
       + 'gap:14px;text-align:center;padding:0 28px;box-sizing:border-box;z-index:1">'
       + '<div data-fox-title style="width:100%;white-space:nowrap;overflow:hidden;font-weight:800;font-size:34px;'
-      + 'letter-spacing:.1em">' + (o.foxTitle || f.title) + '</div>'
+      + 'letter-spacing:.1em">' + this.stageText(o.foxTitle || f.title) + '</div>'
       + '<div style="font-weight:800;font-size:76px;line-height:1;letter-spacing:-.04em;color:#EB6A2E;'
       + 'font-variant-numeric:tabular-nums"><span data-fox-pct>0</span>%</div></div>';
     const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);

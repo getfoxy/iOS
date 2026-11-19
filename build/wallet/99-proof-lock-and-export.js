@@ -245,6 +245,9 @@
   // no keeper's till is open as the page opens, whatever an app killed in one left on file (`tillKeeperForget`)
   tillKeeperForget();
 
+  // and the mint lists in today's spelling of each mint, each once (`mintListTidy`)
+  try { mintListTidy(); } catch (e) { console.warn('[foxy] the mint lists could not be tidied:', (e && e.message) || e); }
+
   /* The store's growth trimmed as the page opens (`trimStore`): the notes'
    * kept tokens and the audit trail to their budgets, nothing that money or a
    * recovery reads. Here, last, so every budget it reads is set. Measured and

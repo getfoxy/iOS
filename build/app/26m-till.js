@@ -787,14 +787,26 @@
   /* A token taken at a cashier's till: never into this phone's pile. The wallet takes it only locked to the keeper's key,
    * signed by the mint and unspent, and sends it on (`tillTakeToken`); the confirmation is the history's, as a scanned
    * token's is (`announceTaken`). */
-  tillTokenIn(text) {
+  /* `short`: the cashier's answer about a payment more than 2% under a sale asked with no route, 'paid' or 'not', where
+   * the first scan answered { ask } and nothing was taken (`tillShortCard`). */
+  tillTokenIn(text, short) {
     const W = window.FoxyWallet;
     if (!W || !W.tillTakeToken) { this.toast('This till cannot take a token.', true); return; }
     if (this.state.screen === 'confirm') this.closeReceive();
     this.showMelt('Receiving ecash…');
-    Promise.resolve(W.tillTakeToken(String(text || '').trim())).then((r) => {
+    Promise.resolve(W.tillTakeToken(String(text || '').trim(), short ? { short: short } : undefined)).then((r) => {
       this.hideMelt();
+      if (r && r.ask) {
+        this.tillShortCard(r, (yes) => this.tillTokenIn(text, yes ? 'paid' : 'not'));
+        return;
+      }
       this.loadHistory();
+      /* For a sale of a till this phone worked before (left, ended, or another code): it went to that till's keeper, and
+       * is nothing of this phone's, so no PAID here. */
+      if (r && r.late) {
+        this.toast('That paid a sale at a till you worked before. It went to that till’s keeper.');
+        return;
+      }
       /* Short of its sale, at a mint the sale did not name, or in the other unit with no fresh price to count it by: taken
        * for the keeper, since nobody else could ever spend it, but it pays nothing toward the sale, and payments are never
        * added up. Said as not paid, never as PAID: the sale still asks its whole price, in one payment. */
@@ -820,6 +832,71 @@
         chip: 'Nothing was taken.',
       });
     });
+  }
+
+  /* A payment short of a sale the till asked for with no route, in sats at its last bitcoin price (the keeper,
+   * 2026-11-19): the cashier says whether it pays the sale. `ev` is the wallet's { id, words, ... } (`tillShortWords`);
+   * `then(yes)` hears the answer. TAKE AS PAID closes the sale; NOT PAID leaves it asking its whole price, and the money
+   * still goes to the keeper, who can give it back. Closed with neither, it is NOT PAID.
+   *
+   * One card for each payment asked about (`id`), never one put over another: two at once wait in turn. Ahead of any
+   * other card, which goes back in the queue, since the payer's post is waiting on the answer. And taken down when the
+   * wallet's answer is final (`tillShortEnd`): its clock ran out, and a card left up offered TAKE AS PAID for a payment
+   * already taken as no sale (review of 9a4478a1, M1). */
+  tillShortCard(ev, then) {
+    const id = String((ev && ev.id) || 'short');
+    const kind = 'tillShort:' + id;
+    this._tillAsks = this._tillAsks || {};
+    const ask = { said: false, kind: kind };
+    this._tillAsks[id] = ask;
+    const answer = (yes) => {
+      if (ask.said) return;
+      ask.said = true;
+      if (this._tillAsks[id] === ask) delete this._tillAsks[id];
+      then(yes === true);
+    };
+    ask.answer = answer;
+    // ahead of any other card: the one up goes back to the head of the queue, and comes back once this is answered
+    if (this._blockedEl && !/^tillShort:/.test(String(this._blockedKind || ''))) {
+      const back = { kind: this._blockedKind, over: this._blockedOver };
+      this._blockedEl.remove();
+      this._blockedEl = null; this._blockedKind = null;
+      this._cardQueue = [back].concat((this._cardQueue || []).filter((c) => c.kind !== back.kind));
+    }
+    this.blockedCard(kind, {
+      tone: 'ask', title: 'SHORT PAYMENT',
+      reason: String((ev && ev.words) || 'That payment is less than this sale asks.'),
+      chip: 'Closing counts as NOT PAID.',
+      retry: 'TAKE AS PAID',
+      go: () => answer(true),
+      shut: { label: 'NOT PAID', pill: true, tap: () => answer(false) },
+      // a tap outside is NOT PAID; a tick later, so a button pressed has spoken first (`close` runs this before it)
+      onClose: () => setTimeout(() => answer(false), 0),
+    });
+  }
+
+  /* The wallet's answer to a payment put to the cashier is final (`requestPaidHere`: 'paid' or 'failed' for that id):
+   * its card comes down, or leaves the queue, unanswered. Ended by the wallet's clock before the cashier spoke, it says
+   * so: it was not taken as paid. */
+  // (answers whether it said so, so the screen does not say NOT PAID's own words as well)
+  tillShortEnd(ev) {
+    const id = String((ev && ev.id) || '');
+    const ask = id && this._tillAsks && this._tillAsks[id];
+    if (!ask || ask.said) return false;
+    ask.said = true;
+    delete this._tillAsks[id];
+    this._cardQueue = (this._cardQueue || []).filter((c) => c.kind !== ask.kind);
+    if (this._blockedEl && this._blockedKind === ask.kind) {
+      this._blockedEl.remove();
+      this._blockedEl = null; this._blockedKind = null;
+      // the next card waiting, as a close would
+      setTimeout(() => {
+        while (!this._blockedEl && (this._cardQueue || []).length) { const n = this._cardQueue.shift(); this.blockedCard(n.kind, n.over); }
+      }, 0);
+    }
+    if (ev.stage === 'paid') return false;
+    this.toast('No answer in time, so that payment counts as NOT PAID. The sale still asks its whole price.', true);
+    return true;
   }
 
   // SCAN on a cashier's receive screen: the camera, then the till's own way in for a token (`tillTokenIn`)

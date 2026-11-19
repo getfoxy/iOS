@@ -671,8 +671,9 @@ async function run() {
   ok(K.W.tillPassList().live.length === 5, 'and the list of codes shows all five');
   // (those four go again, keys and all, so the rows below are as they were)
   const sNow = () => Math.floor(Date.now() / 1000);
-  // a code run out by hand, so the eight a keeper may have out at once leave room for the next
-  const runOut = (id) => { const rr = K.store('foxy.till.passes', []); rr.forEach((x) => { if (x.id === id) x.exp = sNow() - 60; }); K.storage.setItem('foxy.till.passes', JSON.stringify(rr)); };
+  /* A code run out by hand a week and more ago, so the eight a keeper may have out at once leave room for the next: one
+   * ended within its week no longer makes room (red team M3, below). */
+  const runOut = (id) => { const rr = K.store('foxy.till.passes', []); rr.forEach((x) => { if (x.id === id) x.exp = sNow() - 8 * 86400; }); K.storage.setItem('foxy.till.passes', JSON.stringify(rr)); };
   let pr = K.store('foxy.till.passes', []).filter((r) => r.id === pass.id);
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   pr[0].exp = sNow() - 3600;
@@ -697,16 +698,51 @@ async function run() {
   ok((await K.W._tillArrived(fresh1.id, bodyFor('till:' + fresh1.id + ':1', proofsOf(P, late6.token), { n: late6S.n }))) === 'taken'
     && (await K.W.balanceSats()) === k6 + 5, 'and a payment sent to it then is taken');
 
-  // eight at most: only one run out goes, oldest first, with its keys
-  pr = K.store('foxy.till.passes', []);
+  /* Eight in use at most, and forty kept, live or ended within their week; none is dropped for a new one. The oldest ended
+   * one went, keys and all, and its cashier's late sales were read by nobody (red team 2026-11-12, till M3); and eight in
+   * all made a keeper with three cashiers wait days for a ninth (review of 9a4478a1, M3). */
+  pr = K.store('foxy.till.passes', []);   // the first code (ended an hour ago), one ended six days ago, and one in use
   const base = pr.find((r) => r.id === pass.id);
-  const fake = (n) => Object.assign({}, base, { id: 'f' + String(n).repeat(15), made: base.made + n, exp: sNow() - 600 * n, lockId: 'till-f' + String(n).repeat(15) });
-  pr.push(fake(1), fake(2), fake(3), fake(4), fake(5), fake(6));
+  const fid = (n) => 'e' + String(n).padStart(15, '0');
+  const fake = (n, live) => Object.assign({}, base, { id: fid(n), made: base.made + n, exp: live ? sNow() + 3600 * n : sNow() - 600 * n, lockId: 'till-' + fid(n) });
+  pr.push(fake(1), fake(2), fake(3), fake(4), fake(5));
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
-  const fifth = await K.W.tillPassMake();
+  const drops9 = K.said.keyDrop.length;
+  const ninth = await K.W.tillPassMake().then((r) => r, (e) => ({ no: (e.tillFull ? '[full] ' : '') + e.message }));
+  const kept9 = K.store('foxy.till.passes', []);
+  ok(!!ninth.id && kept9.length === 9 && kept9.some((r) => r.id === pass.id) && K.said.keyDrop.length === drops9
+    && K.store('foxy.req.lockkeys', {})['till-' + pass.id],
+    'M3: eight kept but one in use: a ninth is made, and no code ended inside its week is dropped for it (rows, keys, lock rows)', JSON.stringify(ninth.no || kept9.length));
+  // six more in use: eight in use, and the next waits for one to be ENDed or run out
+  pr = K.store('foxy.till.passes', []);
+  for (let n = 6; n <= 11; n++) pr.push(fake(n, true));
+  K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
+  const inUse = await K.W.tillPassMake().then((r) => 'made ' + r.id, (e) => (e.tillFull ? '[full] ' : '') + e.message);
+  ok(/^\[full\] You have 8 cashier codes in use\. END one you no longer need, or wait for one to run out in \d+ (hours?|days)\.$/.test(inUse),
+    'M3: with eight in use, another is refused, saying END one or wait for one to run out, and when', inUse);
+  ok(K.W.tillPassEnd(fid(6)) === true, '(set-up) one of them ENDed');
+  const afterEnd = await K.W.tillPassMake().then((r) => r, (e) => ({ no: e.message }));
+  ok(!!afterEnd.id && K.store('foxy.till.passes', []).some((r) => r.id === fid(6)),
+    'M3: ENDing one frees its place in use; the ENDed code itself is kept and listened on', JSON.stringify(afterEnd.no || afterEnd.id));
+  // forty kept: the forty-first waits for one a week past its end
+  ok(K.W.tillPassEnd(fid(7)) === true, '(set-up) another ENDed');
+  pr = K.store('foxy.till.passes', []);
+  for (let n = 20; pr.length < 40; n++) pr.push(fake(n));
+  K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
+  const forty = await K.W.tillPassMake().then((r) => 'made ' + r.id, (e) => (e.tillFull ? '[full] ' : '') + e.message);
+  ok(/^\[full\] You have 40 cashier codes\. That counts the ones in use and the ones ended or run out in the last week\. Their cashiers may still send sales with them\. You can make a new one in \d+ (hours?|days)\.$/.test(forty),
+    'M3: with forty kept, a forty-first is refused until one is a week past its end', forty);
+  await K.W.tillListen(); await K.W.tillListen();
+  ok(K.said.open[K.said.open.length - 1].length === 40, 'M3: and the phone is asked to listen on all forty', String(K.said.open[K.said.open.length - 1].length));
+  // the stand-ins go, a week past their end, with their keys; the codes made here run out
+  pr = K.store('foxy.till.passes', []);
+  pr.forEach((r) => { if (/^e0/.test(r.id) || r.id === ninth.id || r.id === afterEnd.id) r.exp = sNow() - 8 * 86400; });
+  K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
+  K.W.tillPasses();
+  await storeSettled(K);
   const kept4 = K.store('foxy.till.passes', []);
-  ok(kept4.length === 8 && !kept4.some((r) => r.id === pass.id) && kept4.some((r) => r.id === fifth.id), 'a ninth row drops the oldest one run out', kept4.map((r) => r.id.slice(0, 4)).join());
-  ok(K.said.keyDrop.indexOf(pass.id) >= 0 && !K.store('foxy.req.lockkeys', {})['till-' + pass.id], 'with its Nostr key and its lock row');
+  ok(kept4.length === 3 && kept4.some((r) => r.id === pass.id) && K.said.keyDrop.indexOf(pass.id) < 0 && K.said.keyDrop.indexOf(fid(5)) >= 0,
+    'codes a week past their end go with their keys, and only they', kept4.map((r) => r.id.slice(0, 4)).join());
 
   // the relays are asked from the oldest listened code's start, and never more than twelve days back
   await K.W.tillListen();
@@ -730,7 +766,7 @@ async function run() {
   /* ---- a dollar code ------------------------------------------------------ */
   // (asked once no code is live: while one is, that one is answered)
   pr = K.store('foxy.till.passes', []);
-  pr.forEach((r) => { r.exp = Math.min(r.exp, sNow() - 60); });
+  pr.forEach((r) => { r.exp = Math.min(r.exp, sNow() - 8 * 86400); });
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   const usdNo = await K.W.tillPassMake({ unit: 'usd' }).then(() => '', (e) => e.message);
   ok(/does not issue dollars/.test(usdNo), 'a dollar code at a mint without dollars is refused', usdNo);
@@ -1107,11 +1143,185 @@ async function run() {
   const stUsd = await takeT((await P.W.sendToken(500, { unit: 'usd', lockTo: stReq.lockTo })).token);
   ok(!stUsd.notFor && !stUsd.short && issuedOf(stReq).paidAt > 0, 'its own unit needs no price: $5.00 pays it', JSON.stringify(stUsd));
   priceAt(100000, Date.now());
-  // a sale with no amount on it (asked in dollars with no route, its sats left open): the other unit closes it no more
-  const wzReq = C.W.decodeRequest(C.W.paymentRequest(0, { usd: 90, lockPub: bothPass.lock, purpose: 'till' })) || {};
-  const wzTook = await takeT((await P.W.sendToken(25, { unit: 'usd', lockTo: wzReq.lockTo })).token);
-  ok(wzReq.unit === 'sat' && !(wzReq.amount > 0) && wzTook.notFor === 'That payment is not in sats.' && wzTook.short === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
-    '25 cents locked to a sale with no amount, asked in sats: taken, not paid, still open', JSON.stringify([wzReq.unit, wzReq.amount, wzTook]));
+  /* ---- a sale asked in dollars with no route (red team 2026-11-12 till M1; the keeper, 2026-11-19: "if more different
+   * than 2%, ask"). It went out for no amount, and one sat closed a $5.00 sale. Now it asks in sats at the cashier's last
+   * price, says that price beside the dollars, and a payment more than 2% under it is the cashier's to say. ---- */
+  const wzText = C.W.paymentRequest(0, { usd: 90, lockPub: bothPass.lock, purpose: 'till' });
+  const wzReq = C.W.decodeRequest(wzText) || {};
+  ok(wzReq.unit === 'sat' && wzReq.amount === 900 && wzReq.usd === 90 && wzReq.theirRate === 100000 && !wzReq.theirRateAt
+     && /^\$0\.90 · foxy1 usd=90 rate=100000$/.test(wzReq.description)
+     && openC()[wzReq.id].tillUsd === 90 && openC()[wzReq.id].tillRate === 100000 && issuedOf(wzReq).amount === 900
+     && issuedOf(wzReq).askUsd === 90 && issuedOf(wzReq).askRate === 100000,
+    'M1: $0.90 asked with no figure in sats is asked as 900 sats at the cashier’s last price, with the dollars and that price said, and no time', JSON.stringify([wzReq.amount, wzReq.description, issuedOf(wzReq)]));
+  const o0 = outN();
+  const wz1Tok = (await P.W.sendToken(1, { unit: 'sat', lockTo: wzReq.lockTo })).token;
+  const wz1 = await takeT(wz1Tok);
+  ok(wz1.ask === true && wz1.amount === 1 && wz1.asked === 900 && wz1.priced && wz1.priced.rate === 100000 && outN() === o0 && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt
+     && wz1.words === 'Paid $ 0.00 of $ 0.90 (₿ 1 of ₿ 900).\nPriced offline at $ 100,000 a bitcoin.',
+    'M1: one sat scanned for it is put to the cashier, and nothing is taken until they answer', JSON.stringify(wz1));
+  const wz1No = await C.W.tillTakeToken(wz1Tok, { short: 'not' }).then((r) => r, (e) => ({ no: e.message }));
+  ok(wz1No.short === true && /this sale is ₿ 900/.test(wz1No.notFor) && outOf(wz1No.hash).notSale === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
+    'M1: NOT PAID: taken for the keeper as no sale, the sale still open', JSON.stringify(wz1No));
+  const wzUsd = await takeT((await P.W.sendToken(25, { unit: 'usd', lockTo: wzReq.lockTo })).token);
+  ok(wzUsd.ask === true && wzUsd.value === 250 && wzUsd.forUnit === 'sat' && (wzReq.id in openC())
+     && wzUsd.words === 'Paid $ 0.25 of $ 0.90. The sale is ₿ 900.\nPriced offline at $ 100,000 a bitcoin.',
+    'M1: 25 cents, worth 250 sats, is put to the cashier too, in dollars', JSON.stringify(wzUsd));
+  // in the sale's own unit its figure is exact (review of 9a4478a1, L1): 885 sats for 900 is put to the cashier
+  const wzSame = await takeT((await P.W.sendToken(885, { unit: 'sat', lockTo: wzReq.lockTo })).token);
+  ok(wzSame.ask === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
+    'M1 (L1): 885 sats for a sale asked as 900 sats, its own unit, is not within any slack: the cashier is asked', JSON.stringify(wzSame));
+  // in the other unit, at this till's price now, within 2% under pays it
+  const wzNear = await takeT((await P.W.sendToken(89, { unit: 'usd', lockTo: wzReq.lockTo })).token);
+  ok(!wzNear.ask && !wzNear.short && !wzNear.notFor && wzNear.value === 890 && !(wzReq.id in openC()) && issuedOf(wzReq).paidAt > 0,
+    'M1: 89 cents, worth 890 sats, within 2% under 900, pay it with nothing asked', JSON.stringify(wzNear));
+  const wyReq = C.W.decodeRequest(C.W.paymentRequest(0, { usd: 500, lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const wyTok = (await P.W.sendToken(4000, { unit: 'sat', lockTo: wyReq.lockTo })).token;
+  const wyAsk = await takeT(wyTok);
+  const wyYes = await C.W.tillTakeToken(wyTok, { short: 'paid' }).then((r) => r, (e) => ({ no: e.message }));
+  ok(wyAsk.ask === true && !wyYes.short && !wyYes.notFor && !(wyReq.id in openC()) && issuedOf(wyReq).paidAt > 0 && outOf(wyYes.hash).notSale !== true,
+    'M1: TAKE AS PAID: 4,000 sats for a $5.00 sale asked at 5,000 close it, as a sale', JSON.stringify([wyAsk.ask, wyYes]));
+  // by post: within 2% pays; further under waits on the cashier, whose yes pays and whose no keeps the sale open
+  await P.W.claim((await P.W.invoice(40000, '')).hash);
+  await P.W.claim((await P.W.invoice(2000, '', { unit: 'usd' })).hash);
+  const asks = [];
+  let askSay = null;
+  C.W.onRequestPaid((ev) => { if (ev.stage === 'ask') { asks.push(ev); if (askSay !== null) setTimeout(() => ev.decide(askSay), 5); } });
+  C.W._tillAskMs = 300;
+  const pReq = () => C.W.decodeRequest(C.W.paymentRequest(0, { usd: 500, lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const postP = async (rq, n, k) => {
+    const pr = proofsOf(P, (await P.W.sendToken(n, { unit: 'sat', lockTo: rq.lockTo })).token);
+    await C.W._requestPaid(JSON.stringify({ id: rq.id, mint: USDM, unit: 'sat', proofs: pr }), k, ''); await storeSettled(C);
+    return ansB(k);
+  };
+  const pa = pReq();
+  const paUsd = proofsOf(P, (await P.W.sendToken(495, { unit: 'usd', lockTo: pa.lockTo })).token);
+  await C.W._requestPaid(JSON.stringify({ id: pa.id, mint: USDM, unit: 'usd', proofs: paUsd }), 'm1a', ''); await storeSettled(C);
+  const paNear = ansB('m1a');
+  ok(paNear.status === 200 && !(pa.id in openC()) && issuedOf(pa).paidAt > 0 && asks.length === 0,
+    'M1: by post, $4.95 (4,950 sats at the till’s price) to a sale asked at 5,000 sats pays it with nothing asked', JSON.stringify(paNear));
+  // in its own unit, 4,900 sats for 5,000 is short: asked, and with no answer, not paid (review of 9a4478a1, W2)
+  const pe = pReq();
+  const peSame = await postP(pe, 4900, 'm1e');
+  ok(peSame.status === 422 && asks.length === 1 && (pe.id in openC()) && !issuedOf(pe).paidAt,
+    'M1 (L1): by post, 4,900 sats to a sale asked at 5,000 sats, its own unit, is put to the cashier, and unanswered is not paid', JSON.stringify(peSame));
+  asks.length = 0;
+  const pb = pReq();
+  askSay = true;
+  const pbYes = await postP(pb, 1000, 'm1b');
+  ok(pbYes.status === 200 && asks.length === 1 && asks[0].asked === 5000 && asks[0].amount === 1000 && /^Paid \$ 1\.00 of \$ 5\.00 \(₿ 1,000 of ₿ 5,000\)\.\nPriced offline at \$ 100,000 a bitcoin\.$/.test(asks[0].words)
+     && !(pb.id in openC()) && issuedOf(pb).paidAt > 0 && outOf('till-' + pb.id).notSale !== true,
+    'M1: by post, 1,000 sats to it are put to the cashier; TAKE AS PAID answers the payer 200 and closes the sale', JSON.stringify([pbYes, asks.length]));
+  const pc = pReq();
+  askSay = false;
+  const pcNo = await postP(pc, 1000, 'm1c');
+  const lastOut = () => (C.store('foxy.till.outbox', []) || []).slice(-1)[0] || {};
+  ok(pcNo.status === 422 && /doesn’t cover this sale/.test(pcNo.text) && (pc.id in openC()) && !issuedOf(pc).paidAt && lastOut().notSale === true
+     && lastOut().amount === 1000 && lastOut().hash !== 'till-' + pc.id,
+    'M1: NOT PAID by post: taken for the keeper as no sale, on a row of its own, the payer refused in words, the sale still open', JSON.stringify(pcNo));
+  // the whole price after it, to the same sale: its own row, under the sale's own hash, and paid (review of 9a4478a1, H1b)
+  askSay = null;
+  const pcPay = await postP(pc, 5000, 'm1c2');
+  const pcRows = (C.store('foxy.cashu.log', []) || []).filter((e) => e.till && e.tillPass === bothPass.id && (e.hash === 'till-' + pc.id || e.sats === 1000 && e.tillNotSale));
+  ok(pcPay.status === 200 && !(pc.id in openC()) && outOf('till-' + pc.id).amount === 5000 && outOf('till-' + pc.id).notSale !== true
+     && pcRows.filter((e) => e.hash === 'till-' + pc.id).length === 1,
+    'M1 (H1b): the whole price after a NOT PAID pays the sale on a row of its own; the NOT PAID row is another', JSON.stringify([pcPay, pcRows.map((e) => [e.hash.slice(0, 12), e.sats, !!e.tillNotSale])]));
+  const pd = pReq();
+  askSay = null;
+  const pdNone = await postP(pd, 1000, 'm1d');
+  ok(pdNone.status === 422 && (pd.id in openC()) && !issuedOf(pd).paidAt, 'M1: no answer from the cashier in time is NOT PAID', JSON.stringify(pdNone));
+  /* a whole payment posted while a short one waits on the cashier waits for that answer, then pays the sale; it was
+   * answered 409 at once, its ecash held by nobody (review of 9a4478a1, L3) */
+  const pq = pReq();
+  C.W._tillAskMs = 250;
+  const pqShort = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: pq.lockTo })).token);
+  const pqWhole = proofsOf(P, (await P.W.sendToken(5000, { unit: 'sat', lockTo: pq.lockTo })).token);
+  const pqFirst = C.W._requestPaid(JSON.stringify({ id: pq.id, mint: USDM, unit: 'sat', proofs: pqShort }), 'm1q1', '');
+  await wait(40);
+  await C.W._requestPaid(JSON.stringify({ id: pq.id, mint: USDM, unit: 'sat', proofs: pqWhole }), 'm1q2', '');
+  await pqFirst; await storeSettled(C);
+  const pqHeld = C.store('foxy.till.outbox', []).some((r) => (r.proofs || []).some((x) => x.secret === pqWhole[0].secret));
+  ok(ansB('m1q1').status === 422 && ansB('m1q2').status === 200 && pqHeld && !(pq.id in openC()) && issuedOf(pq).paidAt > 0,
+    'M1 (L3): a whole payment posted while a short one is asked about waits, then pays the sale', JSON.stringify([ansB('m1q1'), ansB('m1q2')]));
+  // and one that waits while the short one is TAKEN AS PAID is the keeper's as extra, the payer told so
+  const pr2 = pReq();
+  askSay = true;
+  const prShort = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: pr2.lockTo })).token);
+  const prWhole = proofsOf(P, (await P.W.sendToken(5000, { unit: 'sat', lockTo: pr2.lockTo })).token);
+  const prFirst = C.W._requestPaid(JSON.stringify({ id: pr2.id, mint: USDM, unit: 'sat', proofs: prShort }), 'm1r1', '');
+  await wait(1);
+  await C.W._requestPaid(JSON.stringify({ id: pr2.id, mint: USDM, unit: 'sat', proofs: prWhole }), 'm1r2', '');
+  await prFirst; await storeSettled(C);
+  const prRow = C.store('foxy.till.outbox', []).find((r) => (r.proofs || []).some((x) => x.secret === prWhole[0].secret)) || {};
+  ok(ansB('m1r1').status === 200 && ansB('m1r2').status === 422 && /This sale was already paid\./.test(ansB('m1r2').text) && prRow.notSale === true,
+    'M1 (L3): one waiting while the first is TAKEN AS PAID goes to the keeper as no sale, and the payer is told the sale was paid', JSON.stringify([ansB('m1r1'), ansB('m1r2')]));
+  // over a tap nobody is asked: the tap's own check refuses a short payment before it is made, and the receiver's clock has no room
+  const pt = pReq();
+  askSay = true;
+  const asksT = asks.length;
+  const ptPr = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: pt.lockTo })).token);
+  await C.W._requestPaid(JSON.stringify({ id: pt.id, mint: USDM, unit: 'sat', proofs: ptPr }), 'm1t', 'tap'); await storeSettled(C);
+  ok(ansB('m1t').status === 422 && asks.length === asksT && (pt.id in openC()), 'M1 (M2): a short payment over a tap is not paid, with nobody asked', JSON.stringify(ansB('m1t')));
+  askSay = null;
+  /* R7 (review 2 of b19/till): a second short payment while the cashier is asked about the first is answered at once,
+   * not after the first's question and a question of its own, which ran past the payer's thirty seconds */
+  const p7 = pReq();
+  C.W._tillAskMs = 400;
+  const asks7 = asks.length;
+  const p7a = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: p7.lockTo })).token);
+  const p7b = proofsOf(P, (await P.W.sendToken(1100, { unit: 'sat', lockTo: p7.lockTo })).token);
+  const p7first = C.W._requestPaid(JSON.stringify({ id: p7.id, mint: USDM, unit: 'sat', proofs: p7a }), 'm1u1', '');
+  await until(() => asks.length > asks7, 2000);
+  const t7 = Date.now();
+  await C.W._requestPaid(JSON.stringify({ id: p7.id, mint: USDM, unit: 'sat', proofs: p7b }), 'm1u2', '');
+  const fast7 = Date.now() - t7;
+  const firstOpen7 = !ansB('m1u1').status;
+  await p7first; await storeSettled(C);
+  const p7row = C.store('foxy.till.outbox', []).find((r) => (r.proofs || []).some((x) => x.secret === p7b[0].secret)) || {};
+  ok(ansB('m1u2').status === 422 && firstOpen7 && fast7 < 350 && asks.length === asks7 + 1 && p7row.notSale === true && ansB('m1u1').status === 422,
+    'R7: a second short payment while the cashier is asked about the first is not paid at once, and not asked about', JSON.stringify({ fast7, firstOpen7, a: ansB('m1u1').status, b: ansB('m1u2').status }));
+  /* R6: a payment to a sale's other half in the other currency, while a payment to the first is being taken, waits for
+   * it, then pays (it was 409) */
+  const q6a = pReq();
+  const q6b = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till', twin: q6a.id })) || {};
+  ok(!!openC()[q6a.id] && openC()[q6a.id].twin === q6b.id, '(set-up) a sale and its other half in dollars');
+  askSay = null;   // nobody answers: the first is asked about for the whole clock, and the second comes meanwhile
+  C.W._tillAskMs = 300;
+  const q6short = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: q6a.lockTo })).token);
+  const q6whole = proofsOf(P, (await P.W.sendToken(500, { unit: 'usd', lockTo: q6b.lockTo })).token);
+  const q6first = C.W._requestPaid(JSON.stringify({ id: q6a.id, mint: USDM, unit: 'sat', proofs: q6short }), 'm1v1', '');
+  await wait(30);
+  await C.W._requestPaid(JSON.stringify({ id: q6b.id, mint: USDM, unit: 'usd', proofs: q6whole }), 'm1v2', '');
+  await q6first; await storeSettled(C);
+  ok(ansB('m1v1').status === 422 && ansB('m1v2').status === 200 && !(q6b.id in openC()) && issuedOf(q6b).paidAt > 0,
+    'R6: the other half paid in dollars while the first is being taken waits for it, then pays the sale', JSON.stringify([ansB('m1v1'), ansB('m1v2')]));
+  /* T1 (review 2, round 2): the first TAKEN AS PAID while a payment to the other half waits: the waiting one is read
+   * against its own request's key, and taken for the keeper as no sale, the payer told the sale was paid. It was read
+   * against the first request's key, refused with no keeper's mark, and taken by nobody. */
+  const t1a = pReq();
+  const t1b = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till', twin: t1a.id })) || {};
+  askSay = true;
+  C.W._tillAskMs = 300;
+  const t1short = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: t1a.lockTo })).token);
+  const t1whole = proofsOf(P, (await P.W.sendToken(500, { unit: 'usd', lockTo: t1b.lockTo })).token);
+  const t1first = C.W._requestPaid(JSON.stringify({ id: t1a.id, mint: USDM, unit: 'sat', proofs: t1short }), 'm1w1', '');
+  await wait(1);
+  await C.W._requestPaid(JSON.stringify({ id: t1b.id, mint: USDM, unit: 'usd', proofs: t1whole }), 'm1w2', '');
+  await t1first; await storeSettled(C);
+  const t1held = C.store('foxy.till.outbox', []).find((r) => (r.proofs || []).some((x) => x.secret === t1whole[0].secret)) || {};
+  ok(ansB('m1w1').status === 200 && ansB('m1w2').status === 422 && /^\[keeper\] This sale was already paid\./.test(ansB('m1w2').text || '')
+     && t1held.notSale === true,
+    'T1: the other half paid while the first was TAKEN AS PAID is read against its own key: taken for the keeper as no sale, the payer told the sale was paid',
+    JSON.stringify([ansB('m1w1'), ansB('m1w2'), !!t1held.notSale]));
+  askSay = null;
+  askSay = null;
+  C.W._requestPaidListeners.splice(C.W._requestPaidListeners.length - 1, 1);
+  delete C.W._tillAskMs;
+  // a phone that has never had a price makes no dollar request with no figure: it asks in sats only
+  priceAt(null, 0);
+  const noPx = C.W.paymentRequest(0, { usd: 500, lockPub: bothPass.lock, purpose: 'till' });
+  const satsOk = C.W.paymentRequest(5000, { lockPub: bothPass.lock, purpose: 'till' });
+  priceAt(100000, Date.now());
+  ok(noPx === '' && !!satsOk, 'M1: with no bitcoin price ever seen, no dollar request is made; one in sats is', JSON.stringify([noPx, !!satsOk]));
   // by post: the request's own check holds the other unit to its worth the same way
   const poReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
   const post = async (n, k) => {
@@ -1416,6 +1626,96 @@ async function run() {
     ok(back === pass2.id, '(set-up) the cashier back on the keeper’s two-mint code', back);
   }
 
+  /* ---- a late token for a sale of a code the cashier left, that ended, or that is not the one worked now (hub red team
+   * F4 a): it was refused ("This phone is not working a till"), and the payer's ecash, locked to the keeper, was stuck. It
+   * is taken for that code's keeper, to the address its key was issued for. ---- */
+  {
+    const outRow = (n, id) => C.store('foxy.till.outbox', []).filter((r) => r.passId === id && r.amount === n).pop() || {};
+    const lt = await saleTok(13, pass2);
+    const plain = await P.W.sendToken(3, { unit: 'sat' });
+    await C.W.tillLeave();
+    ok(!!C.W.tillLateToken && C.W.tillLateToken(lt.token) === true && C.W.tillLateToken(plain.token) === false,
+      'F4a: a token locked to a sale this phone issued is known as one after leaving; a plain one is not');
+    const left = await C.W.tillTakeToken(lt.token).then((r) => r, (e) => ({ no: e.message }));
+    const ltRow = outRow(13, pass2.id);
+    ok(left.till === true && left.late === true && !left.notFor && ltRow.to === pass2.to && /^[0-9a-f]{32}$/.test(String(ltRow.nonce)),
+      'F4a: after LEAVE, a token for a sale of the code left is taken for its keeper, to its address, with the sale’s nonce', JSON.stringify(left.no || left));
+    // while working another code of the same keeper
+    const back2 = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+    const lt2 = await saleTok(14, pass2);
+    await C.W.tillLeave();
+    const onOther = await C.W.tillJoin(pass).then((r) => r.pass.id, (e) => e.message);
+    const other = await C.W.tillTakeToken(lt2.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(back2 === pass2.id && onOther === pass.id && other.late === true && outRow(14, pass2.id).to === pass2.to,
+      'F4a: working another code, a token for a sale of the first is taken for the first code’s keeper', JSON.stringify(other.no || other));
+    await C.W.tillLeave();
+    // and once the code has ended (the cashier's clock 73 hours on)
+    await C.W.tillJoin(code2.text);
+    const lt3 = await saleTok(15, pass2);
+    const real = C.window.Date.now;
+    C.window.Date.now = () => real.call(C.window.Date) + 73 * 3600 * 1000;
+    let ended;
+    try { ended = await C.W.tillTakeToken(lt3.token).then((r) => r, (e) => ({ no: e.message })); }
+    finally { C.window.Date.now = real; }
+    ok(ended.late === true && outRow(15, pass2.id).to === pass2.to,
+      'F4a: and after the code has ended, the same', JSON.stringify(ended.no || ended));
+    await C.W.tillLeave();
+
+    /* ---- a key noted before keys carried their address (main-night F6): sent only where this phone knows that code's
+     * address, never to whatever code with that id is worked now ---- */
+    const code3 = await K.W.tillPassMake({ unit: 'sat' });
+    const pass3 = K.W.tillDecode(code3.text);
+    const raw3 = JSON.parse(Buffer.from(code3.text.slice(URL0.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+    await C.W.tillJoin(code3.text);
+    const strip = (tok) => {
+      const k = lockOf(proofsOf(P, tok.token)[0]);
+      const rows = C.store('foxy.till.issued', []);
+      rows.forEach((r) => { if (r.k === k) { delete r.to; delete r.cm; } });
+      C.storage.setItem('foxy.till.issued', JSON.stringify(rows));
+    };
+    const old1 = await saleTok(21, pass3); strip(old1);
+    const old2 = await saleTok(22, pass3); strip(old2);
+    // worked without a break since the key was issued: the code worked is the code that issued it
+    const same3 = await C.W.tillTakeToken(old1.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(same3.till === true && outRow(21, pass3.id).to === pass3.to, 'F6: a key with no address, shown at the code worked since it was issued, goes to that code', JSON.stringify(same3.no || same3));
+    await C.W.tillLeave();
+    // a copy of its id with another address, joined after leaving: the address the code's sales went to before, never the copy's
+    const evilTo = 'nprofile1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(2);
+    const copy3 = enc(Object.assign({}, raw3, { to: evilTo }));
+    const joined3 = await C.W.tillJoin(copy3).then((r) => r.pass.to === evilTo, (e) => e.message);
+    const via = await C.W.tillTakeToken(old2.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(joined3 === true && via.till === true && outRow(22, pass3.id).to === pass3.to,
+      'F6: with a copy of its id joined after leaving, it goes to the address that code’s sales went to before', JSON.stringify({ via: via.no || via.amount, to: outRow(22, pass3.id).to === pass3.to ? 'keeper' : outRow(22, pass3.id).to }));
+    await C.W.tillLeave();
+    // and where this phone has sent nothing by that code, nowhere: refused, not sent to the copy
+    const code4 = await K.W.tillPassMake({ unit: 'sat' });
+    const raw4 = JSON.parse(Buffer.from(code4.text.slice(URL0.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+    await C.W.tillJoin(code4.text);
+    const old4 = await saleTok(23, K.W.tillDecode(code4.text)); strip(old4);
+    await C.W.tillLeave();
+    await C.W.tillJoin(enc(Object.assign({}, raw4, { to: evilTo })));
+    const none4 = await C.W.tillTakeToken(old4.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(/no address for that till’s keeper/.test(String(none4.no)) && !C.store('foxy.till.outbox', []).some((r) => r.to === evilTo),
+      'F6: with no address known for that code, the token is refused and nothing goes to the copy’s address', JSON.stringify(none4));
+    await C.W.tillLeave();
+
+    /* ---- a copy of the worked code changing only its end, currency or tips is another till (sweep LOW) ---- */
+    await C.W.tillJoin(code3.text);
+    const nowS3 = Math.floor(Date.now() / 1000);
+    const tries3 = [{ exp: nowS3 + 72 * 3600 + 60 }, { unit: 'both' }, { tips: true }];
+    const said3 = [];
+    for (const t of tries3) said3.push(await C.W.tillJoin(enc(Object.assign({}, raw3, t))).then(() => 'joined', (e) => String(e.message) + (e.tillOther ? ' [other]' : '')));
+    const held3 = C.W.tillCashier();
+    ok(said3.every((x) => /another till.* \[other\]$/.test(x)) && held3.pass.exp === pass3.exp && held3.pass.unit === pass3.unit && !held3.pass.tips,
+      'LOW: a copy of the worked code changing only its end, its currency or its tips is another till; the code worked stays as it was', JSON.stringify(said3));
+    const again3 = await C.W.tillJoin(code3.text).then((r) => r.pass.id, (e) => e.message);
+    ok(again3 === pass3.id, 'and the same code word for word is joined as before', again3);
+    await C.W.tillLeave();
+    runOut(code3.id); runOut(code4.id);
+    const back = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+    ok(back === pass2.id, '(set-up) the cashier back on the keeper’s two-mint code', back);
+  }
+
   /* ---- a till's mints keep their keys, and fetch them again when they have gone (review, cache-evict) -------------- */
   const CACHE = 'foxy.cashu.mint.cache';
   const dropKeys = (ctx, m) => { const c = ctx.store(CACHE, {}); delete c[m]; ctx.storage.setItem(CACHE, JSON.stringify(c)); };
@@ -1650,6 +1950,92 @@ async function run() {
     JSON.stringify([after9.length, after9.filter((x) => x.at <= 4990).length]));
   C.storage.setItem('foxy.till.issued', JSON.stringify(after9.filter((x) => x.at > 5000)));
   await C.W.tillLeave();
+
+  /* ---- a mint address is an address (red team 2026-11-12 bridge F1; review of 9a4478a1, L4) ---- */
+  {
+    const takes = ['https://mint.minibits.cash/Bitcoin', 'https://mint.example.com:3338/path/to/', 'https://[2001:db8::1]:3338',
+      'http://' + 'a'.repeat(56) + '.onion', 'https://mint.example.com/my%20mint', 'https://mint.bücher.example', 'https://xn--bcher-kva.example'];
+    const more = ['https://user:pw@mint.example.com', 'https://@mint.example.com', 'https://mint.example.com/?x=1', 'https://mint.example.com/#f',
+      'https://evil.example\\@good.example'];
+    const odd = ['https://evil.example/m<style>', 'https://evil.example/m"onx=1', "https://evil.example/m'x", 'https://mint.example.com/a b'];
+    const tookAll = takes.every((u) => K.W.mintProblem(u) === null);
+    const moreAll = more.every((u) => K.W.mintProblem(u) === 'That’s more than a mint address. Check it and try again.');
+    const oddAll = odd.every((u) => K.W.mintProblem(u) === 'That mint address has characters a mint address can’t have. Check it and try again.');
+    ok(tookAll && moreAll && oddAll, 'L4: mint addresses as people write them are taken, an IDN among them; sign-in (even an empty @), a query or a fragment is more than an address; markup is refused',
+      JSON.stringify({ took: takes.map((u) => K.W.mintProblem(u)), more: more.map((u) => K.W.mintProblem(u)), odd: odd.map((u) => K.W.mintProblem(u)) }));
+    ok(K.W.canonicalMint('https://Mint.Bücher.example/') === 'https://mint.xn--bcher-kva.example', 'L4: and an IDN is kept in punycode', K.W.canonicalMint('https://Mint.Bücher.example/'));
+    const evilM = 'https://evil.example/m<style>x</style>';
+    K.W.chooseMint(evilM);
+    ok(!K.W.mintChosen(evilM) && !(K.store('foxy.cashu.mints.chosen', []) || []).some((u) => /<style>/.test(String(u))), 'F1: a mint address with markup in it is never saved as chosen');
+  }
+
+  /* ---- R1 and R5 (review 2 of b19/till): the payer of a till that took its payment for the keeper as no sale ----
+   * Over the onion a 422 was read as a delivery that failed: the token screen, "Show them this token instead", and a
+   * watch that later said it was taken. Over a tap it was HIGH RISK for good. Both are a refusal now, the keeper's to
+   * give back: no token to show, no risk, and the row settled. */
+  {
+    const NOT = 'That payment doesn’t cover this sale. It went to the till’s keeper, who can give it back.';
+    const ONION = 'http://' + 'a'.repeat(55) + 'd.onion/' + 'ab'.repeat(8);
+    const KEEPER = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    const payer = (status, words) => {
+      const phone = nativePhone({ words: OTHER_WORDS });
+      let mint = null;
+      const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+      const ctx = loadReal({
+        bridge: (w, m) => {
+          if (m.action === 'onionPost') return reply(w, m.id, status + '\n' + JSON.stringify({ error: words }));
+          if (m.action === 'tapSend') return reply(w, m.id, JSON.stringify({ code: status, why: words }));
+          if (m.action === 'mintRequest') return reply(w, m.id, mint.handle(m));
+          const got = phone.answer(w, m);
+          if (!got) return reply(w, m.id, null, 'not in this test');
+          return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+        },
+        before: (w) => { phone.attach(w); mint = fakeMint(w, { p2pk: true }); },
+      });
+      ctx.W._nodeProbeDelay = [86400000, 86400000];
+      ctx.store = (k, d) => { try { const v = JSON.parse(ctx.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+      return ctx;
+    };
+    const payOnce = async (status, words, viaTap) => {
+      const X = payer(status, words);
+      noBooks(X, 'a payer refused by a till');
+      await X.W.connect(MINT, { remember: true });
+      await X.W.claim((await X.W.invoice(3000, '')).hash);
+      const PRq = X.window.CashuTS.PaymentRequest;
+      const req = X.W.decodeRequest(new PRq([{ type: 'post', target: ONION }], 'c0ffee0' + (viaTap ? '2' : '1'), 1000, 'sat', [MINT], undefined, true,
+        { kind: 'P2PK', data: KEEPER, tags: [] }).toEncodedRequest());
+      if (viaTap) req.viaTap = true;
+      let threw = null;
+      try { await X.W.payRequest(req, () => {}); } catch (e) { threw = e; }
+      const made = threw && threw.foxyToken;
+      const meta = (X.store('foxy.txmeta', {}) || {})[made && made.hash] || {};
+      const row = (X.store('foxy.cashu.log', []) || []).find((e) => made && e.hash === made.hash) || {};
+      return { threw, meta, row };
+    };
+    const on = await payOnce(422, '[keeper] ' + NOT, false);
+    ok(on.threw && on.threw.foxyRefused && on.threw.foxyKeeperHas && on.threw.message === NOT && !on.meta.token && on.meta.keeperHas === true
+       && !on.row.highRisk && on.row.settled === true,
+      'R1: over the onion a till’s NOT PAID is a refusal the keeper has: its words without the mark, no token left to show or watch, not at risk, the row settled',
+      JSON.stringify({ refused: on.threw && on.threw.foxyRefused, keeper: on.threw && on.threw.foxyKeeperHas, msg: on.threw && on.threw.message, token: !!on.meta.token, risk: on.row.highRisk, settled: on.row.settled }));
+    const tap = await payOnce(422, '[keeper] ' + NOT, true);
+    ok(tap.threw && tap.threw.foxyKeeperHas && !tap.meta.token && !tap.row.highRisk,
+      'R5: over a tap the same: the keeper has it, no token to show, and no HIGH RISK row left for good',
+      JSON.stringify({ keeper: tap.threw && tap.threw.foxyKeeperHas, token: !!tap.meta.token, risk: tap.row.highRisk }));
+    const plain = await payOnce(422, 'That payment answers no request open here.', false);
+    ok(plain.threw && plain.threw.foxyRefused && !plain.threw.foxyKeeperHas && plain.threw.foxyLockedRefusal,
+      'R1: any other onion 422 is a refusal too (locked to them: the locked refusal, as over a tap)', JSON.stringify({ refused: plain.threw && plain.threw.foxyRefused }));
+  }
+
+  /* ---- R4: a mint saved under its name in another script, from before names were kept in punycode, is one mint ---- */
+  {
+    const IDN = 'https://mint.bücher.example', PUNY = 'https://mint.xn--bcher-kva.example';
+    const old = { 'foxy.cashu.mints': JSON.stringify([IDN, PUNY, 'https://m.test/']), 'foxy.cashu.mints.chosen': JSON.stringify([IDN]), 'foxy.cashu.mint': JSON.stringify(IDN) };
+    const Y = loadReal({ storage: old });
+    noBooks(Y, 'storage written by hand');
+    const listY = JSON.parse(Y.storage.getItem('foxy.cashu.mints'));
+    ok(JSON.stringify(listY) === JSON.stringify([PUNY, 'https://m.test']) && Y.W.mintChosen(PUNY) && JSON.parse(Y.storage.getItem('foxy.cashu.mint')) === PUNY,
+      'R4: the mint list, the choices and the saved mint are in each mint’s own spelling, each once, as the page opens', JSON.stringify(listY));
+  }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   if (failed) process.exitCode = 1;

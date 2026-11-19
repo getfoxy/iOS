@@ -880,18 +880,31 @@
          * key on the code this phone works by, never to one of this phone's,
          * and nothing taken from the pool. Made only where the lock holds:
          * without one, what was paid would be the cashier's to spend. */
-        var tillPass = null, tillSale = null;
+        var tillPass = null, tillSale = null, tillPriced = null;
         if (o.lockPub) {
           try { tillPass = tillTermsFor(o.lockPub, unit, mint); }
           catch (eTill) { console.warn('[foxy] a till request was not made: ' + eTill.message); return ''; }
           if (!canLock) { console.warn('[foxy] a till request was not made: the mint does not honour a lock'); return ''; }
+          /* Dollars typed with no route (`o.usd`, no sats): asked in sats at this phone's last bitcoin price, and that
+           * price said beside the dollars, so the request has a price. It went out for no amount, and any payment closed
+           * the sale, one sat a five-dollar one (red team 2026-11-12, till M1). The payer weighs that price against its
+           * own and is asked where they are more than 2% apart; the till asks the cashier about a payment more than 2%
+           * short of it (08d-till.js `tillPricedOf`). A phone that has never seen a price asks in sats only. */
+          if (unit === 'sat' && Number(o.usd) > 0 && !(n > 0)) {
+            tillPriced = tillPriceFor(o.usd);
+            if (!tillPriced) {
+              console.warn('[foxy] a till request was not made: this phone has never seen a bitcoin price, so it cannot ask in dollars');
+              return '';
+            }
+            n = tillPriced.sats;
+          }
           /* Locked to a key of this request's own, the code's key moved by a nonce (08d-till.js `tillSaleKey`), never to
            * the code's key itself: a payment to it is good at this request alone, on this till alone. */
           try {
             tillSale = tillSaleNew(tillPass);
             // kept for the code's life, before the request is shown: its key may be paid long after it closes (08d-till.js)
             var tipKeep = Math.round(Number(o.tillTip) || 0);
-            tillIssuedKeep(tillPass, tillSale, { amount: n > 0 ? n : 0, unit: unit, mints: mints,
+            tillIssuedKeep(tillPass, tillSale, { amount: n > 0 ? n : 0, unit: unit, mints: mints, priced: tillPriced,
                                                  tip: tipKeep > 0 && tillPass.tips === true ? (n > 0 ? Math.min(tipKeep, n) : 0) : 0 });
           }
           catch (eSale) { console.warn('[foxy] a till request was not made: ' + eSale.message); return ''; }
@@ -922,7 +935,10 @@
          * lets the payer choose an amount, which is honest, and Foxy reads the
          * rest. A request with a sat amount carries none of this. */
         var says = '';
-        if (unit === 'sat' && Number(o.usd) > 0 && !(n > 0)) {
+        /* A till's (above): the sats it asks, and the dollars and the price that made them. No `at`: when this phone
+         * last saw a price tells a stranger when it was last online, and the payer weighs only the price. */
+        if (tillPriced) says = '$' + (tillPriced.usd / 100).toFixed(2) + ' · foxy1 usd=' + tillPriced.usd + ' rate=' + tillPriced.rate;
+        else if (unit === 'sat' && Number(o.usd) > 0 && !(n > 0)) {
           says = '$' + (Number(o.usd) / 100).toFixed(2)
             + ' \u00b7 foxy1 usd=' + Math.round(Number(o.usd));
           /* The asking phone's own price goes only if the caller offers it, and
@@ -954,6 +970,8 @@
           openTill.tillPass = tillPass.id;
           openTill.tillTo = tillPass.to;
           openTill.tillExp = tillPass.exp;
+          // asked offline: the dollars and the price its sats were worked out at (`tillPricedOf`)
+          if (tillPriced) { openTill.tillUsd = tillPriced.usd; openTill.tillRate = tillPriced.rate; }
           /* The part of it that is a tip (`o.tillTip`, in its unit), on a code that offers tips: said to the
            * keeper with the payment (08d-till.js `tillOutboxAdd`), never more than the request. */
           var tipAsk = Math.round(Number(o.tillTip) || 0);

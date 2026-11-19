@@ -192,11 +192,47 @@
      * the parser saw another host, or no address at all (tests/fuzz-parsers.js).
      * The native side refuses such requests anyway (Route.swift); the answer
      * here should not depend on that. */
+    /* Only what an address is made of, and no sign-in, query or fragment: a mint address is a place the wallet adds
+     * /v1/... to. A cashier code carried <style>, <div> and <meta> in its mint's path, which `new URL` takes, and the
+     * page showed it as markup (red team 2026-11-12, bridge F1); and a mint chosen was saved as it came. The host may be
+     * written in any script, as people write it ("mint.bücher.example"): `canonicalMint` keeps it as the URL parser
+     * spells it (punycode). Sign-in ("user@", even an empty "@"), a query and a fragment are more than an address. */
+    var parts = /^(https?:\/\/)([^\/]*)(.*)$/i.exec(s);
+    if (!parts) return 'Give the mint\u2019s full address, starting with https://';
+    var authority = parts[2], path = parts[3];
+    if (authority.indexOf('@') >= 0 || /[?#]/.test(authority + path)) {
+      return 'That\u2019s more than a mint address. Check it and try again.';
+    }
+    if (!authority || /[\s<>"'`{}|\\^%]/.test(authority) || /[^A-Za-z0-9\-._~:\/@!$&()*+,;=%\[\]]/.test(path)) {
+      return 'That mint address has characters a mint address can\u2019t have. Check it and try again.';
+    }
     var url;
     try { url = new URL(s); } catch (e) { return 'That mint address could not be read. Check it and try again.'; }
+    if (url.username || url.password || url.search || url.hash) {
+      return 'That\u2019s more than a mint address. Check it and try again.';
+    }
     if (url.protocol === 'https:') return null;
     if (url.protocol === 'http:' && /\.onion$/i.test(url.hostname)) return null;
     return 'That mint address is not secure. Foxy needs https:// (or a .onion address over Tor).';
+  }
+
+  /* The mint lists as `canonicalMint` writes them now, each name once: run as the page opens. A host in another script
+   * was kept as typed ("https://mint.bücher.example") until `canonicalMint` wrote it in punycode; the list then held the
+   * mint twice, under both names, and the person's choices under the old one (review 2 of b19/till, R4). The saved mint
+   * too. Nothing else is touched; a list that is already so is not written. */
+  function mintListTidy() {
+    [K.mints, K.mintsUsed, K.mintsChosen, K.mintsHidden, K.mintsReturned].forEach(function (key) {
+      var l = load(key, null);
+      if (!Array.isArray(l)) return;
+      var out = [];
+      l.forEach(function (u) { var c = typeof u === 'string' ? canonicalMint(u) : ''; if (c && out.indexOf(c) < 0) out.push(c); });
+      if (out.length !== l.length || out.some(function (u, i) { return u !== l[i]; })) {
+        save(key, out);
+        console.log('[foxy] a mint list was written in its own spelling, each mint once');
+      }
+    });
+    var at = load(K.mint, '');
+    if (typeof at === 'string' && at && canonicalMint(at) !== at && /[^\x00-\x7f]/.test(at)) save(K.mint, canonicalMint(at));
   }
 
   /* The mints the person chose, as `canonicalMint` writes them: every mint the phone was saved on (a connect with
@@ -218,6 +254,8 @@
     return seed;
   }
   function chooseMint(url) {
+    // never saved as chosen unless it is a mint address the wallet would use (`mintUrlProblem`)
+    if (mintUrlProblem(url)) { console.warn('[foxy] a mint address that is not one was not saved as chosen'); return; }
     var c = canonicalMint(String(url || ''));
     if (!c) return;
     var l = mintsChosen();

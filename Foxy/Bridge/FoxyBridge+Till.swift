@@ -12,9 +12,10 @@ import Foundation
 /// with the code.
 ///
 /// `tillKeyMake {id}` makes the key and answers its nprofile; `tillKeyDrop {id}`
-/// throws it away. `tillInboxOpen {ids, since}` listens on up to eight of them, each
-/// payment reaching the page as `FoxyWallet._tillArrived(id, body)`, and
-/// answers how many are listening. `tillInboxClose` ends them,
+/// throws it away. `tillInboxOpen {ids, since}` listens on up to forty of them, in
+/// one inbox that names every key in one REQ per relay, each payment reaching the
+/// page as `FoxyWallet._tillArrived(id, body)` for the code whose key opened it,
+/// and answers how many are listening. `tillInboxClose` ends them,
 /// as Foxy leaving the foreground does (`closeInboxForBackground`); the page
 /// opens them again on its wake.
 extension FoxyBridge {
@@ -28,8 +29,34 @@ extension FoxyBridge {
     final class TillInboxes {
         /// The most codes a phone keeps, live or ended within the week a payment by one may
         /// still arrive in, and so the most listened on: a keeper may have several cashiers
-        /// at once, each by a code of its own (the page's TILL_PASSES_MAX, 08d-till.js).
-        static let most = 8
+        /// at once, each by a code of its own (the page's TILL_PASSES_MAX, 08d-till.js). All
+        /// in one inbox (`handleTillInboxOpen`): one socket per relay, one REQ naming every
+        /// key, padded to `NostrInbox.askKeys` (48), so forty codes cost what one did. Eight
+        /// inboxes of their own were four sockets each, and eight codes made a keeper with
+        /// three cashiers wait days for a ninth (review of 9a4478a1, M3).
+        static let most = 40
+
+        /// The most codes one REQ names, and how many pages of a relay's limit (500 wraps) each REQ is read back
+        /// through to `since`. One REQ of every code shared one limit: a busy shop's catch-up, or one stranger posting
+        /// 500 wraps to one code's key (it is in that code's QR), pushed every other code's payments out of the
+        /// answer (review 2 of b19/till, R2). Five REQs of eight at most, each read back eight pages (4,000 wraps), as
+        /// the Foxy ID's inbox is: a flood hides only its own REQ's codes, and only past 4,000.
+        static let perAsk = 8
+        static let pages = 8
+        /// The most wraps one relay sends the till's inbox in one open, every REQ together (`NostrInbox.eventBudget`):
+        /// eight pages of five REQs were 20,000 a wake, and a code holder's flood was read again on every one (review 2,
+        /// round 2, C1). With `remembered`, a page of wraps already read ends its REQ's paging back.
+        static let budget = 6000
+
+        /// The wraps the till's inbox has seen on its pages, across its opens, while Foxy runs (`NostrInbox.Remembered`).
+        let remembered = NostrInbox.Remembered(cap: 20000)
+
+        /// The code each key of the open inbox is for, by the key's x-only public half in
+        /// hex; a code dropped (`drop`) is taken off, and a payment to its key goes nowhere.
+        private(set) var codes: [String: String] = [:]
+
+        /// The code a payment to `key` is for, or nil.
+        func code(for key: String) -> String? { codes[key.lowercased()] }
 
         private(set) var open: [String: NostrInbox] = [:]
         private var pending = Set<String>()
@@ -40,9 +67,10 @@ extension FoxyBridge {
 
         /// Open every inbox in `made`; `done` once each has opened or failed.
         /// The ones that failed are closed, so `open` holds only listening ones.
-        func start(_ made: [String: NostrInbox], done: @escaping (Int) -> Void) {
+        func start(_ made: [String: NostrInbox], codes byKey: [String: String] = [:], done: @escaping (Int) -> Void) {
             dispatchPrecondition(condition: .onQueue(.main))
             open = made
+            codes = byKey
             pending = Set(made.keys)
             opened = 0
             answer = done
@@ -64,6 +92,8 @@ extension FoxyBridge {
         /// One code's inbox ended (its key is being thrown away).
         func drop(_ id: String) {
             dispatchPrecondition(condition: .onQueue(.main))
+            // off the one inbox's codes: what still comes to its key is not handed on (the inbox closes at the next open)
+            codes = codes.filter { $0.value != id }
             open.removeValue(forKey: id)?.close()
             if pending.remove(id) != nil { finishIfDone() }
         }
@@ -74,6 +104,7 @@ extension FoxyBridge {
             dispatchPrecondition(condition: .onQueue(.main))
             open.values.forEach { $0.close() }
             open.removeAll()
+            codes.removeAll()
             pending.removeAll()
             opened = 0
             finish()
@@ -189,14 +220,20 @@ extension FoxyBridge {
         resolve(id: id, text: "ok", error: nil)
     }
 
-    /// {ids: [...], since} → how many inboxes are listening, as a number.
+    /// {ids: [...], since} → how many codes are listened on, as a number.
     /// `since` is the oldest wrap asked for (`tillSince`).
     ///
-    /// The set before is closed first, so a page that calls this on every
-    /// connect and every wake never has two sockets per relay on one key: the
-    /// XS's own Tor was once saturated by pollers nothing stopped. An id with
-    /// no key kept is skipped (its code was dropped, or made on another
-    /// install), as is anything past the fourth.
+    /// One inbox for every code (`NostrInbox(asks:everyRelay:)`): one socket per
+    /// relay, and on it a REQ for each eight codes, each padded with keys nobody
+    /// holds to the same size whatever the count, the same fillers every time,
+    /// and each read back page by page to `since` (`TillInboxes.pages`), so forty
+    /// codes cost the sockets one did and one code's flood hides no other REQ's.
+    /// A payment is handed to the page under the code whose key opened it
+    /// (`onPaymentTo`). The set before is closed first, so a page that calls
+    /// this on every connect and every wake never has two sockets per relay on
+    /// one key: the XS's own Tor was once saturated by pollers nothing stopped.
+    /// An id with no key kept is skipped (its code was dropped, or made on
+    /// another install), as is anything past `TillInboxes.most`.
     func handleTillInboxOpen(id: String, body: [String: Any]) {
         guard let listed = body["ids"] as? [Any] else {
             resolve(id: id, text: nil, error: "No cashier codes were named.")
@@ -210,18 +247,51 @@ extension FoxyBridge {
             if ids.count == TillInboxes.most { break }
         }
         let since = Self.tillSince(body["since"], now: Int(Date().timeIntervalSince1970))
-        var made = [String: NostrInbox]()
+        var secrets = [[UInt8]]()
+        var byKey = [String: String]()
         for pass in ids {
             guard case .found(let hex) = SeedStore.read(key: Self.tillKeyName(pass)),
-                  let secret = Self.tillSecret(hex) else { continue }
-            let inbox = NostrInbox(secret: secret, since: since, label: "till inbox " + String(pass.prefix(4))) { [weak self] payment in
-                self?.tillPaymentArrived(pass, payment)
-            }
-            if let inbox { made[pass] = inbox }
+                  let secret = Self.tillSecret(hex),
+                  let pubkey = try? NostrCrypto.publicKey(of: secret) else { continue }
+            secrets.append(secret)
+            byKey[NostrEvent.hex(pubkey).lowercased()] = pass
         }
-        tillInboxes.start(made) { [weak self] count in
-            print("[foxy] till: \(count) of \(made.count) inbox(es) listening")
-            self?.resolve(id: id, text: String(count), error: nil)
+        var made = [String: NostrInbox]()
+        /* In REQs of `perAsk` codes, by their keys' order, so the same codes are asked for in the same REQs every time,
+         * with the same filler keys (`stablePads`): a relay asked again on every wake sees the same REQs. */
+        let order = secrets.indices.sorted {
+            let a = (try? NostrCrypto.publicKey(of: secrets[$0])).map { NostrEvent.hex($0) } ?? ""
+            let b = (try? NostrCrypto.publicKey(of: secrets[$1])).map { NostrEvent.hex($0) } ?? ""
+            return a < b
+        }
+        var wanted = [NostrInbox.Wanted]()
+        var at = 0
+        while at < order.count {
+            let group = order[at..<min(at + TillInboxes.perAsk, order.count)].map { secrets[$0] }
+            wanted.append(NostrInbox.Wanted(secrets: group, since: since))
+            at += TillInboxes.perAsk
+        }
+        if !wanted.isEmpty, let inbox = NostrInbox(asks: wanted, label: "till inbox", pages: TillInboxes.pages,
+                                                   everyRelay: true, stablePads: true, onPayment: { _ in }) {
+            inbox.remembered = tillInboxes.remembered
+            inbox.eventBudget = TillInboxes.budget
+            inbox.onPaymentTo = { [weak self] payment, key in
+                guard let self else { return }
+                guard let pass = self.tillInboxes.code(for: key) else {
+                    print("[foxy] till: a payment arrived for a code no longer kept; not handed on")
+                    return
+                }
+                self.tillPaymentArrived(pass, payment)
+            }
+            made["codes"] = inbox
+        }
+        // the copies read here, wiped: the inbox keeps its own
+        for i in secrets.indices { NUT13.wipe(&secrets[i]) }
+        let keyed = byKey.count
+        tillInboxes.start(made, codes: byKey) { [weak self] count in
+            let on = count > 0 ? keyed : 0
+            print("[foxy] till: listening for \(on) of \(ids.count) code(s), in one inbox")
+            self?.resolve(id: id, text: String(on), error: nil)
         }
     }
 

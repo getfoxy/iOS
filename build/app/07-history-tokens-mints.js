@@ -866,6 +866,8 @@
     this.setState(p => Object.assign({ screen: 'reqOffer', stack: p.stack.concat([p.screen]), req: req,
       // a note left on an earlier send is not this payment's note
       note: '', noteDraft: '' }, unitPick));
+    // a till's sale priced with no route, at a price more than 2% from this phone's: asked first (`reqPriceAsk`)
+    if (this.reqPriceAsk) this.reqPriceAsk(req);
     /* With enough at more than one mint: which pays, before the offer (PAY FROM, 26l-pay-from.js), the request's own
      * mint first and chosen. Nothing is said to the phone in hand yet: this phone may hold enough elsewhere. */
     /* Paid at a mint it names where this phone holds enough, chosen before the offer (`opts.payAt`, a tap's ecash at
@@ -879,6 +881,41 @@
     if (this.pfRequest && this.pfRequest(req)) return;
     // a payer that cannot cover it tells the phone it is touching, before the offer is looked at
     this.tellPayerShort(req);
+  }
+
+  /* A till with no route asks in sats at the last bitcoin price it saw, and says that price beside the dollars (the
+   * wallet's `paymentRequest`, read back as `usd` and `theirRate`). Where it is more than 2% from this phone's own, the
+   * payer is asked whether to go ahead, with both prices (the keeper, 2026-11-19): GO AHEAD leaves the offer as it is,
+   * CANCEL leaves it, as the offer's own X does. Within 2%, or with no price on this phone, nothing is asked. */
+  reqPriceAsk(req) {
+    const W = window.FoxyWallet;
+    const theirs = Math.round(Number(req && req.theirRate) || 0);
+    const usd = Math.round(Number(req && req.usd) || 0);
+    const sats = Math.round(Number(req && req.sats) || 0);
+    if (!req || req.unit === 'usd' || !(theirs > 0) || !(usd > 0) || !(sats > 0) || !W || !W.lastPrice) return false;
+    const seen = W.lastPrice();
+    const mine = Math.round(Number(seen && seen.rate) || 0);
+    // this phone's own price only while it can be believed (`priceTooOld`, a day): an older one weighs nothing
+    if (!(mine > 0) || (W.priceTooOld && W.priceTooOld(seen.at))) return false;
+    // and the request's own figures only where they add up (the wallet's `decodeRequest` reads them as none otherwise)
+    if (Math.abs(sats - Math.ceil(usd * 1e6 / theirs)) > 1) return false;
+    if (Math.abs(theirs - mine) / mine <= 0.02) return false;
+    const atMine = Math.ceil(usd * 1e6 / mine);
+    console.log('[foxy] request: priced at $ ' + this.group(theirs) + ' a bitcoin, this phone’s is $ ' + this.group(mine) + '; asked first');
+    this.blockedCard('reqPriceAsk', {
+      tone: 'warn', title: 'PRICES DIFFER',
+      reason: 'They priced ' + this.unitFigure(usd, 'usd') + ' at $ ' + this.group(theirs) + ' a bitcoin, so they ask ₿ '
+        + this.group(sats) + '.\nYour price is $ ' + this.group(mine) + ' a bitcoin, which makes it ₿ ' + this.group(atMine) + '.',
+      chip: 'Their phone worked out this price with no connection.',
+      retry: 'GO AHEAD', go: () => {},
+      // what GO AHEAD pays: their figure, and what it is in dollars at this phone's price
+      retryNote: 'GO AHEAD pays \u20bf ' + this.group(sats) + ', which is ' + this.unitFigure(Math.round(sats * mine / 1e6), 'usd') + ' at your price.',
+      shut: { label: 'CANCEL', pill: true, tap: () => {
+        if (req.viaTap && W.tapQuote) W.tapQuote(JSON.stringify({ gaveUp: 'The payer cancelled.' })).catch(() => {});
+        this.setState({ screen: 'home', stack: [], req: null, note: '', noteDraft: '', tapQuoteFor: '' });
+      } },
+    });
+    return true;
   }
 
   /* Is the mint this request is paid at the one this phone is on, or does it
@@ -1781,6 +1818,21 @@
          * seen at a mint they had not chosen; the card below says where the
          * sats are, and the mint list shows them. */
         crossDone();
+        /* A till's no for a payment it took for its keeper anyway (the wallet's `foxyKeeperHas`): locked to the keeper,
+         * so it is theirs now, to give back. Said so, with no token to show and no HIGH RISK: there is nothing for this
+         * phone to do with it but ask (review 2 of b19/till, R1 and R5). */
+        if (e.foxyKeeperHas) {
+          this.blockedCard('theyRefused', {
+            tone: 'warn',
+            title: 'NOT PAID',
+            reason: W.reason(e),
+            chip: 'To get your ' + (madeUsd ? this.unitFigure(Math.round(Number(made.amount != null ? made.amount : amt) || 0), 'usd')
+              : '\u20bf ' + this.group(made.sats)) + ' back, ask the cashier.',
+            shut: { label: 'CLOSE', tap: () => this.setState({ screen: 'home', stack: [] }) },
+          });
+          if (this.loadHistory) this.loadHistory();
+          return;
+        }
         this.blockedCard('theyRefused', {
           tone: 'warn',
           title: 'THEY DID NOT TAKE IT',

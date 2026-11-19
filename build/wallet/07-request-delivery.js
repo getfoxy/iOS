@@ -1744,10 +1744,14 @@
     }
     var wanted = amountOfRecord(open);
     var amount = Math.round(satsOf(x.amount != null ? x.amount : x.sats));
+    /* A cashier's sale asked with no route, at a price that may be old, paid in the other unit: within 2% under it is
+     * told go, as `readPayment` takes it (08d-till.js `tillNearPrice`). In its own unit its figure is exact. Further under
+     * is told no here, before the payer makes anything. */
+    var nearOk = function (v) { return open.purpose === 'till' && !!tillPricedOf(open) && tillNearPrice(v, wanted); };
     if (across) {
       var worth = tillWorth(amount, theirUnit, openUnit);
       if (!worth) return no(tillNoPriceWords(theirUnit, openUnit));
-      if (!tillValuePays(worth.value, wanted, true)) {
+      if (!tillValuePays(worth.value, wanted, true) && !nearOk(worth.value)) {
         return no('That payment would be ' + moneyWords(amount, theirUnit) + ', worth ' + moneyWords(worth.value, openUnit)
           + ' at this till\u2019s bitcoin price. The request is for ' + moneyWords(wanted, openUnit) + '.');
       }
@@ -2095,6 +2099,19 @@
     var u = unitOf(info && info.unit) || 'sat';
     var inUnit = function (n) { return { sats: u === 'sat' ? n : 0, unit: u, amount: n }; };
     var paid = list.reduce(function (a, pr) { return a + (satsOf(pr && pr.amount) || 0); }, 0);
+    /* Locked to a till's sale and taken for its keeper as no sale (`foxyKept`): the money is the keeper's now, and theirs
+     * to give back. Not at risk, and not a token to show anybody: the row is settled, the token kept as a claimed one is,
+     * and nothing watches it (review 2 of b19/till, R1 and R5). */
+    if (made.lockedTo && e && e.foxyKept) {
+      try {
+        FoxyWallet.tag(made.hash, { keeperHas: true, inflight: false });
+        FoxyWallet.forgetClaimedToken(made.token);
+        amendTx(made.hash, { settled: true, tillKept: true });
+      } catch (x) {}
+      e.foxyLockedRefusal = true;
+      e.foxyKeeperHas = true;
+      return Promise.reject(carryToken(e, made));
+    }
     if (made.lockedTo) {
       try { FoxyWallet.tag(made.hash, { refusedLocked: true }); amendTx(made.hash, { highRisk: true }); } catch (x) {}
       e.foxyLockedRefusal = true;
@@ -2969,7 +2986,9 @@
     /* Its other half paid first (a till in both, `closeTwin`): already paid, and nothing taken. Being paid at this moment:
      * 409, as a second payment to the one request is (`_requestPaid`). */
     var shut = twinShut(open);
-    if (shut) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
+    /* A cashier's, whose other half is being paid at this moment: not 409 here, but waited for (08d-till.js
+     * `tillSaleGroup`), and then taken against the sale as it stands (review 2 of b19/till, R6). */
+    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
     var mint = typeof j.mint === 'string' ? j.mint.replace(/\/+$/, '') : '';
     var onHere = !!mint && mint === String(here || '').replace(/\/+$/, '');
     var listed = Array.isArray(open.mints) && open.mints.length >= 1
@@ -3026,12 +3045,22 @@
     // in the other unit: what it is worth in the request's, after the fee, at the price it is counted at
     var worth = across ? tillWorth(Math.max(0, amount - inFee), paidIn, unit) : null;
     if (across && !worth) throw paymentRefused(422, tillNoPriceWords(paidIn, unit));
-    if (worth && !tillValuePays(worth.value, asked, true)) {
+    /* A cashier's sale asked with no route, in sats at a price that may be old (08d-till.js `tillPricedOf`). Paid in its
+     * own unit, the figure it asks is exact: the price was the till's to choose and the payer's to accept, and a payment
+     * short of it is put to the cashier (`short`, `tillRequestPaid`). Paid in the other unit, at this phone's price now,
+     * within 2% under pays it, the two prices being apart by that much at most; further under is put to the cashier.
+     * Never refused here: it is locked to the keeper, and a refusal would strand it. */
+    var priced = open.purpose === 'till' && asked > 0 ? tillPricedOf(open) : null;
+    var got = worth ? worth.value : Math.max(0, amount - inFee);
+    var shortAsk = false;
+    if (priced && got < asked && (worth ? !tillValuePays(got, asked, true) : true)) {
+      if (!(worth && tillNearPrice(got, asked))) shortAsk = true;
+    } else if (worth && !tillValuePays(worth.value, asked, true)) {
       throw refundable(paymentRefused(422, 'That payment is ' + moneyWords(amount, paidIn)
         + (inFee > 0 ? ', ' + moneyWords(amount - inFee, paidIn) + ' after this mint\u2019s fee' : '')
         + ', worth ' + moneyWords(worth.value, unit) + ' at this till\u2019s bitcoin price. The request was for ' + moneyWords(asked, unit) + '.'));
     }
-    if (!across && asked > 0 && amount - inFee < asked) {
+    if (!priced && !across && asked > 0 && amount - inFee < asked) {
       var say = function (n) { return unit === 'sat' ? String(n) : moneyWords(n, unit); };
       throw refundable(paymentRefused(422, 'That payment is ' + (unit === 'sat' ? amount + ' sats' : moneyWords(amount, unit))
         + (inFee > 0 ? ', ' + say(amount - inFee) + ' after this mint\u2019s fee' : '')
@@ -3047,6 +3076,8 @@
     return { id: id, mint: mint, proofs: proofs, unit: paidIn, amount: amount, sats: paidIn === 'sat' ? amount : 0,
              forUnit: unit, value: worth ? worth.value : Math.max(0, amount - inFee), rate: worth ? worth.rate : 0,
              inFee: inFee, purpose: open.purpose, asked: asked, kept: open.kept === true,
+             // more than 2% under a sale asked with no route: the cashier is asked whether it pays it (`tillRequestPaid`)
+             short: shortAsk, priced: priced,
              // what the request was agreed for, if a price was talked over first (`noteRequestTerms`)
              terms: open.terms && typeof open.terms === 'object' ? open.terms : null,
              changeTo: changeTo,
@@ -3175,8 +3206,16 @@
         var said = '';
         try { said = String((JSON.parse(s.slice(nl + 1)) || {}).error || ''); } catch (e) {}
         if (code === 404 || code === 410) throw new Error('That request is no longer open on their phone.');
-        throw new Error(said ? 'Their wallet did not take the payment: ' + said.slice(0, 200)
-          : 'Their wallet did not take the payment (' + code + ').');
+        /* A 422 is their no, in words, after they had the pieces: a refusal, as one over the tap is (`tapSend`), and
+         * `payRequest` deals with it as one (`afterRefusal`). It was read as a delivery that failed: the token screen,
+         * "Show them this token instead", and a watch that later said it was taken (review 2 of b19/till, R1). Their
+         * till's mark (`TILL_KEPT_MARK`) says its keeper has the money, taken as no sale. */
+        var kept = said.indexOf(TILL_KEPT_MARK) === 0;
+        if (kept) said = said.slice(TILL_KEPT_MARK.length);
+        var e = /** @type {any} */ (new Error(said ? (kept ? said.slice(0, 200) : 'Their wallet did not take the payment: ' + said.slice(0, 200))
+          : 'Their wallet did not take the payment (' + code + ').'));
+        if (code === 422) { e.foxyRefused = true; if (kept) e.foxyKept = true; }
+        throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
         if (/could not be reached/.test(String(e && e.message)) && Date.now() - started + ONION_RETRY_MS < ONION_REACH_MS) {

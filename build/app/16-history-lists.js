@@ -614,6 +614,9 @@
           /* Refused over the link with nothing sent back, or locked to a
            * phone that then refused it: seen by them, not safe yet. */
           highRisk: !!t.highRisk,
+          /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
+           * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
+          tillKept: !!t.tillKept,
           /* An over-payment and its change are one transaction, and the list
            * shows the net. These carry the other two figures through to the
            * detail screen, which is where a person looks when a payment did not
@@ -818,6 +821,11 @@
          * which its own screen reports. */
         const usdHere = t.unit === 'usd' && !!(this.twoUnitsOn && this.twoUnitsOn());
         if (t.kind === 'swap') { this.txIsNew(t.hash); return; }
+        /* A till payment that is no sale (NOT PAID, short, at a mint the sale did not name, extra): it went to the keeper to
+         * give back, and its own card said so where it was taken. Raised here it was PAYMENT RECEIVED, SENT TO THE KEEPER,
+         * behind the NOT PAID card (review of 9a4478a1, H1). Never raised on the cashier's phone, and not marked seen
+         * either: a paying row under the same name (a row from before each had its own) is still raised when it lands. */
+        if (t.tillNotSale && t.forKeeper) return;
         /* In the till, nothing from before it opened is a new arrival: a till at another mint than the phone had been on loads that
          * mint's whole past, and on the phone every row of it came up as PAYMENT RECEIVED, one after another, for minutes. Marked seen,
          * never raised. */

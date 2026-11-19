@@ -484,6 +484,18 @@
     if (this.hideStage) this.hideStage('waitPayer');
     const split = /^split:(\d+)$/.exec(String(ev.purpose || ''));
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
+    /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
+     * says whether it pays it, the payer waiting on the answer. */
+    // the wallet's answer to a payment put to the cashier, final: its SHORT PAYMENT card comes down (26m-till.js)
+    const shortEnded = !!(ev.till && (ev.stage === 'paid' || ev.stage === 'failed') && this.tillShortEnd && this.tillShortEnd(ev));
+    if (ev.stage === 'ask') {
+      clearTimeout(this._recvProgT);
+      this._recvProg = false;
+      this.hideMelt();
+      if (this.tillShortCard && typeof ev.decide === 'function') this.tillShortCard(ev, ev.decide);
+      else if (typeof ev.decide === 'function') ev.decide(false);
+      return;
+    }
     if (ev.stage === 'arrived') {
       // it is all here: the percentage's screen gives way to the ordinary one
       clearTimeout(this._recvProgT);
@@ -521,6 +533,13 @@
      * costs nothing. */
     if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
     if (ev.stage !== 'paid') {
+      // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
+      if (ev.tillNotSale) {
+        this.loadHistory();
+        // (the clock's own word, `tillShortEnd`, is said already; this is NOT PAID pressed, or a tap's short payment)
+        if (onIt && !shortEnded) this.toast('Not paid. The sale still asks its whole price.', true);
+        return;
+      }
       if (onIt) this.toast('A payment arrived but could not be redeemed. Ask them to try again.', true);
       return;
     }
@@ -1194,6 +1213,9 @@
 
     // A bearer token is not something to pay TO — it is money handed to you,
     // so take it rather than calling it a bad address.
+    /* One locked to a sale this phone asked for as a cashier, shown after it left that till: that till's keeper's
+     * (08d-till.js `tillLateFor`), taken for them and sent on, never this phone's. */
+    if (kind === 'token' && W.tillLateToken && W.tillLateToken(t) && this.tillTokenIn) { this.tillTokenIn(t); return true; }
     if (kind === 'token') { this.takeTokenFromPaste(t); return true; }
     if (kind === 'request') { this.openRequest(t); return true; }
     if (kind === 'fedimint') {
