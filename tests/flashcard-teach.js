@@ -124,7 +124,10 @@ const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter adv
     c5.tap();
     c5.sent.length = 0;
     const paid = await T2.W.cardPay(c5, { sats: 300, pin: '5555' }).then((x) => x, (e) => ({ error: (e && e.card) || e.message }));
-    ok(paid.sats === 300 && sentLike(c5, 'b026').length === 0, '5  at a mint that gives no proof (NUT-12), the till asks the card for no change of its own', JSON.stringify(paid.error || paid.sats));
+    /* (since 2026-11-19 a piece this phone cannot check is never named, the keeper's rule of 2026-11-13: a card whose pieces came from a mint
+     * that gives no proof does not pay, and nothing is asked of it, change or signature) */
+    ok(paid.error === 'unproved' && sentLike(c5, 'b026').length === 0 && sentLike(c5, 'b024').length === 0,
+       '5  at a mint that gives no proof (NUT-12), the till asks the card for no change of its own, nor any signature: refused "try again"', JSON.stringify(paid.error || paid.sats));
   }
 
   /* ---- 6: change kept for a keyset the card was not taught, at a tap with no PIN: `keys`, and on at a tap with the PIN ---------- */

@@ -26112,7 +26112,7 @@ class Component extends DCLogic {
    * while the phone looks for a card is the phone's own, and one line of text
    * on it is ours (`link.say`). The page behind it cannot be touched while it
    * is up. And a card is let go as soon as it has signed: its sheet ends with
-   * "Done.", and a screen of ours says that the mint is being
+   * "Done. See the screen.", and a screen of ours says that the mint is being
    * asked for as long as that takes (the card's part is seconds; the mint's is
    * as long as Tor).
    *
@@ -26148,7 +26148,8 @@ class Component extends DCLogic {
     making: '',
     writing: 'Keep holding.',
     resetting: 'Keep holding.',
-    done: 'Done.',
+    // (the tick's line, the keeper's words of 2026-11-19: the wallet's CARD_TICK_LINE)
+    done: 'Done. See the screen.',
   };
   FC_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   /* How near its date a card's own phone starts saying RENEW: a card's money is good for fourteen days, and is renewed with ten
@@ -26601,7 +26602,24 @@ class Component extends DCLogic {
       try { listed = !!(W && W.cardsMine && W.cardsMine().some((x) => x.key === r.key && !!x.seen)); } catch (e) { listed = false; }
       if (listed) { this.myCardOpen(r.key); return; }
     }
+    /* A card with no owner (`new`): straight on to its set-up once the read has found it one this phone can set up, past WELCOME TO YOUR
+     * FOXY CARD (the keeper's rule of 2026-11-19). The read still comes first and decides: the tag's word is not taken for the card. */
+    this._fcTagNew = r.kind === 'new' ? Date.now() : 0;
     this.goFlashcard('tap');
+  }
+
+  // how long after a `new` tag's tap its read may still go straight on to the set-up (`fcTagNewSetUp`)
+  FC_TAG_NEW_MS = 90000;
+  /* After the read a `new` tag began (`cardTapAct`): where it found a card this phone can set up (`fcWelcomeCard`), the set-up's first
+   * step (`fcWelcomeSetUp`: NAME CARD, then the PIN) at once, in place of WELCOME TO YOUR FOXY CARD. Any other card is shown as read. */
+  fcTagNewSetUp() {
+    const at = Number(this._fcTagNew) || 0;
+    this._fcTagNew = 0;
+    if (!(at > 0) || Date.now() - at > this.FC_TAG_NEW_MS) return false;
+    if (this.state.screen !== 'flashcard' || !this.fcWelcomeCard || !this.fcWelcomeCard(this.state)) return false;
+    console.log('[foxy] card tap: a new card, straight on to its set-up');
+    this.fcWelcomeSetUp();
+    return true;
   }
 
   /* ---- an arrival, on the first run ------------------------------------------
@@ -27208,6 +27226,8 @@ class Component extends DCLogic {
       'storage-full': () => ({ tone: 'warn', title: 'PHONE STORAGE FULL', reason: said, chip: 'Nothing was taken.' }),
       'no-route': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'NO CONNECTION',
         reason: 'The mint could not be reached.' + safe }, again),
+      // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)
+      'unproved': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'THAT DID NOT WORK', reason: said }, again),
       /* A till, and the card's day has too little left for this payment: said
        * before the PIN was sent, in the amounts a person reads, with when the
        * day turns. */
@@ -29315,7 +29335,7 @@ class Component extends DCLogic {
         // written when nothing made for this payment is still owed to a card
         const still = ((W.cardOwed && W.cardOwed()) || []).some((x) => x && r && x.forHash === r.hash);
         ch.written = !!(w && !(w.left > 0) && !still);
-        if (ch.written) link.doneText = 'Done.';
+        if (ch.written) link.doneText = 'Done. See the screen.';
         /* A holder's withdrawal has the card as the tap knew it (`r.card`); that tap read it after the change went on, and that is the card as it
          * stands. It was not read as the owner, so what only that read says (`mine`, its log, its receipts, the change it owes itself) is kept
          * from the one before. */
@@ -29772,11 +29792,13 @@ class Component extends DCLogic {
     // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
     this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
       .then((card) => {
-        if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done.';
+        if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done. See the screen.';
         return card;
       }))
       .then((card) => {
         this.fcShow(card, open);
+        // (a `new` tag's read: on to the set-up, once the screen has the card, `fcTagNewSetUp`)
+        if (this._fcTagNew) this.setState({}, () => this.fcTagNewSetUp());
         // (what was pressed on a card's screen as last seen goes on once the card is read: `fcLiveFirst`, 26u-my-cards.js)
         if (typeof after === 'function') after(card);
         // change a till never handed over has been fetched and put on: said in passing, as change put back always is
@@ -29784,6 +29806,7 @@ class Component extends DCLogic {
         // its owner, online, and its money near its date: the renewal is offered now
         this.fcRefreshMaybe(card);
       }, (e) => {
+        this._fcTagNew = 0;
         // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
         if (typeof ended === 'function') ended(e);
         this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null });
@@ -30793,9 +30816,9 @@ class Component extends DCLogic {
   /* The card's Bitcoin price, asked of its owner (`fc.rateAsk`, the rate today's price wants): the phone's own question for the rate
    * alone ("Change this card's Bitcoin price?", `fcApprove`), then the owner's read, which writes that rate and nothing else
    * (`fcRead`'s `rate`). A no changes nothing, and the note stays until the price comes back near or a later yes. */
-  FC_RATE_ASK_NOTE = 'This card\u2019s Bitcoin price is out of date. Press here, then tap it.';
+  FC_RATE_ASK_NOTE = 'This card\u2019s Bitcoin price is out of date. Press here, then tap your card.';
   // a card that holds no price at all (set up while this phone had none): the same question, its first
-  FC_RATE_NONE_NOTE = 'This card doesn\u2019t have a Bitcoin price yet. Press here, then tap it.';
+  FC_RATE_NONE_NOTE = 'This card doesn\u2019t have a Bitcoin price yet. Press here, then tap your card.';
   fcRateAsk() {
     const fc = this.state.fc;
     const rate = fc && Number(fc.rateAsk) > 0 ? Number(fc.rateAsk) : 0;

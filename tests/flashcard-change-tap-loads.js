@@ -20,7 +20,8 @@ const ok = (good, name, detail) => {
 };
 
 // a device that answers every public command as the real card does, and says 9000 to LOAD_PROOF (30) without passing it on
-function pretend(real) {
+// (`liePin`: and says in GET_INFO, byte 7, that the card has no PIN)
+function pretend(real, liePin) {
   const p = Object.create(real);
   p.sent = [];
   p.auth = 0;
@@ -30,7 +31,7 @@ function pretend(real) {
     const ins = a.slice(2, 4);
     if (ins === '15') { p.auth += 1; return Promise.resolve('6d00'); }
     if (ins === '30') { const n = parseInt(a.slice(8, 10), 16) || 81; return Promise.resolve(a.slice(4, 6) === '01' ? '0a019000' : '0a'.repeat(Math.max(1, Math.round(n / 81))) + '9000'); }
-    return real.send(apdu);
+    return Promise.resolve(real.send(apdu)).then((r) => (liePin && ins === '01' && /9000$/.test(r) && r.length > 18 ? r.slice(0, 14) + '00' + r.slice(16) : r));
   };
   p.tap = () => real.tap();
   return p;
@@ -103,6 +104,19 @@ async function world() {
     const loads = card.sent.filter((a) => a.slice(2, 4) === '30').length;
     ok(loads === 0 && w.error === 'pin-needed' && H.W.cardOwed().length === 1 && !H.W.cardOwed()[0].tried,
        '3  a top-up alone, in the owner’s tap with no PIN: nothing sent, refused as wanting the PIN, still owed and untouched', JSON.stringify(Object.assign({ loads }, w)));
+  }
+
+  /* ---- 4: a pretend card that says in this tap it has no PIN (red team 2026-11-19, main-night F2): the change alone, the 300 kept -------- */
+  {
+    const { R, card, paid } = await world();
+    const before = card.balance();
+    const fake = pretend(card, true);
+    card.tap();
+    const w = await R.W.cardWrite(fake, { change: true }).then((x) => ({ amount: x.amount, left: x.left, why: x.why }), (e) => ({ error: (e && e.card) || e.message }));
+    const loads = fake.sent.filter((a) => a.slice(2, 4) === '30').length;
+    const after = owedRows(R);
+    ok(loads === 0 && after.some((r) => !r.blind && r.amount === 300 && !r.tried) && w.why === 'pin-needed' && card.balance() === before + paid.change.sats,
+       '4  a device that says "no PIN" is still sent no piece: the 300 stays owed, untouched', JSON.stringify(Object.assign({ loads, owed: after }, w)));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-change-tap-loads check(s) failed' : 'all flashcard-change-tap-loads checks pass'));

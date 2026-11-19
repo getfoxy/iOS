@@ -319,7 +319,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     P.nfc = tapped;
     P.sheet.length = 0;
     const got = await W.cardSession('Hold the card to the top of the phone', (link) => W.cardLook(link));
-    ok(got.key === tapped.key && P.sheet.join(' | ') === 'begin: Hold the card to the top of the phone | end: Done.',
+    ok(got.key === tapped.key && P.sheet.join(' | ') === 'begin: Hold the card to the top of the phone | end: Done. See the screen.',
        'a tap opens the phone’s sheet, reads the card through it and closes it', P.sheet.join(' | '));
     P.sheet.length = 0;
     const refused = await W.cardSession('Hold the card', (link) => W.cardSetLimit(link, { sats: 1 })).then(() => null, (e) => e);
@@ -395,6 +395,47 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     const cutMade = await W.cardSetUp(cut, { pin: '2580', design: '001' });
     ok(cutMade.mine === true && !!cut.state.owner && cut.state.record.mint === MINT && cut.state.record.design === 'EL1',
        'and the same set-up tried again finishes it after a reset by that PIN, at this phone’s mint, still EL1', JSON.stringify([cut.state.record.mint, cut.state.record.design]));
+    /* a stranger on the shelf gives a printed card a PIN (SET_PIN, plain): its buyer, who never knew it, still sets it up in one tap (red
+     * team 2026-11-19, card set-up 2; the keeper's A of 2026-11-13): the PIN typed is tried until the card forgets the stranger's (three
+     * wrong in a row), then given to it as its PIN, and the set-up goes on under it */
+    const shelf = newCard(P);
+    await shelf.send('00a404000bf04341534855434152440100');
+    await shelf.send(maker('EL1'));
+    shelf.tap();
+    await shelf.send('00a404000bf04341534855434152440100');
+    const stranger = (await shelf.send('b0410000' + '04' + hexOfPin('0000'))).slice(-4);
+    shelf.tap();
+    shelf.sent.length = 0;
+    const bought = await W.cardSetUp(shelf, { pin: '2580', design: '001' }).then((x) => x, (e) => e);
+    ok(stranger === '9000' && bought.mine === true && !!shelf.state.owner && shelf.state.record.mint === MINT && shelf.state.record.design === 'EL1'
+       && shelf.sent.filter((a) => a.slice(2, 4) === '40').length >= 3,
+       'a printed card a stranger gave a PIN is set up by its buyer in one tap: the stranger’s PIN forgotten after three wrong tries, the buyer’s given in its place',
+       JSON.stringify({ refused: bought.card, owner: !!shelf.state.owner, mint: shelf.state.record.mint }));
+    shelf.tap();
+    ok(((await W.cardLook(shelf, { mine: true })).info.pin === 'set') && shelf.state.pin === hexOfPin('2580'), 'and its PIN is the buyer’s');
+    // and the same for SET UP FOR SOMEONE (a holder with no phone)
+    const shelf2 = newCard(P);
+    await shelf2.send('00a404000bf04341534855434152440100');
+    await shelf2.send(maker('EL1'));
+    shelf2.tap();
+    await shelf2.send('00a404000bf04341534855434152440100');
+    await shelf2.send('b0410000' + '04' + hexOfPin('0000'));
+    shelf2.tap();
+    const forThem = await W.cardSetUpFor(shelf2, { pin: '2580' }).then(() => 'set up', (e) => why(Promise.reject(e)));
+    ok(forThem === 'set up' && shelf2.state.pin === hexOfPin('2580') && !shelf2.state.owner && shelf2.state.record.mint === MINT,
+       'and set up for a holder with no phone the same way', String(forThem));
+    // a card a holder set up with no phone (a record of its own, not the maker's) keeps its PIN: a wrong one is only a wrong PIN
+    const held = newCard(P);
+    held.tap();
+    await W.cardSetUpFor(held, { pin: '1111' });
+    held.tap();
+    const notMine = await why(W.cardSetUp(held, { pin: '2580', design: '001' }));
+    held.tap();
+    const notMine2 = await why(W.cardSetUp(held, { pin: '2580', design: '001' }));
+    held.tap();
+    const notMine3 = await why(W.cardSetUp(held, { pin: '2580', design: '001' }));
+    ok([notMine, notMine2, notMine3].every((x) => x === 'wrong-pin') && held.state.pin === hexOfPin('1111') && !held.state.owner,
+       'a card set up for its holder keeps the holder’s PIN however many wrong ones are typed', JSON.stringify([notMine, notMine2, notMine3]));
   }
 
   /* ---- the keeper's yes, asked before the card is held up ------------------- */

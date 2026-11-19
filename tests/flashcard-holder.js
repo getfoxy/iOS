@@ -233,11 +233,24 @@ function amt(a) {
       ok(!seen2.info.setUp && !seen2.info.hasRecord && seen2.info.recordSet && seen2.info.pinSet && seen2.design === 'EL1',
          'another phone reads it as a set-up cut short, in EL1, with no mint', JSON.stringify({ setUp: seen2.info.setUp, hasRecord: seen2.info.hasRecord }));
       p2.tap();
-      ok((await why(G.W.cardSetUpFor(p2, { pin: '7777' }))) === 'wrong-pin' && p2.state.pinState === 1 && p2.state.record.mint === '-',
-         'taken up there with another PIN, the card’s own refusal: the PIN it has is wanted (the card keeps it), and nothing is written');
+      /* taken up there with the PIN it has, it is finished there (a copy of the card as it stands, so the same card can be tried with another
+       * PIN below) */
+      const p3 = card4(H);
+      await p3.send(SELECT);
+      await p3.send(maker);
+      p3.tap();
+      p3.leaveBefore('32', 1);
+      await why(R.W.cardSetUpFor(p3, { pin: '5555', design: '001' }));
+      p3.tap();
+      await G.W.cardSetUpFor(p3, { pin: '5555' });
+      ok(p3.state.record.mint === MINT && p3.state.record.design === 'EL1' && !p3.state.owner && p3.state.pin === hexOf('5555'), 'and with the PIN it has, it is finished there, still EL1', p3.state.record.mint);
+      /* with another PIN: the card is a printed card with a PIN and nothing else of anybody's (the maker's record, no owner, nothing on it),
+       * which is what a PIN given on the shelf leaves too, so the card forgets it after three wrong tries in a row and takes the one typed
+       * (the keeper's A of 2026-11-13, red team 2026-11-19) */
       p2.tap();
-      await G.W.cardSetUpFor(p2, { pin: '5555' });
-      ok(p2.state.record.mint === MINT && p2.state.record.design === 'EL1' && !p2.state.owner, 'and with the PIN it has, it is finished there, still EL1', p2.state.record.mint);
+      const other = await G.W.cardSetUpFor(p2, { pin: '7777' }).then(() => 'set up', (e) => why(Promise.reject(e)));
+      ok(other === 'set up' && p2.state.pin === hexOf('7777') && p2.state.record.mint === MINT && p2.state.record.design === 'EL1' && !p2.state.owner,
+         'taken up there with another PIN, the PIN it was given before its record went on is forgotten, and it is set up under the new one', String(other));
     }
     c.tap();
     await R.W.cardPrepare(await R.W.cardLook(c, { short: true }), 1200);

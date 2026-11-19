@@ -676,7 +676,25 @@ const nap = (ms) => new Promise((go) => setTimeout(go, ms));
     a = runs(null, null, 'other');
     ok(a.received === 1 && a.acted === 0 && a.opened.length === 0, 'somebody else\'s card: SET AMOUNT for a receive');
     a = runs(null, null, 'new');
-    ok(a.acted === 1 && a.received === 0 && a.opened.length === 0, 'a card with no owner: the card screen and the sheet, where its set-up begins');
+    ok(a.acted === 1 && a.received === 0 && a.opened.length === 0 && a._fcTagNew > 0, 'a card with no owner: the card screen and the sheet, where its set-up begins');
+    /* and once the read finds a card this phone can set up, straight on to the set-up, past WELCOME TO YOUR FOXY CARD (the keeper's rule of
+     * 2026-11-19); the read decides, never the tag */
+    const straight = (fc, route) => {
+      const t = routed();
+      t.app.cardTapped(route);
+      let began = 0;
+      t.app.fcWelcomeSetUp = () => { began += 1; };
+      t.app.state.screen = 'flashcard';
+      t.app.state.fc = fc;
+      const went = t.app.fcTagNewSetUp();
+      return { went, began, left: t.app._fcTagNew };
+    };
+    let st = straight({ key: KEY, setUp: false, pin: 'none', pinSet: false }, 'new');
+    ok(st.went === true && st.began === 1 && !st.left, 'a new tag whose read finds a new card goes straight on to its set-up', JSON.stringify(st));
+    st = straight({ key: KEY, setUp: true, pin: 'set', pinSet: true }, 'new');
+    ok(st.went === false && st.began === 0 && !st.left, 'a new tag whose read finds a card set up already shows that card as read', JSON.stringify(st));
+    st = straight({ key: KEY, setUp: false, pin: 'none', pinSet: false });
+    ok(st.went === false && st.began === 0, 'the plain address shows WELCOME TO YOUR FOXY CARD as it always did', JSON.stringify(st));
     a = runs(null, null);
     ok(a.acted === 1 && a.received === 0 && a.opened.length === 0, 'the plain address of an older card, with cards on this phone: what it always did');
     a = runs(null, []);

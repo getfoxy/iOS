@@ -462,6 +462,14 @@ const setSeen = (ctx, key, o) => {
     c.tap();
     await H.W.cardReset(c, { pin: '1234' }).then(() => {}, () => {});
     ok(c.key !== old && H.W.cardSeen(old) === null && H.W.cardSeen(c.key) === null, 'a card reset by its owner has no record, under its old key or its new: it is set up again and read again');
+    // and it comes off MY CARDS (the keeper's rule of 2026-11-19); its row is kept, for what may still be taken back
+    ok(!H.W.cardsMine().some((r) => r.key === old) && !!H.W.cardsKnown()[old], 'a card this phone reset is off MY CARDS, its row kept', JSON.stringify(H.W.cardsMine().map((r) => r.key.slice(0, 8))));
+    // set up again on this phone, under its new key, it is on the list again
+    c.tap();
+    await H.W.cardSetUp(c, { pin: '1234', recoverable: true });
+    c.tap();
+    await H.W.cardLook(c, { mine: true });
+    ok(H.W.cardsMine().some((r) => r.key === c.key), 'and set up again, it is on MY CARDS again', c.key.slice(0, 8));
   }
 
   await settle();

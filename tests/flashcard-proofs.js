@@ -737,15 +737,18 @@ async function forge(ctx, card, o) {
       const one = await T9.W.cardPay(card, { sats: 1024, pin: '1234' });
       const named = card.state.slots.filter((x) => x.status === 2).length;
       ok(one.sats === 1024 && !one.fake && count(card, '1a') === Math.ceil(named / 2), 'an honest card: one GET_DLEQ for every two places named, and nothing put aside', count(card, '1a') + ' for ' + named);
-      // pieces put on by a build that sends no proofs: asked for, `00` for each, and they pay as they always did
+      /* pieces put on by a build that sends no proofs: asked for, `00` for each, and never named (the keeper's rule of 2026-11-13: a
+       * piece this phone could not check is not named; red team 2026-11-19, a made-up piece with no proof burned the real ones) */
       const plain = await loaded(H9, 300, undefined, true);
+      const keptPlain = placed(plain.card);
       plain.card.tap();
       plain.card.sent.length = 0;
       const log = logging(T9);
       const pPlain = await T9.W.cardPay(plain.card, { sats: 100, pin: '1234' }).then((r) => r, (e) => e);
       const told = said(log.done());
-      ok(pPlain.sats === 100 && !pPlain.fake && told.places > 0 && count(plain.card, '1a') === told.asks,
-         'a card whose pieces were put on with no proof pays from them as it always did: the proofs asked for are none, and that is not a failure', JSON.stringify({ paid: pPlain.sats, refused: pPlain.card, places: told.places }));
+      ok(pPlain.card === 'unproved' && /Try again\.$/.test(pPlain.message) && told.places > 0 && count(plain.card, '1a') === told.asks
+         && ['23', '24', '20'].every((ins) => count(plain.card, ins) === 0) && keptPlain.every((p) => plain.card.state.slots[p.i].status === 1),
+         'a card whose pieces were put on with no proof is not paid from: they are never named, nothing is signed, and the tap is refused "try again"', JSON.stringify({ paid: pPlain.sats, refused: pPlain.card, places: told.places }));
     }
 
     /* After the mint changes its keys: a piece put on under the old keyset's name and signed with the new keys, its proof the new key's
@@ -1043,23 +1046,22 @@ async function forge(ctx, card, o) {
          'WITHDRAW ALL of a card that holds newer pieces beside the older ones is refused too: none of it comes off', allK && allK.card);
     }
 
-    // pieces put on with no proof are named as they always were: nothing to check, and no keys asked for to check them
+    // pieces put on with no proof are never named: nothing to check them by, so the tap is refused "try again" and nothing is signed
     {
       const T = await till();
       const asked = keysAnswer(T, oldId, 'fail');
       const log = logging(T);
       plain.card.tap();
       plain.card.sent.length = 0;
-      // (the swap the card would sign for needs the older keyset's own figures, and with none to be had it is not made: as before)
       const no = await T.W.cardPay(plain.card, { sats: 100, pin: '1234' }).then(() => null, (e) => e);
       const lines = log.done();
-      ok(no && !no.keys && ['23', '24', '20'].every((ins) => count(plain.card, ins) === 0) && !plain.card.sent.some((x) => /^b02202/.test(x)) && placed(plain.card).length > 0 && asked.n === 1
+      ok(no && no.card === 'unproved' && ['23', '24', '20'].every((ins) => count(plain.card, ins) === 0) && !plain.card.sent.some((x) => /^b02202/.test(x)) && placed(plain.card).length > 0
          && lines.some((l) => /proved before they are named: 0 of \d+ proven, [1-9]\d* with no proof, 0 with no keys here, 0 that fail/.test(l)),
-         'a card whose pieces have no proof is not refused by the check: its pieces have nothing to check, and no keys are asked for them', lines.filter((l) => /proved before/.test(l)).join(' | '));
+         'a card whose pieces have no proof is refused by the check: none of them is named', lines.filter((l) => /proved before/.test(l)).join(' | '));
       T.fate = null;
       plain.card.tap();
       const paid = await T.W.cardPay(plain.card, { sats: 100, pin: '1234' }).then((r) => r, (e) => e);
-      ok(paid.sats === 100, 'and with the older keys to be had it pays from them as it always did', JSON.stringify({ paid: paid.sats, refused: paid.card }));
+      ok(paid.card === 'unproved' && placed(plain.card).length > 0, 'and with the older keys to be had it is refused the same way', JSON.stringify({ paid: paid.sats, refused: paid.card, asked: asked.n }));
     }
     await settle();
   }
@@ -1197,6 +1199,40 @@ async function forge(ctx, card, o) {
       ok(asking && other.state.fc.real === 'ok', 'a short read that comes while the proofs are being worked out does not leave them asking for ever: the answer for the whole read lands', other.state.fc.real);
       await settle();
     }
+  }
+
+  /* ---- a made-up piece put on with NO proof (LOAD_PROOF P1 = 0, under the PIN) beside real ones (red team 2026-11-19, sweep): never named,
+   * so the real ones never burn; a payment the real ones cover goes, and one that needs the made-up piece is refused "try again" ---- */
+  {
+    const H = await funded({}, 60000);
+    const card = newCard(H, undefined, {});
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    const seen = await H.W.cardLook(card, { mine: true, short: true });
+    await H.W.cardPrepare(seen, 2000);
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' });
+    card.tap();
+    await card.send(SELECT);
+    await card.send('b0400000' + '04' + '31323334');
+    const first = card.state.slots.filter((x) => x.status !== 0)[0].data;
+    const nonce = crypto.randomBytes(32).toString('hex');
+    const C = Buffer.from(H.window.CashuTS.getPubKeyFromPrivKey(H.window.Uint8Array.from(crypto.randomBytes(32)))).toString('hex');
+    const forged = await card.send('b0300002' + hx(81) + first.substr(0, 16) + u32(2048) + nonce + C + first.substr(154, 8) + '01');
+    const real = placed(card).filter((x) => x.nonce !== nonce);
+    const T = await funded({ sharedMint: H.mint, words: THIRD }, 0);
+    const atMint = (n) => H.mint.spentSecrets.some((x) => x.indexOf(n) >= 0);
+    const burned = () => real.filter((x) => card.state.slots[x.i].status === 2 && !atMint(x.nonce)).length;
+    card.tap();
+    const big = await T.W.cardPay(card, { sats: 3000, pin: '1234' }).then((r) => r, (e) => e);
+    ok(/9000$/.test(forged) && big.card === 'unproved' && /Try again\.$/.test(big.message) && burned() === 0 && card.state.slots.filter((x) => x.status === 2).length === 0,
+       'a payment that would need a made-up piece with no proof is refused "try again": nothing is signed, nothing burns', JSON.stringify({ refused: big.card, burned: burned() }));
+    card.tap();
+    const small = await T.W.cardPay(card, { sats: 500, pin: '1234' }).then((r) => r, (e) => e);
+    const forgedAt = card.state.slots.findIndex((x) => x.status !== 0 && x.data.substr(24, 64) === nonce);
+    ok(small.sats === 500 && burned() === 0 && forgedAt >= 0 && card.state.slots[forgedAt].status === 1,
+       'one the real pieces cover is paid from them alone: the made-up piece is never named, and stays on the card', JSON.stringify({ paid: small.sats, refused: small.card, burned: burned() }));
+    await settle();
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-proofs check(s) failed' : 'all flashcard-proofs checks pass'));

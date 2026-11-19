@@ -135,7 +135,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
      'a card out of its packet reads as new, with one thing to do', v.fcCheck);
   ok(holder.fcWelcomeCard(holder.state) && v.fcSpin === '',
      'a new card is met by the welcome over its screen, whose own card turns: the screen’s picture under it is not a second turntable', JSON.stringify(v.fcSpin));
-  ok(H.sheet.join(' / ').indexOf('begin: Tap behind the phone.') >= 0 && H.sheet.indexOf('say: Reading the card') >= 0 && H.sheet.indexOf('end: Done.') >= 0,
+  ok(H.sheet.join(' / ').indexOf('begin: Tap behind the phone.') >= 0 && H.sheet.indexOf('say: Reading the card') >= 0 && H.sheet.indexOf('end: Done. See the screen.') >= 0,
      'and the phone’s own sheet was told what was happening', H.sheet.slice(-3).join(' / '));
 
   const setUpPads = watchPads(holder);
@@ -643,7 +643,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
          && seen5[8].chip === 'Only this card can receive it.' && seen5[9].scheme === '1c',
          'the card lost part way through taking its change: CARD LOST (1g), with the lock (the change is the card\u2019s alone), and in contact again (1c) while the rest goes on', seen5.path() + ' | ' + seen5.titles() + ' | ' + seen5.schemes());
       ok(lines5.filter((x) => /^begin:/.test(x)).length === 2 && lines5.filter((x) => x === 'again: Tap behind the phone.').length === 1
-         && lines5[lines5.length - 1] === 'end: Done.' && taps === 3,
+         && lines5[lines5.length - 1] === 'end: Done. See the screen.' && taps === 3,
          'the payment’s sheet lets the card go; the change tap is a sheet of its own, asked again when the card left, and ended with the change back', lines5.join(' / '));
       // the card's own change goes on with no PIN (LOAD_CHANGE), on the tap it left and on the next
       const pins5 = c5.sent.slice(sentBefore).filter((a) => /^b040/.test(a)).length;
@@ -1322,8 +1322,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await until('the payment to be made', () => till.state.screen === 'home');
     await settle();
     ok(R.sheet.filter((x) => x === 'say: Signing').length === 1 && !R.sheet.some((x) => /^say: Signing piece/.test(x))
-       && R.sheet[R.sheet.length - 1] === 'end:  ' && d.balance() === 40 && (!stage(R) || stage(R) === 'paidCheck'),
-       'the one signature was said on the sheet once, the sheet closed with no words once the card had signed (it was paid exactly: nothing to keep it open for), and the card screen is down', R.sheet.slice(-3).join(' / '));
+       && R.sheet[R.sheet.length - 1] === 'end: Done. See the screen.' && d.balance() === 40 && (!stage(R) || stage(R) === 'paidCheck'),
+       'the one signature was said on the sheet once, the sheet closed with its tick and "Done. See the screen." once the card had signed (it was paid exactly: nothing to keep it open for), and the card screen is down', R.sheet.slice(-3).join(' / '));
     ok(!till._fcLookT, 'and nothing of the screen is left running');
     R.nfc = d;
     ok(R.W.cardOwed().length === 0 && d.state.slots.filter((x) => x.status === 1).length === 2, 'no change was needed: the card was not written to');
@@ -1956,7 +1956,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const owedN = paid.change.sats, owedUsd = '$' + (owedN / 1000).toFixed(2);
     ok(owedN === 24 && v.fcOwesShown === undefined && owner.fcHistNotes(owner.state.fc).some((r) => r.kind === 'owes') && lines(owner).join('|') === 'CHANGE OWED TO THIS CARD · ' + owedUsd + ' (₿' + owedN + ') — FETCHED AND PUT ON' && owner.state.fc.balance === 1000,
        'a till that never handed its change over: the owner’s screen says the ' + owedN + ' owed to the card, in dollars first and the sats after, were fetched and put on', lines(owner).join('|'));
-    ok(OH.sheet[OH.sheet.length - 1] === 'end: Done.' && OH.sheet.indexOf('say: Asking the mint') >= 0 && OH.sheet.indexOf('say: Asking for change owed.') >= 0,
+    ok(OH.sheet[OH.sheet.length - 1] === 'end: Done. See the screen.' && OH.sheet.indexOf('say: Asking the mint') >= 0 && OH.sheet.indexOf('say: Asking for change owed.') >= 0,
        'and the phone’s sheet said the mint was being asked, and ends saying the change is back on the card', OH.sheet.filter((x) => /^(say|end):/.test(x)).slice(-4).join(' / '));
     ok(owedN > 0 && open() === 0 && oc.balance() === 1000, 'the card holds it', String(oc.balance()));
 
@@ -2425,7 +2425,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await settle();
     ok(owner.state.screen === 'home' && owner.state.stack.length === 0 && owner.state.fc === null && owner.toasts.slice(-1)[0] === 'The card is reset.' && !card(owner),
        'one tap: the person is home, told so in a line, and the screen is no longer on that card', owner.state.screen + ' | ' + owner.toasts.slice(-1)[0]);
-    ok(n.key !== keyBefore && n.state.pinState === 0 && !n.state.record.set && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1 && H2.sheet[H2.sheet.length - 1] === 'end: Done.',
+    ok(n.key !== keyBefore && n.state.pinState === 0 && !n.state.record.set && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1 && H2.sheet[H2.sheet.length - 1] === 'end: Done. See the screen.',
        'the card is another card (a key of its own, no PIN, no record), in one sheet', H2.sheet.join(' / '));
     await look(owner, H2, n);
     ok(vals(owner).fcNew && owner.state.fc.owner === false && !hasReset(owner) && vals(owner).fcMenuItems.length === 0, 'and it reads as new, with nothing to reset');

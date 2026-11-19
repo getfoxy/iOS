@@ -163,7 +163,7 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     const a = appOn(H, { screen: 'flashcard' });
     a.fcShow(seen);
     const notes = vals(a).fcNotes.map((n) => n.text);
-    ok(notes.includes('This card doesn’t have a Bitcoin price yet. Press here, then tap it.'), 'C  its screen says it has no Bitcoin price yet', notes.join(' | '));
+    ok(notes.includes('This card doesn’t have a Bitcoin price yet. Press here, then tap your card.'), 'C  its screen says it has no Bitcoin price yet', notes.join(' | '));
     await H.W.cardApprove({ label: 'set-limit', rate: 1000, card: card.key });
     const after = await visit(H, card, tap, 100000, { rate: 1000 });
     ok(card.state.rate === 1000 && !(after.rateAsk > 0) && H.phone.gate.agreedOf(card.key) === 1000 && Number(H.W.cardsKnown()[card.key].rateAgreed) === 1000,
