@@ -139,7 +139,10 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     const W0 = Math.floor(now() / WEEK), W1 = Math.floor((sent.D - 7 * DAY) / WEEK);
     const want = [W0, W1].filter((v, i, a) => a.indexOf(v) === i).map((W) => H.W._cardBox(inboxName(C, W), 0).Q).sort();
     const got = H.phone.posted.filter((p) => J(p.body).type === 'foxy-card-drop').map((p) => p.to).sort();
-    ok(JSON.stringify(got) === JSON.stringify(want), '2  posted to box 0 of every week its pickup window touches', got.length + ' of ' + want.length);
+    // (each twice, each wrap at a second of its own: 08j-card-delivery.js `cdPostTwice`)
+    const each = got.filter((v, i, a) => a.indexOf(v) === i);
+    ok(JSON.stringify(each) === JSON.stringify(want) && got.length === 2 * want.length, '2  posted to box 0 of every week its pickup window touches, twice',
+       got.length + ' posts to ' + each.length + ' of ' + want.length);
     await H.W.cardDropPost();
     ok(H.phone.posted.filter((p) => J(p.body).type === 'foxy-card-drop').length === got.length, '2  and not again the same day');
     const s = H.W.cardDropSummary(card.key);

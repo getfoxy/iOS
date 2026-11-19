@@ -55,7 +55,9 @@ const relay = [];
  * first and at most two pages of 500, junk wraps (`raw`, which never open) counted, and the REQs whose last page was full said as
  * " cut:" and their places, as FoxyBridge+CardMail.swift says them) */
 const net = { only: null, hold: null, down: false, one: false, paged: false };
-const THIRD_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+// (a third seed of its own: never PHONE_WORDS, or the two phones' counters meet at the mint)
+const THIRD_WORDS = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+if (THIRD_WORDS === PHONE_WORDS || THIRD_WORDS === OTHER_WORDS) throw new Error('the third phone must have words of its own');
 const N = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
 const u32 = (n) => Buffer.from(('00000000' + (n >>> 0).toString(16)).slice(-8), 'hex');
 const againKey = (g, W) => (BigInt('0x' + sha('foxy-dropoff-again-v1', Buffer.from(g, 'hex'), u32(W)).toString('hex')) % N).toString(16).padStart(64, '0');
@@ -814,19 +816,17 @@ async function pair(t, o) {
     relay.unshift({ to: wk[1], body: JSON.stringify(m), created: t, id: m.id });
     t += 3600; at(H, t);
     await H.W.cardDropOwnerLook();
-    const g = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500)[0];
-    ok(!!g && g.state === 'kept', '20 a person’s drop-off sharing a piece with a twin another holder dropped off first is filed all the same, kept off the card',
-       JSON.stringify(g && [g.state, g.why]));
-    at(H, X.D + 2 * DAY);
-    await H.W.cardDropTakeBack();
-    await settle();
-    // (and again at the next connect, where the first try met the mint's refusal of outputs it had signed: see the report)
-    at(H, X.D + 3 * DAY);
-    await H.W.cardDropTakeBack();
-    await settle();
-    const after = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500)[0];
-    ok(!!after && after.state === 'back' && after.backAmount >= 500 - small.amount, '20 after its date, what of it the twin did not spend comes back to the owner',
-       JSON.stringify(after && [after.state, after.backAmount]));
+    const mine = H.W.cardDropRows().filter((r) => r.incoming && r.stag === tag);
+    const rest = mine.filter((r) => r.amount === 500 - small.amount)[0];
+    const sharedRow = mine.filter((r) => r.amount === Number(small.amount))[0];
+    ok(!!rest && rest.state === 'out' && rest.checked === true && !!sharedRow && sharedRow.state === 'kept',
+       '20 a person’s drop-off sharing a piece with a twin another holder dropped off first: the rest goes on the card, the shared piece alone is kept off it',
+       JSON.stringify(mine.map((r) => [r.amount, r.state, r.why, r.checked])));
+    // the owner's next tap with the PIN puts the rest on
+    card.tap();
+    const was = card.balance();
+    try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { /* nothing to write */ }
+    ok(card.balance() - was === 500 - small.amount, '20 and the owner’s next tap with the PIN puts the rest on the card', String(card.balance() - was));
   }
 
   /* ---- 21 (R4-2): a deleted holder's mark in another person's box ------------------------------------------------------------- */
@@ -911,6 +911,46 @@ async function pair(t, o) {
     net.paged = false;
     ok(found.amount === 1500 && filed === 1, '23 a thousand newer junk wraps at box 0 and at a person’s box: a reader still finds the owner’s send, and the owner files the drop-off',
        JSON.stringify({ reader: found.amount, filed }));
+  }
+
+  /* ---- 24 (R5-3): a twin of a piece already on the card ------------------------------------------------------------------------- */
+  {
+    relay.length = 0;
+    let t = Math.floor(realNow() / 1000);
+    const { H, S, card, tag } = await pair(t);
+    const M = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 1000);
+    at(M, t); M.W._cardProofMs = 0;
+    const mShare = await H.W.dropOffShare(card.key, 'Mallory', 'MAYA');
+    const mCode = decodeCode(mShare.code);
+    const mTag = M.W.dropIdKeep(mShare.code, 'Maya').tag;
+    await S.W.dropIdSend(tag, 500);
+    await S.W.dropSentPost();
+    const X = sentOf(S)[0];
+    t += 3600; at(H, t);
+    await H.W.cardDropOwnerLook();
+    card.tap();
+    try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { /* nothing to write */ }
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const g = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500)[0];
+    // Mallory: a twin of the smallest piece, now on the card, dropped off in her own box
+    const small = S.W.tokenInfo(X.token).proofs.slice().sort((a, b) => a.amount - b.amount)[0];
+    const pay = M.W.tokenInfo((await M.W.sendToken(small.amount, { unit: 'sat', denominations: [small.amount] })).token).proofs;
+    const twin = M.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: [twinOf(M.window, H.mint, small.secret, small.amount, pay)] });
+    const W0 = Math.floor(t / WEEK);
+    const wk = mCode.batch.weeks.filter((w) => w[0] === W0)[0];
+    const m = { v: 1, type: 'foxy-card-drop', W: W0, j: mShare.j, id: crypto.randomBytes(16).toString('hex'), D: X.D, token: twin, tag: mTag };
+    m.sig = M.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+    m.mark = markWith(M, mCode.g, m);
+    relay.push({ to: wk[1], body: JSON.stringify(m), created: t, id: m.id });
+    await H.W.cardDropOwnerLook();
+    at(H, X.D + 2 * DAY);
+    await H.W.cardDropTakeBack();
+    await settle();
+    const spent = H.mint.spentSecrets.indexOf(String(small.secret)) >= 0;
+    const tw = H.W.cardDropRows().filter((r) => r.incoming && r.stag === mTag)[0];
+    ok(!!g && g.state === 'oncard' && !spent && !(tw && tw.state === 'back'), '24 a twin of a piece already on the card is never taken back: the card’s piece stays good',
+       JSON.stringify({ grandma: g && g.state, spent, twin: tw && tw.state }));
   }
 
   console.log('\n' + (failed ? failed + ' FAILED' : 'all passed'));

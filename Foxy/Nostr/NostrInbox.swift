@@ -155,6 +155,8 @@ final class NostrInbox {
     struct Paging: Equatable {
         var count = 0
         var oldest = Int.max
+        /// The newest `created_at` in the page being read: where it is the oldest too, the whole page sat in one second.
+        var newest = Int.min
         var until: Int? = nil
         var asked = 1
     }
@@ -492,12 +494,16 @@ final class NostrInbox {
         let oldest = p.oldest
         let since = asks[index].since
         p.count = 0
+        let newest = p.newest
         p.oldest = Int.max
+        p.newest = Int.min
         // (a full page, older wraps before it, and no page left to ask: the answer is cut short, and the look says so)
         if full, p.asked >= pages, oldest != Int.max, oldest > since { cutBy[relay, default: [:]][index] = oldest }
         guard full, p.asked < pages, oldest != Int.max, oldest > since else { return nil }
         // a page whose wraps all sat in one second is asked past it, or the same page comes back for ever
-        let until = (p.until.map { oldest >= $0 } ?? false) ? oldest - 1 : oldest
+        /* (a page whose wraps all sat in one second, the first page's too, is asked past that second: asked again `until` it, the same
+         * page would come back, as a relay can be asked no finer than a second) */
+        let until = ((p.until.map { oldest >= $0 } ?? false) || newest == oldest) ? oldest - 1 : oldest
         guard until > since else { return nil }
         p.until = until
         p.asked += 1
@@ -594,6 +600,7 @@ final class NostrInbox {
             var p = paging[key] ?? Paging()
             p.count += 1
             p.oldest = min(p.oldest, wrap.createdAt)
+            p.newest = max(p.newest, wrap.createdAt)
             paging[key] = p
         }
 

@@ -22417,6 +22417,7 @@
    *
    * A mint that cannot be asked, or says some are pending, has not said: the row
    * is kept and this is `waiting`, as a lost answer is. */
+  var CARD_BACK_LATER = 'The mint didn’t let you take this money back just now. Nothing is lost. Foxy will try again, or you can tap RESTORE LOST CARD.';
   function cardRefusal(row, e, mine) {
     var w;
     try { w = need(); } catch (x) { return Promise.reject(cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: row.id })); }
@@ -22444,6 +22445,14 @@
       var sats = sumProofs(good);
       // in the row's own unit: a dollar card's pieces go back as dollars
       var u = cardRowUnit(row);
+      /* (a take-back, `lost`: this phone's own key signed it, never a card, and nothing of it goes on one. What the mint says is unspent is
+       * still this phone's to take back, and is tried again: 08j-card-delivery.js `cdTakeBack`, or RESTORE CARD again) */
+      if (row.lost) {
+        strike();
+        console.warn('[foxy] card: the mint refused a take-back of money not picked up (' + String((e && (e.message || e.detail)) || e).slice(0, 80)
+          + '); ' + cardSaid(sats, u) + ' of it is still this phone’s to take back, and is tried again');
+        throw cardError('back-later', CARD_BACK_LATER, { owed: sats, id: row.id, unit: u });
+      }
       /* (Cashu Card 2.3: the card never signs for a piece twice, and keeps every nonce it signed for on its paid list, so these pieces cannot
        * go back on it: LOAD_PROOF would answer 6A94 for each. Nothing is owed to the card for them. They are the card's holder's to take
        * back after their date, by the key they were loaded with: on the holder's own phone they are on its file of the card, marked gone
@@ -32246,6 +32255,15 @@
     return JSON.stringify(m);
   }
 
+  /* A message posted twice, each wrap at a second of its own (NIP-59's backdating picks one at random for every wrap, FoxyBridge's
+   * `nostrSend`): a flood of junk at one wrap's very second, which a look can be asked no finer than, leaves the other. Resolves once the
+   * first is taken; the second's failure is nothing. */
+  function cdPostTwice(to, body) {
+    return deliverOverNostr(to, body()).then(function (x) {
+      return deliverOverNostr(to, body()).then(function () { return x; }, function () { return x; });
+    });
+  }
+
   var cdPosting = null;
   /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
    * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
@@ -32275,7 +32293,7 @@
         return (r.weeks || []).filter(function (W) { return W >= thisWeek - 1 && now - (Number((r.posted || {})[W]) || 0) >= CD_RESEND_MS; }).reduce(function (ch, W) {
           return ch.then(function () {
             var box = cdBox(cdInboxName(c, W), 0);
-            return deliverOverNostr(cidNprofile(box.Q), cdBody(r, W, 0, box, ownKey)).then(function () {
+            return cdPostTwice(cidNprofile(box.Q), function () { return cdBody(r, W, 0, box, ownKey); }).then(function () {
               var fresh = cdRows().filter(function (x) { return x.id === r.id; })[0] || r;
               var posted = Object.assign({}, fresh.posted || {});
               posted[W] = Date.now();
@@ -32599,8 +32617,8 @@
   }
 
   /* REQs a flood of newer wraps cut short (two full pages, newest first, anything posted to a box's address by anybody), asked again past
-   * it: each cut REQ again `until` a second before the oldest its last page reached, up to CD_DEEPER times, so what is older than the flood
-   * is still read. `reqs`: [{ secrets, until? }]. Resolves { bodies, by, still: { REQ index: true } (cut however deep it was read), cut
+   * it: each cut REQ again `until` the oldest second its last page reached (a second before it, where that second was the whole answer
+   * already), up to CD_DEEPER times, so what is older than the flood is still read. `reqs`: [{ secrets, until? }]. Resolves { bodies, by, still: { REQ index: true } (cut however deep it was read), cut
    * (lanes a bound here cut), whole, relays (the fewest that answered any round) }. Where the phone does not say how far a page reached,
    * a cut REQ stays cut. */
   var CD_DEEPER = 3;
@@ -32619,7 +32637,10 @@
           var c = got && (got.cutAsks === 'all' || got.cutAsks.indexOf(at) >= 0);
           if (!c) { delete out.still[x.i]; return; }
           var t = got.cutOldest ? Number(got.cutOldest[at]) : 0;
-          if (depth < CD_DEEPER && t - 1 > since) next.push({ i: x.i, secrets: x.secrets, until: t - 1 });
+          /* (`until` that very second, so what sits in it beside the flood is read; a second that filled the whole answer again, as the
+           * last ask's own `until`, is stepped over, as a relay can be asked no finer than a second) */
+          var u = (Number(x.until) === t) ? t - 1 : t;
+          if (depth < CD_DEEPER && u > since) next.push({ i: x.i, secrets: x.secrets, until: u });
           else out.still[x.i] = true;
         });
         return next.length ? round(next, depth + 1) : null;
@@ -33554,9 +33575,9 @@
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
               // (no answer for a piece: nothing of that row is taken back now)
               if (states.some(function (x) { return !x; })) return null;
-              /* (pieces this phone's own read saw on the card are the card's: taken back, if ever, as the card's, `cardTakeBack`,
-               * never here as well) */
-              var onIt = r.seenOn || {};
+              /* (pieces this phone's own read saw on the card, under this row or any other of the card's, as a twin of a piece another
+               * drop-off put on it, are the card's: taken back, if ever, as the card's, `cardTakeBack`, never here as well) */
+              var onIt = cdOnCardNonces(r.card);
               var live = ps.filter(function (p, i) { var parts = cardSecretParts(p.secret); return states[i] === 'UNSPENT' && !(parts && onIt[parts.nonce]); });
               if (!live.length) { cdAmend(r.id, { state: 'oncard', spentSeen: Date.now() }); return null; }
               return cardSwapPlan(uw, live).then(function (plan) {
@@ -33618,6 +33639,17 @@
         return out;
       });
     });
+  }
+
+  // every nonce this phone's own read or write saw on a card, under any of its rows (`seenOn`, and the rows marked on it by a read or a write)
+  function cdOnCardNonces(cardKey) {
+    var on = /** @type {Object<string, boolean>} */ ({});
+    cdRows().forEach(function (x) {
+      if (x.card !== cardKey) return;
+      Object.keys(x.seenOn || {}).forEach(function (n) { on[n] = true; });
+      if (x.state === 'oncard' && (x.seenAt || x.at2 === 'phone' || x.at2 === 'read')) (x.nonces || []).forEach(function (n) { on[n] = true; });
+    });
+    return on;
   }
 
   /* A send the take-back is for: waiting or kept, neither seen on the card by this phone nor taken back. (A row an earlier build
@@ -33750,7 +33782,8 @@
    * a date it could have been given before the delete (sent then, read now for its take-back), never for one sent after it. */
   function doMarkStill(grant, D) {
     if (!grant || grant.state !== 'deleted' || !(Number(grant.endedAt) > 0)) return true;
-    return Number(D) <= Math.floor((Number(grant.deletedAt) || 0) / 1000) + cardHoldSecs() + 86400 + 16;
+    // (a date is the first of the person's at least the hold away, at its own second of its day: up to two days past the hold)
+    return Number(D) <= Math.floor((Number(grant.deletedAt) || 0) / 1000) + cardHoldSecs() + 2 * 86400 + 60;
   }
   function doMarkOk(m, P) {
     if (!CD_SIG.test(String(m.mark || ''))) return false;
@@ -34288,7 +34321,7 @@
      * whatever of it the mint says is unspent comes back to the owner after its date. Another token under an id already filed is another
      * drop-off: filed under an id of its own) */
     var rows = cdRows();
-    if (rows.some(function (r) { return r.stag === tag && doSameNonces(r.nonces, nonces); })) return Promise.resolve('had');
+    if (rows.some(function (r) { return r.stag === tag && (r.th === th || doSameNonces(r.nonces, nonces)); })) return Promise.resolve('had');
     var grant = doGrants().filter(function (r) { return r.card === cardKey && r.j === j && r.id === tag; })[0];
     return (grant ? Promise.resolve(grant) : doFoundAgain(cardKey, c, j, tag, D)).then(function (g) {
       return doFile(cardKey, c, j, m, D, info, ps, nonces, keys, g || null, th);
@@ -34359,25 +34392,44 @@
     return '';
   }
 
+  /* A drop-off filed. Where some of its pieces are held by another row too (a twin another holder had the mint sign for a secret it read,
+   * or pieces filed before), it is filed in two: the rest, from its own tag, as any drop-off (going on the card where nothing else keeps it
+   * off); and the shared pieces alone, kept off the card, so whatever of them the mint says is unspent comes back to the owner after its
+   * date. Where every piece is shared, the whole is kept. */
   function doFile(cardKey, c, j, m, D, info, ps, nonces, keys, grant, th) {
     // (bounded before anything is asked of the mint)
     var full = doRoom(grant, D);
     if (full) { console.log('[foxy] card: a drop-off was not filed now: ' + full); return Promise.resolve(''); }
-    /* what keeps it off the card, though it may be money: no Drop Off ID or a deleted one, not one of that person's dates, pieces another
-     * row holds too, dust, or one too many for the date */
+    var mint = canonicalMint(String((info && info.mint) || ''));
+    var unit = unitOf(info && info.unit) || 'sat';
+    var SHARED = 'pieces another drop-off holds too';
+    // which of its pieces another row holds
+    var heldBy = function (rows) { var h = {}; rows.forEach(function (r) { (r.nonces || []).forEach(function (n) { h[n] = true; }); }); return h; };
+    var split = function (h) {
+      var mine = [], shared = [];
+      nonces.forEach(function (n, i) { (h[n] ? shared : mine).push(i); });
+      return { mine: mine, shared: shared };
+    };
+    var parts = split(heldBy(cdRows()));
+    var tokenOf = function (idx) { return encodeToken(mint, idx.map(function (i) { return ps[i]; }), unit); };
+    /* what keeps it off the card, though it may be money: no Drop Off ID or a deleted one, not one of that person's dates, every piece held
+     * by another row, dust, or one too many for the date */
     var keep = '';
-    var shared = {};
-    nonces.forEach(function (n) { shared[n] = true; });
     if (!grant) keep = 'no Drop Off ID of this card';
     else if (grant.state === 'deleted') keep = 'its Drop Off ID was deleted';
     else if (!doIsDateOf(c, grant, D)) keep = 'not a date of theirs';
-    else if (cdRows().some(function (r) { return (r.nonces || []).some(function (n) { return shared[n]; }); })) keep = 'pieces another drop-off holds too';
-    if (!keep) keep = cdDropShape(m.token, cdMostPiece(cardKey, unitOf(info && info.unit) || 'sat'));
+    else if (!parts.mine.length) keep = SHARED;
+    var own = parts.shared.length && parts.mine.length ? tokenOf(parts.mine) : m.token;
+    if (!keep) keep = cdDropShape(own, cdMostPiece(cardKey, unit));
     if (!keep && grant && cdRows().filter(function (r) { return r.incoming && (r.state === 'out' || r.state === 'oncard') && r.from === grant.id && Number(r.D) === D; }).length >= DO_PER_DATE) keep = 'too many for one date';
-    var mint = canonicalMint(String((info && info.mint) || ''));
-    var unit = unitOf(info && info.unit) || 'sat';
     // (worth no more than the mint charges to take it back: refused, never filed, since it could never come back, `cdCheckLocal`)
     return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: m.token }, true).then(function (why) {
+      // (some of it spent: where that is all in the shared pieces, the rest is asked about on its own)
+      if (why === 'the mint says some of it is spent' && !keep && parts.shared.length && parts.mine.length) {
+        return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: own }, true).then(function (w2) { return w2 ? why : ''; });
+      }
+      return why;
+    }).then(function (why) {
       var unasked = CD_UNANSWERED.indexOf(why) >= 0;
       if (why && !unasked) {
         console.log('[foxy] card: a drop-off was refused: ' + why);
@@ -34396,20 +34448,32 @@
       // (heard again while this check was out)
       var tag2 = String(m.tag || '');
       var now2 = cdRows();
-      if (now2.some(function (r) { return r.stag === tag2 && doSameNonces(r.nonces, nonces); })) return 'had';
-      if (!keep && now2.some(function (r) { return (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) keep = 'pieces another drop-off holds too';
+      if (now2.some(function (r) { return r.stag === tag2 && (r.th === th || doSameNonces(r.nonces, nonces)); })) return 'had';
+      // (shared since: as it is now)
+      var p2 = split(heldBy(now2));
+      if (!p2.mine.length && !keep) keep = SHARED;
+      var two = !keep && p2.shared.length > 0 && p2.mine.length > 0;
       // (the row's own id: the one it was posted under, or, where another drop-off was filed under that one, one made from both)
       var rowId = now2.some(function (r) { return r.id === m.id; }) ? hexOf(sha256(cdUtf8(String(m.id) + '|' + th)).slice(0, 16)) : String(m.id);
       if (keep) console.log('[foxy] card: a drop-off is kept off the card and comes back after its date: ' + keep);
+      if (two) console.log('[foxy] card: ' + p2.shared.length + ' piece(s) of a drop-off another drop-off holds too are kept off the card; the rest goes on it');
+      var mainIdx = two ? p2.mine : nonces.map(function (n, i) { return i; });
+      var row = function (id, idx, token, state, why2, rowTh, weeks) {
+        // (`sid`, `stag`, `th`: the id, tag and token it was heard under, what its sender's Foxy is told it by, `doAckAll`)
+        return { id: id, sid: String(m.id), stag: tag2, th: rowTh, card: cardKey, mint: mint, unit: unit, amount: sumProofs(idx.map(function (i) { return ps[i]; })), D: D,
+                 // (checked and going on the card: posted to box 0, with the owner's mark, for readers: 08j-card-delivery.js `cdPostAll`)
+                 at: cdNow(), weeks: weeks, token: token, nonces: idx.map(function (i) { return nonces[i]; }), key: keys.key, refund: keys.refund,
+                 state: state, why: why2 || undefined, posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(),
+                 from: grant ? grant.id : '',
+                 // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
+                 checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0, copyAt: Date.now() + cidCopyDelay() };
+      };
       // (written as any other list is, never from the store's reserve kept for money steps: refused, it is filed at a later look)
-      // (`sid`, `stag`, `th`: the id, tag and token it was heard under, what its sender's Foxy is told it by, `doAckAll`)
-      var put = cdPutSoft({ id: rowId, sid: String(m.id), stag: tag2, th: th, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
-              // (checked and going on the card: posted to box 0, with the owner's mark, for readers: 08j-card-delivery.js `cdPostAll`)
-              at: cdNow(), weeks: (!keep && !unasked) ? cdWeeksFor(cdNow(), D) : [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
-              posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
-              // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
-              checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0,
-              copyAt: Date.now() + cidCopyDelay() });
+      var put = cdPutSoft(row(rowId, mainIdx, two ? tokenOf(p2.mine) : m.token, keep ? 'kept' : 'out', keep, th, (!keep && !unasked) ? cdWeeksFor(cdNow(), D) : []));
+      if (put && two) {
+        var sharedToken = tokenOf(p2.shared);
+        put = cdPutSoft(row(hexOf(sha256(cdUtf8(rowId + '|shared')).slice(0, 16)), p2.shared, sharedToken, 'kept', SHARED, cdTh(sharedToken), []));
+      }
       return put ? 'filed' : '';
     });
   }
@@ -34716,8 +34780,8 @@
               var kk = doSentKeys(r);
               if (!kk) return null;
               m.mark = doMark(m, kk.g);
-              m.pad = cdPad(String(r.token).length);
-              return deliverOverNostr(cidNprofile(w[1]), JSON.stringify(m)).then(function () { mark(w[0]); }, function () {});
+              // (twice, each wrap at a second of its own: `cdPostTwice`)
+              return cdPostTwice(cidNprofile(w[1]), function () { m.pad = cdPad(String(r.token).length); return JSON.stringify(m); }).then(function () { mark(w[0]); }, function () {});
             });
           }, Promise.resolve()).then(function () {
             // (closed: to a(W) of this week as well, once a week, for as long as the row is kept)
@@ -34732,8 +34796,8 @@
             var a = doAgainKey(k.g, thisWeek);
             var m2 = /** @type {any} */ ({ v: 1, type: DO_AGAIN_TYPE, C: thisWeek, id: r.id, tag: r.tag, drop: d });
             m2.sig = String(window.CashuTS.schnorrSignDigest(new Uint8Array(doAgainDigest(m2)), a)).toLowerCase();
-            m2.pad = cdPad(String(r.token).length);
-            return deliverOverNostr(cidNprofile(cdXOnly(BigInt('0x' + a))), JSON.stringify(m2)).then(function () { mark('a' + thisWeek); }, function () {});
+            return cdPostTwice(cidNprofile(cdXOnly(BigInt('0x' + a))), function () { m2.pad = cdPad(String(r.token).length); return JSON.stringify(m2); })
+              .then(function () { mark('a' + thisWeek); }, function () {});
           });
         });
       }, Promise.resolve());
@@ -53382,4 +53446,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '46a228c78288f7b8c1e52fab95771bfe948c710ad22af3ed95d280cc1a7be661';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0071411c8514ec980c265bee3706fe8ccd7b5fd09f71723ea847c2941e6a45a9';

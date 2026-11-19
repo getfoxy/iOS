@@ -396,6 +396,15 @@
     return JSON.stringify(m);
   }
 
+  /* A message posted twice, each wrap at a second of its own (NIP-59's backdating picks one at random for every wrap, FoxyBridge's
+   * `nostrSend`): a flood of junk at one wrap's very second, which a look can be asked no finer than, leaves the other. Resolves once the
+   * first is taken; the second's failure is nothing. */
+  function cdPostTwice(to, body) {
+    return deliverOverNostr(to, body()).then(function (x) {
+      return deliverOverNostr(to, body()).then(function () { return x; }, function () { return x; });
+    });
+  }
+
   var cdPosting = null;
   /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
    * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
@@ -425,7 +434,7 @@
         return (r.weeks || []).filter(function (W) { return W >= thisWeek - 1 && now - (Number((r.posted || {})[W]) || 0) >= CD_RESEND_MS; }).reduce(function (ch, W) {
           return ch.then(function () {
             var box = cdBox(cdInboxName(c, W), 0);
-            return deliverOverNostr(cidNprofile(box.Q), cdBody(r, W, 0, box, ownKey)).then(function () {
+            return cdPostTwice(cidNprofile(box.Q), function () { return cdBody(r, W, 0, box, ownKey); }).then(function () {
               var fresh = cdRows().filter(function (x) { return x.id === r.id; })[0] || r;
               var posted = Object.assign({}, fresh.posted || {});
               posted[W] = Date.now();
@@ -749,8 +758,8 @@
   }
 
   /* REQs a flood of newer wraps cut short (two full pages, newest first, anything posted to a box's address by anybody), asked again past
-   * it: each cut REQ again `until` a second before the oldest its last page reached, up to CD_DEEPER times, so what is older than the flood
-   * is still read. `reqs`: [{ secrets, until? }]. Resolves { bodies, by, still: { REQ index: true } (cut however deep it was read), cut
+   * it: each cut REQ again `until` the oldest second its last page reached (a second before it, where that second was the whole answer
+   * already), up to CD_DEEPER times, so what is older than the flood is still read. `reqs`: [{ secrets, until? }]. Resolves { bodies, by, still: { REQ index: true } (cut however deep it was read), cut
    * (lanes a bound here cut), whole, relays (the fewest that answered any round) }. Where the phone does not say how far a page reached,
    * a cut REQ stays cut. */
   var CD_DEEPER = 3;
@@ -769,7 +778,10 @@
           var c = got && (got.cutAsks === 'all' || got.cutAsks.indexOf(at) >= 0);
           if (!c) { delete out.still[x.i]; return; }
           var t = got.cutOldest ? Number(got.cutOldest[at]) : 0;
-          if (depth < CD_DEEPER && t - 1 > since) next.push({ i: x.i, secrets: x.secrets, until: t - 1 });
+          /* (`until` that very second, so what sits in it beside the flood is read; a second that filled the whole answer again, as the
+           * last ask's own `until`, is stepped over, as a relay can be asked no finer than a second) */
+          var u = (Number(x.until) === t) ? t - 1 : t;
+          if (depth < CD_DEEPER && u > since) next.push({ i: x.i, secrets: x.secrets, until: u });
           else out.still[x.i] = true;
         });
         return next.length ? round(next, depth + 1) : null;
@@ -1704,9 +1716,9 @@
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
               // (no answer for a piece: nothing of that row is taken back now)
               if (states.some(function (x) { return !x; })) return null;
-              /* (pieces this phone's own read saw on the card are the card's: taken back, if ever, as the card's, `cardTakeBack`,
-               * never here as well) */
-              var onIt = r.seenOn || {};
+              /* (pieces this phone's own read saw on the card, under this row or any other of the card's, as a twin of a piece another
+               * drop-off put on it, are the card's: taken back, if ever, as the card's, `cardTakeBack`, never here as well) */
+              var onIt = cdOnCardNonces(r.card);
               var live = ps.filter(function (p, i) { var parts = cardSecretParts(p.secret); return states[i] === 'UNSPENT' && !(parts && onIt[parts.nonce]); });
               if (!live.length) { cdAmend(r.id, { state: 'oncard', spentSeen: Date.now() }); return null; }
               return cardSwapPlan(uw, live).then(function (plan) {
@@ -1768,6 +1780,17 @@
         return out;
       });
     });
+  }
+
+  // every nonce this phone's own read or write saw on a card, under any of its rows (`seenOn`, and the rows marked on it by a read or a write)
+  function cdOnCardNonces(cardKey) {
+    var on = /** @type {Object<string, boolean>} */ ({});
+    cdRows().forEach(function (x) {
+      if (x.card !== cardKey) return;
+      Object.keys(x.seenOn || {}).forEach(function (n) { on[n] = true; });
+      if (x.state === 'oncard' && (x.seenAt || x.at2 === 'phone' || x.at2 === 'read')) (x.nonces || []).forEach(function (n) { on[n] = true; });
+    });
+    return on;
   }
 
   /* A send the take-back is for: waiting or kept, neither seen on the card by this phone nor taken back. (A row an earlier build

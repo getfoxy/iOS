@@ -9347,6 +9347,7 @@
    *
    * A mint that cannot be asked, or says some are pending, has not said: the row
    * is kept and this is `waiting`, as a lost answer is. */
+  var CARD_BACK_LATER = 'The mint didn’t let you take this money back just now. Nothing is lost. Foxy will try again, or you can tap RESTORE LOST CARD.';
   function cardRefusal(row, e, mine) {
     var w;
     try { w = need(); } catch (x) { return Promise.reject(cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: row.id })); }
@@ -9374,6 +9375,14 @@
       var sats = sumProofs(good);
       // in the row's own unit: a dollar card's pieces go back as dollars
       var u = cardRowUnit(row);
+      /* (a take-back, `lost`: this phone's own key signed it, never a card, and nothing of it goes on one. What the mint says is unspent is
+       * still this phone's to take back, and is tried again: 08j-card-delivery.js `cdTakeBack`, or RESTORE CARD again) */
+      if (row.lost) {
+        strike();
+        console.warn('[foxy] card: the mint refused a take-back of money not picked up (' + String((e && (e.message || e.detail)) || e).slice(0, 80)
+          + '); ' + cardSaid(sats, u) + ' of it is still this phone’s to take back, and is tried again');
+        throw cardError('back-later', CARD_BACK_LATER, { owed: sats, id: row.id, unit: u });
+      }
       /* (Cashu Card 2.3: the card never signs for a piece twice, and keeps every nonce it signed for on its paid list, so these pieces cannot
        * go back on it: LOAD_PROOF would answer 6A94 for each. Nothing is owed to the card for them. They are the card's holder's to take
        * back after their date, by the key they were loaded with: on the holder's own phone they are on its file of the card, marked gone
