@@ -650,17 +650,18 @@ final class WebHostController: UIViewController {
     /// gone, and the launch run again.
     private func storeStopHost(_ launch: StoreLaunch) -> StoreStop.Host {
         StoreStop.Host(
-            show: { [weak self] words, button, tapped in
+            show: { [weak self, weak launch] words, button, tapped in
                 guard let self else { return }
                 self.hideSplash()
+                let leave = launch?.leaveConfirm ?? (title: "", message: "", confirm: "Leave it there")
                 switch button {
                 case "START EMPTY"?:
                     self.showFatal(words, button: ("START EMPTY", (title: "Start with an empty wallet?",
                         message: "The store that could not be used stays on this phone, set aside. Foxy then opens as on a new phone, and you restore your money with your words.",
                         confirm: "Start empty")), action: tapped)
                 case StoreLaunch.leaveButton?:
-                    self.showFatal(words, button: (StoreLaunch.leaveButton, (title: StoreLaunch.leaveConfirm.title,
-                        message: StoreLaunch.leaveConfirm.message, confirm: StoreLaunch.leaveConfirm.confirm)), action: tapped)
+                    self.showFatal(words, button: (StoreLaunch.leaveButton, (title: leave.title,
+                        message: leave.message, confirm: leave.confirm)), action: tapped)
                 case let title?:
                     self.showFatal(words, button: (title, nil), action: tapped)
                 case nil:

@@ -298,9 +298,8 @@ enum WebStore {
                 }
                 guard !here.isEmpty else { continue }
                 /* A store whose text could not be read exactly (a lone surrogate replaced) cannot be carried as it is: what
-                 * it leaves that may be money is money now, as anything that cannot be checked is, and what is not money by
-                 * the record (`sorted.light`) stays behind, as history does. */
-                if repaired > 0 { found.formUnion(here.subtracting(sorted.light)); continue }
+                 * it leaves is money now, as anything that cannot be checked is: a lock key from before the words among it. */
+                if repaired > 0 { found.formUnion(here); continue }
                 left.formUnion(here)
                 if !here.isSubset(of: sorted.light) { out.leftoversLight = false }
                 out.leftoverStores.append(Leftovers.Store(items: items))
@@ -338,53 +337,110 @@ enum WebStore {
         return (money, left.union(light), light)
     }
 
-    /* What a person may choose to leave in the previous version's store (the LEAVE IT THERE stop, StoreLaunch): money
-     * the previous version itself cannot move out either. The words of an older wallet it kept beside the phone's own,
-     * a few sats or cents too small to pay a mint's fee with (`dustMost` in each unit, all piles of the store together),
-     * and pieces owed to a card. Nothing here is ever let go unasked: the stop says what it is, and only the person's
-     * tap, behind the system's confirmation, names the store's print as left (`StoreLaunch.letGoKey`). */
+    /* What a person may choose to leave in the previous version's store (the LEAVE IT THERE stop, StoreLaunch): what the
+     * previous version itself cannot move out either, and only while it is small enough to name and let go. The
+     * recovery words of an older wallet, which Build 26 kept beside the phone's own only where it found them another
+     * wallet's or not a wallet's at all (`foxy.seed.v1.toPhone` "different" or "invalid"; where that move failed or never
+     * ran, they may be this wallet's only words, and are never offered); and sats or cents too few to pay a mint's fee
+     * with, in the piles and in what is owed to a card, `dustMost` in each unit over every store together. Each amount
+     * is read whole from the pieces, or the store is not offered. Nothing here is ever let go unasked: the stop names
+     * every amount, and only the person's tap, behind the system's confirmation, names the stores' print as left
+     * (`StoreLaunch.letGoKey`). */
     struct LetGo: Equatable {
         static let families: Set<String> = ["foxy.seed.v1", "foxy.cashu.proofs.*", "foxy.flashcard.owed"]
-        /// The most a store's piles may hold together, in each unit, to be left there.
+        /// The most the piles and what is owed to a card may hold together, in each unit, over every store, to be left.
         static let dustMost = 5
+        /// The answers of Build 26's move of the words that say they are not this wallet's.
+        static let wordsNotThisWallets: Set<String> = ["different", "invalid"]
 
         /// The prints of the stores, sorted and joined: the same stores holding the same give the same print.
         var print: String
         var families: [String]
         /// Each unit's pieces in the piles ("sat", "usd"), summed.
         var dust: [String: Int] = [:]
+        /// Each unit's money owed to a card, summed.
+        var owed: [String: Int] = [:]
 
         init?(items: [[String]], money: Set<String>) {
             guard !money.isEmpty, money.isSubset(of: Self.families) else { return nil }
-            var dust: [String: Int] = [:]
+            var dust: [String: Int] = [:], owed: [String: Int] = [:]
+            var stamp: String?
             for pair in items where pair.count == 2 {
-                guard let name = walletName(pair[0]), isPile(name), moneyLike(name: name, value: pair[1], now: Date()) else { continue }
-                let unit = name.range(of: "@", options: .backwards).map { String(name[$0.upperBound...]) }.flatMap { $0.count <= 16 && $0.allSatisfy(\.isLetter) ? $0 : nil } ?? "sat"
-                guard let list = Leftovers.json(pair[1]) as? [Any] else { return nil }
-                for p in list {
-                    guard let o = p as? [String: Any] else { return nil }
-                    let a = WebStore.number(o["amount"])
-                    guard a >= 0, a == a.rounded() else { return nil }
-                    dust[unit, default: 0] += Int(a)
+                guard let name = walletName(pair[0]) ?? (pair[0] == "foxy.seed.v1.toPhone" || pair[0] == "flash.seed.v1.toPhone" ? "foxy.seed.v1.toPhone" : nil) else { continue }
+                if name == "foxy.seed.v1.toPhone" {
+                    stamp = (Leftovers.json(pair[1]) as? [String: Any])?["answer"] as? String
+                    continue
+                }
+                guard moneyLike(name: name, value: pair[1], now: Date()) else { continue }
+                if isPile(name) {
+                    let unit = name.range(of: "@", options: .backwards).map { String(name[$0.upperBound...]) }
+                        .flatMap { $0.count <= 16 && $0.allSatisfy(\.isLetter) ? $0 : nil } ?? "sat"
+                    guard let list = Leftovers.json(pair[1]) as? [Any] else { return nil }
+                    for p in list {
+                        guard let o = p as? [String: Any], let a = Self.whole(o["amount"]) else { return nil }
+                        dust[unit, default: 0] += a
+                        guard dust[unit]! <= Self.dustMost else { return nil }
+                    }
+                } else if name == "foxy.flashcard.owed" {
+                    guard let parsed = Leftovers.json(pair[1]) else { return nil }
+                    let entries: [Any]
+                    if let list = parsed as? [Any] { entries = list }
+                    else if let map = parsed as? [String: Any] { entries = map.keys.sorted().flatMap { (map[$0] as? [Any]) ?? [map[$0]!] } }
+                    else { return nil }
+                    for e in entries {
+                        guard let (a, unit) = Self.owedAmount(e) else { return nil }
+                        owed[unit, default: 0] += a
+                        guard owed[unit]! + (dust[unit] ?? 0) <= Self.dustMost else { return nil }
+                    }
                 }
             }
-            guard dust.values.allSatisfy({ $0 <= Self.dustMost }) else { return nil }
+            if money.contains("foxy.seed.v1") { guard let stamp, Self.wordsNotThisWallets.contains(stamp) else { return nil } }
+            for (unit, a) in owed { guard a + (dust[unit] ?? 0) <= Self.dustMost else { return nil } }
             let rows = items.filter { $0.count == 2 }.sorted { Array($0[0].utf8).lexicographicallyPrecedes(Array($1[0].utf8)) }
             print = Leftovers.Store.print(rows)
             families = money.sorted()
             self.dust = dust.filter { $0.value > 0 }
+            self.owed = owed.filter { $0.value > 0 }
         }
 
-        private init(print: String, families: [String], dust: [String: Int]) {
+        private init(print: String, families: [String], dust: [String: Int], owed: [String: Int]) {
             self.print = print
             self.families = families
             self.dust = dust
+            self.owed = owed
         }
 
-        static func joined(_ all: [LetGo]) -> LetGo {
-            var dust: [String: Int] = [:]
-            all.forEach { $0.dust.forEach { dust[$0.key, default: 0] += $0.value } }
-            return LetGo(print: all.map(\.print).sorted().joined(separator: ","), families: Array(Set(all.flatMap(\.families))).sorted(), dust: dust)
+        /// A whole number from 0 to `most` written as a number (never text, never true or false), else nil.
+        static func whole(_ v: Any?, most: Int = dustMost) -> Int? {
+            guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+            let d = n.doubleValue
+            guard d.isFinite, d >= 0, d <= Double(most), d == d.rounded() else { return nil }
+            return Int(d)
+        }
+
+        /// One entry of what is owed to a card, and its unit: a piece (its `amount`), or a record naming its `sats`
+        /// and its token (the larger of the two). nil for an entry whose amount cannot be read.
+        static func owedAmount(_ e: Any) -> (Int, String)? {
+            guard let o = e as? [String: Any] else { return nil }
+            if o["secret"] is String, o["C"] is String { return whole(o["amount"]).map { ($0, "sat") } }
+            var got: Int?
+            let unit = (o["unit"] as? String).map { $0 == "usd" ? "usd" : $0 } ?? "sat"
+            if o["sats"] != nil { guard let a = whole(o["sats"]) else { return nil }; got = a }
+            if let t = o["token"] as? String, !t.isEmpty {
+                guard let a = Leftovers.tokenAmount(t), a.amount <= dustMost else { return nil }
+                got = max(got ?? 0, a.amount)
+                return (got!, a.unit)
+            }
+            return got.map { ($0, unit) }
+        }
+
+        /// Every store's together: the totals held to `dustMost` again over all of them; nil when they are not.
+        static func joined(_ all: [LetGo]) -> LetGo? {
+            var dust: [String: Int] = [:], owed: [String: Int] = [:]
+            all.forEach { $0.dust.forEach { dust[$0.key, default: 0] += $0.value }; $0.owed.forEach { owed[$0.key, default: 0] += $0.value } }
+            for unit in Set(dust.keys).union(owed.keys) where (dust[unit] ?? 0) + (owed[unit] ?? 0) > dustMost { return nil }
+            return LetGo(print: all.map(\.print).sorted().joined(separator: ","), families: Array(Set(all.flatMap(\.families))).sorted(),
+                         dust: dust, owed: owed)
         }
     }
 
@@ -875,6 +931,9 @@ enum Leftovers {
     /// stores whose leftovers were asked about.
     static let recordKey = "foxy.store.bringin"
     static let metaKey = "leftovers"
+    /// The file's meta naming the old stores whose rows carried whole (`carried`) it was given: given once, so a row the
+    /// wallet has emptied since is never brought back while something else of those stores is still asked about.
+    static let carriedMetaKey = "carried"
     /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
     static let expiryGrace: TimeInterval = 300
 
@@ -941,6 +1000,19 @@ enum Leftovers {
         }
     }
 
+    /// An amount as a person reads it: "1 sat", "8 sats", "1 cent", "25 cents", or the number and its unit.
+    static func amountWords(_ n: Int, _ unit: String) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US")
+        let num = f.string(from: NSNumber(value: n)) ?? String(n)
+        switch unit {
+        case "sat": return n == 1 ? "1 sat" : num + " sats"
+        case "usd": return n == 1 ? "1 cent" : num + " cents"
+        default: return num + " " + unit
+        }
+    }
+
     /// A mint's address as the wallet asks it: http or https with a host, and no trailing slash.
     static func mintAddress(_ v: Any?) -> String? {
         guard let s = v as? String, let u = URL(string: s), let scheme = u.scheme?.lowercased(),
@@ -1003,6 +1075,31 @@ enum Leftovers {
             return nil
         }
         return parts
+    }
+
+    /// What a token is for and its unit ("sat" unless it names another): every piece's amount, each a whole number;
+    /// nil for a token this cannot read whole, or one past 2^53.
+    static func tokenAmount(_ text: String) -> (amount: Int, unit: String)? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count <= 1_000_000, tokens(t) != nil else { return nil }
+        let most = 1 << 53
+        var sum = 0
+        func add(_ v: Any?) -> Bool {
+            guard let a = WebStore.LetGo.whole(v, most: most) else { return false }
+            sum += a
+            return sum <= most
+        }
+        if t.hasPrefix("cashuA") {
+            guard let d = base64url(String(t.dropFirst(6))), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                  let list = o["token"] as? [[String: Any]] else { return nil }
+            for e in list { for p in (e["proofs"] as? [[String: Any]]) ?? [] { guard add(p["amount"]) else { return nil } } }
+            return (sum, (o["unit"] as? String) ?? "sat")
+        }
+        guard let d = base64url(String(t.dropFirst(6))) else { return nil }
+        var r = CBOR(Array(d))
+        guard let o = r.read() as? [String: Any], let list = o["t"] as? [[String: Any]] else { return nil }
+        for k in list { for p in (k["p"] as? [[String: Any]]) ?? [] { guard add(p["a"]) else { return nil } } }
+        return (sum, (o["u"] as? String) ?? "sat")
     }
 
     static func base64url(_ s: String) -> Data? {
@@ -1215,6 +1312,33 @@ enum Leftovers {
 
         func value(_ name: String) -> String? { rows.first { $0[0] == name }?[1] }
 
+        /// What one question is about, in words for the stop: "a token you sent for 8 sats", "an invoice for 10 sats"
+        /// (nil when this store holds nothing it asks about, or no amount can be read).
+        func described(_ a: Ask) -> String? {
+            switch a {
+            case .token:
+                var texts: [String] = []
+                if let t = (value(outtoken).flatMap(json) as? [String: Any])?["token"] as? String { texts.append(t) }
+                for (_, n) in (value(txmeta).flatMap(json) as? [String: Any]) ?? [:] {
+                    if let t = (n as? [String: Any])?["token"] as? String { texts.append(t) }
+                }
+                for t in texts where (Leftovers.tokens(t) ?? []).contains(where: { Ask.token(mint: $0.mint, secrets: $0.secrets) == a }) {
+                    guard let got = Leftovers.tokenAmount(t) else { return nil }
+                    return "a token you sent for " + Leftovers.amountWords(got.amount, got.unit)
+                }
+                return nil
+            case .quote:
+                for key in [quotes, quotesOld] {
+                    for e in (value(key).flatMap(json) as? [Any]) ?? [] where quoteAsk(e) == a {
+                        let q = e as? [String: Any] ?? [:]
+                        guard let n = WebStore.LetGo.whole(q["amount"], most: 1 << 53) else { return "an invoice" }
+                        return "an invoice for " + Leftovers.amountWords(n, (q["unit"] as? String) ?? "sat")
+                    }
+                }
+                return nil
+            }
+        }
+
         /* Every question this store's leftovers need, each once, in a fixed order (`needed`); and the invoices whose own
          * record says they ran out (`extra`). Those are not money by the record, so an answer that is not clear leaves
          * them as before; but an invoice paid before it ran out and never collected is still money at its mint, and its
@@ -1254,7 +1378,7 @@ enum Leftovers {
          * store wrote it. The last token when its token is live; the invoices that are live; the notes
          * whose token is live; and the history entries of those tokens, so each is reached from its entry (RECLAIM).
          * nil when nothing is live. `at`: seconds. */
-        func round(verdicts: [Ask: Verdict], now: Date, at: Int) -> String? {
+        func round(verdicts: [Ask: Verdict], now: Date, at: Int, carried withCarried: Bool = true) -> String? {
             let ms = now.timeIntervalSince1970 * 1000
             func tokenLive(_ t: String) -> Bool {
                 (Leftovers.tokens(t) ?? []).contains { verdicts[.token(mint: $0.mint, secrets: $0.secrets)] == .live }
@@ -1288,7 +1412,7 @@ enum Leftovers {
                     }
                 default:
                     // a row the file is given whole, whatever the mints said (`carried`), when nothing in it is money
-                    if carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
+                    if withCarried, carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
                         items.append(r)
                     }
                 }

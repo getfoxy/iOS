@@ -149,6 +149,8 @@ final class StoreLaunchTests: XCTestCase {
         case .wait: return "wait"
         case .stop(let w):
             for k in ["oldStore", "leftoversUnchecked", "seedChanged", "seedUnknown", "damaged", "cannotOpen", "newer"] where w == StoreLaunch.stopWords(k) { return k }
+            // the check's own stop names what it could not check, so its words are made for it
+            if w.hasPrefix("FOXY COULDN'T CHECK WITH YOUR MINT\n") { return "leftoversUnchecked" }
             return "stop"
         }
     }
@@ -275,16 +277,8 @@ final class StoreLaunchTests: XCTestCase {
             try oldStore(history + [(key, value)], name: "M\(i)")
             let before = webKitNow()
             let r = launch()
-            if let name = WebStore.walletName(key), ["foxy.seed.v1", "foxy.flashcard.owed"].contains(name) {
-                /* what the previous version cannot move out either: its own stop, the way back, and LEAVE IT THERE, which
-                 * only the person's tap uses (StoreLeftBehindTests) */
-                guard case .stop(let words) = r.outcome else { return XCTFail("\(key): \(r.lines)") }
-                XCTAssertTrue(words.hasPrefix("SOMETHING IS LEFT IN THE PREVIOUS VERSION"), "\(key): \(words)")
-                XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton, key)
-            } else {
-                XCTAssertEqual(kind(r.outcome), "oldStore", "\(key): \(r.lines)")
-                XCTAssertNil(r.launch.stopButton, "no button pretends to move the money")
-            }
+            XCTAssertEqual(kind(r.outcome), "oldStore", "\(key): \(r.lines)")
+            XCTAssertNil(r.launch.stopButton, "no button pretends to move the money")
             XCTAssertNil(r.launch.link)
             XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "\(key): nothing made")
             XCTAssertEqual(webKitNow(), before, "\(key): the old store is left byte for byte")
@@ -909,8 +903,8 @@ extension StoreLaunchTests {
         XCTAssertEqual(kind(r.outcome), "leftoversUnchecked", "\(r.lines)")
         XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("Open Foxy again when you're online."))
         XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("Install \(StoreLaunch.previousBuild)."))
-        // and LEAVE IT THERE, for a mint closed for good, which only the person's tap uses (StoreLeftBehindTests)
-        XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton)
+        // a mint that failed once: no LEAVE IT THERE (only a day on, a route up: StoreLeftBehindTests)
+        XCTAssertNil(r.launch.stopButton)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "nothing made")
         XCTAssertEqual(webKitNow(), before)
         // no route in time: the same

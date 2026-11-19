@@ -44,6 +44,7 @@ final class StoreLeftBehindTests: XCTestCase {
         StoreLaunch.leftoverRouteWait = 120
         StoreLaunch.leftoverAnswerWait = 45
         StoreLaunch.leftoverExtraRouteWait = 20
+        StoreLaunch.leftoverExtraAnswerWait = 15
     }
 
     private func drainOpens() {
@@ -61,7 +62,7 @@ final class StoreLeftBehindTests: XCTestCase {
         webKit.appendingPathComponent("WebsiteData/Default/\(name)/\(name)/LocalStorage/localstorage.sqlite3")
     }
 
-    private func oldStore(_ items: [(String, String)], name: String = "AAAA") throws {
+    private func oldStore(_ items: [(String, String)], name: String = "AAAA", lone: String? = nil) throws {
         let file = storeFile(name)
         let at = file.deletingLastPathComponent().deletingLastPathComponent()
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -77,6 +78,7 @@ final class StoreLeftBehindTests: XCTestCase {
             sqlite3_bind_text(st, 1, key, -1, transient)
             var bytes: [UInt8] = []
             for u in value.utf16 { bytes.append(UInt8(u & 0xff)); bytes.append(UInt8(u >> 8)) }
+            if key == lone { bytes += [0x00, 0xD8] }
             sqlite3_bind_blob(st, 2, bytes, Int32(bytes.count), transient)
             XCTAssertEqual(sqlite3_step(st), SQLITE_DONE)
             sqlite3_finalize(st)
@@ -105,9 +107,12 @@ final class StoreLeftBehindTests: XCTestCase {
         /// A quote id's answer; nil: HTTP 503 (the mint does not answer that).
         var quotes: [String: [String: Any]] = [:]
         var asked: [String] = []
+        /// Hosts that answer nothing at all (a mint that closed).
+        var silent: Set<String> = []
         func send(_ r: URLRequest, _ done: @escaping (LeftoverCheck.Answer?, String?) -> Void) {
             let url = r.url!
             asked.append(url.path)
+            if silent.contains(url.host ?? "") { DispatchQueue.main.async { done(nil, "no answer") }; return }
             let answer: LeftoverCheck.Answer
             if url.path.hasSuffix("/v1/checkstate") {
                 let ys = ((try? JSONSerialization.jsonObject(with: r.httpBody ?? Data())) as? [String: Any])?["Ys"] as? [String] ?? []
@@ -171,6 +176,8 @@ final class StoreLeftBehindTests: XCTestCase {
         case .wait: return "wait"
         case .stop(let w):
             for k in ["oldStore", "leftoversUnchecked", "seedChanged", "seedUnknown", "damaged", "cannotOpen", "newer"] where w == StoreLaunch.stopWords(k) { return k }
+            // the check's own stop names what it could not check, so its words are made for it
+            if w.hasPrefix("FOXY COULDN'T CHECK WITH YOUR MINT\n") { return "leftoversUnchecked" }
             return w.hasPrefix("SOMETHING IS LEFT IN THE PREVIOUS VERSION") ? "leftBehind" : "stop"
         }
     }
@@ -295,7 +302,7 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertFalse((rows1["foxy.store.bringin"] ?? "").contains("foxy.cashu.quotes"))
         XCTAssertNil(rows1["<meta leftovers>"], "an answer still owed: the stores are not named asked")
 
-        // a minute later the mint answers PAID, but it was silent within the hour: not waited on again, nothing named
+        // a minute later the mint answers PAID, but it was silent within the day: not waited on again, nothing named
         m.asked = []
         m.quotes["q-paid"] = ["quote": "q-paid", "state": "PAID", "amount": 5000]
         let second = launch(now: now.addingTimeInterval(60))
@@ -304,9 +311,9 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertFalse(m.asked.contains("/v1/mint/quote/bolt11/q-paid"))
         XCTAssertNil(fileRows()["<meta leftovers>"])
 
-        // two hours on: asked again, and the paid invoice comes in
+        // a day on: asked again, and the paid invoice comes in
         m.asked = []
-        let third = launch(now: now.addingTimeInterval(7200))
+        let third = launch(now: now.addingTimeInterval(StoreLaunch.Answers.day + 60))
         end(third)
         XCTAssertEqual(kind(third.outcome), "load")
         XCTAssertTrue(m.asked.contains("/v1/mint/quote/bolt11/q-paid"), "\(m.asked)")
@@ -316,7 +323,7 @@ final class StoreLeftBehindTests: XCTestCase {
 
         // and then nobody is asked again
         m.asked = []
-        let fourth = launch(now: now.addingTimeInterval(7300))
+        let fourth = launch(now: now.addingTimeInterval(StoreLaunch.Answers.day + 120))
         end(fourth)
         XCTAssertEqual(kind(fourth.outcome), "load")
         XCTAssertTrue(m.asked.isEmpty, "\(m.asked)")
@@ -341,10 +348,10 @@ final class StoreLeftBehindTests: XCTestCase {
     func testS3_whatThePreviousVersionCannotMoveEitherCanBeLeftThereByChoice() throws {
         let cases: [(String, [(String, String)], String)] = [
             ("old words", [("foxy.seed.v1", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"),
-                           ("foxy.seed.v1.toPhone", "{\"at\":1,\"answer\":\"different\"}")], "the words of an older wallet"),
+                           ("foxy.seed.v1.toPhone", "{\"at\":1,\"answer\":\"different\"}")], "the recovery words of another wallet, not this one"),
             ("dust", [("foxy.cashu.proofs.https://fee.test", "[{\"amount\":1,\"secret\":\"d\",\"C\":\"02aa\",\"id\":\"00fe\"}]")], "1 sat (too little to send)"),
             ("dollar dust", [("foxy.cashu.proofs.https://fee.test@usd", "[{\"amount\":2,\"secret\":\"d\",\"C\":\"02aa\",\"id\":\"00fe\"}]")], "2 cents (too little to send)"),
-            ("card", [("foxy.flashcard.owed", "{\"02cardkey\":[{\"amount\":4,\"secret\":\"o\",\"C\":\"02bb\",\"id\":\"00aa\"}]}")], "money waiting to go onto a card"),
+            ("card", [("foxy.flashcard.owed", "{\"02cardkey\":[{\"amount\":4,\"secret\":\"o\",\"C\":\"02bb\",\"id\":\"00aa\"}]}")], "4 sats waiting to go onto a card"),
         ]
         let m = Mint()
         wire(m, now: Date())
@@ -359,6 +366,8 @@ final class StoreLeftBehindTests: XCTestCase {
             XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton, c.0)
             XCTAssertTrue(r.words.contains(c.2), "\(c.0): \(r.words)")
             XCTAssertTrue(r.words.contains("Install \(StoreLaunch.previousBuild)."), c.0)
+            XCTAssertTrue(r.words.contains("February 2027") && r.words.contains("you can't go back for"), c.0)
+            XCTAssertTrue(r.launch.leaveConfirm.title.hasPrefix("Leave "), c.0)
             XCTAssertFalse(NativeStore.exists(in: folder), "\(c.0): nothing made before the choice")
             leave(r)
             end(r)
@@ -376,38 +385,193 @@ final class StoreLeftBehindTests: XCTestCase {
     }
 
     func testS3_moneyThePreviousVersionCanSendIsNeverOfferedToBeLeft() throws {
-        for items in [[("foxy.cashu.proofs.https://m.test", "[{\"amount\":64,\"secret\":\"big\",\"C\":\"02aa\",\"id\":\"00aa\"}]")],
-                      [("foxy.cashu.proofs.https://m.test", "[{\"amount\":1,\"secret\":\"d\",\"C\":\"02aa\",\"id\":\"00aa\"}]"),
-                       ("foxy.cashu.held", "{\"h\":{\"proofs\":[{\"amount\":1,\"secret\":\"h\",\"C\":\"02aa\"}]}}")]] {
+        let cases: [(String, [(String, [(String, String)])])] = [
+            ("a pile of 64 sats", [("A", [("foxy.cashu.proofs.https://m.test", "[{\"amount\":64,\"secret\":\"big\",\"C\":\"02aa\",\"id\":\"00aa\"}]")])]),
+            ("dust beside a held swap", [("A", [("foxy.cashu.proofs.https://m.test", "[{\"amount\":1,\"secret\":\"d\",\"C\":\"02aa\",\"id\":\"00aa\"}]"),
+                                                 ("foxy.cashu.held", "{\"h\":{\"proofs\":[{\"amount\":1,\"secret\":\"h\",\"C\":\"02aa\"}]}}")])]),
+            // review R3: money owed to a card past the dust limit, or of no amount that can be read
+            ("50,000 sats owed to a card", [("A", [("foxy.flashcard.owed", "[{\"id\":\"topup-1\",\"card\":\"02card\",\"sats\":50000,\"token\":\"\(Self.token("owed1"))\",\"at\":1}]")])]),
+            ("a stuck card change of no amount", [("A", [("foxy.flashcard.owed", "[{\"card\":\"02ab\",\"B_\":\"02cd\",\"C_\":\"03ef\",\"stuck\":true}]")])]),
+            // review R6: dust in four stores, 20 sats in all
+            ("dust over four stores", (0..<4).map { i in ("D\(i)", [("foxy.cashu.proofs.https://fee\(i).test", "[{\"amount\":4,\"secret\":\"a\(i)\",\"C\":\"02aa\",\"id\":\"00aa\"},{\"amount\":1,\"secret\":\"b\(i)\",\"C\":\"02aa\",\"id\":\"00aa\"}]")]) }),
+            // review R5: an amount past Int's range is no number this reads, and never traps the launch
+            ("a piece of 2^63", [("A", [("foxy.cashu.proofs.https://m.test", "[{\"amount\":9223372036854775808,\"secret\":\"s\",\"C\":\"02aa\",\"id\":\"00aa\"}]")])]),
+            ("an amount written as text", [("A", [("foxy.cashu.proofs.https://m.test", "[{\"amount\":\"1\",\"secret\":\"s\",\"C\":\"02aa\",\"id\":\"00aa\"}]")])]),
+        ]
+        for (name, stores) in cases {
             try? FileManager.default.removeItem(at: webKit)
-            try oldStore(history + items)
+            for (store, items) in stores { try oldStore(history + items, name: store) }
             let r = launch()
-            XCTAssertEqual(kind(r.outcome), "oldStore")
-            XCTAssertNil(r.launch.stopButton)
+            XCTAssertEqual(kind(r.outcome), "oldStore", name)
+            XCTAssertNil(r.launch.stopButton, name)
             end(r)
         }
     }
 
-    func testS3_leftoversAtAMintThatNeverAnswersCanBeLeftThereByChoice() throws {
-        let m = Mint()                       // every mint answers 503 to an invoice: a dead mint
-        wire(m, now: Date())
-        try oldStore(history + [("foxy.cashu.quotes", "[{\"quote\":\"q\",\"mint\":\"https://dead.test\",\"amount\":10,\"expiry\":1,\"unclaimed\":{\"gaveUp\":\"yes\"}}]")])
+    /// Review R4: words Build 26 did not find another wallet's (its move failed, never ran, or found none on the phone)
+    /// may be this wallet's only words: never offered. Nor on a phone that holds no seed of its own.
+    func testS3_wordsThatMayBeThisWalletsAreNeverOfferedToBeLeft() throws {
+        let words = ("foxy.seed.v1", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about")
+        for stamp in [nil, "{\"at\":1,\"answer\":\"error\"}", "{\"at\":1,\"answer\":\"closed\"}", "{\"at\":1,\"answer\":\"none\"}"] {
+            try? FileManager.default.removeItem(at: webKit)
+            try oldStore(history + [words] + (stamp.map { [("foxy.seed.v1.toPhone", $0)] } ?? []))
+            let r = launch()
+            XCTAssertEqual(kind(r.outcome), "oldStore", stamp ?? "no stamp")
+            XCTAssertNil(r.launch.stopButton, stamp ?? "no stamp")
+            end(r)
+        }
+        try? FileManager.default.removeItem(at: webKit)
+        try oldStore(history + [words, ("foxy.seed.v1.toPhone", "{\"at\":1,\"answer\":\"different\"}")])
+        StoreSeedLink.known = { nil }
         let r = launch()
-        XCTAssertEqual(kind(r.outcome), "leftoversUnchecked")
-        XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton)
-        XCTAssertTrue(StoreLaunch.stopWords("leftoversUnchecked").contains("tap \(StoreLaunch.leaveButton)"))
-        XCTAssertFalse(NativeStore.exists(in: folder))
-        leave(r)
+        XCTAssertEqual(kind(r.outcome), "oldStore", "no seed on the phone")
+        XCTAssertNil(r.launch.stopButton)
         end(r)
-        let after = launch()
+    }
+
+    /// Review R1: LEAVE IT THERE over what Foxy could not check is offered only where a mint failed with a route up, and
+    /// again a day or more later; never offline. What is left there is asked about again each day and comes in when the
+    /// mint answers; the stores are never named asked while anything is owed.
+    func testS3_leftoversAtAMintThatHasNotAnsweredForADayCanBeLeftByChoice() throws {
+        let now = Date()
+        let m = Mint()
+        wire(m, now: now)
+        m.silent = ["dead.test"]
+        try oldStore(history + [
+            ("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("unclaimed"))\",\"sats\":8,\"hash\":\"h1\"}"),
+            ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"mint\":\"https://dead.test\",\"amount\":10,\"unit\":\"sat\",\"expiry\":1,\"unclaimed\":{\"gaveUp\":\"yes\"}}]"),
+        ])
+        // offline: the stop, no button, and no mint taken as failed
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverRouteWait = 0.3
+        let offline = launch(now: now)
+        XCTAssertEqual(kind(offline.outcome), "leftoversUnchecked")
+        XCTAssertNil(offline.launch.stopButton)
+        XCTAssertTrue(offline.words.contains("a token you sent for 8 sats") && offline.words.contains("an invoice for 10 sats"), offline.words)
+        XCTAssertTrue(offline.words.contains("Open Foxy again when you're online."))
+        XCTAssertFalse(offline.words.contains("closed for good"))
+        end(offline)
+        // online, the dead mint fails a first time: the stop, still no button
+        StoreLaunch.leftoverReady = { true }
+        let first = launch(now: now)
+        XCTAssertEqual(kind(first.outcome), "leftoversUnchecked")
+        XCTAssertNil(first.launch.stopButton)
+        XCTAssertTrue(first.words.contains("dead.test"), first.words)
+        end(first)
+        // offline a day on: the stop, no button
+        StoreLaunch.leftoverReady = { false }
+        let offlineLater = launch(now: now.addingTimeInterval(StoreLaunch.Answers.day + 60))
+        XCTAssertNil(offlineLater.launch.stopButton)
+        end(offlineLater)
+        // online a day on, failing again: LEAVE IT THERE, naming the invoice and its amount
+        StoreLaunch.leftoverReady = { true }
+        let dayOn = now.addingTimeInterval(StoreLaunch.Answers.day + 120)
+        let second = launch(now: dayOn)
+        XCTAssertEqual(kind(second.outcome), "leftoversUnchecked")
+        XCTAssertEqual(second.launch.stopButton, StoreLaunch.leaveButton)
+        XCTAssertTrue(second.words.contains("dead.test hasn't answered since"), second.words)
+        XCTAssertTrue(second.words.contains("Or tap LEAVE IT THERE. Foxy opens without an invoice for 10 sats and asks dead.test again each day."), second.words)
+        XCTAssertTrue(second.launch.leaveConfirm.title.contains("an invoice for 10 sats"))
+        XCTAssertFalse(NativeStore.exists(in: folder))
+        leave(second)
+        end(second)
+        let after = launch(now: dayOn)
         XCTAssertEqual(kind(after.outcome), "load", "\(after.lines)")
         end(after)
-        XCTAssertNotNil(fileRows()["<meta leftovers>"], "named asked: not asked again")
+        let rows = fileRows()
+        XCTAssertTrue((rows["foxy.store.bringin"] ?? "").contains("foxy.cashu.outtoken"), "the live token at the mint that answers comes in")
+        XCTAssertNil(rows["<meta leftovers>"], "the invoice is owed an answer: asked again")
+        // the same day: not waited on; a day later, the mint back: the invoice comes in and the stores are named
         m.asked = []
-        let again = launch()
-        XCTAssertEqual(kind(again.outcome), "load")
+        end(launch(now: dayOn.addingTimeInterval(60)))
+        XCTAssertFalse(m.asked.contains("/v1/mint/quote/bolt11/q"))
+        m.silent = []
+        m.quotes["q"] = ["quote": "q", "state": "PAID", "amount": 10]
+        let back = launch(now: dayOn.addingTimeInterval(StoreLaunch.Answers.day + 60))
+        XCTAssertEqual(kind(back.outcome), "load")
+        end(back)
+        XCTAssertTrue(m.asked.contains("/v1/mint/quote/bolt11/q"))
+        XCTAssertTrue((fileRows()["foxy.store.bringin"] ?? "").contains("dead.test"))
+        XCTAssertNotNil(fileRows()["<meta leftovers>"])
+    }
+
+    /// Review R7: leaving money there never makes the leftovers' check lenient, though both prints are the same.
+    func testS3_leavingDustNeverLeavesATokenUnchecked() throws {
+        let now = Date()
+        let m = Mint()
+        wire(m, now: now)
+        try oldStore([("foxy.cashu.proofs.https://fee.test", "[{\"amount\":1,\"secret\":\"d0\",\"C\":\"02aa\",\"id\":\"00aa\"}]"),
+                      ("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("r7"))\",\"sats\":8,\"hash\":\"h1\"}")])
+        let first = launch(now: now)
+        XCTAssertEqual(kind(first.outcome), "leftBehind")
+        leave(first)
+        end(first)
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverRouteWait = 0.3
+        let second = launch(now: now)
+        XCTAssertEqual(kind(second.outcome), "leftoversUnchecked")
+        end(second)
+    }
+
+    // MARK: Review R2. Rows carried whole come once, while an invoice is still owed an answer
+
+    func testR2_carriedRowsComeOnceForTheSameStores() throws {
+        let now = Date()
+        let m = Mint()
+        wire(m, now: now)
+        m.silent = ["dead.test"]
+        let exp = Int(now.timeIntervalSince1970) + 60 * 3600
+        let pass = "{\"id\":\"0123456789abcdef\",\"lock\":\"02\(String(repeating: "a", count: 64))\",\"to\":\"nprofile1x\",\"exp\":\(exp),\"mint\":\"https://m.test\",\"unit\":\"sat\"}"
+        try oldStore(history + [
+            ("foxy.till.passes", "[" + pass + "]"),
+            ("foxy.cashu.quotes", "[{\"quote\":\"qx\",\"mint\":\"https://dead.test\",\"amount\":10,\"expiry\":\(Int(now.timeIntervalSince1970) - 86400)}]"),
+        ])
+        for (i, at) in [now, now.addingTimeInterval(60), now.addingTimeInterval(2 * StoreLaunch.Answers.day)].enumerated() {
+            let r = launch(now: at)
+            XCTAssertEqual(kind(r.outcome), "load")
+            end(r)
+            let rec = fileRows()["foxy.store.bringin"] ?? ""
+            XCTAssertEqual(rec.contains("foxy.till.passes"), i == 0, "launch \(i): \(rec)")
+            // the page brings the round in and the keeper ends the code
+            if case .good(let s) = NativeStore.open(folder: folder) {
+                try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil), NativeStore.Change(key: "foxy.till.passes", value: "[]")])
+                s.close()
+            }
+        }
+    }
+
+    // MARK: Review R8. An invoice whose time ran out, at a mint that never answers, holds a launch at most once a day,
+    // and is done with after a week
+
+    func testR8_aDeadMintsRunOutInvoiceIsDoneWithAfterAWeek() throws {
+        let now = Date()
+        let m = Mint()
+        wire(m, now: now)
+        m.silent = ["dead.test"]
+        try oldStore(history + [("foxy.cashu.quotes", "[{\"quote\":\"qx\",\"mint\":\"https://dead.test\",\"amount\":10,\"expiry\":\(Int(now.timeIntervalSince1970) - 86400)}]")])
+        var askedAt: [Int] = []
+        for h in [0, 2, 4, 6, 30, 7 * 24 + 1] {
+            m.asked = []
+            let r = launch(now: now.addingTimeInterval(Double(h) * 3600))
+            XCTAssertEqual(kind(r.outcome), "load")
+            end(r)
+            if !m.asked.isEmpty { askedAt.append(h) }
+        }
+        XCTAssertEqual(askedAt, [0, 30, 7 * 24 + 1], "at most once a day")
+        XCTAssertNotNil(fileRows()["<meta leftovers>"], "done with after \(StoreLaunch.Answers.extraGiveUpDays) days")
+        m.asked = []
+        end(launch(now: now.addingTimeInterval(8 * 86400)))
         XCTAssertTrue(m.asked.isEmpty)
-        end(again)
+    }
+
+    // MARK: Review R10. A store whose text could not be read exactly: its lock keys are money, as everything in it is
+
+    func testR10_aRepairedStoresLockKeysStopTheLaunch() throws {
+        // a lone surrogate at the end of the store's log, which no text carries exactly
+        try oldStore(history + [("foxy.req.lockkeys", "{\"old\":{\"key\":\"\(String(repeating: "1", count: 64))\",\"at\":1}}")], name: "REP", lone: "foxy.cashu.log")
+        let r = launch()
+        XCTAssertEqual(kind(r.outcome), "oldStore", "\(r.lines)")
+        end(r)
     }
 
     // MARK: S4. An on-chain address made on a trip back to the previous version comes into the wallet
