@@ -635,6 +635,7 @@
         : s.flow === 'deposit' ? 'How much do you want to deposit?'
         : s.flow === 'cardAdd' ? 'How much to deposit?'
         : s.flow === 'cardSend' ? 'How much to put on the card?'
+        : s.flow === 'cardDropTo' ? 'How much to send?'
         : s.flow === 'cardWd' ? 'How much to withdraw?'
         : s.flow === 'cardLimit' ? (this.fcLimitQuestion ? this.fcLimitQuestion() : 'What would you like the daily limit to be?')
         // a card's set-up (26j-card-wheel.js): LIMITS' own questions for the three

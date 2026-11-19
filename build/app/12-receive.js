@@ -1153,6 +1153,8 @@
      * Outside it, a cashier code asks whether to work the keeper's till (`tillJoinAsk`). */
     if (this.state.till && this.tillAccept) return this.tillAccept(t, kind);
     if (kind === 'till') return this.tillJoinAsk ? this.tillJoinAsk(t) : false;
+    // a Drop Off ID another Foxy's card owner shared: saved under a name, then SEND TO (26w-card-dropoff.js)
+    if (/^foxydrop1[A-Za-z0-9_-]+$/.test(t) && this.dropIdPasted) return this.dropIdPasted(t);
     // another Foxy's Cashu ID: NAME THIS CONTACT? (26o-cashu-id.js)
     if (kind === 'cashuid') return this.cidAddAsk ? this.cidAddAsk(t) : false;
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): a card pays Lightning, an invoice or an address,

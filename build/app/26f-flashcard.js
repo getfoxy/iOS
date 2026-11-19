@@ -859,6 +859,13 @@
     if (String(flow) === 'cardAdd' && this._fcAddFirst) return 'sat';
     if (/^card(Add|Wd)$/.test(String(flow))) return this.fcUnit();
     if (flow === 'cardSend') return (this.twoUnitsOn && this.twoUnitsOn() && this.walletNow && this.walletNow('send') === 'usd') ? 'usd' : 'sat';
+    // (a drop-off for a card through a Drop Off ID: in the card's own unit, 26w-card-dropoff.js)
+    if (flow === 'cardDropTo') {
+      const W = /** @type {any} */ (window).FoxyWallet;
+      const to = this._dropTo;
+      const row = (to && W && W.dropIds) ? W.dropIds().filter((x) => x.tag === to.tag)[0] : null;
+      return row && row.unit === 'usd' ? 'usd' : 'sat';
+    }
     return 'sat';
   }
 
@@ -891,6 +898,8 @@
     const flow = String(this.state.flow);
     // the set-up's amounts carry on the set-up (26j-card-wheel.js), with no card on show to check them against
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(flow)) { this.fcSuAmountNext(); return; }
+    // a drop-off through a Drop Off ID has no card on show (26w-card-dropoff.js)
+    if (flow === 'cardDropTo') { this.dropToNext(); return; }
     const fc = this.state.fc;
     // in the unit it is typed in: sats for a bitcoin card, whatever the screen showed; cents, exactly, for a dollar card
     const unit = this.fcTypedUnit();
@@ -7612,7 +7621,7 @@
     const swapEarly = swappable && !!fc.bal && !(fc.bal.usd > 0) && !(fc.bal.sat > 0);
     // (a card this phone set up or claimed: the wallet's `cardKnownHere`)
     const renamable = !!(fc && fc.key && W && typeof W.cardKnownHere === 'function' && W.cardKnownHere(fc.key));
-    // (REMOTE DELIVERY, not built: SHARE DROP OFF ID is a row of this menu, after RENAME CARD, and is drawn here when it is built)
+    // (SHARE DROP OFF ID and the people who have one are rows of this menu after RENAME CARD, for the card's owner: 26w-card-dropoff.js)
     const menu = !(fc && fc.hasRecord) ? [] : [
       Object.assign({ label: 'HISTORY', sub: '', tap: shut(() => this.fcHistory()),
         path: 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z' }, alert.row),
@@ -7620,7 +7629,7 @@
       // RENAME CARD: its name on this phone (26j-card-wheel.js `fcRename`), for a card this phone set up or claimed
       { label: 'RENAME CARD', sub: '', tap: shut(() => this.fcRename()),
         path: 'M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20ZM13.8 6l4.2 4.2' },
-    ]).concat(!usable ? [] : [
+    ]).concat(!(this.fcDropShareCan && this.fcDropShareCan(fc)) ? [] : this.fcDropMenuRows(fc, shut)).concat(!usable ? [] : [
       { label: 'LIMITS', sub: noPinSub, tap: shut(live(() => this.fcSetLimit())),
         path: 'M4.6 16.8a8.2 8.2 0 1 1 14.8 0M12 13.6l3.7-4.4M12 14.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z' },
       { label: 'CHANGE PIN', sub: '', tap: shut(live(() => this.fcChangePin())),
@@ -7761,7 +7770,7 @@
       fcTap: () => this.fcRead(),
       // DEPOSIT: money onto the card, on SET AMOUNT ("How much to deposit?")
       // (on a card's screen as last seen at the phone that owns it, DEPOSIT goes to the amount with no tap: 26v-card-delivery.js)
-      fcAdd: (asOf && this.fcDropCan && this.fcDropCan(fc)) ? () => this.fcAdd() : live(() => this.fcAdd()),
+      fcAdd: (asOf && this.fcDropCan && this.fcDropCan(fc)) ? () => this.fcDropDeposit() : live(() => this.fcAdd()),
       // WITHDRAW: money off the card into this phone, straight to SET AMOUNT ("How much to withdraw?", with ALL OF IT under NEXT)
       fcSend: live(() => this.fcWithdraw()),
       fcWithdraw: live(() => this.fcWithdraw()),

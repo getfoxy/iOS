@@ -204,6 +204,8 @@ check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
 check "my cards" 1 node tests/my-cards.js
 check "card delivery" 1 node tests/card-delivery.js
+check "card drop off ids" 1 node tests/card-dropoff.js
+check "card delivery screens" 1 node tests/card-delivery-ui.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js
 check "flashcard owner key" 1 node tests/flashcard-owner-vectors.js

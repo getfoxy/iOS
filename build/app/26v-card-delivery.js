@@ -17,6 +17,16 @@
     return !!(fc && fc.key && fc.ownedHere === true && !fc.handed && !fc.locked && fc.pin !== 'blocked' && W && typeof W.cardDropSend === 'function');
   }
 
+  /* DEPOSIT on a card's screen as last seen: SET AMOUNT in the card's own currency (its record's; one set up here for one currency, that
+   * one), with no card read; NEXT then asks how (`fcDropChoice`). */
+  fcDropDeposit() {
+    const fc = this.state.fc;
+    if (!this.fcDropCan(fc)) return;
+    this._fcFlowUnit = fc.only || (fc.unit === 'usd' ? 'usd' : 'sat');
+    this._fcAddFirst = false;
+    this.fcAmount('cardAdd');
+  }
+
   /* DEPOSIT's NEXT on a card's screen as last seen: where the sheet would come up, TAP CARD NOW (the card read first, then the load as
    * ever) or SEND FOR PICKUP. `sats` is the figure in `unit` (cents for dollars). */
   fcDropChoice(sats, unit) {

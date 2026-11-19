@@ -118,8 +118,11 @@
   }
 
   // the digest a message's signature is over: its fields in this order, as JSON
+  // (a drop-off from a Drop Off ID carries its grant's tag, which the signature covers too: 08k-card-dropoff.js)
   function cdDigest(j) {
-    return sha256(cdUtf8(JSON.stringify([Number(j.v), String(j.type), Number(j.W), Number(j.j), String(j.id), Number(j.D), String(j.token)])));
+    var a = [Number(j.v), String(j.type), Number(j.W), Number(j.j), String(j.id), Number(j.D), String(j.token)];
+    if (j.tag !== undefined) a.push(String(j.tag));
+    return sha256(cdUtf8(JSON.stringify(a)));
   }
   function cdSign(j, sHex) {
     return String(window.CashuTS.schnorrSignDigest(new Uint8Array(cdDigest(j)), sHex)).toLowerCase();
@@ -302,7 +305,8 @@
     if (cdPosting) return cdPosting;
     var sent = 0;
     var now = Date.now();
-    var due = cdRows().filter(function (r) { return cdOpen(r); });
+    // (a drop-off from a Drop Off ID is its sender's to post: `incoming`)
+    var due = cdRows().filter(function (r) { return cdOpen(r) && !r.incoming; });
     var run = due.reduce(function (chain, r) {
       return chain.then(function () { return cardSecretsLoad(r.card); }).then(function () {
         if (!routeOpen()) return null;
@@ -338,7 +342,7 @@
    * the money back if the card never picks it up (`cdCopyOne`). */
   function cdCopyAll() {
     var now = Date.now();
-    var due = cdRows().filter(function (r) { return r.state === 'out' && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now; });
+    var due = cdRows().filter(function (r) { return r.state === 'out' && !r.incoming && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
     return cidMine().then(function () {
@@ -818,6 +822,18 @@
     var now = cdNow();
     var cards = {};
     cdRows().forEach(function (r) { if (r.state === 'out' && Number(r.D) + cardTakeBackAfter() > now) cards[r.card] = true; });
+    // and every card with a Drop Off ID in use, whose boxes 1 to 8 are looked in for drop-offs (08k-card-dropoff.js)
+    var boxesOf = /** @type {Object<string, Object<number, boolean>>} */ ({});
+    doGrants().forEach(function (g) { if (doBoxBusy(g, cdWeekOf(now))) { cards[g.card] = true; (boxesOf[g.card] = boxesOf[g.card] || {})[g.j] = true; } });
+    /* (a card this phone owns with no Drop Off ID on its list, as after a restore without the list: all eight boxes, at most once a
+     * day, so that each person is found again by their next drop-off, `doIncoming`) */
+    Object.keys(cardsOnFile()).forEach(function (k) {
+      if (boxesOf[k] || doGrants().some(function (g) { return g.card === k; })) return;
+      if (!cards[k] && !doSeekDue(k)) return;
+      cards[k] = true;
+      boxesOf[k] = { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true };
+      doSeekMark(k);
+    });
     var keys = Object.keys(cards);
     if (!keys.length || !routeOpen()) return Promise.resolve(0);
     // by week and box: the cards whose box 0 that is, with the key its messages must be signed by (a card's own c gives its own)
@@ -830,9 +846,12 @@
         if (!Array.isArray(held) || !held.length) return;
         var c = held[held.length - 1].c;
         [W0 - 1, W0].forEach(function (W) {
-          var box = cdBox(cdInboxName(c, W), 0);
-          (byWeek[W + '|0'] = byWeek[W + '|0'] || []).push({ card: k, S: box.S });
-          secrets.push(box.b);
+          var name = cdInboxName(c, W);
+          [0].concat(Object.keys(boxesOf[k] || {}).map(Number)).forEach(function (jx) {
+            var box = cdBox(name, jx);
+            (byWeek[W + '|' + jx] = byWeek[W + '|' + jx] || []).push({ card: k, S: box.S });
+            secrets.push(box.b);
+          });
         });
       });
     }, Promise.resolve()).then(function () {
@@ -842,9 +861,12 @@
         (bodies || []).forEach(function (b) {
           var j = null;
           try { j = JSON.parse(b); } catch (e) { j = null; }
-          if (!j || j.v !== 1 || j.type !== CD_PROOF_TYPE) return;
+          if (!j || j.v !== 1 || (j.type !== CD_PROOF_TYPE && j.type !== CD_TYPE)) return;
           (byWeek[String(j.W) + '|' + String(j.j)] || []).forEach(function (where) {
             if (!cdSigOk(j, where.S)) return;
+            // a drop-off in a person's box: filed as money waiting for the card, from them (08k-card-dropoff.js `doIncoming`)
+            if (j.type === CD_TYPE) { if (j.j >= 1) doIncoming(where.card, j.j, j); return; }
+            if (j.j !== 0) return;
             var m = cdProofArrived(where.card, String(j.token || ''));
             if (m && (m.sat || m.usd)) moved += 1;
           });
@@ -916,7 +938,9 @@
    * { sat, usd } within the last week, picked: the newest pickup's time }. */
   function cdSummary(cardKey) {
     var now = cdNow();
-    var out = { waiting: { sat: 0, usd: 0 }, closes: 0, back: { sat: 0, usd: 0 }, picked: 0 };
+    var out = { waiting: { sat: 0, usd: 0 }, closes: 0, back: { sat: 0, usd: 0 }, picked: 0, from: /** @type {Array<string>} */ ([]) };
+    var names = {};
+    doGrants().forEach(function (g) { if (g.card === cardKey) names[g.id] = g.name || ('Drop Off ID ' + g.j); });
     cdRows().forEach(function (r) {
       if (r.card !== cardKey) return;
       var u = r.unit === 'usd' ? 'usd' : 'sat';
@@ -924,6 +948,8 @@
         out.waiting[u] += satsOf(r.amount) || 0;
         var c = Number(r.D) - cardDateMargin();
         out.closes = out.closes ? Math.min(out.closes, c) : c;
+        // who it came from, by the names the owner gave its Drop Off IDs (a send of this phone's own names nobody)
+        if (r.from && names[r.from] && out.from.indexOf(names[r.from]) < 0) out.from.push(names[r.from]);
       }
       if (r.state === 'back' && Date.now() - (Number(r.backAt) || 0) < 7 * 86400000) out.back[u] += satsOf(r.backAmount) || satsOf(r.amount) || 0;
       if (r.state === 'oncard' && r.at2 === 'pickup') out.picked = Math.max(out.picked, Number(r.pickedAt) || 0);
@@ -933,8 +959,8 @@
 
   // every connect: posted again where due, the owner's box looked in, and what was not picked up taken back
   function cdOnConnect() {
-    if (!cdRows().length) return Promise.resolve(null);
-    return cdPostAll().then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
+    if (!cdRows().length && !doGrants().length && !doIds().length) return Promise.resolve(null);
+    return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
       console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
       return null;
     });

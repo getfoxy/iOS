@@ -33,3 +33,22 @@
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
     _cardProofMs: undefined,
+
+    /* ---- Drop Off IDs (08k-card-dropoff.js) ----
+     *
+     * The owner's side: `dropOffShare(cardKey, name, label)` gives the person a code ({ code, name, j }; a ninth is refused, `full`);
+     * `dropOffList(cardKey)` the people with one; `dropOffDelete(cardKey, id)` ends one. The person's side: `dropIdRead(text)` reads a
+     * code ({ tag, label, state }), `dropIdKeep(text, name)` saves it, `dropIds()` lists what is saved, `dropIdRefresh(tag)` reads the
+     * newest renewal from the relays, `dropIdSend(tag, amount)` drops off money for the card ({ amount, unit, sent }). */
+    dropOffShare: function (cardKey, name, label) { return doShare(cardKey, name, label); },
+    dropOffList: function (cardKey) { return doList(cardKey); },
+    dropOffDelete: function (cardKey, id) { return doDelete(cardKey, id); },
+    dropOffRenew: function () { return doRenewAll(); },
+    dropIdRead: function (text) { var r = doRead(text); return { tag: r.tag, label: r.label, state: r.batch.state }; },
+    dropIdKeep: function (text, name) { return doKeep(text, name); },
+    dropIds: function () { return doIds().map(function (r) { return { tag: r.tag, name: r.name, label: r.label, state: r.batch.state, unit: unitOf(r.batch.unit) || 'sat' }; }); },
+    dropIdRefresh: function (tag) { return doRefresh(tag); },
+    dropIdSend: function (tag, amount) { return doSend(tag, amount); },
+    dropSentPost: function () { return doSentPostAll(); },
+    // (tests: a code's batch as it was signed, to be held to the card's own keys)
+    _dropIdBatch: function (text) { return cdTests() ? doRead(text).batch : null; },

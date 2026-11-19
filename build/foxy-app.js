@@ -11251,6 +11251,8 @@ class Component extends DCLogic {
      * Outside it, a cashier code asks whether to work the keeper's till (`tillJoinAsk`). */
     if (this.state.till && this.tillAccept) return this.tillAccept(t, kind);
     if (kind === 'till') return this.tillJoinAsk ? this.tillJoinAsk(t) : false;
+    // a Drop Off ID another Foxy's card owner shared: saved under a name, then SEND TO (26w-card-dropoff.js)
+    if (/^foxydrop1[A-Za-z0-9_-]+$/.test(t) && this.dropIdPasted) return this.dropIdPasted(t);
     // another Foxy's Cashu ID: NAME THIS CONTACT? (26o-cashu-id.js)
     if (kind === 'cashuid') return this.cidAddAsk ? this.cidAddAsk(t) : false;
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): a card pays Lightning, an invoice or an address,
@@ -17960,6 +17962,7 @@ class Component extends DCLogic {
         : s.flow === 'deposit' ? 'How much do you want to deposit?'
         : s.flow === 'cardAdd' ? 'How much to deposit?'
         : s.flow === 'cardSend' ? 'How much to put on the card?'
+        : s.flow === 'cardDropTo' ? 'How much to send?'
         : s.flow === 'cardWd' ? 'How much to withdraw?'
         : s.flow === 'cardLimit' ? (this.fcLimitQuestion ? this.fcLimitQuestion() : 'What would you like the daily limit to be?')
         // a card's set-up (26j-card-wheel.js): LIMITS' own questions for the three
@@ -26887,6 +26890,13 @@ class Component extends DCLogic {
     if (String(flow) === 'cardAdd' && this._fcAddFirst) return 'sat';
     if (/^card(Add|Wd)$/.test(String(flow))) return this.fcUnit();
     if (flow === 'cardSend') return (this.twoUnitsOn && this.twoUnitsOn() && this.walletNow && this.walletNow('send') === 'usd') ? 'usd' : 'sat';
+    // (a drop-off for a card through a Drop Off ID: in the card's own unit, 26w-card-dropoff.js)
+    if (flow === 'cardDropTo') {
+      const W = /** @type {any} */ (window).FoxyWallet;
+      const to = this._dropTo;
+      const row = (to && W && W.dropIds) ? W.dropIds().filter((x) => x.tag === to.tag)[0] : null;
+      return row && row.unit === 'usd' ? 'usd' : 'sat';
+    }
     return 'sat';
   }
 
@@ -26919,6 +26929,8 @@ class Component extends DCLogic {
     const flow = String(this.state.flow);
     // the set-up's amounts carry on the set-up (26j-card-wheel.js), with no card on show to check them against
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(flow)) { this.fcSuAmountNext(); return; }
+    // a drop-off through a Drop Off ID has no card on show (26w-card-dropoff.js)
+    if (flow === 'cardDropTo') { this.dropToNext(); return; }
     const fc = this.state.fc;
     // in the unit it is typed in: sats for a bitcoin card, whatever the screen showed; cents, exactly, for a dollar card
     const unit = this.fcTypedUnit();
@@ -33640,7 +33652,7 @@ class Component extends DCLogic {
     const swapEarly = swappable && !!fc.bal && !(fc.bal.usd > 0) && !(fc.bal.sat > 0);
     // (a card this phone set up or claimed: the wallet's `cardKnownHere`)
     const renamable = !!(fc && fc.key && W && typeof W.cardKnownHere === 'function' && W.cardKnownHere(fc.key));
-    // (REMOTE DELIVERY, not built: SHARE DROP OFF ID is a row of this menu, after RENAME CARD, and is drawn here when it is built)
+    // (SHARE DROP OFF ID and the people who have one are rows of this menu after RENAME CARD, for the card's owner: 26w-card-dropoff.js)
     const menu = !(fc && fc.hasRecord) ? [] : [
       Object.assign({ label: 'HISTORY', sub: '', tap: shut(() => this.fcHistory()),
         path: 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z' }, alert.row),
@@ -33648,7 +33660,7 @@ class Component extends DCLogic {
       // RENAME CARD: its name on this phone (26j-card-wheel.js `fcRename`), for a card this phone set up or claimed
       { label: 'RENAME CARD', sub: '', tap: shut(() => this.fcRename()),
         path: 'M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20ZM13.8 6l4.2 4.2' },
-    ]).concat(!usable ? [] : [
+    ]).concat(!(this.fcDropShareCan && this.fcDropShareCan(fc)) ? [] : this.fcDropMenuRows(fc, shut)).concat(!usable ? [] : [
       { label: 'LIMITS', sub: noPinSub, tap: shut(live(() => this.fcSetLimit())),
         path: 'M4.6 16.8a8.2 8.2 0 1 1 14.8 0M12 13.6l3.7-4.4M12 14.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z' },
       { label: 'CHANGE PIN', sub: '', tap: shut(live(() => this.fcChangePin())),
@@ -33789,7 +33801,7 @@ class Component extends DCLogic {
       fcTap: () => this.fcRead(),
       // DEPOSIT: money onto the card, on SET AMOUNT ("How much to deposit?")
       // (on a card's screen as last seen at the phone that owns it, DEPOSIT goes to the amount with no tap: 26v-card-delivery.js)
-      fcAdd: (asOf && this.fcDropCan && this.fcDropCan(fc)) ? () => this.fcAdd() : live(() => this.fcAdd()),
+      fcAdd: (asOf && this.fcDropCan && this.fcDropCan(fc)) ? () => this.fcDropDeposit() : live(() => this.fcAdd()),
       // WITHDRAW: money off the card into this phone, straight to SET AMOUNT ("How much to withdraw?", with ALL OF IT under NEXT)
       fcSend: live(() => this.fcWithdraw()),
       fcWithdraw: live(() => this.fcWithdraw()),
@@ -41676,6 +41688,16 @@ class Component extends DCLogic {
     return !!(fc && fc.key && fc.ownedHere === true && !fc.handed && !fc.locked && fc.pin !== 'blocked' && W && typeof W.cardDropSend === 'function');
   }
 
+  /* DEPOSIT on a card's screen as last seen: SET AMOUNT in the card's own currency (its record's; one set up here for one currency, that
+   * one), with no card read; NEXT then asks how (`fcDropChoice`). */
+  fcDropDeposit() {
+    const fc = this.state.fc;
+    if (!this.fcDropCan(fc)) return;
+    this._fcFlowUnit = fc.only || (fc.unit === 'usd' ? 'usd' : 'sat');
+    this._fcAddFirst = false;
+    this.fcAmount('cardAdd');
+  }
+
   /* DEPOSIT's NEXT on a card's screen as last seen: where the sheet would come up, TAP CARD NOW (the card read first, then the load as
    * ever) or SEND FOR PICKUP. `sats` is the figure in `unit` (cents for dollars). */
   fcDropChoice(sats, unit) {
@@ -41752,6 +41774,129 @@ class Component extends DCLogic {
           this.toast('That was on the card already.', true);
         }
       }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit) }));
+    });
+  }
+
+  /* ---- Drop Off IDs (the wallet's 08k-card-dropoff.js) ------------------------------------------------------------------------
+   *
+   * The card's owner: SHARE DROP OFF ID in the card's menu says what it is for, asks the person's name on the app's own card with a
+   * field (as NAME THIS CONTACT? does), and shows the code on MY CASHU ID's screen with SHARE (`stageScreen`; no QR: the code holds four
+   * weeks of keys and is too long for one). Each person with a code is a row of the menu under it, which deletes it after a yes.
+   *
+   * The person: home's PASTE (or a scan) recognises a code (`acceptTarget`), saves it under a name, and offers SEND TO <name>, which
+   * is SET AMOUNT and then the drop-off. They see only that it was sent. The send screens are still to be designed: these are built
+   * from the app's existing cards and screens only. */
+
+  // whether this phone can share a Drop Off ID for the card on show: its owner, a card not handed on, with a record
+  fcDropShareCan(fc) {
+    const W = this.fcW ? this.fcW() : null;
+    return !!(fc && fc.key && fc.hasRecord && fc.ownedHere === true && !fc.handed && W && typeof W.dropOffShare === 'function');
+  }
+
+  // the card menu's rows: SHARE DROP OFF ID, then one row for each person with a code
+  fcDropMenuRows(fc, shut) {
+    const W = this.fcW ? this.fcW() : null;
+    let people = [];
+    try { people = (W && W.dropOffList) ? W.dropOffList(fc.key) : []; } catch (e) { people = []; }
+    const path = 'M12 3.5v11m0 0-4-4m4 4 4-4M5 19.5h14';
+    return [{ label: 'SHARE DROP OFF ID', sub: people.length ? people.length + ' of 8 shared' : '', tap: shut(() => this.fcDropShareAsk()), path }]
+      .concat(people.map((p) => ({
+        label: String(p.name).toUpperCase(), indent: '18px',
+        sub: p.state === 'deleted' ? 'Deleted · its box is free on ' + this.fcDayShort(p.freesAt) : 'Can drop off money · press to delete',
+        tap: shut(() => (p.state === 'deleted' ? null : this.fcDropDeleteAsk(fc.key, p))), path: 'M6 7h12M9 7V5h6v2M8 7l1 12h6l1-12',
+      })));
+  }
+
+  fcDropShareAsk() {
+    const fc = this.state.fc;
+    if (!this.fcDropShareCan(fc)) return;
+    this.blockedCard('fc-dropoff', {
+      tone: 'ask', title: 'SHARE DROP OFF ID',
+      reason: 'Lets one person send money to this card from their own Foxy, and nothing more. It goes on at the card’s next tap with its PIN. If it isn’t picked up, it comes back to you.\nWho is it for?',
+      field: { value: '', placeholder: 'Their name', max: 40 },
+      retry: 'NEXT', go: (name) => this.fcDropShareGo(fc.key, name),
+      shut: { label: 'CANCEL' },
+    });
+  }
+
+  fcDropShareGo(key, name) {
+    const W = this.fcW ? this.fcW() : null;
+    const who = String(name || '').trim();
+    if (!who) { this.toast('Type their name first.', true); this.fcDropShareAsk(); return; }
+    W.dropOffShare(key, who, this.fcNameKept(key)).then((r) => {
+      this.stageScreen('dropOff', {
+        art: '', title: 'DROP OFF ID', qr: '',
+        body: 'For ' + r.name + '. Share it with them: they paste it into Foxy to send money to this card. Keep it between the two of you: whoever has it can send money to the card.',
+        above: 'SHARE',
+        aboveGo: () => { if (!W.share || !W.share(String(r.code))) this.toast('Sharing is not available here.', true); },
+        button: 'DONE',
+      });
+    }, (e) => {
+      this.blockedCard('fc-dropoff', { tone: 'warn', title: 'NOT SHARED', reason: String((e && e.message) || 'That did not work.'), shut: { label: 'OK' } });
+    });
+  }
+
+  fcDropDeleteAsk(key, p) {
+    const W = this.fcW ? this.fcW() : null;
+    this.blockedCard('fc-dropoff', {
+      tone: 'warn', title: 'DELETE ' + String(p.name).toUpperCase() + '?',
+      reason: 'They can’t send money to this card after their Foxy hears of it, and in four weeks at the most. Money already waiting still goes on the card or comes back to you.',
+      retry: 'DELETE', go: () => { W.dropOffDelete(key, p.id).then(() => { this.toast(p.name + '’s Drop Off ID is deleted.'); this.setState({}); }); },
+      shut: { label: 'CANCEL' },
+    });
+  }
+
+  /* ---- the person who was given one ---- */
+
+  // a pasted or scanned code (`acceptTarget`): saved under a name, then SEND TO <name>
+  dropIdPasted(text) {
+    const W = window.FoxyWallet;
+    if (!W || !W.dropIdRead) return false;
+    let r = null;
+    try { r = W.dropIdRead(text); } catch (e) {
+      this.blockedCard('dropBad', { tone: 'warn', title: 'THAT WON’T WORK', reason: String((e && e.message) || 'That is not a Drop Off ID.'), chip: 'Ask them to share it again.' });
+      return true;
+    }
+    const saved = (W.dropIds ? W.dropIds() : []).filter((x) => x.tag === r.tag)[0];
+    if (saved) { try { W.dropIdKeep(text, saved.name); } catch (e) {} this.dropIdOffer(saved.tag, saved.name); return true; }
+    this.blockedCard('dropName', {
+      tone: 'ask', title: 'DROP OFF ID',
+      reason: 'Lets you send money to ' + (r.label ? r.label + '’s' : 'their') + ' card. Give it a name to find it again.',
+      field: { value: r.label || '', placeholder: 'Name', max: 40 },
+      retry: 'SAVE', go: (name) => {
+        let k = null;
+        try { k = W.dropIdKeep(text, String(name || '').trim() || r.label); } catch (e) { this.toast(String((e && e.message) || 'That did not work.'), true); return; }
+        this.dropIdOffer(k.tag, k.name);
+      },
+      shut: { label: 'CANCEL' },
+    });
+    return true;
+  }
+
+  dropIdOffer(tag, name) {
+    this.blockedCard('dropSend', {
+      tone: 'ask', title: 'SEND TO ' + String(name || '').toUpperCase(),
+      reason: 'It waits for the card’s next tap with its PIN. If it isn’t picked up within about a week, it goes to the card’s owner, not back to you.',
+      retry: 'SEND MONEY', go: () => { this._dropTo = { tag, name }; this.fcAmount('cardDropTo'); },
+      shut: { label: 'LATER' },
+    });
+  }
+
+  // NEXT on SET AMOUNT for a drop-off: the newest renewal read first, then the drop-off; "Sent" is all that is said
+  dropToNext() {
+    const W = window.FoxyWallet;
+    const to = this._dropTo;
+    const sats = this.fcTyped();
+    if (!to || !W || !W.dropIdSend) { this.back(); return; }
+    if (!(sats > 0)) { this.toast('Type an amount first.', true); return; }
+    Promise.resolve(W.dropIdRefresh ? W.dropIdRefresh(to.tag).catch(() => null) : null).then(() => W.dropIdSend(to.tag, sats)).then((r) => {
+      this._dropTo = null;
+      this.fcLeaveAmount();
+      this.toast(this.fcBoth(r.amount, r.unit) + ' sent to ' + to.name + '.');
+      if (this.haptic) this.haptic('success');
+      if (this.refreshBalance) this.refreshBalance();
+    }, (e) => {
+      this.blockedCard('dropSend', { tone: 'warn', title: 'NOT SENT', reason: String((e && e.message) || 'That did not work. Nothing was sent.'), shut: { label: 'OK' } });
     });
   }
 

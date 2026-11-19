@@ -15,6 +15,9 @@ refund key"). This file says how Foxy divides the card's weekly inbox name into 
 - D is the time it is sent plus the card's hold (14 days). Pickup closes 7 days before D. Readers refuse a piece with less left.
 - At most 16 pieces a send (one tap), no piece above the card's day's limit.
 - Not picked up: a day after D the owner's phone takes it back with `r + u`. The sender never gets it back; it is the owner's.
+- A copy of each send goes to the seed's recovery key 1 to 30 minutes after a relay takes it. A phone restored from the words reads
+  it back with Cashu ID's copies, believes it only where the words give its refund key and the card secret its pieces are locked
+  under, and takes the money back after its date if the card never picks it up.
 
 ## The boxes
 
@@ -52,3 +55,31 @@ with the PIN: the card's own keys for D (`GROUP_KEYS`) rebuild every secret byte
 already on the card loads once (the card answers `6A94`). The reader keeps nothing: the rows it writes live for that tap alone.
 
 A reader looks only when its wallet is at the card's mint.
+
+## Drop Off IDs
+
+The owner can give up to 8 people a Drop Off ID each (card screen > menu > SHARE DROP OFF ID): a code the person pastes into their
+own Foxy, which lets them send money to the card and nothing more. Code: `build/wallet/08k-card-dropoff.js`,
+`build/app/26w-card-dropoff.js`. Tests: `tests/card-dropoff.js`, `tests/card-delivery-ui.js`.
+
+Each person has their own box `j` (1 to 8) and their own date each day. From the card's secret c (which comes from the owner's words):
+
+    o      = SHA-256("foxy-dropoff-grant-v1" ‖ c ‖ j ‖ gen) mod n      the grant's key, O = x(o·G)
+    g      = SHA-256("foxy-dropoff-code-v1" ‖ o)                      in the code
+    tag    = SHA-256("foxy-dropoff-tag-v1" ‖ g)[0..15]                names the grant in every drop-off
+    p(W)   = SHA-256("foxy-dropoff-to-sender-v1" ‖ g ‖ W) mod n       renewals are gift-wrapped to x(p(W)·G)
+    D(day) = day·86400 + the hold + (SHA-256("foxy-dropoff-date-v1" ‖ o ‖ day) mod 86400)
+
+The code is `foxydrop1` and base64url of `{ v, g, O, label, batch }`. A batch, signed by `o` (BIP-340 over SHA-256 of its JSON
+without `sig`), holds: the tag, a sequence number, `state` (`active`, `paused` or `ended`), the box `j`, the card's mint, unit and
+largest piece, the person's date for each of the next 29 days with the card's keys for it (`P + t·G`, `R + u·G`), and for each week
+those dates' pickup windows touch, the box's address `Q(W,j)` and signing key `s(W,j)`. Never c, t, u, r, the inbox name, `b(W,j)`
+or another box. The code holds the first four weeks itself; the owner's Foxy posts a new batch once a week while it is open, to
+`p(W)` of this week and the next, for every code not deleted, used or not.
+
+A drop-off is the same message as an owner's send, in box `j`, with `tag` added (and covered by the signature). The owner's Foxy
+looks in boxes 1 to 8 and files each drop-off it can rebuild from c as money waiting for the card, from that person. A phone
+restored without its list looks in all eight boxes once a day and finds each person again by the tag of their next drop-off.
+
+Deleting a code posts an `ended` batch and renews no more. A person whose Foxy has not heard can still use the dates it holds, four
+weeks at most. The box rests until the last week it gave out has passed before anyone else gets it. Unpicked money goes to the owner.

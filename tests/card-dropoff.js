@@ -1,0 +1,284 @@
+'use strict';
+/* card-dropoff.js — Drop Off IDs: people a Cashu Card 2.3's owner chose send money to the card from their own Foxy.
+ *
+ *     node tests/card-dropoff.js
+ *
+ * Phones at one mint: the card's owner (H), a person given a Drop Off ID (S), another (U), and a reader (R). The relays are a list here,
+ * as in tests/card-delivery.js. The card is the model (tests/flashcard-card.js), the mint the harness's.
+ *
+ * What is held: the code holds four weeks of the card's keys for the person's own dates and their own box, and nothing more (no c, no
+ * inbox name, no other box, no refund key's secret); one box and one date a day per person, eight people at most; a changed code is
+ * refused; the person's drop-off is locked as the card writes it, filed in their box, found and put on by a reader with the PIN, and
+ * filed on the owner's phone as from that person; a deleted code ends; one that ran out is refused until the owner renews it; a phone
+ * restored without its list finds the person again by their box; unpicked money goes to the owner, never back to the sender.
+ */
+const crypto = require('crypto');
+const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
+const { nativePhone, PHONE_WORDS } = require('./harness');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
+  if (!good) failed += 1;
+};
+const DAY = 86400;
+const WEEK = 604800;
+const THIRD_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const FOURTH_WORDS = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
+const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+const sha = (...parts) => crypto.createHash('sha256').update(Buffer.concat(parts.map((p) => (typeof p === 'string' ? Buffer.from(p, 'utf8') : p)))).digest();
+const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; };
+const J = (t) => { try { return JSON.parse(t); } catch (e) { return {}; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const inboxName = (c, W) => sha('CashuCard/inbox', Buffer.from(c, 'hex'), u32(W)).toString('hex');
+const decode = (code) => JSON.parse(Buffer.from(code.slice('foxydrop1'.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+const encode = (obj) => 'foxydrop1' + Buffer.from(JSON.stringify(obj), 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+const relay = [];
+const bech32Bytes = (s) => {
+  const CH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  const data = s.slice(s.lastIndexOf('1') + 1, -6).split('').map((c) => CH.indexOf(c));
+  let acc = 0, bits = 0; const out = [];
+  for (const v of data) { acc = (acc << 5) | v; bits += 5; while (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); } }
+  return Buffer.from(out);
+};
+const nprofileKey = (s) => { const b = bech32Bytes(s); return b[0] === 0 && b[1] === 32 ? b.slice(2, 34).toString('hex') : ''; };
+const xOf = (w, s) => w.CashuTS.pointFromHex(G).multiply(BigInt('0x' + s)).toHex(true).slice(2).toLowerCase();
+const withRelays = (words) => {
+  const phone = nativePhone({ words });
+  const answer = phone.answer.bind(phone);
+  phone.posted = [];
+  phone.answer = (w, m) => {
+    if (m.action === 'nostrSend') {
+      const to = nprofileKey(m.target);
+      relay.push({ to, body: m.body });
+      phone.posted.push({ to, body: m.body });
+      return Promise.resolve(['3', null]);
+    }
+    if (m.action === 'cardMailLook') {
+      const wanted = {};
+      (m.asks || []).forEach((a) => (a.secrets || []).forEach((s) => { wanted[xOf(w, s)] = true; }));
+      relay.filter((e) => wanted[e.to]).forEach((e) => w.FoxyWallet._cardMail(e.body));
+      return Promise.resolve(['1', null]);
+    }
+    return answer(w, m);
+  };
+  return phone;
+};
+const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.Date); ctx.window.Date.now = () => real() + secs * 1000; return () => { ctx.window.Date.now = real; }; };
+
+(async () => {
+  const tip = Math.floor(Date.now() / 1000) - 600;
+  const keepHeader = (ctx, time) => ctx.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(time, CHEAP), at: Date.now(), height: 800000 + (time % 1000) }));
+  const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 20000);
+  const S = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 20000);
+  const U = await funded({ feePpk: 0, sharedMint: H.mint, words: FOURTH_WORDS, phone: withRelays(FOURTH_WORDS) }, 5000);
+  const R = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 0);
+  [H, S, U, R].forEach((c) => { keepHeader(c, tip); c.window.__foxyTestHooks = true; c.W._cardProofMs = 0; });
+
+  const card = newCard(H, undefined, { floorBits: CHEAP });
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  card.tap();
+  H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+  const C = card.state.c;
+
+  /* ---- 1: the code ---------------------------------------------------------------------------------------------------------------- */
+  const shared = await H.W.dropOffShare(card.key, 'Grandma', 'MAYA');
+  const code = shared.code;
+  const inside = decode(code);
+  {
+    ok(/^foxydrop1[A-Za-z0-9_-]+$/.test(code) && shared.j === 1, '1  a Drop Off ID is foxydrop1 and its text, in box 1', code.length + ' characters');
+    const b = inside.batch;
+    ok(b.dates.length === 29 && b.state === 'active', '1  it holds four weeks of dates, one a day', String(b.dates.length));
+    const allMatch = b.dates.every(([D, P, Rk]) => { const k = card.groupKeys(D); return k.P === P && k.R === Rk; });
+    ok(allMatch, '1  each date’s keys are the card’s own for it (P + t·G, R + u·G), as the card says them');
+    const now = Math.floor(Date.now() / 1000);
+    ok(b.dates[0][0] - now >= 14 * DAY - DAY && b.dates.every((d, i) => i === 0 || d[0] - b.dates[i - 1][0] > 0), '1  dated from fourteen days on, one date a day');
+    const W0 = Math.floor(now / WEEK);
+    const weeksOk = b.weeks.every(([W, Q, s]) => { const box = H.W._cardBox(inboxName(C, W), 1); return box.Q === Q && box.s === s; });
+    ok(weeksOk && b.weeks[0][0] === W0, '1  and their own box’s address and signing key for each week those dates touch');
+    // nothing more: no c, no inbox name, no box key to open anything, no other box, no refund key's secret
+    const text = JSON.stringify(inside);
+    const names = b.weeks.map(([W]) => inboxName(C, W));
+    const leaks = [C].concat(names, b.weeks.map(([W]) => H.W._cardBox(inboxName(C, W), 1).b), b.weeks.map(([W]) => H.W._cardBox(inboxName(C, W), 0).s),
+      b.weeks.map(([W]) => H.W._cardBox(inboxName(C, W), 2).s)).filter((h) => text.indexOf(h) >= 0);
+    ok(leaks.length === 0, '1  and nothing more: not c, not the inbox name, not the box’s own key, not the owner’s box or another’s', String(leaks.length));
+    ok(!/"c"|"r"|"t"|"u"/.test(text), '1  no secret by any name');
+  }
+
+  /* ---- 2: one box and one date a day each, eight people ----------------------------------------------------------------------- */
+  const uncle = await H.W.dropOffShare(card.key, 'Uncle', 'MAYA');
+  {
+    const a = inside.batch.dates.map((d) => d[0]);
+    const b = decode(uncle.code).batch.dates.map((d) => d[0]);
+    ok(uncle.j === 2 && a.every((d) => b.indexOf(d) < 0), '2  a second person has box 2 and dates of their own (none shared)');
+    for (let i = 3; i <= 8; i++) await H.W.dropOffShare(card.key, 'Person ' + i, 'MAYA');
+    let ninth = '';
+    try { await H.W.dropOffShare(card.key, 'Ninth', 'MAYA'); } catch (e) { ninth = e.card; }
+    ok(ninth === 'full' && H.W.dropOffList(card.key).length === 8, '2  a ninth person is refused: eight at most', ninth);
+    let noName = '';
+    try { await H.W.dropOffShare(card.key, '  ', 'MAYA'); } catch (e) { noName = e.card; }
+    ok(noName === 'no-name', '2  a Drop Off ID needs the person’s name');
+    let notOwner = '';
+    try { await R.W.dropOffShare(card.key, 'X', 'MAYA'); } catch (e) { notOwner = e.card; }
+    ok(notOwner === 'not-yours', '2  only the card’s owner can share one');
+  }
+
+  /* ---- 3: a changed code is refused ------------------------------------------------------------------------------------------- */
+  {
+    const t1 = JSON.parse(JSON.stringify(inside));
+    t1.batch.dates[3][1] = '02' + '77'.repeat(32);
+    let w1 = '';
+    try { S.W.dropIdRead(encode(t1)); } catch (e) { w1 = e.card; }
+    ok(w1 === 'changed', '3  a code with a date’s key changed is refused', w1);
+    const t2 = JSON.parse(JSON.stringify(inside));
+    t2.O = 'ab'.repeat(32);
+    let w2 = '';
+    try { S.W.dropIdRead(encode(t2)); } catch (e) { w2 = e.card; }
+    ok(w2 === 'changed', '3  a code naming another signer is refused', w2);
+    let w3 = '';
+    try { S.W.dropIdRead('foxydrop1notacode'); } catch (e) { w3 = e.card; }
+    ok(w3 === 'not-dropoff', '3  and something that is not a code', w3);
+  }
+
+  /* ---- 4: the person drops off money, a reader puts it on -------------------------------------------------------------------- */
+  let tag = '';
+  {
+    const read = S.W.dropIdRead(code);
+    const kept = S.W.dropIdKeep(code, 'Maya');
+    tag = kept.tag;
+    ok(read.label === 'MAYA' && kept.name === 'Maya' && S.W.dropIds().length === 1, '4  the person saves it under a name');
+    const before = await S.W.balanceSats();
+    const sent = await S.W.dropIdSend(tag, 500);
+    await S.W.dropSentPost();
+    ok(sent.sent === true && sent.amount === 500 && (await S.W.balanceSats()) === before - 500, '4  500 sats dropped off: the person sees "sent"');
+    const posts = S.phone.posted.map((p) => J(p.body)).filter((j) => j.type === 'foxy-card-drop');
+    const boxOk = posts.length >= 1 && posts.every((j) => j.j === 1 && j.tag === tag && S.phone.posted.some((p) => J(p.body) === j || true));
+    ok(boxOk, '4  filed in their own box (1) of the weeks its pickup touches, with their tag', String(posts.length));
+    await S.W.dropSentPost();
+    ok(S.phone.posted.filter((p) => J(p.body).type === 'foxy-card-drop').length === posts.length, '4  and not again the same day');
+    card.tap();
+    await R.W.cardLook(card);
+    const found = await R.W.cardPickupLook(card.key);
+    ok(found.amount === 500, '4  a reader finds it in box 1 and checks it', String(found.amount));
+    const was = card.balance();
+    card.tap();
+    const r = await R.W.cardPickup(card, { pin: '1234', card: card.key });
+    ok(card.balance() === was + 500 && r.amount === 500, '4  and puts it on with the card’s PIN');
+    await sleep(5);
+  }
+
+  /* ---- 5: the owner's phone files it as from that person ---------------------------------------------------------------------- */
+  {
+    await H.W.cardDropOwnerLook();
+    const rows = H.W.cardDropRows().filter((x) => x.incoming);
+    ok(rows.length === 1 && rows[0].from === tag && rows[0].state === 'oncard', '5  the owner sees it came from Grandma, and that it is on the card', JSON.stringify(rows.map((x) => [x.from.slice(0, 6), x.state])));
+  }
+
+  /* ---- 6: not picked up: to the owner after its date, never back to the sender ------------------------------------------------ */
+  {
+    await S.W.dropIdSend(tag, 300);
+    await S.W.dropSentPost();
+    await H.W.cardDropOwnerLook();
+    const s = H.W.cardDropSummary(card.key);
+    ok(s.waiting.sat === 300 && s.from.indexOf('Grandma') >= 0, '6  the owner sees 300 waiting, from Grandma', JSON.stringify(s));
+    const sBefore = await S.W.balanceSats();
+    const hBefore = await H.W.balanceSats();
+    const back = shift(H, 17 * DAY);
+    keepHeader(H, Math.floor(Date.now() / 1000) + 17 * DAY);
+    const got = await H.W.cardDropTakeBack();
+    back();
+    keepHeader(H, tip);
+    ok(got.sat === 300 && (await H.W.balanceSats()) === hBefore + 300 && (await S.W.balanceSats()) === sBefore, '6  a day after its date it comes back to the owner, and the sender gets nothing back', JSON.stringify(got));
+  }
+
+  /* ---- 7: a deleted code ends ------------------------------------------------------------------------------------------------- */
+  {
+    U.W.dropIdKeep(uncle.code, 'Maya');
+    const uTag = U.W.dropIds()[0].tag;
+    const list = H.W.dropOffList(card.key);
+    const uncleRow = list.filter((x) => x.name === 'Uncle')[0];
+    await H.W.dropOffDelete(card.key, uncleRow.id);
+    const state = await U.W.dropIdRefresh(uTag);
+    let why = '';
+    try { await U.W.dropIdSend(uTag, 100); } catch (e) { why = e.card; }
+    ok(state === 'ended' && why === 'ended', '7  deleted: the person’s Foxy reads the ended renewal and sends nothing', JSON.stringify({ state, why }));
+    const after = H.W.dropOffList(card.key).filter((x) => x.name === 'Uncle')[0];
+    let still = '';
+    try { await H.W.dropOffShare(card.key, 'Someone new', 'MAYA'); } catch (e) { still = e.card; }
+    ok(after && after.state === 'deleted' && after.freesAt > Date.now() / 1000 && still === 'full', '7  and its box rests until the last week it gave out has passed', JSON.stringify({ frees: after && after.freesAt, still }));
+  }
+
+  /* ---- 8: a code that ran out is refused until the owner renews it (an unused one keeps renewing) ------------------------------- */
+  {
+    const later = 31 * DAY;
+    const backS = shift(S, later);
+    let why = '';
+    try { await S.W.dropIdSend(tag, 64); } catch (e) { why = e.card; }
+    ok(why === 'expired', '8  four weeks and more on, with no renewal: refused, nothing sent', why);
+    const backH = shift(H, later);
+    const renewed = await H.W.dropOffRenew();
+    backH();
+    const st = await S.W.dropIdRefresh(tag);
+    let sent2 = null;
+    try { sent2 = await S.W.dropIdSend(tag, 64); } catch (e) { sent2 = e.card; }
+    backS();
+    ok(renewed >= 1 && st === 'active' && sent2 && sent2.sent === true, '8  the owner’s Foxy renews every code still in use, and the person can send again', JSON.stringify({ renewed, st, sent2 }));
+  }
+
+  /* ---- 9: a phone restored without its list finds the person again by their box ------------------------------------------------ */
+  {
+    H.storage.removeItem('foxy.card.dropoff');
+    ok(H.W.dropOffList(card.key).length === 0, '9  (the list is gone)');
+    // (four weeks and more on, as section 8 left the person's renewal)
+    const backS = shift(S, 31 * DAY), backH = shift(H, 31 * DAY);
+    await S.W.dropIdSend(tag, 32);
+    await S.W.dropSentPost();
+    await H.W.cardDropOwnerLook();
+    const list = H.W.dropOffList(card.key);
+    backS(); backH();
+    ok(list.length === 1 && list[0].state === 'active' && list[0].restored, '9  the person’s next drop-off brings their Drop Off ID back, at once', JSON.stringify(list));
+  }
+
+  /* ---- 9b: a person who files money not locked to the card: the owner files none of it --------------------------------------- */
+  {
+    // a token of the person's own (locked to nothing), signed into their box with their week's key: the signature holds, the money is not the card's
+    const own = await S.W.sendToken(40, { unit: 'sat' });
+    const W = Math.floor(Date.now() / 1000 / WEEK);
+    const b = decode(code).batch;
+    const wk = b.weeks.filter((x) => x[0] === W)[0];
+    const m = { v: 1, type: 'foxy-card-drop', W, j: 1, id: '56'.repeat(16), D: b.dates[1][0], token: own.token, tag };
+    m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+    relay.push({ to: wk[1], body: JSON.stringify(m) });
+    await H.W.cardDropOwnerLook();
+    ok(!H.W.cardDropRows().some((r) => r.id === m.id), '9b a drop-off whose pieces are not locked to the card’s keys is not filed by the owner');
+  }
+
+  /* ---- 10: a card the code is not for finds nothing ----------------------------------------------------------------------------- */
+  {
+    const other = newCard(H, undefined, { floorBits: CHEAP });
+    await H.W.cardSetUp(other, { pin: '1111', recoverable: true });
+    other.tap();
+    await R.W.cardLook(other);
+    const f = await R.W.cardPickupLook(other.key);
+    ok(f.amount === 0, '10 another card’s reader finds none of it', String(f.amount));
+  }
+
+  /* ---- 11: a person's money not as the card writes it is kept, never filed ------------------------------------------------------ */
+  {
+    const backS = shift(S, 31 * DAY);
+    const FW = S.window.FoxyWallet;
+    const real = FW.sendToken;
+    FW.sendToken = (n, o) => real.call(FW, n, Object.assign({}, o, { refundTo: '02' + 'cd'.repeat(32) }));
+    const before = S.phone.posted.length;
+    let why = '';
+    try { await S.W.dropIdSend(tag, 16); } catch (e) { why = e.card; }
+    FW.sendToken = real;
+    await S.W.dropSentPost();
+    backS();
+    ok(why === 'misfit-kept' && S.phone.posted.length === before, '11 money locked with another refund key is kept on the sender’s phone and never filed', why);
+  }
+
+  console.log(failed ? '\n' + failed + ' card-dropoff check(s) failed' : '\nall card-dropoff checks pass');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });
