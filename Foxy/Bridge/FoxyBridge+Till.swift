@@ -43,6 +43,13 @@ extension FoxyBridge {
         /// the Foxy ID's inbox is: a flood hides only its own REQ's codes, and only past 4,000.
         static let perAsk = 8
         static let pages = 8
+        /// The most wraps one relay sends the till's inbox in one open, every REQ together (`NostrInbox.eventBudget`):
+        /// eight pages of five REQs were 20,000 a wake, and a code holder's flood was read again on every one (review 2,
+        /// round 2, C1). With `remembered`, a page of wraps already read ends its REQ's paging back.
+        static let budget = 6000
+
+        /// The wraps the till's inbox has seen on its pages, across its opens, while Foxy runs (`NostrInbox.Remembered`).
+        let remembered = NostrInbox.Remembered(cap: 20000)
 
         /// The code each key of the open inbox is for, by the key's x-only public half in
         /// hex; a code dropped (`drop`) is taken off, and a payment to its key goes nowhere.
@@ -266,6 +273,8 @@ extension FoxyBridge {
         }
         if !wanted.isEmpty, let inbox = NostrInbox(asks: wanted, label: "till inbox", pages: TillInboxes.pages,
                                                    everyRelay: true, stablePads: true, onPayment: { _ in }) {
+            inbox.remembered = tillInboxes.remembered
+            inbox.eventBudget = TillInboxes.budget
             inbox.onPaymentTo = { [weak self] payment, key in
                 guard let self else { return }
                 guard let pass = self.tillInboxes.code(for: key) else {

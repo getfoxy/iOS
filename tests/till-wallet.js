@@ -1182,6 +1182,7 @@ async function run() {
     'M1: TAKE AS PAID: 4,000 sats for a $5.00 sale asked at 5,000 close it, as a sale', JSON.stringify([wyAsk.ask, wyYes]));
   // by post: within 2% pays; further under waits on the cashier, whose yes pays and whose no keeps the sale open
   await P.W.claim((await P.W.invoice(40000, '')).hash);
+  await P.W.claim((await P.W.invoice(2000, '', { unit: 'usd' })).hash);
   const asks = [];
   let askSay = null;
   C.W.onRequestPaid((ev) => { if (ev.stage === 'ask') { asks.push(ev); if (askSay !== null) setTimeout(() => ev.decide(askSay), 5); } });
@@ -1293,6 +1294,25 @@ async function run() {
   await q6first; await storeSettled(C);
   ok(ansB('m1v1').status === 422 && ansB('m1v2').status === 200 && !(q6b.id in openC()) && issuedOf(q6b).paidAt > 0,
     'R6: the other half paid in dollars while the first is being taken waits for it, then pays the sale', JSON.stringify([ansB('m1v1'), ansB('m1v2')]));
+  /* T1 (review 2, round 2): the first TAKEN AS PAID while a payment to the other half waits: the waiting one is read
+   * against its own request's key, and taken for the keeper as no sale, the payer told the sale was paid. It was read
+   * against the first request's key, refused with no keeper's mark, and taken by nobody. */
+  const t1a = pReq();
+  const t1b = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till', twin: t1a.id })) || {};
+  askSay = true;
+  C.W._tillAskMs = 300;
+  const t1short = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: t1a.lockTo })).token);
+  const t1whole = proofsOf(P, (await P.W.sendToken(500, { unit: 'usd', lockTo: t1b.lockTo })).token);
+  const t1first = C.W._requestPaid(JSON.stringify({ id: t1a.id, mint: USDM, unit: 'sat', proofs: t1short }), 'm1w1', '');
+  await wait(1);
+  await C.W._requestPaid(JSON.stringify({ id: t1b.id, mint: USDM, unit: 'usd', proofs: t1whole }), 'm1w2', '');
+  await t1first; await storeSettled(C);
+  const t1held = C.store('foxy.till.outbox', []).find((r) => (r.proofs || []).some((x) => x.secret === t1whole[0].secret)) || {};
+  ok(ansB('m1w1').status === 200 && ansB('m1w2').status === 422 && /^\[keeper\] This sale was already paid\./.test(ansB('m1w2').text || '')
+     && t1held.notSale === true,
+    'T1: the other half paid while the first was TAKEN AS PAID is read against its own key: taken for the keeper as no sale, the payer told the sale was paid',
+    JSON.stringify([ansB('m1w1'), ansB('m1w2'), !!t1held.notSale]));
+  askSay = null;
   askSay = null;
   C.W._requestPaidListeners.splice(C.W._requestPaidListeners.length - 1, 1);
   delete C.W._tillAskMs;

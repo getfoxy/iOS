@@ -797,6 +797,23 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(au.whole && au.off === 0, 'this phone’s books leave the keeper’s rows out, and add up', JSON.stringify({ whole: au.whole, off: au.off }));
   }
 
+  {
+    /* M-a (review 2, round 2): the payer's row of a payment a till took for its keeper as no sale says so, and its detail
+     * says NOT PAID: it read as an ordinary payment that went through */
+    const W = stubWallet({});
+    await fresh(W);
+    W.rows = [{ hash: 'kept-1', dir: 'out', sats: 1000, at: new Date(Date.now() - 1000).toISOString(), settled: true, mint: MINT, tillKept: true },
+      { hash: 'paid-1', dir: 'out', sats: 300, at: new Date(Date.now() - 2000).toISOString(), settled: true, mint: MINT }];
+    A.loadHistory(); await settle(); await settle();
+    A.setState({ screen: 'history', stack: ['home'] }); await settle();
+    const rows = V().historyGroups.reduce((a, g) => a.concat(g.items), []);
+    const kept = rows.find((r) => /₿ 1,000/.test(String(r.amtSub || ''))) || {};
+    const plain = rows.find((r) => /₿ 300/.test(String(r.amtSub || ''))) || {};
+    ok(kept.metaRail === 'Not paid · the shop has it' && plain.metaRail !== 'Not paid · the shop has it',
+      'M-a: the payer’s row of a payment a till kept for its shop says “Not paid · the shop has it”', JSON.stringify({ kept: kept.metaRail, plain: plain.metaRail }));
+    W.rows = [];
+  }
+
   // ---- 6. the cashier joins ---------------------------------------------------------------------------
   {
     const W = stubWallet({});

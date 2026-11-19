@@ -71,6 +71,31 @@ final class NostrInbox {
         Route.startSocket(url, circuit: circuit).map { URLSessionRelaySocket(task: $0.task, session: $0.session) }
     }
     private var seen = Set<String>()
+    /// `seen` in the order it was filled, so a full one lets its oldest go rather than all at once: under a flood of
+    /// wraps it was emptied, and every relay's copy of a payment was handed on again (review 2, round 2, C1).
+    private var seenOrder: [String] = []
+
+    /// The ids of wraps seen on pages before, kept by whoever makes the inbox across its opens (the till's,
+    /// FoxyBridge+Till.swift). Read only to decide whether a page is worth the next: a full page of nothing but wraps
+    /// seen before ends that REQ's paging back (`pageEnded`), so a flood already read costs a wake one page, not
+    /// eight. Every wrap that opens is still handed on each open, as before.
+    final class Remembered {
+        private var order: [String] = []
+        private var set = Set<String>()
+        let cap: Int
+        init(cap: Int) { self.cap = cap }
+        func has(_ id: String) -> Bool { set.contains(id) }
+        func add(_ id: String) {
+            guard set.insert(id).inserted else { return }
+            order.append(id)
+            if order.count > cap { set.remove(order.removeFirst()) }
+        }
+    }
+    var remembered: Remembered?
+    /// The most EVENTs one relay may send this inbox in one open, every REQ's pages together; past it, no page more is
+    /// asked. Nil: no limit (every inbox but the till's).
+    var eventBudget: Int?
+    private var eventsBy: [Int: Int] = [:]
     private var closed = false
     /// Internal, not private, so that a test can hand `took` a relay's message: the first REQ's.
     var subscription: String { asks[0].subscription }
@@ -137,6 +162,8 @@ final class NostrInbox {
         var oldest = Int.max
         var until: Int? = nil
         var asked = 1
+        /// Wraps on this page that no earlier open had seen (`remembered`).
+        var fresh = 0
     }
     /// Which page: the relay's place and the REQ's.
     struct PageKey: Hashable {
@@ -230,10 +257,19 @@ final class NostrInbox {
                 held[NostrEvent.hex(p)] = secret
                 keys.append(p)
             }
-            let real = keys.map { NostrEvent.hex($0) }.sorted()
+            // the REQ's own secrets, in their keys' order: what its stable fillers are worked out from (`stablePad`)
+            var material = [UInt8]()
+            if stablePads {
+                for secret in one.secrets.sorted(by: { a, b in
+                    let x = (try? NostrCrypto.publicKey(of: a)).map { NostrEvent.hex($0) } ?? ""
+                    let y = (try? NostrCrypto.publicKey(of: b)).map { NostrEvent.hex($0) } ?? ""
+                    return x < y
+                }) { material.append(contentsOf: secret) }
+            }
+            defer { NUT13.wipe(&material) }
             var n = 0
             while keys.count < Self.askKeys {
-                let made = stablePads ? Self.stablePad(real, n) : (try? NostrCrypto.newKey())
+                let made = stablePads ? Self.stablePad(material, n) : (try? NostrCrypto.newKey())
                 n += 1
                 guard var pad = made else {
                     if stablePads, n < Self.askKeys * 4 { continue }
@@ -265,15 +301,21 @@ final class NostrInbox {
         self.pages = max(1, pages)
     }
 
-    /// A filler key for a REQ whose real keys are `real` (x-only, hex, sorted): the `n`th, as a secret, worked out
-    /// from them (SHA-256 of a fixed label, the keys and `n`), so the same set always has the same fillers. Nobody
-    /// holds these: no wrap is ever addressed to them but by chance. Nil for the rare hash that is not a key.
-    static func stablePad(_ real: [String], _ n: Int) -> [UInt8]? {
-        var data = Data("foxy-inbox-pad-v1".utf8)
-        for k in real { data.append(contentsOf: Array(k.utf8)) }
+    /// A filler key for a REQ whose real keys' secrets are `material` (concatenated, in their keys' order): the `n`th,
+    /// as a secret, worked out from them (SHA-256 of a fixed label, the secrets and `n`), so the same set always has
+    /// the same fillers, and nobody without those secrets can work them out. They were worked out from the public
+    /// keys, and a relay holding one REQ could try each choice of keys as the real ones and find the choice whose
+    /// filler is in the REQ (review 2 of b19/till, round 2, S1). Nobody holds these: no wrap is addressed to them but
+    /// by chance. Nil for the rare hash that is not a key.
+    static func stablePad(_ material: [UInt8], _ n: Int) -> [UInt8]? {
+        var data = Data("foxy-inbox-pad-v2".utf8)
+        data.append(contentsOf: material)
         withUnsafeBytes(of: UInt32(n).bigEndian) { data.append(contentsOf: $0) }
-        let secret = [UInt8](SHA256.hash(data: data))
-        return (try? NostrCrypto.publicKey(of: secret)) != nil ? secret : nil
+        var secret = [UInt8](SHA256.hash(data: data))
+        data.resetBytes(in: 0..<data.count)
+        if (try? NostrCrypto.publicKey(of: secret)) != nil { return secret }
+        NUT13.wipe(&secret)
+        return nil
     }
 
     /// A subscription's name: 16 hex characters, fresh for each REQ and unrelated to any key.
@@ -496,9 +538,21 @@ final class NostrInbox {
         let full = p.count >= limit
         let oldest = p.oldest
         let since = asks[index].since
+        let fresh = p.fresh
         p.count = 0
         p.oldest = Int.max
+        p.fresh = 0
         guard full, p.asked < pages, oldest != Int.max, oldest > since else { return nil }
+        // a page that opened nothing new since an earlier open is the end of what there is to read back (`remembered`)
+        if remembered != nil, fresh == 0 {
+            print("[foxy] \(label): a page brought nothing new; not asking further back")
+            return nil
+        }
+        // and no more than the budget from one relay in one open (`eventBudget`)
+        if let budget = eventBudget, (eventsBy[relay] ?? 0) >= budget {
+            print("[foxy] \(label): \(budget) wraps from one relay this open; not asking further back")
+            return nil
+        }
         // a page whose wraps all sat in one second is asked past it, or the same page comes back for ever
         let until = (p.until.map { oldest >= $0 } ?? false) ? oldest - 1 : oldest
         guard until > since else { return nil }
@@ -588,6 +642,18 @@ final class NostrInbox {
             p.oldest = min(p.oldest, wrap.createdAt)
             paging[key] = p
         }
+        if relay >= 0 { eventsBy[relay, default: 0] += 1 }
+        /* Not seen on any page of an earlier open, whether it opens or not: this page was worth reading, and the next
+         * may be too (`pageEnded`). Only paging reads it; what opens is handed on each open as before. */
+        if let r = remembered, !wrap.id.isEmpty, !r.has(wrap.id) {
+            r.add(wrap.id)
+            if relay >= 0, pages > 1 {
+                let pk = PageKey(relay: relay, ask: index)
+                var p = paging[pk] ?? Paging()
+                p.fresh += 1
+                paging[pk] = p
+            }
+        }
 
         // every relay sends the same wrap, and the payer sent it to all of them:
         // one that has opened is not opened again. An id is remembered only
@@ -606,8 +672,9 @@ final class NostrInbox {
             #endif
             return
         }
-        if seen.count >= seenCap { seen.removeAll() }
         seen.insert(wrap.id)
+        seenOrder.append(wrap.id)
+        if seenOrder.count > seenCap { seen.remove(seenOrder.removeFirst()) }
         print("[foxy] \(label): a payment arrived")
         if let to = onPaymentTo { to(rumor.content, key) } else { onPayment(rumor.content) }
     }
@@ -627,6 +694,7 @@ final class NostrInbox {
         deadline?.cancel()
         deadline = nil
         seen.removeAll()
+        seenOrder.removeAll()
         for key in Array(secrets.keys) { NUT13.wipe(&secrets[key]!) }
         secrets.removeAll()
         print("[foxy] \(label) closed")

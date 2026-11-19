@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import Network
 @testable import Foxy
 
@@ -271,6 +272,76 @@ final class NostrInboxTests: XCTestCase {
         defer { fresh.close() }
         XCTAssertNotEqual(fresh.asks[0].pubkeys.map { NostrEvent.hex($0) }.sorted(), one.asks[0].pubkeys.map { NostrEvent.hex($0) }.sorted(),
                           "an inbox not asked for stable fillers makes its own")
+    }
+
+    /// The fillers are worked out from the REQ's secrets, not its public keys: the same codes give the same REQ, but a
+    /// relay that tries the public recipe on the keys it holds finds none of them (review 2, round 2, S1).
+    func testTheTillsFillersComeFromSecretsNobodyElseHolds() throws {
+        var secrets = [[UInt8]]()
+        for _ in 0..<3 { secrets.append(try NostrCrypto.newKey()) }
+        let a = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: secrets, since: 1_700_000_000)], label: "till",
+                                         pages: 8, everyRelay: true, stablePads: true, onPayment: { _ in }))
+        let b = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: secrets.reversed(), since: 1_700_000_000)], label: "till",
+                                         pages: 8, everyRelay: true, stablePads: true, onPayment: { _ in }))
+        defer { a.close(); b.close() }
+        let sent = a.asks[0].pubkeys.map { NostrEvent.hex($0) }
+        XCTAssertEqual(sent, b.asks[0].pubkeys.map { NostrEvent.hex($0) }, "the same codes in another order gave another REQ")
+        // the public recipe of c057eadd, tried on the right three keys, finds no filler of the REQ
+        let real = try secrets.map { NostrEvent.hex(try NostrCrypto.publicKey(of: $0)) }.sorted()
+        for n in 0..<8 {
+            var data = Data("foxy-inbox-pad-v1".utf8)
+            for k in real { data.append(contentsOf: Array(k.utf8)) }
+            withUnsafeBytes(of: UInt32(n).bigEndian) { data.append(contentsOf: $0) }
+            let guess = [UInt8](SHA256.hash(data: data))
+            if let p = try? NostrCrypto.publicKey(of: guess) { XCTAssertFalse(sent.contains(NostrEvent.hex(p)), "a filler came from the public keys") }
+            var v2 = Data("foxy-inbox-pad-v2".utf8)
+            for k in real { v2.append(contentsOf: Array(k.utf8)) }
+            withUnsafeBytes(of: UInt32(n).bigEndian) { v2.append(contentsOf: $0) }
+            if let p = try? NostrCrypto.publicKey(of: [UInt8](SHA256.hash(data: v2))) { XCTAssertFalse(sent.contains(NostrEvent.hex(p))) }
+        }
+    }
+
+    /// A wake reads back only while pages bring wraps no earlier open saw, and no more than its budget from one relay
+    /// (review 2, round 2, C1): a flood read once costs the next wake one page, not eight.
+    func testTheTillsPagingStopsAtWhatItHasSeenAndAtItsBudget() throws {
+        let secret = try NostrCrypto.newKey()
+        let since = 1_700_000_000
+        let remembered = NostrInbox.Remembered(cap: 20000)
+        func page(_ inbox: NostrInbox, from top: Int) {
+            let sub = inbox.subscription
+            for k in 0..<500 {
+                let fake = "{\"id\":\"\(String(format: "%064x", top - k))\",\"pubkey\":\"\(String(repeating: "a", count: 64))\",\"created_at\":\(top - k),"
+                    + "\"kind\":1059,\"tags\":[],\"content\":\"x\",\"sig\":\"\(String(repeating: "b", count: 128))\"}"
+                inbox.took("[\"EVENT\",\"\(sub)\",\(fake)]", relay: 1)
+            }
+            inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 1)
+        }
+        let first = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [secret], since: since)], label: "till", pages: 8,
+                                             everyRelay: true, stablePads: true, onPayment: { _ in }))
+        first.remembered = remembered
+        var asks1 = 0
+        first.sendAsk = { _, _ in asks1 += 1 }
+        page(first, from: since + 9999)
+        XCTAssertEqual(asks1, 1, "a page of wraps never seen asks for the next")
+        first.close()
+        let again = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [secret], since: since)], label: "till", pages: 8,
+                                             everyRelay: true, stablePads: true, onPayment: { _ in }))
+        again.remembered = remembered
+        var asks2 = 0
+        again.sendAsk = { _, _ in asks2 += 1 }
+        page(again, from: since + 9999)
+        XCTAssertEqual(asks2, 0, "the same page on the next wake asked for more")
+        again.close()
+        let capped = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [secret], since: since)], label: "till", pages: 8,
+                                              everyRelay: true, stablePads: true, onPayment: { _ in }))
+        capped.remembered = NostrInbox.Remembered(cap: 20000)
+        capped.eventBudget = 900
+        var asks3 = 0
+        capped.sendAsk = { _, _ in asks3 += 1 }
+        page(capped, from: since + 9999)
+        page(capped, from: since + 9499)
+        XCTAssertEqual(asks3, 1, "past its budget a relay was asked for another page")
+        capped.close()
     }
 
     // MARK: paging back (the Cashu ID's inbox, M1)

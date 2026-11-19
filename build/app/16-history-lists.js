@@ -614,6 +614,9 @@
           /* Refused over the link with nothing sent back, or locked to a
            * phone that then refused it: seen by them, not safe yet. */
           highRisk: !!t.highRisk,
+          /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
+           * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
+          tillKept: !!t.tillKept,
           /* An over-payment and its change are one transaction, and the list
            * shows the net. These carry the other two figures through to the
            * detail screen, which is where a person looks when a payment did not

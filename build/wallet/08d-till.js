@@ -1563,9 +1563,9 @@
    * which takes plain ecash only, so what is locked to the keeper is never
    * swapped here. */
   /* `loaded`: the keys of the mint it was paid at were asked for once already. */
-  /* `closed`: the open request as it was when this payment came, which a payment waiting on a cashier's answer about
-   * another payment to the same sale keeps (`tillAskWait`); given, that sale was paid in the meantime, and this one is
-   * taken for the keeper as extra, no sale, to give back. */
+  /* `closed`: this payment's own request as it was when the payment came, kept while it waited on another payment to the
+   * same sale (`tillAskWait`); given, that sale was paid in the meantime, and this one is taken for the keeper as extra,
+   * no sale, to give back. */
   /* A sale and its other half in the other currency (`pairRequests`), as one name: a payment to either waits on a payment
    * to the other being taken, as it does on one to the same request (review 2 of b19/till, R6). */
   function tillSaleGroup(id) {
@@ -1593,13 +1593,17 @@
         return tillRequestPaidRun(p, answer, body, over, loaded, null, true);
       }
       console.log('[foxy] till: a payment came while another to the same sale is being taken; it waits for that one');
+      /* Its own request as it is now: the one it is read against if the sale is paid meanwhile. The first payment's was
+       * used, and a payment to the other half was refused against the other half's key, stranded (review 2, round 2,
+       * T1). */
+      var mine = Object.assign({}, openRequests[p.id] || {});
       return first.done.then(function () {
         var still = Object.prototype.hasOwnProperty.call(openRequests, p.id) && !openRequests[p.id].twinPaid;
-        return tillRequestPaid(p, answer, body, over, loaded, still ? null : first.snap);
+        return tillRequestPaid(p, answer, body, over, loaded, still ? null : mine);
       });
     }
     if (closed) return tillRequestPaidRun(p, answer, body, over, loaded, closed);
-    var entry = { snap: Object.assign({}, openRequests[p.id] || {}), done: null, asking: false };
+    var entry = { done: null, asking: false };
     tillAskWait[gk] = entry;
     var run = tillRequestPaidRun(p, answer, body, over, loaded, null);
     entry.done = run.then(function () {}, function () {});
