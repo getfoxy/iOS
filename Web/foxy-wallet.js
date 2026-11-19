@@ -31593,6 +31593,37 @@
     rows.push(row);
     mustSave(CD_OUT, rows);
   }
+  // a row written as any other list is, never from the store's reserve; whether it was written
+  function cdPutSoft(row) {
+    var rows = cdRows().filter(function (r) { return r.id !== row.id; });
+    rows.push(row);
+    return save(CD_OUT, rows) === true;
+  }
+  /* The list's size as stored, and the most it may be for drop-offs to be filed (08k-card-dropoff.js `doRoom`): far below the room the
+   * wallet keeps free for payments. */
+  var CD_STORE_MOST = 2 * 1024 * 1024;
+  function cdStoreBytes() {
+    try { return String(FoxyStore.getItem(CD_OUT) || '').length; } catch (e) { return 0; }
+  }
+  /* Finished rows (taken back, refused, spent, or seen on the card by this phone) keep no token from then on, and are removed
+   * CD_DONE_KEEP_MS after they finished. (A row an earlier build marked on the card on a pickup proof alone keeps its token: the
+   * take-back may still need it, `cdBackable`.) Answers how many changed. */
+  var CD_DONE_KEEP_MS = 30 * 24 * 3600 * 1000;
+  function cdTidy() {
+    var rows = cdRows();
+    var nowMs = Date.now();
+    var changed = 0;
+    var out = rows.filter(function (r) {
+      var done = r.state === 'back' || r.state === 'refused' || r.state === 'spent' || (r.state === 'oncard' && !cdBackable(r));
+      if (!done) return true;
+      if (!(Number(r.doneAt) > 0)) { r.doneAt = nowMs; changed += 1; }
+      if (r.token) { r.token = ''; changed += 1; }
+      if (nowMs - Number(r.doneAt) > CD_DONE_KEEP_MS) { changed += 1; return false; }
+      return true;
+    });
+    if (changed) save(CD_OUT, out);
+    return changed;
+  }
   function cdAmend(id, fields) {
     var rows = cdRows();
     var hit = null;
@@ -31746,9 +31777,14 @@
   var cdPosting = null;
   /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
    * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
+  var cdPostNext = /** @type {Promise<number>|null} */ (null);
   function cdPostAll() {
     if (!CARD_DELIVERY) return Promise.resolve(0);
-    if (cdPosting) return cdPosting;
+    // (asked while a round is out: one more round after it, so a row filed meanwhile is posted too)
+    if (cdPosting) {
+      if (!cdPostNext) cdPostNext = cdPosting.then(null, function () { return 0; }).then(function () { cdPostNext = null; return cdPostAll(); });
+      return cdPostNext;
+    }
     var sent = 0;
     var now = Date.now();
     /* (a drop-off from a Drop Off ID is its sender's to post, in its own box; once this phone checked it and it is to go on the card, it
@@ -32568,7 +32604,7 @@
         return filing.then(function () {
           proofs.forEach(function (p) { var m = cdProofArrived(p.card, p.hex); if (m && (m.sat || m.usd)) moved += 1; });
           return cdRecheck();
-        }).then(function () { return moved; });
+        }).then(function () { cdTidy(); return moved; });
       });
     });
   }
@@ -32673,7 +32709,7 @@
           });
         }).then(null, function (e) { console.warn('[foxy] card: money not picked up was not taken back yet:', (e && e.message) || e); });
       });
-    }, Promise.resolve()).then(function () { return back; });
+    }, Promise.resolve()).then(function () { cdTidy(); return back; });
   }
 
   /* RESTORE CARD on a card (21a-flashcard.js `cardTakeBack`): its sends that were never seen on it and are due come back first
@@ -32731,7 +32767,8 @@
         out.closes = out.closes ? Math.min(out.closes, c) : c;
         // who it came from, by the names the owner gave its Drop Off IDs (a send of this phone's own names nobody)
         if (r.from && names[r.from] && out.from.indexOf(names[r.from]) < 0) out.from.push(names[r.from]);
-      } else if (cdBackable(r)) {
+      } else if (cdBackable(r) && Number(r.D) - cardDateMargin() <= now) {
+        // (one kept off the card while its pickup is still open says nothing yet: it was not 'not picked up')
         // (never on the card as far as this phone has seen, and not back yet: it still shows, until the take-back brings it home)
         out.due[u] += satsOf(r.amount) || 0;
         var b = Number(r.D) + cardTakeBackAfter();
@@ -32751,6 +32788,7 @@
       return cdTakeBack().then(null, function () { return null; });
     }
     if (!cdRows().length && !doGrants().length && !doIds().length) return Promise.resolve(null);
+    cdTidy();
     return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
       console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
       return null;
@@ -33165,7 +33203,42 @@
     });
   }
 
+  /* What a Drop Off ID holder can make this phone keep, whatever they post (each holder's own Foxy keeps to the first of them itself, `doSend`):
+   *   DO_PER_DATE_MOST   rows not finished a date for one person (DO_PER_DATE of them go on the card, the rest come back to the owner after
+   *                      the date);
+   *   DO_ROWS_PER_ID     rows not finished for one person, and DO_ROWS_MOST for all of them together (finished rows are emptied of their
+   *                      token and removed a month on: 08j-card-delivery.js `cdTidy`);
+   *   DO_WAIT_PER_ID     rows waiting for the mint's word (the mint did not answer) for one person, DO_WAIT_MOST in all;
+   *   CD_STORE_MOST      bytes of the whole list of sends and drop-offs.
+   * Beyond any of them a drop-off is not filed now and nothing is written: an honest one is still on the relays (its sender posts it again
+   * daily, then weekly) and is filed at a later look. One whose pieces this phone cannot check itself (it is not at the card's mint, or
+   * holds no wallet for the unit) is never filed: it is left on the relays for a look from the card's mint. So made-up pieces are never
+   * kept, and nothing here can grow the wallet's store toward the room payments need. */
+  var DO_PER_DATE_MOST = 5;
+  var DO_ROWS_PER_ID = 96;
+  var DO_ROWS_MOST = 256;
+  var DO_WAIT_PER_ID = 4;
+  var DO_WAIT_MOST = 16;
+  function doRoom(grant, D) {
+    var from = grant ? grant.id : '';
+    var live = cdRows().filter(function (r) { return r.incoming && (r.state === 'out' || r.state === 'kept'); });
+    if (live.filter(function (r) { return r.from === from && Number(r.D) === D; }).length >= DO_PER_DATE_MOST) return 'more than ' + DO_PER_DATE_MOST + ' for one date';
+    if (live.filter(function (r) { return r.from === from; }).length >= DO_ROWS_PER_ID) return 'too many from one Drop Off ID';
+    if (live.length >= DO_ROWS_MOST) return 'too many drop-offs waiting';
+    if (cdStoreBytes() >= CD_STORE_MOST) return 'the list of sends is full';
+    return '';
+  }
+  function doWaitRoom(grant) {
+    var from = grant ? grant.id : '';
+    var waiting = cdRows().filter(function (r) { return r.incoming && r.checked !== true && (r.state === 'out' || r.state === 'kept'); });
+    if (waiting.filter(function (r) { return r.from === from; }).length >= DO_WAIT_PER_ID || waiting.length >= DO_WAIT_MOST) return 'too many waiting for the mint';
+    return '';
+  }
+
   function doFile(cardKey, c, j, m, D, info, ps, nonces, keys, grant) {
+    // (bounded before anything is asked of the mint)
+    var full = doRoom(grant, D);
+    if (full) { console.log('[foxy] card: a drop-off was not filed now: ' + full); return Promise.resolve(false); }
     // what keeps it off the card, though it may be money: not one of that person's dates, dust, or one too many for the date
     var keep = '';
     if (!grant) keep = 'no Drop Off ID of this card';
@@ -33177,17 +33250,21 @@
     return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: m.token }).then(function (why) {
       var unasked = CD_UNANSWERED.indexOf(why) >= 0;
       if (why && !unasked) { console.log('[foxy] card: a drop-off was refused: ' + why); return false; }
+      // (its pieces not checked here at all: left on the relays for a look from the card's mint)
+      if (unasked && why !== 'the mint did not answer') { console.log('[foxy] card: a drop-off was left for a later look: ' + why); return false; }
+      var wait = unasked ? doWaitRoom(grant) : '';
+      if (wait || doRoom(grant, D)) { console.log('[foxy] card: a drop-off was not filed now: ' + (wait || doRoom(grant, D))); return false; }
       // (heard again while this check was out)
       if (cdRows().some(function (r) { return r.id === m.id || (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) return false;
       if (keep) console.log('[foxy] card: a drop-off is kept off the card and comes back after its date: ' + keep);
-      cdPut({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
+      // (written as any other list is, never from the store's reserve kept for money steps: refused, it is filed at a later look)
+      return cdPutSoft({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
               // (checked and going on the card: posted to box 0, with the owner's mark, for readers: 08j-card-delivery.js `cdPostAll`)
               at: cdNow(), weeks: (!keep && !unasked) ? cdWeeksFor(cdNow(), D) : [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
               posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
               // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
               checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0,
               copyAt: Date.now() + cidCopyDelay() });
-      return true;
     });
   }
 
@@ -33310,6 +33387,10 @@
     if (b.state !== 'active') return Promise.reject(cardError('paused', 'This Drop Off ID is paused. Ask the card’s owner to open Foxy. Nothing was sent.'));
     var pick = /** @type {any} */ (doDateNow(b));
     if (!pick) return Promise.reject(cardError('expired', 'This Drop Off ID needs renewing. Ask the card’s owner to open Foxy. Nothing was sent.'));
+    // (as many a day as the card's owner keeps for one person, `doRoom`: more would not be filed)
+    if (doSentRows().filter(function (r) { return r.tag === tag && Number(r.D) === pick.D; }).length >= DO_PER_DATE_MOST) {
+      return Promise.reject(cardError('today-full', 'That is ' + DO_PER_DATE_MOST + ' drop-offs for this card today. Try again tomorrow. Nothing was sent.'));
+    }
     var w0;
     try { w0 = need(); } catch (e) { return Promise.reject(e); }
     if (canonicalMint(b.mint) !== mintOf(w0)) return Promise.reject(cardError('other-mint', 'That card’s money is at ' + hostOf(b.mint) + '. Switch to it first.', { mint: canonicalMint(b.mint) }));
@@ -33352,7 +33433,11 @@
     var now = Date.now();
     var secs = now / 1000;
     var thisWeek = cdWeekOf(secs);
-    var due = doSentRows().filter(function (r) { return r.state === 'sent' && Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER > secs; });
+    // (a drop-off a week past its last post is of no more use here: removed)
+    var all = doSentRows();
+    var keepRows = all.filter(function (r) { return Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER + 7 * 86400 > secs; });
+    if (keepRows.length !== all.length) save(DO_SENT, keepRows);
+    var due = keepRows.filter(function (r) { return r.state === 'sent' && Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER > secs; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
     return due.reduce(function (chain, r) {
@@ -51899,4 +51984,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '11dba148372562a4d87dfa576189a1fb7a6f2894668fea3a7c09b1268f05431a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5e628e5715d28bd9ddee8a1ac24df5685e0a51ee69eeedcb8bf6a2b1cec6b961';

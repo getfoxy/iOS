@@ -209,6 +209,37 @@
     rows.push(row);
     mustSave(CD_OUT, rows);
   }
+  // a row written as any other list is, never from the store's reserve; whether it was written
+  function cdPutSoft(row) {
+    var rows = cdRows().filter(function (r) { return r.id !== row.id; });
+    rows.push(row);
+    return save(CD_OUT, rows) === true;
+  }
+  /* The list's size as stored, and the most it may be for drop-offs to be filed (08k-card-dropoff.js `doRoom`): far below the room the
+   * wallet keeps free for payments. */
+  var CD_STORE_MOST = 2 * 1024 * 1024;
+  function cdStoreBytes() {
+    try { return String(FoxyStore.getItem(CD_OUT) || '').length; } catch (e) { return 0; }
+  }
+  /* Finished rows (taken back, refused, spent, or seen on the card by this phone) keep no token from then on, and are removed
+   * CD_DONE_KEEP_MS after they finished. (A row an earlier build marked on the card on a pickup proof alone keeps its token: the
+   * take-back may still need it, `cdBackable`.) Answers how many changed. */
+  var CD_DONE_KEEP_MS = 30 * 24 * 3600 * 1000;
+  function cdTidy() {
+    var rows = cdRows();
+    var nowMs = Date.now();
+    var changed = 0;
+    var out = rows.filter(function (r) {
+      var done = r.state === 'back' || r.state === 'refused' || r.state === 'spent' || (r.state === 'oncard' && !cdBackable(r));
+      if (!done) return true;
+      if (!(Number(r.doneAt) > 0)) { r.doneAt = nowMs; changed += 1; }
+      if (r.token) { r.token = ''; changed += 1; }
+      if (nowMs - Number(r.doneAt) > CD_DONE_KEEP_MS) { changed += 1; return false; }
+      return true;
+    });
+    if (changed) save(CD_OUT, out);
+    return changed;
+  }
   function cdAmend(id, fields) {
     var rows = cdRows();
     var hit = null;
@@ -362,9 +393,14 @@
   var cdPosting = null;
   /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
    * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
+  var cdPostNext = /** @type {Promise<number>|null} */ (null);
   function cdPostAll() {
     if (!CARD_DELIVERY) return Promise.resolve(0);
-    if (cdPosting) return cdPosting;
+    // (asked while a round is out: one more round after it, so a row filed meanwhile is posted too)
+    if (cdPosting) {
+      if (!cdPostNext) cdPostNext = cdPosting.then(null, function () { return 0; }).then(function () { cdPostNext = null; return cdPostAll(); });
+      return cdPostNext;
+    }
     var sent = 0;
     var now = Date.now();
     /* (a drop-off from a Drop Off ID is its sender's to post, in its own box; once this phone checked it and it is to go on the card, it
@@ -1184,7 +1220,7 @@
         return filing.then(function () {
           proofs.forEach(function (p) { var m = cdProofArrived(p.card, p.hex); if (m && (m.sat || m.usd)) moved += 1; });
           return cdRecheck();
-        }).then(function () { return moved; });
+        }).then(function () { cdTidy(); return moved; });
       });
     });
   }
@@ -1289,7 +1325,7 @@
           });
         }).then(null, function (e) { console.warn('[foxy] card: money not picked up was not taken back yet:', (e && e.message) || e); });
       });
-    }, Promise.resolve()).then(function () { return back; });
+    }, Promise.resolve()).then(function () { cdTidy(); return back; });
   }
 
   /* RESTORE CARD on a card (21a-flashcard.js `cardTakeBack`): its sends that were never seen on it and are due come back first
@@ -1347,7 +1383,8 @@
         out.closes = out.closes ? Math.min(out.closes, c) : c;
         // who it came from, by the names the owner gave its Drop Off IDs (a send of this phone's own names nobody)
         if (r.from && names[r.from] && out.from.indexOf(names[r.from]) < 0) out.from.push(names[r.from]);
-      } else if (cdBackable(r)) {
+      } else if (cdBackable(r) && Number(r.D) - cardDateMargin() <= now) {
+        // (one kept off the card while its pickup is still open says nothing yet: it was not 'not picked up')
         // (never on the card as far as this phone has seen, and not back yet: it still shows, until the take-back brings it home)
         out.due[u] += satsOf(r.amount) || 0;
         var b = Number(r.D) + cardTakeBackAfter();
@@ -1367,6 +1404,7 @@
       return cdTakeBack().then(null, function () { return null; });
     }
     if (!cdRows().length && !doGrants().length && !doIds().length) return Promise.resolve(null);
+    cdTidy();
     return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
       console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
       return null;

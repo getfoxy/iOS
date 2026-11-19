@@ -107,9 +107,10 @@ const at = (ctx, secs) => {
     const t = t0 + k * DAY + 3600;
     at(S, t);
     const r = await S.W.dropIdSend(tag, 100 + k);
+    // (read before the sender's own list lets it go, a week after its last post)
+    const row = JSON.parse(S.storage.getItem('foxy.dropsent')).filter((x) => x.amount === 100 + k)[0];
     await S.W.dropSentPost();
     for (let d = 1; d <= 45; d++) { at(S, t + d * DAY); await S.W.dropSentPost(); }
-    const row = JSON.parse(S.storage.getItem('foxy.dropsent')).filter((x) => x.amount === 100 + k)[0];
     daily.push({ k, t, amount: r.amount, D: row.D, id: row.id });
   }
   {

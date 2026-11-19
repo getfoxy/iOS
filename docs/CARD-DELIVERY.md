@@ -101,10 +101,20 @@ dust nor crowd out the owner's top-ups.
 
 The owner's phone files a drop-off it hears only after the same checks a reader makes, but the date's: the card's mint and unit, a
 keyset of that mint in that unit, the mint's proof under its key, and `UNSPENT`; every secret rebuilt from c for its date; a date
-not more than the hold and two days off. One the mint refuses is not filed. One the mint could not be asked about is filed unchecked:
-it is not shown, not written and not taken back until the mint has answered (asked again at each look). Money that is real but
-breaks a rule of the card's (not one of that person's dates, not in Foxy's pieces, or a third for one date) is filed as kept: never
-written to the card, and taken back a day after its date. Nothing unchecked is ever written to a card.
+not more than the hold and two days off. One the mint refuses is not filed. One whose pieces this phone cannot check itself (it is
+not at the card's mint) is not filed either: it stays on the relays for a look from the card's mint. One whose mint proof holds but
+whose `UNSPENT` question went unanswered is filed unchecked: never shown or written, asked again after a pause that doubles from ten
+minutes to a day (eight times at the most), copied to the recovery key, and taken back a day after its date (by the next connect or
+RESTORE LOST CARD) whether or not the mint ever answered. Money that is real but breaks a rule of the card's (not one of that person's
+dates, not in Foxy's pieces, or a third for one date) is filed as kept: never written to the card, and taken back a day after its date.
+Nothing unchecked is ever written to a card.
+
+What a holder can make the owner's phone keep is bounded, whatever they post: five rows not finished a date for one person (their own Foxy sends
+no more than that a day), 96 rows not finished from one person and 256 in all, four waiting for the mint's word from one person and
+16 in all, and the whole list of sends at most 2 MiB. Beyond a bound a drop-off is not filed now and nothing is written; an honest one
+is still on the relays and is filed at a later look. These rows are written as ordinary lists are, never from the store's reserve kept
+for money steps. A finished row (taken back, refused, spent, or seen on the card) keeps no token and is removed a month after it
+finished. The sender's own list drops a drop-off a week after its last post.
 
 ## Drop Off IDs
 
