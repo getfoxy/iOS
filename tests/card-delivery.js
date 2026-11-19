@@ -383,6 +383,45 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     ok(after.state === 'out', '7b a pickup proof whose AUTH is not the card\u2019s is not believed: the send still waits', after.state);
   }
 
+  /* ---- 7c: a flood of a card's boxes hides nothing -------------------------------------------------------------------------------
+   * A phone that read the card's INBOX once (no PIN) can sign into every box of that week: sixty messages with a later date, the
+   * owner's own pieces with the date in their secrets moved (so the signature holds and the mint's proof does not). And anyone who
+   * sees a box's address on a relay can post junk to it with no key: four hundred bodies heard before anything real. Neither pushes
+   * out the owner's send at a reader, nor a pickup proof at the owner's phone. */
+  {
+    const s11 = await H.W.cardDropSend(card.key, 1200);
+    await H.W.cardDropPost();
+    const W = Math.floor(now() / WEEK);
+    const box0 = H.W._cardBox(inboxName(C, W), 0);
+    const real = J(relay.filter((e) => e.to === box0.Q && J(e.body).id === s11.id)[0].body);
+    const ps = R.W.tokenInfo(real.token).proofs;
+    for (let i = 0; i < 60; i++) {
+      const D = s11.D + 1000 + i;
+      const bogus = ps.map((p) => { const s = JSON.parse(p.secret); s[1].tags = s[1].tags.map((t) => (t[0] === 'locktime' ? ['locktime', String(D)] : t)); return Object.assign({}, p, { secret: JSON.stringify(s) }); });
+      const tok = R.window.CashuTS.getEncodedToken({ mint: R.W.tokenInfo(real.token).mint, unit: 'sat', proofs: bogus });
+      const m = { v: 1, type: 'foxy-card-drop', W, j: 0, id: crypto.randomBytes(16).toString('hex'), D, token: tok };
+      m.sig = R.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token]))), box0.s);
+      relay.unshift({ to: box0.Q, body: JSON.stringify(m) });
+    }
+    for (let i = 0; i < 400; i++) relay.unshift({ to: box0.Q, body: 'x' });
+    card.tap();
+    await R.W.cardLook(card);
+    const found = await R.W.cardPickupLook(card.key);
+    ok(found.drops.some((d) => d.id === s11.id), '7c sixty signed messages that are not money and four hundred junk bodies, heard first, do not hide the owner’s send from a reader',
+       JSON.stringify({ found: found.drops.map((d) => d.amount) }));
+    // the reader puts it on; its pickup proof reaches the owner's phone through the same flood
+    card.tap();
+    try { await R.W.cardPickup(card, { pin: '1234', card: card.key }); } catch (e) { /* nothing found to put on */ }
+    await sleep(5);
+    const proof = relay.filter((e) => e.to === box0.Q && J(e.body).type === 'foxy-card-pickup').pop();
+    if (proof) { relay.splice(relay.indexOf(proof), 1); for (let i = 0; i < 400; i++) relay.unshift({ to: box0.Q, body: 'y' }); relay.push(proof); }
+    await H.W.cardDropOwnerLook();
+    const row = H.W.cardDropRows().filter((r) => r.id === s11.id)[0];
+    ok(!!proof && row.heardAt > 0, '7c and the owner’s phone hears the pickup proof behind four hundred more', JSON.stringify({ proof: !!proof, heard: row.heardAt }));
+    // (the flood off the relays, for what follows)
+    for (let i = relay.length - 1; i >= 0; i--) { const b = relay[i].body; if (b === 'x' || b === 'y' || (J(b).D > s11.D && J(b).D <= s11.D + 1060 && J(b).j === 0 && J(b).type === 'foxy-card-drop')) relay.splice(i, 1); }
+  }
+
   /* ---- 8: a broken mint proof, a closed pickup ------------------------------------------------------------------------------------- */
   {
     const s4 = await H.W.cardDropSend(card.key, 64);

@@ -468,22 +468,50 @@
   // what a look found for a card, this session only: { at, drops: [ { id, j, W, D, token, amount, unit, nonces } ] }
   var cdFound = /** @type {Object<string, any>} */ ({});
 
-  // a message the phone heard while a look was open; anything else is dropped
+  /* A message the phone heard while a look was open; anything else is dropped. A look in a card's boxes names the key each box's
+   * messages are signed by (`cdHeardBoxes`, "W|j" to S): a body is kept only where its signature holds under its own box's key, checked
+   * as it arrives, and at most CD_HEARD_PER_BOX a box, so that junk or another box's flood never pushes out a box's real messages. The
+   * work is bounded: at most CD_HEARD_WORK bodies are looked at in one look. A look of anything else keeps the first 400. */
+  var CD_HEARD_PER_BOX = 100;
+  var CD_HEARD_WORK = 4000;
+  var cdHeardBoxes = /** @type {Object<string, Array<string>>|null} */ (null);
+  var cdHeardPer = /** @type {Object<string, number>} */ ({});
+  var cdHeardWork = 0;
+  var cdHeardIds = /** @type {Object<string, boolean>} */ ({});
   function cdMail(body) {
-    if (cdHeard && typeof body === 'string' && body.length <= CD_BODY_MAX && cdHeard.length < 400) cdHeard.push(body);
+    if (!cdHeard || typeof body !== 'string' || body.length > CD_BODY_MAX) return;
+    if (!cdHeardBoxes) { if (cdHeard.length < 400) cdHeard.push(body); return; }
+    if (cdHeardWork >= CD_HEARD_WORK) return;
+    cdHeardWork += 1;
+    var j = null;
+    try { j = JSON.parse(body); } catch (e) { j = null; }
+    if (!j || typeof j !== 'object' || !Number.isInteger(j.W) || !Number.isInteger(j.j)) return;
+    var k = j.W + '|' + j.j;
+    var Ss = cdHeardBoxes[k];
+    // (a message posted again, the same id in the same box, is one message: kept once, counted once)
+    var once = k + '|' + String(j.id || '');
+    if (!Ss || cdHeardIds[once] || (cdHeardPer[k] || 0) >= CD_HEARD_PER_BOX) return;
+    if (!Ss.some(function (S) { return cdSigOk(j, S); })) return;
+    cdHeardIds[once] = true;
+    cdHeardPer[k] = (cdHeardPer[k] || 0) + 1;
+    cdHeard.push(body);
   }
 
-  // one look: the secrets asked for, and every message heard while it was open
-  function cdLook(secrets, since) {
+  // one look: the secrets asked for, and every message heard while it was open (`boxes`: "W|j" to the keys its messages are signed by)
+  function cdLook(secrets, since, boxes) {
     var chain = cdLooking || Promise.resolve();
     var run = chain.then(null, function () {}).then(function () {
       cdHeard = [];
+      cdHeardBoxes = boxes || null;
+      cdHeardPer = {};
+      cdHeardIds = {};
+      cdHeardWork = 0;
       var asks = [];
       for (var i = 0; i < secrets.length; i += 48) asks.push({ secrets: secrets.slice(i, i + 48), since: since });
       return bridgeAsk('cardMailLook', { asks: asks.slice(0, 4) }, 60000).then(function () { return null; }, function (e) {
         console.warn('[foxy] card: its box was not looked in:', (e && e.message) || e);
         return null;
-      }).then(function () { var got = cdHeard || []; cdHeard = null; return got; });
+      }).then(function () { var got = cdHeard || []; cdHeard = null; cdHeardBoxes = null; return got; });
     });
     cdLooking = run;
     var done = function () { if (cdLooking === run) cdLooking = null; };
@@ -525,7 +553,9 @@
      * closes up to eight days after it is made, and every week its window touches is posted to at once. So since then, less NIP-59's two
      * days, or a send posted once is never heard in its later week.) */
     var since = Math.max(0, oldest * CD_WEEK - 10 * 86400, cdNow() - CD_LOOK_MOST_SECS);
-    return cdLook(secrets, since).then(function (bodies) {
+    var signers = /** @type {Object<string, Array<string>>} */ ({});
+    Object.keys(boxes).forEach(function (Q) { var x = boxes[Q]; (signers[x.W + '|' + x.j] = signers[x.W + '|' + x.j] || []).push(x.S); });
+    return cdLook(secrets, since, signers).then(function (bodies) {
       return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
     }).then(function (r) {
       cdFound[cardKey] = { at: Date.now(), drops: r.drops };
@@ -545,23 +575,37 @@
       ids[d.drop.id] = true;
       read.push(d.drop);
     });
-    var per = {};
-    read.sort(function (a, b) { return b.D - a.D; });
-    read = read.filter(function (d) { var k = d.W + '|' + d.j; per[k] = (per[k] || 0) + 1; return per[k] <= CD_PER_BOX; });
+    /* The checks that ask nobody first, on everything read (its signature and date were held to already, as it arrived and in
+     * `cdReadDrop`): a drop-off's shape, the mint, unit, keyset and the mint's proof (`cdCheckLocal`). Only then the cap, CD_PER_BOX a
+     * box a week of those that passed, the latest dates first; and only those are asked of the mint (UNSPENT). So messages that are not
+     * money, however many, never push out one that is. */
+    var valid = [];
     var nonceSeen = {};
     var out = [];
     return read.reduce(function (chain, d) {
       return chain.then(function () {
         // (a drop-off from a Drop Off ID, box 1 to 8, in the pieces Foxy makes: no dust, `cdDropShape`)
         var shape = d.j >= 1 ? cdDropShape(d.token, card && card.info && card.info.limit) : '';
-        return shape || cdCheckDrop(cardKey, card, d);
-      }).then(function (why) {
-        if (why) { console.log('[foxy] card: a delivery for it was refused: ' + why); return; }
-        if (d.nonces.some(function (n) { return nonceSeen[n]; })) return;
-        d.nonces.forEach(function (n) { nonceSeen[n] = true; });
-        out.push(d);
+        if (shape) return { why: shape };
+        if (Number(d.D) - cardDateMargin() < cdNow()) return { why: 'its pickup has closed' };
+        return cdCheckLocal(card, d);
+      }).then(function (x) {
+        if (x.why) { console.log('[foxy] card: a delivery for it was refused: ' + x.why); return; }
+        valid.push(d);
       });
     }, Promise.resolve()).then(function () {
+      var per = {};
+      valid.sort(function (a, b) { return b.D - a.D; });
+      valid = valid.filter(function (d) { var k = d.W + '|' + d.j; per[k] = (per[k] || 0) + 1; return per[k] <= CD_PER_BOX; });
+      return valid.reduce(function (chain, d) {
+        return chain.then(function () { return cdCheckPieces(cardKey, card, d); }).then(function (why) {
+          if (why) { console.log('[foxy] card: a delivery for it was refused: ' + why); return; }
+          if (d.nonces.some(function (n) { return nonceSeen[n]; })) return;
+          d.nonces.forEach(function (n) { nonceSeen[n] = true; });
+          out.push(d);
+        });
+      }, Promise.resolve());
+    }).then(function () {
       var unit = out.length ? out[0].unit : '';
       return { amount: out.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: out };
     });
@@ -578,6 +622,9 @@
         || !Number.isSafeInteger(j.D) || typeof j.token !== 'string' || !CD_SIG.test(String(j.sig || ''))) return { why: 'not shaped like a delivery' };
     var name = names[String(j.W)];
     if (!name) return { why: 'not of a week this card said' };
+    // (a date no Foxy files: its pickup closed, or further off than the hold and two days)
+    var nowD = cdNow();
+    if (j.D - cardDateMargin() < nowD || j.D > nowD + cardHoldSecs() + 2 * 86400) return { why: 'a date outside the pickup window' };
     var box = cdBox(name, j.j);
     if (!cdSigOk(j, box.S)) return { why: 'its signature is not its box’s' };
     var info = null;
@@ -610,25 +657,36 @@
    * take it back. CD_UNANSWERED are the answers that say nothing of the pieces: the mint not asked, or not answering. */
   var CD_UNANSWERED = ['this phone is not at the card’s mint', 'the mint did not answer', 'no wallet for that unit'];
   function cdCheckPieces(cardKey, card, d) {
+    return cdCheckLocal(card, d).then(function (x) {
+      if (x.why) return x.why;
+      return cdStates(x.w, 'cardbox:' + cardKey.slice(-16), x.ps).then(function (list) {
+        if (list.length !== x.ps.length || list.some(function (y) { return !y; })) return 'the mint did not answer';
+        return list.some(function (y) { return y !== 'UNSPENT'; }) ? 'the mint says some of it is spent' : '';
+      }, function () { return 'the mint did not answer'; });
+    });
+  }
+
+  /* The checks of `cdCheckPieces` that ask nobody: the card's mint and unit, a keyset of that mint in that unit, and the mint's proof on
+   * every piece under the mint's own key (the keys this phone holds). Resolves { why, w, ps }: `why` '' where they hold, with the wallet
+   * of the unit and the pieces for the mint's word. */
+  function cdCheckLocal(card, d) {
+    var no = function (why) { return { why: why, w: null, ps: [] }; };
     var rec = card && card.record ? card.record : null;
-    if (rec && rec.mint && canonicalMint(rec.mint) !== d.mint) return Promise.resolve('another mint');
+    if (rec && rec.mint && canonicalMint(rec.mint) !== d.mint) return Promise.resolve(no('another mint'));
     var cu = (rec && rec.unit) || 'sat';
     // (a card of 1.23 takes both units at its mint; one of one unit takes its own)
-    if (card && !(card.info && card.info.units) && d.unit !== cu) return Promise.resolve('another unit');
+    if (card && !(card.info && card.info.units) && d.unit !== cu) return Promise.resolve(no('another unit'));
     var w0 = wallet;
-    if (!w0 || mintOf(w0) !== d.mint) return Promise.resolve('this phone is not at the card’s mint');
+    if (!w0 || mintOf(w0) !== d.mint) return Promise.resolve(no('this phone is not at the card’s mint'));
     return (d.unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(d.unit, w0, false)).then(function (w) {
       var info = FoxyWallet.tokenInfo(d.token);
       var ps = (info && info.proofs) || [];
-      if (!ps.length) return 'it holds no token';
+      if (!ps.length) return no('it holds no token');
       var sets = keysetsOf(d.mint, w);
-      if (!ps.every(function (p) { var u = keysetUnit(d.mint, p.id, w, sets); return u === d.unit; })) return 'a keyset not of that mint and unit';
-      if (!mintSigned(w, ps)) return 'the mint’s proof does not hold';
-      return cdStates(w, 'cardbox:' + cardKey.slice(-16), ps).then(function (list) {
-        if (list.length !== ps.length || list.some(function (x) { return !x; })) return 'the mint did not answer';
-        return list.some(function (x) { return x !== 'UNSPENT'; }) ? 'the mint says some of it is spent' : '';
-      }, function () { return 'the mint did not answer'; });
-    }, function () { return 'no wallet for that unit'; });
+      if (!ps.every(function (p) { var u = keysetUnit(d.mint, p.id, w, sets); return u === d.unit; })) return no('a keyset not of that mint and unit');
+      if (!mintSigned(w, ps)) return no('the mint’s proof does not hold');
+      return { why: '', w: w, ps: ps };
+    }, function () { return no('no wallet for that unit'); });
   }
 
   /* A drop-off's pieces as Foxy makes them (08k-card-dropoff.js `doSend`, `cdSplit`), or why not ('' for none): powers of two, the
@@ -925,12 +983,15 @@
     }, Promise.resolve()).then(function () {
       if (!secrets.length) return 0;
       var moved = 0;
+      // (each box's messages held to its own signing key as they arrive, and capped a box at a time: `cdMail`)
+      var signers = /** @type {Object<string, Array<string>>} */ ({});
+      Object.keys(byWeek).forEach(function (k) { signers[k] = byWeek[k].map(function (x) { return x.S; }); });
       // (in looks of at most CD_LOOK_KEYS keys, one after another: none is left out)
       var looks = [];
       for (var i = 0; i < secrets.length; i += CD_LOOK_KEYS) looks.push(secrets.slice(i, i + CD_LOOK_KEYS));
       var heard = [];
       return looks.reduce(function (chain, some) {
-        return chain.then(function () { return cdLook(some, since); }).then(function (bodies) { heard = heard.concat(bodies || []); });
+        return chain.then(function () { return cdLook(some, since, signers); }).then(function (bodies) { heard = heard.concat(bodies || []); });
       }, Promise.resolve()).then(function () { return heard; }).then(function (bodies) {
         // (drop-offs are checked at the mint as they are filed, one at a time: `doIncoming`)
         var filing = Promise.resolve();

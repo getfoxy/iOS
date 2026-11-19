@@ -57,7 +57,17 @@ CARD takes it back a day after its date, as the next connect does.
 ## What a reader checks
 
 Before it offers anything: the card's mint and unit, a keyset of that mint in that unit, the mint's proof (DLEQ, NUT-12) under that
-mint's own key, at least 7 days left before D, and the mint's word `UNSPENT` (NUT-07). At most 10 messages a box a week. In the tap,
+mint's own key, at least 7 days left before D, and the mint's word `UNSPENT` (NUT-07). At most 10 messages a box a week, and the
+cut is made only among messages that passed every check that asks nobody (in this order: as each body arrives, its signature under
+its own box's key, at most 100 signed messages a box a look, a message posted again counted once, at most 4,000 bodies looked at in
+one look; then a date inside the pickup window; then the shape, mint, unit, keyset and the mint's proof); only the 10 left are asked
+of the mint. The owner's look holds each box to its own key and cap in the same way, so one box's flood never hides another's.
+
+What a flood can still do: anyone who read a card's `INBOX` that week can sign into its boxes, so more than 100 signed messages in one
+box in one week, heard before the real ones, still hide that box's real ones for that week from that look. A relay also answers a
+look with at most about a thousand events per address, newest first, so a big enough flood of anything to one address can push older
+real events out of what the relay sends. Neither loses money: the owner's own next tap with the PIN puts its sends on without any
+box, and what is not picked up comes back after its date. In the tap,
 with the PIN: the card's own keys for D (`GROUP_KEYS`) rebuild every secret byte for byte, or nothing of it is written. A piece
 already on the card loads once (the card answers `6A94`). The reader keeps nothing: the rows it writes live for that tap alone.
 
