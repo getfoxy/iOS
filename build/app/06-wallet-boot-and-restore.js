@@ -107,6 +107,21 @@
               });
               return;
             }
+            /* The same mark made another way: every keyset shown to all, and a different one marked active (or at
+             * another fee) for this wallet; or more than one active for one currency, so each wallet can be handed
+             * its own (red team 2026-11-12, hostile mint M4). */
+            if (t.keysetsDiffer || t.keysetsMany) {
+              this.blockedCard('mintTrouble', {
+                tone: 'warn',
+                title: 'THIS MINT MAY BE MARKING THIS WALLET',
+                reason: (t.keysetsDiffer
+                  ? t.mint + ' told this wallet to use signing keys, or a fee, that it does not tell everyone else. '
+                  : t.mint + ' uses more than one set of signing keys for the same currency, so it can give each wallet its own. ')
+                  + 'Ecash signed with them could be recognised wherever it is spent. '
+                  + 'Your ecash is kept. Consider moving your balance to another mint.',
+              });
+              return;
+            }
             this.blockedCard('mintTrouble', {
               tone: 'warn',
               title: 'THIS MINT FAILED A SIGNATURE CHECK',

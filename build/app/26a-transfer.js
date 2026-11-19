@@ -208,6 +208,15 @@
       if (this.state.mrMint && this.mrMoved) this.mrMoved();
     }).catch(e => {
       if (fox) this.foxEnd('trMove', false); else this.hideMelt();
+      /* The mint's fee (or its price, for dollars) moved past the one confirmed: nothing left (`pay`, e.repriced). The
+       * confirmation asks again and shows the new figure to be confirmed, as SEND does (03-send.js). */
+      if (e && e.repriced) {
+        this.setState({ trBusy: false, trPlan: null, trFee: null, trErr: '' });
+        this.toast(W.reason(e), true);
+        if (this.state.screen === 'trConfirm') this.quoteTransfer();
+        if (this.homeAgain) this.homeAgain();
+        return;
+      }
       this.setState({ trBusy: false, trErr: W.reason(e) });
       this.toast(W.reason(e), true);
       // not left on the mint it was leaving, or the one it was quoted at

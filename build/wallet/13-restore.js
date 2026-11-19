@@ -75,6 +75,28 @@
             if (!ids.length && w.keysetId) ids = [w.keysetId];
             console.log('[foxy]', host, 'has', ids.length, 'keysets:', ids.join(' '));
 
+            /* A keyset whose counters belong to another mint is not walked here (`keysetHomesKnown`,
+             * 03-seed-counters-logs.js): its id is public, and a mint listing another mint's keyset (or a 00 id
+             * on the same derivation index) was handed every output this wallet had signed at that mint and
+             * the next thousand, and its answers moved that mint's counter (red team 2026-11-12, hostile mint
+             * M1, M3). Said in the log and on the row (`elsewhere`). */
+            var homes = keysetHomesKnown(), here = canonicalMint(url), elsewhere = [];
+            var ownHere = function (id) {
+              var slot = counterSlot(id), home = slot ? homes[slot] : '';
+              if (!home || home === here) return true;
+              elsewhere.push({ id: id, mint: home });
+              console.warn('[foxy]', host, 'lists keyset', id, 'whose counters are', hostOf(home) + '\u2019s; not walked here');
+              return false;
+            };
+            ids = ids.filter(ownHere);
+            /* Whether this mint says it proves its signatures (NUT-12). Where it does, a restored piece without a
+             * proof that checks against its published keys is not this wallet's money: made-up answers filed
+             * 32,768,000 sats (hostile mint M6, the keeper's decision A of 2026-11-13). A mint that does not say
+             * so keeps today's rule (`checkIssued`). Either way only proved signatures move a counter (M1). */
+            var proves = false;
+            try { proves = !!w.getMintInfo().isSupported(12).supported; } catch (e) {}
+            var unproved = { count: 0, sats: 0 };
+
             /* And every other unit the mint offers, from its keyset list
              * (/v1/keysets, already loaded). The wallet above sees only sat
              * keysets; a usd balance another wallet made with the same words
@@ -92,6 +114,8 @@
               });
             } catch (e) {}
             Object.keys(unitIds).forEach(function (u) {
+              unitIds[u] = unitIds[u].filter(ownHere);
+              if (!unitIds[u].length) { delete unitIds[u]; return; }
               console.log('[foxy]', host, 'also has', unitIds[u].length, u, 'keysets:', unitIds[u].join(' '));
             });
 
@@ -162,8 +186,27 @@
                 step = Math.min(size, limit - start);
                 return batch(0).then(function (r) {
                   var got = (r && r.proofs) || [];
-                  if (got.length) { found = found.concat(got); empty = 0; } else { empty++; }
-                  if (r && r.lastCounterWithSignature != null) last = r.lastCounterWithSignature;
+                  /* Proved: a DLEQ that checks against the keys this mint publishes (`dleqAudit`). Only those move
+                   * the counter, by the counter each one's secret is (`restoreFrom`'s counterOf); the mint's own
+                   * "last counter with a signature" is not taken on its word. */
+                  var counterOf = (r && r.counterOf) || {};
+                  var proved = got.filter(function (p) { return dleqAudit(ww, [p]).valid === 1; });
+                  proved.forEach(function (p) {
+                    var c = counterOf[p.secret];
+                    if (typeof c === 'number' && (last == null || c > last)) last = c;
+                  });
+                  // every signature of the batch proved: its last one is too
+                  var lastSaid = r && r.lastCounterWithSignature;
+                  if (got.length && proved.length === got.length && typeof lastSaid === 'number' && (last == null || lastSaid > last)) last = lastSaid;
+                  var keep = proves ? proved : got;
+                  if (proves && keep.length < got.length) {
+                    var dropped = got.filter(function (p) { return proved.indexOf(p) < 0; });
+                    unproved.count += dropped.length;
+                    unproved.sats += sumProofs(dropped);
+                    console.warn('[foxy]', host, 'restore of keyset', id, 'from', start, ':', dropped.length,
+                                 'signature(s) without a proof from a mint that says it proves them; not kept');
+                  }
+                  if (keep.length) { found = found.concat(keep); empty = 0; } else { empty++; }
                   start += step;
                   // the gap NUT-13 scans across: ten empty batches of 100, the phone's window (RESTORE_GAP)
                   if (empty * size >= RESTORE_GAP) return { proofs: found, last: last, failed: false };
@@ -189,7 +232,7 @@
               if (k >= ids.length) {
                 console.log('[foxy]', host, 'walked', ids.length, 'keysets,',
                             failures, 'did not finish,', all.length, 'proofs total');
-                return { proofs: all, counters: marks, failed: failedIds };
+                return { proofs: all, counters: marks, failed: failedIds, elsewhere: elsewhere, unproved: unproved };
               }
               var id = ids[k];
               return walkKeyset(id).then(function (res) {
@@ -266,7 +309,8 @@
               return out;
             }
             // no proofs left is not no counters: spent proofs used them too
-            if (!asked.length) return { proofs: [], counters: found.counters, failed: found.failed, units: units(null) };
+            if (!asked.length) return { proofs: [], counters: found.counters, failed: found.failed, units: units(null),
+                                        elsewhere: found.elsewhere, unproved: found.unproved };
             return withTimeout(w.checkProofsStates(asked), 45000, host + ' state check')
               .then(function (states) {
                 /* UNSPENT only. A PENDING proof is held by a payment still
@@ -275,7 +319,8 @@
                   var st = states[k] && (states[k].state || states[k].State);
                   return st === 'UNSPENT';
                 });
-                return { proofs: live, counters: found.counters, failed: found.failed, units: units(states) };
+                return { proofs: live, counters: found.counters, failed: found.failed, units: units(states),
+                         elsewhere: found.elsewhere, unproved: found.unproved };
               });
           })
           .then(function (r) {
@@ -292,6 +337,10 @@
                * the keys this mint published (NUT-12), for adoptScan to report
                * as it stores them. A keyset without loaded keys is not named. */
               dleqInvalid: [],
+              // keysets listed here whose counters are another mint's, not walked: [{ id, mint }]
+              elsewhere: r.elsewhere || [],
+              // signatures without a proof, from a mint that says it proves them: not kept, { count, sats }
+              unproved: r.unproved || { count: 0, sats: 0 },
             };
             dleqAudit(w, r.proofs, row.dleqInvalid);
             Object.keys(r.units || {}).forEach(function (u) {
@@ -431,9 +480,16 @@
          * changed. They were written last, with the failure ignored: a pile
          * adopted over counters that never moved handed the next swap outputs
          * the mint had already signed (W6). */
+        /* And never a counter whose slot belongs to another mint (`keysetHomesKnown`): a row that names one, from a
+         * mint listing another mint's keyset, would move that mint's counter past what a restore from the words looks
+         * across (red team 2026-11-12, hostile mint M1). `scanSeed` does not walk them; this is for any other row. */
+        var homes = keysetHomesKnown();
         (rows || []).forEach(function (r) {
           if (r.state !== 'done') return;
+          var here = canonicalMint(String(r.url || ''));
           Object.keys(r.counters || {}).forEach(function (id) {
+            var slot = counterSlot(id), home = slot ? homes[slot] : '';
+            if (home && home !== here) return;
             c[id] = Math.max(Number(c[id]) || 0, Number(r.counters[id]) || 0);
           });
         });

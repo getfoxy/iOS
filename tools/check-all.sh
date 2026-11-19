@@ -181,6 +181,7 @@ check "offline hostile" 1 node tests/offline-hostile.js
 check "counter refusal" 1 node tests/counter-refusal.js
 check "mint answers"   1 node tests/mint-answers.js
 check "hostile quote"  1 node tests/hostile-quote.js
+check "hostile mint"   1 node tests/hostile-mint.js
 check "till caps"      1 node tests/till-caps.js
 check "till wallet"    1 node tests/till-wallet.js
 check "till screens"   1 node tests/till-ui.js

@@ -2427,6 +2427,21 @@ class Component extends DCLogic {
               });
               return;
             }
+            /* The same mark made another way: every keyset shown to all, and a different one marked active (or at
+             * another fee) for this wallet; or more than one active for one currency, so each wallet can be handed
+             * its own (red team 2026-11-12, hostile mint M4). */
+            if (t.keysetsDiffer || t.keysetsMany) {
+              this.blockedCard('mintTrouble', {
+                tone: 'warn',
+                title: 'THIS MINT MAY BE MARKING THIS WALLET',
+                reason: (t.keysetsDiffer
+                  ? t.mint + ' told this wallet to use signing keys, or a fee, that it does not tell everyone else. '
+                  : t.mint + ' uses more than one set of signing keys for the same currency, so it can give each wallet its own. ')
+                  + 'Ecash signed with them could be recognised wherever it is spent. '
+                  + 'Your ecash is kept. Consider moving your balance to another mint.',
+              });
+              return;
+            }
             this.blockedCard('mintTrouble', {
               tone: 'warn',
               title: 'THIS MINT FAILED A SIGNATURE CHECK',
@@ -20897,6 +20912,15 @@ class Component extends DCLogic {
       if (this.state.mrMint && this.mrMoved) this.mrMoved();
     }).catch(e => {
       if (fox) this.foxEnd('trMove', false); else this.hideMelt();
+      /* The mint's fee (or its price, for dollars) moved past the one confirmed: nothing left (`pay`, e.repriced). The
+       * confirmation asks again and shows the new figure to be confirmed, as SEND does (03-send.js). */
+      if (e && e.repriced) {
+        this.setState({ trBusy: false, trPlan: null, trFee: null, trErr: '' });
+        this.toast(W.reason(e), true);
+        if (this.state.screen === 'trConfirm') this.quoteTransfer();
+        if (this.homeAgain) this.homeAgain();
+        return;
+      }
       this.setState({ trBusy: false, trErr: W.reason(e) });
       this.toast(W.reason(e), true);
       // not left on the mint it was leaving, or the one it was quoted at
