@@ -346,7 +346,18 @@ final class WebHostController: UIViewController {
          * yet, answers nothing, and the question is asked again. */
         CardTapDelivery.shared.tell = { [weak self] done in
             guard let webView = self?.webView else { done(false); return }
-            webView.evaluateJavaScript(CardAddress.pageCall) { answer, _ in done((answer as? Bool) == true) }
+            webView.evaluateJavaScript(CardTapDelivery.shared.pageCall) { answer, _ in done((answer as? Bool) == true) }
+        }
+        /* For a rotating tag's check (CardTag), only when a tagged address arrives: the page says which cards MY CARDS lists
+         * as this phone's now, newest seen first, and each one's c is read from the keychain by its own name (CardSecrets.forTag:
+         * the service is never listed, the seed's item never touched, nobody asked), and let go when the check is done. */
+        CardTapDelivery.shared.ownedKeys = { [weak self] done in
+            guard let webView = self?.webView else { done(.notYet); return }
+            webView.evaluateJavaScript(CardTapDelivery.keysCall) { answer, _ in done(CardTapDelivery.keys(fromPage: answer)) }
+        }
+        CardTapDelivery.shared.ownedCards = { keys in
+            let found = CardSecrets.forTag(cards: keys, most: CardTag.mostCards)
+            return CardTag.Mine(owned: found.owned.map { CardTag.Owned(card: $0.card, c: $0.c) }, unsure: found.unsure)
         }
         /* And on a first run, the address that opened Foxy is kept for the end of the set-up and asked of the page,
          * which answers "keep", "shown" or "over" (CardTapDelivery, `Arrival`). */

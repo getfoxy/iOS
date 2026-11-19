@@ -378,7 +378,21 @@
    * A screen is a place to leave only if it is named in CARD_TAP_FREE, so one
    * added later is ignored until somebody decides, and so is anything drawn over
    * the screen that this code does not know. Each outcome is one log line, and
-   * none of them says anything of the address. */
+   * none of them says anything of the address.
+   *
+   * A Cashu Card 2.3 whose tag rotates says more in its address's fragment, and the phone reads it for a route
+   * (Foxy/Flashcard/CardTag.swift) and passes that on with the tap, `_cardTapped(kind, key)`: a hint for the first screen
+   * and nothing else (`cardTapRouteOf`, `cardTapAct`):
+   *
+   *   (none)   an older card's plain address, or a fragment that is not one: what it always did, whether or not this
+   *            phone owns a card: the card's screen and the phone's sheet (`goFlashcard('tap')`), which reads the card and
+   *            shows what it is (a new card's set-up, one of this phone's cards, anybody else's);
+   *   new      a card with no owner: the same, which is where its set-up begins;
+   *   mine     one of this phone's cards, by its key: that card's screen as last seen, its sheet up (MY CARDS' `myCardOpen`);
+   *   other    somebody else's set-up card: SET AMOUNT for a receive, since the person paying is in front of this phone.
+   *
+   * Nothing is kept or written because of it, and the card read that follows decides everything about money and who
+   * owns the card. The lines say nothing of the route or the card. */
 
   // the screens on which nothing is in progress: a card's address may take the person away from any of them
   // (RESTORE CARD, 'fcRestore', is a list: a take-back under way is its stage, drawn over it)
@@ -390,15 +404,25 @@
   /* The phone's word that a card was tapped (registered as `FoxyWallet._cardTapped` by bootWallet, once the lock has
    * been decided). Answers true when this page has the request, whatever it then does with it: that is how the phone
    * knows to stop asking. A second request while one waits is the same tap said twice. */
-  cardTapped() {
+  cardTapped(kind, key) {
     if (this._cardTapAt) {
       console.log('[foxy] card tap: ignored, one is already waiting');
       return true;
     }
+    this._cardTapRoute = this.cardTapRouteOf(kind, key);
     this._cardTapAt = Date.now();
     this._cardTapKept = false;
     this.cardTapSettle();
     return true;
+  }
+
+  /* The phone's route as this page takes it: { kind, key }, kind '' (the plain address), 'new', 'mine' or 'other', key a card's
+   * key for 'mine' only. Anything else the call might carry is the plain address. */
+  cardTapRouteOf(kind, key) {
+    const k = typeof kind === 'string' ? kind : '';
+    if (k === 'new' || k === 'other') return { kind: k, key: '' };
+    if (k === 'mine' && typeof key === 'string' && /^0[23][0-9a-f]{64}$/.test(key)) return { kind: k, key };
+    return { kind: '', key: '' };
   }
 
   /* What is true of the screen right now, as plain values for `cardTapRule`. While a screen of the gate's is up the
@@ -483,16 +507,30 @@
         : 'the screen is ' + f.screen + (f.screen === 'switchMint' && (f.transfer || f.pick) ? ', asking where money moves' : '')));
       return;
     }
-    console.log('[foxy] card tap: opening the card screen from ' + f.screen
+    const route = this._cardTapRoute || { kind: '', key: '' };
+    this._cardTapRoute = null;
+    // one line for every route: the log does not tell a coded tag from a plain one, nor which card
+    console.log('[foxy] card tap: acting on it from ' + f.screen
       + (this._cardTapKept ? ', after ' + Math.round((Date.now() - at) / 1000) + ' s kept' : ''));
-    this.cardTapAct();
+    this.cardTapAct(route);
   }
 
   /* What a card's address does when it opens Foxy: a drawer that is open closes, and the tap begins (as home's CARD
-   * button's tap does, 21-render-values.js `homeButtons`). */
-  cardTapAct() {
+   * button's tap does, 21-render-values.js `homeButtons`). With a rotating tag's route (`cardTapRouteOf`): one of this
+   * phone's cards opens as MY CARDS opens it, where it is on MY CARDS and the card's screen is not already up; somebody
+   * else's opens SET AMOUNT. Anything else, and a card this phone does not list or has no record of (as after a restore from
+   * the words), is the tap as it always was. */
+  cardTapAct(route) {
     if (this.state.open0) this.setState({ open0: false });
     if (this.hideGetDollars) this.hideGetDollars();
+    const r = route || { kind: '', key: '' };
+    if (r.kind === 'other' && this.goReceiveAmount) { this.goReceiveAmount(); return; }
+    if (r.kind === 'mine' && this.myCardOpen && this.state.screen !== 'flashcard') {
+      const W = this.fcW ? this.fcW() : null;
+      let listed = false;
+      try { listed = !!(W && W.cardsMine && W.cardsMine().some((x) => x.key === r.key && !!x.seen)); } catch (e) { listed = false; }
+      if (listed) { this.myCardOpen(r.key); return; }
+    }
     this.goFlashcard('tap');
   }
 
