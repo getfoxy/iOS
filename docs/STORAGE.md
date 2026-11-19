@@ -105,10 +105,15 @@ host already allowed, each question on a circuit of its own, waiting up to
 An answer that is not clear (no route in time, no answer, a status outside 2xx,
 text that is not the answer, a piece left out, a state not named above) is the
 stop, with nothing made, set aside or written in either store, in words of its own
-(`leftoversUnchecked`): Foxy could not check with the mint, open it again when
-online, and below that the way back to the previous build. The stop names every
-leftover it asked about and its amount ("a token you sent for 8 sats", "an
-invoice for 10 sats"). The invoices of the
+(`leftoversUnchecked`). With a route up, the check asks every question before it
+stops, so the stop names every mint involved; with no route it stops at once. The
+stop names every leftover and its amount ("a token you sent for 8 sats", "an
+invoice for 10 sats", or the thing alone, "of an amount Foxy can't read") and: with
+no route, open Foxy again when online; at a mint's first failures, open it again
+later; at a host Foxy does not ask (an http address that is not an onion, a host
+not allowed: the send's answer starts `LeftoverCheck.refusedPrefix`), that Foxy
+doesn't connect to it, and the way back, with no button and no promise of an
+answer; each with the way back to the previous build below. The invoices of the
 same store whose own record says they ran out are asked about after the rest
 (the wallet drops an invoice once its mint settles it, so a record still there
 may have been paid and never collected: such a store is a leftovers store even
@@ -116,9 +121,13 @@ with nothing else in it), each waiting 15 seconds for its answer: live, they com
 in; an answer about them that is not clear stops nothing, that mint is not asked
 about the others, and the meta `leftovers` is not written, so a later launch asks
 again. A mint that gave no clear answer while a route was up is not waited on
-again for such invoices within a day; one that has not answered about them, a
-route up, for 7 days (`Answers.extraGiveUpDays`) is taken as done with them, and
-the stores are named asked. With only such invoices, the check waits 20 seconds
+again for such invoices within a day. One that has not answered about them, a
+route up, for 7 days (`Answers.extraCarryDays`) is never taken as done with them
+(one paid and not collected is money): each such invoice comes into the file once,
+as the previous version held it, so the page asks its mint in the background
+(`_sweepAway`) and its bring-in line names it once; and it stays owed, so the
+stores are not named asked, with the launch asking that mint once a week, only
+with a route up already and a 5-second wait, until it answers. With only such invoices, the check waits 20 seconds
 for a route, then opens without them, asking at a later launch. Answers a check was
 given that never change back (spent, collected, run out unpaid) are kept in the
 defaults (`StoreLaunch.Answers`, by the stores' print) with each mint's first and
@@ -152,22 +161,29 @@ the system's confirmation, which names the same amounts:
   "SOMETHING IS LEFT IN THE PREVIOUS VERSION", lists each thing and amount, says
   recovery words are the way back into that wallet and Foxy can't show them, and
   gives the way back and the month Build 26 leaves TestFlight (about February
-  2027). The tap notes `money:` and the stores' print; the launch run again goes on
+  2027). A card's row is read as Build 26 reads it (`cardRowAmt`: `sats` in a sat
+  row, `amount` in any other), beside its token and its blinded change (`blind`), the
+  largest taken; a row with nothing readable, or a list that would come out empty,
+  is never offered. Words stamped `invalid` are said as words that aren't valid
+  recovery words, not another wallet's. The tap notes `money:` and the stores' print; the launch run again goes on
   as without that money.
-- `leftoversUnchecked`, only where the question that stopped it went to a mint that
-  gave no clear answer while a route was up, at this launch and at one a day or
-  more before (never with no route, never at a first failure). The stop names the
-  mint, since when it has not answered, and what is asked of it. The tap notes
-  `leftovers:` and the print; from then on a question to such a mint with no clear
-  answer now is owed instead of stopping (a mint that failed within the day is not
-  waited on), the rest is asked as before, and while anything is owed the stores are
-  not named asked: that mint is asked again each day, and what it says is live comes
-  in.
+- `leftoversUnchecked`, only where every mint that stopped it gave no clear answer
+  while a route was up, at this launch and at one a day or more before, no host
+  among them is one Foxy does not ask, and every thing asked of them has an amount
+  the stop can say (never with no route, never at a first failure). The stop names
+  those mints, since when they have not answered, and what is asked of them. The tap
+  notes `leftovers:`, the print and each of those exact mints; from then on a
+  question to one of them with no clear answer, a route up, is owed instead of
+  stopping (one that failed within the day is not waited on, and where everything
+  that may be money is at such mints and no route is up, nothing waits for one);
+  any other mint that fails stops and is shown; and while anything is owed the
+  stores are not named asked: those mints are asked again, at most once a day,
+  when Foxy opens online, and what they say is live comes in.
 
 The two kinds of print are kept apart in `foxy.nativeStore.letGo`. Nothing in
 either store is written or removed; the same stores holding anything else give
 another print, and stop again. Nothing is ever left there without the person's
-tap. What is live What is live
+tap. What is live
 becomes one bring-in round per old store ("Bringing an old store in"): the last
 token when its token is live, the live invoices, the notes whose token is live,
 and the history entries of those tokens, each record as the store wrote it. It is

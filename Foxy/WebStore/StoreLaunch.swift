@@ -317,6 +317,7 @@ final class StoreLaunch {
         var old = old
         letGoOffer = nil
         leaveOffer = nil
+        leaveMints = []
         if old.kind == "money", let lg = old.letGo,
            // words are offered only on a phone that holds a seed of its own
            !lg.families.contains("foxy.seed.v1") || StoreSeedLink.known() != nil {
@@ -549,18 +550,19 @@ final class StoreLaunch {
         // answers kept from a launch cut short over these same stores (`Answers`): what is done with is not asked again
         let defaults = self.defaults
         var kept = Answers.load(defaults, print: print)
-        /* LEAVE IT THERE chosen over these same stores: a question to a mint that gave no clear answer, a route up, at a
-         * launch a day or more before, and none again now, is left owed, and the check goes on with the rest. Anything
-         * else that is not clear keeps the stop; and nothing owed lets the stores be named asked. */
-        let lenient = !print.isEmpty && Self.letGoChosen(defaults).contains(Self.leftoversPrefix + print)
+        /* LEAVE IT THERE chosen over these same stores, for these exact mints (`leftoversChoice`): a question to one of them
+         * with no clear answer now, a route up, is left owed, and the check goes on with the rest. Anything else that is
+         * not clear keeps the stop, and shows what is new; and nothing owed lets the stores be named asked. */
+        let chosenMints = print.isEmpty ? [] : Self.chosenMints(defaults, print: print)
         let c = LeftoverCheck(send: send, ready: Self.leftoverReady, yOf: Self.leftoverY)
         c.routeWait = Self.leftoverRouteWait
         c.answerWait = Self.leftoverAnswerWait
         c.extraAnswerWait = Self.leftoverExtraAnswerWait
         c.extraRouteWait = Self.leftoverExtraRouteWait
-        if lenient { c.giveUpMints = kept.failedADayAgo(now) }
+        c.giveUpMints = chosenMints
         for a in asks + extra where kept.done.contains(Answers.id(a)) { c.known[a] = .done }
-        c.skipMints = kept.failedToday(now)
+        c.skipMints = kept.failedToday(now).union(kept.weeklyWaiting(now))
+        c.quickMints = kept.weekly(now)
         c.onVerdict = { a, v in
             kept.answered(a.mint)
             if v == .done, !print.isEmpty { kept.done.insert(Answers.id(a)) }
@@ -580,27 +582,38 @@ final class StoreLaunch {
             kept.save(defaults)
             switch outcome {
             case .unclear(let why):
-                /* LEAVE IT THERE only where the mint failed with a route up at a launch a day or more before this one too:
-                 * never for a phone that is simply offline, never at the first failure. */
-                var leave: (host: String, since: Date, items: [String])?
-                if !c.noRoute, let m = c.unclearMint, let first = kept.failedFirst[m], now.timeIntervalSince1970 - first >= Answers.day {
-                    let items = asks.filter { $0.mint == m }.map { a in stores.lazy.compactMap { $0.described(a) }.first ?? "something" }
-                    leave = (Self.host(m), Date(timeIntervalSince1970: first), items)
+                /* LEAVE IT THERE only where every mint that failed did so with a route up at a launch a day or more before
+                 * this one too, and every thing it is asked about has an amount the stop can say: never for a phone that is
+                 * simply offline, never at a first failure, never beside a mint Foxy would not ask. */
+                let said = { (a: Leftovers.Ask) -> String? in stores.lazy.compactMap { $0.described(a) }.first }
+                let all = asks.map { said($0) ?? Leftovers.plain($0) }
+                var leave: Leave?
+                let failing = c.unclearMints.sorted()
+                if !c.noRoute, c.refusedMints.isEmpty, !failing.isEmpty,
+                   let firsts = Optional(failing.compactMap { kept.failedFirst[$0] }), firsts.count == failing.count,
+                   firsts.allSatisfy({ now.timeIntervalSince1970 - $0 >= Answers.day }) {
+                    let theirs = c.unclearAsks.filter { failing.contains($0.mint) }
+                    let items = theirs.compactMap(said)
+                    if items.count == theirs.count, !items.isEmpty {
+                        leave = Leave(mints: failing, hosts: failing.map(Self.host), since: Date(timeIntervalSince1970: firsts.min()!), items: items)
+                    }
                 }
-                let all = asks.map { a in stores.lazy.compactMap { $0.described(a) }.first ?? "something" }
-                self.stopForLeftovers(why, words: "leftoversUnchecked", done: done,
-                                      said: Self.uncheckedWords(items: all, host: c.unclearMint.map(Self.host), leave: leave),
-                                      confirm: leave.map(Self.uncheckedConfirm))
+                let words = c.noRoute ? Self.uncheckedWords(items: all, failing: [], refused: [], leave: nil)
+                    : Self.uncheckedWords(items: all, failing: failing.map(Self.host), refused: c.refusedMints.sorted().map(Self.host), leave: leave)
+                self.leaveMints = leave?.mints ?? []
+                self.stopForLeftovers(why, words: "leftoversUnchecked", done: done, said: words, confirm: leave.map(Self.uncheckedConfirm))
             case .answered(var verdicts):
                 /* An invoice whose own record says it ran out, at a mint that has not answered about it, a route up, for a
-                 * week and more (`Answers.extraGiveUp`), is taken as done with: it stops nothing, and asked for ever it
-                 * would hold every day's first launch. A token, or an invoice that may be money by its record, never is. */
-                var owed = c.open
-                for a in owed where extra.contains(a) && c.failedMints.contains(a.mint)
-                    && now.timeIntervalSince1970 - (kept.failedFirst[a.mint] ?? now.timeIntervalSince1970) >= Answers.extraGiveUp {
-                    verdicts[a] = .done
-                    kept.done.insert(Answers.id(a))
-                    owed.removeAll { $0 == a }
+                 * week and more (`Answers.extraCarry`): it is never taken as done with, since one paid and not collected is
+                 * money. It comes into the file once, as the previous version held it: the page asks its mint in the
+                 * background from then on (`_sweepAway`), collects it if it was paid, and says once that it came in (the
+                 * bring-in's line). It stays owed here, so the stores are not named asked, and the launch asks once a week,
+                 * only with a route up already and a short wait (`weekly`), until the mint answers clearly. */
+                let owed = c.open
+                for a in owed where extra.contains(a) && !kept.carried.contains(Answers.id(a))
+                    && now.timeIntervalSince1970 - (kept.failedFirst[a.mint] ?? now.timeIntervalSince1970) >= Answers.extraCarry {
+                    verdicts[a] = .live
+                    kept.carried.insert(Answers.id(a))
                 }
                 kept.save(defaults)
                 let at = Int(now.timeIntervalSince1970)
@@ -634,6 +647,24 @@ final class StoreLaunch {
         }
     }
 
+    /// What LEAVE IT THERE on the "couldn't check" stop would leave: the exact mints, as hosts, since when they have not
+    /// answered, and each thing asked of them with its amount.
+    struct Leave {
+        var mints: [String]
+        var hosts: [String]
+        var since: Date
+        var items: [String]
+    }
+
+    /// The mints the stop's LEAVE IT THERE covers (`leaveBehind` writes one choice for each).
+    private var leaveMints: [String] = []
+
+    /// The mints the person chose to leave there over these stores.
+    static func chosenMints(_ d: UserDefaults, print: String) -> Set<String> {
+        let head = leftoversPrefix + print + "|"
+        return Set(letGoChosen(d).filter { $0.hasPrefix(head) }.map { String($0.dropFirst(head.count)) })
+    }
+
     /* The answers a check was given about one set of old stores (their print), kept in the defaults until the file names
      * those stores asked: what a mint said was done with (a token spent, an invoice collected or run out unpaid, which
      * never changes back), by a print of the question; and, for each mint that gave no clear answer while a route was
@@ -644,13 +675,16 @@ final class StoreLaunch {
     struct Answers {
         static let key = "foxy.nativeStore.leftoverAnswers"
         static let day: TimeInterval = 86400
-        /// N: the days a mint may not answer about an invoice whose time ran out before it is taken as done with.
-        static let extraGiveUpDays = 7
-        static let extraGiveUp: TimeInterval = Double(extraGiveUpDays) * day
+        /// N: the days a mint may not answer about an invoice whose time ran out before the invoice is carried into the file
+        /// as it is, for the page to ask in the background.
+        static let extraCarryDays = 7
+        static let extraCarry: TimeInterval = Double(extraCarryDays) * day
         var print = ""
         var done = Set<String>()
         var failedFirst: [String: Double] = [:]
         var failedLast: [String: Double] = [:]
+        /// Invoices carried into the file after a week with no answer: carried once.
+        var carried = Set<String>()
 
         static func id(_ a: Leftovers.Ask) -> String {
             let text: String
@@ -668,12 +702,14 @@ final class StoreLaunch {
             out.done = Set((o["done"] as? [String]) ?? [])
             out.failedFirst = (o["failedFirst"] as? [String: Double]) ?? [:]
             out.failedLast = (o["failedLast"] as? [String: Double]) ?? [:]
+            out.carried = Set((o["carried"] as? [String]) ?? [])
             return out
         }
 
         func save(_ d: UserDefaults) {
             guard !print.isEmpty else { return }
-            d.set(["print": print, "done": done.sorted(), "failedFirst": failedFirst, "failedLast": failedLast], forKey: Self.key)
+            d.set(["print": print, "done": done.sorted(), "failedFirst": failedFirst, "failedLast": failedLast, "carried": carried.sorted()],
+                  forKey: Self.key)
         }
 
         static func clear(_ d: UserDefaults) { d.removeObject(forKey: key) }
@@ -684,15 +720,22 @@ final class StoreLaunch {
         }
 
         /// Mints whose first failure was a day or more ago.
-        func failedADayAgo(_ now: Date) -> Set<String> {
-            Set(failedFirst.filter { now.timeIntervalSince1970 - $0.value >= Self.day }.keys)
-        }
 
         mutating func failed(_ mints: Set<String>, at now: Date) {
             for m in mints {
                 if failedFirst[m] == nil { failedFirst[m] = now.timeIntervalSince1970 }
                 failedLast[m] = now.timeIntervalSince1970
             }
+        }
+
+        /// Mints that have not answered for `extraCarry`: asked once a week, without a wait.
+        func weekly(_ now: Date) -> Set<String> {
+            Set(failedFirst.filter { now.timeIntervalSince1970 - $0.value >= Self.extraCarry }.keys)
+        }
+
+        /// Of those, the ones asked within the last week.
+        func weeklyWaiting(_ now: Date) -> Set<String> {
+            weekly(now).filter { now.timeIntervalSince1970 - (failedLast[$0] ?? 0) < Self.extraCarry }
         }
 
         mutating func answered(_ mint: String) {
@@ -712,7 +755,8 @@ final class StoreLaunch {
         canStartEmpty = false
         stopKind = "oldStore"
         // a mint that has not answered for a day, a route up: the person may leave what it is asked about there
-        leaveOffer = words == "leftoversUnchecked" && !oldLeftoverPrint.isEmpty && confirm != nil ? Self.leftoversPrefix + oldLeftoverPrint : nil
+        leaveOffer = words == "leftoversUnchecked" && !oldLeftoverPrint.isEmpty && confirm != nil && !leaveMints.isEmpty
+            ? Self.leftoversPrefix + oldLeftoverPrint : nil
         if let confirm { leaveConfirm = confirm }
         closeForSession()
         done(.stop(said ?? Self.stopWords(words)))
@@ -776,8 +820,13 @@ final class StoreLaunch {
     /// amount, the way back to it, and LEAVE IT THERE; and the confirmation, naming the same.
     static func leftBehind(_ lg: WebStore.LetGo) -> (words: String, confirm: (title: String, message: String, confirm: String)) {
         var lines: [String] = [], short: [String] = []
-        let words = lg.families.contains("foxy.seed.v1")
-        if words { lines.append("the recovery words of another wallet, not this one"); short.append("the other wallet's recovery words") }
+        switch lg.words {
+        case "different"?:
+            lines.append("the recovery words of another wallet, not this one"); short.append("the other wallet's recovery words")
+        case "invalid"?:
+            lines.append("a list of words that aren't valid recovery words"); short.append("that list of words")
+        default: break
+        }
         for (unit, n) in units(lg.dust) {
             lines.append(Leftovers.amountWords(n, unit) + " (too little to send)")
             short.append(Leftovers.amountWords(n, unit))
@@ -791,55 +840,74 @@ final class StoreLaunch {
         let list = joinedList(short)
         var out = "SOMETHING IS LEFT IN THE PREVIOUS VERSION\n\nThe previous version of Foxy still holds:\n\n"
             + lines.map { "\u{2022} " + $0 }.joined(separator: "\n") + "\n\nNothing was changed or sent.\n\n"
-        if words {
+        if lg.words == "different" {
             out += "Recovery words are how you get back into that other wallet's money, and Foxy can't show them. "
                 + "If that wallet might hold money, find where you wrote its words down before you leave them behind.\n\n"
         }
         out += "To reach \(it), go back to the previous version:\n\n"
             + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n\n"
             + "Or tap \(leaveButton). Foxy opens without \(list). \(many ? "They stay" : "It stays") in the previous version until "
-            + "it leaves TestFlight, in \(previousBuildEnds). After that, you can't go back for \(it)."
+            + "that version leaves TestFlight, in \(previousBuildEnds). After that, you can't go back for \(it)."
         let confirm = (title: "Leave \(list) in the previous version?",
                        message: "Foxy opens without \(it). You can go back for \(it) in \(previousBuild) until \(previousBuildEnds). "
                            + "After that, you can't.",
-                       confirm: "Leave it there")
+                       confirm: many ? "Leave them there" : "Leave it there")
         return (out, confirm)
     }
 
-    /// The stop over leftovers Foxy could not check: every one and its amount; and, where a mint has not answered for a
-    /// day with a route up (`leave`), LEAVE IT THERE for what is asked of that mint, which is asked again each day.
-    static func uncheckedWords(items: [String], host: String?, leave: (host: String, since: Date, items: [String])?) -> String {
+    /// "a.test", "a.test and b.test", "a.test, b.test and c.test"; "a.test or b.test" with `or`.
+    static func hostList(_ hosts: [String], or: Bool = false) -> String {
+        hosts.count <= 1 ? (hosts.first ?? "your mint") : hosts.dropLast().joined(separator: ", ") + (or ? " or " : " and ") + hosts.last!
+    }
+
+    /// The stop over leftovers Foxy could not check: every one and its amount, and every mint involved (`failing`: no
+    /// clear answer, a route up; `refused`: a host Foxy does not ask). Offline, or at a first failure: open again. A host
+    /// Foxy does not ask: the way back, and no promise of an answer. Where every failing mint has not answered for a day
+    /// with a route up (`leave`), LEAVE IT THERE for what is asked of those mints, which are asked again each day.
+    static func uncheckedWords(items: [String], failing: [String], refused: [String], leave: Leave?) -> String {
         let many = items.count > 1
+        let them = many ? "them" : "it"
         var out = "FOXY COULDN'T CHECK WITH YOUR MINT\n\nThe previous version of Foxy left \(many ? "these" : "this") on this phone:\n\n"
             + items.map { "\u{2022} " + $0 }.joined(separator: "\n") + "\n\n"
-            + "Foxy couldn't reach \(host ?? "your mint") to check \(many ? "them" : "it"). Nothing was changed or sent.\n\n"
+        let back = "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n"
+            + "5. Open Foxy and send your money to another wallet.\n6. Back in TestFlight, install the newest Foxy."
+        if failing.isEmpty && refused.isEmpty {
+            return out + "Foxy couldn't reach your mint to check \(them). Nothing was changed or sent.\n\n"
+                + "Open Foxy again when you're online.\n\nIf it stops again, your money may still be in the previous version:\n\n" + back
+        }
+        if !failing.isEmpty { out += "Foxy couldn't reach \(hostList(failing, or: true)) to check \(them). " }
+        if !refused.isEmpty {
+            out += "Foxy doesn't connect to \(hostList(refused, or: true)), so it can't check what's there. "
+        }
+        out += "Nothing was changed or sent.\n\n"
+        if !refused.isEmpty {
+            return out + "To reach \(them), go back to the previous version:\n\n" + back
+        }
         guard let leave else {
-            return out + "Open Foxy again when you're online.\n\nIf it stops again, your money may still be in the previous version:\n\n"
-                + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n"
-                + "5. Open Foxy and send your money to another wallet.\n6. Back in TestFlight, install the newest Foxy."
+            return out + "Open Foxy again later.\n\nIf it stops again, your money may still be in the previous version:\n\n" + back
         }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("MMMMd")
         let theirs = leave.items.count > 1
-        let them = theirs ? "them" : "it"
-        out += "\(leave.host) hasn't answered since \(f.string(from: leave.since)).\n\n"
-            + "To reach \(many ? "them" : "it") now, go back to the previous version:\n\n"
-            + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n"
-            + "5. Open Foxy and send your money to another wallet.\n6. Back in TestFlight, install the newest Foxy.\n\n"
-            + "Or tap \(leaveButton). Foxy opens without \(joinedList(leave.items)) and asks \(leave.host) again each day. "
-            + "When \(leave.host) answers, Foxy brings in anything still unclaimed. Until then, \(theirs ? "they stay" : "it stays") in the "
-            + "previous version, and you can go back for \(them) until that version leaves TestFlight, in \(previousBuildEnds). "
-            + "After that, you can't go back for \(them)."
+        let left = theirs ? "them" : "it"
+        let hosts = hostList(leave.hosts)
+        out += "\(hosts) \(leave.hosts.count > 1 ? "haven't" : "hasn't") answered since \(f.string(from: leave.since)).\n\n"
+            + "To reach \(them) now, go back to the previous version:\n\n" + back + "\n\n"
+            + "Or tap \(leaveButton). Foxy opens without \(joinedList(leave.items)). When it opens online, it asks \(hosts) again, "
+            + "at most once a day. If \(leave.hosts.count > 1 ? "they answer" : "it answers"), Foxy brings in anything still unclaimed. "
+            + "Until then, \(theirs ? "they stay" : "it stays") in the previous version. You can go back for \(left) until "
+            + "that version leaves TestFlight, in \(previousBuildEnds). After that, you can't go back for \(left)."
         return out
     }
 
-    static func uncheckedConfirm(_ leave: (host: String, since: Date, items: [String])) -> (title: String, message: String, confirm: String) {
+    static func uncheckedConfirm(_ leave: Leave) -> (title: String, message: String, confirm: String) {
         let theirs = leave.items.count > 1
+        let left = theirs ? "them" : "it"
         return (title: "Leave \(joinedList(leave.items)) in the previous version?",
-                message: "Foxy opens without \(theirs ? "them" : "it"), and asks \(leave.host) again each day. You can go back for "
-                    + "\(theirs ? "them" : "it") in \(previousBuild) until \(previousBuildEnds).",
-                confirm: "Leave it there")
+                message: "Foxy opens without \(left) and asks \(hostList(leave.hosts)) again, at most once a day. You can go back for "
+                    + "\(left) in \(previousBuild) until \(previousBuildEnds).",
+                confirm: theirs ? "Leave them there" : "Leave it there")
     }
 
     static func stopWords(_ why: String?) -> String {
@@ -1039,9 +1107,11 @@ final class StoreLaunch {
      * no mint answers about). Nothing in either store is written or removed: the old store stays exactly as it is, for
      * the previous version to find. The same stores holding anything else give another print, and stop again. */
     func leaveBehind(_ done: @escaping (Bool) -> Void) {
-        guard let print = leaveOffer else { done(false); return }
-        var list = Self.letGoChosen(defaults).filter { $0 != print }
-        list.append(print)
+        guard let offer = leaveOffer else { done(false); return }
+        // a money print as it is; the leftovers' print once for each exact mint the stop named
+        let entries = offer.hasPrefix(Self.leftoversPrefix) ? leaveMints.map { offer + "|" + $0 } : [offer]
+        var list = Self.letGoChosen(defaults).filter { !entries.contains($0) }
+        list.append(contentsOf: entries)
         defaults.set(Array(list.suffix(Self.letGoKept)), forKey: Self.letGoKey)
         log("LEAVE IT THERE: what the previous version's store holds is left there, as the person chose")
         done(true)
@@ -1270,6 +1340,9 @@ final class LeftoverCheck {
     /// Mints that did not answer at a launch within the last day, while a route was up: their invoices whose time ran
     /// out are not asked about now and stay owed, and so is any question to one of `giveUpMints`.
     var skipMints: Set<String> = []
+    /// Mints asked about invoices whose time ran out only with a route up already and a short wait (a week silent).
+    var quickMints: Set<String> = []
+    var quickAnswerWait: TimeInterval = 5
     /// LEAVE IT THERE chosen, and these mints failed while a route was up on an earlier day too: a question to one of
     /// them with no clear answer now, a route up, is left owed rather than stopping everything. A question to any other
     /// mint with no clear answer, and any question with no route, still stops.
@@ -1282,8 +1355,14 @@ final class LeftoverCheck {
     private(set) var failedMints: Set<String> = []
     /// The check found no route in time: nothing was asked.
     private(set) var noRoute = false
-    /// The mint of the question that left the check unclear, when a route was up.
-    private(set) var unclearMint: String?
+    /// When the check was not clear with a route up: every question that may be money with no clear answer, the mints
+    /// that failed on them, and the mints Foxy would not ask at all (`refused`).
+    private(set) var unclearAsks: [Leftovers.Ask] = []
+    private(set) var unclearMints: Set<String> = []
+    private(set) var refusedMints: Set<String> = []
+    /// A send's answer that starts with this was never sent: a host Foxy does not ask (an http address that is not an
+    /// onion, a host not allowed). Such a mint "can't be asked", which is not a mint that failed.
+    static let refusedPrefix = "not asked: "
     private var over = false
 
     init(send: @escaping Send, ready: @escaping () -> Bool, yOf: @escaping (String) -> String?) {
@@ -1297,6 +1376,10 @@ final class LeftoverCheck {
     /// `facts`: an invoice's record, as the old stores hold it (whether a claim was under way, when it runs out).
     /// `extra`: questions asked after the rest whose answer, when it is not clear, is left owed (`open`) rather than
     /// stopping everything; after one such question a mint does not answer, its others are not asked.
+    ///
+    /// A question that may be money with no clear answer, a route up, stops the check once the rest are asked, so the
+    /// stop names every mint involved; with no route it stops at once. Only a question to one of `giveUpMints` is owed
+    /// instead; and where every question still to ask is at one of them and there is no route now, nothing waits for one.
     func run(_ asks: [Leftovers.Ask], extra: [Leftovers.Ask] = [], facts: @escaping (Leftovers.Ask) -> Leftovers.QuoteFacts, now: Date,
              _ done: @escaping (Outcome) -> Void) {
         var verdicts: [Leftovers.Ask: Leftovers.Verdict] = [:]
@@ -1312,34 +1395,54 @@ final class LeftoverCheck {
         open = []
         failedMints = []
         noRoute = false
-        unclearMint = nil
+        unclearAsks = []
+        unclearMints = []
+        refusedMints = []
         var silent = Set<String>()
+        var lastWhy = "no clear answer"
         func owe(_ a: Leftovers.Ask) { if !open.contains(a) { open.append(a) } }
         func failed(_ mint: String) { silent.insert(mint); if ready() { failedMints.insert(mint) } }
         func more(_ i: Int) {
             guard !over, !finished else { return }
             guard i < extras.count else { finish(.answered(verdicts)); return }
             let a = extras[i]
-            if silent.contains(a.mint) || skipMints.contains(a.mint) { owe(a); more(i + 1); return }
-            ask(a, facts: facts(a), now: now, wait: min(answerWait, extraAnswerWait)) { [weak self] v, _ in
-                if let v { verdicts[a] = v; self?.onVerdict?(a, v) } else { failed(a.mint); owe(a) }
+            if silent.contains(a.mint) || refusedMints.contains(a.mint) || skipMints.contains(a.mint) { owe(a); more(i + 1); return }
+            let quick = quickMints.contains(a.mint)
+            if quick && !ready() { owe(a); more(i + 1); return }
+            ask(a, facts: facts(a), now: now, wait: min(answerWait, quick ? quickAnswerWait : extraAnswerWait)) { [weak self] v, why in
+                if let v { verdicts[a] = v; self?.onVerdict?(a, v) }
+                else if why?.hasPrefix(Self.refusedPrefix) == true { self?.refusedMints.insert(a.mint); owe(a) }
+                else { failed(a.mint); owe(a) }
                 more(i + 1)
             }
         }
         func step(_ i: Int) {
             guard !over, !finished else { return }
-            guard i < needed.count else { more(0); return }
+            guard i < needed.count else {
+                if unclearAsks.isEmpty { more(0) } else { finish(.unclear(lastWhy)) }
+                return
+            }
             let a = needed[i]
             let mayGiveUp = giveUpMints.contains(a.mint)
             if mayGiveUp && (silent.contains(a.mint) || skipMints.contains(a.mint)) { owe(a); step(i + 1); return }
+            // a mint that failed, or was not asked, at this launch already: the same, without asking again
+            if silent.contains(a.mint) || refusedMints.contains(a.mint) { unclearAsks.append(a); step(i + 1); return }
             ask(a, facts: facts(a), now: now, wait: answerWait) { [weak self] v, why in
                 guard let self else { return }
                 guard let v else {
-                    let routeUp = self.ready()
+                    lastWhy = why ?? "no clear answer"
+                    if why?.hasPrefix(Self.refusedPrefix) == true {
+                        self.refusedMints.insert(a.mint)
+                        self.unclearAsks.append(a)
+                        step(i + 1)
+                        return
+                    }
+                    guard self.ready() else { self.noRoute = true; finish(.unclear(lastWhy)); return }
                     failed(a.mint)
-                    if mayGiveUp && routeUp { owe(a); step(i + 1); return }
-                    if routeUp { self.unclearMint = a.mint } else { self.noRoute = true }
-                    finish(.unclear(why ?? "no clear answer"))
+                    if mayGiveUp { owe(a); step(i + 1); return }
+                    self.unclearAsks.append(a)
+                    self.unclearMints.insert(a.mint)
+                    step(i + 1)
                     return
                 }
                 verdicts[a] = v
@@ -1348,7 +1451,15 @@ final class LeftoverCheck {
             }
         }
         guard !needed.isEmpty || !extras.isEmpty else { DispatchQueue.main.async { finish(.answered(verdicts)) }; return }
-        let wait = needed.isEmpty ? min(routeWait, extraRouteWait) : routeWait
+        // everything that may be money is at a mint the person chose to leave there: no wait for a route that is not up
+        if !needed.isEmpty && needed.allSatisfy({ giveUpMints.contains($0.mint) }) && !ready() {
+            (needed + extras).forEach(owe)
+            DispatchQueue.main.async { finish(.answered(verdicts)) }
+            return
+        }
+        // nothing but invoices at mints asked weekly, or skipped: no wait for a route
+        let waitless = needed.isEmpty && extras.allSatisfy { quickMints.contains($0.mint) || skipMints.contains($0.mint) }
+        let wait = waitless ? 0 : needed.isEmpty ? min(routeWait, extraRouteWait) : routeWait
         whenReady(until: Date().addingTimeInterval(wait)) { ok in
             guard ok else {
                 // with no route, what stops nothing is owed and the rest goes on; anything else is not clear, and no mint

@@ -360,6 +360,9 @@ enum WebStore {
         var dust: [String: Int] = [:]
         /// Each unit's money owed to a card, summed.
         var owed: [String: Int] = [:]
+        /// What Build 26 said of the words it kept ("different": another wallet's; "invalid": not a wallet's words at all),
+        /// nil where the store keeps none.
+        var words: String?
 
         init?(items: [[String]], money: Set<String>) {
             guard !money.isEmpty, money.isSubset(of: Self.families) else { return nil }
@@ -396,6 +399,11 @@ enum WebStore {
             }
             if money.contains("foxy.seed.v1") { guard let stamp, Self.wordsNotThisWallets.contains(stamp) else { return nil } }
             for (unit, a) in owed { guard a + (dust[unit] ?? 0) <= Self.dustMost else { return nil } }
+            /* Every kind of money the store holds has a line the stop can show with what it is: words, or an amount over 0.
+             * A pile or a card's row that comes to nothing readable is never offered. */
+            if money.contains("foxy.cashu.proofs.*") { guard dust.values.contains(where: { $0 > 0 }) else { return nil } }
+            if money.contains("foxy.flashcard.owed") { guard owed.values.contains(where: { $0 > 0 }) else { return nil } }
+            words = money.contains("foxy.seed.v1") ? stamp : nil
             let rows = items.filter { $0.count == 2 }.sorted { Array($0[0].utf8).lexicographicallyPrecedes(Array($1[0].utf8)) }
             print = Leftovers.Store.print(rows)
             families = money.sorted()
@@ -403,11 +411,12 @@ enum WebStore {
             self.owed = owed.filter { $0.value > 0 }
         }
 
-        private init(print: String, families: [String], dust: [String: Int], owed: [String: Int]) {
+        private init(print: String, families: [String], dust: [String: Int], owed: [String: Int], words: String?) {
             self.print = print
             self.families = families
             self.dust = dust
             self.owed = owed
+            self.words = words
         }
 
         /// A whole number from 0 to `most` written as a number (never text, never true or false), else nil.
@@ -422,16 +431,40 @@ enum WebStore {
         /// and its token (the larger of the two). nil for an entry whose amount cannot be read.
         static func owedAmount(_ e: Any) -> (Int, String)? {
             guard let o = e as? [String: Any] else { return nil }
-            if o["secret"] is String, o["C"] is String { return whole(o["amount"]).map { ($0, "sat") } }
-            var got: Int?
-            let unit = (o["unit"] as? String).map { $0 == "usd" ? "usd" : $0 } ?? "sat"
-            if o["sats"] != nil { guard let a = whole(o["sats"]) else { return nil }; got = a }
-            if let t = o["token"] as? String, !t.isEmpty {
-                guard let a = Leftovers.tokenAmount(t), a.amount <= dustMost else { return nil }
-                got = max(got ?? 0, a.amount)
-                return (got!, a.unit)
+            let most = 1 << 53
+            if o["secret"] is String, o["C"] is String {
+                guard let a = whole(o["amount"], most: most), a > 0 else { return nil }
+                return (a, "sat")
             }
-            return got.map { ($0, unit) }
+            /* A card's row, read as Build 26 reads it (`cardRowAmt`): its figure is `sats` in a sat row and `amount` in any
+             * other unit (`cardFig`: a dollar row's `sats` is 0). Beside it, the pieces it carries: a token's, and a change
+             * row's blinded outputs (`blind`). Every one of these the row has must be read whole, and the largest is the
+             * row's amount; a row with none, or a figure that cannot be read, is no amount at all. */
+            let raw = (o["unit"] as? String)?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+            if o["unit"] != nil && !(o["unit"] is String) { return nil }
+            let unit = raw.isEmpty ? "sat" : raw
+            var figures: [Int] = []
+            let field = unit == "sat" ? "sats" : "amount"
+            if o[field] != nil { guard let a = whole(o[field], most: most) else { return nil }; figures.append(a) }
+            if let blind = o["blind"] {
+                guard let list = blind as? [Any] else { return nil }
+                var sum = 0
+                for b in list {
+                    guard let bo = b as? [String: Any], let a = whole(bo["amount"], most: most) else { return nil }
+                    sum += a
+                    guard sum <= most else { return nil }
+                }
+                figures.append(sum)
+            }
+            if let t = o["token"] {
+                guard let text = t as? String else { return nil }
+                if !text.isEmpty {
+                    guard let a = Leftovers.tokenAmount(text) else { return nil }
+                    figures.append(a.amount)
+                }
+            }
+            guard let top = figures.max(), top > 0 else { return nil }
+            return (top, unit)
         }
 
         /// Every store's together: the totals held to `dustMost` again over all of them; nil when they are not.
@@ -439,8 +472,10 @@ enum WebStore {
             var dust: [String: Int] = [:], owed: [String: Int] = [:]
             all.forEach { $0.dust.forEach { dust[$0.key, default: 0] += $0.value }; $0.owed.forEach { owed[$0.key, default: 0] += $0.value } }
             for unit in Set(dust.keys).union(owed.keys) where (dust[unit] ?? 0) + (owed[unit] ?? 0) > dustMost { return nil }
+            // words another wallet's in any store are said as such; words that are no wallet's only where none are
+            let words = all.contains { $0.words == "different" } ? "different" : all.compactMap(\.words).first
             return LetGo(print: all.map(\.print).sorted().joined(separator: ","), families: Array(Set(all.flatMap(\.families))).sorted(),
-                         dust: dust, owed: owed)
+                         dust: dust, owed: owed, words: words)
         }
     }
 
@@ -1000,6 +1035,14 @@ enum Leftovers {
         }
     }
 
+    /// A question named with no amount, where none can be read: never offered to be left (StoreLaunch).
+    static func plain(_ a: Ask) -> String {
+        switch a {
+        case .token: return "a token you sent, of an amount Foxy can't read"
+        case .quote: return "an invoice, of an amount Foxy can't read"
+        }
+    }
+
     /// An amount as a person reads it: "1 sat", "8 sats", "1 cent", "25 cents", or the number and its unit.
     static func amountWords(_ n: Int, _ unit: String) -> String {
         let f = NumberFormatter()
@@ -1313,7 +1356,7 @@ enum Leftovers {
         func value(_ name: String) -> String? { rows.first { $0[0] == name }?[1] }
 
         /// What one question is about, in words for the stop: "a token you sent for 8 sats", "an invoice for 10 sats"
-        /// (nil when this store holds nothing it asks about, or no amount can be read).
+        /// (nil when this store holds nothing it asks about, or no amount can be read: `plain` names it then).
         func described(_ a: Ask) -> String? {
             switch a {
             case .token:
@@ -1331,7 +1374,7 @@ enum Leftovers {
                 for key in [quotes, quotesOld] {
                     for e in (value(key).flatMap(json) as? [Any]) ?? [] where quoteAsk(e) == a {
                         let q = e as? [String: Any] ?? [:]
-                        guard let n = WebStore.LetGo.whole(q["amount"], most: 1 << 53) else { return "an invoice" }
+                        guard let n = WebStore.LetGo.whole(q["amount"], most: 1 << 53) else { return nil }
                         return "an invoice for " + Leftovers.amountWords(n, (q["unit"] as? String) ?? "sat")
                     }
                 }

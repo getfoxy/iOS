@@ -617,9 +617,10 @@ final class WebHostController: UIViewController {
         StoreLaunch.leftoverY = { HashToCurve.y(secret: $0) }
         StoreLaunch.leftoverSend = { request, done in
             guard let url = request.url else { done(nil, "no address"); return }
-            if let problem = Route.urlProblem(url) { done(nil, problem); return }
+            // a host Foxy does not ask is "can't be asked", never a mint that failed (LeftoverCheck.refusedPrefix)
+            if let problem = Route.urlProblem(url) { done(nil, LeftoverCheck.refusedPrefix + problem); return }
             guard HostApprovals.isApproved(url.host ?? "") else {
-                done(nil, LogRedaction.host(url.host) + " is not a host Foxy was allowed to ask")
+                done(nil, LeftoverCheck.refusedPrefix + LogRedaction.host(url.host) + " is not a host Foxy was allowed to ask")
                 return
             }
             var r = request
