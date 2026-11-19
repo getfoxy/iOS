@@ -427,7 +427,7 @@ async function run() {
   const fakes = Array.from({ length: 8 - keepRows.length }, (_, i) => Object.assign({}, base, { id: 'e' + String(i).repeat(15), made: Date.now() + i, endedAt: undefined }));
   K.put('foxy.till.passes', keepRows.concat(fakes));
   const ninth = await K.W.tillPassMake({ fresh: true }).then(() => '', (e) => e.message);
-  ok(/8 cashier codes are out already/.test(ninth), 'a ninth while eight are out is refused, in words', ninth);
+  ok(/^You have 8 cashier codes open or ended in the last week\. .* You can make a new one in \d+ (hours?|days)\.$/.test(ninth), 'a ninth while eight are out is refused, in words', ninth);
   // and the list survives the rows: a code dropped with its keys stays under PAST
   K.put('foxy.till.passes', []);
   ok(K.W.tillPassList().past.some((v) => v.id === code.id), 'the list outlives the rows and their keys');

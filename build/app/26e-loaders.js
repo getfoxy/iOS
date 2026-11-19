@@ -69,9 +69,21 @@
     })(),
   };
 
+  /* A stage's title or body as markup that is text: every character escaped, then only <br> and <strong>…</strong>
+   * given back. Both carried words from outside, a cashier code's mint address and a mint's own name, and the page
+   * parsed them: a style tag, a full-screen div, a meta refresh, and an element named FOXY_DEBUG that switched
+   * on the debug links (red team 2026-11-12, bridge F1 and F2). */
+  stageText(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+      .replace(/&lt;br\s*\/?&gt;/gi, '<br>').replace(/&lt;(\/?)strong&gt;/gi, '<$1strong>');
+  }
+
   /* `o`: art ('phone' | 'mints' | ''), title (may hold <br>), amount, body (may
    * hold <br> and <strong>), code (the four digits), qr (text to draw), dots,
-   * button, go, and `keep` to leave the screen up after the button. */
+   * button, go, and `keep` to leave the screen up after the button. Title and
+   * body are text with those tags only (`stageText`): anything else in them is
+   * shown as it is written, never parsed. */
   stageScreen(kind, o) {
     this.hideStage();
     // the fox, for a fee being checked or money moving (26r-fox-wait.js)
@@ -87,13 +99,13 @@
       + "color:#13333C;font-family:Sora,system-ui,sans-serif;animation:foxyIn .18s ease";
     const hasQr = !!(o.qr && W && W.qr);
     const head = '<h1 style="margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;'
-      + 'text-transform:uppercase;color:#13333C">' + o.title + '</h1>';
+      + 'text-transform:uppercase;color:#13333C">' + this.stageText(o.title) + '</h1>';
     const amount = o.amount
       ? '<div style="font-weight:800;font-size:44px;line-height:1;letter-spacing:-.03em;color:#13333C">'
         + esc(o.amount) + '</div>' : '';
     const body = o.body
       ? '<p style="margin:0;max-width:300px;text-align:center;font-family:Figtree,Sora,system-ui,sans-serif;'
-        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + o.body + '</p>' : '';
+        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + this.stageText(o.body) + '</p>' : '';
     /* The four digits, where this screen covers the one that was showing
      * them. They are what the two people compare, and a waiting screen that
      * hid them would hide the one check the tap has. */

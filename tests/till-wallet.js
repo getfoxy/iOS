@@ -671,8 +671,9 @@ async function run() {
   ok(K.W.tillPassList().live.length === 5, 'and the list of codes shows all five');
   // (those four go again, keys and all, so the rows below are as they were)
   const sNow = () => Math.floor(Date.now() / 1000);
-  // a code run out by hand, so the eight a keeper may have out at once leave room for the next
-  const runOut = (id) => { const rr = K.store('foxy.till.passes', []); rr.forEach((x) => { if (x.id === id) x.exp = sNow() - 60; }); K.storage.setItem('foxy.till.passes', JSON.stringify(rr)); };
+  /* A code run out by hand a week and more ago, so the eight a keeper may have out at once leave room for the next: one
+   * ended within its week no longer makes room (red team M3, below). */
+  const runOut = (id) => { const rr = K.store('foxy.till.passes', []); rr.forEach((x) => { if (x.id === id) x.exp = sNow() - 8 * 86400; }); K.storage.setItem('foxy.till.passes', JSON.stringify(rr)); };
   let pr = K.store('foxy.till.passes', []).filter((r) => r.id === pass.id);
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   pr[0].exp = sNow() - 3600;
@@ -697,16 +698,31 @@ async function run() {
   ok((await K.W._tillArrived(fresh1.id, bodyFor('till:' + fresh1.id + ':1', proofsOf(P, late6.token), { n: late6S.n }))) === 'taken'
     && (await K.W.balanceSats()) === k6 + 5, 'and a payment sent to it then is taken');
 
-  // eight at most: only one run out goes, oldest first, with its keys
+  /* Eight at most, live or ended within their week, and none is dropped for a ninth: the oldest ended one went, keys and
+   * all, and its cashier's late sales were read by nobody (red team 2026-11-12, till M3). */
   pr = K.store('foxy.till.passes', []);
   const base = pr.find((r) => r.id === pass.id);
   const fake = (n) => Object.assign({}, base, { id: 'f' + String(n).repeat(15), made: base.made + n, exp: sNow() - 600 * n, lockId: 'till-f' + String(n).repeat(15) });
-  pr.push(fake(1), fake(2), fake(3), fake(4), fake(5), fake(6));
+  pr.push(fake(1), fake(2), fake(3), fake(4), fake(5));
+  K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
+  const drops9 = K.said.keyDrop.length;
+  const ninth = await K.W.tillPassMake().then((r) => 'made ' + r.id, (e) => (e.tillFull ? '[full] ' : '') + e.message);
+  const kept9 = K.store('foxy.till.passes', []);
+  ok(/^\[full\] You have 8 cashier codes open or ended in the last week\./.test(ninth) && /can make a new one in \d+ (hours?|days)\./.test(ninth),
+    'with eight out or ended within their week, a ninth code is refused, and says when one can be made', ninth);
+  ok(kept9.length === 8 && kept9.some((r) => r.id === pass.id) && K.said.keyDrop.indexOf(pass.id) < 0
+    && K.store('foxy.req.lockkeys', {})['till-' + pass.id] && K.said.keyDrop.length === drops9,
+    'and no code ended inside its week is dropped for it: rows, Nostr keys and lock rows all kept', kept9.map((r) => r.id.slice(0, 4)).join());
+  // one a week past its end makes room, and goes with its keys as any such code does
+  pr = K.store('foxy.till.passes', []);
+  pr.forEach((r) => { if (r.id === fake(5).id) r.exp = sNow() - 8 * 86400; });
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   const fifth = await K.W.tillPassMake();
+  await storeSettled(K);
   const kept4 = K.store('foxy.till.passes', []);
-  ok(kept4.length === 8 && !kept4.some((r) => r.id === pass.id) && kept4.some((r) => r.id === fifth.id), 'a ninth row drops the oldest one run out', kept4.map((r) => r.id.slice(0, 4)).join());
-  ok(K.said.keyDrop.indexOf(pass.id) >= 0 && !K.store('foxy.req.lockkeys', {})['till-' + pass.id], 'with its Nostr key and its lock row');
+  ok(kept4.length === 8 && kept4.some((r) => r.id === pass.id) && !kept4.some((r) => r.id === fake(5).id) && kept4.some((r) => r.id === fifth.id)
+    && K.said.keyDrop.indexOf(fake(5).id) >= 0 && K.said.keyDrop.indexOf(pass.id) < 0,
+    'a code a week past its end makes room for the next, and only it goes', kept4.map((r) => r.id.slice(0, 4)).join());
 
   // the relays are asked from the oldest listened code's start, and never more than twelve days back
   await K.W.tillListen();
@@ -730,7 +746,7 @@ async function run() {
   /* ---- a dollar code ------------------------------------------------------ */
   // (asked once no code is live: while one is, that one is answered)
   pr = K.store('foxy.till.passes', []);
-  pr.forEach((r) => { r.exp = Math.min(r.exp, sNow() - 60); });
+  pr.forEach((r) => { r.exp = Math.min(r.exp, sNow() - 8 * 86400); });
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   const usdNo = await K.W.tillPassMake({ unit: 'usd' }).then(() => '', (e) => e.message);
   ok(/does not issue dollars/.test(usdNo), 'a dollar code at a mint without dollars is refused', usdNo);
@@ -1107,11 +1123,76 @@ async function run() {
   const stUsd = await takeT((await P.W.sendToken(500, { unit: 'usd', lockTo: stReq.lockTo })).token);
   ok(!stUsd.notFor && !stUsd.short && issuedOf(stReq).paidAt > 0, 'its own unit needs no price: $5.00 pays it', JSON.stringify(stUsd));
   priceAt(100000, Date.now());
-  // a sale with no amount on it (asked in dollars with no route, its sats left open): the other unit closes it no more
-  const wzReq = C.W.decodeRequest(C.W.paymentRequest(0, { usd: 90, lockPub: bothPass.lock, purpose: 'till' })) || {};
-  const wzTook = await takeT((await P.W.sendToken(25, { unit: 'usd', lockTo: wzReq.lockTo })).token);
-  ok(wzReq.unit === 'sat' && !(wzReq.amount > 0) && wzTook.notFor === 'That payment is not in sats.' && wzTook.short === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
-    '25 cents locked to a sale with no amount, asked in sats: taken, not paid, still open', JSON.stringify([wzReq.unit, wzReq.amount, wzTook]));
+  /* ---- a sale asked in dollars with no route (red team 2026-11-12 till M1; the keeper, 2026-11-19: "if more different
+   * than 2%, ask"). It went out for no amount, and one sat closed a $5.00 sale. Now it asks in sats at the cashier's last
+   * price, says that price beside the dollars, and a payment more than 2% under it is the cashier's to say. ---- */
+  const wzText = C.W.paymentRequest(0, { usd: 90, lockPub: bothPass.lock, purpose: 'till' });
+  const wzReq = C.W.decodeRequest(wzText) || {};
+  ok(wzReq.unit === 'sat' && wzReq.amount === 900 && wzReq.usd === 90 && wzReq.theirRate === 100000 && !wzReq.theirRateAt
+     && /^\$0\.90 · foxy1 usd=90 rate=100000$/.test(wzReq.description)
+     && openC()[wzReq.id].tillUsd === 90 && openC()[wzReq.id].tillRate === 100000 && issuedOf(wzReq).amount === 900
+     && issuedOf(wzReq).askUsd === 90 && issuedOf(wzReq).askRate === 100000,
+    'M1: $0.90 asked with no figure in sats is asked as 900 sats at the cashier’s last price, with the dollars and that price said, and no time', JSON.stringify([wzReq.amount, wzReq.description, issuedOf(wzReq)]));
+  const o0 = outN();
+  const wz1Tok = (await P.W.sendToken(1, { unit: 'sat', lockTo: wzReq.lockTo })).token;
+  const wz1 = await takeT(wz1Tok);
+  ok(wz1.ask === true && wz1.amount === 1 && wz1.asked === 900 && wz1.priced && wz1.priced.rate === 100000 && outN() === o0 && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt
+     && wz1.words === 'That payment is ₿ 1, and this sale asks ₿ 900 ($ 0.90 at $ 100,000 a bitcoin).',
+    'M1: one sat scanned for it is put to the cashier, and nothing is taken until they answer', JSON.stringify(wz1));
+  const wz1No = await C.W.tillTakeToken(wz1Tok, { short: 'not' }).then((r) => r, (e) => ({ no: e.message }));
+  ok(wz1No.short === true && /this sale is ₿ 900/.test(wz1No.notFor) && outOf(wz1No.hash).notSale === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
+    'M1: NOT PAID: taken for the keeper as no sale, the sale still open', JSON.stringify(wz1No));
+  const wzUsd = await takeT((await P.W.sendToken(25, { unit: 'usd', lockTo: wzReq.lockTo })).token);
+  ok(wzUsd.ask === true && wzUsd.value === 250 && wzUsd.forUnit === 'sat' && (wzReq.id in openC()),
+    'M1: 25 cents, worth 250 sats, is put to the cashier too', JSON.stringify(wzUsd));
+  const wzNear = await takeT((await P.W.sendToken(885, { unit: 'sat', lockTo: wzReq.lockTo })).token);
+  ok(!wzNear.ask && !wzNear.short && !wzNear.notFor && !(wzReq.id in openC()) && issuedOf(wzReq).paidAt > 0,
+    'M1: 885 sats, within 2% under 900, pay it with nothing asked', JSON.stringify(wzNear));
+  const wyReq = C.W.decodeRequest(C.W.paymentRequest(0, { usd: 500, lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const wyTok = (await P.W.sendToken(4000, { unit: 'sat', lockTo: wyReq.lockTo })).token;
+  const wyAsk = await takeT(wyTok);
+  const wyYes = await C.W.tillTakeToken(wyTok, { short: 'paid' }).then((r) => r, (e) => ({ no: e.message }));
+  ok(wyAsk.ask === true && !wyYes.short && !wyYes.notFor && !(wyReq.id in openC()) && issuedOf(wyReq).paidAt > 0 && outOf(wyYes.hash).notSale !== true,
+    'M1: TAKE AS PAID: 4,000 sats for a $5.00 sale asked at 5,000 close it, as a sale', JSON.stringify([wyAsk.ask, wyYes]));
+  // by post: within 2% pays; further under waits on the cashier, whose yes pays and whose no keeps the sale open
+  const asks = [];
+  let askSay = null;
+  C.W.onRequestPaid((ev) => { if (ev.stage === 'ask') { asks.push(ev); if (askSay !== null) setTimeout(() => ev.decide(askSay), 5); } });
+  C.W._tillAskMs = 300;
+  const pReq = () => C.W.decodeRequest(C.W.paymentRequest(0, { usd: 500, lockPub: bothPass.lock, purpose: 'till' })) || {};
+  const postP = async (rq, n, k) => {
+    const pr = proofsOf(P, (await P.W.sendToken(n, { unit: 'sat', lockTo: rq.lockTo })).token);
+    await C.W._requestPaid(JSON.stringify({ id: rq.id, mint: USDM, unit: 'sat', proofs: pr }), k, ''); await storeSettled(C);
+    return ansB(k);
+  };
+  const pa = pReq();
+  const paNear = await postP(pa, 4950, 'm1a');
+  ok(paNear.status === 200 && !(pa.id in openC()) && issuedOf(pa).paidAt > 0 && asks.length === 0,
+    'M1: by post, 4,950 sats to a sale asked at 5,000 pay it with nothing asked', JSON.stringify(paNear));
+  const pb = pReq();
+  askSay = true;
+  const pbYes = await postP(pb, 1000, 'm1b');
+  ok(pbYes.status === 200 && asks.length === 1 && asks[0].asked === 5000 && asks[0].amount === 1000 && /\$ 5\.00 at \$ 100,000/.test(asks[0].words)
+     && !(pb.id in openC()) && issuedOf(pb).paidAt > 0 && outOf('till-' + pb.id).notSale !== true,
+    'M1: by post, 1,000 sats to it are put to the cashier; TAKE AS PAID answers the payer 200 and closes the sale', JSON.stringify([pbYes, asks.length]));
+  const pc = pReq();
+  askSay = false;
+  const pcNo = await postP(pc, 1000, 'm1c');
+  ok(pcNo.status === 409 && /doesn’t cover this sale/.test(pcNo.text) && (pc.id in openC()) && !issuedOf(pc).paidAt && outOf('till-' + pc.id).notSale === true
+     && outOf('till-' + pc.id).amount === 1000,
+    'M1: NOT PAID by post: taken for the keeper as no sale, the payer told so, the sale still open', JSON.stringify(pcNo));
+  const pd = pReq();
+  askSay = null;
+  const pdNone = await postP(pd, 1000, 'm1d');
+  ok(pdNone.status === 409 && (pd.id in openC()) && !issuedOf(pd).paidAt, 'M1: no answer from the cashier in time is NOT PAID', JSON.stringify(pdNone));
+  C.W._requestPaidListeners.splice(C.W._requestPaidListeners.length - 1, 1);
+  delete C.W._tillAskMs;
+  // a phone that has never had a price makes no dollar request with no figure: it asks in sats only
+  priceAt(null, 0);
+  const noPx = C.W.paymentRequest(0, { usd: 500, lockPub: bothPass.lock, purpose: 'till' });
+  const satsOk = C.W.paymentRequest(5000, { lockPub: bothPass.lock, purpose: 'till' });
+  priceAt(100000, Date.now());
+  ok(noPx === '' && !!satsOk, 'M1: with no bitcoin price ever seen, no dollar request is made; one in sats is', JSON.stringify([noPx, !!satsOk]));
   // by post: the request's own check holds the other unit to its worth the same way
   const poReq = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till' })) || {};
   const post = async (n, k) => {
@@ -1412,6 +1493,96 @@ async function run() {
       'with the copy joined after leaving, a late token to one of the keeper’s sales is sent to the keeper’s address',
       JSON.stringify({ joinedCopy, late: late.no || late.amount, to: lateRow.to === pass2.to ? 'keeper' : lateRow.to === theirs.to ? 'STRANGER' : lateRow.to }));
     await C.W.tillLeave();
+    const back = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+    ok(back === pass2.id, '(set-up) the cashier back on the keeper’s two-mint code', back);
+  }
+
+  /* ---- a late token for a sale of a code the cashier left, that ended, or that is not the one worked now (hub red team
+   * F4 a): it was refused ("This phone is not working a till"), and the payer's ecash, locked to the keeper, was stuck. It
+   * is taken for that code's keeper, to the address its key was issued for. ---- */
+  {
+    const outRow = (n, id) => C.store('foxy.till.outbox', []).filter((r) => r.passId === id && r.amount === n).pop() || {};
+    const lt = await saleTok(13, pass2);
+    const plain = await P.W.sendToken(3, { unit: 'sat' });
+    await C.W.tillLeave();
+    ok(!!C.W.tillLateToken && C.W.tillLateToken(lt.token) === true && C.W.tillLateToken(plain.token) === false,
+      'F4a: a token locked to a sale this phone issued is known as one after leaving; a plain one is not');
+    const left = await C.W.tillTakeToken(lt.token).then((r) => r, (e) => ({ no: e.message }));
+    const ltRow = outRow(13, pass2.id);
+    ok(left.till === true && left.late === true && !left.notFor && ltRow.to === pass2.to && /^[0-9a-f]{32}$/.test(String(ltRow.nonce)),
+      'F4a: after LEAVE, a token for a sale of the code left is taken for its keeper, to its address, with the sale’s nonce', JSON.stringify(left.no || left));
+    // while working another code of the same keeper
+    const back2 = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+    const lt2 = await saleTok(14, pass2);
+    await C.W.tillLeave();
+    const onOther = await C.W.tillJoin(pass).then((r) => r.pass.id, (e) => e.message);
+    const other = await C.W.tillTakeToken(lt2.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(back2 === pass2.id && onOther === pass.id && other.late === true && outRow(14, pass2.id).to === pass2.to,
+      'F4a: working another code, a token for a sale of the first is taken for the first code’s keeper', JSON.stringify(other.no || other));
+    await C.W.tillLeave();
+    // and once the code has ended (the cashier's clock 73 hours on)
+    await C.W.tillJoin(code2.text);
+    const lt3 = await saleTok(15, pass2);
+    const real = C.window.Date.now;
+    C.window.Date.now = () => real.call(C.window.Date) + 73 * 3600 * 1000;
+    let ended;
+    try { ended = await C.W.tillTakeToken(lt3.token).then((r) => r, (e) => ({ no: e.message })); }
+    finally { C.window.Date.now = real; }
+    ok(ended.late === true && outRow(15, pass2.id).to === pass2.to,
+      'F4a: and after the code has ended, the same', JSON.stringify(ended.no || ended));
+    await C.W.tillLeave();
+
+    /* ---- a key noted before keys carried their address (main-night F6): sent only where this phone knows that code's
+     * address, never to whatever code with that id is worked now ---- */
+    const code3 = await K.W.tillPassMake({ unit: 'sat' });
+    const pass3 = K.W.tillDecode(code3.text);
+    const raw3 = JSON.parse(Buffer.from(code3.text.slice(URL0.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+    await C.W.tillJoin(code3.text);
+    const strip = (tok) => {
+      const k = lockOf(proofsOf(P, tok.token)[0]);
+      const rows = C.store('foxy.till.issued', []);
+      rows.forEach((r) => { if (r.k === k) { delete r.to; delete r.cm; } });
+      C.storage.setItem('foxy.till.issued', JSON.stringify(rows));
+    };
+    const old1 = await saleTok(21, pass3); strip(old1);
+    const old2 = await saleTok(22, pass3); strip(old2);
+    // worked without a break since the key was issued: the code worked is the code that issued it
+    const same3 = await C.W.tillTakeToken(old1.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(same3.till === true && outRow(21, pass3.id).to === pass3.to, 'F6: a key with no address, shown at the code worked since it was issued, goes to that code', JSON.stringify(same3.no || same3));
+    await C.W.tillLeave();
+    // a copy of its id with another address, joined after leaving: the address the code's sales went to before, never the copy's
+    const evilTo = 'nprofile1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(2);
+    const copy3 = enc(Object.assign({}, raw3, { to: evilTo }));
+    const joined3 = await C.W.tillJoin(copy3).then((r) => r.pass.to === evilTo, (e) => e.message);
+    const via = await C.W.tillTakeToken(old2.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(joined3 === true && via.till === true && outRow(22, pass3.id).to === pass3.to,
+      'F6: with a copy of its id joined after leaving, it goes to the address that code’s sales went to before', JSON.stringify({ via: via.no || via.amount, to: outRow(22, pass3.id).to === pass3.to ? 'keeper' : outRow(22, pass3.id).to }));
+    await C.W.tillLeave();
+    // and where this phone has sent nothing by that code, nowhere: refused, not sent to the copy
+    const code4 = await K.W.tillPassMake({ unit: 'sat' });
+    const raw4 = JSON.parse(Buffer.from(code4.text.slice(URL0.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
+    await C.W.tillJoin(code4.text);
+    const old4 = await saleTok(23, K.W.tillDecode(code4.text)); strip(old4);
+    await C.W.tillLeave();
+    await C.W.tillJoin(enc(Object.assign({}, raw4, { to: evilTo })));
+    const none4 = await C.W.tillTakeToken(old4.token).then((r) => r, (e) => ({ no: e.message }));
+    ok(/no address for that till’s keeper/.test(String(none4.no)) && !C.store('foxy.till.outbox', []).some((r) => r.to === evilTo),
+      'F6: with no address known for that code, the token is refused and nothing goes to the copy’s address', JSON.stringify(none4));
+    await C.W.tillLeave();
+
+    /* ---- a copy of the worked code changing only its end, currency or tips is another till (sweep LOW) ---- */
+    await C.W.tillJoin(code3.text);
+    const nowS3 = Math.floor(Date.now() / 1000);
+    const tries3 = [{ exp: nowS3 + 72 * 3600 + 60 }, { unit: 'both' }, { tips: true }];
+    const said3 = [];
+    for (const t of tries3) said3.push(await C.W.tillJoin(enc(Object.assign({}, raw3, t))).then(() => 'joined', (e) => String(e.message) + (e.tillOther ? ' [other]' : '')));
+    const held3 = C.W.tillCashier();
+    ok(said3.every((x) => /another till.* \[other\]$/.test(x)) && held3.pass.exp === pass3.exp && held3.pass.unit === pass3.unit && !held3.pass.tips,
+      'LOW: a copy of the worked code changing only its end, its currency or its tips is another till; the code worked stays as it was', JSON.stringify(said3));
+    const again3 = await C.W.tillJoin(code3.text).then((r) => r.pass.id, (e) => e.message);
+    ok(again3 === pass3.id, 'and the same code word for word is joined as before', again3);
+    await C.W.tillLeave();
+    runOut(code3.id); runOut(code4.id);
     const back = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
     ok(back === pass2.id, '(set-up) the cashier back on the keeper’s two-mint code', back);
   }

@@ -1744,14 +1744,17 @@
     }
     var wanted = amountOfRecord(open);
     var amount = Math.round(satsOf(x.amount != null ? x.amount : x.sats));
+    /* A cashier's sale asked with no route, at a price that may be old: within 2% under it is told go, as `readPayment`
+     * takes it (08d-till.js `tillNearPrice`). Further under is told no here, before the payer makes anything. */
+    var nearOk = function (v) { return open.purpose === 'till' && !!tillPricedOf(open) && tillNearPrice(v, wanted); };
     if (across) {
       var worth = tillWorth(amount, theirUnit, openUnit);
       if (!worth) return no(tillNoPriceWords(theirUnit, openUnit));
-      if (!tillValuePays(worth.value, wanted, true)) {
+      if (!tillValuePays(worth.value, wanted, true) && !nearOk(worth.value)) {
         return no('That payment would be ' + moneyWords(amount, theirUnit) + ', worth ' + moneyWords(worth.value, openUnit)
           + ' at this till\u2019s bitcoin price. The request is for ' + moneyWords(wanted, openUnit) + '.');
       }
-    } else if (wanted > 0 && amount < wanted) {
+    } else if (wanted > 0 && amount < wanted && !nearOk(amount)) {
       if (openUnit === 'sat') return no('That payment would be ' + amount + ' sats; the request is for ' + wanted + '.');
       return no('That payment would be ' + moneyWords(amount, openUnit) + '; the request is for ' + moneyWords(wanted, openUnit) + '.');
     }
@@ -3026,12 +3029,20 @@
     // in the other unit: what it is worth in the request's, after the fee, at the price it is counted at
     var worth = across ? tillWorth(Math.max(0, amount - inFee), paidIn, unit) : null;
     if (across && !worth) throw paymentRefused(422, tillNoPriceWords(paidIn, unit));
-    if (worth && !tillValuePays(worth.value, asked, true)) {
+    /* A cashier's sale asked with no route, in sats at a price that may be old (08d-till.js `tillPricedOf`): within 2%
+     * under its figure pays it; further under is put to the cashier (`short`, `tillRequestPaid`), never refused here,
+     * since a payer holding a price 2% off was asked before it paid. */
+    var priced = open.purpose === 'till' && asked > 0 ? tillPricedOf(open) : null;
+    var got = worth ? worth.value : Math.max(0, amount - inFee);
+    var shortAsk = false;
+    if (priced && got < asked && (worth ? !tillValuePays(got, asked, true) : true)) {
+      if (!tillNearPrice(got, asked)) shortAsk = true;
+    } else if (worth && !tillValuePays(worth.value, asked, true)) {
       throw refundable(paymentRefused(422, 'That payment is ' + moneyWords(amount, paidIn)
         + (inFee > 0 ? ', ' + moneyWords(amount - inFee, paidIn) + ' after this mint\u2019s fee' : '')
         + ', worth ' + moneyWords(worth.value, unit) + ' at this till\u2019s bitcoin price. The request was for ' + moneyWords(asked, unit) + '.'));
     }
-    if (!across && asked > 0 && amount - inFee < asked) {
+    if (!priced && !across && asked > 0 && amount - inFee < asked) {
       var say = function (n) { return unit === 'sat' ? String(n) : moneyWords(n, unit); };
       throw refundable(paymentRefused(422, 'That payment is ' + (unit === 'sat' ? amount + ' sats' : moneyWords(amount, unit))
         + (inFee > 0 ? ', ' + say(amount - inFee) + ' after this mint\u2019s fee' : '')
@@ -3047,6 +3058,8 @@
     return { id: id, mint: mint, proofs: proofs, unit: paidIn, amount: amount, sats: paidIn === 'sat' ? amount : 0,
              forUnit: unit, value: worth ? worth.value : Math.max(0, amount - inFee), rate: worth ? worth.rate : 0,
              inFee: inFee, purpose: open.purpose, asked: asked, kept: open.kept === true,
+             // more than 2% under a sale asked with no route: the cashier is asked whether it pays it (`tillRequestPaid`)
+             short: shortAsk, priced: priced,
              // what the request was agreed for, if a price was talked over first (`noteRequestTerms`)
              terms: open.terms && typeof open.terms === 'object' ? open.terms : null,
              changeTo: changeTo,

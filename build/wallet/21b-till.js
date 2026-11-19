@@ -125,7 +125,18 @@
      * locked to the keeper's key, signed by the mint, unspent, at one of the
      * code's mints in its unit. Resolves as `receiveToken` does, with `till: true`;
      * nothing goes into this phone's pile. */
-    tillTakeToken: function (text) { return tillTake(text); },
+    /* `o.short`: the cashier's answer, 'paid' or 'not', where the first scan answered { ask: true } (a payment more
+     * than 2% under a sale asked with no route). */
+    tillTakeToken: function (text, o) { return tillTake(text, o); },
+
+    /* Whether a token is locked to a sale this phone issued as a cashier (`tillIssuedAny`): shown after the till was
+     * left, it is taken for that till's keeper (`tillTakeToken`), not as this phone's own. */
+    tillLateToken: function (text) {
+      var tok = null;
+      try { tok = FoxyWallet.tokenInfo(text); } catch (e) { tok = null; }
+      var pr = tok && (tok.proofs || []).filter(function (p) { return !!lockedTo(p); })[0];
+      return !!(pr && tillIssuedAny(String(lockedTo(pr)).toLowerCase()));
+    },
 
     /* The key a sale is locked to: a code's key `lock` moved by the sale's nonce `n` (32 hex), { pub, t } in hex
      * (`tillSaleKey`, 08d-till.js). For the suites and for anything that checks a sale's key from outside. */

@@ -192,8 +192,15 @@
      * the parser saw another host, or no address at all (tests/fuzz-parsers.js).
      * The native side refuses such requests anyway (Route.swift); the answer
      * here should not depend on that. */
+    /* Only what an address is made of, and no sign-in, query or fragment: a mint address is a place the wallet adds
+     * /v1/... to. A cashier code carried <style>, <div> and <meta> in its mint's path, which `new URL` takes, and the
+     * page showed it as markup (red team 2026-11-12, bridge F1); and a mint chosen was saved as it came. */
+    if (/[^A-Za-z0-9\-._~:\/@!$&()*+,;=%\[\]]/.test(s)) return 'That mint address has characters a mint address can’t have. Check it and try again.';
     var url;
     try { url = new URL(s); } catch (e) { return 'That mint address could not be read. Check it and try again.'; }
+    if (url.username || url.password || url.search || url.hash || /[?#]/.test(s)) {
+      return 'That’s more than a mint address. Check it and try again.';
+    }
     if (url.protocol === 'https:') return null;
     if (url.protocol === 'http:' && /\.onion$/i.test(url.hostname)) return null;
     return 'That mint address is not secure. Foxy needs https:// (or a .onion address over Tor).';
@@ -218,6 +225,8 @@
     return seed;
   }
   function chooseMint(url) {
+    // never saved as chosen unless it is a mint address the wallet would use (`mintUrlProblem`)
+    if (mintUrlProblem(url)) { console.warn('[foxy] a mint address that is not one was not saved as chosen'); return; }
     var c = canonicalMint(String(url || ''));
     if (!c) return;
     var l = mintsChosen();

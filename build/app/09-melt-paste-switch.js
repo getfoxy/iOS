@@ -1150,6 +1150,12 @@
     }
     if (this.satUsd()) return;
     console.log('[foxy] no price, so the keypad goes back to sats');
+    /* A till with no route asks in sats at its last price (the wallet's `paymentRequest`): with none ever seen it can
+     * ask in sats only, and the cashier is told so once, not left to wonder where the dollars went. */
+    if (this.state.till && this.state.flow === 'receive' && this.offlineNow() && !this._tillNoPriceSaid) {
+      this._tillNoPriceSaid = true;
+      this.toast('This phone has never had a bitcoin price, so the till asks in sats until it’s online.', true);
+    }
     this.setState({ unit: 'SATS' });
   }
 

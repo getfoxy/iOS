@@ -140,7 +140,7 @@
       '<div style="position:absolute;left:0;right:0;top:' + top + ';display:flex;flex-direction:column;align-items:center;'
       + 'gap:14px;text-align:center;padding:0 28px;box-sizing:border-box;z-index:1">'
       + '<div data-fox-title style="width:100%;white-space:nowrap;overflow:hidden;font-weight:800;font-size:34px;'
-      + 'letter-spacing:.1em">' + (o.foxTitle || f.title) + '</div>'
+      + 'letter-spacing:.1em">' + this.stageText(o.foxTitle || f.title) + '</div>'
       + '<div style="font-weight:800;font-size:76px;line-height:1;letter-spacing:-.04em;color:#EB6A2E;'
       + 'font-variant-numeric:tabular-nums"><span data-fox-pct>0</span>%</div></div>';
     const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);

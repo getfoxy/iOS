@@ -787,14 +787,26 @@
   /* A token taken at a cashier's till: never into this phone's pile. The wallet takes it only locked to the keeper's key,
    * signed by the mint and unspent, and sends it on (`tillTakeToken`); the confirmation is the history's, as a scanned
    * token's is (`announceTaken`). */
-  tillTokenIn(text) {
+  /* `short`: the cashier's answer about a payment more than 2% under a sale asked with no route, 'paid' or 'not', where
+   * the first scan answered { ask } and nothing was taken (`tillShortCard`). */
+  tillTokenIn(text, short) {
     const W = window.FoxyWallet;
     if (!W || !W.tillTakeToken) { this.toast('This till cannot take a token.', true); return; }
     if (this.state.screen === 'confirm') this.closeReceive();
     this.showMelt('Receiving ecash…');
-    Promise.resolve(W.tillTakeToken(String(text || '').trim())).then((r) => {
+    Promise.resolve(W.tillTakeToken(String(text || '').trim(), short ? { short: short } : undefined)).then((r) => {
       this.hideMelt();
+      if (r && r.ask) {
+        this.tillShortCard(r, (yes) => this.tillTokenIn(text, yes ? 'paid' : 'not'));
+        return;
+      }
       this.loadHistory();
+      /* For a sale of a till this phone worked before (left, ended, or another code): it went to that till's keeper, and
+       * is nothing of this phone's, so no PAID here. */
+      if (r && r.late) {
+        this.toast('That paid a sale at a till you worked before. It went to that till’s keeper.');
+        return;
+      }
       /* Short of its sale, at a mint the sale did not name, or in the other unit with no fresh price to count it by: taken
        * for the keeper, since nobody else could ever spend it, but it pays nothing toward the sale, and payments are never
        * added up. Said as not paid, never as PAID: the sale still asks its whole price, in one payment. */
@@ -819,6 +831,26 @@
         reason: W.reason ? W.reason(e) : String((e && e.message) || e),
         chip: 'Nothing was taken.',
       });
+    });
+  }
+
+  /* A payment more than 2% under a sale the till asked for with no route, in sats at its last bitcoin price (the keeper,
+   * 2026-11-19): the cashier says whether it pays the sale. `ev` is the wallet's { words, ... } (`tillShortWords`);
+   * `then(yes)` hears the answer. TAKE AS PAID closes the sale; NOT PAID leaves it asking its whole price, and the money
+   * still goes to the keeper, who can give it back. Closed with neither, it is NOT PAID. */
+  tillShortCard(ev, then) {
+    let said = false;
+    const answer = (yes) => { if (said) return; said = true; then(yes === true); };
+    this.blockedCard('tillShort', {
+      tone: 'ask', title: 'SHORT PAYMENT',
+      reason: String((ev && ev.words) || 'That payment is less than this sale asks.')
+        + '\nThis till worked out its price with no connection, so the price may be old.',
+      chip: 'If NOT PAID, it still goes to the keeper, who can give it back.',
+      retry: 'TAKE AS PAID',
+      go: () => answer(true),
+      shut: { label: 'NOT PAID', pill: true, tap: () => answer(false) },
+      // a tap outside is NOT PAID; a tick later, so a button pressed has spoken first (`close` runs this before it)
+      onClose: () => setTimeout(() => answer(false), 0),
     });
   }
 

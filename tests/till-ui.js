@@ -1005,12 +1005,117 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(/NOT PAID/.test(card()) && /That payment is ₿ 300, and this sale is ₿ 500\./.test(card()) && !toasts.some((m) => /so far/.test(m)),
       'a short token: NOT PAID, with what it is against the price, and no total so far', JSON.stringify([card(), toasts]));
     shutCard();
+    /* M1 (the keeper, 2026-11-19): a payment more than 2% under a sale the till asked for with no route, in sats at its
+     * last price, is the cashier's to say: SHORT PAYMENT, TAKE AS PAID or NOT PAID. Nothing is taken until they answer. */
+    const asked1 = { ask: true, till: true, unit: 'sat', amount: 1000, value: 1000, forUnit: 'sat', asked: 5000, priced: { usd: 500, rate: 100000 },
+      words: 'That payment is ₿ 1,000, and this sale asks ₿ 5,000 ($ 5.00 at $ 100,000 a bitcoin).' };
+    const shortCalls = [];
+    W.tillTakeToken = (t, o) => {
+      shortCalls.push(o ? o.short : '');
+      if (!o) return Promise.resolve(asked1);
+      return Promise.resolve({ hash: 'till-tok-5' + shortCalls.length, sats: 1000, amount: 1000, unit: 'sat', short: o.short !== 'paid', value: 1000, forUnit: 'sat', asked: 5000,
+        notFor: o.short === 'paid' ? '' : 'That payment is ₿ 1,000, and this sale is ₿ 5,000.' });
+    };
+    A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    A.acceptTarget('cashuBshortask'); await settle(); await settle();
+    ok(/SHORT PAYMENT/.test(card()) && /asks ₿ 5,000 \(\$ 5\.00 at \$ 100,000 a bitcoin\)\./.test(card()) && /price may be old/.test(card())
+       && /TAKE AS PAID/.test(card()) && /NOT PAID/.test(card()) && shortCalls.length === 1,
+      'M1: a token more than 2% under a sale asked with no route: SHORT PAYMENT, with the price, TAKE AS PAID or NOT PAID', card());
+    press(A._blockedEl, 'TAKE AS PAID'); await settle(); await settle();
+    ok(shortCalls[1] === 'paid', 'M1: TAKE AS PAID takes it again as paid', JSON.stringify(shortCalls));
+    shutCard();
+    A.acceptTarget('cashuBshortask2'); await settle(); await settle();
+    press(A._blockedEl, 'NOT PAID'); await settle(); await settle();
+    ok(shortCalls[3] === 'not' && /NOT PAID/.test(card()) && /doesn’t pay this sale/.test(card()), 'M1: NOT PAID takes it again as not paid, and says so', JSON.stringify([shortCalls, card()]));
+    shutCard();
+    // by post: the wallet's question (stage 'ask') is the same card, and its answer goes back to the wallet
+    let decided = null;
+    A.requestPaidHere({ stage: 'ask', till: true, purpose: 'till', words: asked1.words, decide: (y) => { decided = y; } }); await settle();
+    ok(/SHORT PAYMENT/.test(card()) && /\$ 100,000 a bitcoin/.test(card()), 'M1: a short post asks the cashier with the same card', card());
+    press(A._blockedEl, 'TAKE AS PAID'); await settle(); await settle();
+    ok(decided === true, 'M1: and TAKE AS PAID answers yes', String(decided));
+    decided = null;
+    A.requestPaidHere({ stage: 'ask', till: true, purpose: 'till', words: asked1.words, decide: (y) => { decided = y; } }); await settle();
+    if (A._blockedEl) A._blockedEl.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await settle(); await settle();
+    ok(decided === false, 'M1: a tap outside the card answers NOT PAID', String(decided));
+    shutCard();
+    toasts = [];
+    A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    A.requestPaidHere({ stage: 'failed', till: true, purpose: 'till', tillNotSale: true, refused: 'x' }); await settle();
+    ok(toasts.some((m) => m === 'Not paid. The sale still asks its whole price.') && !toasts.some((m) => /could not be redeemed/.test(m)),
+      'M1: a post NOT PAID: the cashier is told the sale still asks its whole price, not that it could not be redeemed', JSON.stringify(toasts));
+    shutCard();
     ok(A.acceptTarget('lnbc1invoice') === false && toasts.some((m) => /The till only receives/.test(m)), 'an invoice: the till only receives');
     ok(A.acceptTarget('creqAsomething') === false, 'a payment request: the same');
     ok(A.acceptTarget(codeOf(passOf({ id: '1111111111111111' }))) === false && toasts.some((m) => /Leave the till first/.test(m)), 'another cashier code: leave the till first');
     // PAID on a cashier's phone says where the money went
     A.setState({ screen: 'paid', recv: { live: 'in' }, recvResolved: true, paidPlace: null, payOut: false }); await settle(); await settle();
     ok(A.state.paidPlace && A.state.paidPlace.to === 'THE KEEPER' && /SENT TO/.test(textOf(w)) && /THE KEEPER/.test(textOf(w)), 'PAID: SENT TO THE KEEPER, not into a balance here', textOf(w).slice(0, 160));
+  }
+  {
+    /* F4a: outside the till, a token locked to a sale this phone asked for as a cashier is taken for that till's keeper
+     * (the wallet's `tillLateToken`), never as this phone's own, and nothing says PAID here */
+    const W = stubWallet({});
+    await fresh(W);
+    W.tillLateToken = (t) => t === 'cashuBlate';
+    W.tillTakeToken = (t) => { W.calls.taken.push(t); return Promise.resolve({ hash: 'till-late', sats: 13, amount: 13, unit: 'sat', till: true, late: true, short: false, notFor: '' }); };
+    const wasSay = A.announcePayment;
+    const announced = [];
+    A.announcePayment = (ev) => { announced.push(ev.hash); };
+    ok(A.acceptTarget('cashuBlate') === true, '(set-up) a late token pasted outside the till');
+    await settle(); await settle();
+    A.announcePayment = wasSay;
+    ok(W.calls.taken.indexOf('cashuBlate') >= 0 && announced.length === 0 && toasts.some((m) => /went to that till’s keeper/.test(m)),
+      'F4a: a token for a sale of a till worked before goes to the till’s own way in, and to its keeper', JSON.stringify([W.calls.taken, toasts]));
+    toasts = [];
+    W.calls.taken = [];
+    let pasted = '';
+    const wasPaste = A.takeTokenFromPaste;
+    A.takeTokenFromPaste = (t) => { pasted = t; };
+    A.acceptTarget('cashuBmine'); await settle();
+    A.takeTokenFromPaste = wasPaste;
+    ok(pasted === 'cashuBmine' && W.calls.taken.length === 0, 'and any other token is taken as before', pasted);
+  }
+  {
+    /* M1, the payer: a till's sale priced with no route, at a price more than 2% from this phone's, asks whether to go
+     * ahead with both prices; within 2% nothing is asked */
+    const W = stubWallet({});
+    await fresh(W);
+    W.lastPrice = () => ({ rate: 100000, at: Date.now(), ageMs: 0 });
+    const req = { unit: 'sat', sats: 5556, amount: 5556, usd: 500, theirRate: 90000, mints: [MINT], transports: [], viaTap: false };
+    A.setState({ screen: 'reqOffer', stack: ['home'], req: req }); await settle();
+    ok(A.reqPriceAsk(req) === true && /PRICES DIFFER/.test(card()) && /\$ 5\.00 at \$ 90,000 a bitcoin, so they ask ₿ 5,556\./.test(card())
+       && /Your price is \$ 100,000 a bitcoin, which makes it ₿ 5,000\./.test(card()) && /GO AHEAD/.test(card()) && /CANCEL/.test(card()),
+      'M1: a till’s price 10% from this phone’s: PRICES DIFFER, both prices and both figures, GO AHEAD or CANCEL', card());
+    press(A._blockedEl, 'GO AHEAD'); await settle();
+    ok(!card() && A.state.screen === 'reqOffer' && A.state.req === req, 'M1: GO AHEAD leaves the offer to pay');
+    A.reqPriceAsk(req); await settle();
+    press(A._blockedEl, 'CANCEL'); await settle();
+    ok(!card() && A.state.screen === 'home' && !A.state.req, 'M1: CANCEL leaves it', A.state.screen);
+    const near = Object.assign({}, req, { theirRate: 98500, sats: 5077 });
+    ok(A.reqPriceAsk(near) === false && !card(), 'M1: within 2%, nothing is asked');
+    W.lastPrice = () => ({ rate: null, at: 0, ageMs: 0 });
+    ok(A.reqPriceAsk(req) === false && !card(), 'M1: with no price on this phone, nothing to weigh, nothing is asked');
+    ok(A.reqPriceAsk({ unit: 'sat', sats: 5000, amount: 5000, usd: 0, theirRate: 0, mints: [], transports: [] }) === false, 'M1: an ordinary request asks nothing');
+  }
+  {
+    /* bridge F1: a stage's title and body are text, with <br> and <strong> the only tags kept: a cashier code's mint
+     * address or a mint's own name with markup in it is shown as written */
+    const W = stubWallet({});
+    await fresh(W);
+    A.stageScreen('rtStage', { title: 'Two<br>lines', body: 'https://evil.example/m<style>#x{}</style><div id="pwnS">x</div><img id="FOXY_DEBUG"> and <strong>bold</strong>', button: 'DONE' });
+    await settle();
+    const st = stage();
+    ok(!!st && !w.document.getElementById('pwnS') && !st.querySelector('style') && !st.querySelector('img#FOXY_DEBUG') && !w.FOXY_DEBUG
+       && /<div id="pwnS">x<\/div>/.test(st.textContent) && !!st.querySelector('strong') && st.querySelector('h1').innerHTML === 'Two<br>lines',
+      'bridge F1: markup in a stage’s body is shown as text; <br> and <strong> still work', st ? st.innerHTML.slice(0, 120) : 'no stage');
+    A.hideStage();
+    const evil = 'https://evil.example/m<div id="pwnJ">x</div>';
+    W.tillJoin = () => new Promise(() => {});
+    A.tillJoinGo(passOf({ mint: evil }), true); await settle();
+    ok(!!stage() && !w.document.getElementById('pwnJ') && stage().textContent.indexOf('<div id="pwnJ">') >= 0,
+      'bridge F1: CONNECTING shows a cashier code’s mint address as text', stage() ? stage().textContent.slice(0, 80) : 'no stage');
+    A.hideStage();
   }
   {
     const W = stubWallet({ pin: '2468' });
