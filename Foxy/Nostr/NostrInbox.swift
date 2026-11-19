@@ -75,16 +75,19 @@ final class NostrInbox {
     /// it carries tells a relay nothing by its size.
     static let askKeys = 48
 
-    /// One REQ: its subscription, the keys it names in the order sent, and how far back it reaches.
+    /// One REQ: its subscription, the keys it names in the order sent, how far back it reaches, and where
+    /// given, the newest second it asks for (`until`: a look that reads past a flood of newer wraps).
     struct Ask {
         let subscription: String
         let pubkeys: [[UInt8]]
         let since: Int
+        var until: Int? = nil
     }
-    /// What `init(asks:…)` is handed for one REQ: the real keys' secrets, and its `since`.
+    /// What `init(asks:…)` is handed for one REQ: the real keys' secrets, its `since`, and its `until` where given.
     struct Wanted {
         var secrets: [[UInt8]]
         let since: Int
+        var until: Int? = nil
     }
     /// The REQs this inbox sends to each relay it opens, in order. Internal for a test.
     private(set) var asks: [Ask]
@@ -104,15 +107,18 @@ final class NostrInbox {
     private(set) var relaysEnded = 0
     /// The REQs a relay cut short (a full page with no page left to ask for and
     /// more before it, `pageEnded`), by the relay's place and the REQ's.
-    private var cutBy: [Int: Set<Int>] = [:]
+    private var cutBy: [Int: [Int: Int]] = [:]
     /// The relays that answered every REQ to its end, by place: only their cuts count.
     private var endedPlaces = Set<Int>()
     /// The REQs cut short by a relay that is counted (one that answered every REQ to
     /// its end; a relay let go, or one that failed, cuts nothing), in order.
-    var cutAsks: [Int] {
-        var all = Set<Int>()
-        for place in endedPlaces { all.formUnion(cutBy[place] ?? []) }
-        return all.sorted()
+    var cutAsks: [Int] { cutOldest.keys.sorted() }
+    /// The same, each with the oldest second its last full page reached (the newest of them across counted relays):
+    /// a look asks again `until` just before it to read past what filled the pages.
+    var cutOldest: [Int: Int] {
+        var all: [Int: Int] = [:]
+        for place in endedPlaces { for (ask, oldest) in cutBy[place] ?? [:] { all[ask] = max(all[ask] ?? Int.min, oldest) } }
+        return all
     }
     /// Whether what came back was cut short at any counted relay.
     var cutShort: Bool { !cutAsks.isEmpty }
@@ -249,7 +255,7 @@ final class NostrInbox {
                 keys.append(p)
             }
             keys.shuffle()
-            made.append(Ask(subscription: Self.newSubscription(), pubkeys: keys, since: one.since))
+            made.append(Ask(subscription: Self.newSubscription(), pubkeys: keys, since: one.since, until: one.until))
         }
         guard let first else { return nil }
         self.secrets = held
@@ -388,7 +394,7 @@ final class NostrInbox {
         sockets.append(socket)
         relaySockets[place] = socket
         for index in asks.indices { paging[PageKey(relay: place, ask: index)] = Paging() }
-        let texts = asks.map { Self.ask(subscription: $0.subscription, pubkeys: $0.pubkeys, since: $0.since, until: nil, limit: limit) }
+        let texts = asks.map { Self.ask(subscription: $0.subscription, pubkeys: $0.pubkeys, since: $0.since, until: $0.until, limit: limit) }
         socket.sendText(texts[0]) { [weak self] error in
             DispatchQueue.main.async {
                 guard let self, !self.closed else { return }
@@ -488,7 +494,7 @@ final class NostrInbox {
         p.count = 0
         p.oldest = Int.max
         // (a full page, older wraps before it, and no page left to ask: the answer is cut short, and the look says so)
-        if full, p.asked >= pages, oldest != Int.max, oldest > since { cutBy[relay, default: []].insert(index) }
+        if full, p.asked >= pages, oldest != Int.max, oldest > since { cutBy[relay, default: [:]][index] = oldest }
         guard full, p.asked < pages, oldest != Int.max, oldest > since else { return nil }
         // a page whose wraps all sat in one second is asked past it, or the same page comes back for ever
         let until = (p.until.map { oldest >= $0 } ?? false) ? oldest - 1 : oldest

@@ -675,10 +675,11 @@
 
   /* One look: the secrets asked for, and every message heard while it was open (`boxes`: "W|j" to the keys its messages are signed by;
    * `check`, a look's own check, `cdHeardCheck`; `o.lanes`, how many lanes it has; `o.relays`, how many relays must answer the whole of it,
-   * one where not said; `o.asks`, the REQs as lists of secrets, where the caller groups them itself). Resolves the bodies kept, with `by`
-   * (the key each was signed by), `answered` (enough relays answered the whole look, and none cut a REQ short at its last page), `relays`
-   * (how many did), `cutAsks` (the REQs a relay cut short: their places, or 'all' where the phone did not say which), `cut` (the lanes a
-   * bound here cut short), `whole` (a bound of the whole look here was met: a relay's cut never is) and `capped` (any of them). */
+   * one where not said; `o.asks`, the REQs as lists of secrets, or { secrets, until }, where the caller groups them itself). Resolves the
+   * bodies kept, with `by` (the key each was signed by), `answered` (enough relays answered the whole look, and none cut a REQ short at its
+   * last page), `relays` (how many did), `cutAsks` (the REQs a relay cut short: their places, or 'all' where the phone did not say which),
+   * `cutOldest` (by place, the oldest second a cut REQ's last page reached, where the phone said it), `cut` (the lanes a bound here cut
+   * short), `whole` (a bound of the whole look here was met: a relay's cut never is) and `capped` (any of them). */
   function cdLook(secrets, since, boxes, owners, check, opts) {
     var o = opts || {};
     var chain = cdLooking || Promise.resolve();
@@ -699,19 +700,29 @@
       cdHeardLaneCut = {};
       cdLookCapped = false;
       var asks = [];
-      if (Array.isArray(o.asks)) o.asks.forEach(function (some) { asks.push({ secrets: some.slice(0, 48), since: since }); });
+      if (Array.isArray(o.asks)) o.asks.forEach(function (some) {
+        var one = Array.isArray(some) ? { secrets: some } : some;
+        var ask = /** @type {any} */ ({ secrets: one.secrets.slice(0, 48), since: since });
+        if (Number(one.until) > since) ask.until = Math.floor(Number(one.until));
+        asks.push(ask);
+      });
       else for (var i = 0; i < secrets.length; i += 48) asks.push({ secrets: secrets.slice(i, i + 48), since: since });
       cdHeardMost = CD_HEARD_WORK * Math.max(1, Math.min(4, asks.length));
       var want = Math.max(1, Math.min(3, Math.round(Number(o.relays) || 1)));
-      var relays = 0, cutShort = false, cutAsks = /** @type {any} */ ([]);
+      var relays = 0, cutShort = false, cutAsks = /** @type {any} */ ([]), cutOldest = /** @type {Object<number, number>} */ ({});
       var ask = { asks: asks.slice(0, 4) };
       if (want > 1) ask.relays = want;
       return bridgeAsk('cardMailLook', ask, 60000 * want).then(function (t) {
         // (the phone answers how many relays answered every REQ to its end, and " cut:" with the REQs a counted relay cut short)
         relays = parseInt(String(t), 10) || 0;
-        var said = /cut(?::([0-9,]+))?/.exec(String(t));
+        var said = /cut(?::([0-9@,]+))?/.exec(String(t));
         cutShort = !!said;
-        cutAsks = !said ? [] : (said[1] ? said[1].split(',').map(Number).filter(function (x) { return x >= 0; }) : 'all');
+        cutAsks = !said ? [] : (said[1] ? said[1].split(',').map(function (x) {
+          var at = x.split('@');
+          var i = parseInt(at[0], 10);
+          if (at[1] && /^[0-9]+$/.test(at[1])) cutOldest[i] = parseInt(at[1], 10);
+          return i;
+        }).filter(function (x) { return x >= 0; }) : 'all');
         return null;
       }, function (e) {
         console.warn('[foxy] card: its box was not looked in:', (e && e.message) || e);
@@ -724,6 +735,7 @@
         got.answered = relays >= want && !cutShort;
         got.cut = cut;
         got.cutAsks = cutAsks;
+        got.cutOldest = cutOldest;
         got.whole = cdLookCapped;
         got.capped = got.whole || cutShort || Object.keys(cut).length > 0;
         cdHeard = null; cdHeardBoxes = null; cdHeardOwners = null; cdHeardCheck = null; cdHeardBy = [];
@@ -734,6 +746,42 @@
     var done = function () { if (cdLooking === run) cdLooking = null; };
     run.then(done, done);
     return run;
+  }
+
+  /* REQs a flood of newer wraps cut short (two full pages, newest first, anything posted to a box's address by anybody), asked again past
+   * it: each cut REQ again `until` a second before the oldest its last page reached, up to CD_DEEPER times, so what is older than the flood
+   * is still read. `reqs`: [{ secrets, until? }]. Resolves { bodies, by, still: { REQ index: true } (cut however deep it was read), cut
+   * (lanes a bound here cut), whole, relays (the fewest that answered any round) }. Where the phone does not say how far a page reached,
+   * a cut REQ stays cut. */
+  var CD_DEEPER = 3;
+  function cdLookDeep(reqs, since, boxes, owners, check, opts) {
+    var out = { bodies: /** @type {Array<string>} */ ([]), by: /** @type {Array<string>} */ ([]), still: /** @type {Object<number, boolean>} */ ({}),
+                cut: /** @type {Object<string, boolean>} */ ({}), whole: false, relays: Infinity };
+    var round = function (list, depth) {
+      return cdLook([], since, boxes, owners, check, Object.assign({}, opts || {}, { asks: list.map(function (x) { return { secrets: x.secrets, until: x.until }; }) })).then(function (got) {
+        out.bodies = out.bodies.concat(got || []);
+        out.by = out.by.concat((got && got.by) || []);
+        Object.keys((got && got.cut) || {}).forEach(function (l) { out.cut[l] = true; });
+        if (got && got.whole) out.whole = true;
+        out.relays = Math.min(out.relays, (got && got.relays) || 0);
+        var next = [];
+        list.forEach(function (x, at) {
+          var c = got && (got.cutAsks === 'all' || got.cutAsks.indexOf(at) >= 0);
+          if (!c) { delete out.still[x.i]; return; }
+          var t = got.cutOldest ? Number(got.cutOldest[at]) : 0;
+          if (depth < CD_DEEPER && t - 1 > since) next.push({ i: x.i, secrets: x.secrets, until: t - 1 });
+          else out.still[x.i] = true;
+        });
+        return next.length ? round(next, depth + 1) : null;
+      });
+    };
+    var all = reqs.map(function (r, i) { return { i: i, secrets: r.secrets, until: r.until }; });
+    var groups = [];
+    for (var g = 0; g < all.length; g += 4) groups.push(all.slice(g, g + 4));
+    return groups.reduce(function (chain, some) { return chain.then(function () { return round(some, 0); }); }, Promise.resolve()).then(function () {
+      if (out.relays === Infinity) out.relays = 0;
+      return out;
+    });
   }
 
   function cdLookSoon(cardKey) {
@@ -783,9 +831,13 @@
     var signers = /** @type {Object<string, Array<string>>} */ ({});
     Object.keys(boxes).forEach(function (Q) { var x = boxes[Q]; (signers[x.W + '|' + x.j] = signers[x.W + '|' + x.j] || []).push(x.S); });
     var capped = false;
-    return cdLook(secrets, since, signers, owners).then(function (bodies) {
+    // (a REQ a flood of newer wraps cut short is read again past the flood, `cdLookDeep`: one box-0 flood hides nothing older)
+    var reqs = [];
+    for (var q = 0; q < secrets.length; q += 48) reqs.push({ secrets: secrets.slice(q, q + 48) });
+    return cdLookDeep(reqs, since, signers, owners, null, {}).then(function (deep) {
+      var bodies = deep.bodies;
       // (more messages than the cut keeps, however many of them are copies, is a flood too)
-      capped = !!(bodies && bodies.capped) || (bodies || []).length > CD_PER_BOX * secrets.length;
+      capped = deep.whole || Object.keys(deep.cut).length > 0 || Object.keys(deep.still).length > 0 || bodies.length > CD_PER_BOX * secrets.length * (CD_DEEPER + 1);
       return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
     }).then(function (r) {
       if (capped || r.capped) {
@@ -1341,27 +1393,26 @@
       }
     });
     var again = /** @type {Object<string, boolean>} */ ({});
-    var looksOf = function (list) { var out = []; for (var i = 0; i < list.length; i += 4) out.push(list.slice(i, i + 4)); return out; };
+    // (each REQ read past a flood where the phone says how far its pages reached, `cdLookDeep`; what is still cut after that is cut)
     var run = function (list, second) {
-      return looksOf(list).reduce(function (chain, some) {
-        return chain.then(function () {
-          return cdLook([], since, signers, null, check, { lanes: laneCount, asks: some.map(function (p) { return p.keys; }) });
-        }).then(function (bodies) {
-          take(bodies);
-          var cutAsks = (bodies && bodies.cutAsks) || [];
-          some.forEach(function (p, at) {
-            if (!(cutAsks === 'all' || cutAsks.indexOf(at) >= 0)) return;
-            // (one lane in it, or the phone did not say which REQ of several and this is the second look: those lanes are cut)
-            if (p.lanes.length === 1 || second) p.lanes.forEach(function (l) { cut[l] = true; });
-            else p.lanes.forEach(function (l) { again[l] = true; });
-          });
+      return cdLookDeep(list.map(function (p) { return { secrets: p.keys }; }), since, signers, null, check, { lanes: laneCount }).then(function (deep) {
+        var bodies = /** @type {any} */ (deep.bodies);
+        bodies.by = deep.by;
+        bodies.cut = deep.cut;
+        bodies.whole = deep.whole;
+        take(bodies);
+        list.forEach(function (p, at) {
+          if (!deep.still[at]) return;
+          // (one lane in it, or this is its second look: that lane is cut)
+          if (p.lanes.length === 1 || second) p.lanes.forEach(function (l) { cut[l] = true; });
+          else p.lanes.forEach(function (l) { again[l] = true; });
         });
-      }, Promise.resolve());
+      });
     };
     return run(packs, false).then(function () {
       var lanes2 = Object.keys(again);
       if (!lanes2.length) return null;
-      // (each lane of a cut REQ in a look of its own, so that a cut says which)
+      // (each lane of a cut REQ in a REQ of its own, so that a cut says which)
       return lanes2.reduce(function (chain, lane) {
         return chain.then(function () {
           var ks = laneKeys[lane];
@@ -1372,6 +1423,7 @@
       }, Promise.resolve());
     });
   }
+
   function cdOwnerLook(onConnect) {
     if (!CARD_DELIVERY) return Promise.resolve(0);
     if (onConnect && Date.now() < cdOwnerUntil) return Promise.resolve(0);
@@ -1406,8 +1458,8 @@
     // each lane's keys, in order: the REQs are made a lane at a time (`cdOwnerLooks`)
     var laneKeys = /** @type {Object<string, Array<string>>} */ ({});
     var keyIn = function (lane, secret) { lanes[lane] = true; (laneKeys[lane] = laneKeys[lane] || []).push(secret); };
-    // by a person's tag: the key of their own mark, without which nothing in their box is kept (08k-card-dropoff.js `doMark`)
-    var markOf = /** @type {Object<string, string>} */ ({});
+    // by a person's tag: the key of their own mark, without which nothing in their box is kept (08k-card-dropoff.js `doMark`), and their grant
+    var markOf = /** @type {Object<string, {P: string, grant: any}>} */ ({});
     var W0 = cdWeekOf(now);
     var weeks = [];
     for (var wk = W0 - CD_OWNER_WEEKS + 1; wk <= W0; wk++) weeks.push(wk);
@@ -1443,7 +1495,7 @@
         }).concat(people.map(function (g) {
           return function () {
             var gs = doCodeSecret(doGrantKey(c, g.j, g.gen));
-            markOf[g.id] = cdXOnly(BigInt('0x' + doSignKey(gs)));
+            markOf[g.id] = { P: cdXOnly(BigInt('0x' + doSignKey(gs))), grant: g };
             weeks.forEach(function (W) {
               var a = doAgainKey(gs, W);
               chans[g.id + '|' + W] = { X: cdXOnly(BigInt('0x' + a)), card: k, grant: g };
@@ -1466,9 +1518,11 @@
       var check = function (j) {
         if (j.type === CD_TYPE && Number.isInteger(j.j) && j.j >= 1 && Number.isInteger(j.W)) {
           var Ss = signers[j.W + '|' + j.j];
-          var P = markOf[String(j.tag)];
-          return { key: j.W + '|' + j.j, lane: 'box|' + j.j, ok: function () {
-            if (!Ss || !P || !doMarkOk(j, P)) return '';
+          var mk = markOf[String(j.tag)];
+          /* (a person's mark only in their own box, at most DO_BOX_TAG_MOST of theirs a box and week; and a deleted person's only on what they
+           * could have sent before their "ended" went out, read for its take-back, never on what they send after it, `doMarkStill`) */
+          return { key: j.W + '|' + j.j + '|' + String(j.tag), lane: 'box|' + j.j, most: DO_BOX_TAG_MOST, ok: function () {
+            if (!Ss || !mk || mk.grant.j !== j.j || !doMarkStill(mk.grant, j.D) || !doMarkOk(j, mk.P)) return '';
             for (var q = 0; q < Ss.length; q++) if (cdSigOk(j, Ss[q])) return Ss[q];
             return '';
           } };
@@ -1524,7 +1578,7 @@
               var x = chans[String(j.tag) + '|' + String(j.C)];
               var d = j.drop;
               if (!x || by[i] !== x.X || !d || typeof d !== 'object' || d.v !== 1 || d.type !== CD_TYPE || d.id !== j.id || d.tag !== j.tag || d.j !== x.grant.j
-                  || typeof d.token !== 'string' || d.token.length > CD_BODY_MAX) return null;
+                  || typeof d.token !== 'string' || d.token.length > CD_BODY_MAX || !doMarkStill(x.grant, d.D)) return null;
               return doIncoming(x.card, x.grant.j, d).then(noted(x.card, x.grant.j, x.grant.gen, j.tag, d), failed);
             }
             if (j.type !== CD_PROOF_TYPE && j.type !== CD_TYPE) return null;

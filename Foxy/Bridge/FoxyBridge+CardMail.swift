@@ -16,8 +16,10 @@ import Foundation
 /// REQ to its end, answering 1; 0 where no relay would. `relays` (1 to 3) asks
 /// that many relays in turn, each to its end, and answers how many did. Where a
 /// counted relay sent a full last page with more before it, the answer has
-/// " cut:" and the places of the REQs cut short after the number ("1 cut:0,2"):
-/// what came back for those REQs was cut short, and only those. A second look ends the
+/// " cut:" and the places of the REQs cut short after the number, each with the
+/// oldest second its last page reached ("1 cut:0@1795000000,2@1795003600"): what
+/// came back for those REQs was cut short, and only those, and a look may ask again
+/// `until` before that second. A REQ may name its own `until`. A second look ends the
 /// first. Foxy leaving the foreground ends it too (`closeInboxForBackground`).
 extension FoxyBridge {
 
@@ -26,8 +28,9 @@ extension FoxyBridge {
     /// How far back a REQ may reach: three weeks and NIP-59's two days of backdating, with a day to spare.
     static let cardMailWindow = 24 * 86_400
 
-    /// The page's REQs, each { secrets: [64 hex], since }, or nil for anything else: no REQ, too many, a REQ with more keys
-    /// than one names or none, a secret that is not 64 lowercase hex, or a `since` outside the window.
+    /// The page's REQs, each { secrets: [64 hex], since, until? }, or nil for anything else: no REQ, too many, a REQ with more
+    /// keys than one names or none, a secret that is not 64 lowercase hex, a `since` outside the window, or an `until` that
+    /// is not after `since`.
     static func cardMailAsks(_ value: Any?, now: Int) -> [NostrInbox.Wanted]? {
         guard let list = value as? [Any], !list.isEmpty, list.count <= cardMailMostAsks else { return nil }
         var out: [NostrInbox.Wanted] = []
@@ -37,13 +40,19 @@ extension FoxyBridge {
                   let number = one["since"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
             let since = number.doubleValue
             guard since.isFinite, since >= Double(now - cardMailWindow), since <= Double(now) else { return nil }
+            var until: Int? = nil
+            if let u = one["until"] {
+                guard let n = u as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite,
+                      n.doubleValue > since, n.doubleValue <= Double(now + 3 * 86_400) else { return nil }
+                until = Int(n.doubleValue)
+            }
             var secrets: [[UInt8]] = []
             for key in keys {
                 guard let hex = key as? String, hex.utf8.count == 64,
                       hex.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
                 secrets.append(NostrEvent.bytes(hex))
             }
-            out.append(NostrInbox.Wanted(secrets: secrets, since: Int(since)))
+            out.append(NostrInbox.Wanted(secrets: secrets, since: Int(since), until: until))
         }
         return out
     }
@@ -67,7 +76,7 @@ extension FoxyBridge {
         cardMailAnswer = { [weak self] found in self?.resolve(id: id, text: found, error: nil) }
         inbox.open { [weak self, weak inbox] ok in
             guard let self, let inbox, self.cardMailInbox === inbox else { return }
-            let cut = inbox.cutAsks
+            let cut = inbox.cutOldest
             print("[foxy] card box: " + (ok ? "looked in at \(max(1, inbox.relaysEnded)) relay(s)" : "no relay answered") + (cut.isEmpty ? "" : ", \(cut.count) REQ(s) cut short"))
             self.closeCardMail(answer: ok ? max(1, inbox.relaysEnded) : 0, cut: cut)
         }
@@ -75,14 +84,15 @@ extension FoxyBridge {
 
     /// Ends the look, and answers a call still waiting on it (`answer`: how many relays answered, 0 when it was
     /// ended before one did; `cut`: the REQs a counted relay cut short at their last page).
-    func closeCardMail(answer: Int = 0, cut: [Int] = []) {
+    func closeCardMail(answer: Int = 0, cut: [Int: Int] = [:]) {
         dispatchPrecondition(condition: .onQueue(.main))
         let open = cardMailInbox
         let waiting = cardMailAnswer
         cardMailInbox = nil
         cardMailAnswer = nil
         open?.close()
-        waiting?(String(answer) + (!cut.isEmpty && answer > 0 ? " cut:" + cut.map(String.init).joined(separator: ",") : ""))
+        let said = cut.keys.sorted().map { "\($0)@\(cut[$0] ?? 0)" }.joined(separator: ",")
+        waiting?(String(answer) + (!cut.isEmpty && answer > 0 ? " cut:" + said : ""))
     }
 
     private func cardMailArrived(_ message: String) {

@@ -59,6 +59,21 @@ const THIRD_WORDS = 'abandon abandon abandon abandon abandon abandon abandon aba
 const N = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
 const u32 = (n) => Buffer.from(('00000000' + (n >>> 0).toString(16)).slice(-8), 'hex');
 const againKey = (g, W) => (BigInt('0x' + sha('foxy-dropoff-again-v1', Buffer.from(g, 'hex'), u32(W)).toString('hex')) % N).toString(16).padStart(64, '0');
+// a twin of a piece: the mint paid (with `pay`, the payer's own pieces) to sign the very secret given (as tests/harness.js's mint signs any)
+function twinOf(Mw, mint, secret, amount, pay) {
+  const CT = Mw.CashuTS;
+  const Gp = CT.pointFromHex(G);
+  const r = (BigInt('0x' + crypto.randomBytes(32).toString('hex')) % (N - 1n)) + 1n;
+  const Y = CT.hashToCurve(new Mw.Uint8Array(Buffer.from(secret, 'utf8')));
+  const B_ = Y.add(Gp.multiply(r));
+  const id = pay[0].id;
+  const res = mint.handle({ url: 'https://m.test/v1/swap', method: 'POST', body: JSON.stringify({ inputs: pay, outputs: [{ amount, id, B_: B_.toHex(true) }] }) });
+  const j = JSON.parse(res.slice(res.indexOf('\n') + 1));
+  const sg = j.signatures[0];
+  const Kp = CT.pointFromHex(mint.pubs[String(amount)]);
+  const Cp = CT.pointFromHex(sg.C_).add(Kp.multiply(r).negate());
+  return { id, amount, secret, C: Cp.toHex(true), dleq: { e: sg.dleq.e, s: sg.dleq.s, r: r.toString(16).padStart(64, '0') } };
+}
 const decodeCode = (c) => JSON.parse(Buffer.from(c.slice('foxydrop1'.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
 const bech32Bytes = (s) => {
   const CH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
@@ -104,10 +119,12 @@ const withRelays = (words) => {
         asks.forEach((a, at) => {
           const wanted = {};
           (a.secrets || []).forEach((s) => { wanted[xOf(w, s)] = true; keysOfLook.add(xOf(w, s)); });
-          let hits = relay.filter((e) => wanted[e.to] && e.created >= a.since && (!net.only || net.only(e)) && !(net.hold && net.hold(e)));
+          let hits = relay.filter((e) => wanted[e.to] && e.created >= a.since && !(Number(a.until) > 0 && e.created > Number(a.until))
+            && (!net.only || net.only(e)) && !(net.hold && net.hold(e)));
           if (net.paged) {
             hits = hits.slice().sort((x, y) => y.created - x.created);
-            if (hits.length >= 1000) cuts.push(at);
+            // (a full last page: the REQ cut short, with the oldest second its pages reached, as NostrInbox says it)
+            if (hits.length >= 1000) cuts.push(at + '@' + hits[999].created);
             hits = hits.slice(0, 1000).filter((e) => !e.raw);
           }
           all = all.concat(hits);
@@ -769,6 +786,131 @@ async function pair(t, o) {
       if ((H.phone.lookKeys || []).slice(n0).some((set) => set.has(box.Q))) withBox0 += 1;
     }
     ok(withBox0 === 3, '19 forty forged proofs naming the owner’s own pieces (which anybody can read) back nothing off', String(withBox0));
+  }
+
+  /* ---- 20 (R4-1): a twin of a person's piece, dropped off first by another holder ------------------------------------------------ */
+  {
+    relay.length = 0;
+    let t = Math.floor(realNow() / 1000);
+    const { H, S, card, shared, tag } = await pair(t);
+    const M = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 1000);
+    at(M, t); M.W._cardProofMs = 0;
+    const mShare = await H.W.dropOffShare(card.key, 'Mallory', 'MAYA');
+    const mCode = decodeCode(mShare.code);
+    const mTag = M.W.dropIdKeep(mShare.code, 'Maya').tag;
+    await S.W.dropIdSend(tag, 500);
+    await S.W.dropSentPost();
+    const X = sentOf(S)[0];
+    const gp = S.W.tokenInfo(X.token).proofs;
+    const small = gp.slice().sort((a, b) => a.amount - b.amount)[0];
+    const pay = M.W.tokenInfo((await M.W.sendToken(small.amount, { unit: 'sat', denominations: [small.amount] })).token).proofs;
+    const twin = M.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: [twinOf(M.window, H.mint, small.secret, small.amount, pay)] });
+    const W0 = Math.floor(t / WEEK);
+    const wk = mCode.batch.weeks.filter((w) => w[0] === W0)[0];
+    const m = { v: 1, type: 'foxy-card-drop', W: W0, j: mShare.j, id: crypto.randomBytes(16).toString('hex'), D: X.D, token: twin, tag: mTag };
+    m.sig = M.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+    m.mark = markWith(M, mCode.g, m);
+    // (heard first)
+    relay.unshift({ to: wk[1], body: JSON.stringify(m), created: t, id: m.id });
+    t += 3600; at(H, t);
+    await H.W.cardDropOwnerLook();
+    const g = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500)[0];
+    ok(!!g && g.state === 'kept', '20 a person’s drop-off sharing a piece with a twin another holder dropped off first is filed all the same, kept off the card',
+       JSON.stringify(g && [g.state, g.why]));
+    at(H, X.D + 2 * DAY);
+    await H.W.cardDropTakeBack();
+    await settle();
+    // (and again at the next connect, where the first try met the mint's refusal of outputs it had signed: see the report)
+    at(H, X.D + 3 * DAY);
+    await H.W.cardDropTakeBack();
+    await settle();
+    const after = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500)[0];
+    ok(!!after && after.state === 'back' && after.backAmount >= 500 - small.amount, '20 after its date, what of it the twin did not spend comes back to the owner',
+       JSON.stringify(after && [after.state, after.backAmount]));
+  }
+
+  /* ---- 21 (R4-2): a deleted holder's mark in another person's box ------------------------------------------------------------- */
+  {
+    relay.length = 0;
+    let t = Math.floor(realNow() / 1000);
+    const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 20000);
+    const S = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 20000);
+    [H, S].forEach((c) => { at(c, t); c.W._cardProofMs = 0; });
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const ex = await H.W.dropOffShare(card.key, 'Ex', 'MAYA');
+    const gr = await H.W.dropOffShare(card.key, 'Grandma', 'MAYA');
+    const exTag = decodeCode(ex.code) && S.W.dropIdRead(ex.code).tag;
+    await H.W.dropOffDelete(card.key, H.W.dropOffList(card.key).filter((x) => x.name === 'Ex')[0].id);
+    const gTag = S.W.dropIdKeep(gr.code, 'Maya').tag;
+    const W0 = Math.floor(t / WEEK);
+    const b2 = S.W._cardBox(S.W._cardInboxName(card.state.c, W0), gr.j);
+    for (let i = 0; i < 150; i++) {
+      const m = { v: 1, type: 'foxy-card-drop', W: W0, j: gr.j, id: crypto.randomBytes(16).toString('hex'), D: t + 15 * DAY, token: 'cashuBjunk', tag: exTag };
+      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), b2.s);
+      m.mark = markWith(S, decodeCode(ex.code).g, m);
+      relay.unshift({ to: b2.Q, body: JSON.stringify(m), created: t, id: m.id });
+    }
+    await S.W.dropIdSend(gTag, 500);
+    await S.W.dropSentPost();
+    at(H, t + 3600);
+    await H.W._cardDropOnConnect();
+    const filed = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500).length;
+    ok(filed === 1, '21 a deleted holder’s own mark in another person’s box keeps nothing out: that person is filed at the first connect', String(filed));
+  }
+
+  /* ---- 22 (R4-4): a deleted person's drop-offs never go on the card ------------------------------------------------------------- */
+  {
+    relay.length = 0;
+    let t = Math.floor(realNow() / 1000);
+    const { H, S, card, tag } = await pair(t);
+    // sent before the delete, heard after it: filed, kept off the card, back to the owner after its date
+    await S.W.dropIdSend(tag, 300);
+    await S.W.dropSentPost();
+    t += 3600; at(H, t);
+    await H.W.dropOffDelete(card.key, tag);
+    await H.W.cardDropOwnerLook();
+    const before = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 300)[0];
+    // sent two days after it by a Foxy that never read the "ended": nothing of it is filed as money for the card
+    t += 2 * DAY; at(S, t); at(H, t);
+    let late = null;
+    try { late = await S.W.dropIdSend(tag, 200); } catch (e) { late = { error: e.card || e.message }; }
+    await S.W.dropSentPost();
+    await H.W.cardDropOwnerLook();
+    const after = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 200 && r.state === 'out');
+    ok(!!before && before.state === 'kept' && after.length === 0, '22 a deleted person’s drop-off is kept off the card; one sent after their "ended" is never filed for it',
+       JSON.stringify({ before: before && [before.state, before.why], late: late && (late.sent || late.error), outAfter: after.length }));
+  }
+
+  /* ---- 23 (R4-3): read past a flood of newer wraps ------------------------------------------------------------------------------ */
+  {
+    relay.length = 0;
+    net.paged = true;
+    const t = Math.floor(realNow() / 1000);
+    const { H, S, card, shared, tag } = await pair(t);
+    const R = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 0);
+    at(R, t + 120); R.W._cardProofMs = 0;
+    await S.W.dropIdSend(tag, 500);
+    await S.W.dropSentPost();
+    await H.W.cardDropSend(card.key, 1500);
+    await H.W.cardDropPost();
+    const W0 = Math.floor(t / WEEK);
+    const name = S.W._cardInboxName(card.state.c, W0);
+    for (const jx of [0, shared.j]) {
+      const bx = S.W._cardBox(name, jx);
+      for (let i = 0; i < 1000; i++) relay.push({ to: bx.Q, body: null, raw: true, created: t + 60, id: crypto.randomBytes(16).toString('hex') });
+    }
+    card.tap();
+    await R.W.cardLook(card);
+    const found = await R.W.cardPickupLook(card.key);
+    at(H, t + 3600);
+    await H.W._cardDropOnConnect();
+    const filed = H.W.cardDropRows().filter((r) => r.incoming && r.amount === 500).length;
+    net.paged = false;
+    ok(found.amount === 1500 && filed === 1, '23 a thousand newer junk wraps at box 0 and at a person’s box: a reader still finds the owner’s send, and the owner files the drop-off',
+       JSON.stringify({ reader: found.amount, filed }));
   }
 
   console.log('\n' + (failed ? failed + ' FAILED' : 'all passed'));

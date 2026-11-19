@@ -64,6 +64,15 @@
   function doSignKey(gHex) { return cdHex64(doScalar(DO_SIGN_LABEL, [gHex])); }
   function doMarkDigest(m) { return sha256(cardAscii(DO_SIGN_LABEL).concat(cdDigest(m))); }
   function doMark(m, gHex) { return String(window.CashuTS.schnorrSignDigest(new Uint8Array(doMarkDigest(m)), doSignKey(gHex))).toLowerCase(); }
+  /* A person's drop-offs in one box and week the owner's look keeps (`cdMail`'s cap for one tag there): their own Foxy posts at most
+   * DO_PER_DATE_MOST a date, each to the weeks its pickup touches. */
+  var DO_BOX_TAG_MOST = 40;
+  /* Whether a grant's mark still counts for a drop-off of date D: always for a code in use; for a deleted one whose "ended" is out, only for
+   * a date it could have been given before the delete (sent then, read now for its take-back), never for one sent after it. */
+  function doMarkStill(grant, D) {
+    if (!grant || grant.state !== 'deleted' || !(Number(grant.endedAt) > 0)) return true;
+    return Number(D) <= Math.floor((Number(grant.deletedAt) || 0) / 1000) + cardHoldSecs() + 86400 + 16;
+  }
   function doMarkOk(m, P) {
     if (!CD_SIG.test(String(m.mark || ''))) return false;
     try { return window.CashuTS.schnorrVerifyDigest(String(m.mark), new Uint8Array(doMarkDigest(m)), P) === true; } catch (e) { return false; }
@@ -595,13 +604,12 @@
       nonces.push(parts ? parts.nonce : '');
     }
     var tag = String(m.tag || '');
-    /* (filed already: 'had' only where a row holds exactly these pieces, from this very tag. Any of its pieces in another row is no new
-     * money, and is not said to be held either. Another token under an id already filed is another drop-off: filed under an id of its own) */
+    /* (filed already: 'had' only where a row holds exactly these pieces, from this very tag. One sharing pieces with another row (a twin a
+     * holder had the mint sign for a secret it read, or its own pieces again) is filed all the same, from its own tag, kept off the card:
+     * whatever of it the mint says is unspent comes back to the owner after its date. Another token under an id already filed is another
+     * drop-off: filed under an id of its own) */
     var rows = cdRows();
     if (rows.some(function (r) { return r.stag === tag && doSameNonces(r.nonces, nonces); })) return Promise.resolve('had');
-    var some = {};
-    nonces.forEach(function (n) { some[n] = true; });
-    if (rows.some(function (r) { return (r.nonces || []).some(function (n) { return some[n]; }); })) return Promise.resolve('');
     var grant = doGrants().filter(function (r) { return r.card === cardKey && r.j === j && r.id === tag; })[0];
     return (grant ? Promise.resolve(grant) : doFoundAgain(cardKey, c, j, tag, D)).then(function (g) {
       return doFile(cardKey, c, j, m, D, info, ps, nonces, keys, g || null, th);
@@ -676,10 +684,15 @@
     // (bounded before anything is asked of the mint)
     var full = doRoom(grant, D);
     if (full) { console.log('[foxy] card: a drop-off was not filed now: ' + full); return Promise.resolve(''); }
-    // what keeps it off the card, though it may be money: not one of that person's dates, dust, or one too many for the date
+    /* what keeps it off the card, though it may be money: no Drop Off ID or a deleted one, not one of that person's dates, pieces another
+     * row holds too, dust, or one too many for the date */
     var keep = '';
+    var shared = {};
+    nonces.forEach(function (n) { shared[n] = true; });
     if (!grant) keep = 'no Drop Off ID of this card';
+    else if (grant.state === 'deleted') keep = 'its Drop Off ID was deleted';
     else if (!doIsDateOf(c, grant, D)) keep = 'not a date of theirs';
+    else if (cdRows().some(function (r) { return (r.nonces || []).some(function (n) { return shared[n]; }); })) keep = 'pieces another drop-off holds too';
     if (!keep) keep = cdDropShape(m.token, cdMostPiece(cardKey, unitOf(info && info.unit) || 'sat'));
     if (!keep && grant && cdRows().filter(function (r) { return r.incoming && (r.state === 'out' || r.state === 'oncard') && r.from === grant.id && Number(r.D) === D; }).length >= DO_PER_DATE) keep = 'too many for one date';
     var mint = canonicalMint(String((info && info.mint) || ''));
@@ -692,7 +705,10 @@
         if (why === CD_SPENT_ALL) return 'spent';
         // (what the pieces are, not what the moment is: never checked again this session)
         if (why === 'the mint’s proof does not hold' || why === 'a keyset not of that mint and unit') { doRefuse(th); return 'refused'; }
-        return '';
+        // (some of it spent, the rest not: filed, kept off the card, so the rest comes back to the owner after its date)
+        if (why !== 'the mint says some of it is spent') return '';
+        keep = keep || 'some of it is spent';
+        why = '';
       }
       // (its pieces not checked here at all: left on the relays for a look from the card's mint)
       if (unasked && why !== 'the mint did not answer') { console.log('[foxy] card: a drop-off was left for a later look: ' + why); return ''; }
@@ -702,7 +718,7 @@
       var tag2 = String(m.tag || '');
       var now2 = cdRows();
       if (now2.some(function (r) { return r.stag === tag2 && doSameNonces(r.nonces, nonces); })) return 'had';
-      if (now2.some(function (r) { return (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) return '';
+      if (!keep && now2.some(function (r) { return (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) keep = 'pieces another drop-off holds too';
       // (the row's own id: the one it was posted under, or, where another drop-off was filed under that one, one made from both)
       var rowId = now2.some(function (r) { return r.id === m.id; }) ? hexOf(sha256(cdUtf8(String(m.id) + '|' + th)).slice(0, 16)) : String(m.id);
       if (keep) console.log('[foxy] card: a drop-off is kept off the card and comes back after its date: ' + keep);
