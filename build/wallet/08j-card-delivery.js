@@ -697,7 +697,7 @@
   function cdDropShape(token, limit) {
     var info = null;
     try { info = FoxyWallet.tokenInfo(token); } catch (e) { info = null; }
-    var amounts = ((info && info.proofs) || []).map(function (p) { return Math.round(Number(p.amount) || 0); }).sort(function (a, b) { return b - a; });
+    var amounts = ((info && info.proofs) || []).map(function (p) { return Math.round(satsOf(p.amount)); }).sort(function (a, b) { return b - a; });
     if (!amounts.length || amounts.some(function (a) { return !(a > 0) || (a & (a - 1)) !== 0; })) return 'pieces that are not powers of two';
     var sum = amounts.reduce(function (n, a) { return n + a; }, 0);
     var top = 1;
