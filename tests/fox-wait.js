@@ -74,7 +74,7 @@ function field(name) {
 let FOX = null;
 try {
   FOX = lift(['foxStepName', 'foxTarget', 'foxCreep', 'foxEase', 'foxFigure', 'foxScrub', 'foxUp', 'foxFit', 'foxStage',
-    'foxFollow', 'foxRelease', 'foxOn', 'foxStep', 'foxHears', 'foxDone', 'foxEnd', 'stageScreen', 'hideStage', 'stageUp']);
+    'foxFollow', 'foxRelease', 'foxOn', 'foxStep', 'foxHears', 'foxDone', 'foxEnd', 'stageScreen', 'stageText', 'hideStage', 'stageUp']);
   for (const f of ['FOX_FLOWS', 'FOX_VIDEO', 'FOX_POSTER', 'FOX_VIDEO_S', 'FOX_SHARE', 'FOX_HOLD_MS']) FOX[f] = field(f);
 } catch (e) {
   ok(false, 'the fox is in the app (26r-fox-wait.js)', String(e && e.message));

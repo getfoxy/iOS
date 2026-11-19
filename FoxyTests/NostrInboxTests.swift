@@ -240,6 +240,8 @@ final class NostrInboxTests: XCTestCase {
         let kb = NostrEvent.hex(try NostrCrypto.publicKey(of: b)).lowercased()
         let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [a, b], since: 1_700_000_000)],
                                              label: "test till", everyRelay: true, onPayment: { _ in }))
+        // no relay: the socket is a test's (nothing is opened over Tor or anywhere else)
+        inbox.connect = { _, _ in nil }
         let boxes = FoxyBridge.TillInboxes()
         boxes.start(["codes": inbox], codes: [ka: "aaaaaaaaaaaaaaaa", kb: "bbbbbbbbbbbbbbbb"]) { _ in }
         XCTAssertEqual(boxes.code(for: ka), "aaaaaaaaaaaaaaaa")
@@ -249,6 +251,26 @@ final class NostrInboxTests: XCTestCase {
         XCTAssertEqual(boxes.code(for: kb), "bbbbbbbbbbbbbbbb", "dropping one code took another off")
         boxes.close()
         XCTAssertNil(boxes.code(for: kb))
+    }
+
+    /// The till's REQs: eight codes each, read back page by page, and the same filler keys whenever the same codes are
+    /// asked for (review 2 of b19/till, R2 and R3). A fresh filler set each wake let a relay compare two REQs and keep
+    /// only the keys in both: the real ones.
+    func testTheTillsREQsAreSmallPagedAndTheSameEachTime() throws {
+        var secrets = [[UInt8]]()
+        for _ in 0..<20 { secrets.append(try NostrCrypto.newKey()) }
+        let groups = stride(from: 0, to: 20, by: 8).map { Array(secrets[$0..<min($0 + 8, 20)]) }
+        let wanted = groups.map { NostrInbox.Wanted(secrets: $0, since: 1_700_000_000) }
+        let one = try XCTUnwrap(NostrInbox(asks: wanted, label: "till", pages: 8, everyRelay: true, stablePads: true, onPayment: { _ in }))
+        let two = try XCTUnwrap(NostrInbox(asks: wanted, label: "till", pages: 8, everyRelay: true, stablePads: true, onPayment: { _ in }))
+        defer { one.close(); two.close() }
+        XCTAssertEqual(one.asks.count, 3, "twenty codes are three REQs of eight at most")
+        XCTAssertEqual(one.asks.map { $0.pubkeys.map { NostrEvent.hex($0) } }, two.asks.map { $0.pubkeys.map { NostrEvent.hex($0) } },
+                       "the same codes were asked for with other filler keys")
+        let fresh = try XCTUnwrap(NostrInbox(asks: wanted, label: "id", pages: 8, everyRelay: true, onPayment: { _ in }))
+        defer { fresh.close() }
+        XCTAssertNotEqual(fresh.asks[0].pubkeys.map { NostrEvent.hex($0) }.sorted(), one.asks[0].pubkeys.map { NostrEvent.hex($0) }.sorted(),
+                          "an inbox not asked for stable fillers makes its own")
     }
 
     // MARK: paging back (the Cashu ID's inbox, M1)

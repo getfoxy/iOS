@@ -216,6 +216,25 @@
     return 'That mint address is not secure. Foxy needs https:// (or a .onion address over Tor).';
   }
 
+  /* The mint lists as `canonicalMint` writes them now, each name once: run as the page opens. A host in another script
+   * was kept as typed ("https://mint.bücher.example") until `canonicalMint` wrote it in punycode; the list then held the
+   * mint twice, under both names, and the person's choices under the old one (review 2 of b19/till, R4). The saved mint
+   * too. Nothing else is touched; a list that is already so is not written. */
+  function mintListTidy() {
+    [K.mints, K.mintsUsed, K.mintsChosen, K.mintsHidden, K.mintsReturned].forEach(function (key) {
+      var l = load(key, null);
+      if (!Array.isArray(l)) return;
+      var out = [];
+      l.forEach(function (u) { var c = typeof u === 'string' ? canonicalMint(u) : ''; if (c && out.indexOf(c) < 0) out.push(c); });
+      if (out.length !== l.length || out.some(function (u, i) { return u !== l[i]; })) {
+        save(key, out);
+        console.log('[foxy] a mint list was written in its own spelling, each mint once');
+      }
+    });
+    var at = load(K.mint, '');
+    if (typeof at === 'string' && at && canonicalMint(at) !== at && /[^\x00-\x7f]/.test(at)) save(K.mint, canonicalMint(at));
+  }
+
   /* The mints the person chose, as `canonicalMint` writes them: every mint the phone was saved on (a connect with
    * `remember` not false, which is where `K.mint` is written) and every one passed through the lock's gate for adding a
    * mint (the page's `mintGate`). A visit (a crossing, PAY FROM, MOVE TO YOUR MINT, a card's load at another mint) puts a

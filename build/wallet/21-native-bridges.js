@@ -161,8 +161,12 @@
         if (code === 200 && got.ok === true) return 'settled';
         if (!(code > 0) || code === 409 || code === 504) return 'unconfirmed';
         var why = typeof got.why === 'string' ? got.why.slice(0, 200) : '';
+        // their till's mark: its keeper has the money, taken as no sale (08d-till.js `TILL_KEPT_MARK`)
+        var kept = why.indexOf(TILL_KEPT_MARK) === 0;
+        if (kept) why = why.slice(TILL_KEPT_MARK.length);
         var e = /** @type {any} */ (new Error(why || 'Their wallet did not take the payment.'));
         e.foxyRefused = true;
+        if (kept) e.foxyKept = true;
         throw e;
       });
     },

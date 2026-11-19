@@ -619,8 +619,8 @@
     }
     if (rows.length >= TILL_PASSES_MAX) {
       var frees = Math.min.apply(null, rows.map(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS; }));
-      return 'You have ' + TILL_PASSES_MAX + ' cashier codes in use, ended or run out in the last week. Their cashiers may still send'
-        + ' sales with them. You can make a new one ' + when(frees) + '.';
+      return 'You have ' + TILL_PASSES_MAX + ' cashier codes. That counts the ones in use and the ones ended or run out in the last'
+        + ' week. Their cashiers may still send sales with them. You can make a new one ' + when(frees) + '.';
     }
     return '';
   }
@@ -1249,14 +1249,14 @@
   /* A short payment's words for the cashier: in dollars first where the sale was asked in dollars with no route
    * ("$ 1.00 of the $ 5.00 this sale asks"), what came in sats at the till's own price for it; and the sats beside. */
   function tillShortWords(kept, unit, value, forUnit, asked, priced) {
-    var price = priced ? ' at $ ' + Number(priced.rate).toLocaleString('en-US') + ' a bitcoin' : '';
+    // read in a moment at a counter: two short lines (review 2 of b19/till)
+    var price = priced ? '\nPriced offline at $ ' + Number(priced.rate).toLocaleString('en-US') + ' a bitcoin.' : '';
     if (priced && unit === 'usd') {
-      return 'That payment is ' + moneyWords(kept, 'usd') + ' of the ' + moneyWords(priced.usd, 'usd') + ' this sale asks. The sale is '
-        + moneyWords(asked, forUnit) + price + '.';
+      return 'Paid ' + moneyWords(kept, 'usd') + ' of ' + moneyWords(priced.usd, 'usd') + '. The sale is ' + moneyWords(asked, forUnit) + '.' + price;
     }
     if (priced && unit === 'sat') {
-      return 'That payment is ' + moneyWords(tillAtRate(kept, 'sat', 'usd', priced.rate), 'usd') + ' of the '
-        + moneyWords(priced.usd, 'usd') + ' this sale asks. That’s ' + moneyWords(kept, 'sat') + ' of ' + moneyWords(asked, 'sat') + price + '.';
+      return 'Paid ' + moneyWords(tillAtRate(kept, 'sat', 'usd', priced.rate), 'usd') + ' of ' + moneyWords(priced.usd, 'usd')
+        + ' (' + moneyWords(kept, 'sat') + ' of ' + moneyWords(asked, 'sat') + ').' + price;
     }
     return 'That payment is ' + moneyWords(kept, unit)
       + (forUnit !== unit ? ', worth ' + moneyWords(value, forUnit) + ' at this till’s bitcoin price. This sale asks '
@@ -1566,29 +1566,51 @@
   /* `closed`: the open request as it was when this payment came, which a payment waiting on a cashier's answer about
    * another payment to the same sale keeps (`tillAskWait`); given, that sale was paid in the meantime, and this one is
    * taken for the keeper as extra, no sale, to give back. */
+  /* A sale and its other half in the other currency (`pairRequests`), as one name: a payment to either waits on a payment
+   * to the other being taken, as it does on one to the same request (review 2 of b19/till, R6). */
+  function tillSaleGroup(id) {
+    var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    var twin = open && typeof open.twin === 'string' ? open.twin : '';
+    return twin ? [id, twin].sort().join('|') : id;
+  }
+
+  /* The words a till sends a payer with a payment it took for its keeper as no sale start with this mark, so the
+   * payer's Foxy knows the keeper has the money (`deliverToOnion`, `tapSend` strip it): it then says so, and never shows
+   * the token or watches it as a payment on its way. One word the payer's Foxy reads; an older Foxy shows it. */
+  var TILL_KEPT_MARK = '[keeper] ';
+
   function tillRequestPaid(p, answer, body, over, loaded, closed) {
     /* One payment to a sale at a time, from its mint check to its answer, a cashier's question included: a second that
      * comes meanwhile waits for the first, then is read again against the sale as it then stands, whole or not. It was
      * answered 409 at once, and its ecash, locked to the keeper, was held by nobody (review of 9a4478a1, L3). */
-    var first = !closed && tillAskWait[p.id];
+    var gk = tillSaleGroup(p.id);
+    var first = !closed && tillAskWait[gk];
     if (first) {
+      /* A short one while the cashier is already asked about another: taken as no sale at once, and the payer told so.
+       * Waiting for that answer and then asking about this one ran past the payer's thirty seconds (review 2, R7). */
+      if (first.asking && p.short) {
+        console.log('[foxy] till: a short payment came while the cashier is asked about another; not paid, at once');
+        return tillRequestPaidRun(p, answer, body, over, loaded, null, true);
+      }
       console.log('[foxy] till: a payment came while another to the same sale is being taken; it waits for that one');
       return first.done.then(function () {
-        var still = Object.prototype.hasOwnProperty.call(openRequests, p.id);
+        var still = Object.prototype.hasOwnProperty.call(openRequests, p.id) && !openRequests[p.id].twinPaid;
         return tillRequestPaid(p, answer, body, over, loaded, still ? null : first.snap);
       });
     }
     if (closed) return tillRequestPaidRun(p, answer, body, over, loaded, closed);
-    var entry = { snap: Object.assign({}, openRequests[p.id] || {}), done: null };
+    var entry = { snap: Object.assign({}, openRequests[p.id] || {}), done: null, asking: false };
+    tillAskWait[gk] = entry;
     var run = tillRequestPaidRun(p, answer, body, over, loaded, null);
     entry.done = run.then(function () {}, function () {});
-    tillAskWait[p.id] = entry;
-    var clear = function () { if (tillAskWait[p.id] === entry) delete tillAskWait[p.id]; };
+    var clear = function () { if (tillAskWait[gk] === entry) delete tillAskWait[gk]; };
     run.then(clear, clear);
     return run;
   }
 
-  function tillRequestPaidRun(p, answer, body, over, loaded, closed) {
+  /* `side`: taken beside another payment to the same sale that the cashier is being asked about: no question, no sale,
+   * and the mark that the sale is being paid is that one's, left alone. */
+  function tillRequestPaidRun(p, answer, body, over, loaded, closed, side) {
     var pu = unitOf(p.unit) || 'sat';
     // the keys of the mint it was paid at: another of the code's is checked by what is on file for it (`tillKeysAt`)
     var dw = tillKeysAt(p.mint, pu);
@@ -1597,7 +1619,7 @@
      * the keeper, so a refusal for want of keys is money the payer cannot take
      * back. */
     if (!dw && !loaded && routeOpen() && canonicalMint(String(p.mint || '')) !== canonicalMint(mintUrl || '')) {
-      var again = function () { return tillRequestPaidRun(p, answer, body, over, true, closed); };
+      var again = function () { return tillRequestPaidRun(p, answer, body, over, true, closed, side); };
       return tillMintLoad(p.mint).then(again, again);
     }
     var said = function (n) { return pu === 'sat' ? n + ' sats' : moneyWords(n, pu); };
@@ -1615,14 +1637,14 @@
         } catch (e) { console.warn('[foxy] request paid listener:', e && e.message); }
       });
     };
-    if (FoxyWallet._requestsBeingPaid[p.id]) { answer(409, 'That request is being paid already.'); return Promise.resolve(false); }
-    FoxyWallet._requestsBeingPaid[p.id] = true;
+    if (!side && FoxyWallet._requestsBeingPaid[p.id]) { answer(409, 'That request is being paid already.'); return Promise.resolve(false); }
+    if (!side) FoxyWallet._requestsBeingPaid[p.id] = true;
     var release = null;
     /* `back`: the ecash is still the payer's (422, and not for want of a
      * route or of room here), so a tap's goes back to it. */
     var no = function (status, why, back) {
       if (release) release();
-      delete FoxyWallet._requestsBeingPaid[p.id];
+      if (!side) delete FoxyWallet._requestsBeingPaid[p.id];
       console.warn('[foxy] till: a payment was refused: ' + why);
       tell('failed', { amount: 0, sats: 0, refused: why });
       answer(status, why);
@@ -1674,10 +1696,14 @@
        * to the keeper as no sale, to give back, and the sale stays open asking its whole price. Over a tap nobody is
        * asked: it is no sale at once. */
       if (!p.short) return take(true);
-      if (over === 'tap') return take(false);
+      if (over === 'tap' || side) return take(false);
       var words = tillShortWords(kept, pu, worth, su, Number(p.asked), p.priced);
+      // while asked, another short payment to this sale is not asked about too (`tillRequestPaid`)
+      var group = tillAskWait[tillSaleGroup(p.id)];
+      if (group) group.asking = true;
+      var asked = function (yes) { if (group) group.asking = false; return take(yes); };
       return tillShortAsk({ id: p.id, purpose: 'till', unit: pu, amount: kept, forUnit: su, value: worth, asked: Number(p.asked),
-                            priced: p.priced, words: words }).then(function (yes) { return take(yes); });
+                            priced: p.priced, words: words }).then(asked);
     }, function (e) {
       return no(422, 'This till could not check that ecash, so it was not taken. Try again. (' + String((e && e.message) || e).slice(0, 80) + ')');
     });
@@ -1701,12 +1727,12 @@
       if (!sale) {
         try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { notSale: true }); }
         catch (e) { console.warn('[foxy] till: the history row for a payment could not be written:', (e && e.message) || e); }
-        delete FoxyWallet._requestsBeingPaid[p.id];
+        if (!side) delete FoxyWallet._requestsBeingPaid[p.id];
         console.log('[foxy] till: a payment short of its sale was taken for the keeper as no sale; the sale stays open');
         tell('failed', { amount: 0, sats: 0, refused: notPaid, tillNotSale: true });
         /* 422 with the words: a refusal on the payer's phone, never "sent" (a 409 read as delivered and unconfirmed, and
          * the token's watch then showed it paid once the keeper took it). Nothing goes back: it is locked to the keeper. */
-        answer(422, notPaid);
+        answer(422, TILL_KEPT_MARK + notPaid);
         tillDeliverSoon();
         return false;
       }
@@ -1904,7 +1930,8 @@
       return Promise.reject(new Error('That ecash is for a sale at a till you worked before. This phone has no address for that till’s keeper, so it wasn’t taken. Ask the keeper what to do with it.'));
     }
     if (!late && (!row || !row.pass)) return Promise.reject(new Error('This phone is not working a till.'));
-    var pass = late || row.pass;
+    // (row is there whenever late is not: the line above)
+    var pass = /** @type {any} */ (late || (row && row.pass));
     // at any mint the code takes, checked by that mint's keys (`tillKeysAt`)
     if (!tillHasMint(pass, at)) {
       var names = tillMintsOf(pass).map(hostOf);

@@ -2099,6 +2099,19 @@
     var u = unitOf(info && info.unit) || 'sat';
     var inUnit = function (n) { return { sats: u === 'sat' ? n : 0, unit: u, amount: n }; };
     var paid = list.reduce(function (a, pr) { return a + (satsOf(pr && pr.amount) || 0); }, 0);
+    /* Locked to a till's sale and taken for its keeper as no sale (`foxyKept`): the money is the keeper's now, and theirs
+     * to give back. Not at risk, and not a token to show anybody: the row is settled, the token kept as a claimed one is,
+     * and nothing watches it (review 2 of b19/till, R1 and R5). */
+    if (made.lockedTo && e && e.foxyKept) {
+      try {
+        FoxyWallet.tag(made.hash, { keeperHas: true, inflight: false });
+        FoxyWallet.forgetClaimedToken(made.token);
+        amendTx(made.hash, { settled: true, tillKept: true });
+      } catch (x) {}
+      e.foxyLockedRefusal = true;
+      e.foxyKeeperHas = true;
+      return Promise.reject(carryToken(e, made));
+    }
     if (made.lockedTo) {
       try { FoxyWallet.tag(made.hash, { refusedLocked: true }); amendTx(made.hash, { highRisk: true }); } catch (x) {}
       e.foxyLockedRefusal = true;
@@ -2973,7 +2986,9 @@
     /* Its other half paid first (a till in both, `closeTwin`): already paid, and nothing taken. Being paid at this moment:
      * 409, as a second payment to the one request is (`_requestPaid`). */
     var shut = twinShut(open);
-    if (shut) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
+    /* A cashier's, whose other half is being paid at this moment: not 409 here, but waited for (08d-till.js
+     * `tillSaleGroup`), and then taken against the sale as it stands (review 2 of b19/till, R6). */
+    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
     var mint = typeof j.mint === 'string' ? j.mint.replace(/\/+$/, '') : '';
     var onHere = !!mint && mint === String(here || '').replace(/\/+$/, '');
     var listed = Array.isArray(open.mints) && open.mints.length >= 1
@@ -3191,8 +3206,16 @@
         var said = '';
         try { said = String((JSON.parse(s.slice(nl + 1)) || {}).error || ''); } catch (e) {}
         if (code === 404 || code === 410) throw new Error('That request is no longer open on their phone.');
-        throw new Error(said ? 'Their wallet did not take the payment: ' + said.slice(0, 200)
-          : 'Their wallet did not take the payment (' + code + ').');
+        /* A 422 is their no, in words, after they had the pieces: a refusal, as one over the tap is (`tapSend`), and
+         * `payRequest` deals with it as one (`afterRefusal`). It was read as a delivery that failed: the token screen,
+         * "Show them this token instead", and a watch that later said it was taken (review 2 of b19/till, R1). Their
+         * till's mark (`TILL_KEPT_MARK`) says its keeper has the money, taken as no sale. */
+        var kept = said.indexOf(TILL_KEPT_MARK) === 0;
+        if (kept) said = said.slice(TILL_KEPT_MARK.length);
+        var e = /** @type {any} */ (new Error(said ? (kept ? said.slice(0, 200) : 'Their wallet did not take the payment: ' + said.slice(0, 200))
+          : 'Their wallet did not take the payment (' + code + ').'));
+        if (code === 422) { e.foxyRefused = true; if (kept) e.foxyKept = true; }
+        throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
         if (/could not be reached/.test(String(e && e.message)) && Date.now() - started + ONION_RETRY_MS < ONION_REACH_MS) {

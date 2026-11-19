@@ -865,9 +865,8 @@
     }
     this.blockedCard(kind, {
       tone: 'ask', title: 'SHORT PAYMENT',
-      reason: String((ev && ev.words) || 'That payment is less than this sale asks.')
-        + '\nThis till worked out its price with no connection, so the price may be old.',
-      chip: 'Closing this card counts as NOT PAID. The sale stays open, and the money still goes to the keeper, who can give it back.',
+      reason: String((ev && ev.words) || 'That payment is less than this sale asks.'),
+      chip: 'Closing counts as NOT PAID.',
       retry: 'TAKE AS PAID',
       go: () => answer(true),
       shut: { label: 'NOT PAID', pill: true, tap: () => answer(false) },

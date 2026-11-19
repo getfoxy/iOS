@@ -730,7 +730,7 @@ async function run() {
   for (let n = 20; pr.length < 40; n++) pr.push(fake(n));
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   const forty = await K.W.tillPassMake().then((r) => 'made ' + r.id, (e) => (e.tillFull ? '[full] ' : '') + e.message);
-  ok(/^\[full\] You have 40 cashier codes in use, ended or run out in the last week\. Their cashiers may still send sales with them\. You can make a new one in \d+ (hours?|days)\.$/.test(forty),
+  ok(/^\[full\] You have 40 cashier codes\. That counts the ones in use and the ones ended or run out in the last week\. Their cashiers may still send sales with them\. You can make a new one in \d+ (hours?|days)\.$/.test(forty),
     'M3: with forty kept, a forty-first is refused until one is a week past its end', forty);
   await K.W.tillListen(); await K.W.tillListen();
   ok(K.said.open[K.said.open.length - 1].length === 40, 'M3: and the phone is asked to listen on all forty', String(K.said.open[K.said.open.length - 1].length));
@@ -1157,14 +1157,14 @@ async function run() {
   const wz1Tok = (await P.W.sendToken(1, { unit: 'sat', lockTo: wzReq.lockTo })).token;
   const wz1 = await takeT(wz1Tok);
   ok(wz1.ask === true && wz1.amount === 1 && wz1.asked === 900 && wz1.priced && wz1.priced.rate === 100000 && outN() === o0 && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt
-     && wz1.words === 'That payment is $ 0.00 of the $ 0.90 this sale asks. That’s ₿ 1 of ₿ 900 at $ 100,000 a bitcoin.',
+     && wz1.words === 'Paid $ 0.00 of $ 0.90 (₿ 1 of ₿ 900).\nPriced offline at $ 100,000 a bitcoin.',
     'M1: one sat scanned for it is put to the cashier, and nothing is taken until they answer', JSON.stringify(wz1));
   const wz1No = await C.W.tillTakeToken(wz1Tok, { short: 'not' }).then((r) => r, (e) => ({ no: e.message }));
   ok(wz1No.short === true && /this sale is ₿ 900/.test(wz1No.notFor) && outOf(wz1No.hash).notSale === true && (wzReq.id in openC()) && !issuedOf(wzReq).paidAt,
     'M1: NOT PAID: taken for the keeper as no sale, the sale still open', JSON.stringify(wz1No));
   const wzUsd = await takeT((await P.W.sendToken(25, { unit: 'usd', lockTo: wzReq.lockTo })).token);
   ok(wzUsd.ask === true && wzUsd.value === 250 && wzUsd.forUnit === 'sat' && (wzReq.id in openC())
-     && wzUsd.words === 'That payment is $ 0.25 of the $ 0.90 this sale asks. The sale is ₿ 900 at $ 100,000 a bitcoin.',
+     && wzUsd.words === 'Paid $ 0.25 of $ 0.90. The sale is ₿ 900.\nPriced offline at $ 100,000 a bitcoin.',
     'M1: 25 cents, worth 250 sats, is put to the cashier too, in dollars', JSON.stringify(wzUsd));
   // in the sale's own unit its figure is exact (review of 9a4478a1, L1): 885 sats for 900 is put to the cashier
   const wzSame = await takeT((await P.W.sendToken(885, { unit: 'sat', lockTo: wzReq.lockTo })).token);
@@ -1207,7 +1207,7 @@ async function run() {
   const pb = pReq();
   askSay = true;
   const pbYes = await postP(pb, 1000, 'm1b');
-  ok(pbYes.status === 200 && asks.length === 1 && asks[0].asked === 5000 && asks[0].amount === 1000 && /^That payment is \$ 1\.00 of the \$ 5\.00 this sale asks\. That’s ₿ 1,000 of ₿ 5,000 at \$ 100,000 a bitcoin\.$/.test(asks[0].words)
+  ok(pbYes.status === 200 && asks.length === 1 && asks[0].asked === 5000 && asks[0].amount === 1000 && /^Paid \$ 1\.00 of \$ 5\.00 \(₿ 1,000 of ₿ 5,000\)\.\nPriced offline at \$ 100,000 a bitcoin\.$/.test(asks[0].words)
      && !(pb.id in openC()) && issuedOf(pb).paidAt > 0 && outOf('till-' + pb.id).notSale !== true,
     'M1: by post, 1,000 sats to it are put to the cashier; TAKE AS PAID answers the payer 200 and closes the sale', JSON.stringify([pbYes, asks.length]));
   const pc = pReq();
@@ -1260,6 +1260,39 @@ async function run() {
   const ptPr = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: pt.lockTo })).token);
   await C.W._requestPaid(JSON.stringify({ id: pt.id, mint: USDM, unit: 'sat', proofs: ptPr }), 'm1t', 'tap'); await storeSettled(C);
   ok(ansB('m1t').status === 422 && asks.length === asksT && (pt.id in openC()), 'M1 (M2): a short payment over a tap is not paid, with nobody asked', JSON.stringify(ansB('m1t')));
+  askSay = null;
+  /* R7 (review 2 of b19/till): a second short payment while the cashier is asked about the first is answered at once,
+   * not after the first's question and a question of its own, which ran past the payer's thirty seconds */
+  const p7 = pReq();
+  C.W._tillAskMs = 400;
+  const asks7 = asks.length;
+  const p7a = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: p7.lockTo })).token);
+  const p7b = proofsOf(P, (await P.W.sendToken(1100, { unit: 'sat', lockTo: p7.lockTo })).token);
+  const p7first = C.W._requestPaid(JSON.stringify({ id: p7.id, mint: USDM, unit: 'sat', proofs: p7a }), 'm1u1', '');
+  await until(() => asks.length > asks7, 2000);
+  const t7 = Date.now();
+  await C.W._requestPaid(JSON.stringify({ id: p7.id, mint: USDM, unit: 'sat', proofs: p7b }), 'm1u2', '');
+  const fast7 = Date.now() - t7;
+  const firstOpen7 = !ansB('m1u1').status;
+  await p7first; await storeSettled(C);
+  const p7row = C.store('foxy.till.outbox', []).find((r) => (r.proofs || []).some((x) => x.secret === p7b[0].secret)) || {};
+  ok(ansB('m1u2').status === 422 && firstOpen7 && fast7 < 350 && asks.length === asks7 + 1 && p7row.notSale === true && ansB('m1u1').status === 422,
+    'R7: a second short payment while the cashier is asked about the first is not paid at once, and not asked about', JSON.stringify({ fast7, firstOpen7, a: ansB('m1u1').status, b: ansB('m1u2').status }));
+  /* R6: a payment to a sale's other half in the other currency, while a payment to the first is being taken, waits for
+   * it, then pays (it was 409) */
+  const q6a = pReq();
+  const q6b = C.W.decodeRequest(C.W.paymentRequest(500, { unit: 'usd', lockPub: bothPass.lock, purpose: 'till', twin: q6a.id })) || {};
+  ok(!!openC()[q6a.id] && openC()[q6a.id].twin === q6b.id, '(set-up) a sale and its other half in dollars');
+  askSay = null;   // nobody answers: the first is asked about for the whole clock, and the second comes meanwhile
+  C.W._tillAskMs = 300;
+  const q6short = proofsOf(P, (await P.W.sendToken(1000, { unit: 'sat', lockTo: q6a.lockTo })).token);
+  const q6whole = proofsOf(P, (await P.W.sendToken(500, { unit: 'usd', lockTo: q6b.lockTo })).token);
+  const q6first = C.W._requestPaid(JSON.stringify({ id: q6a.id, mint: USDM, unit: 'sat', proofs: q6short }), 'm1v1', '');
+  await wait(30);
+  await C.W._requestPaid(JSON.stringify({ id: q6b.id, mint: USDM, unit: 'usd', proofs: q6whole }), 'm1v2', '');
+  await q6first; await storeSettled(C);
+  ok(ansB('m1v1').status === 422 && ansB('m1v2').status === 200 && !(q6b.id in openC()) && issuedOf(q6b).paidAt > 0,
+    'R6: the other half paid in dollars while the first is being taken waits for it, then pays the sale', JSON.stringify([ansB('m1v1'), ansB('m1v2')]));
   askSay = null;
   C.W._requestPaidListeners.splice(C.W._requestPaidListeners.length - 1, 1);
   delete C.W._tillAskMs;
@@ -1914,6 +1947,74 @@ async function run() {
     const evilM = 'https://evil.example/m<style>x</style>';
     K.W.chooseMint(evilM);
     ok(!K.W.mintChosen(evilM) && !(K.store('foxy.cashu.mints.chosen', []) || []).some((u) => /<style>/.test(String(u))), 'F1: a mint address with markup in it is never saved as chosen');
+  }
+
+  /* ---- R1 and R5 (review 2 of b19/till): the payer of a till that took its payment for the keeper as no sale ----
+   * Over the onion a 422 was read as a delivery that failed: the token screen, "Show them this token instead", and a
+   * watch that later said it was taken. Over a tap it was HIGH RISK for good. Both are a refusal now, the keeper's to
+   * give back: no token to show, no risk, and the row settled. */
+  {
+    const NOT = 'That payment doesn’t cover this sale. It went to the till’s keeper, who can give it back.';
+    const ONION = 'http://' + 'a'.repeat(55) + 'd.onion/' + 'ab'.repeat(8);
+    const KEEPER = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    const payer = (status, words) => {
+      const phone = nativePhone({ words: OTHER_WORDS });
+      let mint = null;
+      const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+      const ctx = loadReal({
+        bridge: (w, m) => {
+          if (m.action === 'onionPost') return reply(w, m.id, status + '\n' + JSON.stringify({ error: words }));
+          if (m.action === 'tapSend') return reply(w, m.id, JSON.stringify({ code: status, why: words }));
+          if (m.action === 'mintRequest') return reply(w, m.id, mint.handle(m));
+          const got = phone.answer(w, m);
+          if (!got) return reply(w, m.id, null, 'not in this test');
+          return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+        },
+        before: (w) => { phone.attach(w); mint = fakeMint(w, { p2pk: true }); },
+      });
+      ctx.W._nodeProbeDelay = [86400000, 86400000];
+      ctx.store = (k, d) => { try { const v = JSON.parse(ctx.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+      return ctx;
+    };
+    const payOnce = async (status, words, viaTap) => {
+      const X = payer(status, words);
+      noBooks(X, 'a payer refused by a till');
+      await X.W.connect(MINT, { remember: true });
+      await X.W.claim((await X.W.invoice(3000, '')).hash);
+      const PRq = X.window.CashuTS.PaymentRequest;
+      const req = X.W.decodeRequest(new PRq([{ type: 'post', target: ONION }], 'c0ffee0' + (viaTap ? '2' : '1'), 1000, 'sat', [MINT], undefined, true,
+        { kind: 'P2PK', data: KEEPER, tags: [] }).toEncodedRequest());
+      if (viaTap) req.viaTap = true;
+      let threw = null;
+      try { await X.W.payRequest(req, () => {}); } catch (e) { threw = e; }
+      const made = threw && threw.foxyToken;
+      const meta = (X.store('foxy.txmeta', {}) || {})[made && made.hash] || {};
+      const row = (X.store('foxy.cashu.log', []) || []).find((e) => made && e.hash === made.hash) || {};
+      return { threw, meta, row };
+    };
+    const on = await payOnce(422, '[keeper] ' + NOT, false);
+    ok(on.threw && on.threw.foxyRefused && on.threw.foxyKeeperHas && on.threw.message === NOT && !on.meta.token && on.meta.keeperHas === true
+       && !on.row.highRisk && on.row.settled === true,
+      'R1: over the onion a till’s NOT PAID is a refusal the keeper has: its words without the mark, no token left to show or watch, not at risk, the row settled',
+      JSON.stringify({ refused: on.threw && on.threw.foxyRefused, keeper: on.threw && on.threw.foxyKeeperHas, msg: on.threw && on.threw.message, token: !!on.meta.token, risk: on.row.highRisk, settled: on.row.settled }));
+    const tap = await payOnce(422, '[keeper] ' + NOT, true);
+    ok(tap.threw && tap.threw.foxyKeeperHas && !tap.meta.token && !tap.row.highRisk,
+      'R5: over a tap the same: the keeper has it, no token to show, and no HIGH RISK row left for good',
+      JSON.stringify({ keeper: tap.threw && tap.threw.foxyKeeperHas, token: !!tap.meta.token, risk: tap.row.highRisk }));
+    const plain = await payOnce(422, 'That payment answers no request open here.', false);
+    ok(plain.threw && plain.threw.foxyRefused && !plain.threw.foxyKeeperHas && plain.threw.foxyLockedRefusal,
+      'R1: any other onion 422 is a refusal too (locked to them: the locked refusal, as over a tap)', JSON.stringify({ refused: plain.threw && plain.threw.foxyRefused }));
+  }
+
+  /* ---- R4: a mint saved under its name in another script, from before names were kept in punycode, is one mint ---- */
+  {
+    const IDN = 'https://mint.bücher.example', PUNY = 'https://mint.xn--bcher-kva.example';
+    const old = { 'foxy.cashu.mints': JSON.stringify([IDN, PUNY, 'https://m.test/']), 'foxy.cashu.mints.chosen': JSON.stringify([IDN]), 'foxy.cashu.mint': JSON.stringify(IDN) };
+    const Y = loadReal({ storage: old });
+    noBooks(Y, 'storage written by hand');
+    const listY = JSON.parse(Y.storage.getItem('foxy.cashu.mints'));
+    ok(JSON.stringify(listY) === JSON.stringify([PUNY, 'https://m.test']) && Y.W.mintChosen(PUNY) && JSON.parse(Y.storage.getItem('foxy.cashu.mint')) === PUNY,
+      'R4: the mint list, the choices and the saved mint are in each mint’s own spelling, each once, as the page opens', JSON.stringify(listY));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

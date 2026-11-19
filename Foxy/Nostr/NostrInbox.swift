@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// The second address a Cashu payment request is paid to: a Nostr key, for the
 /// wallets that cannot reach the first one.
@@ -207,7 +208,11 @@ final class NostrInbox {
     /// `init(secret:…)`'s. nil for a list with more keys in one REQ than
     /// `askKeys`, no real key at all, or a secret that is not a key. The
     /// secrets are copied; the caller wipes its own.
-    init?(asks wanted: [Wanted], label: String, pages: Int = 1, everyRelay: Bool = false,
+    /// `stablePads`: the filler keys are worked out from the REQ's own real keys
+    /// (`stablePad`), not made fresh, so a relay asked again for the same set
+    /// sees the same REQ and learns nothing by comparing two (the till's, whose
+    /// set of codes is asked for on every wake). Their order is the same too.
+    init?(asks wanted: [Wanted], label: String, pages: Int = 1, everyRelay: Bool = false, stablePads: Bool = false,
           onPayment: @escaping (_ body: String) -> Void) {
         guard !wanted.isEmpty, wanted.contains(where: { !$0.secrets.isEmpty }),
               wanted.allSatisfy({ $0.secrets.count <= Self.askKeys }) else { return nil }
@@ -225,15 +230,26 @@ final class NostrInbox {
                 held[NostrEvent.hex(p)] = secret
                 keys.append(p)
             }
+            let real = keys.map { NostrEvent.hex($0) }.sorted()
+            var n = 0
             while keys.count < Self.askKeys {
-                guard var pad = try? NostrCrypto.newKey(), let p = try? NostrCrypto.publicKey(of: pad) else {
+                let made = stablePads ? Self.stablePad(real, n) : (try? NostrCrypto.newKey())
+                n += 1
+                guard var pad = made else {
+                    if stablePads, n < Self.askKeys * 4 { continue }
+                    for k in Array(held.keys) { NUT13.wipe(&held[k]!) }
+                    return nil
+                }
+                guard let p = try? NostrCrypto.publicKey(of: pad) else {
+                    NUT13.wipe(&pad)
+                    if stablePads, n < Self.askKeys * 4 { continue }
                     for k in Array(held.keys) { NUT13.wipe(&held[k]!) }
                     return nil
                 }
                 NUT13.wipe(&pad)
                 keys.append(p)
             }
-            keys.shuffle()
+            if stablePads { keys.sort { NostrEvent.hex($0) < NostrEvent.hex($1) } } else { keys.shuffle() }
             made.append(Ask(subscription: Self.newSubscription(), pubkeys: keys, since: one.since))
         }
         guard let first else { return nil }
@@ -247,6 +263,17 @@ final class NostrInbox {
         self.limit = 500
         self.seenCap = 4096
         self.pages = max(1, pages)
+    }
+
+    /// A filler key for a REQ whose real keys are `real` (x-only, hex, sorted): the `n`th, as a secret, worked out
+    /// from them (SHA-256 of a fixed label, the keys and `n`), so the same set always has the same fillers. Nobody
+    /// holds these: no wrap is ever addressed to them but by chance. Nil for the rare hash that is not a key.
+    static func stablePad(_ real: [String], _ n: Int) -> [UInt8]? {
+        var data = Data("foxy-inbox-pad-v1".utf8)
+        for k in real { data.append(contentsOf: Array(k.utf8)) }
+        withUnsafeBytes(of: UInt32(n).bigEndian) { data.append(contentsOf: $0) }
+        let secret = [UInt8](SHA256.hash(data: data))
+        return (try? NostrCrypto.publicKey(of: secret)) != nil ? secret : nil
     }
 
     /// A subscription's name: 16 hex characters, fresh for each REQ and unrelated to any key.

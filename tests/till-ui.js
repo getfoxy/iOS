@@ -1008,7 +1008,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     /* M1 (the keeper, 2026-11-19): a payment more than 2% under a sale the till asked for with no route, in sats at its
      * last price, is the cashier's to say: SHORT PAYMENT, TAKE AS PAID or NOT PAID. Nothing is taken until they answer. */
     const asked1 = { ask: true, till: true, unit: 'sat', amount: 1000, value: 1000, forUnit: 'sat', asked: 5000, priced: { usd: 500, rate: 100000 },
-      words: 'That payment is ₿ 1,000, and this sale asks ₿ 5,000 ($ 5.00 at $ 100,000 a bitcoin).' };
+      words: 'Paid $ 1.00 of $ 5.00 (₿ 1,000 of ₿ 5,000).\nPriced offline at $ 100,000 a bitcoin.' };
     const shortCalls = [];
     W.tillTakeToken = (t, o) => {
       shortCalls.push(o ? o.short : '');
@@ -1018,7 +1018,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     };
     A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
     A.acceptTarget('cashuBshortask'); await settle(); await settle();
-    ok(/SHORT PAYMENT/.test(card()) && /asks ₿ 5,000 \(\$ 5\.00 at \$ 100,000 a bitcoin\)\./.test(card()) && /price may be old/.test(card())
+    ok(/SHORT PAYMENT/.test(card()) && /Paid \$ 1\.00 of \$ 5\.00 \(₿ 1,000 of ₿ 5,000\)\./.test(card()) && /Priced offline at \$ 100,000 a bitcoin\./.test(card()) && /Closing counts as NOT PAID\./.test(card())
        && /TAKE AS PAID/.test(card()) && /NOT PAID/.test(card()) && shortCalls.length === 1,
       'M1: a token more than 2% under a sale asked with no route: SHORT PAYMENT, with the price, TAKE AS PAID or NOT PAID', card());
     press(A._blockedEl, 'TAKE AS PAID'); await settle(); await settle();
@@ -1055,7 +1055,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
   {
     /* review of 9a4478a1, M1: the SHORT PAYMENT card follows the wallet's answer. Taken down when the wallet's clock
      * answers first, with a word; one card per payment asked about, in turn; ahead of any card already up. */
-    const words = 'That payment is $ 1.00 of the $ 5.00 this sale asks: ₿ 1,000 of ₿ 5,000 at $ 100,000 a bitcoin.';
+    const words = 'Paid $ 1.00 of $ 5.00 (₿ 1,000 of ₿ 5,000).\nPriced offline at $ 100,000 a bitcoin.';
     const walletAsk = (ms) => {
       const out = { result: undefined, late: [] };
       let said = false;
@@ -1069,7 +1069,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     // U1: the wallet's clock answers NOT PAID; its 'failed' for that id takes the card down, and says so
     const a1 = walletAsk(60);
     A.requestPaidHere({ stage: 'ask', till: true, purpose: 'till', id: 'r1', words, decide: a1.decide }); await settle();
-    const up1 = /SHORT PAYMENT/.test(card()) && /\$ 1\.00 of the \$ 5\.00 this sale asks/.test(card()) && /Closing this card counts as NOT PAID\./.test(card());
+    const up1 = /SHORT PAYMENT/.test(card()) && /Paid \$ 1\.00 of \$ 5\.00/.test(card()) && /Closing counts as NOT PAID\./.test(card());
     await wait(120);
     toasts = [];
     A.requestPaidHere({ stage: 'failed', till: true, purpose: 'till', id: 'r1', tillNotSale: true, refused: 'x' }); await settle();
@@ -1149,7 +1149,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       return Promise.resolve({ hash: 'till-fp1', sats: 1000, amount: 1000, unit: 'sat', till: true, short: true, value: 1000, forUnit: 'sat', asked: 5000,
         notFor: 'That payment is ₿ 1,000, and this sale is ₿ 5,000.' });
     };
-    const words = 'That payment is $ 1.00 of the $ 5.00 this sale asks: ₿ 1,000 of ₿ 5,000 at $ 100,000 a bitcoin.';
+    const words = 'Paid $ 1.00 of $ 5.00 (₿ 1,000 of ₿ 5,000).\nPriced offline at $ 100,000 a bitcoin.';
     A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
     A.tillTokenIn('cashuBshort'); await settle(); await settle();
     press(A._blockedEl, 'NOT PAID'); await settle(); await settle(); await wait(300); await settle();

@@ -36,6 +36,14 @@ extension FoxyBridge {
         /// three cashiers wait days for a ninth (review of 9a4478a1, M3).
         static let most = 40
 
+        /// The most codes one REQ names, and how many pages of a relay's limit (500 wraps) each REQ is read back
+        /// through to `since`. One REQ of every code shared one limit: a busy shop's catch-up, or one stranger posting
+        /// 500 wraps to one code's key (it is in that code's QR), pushed every other code's payments out of the
+        /// answer (review 2 of b19/till, R2). Five REQs of eight at most, each read back eight pages (4,000 wraps), as
+        /// the Foxy ID's inbox is: a flood hides only its own REQ's codes, and only past 4,000.
+        static let perAsk = 8
+        static let pages = 8
+
         /// The code each key of the open inbox is for, by the key's x-only public half in
         /// hex; a code dropped (`drop`) is taken off, and a payment to its key goes nowhere.
         private(set) var codes: [String: String] = [:]
@@ -209,8 +217,10 @@ extension FoxyBridge {
     /// `since` is the oldest wrap asked for (`tillSince`).
     ///
     /// One inbox for every code (`NostrInbox(asks:everyRelay:)`): one socket per
-    /// relay and one REQ naming every key, padded with keys nobody holds to the
-    /// same size whatever the count, so forty codes cost the sockets one did.
+    /// relay, and on it a REQ for each eight codes, each padded with keys nobody
+    /// holds to the same size whatever the count, the same fillers every time,
+    /// and each read back page by page to `since` (`TillInboxes.pages`), so forty
+    /// codes cost the sockets one did and one code's flood hides no other REQ's.
     /// A payment is handed to the page under the code whose key opened it
     /// (`onPaymentTo`). The set before is closed first, so a page that calls
     /// this on every connect and every wake never has two sockets per relay on
@@ -240,8 +250,22 @@ extension FoxyBridge {
             byKey[NostrEvent.hex(pubkey).lowercased()] = pass
         }
         var made = [String: NostrInbox]()
-        if !secrets.isEmpty, let inbox = NostrInbox(asks: [NostrInbox.Wanted(secrets: secrets, since: since)],
-                                                    label: "till inbox", everyRelay: true, onPayment: { _ in }) {
+        /* In REQs of `perAsk` codes, by their keys' order, so the same codes are asked for in the same REQs every time,
+         * with the same filler keys (`stablePads`): a relay asked again on every wake sees the same REQs. */
+        let order = secrets.indices.sorted {
+            let a = (try? NostrCrypto.publicKey(of: secrets[$0])).map { NostrEvent.hex($0) } ?? ""
+            let b = (try? NostrCrypto.publicKey(of: secrets[$1])).map { NostrEvent.hex($0) } ?? ""
+            return a < b
+        }
+        var wanted = [NostrInbox.Wanted]()
+        var at = 0
+        while at < order.count {
+            let group = order[at..<min(at + TillInboxes.perAsk, order.count)].map { secrets[$0] }
+            wanted.append(NostrInbox.Wanted(secrets: group, since: since))
+            at += TillInboxes.perAsk
+        }
+        if !wanted.isEmpty, let inbox = NostrInbox(asks: wanted, label: "till inbox", pages: TillInboxes.pages,
+                                                   everyRelay: true, stablePads: true, onPayment: { _ in }) {
             inbox.onPaymentTo = { [weak self] payment, key in
                 guard let self else { return }
                 guard let pass = self.tillInboxes.code(for: key) else {
