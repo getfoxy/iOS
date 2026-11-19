@@ -330,6 +330,21 @@ const setSeen = (ctx, key, o) => {
     b.setState({ screen: 'switchMint', stack: ['home'], fc: null });
     named(b, 'AWAY').tap();
     ok(vals(b).fcNotes.some((n) => /^This card must be renewed by /.test(n.text)), 'near its date: the app’s own renewal note, unchanged');
+    /* a card whose c the seed phrase does not give (the wallet's `cardNoWordsCMark`, `noWordsC` on its row): an amber line on its
+     * tile, and the amber note on its screen; taken off again for the checks after this */
+    const rows = store(H, 'foxy.flashcard.cards');
+    rows[c2.key] = Object.assign({}, rows[c2.key], { noWordsC: Date.now() });
+    H.storage.setItem('foxy.flashcard.cards', JSON.stringify(rows));
+    b.setState({ screen: 'switchMint', stack: ['home'], fc: null });
+    const T = named(b, 'MAYA');
+    ok(T.warnText === 'Seed phrase can’t bring it back' && T.warnInk === '#F7931A', 'a card whose c is not from the seed phrase: an amber line on its tile', T.warnText);
+    T.tap();
+    ok(vals(b).fcNotes.some((n) => n.text === 'If you lose this phone and this card, your seed phrase can’t bring back this card’s money. When it’s empty, reset it and set it up again.'),
+       'and the amber note on its screen says what that means and how it ends', vals(b).fcNotes.map((n) => n.text).join(' | '));
+    delete rows[c2.key].noWordsC;
+    H.storage.setItem('foxy.flashcard.cards', JSON.stringify(rows));
+    b.setState({ screen: 'switchMint', stack: ['home'], fc: null });
+    ok(!named(b, 'MAYA').warn, 'a card with no mark says nothing of it');
   }
 
   /* ======== a card handed over and taking a card off the list ========================================================= */

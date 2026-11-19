@@ -4659,6 +4659,15 @@
    * `cardUnderPin`); the one yes names that too (`fcMayLift` says where there is nothing to lift, and then it is not named, and a
    * yes to the lift alone is not asked at all). Every flow that takes money off the keeper's own card asks it: WITHDRAW, the SWAP's
    * first tap, RENEW, RESET of a card with money on it, TRANSFER, and a per tap limit that recuts the money under it. */
+  /* A card on this phone's file whose c no n of the seed phrase gives (the wallet's `cardNoWordsCMark`, on its row as `noWordsC`). */
+  FC_NO_WORDS_C_TILE = 'Seed phrase can\u2019t bring it back';
+  FC_NO_WORDS_C_NOTE = 'If you lose this phone and this card, your seed phrase can\u2019t bring back this card\u2019s money. When it\u2019s empty, reset it and set it up again.';
+  fcNoWordsC(key) {
+    const W = this.fcW();
+    if (!W || !W.cardsKnown || !key) return false;
+    try { const row = W.cardsKnown()[key]; return !!(row && row.noWordsC); } catch (e) { return false; }
+  }
+
   fcApprove(op) {
     const W = this.fcW();
     const fc = this.state.fc;
@@ -7554,6 +7563,12 @@
      * back from RESTORE LOST CARD. (REMOTE DELIVERY, not built: the note for money waiting for pickup goes here too.) */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    /* A card this phone owns whose c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): a card set up before its c
+     * came from the words, or one whose seal was left out at its set-up. The card cannot be given a new c in place, so the person is told
+     * what that means and how it ends. Nothing to press. */
+    if (on && fc && !handed && this.fcNoWordsC(fc.key)) {
+      notes.push({ text: this.FC_NO_WORDS_C_NOTE, tap: () => {} });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
     const moving = (on && fc && fc.key && W && W.cardTransfers) ? W.cardTransfers()[fc.key] : null;
