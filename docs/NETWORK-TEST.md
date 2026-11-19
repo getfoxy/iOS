@@ -42,7 +42,7 @@ below; A has been run once as written, and B to E have not.
 
 ## The current design, in terms a capture can check
 
-**Tor runs inside Foxy** (Tor 0.4.9.12, built here from signed sources, with Tor.framework 409.11.2's wrapper) and starts at
+**Tor runs inside Foxy** (Tor 0.4.9.17, built here from signed sources, with Tor.framework 409.11.2's wrapper) and starts at
 launch. It reaches the Tor network in one of three ways, tried in this order
 without asking. Next launch it tries the one that last worked first.
 

@@ -28,16 +28,7 @@
         // which balance pays is asked again (`syncWalletAsk`)
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
       })),
-      goReceive: () => this.setState(p => ({
-        screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'receive',
-        asset: '', network: '', amount: '', unit: 'USD',
-        note: '', noteDraft: '',
-        // these belong to sending; left set, they decide what the receive
-        // invoice screen displays instead of the amount just typed
-        recipient: '', recipientKind: '',
-        // the balance it goes into is asked again (`syncWalletAsk`)
-        wallet: '', walletAuto: false, walletTapped: false,
-      })),
+      goReceive: () => this.goReceiveAmount(),
       bkBadge: this.BK_BADGE,
       bkAskAgain: (e) => { e.stopPropagation(); this.setState({ bkAsk: true }); },
       goRecovery: () => this.setState(p => ({ screen: 'bkStart', stack: p.stack.concat([p.screen]) })),
@@ -288,6 +279,21 @@
   }
 
   /* History, opened on one balance's tab (a tap on its pill), at the connected mint. */
+  /* Home's RECEIVE: SET AMOUNT for a receive. Also where someone else's card held to this phone opens (26f-flashcard.js,
+   * `cardTapAct`): the person paying is in front of this one. */
+  goReceiveAmount() {
+    this.setState(p => ({
+      screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'receive',
+      asset: '', network: '', amount: '', unit: 'USD',
+      note: '', noteDraft: '',
+      // these belong to sending; left set, they decide what the receive
+      // invoice screen displays instead of the amount just typed
+      recipient: '', recipientKind: '',
+      // the balance it goes into is asked again (`syncWalletAsk`)
+      wallet: '', walletAuto: false, walletTapped: false,
+    }));
+  }
+
   goHistoryIn(unit) {
     this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '' }));
   }

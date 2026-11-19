@@ -24,11 +24,15 @@
    *   - it is 80 bytes of hex, and it is the block the source named as its tip (the hash of the
    *     header is the hash it was asked for: a source cannot hand over another block);
    *   - its hash is at or under its own target: the work is real, whoever sent it;
-   *   - its time is within three hours of this phone's clock, ahead or behind, so a source that is
-   *     stale, or a phone whose clock is wrong, is not taken for the network's time;
+   *   - its target is no easier than the card's own floor (`HEADER_FLOOR_BITS`, the card's FLOOR_BITS): a header any card
+   *     would refuse is never kept, so one source cannot hand over a cheap header dated ahead that every honest one after it
+   *     is then "older" than;
+   *   - its time is at most two hours ahead of this phone's clock (a reader MUST NOT give a card a header more than two hours
+   *     ahead, the network's own rule) and at most three hours behind it, so a source that is stale, or a phone whose clock
+   *     is wrong, is not taken for the network's time;
    *   - the first source to pass these is taken; the log names the others that gave nothing, and why.
-   * Whatever the card thinks of it is the card's to say (a header under its floor is refused 6A93):
-   * the floor rises with the network, in the card's software, and is not copied here.
+   * Whatever else the card thinks of it is the card's to say: its floor rises with the network, in the card's software, and
+   * a card that refuses the header kept here (6A93, 6A80) has it dropped (`headerDrop`), so the next fetch starts clean.
    *
    * The phone's clock is the middle of the three hours above, and it is the time the card is told
    * as a note (TELL_TIME), which the card writes into its receipts and its log and trusts for
@@ -56,8 +60,17 @@
   var HEADER_FRESH_MS = 10 * 60 * 1000;   // a block comes about every ten minutes: one kept this long is reused
   // and not asked for again sooner than this after a try that kept nothing
   var HEADER_RETRY_MS = 60 * 1000;
-  // how far a header's time may be from this phone's clock, in seconds
+  // how far a header's time may be behind this phone's clock, and ahead of it, in seconds
   var HEADER_SKEW = 3 * 3600;
+  var HEADER_AHEAD = 2 * 3600;
+  /* The least work a header must show: the card's own floor (FLOOR_BITS, a quarter of a block's work at height 971,100), the same on
+   * every card of 1.15 and on. The suites mine their headers at a cheap difficulty and set their own floor (`_headerFloorBits`), which a
+   * page in the app never reads. */
+  var HEADER_FLOOR_BITS = 0x17087BC0;
+  function headerFloor() {
+    var test = (typeof window !== 'undefined' && window.__foxyTestHooks === true) ? Number(FoxyWallet._headerFloorBits) >>> 0 : 0;
+    return headerTarget(test || HEADER_FLOOR_BITS);
+  }
   // one source, all its requests together: it is an onion, so a cold circuit is seconds of work, and no more than this is waited for
   var HEADER_ASK_MS = 8000;
   // a source that answered 429 (too many requests) is not asked again for this long
@@ -135,7 +148,8 @@
     var at = Number(rec.at) || 0;
     try {
       var h = headerParse(rec.hex);
-      if (!h.worked) return null;
+      // (one kept before the floor was checked, by a Foxy of before: as none)
+      if (!h.worked || h.target > headerFloor()) return null;
       return { hex: h.hex, time: h.time, hash: h.hash, bits: h.bits, at: at, height: Number(rec.height) || 0 };
     } catch (e) { return null; }
   }
@@ -145,10 +159,26 @@
   function headerProblem(h, nowSec) {
     if (!h.target) return 'its difficulty is one no block carries';
     if (!h.worked) return 'its hash is over the target its own difficulty names';
-    if (Math.abs(h.time - nowSec) > HEADER_SKEW) {
-      return 'its time is more than three hours ' + (h.time > nowSec ? 'ahead of' : 'behind') + ' this phone’s clock';
-    }
+    if (h.target > headerFloor()) return 'its difficulty is under the least work a card takes';
+    if (h.time - nowSec > HEADER_AHEAD) return 'its time is more than two hours ahead of this phone’s clock';
+    if (nowSec - h.time > HEADER_SKEW) return 'its time is more than three hours behind this phone’s clock';
     return '';
+  }
+
+  /* The kept header let go, where it is still the one `hash` names: a card refused it (6A93: under its floor, or under a quarter of
+   * the hardest it has taken; 6A80: a difficulty no block carries). The next fetch starts with nothing kept, so a newer header is
+   * not "older than the one kept", and is not held back by the minute's rest. */
+  function headerDrop(hash, why) {
+    var rec = load(CARD_HEADER, null);
+    if (!rec || typeof rec !== 'object') return false;
+    var keptHash = '';
+    try { keptHash = headerParse(rec.hex).hash; } catch (e) { keptHash = ''; }
+    // (a newer header fetched since the card was asked: that one stands)
+    if (hash && keptHash && keptHash !== hash) return false;
+    try { FoxyStore.removeItem(CARD_HEADER); } catch (e2) { return false; }
+    headerTried = 0;
+    console.warn('[foxy] card clock: the block ' + headerShort(hash || keptHash) + ' is let go, ' + (why || 'a card refused it') + '; the next fetch starts clean');
+    return true;
   }
 
   // a promise that gives up, and lets go of its timer whichever way it ends

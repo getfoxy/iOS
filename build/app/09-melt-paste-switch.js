@@ -819,6 +819,14 @@
      * (`tillResume`). Its inbox and outbox the wallet asks itself at every connect. */
     // what a build that collected shop sales left, said once (26t-shop-left.js)
     this.pinUnlocked().then(() => this.shopLeftMaybe()).catch(() => {});
+    // beta reports, in a beta build only: told once, before anything is kept (26v-beta.js)
+    this.pinUnlocked().then(() => this.betaNoticeMaybe()).catch(() => {});
+    /* and, once a page, how long from the page's start to here (the wallet ready, the home screen up): the phone keeps it
+     * only in a beta build, past the notice, with the switch on */
+    if (!this._betaLaunchSaid && window.FoxyWallet.betaStep && typeof performance !== 'undefined' && performance.timeOrigin) {
+      this._betaLaunchSaid = true;
+      window.FoxyWallet.betaStep('app.launch.home', performance.timeOrigin, 'ok');
+    }
     if (this.tillResume && !this._tillResumed) {
       this._tillResumed = true;
       this.pinUnlocked().then(() => this.tillResume()).catch(() => {});

@@ -6,7 +6,8 @@
  * A card makes change for itself only in a keyset whose keys it was taught (KEYSET_KEYS P1 = 0 to 2, under the PIN given in the
  * tap), and is told the keyset with every piece of it (SPEND_ALL_CHANGE, 45 bytes: amount, the mint's key, the keyset). A piece of
  * that change goes on (LOAD_CHANGE) only after the key its opening is bound to is shown to be one of the keyset's keys (KEYSET_KEYS
- * P1 = 3). The holder's phone teaches the card its mint's keysets after every write with the PIN. A till asks for no change of the
+ * P1 = 3). The holder's phone teaches the card its own currency's keysets at its set-up, and any it holds untaught after every write
+ * with the PIN. A till asks for no change of the
  * card at a mint that does not prove its signatures (NUT-12), nor in a keyset the card was not taught. Change the card was not taught
  * the keyset of waits, kept as `keys`, for a tap with the PIN. The card is the model (tests/flashcard-card.js).
  */
@@ -29,25 +30,25 @@ const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter adv
   const T = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS }, 0);
   const KS = H.mint.keysetId().slice(0, 16);
 
-  /* ---- 1: the set-up teaches nothing; the first load teaches the card its mint's keyset, after its pieces; the next teaches nothing -- */
+  /* ---- 1: the set-up teaches the card its mint's keyset, after the claim; the first load teaches nothing ------------------------- */
   const card = newCard(H);
   card.sent.length = 0;
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   {
-    ok(sentLike(card, 'b038').length === 0 && taughtOf(card).length === 0, '1  at set-up: no KEYSET_KEYS sent, and the card’s table holds no taught keyset', taughtOf(card).join());
-    card.tap();
-    card.sent.length = 0;
-    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
     const teach = sentLike(card, 'b038');
     const p1 = teach.map((a) => a.slice(4, 6));
-    ok(p1.join() === '00,01,01,01,02' && teach[0].slice(10, 26) === KS, '1  the first load teaches: KEYSET_KEYS begun for the mint’s keyset, its sixteen keys six a command, and finished', p1.join());
-    const lastLoad = card.sent.map((a) => a.slice(0, 4)).lastIndexOf('b030');
-    ok(lastLoad >= 0 && card.sent.indexOf(teach[0]) > lastLoad, '1  taught after its pieces were written, in the same tap');
+    ok(p1.join() === '00,01,01,01,02' && teach[0].slice(10, 26) === KS, '1  the set-up teaches: KEYSET_KEYS begun for the mint’s keyset, its sixteen keys six a command, and finished', p1.join());
+    const claim = card.sent.map((a) => a.slice(0, 6)).lastIndexOf('b04300');
+    ok(claim >= 0 && card.sent.indexOf(teach[0]) > claim, '1  taught after the claim, in the same tap');
     ok(taughtOf(card).indexOf(KS) >= 0, '1  and the card marks the keyset taught (its table, bit 1)', taughtOf(card).join());
     card.tap();
     card.sent.length = 0;
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    ok(sentLike(card, 'b038').length === 0 && card.balance() === 2000, '1  the first load teaches nothing: the card says it was taught', String(sentLike(card, 'b038').length));
+    card.tap();
+    card.sent.length = 0;
     await H.W.cardAdd(card, { sats: 300, pin: '1234' });
-    ok(sentLike(card, 'b038').length === 0, '1  a second load teaches nothing: the card says it was taught', String(sentLike(card, 'b038').length));
+    ok(sentLike(card, 'b038').length === 0, '1  nor does a second load', String(sentLike(card, 'b038').length));
   }
 
   /* ---- 2: a till pays with the card's own change, 45 bytes, shown before it goes on ------------------------------------------- */

@@ -39,33 +39,48 @@ function rng(seed) {
   const wide = { info: { shaped: true, ownChange: true, wide: true, many: true, empty: 100, spent: 0, slots: 128 } };
   const pick = (list, want) => W.cardPickAll(stub, asPool(list), want, null, wide, null, false, true);
 
-  /* ---- 1: exact wherever one exists --------------------------------------------------------------------------------------- */
+  /* ---- 1: exact wherever one of twenty pieces or fewer exists ------------------------------------------------------------- */
   {
-    // forty small pieces come to 248 exactly, and one large piece covers it with change: the exact set is taken
+    const most = typeof W.cardExactMost === 'function' ? W.cardExactMost() : null;
+    ok(most === 20, 'an exact set of up to twenty pieces is taken over any set with change', String(most));
+    // forty small pieces come to 248 exactly, and one large piece covers it with change: forty is past twenty, so the large piece
     const smalls = [];
     [1, 2, 4, 8, 16].forEach((a) => { for (let i = 0; i < 8; i++) smalls.push(a); });
     const got = pick([1024].concat(smalls), 248);
-    ok(got && got.length === 40 && sum(got.map((p) => p.amount)) === 248,
-       'a price that forty small pieces make exactly is paid with them, not with a large piece and change', got && got.map((p) => p.amount).join('+'));
+    ok(got && got.length === 1 && got[0].amount === 1024,
+       'a price only forty small pieces make exactly is paid with one large piece and change: past twenty pieces, change is quicker', got && got.map((p) => p.amount).join('+'));
+    // and where nothing else pays it, the forty are taken all the same
+    const only = pick(smalls, 248);
+    ok(only && only.length === 40 && sum(only.map((p) => p.amount)) === 248, 'but where no set with change pays it in fewer pieces, the forty exact pieces are', only && String(only.length));
     const rand = rng(20261114);
-    let cases = 0, missed = 0;
-    for (let n = 0; n < 60; n++) {
+    let cases = 0, missed = 0, shortHad = 0, longHad = 0, changed = 0;
+    for (let n = 0; n < 80; n++) {
       const list = [];
       const size = 33 + Math.floor(rand() * 30);
       for (let i = 0; i < size; i++) list.push(1 << Math.floor(rand() * 5));
       if (rand() < 0.7) list.push(1024);
       const total = sum(list);
-      const can = new Uint8Array(total + 1);
-      can[0] = 1;
-      list.forEach((p) => { for (let t = total; t >= p; t--) if (can[t - p]) can[t] = 1; });
-      // a price only a long set makes: more than all but the large piece's worth of fewer pieces
+      // fewest[t]: the fewest pieces that come to exactly t
+      const fewest = new Array(total + 1).fill(Infinity);
+      fewest[0] = 0;
+      list.forEach((p) => { for (let t = total; t >= p; t--) if (fewest[t - p] + 1 < fewest[t]) fewest[t] = fewest[t - p] + 1; });
       const want = 1 + Math.floor(rand() * (total - 1));
-      if (!can[want]) continue;
+      if (!isFinite(fewest[want])) continue;
       cases += 1;
       const g = pick(list, want);
-      if (!g || sum(g.map((p) => p.amount)) !== want) { missed += 1; if (missed < 4) console.log('  missed', JSON.stringify({ want, list, got: g && g.map((p) => p.amount) })); }
+      const gs = g ? sum(g.map((p) => p.amount)) : -1;
+      if (fewest[want] <= most) {
+        shortHad += 1;
+        if (gs !== want || g.length !== fewest[want]) { missed += 1; if (missed < 4) console.log('  missed', JSON.stringify({ want, fewest: fewest[want], got: g && g.map((p) => p.amount) })); }
+      } else {
+        longHad += 1;
+        // past twenty: a set with change, of fewer pieces than the fewest exact set (`cardChangePick` chooses which), or that exact set
+        const good = g && ((gs === want && g.length === fewest[want]) || (gs > want && g.length < fewest[want]));
+        if (good && gs > want) changed += 1;
+        if (!good) { missed += 1; if (missed < 4) console.log('  missed long', JSON.stringify({ want, fewest: fewest[want], got: g && g.map((p) => p.amount) })); }
+      }
     }
-    ok(cases > 30 && missed === 0, 'over random drawers of thirty-three pieces or more, whenever a set makes the price exactly, that is what is taken', cases + ' cases, ' + missed + ' missed');
+    ok(cases > 30 && shortHad > 10 && longHad > 5 && missed === 0, 'over random drawers of thirty-three pieces or more: an exact set of twenty or fewer whenever there is one, the fewest such pieces; past twenty, the fewest exact set or a set with change of fewer pieces', cases + ' cases (' + shortHad + ' within twenty, ' + longHad + ' past it, ' + changed + ' of those with change), ' + missed + ' missed');
   }
 
   /* ---- 2: where none does, the change is the fewest pieces ---------------------------------------------------------------------- */

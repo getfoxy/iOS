@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 
 /// A Cashu Card's secret c, kept for each card whose refund key is this phone's.
 ///
@@ -121,6 +122,62 @@ enum CardSecrets {
         if had.last == request.entry { return .success(()) }
         guard let next = merged(had, request.entry) else { return .failure(Refusal("too many secrets kept for that card")) }
         return SeedStore.save(encode(next), key: account(request.card)) ? .success(()) : .failure(Refusal("the keychain did not keep it"))
+    }
+
+    /// The card's key an item of this list is kept under, or nil for any other item.
+    static func card(fromAccount account: String) -> String? {
+        guard account.hasPrefix(prefix) else { return nil }
+        return pointHex(String(account.dropFirst(prefix.count)))
+    }
+
+    /// The c a card holds now: the newest kept for it, as 32 bytes; nil for none or for a list that will not read.
+    static func newestC(_ text: String) -> [UInt8]? {
+        guard let entry = decode(text)?.last else { return nil }
+        let chars = Array(entry.c.utf8)
+        var out: [UInt8] = []
+        var i = 0
+        while i + 1 < chars.count {
+            guard let byte = UInt8(String(decoding: chars[i...i + 1], as: UTF8.self), radix: 16) else { return nil }
+            out.append(byte)
+            i += 2
+        }
+        return out.count == 32 ? out : nil
+    }
+
+    /// The rotating tag's check (Foxy/Flashcard/CardTag.swift): the newest c kept for each of `cards`, the cards MY CARDS lists as
+    /// this phone's now, newest seen first, as the page names them. Only the first `most` are looked at, each read BY NAME (one
+    /// keychain read a card, its own item and no other): the service is never listed, so the seed's item, behind Face ID in some
+    /// settings, is never touched, and no read may ask the person anything. Keys of cards reset, handed on or taken off the list
+    /// are not in `cards`, so they take no place however many of their lists the keychain keeps for take-backs.
+    ///
+    /// `unsure` says a card may have gone unchecked: more than `most` were listed, or one of those tried has no c kept (a phone
+    /// restored from its words, which reads c again from the card), or its list did not read. A tag that matches none of `owned`
+    /// is then not taken for somebody else's card. Read with nothing printed: no card's key or secret reaches the log. The caller
+    /// lets the bytes go when the check is done.
+    static func forTag(cards: [String], most: Int) -> (owned: [(card: String, c: [UInt8])], unsure: Bool) {
+        var unsure = cards.count > most
+        var owned: [(card: String, c: [UInt8])] = []
+        var tried = Set<String>()
+        // never a Face ID question: no card's item is behind it, and nothing else is read
+        let quiet = LAContext()
+        quiet.interactionNotAllowed = true
+        for one in cards.prefix(max(0, most)) {
+            guard let card = pointHex(one), !tried.contains(card) else { continue }
+            tried.insert(card)
+            let find: [CFString: Any] = [
+                kSecClass: kSecClassGenericPassword,
+                kSecAttrService: "io.getfoxi.foxy",
+                kSecAttrAccount: account(card),
+                kSecReturnData: true,
+                kSecMatchLimit: kSecMatchLimitOne,
+                kSecUseAuthenticationContext: quiet,
+            ]
+            var data: CFTypeRef?
+            guard SeedStore.calls.copy(find as CFDictionary, &data) == errSecSuccess, let bytes = data as? Data,
+                  let text = String(data: bytes, encoding: .utf8), let c = newestC(text) else { unsure = true; continue }
+            owned.append((card: card, c: c))
+        }
+        return (owned, unsure)
     }
 
     /// The bridge's answers, as JSON text or a plain refusal.

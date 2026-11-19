@@ -374,13 +374,20 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     ok(r.fetched && r.why === 'first' && [a, b].indexOf(FW.headerKept().hex) >= 0, 'the sources name different tips: one good block is kept, whichever was first', last());
     const base = FW.headerKept().hex;
     // a stale header: too far behind this phone's clock, and too far ahead, from both
-    for (const [off, name] of [[-(3 * 3600 + 120), 'behind'], [3 * 3600 + 120, 'ahead of']]) {
+    for (const [off, name] of [[-(3 * 3600 + 120), 'behind']]) {
       reset();
       tipIs(F, mineHeader(now() + off, CHEAP));
       r = await FW.headerRefresh();
       ok(!r.fetched && FW.headerKept().hex === base && new RegExp('three hours ' + name).test(last()),
          'a header more than three hours ' + name + ' this phone’s clock is dropped, so a stale source is not taken for the time', last());
     }
+    /* ahead, two hours is the bound (the card's rules: a reader MUST NOT give a card a header more than two hours ahead of its clock,
+     * the network's own rule): just over it is dropped, just inside it is kept */
+    reset();
+    tipIs(F, mineHeader(now() + 2 * 3600 + 120, CHEAP));
+    r = await FW.headerRefresh();
+    ok(!r.fetched && FW.headerKept().hex === base && /two hours ahead of/.test(last()),
+       'a header just over two hours ahead of this phone’s clock is dropped', last());
     {
       // on a page that has nothing kept, so that it is not an older block than one that is
       const G = page({});
@@ -389,6 +396,13 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       tipIs(G, mineHeader(edge, CHEAP));
       const inside = await G.W.headerRefresh();
       ok(inside.fetched && G.W.headerKept() && G.W.headerKept().time === edge, 'and one just inside three hours is kept', inside.why);
+    }
+    {
+      const G = page({});
+      const ahead = Math.floor(G.window.Date.now() / 1000) + (2 * 3600 - 60);
+      tipIs(G, mineHeader(ahead, CHEAP));
+      const inside = await G.W.headerRefresh();
+      ok(inside.fetched && G.W.headerKept() && G.W.headerKept().time === ahead, 'and one just inside two hours ahead is kept', inside.why);
     }
     // a phone whose own clock is wrong keeps nothing: every header looks stale
     reset();
@@ -718,6 +732,12 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
          'a card that refuses the header (6A93: too little work for its floor) keeps the clock it had, and the tap goes on', JSON.stringify(seenStrict.clock));
       ok(lines.some((l) => /WARN .*would not take block \w{8} \(6a93\)/.test(l)), 'with a line in the log', lines.join(' | ').slice(0, 200));
       ok(count(strict, '36') === 1 && count(strict, '01') === 1, 'and GET_INFO is not read again for a clock that did not move');
+      // the header the card refused is let go, so the next fetch is not held back by it (a source cannot pin one a card will not take)
+      ok(HW.headerKept() === null && lines.some((l) => /WARN .*card clock: the block \w{8} is let go, the card refused it \(6a93\)/.test(l)),
+         'and the header the card refused is let go: nothing is kept until the next fetch', lines.filter((l) => /let go/.test(l)).join(' | '));
+      // fetched again for the cases after this one
+      tipIs(H, h1);
+      await HW.headerRefresh({ force: true });
     }
     // gone while the header is being sent: a card that left is an error, as for any other command
     {

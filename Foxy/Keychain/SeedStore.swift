@@ -56,7 +56,7 @@ enum SeedStore {
         }
 
         if status != errSecSuccess {
-            print("[foxy] keychain save failed for \(key): \(status)")
+            print("[foxy] keychain save failed for \(key): \(status) (\(SeedVault.describe(status)))")
             return false
         }
         if isSeedItem(key) { seedItemWritten?(value) }
@@ -107,7 +107,7 @@ enum SeedStore {
         let status = calls.copy(find as CFDictionary, &out)
         if status == errSecItemNotFound { return .absent }
         guard status == errSecSuccess else {
-            print("[foxy] keychain read failed for \(key): \(status)")
+            print("[foxy] keychain read failed for \(key): \(status) (\(SeedVault.describe(status)))")
             return .failed(status)
         }
         guard let data = out as? Data, let text = String(data: data, encoding: .utf8) else {
@@ -204,7 +204,7 @@ enum SeedStore {
             status = calls.add(add as CFDictionary)
         }
         if status != errSecSuccess {
-            print("[foxy] keychain protected save failed for \(key): \(status)")
+            print("[foxy] keychain protected save failed for \(key): \(status) (\(SeedVault.describe(status)))")
             return false
         }
         if isSeedItem(key) { seedItemWritten?(value) }
@@ -238,7 +238,7 @@ enum SeedStore {
         case errSecItemNotFound:
             return .absent
         default:
-            print("[foxy] keychain quiet read failed for \(key): \(status)")
+            print("[foxy] keychain quiet read failed for \(key): \(status) (\(SeedVault.describe(status)))")
             return .failed
         }
     }
@@ -256,7 +256,7 @@ enum SeedStore {
         let status = SecItemCopyMatching(find as CFDictionary, &out)
         if status == errSecItemNotFound { return .absent }
         guard status == errSecSuccess else {
-            print("[foxy] keychain protected read failed for \(key): \(status)")
+            print("[foxy] keychain protected read failed for \(key): \(status) (\(SeedVault.describe(status)))")
             return .failed(status)
         }
         guard let data = out as? Data, let text = String(data: data, encoding: .utf8) else {
@@ -1005,6 +1005,9 @@ enum SeedVault {
         case errSecUserCanceled: return "Face ID or the passcode was cancelled"
         case errSecAuthFailed: return "Face ID or the passcode did not match"
         case errSecInteractionNotAllowed: return "the phone is locked"
+        case errSecItemNotFound: return "nothing is kept under that name"
+        case errSecNotAvailable: return "the keychain is not available"
+        case errSecMissingEntitlement: return "this build may not use that keychain"
         default: return "status \(status)"
         }
     }

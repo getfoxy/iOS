@@ -21,10 +21,10 @@
 // too, FoxyNetDiary: they need nothing of the app. NetDiaryTests imports it as
 // FoxyNetDiary here and as Foxy in the app.
 //
-// Foxy/Flashcard/CardAddress.swift and CardTapDelivery.swift, the card's address and the
-// one message that goes to the page about it, are a module too, FoxyCardTap, for the same
-// reason: they need nothing of the app. CardAddressTests and CardTapDeliveryTests import
-// it as FoxyCardTap here and as Foxy in the app.
+// Foxy/Flashcard/CardAddress.swift, CardTapDelivery.swift and CardTag.swift, the card's address,
+// the one message that goes to the page about it and the rotating tag's route, are a module
+// too, FoxyCardTap, for the same reason: they need nothing of the app. CardAddressTests,
+// CardTapDeliveryTests and CardTagTests import it as FoxyCardTap here and as Foxy in the app.
 //
 // Foxy/Tor/TorReturn.swift, the rules a Tor set-up runs by on the way back from the
 // background, is a module too, FoxyTorReturn: it needs no Tor. TorReturnTests imports it
@@ -42,6 +42,10 @@
 // has, and nothing of the app. WebStoreTests imports it as FoxyWebStore here and as
 // Foxy in the app, and runs a real WKWebView on the Mac (no network: nothing it loads
 // leaves the handler).
+//
+// Foxy/Debug/BetaReports.swift, the beta reports' fixed lists, queue and sending rules, is a
+// module too, FoxyBetaReports: it needs Foundation and CryptoKit only. BetaReportsTests imports
+// it as FoxyBetaReports here and as Foxy in the app.
 //
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
@@ -95,9 +99,13 @@ let package = Package(
             name: "FoxyTextExport",
             path: "Sources/FoxyTextExport"
         ),
+        .target(
+            name: "FoxyBetaReports",
+            path: "Sources/FoxyBetaReports"
+        ),
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport"],
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -120,6 +128,7 @@ let package = Package(
                 "SeedActionsTests.swift",
                 "CardAddressTests.swift",
                 "CardTapDeliveryTests.swift",
+                "CardTagTests.swift",
                 "NetDiaryTests.swift",
                 "TorReturnTests.swift",
                 "TorRebuildTests.swift",
@@ -133,6 +142,7 @@ let package = Package(
                 "StoreSeedTagTests.swift",
                 "StoreSeedWireTests.swift",
                 "TextExportTests.swift",
+                "BetaReportsTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
             ]

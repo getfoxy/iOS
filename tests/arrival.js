@@ -76,7 +76,7 @@ async function firstRun(o) {
   /* ---- bootWallet puts the call on the wallet, beside the card's tap ---- */
   {
     const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '06-wallet-boot-and-restore.js'), 'utf8');
-    const tap = src.indexOf('W._cardTapped = () => this.cardTapped();');
+    const tap = src.indexOf('W._cardTapped = (kind, key) => this.cardTapped(kind, key);');
     const arr = src.indexOf('W._arrived = (kind, code) => this.arrived(kind, code);');
     ok(tap > 0 && arr > tap && src.indexOf('this.arrivalWatch();', arr) > arr,
        'bootWallet puts _arrived on the wallet once the lock is decided, beside _cardTapped, and starts watching for home');
