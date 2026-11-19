@@ -372,6 +372,72 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
        '12 no more than two drop-offs of one person’s for one date go on the card; more come back to the owner', JSON.stringify(sameDate.map((r) => r.state)));
   }
 
+  /* ---- 13: a restore brings back the list as it was: a deleted person stays deleted, and a new code is never an old one's twin -------
+   * A card of its own. The list is copied to the recovery key after every change; a restore reads it back. Without that copy, the
+   * phone's own batches on the relays say which codes it gave out and which it ended. */
+  {
+    H.W._cashuIdCopyMs = 1;
+    const card4 = newCard(H, undefined, { floorBits: CHEAP });
+    await H.W.cardSetUp(card4, { pin: '9753', recoverable: true });
+    card4.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card4, { mine: true }));
+    const nana = await H.W.dropOffShare(card4.key, 'Nana', 'TOM');
+    const nTag = S.W.dropIdKeep(nana.code, 'Tom').tag;
+    await S.W.dropIdSend(nTag, 200);
+    await S.W.dropSentPost();
+    const oldDrop = relay.map((e) => J(e.body)).filter((j) => j.type === 'foxy-card-drop' && j.tag === nTag)[0];
+    await H.W.cardDropOwnerLook();
+    await H.W.dropOffDelete(card4.key, H.W.dropOffList(card4.key)[0].id);
+    await sleep(5);
+    if (typeof H.W.dropOffCopy === 'function') await H.W.dropOffCopy();
+    const copies = H.phone.posted.map((p) => J(p.body)).filter((j) => j.type === 'foxy-dropoff-grants' && j.card === card4.key);
+    const copy = copies[copies.length - 1];
+    ok(!!copy && copy.grants.length === 1 && copy.grants[0].state === 'deleted', '13 the card’s list, the deleted person on it, is copied to the recovery key', JSON.stringify(copy && copy.grants.map((g) => g.state)));
+
+    // a reader that read the card's INBOX (no PIN) posts Nana's old drop-off again, under a new id, into box 1 of this week
+    const replay = async () => {
+      card4.tap();
+      await card4.send('00a404000bf04341534855434152440100');
+      const inbox = String(await card4.send('b01e000024'));
+      const W = parseInt(inbox.slice(64, 72), 16);
+      const box1 = R.W._cardBox(inbox.slice(0, 64), 1);
+      const m = { v: 1, type: 'foxy-card-drop', W, j: 1, id: crypto.randomBytes(16).toString('hex'), D: oldDrop.D, token: oldDrop.token, tag: nTag };
+      m.sig = R.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), box1.s);
+      relay.push({ to: box1.Q, body: JSON.stringify(m) });
+    };
+    const twice = () => H.W.cardDropRows().filter((r) => r.incoming && r.card === card4.key && r.amount === 200).length;
+
+    // restored with the copy
+    H.storage.removeItem('foxy.card.dropoff');
+    H.storage.removeItem('foxy.card.dropoff.seek');
+    const said = copy && typeof H.W._dropOffCopyRead === 'function' ? await H.W._dropOffCopyRead(copy) : 'none';
+    const back = H.W.dropOffList(card4.key);
+    ok(said === 'merged' && back.length === 1 && back[0].name === 'Nana' && back[0].state === 'deleted', '13 restored with the copy: Nana is back on the list, deleted', JSON.stringify({ said, back }));
+    await replay();
+    await H.W.cardDropOwnerLook();
+    await H.W.dropOffRenew();
+    const after = H.W.dropOffList(card4.key);
+    const st = await S.W.dropIdRefresh(nTag);
+    let again = '';
+    try { await S.W.dropIdSend(nTag, 50); again = 'sent'; } catch (e) { again = e.card; }
+    ok(after.length === 1 && after[0].state === 'deleted' && st === 'ended' && again === 'ended', '13 her old drop-off posted again brings nobody back: her Foxy still reads "ended"',
+       JSON.stringify({ after: after.map((x) => x.state), st, again }));
+    ok(twice() === 1, '13 and the money it names is filed once', String(twice()));
+    const neighbour = await H.W.dropOffShare(card4.key, 'Neighbour', 'TOM');
+    ok(decode(neighbour.code).g !== decode(nana.code).g && decode(neighbour.code).O !== decode(nana.code).O, '13 a new code after the restore is not the old one’s twin', String(neighbour.j));
+
+    // restored with no copy at all: the phone's own batches on the relays tell it
+    H.storage.removeItem('foxy.card.dropoff');
+    H.storage.removeItem('foxy.card.dropoff.seek');
+    await replay();
+    await H.W.cardDropOwnerLook();
+    const noCopy = H.W.dropOffList(card4.key).filter((x) => x.id === nTag)[0];
+    ok(!noCopy || noCopy.state === 'deleted', '13 restored with no copy: her old drop-off posted again does not bring her back', JSON.stringify(noCopy));
+    const third = await H.W.dropOffShare(card4.key, 'Cousin', 'TOM');
+    const gs = [nana, neighbour].map((x) => decode(x.code).g);
+    ok(gs.indexOf(decode(third.code).g) < 0, '13 and a new code then is the twin of neither earlier one', String(third.j));
+  }
+
   console.log(failed ? '\n' + failed + ' card-dropoff check(s) failed' : '\nall card-dropoff checks pass');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });

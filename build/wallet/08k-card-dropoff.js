@@ -83,6 +83,117 @@
     var rows = doGrants().filter(function (r) { return r.id !== row.id; });
     rows.push(row);
     mustSave(DO_GRANTS, rows);
+    // (the card's list copied to this seed's recovery key a while after every change: `doCopyGrants`)
+    doCopySoon(row.card);
+  }
+
+  /* ---- the list's copy to the recovery key -----------------------------------------------------------------------------------------
+   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`, as Cashu ID's outbox), the whole list for that card,
+   * deleted rows and all, goes to this seed's recovery key: { v, type: 'foxy-dropoff-grants', card, refundKey, index, ownerC, at,
+   * grants: [{ id, j, gen, name, state, seq, lastWeek, deletedAt, at }] }. A phone restored from the words reads it back
+   * (`doGrantsCopyOne`): every grant comes back as it was, a deleted one deleted, and a new code takes a generation above all of them. */
+  var DO_COPY_DUE = 'foxy.card.dropoff.copy';
+  var DO_COPY_TYPE = 'foxy-dropoff-grants';
+  function doCopySoon(cardKey) {
+    var m = load(DO_COPY_DUE, {});
+    var out = (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+    if (!(Number(out[cardKey]) > 0)) out[cardKey] = Date.now() + cidCopyDelay();
+    save(DO_COPY_DUE, out);
+  }
+  function doCopyGrants() {
+    var m = load(DO_COPY_DUE, {});
+    var due = Object.keys((m && typeof m === 'object' && !Array.isArray(m)) ? m : {}).filter(function (k) { return Number(m[k]) > 0 && Number(m[k]) <= Date.now(); });
+    if (!due.length || !routeOpen()) return Promise.resolve(0);
+    var sent = 0;
+    return cidMine().then(function () {
+      if (!CD_HEX32.test(String(cidRecoveryKey || ''))) throw new Error('the phone gave no recovery key');
+      var to = cidNprofile(cidRecoveryKey);
+      return due.reduce(function (chain, k) {
+        return chain.then(function () {
+          var file = cardsOnFile()[k];
+          var list = doGrants().filter(function (g) { return g.card === k; });
+          var done = function () { var n = load(DO_COPY_DUE, {}); if (n && Number(n[k]) === Number(m[k])) { delete n[k]; save(DO_COPY_DUE, n); } };
+          if (!file || !CD_HEX33.test(String(file.refundKey || ''))) { done(); return null; }
+          var body = JSON.stringify({ v: 1, type: DO_COPY_TYPE, card: k, refundKey: file.refundKey, index: Number(file.refundIndex), ownerC: Number(file.ownerC) || 0,
+                                      at: Date.now(), grants: list.map(function (g) { return { id: g.id, j: g.j, gen: g.gen, name: g.name || '', state: g.state, seq: Number(g.seq) || 0,
+                                        lastWeek: Number(g.lastWeek) || 0, deletedAt: Number(g.deletedAt) || 0, at: Number(g.at) || 0 }; }) });
+          return deliverOverNostr(to, body).then(function () { done(); sent += 1; }, function () {
+            var n = load(DO_COPY_DUE, {}); if (n) { n[k] = Date.now() + cidCopyDelay(); save(DO_COPY_DUE, n); }
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () { return sent; }, function () { return sent; });
+  }
+
+  /* A copy of a card's list read back after a restore (Cashu ID's recovery inbox, `cidCopyOne`): believed only where this seed's words
+   * give its refund key at its index, and only the grants whose tag the card secret worked out again from the words gives for their box
+   * and generation. Each comes back as the copy has it, or stays as this phone has it where this phone's is newer (a higher `seq`; on
+   * the same, deleted stands). Resolves 'merged', 'seen' or 'refused'. */
+  function doGrantsCopyOne(j) {
+    var no = function (why) { console.warn('[foxy] card: a copy of its Drop Off IDs was dropped: ' + why); return 'refused'; };
+    if (!j || j.v !== 1 || j.type !== DO_COPY_TYPE || !CD_HEX33.test(String(j.card || '')) || !CD_HEX33.test(String(j.refundKey || ''))
+        || !Number.isInteger(j.index) || j.index < 0 || !Number.isInteger(j.ownerC) || j.ownerC <= 0 || !Array.isArray(j.grants) || j.grants.length > DO_PEOPLE * DO_GENS) {
+      return Promise.resolve(no('it is not shaped like one'));
+    }
+    return nativeJson('p2pkPubkeys', { start: j.index, count: 1 }, 60000).then(function (k) {
+      var pub = String(((k && k.pubkeys) || [])[0] || '').toLowerCase();
+      if (pub !== String(j.refundKey).toLowerCase()) return no('its refund key is not this seed’s');
+      return cardOwnerCDerive(j.card, j.ownerC).then(function (c) {
+        if (!c) return no('the words give no secret for that card');
+        var have = {};
+        doGrants().forEach(function (g) { have[g.id] = g; });
+        var took = 0;
+        j.grants.forEach(function (g) {
+          if (!g || !(g.j >= 1 && g.j <= DO_PEOPLE) || !(Number.isInteger(g.gen) && g.gen >= 0 && g.gen < DO_GENS) || ['active', 'deleted'].indexOf(g.state) < 0) return;
+          if (doTag(doCodeSecret(doGrantKey(c, g.j, g.gen))) !== String(g.id)) return;
+          var mine = have[g.id];
+          var seq = Number(g.seq) || 0;
+          if (mine && (Number(mine.seq) > seq || (Number(mine.seq) === seq && (mine.state === 'deleted' || g.state !== 'deleted')))) return;
+          var row = { id: String(g.id), card: j.card, j: g.j, gen: g.gen, name: String(g.name || '').slice(0, DO_NAME_MAX), at: Number(g.at) || Date.now(),
+                      state: g.state, seq: seq, batchAt: mine ? Number(mine.batchAt) || 0 : 0, lastWeek: Number(g.lastWeek) || 0, restored: true };
+          if (g.state === 'deleted') row.deletedAt = Number(g.deletedAt) || Date.now();
+          var rows = doGrants().filter(function (r) { return r.id !== row.id; });
+          rows.push(row);
+          mustSave(DO_GRANTS, rows);
+          took += 1;
+        });
+        return took ? 'merged' : 'seen';
+      });
+    });
+  }
+
+  /* The generations of box j this phone's own batches were signed under in the weeks a look reaches (`doChan` of each generation's g,
+   * this week and the three before): what a phone restored with no copy of its list knows of the codes it gave out. Resolves
+   * { gen: 'active' | 'ended' } for each generation heard, the newest batch's state. */
+  function doGensHeard(cHex, j) {
+    if (!routeOpen()) return Promise.resolve(/** @type {Object<number, string>} */ ({}));
+    var W0 = cdWeekOf(cdNow());
+    var keys = [], by = {};
+    for (var gen = 0; gen < DO_GENS; gen++) {
+      var o = doGrantKey(cHex, j, gen), g = doCodeSecret(o);
+      by[gen] = { O: cdXOnly(BigInt('0x' + o)), g: g, seq: 0, state: '' };
+      for (var W = W0 - CD_OWNER_WEEKS + 1; W <= W0 + 1; W++) keys.push(doChan(g, W));
+    }
+    var since = Math.max(0, (W0 - CD_OWNER_WEEKS + 1) * CD_WEEK - 2 * 86400, cdNow() - CD_LOOK_MOST_SECS);
+    var heard = [];
+    var looks = [];
+    for (var i = 0; i < keys.length; i += CD_LOOK_KEYS) looks.push(keys.slice(i, i + CD_LOOK_KEYS));
+    return looks.reduce(function (chain, some) {
+      return chain.then(function () { return cdLook(some, since); }).then(function (b) { heard = heard.concat(b || []); });
+    }, Promise.resolve()).then(function () {
+      heard.forEach(function (body) {
+        var b = null;
+        try { b = JSON.parse(body); } catch (e) { b = null; }
+        if (!b || b.j !== j) return;
+        Object.keys(by).forEach(function (gen) {
+          var x = by[gen];
+          if (b.tag === doTag(x.g) && doBatchOk(b, x.O, x.g) && Number(b.seq) > x.seq) { x.seq = Number(b.seq); x.state = b.state; }
+        });
+      });
+      var out = /** @type {Object<number, string>} */ ({});
+      Object.keys(by).forEach(function (gen) { if (by[gen].seq > 0) out[Number(gen)] = by[gen].state; });
+      return out;
+    });
   }
   // a box is in use while a grant in it is active, or deleted and its last batch's last week has not passed
   function doBoxBusy(r, week) { return r.state === 'active' || (r.state === 'deleted' && Number(r.lastWeek) >= week); }
@@ -156,18 +267,28 @@
       if (!j) {
         throw cardError('full', 'Eight people have a Drop Off ID for this card. Delete one to share another.');
       }
-      var gen = mine.filter(function (r) { return r.j === j; }).reduce(function (m, r) { return Math.max(m, Number(r.gen) + 1); }, 0);
-      if (gen >= DO_GENS) throw cardError('full', 'This card has given out too many Drop Off IDs. Reset it to start again.');
-      var o = doGrantKey(k.c, j, gen);
-      var g = doCodeSecret(o);
-      var grant = { id: doTag(g), card: cardKey, j: j, gen: gen, name: who, at: Date.now(), state: 'active', seq: 1, batchAt: Date.now(), lastWeek: 0 };
-      var made = doBatchFor(grant, k, 'active', 1);
-      grant.lastWeek = made.batch.weeks.length ? made.batch.weeks[made.batch.weeks.length - 1][0] : week;
-      doGrantPut(grant);
-      var code = DO_PREFIX + doB64(JSON.stringify({ v: 1, g: g, O: cdXOnly(BigInt('0x' + o)), label: String(label || cardNameOf(cardKey) || '').slice(0, 24), batch: made.batch }));
-      setTimeout(function () { doBatchPost(g, made.batch).then(null, function () {}); }, 0);
-      return { code: code, name: who, j: j };
+      /* (a generation above every one this box has had: those on the list, and, for a phone restored with no copy of its list, those
+       * its own batches were heard under; so a new code is never the twin of an old one, whose holder would read its renewals) */
+      var listed = mine.filter(function (r) { return r.j === j; }).reduce(function (m, r) { return Math.max(m, Number(r.gen) + 1); }, 0);
+      return doGensHeard(k.c, j).then(function (heard) {
+        var gen = Object.keys(heard).reduce(function (m, x) { return Math.max(m, Number(x) + 1); }, listed);
+        return doShareAt(cardKey, k, who, label, j, gen, week);
+      });
     });
+  }
+
+  // a grant for `who` in box j at generation `gen`, kept on the list, and its code
+  function doShareAt(cardKey, k, who, label, j, gen, week) {
+    if (gen >= DO_GENS) throw cardError('full', 'This card has given out too many Drop Off IDs. Reset it to start again.');
+    var o = doGrantKey(k.c, j, gen);
+    var g = doCodeSecret(o);
+    var grant = { id: doTag(g), card: cardKey, j: j, gen: gen, name: who, at: Date.now(), state: 'active', seq: 1, batchAt: Date.now(), lastWeek: 0 };
+    var made = doBatchFor(grant, k, 'active', 1);
+    grant.lastWeek = made.batch.weeks.length ? made.batch.weeks[made.batch.weeks.length - 1][0] : week;
+    doGrantPut(grant);
+    var code = DO_PREFIX + doB64(JSON.stringify({ v: 1, g: g, O: cdXOnly(BigInt('0x' + o)), label: String(label || cardNameOf(cardKey) || '').slice(0, 24), batch: made.batch }));
+    setTimeout(function () { doBatchPost(g, made.batch).then(null, function () {}); }, 0);
+    return { code: code, name: who, j: j };
   }
 
   // a card's grants as the menu lists them
@@ -238,20 +359,46 @@
       nonces.push(parts ? parts.nonce : '');
     }
     var tag = String(m.tag || '');
-    var grant = doGrants().filter(function (r) { return r.card === cardKey && r.j === j && r.id === tag; })[0];
-    if (!grant && /^[0-9a-f]{32}$/.test(tag)) {
-      for (var gen = 0; gen < DO_GENS && !grant; gen++) {
-        if (doTag(doCodeSecret(doGrantKey(c, j, gen))) === tag) {
-          grant = { id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: 'active', seq: 1, batchAt: 0, lastWeek: cdWeekOf(cdNow()) + 5, restored: true };
-          doGrantPut(grant);
-          console.log('[foxy] card: a Drop Off ID found again by its box after a restore; it resumes');
-        }
-      }
-    }
     // (filed already, by its id or by any of its pieces: a drop-off heard again, or re-posted under a new id, is filed once)
     var have = {};
     cdRows().forEach(function (r) { (r.nonces || []).forEach(function (n) { have[n] = true; }); if (r.id === m.id) have['id:' + r.id] = true; });
     if (have['id:' + m.id] || nonces.some(function (n) { return have[n]; })) return Promise.resolve(false);
+    var grant = doGrants().filter(function (r) { return r.card === cardKey && r.j === j && r.id === tag; })[0];
+    return (grant ? Promise.resolve(grant) : doFoundAgain(cardKey, c, j, tag, D)).then(function (g) {
+      return doFile(cardKey, c, j, m, D, info, ps, nonces, keys, g || null);
+    });
+  }
+
+  /* A phone restored without its list (or with a copy older than the grant) hears a drop-off under a tag it does not have: the grant is
+   * found again by the generation whose tag it is, and resumes at once (as chosen) only where the drop-off is fresh (made in the last
+   * eight days, by its date) and the newest of this phone's own batches for it heard on the relays is not "ended": an old drop-off
+   * posted again, or the last one of a person deleted before the restore, brings nobody back. A deleted one is put back on the list as
+   * deleted. Resolves the grant, or null. */
+  function doFoundAgain(cardKey, c, j, tag, D) {
+    if (!/^[0-9a-f]{32}$/.test(tag)) return Promise.resolve(null);
+    var gen = -1;
+    for (var x = 0; x < DO_GENS && gen < 0; x++) if (doTag(doCodeSecret(doGrantKey(c, j, x))) === tag) gen = x;
+    if (gen < 0) return Promise.resolve(null);
+    var fresh = D - cardHoldSecs() >= cdNow() - 8 * 86400;
+    return doGensHeard(c, j).then(function (heard) {
+      // (heard while that look was out)
+      var had = doGrants().filter(function (r) { return r.id === tag; })[0];
+      if (had) return had;
+      if (heard[gen] === 'ended') {
+        var gone = { id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: 'deleted', seq: 1, batchAt: 0, deletedAt: Date.now(), lastWeek: cdWeekOf(cdNow()) + 5, restored: true };
+        doGrantPut(gone);
+        console.log('[foxy] card: a Drop Off ID heard again after a restore was ended before it: it stays ended');
+        return gone;
+      }
+      if (!fresh) { console.log('[foxy] card: an old drop-off was heard again after a restore: its Drop Off ID is not brought back by it'); return null; }
+      var grant = { id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: 'active', seq: 1, batchAt: 0, lastWeek: cdWeekOf(cdNow()) + 5, restored: true };
+      doGrantPut(grant);
+      console.log('[foxy] card: a Drop Off ID found again by its box after a restore; it resumes');
+      return grant;
+    });
+  }
+
+  function doFile(cardKey, c, j, m, D, info, ps, nonces, keys, grant) {
     // what keeps it off the card, though it may be money: not one of that person's dates, dust, or one too many for the date
     var keep = '';
     if (!grant) keep = 'no Drop Off ID of this card';
@@ -458,5 +605,5 @@
   }
 
   function doOnConnect() {
-    return doRenewAll().then(function () { return doSentPostAll(); }).then(null, function () { return 0; });
+    return doRenewAll().then(function () { return doSentPostAll(); }).then(function () { return doCopyGrants(); }).then(null, function () { return 0; });
   }

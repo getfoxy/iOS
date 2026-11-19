@@ -110,5 +110,12 @@ before that week starts). A drop-off the owner's phone filed is copied to its re
 the person's Foxy is opened only to send and the owner's stays shut for more than about three weeks, the drop-off is no longer on
 any relay the owner's phone may ask; the money stays locked to the card and its refund key, and nobody else can take it.
 
+The list of Drop Off IDs (names, boxes, generations, deleted or not) is copied to the seed's recovery key 1 to 30 minutes after every
+change, and a phone restored from the words reads it back: every grant comes back as it was, a deleted one deleted. A new code takes
+a generation above every one its box has had, on the list or heard in the phone's own batches on the relays, so it is never an old
+code's twin. A phone restored with no copy brings a person back from a drop-off only when the drop-off is fresh (made in the last eight
+days) and the phone's own newest batch for that code is not `ended`. Known limit: with no copy, a code whose batches have all left the
+relays (deleted more than about three weeks before) is not known, and its generation could be given again.
+
 Deleting a code posts an `ended` batch and renews no more. A person whose Foxy has not heard can still use the dates it holds, four
 weeks at most. The box rests until the last week it gave out has passed before anyone else gets it. Unpicked money goes to the owner.

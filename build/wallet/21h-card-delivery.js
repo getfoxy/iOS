@@ -50,5 +50,8 @@
     dropIdRefresh: function (tag) { return doRefresh(tag); },
     dropIdSend: function (tag, amount) { return doSend(tag, amount); },
     dropSentPost: function () { return doSentPostAll(); },
+    // the list's copy to the recovery key, where due (also at every connect), and a copy read back after a restore (Cashu ID's inbox)
+    dropOffCopy: function () { return doCopyGrants(); },
+    _dropOffCopyRead: function (j) { return doGrantsCopyOne(j); },
     // (tests: a code's batch as it was signed, to be held to the card's own keys)
     _dropIdBatch: function (text) { return cdTests() ? doRead(text).batch : null; },
