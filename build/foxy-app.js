@@ -16866,10 +16866,18 @@ class Component extends DCLogic {
     /* The gap over a heading is the gap the eye sees under MENU: the word sits about 8px up in its 44px row, then the
      * header's 6px and the list's 10px, so about 24px from the word to WALLET, and 14px more than the list's 10px over
      * every later heading. WALLET has it too when BACKUP ACCOUNT is above it. */
-    const section = (key, label, path, rows) => /** @type {any[]} */ ([{ label, path, hasChev: true, section: key,
+    /* A shut section's heading carries the ring of a row inside it (HISTORY's, or any other row's that rings), red before amber,
+     * so a ringing MENU button leads to the heading and the heading to the row: the section stays shut until it is tapped open,
+     * and once open the ring is on the row again and not on the heading. */
+    const ringOf = (rows) => {
+      const ringing = rows.filter(r => r && r.ring && r.ring !== 'none');
+      return ringing.filter(r => String(r.ringInk).toUpperCase() === RISK_RED)[0] || ringing[0] || null;
+    };
+    const section = (key, label, path, rows) => /** @type {any[]} */ ([Object.assign({ label, path, hasChev: true, section: key,
       labelInk: SECTION_INK, chevInk: SECTION_INK, headTop: (key !== 'wallet' || unbacked) ? '14px' : '0px',
       chevRot: shutNow[key] ? 'rotate(0deg)' : 'rotate(90deg)',
-      tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) }])
+      tap: () => this.setState(p => ({ menuShut: Object.assign({}, p.menuShut || {}, { [key]: (p.menuShut || {})[key] === false }) })) },
+      (() => { const lit = shutNow[key] ? ringOf(rows) : null; return lit ? { ringInk: lit.ringInk, ringInk2: lit.ringInk2, ring: lit.ring } : {}; })())])
       .concat(shutNow[key] ? [] : rows.map(inSection));
     const backupTop = { label: 'BACKUP ACCOUNT', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)),
       glow: 'alertGlow 10.4s ease-in-out infinite',

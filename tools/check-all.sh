@@ -264,6 +264,7 @@ check "QR readable"     1 node tests/qr-readable.js
 check "receive fits"    1 node tests/receive-fits.js
 check "tor banner"      1 node tests/tor-banner.js
 check "home shield"     1 node tests/home-shield.js
+check "menu section ring" 1 node tests/menu-section-ring.js
 check "screen log"      1 node tests/screen-log.js
 check "connection diary" 1 node tests/connection-diary.js
 check "claim guards"    1 node tests/claim-guards.js
