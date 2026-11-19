@@ -349,6 +349,18 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [:]), [:], "and none where nothing was proved")
     }
 
+    // Review N8: more ids than the counter file holds keysets are merged by slot and capped, never refused.
+    func testThePagesCountersAreMergedBySlotAndCapped() {
+        let aliases = CounterRulesTests.aliases
+        XCTAssertEqual(RestoreWindow.countersBySlot([aliases[0]: 5, aliases[1]: 9, v01: 3], most: 256),
+                       [aliases[1].lowercased(): 9, v01: 3], "one per slot, the highest")
+        var many: [String: UInt64] = [:]
+        for i in 0..<300 { many["01" + String(format: "%064x", i)] = UInt64(i + 1) }
+        let capped = RestoreWindow.countersBySlot(many, most: 256)
+        XCTAssertEqual(capped.count, 256)
+        XCTAssertEqual(capped.values.min(), 45, "the 256 highest are kept")
+    }
+
     func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {
         let aliases = CounterRulesTests.aliases
         let id = try env.candidates.add(saved)

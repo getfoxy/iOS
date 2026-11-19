@@ -276,6 +276,13 @@
     return Object.keys(u).sort().filter(k => u[k] && u[k].amount > 0).map(k => ({ unit: k, amount: u[k].amount }));
   }
 
+  /* A scan row holds pieces set aside (no proof from a mint that says it proves its signatures), in any unit: found, and
+   * kept aside when the row is adopted, though none of it is balance (review N3). */
+  rowAside(row) {
+    const a = (row && row.aside) || {};
+    return Object.keys(a).some(k => Array.isArray(a[k]) && a[k].length > 0);
+  }
+
   /* A scan row's findings in every unit: '1,200 sats + $1.23'. */
   rowAmounts(row) {
     return (row && row.sats > 0 ? [this.group(row.sats) + ' sats'] : [])
@@ -548,7 +555,7 @@
     W.scanSeed(null, [url]).then(rows => {
       this._sweeping = null;
       const row = (rows || [])[0];
-      if (!row || row.state !== 'done' || !(row.sats > 0 || this.rowUnits(row).length > 0)) return;
+      if (!row || row.state !== 'done' || !(row.sats > 0 || this.rowUnits(row).length > 0 || this.rowAside(row))) return;
       // adoptScan waits its turn in the proof lock, so the balance is read and
       // the find announced only once the proofs are actually filed
       return Promise.resolve(W.adoptScan([row], { merge: true })).then((res) => {

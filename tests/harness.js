@@ -572,6 +572,8 @@ function fakeMint(w, opts) {
       // a cap on inputs/outputs per request (NUT-06 max_array_length), when a test wants one
       // what the mint says it runs (NUT-06), when a test needs it to be a named implementation
       const info = { name: 'fake mint', pubkey: pubs['1'], version: o.version || 'fake/1', nuts: nuts };
+      // o.urls: the mint's own addresses (NUT-06), as a mint that moved says where it was
+      if (Array.isArray(o.urls)) info.urls = o.urls.slice();
       // a mint that does not hand back a melt's change (NUT-08), when a test wants one
       if (o.noNut8) delete nuts[8];
       if (o.maxArray > 0) info.max_array_length = o.maxArray;

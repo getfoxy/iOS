@@ -902,6 +902,7 @@
    * as a refused keychain write always has, and nothing here has changed. */
   /* `counters`: { keysetId: next } the page's scans found, which the phone raises to (no further than it served the
    * words for each); without them an older phone raises each to what it served, less 1,000. */
+  var ADOPT_COUNTERS_MOST = 256;      // NativeSeedBridge.mostImportedKeysets
   function adoptCandidate(candidate, counters) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
@@ -911,11 +912,18 @@
     }).then(function () {
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
-        ask.counters = {};
+        /* One per slot (the phone keeps one counter for each), the highest, and the 256 highest at most: the phone
+         * refuses more keysets than that in one request, and a refusal adopted nothing (review N8). */
+        var bySlot = /** @type {Object<string, {id: string, n: number}>} */ ({});
         Object.keys(counters).forEach(function (id) {
-          var n = Number(counters[id]);
-          if (NATIVE_KEYSET.test(String(id).toLowerCase()) && Number.isSafeInteger(n) && n > 0) ask.counters[String(id).toLowerCase()] = n;
+          var low = String(id).toLowerCase(), n = Number(counters[id]), slot = counterSlot(low);
+          if (!slot || !Number.isSafeInteger(n) || n <= 0) return;
+          if (!bySlot[slot] || n > bySlot[slot].n) bySlot[slot] = { id: low, n: n };
         });
+        ask.counters = {};
+        Object.keys(bySlot).map(function (k) { return bySlot[k]; })
+          .sort(function (a, b) { return b.n - a.n; }).slice(0, ADOPT_COUNTERS_MOST)
+          .forEach(function (e) { ask.counters[e.id] = e.n; });
       }
       return nativeJson('seedAdopt', ask, PERSON_MS).then(function (j) {
         if (j.adopted === true) {
@@ -1362,10 +1370,21 @@
     return out;
   }
 
-  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. */
-  function keysetWalkedAt(keysetId, url, homes) {
+  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. The mint's
+   * own other addresses count as itself (NUT-06 `urls`): the ones `url` names (`alsoAt`, from its info), and the ones a
+   * home's mint named in the info this phone keeps of it (review N5: an honest mint moved to a new address). */
+  function keysetWalkedAt(keysetId, url, homes, alsoAt) {
     var slot = counterSlot(keysetId), home = slot ? homes[slot] : null;
-    return !home || home.mints.indexOf(canonicalMint(String(url || ''))) >= 0;
+    if (!home) return true;
+    var here = canonicalMint(String(url || ''));
+    if (home.mints.indexOf(here) >= 0) return true;
+    var said = (alsoAt || []).map(function (u) { return canonicalMint(String(u || '')); });
+    if (home.mints.some(function (m) { return said.indexOf(m) >= 0; })) return true;
+    return home.mints.some(function (m) {
+      var kept = mintCacheFor(m);
+      var urls = (kept && kept.info && Array.isArray(kept.info.urls)) ? kept.info.urls : [];
+      return urls.some(function (u) { return typeof u === 'string' && canonicalMint(u) === here; });
+    });
   }
 
   /* ---- pieces set aside by a restore --------------------------------------
@@ -1380,22 +1399,76 @@
     return Array.isArray(all) ? all.filter(function (r) { return r && typeof r.mint === 'string' && Array.isArray(r.proofs); }) : [];
   }
 
-  /* Keeps these pieces aside at `url` in `unit`; answers what was new, in that unit. A piece already in a pile there, or
-   * already aside, is not kept again. Throws when the write does not land, as a pile's does. */
+  /* How much is kept aside: at most this many pieces at one mint in one unit, and this many characters in all. A mint
+   * answering every output of a restore with no proof filled 2.82 MB from three keysets (review N4). The largest pieces
+   * are kept first; what does not fit is left at the mint, where a later restore finds it again. */
+  var ASIDE_PER_MINT = 200, ASIDE_MOST_CHARS = 100000;
+
+  /* Keeps these pieces aside at `url` in `unit`: { added, left } in that unit, what was kept and what did not fit. A
+   * piece already in a pile, or already aside, is not kept again. Written without the store's money reserve (`save`):
+   * a refused write keeps nothing and says so, and never throws. */
   function setAsideKeep(url, unit, list) {
     var at = canonicalMint(String(url || '')), u = unitOf(unit) || 'sat';
-    if (!at || !Array.isArray(list) || !list.length) return 0;
+    var none = { added: 0, left: 0 };
+    if (!at || !Array.isArray(list) || !list.length) return none;
     var rows = setAsideRows();
     var had = {};
     rows.forEach(function (r) { r.proofs.forEach(function (p) { if (p && p.secret) had[p.secret] = 1; }); });
     everyHeldProof().forEach(function (p) { if (p && p.secret) had[p.secret] = 1; });
     var fresh = list.filter(function (p) { return p && p.secret && !had[p.secret] && (had[p.secret] = 1); });
-    if (!fresh.length) return 0;
+    if (!fresh.length) return none;
+    fresh.sort(function (a, b) { return satsOf(b.amount) - satsOf(a.amount); });
     var row = rows.filter(function (r) { return r.mint === at && (unitOf(r.unit) || 'sat') === u; })[0];
     if (!row) { row = { mint: at, unit: u, proofs: [], at: Date.now() }; rows.push(row); }
-    row.proofs = row.proofs.concat(fresh);
-    mustSave(K.unprovedAside, rows);
-    return sumProofs(fresh);
+    var room = Math.max(0, ASIDE_PER_MINT - row.proofs.length);
+    var size = JSON.stringify(rows).length;
+    var kept = [];
+    fresh.forEach(function (p) {
+      if (kept.length >= room) return;
+      var more = JSON.stringify(p).length + 1;
+      if (size + more > ASIDE_MOST_CHARS) return;
+      size += more;
+      kept.push(p);
+    });
+    var left = sumProofs(fresh) - sumProofs(kept);
+    if (left > 0) console.warn('[foxy] set aside: ' + (fresh.length - kept.length) + ' piece(s) at ' + hostOf(at) + ' did not fit; left at the mint');
+    if (!kept.length) return { added: 0, left: left };
+    row.proofs = row.proofs.concat(kept);
+    if (!save(K.unprovedAside, rows)) {
+      console.warn('[foxy] set aside: the store refused the write; nothing was kept aside at ' + hostOf(at));
+      return { added: 0, left: sumProofs(fresh) };
+    }
+    return { added: sumProofs(kept), left: left };
+  }
+
+  /* Let go of what is kept aside: at `mint`, or everything. The pieces stay at their mint, where a restore finds them
+   * again. Answers how many pieces went. */
+  function setAsideClear(mint) {
+    var at = mint ? canonicalMint(String(mint)) : '';
+    var rows = setAsideRows();
+    var keep = at ? rows.filter(function (r) { return r.mint !== at; }) : [];
+    var gone = 0;
+    rows.forEach(function (r) { if (keep.indexOf(r) < 0) gone += r.proofs.length; });
+    if (!gone) return 0;
+    if (keep.length) save(K.unprovedAside, keep); else { try { FoxyStore.removeItem(K.unprovedAside); } catch (e) {} }
+    return gone;
+  }
+
+  /* What each scan saw, by the seed it scanned (a candidate's words, or this wallet's seed in this epoch): its done rows'
+   * counters and set-aside pieces. A restore adopts the rows the person keeps; the counters and pieces of every row the
+   * scan saw go with them, so a mint with nothing left keeps its counter and one with only pieces set aside keeps
+   * them (review N2, N3). In memory, for as long as a scan's answer can still be adopted. */
+  var scansSeen = /** @type {Object<string, Object<string, any>>} */ ({});
+  function scanSeenKey(candidate) { return candidate ? 'c:' + candidate : 'own:' + secretEpoch; }
+  function scanSeenNote(candidate, row) {
+    if (!row || row.state !== 'done' || !row.url) return;
+    var k = scanSeenKey(candidate);
+    (scansSeen[k] = scansSeen[k] || {})[canonicalMint(String(row.url))] =
+      { url: row.url, host: row.host, state: 'done', counters: row.counters || {}, aside: row.aside || {} };
+  }
+  function scanSeenRows(candidate) {
+    var k = scanSeenKey(candidate), all = scansSeen[k] || {};
+    return Object.keys(all).map(function (u) { return all[u]; });
   }
 
   /* A pause before a background check at a mint.

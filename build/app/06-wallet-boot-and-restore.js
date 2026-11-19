@@ -105,7 +105,7 @@
                 + 'Your money is safe. Think about moving your balance to another mint.';
               this.blockedCard('mintTrouble', {
                 tone: 'warn',
-                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE MARKING THIS WALLET',
+                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE TRACKING THIS WALLET',
                 reason: (t.keysetsUnseen
                   ? t.mint + ' gave this wallet keys it doesn\u2019t show anyone else. '
                   : t.keysetsDiffer
@@ -129,8 +129,11 @@
         if (W.onSetAside) {
           W.onSetAside((list) => {
             (list || []).forEach((a) => {
-              const amount = a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
-              this.toast('Foxy set aside ' + amount + ' from ' + a.host + '. The mint sent it with no proof it\u2019s real, so it\u2019s not in your balance.', true);
+              /* A figure past what anyone keeps at one mint is not shown: a mint that makes them up can name any (review N9). */
+              const large = a.unit === 'sat' ? a.amount >= 1000000 : a.amount >= 100000;
+              const amount = large ? 'a large amount'
+                : a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
+              this.toast('Foxy found ' + amount + ' at ' + a.host + ' that it can\u2019t check yet. It\u2019s kept apart and isn\u2019t in your balance.', true);
             });
           });
         }
@@ -867,7 +870,7 @@
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
-      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length)) {
+      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length || this.rowAside(row))) {
         /* Merged, not overwritten. The words were adopted a moment ago, so
          * the pile at this mint may still hold proofs from the seed they
          * replaced. An overwrite with no words counted those as rebuildable
@@ -947,7 +950,8 @@
     if (!row || this.state.rsBusy2) return;
     // the candidate of words typed on the phone, which the phone adopts first
     const candidate = this.state.rsCandidate || null;
-    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0));
+    // pieces set aside count as found: adopted, they are kept aside (review N3)
+    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0 || this.rowAside(r)));
     const keep = found.length ? found : [row];
 
     // landing on the chosen mint is a switch like any other

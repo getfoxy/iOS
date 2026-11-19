@@ -4742,6 +4742,7 @@
    * as a refused keychain write always has, and nothing here has changed. */
   /* `counters`: { keysetId: next } the page's scans found, which the phone raises to (no further than it served the
    * words for each); without them an older phone raises each to what it served, less 1,000. */
+  var ADOPT_COUNTERS_MOST = 256;      // NativeSeedBridge.mostImportedKeysets
   function adoptCandidate(candidate, counters) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
@@ -4751,11 +4752,18 @@
     }).then(function () {
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
-        ask.counters = {};
+        /* One per slot (the phone keeps one counter for each), the highest, and the 256 highest at most: the phone
+         * refuses more keysets than that in one request, and a refusal adopted nothing (review N8). */
+        var bySlot = /** @type {Object<string, {id: string, n: number}>} */ ({});
         Object.keys(counters).forEach(function (id) {
-          var n = Number(counters[id]);
-          if (NATIVE_KEYSET.test(String(id).toLowerCase()) && Number.isSafeInteger(n) && n > 0) ask.counters[String(id).toLowerCase()] = n;
+          var low = String(id).toLowerCase(), n = Number(counters[id]), slot = counterSlot(low);
+          if (!slot || !Number.isSafeInteger(n) || n <= 0) return;
+          if (!bySlot[slot] || n > bySlot[slot].n) bySlot[slot] = { id: low, n: n };
         });
+        ask.counters = {};
+        Object.keys(bySlot).map(function (k) { return bySlot[k]; })
+          .sort(function (a, b) { return b.n - a.n; }).slice(0, ADOPT_COUNTERS_MOST)
+          .forEach(function (e) { ask.counters[e.id] = e.n; });
       }
       return nativeJson('seedAdopt', ask, PERSON_MS).then(function (j) {
         if (j.adopted === true) {
@@ -5202,10 +5210,21 @@
     return out;
   }
 
-  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. */
-  function keysetWalkedAt(keysetId, url, homes) {
+  /* Whether a walk at `url` may ask for this keyset: its slot has no home, or `url` is one of the home's mints. The mint's
+   * own other addresses count as itself (NUT-06 `urls`): the ones `url` names (`alsoAt`, from its info), and the ones a
+   * home's mint named in the info this phone keeps of it (review N5: an honest mint moved to a new address). */
+  function keysetWalkedAt(keysetId, url, homes, alsoAt) {
     var slot = counterSlot(keysetId), home = slot ? homes[slot] : null;
-    return !home || home.mints.indexOf(canonicalMint(String(url || ''))) >= 0;
+    if (!home) return true;
+    var here = canonicalMint(String(url || ''));
+    if (home.mints.indexOf(here) >= 0) return true;
+    var said = (alsoAt || []).map(function (u) { return canonicalMint(String(u || '')); });
+    if (home.mints.some(function (m) { return said.indexOf(m) >= 0; })) return true;
+    return home.mints.some(function (m) {
+      var kept = mintCacheFor(m);
+      var urls = (kept && kept.info && Array.isArray(kept.info.urls)) ? kept.info.urls : [];
+      return urls.some(function (u) { return typeof u === 'string' && canonicalMint(u) === here; });
+    });
   }
 
   /* ---- pieces set aside by a restore --------------------------------------
@@ -5220,22 +5239,76 @@
     return Array.isArray(all) ? all.filter(function (r) { return r && typeof r.mint === 'string' && Array.isArray(r.proofs); }) : [];
   }
 
-  /* Keeps these pieces aside at `url` in `unit`; answers what was new, in that unit. A piece already in a pile there, or
-   * already aside, is not kept again. Throws when the write does not land, as a pile's does. */
+  /* How much is kept aside: at most this many pieces at one mint in one unit, and this many characters in all. A mint
+   * answering every output of a restore with no proof filled 2.82 MB from three keysets (review N4). The largest pieces
+   * are kept first; what does not fit is left at the mint, where a later restore finds it again. */
+  var ASIDE_PER_MINT = 200, ASIDE_MOST_CHARS = 100000;
+
+  /* Keeps these pieces aside at `url` in `unit`: { added, left } in that unit, what was kept and what did not fit. A
+   * piece already in a pile, or already aside, is not kept again. Written without the store's money reserve (`save`):
+   * a refused write keeps nothing and says so, and never throws. */
   function setAsideKeep(url, unit, list) {
     var at = canonicalMint(String(url || '')), u = unitOf(unit) || 'sat';
-    if (!at || !Array.isArray(list) || !list.length) return 0;
+    var none = { added: 0, left: 0 };
+    if (!at || !Array.isArray(list) || !list.length) return none;
     var rows = setAsideRows();
     var had = {};
     rows.forEach(function (r) { r.proofs.forEach(function (p) { if (p && p.secret) had[p.secret] = 1; }); });
     everyHeldProof().forEach(function (p) { if (p && p.secret) had[p.secret] = 1; });
     var fresh = list.filter(function (p) { return p && p.secret && !had[p.secret] && (had[p.secret] = 1); });
-    if (!fresh.length) return 0;
+    if (!fresh.length) return none;
+    fresh.sort(function (a, b) { return satsOf(b.amount) - satsOf(a.amount); });
     var row = rows.filter(function (r) { return r.mint === at && (unitOf(r.unit) || 'sat') === u; })[0];
     if (!row) { row = { mint: at, unit: u, proofs: [], at: Date.now() }; rows.push(row); }
-    row.proofs = row.proofs.concat(fresh);
-    mustSave(K.unprovedAside, rows);
-    return sumProofs(fresh);
+    var room = Math.max(0, ASIDE_PER_MINT - row.proofs.length);
+    var size = JSON.stringify(rows).length;
+    var kept = [];
+    fresh.forEach(function (p) {
+      if (kept.length >= room) return;
+      var more = JSON.stringify(p).length + 1;
+      if (size + more > ASIDE_MOST_CHARS) return;
+      size += more;
+      kept.push(p);
+    });
+    var left = sumProofs(fresh) - sumProofs(kept);
+    if (left > 0) console.warn('[foxy] set aside: ' + (fresh.length - kept.length) + ' piece(s) at ' + hostOf(at) + ' did not fit; left at the mint');
+    if (!kept.length) return { added: 0, left: left };
+    row.proofs = row.proofs.concat(kept);
+    if (!save(K.unprovedAside, rows)) {
+      console.warn('[foxy] set aside: the store refused the write; nothing was kept aside at ' + hostOf(at));
+      return { added: 0, left: sumProofs(fresh) };
+    }
+    return { added: sumProofs(kept), left: left };
+  }
+
+  /* Let go of what is kept aside: at `mint`, or everything. The pieces stay at their mint, where a restore finds them
+   * again. Answers how many pieces went. */
+  function setAsideClear(mint) {
+    var at = mint ? canonicalMint(String(mint)) : '';
+    var rows = setAsideRows();
+    var keep = at ? rows.filter(function (r) { return r.mint !== at; }) : [];
+    var gone = 0;
+    rows.forEach(function (r) { if (keep.indexOf(r) < 0) gone += r.proofs.length; });
+    if (!gone) return 0;
+    if (keep.length) save(K.unprovedAside, keep); else { try { FoxyStore.removeItem(K.unprovedAside); } catch (e) {} }
+    return gone;
+  }
+
+  /* What each scan saw, by the seed it scanned (a candidate's words, or this wallet's seed in this epoch): its done rows'
+   * counters and set-aside pieces. A restore adopts the rows the person keeps; the counters and pieces of every row the
+   * scan saw go with them, so a mint with nothing left keeps its counter and one with only pieces set aside keeps
+   * them (review N2, N3). In memory, for as long as a scan's answer can still be adopted. */
+  var scansSeen = /** @type {Object<string, Object<string, any>>} */ ({});
+  function scanSeenKey(candidate) { return candidate ? 'c:' + candidate : 'own:' + secretEpoch; }
+  function scanSeenNote(candidate, row) {
+    if (!row || row.state !== 'done' || !row.url) return;
+    var k = scanSeenKey(candidate);
+    (scansSeen[k] = scansSeen[k] || {})[canonicalMint(String(row.url))] =
+      { url: row.url, host: row.host, state: 'done', counters: row.counters || {}, aside: row.aside || {} };
+  }
+  function scanSeenRows(candidate) {
+    var k = scanSeenKey(candidate), all = scansSeen[k] || {};
+    return Object.keys(all).map(function (u) { return all[u]; });
   }
 
   /* A pause before a background check at a mint.
@@ -6884,6 +6957,9 @@
   }
 
   /* One walk home, and what became of it (the states: `carryHome`). */
+  // how many times a way home may come back dearer than its plan before the mint is taken to have said no (`carryGo`)
+  var CARRY_REPRICED_MOST = 3;
+
   function carryGo(job, plan, onStage, o) {
     var id = job.id;
     var short = function (q) {
@@ -6949,9 +7025,14 @@
         putCarryJob(job);
         /* The source mint's fee went up past the plan's (`pay`'s e.repriced): nothing left, and nobody said no. A fresh
          * way home is asked, once; it is not counted as a refusal, two of which send the payment back. */
+        /* Three times at most (`CARRY_REPRICED_MOST`): a mint that names a dearer fee on every try is then answered as
+         * one that said no (review N7), so a job does not ask it again for ever. */
         if (e && e.repriced) {
-          if (!again) return quoted(true);
-          return { state: 'retry', why: why, job: job };
+          job.repriced = (Number(job.repriced) || 0) + 1; putCarryJob(job);
+          if (job.repriced <= CARRY_REPRICED_MOST) {
+            if (!again) return quoted(true);
+            return { state: 'retry', why: why, job: job };
+          }
         }
         if (e && e.definite) {
           // the mint tried and said no: once more with a fresh way home, and the second no is for good
@@ -33871,12 +33952,12 @@
 
       function say(r) { if (typeof onEach === 'function') { try { onEach(r); } catch (e) {} } }
 
-      function step(i) {
-        if (i >= list.length) return out;
-        var url = String(list[i]).trim().replace(/\/+$/, '');
-        var host = hostOf(url);
-        say({ url: url, host: host, state: 'looking' });
-
+      /* Every mint's keysets first, so a walk knows which of its keysets another mint in the list (or one this phone
+       * has been to) lists as well: only there are signatures with no proof held back (`shared`, below). A walk at a
+       * mint whose keyset is its own alone goes as far as the phone serves, and moves the counter past every
+       * signature, as an honest mint that proves nothing needs (review N1). */
+      var made = list.map(function (u) {
+        var url = String(u).trim().replace(/\/+$/, '');
         var scanOpts = {
           bip39seed: seed,
           secretsPolicy: 'deterministic',
@@ -33884,15 +33965,54 @@
           counterSource: undefined,
         };
         if (target.candidate) scanOpts.foxyCandidate = target.candidate;
-        var w = newWallet(url, scanOpts);
+        var m = /** @type {any} */ ({ url: url, opts: scanOpts, w: null, loaded: null });
+        try { var mw = newWallet(url, scanOpts); m.w = mw; m.loaded = withTimeout(mw.loadMint(), 25000, hostOf(url)); }
+        catch (e) { m.loaded = Promise.reject(e); }
+        m.loaded.then(null, function () {});
+        return m;
+      });
+      var slotsAt = /** @type {Object<string, Object<string, boolean>>} */ ({});
+      var listedAll = Promise.all(made.map(function (m) {
+        return m.loaded.then(function () {
+          var at = slotsAt[canonicalMint(m.url)] = slotsAt[canonicalMint(m.url)] || {};
+          try {
+            var ks = m.w.keyChain && m.w.keyChain.keysets;
+            (Array.isArray(ks) ? ks : Object.values(ks || {})).forEach(function (k) { var sl = k && counterSlot(k.id); if (sl) at[sl] = true; });
+          } catch (e) {}
+        }, function () {});
+      }));
+      /* Whether another mint lists this slot: one in this scan, or one whose keysets this phone keeps (K.mintCache). */
+      function shared(slot, url) {
+        if (!slot) return false;
+        var here = canonicalMint(url);
+        var other = Object.keys(slotsAt).some(function (m) { return m !== here && slotsAt[m][slot]; });
+        if (other) return true;
+        try {
+          var cache = load(K.mintCache, {}) || {};
+          return Object.keys(cache).some(function (m) {
+            if (canonicalMint(m) === here) return false;
+            var ks = (cache[m] && cache[m].keys && cache[m].keys.keysets) || [];
+            return ks.some(function (k) { return k && counterSlot(k.id) === slot; });
+          });
+        } catch (e) { return false; }
+      }
+
+      function step(i) {
+        if (i >= list.length) return out;
+        var m = made[i];
+        var url = m.url;
+        var host = hostOf(url);
+        say({ url: url, host: host, state: 'looking' });
+        var w = m.w;
+        var scanOpts = m.opts;
 
         /* This wallet's own seed on the phone is restored only up to 1000
          * counters past the phone's next one. The walk stops there (walkKeyset),
          * so the phone's counters are read first, per mint, as they are now. */
         var limits = null;
         var ready = target.own
-          ? nativeSnapshot().then(function (c) { limits = c; return withTimeout(w.loadMint(), 25000, host); })
-          : withTimeout(w.loadMint(), 25000, host);
+          ? nativeSnapshot().then(function (c) { limits = c; return m.loaded; })
+          : m.loaded;
 
         return ready
           .then(function () {
@@ -33913,8 +34033,11 @@
              * the next thousand, and its answers moved that mint's counter (red team 2026-11-12, hostile mint
              * M1, M3). Said in the log and on the row (`elsewhere`). */
             var homes = keysetHomesKnown(), elsewhere = [];
+            // the mint's own other addresses (NUT-06 `urls`): a home at one of them is this mint's (review N5)
+            var alsoAt = [];
+            try { alsoAt = ((w.getMintInfo().cache || {}).urls || []).filter(function (x) { return typeof x === 'string'; }); } catch (e) {}
             var ownHere = function (id) {
-              if (keysetWalkedAt(id, url, homes)) return true;
+              if (keysetWalkedAt(id, url, homes, alsoAt)) return true;
               var home = homes[counterSlot(id)].mints[0];
               elsewhere.push({ id: id, mint: home });
               console.warn('[foxy]', host, 'lists keyset', id, 'whose counters are', hostOf(home) + '\u2019s; not walked here');
@@ -33998,6 +34121,9 @@
                * restore means ecash that is there and not found. */
               var size = Math.min(FoxyWallet.RESTORE_BATCH || 100, mintArrayCap(ww));
               var start = 0, empty = 0, last = null, found = [], aside = [], loose = null, looseSeen = false;
+              /* Held back only where another mint lists this keyset's slot (`shared`): the shape of a mint that copies
+               * another's keyset and answers made-up signatures with no proof (review R6). */
+              var capped = shared(counterSlot(id), url);
               /* The phone's window for this wallet's own seed; none otherwise.
                * A batch that would reach past it is cut to end there. */
               var limit = limits ? (Number(limits[String(id).toLowerCase()]) || 0) + NATIVE_RESTORE_WINDOW : Infinity;
@@ -34060,9 +34186,11 @@
                   }
                   if (keep.length || (proves && bare.length)) { found = found.concat(keep); empty = 0; } else { empty++; }
                   start += step;
-                  /* A mint answering with signatures it does not prove is not walked for ever: a walk ends this far past
-                   * its last proved one (from 0 where none is), whatever the mint keeps answering (review R6). */
-                  if (looseSeen && start - (last == null ? 0 : last + 1) >= UNPROVED_WALK) {
+                  /* A mint answering with signatures it does not prove, on a keyset another mint lists too, is not walked
+                   * for ever: the walk ends this far past its last proved one (from 0 where none is), whatever it keeps
+                   * answering (review R6). At a mint that says it proves its signatures, answers with none keep the walk
+                   * going, and the counter's cap alone holds them back (review N1). */
+                  if (capped && !proves && looseSeen && start - (last == null ? 0 : last + 1) >= UNPROVED_WALK) {
                     return finish(true, 'the mint kept answering with signatures it does not prove, '
                       + UNPROVED_WALK + ' counters past the last one it proves');
                   }
@@ -34089,7 +34217,9 @@
                * own signatures. */
               function finish(failed, why) {
                 var to = last;
-                if (loose != null) {
+                // a keyset this mint alone lists: past every signature it signed (review N1)
+                if (loose != null && !capped && (to == null || loose > to)) to = loose;
+                if (loose != null && capped) {
                   var most = (last == null ? -1 : last) + UNPROVED_COUNTERS;
                   var lo = Math.min(loose, most);
                   if (to == null || lo > to) to = lo;
@@ -34233,7 +34363,11 @@
               row.partial = true;
               row.elsewhere.forEach(function (e) { if (row.missing.indexOf(e.id) < 0) row.missing.push(e.id); });
             }
-            if (Object.keys(row.aside).length) row.partial = true;
+            /* Pieces set aside that are not kept aside already: a restore asked again of the same mint is finished
+             * when what it sets aside is what it set aside before (review N6). */
+            var keptAside = {};
+            setAsideRows().forEach(function (a) { a.proofs.forEach(function (p) { if (p && p.secret) keptAside[p.secret] = 1; }); });
+            if (Object.keys(row.aside).some(function (u) { return row.aside[u].some(function (p) { return !keptAside[p.secret]; }); })) row.partial = true;
             dleqAudit(w, r.proofs, row.dleqInvalid);
             Object.keys(r.units || {}).forEach(function (u) {
               var ur = r.units[u];
@@ -34245,6 +34379,7 @@
               }
             });
             console.log('[foxy] scan', host, '->', row.sats, 'sats in', row.count, 'proofs');
+            scanSeenNote(target.candidate, row);
             out.push(row); say(row);
             return step(i + 1);
           })
@@ -34257,7 +34392,7 @@
           });
       }
 
-      return Promise.resolve().then(function () { return step(0); }).then(function (r) { release(); return r; }, function (e) { release(); throw e; });
+      return listedAll.then(function () { return step(0); }).then(function (r) { release(); return r; }, function (e) { release(); throw e; });
     },
 
     /* Keep what a scan found.
@@ -34291,7 +34426,12 @@
        * which a mint answering made-up signatures pushed to 19,000 (review R6). */
       var counted = /** @type {Object<string, number>} */ ({});
       var homes = keysetHomesKnown();
-      (rows || []).forEach(function (r) {
+      /* With every row the scan saw, kept or not (`scanSeenRows`): a mint with nothing left there still used its
+       * counters, and its next receive was refused (review N2). */
+      var given = (rows || []).map(function (r) { return r && r.url ? canonicalMint(String(r.url)) : ''; });
+      var seenRows = scanSeenRows(o.candidate ? String(o.candidate) : null)
+        .filter(function (r) { return given.indexOf(canonicalMint(String(r.url))) < 0; });
+      (rows || []).concat(seenRows).forEach(function (r) {
         if (!r || r.state !== 'done') return;
         Object.keys(r.counters || {}).forEach(function (id) {
           var n = Number(r.counters[id]) || 0;
@@ -34416,20 +34556,26 @@
           });
           /* Pieces with no proof, from a mint that says it proves its signatures: kept aside, out of the balance, and
            * said once, with what they come to (`_onSetAside`). */
+          /* From every row the scan saw, as the counters are: a mint whose pieces all came with no proof shows 0 and
+           * was not kept, and its pieces were lost (review N3). */
           var aside = [];
-          (rows || []).forEach(function (r) {
-            if (r.state !== 'done' || !r.aside) return;
+          (rows || []).concat(seenRows).forEach(function (r) {
+            if (!r || r.state !== 'done' || !r.aside) return;
             Object.keys(r.aside).sort().forEach(function (name) {
               var u = unitOf(name) || 'sat';
-              var added = setAsideKeep(r.url, u, r.aside[name]);
-              if (added > 0) aside.push({ host: r.host || hostOf(r.url), mint: canonicalMint(String(r.url || '')), unit: u, amount: added });
+              var got = setAsideKeep(r.url, u, r.aside[name]);
+              if (got.added > 0 || got.left > 0) {
+                aside.push({ host: r.host || hostOf(r.url), mint: canonicalMint(String(r.url || '')), unit: u, amount: got.added, left: got.left });
+              }
             });
           });
           if (aside.length) {
             console.warn('[foxy] restore: set aside, out of the balance, pieces with no proof: '
-              + aside.map(function (a) { return formatAmount(a.amount, a.unit) + ' at ' + a.host; }).join(', '));
-            if (typeof FoxyWallet._onSetAside === 'function') {
-              try { FoxyWallet._onSetAside(aside); } catch (x) {}
+              + aside.map(function (a) { return formatAmount(a.amount, a.unit) + ' at ' + a.host
+                + (a.left ? ' (' + formatAmount(a.left, a.unit) + ' more did not fit, left at the mint)' : ''); }).join(', '));
+            var told = aside.filter(function (a) { return a.amount > 0; });
+            if (told.length && typeof FoxyWallet._onSetAside === 'function') {
+              try { FoxyWallet._onSetAside(told); } catch (x) {}
             }
           }
           return { kept: kept, skipped: skipped, units: keptUnits, skippedUnits: skippedUnits, setAside: aside };
@@ -49160,6 +49306,9 @@
     /** @type {?function(*): void} */
     _onSetAside: null,
     onSetAside: function (fn) { FoxyWallet._onSetAside = fn; },
+    /* Let go of what is set aside, at one mint or all (no mint named): the pieces stay at their mint, where a restore
+     * finds them again. Answers how many pieces went. No screen asks for it yet (review N4). */
+    clearUnprovedAside: function (mint) { return setAsideClear(mint); },
     // What is set aside: [{ mint, unit, amount, count }], for the person to act on later. Never in a balance.
     unprovedAside: function () {
       return setAsideRows().map(function (r) {
@@ -50700,4 +50849,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e4974f97c7eaaad2123a281048713771d00b330852ca51bc55079e6b1aa65458';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd256e8005f9a644c167f6c3965cd14c8042865f2d38b8554f0f841cab18e6464';

@@ -37,6 +37,22 @@ enum RestoreWindow {
     /// and no keyset it does not name. Raising every slot to its served end less
     /// 1000 let a mint that answered a restore with made-up signatures push a
     /// counter to 19,000, past every later restore (review R6, 2026-11-19).
+    /// The page's counters for seedAdopt, one per slot (the highest) and the
+    /// `most` highest of those: more ids than the counter file holds keysets made
+    /// the whole adoption refuse (review N8, 2026-11-19).
+    static func countersBySlot(_ given: [String: UInt64], most: Int) -> [String: UInt64] {
+        var best: [String: (id: String, n: UInt64)] = [:]
+        for (id, n) in given {
+            guard let slot = CounterRules.slot(id) else { continue }
+            if let had = best[slot], had.n >= n { continue }
+            best[slot] = (id.lowercased(), n)
+        }
+        let top = best.values.sorted { $0.n != $1.n ? $0.n > $1.n : $0.id < $1.id }.prefix(max(0, most))
+        var out: [String: UInt64] = [:]
+        for e in top { out[e.id] = e.n }
+        return out
+    }
+
     static func adoptedCounters(_ servedEnds: [String: UInt64], proved: [String: UInt64]) -> [String: UInt64] {
         var bySlot: [String: UInt64] = [:]
         for (id, end) in servedEnds {

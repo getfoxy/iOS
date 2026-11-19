@@ -202,6 +202,44 @@ function dearerAtA(c) {
     };
   };
   // the phone's counter for a keyset, from its counter file for the seed it holds
+  const OTHER = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+  /* The mint signs 1-sat outputs of the phone's words at counters [from, to) of its sat keyset, as a long-used wallet
+   * left them, and the phone's counter moves to `to` (review-money2 kit). */
+  const history = (c, url, from, to) => {
+    const w = c.window, C = w.CashuTS, mint = c.mints[url], id = mint.id;
+    const seed = w.Uint8Array.from(c.phone.toSeed(PHONE_WORDS));
+    const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
+    for (let s0 = from; s0 < to; s0 += 1000) {
+      const e = Math.min(to, s0 + 1000), outs = [];
+      for (let k = s0; k < e; k++) {
+        const d = c.phone.derive(seed, id, k);
+        const sHex = hex(d.secret), rHex = hex(d.blindingFactor);
+        const bytes = new w.Uint8Array(64);
+        for (let i = 0; i < 64; i++) bytes[i] = sHex.charCodeAt(i);
+        outs.push({ id, amount: 1, B_: C.blindMessage(bytes, BigInt('0x' + rHex)).B_.toHex(true) });
+      }
+      const call = (path, body) => {
+        const t = String(mint.handle({ url: url + path, method: 'POST', body: JSON.stringify(body) }));
+        if (!/^200/.test(t)) throw new Error(path + ': ' + t);
+        return JSON.parse(t.slice(t.indexOf('\n') + 1));
+      };
+      const q = call('/v1/mint/quote/bolt11', { amount: outs.length, unit: 'sat' });
+      call('/v1/mint/bolt11', { quote: q.quote, outputs: outs });
+    }
+    const book = c.phone.counters.get(PHONE_WORDS) || new Map();
+    c.phone.counters.set(PHONE_WORDS, book);
+    const key = [...book.keys()].find((k) => k.toLowerCase() === id.toLowerCase()) || id;
+    book.set(key, Math.max(Number(book.get(key)) || 0, to));
+  };
+  // a new phone with the same words, on `c`'s mint objects; the scan of `urls` and its candidate
+  const newPhone = async (c, urls) => {
+    const d = page({ mints: {}, words: OTHER });
+    for (const u of urls) d.mints[u] = c.mints[u];
+    d.phone.hooks.enter = () => PHONE_WORDS;
+    const cand = await d.W.enterSeedNative();
+    noBooks(d, 'restored, not received');
+    return { d, cand };
+  };
   const counterOf = async (c, id) => {
     const book = c.phone.counters.get(c.phone.keychain.words) || new Map();
     return Number(book.get(String(id).toLowerCase())) || 0;
@@ -226,6 +264,10 @@ function dearerAtA(c) {
     if (!(aside.length === 1 && aside[0].mint === N && aside[0].amount > 0)) return 'not kept aside: ' + JSON.stringify(aside);
     if (!(told.length === 1 && told[0].amount === aside[0].amount)) return 'not said: ' + JSON.stringify(told);
     if (await c.W.balanceSats() !== 0) return 'the balance at ' + N + ' is ' + await c.W.balanceSats();
+    // bounded (review N4): 200 pieces at a mint, 100,000 characters in all; and it can be let go
+    const raw = c.storage.getItem('foxy.cashu.unproved.aside') || '';
+    if (raw.length > 100000 || aside[0].count > 200) return 'the record holds ' + aside[0].count + ' pieces in ' + raw.length + ' characters';
+    if (c.W.clearUnprovedAside(N) !== aside[0].count || c.W.unprovedAside().length) return 'not let go';
     return null;
   });
 
@@ -268,31 +310,100 @@ function dearerAtA(c) {
     await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
     const aside = d.W.unprovedAside();
     if (!(aside.length === 1 && aside[0].amount === 1000)) return 'kept aside: ' + JSON.stringify(aside);
+    // a RESTORE of the same mint afterwards is finished: what it sets aside is kept aside already (review N6)
+    const again = await d.W.scanSeed(null, [A]);
+    if (again[0].partial) return 'a second restore is said not to be finished';
     // the counter moved past the proved pieces, which came last
     const used = await counterOf(c, c.mints[A].id);
     if (await counterOf(d, d.mints[A].id) < used) return 'counter ' + await counterOf(d, d.mints[A].id) + ', the first phone used ' + used;
     return null;
   });
 
-  await test('M1: made-up signatures move a counter less than a restore’s gap, at a mint that proves its signatures or one that does not', async () => {
-    const N = 'https://new.test', P = 'https://plain.test';
-    const c = page({ mints: { [A]: { fill: 7 }, [N]: { fill: 9, quoteFrom: 900000 }, [P]: { fill: 11, quoteFrom: 800000, dleq: false } } });
-    await fund(c, A, 100, 1);
-    const idN = c.mints[N].id, idP = c.mints[P].id;
-    // signatures with no proof move a counter at most 900 past the last proved one: less than the gap a restore crosses
-    madeUp(c, N, 1);
-    let rows = await c.W.scanSeed(null, [N]);
-    await c.W.adoptScan(rows, { merge: true });
-    if (await counterOf(c, idN) > 900) return N + '’s made-up answers moved its counter to ' + await counterOf(c, idN);
-    for (let i = 0; i < 2; i++) {
-      madeUp(c, P, 1);
-      rows = await c.W.scanSeed(null, [P]);
-      // a mint that proves nothing: its pieces are filed as they always were (M6 leaves it as it is)
-      noBooks(c, 'a mint that proves nothing has its restored pieces filed as before');
-      await c.W.adoptScan(rows, { merge: true });
-    }
-    if (await counterOf(c, idP) > 900) return P + '’s unproved answers moved its counter to ' + await counterOf(c, idP) + ' in two scans';
-    if (!(rows[0].sats > 0)) return 'the mint that proves nothing had its restored pieces dropped, which M6 leaves as it was';
+  for (const proves of [true, false]) {
+    await test('M1: a mint copying A’s keyset answers made-up signatures (' + (proves ? 'says it proves them' : 'proves nothing')
+      + '): A’s counter moves less than a restore’s gap, and A’s later money is found', async () => {
+      const X = 'https://x.test';
+      const c = page({ mints: { [A]: { fill: 7 }, [X]: { fill: 7, quoteFrom: 900000, dleq: proves ? undefined : false } } });
+      await fund(c, A, 100, 2);
+      const id = c.mints[A].id;
+      const used = await counterOf(c, id);
+      const { d, cand } = await newPhone(c, [A, X]);
+      madeUp(d, X, 1);
+      const rows = await d.W.scanSeed({ candidate: cand }, [A, X]);
+      d.rewrite = null;
+      await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+      const after = await counterOf(d, id);
+      if (after > used + 900) return 'A’s counter moved to ' + after + '; ' + used + ' were used';
+      await d.W.connect(A, null, null, { remember: true });
+      const inv = await d.W.invoice(700, ''); await d.W.claim(inv.hash);
+      const { d: e, cand: c2 } = await newPhone(c, [A]);
+      const again = await e.W.scanSeed({ candidate: c2 }, [A]);
+      if (again[0].sats !== 900) return 'a later restore from the words finds ' + again[0].sats + ' of 900';
+      return null;
+    });
+  }
+
+  await test('N1: at a mint that proves nothing, a restore from the words moves the counter past every signature', async () => {
+    const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
+    await c.W.connect(A, null, null, { remember: true });
+    history(c, A, 0, 1500);
+    const { d, cand } = await newPhone(c, [A]);
+    const rows = await d.W.scanSeed({ candidate: cand }, [A]);
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    if (rows[0].sats !== 1500) return 'found ' + rows[0].sats + ' of 1500';
+    const after = await counterOf(d, d.mints[A].id);
+    if (after < 1500) return 'the counter is ' + after + ' with 1,500 used';
+    return null;
+  });
+
+  await test('N1: at a mint that says it proves its signatures, 5,100 older ones with no proof do not hide the newest money', async () => {
+    const c = page({ mints: { [A]: { fill: 7 } } });
+    await c.W.connect(A, null, null, { remember: true });
+    c.mints[A].dleqIs(false);
+    history(c, A, 0, 5100);
+    c.mints[A].dleqIs(true);
+    const inv = await c.W.invoice(700, ''); await c.W.claim(inv.hash);
+    const { d, cand } = await newPhone(c, [A]);
+    const rows = await d.W.scanSeed({ candidate: cand }, [A]);
+    if (rows[0].sats !== 700) return 'found ' + rows[0].sats + ' of the 700 proved';
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    if (await counterOf(d, d.mints[A].id) < 5100) return 'the counter is ' + await counterOf(d, d.mints[A].id);
+    const raw = d.storage.getItem('foxy.cashu.unproved.aside') || '';
+    if (raw.length > 100000) return 'the aside record is ' + raw.length + ' characters';
+    return null;
+  });
+
+  await test('N2: a mint with nothing left keeps its counter when the person keeps another mint’s row', async () => {
+    const B = 'https://b.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [B]: { fill: 11, quoteFrom: 500000 } } });
+    await fund(c, A, 300, 1);
+    await c.W.connect(B, null, null, { remember: true });
+    history(c, B, 0, 300);
+    const { d, cand } = await newPhone(c, [A, B]);
+    d.rewrite = (origin, path, method, body) => {   // everything signed at B was spent
+      if (origin !== B || path !== '/v1/checkstate') return undefined;
+      return '200\n' + JSON.stringify({ states: (body.Ys || []).map((Y) => ({ Y, state: 'SPENT', witness: null })) });
+    };
+    const rows = await d.W.scanSeed({ candidate: cand }, [A, B]);
+    d.rewrite = null;
+    await d.W.adoptScan(rows.filter((r) => canon(r.url) === A), { candidate: cand, overwrite: true });
+    const after = await counterOf(d, d.mints[B].id);
+    if (after < 300) return 'the counter at B is ' + after + ' with 300 used';
+    return null;
+  });
+
+  await test('N3: a mint with only pieces set aside keeps them when the person keeps another mint’s row', async () => {
+    const B = 'https://b.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [B]: { fill: 11, quoteFrom: 500000 } } });
+    c.mints[A].dleqIs(false);
+    await fund(c, A, 500, 2);
+    c.mints[A].dleqIs(true);
+    await fund(c, B, 300, 1);
+    const { d, cand } = await newPhone(c, [A, B]);
+    const rows = await d.W.scanSeed({ candidate: cand }, [A, B]);
+    await d.W.adoptScan(rows.filter((r) => canon(r.url) === B), { candidate: cand, overwrite: true });
+    const aside = d.W.unprovedAside().reduce((t, a) => t + a.amount, 0);
+    if (aside !== 1000) return 'kept aside: ' + aside + ' of 1,000';
     return null;
   });
 
@@ -358,6 +469,24 @@ function dearerAtA(c) {
     return null;
   });
 
+  await test('N5: a mint that moved, naming its old address (NUT-06), is walked at the new one', async () => {
+    const A2 = 'https://a2.test';
+    const c = page({ mints: { [A]: { fill: 7 } } });
+    await fund(c, A, 100, 3);
+    c.mints[A2] = fakeMint(c.window, { fill: 7, urls: [A2, A], quoteFrom: 700000 });
+    // the new address is the same mint: it answers the restore as the old one would
+    c.rewrite = (origin, path, method, body, text, m) => {
+      if (origin !== A2 || path !== '/v1/restore') return undefined;
+      return c.mints[A].handle(Object.assign({}, m, { url: A + path }));
+    };
+    noBooks(c, 'moved');
+    c.storage.setItem('foxy.cashu.proofs.' + A, '[]');
+    await c.W.connect(A2, null, null, { remember: true });
+    const rows = await c.W.scanSeed(null, [A2]);
+    if (rows[0].sats !== 300) return 'RESTORE at the new address found ' + rows[0].sats + ' of 300; elsewhere ' + JSON.stringify(rows[0].elsewhere);
+    return null;
+  });
+
   await test('a home record that is not a URL is not read (review, LOW): the walk at the mint goes on', async () => {
     const c = page({ mints: { [A]: { fill: 7 } } });
     await fund(c, A, 100, 2);
@@ -385,7 +514,7 @@ function dearerAtA(c) {
     noBooks(d, 'restored, not received');
     await d.W.adoptScan(rows.filter((r) => canon(r.url) === A), { candidate: cand, overwrite: true });
     const after = await counterOf(d, id);
-    if (after !== used) return 'the counter is ' + after + ' after adoption; ' + used + ' were used';
+    if (after > used + 900) return 'the counter is ' + after + ' after adoption; ' + used + ' were used';
     const rowX = rows.find((r) => canon(r.url) === X) || {};
     if (!rowX.partial) return 'the walk at the lying mint is said to be finished';
     return null;

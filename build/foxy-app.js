@@ -2425,7 +2425,7 @@ class Component extends DCLogic {
                 + 'Your money is safe. Think about moving your balance to another mint.';
               this.blockedCard('mintTrouble', {
                 tone: 'warn',
-                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE MARKING THIS WALLET',
+                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE TRACKING THIS WALLET',
                 reason: (t.keysetsUnseen
                   ? t.mint + ' gave this wallet keys it doesn\u2019t show anyone else. '
                   : t.keysetsDiffer
@@ -2449,8 +2449,11 @@ class Component extends DCLogic {
         if (W.onSetAside) {
           W.onSetAside((list) => {
             (list || []).forEach((a) => {
-              const amount = a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
-              this.toast('Foxy set aside ' + amount + ' from ' + a.host + '. The mint sent it with no proof it\u2019s real, so it\u2019s not in your balance.', true);
+              /* A figure past what anyone keeps at one mint is not shown: a mint that makes them up can name any (review N9). */
+              const large = a.unit === 'sat' ? a.amount >= 1000000 : a.amount >= 100000;
+              const amount = large ? 'a large amount'
+                : a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
+              this.toast('Foxy found ' + amount + ' at ' + a.host + ' that it can\u2019t check yet. It\u2019s kept apart and isn\u2019t in your balance.', true);
             });
           });
         }
@@ -3187,7 +3190,7 @@ class Component extends DCLogic {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
-      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length)) {
+      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length || this.rowAside(row))) {
         /* Merged, not overwritten. The words were adopted a moment ago, so
          * the pile at this mint may still hold proofs from the seed they
          * replaced. An overwrite with no words counted those as rebuildable
@@ -3267,7 +3270,8 @@ class Component extends DCLogic {
     if (!row || this.state.rsBusy2) return;
     // the candidate of words typed on the phone, which the phone adopts first
     const candidate = this.state.rsCandidate || null;
-    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0));
+    // pieces set aside count as found: adopted, they are kept aside (review N3)
+    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0 || this.rowAside(r)));
     const keep = found.length ? found : [row];
 
     // landing on the chosen mint is a switch like any other
@@ -6903,6 +6907,13 @@ class Component extends DCLogic {
     return Object.keys(u).sort().filter(k => u[k] && u[k].amount > 0).map(k => ({ unit: k, amount: u[k].amount }));
   }
 
+  /* A scan row holds pieces set aside (no proof from a mint that says it proves its signatures), in any unit: found, and
+   * kept aside when the row is adopted, though none of it is balance (review N3). */
+  rowAside(row) {
+    const a = (row && row.aside) || {};
+    return Object.keys(a).some(k => Array.isArray(a[k]) && a[k].length > 0);
+  }
+
   /* A scan row's findings in every unit: '1,200 sats + $1.23'. */
   rowAmounts(row) {
     return (row && row.sats > 0 ? [this.group(row.sats) + ' sats'] : [])
@@ -7175,7 +7186,7 @@ class Component extends DCLogic {
     W.scanSeed(null, [url]).then(rows => {
       this._sweeping = null;
       const row = (rows || [])[0];
-      if (!row || row.state !== 'done' || !(row.sats > 0 || this.rowUnits(row).length > 0)) return;
+      if (!row || row.state !== 'done' || !(row.sats > 0 || this.rowUnits(row).length > 0 || this.rowAside(row))) return;
       // adoptScan waits its turn in the proof lock, so the balance is read and
       // the find announced only once the proofs are actually filed
       return Promise.resolve(W.adoptScan([row], { merge: true })).then((res) => {

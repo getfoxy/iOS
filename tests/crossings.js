@@ -395,6 +395,32 @@ async function run() {
     ok(r.state === 'home' && t.rx.W.balanceAt(HOME) >= t.sats,
        'a fee gone up on the way home is asked again, not counted as the mint saying no', r.state + (r.why ? ': ' + String(r.why).slice(0, 80) : ''));
   }
+  /* a payer's mint whose every quote runs out at once and comes back dearer when asked again: the way home is asked
+   * again three times at most, then it is a refusal like any other, and the payment goes back (review N7) */
+  {
+    const t = await carry();
+    const mint = t.rx.mints[THEIR];
+    const was = mint.handle;
+    let asks = 0;
+    mint.handle = (m) => {
+      const text = was(m);
+      if (m.method === 'POST' && /\/v1\/melt\/quote\/bolt11$/.test(m.url) && /^200/.test(text)) {
+        asks++;
+        const q = JSON.parse(text.slice(text.indexOf('\n') + 1));
+        // never fresh enough to melt as it stands, and dearer when asked again at PAY (every other ask)
+        q.expiry = Math.floor(Date.now() / 1000) + 5;
+        if (asks % 2 === 1) { q.fee_reserve = 5000; if (mint.melts[q.quote]) mint.melts[q.quote].fee_reserve = 5000; }
+        return '200\n' + JSON.stringify(q);
+      }
+      return text;
+    };
+    const states = [];
+    let r = await t.rx.W.carryHome(t.id, Object.assign({}, t.terms.plan, { quotedAt: Date.now() - 3600000 }), () => {});
+    states.push(r.state);
+    for (let i = 0; i < 6 && r.state === 'retry'; i++) { r = await t.rx.W.carryHome(t.id, null, () => {}); states.push(r.state); }
+    mint.handle = was;
+    ok(r.state !== 'retry' && r.state !== 'home', 'a mint dearer on every try is answered as a refusal after three new ways home, not asked for ever', states.join(' → '));
+  }
   /* the money is no longer at their mint: nothing is carried */
   {
     const t = await carry();

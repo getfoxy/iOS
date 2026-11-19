@@ -152,6 +152,9 @@
     /** @type {?function(*): void} */
     _onSetAside: null,
     onSetAside: function (fn) { FoxyWallet._onSetAside = fn; },
+    /* Let go of what is set aside, at one mint or all (no mint named): the pieces stay at their mint, where a restore
+     * finds them again. Answers how many pieces went. No screen asks for it yet (review N4). */
+    clearUnprovedAside: function (mint) { return setAsideClear(mint); },
     // What is set aside: [{ mint, unit, amount, count }], for the person to act on later. Never in a balance.
     unprovedAside: function () {
       return setAsideRows().map(function (r) {
