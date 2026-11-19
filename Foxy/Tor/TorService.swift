@@ -1547,6 +1547,13 @@ enum TorService {
         // continuing unprotected lasts until Tor can carry the traffic
         Route.unprotected = false
         print("[foxy] tor: circuit established")
+        /* For the beta reports: how long the set-up took, at launch or on a return,
+         * and the way it got through (direct, a bridge, or Orbot's tunnel). */
+        if let began = setUpBegan {
+            BetaReports.note(setUpOnReturn ? "tor.return" : "tor.bootstrap",
+                             ms: Int(Date().timeIntervalSince(began) * 1000), outcome: "ok",
+                             code: OrbotLink.vpnActive() ? "via.orbot" : transport == .direct ? "via.direct" : "via.bridge")
+        }
         step("circuit established: the route is open")
         // the diary goes on a few seconds more, for the circuits the first requests take
         diaryUntil = min(diaryUntil, Date().addingTimeInterval(15))

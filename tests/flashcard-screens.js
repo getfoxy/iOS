@@ -193,10 +193,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(v.fcFaceLines === false && v.fcCardCap === '0px', 'and nothing is drawn under the card: no badge, and its limit is in its HISTORY');
   ok(!holder.fcWelcomeCard(holder.state) && v.fcSpin === '1' && v.fcPersp === '1100px',
      'the card’s picture on its own screen stands on the welcome’s turntable (26j-card-wheel.js, `fcSpinOn`)', JSON.stringify([v.fcSpin, v.fcPersp]));
-  ok(v.fcDesign === '001' && holder.FC_SETUP_DESIGN === '001' && holder.fcDesignOf({ design: '001' }) === '001' && holder.fcDesignOf({ design: 'FX1' }) === '001'
+  ok(v.fcDesign === 'OBP' && holder.FC_SETUP_DESIGN === 'OBP' && holder.fcDesignOf({ design: 'OBP' }) === 'OBP' && holder.fcDesignOf({ design: 'obp' }) === 'OBP' && holder.FC_DESIGNS['001'].name === 'Foxy, first design' && holder.fcDesignOf({ design: '001' }) === '001' && holder.fcDesignOf({ design: 'FX1' }) === '001'
      && holder.fcDesignOf({ design: '002' }) === '002' && holder.fcDesignOf({ design: 'EL1' }) === '002' && holder.fcDesignOf({ design: 'ZZZ' }) === holder.FC_DESIGN
-     && holder.fcDesignOf({ design: '999' }) === holder.FC_DESIGN && Object.keys(holder.FC_DESIGNS).every((k) => k === 'FL1' || /^\d{3}$/.test(k)),
-     'design codes are three digits: a card answering 001 or its alias FX1 is 001, 002 or EL1 is 002, an unknown code is the default; the shop designs are keyed by digits', v.fcDesign);
+     && holder.fcDesignOf({ design: '999' }) === holder.FC_DESIGN && Object.keys(holder.FC_DESIGNS).every((k) => k === 'FL1' || k === 'OBP' || /^\d{3}$/.test(k)),
+     'design codes are three digits, with FL1 and OBP in letters: a card answering 001 or its alias FX1 is 001, 002 or EL1 is 002, an unknown code is the default; the shop designs are keyed by digits', v.fcDesign);
   ok(holder.fcDesignOf({ design: 'zz9' }) === 'FL1' && holder.fcDesignOf({ design: 'EL1' }) === '002' && holder.fcDesignOf({}) === 'FL1' && holder.fcDesignOf({ design: 'fl1' }) === 'FL1'
      && Object.keys(holder.FC_DESIGNS).every((k) => /^[A-Z0-9]{3}$/.test(k)),
      'a card this phone set up is drawn in Foxy’s design 001; one that names no design, or one this build cannot draw, is drawn in FL1; every design has a code of three characters', v.fcDesign);
@@ -2383,7 +2383,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       const fresh = newCard(H2, undefined, { format: 4 });
       await setUpWith(owner, H2, fresh, '');
       await look(owner, H2, fresh);
-      ok(vals(owner).fcDesign === '001', 'a card that names none is given this phone’s own, 001', vals(owner).fcDesign);
+      ok(vals(owner).fcDesign === 'OBP', 'a card that names none is given this phone’s own, OBP', vals(owner).fcDesign);
       // the card maker's record (the mint "-", the design it was printed in): drawn in that design, as a new card with no mint and no menu
       const made = newCard(H2);
       await made.send('00a404000bf04341534855434152440100');
@@ -2392,7 +2392,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       const mv = vals(owner);
       ok(mv.fcDesign === '002' && owner.state.fc.hasRecord === false && owner.state.fc.setUp === false && mv.fcPill === false && mv.fcMintShown === false && mv.fcMenuItems.length === 0,
          'a card the maker wrote EL1 on is drawn 002, new: no mint, no pill, no menu', JSON.stringify([mv.fcDesign, mv.fcPill, mv.fcMintShown, mv.fcMenuItems.length]));
-      for (const [wrote, drawn] of [['001', '001'], ['002', '002'], ['FX1', '001'], ['ZZZ', 'FL1'], ['999', 'FL1']]) {
+      for (const [wrote, drawn] of [['001', '001'], ['OBP', 'OBP'], ['002', '002'], ['FX1', '001'], ['ZZZ', 'FL1'], ['999', 'FL1']]) {
         const c = newCard(H2);
         await c.send('00a404000bf04341534855434152440100');
         await c.send('b0320000' + '68' + '00' + '00'.repeat(33) + '00'.repeat(65) + '01' + '2d' + Buffer.from(wrote, 'latin1').toString('hex'));
@@ -2661,11 +2661,30 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(!!badge && /text-transform:uppercase/.test(badge[1]) && /letter-spacing:\.3em/.test(badge[1]) && /color:\{\{ fcCheckInk \}\}/.test(badge[1]),
        'and its badge (Blocked, Locked) above it, under the card, the same capitals in its own ink');
     // the designs: 001's own upright picture; any other its face turned a quarter
-    ok(/\[data-card-portrait\]:not\(\[data-card-design="001"\]\) \[data-card-picture\]\{display:none\}/.test(markup)
+    ok(/\[data-card-portrait\]:not\(\[data-card-design="001"\]\):not\(\[data-card-design="OBP"\]\) \[data-card-picture\]\{display:none\}/.test(markup)
+       && /\[data-card-portrait\]\[data-card-design="OBP"\] \[data-card-turn\]\{display:none\}/.test(markup)
        && /\[data-card-portrait\]\[data-card-design="001"\] \[data-card-turn\]\{display:none\}/.test(markup)
        && /<div data-card-picture style="[^"]*background:url\(img\/card-fx1-portrait\.jpg\) center\/cover no-repeat"><\/div>/.test(markup)
        && /<div data-card-turn style="[^"]*width:var\(--ch\);transform:translate\(-50%,-50%\) rotate\(90deg\);container-type:inline-size">/.test(markup),
-       '001 is its own upright picture, and every other design is its face turned a quarter');
+       '001 and OBP are each their own upright picture, and every other design is its face turned a quarter');
+    // OBP's own pictures and rules; 001 keeps FX1's
+    const obp = (sel) => markup.split('\n').filter((l) => l.indexOf(sel) === 0).join('\n');
+    ok(/\[data-card-design="OBP"\] \[data-card-picture\]\{background-image:url\(img\/card-obp-portrait\.jpg\) !important\}/.test(markup)
+       && /\[data-card-design="OBP"\] \[data-card-face\]\{background:url\(img\/card-obp\.png\) center\/cover no-repeat !important/.test(markup)
+       && markup.indexOf('[data-card-spin]:has([data-card-design="OBP"]) [data-card-back]{background:url(img/card-obp-back.jpg) center/cover no-repeat !important}') > 0
+       && /\[data-card-design="001"\] \[data-card-face\]\{background:url\(img\/card-fx1\.png\)/.test(markup)
+       && markup.indexOf('[data-card-design="001"] [data-card-back]') < 0
+       && obp('[data-card-design="001"]').indexOf('obp') < 0,
+       'OBP is drawn from its own three pictures (face, upright picture, back) and 001 from FX1’s, nothing of OBP in 001’s rules');
+    for (const f of ['card-obp-portrait.jpg', 'card-obp-back.jpg']) {
+      const j = fs.readFileSync(path.join(root, 'Web', 'img', f));
+      let k = 2, sz = null;
+      while (k < j.length) { const m = j[k + 1], l = j.readUInt16BE(k + 2); if (m >= 0xc0 && m <= 0xc2) { sz = [j.readUInt16BE(k + 7), j.readUInt16BE(k + 5)]; break; } k += 2 + l; }
+      ok(j[0] === 0xff && j[1] === 0xd8 && sz && sz[0] === 1080 && sz[1] === 1712 && j.length < 300000, 'img/' + f + ' is 1080 by 1712 and under 300 KB', JSON.stringify([sz, j.length]));
+    }
+    const png = fs.readFileSync(path.join(root, 'Web', 'img', 'card-obp.png'));
+    ok(png.readUInt32BE(0) === 0x89504e47 && png.readUInt32BE(16) / png.readUInt32BE(20) > 1.58 && png.readUInt32BE(16) / png.readUInt32BE(20) < 1.59 && png.length < 1000000,
+       'img/card-obp.png lies down in the card’s proportions (85.6 by 54) and is under 1 MB', png.readUInt32BE(16) + 'x' + png.readUInt32BE(20) + ' ' + png.length);
     // the picture: a JPEG of 1080 by 1712 (54:85.6), from its frame header
     const jpg = fs.readFileSync(path.join(root, 'Web', 'img', 'card-fx1-portrait.jpg'));
     let i = 2, size = null;
@@ -3149,7 +3168,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     // the welcome, on the card's screen: a new card, a set-up cut short, and none for a card that is not this phone's to set up
     a.setState({ fc: { key: 'k1', setUp: false, pin: 'none', hasRecord: false } });
     let v = a.renderCardScreens({ s: a.state, sc: 'flashcard' });
-    ok(v.isFcPanel && v.fpWelcome && !v.fpLimits && v.fpLine === '' && v.fpDesign === '001', 'a new card on the card’s screen: WELCOME TO YOUR FOXY CARD over it, the card in the design it will be given');
+    ok(v.isFcPanel && v.fpWelcome && !v.fpLimits && v.fpLine === '' && v.fpDesign === 'OBP', 'a new card on the card’s screen: WELCOME TO YOUR FOXY CARD over it, the card in the design it will be given');
     a.setState({ fc: { key: 'k1', setUp: false, pin: 'set', pinSet: true, hasRecord: false } });
     v = a.renderCardScreens({ s: a.state, sc: 'flashcard' });
     ok(v.fpWelcome && v.fpLine === 'Its set-up was cut short. Finish it to put money on it.', 'a set-up cut short is welcomed with a line saying so', v.fpLine);

@@ -46,12 +46,13 @@ things the web cannot do — including every network request.
 | Gate | `Web/foxy-tor-gate.js` | the screens shown while Tor connects or cannot; decides nothing |
 | Host | `Foxy/FoxyWebView.swift`, `Foxy/WebStore/` | stages `Web/` into Caches and serves it at `foxy-app://wallet`, opens the wallet's store before the page runs, blocks the page's network, covers the app-switcher snapshot, detects a reinstall, and takes a card's address (`Foxy/Flashcard/CardAddress.swift`) |
 | Bridge | `Foxy/Bridge/`, `Foxy/Tor/`, `Foxy/Network/`, `Foxy/Keychain/`, `Foxy/Scanner/`, `Foxy/Bluetooth/`, `Foxy/Nostr/`, `Foxy/TorSeed/` | camera, clipboard, share, notifications, keychain, Bluetooth tap to pay, Nostr delivery, and the network: `TorService`, `Bridges`, `Route`, `OrbotLink`, the onion inbox and post, and the relay directory a first run starts Tor from |
-| Tor | Tor 0.4.9.12, built here from signed sources (`tools/build-tor.sh`), with Tor.framework 409.11.2's Objective-C wrapper, as a local CocoaPods pod | the Tor daemon, in the app's process |
+| Tor | Tor 0.4.9.17, built here from signed sources (`tools/build-tor.sh`), with Tor.framework 409.11.2's Objective-C wrapper, as a local CocoaPods pod | the Tor daemon, in the app's process |
 | Transports | `Vendor/IPtProxy.xcframework` | obfs4 and Snowflake, built from source by `tools/build-iptproxy.sh` |
 
 The bridge exposes exactly these actions:
 
 - `scan`, `log`, `covered`, `fieldLog`, `fieldLogClear`
+- beta reports, in a beta build only (BETA-REPORTS.md): `betaStep`, one step for the queue, checked field by field against fixed lists, and `betaReports`, the switch, the notice, DELETE and what is waiting
 - `price`, `candles`, `mintRequest`
 - `clipboard`, `copy`, `biometric`
 - the seed and its counters, in every build: `seedStatus`, `seedCreate`, `seedMigrate`, `countersImport`, `counterReserve`, `counterReserveAt`, `counterAdvance`, `counterSnapshot`, `restoreSecrets`, `seedShow`, `seedEnter`, `seedAdopt`, `seedCandidateForget`, `seedWipe`, `seedProtection`, `seedProtect`
@@ -96,6 +97,8 @@ answer for a third of them.
 | `log` | — | the device log in Debug, where it reaches NSLog and a file. In Release it reaches `FieldLog` and nothing else: memory on the phone, for the ERRORS and LOGS screens, and a subset of the lines kept in a file for the next run |
 | `fieldLog` | — | reads back what `FieldLog` holds, for the ERRORS and LOGS screens: the native lines and the page's own, redacted on the way in (tokens, invoices, payment requests, Lightning addresses, onion addresses, keys, long hex), by one list that the Debug file log uses too (`LogRedaction`). The app's own lines name no host in a Release build: a mint, a payee, a redirect's target or a host the person allowed is `host` and the first eight hex characters of the SHA-256 of its name (`LogRedaction.host`), the rule the Tor lines keep for relays, so two lines about one host still match and nobody reading a pasted log learns which; a Debug build names it. The page's own lines are as the page wrote them. The LOGS screen shows it three ways: ALL, ERRORS, and CONNECTION, the connection diary (one line per mint request with its method, host, path with every id masked, six characters of its circuit, milliseconds and outcome; the asks on another circuit; network changes; going to the background; Tor's lines). Memory, apart from a subset of the lines (Tor, tap, screens, payment timing, the network's kind, going to the background) that is also saved to `Library/Caches/foxy-lastrun.log` for the next run, excluded from backups and deleted when read back; nothing is sent anywhere, and it leaves the phone only if the person taps COPY |
 | `fieldLogClear` | — | forgets all of it |
+| `betaStep` | — | one step for the beta reports' queue (`BetaReports.record`): only the fields `step`, `ms`, `outcome`, `code`, `counts`, `mint` and `card`, each value from a fixed list in `BetaReports.swift` or a number that is rounded (a time, to two figures) or banded (a count); one field or value off the lists drops the whole step, so no amount, mint address, key, token, invoice, card id, name or error text can be kept. Nothing at all off a beta build (an App Store receipt, or a binary built with FOXY_APP_STORE), before the notice was seen, or with BETA REPORTS off. Kept in its own file of at most 500 steps, never in the wallet's store |
+| `betaReports` | — | the BETA REPORTS switch (off deletes everything waiting and the week's tag), the notice seen, DELETE, and what is waiting, word for word. Sending is native and needs none of the page: a batch goes only to the onion address in `BetaReports.destination`, which is empty, so nothing is sent; once it is set, only through Tor (OnionPost), never the open connection, even when the person chose to continue without Tor |
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one |
@@ -1108,7 +1111,7 @@ code gets:
 - **Tor is kept current.** `tools/vendor/check-tor-fresh.sh`, in the weekly CI
   vendor job, fails when a newer release of Tor, OpenSSL, libevent or xz ships
   in the series `tools/build-tor.sh` pins. Foxy was once found five security
-  releases behind; it now builds Tor 0.4.9.12, OpenSSL 3.6.4 and xz 5.8.4
+  releases behind; it now builds Tor 0.4.9.17, OpenSSL 3.6.5 and xz 5.8.4
   itself.
 - **The keychain no longer hands the seed over silently, once Face ID is on.**
   Its item then needs Face ID or the passcode for every read, the read after a

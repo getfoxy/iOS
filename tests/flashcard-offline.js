@@ -21,7 +21,7 @@
  * holds SIG_ALL as CDK and Nutshell do. Every page ends with its books checked (tests/harness.js), and while a payment
  * waits the books are checked counting it as held.
  */
-const { funded, newCard, settle, history, why, tipIs, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, history, why, tipIs, mineHeader, MINT, OTHER_WORDS, CHEAP } = require('./flashcard-kit');
 const { books, booksWrong } = require('./harness');
 
 let failed = 0;
@@ -230,7 +230,8 @@ const booksGood = (name, ...pages) => {
     ok(fine.kept === true && R.W.cardKeptWaiting().length === 1, 'with a week and an hour left, it is taken', JSON.stringify({ kept: fine.kept, refused: fine.refused }));
     undo();
     // a clock set back three days, on a phone that kept a block header at the real time: the header is the clock
-    const W4b = await world();
+    // (a card that takes the suites' cheap headers: one that refuses the header has it let go, and the phone has no header to hold it to)
+    const W4b = await world({ card: { floorBits: CHEAP } });
     const R2 = W4b.R, card2 = W4b.card;
     const date2 = slotDates(card2)[0] * 1000;
     const realAt = date2 - (6 * DAY + 23 * HOUR);

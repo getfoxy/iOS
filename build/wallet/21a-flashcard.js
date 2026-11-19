@@ -43,6 +43,9 @@
     _headerAfterMs: 4000,
     // how long one explorer may take, all its requests together, before it is given up on, in ms (the suites set it short)
     _headerAskMs: 8000,
+    /* the least work a block header must show, as `bits`, where a suite mines its headers cheaply (08b-block-headers.js `headerFloor`):
+     * read only on a page made for the suites; 0 is the card's own floor */
+    _headerFloorBits: 0,
     cardPick: function (w, have, want, cap, card, tapCap) { return cardPick(w, have, want, cap, card, tapCap); },
     // a token's pieces as the card would hold them, or the refusal (`misfit`): for the suites, which hold it to the card's unit
     _cardPiecesOf: function (token, card) { return cardPiecesOf(token, card); },
@@ -58,6 +61,8 @@
     cardExactPick: function (w, have, want, cap) { return cardExactPick(w, have, want, cap); },
     /* The pieces a card that signs once for a payment is paid with (`least`: one that waits, which a till takes for every card of its kind). */
     cardPickAll: function (w, have, want, cap, card, tapCap, exactOnly, least) { return cardPickAll(w, have, want, cap, card, tapCap, exactOnly, least); },
+    // the most pieces an exact set may be and still be taken over any set with change
+    cardExactMost: function () { return CARD_EXACT_MOST; },
     /* What goes onto a card is cut like a cash drawer, to fill the gaps in what it holds (08a-flashcard.js). */
     cardLadder: function (sats, most, biggest, have, plain) { return cardLadder(sats, most, biggest, have, plain); },
     // (`depth`: four for a card of 1.23 that holds both units, eight where not given)
@@ -242,6 +247,7 @@
        * `cardProvedLately`) instead of asking again, most of a second, and a card held up with another key is refused below. A set-up
        * with no such proof asks the card here, as before. */
       var setUpAuth = !!o.only && cardProvedLately(o.only);
+      var finishing = false;
       return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c) {
         card = c;
         // (proved at the first scan: said for this sheet too, so that the read after the set-up asks no proof either, `cardProvedHere`)
@@ -250,6 +256,16 @@
          * Any other card held up is refused before anything is written to it. */
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
         if (card.info.locked) throw cardRefused('6986');
+        /* A set-up of this phone's cut short after its claim (the card left as it was taught its mint's keys, or in the read after): the
+         * card the set-up began on (`o.only`), with nothing on it and this phone's refund key and mint in its record, is finished in this
+         * tap once the card takes this phone's grant as its owner's (`setUpFinish`, below), not refused as somebody else's. */
+        var row = o.only && recoverable ? cardsOnFile()[card.key] : null;
+        if (card.info.owner && row && row.refundKey && card.record && card.record.refundKey === row.refundKey && !card.info.unspent && !card.info.changeOwed
+            && canonicalMint(card.record.mint || '') === canonicalMint(mint) && (card.record.unit || 'sat') === unit) {
+          finishing = true;
+          design = String(card.record.design || o.design || '');
+          return null;
+        }
         /* A card with an owner is not open, set up or not: it is its owner's, and
          * only that owner's proof changes it. */
         if (card.info.owner) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can set it up again.');
@@ -259,6 +275,15 @@
         /* who made it, where the certificate check is on (`cardCertCheck`, off in this build: nothing read, nothing refused) */
         return cardCertCheck(t, card, !!o.diyOk);
       }).then(function () {
+        /* (finishing a set-up cut short after its claim: this phone's grant taken as the owner's, the PIN given, and the card's own
+         * currency's keys taught where they were not, `cardTeachAtSetUp`; refused as any card with an owner is where the grant is not) */
+        if (finishing) {
+          return cardGrant(t, card.key).then(function (yes) {
+            if (!yes) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can set it up again.');
+            console.log('[foxy] card: a set-up of this phone\u2019s cut short after its claim is finished');
+            return cardVerify(t, card, pin);
+          }).then(function () { return cardTeachAtSetUp(t, mint, unit); });
+        }
         /* (2.3: a card with no PIN takes the newest block this phone holds as its clock in its first set-up, however far ahead its clock
          * is (`cardFirstHeader`, and the claim's anchor). A set-up cut short, a card with a PIN and no owner, is finished after a reset by
          * its PIN, anchored at that block (`cardResetForSetUp`), and goes on with the card as it reads after it.) */
@@ -267,6 +292,7 @@
           return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c2) { card = c2; if (setUpAuth && card.key === o.only) card.proved = true; });
         });
       }).then(function () {
+        if (finishing) return null;
         return cardFirstSetUp(t, card, { pin: pin, mint: mint, unit: unit, hold: hold, design: design, recoverable: recoverable, tip: tip,
                                          tapLimit: tapLimit, noPin: noPinLimit, price: o.price, onHold: o.onHold });
       }).then(function () {
@@ -1183,13 +1209,9 @@
        * card's own key. This phone works them out from the card's secret where it holds it (the card's holder, `cardSecretsLoad`), or
        * the card gave them in a tap with its PIN (`cardKeysAsk`). Where neither, nothing is made: refused before any money moves. On the
        * holder's phone only from c it trusts, never from the card's word (`cardKeysToLock`). */
-      return cardSecretsLoad(card.key).then(function () {
-      var date = recoverable ? cardDateFor(card) : 0;
-      var keys = cardKeysToLock(card.key, date, card.record.refundKey);
-      if (!keys || (date && !keys.refund) || keys.key === String(card.key).toLowerCase()) {
-        throw cardError('keys-needed', cardHolderOf(card.key, card.record.refundKey) ? CARD_KEYS_CHECK_WORDS
-          : 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.');
-      }
+      return cardLockKeys(card).then(function (lock) {
+      var date = lock.date;
+      var keys = lock.keys;
       cardDateTaken(card.key, date);
       // `ladder.sats` is the cut's figure, in the card's unit (cents for a dollar card)
       return FoxyWallet.sendToken(ladder.sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
@@ -1371,15 +1393,25 @@
           if (cardKeysToLock(card.key, date, card.record.refundKey)) return null;
           throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
         }
-        if (pin === undefined || pin === null || pin === '') {
-          throw cardError('keys-needed', 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.');
-        }
+        if (pin === undefined || pin === null || pin === '') throw cardError('keys-needed', CARD_KEYS_PIN_WORDS);
         var pinHex = cardPinHex(pin);
         var t = cardTalk(link);
         return cardVerify(t, card, pinHex).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
           cardDateTaken(card.key, date);
           return keys;
         });
+      });
+    },
+
+    /* Whether this phone knows the keys the next load to `card` (as read) is locked to, before any money moves for it: true where it
+     * does; false where it is not the card's holder and must ask the card for them under its PIN in a tap (`cardKeysAsk`); rejects with
+     * `keys-needed` where it is the holder and cannot use the card's secret now. A card at another mint (26f-flashcard.js `fcXlRun`)
+     * asks this before its money crosses. Nothing is asked of the card. */
+    cardLoadKeysKnown: function (card) {
+      if (!card || !card.key || !card.record) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      return cardLockKeys(card).then(function () { return true; }, function (e) {
+        if (e && e.card === 'keys-needed' && !cardHolderOf(card.key, card.record.refundKey)) return false;
+        throw e;
       });
     },
 

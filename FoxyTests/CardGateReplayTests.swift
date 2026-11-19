@@ -19,6 +19,8 @@ final class CardGateReplayTests: XCTestCase {
             SeedStore.deleteIfPresent(key: CardLifts.key)
             SeedStore.deleteIfPresent(key: CardMoves.key)
             SeedStore.deleteIfPresent(key: CardsSetUp.key)
+            // the rates agreed: the model starts each flow with none, and one left by another flow or test would hold a different rate
+            SeedStore.deleteIfPresent(key: CardPegs.key)
             let bridge = FoxyBridge()
             var lifted = false
             for (n, step) in steps.enumerated() {
@@ -50,6 +52,7 @@ final class CardGateReplayTests: XCTestCase {
             bridge.cardSessionEnded()
         }
         XCTAssertGreaterThan(signed, 0)
+        SeedStore.deleteIfPresent(key: CardPegs.key)
         SeedStore.deleteIfPresent(key: CardLifts.key)
         SeedStore.deleteIfPresent(key: CardMoves.key)
         SeedStore.deleteIfPresent(key: CardsSetUp.key)

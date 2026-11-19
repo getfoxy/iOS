@@ -191,7 +191,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
   /* ---- 3 and 4: two units loaded and read; the bytes -------------------------------------------------------------- */
   if (want(3) || want(4)) {
     const { H, R, card } = await world({});
-    ok(card.state.book.table.every((x) => x.state === 0), 'the set-up taught no keyset: the card’s table is empty before the first deposit', JSON.stringify(card.state.book.table));
+    ok(card.state.book.table.filter((x) => x.state).map((x) => x.keyset + ':' + x.state).join() === H.mint.keysetId().slice(0, 16) + ':66',
+       'the set-up taught the card its own currency’s keyset and no other: entered as bitcoin and taught, unmarked (66), before the first deposit', JSON.stringify(card.state.book.table.filter((x) => x.state)));
     card.sent.length = 0;
     const s1 = await add(H, card, 3000, 'sat');
     const satLoads = cmds(card, '30');
@@ -203,7 +204,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     ok(usdLoads.length > 0 && usdLoads.every((a) => a.substr(6, 2) === '03' && a.substr(10, 2) === '01'), 'every dollar load is labelled, its unit byte 01 first', usdLoads[0]);
     ok(satLoads.every((a) => ['52', 'a3', 'f4', 'b2'].indexOf(a.substr(8, 2)) >= 0), 'of the lengths a labelled load is: 82, 163, 244, or 178 with the proof',
        satLoads.map((a) => a.substr(8, 2)).join(' '));
-    ok(card.state.book.table.filter((x) => x.state).map((x) => x.state).sort().join(',') === '194,195', 'the first sats load entered the sats keyset by its piece (marked, keys taught: 194), and the first dollar load entered the dollar keyset marked and taught (195, C3), each in its own unit',
+    ok(card.state.book.table.filter((x) => x.state).map((x) => x.state).sort((a, b) => a - b).join(',') === '66,195', 'the sats keyset stays as the set-up taught it (66: bitcoin, taught, unmarked), and the first dollar load entered the dollar keyset marked and taught (195, C3), each in its own unit',
        JSON.stringify(card.state.book.table));
     card.tap();
     card.sent.length = 0;
@@ -1007,8 +1008,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
          && a.toasts.indexOf('The card is set up. It holds dollars and bitcoin.') >= 0,
          'BOTH: a dollar record, BOTH kept beside the card’s row on this phone, and the screen says it holds dollars and bitcoin',
          JSON.stringify({ unit: c.state.record.unit, hold: (H.W.cardsKnown()[c.key] || {}).hold, only: a.state.fc.only }));
-      ok(c.state.book && c.state.book.table.filter((x) => x.state !== 0).length === 0,
-         'and BOTH is not told the card: its table holds no keyset yet, the dollar one is taught by its first dollar deposit and the bitcoin one by its first bitcoin deposit');
+      ok(c.state.book && c.state.book.table.filter((x) => x.state !== 0).map((x) => x.keyset + ':' + x.state).join() === H.mint.usdId.slice(0, 16) + ':67',
+         'and BOTH is not told the card: its table holds the dollar keyset its set-up taught (67: dollars, taught) and no bitcoin one, which its first bitcoin deposit teaches',
+         JSON.stringify(c.state.book && c.state.book.table.filter((x) => x.state !== 0)));
       // two pills from the moment set-up ends, each at nothing, though the card holds neither yet; SWAP greyed with its reason
       let vb = vals(a);
       ok(vb.fcPillRows.length === 2 && vb.fcPillRows[0].big === '0.00' && vb.fcPillRows[0].small === '\u20bf 0'

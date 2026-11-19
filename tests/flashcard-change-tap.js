@@ -10,7 +10,8 @@
  * which any reader sends with no PIN. This pins:
  *
  *   a payment with change leaves the change owed, and the card holding the opening;
- *   the next tap writes the change with no PIN sent, and the opening is let go;
+ *   the next tap writes the card's own change with no PIN sent, and the opening is let go; the few sats the phone made beside it
+ *     (the tail, loaded as a plain piece, which a 2.3 card takes only under the PIN) stay owed to the next tap that has the PIN;
  *   a tap after that with no PIN is refused before anything is sent, with the
  *     card as it was;
  *   a tap that only reads the card (its holder's phone) leaves the opening owed,
@@ -66,14 +67,18 @@ const owes = (card) => card.state.openings.some((x) => x.state === 'pending');
 
   card.tap();
   card.sent.length = 0;
+  /* A 2.3 card loads its own change (816 of the 824: the openings it made itself, LOAD_CHANGE) with no PIN, and takes the 8 sats the
+   * phone made beside it (a plain piece, LOAD_PROOF) only under the PIN: the card refuses it (6982) and the tail stays owed
+   * (bc82360d, app-b-REPORT "the change tail needs the PIN on 2.3"). The tap says so (`pin-needed`) and nothing is lost. */
   const wrote = await tried(R.W.cardWrite(card, { change: true }));
-  ok(wrote.sats === 824 && wrote.left === 0 && card.balance() === 824 && R.W.cardOwed().length === 0,
-     'the next tap writes the change with no PIN', JSON.stringify({ wrote, card: card.balance() }));
+  ok(wrote.sats === 816 && wrote.left === 1 && wrote.why === 'pin-needed' && card.balance() === 816
+     && R.W.cardOwed().length === 1 && R.W.cardOwed()[0].sats === 8,
+     'the next tap writes the card\u2019s own change with no PIN, and the phone\u2019s 8 sat tail stays owed', JSON.stringify({ sats: wrote.sats, left: wrote.left, why: wrote.why, card: card.balance(), owed: R.W.cardOwed().map((r) => r.sats) }));
   ok(!pinSent(card), 'and no PIN was sent to the card', card.sent.map((a) => a.slice(0, 6)).join(' '));
   ok(!owes(card), 'the opening is let go');
-  // LOAD_CHANGE is INS 27; CLEAR_SPENT and LOAD_PROOF want the PIN, which this tap has not
-  ok(card.sent.some((a) => /^b027/.test(a)) && !card.sent.some((a) => /^b030|^b031/.test(a)),
-     'it went on by LOAD_CHANGE, with no load or clearing that wants the PIN', card.sent.map((a) => a.slice(0, 6)).join(' '));
+  // LOAD_CHANGE is INS 27; CLEAR_SPENT (31) wants the PIN and is not sent without it; the tail's LOAD_PROOF (30) is tried once and refused
+  ok(card.sent.some((a) => /^b027/.test(a)) && !card.sent.some((a) => /^b031/.test(a)) && card.sent.filter((a) => /^b030/.test(a)).length <= 1,
+     'it went on by LOAD_CHANGE, with no clearing that wants the PIN, and the tail\u2019s load tried once at most', card.sent.map((a) => a.slice(0, 6)).join(' '));
 
   /* ---- 2: a tap after that, with no PIN, is refused before anything is sent --------- */
   card.tap();
@@ -81,7 +86,11 @@ const owes = (card) => card.state.openings.some((x) => x.state === 'pending');
   const again = await why(R.W.cardWrite(card, { change: true }));
   ok(again === 'pin-needed', 'a tap with no PIN after the change tap is refused: pin-needed', again);
   ok(!card.sent.some((a) => /^b030|^b031/.test(a)), 'and nothing was sent to the card but a read', card.sent.map((a) => a.slice(0, 6)).join(' '));
-  ok(card.balance() === 824 && !owes(card), 'the card is as it was');
+  ok(card.balance() === 816 && !owes(card), 'the card is as it was');
+  // the tail is not lost: the tap with the PIN puts it on
+  card.tap();
+  const tail = await tried(R.W.cardWrite(card, { pin: '1234' }));
+  ok(card.balance() === 824 && R.W.cardOwed().filter((r) => r.card === card.key).length === 0, 'and the next tap with the PIN puts the 8 sat tail on', JSON.stringify({ card: card.balance(), tail: tail.refused || tail.sats }));
 
   /* ---- 3: a read between the payment and the change tap leaves the change owed ------- */
   const c2 = newCard(H);
@@ -95,9 +104,11 @@ const owes = (card) => card.state.openings.some((x) => x.state === 'pending');
   ok(owes(c2), 'a tap that only reads the card leaves the change owed');
   c2.tap();
   const wrote2 = await tried(R.W.cardWrite(c2, { change: true }));
-  ok(wrote2.sats === 724 && wrote2.left === 0 && c2.balance() === 724 && R.W.cardOwed().filter((r) => r.card === c2.key).length === 0,
-     'so the change still goes on with no PIN, after the glance', JSON.stringify({ wrote2, card: c2.balance() }));
-  ok(!owes(c2), 'and nothing is owed after it');
+  const tail2 = R.W.cardOwed().filter((r) => r.card === c2.key);
+  ok(wrote2.sats > 0 && wrote2.left === (tail2.length ? 1 : 0) && c2.balance() === wrote2.sats && c2.balance() + tail2.reduce((a, r) => a + r.sats, 0) === 724,
+     'so the card\u2019s own change still goes on with no PIN, after the glance, and what the phone made beside it is the only thing still owed',
+     JSON.stringify({ sats: wrote2.sats, left: wrote2.left, card: c2.balance(), owed: tail2.map((r) => r.sats) }));
+  ok(!owes(c2), 'and the card owes no opening after it');
   c2.tap();
   const noMore = await why(R.W.cardWrite(c2, { change: true }));
   ok(noMore === 'pin-needed', 'a tap after the change is on loads nothing with no PIN', noMore);
@@ -132,7 +143,7 @@ const owes = (card) => card.state.openings.some((x) => x.state === 'pending');
     const load = await c4.send('b0300000' + '51' + piece);
     ok(load === '6982', 'but a load in that tap still needs the PIN', load);
     const two = c4.state.slots.findIndex((x) => x.status === 1);
-    const begin = await c4.send('b022000001' + ('0' + two.toString(16)).slice(-2) + '04');
+    const begin = await c4.send('b022020001' + ('0' + two.toString(16)).slice(-2) + '04');
     const sign = begin.slice(-4) === '9000' ? await c4.send('b024000040') : begin;
     ok(sign === '6a94', 'and so does a payment: with no PIN and no allowance it is refused', begin + ' ' + sign);
     const limit = await c4.send('b03300000c' + '00000000' + '00000064' + '00000000');

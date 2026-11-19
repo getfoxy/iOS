@@ -372,15 +372,15 @@ function tillWords(ctx, r) {
     const c1 = newCard(H);
     await H.W.cardSetUp(c1, { pin: '9292', recoverable: true });
     c1.tap();
-    // (nothing is taught at the set-up: the card has one keyset to teach, so its tap keeps time for it; once its first load has taught it, none)
+    // (its own currency's keyset is taught at the set-up: its first load keeps no time for a teaching, and its first load teaches nothing)
     const s0 = await H.W.cardLook(c1, { mine: true, short: true });
-    ok(H.W.cardTeachCount(s0) === 1 && H.W.cardTapCap(s0, 'load') === B.loadTeaching && H.W.cardTapCap(s0, 'change') === Math.floor((B.tapMs - B.payOwnMs - B.teachMs) / B.pieceMs),
-       '9  a card just set up is taught nothing yet: its tap keeps time for one teaching', JSON.stringify({ n: H.W.cardTeachCount(s0), load: H.W.cardTapCap(s0, 'load') }));
+    ok(H.W.cardTeachCount(s0) === 0 && H.W.cardTapCap(s0, 'load') === B.load,
+       '9  a card just set up was taught at its set-up: its first load keeps no time for a teaching', JSON.stringify({ n: H.W.cardTeachCount(s0), load: H.W.cardTapCap(s0, 'load') }));
     c1.tap();
     await H.W.cardAdd(c1, { sats: 1000, pin: '9292' });
     c1.tap();
     const sT = await H.W.cardLook(c1, { mine: true, short: true });
-    ok(H.W.cardTeachCount(sT) === 0 && H.W.cardTapCap(sT, 'load') === B.load, '9  and after its first load has taught it, nothing is left to teach for', JSON.stringify({ n: H.W.cardTeachCount(sT), load: H.W.cardTapCap(sT, 'load') }));
+    ok(H.W.cardTeachCount(sT) === 0 && H.W.cardTapCap(sT, 'load') === B.load, '9  and after its first load, nothing is left to teach for', JSON.stringify({ n: H.W.cardTeachCount(sT), load: H.W.cardTapCap(sT, 'load') }));
     // (a card that was not: an older file, or a mint that has moved on)
     untaught(c1);
     c1.tap();

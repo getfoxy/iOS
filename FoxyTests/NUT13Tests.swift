@@ -1359,6 +1359,81 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(alone)), alone)
     }
 
+    /// A rate written with nobody asked is held within half and twice of the rate the keeper last agreed to (`Peg.rate`) as well as of
+    /// the card's own: a price that drifts one way at each visit moves the card's rate at most to half or twice of the agreed one, and
+    /// no further, however many visits. A peg kept before it held a rate decodes with none, and holds nothing on the rate.
+    func testARateWrittenUnaskedIsNearTheRateAgreed() throws {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        func request(_ value: [UInt8]) -> CardOwner.SignRequest {
+            CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
+        }
+        let own = u32(0) + u32(500) + u32(200)
+        var seen = CardOwner.Seen()
+        seen.key = key
+        seen.unit = 0x01
+        seen.limits = [.day: 0, .tap: 500, .noPin: 200]
+        seen.budget = 7
+        let agreed = [CardOwner.Peg(card: key).with(rate: 1000)]
+        // the card at 1,900 after one honest step: 3,610 is near the card's own, and more than twice the agreed 1,000
+        seen.rate = 1900
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen), "with no agreed rate, the card's own alone holds it")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen, pegs: agreed), "past twice the agreed rate: not unasked")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(2000)), seen: seen, pegs: agreed), "twice the agreed rate")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1900)), seen: seen, pegs: agreed), "the card's own")
+        seen.rate = 1000
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(500)), seen: seen, pegs: agreed), "half the agreed rate")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(499)), seen: seen, pegs: agreed), "under half")
+        // another card's agreed rate holds nothing here; a peg of 0 is none
+        let other = [CardOwner.Peg(card: bytes("02" + String(repeating: "11", count: 32))).with(rate: 1000)]
+        seen.rate = 1900
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen, pegs: other))
+        XCTAssertNil(CardOwner.Peg(card: key).with(rate: 0).rate)
+        XCTAssertTrue(CardOwner.rateAgreed(request(own), seen: seen, pegs: agreed), "a limit that carries no rate")
+        var far = seen
+        far.rate = 5000
+        XCTAssertTrue(CardOwner.rateAgreed(request(own + [7] + u32(5000)), seen: far, pegs: agreed), "the card's own rate written again moves nothing")
+        XCTAssertFalse(CardOwner.rateAgreed(request(own + [7] + u32(4999)), seen: far, pegs: agreed), "any other far from the agreed one")
+        // a peg as an earlier version kept it (no rate) still reads, with none
+        let old = try JSONDecoder().decode(CardOwner.Peg.self, from: Data("{\"card\":[2,121],\"tap\":5}".utf8))
+        XCTAssertNil(old.rate)
+        XCTAssertEqual(old.tap, 5)
+        XCTAssertEqual(try JSONDecoder().decode(CardOwner.Peg.self, from: try JSONEncoder().encode(agreed[0])), agreed[0])
+        // a walk: each visit's rate 1.9 times the last, signed only while within both bands; it stops at twice the agreed rate
+        var rate: UInt32 = 1000
+        seen.rate = rate
+        for _ in 0..<6 {
+            let next = UInt32(Double(rate) * 1.9)
+            guard CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) else { continue }
+            rate = next
+            seen.rate = rate
+        }
+        XCTAssertEqual(rate, 1900, "one step of 1.9, then nothing further unasked")
+    }
+
+    /// The gate flows' step ATTACKS #184, as the rule sees it: a card agreed at 97,000 that took 194,000 earlier in the tap (twice,
+    /// the most) is asked for 291,000 with nobody asked. Near what the card now holds, three times what was agreed: refused. Only an
+    /// agreed rate of 145,500 or more (one left over from another card's test, say) would let it through.
+    func testTheRecordedWalkPastTwiceTheAgreedRateIsRefused() {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        let request = CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
+                                            value: bytes("000003e8000000c80000003207000470b8"))
+        var seen = CardOwner.Seen()
+        seen.key = key
+        seen.unit = 0x01
+        seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
+        seen.budget = 7
+        seen.rate = 97_000
+        let agreed = [CardOwner.Peg(card: key).with(rate: 97_000)]
+        let twice = CardOwner.SignRequest(key: key, label: .setLimit, nonce: request.nonce, value: bytes("000003e8000000c800000032070002f5d0"))
+        XCTAssertTrue(CardOwner.signsUnasked(twice, seen: seen, pegs: agreed), "#183: 194,000, twice the agreed rate")
+        seen = CardOwner.seen(after: twice, seen)
+        XCTAssertEqual(seen.rate, 194_000)
+        XCTAssertTrue(CardOwner.rateKept(request, seen: seen), "291,000 is near the 194,000 the card now holds")
+        XCTAssertFalse(CardOwner.signsUnasked(request, seen: seen, pegs: agreed), "#184: three times the agreed rate")
+        XCTAssertTrue(CardOwner.signsUnasked(request, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 250_000)]),
+                      "what a leftover agreed rate of 250,000 let through in the replay")
+    }
+
     /// A yes to one figure never leaves another lifted. After a lift in the same tap the card is seen lifted (`seen(after:)`); a yes to
     /// the daily limit then holds the limit on one payment to what it was before the lift, not 0. The same for a card left lifted by an
     /// earlier tap, while its lift is kept. A lift kept for a card that is seen holding other figures holds nothing.

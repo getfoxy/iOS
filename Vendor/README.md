@@ -69,8 +69,8 @@ be valid and come from the pinned key:
 
 | source | tag | commit | signed by (primary key) | key taken from |
 |---|---|---|---|---|
-| Tor | `tor-0.4.9.12` | `78923280eed3` | David Goulet, `B744 17ED DF22 AC9F 9E90 F491 42E8 6A2A 11F4 8D36` | keys.openpgp.org; the fingerprint is on Tor's own page (support.torproject.org, verify-little-t-tor) |
-| OpenSSL | `openssl-3.6.4` | `d3c1b1169b35` | OpenSSL, `B146 647E 45A7 B339 47AB 226B 2A2C 87D1 6169 2D40` | openssl-library.org/source/pubkeys.asc; also in OpenSSL's `doc/fingerprints.txt` |
+| Tor | `tor-0.4.9.17` | `a00b3e0bd288` | David Goulet, `B744 17ED DF22 AC9F 9E90 F491 42E8 6A2A 11F4 8D36` | keys.openpgp.org; the fingerprint is on Tor's own page (support.torproject.org, verify-little-t-tor) |
+| OpenSSL | `openssl-3.6.5` | `c8bd5a571085` | OpenSSL, `B146 647E 45A7 B339 47AB 226B 2A2C 87D1 6169 2D40` | openssl-library.org/source/pubkeys.asc; also in OpenSSL's `doc/fingerprints.txt` |
 | libevent | `release-2.1.13-stable` | `79ddfb460847` | Nick Mathewson, `2133 BC60 0AB1 33E1 D826 D173 FE43 009C 4607 B1FB` | keys.openpgp.org; the fingerprint is on Tor's page (he signs Tor releases), and he published libevent's GitHub release |
 | xz | `v5.8.4` | `d3e650e63c11` | Lasse Collin, `3690 C240 CE51 B467 0D30 AD1C 38EE 757D 6918 4620` | tukaani.org/misc/lasse_collin_pubkey.txt |
 
@@ -88,7 +88,7 @@ rebuilds did not, and their `config.log` showed why: OpenSSL records its
 compiler's path, and Tor its configure line, and the runner's Xcode lived at
 `Xcode_26.3.app`. The script now reaches Xcode through a fixed link, configures
 with only the system's tools on PATH, and copies sources with their times. The
-recorded build is `8cc5d7e9…`, and GitHub's Mac, with its own Xcode 26.3 at
+recorded build is `c163beb3…`, and GitHub's Mac, with its own Xcode 26.3 at
 another path and its own Homebrew, rebuilds it byte for byte (`tor.yml`). The
 top of `tools/build-tor.sh` lists every difference from Tor.framework's own
 `build-xcframework.sh`.
@@ -106,7 +106,7 @@ tools and reads no `~/.curlrc`. git runs with `GIT_CONFIG_NOSYSTEM=1`,
 variable from the caller, so an `insteadOf` or a hook in the user's git config
 plays no part in a clone. A rebuild with these changes (autotools rebuilt from
 GNU's tarballs under `env -i` too), `bash tools/build-tor.sh --verify`, gives
-VERIFIED, `8cc5d7e9…`, the recorded bytes. GitHub's Mac does the same with its
+VERIFIED, `c163beb3…`, the recorded bytes. GitHub's Mac does the same with its
 own Xcode 26.3 and its own autotools.
 
 **gpg is the one tool still taken from the caller's PATH**: Homebrew's on a Mac

@@ -103,6 +103,8 @@ async function loaded(c, sats, o, bare) {
   if (bare) {
     const rows = rowsOwed(c);
     rows.forEach((row) => {
+      // (only the rows a load made: change the card made for itself at an earlier payment is owed as blinded outputs, with no token)
+      if (!row.token) return;
       const info = c.W.tokenInfo(row.token);
       row.token = c.window.CashuTS.getEncodedToken({ mint: info.mint, unit: 'sat', proofs: info.proofs.map((p) => ({ id: p.id, amount: p.amount, secret: p.secret, C: p.C })) });
     });

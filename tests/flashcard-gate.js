@@ -370,7 +370,10 @@ const flows = [];
     sign(false, 'L: a rate more than twice the card\u2019s own', 1000, 200, 50, 2 * R + 1);
     sign(false, 'L: a rate under half the card\u2019s own', 1000, 200, 50, R / 2 - 1);
     sign(true, 'a rate twice the card\u2019s own, unasked', 1000, 200, 50, 2 * R);
-    sign(true, 'and half as much again, the card holding the last', 1000, 200, 50, 3 * R);
+    /* (and held within half and twice of the rate the keeper last agreed to as well: a card kept before one was takes the rate it holds
+     * at the first owner's read as that one, so a second step the same way, near the card's new rate, is not signed unasked) */
+    sign(false, 'L: and half as much again, past twice the rate agreed (the card\u2019s at this first read)', 1000, 200, 50, 3 * R);
+    sign(true, 'and the card\u2019s own rate written again', 1000, 200, 50, 2 * R);
     g.end();
     g.begin(); sawKey(); info(59, 1000, 200, 50, { rate: 0 });
     sign(false, 'L: a card\u2019s first rate, unasked', 1000, 200, 50, R);

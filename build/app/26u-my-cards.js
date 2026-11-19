@@ -77,6 +77,8 @@
     if (money && date > 0 && date <= now) return { rank: 2, text: 'Its date has passed', ink: '#F7931A' };
     if (money && date > 0 && date - now < this.fcTileRenewSecs()) return { rank: 3, text: 'Renew by ' + this.fcDayShort(date), ink: '#F7931A', date };
     if (rec.locked) return { rank: 4, text: 'Locked', ink: '#F7931A' };
+    // its c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): said on its screen too (`fcNoWordsC`)
+    if (row.noWordsC) return { rank: 4, text: this.FC_NO_WORDS_C_TILE, ink: '#F7931A' };
     return null;
   }
 
@@ -130,7 +132,7 @@
       here: false, notHere: true,
       // the card's picture, in its design (build/markup.html, `data-card-portrait`)
       picShown: true, picDesign: design,
-      picBg: design === '001' ? 'transparent' : design === '002' ? '#0B0C0D'
+      picBg: (design === '001' || design === 'OBP') ? 'transparent' : design === '002' ? '#0B0C0D'
         : 'linear-gradient(146deg,#3A3B3D 0%,#1B1C1E 38%,#101113 72%,#26272A 100%)',
       trash: editing && r.removable, trashTap: () => this.myCardsRemove(r.key),
       text: '', ink: 'var(--ink)', busy: false,
@@ -146,6 +148,22 @@
     try { rows = (W && W.cardsMine) ? W.cardsMine() : []; } catch (e) { rows = []; }
     const editing = rows.some((r) => r.removable) && !!this.state.mrEdit;
     return { rows: this.myCardsOrder(rows).map((it) => this.myCardTile(it, editing)), canEdit: rows.some((r) => r.removable) };
+  }
+
+  /* For a rotating tag's check on the phone (Foxy/Flashcard/CardTag.swift, CardTapDelivery `keysCall`): the keys of the cards MY
+   * CARDS lists as this phone's now (not those another phone owns now, nor those taken off the list), newest seen first, as JSON
+   * text; '' where the list cannot be read. The phone reads each one's c by its key and tries those, so a card reset with a new
+   * key, or handed on, never takes a place. Nothing else of a card is said. */
+  cardTagKeys() {
+    const W = this.fcW ? this.fcW() : null;
+    let rows;
+    try { rows = (W && W.cardsMine) ? W.cardsMine() : []; } catch (e) { return ''; }
+    if (!Array.isArray(rows)) return '';
+    const at = (r) => Number(r.seen && r.seen.at) || 0;
+    const keys = rows.filter((r) => !!r && !r.handed && typeof r.key === 'string' && /^0[23][0-9a-f]{64}$/.test(r.key))
+      .sort((a, b) => at(b) - at(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((r) => r.key);
+    return JSON.stringify(keys);
   }
 
   // ADD ANOTHER CARD: the phone's sheet, as CARD does with no card of its own; a card read comes to its screen, and the back button returns here
@@ -165,8 +183,16 @@
     this._fcCard = null;
     clearInterval(this._fcRollT);
     const fc = this.myCardFc(row);
+    // (what the log says of this: times and words only, never which card, its figures or its mint)
+    const began = Date.now();
+    console.log('[foxy] my cards: a card opened as last seen' + (fc.handed ? ', another phone’s now, so no sheet' : ''));
     this.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fc, fcRoll: null, fcFrom: 'myCards', open0: false }), () => {
-      if (!fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) this.fcRead(false, null);
+      if (!fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) {
+        console.log('[foxy] my cards: sheet up after ' + (Date.now() - began) + ' ms');
+        this.fcRead(false, null,
+          () => console.log('[foxy] my cards: card read after ' + (Date.now() - began) + ' ms, screen brought up to date'),
+          (e) => console.log('[foxy] my cards: sheet ended with no read (' + (String((e && e.card) || '').replace(/[^a-z-]/g, '') || 'failed') + ') after ' + (Date.now() - began) + ' ms, screen left as last seen'));
+      }
     });
   }
 

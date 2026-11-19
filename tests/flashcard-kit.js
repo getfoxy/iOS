@@ -179,6 +179,9 @@ function page(o) {
   /* A load's tap is costed as it was before 2026-11-14 (1.8 s of its own and 110 ms a piece), so that the suites whose subject is a drawer cut
    * as it was cut hold; the suite whose subject is the time a tap takes asks for the measured costs (`realTapCosts`). */
   if (!opts.realTapCosts) ctx.W._tapCosts = { loadOwn: 1800, provedPiece: 110 };
+  /* The headers the suites mine are cheap (`CHEAP`), and so is the least work the page takes from an explorer, as the card model's
+   * `floorBits` is; the suite whose subject is that floor asks for the real one (`realHeaderFloor`). */
+  if (!opts.realHeaderFloor) ctx.W._headerFloorBits = CHEAP;
   ctx.hang = null;
   ctx.nfc = null;
   ctx.sheet = [];

@@ -229,15 +229,16 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     ok(over === 0, 'and where none does, what is taken covers the price and the fee, and keeps to the day’s limit');
     ok(moreBad === 0 && moreHad > 50, 'and is the fewest pieces that cover it, each being most of a second of holding the card', moreHad + ' needed more than two, ' + moreBad + ' were not the fewest');
 
-    /* A card makes four pieces of change at most, cut plainly, and the till makes the rest after the swap: so where no set comes
-     * to the price exactly, the set taken among those that overpay least is one whose change is four powers of two or fewer, if one
-     * overpays a little more (an eighth of the price, 64 sats at the least; a change of those is asked about 48 at a time at the most).
-     * Held, over random drawers at mints that charge nothing and up to a sat a piece, to every subset of the pieces. */
+    /* A card makes four pieces of change at most, cut plainly, and the till makes the rest at a second tap: so where no set comes to the
+     * price exactly, the set taken is, among those that overpay no more than a little over the least (an eighth of the price, 64 sats
+     * at the least), the one whose change is the fewest pieces (more than four counted alike: all of them a second tap), ONE wherever
+     * there is one; of those the fewest pieces in (each about 30 ms of the card's signing, where each piece of change is half a
+     * second); then the least change. Held, over random drawers at mints that charge nothing and up to a sat a piece, to every subset. */
     {
       const rand2 = rng(20261009);
       const bits = (n) => n.toString(2).split('').filter((c) => c === '1').length;
       const shapedCard = { info: { shaped: true, ownChange: true, wide: true, many: true, empty: 100, spent: 0, slots: 128 } };
-      let cases2 = 0, plainBad = 0, leastBad = 0, tidyHad = 0, tidyBad = 0, noneHad = 0, noneBad = 0, coverBad = 0;
+      let cases2 = 0, coverBad = 0, rankBad = 0, oneHad = 0, oneBad = 0, fewerIn = 0;
       for (let n = 0; n < 600; n++) {
         const ppk = [0, 0, 100, 250, 1000][Math.floor(rand2() * 5)];
         const fee = feeOf(ppk);
@@ -247,48 +248,37 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
         for (let i = 0; i < size; i++) pool.push({ amount: 1 << Math.floor(rand2() * 12), secret: 'q' + i, id: 'k' });
         const total = pool.reduce((s, p) => s + p.amount, 0);
         const want = 1 + Math.floor(rand2() * total);
-        // every subset: whether one comes to the price and the fee exactly, the change each that covers it brings back, and the set that
-        // overpays least (the least the pieces come to, and of those the fewest, which pays the mint the least)
-        const overs = new Map();
-        let exact = false, leastSum = -1, leastCount = 0;
+        // every subset: whether one is exact, the least change, and (below) the best rank in the window
+        const sets = [];
+        let exact = false, least = -1;
         for (let m = 1; m < (1 << size); m++) {
           const set = pool.filter((p, i) => m & (1 << i));
-          const sum = set.reduce((s, p) => s + p.amount, 0);
-          const over = sum - want - fee(set);
+          const over = set.reduce((s, p) => s + p.amount, 0) - want - fee(set);
           if (over < 0) continue;
           if (over === 0) exact = true;
-          overs.set(over, true);
-          if (leastSum < 0 || sum < leastSum || (sum === leastSum && set.length < leastCount)) { leastSum = sum; leastCount = set.length; }
+          sets.push({ over, count: set.length });
+          if (least < 0 || over < least) least = over;
         }
-        if (exact || !overs.size) continue;
+        if (exact || !sets.length) continue;
         cases2 += 1;
         const got = H.W.cardPickAll(stub2, pool, want, null, shapedCard, null, false, true);
         if (!got || !got.length) { coverBad += 1; continue; }
         const gotOver = got.reduce((s, p) => s + p.amount, 0) - want - fee(got);
         if (gotOver < 0) { coverBad += 1; continue; }
-        const least = leastSum - want - Math.ceil(leastCount * ppk / 1000);
         const slack = Math.min(1024, Math.max(64, Math.floor(want / 8)));
-        /* The change taken is the fewest powers of two: where the least change is more than one piece, the changes up to `slack` more are
-         * asked about in order (48 of those that are fewer pieces than the best so far, none more than four), and the set whose change is the
-         * fewest pieces, the least such change among those, is taken; where none is fewer, the least change stands. */
-        let expect = least;
-        if (bits(least) > 1) {
-          let bestN = Math.min(bits(least), 5), tried = 0, best = -1;
-          for (let c = least + 1; c <= least + slack && tried < 48; c++) {
-            const nb = bits(c);
-            if (nb >= bestN) continue;
-            tried += 1;
-            if (overs.has(c)) { best = c; bestN = nb; if (nb <= 1) break; }
-          }
-          if (best >= 0) expect = best;
-        }
-        if (expect === least) noneHad += 1; else tidyHad += 1;
-        if (gotOver !== expect) { tidyBad += 1; if (tidyBad < 4) console.log('  missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, expect, got: got.map((p) => p.amount), gotOver })); }
-        // a change of more pieces than the least's is never taken
-        if (bits(gotOver) > bits(least)) plainBad += 1;
+        const rank = (o, c) => [Math.min(bits(o), 5), c, o];
+        const less = (a, b) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] < b[k]; return false; };
+        let best = null;
+        sets.forEach((s) => { if (s.over > least + slack) return; const r = rank(s.over, s.count); if (!best || less(r, best)) best = r; });
+        const mine = rank(gotOver, got.length);
+        if (best[0] === 1) { oneHad += 1; if (mine[0] !== 1) oneBad += 1; }
+        if (mine.join() !== best.join()) { rankBad += 1; if (rankBad < 4) console.log('  missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, best, got: got.map((p) => p.amount), mine })); }
+        // (and how often the fewest pieces in decided it among changes of as many pieces)
+        if (sets.some((s) => s.over <= least + slack && Math.min(bits(s.over), 5) === best[0] && s.count > best[1])) fewerIn += 1;
       }
       ok(coverBad === 0 && cases2 > 200, 'a card is paid with a set that covers the price and the fee, over ' + cases2 + ' random drawers with no exact set', coverBad + ' did not');
-      ok(tidyHad > 30 && noneHad > 30 && tidyBad === 0 && plainBad === 0, 'where none is exact, the set taken is the one whose change is the fewest pieces (a set that overpays a little more, an eighth of the price and 64 sats at the least, where that brings back fewer), the least change standing where none does', tidyHad + ' took a larger change of fewer pieces, ' + noneHad + ' kept the least, ' + tidyBad + ' missed, ' + plainBad + ' were left with more pieces');
+      ok(oneHad > 50 && oneBad === 0, 'where a set in the window brings back ONE piece of change, a set that does is taken', oneHad + ' had one, ' + oneBad + ' missed');
+      ok(rankBad === 0 && fewerIn > 30, 'and always the fewest pieces of change, then the fewest pieces in, then the least change, as every subset says', rankBad + ' missed; the pieces in decided ' + fewerIn);
     }
 
     // one price both ways: online a tap signs two pieces and takes change; offline, with no change to be had, it pays exactly
@@ -596,8 +586,8 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     await P.W.cardWrite(c3, { pin: '1234', progress: (p) => { writes.push(p.step + ' ' + p.i + '/' + p.n); reports.push(p); } });
     // the plan is reported once, first (the keeper, 2026-11-15: it paces the tap's bar), with the pieces to write and the keysets to teach; then the pieces as before
     const planAt = reports.map((p, i) => p.step === 'plan' ? i : -1).filter((i) => i >= 0);
-    ok(planAt.length === 1 && planAt[0] === 0 && reports[0].n === 38 && reports[0].teach === 1,
-      'a card being written to reports its plan once, first: the pieces to write (1,000 is thirty-eight) and the one keyset to teach', JSON.stringify(reports[0]));
+    ok(planAt.length === 1 && planAt[0] === 0 && reports[0].n === 38 && reports[0].teach === 0,
+      'a card being written to reports its plan once, first: the pieces to write (1,000 is thirty-eight) and no keyset to teach (its set-up taught it)', JSON.stringify(reports[0]));
     const written = writes.slice(1);
     ok(written.length === 38 && written.every((x, i) => x === 'writing ' + (i + 1) + '/38'), 'then says which piece, of how many (1,000 is thirty-eight)', writes.join(', '));
 

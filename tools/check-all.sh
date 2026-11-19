@@ -194,15 +194,18 @@ check "pin pad"        1 node tests/pin-pad.js
 check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
+check "flashcard header floor" 1 node tests/flashcard-header-floor.js
 check "flashcard no pin" 1 node tests/flashcard-nopin.js
 check "flashcard reset" 1 node tests/flashcard-reset.js
 check "spent pieces on a card" 1 node tests/card-spent-on-card.js
 check "card notices in its history" 1 node tests/card-notice.js
 check "flashcard change" 1 node tests/flashcard-change.js
+check "flashcard change tap" 1 node tests/flashcard-change-tap.js
 check "flashcard owed change" 1 node tests/flashcard-owed.js
 check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
 check "my cards" 1 node tests/my-cards.js
+check "card log lines" 1 node tests/card-log-lines.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js
 check "flashcard owner key" 1 node tests/flashcard-owner-vectors.js
@@ -213,6 +216,9 @@ check "flashcard keyset keys and change" 1 node tests/flashcard-teach.js
 check "flashcard keys taught at set-up, and a first load in one long tap" 1 node tests/flashcard-setup-teach.js
 check "flashcard change in another keyset, and kept for the holder" 1 node tests/flashcard-change-moved.js
 check "flashcard set-up, visits and the claim's c" 1 node tests/flashcard-visit-claim.js
+check "flashcard set-up never claims without the c from the words" 1 node tests/flashcard-owner-c-sealed.js
+check "flashcard rate held near the one its owner agreed to" 1 node tests/flashcard-rate-agreed.js
+check "flashcard change tap hands over the change alone" 1 node tests/flashcard-change-tap-loads.js
 check "flashcard certificate" 1 node tests/flashcard-cert.js
 check "flashcard money" 1 node tests/flashcard-money.js
 check "flashcard one signature" 1 node tests/flashcard-sigall.js
@@ -231,6 +237,7 @@ check "flashcard switch" 1 node tests/flashcard-switch.js
 check "flashcard transfer" 1 node tests/flashcard-transfer.js
 check "flashcard claimed with money" 1 node tests/flashcard-claim-money.js
 check "flashcard from another mint" 1 node tests/flashcard-cross-mint-pay.js
+check "flashcard loaded at another mint" 1 node tests/flashcard-cross-mint-load.js
 check "flashcard fewer" 1 node tests/flashcard-fewer.js
 check "flashcard refill" 1 node tests/flashcard-refill.js
 check "flashcard release" 1 node tests/flashcard-release.js
@@ -264,6 +271,7 @@ check "QR readable"     1 node tests/qr-readable.js
 check "receive fits"    1 node tests/receive-fits.js
 check "tor banner"      1 node tests/tor-banner.js
 check "home shield"     1 node tests/home-shield.js
+check "menu section ring" 1 node tests/menu-section-ring.js
 check "screen log"      1 node tests/screen-log.js
 check "connection diary" 1 node tests/connection-diary.js
 check "claim guards"    1 node tests/claim-guards.js

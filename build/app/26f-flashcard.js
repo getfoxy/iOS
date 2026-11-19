@@ -378,7 +378,21 @@
    * A screen is a place to leave only if it is named in CARD_TAP_FREE, so one
    * added later is ignored until somebody decides, and so is anything drawn over
    * the screen that this code does not know. Each outcome is one log line, and
-   * none of them says anything of the address. */
+   * none of them says anything of the address.
+   *
+   * A Cashu Card 2.3 whose tag rotates says more in its address's fragment, and the phone reads it for a route
+   * (Foxy/Flashcard/CardTag.swift) and passes that on with the tap, `_cardTapped(kind, key)`: a hint for the first screen
+   * and nothing else (`cardTapRouteOf`, `cardTapAct`):
+   *
+   *   (none)   an older card's plain address, or a fragment that is not one: what it always did, whether or not this
+   *            phone owns a card: the card's screen and the phone's sheet (`goFlashcard('tap')`), which reads the card and
+   *            shows what it is (a new card's set-up, one of this phone's cards, anybody else's);
+   *   new      a card with no owner: the same, which is where its set-up begins;
+   *   mine     one of this phone's cards, by its key: that card's screen as last seen, its sheet up (MY CARDS' `myCardOpen`);
+   *   other    somebody else's set-up card: SET AMOUNT for a receive, since the person paying is in front of this phone.
+   *
+   * Nothing is kept or written because of it, and the card read that follows decides everything about money and who
+   * owns the card. The lines say nothing of the route or the card. */
 
   // the screens on which nothing is in progress: a card's address may take the person away from any of them
   // (RESTORE CARD, 'fcRestore', is a list: a take-back under way is its stage, drawn over it)
@@ -390,15 +404,25 @@
   /* The phone's word that a card was tapped (registered as `FoxyWallet._cardTapped` by bootWallet, once the lock has
    * been decided). Answers true when this page has the request, whatever it then does with it: that is how the phone
    * knows to stop asking. A second request while one waits is the same tap said twice. */
-  cardTapped() {
+  cardTapped(kind, key) {
     if (this._cardTapAt) {
       console.log('[foxy] card tap: ignored, one is already waiting');
       return true;
     }
+    this._cardTapRoute = this.cardTapRouteOf(kind, key);
     this._cardTapAt = Date.now();
     this._cardTapKept = false;
     this.cardTapSettle();
     return true;
+  }
+
+  /* The phone's route as this page takes it: { kind, key }, kind '' (the plain address), 'new', 'mine' or 'other', key a card's
+   * key for 'mine' only. Anything else the call might carry is the plain address. */
+  cardTapRouteOf(kind, key) {
+    const k = typeof kind === 'string' ? kind : '';
+    if (k === 'new' || k === 'other') return { kind: k, key: '' };
+    if (k === 'mine' && typeof key === 'string' && /^0[23][0-9a-f]{64}$/.test(key)) return { kind: k, key };
+    return { kind: '', key: '' };
   }
 
   /* What is true of the screen right now, as plain values for `cardTapRule`. While a screen of the gate's is up the
@@ -483,16 +507,30 @@
         : 'the screen is ' + f.screen + (f.screen === 'switchMint' && (f.transfer || f.pick) ? ', asking where money moves' : '')));
       return;
     }
-    console.log('[foxy] card tap: opening the card screen from ' + f.screen
+    const route = this._cardTapRoute || { kind: '', key: '' };
+    this._cardTapRoute = null;
+    // one line for every route: the log does not tell a coded tag from a plain one, nor which card
+    console.log('[foxy] card tap: acting on it from ' + f.screen
       + (this._cardTapKept ? ', after ' + Math.round((Date.now() - at) / 1000) + ' s kept' : ''));
-    this.cardTapAct();
+    this.cardTapAct(route);
   }
 
   /* What a card's address does when it opens Foxy: a drawer that is open closes, and the tap begins (as home's CARD
-   * button's tap does, 21-render-values.js `homeButtons`). */
-  cardTapAct() {
+   * button's tap does, 21-render-values.js `homeButtons`). With a rotating tag's route (`cardTapRouteOf`): one of this
+   * phone's cards opens as MY CARDS opens it, where it is on MY CARDS and the card's screen is not already up; somebody
+   * else's opens SET AMOUNT. Anything else, and a card this phone does not list or has no record of (as after a restore from
+   * the words), is the tap as it always was. */
+  cardTapAct(route) {
     if (this.state.open0) this.setState({ open0: false });
     if (this.hideGetDollars) this.hideGetDollars();
+    const r = route || { kind: '', key: '' };
+    if (r.kind === 'other' && this.goReceiveAmount) { this.goReceiveAmount(); return; }
+    if (r.kind === 'mine' && this.myCardOpen && this.state.screen !== 'flashcard') {
+      const W = this.fcW ? this.fcW() : null;
+      let listed = false;
+      try { listed = !!(W && W.cardsMine && W.cardsMine().some((x) => x.key === r.key && !!x.seen)); } catch (e) { listed = false; }
+      if (listed) { this.myCardOpen(r.key); return; }
+    }
     this.goFlashcard('tap');
   }
 
@@ -601,9 +639,11 @@
     // this tap's own options, for what its screen saw (a later tap, or a pause that stands in for one, puts others in their place)
     const tapO = this._fcTapO;
     this.fcStage('hold');
+    // one line for the whole tap, written as it settles (26v-card-tap-log.js)
+    if (this.fcTapLogBegin) this.fcTapLogBegin(o);
     /* What the phone's own link says is happening, as it says it: the card found, the card lost. The sheet's lines are
      * ours already, and the screen behind it does not repeat them. */
-    if (W.onCard) W.onCard((ev) => this.fcTapEvent(ev));
+    if (W.onCard) W.onCard((ev) => { if (this.fcTapLogEvent) this.fcTapLogEvent(ev); this.fcTapEvent(ev); });
     /* The screen comes down with the tap, except when the sheet ended asking for the PIN: it stays up under the pad, and
      * the tap that follows takes it up again. */
     const over = (pinNeeded) => {
@@ -620,6 +660,7 @@
     const after = (start) => (lead > 0 ? new Promise((go) => setTimeout(go, lead)).then(start) : start());
     return after(() => W.cardSession((o && o.sheet) || this.FC_STEPS.hold, (link) => {
       const on = (step, info) => {
+        if (this.fcTapLogStep) this.fcTapLogStep(step, info, link);
         const line = this.FC_STEPS[step];
         if (line === undefined) return;
         // the bar behind the sheet moves with the card's work (26h-tap-screen.js, `fcTapBar`)
@@ -664,6 +705,7 @@
        * and a change to its sheet, and a card's load is many pieces in a few seconds. */
       let saidAt = 0;
       const progress = (p) => {
+        if (this.fcTapLogProgress) this.fcTapLogProgress(p);
         if (p && Object.prototype.hasOwnProperty.call(p, 'design')) this.fcTapSeen(p.design);
         // the bar behind the sheet moves with the piece or the wait (26h-tap-screen.js)
         this.fcTapBarProgress(p);
@@ -689,7 +731,7 @@
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); over(false); this.fcFakeSeen(r); return r; },
+    } : null }).then((r) => { free(); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
             (e) => {
               this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
@@ -698,7 +740,7 @@
               if (e && typeof e === 'object') {
                 try { e.tapLost = !!seen.lost; e.tapSigned = !!seen.signed; e.tapAmount = String(tapO.amount || ''); } catch (x) { /* a frozen error says nothing more */ }
               }
-              free(); over(!!(e && e.card === 'pin-needed')); throw e;
+              free(); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
             }));
   }
 
@@ -3648,7 +3690,7 @@
    *
    * And it is the read that asks a card of software 1.20 for the mint's proofs of the pieces this phone
    * does not know to be real (`real`): they are checked once the card is let go (`fcReal`). */
-  fcRead(open, own, after) {
+  fcRead(open, own, after, ended, rate) {
     const W = this.fcW();
     if (!W) return;
     // with the price, so that a limit this phone set in dollars is kept at those dollars (08a-flashcard.js, `cardLook`)
@@ -3657,7 +3699,8 @@
     // (software 1.23: every card's rate follows the price, a dollar card's too, so the price is sent for a card of it)
     // (and never another phone's price, or one too old to trust, for a card's rate: `fcRatePrice`)
     const price = (this.state.fc && this.state.fc.unit === 'usd' && !this.state.fc.v123) ? 0 : (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0);
-    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, { mine: true, price, change: true, real: true, on, progress })
+    // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
+    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done.';
         return card;
@@ -3670,7 +3713,11 @@
         if (card && card.owes && card.owes.wrote > 0) { this.haptic && this.haptic('success'); this.refreshBalance(); this.loadHistory(); }
         // its owner, online, and its money near its date: the renewal is offered now
         this.fcRefreshMaybe(card);
-      }, (e) => this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null }));
+      }, (e) => {
+        // (the way a read ends that read nothing, for the caller that wants to say so: `myCardOpen`)
+        if (typeof ended === 'function') ended(e);
+        this.fcFailed(e, { again: () => this.fcRead(open), cancelled: own ? (er) => this.fcCancelled(own, er) : null });
+      });
   }
 
   /* What a card said, kept for the screen. Only on the FOXY CARD screen, or
@@ -3706,6 +3753,9 @@
       unit: (card.record && card.record.unit === 'usd') ? 'usd' : 'sat',
       key: card.key, balance: card.balance, count: (card.pieces || []).length,
       room: card.info.empty + card.info.spent,
+      /* the rate (sats a dollar) today's price wants where it is more than twice, or less than half, of the card's own or of the one
+       * its owner last agreed to: kept, and asked of the owner from its screen (`fcRateAsk`); 0 for none */
+      rateAsk: Number(card.rateAsk) > 0 ? Number(card.rateAsk) : 0,
       pin: card.info.pin, locked: !!card.info.locked, hasRecord: !!card.info.hasRecord,
       /* software 1.16 and on: the PIN is optional. `setUp`: the card has its record (and, before 1.16, a PIN); `pinSet`: it has a PIN (a blocked one does);
        * `noPinKnown`: its software can be without one and has the no PIN limit; `noPin`: that limit and what is left of it today (`known`, `set`, `limit`, `left`) */
@@ -4659,6 +4709,26 @@
    * `cardUnderPin`); the one yes names that too (`fcMayLift` says where there is nothing to lift, and then it is not named, and a
    * yes to the lift alone is not asked at all). Every flow that takes money off the keeper's own card asks it: WITHDRAW, the SWAP's
    * first tap, RENEW, RESET of a card with money on it, TRANSFER, and a per tap limit that recuts the money under it. */
+  /* A card on this phone's file whose c no n of the seed phrase gives (the wallet's `cardNoWordsCMark`, on its row as `noWordsC`). */
+  FC_NO_WORDS_C_TILE = 'Seed phrase can\u2019t bring it back';
+  FC_NO_WORDS_C_NOTE = 'If you lose this phone and this card, your seed phrase can\u2019t bring back this card\u2019s money. When it\u2019s empty, reset it and set it up again.';
+  fcNoWordsC(key) {
+    const W = this.fcW();
+    if (!W || !W.cardsKnown || !key) return false;
+    try { const row = W.cardsKnown()[key]; return !!(row && row.noWordsC); } catch (e) { return false; }
+  }
+
+  /* The card's Bitcoin price, asked of its owner (`fc.rateAsk`, the rate today's price wants): the phone's own question for the rate
+   * alone ("Change this card's Bitcoin price?", `fcApprove`), then the owner's read, which writes that rate and nothing else
+   * (`fcRead`'s `rate`). A no changes nothing, and the note stays until the price comes back near or a later yes. */
+  FC_RATE_ASK_NOTE = 'This card\u2019s Bitcoin price is out of date. Press here, then tap it.';
+  fcRateAsk() {
+    const fc = this.state.fc;
+    const rate = fc && Number(fc.rateAsk) > 0 ? Number(fc.rateAsk) : 0;
+    if (!rate) return;
+    this.fcApprove({ label: 'set-limit', rate }).then(() => this.fcRead(false, null, null, null, rate), (e) => this.fcFailed(e, {}));
+  }
+
   fcApprove(op) {
     const W = this.fcW();
     const fc = this.state.fc;
@@ -5905,7 +5975,8 @@
    * picture; 002 is the beaker, drawn in CSS and SVG and animated
    * (build/markup.html, the card on the FOXY CARD screen, and the face behind
    * the sheet in 26h-tap-screen.js). FL1 is the first Flash design, drawn in
-   * CSS and kept as it was: it is no shop design. A card encoded before the
+   * CSS and kept as it was: it is no shop design. OBP is the green design, a
+   * picture, named in letters because the card's design field takes any three of A to Z and 0 to 9. A card encoded before the
    * digits names its design as FX1 or EL1, and FC_DESIGN_ALIASES reads those as
    * 001 and 002. From software 1.10 the card's record names its design; a card
    * that names none is drawn as the design this phone wrote down for it when it
@@ -5914,6 +5985,7 @@
     FL1: { name: 'Flash, first design', by: 'Flash' },
     '001': { name: 'Foxy, first design', by: 'Foxy' },
     '002': { name: 'Beaker, first design', by: 'Foxy' },
+    OBP: { name: 'Green, offline borderless private', by: 'Foxy' },
   };
   FC_DESIGN_ALIASES = { FX1: '001', EL1: '002' };
   FC_DESIGN = 'FL1';
@@ -5922,8 +5994,8 @@
   FC_EL1_FACE = '<div data-el1 style="position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:radial-gradient(120% 90% at 50% 100%,#1A1D20 0%,#0B0C0D 60%,#050505 100%);font-family:Sora,sans-serif"><div style="position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,0) 30%,rgba(255,255,255,.06) 46%,rgba(255,255,255,0) 60%);pointer-events:none"></div><div style="position:absolute;left:7.69cqw;top:7.69cqw;width:13.08cqw;height:10.38cqw;border-radius:1.92cqw;background-image:linear-gradient(90deg,transparent 32%,rgba(90,55,10,.3) 32% 34%,transparent 34% 66%,rgba(90,55,10,.3) 66% 68%,transparent 68%),linear-gradient(0deg,transparent 48%,rgba(90,55,10,.3) 48% 52%,transparent 52%),linear-gradient(135deg,#F6D58A,#C9963F)"></div><div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:29.81cqw;height:44.23cqw"><div style="position:absolute;inset:0;animation:foxyEl1Sway 3.2s ease-in-out infinite;transform-origin:50% 90%"><div style="position:absolute;left:16.4%;width:67.2%;top:30%;height:22.9%;overflow:hidden"><div style="position:absolute;left:-25%;width:150%;top:0;bottom:-40%;transform-origin:50% 41%;animation:foxyEl1Slosh 3.2s ease-in-out infinite"><svg viewBox="0 0 237 147" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><g style="animation:foxyEl1FlowB 4.6s linear infinite"><path d="M0 147 L0 51 L0 58.6 L3 58.1 L6 57.4 L9 56.5 L12 55.6 L15 54.5 L18 53.3 L21 52.0 L24 50.8 L27 49.5 L30 48.3 L33 47.1 L36 46.0 L39 45.1 L42 44.3 L45 43.7 L48 43.3 L51 43.0 L54 43.0 L57 43.2 L60 43.5 L63 44.1 L66 44.8 L69 45.7 L72 46.7 L75 47.8 L78 49.0 L81 50.3 L84 51.6 L87 52.8 L90 54.0 L93 55.2 L96 56.2 L99 57.1 L102 57.8 L105 58.4 L108 58.8 L111 59.0 L114 59.0 L117 58.8 L120 58.3 L123 57.7 L126 57.0 L129 56.1 L132 55.0 L135 53.9 L138 52.6 L141 51.4 L144 50.1 L147 48.9 L150 47.7 L153 46.6 L156 45.6 L159 44.7 L162 44.0 L165 43.5 L168 43.1 L171 43.0 L174 43.1 L177 43.3 L180 43.8 L183 44.4 L186 45.2 L189 46.2 L192 47.3 L195 48.4 L198 49.7 L201 50.9 L204 52.2 L207 53.4 L210 54.6 L213 55.7 L216 56.7 L219 57.5 L222 58.1 L225 58.6 L228 58.9 L231 59.0 L234 58.9 L237 58.6 L240 58.1 L243 57.4 L246 56.5 L249 55.6 L252 54.5 L255 53.3 L258 52.0 L261 50.8 L264 49.5 L267 48.3 L270 47.1 L273 46.0 L276 45.1 L279 44.3 L282 43.7 L285 43.3 L288 43.0 L291 43.0 L294 43.2 L297 43.5 L300 44.1 L303 44.8 L306 45.7 L309 46.7 L312 47.8 L315 49.0 L318 50.3 L321 51.6 L324 52.8 L327 54.0 L330 55.2 L333 56.2 L336 57.1 L339 57.8 L342 58.4 L345 58.8 L348 59.0 L351 59.0 L354 58.8 L357 58.3 L360 57.7 L363 57.0 L366 56.1 L369 55.0 L372 53.9 L375 52.6 L378 51.4 L381 50.1 L384 48.9 L387 47.7 L390 46.6 L393 45.6 L396 44.7 L399 44.0 L402 43.5 L405 43.1 L408 43.0 L411 43.1 L414 43.3 L417 43.8 L420 44.4 L423 45.2 L426 46.2 L429 47.3 L432 48.4 L435 49.7 L438 50.9 L441 52.2 L444 53.4 L447 54.6 L450 55.7 L453 56.7 L456 57.5 L459 58.1 L462 58.6 L465 58.9 L468 59.0 L471 58.9 L474 58.6 L474 147 Z" fill="#FFA24D"></path></g><g style="animation:foxyEl1Flow 2.8s linear infinite"><path d="M0 147 L0 55 L0 55.0 L3 56.0 L6 56.9 L9 57.8 L12 58.6 L15 59.3 L18 59.9 L21 60.4 L24 60.7 L27 60.9 L30 61.0 L33 60.9 L36 60.7 L39 60.3 L42 59.8 L45 59.1 L48 58.4 L51 57.5 L54 56.6 L57 55.7 L60 54.8 L63 53.8 L66 52.9 L69 52.0 L72 51.2 L75 50.6 L78 50.0 L81 49.5 L84 49.2 L87 49.0 L90 49.0 L93 49.1 L96 49.4 L99 49.8 L102 50.4 L105 51.1 L108 51.8 L111 52.7 L114 53.6 L117 54.5 L120 55.5 L123 56.4 L126 57.3 L129 58.2 L132 58.9 L135 59.6 L138 60.2 L141 60.6 L144 60.9 L147 61.0 L150 61.0 L153 60.8 L156 60.5 L159 60.0 L162 59.4 L165 58.8 L168 58.0 L171 57.1 L174 56.2 L177 55.2 L180 54.3 L183 53.4 L186 52.5 L189 51.6 L192 50.9 L195 50.2 L198 49.7 L201 49.3 L204 49.1 L207 49.0 L210 49.1 L213 49.3 L216 49.6 L219 50.1 L222 50.7 L225 51.4 L228 52.2 L231 53.1 L234 54.0 L237 55.0 L240 56.0 L243 56.9 L246 57.8 L249 58.6 L252 59.3 L255 59.9 L258 60.4 L261 60.7 L264 60.9 L267 61.0 L270 60.9 L273 60.7 L276 60.3 L279 59.8 L282 59.1 L285 58.4 L288 57.5 L291 56.6 L294 55.7 L297 54.8 L300 53.8 L303 52.9 L306 52.0 L309 51.2 L312 50.6 L315 50.0 L318 49.5 L321 49.2 L324 49.0 L327 49.0 L330 49.1 L333 49.4 L336 49.8 L339 50.4 L342 51.1 L345 51.8 L348 52.7 L351 53.6 L354 54.5 L357 55.5 L360 56.4 L363 57.3 L366 58.2 L369 58.9 L372 59.6 L375 60.2 L378 60.6 L381 60.9 L384 61.0 L387 61.0 L390 60.8 L393 60.5 L396 60.0 L399 59.4 L402 58.8 L405 58.0 L408 57.1 L411 56.2 L414 55.2 L417 54.3 L420 53.4 L423 52.5 L426 51.6 L429 50.9 L432 50.2 L435 49.7 L438 49.3 L441 49.1 L444 49.0 L447 49.1 L450 49.3 L453 49.6 L456 50.1 L459 50.7 L462 51.4 L465 52.2 L468 53.1 L471 54.0 L474 55.0 L474 147 Z" fill="#F68200"></path></g></svg></div></div><img src="img/card-el1-beaker.png" alt="" style="position:absolute;inset:0;width:100%;height:100%"></div><div style="position:absolute;left:20%;right:13%;top:18%;bottom:9.5%;overflow:hidden;border-radius:0 0 3.46cqw 3.46cqw;pointer-events:none"><span style="position:absolute;left:4%;bottom:-4%;width:1.35cqw;height:1.35cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 5.2s cubic-bezier(.4,0,.6,1) -2.91s infinite"></span><span style="position:absolute;left:9%;bottom:-4%;width:0.77cqw;height:0.77cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 4.4s cubic-bezier(.4,0,.6,1) -4.07s infinite"></span><span style="position:absolute;left:76%;bottom:-4%;width:1.15cqw;height:1.15cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 5.8s cubic-bezier(.4,0,.6,1) -4.04s infinite"></span><span style="position:absolute;left:84%;bottom:-4%;width:0.77cqw;height:0.77cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 4.8s cubic-bezier(.4,0,.6,1) -0.49s infinite"></span><span style="position:absolute;left:90%;bottom:-4%;width:0.96cqw;height:0.96cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 6.2s cubic-bezier(.4,0,.6,1) -1.06s infinite"></span><span style="position:absolute;left:40%;bottom:-4%;width:0.58cqw;height:0.58cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 3.6s cubic-bezier(.4,0,.6,1) -0.63s infinite"></span><span style="position:absolute;left:56%;bottom:-4%;width:0.77cqw;height:0.77cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 4.2s cubic-bezier(.4,0,.6,1) -2.56s infinite"></span><span style="position:absolute;left:14%;bottom:-4%;width:0.58cqw;height:0.58cqw;border-radius:50%;border:0.38cqw solid #FFFFFF;background:rgba(255,255,255,.35);box-shadow:0 0 0.77cqw rgba(255,255,255,.4);box-sizing:border-box;opacity:0;animation:foxyEl1Bub 5s cubic-bezier(.4,0,.6,1) -1.0s infinite"></span></div></div><div style="position:absolute;right:7.69cqw;bottom:5.77cqw;display:flex;flex-direction:column;align-items:center;gap:1.54cqw"><svg viewBox="0 0 28 34" style="width:5.96cqw;height:7.31cqw" fill="none" stroke="#EB6A2E" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v24M8 5h9a5.5 5.5 0 0 1 0 11H8M8 16h10a6.5 6.5 0 0 1 0 13H8M12 1.5v3.5M16.5 1.5v3.5M12 29v3.5M16.5 29v3.5"></path></svg><span style="font-weight:700;font-size:2.5cqw;letter-spacing:.32em;color:#BDBDBD">BEARER</span></div></div>';
   /* The design this phone gives the cards it sets up, written on its own file
    * for each (the card itself does not yet carry one): a card of this phone's
-   * is drawn as Foxy's, and a card read at it as a till as Flash's. */
-  FC_SETUP_DESIGN = '001';
+   * is drawn as OBP, and a card read at it as a till as Flash's. */
+  FC_SETUP_DESIGN = 'OBP';
 
   /* The design to draw a card in: the one it names (a digit code, or an old
    * code through FC_DESIGN_ALIASES), where it names one this build can draw,
@@ -5931,7 +6003,7 @@
   fcDesignOf(card) {
     let code = String((card && card.design) || '').toUpperCase();
     if (Object.prototype.hasOwnProperty.call(this.FC_DESIGN_ALIASES, code)) code = this.FC_DESIGN_ALIASES[code];
-    return (/^(\d{3}|FL1)$/.test(code) && this.FC_DESIGNS[code]) ? code : this.FC_DESIGN;
+    return (/^(\d{3}|FL1|OBP)$/.test(code) && this.FC_DESIGNS[code]) ? code : this.FC_DESIGN;
   }
 
   /* What has been done with this card, as this phone knows it: the history
@@ -6289,8 +6361,10 @@
    *                                  mints before anything moves; where this phone cannot cover it, said, with the button greyed;
    *   PUT ... ON CARD                the card's PIN, where it wants one and it was not typed before the read (SEND asks it first on a
    *                                  card of 1.21 and on, `fcSendPinFirst`); the owner's own proof on its screen where the card
-   *                                  takes it (`fcAddPin`'s rule); then the crossing, with this phone visiting the card's mint for
-   *                                  the claim and the pieces (`cardVisit`), and one tap that writes them under the PIN;
+   *                                  takes it (`fcAddPin`'s rule); on a phone that is not the card's holder, a tap in which the
+   *                                  card gives its keys for the load under the PIN (`fcXlKeys`), before anything moves; then the
+   *                                  crossing, with this phone visiting the card's mint for the claim and the pieces (`cardVisit`),
+   *                                  and one tap that writes them under the PIN;
    *   home                           this phone goes home after the tap, whatever it did (`fcXmHome`); SEND ends at Home, ADD FUNDS
    *                                  on the card's screen.
    *
@@ -6532,8 +6606,14 @@
       : { fcXl: null, screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
     // the pieces it leaves owed to the card at its mint go on from any mint this phone is at (`fcWriteAsk`)
     this._fcXmAt = Object.assign({}, this._fcXmAt || {}, { [x.mint]: true });
-    if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
-    Promise.resolve().then(() => W.cardLoadAcross(plan, card, () => {})).then((done) => {
+    /* The keys the card's pieces are locked to, known before any money moves: a phone that is not the card's holder asks the card for
+     * them under its PIN in a tap first (`fcXlKeys`), as a load at its own mint asks in its own tap. Not known, nothing crosses, and the
+     * load ends with nothing taken (`fcXlFailed`): it crossed first, paid its fee, and was then refused at the card's mint. */
+    const known = W.cardLoadKeysKnown ? Promise.resolve().then(() => W.cardLoadKeysKnown(card)) : Promise.resolve(true);
+    known.then((yes) => (yes ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit))).then(() => {
+      if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
+      return W.cardLoadAcross(plan, card, () => {});
+    }).then((done) => {
       if (this.hideMelt) this.hideMelt();
       const made = done.made;
       if (done.paid && done.paid.hash) this.txIsNew(String(done.paid.hash));
@@ -6544,6 +6624,21 @@
       this.loadHistory();
       this.fcXlWrite(x, made, pin, owner);
     }, (e) => this.fcXlFailed(x, e));
+  }
+
+  /* The card's keys for the load's date, asked of it under its PIN in a tap before anything crosses (the wallet's `cardKeysAsk`), on a
+   * phone that is not its holder. The card held up must be the one read for the load; with no PIN to give, refused with no tap. */
+  fcXlKeys(card, pin, land, cu) {
+    const W = this.fcW();
+    if (!pin) return Promise.resolve().then(() => W.cardKeysAsk(null, card, ''));
+    return this.fcTap({ flow: 'load', amount: this.stageMoney(land, cu) }, (link) => W.cardLook(link, { short: true }).then((c) => {
+      if (!c || c.key !== card.key) {
+        const e = /** @type {any} */ (new Error('That is not the card that was read. Nothing was put on it.'));
+        e.card = 'wrong-card';
+        throw e;
+      }
+      return W.cardKeysAsk(link, c, pin);
+    }));
   }
 
   // the one tap: the pieces made at the card's mint, written under its PIN (or its owner's proof), and home after
@@ -7554,6 +7649,17 @@
      * back from RESTORE LOST CARD. (REMOTE DELIVERY, not built: the note for money waiting for pickup goes here too.) */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    /* Its owner's read found today's price far from the card's rate or the one its owner last agreed to (the wallet's
+     * `cardVisitLimits`): nothing was moved, and the phone's own question for the card's Bitcoin price is asked from here. */
+    if (on && fc && !asOf && !handed && fc.mine && fc.rateAsk > 0) {
+      notes.push({ text: this.FC_RATE_ASK_NOTE, tap: () => this.fcRateAsk() });
+    }
+    /* A card this phone owns whose c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): a card set up before its c
+     * came from the words, or one whose seal was left out at its set-up. The card cannot be given a new c in place, so the person is told
+     * what that means and how it ends. Nothing to press. */
+    if (on && fc && !handed && this.fcNoWordsC(fc.key)) {
+      notes.push({ text: this.FC_NO_WORDS_C_NOTE, tap: () => {} });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
     const moving = (on && fc && fc.key && W && W.cardTransfers) ? W.cardTransfers()[fc.key] : null;

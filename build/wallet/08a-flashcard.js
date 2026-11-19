@@ -276,6 +276,23 @@
   }
   // the words for a holder's card whose c this phone cannot use now (`cardKeysToLock`)
   var CARD_KEYS_CHECK_WORDS = 'This phone needs to check the card\u2019s keys before it puts money on it. Open the card on this phone and tap it, then try again. Nothing was made for it.';
+  // the words for a card this phone is not the holder of, whose keys it has not been given under the PIN in a tap (`cardKeysAsk`)
+  var CARD_KEYS_PIN_WORDS = 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.';
+
+  /* The keys the next load to `card` is locked to, as `cardPrepare` takes them: { date, keys } where this phone knows them now, and
+   * `keys-needed` otherwise (a holder whose c it cannot use now; any other phone not given them under the PIN in a tap, `cardKeysAsk`).
+   * Asked before money moves where a load is made only after it has (`cardLoadAcross`): the money would otherwise cross, and then not
+   * go on. Nothing is noted, made or asked of the card. */
+  function cardLockKeys(card) {
+    return cardSecretsLoad(card.key).then(function () {
+      var date = card.record.refundKey ? cardDateFor(card) : 0;
+      var keys = cardKeysToLock(card.key, date, card.record.refundKey);
+      if (!keys || (date && !keys.refund) || keys.key === String(card.key).toLowerCase()) {
+        throw cardError('keys-needed', cardHolderOf(card.key, card.record.refundKey) ? CARD_KEYS_CHECK_WORDS : CARD_KEYS_PIN_WORDS);
+      }
+      return { date: date, keys: keys };
+    });
+  }
 
   /* The private key that spends a piece by its refund key after its date: r + u, u of the piece's date from the card secret this phone
    * holds whose refund key for that date is the one the piece names (2.3); r itself for a piece that names R (a card before keys per
@@ -516,6 +533,23 @@
   function cardRateNow(card, price) {
     var said = card && card.info && card.info.rateSaid ? Number(card.info.rate) || 0 : 0;
     return said > 0 ? said : cardRateOf(cardPriceFor(price));
+  }
+
+  /* The rate the keeper last agreed to for a card this phone owns (its set-up's, or one a yes named), kept on its row (`rateAgreed`):
+   * what the rate written at a visit with nobody asked is held within half and twice of, as the phone holds it (CardOwner.rateAgreed,
+   * `cardVisitLimits`). 0 for none kept. */
+  function cardRateAgreed(cardKey) {
+    var row = cardsOnFile()[cardKey];
+    var r = row ? Number(row.rateAgreed) : 0;
+    return r > 0 ? r : 0;
+  }
+  // (`fresh`: a set-up's, which replaces whatever an earlier set-up of the same card left, none with it)
+  function cardRateAgreedNote(cardKey, rate, fresh) {
+    var r = Math.round(Number(rate) || 0);
+    var files = cardsOnFile();
+    if (!files[cardKey] || (!(r > 0) && !fresh) || Number(files[cardKey].rateAgreed || 0) === r) return;
+    files[cardKey] = Object.assign({}, files[cardKey], { rateAgreed: r > 0 ? r : 0 });
+    try { save(CARDS, files); } catch (e) {}
   }
 
   /* The number a limit is written to the card with, worked out before the tap, for the keeper's yes (`cardApprove`'s `numbers`), which
@@ -1952,12 +1986,14 @@
         console.log('[foxy] card: its clock is at ' + info.now + ', not behind this phone’s newest block ' + headerShort(kept.hash) + ' (time ' + kept.time + '): nothing to show it');
         return card;
       }
-      var block = headerShort(kept.hash), blockTime = kept.time;
+      var block = headerShort(kept.hash), blockTime = kept.time, blockHash = kept.hash;
       card.clock.sent = true;
       return t.ask(cardCommand(CARD_INS.header, 0, kept.hex, 4)).then(function (r) {
         if (r.sw !== '9000' || r.data.length !== 8) {
           card.clock.refused = r.sw;
           console.warn('[foxy] card: it would not take block ' + block + ' (' + r.sw + '); its clock stays at ' + info.now);
+          // (a header the card finds too weak, or not one at all: let go, so the next fetch is not held back by it)
+          if (cardHeaderBad(r.sw)) headerDrop(blockHash, 'the card refused it (' + r.sw + ')');
           return card;
         }
         var now = cardU32(r.data, 0);
@@ -2248,6 +2284,8 @@
           console.warn('[foxy] card: its secret is not the one this phone\u2019s words give it; nothing is locked to its keys. Reset it and set it up again.');
           throw cardError('refused', 'This card’s keys aren’t the ones this phone gave it. Nothing was put on it.', { sw: '', notOurC: true });
         }
+        // (a card set up before its c came from the words, or with a seal that was left out: marked, so its owner is told, `cardNoWordsCMark`)
+        if (n === 0) cardNoWordsCMark(card.key);
         return cardSecretKeep(card.key, R, c);
       });
     }).then(function (c) {
@@ -2287,6 +2325,8 @@
       });
     });
   }
+  // a card's answer to a block header it will not take: too little work for it (6A93), or a difficulty no block carries (6A80)
+  function cardHeaderBad(sw) { var w = String(sw || '').toLowerCase(); return w === '6a93' || w === '6a80'; }
   // the newest block header this phone holds, where it is within CARD_REFRESH_FRESH of this phone's clock; else null
   function cardFreshHeader() {
     var kept = headerKept();
@@ -2295,8 +2335,11 @@
   }
   /* The claim (SET_OWNER on a card with no owner), held for its askings: the owner's key, the newest block header as its clock's anchor
    * where this phone holds a fresh one (145 bytes: the card's clock is never 0 after it), and the check of the owner's c (`cardOwnerCSeal`)
-   * where native gave one. Without the c (a phone whose native side cannot make it) the card keeps the c it drew, as before; an anchor
-   * the card will not take (6A93, 6A80) is left out and the claim asked again. Resolves { check, anchored }. */
+   * where native gave one. The c is never left out: a seal the card or the phone refused is asked once more in the same tap, and a
+   * second refusal fails the set-up before the claim, so the card is left with its PIN and no owner and the next try is the set-up cut
+   * short (`cardResetForSetUp`). A card claimed with a c it drew itself would hold money no phone restored from the words could take
+   * back once the card is lost too, and nothing would say so. (A hand-over to another wallet is that wallet's SET_OWNER, not this.)
+   * An anchor the card will not take (6A93, 6A80) is left out and the claim asked again. Resolves { check, anchored }. */
   function cardClaimSend(t, card, ownerPub, onHold, lap) {
     var kept = cardFreshHeader();
     // the set-up's timer (`cardFirstSetUp`), where there is one: the seal of c, then the claim and its askings
@@ -2304,8 +2347,15 @@
     var asked = 0;
     return cardOwnerCSeal(t, card, mark).then(null, function (e) {
       if (e && e.card === 'gone') throw e;
-      console.warn('[foxy] card: its c is not given from this phone\u2019s words (' + ((e && e.message) || e) + '); it keeps the one it drew');
-      return '';
+      console.warn('[foxy] card: its c from this phone\u2019s words was not taken (' + ((e && e.message) || e) + '); asked once more');
+      return cardOwnerCSeal(t, card, mark);
+    }).then(function (check) {
+      if (!cardHexOk(String(check || ''), 16)) throw new Error('the phone gave no check for the card');
+      return check;
+    }).then(null, function (e) {
+      if (e && e.card === 'gone') throw e;
+      console.warn('[foxy] card: its c from this phone\u2019s words was not taken again (' + ((e && e.message) || e) + '); the set-up stops before the claim');
+      throw cardError('no-c', 'The card didn\u2019t finish setting up. Nothing was put on it. Try again.', { sw: (e && e.sw) || '' });
     }).then(function (check) {
       var ask = function (anchor) {
         var apdu = cardCommand(CARD_INS.setOwner, 0, ownerPub + (anchor ? anchor.hex : '') + check);
@@ -2314,8 +2364,9 @@
         mark('seal');
         return t.ask(apdu).then(function (r) {
           asked = 1;
-          if (anchor && (r.sw === '6a93' || r.sw === '6a80')) {
+          if (anchor && cardHeaderBad(r.sw)) {
             console.warn('[foxy] card: it took no anchor for its clock (' + r.sw + '); claimed without one');
+            headerDrop(anchor.hash, 'the card refused it as its anchor (' + r.sw + ')');
             return ask(null);
           }
           var held = r.sw === '9000' ? Promise.resolve() : r.sw === '6a98'
@@ -2342,6 +2393,7 @@
     return t.ask(cardCommand(CARD_INS.header, 0, tip.hex, 4)).then(function (r) {
       if (r.sw !== '9000' || r.data.length !== 8) {
         console.warn('[foxy] card: it took no first set-up\u2019s header (' + r.sw + '); its clock stays as it was');
+        if (cardHeaderBad(r.sw)) headerDrop(tip.hash, 'the card refused it at its first set-up (' + r.sw + ')');
         return null;
       }
       var now = cardU32(r.data, 0);
@@ -2376,7 +2428,16 @@
         kept = { tapLimit: Number(said.tapLimit) || 0, noPin: Number(said.noPin && said.noPin.limit) || 0 };
       });
     }).then(function () {
-      return cardHoldOn(t, cardCommand(CARD_INS.reset, 0, tip ? tip.hex : '', undefined, CARD_RESET_CONFIRM), onHold, 'its reset', CARD_RESET_ASKINGS + 2);
+      var reset = function (anchor) { return cardHoldOn(t, cardCommand(CARD_INS.reset, 0, anchor ? anchor.hex : '', undefined, CARD_RESET_CONFIRM), onHold, 'its reset', CARD_RESET_ASKINGS + 2); };
+      /* An anchor the card will not take (6A93, 6A80) is refused before anything is written: the header is let go and the reset asked
+       * again without one, as the claim is (`cardClaimSend`), so a bad header kept here never stops a set-up being finished. */
+      return reset(tip).then(null, function (e) {
+        if (!tip || !e || !(e.card === 'wrong-signer' || (e.card === 'refused' && cardHeaderBad(e.sw)))) throw e;
+        console.warn('[foxy] card: it took no anchor for its reset (' + (e.sw || '6a93') + '); reset without one');
+        headerDrop(tip.hash, 'the card refused it as its reset\u2019s anchor');
+        tip = null;
+        return reset(null);
+      });
     }).then(function () {
       // a new card key (where it has no certificate) and a new PIN key: nothing this tap learnt of it stands
       if (link && link.one) { link.one.key = null; link.one.proved = null; }
@@ -2426,6 +2487,8 @@
         return cardPinLimits(t, s.tapLimit, s.noPin, s.price);
       }).then(function () {
         mark('limits');
+        // the rate written with them, the one the keeper agreed to at the set-up (`cardRateAgreed`; the phone keeps it too)
+        cardRateAgreedNote(card.key, cardRateOf(cardPriceFor(s.price)), true);
         /* The card takes an owner only after a held count of askings, each answered 6A98 ("keep holding") after real work: a till
          * that sees the PIN cannot make itself the card's owner in a moment. Each asking is told to the screen (`s.onHold`, the number
          * asked so far), which says KEEP HOLDING. (2.3: with the card's c from this phone's words, and its clock anchored at the
@@ -2435,20 +2498,50 @@
             var files = cardsOnFile();
             if (files[card.key]) { files[card.key] = Object.assign({}, files[card.key], { ownerC: 'claimed' }); mustSave(CARDS, files); }
           }
-          /* No keys are taught here: each currency's keysets are taught at its first deposit, in that load's tap under the PIN
-           * (`cardTeachKeys`), as a card with no owner always was. The set-up tap is shorter by a teaching (about 1.2 s on a phone), a card
-           * of both currencies has each keyset entered in its own unit by its first piece (a version 00 ID names no unit), and a deposit
-           * always wants the mint, so no card is loaded where its keys could not be taught. */
-          return 0;
+          /* Then, in the same tap and under the PIN given in it, the mint's keysets of the card's own currency (its record's) are taught
+           * (`cardTeachAtSetUp`), about 1.06 s that the first load no longer spends. The other currency of a card of both is taught at its
+           * first deposit, where its first piece enters it in its own unit (a version 00 ID names no unit, and KEYSET_KEYS files a keyset
+           * it does not hold under the record's). A card set up before this, with nothing taught, is taught at its first deposit too. */
+          return cardTeachAtSetUp(t, s.mint, s.unit).then(function (n) { mark('keys'); return n; });
         }).then(function (n) {
           said();
+          // for the beta reports: the time and the outcome, nothing of the card (08j-beta.js)
+          betaStep('card.setup', began, 'ok', { mint: s.mint });
           return n;
         }, function (e) {
           mark('stopped');
           said();
+          betaStep('card.setup', began, betaCardOutcome(e), { mint: s.mint });
           throw e;
         });
       });
+    });
+  }
+
+  /* A card just claimed is taught its mint's keysets in use of its own currency (`unit`, its record's), in the set-up's tap in which its
+   * PIN was given (`t.pinShown`): a 2.3 card takes the teaching of a keyset it holds no piece of yet, and files it under its record's
+   * currency, which is this keyset's. The other currency of a card of both is left to its first deposit. A card whose file is older answers
+   * 6A88 (no entry for a keyset until a piece is on it): nothing is counted taught, and its first load teaches as it always did. Never
+   * fails a set-up, not even for a card that leaves as it is taught: the claim is done by then, the card only marks a keyset taught at the
+   * end of its teaching, and what was not taught is taught at its first deposit (`cardTeachKeys`). Resolves how many were taught. */
+  function cardTeachAtSetUp(t, mint, unit) {
+    var w = wallet;
+    if (!w || !t.pinShown || canonicalMint(mintOf(w)) !== canonicalMint(mint || '')) return Promise.resolve(0);
+    var u = unit === 'usd' ? 'usd' : 'sat';
+    var at = mintOf(w), sets = keysetsOf(at, w);
+    var list = keysetIdsFor(w).filter(function (id) {
+      var ks = keysetFor(w, id);
+      return !!ks && ks.isActive !== false && keysetUnit(at, id, w, sets) === u && !!cardShortId(id);
+    }).map(function (id) { return { keyset: cardShortId(id), unit: u, marked: false, keys: false }; });
+    if (!list.length) return Promise.resolve(0);
+    // a card just set up holds no keyset yet: its table, as this tap knows it, has none taught
+    var fresh = { record: { mint: mint, unit: u }, keysets: list, pinGiven: true };
+    return cardTeachKeys(t, fresh, []).then(function (n) {
+      if (n < list.length) console.log('[foxy] card: its mint’s keys were not all taught at its set-up (' + n + ' of ' + list.length + '); its first deposit teaches the rest');
+      return n;
+    }, function (e) {
+      console.warn('[foxy] card: it left as its set-up taught its mint’s keys; it is set up, and its first deposit teaches them (' + ((e && (e.card || e.message)) || e) + ')');
+      return 0;
     });
   }
 
@@ -2606,7 +2699,34 @@
     var files = cardsOnFile();
     if (!files[cardKey]) return;
     files[cardKey] = Object.assign({}, files[cardKey], { ownerC: n });
+    delete files[cardKey].noWordsC;
     try { save(CARDS, files); } catch (e) {}
+  }
+  /* A card this phone owns, with this phone's refund key, whose c no n of these words gives: one claimed with a c it drew itself (set up
+   * before its c came from the words, or a seal left out at its set-up). Its dated money comes back to a phone restored from the words
+   * only while the card is still there to read its c from. The card takes an owner's c only at a claim or a hand-over, never at a visit,
+   * and a hand-over wants it empty and asks its PIN again, so it cannot be sealed in place: it is marked (`noWordsC` on its row), and its
+   * screen and its tile on MY CARDS say so (`fcNoWordsC`, `myCardWarn`) until it is reset and set up again. */
+  function cardNoWordsCMark(cardKey) {
+    var files = cardsOnFile();
+    var row = files[cardKey];
+    if (!row || row.noWordsC || (row.ownerC && row.ownerC !== 'claimed')) return;
+    files[cardKey] = Object.assign({}, row, { noWordsC: Date.now() });
+    try { save(CARDS, files); } catch (e) {}
+    console.warn('[foxy] card: its secret was not made from this phone\u2019s words; its owner is told');
+  }
+  /* At the owner's read (`cardSecretCheck`), once a session: a card on file with this phone's refund key and no n noted for its c is
+   * held to the words now, from the c held for it. An n found is noted (a restored phone works c out from it); none is marked. Native that
+   * cannot say leaves it for the next read. Never fails the read. */
+  function cardOwnerCSettle(cardKey, cHex) {
+    var row = cardsOnFile()[cardKey];
+    if (!row || !/^0[23][0-9a-f]{64}$/.test(String(row.refundKey || '')) || row.noWordsC) return Promise.resolve();
+    var n0 = Number(row.ownerC);
+    if (Number.isInteger(n0) && n0 > 0) return Promise.resolve();
+    return cardOwnerCFind(cardKey, cHex).then(function (n) {
+      if (n && n > 0) cardOwnerCNote(cardKey, n);
+      else if (n === 0) cardNoWordsCMark(cardKey);
+    });
   }
 
   /* On the holder's own read (the owner's grant in this tap), the secret this phone holds for the card held to the card's keys for the
@@ -2633,7 +2753,10 @@
       if (top && !cardSecretsStale[card.key]) { try { mine = cardKeysFrom(card.key, top.c, R, 0); } catch (e0) { mine = null; } }
       return cardGroupKeys(t, card, 0, true).then(function (zero) {
         // held to the card in this tap: trusted again, and what was learnt before is let go
-        if (mine && mine.key === zero.key) { delete cardSecretsUnsure[card.key]; delete cardSecretsStale[card.key]; cardKeysDrop(card.key); return ''; }
+        if (mine && mine.key === zero.key) {
+          delete cardSecretsUnsure[card.key]; delete cardSecretsStale[card.key]; cardKeysDrop(card.key);
+          return cardOwnerCSettle(card.key, top.c).then(function () { return ''; });
+        }
         if (mine) {
           console.log('[foxy] card: its keys are not the ones this phone holds its secret for; its secret is read again');
           cardSecretStale(card.key);
@@ -2816,6 +2939,7 @@
       /* The card's software, and its design where the read has it, close the line: so a log can say which card was read. */
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
       try { console.log('[foxy] card: read in ' + (Date.now() - began) + ' ms (' + took.join(', ') + kind + ')'); } catch (e) {}
+      betaStep('card.read', began, 'ok', { card: betaCardSoftware(c && c.info && c.info.version) });
       return c;
     };
     /* Within one tap the card is told the time once, and its key is asked for
@@ -3051,7 +3175,7 @@
          * sats those dollars are worth now, in one write with nobody asked (`cardVisitLimits`); then REFRESH, where the card has rolled
          * its day since the last or its clock is far past the network's (`cardRefresh`). Neither ever fails the read. */
         if (!c.mine) return c;
-        return cardVisitLimits(t, c, o.price).then(function () { mark('limits'); return cardRefresh(t, c); }).then(function () { return c; }, function (e) {
+        return cardVisitLimits(t, c, o.price, o.rate).then(function () { mark('limits'); return cardRefresh(t, c); }).then(function () { return c; }, function (e) {
           if (e && e.card === 'gone') throw e;
           return c;
         });
@@ -3723,7 +3847,9 @@
       var rec = seen[key] && typeof seen[key] === 'object' ? seen[key] : null;
       var handed = !!(rec && rec.handed);
       return { key: key, name: cardNameOf(key), mint: row.mint || '', unit: unitOf(row.unit) || 'sat', seen: rec ? Object.assign({}, rec) : null,
-               design: (rec && rec.design) || cardDesignNoted(key) || '', handed: handed, removable: handed && !cardTiedMoney(key) };
+               design: (rec && rec.design) || cardDesignNoted(key) || '', handed: handed, removable: handed && !cardTiedMoney(key),
+               // its c not from these words (`cardNoWordsCMark`)
+               noWordsC: !!row.noWordsC };
     });
   }
 
@@ -4200,8 +4326,8 @@
   var CARD_TEACH_MS = 800;
   function cardTapLoadTeaching() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs() - CARD_TEACH_MS) / cardProvedMs()); }
   /* A card's first load is one long tap, whatever the five seconds say: up to this many pieces in it (`cardRoomFor`), measured on a card at
-   * about 7.8 seconds for 45 with the keys already taught; the first load teaches its currency's keys too (the set-up no longer does), about
-   * 1.2 s more on a phone, and the keeper kept 45 (2026-11-15). The rest is cut as a lean first load is (one binary set, below), and what
+   * about 7.8 seconds for 45 with the keys already taught, which they are again: the set-up teaches the card's own currency's keys (a card set
+   * up before that, or the other currency of a card of both, is taught at its first deposit, about 1.06 s more then). The rest is cut as a lean first load is (one binary set, below), and what
    * a stocked drawer would add stays for the top-ups after it, which keep the five seconds. If the card is lifted part way, what went on
    * stays on and the rest stays owed to the next tap. */
   var CARD_FIRST_LOAD_PIECES = 45;
@@ -4210,10 +4336,11 @@
    * with the card's proof of its key, 780 ms, and the read after it, 190 ms. A set-up tap from the card found to its last read: 150 ms read,
    * PIN 1,520, clock 120, verify 300, record 3,260, limits 50, the owner's c 230, the claim's askings 3,270 (4 of them, 820 ms each) and the
    * read after it 680 (its proof no longer asked there): about 9,600 ms. A card of the D215 file (2026-11-15) claims at its first asking
-   * after the set-up's record, about 2,460 ms less: about 7,100 ms, which the bar is paced by (a card of an older file runs past it and
-   * the bar waits near its end). */
+   * after the set-up's record, about 2,460 ms less: about 7,100 ms. The set-up teaches the card's own currency's keys after the claim
+   * again (`cardTeachAtSetUp`), the 1,060 ms the first load spent on it measured on a phone (2026-11-18): about 8,160 ms, which the bar is
+   * paced by (a card of an older file runs past it and the bar waits near its end). */
   var CARD_BAR_PIECE_MS = 157, CARD_BAR_TEACH_MS = 1160, CARD_BAR_READ_MS = 780, CARD_BAR_AFTER_MS = 190;
-  var CARD_BAR_SETUP_MS = 7100;
+  var CARD_BAR_SETUP_MS = 8160;
   // how many of each size a card's first load is: one binary set
   var CARD_FIRST_DEPTH = 1;
   /* For a phone test, a debug build launched with `-FoxyFirstDepth N` (Foxy/FoxyWebView.swift) cuts first loads N deep for that
@@ -4546,7 +4673,7 @@
     // (`_cardTapUncapped`: for the suites whose subject is a drawer written in one tap, as before 2026-11-06)
     var timed = !FoxyWallet._cardTapUncapped;
     // (a write into keysets the card has not been taught: its tap teaches them too, `cardTeachKeys`, and writes that much less, `cardTapCap`)
-    // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, its keys taught in it as well: `first`)
+    // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, its keys taught at its set-up, or in it where they were not: `first`)
     var most = !cardIsDeep(card) ? CARD_LOAD_PIECES : (first === true ? (timed ? Math.min(CARD_WIDE_LOAD, CARD_FIRST_LOAD_PIECES) : CARD_WIDE_LOAD)
                                                                      : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
                                                                       : (timed ? Math.min(CARD_WIDE_CHANGE, cardTapCap(card, 'change')) : CARD_WIDE_CHANGE));
@@ -5307,19 +5434,47 @@
    * with nobody asked (the keeper's rule: limits set in dollars, the rate updated at each visit, no question about the price):
    *   - the rate: floor(100,000,000 / price), at a price this phone holds fresh (`cardPriceFor`: none, or one too old, writes nothing,
    *     so a figure is never moved on an old price), and only where the card said its own rate and the new one is within half and
-   *     twice of it (CardOwner.rateNear: the phone signs no other unasked; further off, the card keeps its rate);
+   *     twice of it AND of the rate the keeper last agreed to (`cardRateAgreed`; the phone's CardOwner.rateKept and rateAgreed: it
+   *     signs no other unasked). So a price that drifts one way at each visit moves the rate at most to half or twice of the agreed
+   *     one. Further off, the card keeps its rate and the read says so (`c.rateAsk`, the rate wanted): its screen asks the keeper,
+   *     with the phone's own question for the rate alone, and the read after that yes writes that rate (`rate`), every figure the
+   *     card's own, and makes it the one agreed;
    *   - on a bitcoin card, the limit on one payment and the no-PIN allowance set in dollars (`cardPaceNote`, `cardPaceNoPinNote`): the
    *     sats those dollars are worth now, rounded down, where they have drifted more than CARD_PACE_DRIFT (the phone signs these
    *     within half and twice of the sats the keeper set, CardOwner.repegged). A dollar card's figures are cents and never move.
    * One SET_LIMIT of seventeen bytes, the day's figure and the budget as the card has them. Resolves the card; writes nothing where
    * nothing moved. A refusal is said in the log and leaves the card as it was. */
-  function cardVisitLimits(t, c, price) {
+  function cardVisitLimits(t, c, price, asked) {
     var info = c.info || {};
-    var px = cardPriceFor(price);
-    if (!(px > 0) || !info.rateSaid) return Promise.resolve(c);
+    if (!info.rateSaid) return Promise.resolve(c);
     var had = Number(info.rate) || 0;
+    // a card kept before an agreed rate was: the rate it holds now, at this first owner's read (as the phone takes it, `cardSaw`)
+    var agreed = cardRateAgreed(c.key);
+    if (!(agreed > 0) && had > 0) { cardRateAgreedNote(c.key, had); agreed = had; }
+    // the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved
+    var yes = Math.round(Number(asked) || 0);
+    if (yes > 0) {
+      if (yes === had) { cardRateAgreedNote(c.key, yes); return Promise.resolve(c); }
+      return cardLimitWrite(t, c, { rate: yes }).then(function () {
+        cardRateAgreedNote(c.key, yes);
+        console.log('[foxy] card: its rate is set to ' + yes + ' sats a dollar, as its owner said yes to');
+        return c;
+      }, function (e) {
+        if (e && e.card === 'gone') throw e;
+        console.warn('[foxy] card: the rate its owner said yes to was not written:', (e && e.message) || e);
+        c.rateAsk = yes;
+        return c;
+      });
+    }
+    var px = cardPriceFor(price);
+    if (!(px > 0)) return Promise.resolve(c);
     var want = cardRateOf(px);
-    var rate = (had > 0 && want > 0 && want * 2 >= had && want <= had * 2) ? want : had;
+    var near = function (r, of) { return of > 0 && r * 2 >= of && r <= of * 2; };
+    var rate = (had > 0 && want > 0 && near(want, had) && near(want, agreed)) ? want : had;
+    if (had > 0 && want > 0 && rate === had && want !== had) {
+      c.rateAsk = want;
+      console.log('[foxy] card: today\u2019s price is more than twice, or less than half, of the rate it holds or its owner agreed to; its rate is kept and its owner is asked');
+    }
     var fig = { rate: rate };
     if (c.record && c.record.unit === 'sat') {
       var tapNow = Number(info.tapLimit) || 0, npNow = Number(info.noPin && info.noPin.limit) || 0;
@@ -5373,6 +5528,7 @@
     }).then(function (r) {
       if (r.sw !== '9000' || !cardHexOk(r.data, 4)) {
         console.warn('[foxy] card: it took no REFRESH (' + r.sw + '); its clock stays at ' + clock);
+        if (String(r.sw).toLowerCase() === '6a93') headerDrop(tipHash, 'the card refused it at REFRESH (6a93)');
         c.refreshed = { back: back, moved: false, refused: r.sw, now: clock };
         return c;
       }
@@ -5712,9 +5868,23 @@
     /* The card's own change goes on with no PIN and anything else wants it: the change first, so that a refusal of a later row for
      * want of the PIN never stops the change from going on. */
     mine = mine.filter(function (r) { return !!r.blind; }).concat(mine.filter(function (r) { return !r.blind; }));
+    /* With no PIN in this tap, on a card that has one (every card of 2.3): its own change alone goes on. Any other row is pieces
+     * (LOAD_PROOF), which such a card takes only with its PIN given in the tap, and its answer to a load (the places, a byte each) proves
+     * nothing of the card: a device that repeats a card's public answers in a tap that asks it no proof (the change tap after a payment)
+     * would be handed them, and the rows struck off as written. So they are not sent: left owed and untouched (not marked tried) for a tap
+     * with the PIN, said as the card's own refusal would say it (`pin-needed`). A card with no PIN keeps its older ways. */
+    var heldForPin = [];
+    if (!pinHere && card.info && card.info.pinSet) {
+      heldForPin = mine.filter(function (r) { return !r.blind; }).map(function (r) { return r.id; });
+      mine = mine.filter(function (r) { return !!r.blind; });
+      if (heldForPin.length) console.log('[foxy] card: ' + heldForPin.length + ' row(s) owed to it wait for a tap with its PIN; only its own change goes on in this one');
+    }
+    var pinWanted = heldForPin.length ? cardError('pin-needed', 'Card needs PIN entered.', { sw: '6982' }) : null;
     if (!mine.length) {
       var none = { unit: (card.record && card.record.unit) || 'sat', amount: 0, sats: 0, back: 0, change: 0, refund: 0, done: [], left: [], mended: 0, refused: 0,
                    pieces: [], blind: false, cleared: false, taught: 0 };
+      // (nothing else to write: refused as the card itself would have refused the first of them, and nothing was sent)
+      if (pinWanted) return Promise.reject(pinWanted);
       if (!pinHere) return Promise.resolve(none);
       // nothing to write, and the PIN in the tap: the card is taught what it holds untaught all the same (a teaching cut short before)
       return cardTeachKeys(t, card, []).then(function (n) { none.taught = n; return none; });
@@ -5742,7 +5912,7 @@
     var teachDue = 0;
     try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card) : 0; } catch (eT) { teachDue = 0; }
     tell({ step: 'plan', n: toWrite, teach: teachDue });
-    var done = [], left = [], sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
+    var done = [], left = heldForPin.slice(), sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
     // (a card of 1.23 written in both units in one tap: what went on in each, never added across them)
     var byUnit = /** @type {Object<string, number>} */ ({});
     /* For the one line this write leaves in the log (how many pieces went on, how many with the mint's proof, how many of those the card kept,
@@ -6008,6 +6178,10 @@
       if (written > 0) {
         console.log('[foxy] card: wrote ' + written + ' piece(s), ' + sentWith + ' with the mint\u2019s proof' + (sentWith ? ' (' + kept + ' kept by the card)' : '')
           + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : ''));
+        if (loadBegan) {
+          betaStep('card.load.write', loadBegan, stopped ? 'cut' : 'ok',
+                   { counts: { pieces: written }, card: betaCardSoftware(card.info && card.info.version) });
+        }
       }
       /* Nothing finished, but some pieces went on before the card left: said on
        * the error (`wrote`), so the screen can ask for the tap that finishes it
@@ -6033,8 +6207,9 @@
       /* `keys` as above; `key`: some was kept for the holder's say instead (a key that is not the mint's, or another keyset than the one the
        * mint signed in), and it goes on at the holder's phone with the PIN (`cardMend`). `words`: what stopped a row, said as the screen says it. */
       var out = /** @type {any} */ ({ unit: cu2, amount: sats, sats: cu2 === 'sat' ? sats : 0, back: back, change: change, refund: refund, done: done, left: left,
-               why: why ? (why.card || 'refused') : keysStuck ? 'keys' : keyStuck ? 'key' : '', mended: mended, refused: refusedMend, taught: taught,
-               words: why ? String(why.message || '') : '' });
+               why: why ? (why.card || 'refused') : keysStuck ? 'keys' : keyStuck ? 'key' : pinWanted ? 'pin-needed' : '', mended: mended, refused: refusedMend, taught: taught,
+               // (rows held for a tap with the PIN, `heldForPin`, said last: any other reason a row stopped is said first)
+               words: why ? String(why.message || '') : (pinWanted && !keysStuck && !keyStuck) ? String(pinWanted.message) : '' });
       if (also) out.also = also;
       out.pieces = newly;
       out.written = written;
@@ -7345,7 +7520,8 @@
    * is not searched: with a deep drawer that search found nothing, slowly, and
    * left no steps for the fee that was right. No more than `bound` in all,
    * when there is one. */
-  function cardExactPick(w, pool, want, bound) {
+  /* `budget` (optional, `{ left }`): steps shared with other searches of one payment, so that many asked in a row stay bounded. */
+  function cardExactPick(w, pool, want, bound, budget) {
     var list = (pool || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
     if (!list.length || !(want > 0)) return null;
     // pieces of one size together, largest size first
@@ -7370,23 +7546,42 @@
       if (isFinite(f) && f >= 0 && f < feeLeast) feeLeast = f;
     });
     if (!isFinite(feeLeast)) feeLeast = 0;
+    /* Pieces of one keyset are charged by how many they are and nothing else: then the fee of n pieces is known before any set is
+     * (`feeOf[n]`), a fee no count is charged is not searched, a set for a fee is searched only up to the most pieces that are charged
+     * it, and once a set is found no larger fee (more pieces) can beat it. A deep drawer at a mint that charges a sat a piece took a
+     * quarter of a second without this. */
+    var feeOf = list.every(function (p) { return p.id === list[0].id; }) ? [0] : null;
+    for (var n = 1; feeOf && n <= list.length; n++) {
+      var fn = swapFeeFor(w, list.slice(0, n));
+      if (!isFinite(fn) || fn < 0) feeOf = null; else feeOf.push(fn);
+    }
     /** @type {?any[]} */
     var best = null;
     var steps = 0;
     for (var fee = Math.min(feeLeast, feeMost); fee <= feeMost; fee++) {
       var target = want + fee;
       if (target > total || (bound !== null && bound !== undefined && target > bound)) break;
+      if (budget && budget.left <= 0) break;
+      var most = Infinity;
+      if (feeOf) {
+        var bestSoFar = /** @type {?any[]} */ (best);
+        if (bestSoFar && fee > feeOf[bestSoFar.length]) break;
+        most = feeOf.lastIndexOf(fee);
+        if (most < 1) continue;
+      }
       var picked = [];
       steps = 0;
       var walk = function (i, rem) {
         if (steps++ > 30000) return;
+        if (budget && budget.left-- <= 0) return;
         if (rem === 0) {
           if (picked.length && (!best || picked.length < best.length) && swapFeeFor(w, picked) === fee) best = picked.slice();
           return;
         }
         if (i >= sizes.length || left[i] < rem) return;
-        // more pieces cannot beat a set already found with this many
+        // more pieces cannot beat a set already found with this many, nor be charged this fee
         if (best && picked.length + 1 >= best.length) return;
+        if (picked.length + Math.ceil(rem / sizes[i]) > most) return;
         var a = sizes[i], group = bySize[a];
         for (var c = Math.min(group.length, Math.floor(rem / a)); c >= 0; c--) {
           for (var k = 0; k < c; k++) picked.push(group[k]);
@@ -7510,8 +7705,8 @@
    *              (`cardDateFor`), so it is mostly of one date;
    *   exactly    signing costs the same for one piece as for thirty-two, so a
    *              payment is made of pieces that come to exactly the price
-   *              where the card holds them (`cardPickAll`): no change, and no
-   *              second tap to take it back;
+   *              where the card holds them, up to CARD_EXACT_MOST pieces
+   *              (`cardPickAll`): no change, and no second tap to take it back;
    *   all or nothing   the card burns every piece as it signs, in one
    *              transaction. A card that leaves before its answer arrives has
    *              signed or it has not, and its next tap here says which: the
@@ -7871,6 +8066,8 @@
     var one = (tapCap === null || tapCap === undefined) ? null : Math.max(0, Number(tapCap) || 0);
     var upper = bound === null ? one : (one === null ? bound : Math.min(bound, one));
     var groups = cardDateGroups(have);
+    // a card that signs any number of pieces once and makes its own change (every card this phone reads): `cardPickShaped`
+    if (card && card.info && card.info.many && cardIsShaped(card)) return cardPickShaped(w, groups, want, upper, card, exactOnly);
     var pass = function (many, only) {
       var i;
       for (i = 0; i < groups.length; i++) {
@@ -7922,7 +8119,8 @@
      * drawer holds its money in small pieces, and a payment of most of it
      * is many. */
     var any = !!(card && card.info && card.info.many);
-    /* An exact set is taken wherever one is, however many pieces it is (up to what one signature takes): a payment that makes no change
+    /* (A card that makes its own change, every card this phone reads, was answered above by `cardPickShaped`; what follows is for the
+     * others.) An exact set is taken wherever one is, however many pieces it is (up to what one signature takes): a payment that makes no change
      * is better than any that does, so no set with change is taken before the wide search for an exact one has been made. */
     var picked = any ? pass(CARD_ALL_WIDE, true) : null;
     if (!picked) picked = pass(any ? CARD_ALL_EASY : CARD_ALL_MOST);
@@ -7934,6 +8132,95 @@
   function cardOverOf(w, set, want) {
     var fee = swapFeeFor(w, set);
     return sumProofs(set) - ((isFinite(fee) && fee > 0) ? fee : 0) - want;
+  }
+
+  /* An exact set of up to this many pieces is always taken over any set that makes change. Each piece more adds about 30 ms to the
+   * card's one signature, and change costs a second tap or a slow pick-up at the next one. A Cashu Card 2.3 signs up to 128 places in
+   * one payment (its pieces are burned outside the chip's transaction), and its settlement record holds 32 inputs: twenty is under both. */
+  var CARD_EXACT_MOST = 20;
+  // the steps the search for one payment's exact set may take, and as many again its search for change (`cardChangePick`), so that a deep drawer is answered at once
+  var CARD_PICK_STEPS = 200000;
+
+  /* The pieces a card that signs once for any number and makes its own change pays `want` with (`groups`: its pieces by date, the
+   * earliest first, one date to a payment):
+   *   1  an exact set (the price and the mint's fee on those very pieces) of CARD_EXACT_MOST pieces or fewer, whatever else there is;
+   *   2  with no route (`exactOnly`), an exact set of any size up to what one signature takes, or nothing;
+   *   3  otherwise a set with change (`cardChangePick`) of up to CARD_ALL_EASY pieces, where it is fewer pieces than the fewest
+   *      exact set; then that exact set; then a set with change of up to CARD_ALL_WIDE.
+   * The same on every road: a till, a SEND from the card, the owner's own phone, the fee a confirmation shows. */
+  function cardPickShaped(w, groups, want, upper, card, exactOnly) {
+    var i, exacts = [], looked = { left: CARD_PICK_STEPS };
+    for (i = 0; i < groups.length; i++) {
+      var e = /** @type {any} */ (cardExactPick(w, groups[i], want, upper, looked));
+      exacts.push(e && e.length && e.length <= CARD_ALL_WIDE ? e : null);
+      if (exacts[i] && exacts[i].length <= CARD_EXACT_MOST) return exacts[i];
+    }
+    var longer = exacts.filter(function (x) { return !!x; })[0] || null;
+    if (exactOnly) return longer;
+    var budget = { left: CARD_PICK_STEPS };
+    var change = function (many) {
+      for (var j = 0; j < groups.length; j++) {
+        var c = cardChangePick(w, groups[j], want, upper, card, many, budget);
+        if (c) return c;
+      }
+      return null;
+    };
+    var easy = change(CARD_ALL_EASY);
+    if (easy && (!longer || easy.length < longer.length)) return easy;
+    return longer || change(CARD_ALL_WIDE);
+  }
+
+  /* The set of `pool` that pays `want` and the mint's fee on it with change, of `many` pieces at the most, or null. Of the sets that
+   * overpay no more than a little over the least (an eighth of the price, CARD_TIDY_MIN at the least, CARD_REFILL_MOST at the most),
+   * the one whose change is the fewest pieces: ONE (a power of two) wherever there is one. Each piece of change is about half a
+   * second of the card's own work while it is held (CARD_CHANGE_PIECES; more than it makes go on at a second tap), and each piece
+   * in about 30 ms, so of those the fewest
+   * pieces in, and then the least change. Each change is asked of `cardExactPick` as a price that much higher (the fewest pieces
+   * that come to it and the fee on them): the changes of one power of two first, then of two, and so on, up to the count of pieces
+   * the best set so far brings back, with CARD_CHANGE_TRIES changes asked about at the most, under one `budget` of steps. */
+  var CARD_CHANGE_TRIES = 160;
+  function cardChangePick(w, pool, want, bound, card, many, budget) {
+    var most = bound === null || bound === undefined ? 281474976710655 : bound;
+    // (a sat over at the least: an exact set is `cardPickShaped`'s to weigh, and is not taken here as one with change)
+    var cheap = /** @type {any} */ (cardPickUnder(w, pool, want + 1, most));
+    if (!cheap || !cheap.length || cheap.length > many) cheap = cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null);
+    if (!cheap || !cheap.length || cheap.length > many) return null;
+    var least = cardOverOf(w, cheap, want);
+    var top = cardMaxPiece(w);
+    var slack = Math.min(CARD_REFILL_MOST, Math.max(CARD_TIDY_MIN, Math.floor(want / 8)));
+    // (more pieces of change than the card makes itself, `cardChangeRoom`, are all one second tap: counted as one more than it makes)
+    var rank = function (set) { var c = cardOverOf(w, set, want); return [Math.min(cardPlainPieces(c, top), cardChangeRoom(w, card, set) + 1), set.length, c]; };
+    var best = cheap, bestRank = rank(cheap);
+    var consider = function (set) {
+      if (!set || !set.length || set.length > many) return;
+      var r = rank(set);
+      if (!(r[2] > 0) || r[2] > least + slack) return;
+      for (var k = 0; k < r.length; k++) {
+        if (r[k] !== bestRank[k]) {
+          if (r[k] < bestRank[k]) { best = set; bestRank = r; }
+          return;
+        }
+      }
+    };
+    consider(cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null));
+    /* the changes in the window by how many powers of two each is, from as far below the least-overpaying set's change as the fee
+     * on more pieces can make it (that set is the least the pieces come to, and a set of more pieces may bring back less) */
+    var below = swapFeeFor(w, pool);
+    var byBits = [];
+    for (var c = Math.max(1, least - ((isFinite(below) && below > 0) ? below : 0)); c <= least + slack; c++) {
+      var bits = 0;
+      for (var x = c; x > 0; x = Math.floor(x / 2)) bits += x % 2;
+      (byBits[bits] = byBits[bits] || []).push(c);
+    }
+    var tried = 0;
+    for (var n = 1; n < byBits.length && n <= bestRank[0] && tried < CARD_CHANGE_TRIES; n++) {
+      var these = byBits[n] || [];
+      for (var i = 0; i < these.length && tried < CARD_CHANGE_TRIES; i++) {
+        tried += 1;
+        consider(cardExactPick(w, pool, want + these[i], bound, budget));
+      }
+    }
+    return best;
   }
 
   /* The set of this `pool` that brings back the least change from `from` to `to`
@@ -8406,6 +8693,7 @@
         if (t.link && t.link.one) t.link.one.paid = (Number(t.link.one.paid) || 0) + 1;
         mark(waited ? 'waits and signature' : 'signature');
         try { console.log('[foxy] card: signed in ' + (Date.now() - began) + ' ms (' + took.join(', ') + ')'); } catch (eL) {}
+        betaStep('card.pay.sign', began, 'ok', { counts: { inputs: plan.inputs.length }, card: betaCardSoftware(card.info && card.info.version) });
         return { plan: plan, signed: [first].concat(plan.inputs.slice(1)) };
       }, function (e) {
         // the card would have waited, and there is a cheaper set: that one, with nothing asked of this one
@@ -10348,6 +10636,7 @@
        * done with Foxy's own screen saying so (`cardLetGo`). */
       // whether anything is coming back to the card in this sheet: its change, or a payment held for another amount
       var changeComing = row.over > 0 || row.cardChange > 0 || !!letGoAfter;
+      try { console.log('[foxy] card: ' + cardPaidLine(card, cu, want, signed, (Number(row.over) || 0) + (Number(row.cardChange) || 0), !!o.all)); } catch (eL) {}
       return cardLetGo(link, o, changeComing).then(function () {
         released = !o.hold;
         if (!o.hold) console.log('[foxy] card: let go ' + (Date.now() - signedAt) + ' ms after it signed' + (changeComing ? ' (its change is asked for when the mint has answered)' : ''));
@@ -11147,6 +11436,13 @@
     if (!plan || !plan.mintQuote || !plan.invoice || !card) return Promise.reject(new Error('No load to make.'));
     try { assertRoute(); } catch (e) { return Promise.reject(e); }
     if (canonicalMint(mintUrl || '') !== plan.home) return Promise.reject(new Error('This phone is not at ' + hostOf(plan.home) + ' now. Nothing was taken.'));
+    /* The keys the pieces will be locked to, known before anything moves (`cardLockKeys`): a phone that is not the card's holder asks
+     * the card for them under its PIN in a tap first (`cardKeysAsk`). Not known, it is refused here, with nothing taken: it was refused
+     * at the card's mint, after the money had crossed and its fee was paid. */
+    if (!card.key || !card.record) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+    return cardLockKeys(card).then(function () { return cardLoadAcrossNow(plan, card, stage, also); });
+  }
+  function cardLoadAcrossNow(plan, card, stage, also) {
     var quoteId = plan.mintQuote.quote;
     var cu = unitOf(plan.cardUnit) || 'sat';
     liveMove[quoteId] = true;

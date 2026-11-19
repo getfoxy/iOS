@@ -19,7 +19,7 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 95, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 97, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
     }
 
@@ -303,6 +303,17 @@ final class PasteAffordanceTests: XCTestCase {
 /// for the next session to begin, ends with it or after ninety seconds, and the
 /// card's own answers in a session are what a signature with no yes is held to.
 final class CardApprovalTests: XCTestCase {
+    /// The rates agreed (CardPegs) live in the keychain, which outlives a test and a run: every test here starts and ends with none,
+    /// so one test's agreed rate for the shared card key never holds another's unasked rate.
+    override func setUp() {
+        super.setUp()
+        SeedStore.deleteIfPresent(key: CardPegs.key)
+    }
+    override func tearDown() {
+        SeedStore.deleteIfPresent(key: CardPegs.key)
+        super.tearDown()
+    }
+
     private func approval(_ body: [String: Any], at: TimeInterval = Date().timeIntervalSince1970) throws -> CardOwner.Approval {
         try XCTUnwrap(CardOwner.approval(body, at: at))
     }
@@ -532,6 +543,10 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
+        // the card says 97,000 to its owner; with none agreed on file, that is taken as the rate agreed at this first owner's read,
+        // so 98,000 is within half and twice of both
+        XCTAssertEqual(bridge.cardSeen.rate, 97_000)
+        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "the rate agreed, taken at the first owner's read")
         // a dollar card: the yes's numbers are in the card's own unit, which its record says in this tap
         sawRecord(bridge, unit: 1)
         XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 98_000)), "the rate, unasked")
