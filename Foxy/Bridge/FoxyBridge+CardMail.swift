@@ -13,7 +13,10 @@ import Foundation
 /// random, in REQs of `NostrInbox.askKeys` keys padded with keys made for the
 /// one REQ (the Foxy ID's way of asking), hands each message to the page as
 /// `FoxyWallet._cardMail(body)`, and closes once that relay has answered every
-/// REQ to its end, answering 1; 0 where no relay would. A second look ends the
+/// REQ to its end, answering 1; 0 where no relay would. `relays` (1 to 3) asks
+/// that many relays in turn, each to its end, and answers how many did. Where a
+/// relay sent a full last page with more before it, the answer has " cut" after
+/// the number: what came back was cut short. A second look ends the
 /// first. Foxy leaving the foreground ends it too (`closeInboxForBackground`).
 extension FoxyBridge {
 
@@ -56,24 +59,28 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "The card's box could not be opened.")
             return
         }
+        if let wanted = body["relays"] as? NSNumber, CFGetTypeID(wanted) != CFBooleanGetTypeID() {
+            inbox.relaysWanted = max(1, min(3, wanted.intValue))
+        }
         cardMailInbox = inbox
-        cardMailAnswer = { [weak self] found in self?.resolve(id: id, text: String(found), error: nil) }
+        cardMailAnswer = { [weak self] found in self?.resolve(id: id, text: found, error: nil) }
         inbox.open { [weak self, weak inbox] ok in
             guard let self, let inbox, self.cardMailInbox === inbox else { return }
-            print("[foxy] card box: " + (ok ? "looked in" : "no relay answered"))
-            self.closeCardMail(answer: ok ? 1 : 0)
+            print("[foxy] card box: " + (ok ? "looked in at \(max(1, inbox.relaysEnded)) relay(s)" : "no relay answered") + (inbox.cutShort ? ", cut short" : ""))
+            self.closeCardMail(answer: ok ? max(1, inbox.relaysEnded) : 0, cut: inbox.cutShort)
         }
     }
 
-    /// Ends the look, and answers a call still waiting on it (`answer`, 0 when it was cut short).
-    func closeCardMail(answer: Int = 0) {
+    /// Ends the look, and answers a call still waiting on it (`answer`: how many relays answered, 0 when it was
+    /// ended before one did; `cut`: a relay's answer was cut short at its last page).
+    func closeCardMail(answer: Int = 0, cut: Bool = false) {
         dispatchPrecondition(condition: .onQueue(.main))
         let open = cardMailInbox
         let waiting = cardMailAnswer
         cardMailInbox = nil
         cardMailAnswer = nil
         open?.close()
-        waiting?(answer)
+        waiting?(String(answer) + (cut && answer > 0 ? " cut" : ""))
     }
 
     private func cardMailArrived(_ message: String) {

@@ -54,6 +54,8 @@ function page(o) {
     setTimeout(() => { if (w.FoxyWallet._card) w.FoxyWallet._card({ stage, text: text || '' }); }, 0);
   };
   ctx = loadReal({
+    // (`release`: the page as it ships, which never says it is a test's)
+    release: !!opts.release,
     storage: opts.storage,
     spare: !!opts.spare,
     headers: !!opts.headers,

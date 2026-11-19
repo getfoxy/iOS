@@ -156,8 +156,12 @@ const decode = (code) => JSON.parse(Buffer.from(code.slice('foxydrop1'.length).r
     const b2 = decode(shared2.code).batch;
     const wk2 = b2.weeks.filter((x) => x[0] === W)[0];
     const today = incoming().filter((r) => r.card === card2.key)[0].D;
-    const later = b2.dates.filter((d) => d[0] > today + 3600 && d[0] <= now() + 16 * DAY - 60).slice(0, 1);
-    ok(later.length === 1, '4  (their next date is near enough to be filed)');
+    /* (their next date: each date falls at a second of its own in its day, so at some hours of the real day it is a little further off than
+     * a Foxy files; the owner's clock is moved on just enough for it, for this part alone) */
+    const later = b2.dates.filter((d) => d[0] > today + 3600).sort((x, y) => x[0] - y[0]).slice(0, 1);
+    const ahead = later.length ? Math.max(0, later[0][0] - (now() + 16 * DAY - 60)) : 0;
+    const unAhead = shift(H, ahead);
+    ok(later.length === 1 && ahead < DAY, '4  (their next date is near enough to be filed)', 'the owner’s clock ' + ahead + ' s on');
     for (const date of later) for (let i = 0; i < 5; i++) {
       const tok = (await S.W.sendToken(64, { unit: 'sat', lockTo: date[1], lockUntil: date[0], refundTo: date[2], sigAll: true, denominations: [64], purpose: 'card' })).token;
       const m = { v: 1, type: 'foxy-card-drop', W, j: shared2.j, id: crypto.randomBytes(16).toString('hex'), D: date[0], token: tok, tag: tag2 };
@@ -171,8 +175,9 @@ const decode = (code) => JSON.parse(Buffer.from(code.slice('foxydrop1'.length).r
     ok(waiting <= 4 && of2().length === 3 + waiting, '4  the mint not answering: at most four of one person wait for its word', JSON.stringify({ filed: of2().length, waiting }));
     H.fate = null;
     let t = 0;
-    for (let i = 0; i < 6 && of2().length < posted; i++) { t += 3600; const back = shift(H, t); await H.W.cardDropOwnerLook(); back(); }
+    for (let i = 0; i < 6 && (of2().length < posted || of2().some((r) => r.checked !== true)); i++) { t += 3600; const back = shift(H, t); await H.W.cardDropOwnerLook(); back(); }
     ok(of2().length === posted && of2().every((r) => r.checked === true), '4  once it answers, every one is filed and checked: none lost', JSON.stringify({ filed: of2().length, posted, unchecked: of2().filter((r) => r.checked !== true).length }));
+    unAhead();
 
     // 5: a day after their dates, the take-back; then rows keep no token, and a month on they are gone
     const lastD = Math.max.apply(null, of2().map((r) => r.D));

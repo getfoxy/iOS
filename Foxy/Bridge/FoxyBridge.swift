@@ -67,7 +67,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cashuIdCopiesAnswer: ((Int) -> Void)?
     /// A card's boxes, looked in once after a tap read its inbox, and the page's call waiting on it (FoxyBridge+CardMail.swift).
     var cardMailInbox: NostrInbox?
-    var cardMailAnswer: ((Int) -> Void)?
+    var cardMailAnswer: ((String) -> Void)?
     /// Tap to pay over Bluetooth (FoxyBridge+Tap.swift): the invoice on screen,
     /// advertised; or the search for one, and the page's request waiting on it.
     /// `TapRx`/`TapTx`: the Bluetooth link on a phone, its stand-in in the

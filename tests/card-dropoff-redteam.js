@@ -19,6 +19,14 @@
  *   6  (NEW-6) page code with no test hooks cannot turn the switch on;
  *   7  (NEW-7) a reader's figures are each unit's own;
  *   8  (cdMail) unsigned junk ahead of a real drop-off does not crowd it out of a look.
+ * Round two (the second red team of a431eb31):
+ *   9  (R2-1) a drop-off on a keyset the owner's wallet has not loaded (the mint changed its keys) is filed after the mint's list is read
+ *      again, and the person's Foxy is told it is safe only once the owner's copy of it is made;
+ *   10 (R2-2, R2-3) one holder's flood of drop-offs posted again, their mint proofs spoiled, costs a look little, stalls nothing, is never
+ *      named back as safe, and crowds out nobody: another person's drop-off is filed at the first look and the looks go on;
+ *   11 (R2-5) pickup proofs that name none of the owner's pieces back nothing off;
+ *   12 (R2-4) a delete's list copy goes at once, and a code held after a restore is let go only on two relays' word;
+ *   13 (R2-7) a phone restored without its list finds a drop-off posted again past the weeks its box was posted to.
  */
 const crypto = require('crypto');
 const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
@@ -42,7 +50,13 @@ const sha = (...p) => crypto.createHash('sha256').update(Buffer.concat(p.map((x)
 
 // ---- the relays -------------------------------------------------------------------------------------------------------------------
 const relay = [];
-const net = { only: null, hold: null, down: false };
+// (`one`: every look answered by one relay alone, whatever it asked for)
+const net = { only: null, hold: null, down: false, one: false };
+const THIRD_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const N = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
+const u32 = (n) => Buffer.from(('00000000' + (n >>> 0).toString(16)).slice(-8), 'hex');
+const againKey = (g, W) => (BigInt('0x' + sha('foxy-dropoff-again-v1', Buffer.from(g, 'hex'), u32(W)).toString('hex')) % N).toString(16).padStart(64, '0');
+const decodeCode = (c) => JSON.parse(Buffer.from(c.slice('foxydrop1'.length).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
 const bech32Bytes = (s) => {
   const CH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
   const data = s.slice(s.lastIndexOf('1') + 1, -6).split('').map((c) => CH.indexOf(c));
@@ -73,17 +87,26 @@ const withRelays = (words) => {
       if (net.down) return Promise.resolve([null, 'no relay answered']);
       if (asks.some((a) => !(Number(a.since) >= nowSecs - LOOK_MOST && Number(a.since) <= nowSecs))) { phone.refused += 1; return Promise.resolve([null, 'That is not a card’s box.']); }
       let all = [];
-      asks.forEach((a) => {
-        const wanted = {};
-        (a.secrets || []).forEach((s) => { wanted[xOf(w, s)] = true; });
-        all = all.concat(relay.filter((e) => wanted[e.to] && e.created >= a.since && (!net.only || net.only(e)) && !(net.hold && net.hold(e))));
+      const keysOfLook = new Set();
+      phone.lookKeys = (phone.lookKeys || []).concat([keysOfLook]);
+      // (the keys worked out a few at a time, as the phone does it off the page's thread: the page's turns are the page's own)
+      const secrets = [];
+      asks.forEach((a) => (a.secrets || []).forEach((s) => secrets.push(s)));
+      const work = (k) => new Promise((done) => {
+        const step = () => { for (let x = 0; x < 4 && k < secrets.length; x++, k++) xOf(w, secrets[k]); if (k < secrets.length) setTimeout(step, 0); else done(); };
+        step();
       });
-      // (one message a task, as FoxyBridge+CardMail.swift hands them over)
-      return new Promise((resolve) => {
+      return work(0).then(() => new Promise((resolve) => {
+        asks.forEach((a) => {
+          const wanted = {};
+          (a.secrets || []).forEach((s) => { wanted[xOf(w, s)] = true; keysOfLook.add(xOf(w, s)); });
+          all = all.concat(relay.filter((e) => wanted[e.to] && e.created >= a.since && (!net.only || net.only(e)) && !(net.hold && net.hold(e))));
+        });
         let i = 0;
-        const next = () => { if (i >= all.length) { resolve(['1', null]); return; } w.FoxyWallet._cardMail(all[i++].body); setTimeout(next, 0); };
+        // (one message a task, as FoxyBridge+CardMail.swift hands them over)
+        const next = () => { if (i >= all.length) { resolve([net.one ? '1' : String(m.relays || 1), null]); return; } w.FoxyWallet._cardMail(all[i++].body); setTimeout(next, 0); };
         setTimeout(next, 0);
-      });
+      }));
     }
     return answer(w, m);
   };
@@ -265,8 +288,10 @@ async function pair(t, o) {
     await H.W.cardDropPost();
     const W0 = Math.floor(t / WEEK);
     let n = 0;
+    const box0 = [];
     for (let W = W0 - 3; W <= W0; W++) {
       const box = X.W._cardBox(X.W._cardInboxName(card.state.c, W), 0);
+      box0.push(box.Q);
       for (let i = 0; i < 150; i++) {
         const hex = '01' + crypto.randomBytes(32).toString('hex') + crypto.randomBytes(16).toString('hex') + crypto.randomBytes(80).toString('hex');
         const m = { v: 1, type: 'foxy-card-pickup', W, j: 0, id: crypto.randomBytes(16).toString('hex'), D: 0, token: hex };
@@ -285,13 +310,15 @@ async function pair(t, o) {
     clearInterval(beat);
     const looked = H.phone.looks - looks0;
     ok(looked >= 1 && gap < 300, '3  ' + n + ' signed junk proofs in box 0: the owner’s page gets a turn at least every 300 ms (on a connect)', gap + ' ms');
-    const looks1 = H.phone.looks;
-    await connect();
-    ok(H.phone.looks === looks1, '3  a look a bound cut short is not made again at the next connect', String(H.phone.looks - looks1));
+    // (the keys each connect's looks asked for: box 0's, the lane the junk cut, and the others)
+    const asked = async () => { const n0 = (H.phone.lookKeys || []).length; await connect(); return (H.phone.lookKeys || []).slice(n0); };
+    const second = await asked();
+    const box0In = (ls) => ls.some((set) => box0.some((q) => set.has(q)));
+    ok(second.length >= 1 && !box0In(second), '3  at the next connect box 0, which the junk cut, is not looked in; the card’s other boxes still are',
+       JSON.stringify({ looks: second.length, box0: box0In(second) }));
     at(H, t + 11 * 60);
-    const looks2 = H.phone.looks;
-    await connect();
-    ok(H.phone.looks > looks2, '3  and is made again once the wait is over', String(H.phone.looks - looks2));
+    const third = await asked();
+    ok(box0In(third), '3  and box 0 is looked in again once its wait is over', JSON.stringify({ looks: third.length, box0: box0In(third) }));
   }
 
   /* ---- 4 (NEW-4): worth no more than the fee ------------------------------------------------------------------------------------ */
@@ -368,12 +395,14 @@ async function pair(t, o) {
 
   /* ---- 6 (NEW-6): the switch ---------------------------------------------------------------------------------------------------- */
   {
-    const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 0);
-    H.window.__foxyTestHooks = true;
-    H.W._cardDelivery(false);
-    H.window.__foxyTestHooks = false;
+    // (the page as it ships: it never said it was a test's as it loaded)
+    const H = await funded({ feePpk: 0, release: true, phone: withRelays(PHONE_WORDS) }, 0);
     H.W._cardDelivery(true);
-    ok(H.W.cardDeliveryOn() === false, '6  page code in a build with no test hooks cannot turn the switch on');
+    const alone = H.W.cardDeliveryOn();
+    H.window.__foxyTestHooks = true;
+    H.W._cardDelivery(true);
+    ok(alone === false && H.W.cardDeliveryOn() === false, '6  page code in a shipped page cannot turn the switch on, even setting the test flag first',
+       JSON.stringify({ alone, after: H.W.cardDeliveryOn() }));
   }
 
   /* ---- 7 (NEW-7): each unit on its own ------------------------------------------------------------------------------------------ */
@@ -404,6 +433,170 @@ async function pair(t, o) {
     const filed = H.W.cardDropRows().filter((x) => x.incoming && x.from === tag);
     ok(r.sent === true && filed.length === 1, '8  1,200 unsigned bodies ahead of a real drop-off in its box do not crowd it out of the owner’s look', String(filed.length));
     void card;
+  }
+
+  /* ---- 9 (R2-1): the mint changed its keys ------------------------------------------------------------------------------------ */
+  {
+    relay.length = 0;
+    let t = Math.floor(realNow() / 1000);
+    const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 20000);
+    at(H, t); H.window.__foxyTestHooks = true; H.W._cardProofMs = 0; H.W._cashuIdCopyMs = 1;
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const shared = await H.W.dropOffShare(card.key, 'Grandma', 'MAYA');
+    const oldId = H.mint.keysetId();
+    H.mint.rotate();
+    const S = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 20000);
+    at(S, t);
+    const tag = S.W.dropIdKeep(shared.code, 'Maya').tag;
+    await S.W.dropIdSend(tag, 500);
+    await S.W.dropSentPost();
+    const row0 = sentOf(S)[0];
+    const newSet = S.W.tokenInfo(row0.token).proofs.every((p) => p.id !== oldId);
+    t += 3600; at(H, t); at(S, t);
+    await H.W.cardDropOwnerLook();
+    const filed = H.W.cardDropRows().filter((r) => r.incoming && r.id === row0.id)[0];
+    const acks0 = relay.filter((e) => J(e.body).type === 'foxy-dropoff-got').length;
+    ok(newSet && filed && filed.checked === true && filed.state === 'out' && acks0 === 0,
+       '9  a drop-off on the mint’s new keyset is filed and checked once the mint’s list is read again; nothing is said to its person yet',
+       JSON.stringify({ newSet, filed: filed && [filed.state, filed.checked], acks: acks0 }));
+    at(H, t + 60);
+    await H.W.cardDropPost();
+    await H.W.cardDropOwnerLook();
+    const acks = relay.filter((e) => J(e.body).type === 'foxy-dropoff-got' && (J(e.body).ids || []).indexOf(row0.id) >= 0).length;
+    ok(acks >= 1, '9  once its copy at the recovery key is made, the owner’s phone says it holds it safe', String(acks));
+  }
+
+  /* ---- 10 (R2-2, R2-3): one holder's flood posted again ------------------------------------------------------------------------- */
+  {
+    relay.length = 0;
+    const t = Math.floor(realNow() / 1000);
+    const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 20000);
+    const X = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 70000);
+    const T = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 20000);
+    [H, X, T].forEach((c) => { at(c, t); c.W._cardProofMs = 0; });
+    const card = newCard(H, undefined, { floorBits: CHEAP });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const hostile = await H.W.dropOffShare(card.key, 'Ex', 'MAYA');
+    const honest = await H.W.dropOffShare(card.key, 'Grandma', 'MAYA');
+    const hTag = X.W.dropIdKeep(hostile.code, 'x').tag;
+    const gTag = T.W.dropIdKeep(honest.code, 'Maya').tag;
+    await T.W.dropIdSend(gTag, 500);
+    await T.W.dropSentPost();
+    // the holder's one real 16-piece drop-off, its mint proofs spoiled, posted again 256 times a week under fresh ids
+    await X.W.dropIdSend(hTag, 65535);
+    const row = sentOf(X)[0];
+    X.storage.setItem('foxy.dropsent', '[]');
+    const dec = X.window.CashuTS.getDecodedToken(row.token, [H.mint.keysetId()]);
+    dec.proofs.forEach((p) => { if (p.dleq) p.dleq.s = (p.dleq.s.slice(0, -2) + (p.dleq.s.slice(-2) === '00' ? '01' : '00')); });
+    const bad = X.window.CashuTS.getEncodedToken(dec);
+    const g = decodeCode(hostile.code).g;
+    const W0 = Math.floor(t / WEEK);
+    const junkIds = new Set();
+    for (let W = W0 - 3; W <= W0; W++) {
+      const a = againKey(g, W);
+      const Xq = X.window.CashuTS.pointFromHex(G).multiply(BigInt('0x' + a)).toHex(true).slice(2);
+      for (let i = 0; i < 256; i++) {
+        const id = crypto.randomBytes(16).toString('hex');
+        junkIds.add(id);
+        const d = { v: 1, type: 'foxy-card-drop', W: row.weeks[0][0], j: row.j, id, D: row.D, token: bad, tag: hTag };
+        const dd = sha(JSON.stringify([d.v, d.type, d.W, d.j, d.id, d.D, d.token, d.tag])).toString('hex');
+        const m = { v: 1, type: 'foxy-dropoff-again', C: W, id, tag: hTag, drop: d };
+        m.sig = X.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([1, m.type, W, id, hTag, dd]))), a);
+        relay.unshift({ to: Xq, body: JSON.stringify(m), created: Math.max(W * WEEK, t - 20 * DAY) + 60, id });
+      }
+    }
+    let gap = 0, last = Date.now();
+    const beat = setInterval(() => { const x = Date.now(); gap = Math.max(gap, x - last); last = x; }, 5);
+    const t0 = Date.now();
+    await H.W._cardDropOnConnect();
+    const took = Date.now() - t0;
+    clearInterval(beat);
+    const filed = H.W.cardDropRows().filter((r) => r.incoming && r.from === gTag).length;
+    const named = relay.filter((e) => J(e.body).type === 'foxy-dropoff-got').reduce((n, e) => n + (J(e.body).ids || []).filter((id) => junkIds.has(id)).length, 0);
+    ok(filed === 1, '10 another person’s drop-off is filed at the first look, whatever one holder posts again', String(filed));
+    ok(took < 15000 && gap < 300 && named === 0, '10 the flood costs the look little, stalls nothing, and none of it is named back as safe',
+       JSON.stringify({ took, gap, named }));
+    const n0 = H.phone.looks;
+    at(H, t + 300);
+    await H.W._cardDropOnConnect();
+    ok(H.phone.looks > n0, '10 and the next connect looks again: the holder’s lane waits, not the card', String(H.phone.looks - n0));
+  }
+
+  /* ---- 11 (R2-5): proofs that name nothing of the owner's ------------------------------------------------------------------------- */
+  {
+    relay.length = 0;
+    const t = Math.floor(realNow() / 1000);
+    const { H, S: X, card } = await pair(t);
+    const W0 = Math.floor(t / WEEK);
+    const box = X.W._cardBox(X.W._cardInboxName(card.state.c, W0), 0);
+    for (let i = 0; i < 40; i++) {
+      const hex = '01' + crypto.randomBytes(32).toString('hex') + crypto.randomBytes(96).toString('hex');
+      const m = { v: 1, type: 'foxy-card-pickup', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D: 0, token: hex };
+      m.sig = X.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token]))), box.s);
+      relay.push({ to: box.Q, body: JSON.stringify(m), created: t - 60, id: m.id });
+    }
+    await H.W.cardDropSend(card.key, 300);
+    await H.W.cardDropPost();
+    let withBox0 = 0;
+    for (let i = 0; i < 3; i++) {
+      at(H, t + i * 300);
+      const n0 = (H.phone.lookKeys || []).length;
+      await H.W._cardDropOnConnect();
+      if ((H.phone.lookKeys || []).slice(n0).some((set) => set.has(box.Q))) withBox0 += 1;
+    }
+    ok(withBox0 === 3, '11 forty proofs that name none of the owner’s pieces back nothing off: box 0 is looked in at every connect', String(withBox0));
+  }
+
+  /* ---- 12 (R2-4): a delete's copy at once; a held code let go only on two relays' word ---------------------------------------------- */
+  {
+    relay.length = 0;
+    let t = Math.floor(realNow() / 1000);
+    const { H, S, card, tag } = await pair(t);
+    t += 3600; at(H, t); await H.W.dropOffCopy();
+    const copies0 = relay.filter((e) => J(e.body).type === 'foxy-dropoff-grants').length;
+    await H.W.dropOffDelete(card.key, tag);
+    await settle();
+    const copies = relay.map((e) => J(e.body)).filter((j) => j.type === 'foxy-dropoff-grants');
+    ok(copies.length === copies0 + 1 && copies[copies.length - 1].grants[0].state === 'deleted', '12 the list’s copy goes the moment a person is deleted, not minutes later',
+       JSON.stringify(copies.map((c) => c.grants.map((g) => g.state))));
+    // restored from the older copy; one relay alone answers the looks
+    H.storage.removeItem('foxy.card.dropoff');
+    await H.W._dropOffCopyRead(copies[0]);
+    net.one = true;
+    net.hold = (e) => J(e.body).type === 'foxy-dropoff-batch' && J(e.body).state === 'ended';
+    t += 8 * DAY; at(H, t); at(S, t);
+    const r = await H.W.dropOffRenew();
+    net.one = false;
+    net.hold = null;
+    const g1 = grantsOf(H).filter((g) => g.id === tag)[0];
+    ok(r === 0 && g1 && g1.held === true, '12 a code held after a restore is not let go on one relay’s word, even one that heard no "ended"', JSON.stringify({ r, g: g1 && [g1.state, g1.held] }));
+  }
+
+  /* ---- 13 (R2-7): restored without the list, a drop-off posted again past its box's weeks -------------------------------------------- */
+  {
+    relay.length = 0;
+    const t0 = Math.floor(realNow() / 1000);
+    const { H, S, tag } = await pair(t0);
+    const t = t0 + 3600;
+    at(S, t);
+    await S.W.dropIdSend(tag, 300);
+    const row = sentOf(S)[0];
+    for (let d = 0; d <= 70; d++) { at(S, t + d * DAY); await S.W.dropSentPost(); }
+    // the owner's phone restored from the words with no list, seventy days on
+    ['foxy.card.dropoff', 'foxy.card.dropoff.seek', 'foxy.card.deliveries', 'foxy.card.dropoff.copy'].forEach((k) => H.storage.removeItem(k));
+    at(H, t + 70 * DAY);
+    net.only = (e) => e.id === row.id;
+    await H.W.cardDropOwnerLook();
+    net.only = null;
+    const found = H.W.cardDropRows().filter((r) => r.incoming && r.id === row.id)[0];
+    const boxPosts = S.phone.posted.filter((e) => J(e.body).type === 'foxy-card-drop' && J(e.body).id === row.id && e.created + BACKDATE > t + 42 * DAY).length;
+    ok(boxPosts === 0 && !!found, '13 a phone restored without its list finds a drop-off seventy days old, posted again only to its person’s weekly key',
+       JSON.stringify({ boxPostsInReach: boxPosts, found: found && found.state }));
   }
 
   console.log('\n' + (failed ? failed + ' FAILED' : 'all passed'));
