@@ -115,7 +115,8 @@ not allowed: the send's answer starts `LeftoverCheck.refusedPrefix`), that Foxy
 doesn't connect to it, with no promise of an answer and LEAVE IT THERE at once
 (no wait makes such a host clear), every amount said; each with the way back to
 the previous build below: steps 1 to 4 alone, since sending money out of it clears
-none of these. The invoices of the
+none of these, then how to come back ("To come back, install the newest Foxy in
+TestFlight."). The invoices of the
 same store whose own record says they ran out are asked about after the rest
 (the wallet drops an invoice once its mint settles it, so a record still there
 may have been paid and never collected: such a store is a leftovers store even
@@ -136,9 +137,12 @@ for a route, then opens without them, asking at a later launch; at a mint that h
 been silent before, only a route already up is used. So with no route, a launch
 whose only open questions are at mints the person chose to leave there, or invoices
 waiting on a silent mint, opens at once; a question never answered stops it. Answers a check was
-given that never change back (spent, collected, run out unpaid), and those answered
-live once the file holds their round (`brought`), are kept in the defaults
-(`StoreLaunch.Answers`, by the stores' print), none asked again, with each mint's first and
+given that never change back (spent, collected, run out unpaid) are kept in the
+defaults (`StoreLaunch.Answers`, by the stores' print); those answered live, and
+the invoices carried unanswered after a week, are kept in the file's own meta
+`leftoversAsked` (`AskedInFile`), written with their round, so a file set aside or a
+new one START EMPTY or changed words make is given them again; none is asked again
+for the file that holds it. Beside them, each mint's first and
 last failure while a route was up, until the meta is written, so a launch cut short
 is not asked again from the start; a clear answer from a mint forgets its failures.
 

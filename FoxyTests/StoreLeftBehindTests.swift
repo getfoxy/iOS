@@ -792,6 +792,62 @@ final class StoreLeftBehindTests: XCTestCase {
         }
     }
 
+    // MARK: Fourth review, U1. What a file was given is kept in that file: a new file is given it again
+
+    private func startEmpty(_ r: Run) {
+        let started = expectation(description: "start empty")
+        r.launch.startEmpty { ok in XCTAssertTrue(ok); started.fulfill() }
+        wait(for: [started], timeout: 10)
+        drainOpens()
+    }
+
+    func testU1_aNewFileIsGivenAgainWhatTheFileSetAsideWasGiven() throws {
+        for road in ["damaged", "changed words", "paid invoice"] {
+            try? FileManager.default.removeItem(at: webKit)
+            try? FileManager.default.removeItem(at: folder)
+            defaults.removePersistentDomain(forName: suite)
+            seedSays = "same"
+            let t0 = Date()
+            let m = Mint()
+            wire(m, now: t0)
+            StoreLaunch.leftoverExtraAnswerWait = 0.5
+            m.silent = ["slow.test"]
+            let live: (String, String)
+            if road == "paid invoice" {
+                m.quotes["qp"] = ["quote": "qp", "state": "PAID", "amount": 2048]
+                live = ("foxy.cashu.quotes", "[{\"quote\":\"qp\",\"mint\":\"https://m.test\",\"amount\":2048,\"expiry\":\(Int(t0.timeIntervalSince1970) - 3600)}]")
+            } else {
+                live = ("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("u1", amount: 2048))\",\"sats\":2048,\"hash\":\"h1\"}")
+            }
+            // an owed invoice at a silent mint keeps the stores unnamed, so the check runs at every launch
+            try oldStore(history + [live, ("foxy.cashu.quotes.old", "[{\"quote\":\"qx\",\"mint\":\"https://slow.test\",\"amount\":10,\"expiry\":\(Int(t0.timeIntervalSince1970) - 86400)}]")])
+            let first = launch(now: t0)
+            XCTAssertEqual(kind(first.outcome), "load", road)
+            end(first)
+            let key = road == "paid invoice" ? "qp" : "outtoken"
+            XCTAssertTrue((fileRows()["foxy.store.bringin"] ?? "").contains(key), road)
+            let stop: Run
+            if road == "changed words" {
+                seedSays = "different"
+                stop = launch(now: t0.addingTimeInterval(3600))
+                XCTAssertEqual(kind(stop.outcome), "seedChanged", road)
+            } else {
+                try damageFile()
+                stop = launch(now: t0.addingTimeInterval(3600))
+                XCTAssertEqual(kind(stop.outcome), "damaged", road)
+            }
+            startEmpty(stop)
+            seedSays = "same"
+            m.asked = []
+            let again = launch(now: t0.addingTimeInterval(3700))
+            XCTAssertEqual(kind(again.outcome), "load", "\(road): \(again.lines)")
+            end(again)
+            XCTAssertTrue(m.asked.contains(road == "paid invoice" ? "/v1/mint/quote/bolt11/qp" : "/v1/checkstate"), "\(road): asked again for the new file")
+            XCTAssertTrue((fileRows()["foxy.store.bringin"] ?? "").contains(key), "\(road): the new file is given it")
+        }
+        StoreLaunch.leftoverExtraAnswerWait = 15
+    }
+
     // MARK: Review R10. A store whose text could not be read exactly: its lock keys are money, as everything in it is
 
     func testR10_aRepairedStoresLockKeysStopTheLaunch() throws {

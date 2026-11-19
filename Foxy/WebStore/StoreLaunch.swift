@@ -59,7 +59,7 @@ final class StoreLaunch {
     private var oldLeftovers: [Leftovers.Store] = []
     private var oldLeftoverPrint = ""
     /// The new file's bring-in record and the meta naming the stores asked about (nil while an answer is still owed).
-    private var leftoverWrite: (record: String?, print: String?, carried: String?)?
+    private var leftoverWrite: (record: String?, print: String?, carried: String?, asked: String?)?
     /// Run once the new file holding them is made (`Answers.brought`).
     private var leftoversWritten: (() -> Void)?
     /// What the launch found (`gather`), once it has.
@@ -146,6 +146,8 @@ final class StoreLaunch {
         var onchain: String?
         /// The old stores whose rows carried whole the file was given (`meta.carried`, `Leftovers.carriedMetaKey`).
         var carried: String?
+        /// What the file was given of the old stores' questions so far (`meta.leftoversAsked`, `AskedInFile`).
+        var asked: String?
         /// A file a START EMPTY finished from an older build's mark, which named no records: this launch's look gives
         /// them (`meta.onchainFromLook` "1"), before anything else is decided.
         var fromLook = false
@@ -204,6 +206,7 @@ final class StoreLaunch {
                     }
                     facts = Facts(reached: s.reached, seedTag: s.seedTag, seedReadOther: s.meta("seedReadOther"),
                                   leftovers: s.meta(Leftovers.metaKey), onchain: s.meta(WebStore.onchainMetaKey), carried: s.meta(Leftovers.carriedMetaKey),
+                                  asked: s.meta(AskedInFile.metaKey),
                                   fromLook: s.meta(Self.fromLookKey) == "1")
                 case .bad(let why, let reached): result = .bad(why, reached: reached)
                 case .unreadable(let why): result = .unreadable(why)
@@ -492,6 +495,7 @@ final class StoreLaunch {
                     if let leftovers {
                         if let print = leftovers.print { meta[Leftovers.metaKey] = print }
                         if let carried = leftovers.carried { meta[Leftovers.carriedMetaKey] = carried }
+                        if let asked = leftovers.asked { meta[AskedInFile.metaKey] = asked }
                         if let record = leftovers.record { rows.append(NativeStore.Change(key: Leftovers.recordKey as NSString, value: record as NSString)) }
                     }
                     try s.put(rows, meta: meta)
@@ -520,7 +524,8 @@ final class StoreLaunch {
                 self.opened = .good(s)
                 self.leftoversWritten?()
                 self.leftoversWritten = nil
-                self.facts = Facts(reached: StoreStages.stage, seedTag: tag, onchain: carried == nil ? nil : onchainGiven, carried: leftovers?.carried)
+                self.facts = Facts(reached: StoreStages.stage, seedTag: tag, onchain: carried == nil ? nil : onchainGiven, carried: leftovers?.carried,
+                                   asked: leftovers?.asked)
                 self.act(p, evaluate: evaluate, done: done)
             }
         }
@@ -567,7 +572,10 @@ final class StoreLaunch {
         /* Answered already for these stores: what is done with, and what was live and is in the file since (`brought`),
          * neither asked again. So with no route, a launch whose only open questions are at mints the person chose to
          * leave there, or invoices whose time ran out at a mint that has been silent, opens: nothing new is hidden. */
-        for a in asks + extra where kept.done.contains(Answers.id(a)) || kept.brought.contains(Answers.id(a)) { c.known[a] = .done }
+        /* What the file itself holds the round of (`AskedInFile`, in its own meta, so a file set aside, or made new by START
+         * EMPTY, holds none of it and the questions are asked again) is not asked again either. */
+        let inFile = AskedInFile(meta: facts.asked, print: print)
+        for a in asks + extra where kept.done.contains(Answers.id(a)) || inFile.brought.contains(Answers.id(a)) { c.known[a] = .done }
         c.skipMints = kept.failedToday(now).union(kept.weeklyWaiting(now))
         // a mint that has been silent is asked about invoices whose time ran out only with a route up already, briefly
         c.quickMints = Set(kept.failedFirst.keys)
@@ -623,7 +631,7 @@ final class StoreLaunch {
                  * only with a route up already and a short wait (`weekly`), until the mint answers clearly. */
                 let owed = c.open
                 var carriedNow: [String] = []
-                for a in owed where extra.contains(a) && !kept.carried.contains(Answers.id(a))
+                for a in owed where extra.contains(a) && !inFile.carried.contains(Answers.id(a))
                     && now.timeIntervalSince1970 - (kept.failedFirst[a.mint] ?? now.timeIntervalSince1970) >= Answers.extraCarry {
                     verdicts[a] = .live
                     carriedNow.append(Answers.id(a))
@@ -648,19 +656,18 @@ final class StoreLaunch {
                 let carriedPrint = withLeftovers && !print.isEmpty && !carriedDone ? print : nil
                 var q = p
                 q.check = false
-                let written = {
-                    if metaPrint != nil { Answers.clear(defaults); return }
-                    var a = Answers.load(defaults, print: print)
-                    broughtNow.forEach { a.brought.insert($0) }
-                    carriedNow.forEach { a.carried.insert($0) }
-                    a.save(defaults)
-                }
+                // what this file is given now, in the same transaction as its round (a new file starts from none)
+                var given = (q.newFile || q.setAside) ? AskedInFile(meta: nil, print: print) : inFile
+                given.brought.formUnion(broughtNow)
+                given.carried.formUnion(carriedNow)
+                let askedMeta = withLeftovers && !print.isEmpty && (!broughtNow.isEmpty || !carriedNow.isEmpty) ? given.meta : nil
+                let written = { if metaPrint != nil { Answers.clear(defaults) } }
                 if q.newFile || q.setAside {
-                    self.leftoverWrite = (rounds.isEmpty ? nil : Leftovers.record(adding: rounds, to: nil), metaPrint, carriedPrint)
+                    self.leftoverWrite = (rounds.isEmpty ? nil : Leftovers.record(adding: rounds, to: nil), metaPrint, carriedPrint, askedMeta)
                     self.leftoversWritten = written
                     self.finish(q, evaluate: evaluate, done: done)
                 } else {
-                    self.writeLeftovers(rounds, print: metaPrint, carried: carriedPrint, onchain: carryOnchain ? onchainGiven : nil) { ok in
+                    self.writeLeftovers(rounds, print: metaPrint, carried: carriedPrint, asked: askedMeta, onchain: carryOnchain ? onchainGiven : nil) { ok in
                         if ok {
                             written()
                             self.act(q, evaluate: evaluate, done: done)
@@ -668,6 +675,30 @@ final class StoreLaunch {
                     }
                 }
             }
+        }
+    }
+
+    /* The questions whose round a file was given, in that file's own meta (`leftoversAsked`), beside `leftovers` and
+     * `carried`: those answered live (`brought`), not asked again; and the invoices carried unanswered after a week
+     * (`carried`), carried once and still asked weekly. Kept with the file, never the phone: a file set aside, or a new one
+     * START EMPTY or changed words make, holds none of them, so every question is asked again for it. By the old stores'
+     * print: other stores, other questions. */
+    struct AskedInFile {
+        static let metaKey = "leftoversAsked"
+        var print: String
+        var brought = Set<String>()
+        var carried = Set<String>()
+
+        init(meta: String?, print: String) {
+            self.print = print
+            guard let meta, let o = Leftovers.json(meta) as? [String: Any], o["print"] as? String == print else { return }
+            brought = Set((o["brought"] as? [String]) ?? [])
+            carried = Set((o["carried"] as? [String]) ?? [])
+        }
+
+        var meta: String {
+            let o: [String: Any] = ["print": print, "brought": brought.sorted(), "carried": carried.sorted()]
+            return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         }
     }
 
@@ -709,10 +740,6 @@ final class StoreLaunch {
         var done = Set<String>()
         var failedFirst: [String: Double] = [:]
         var failedLast: [String: Double] = [:]
-        /// Invoices carried into the file after a week with no answer: carried once.
-        var carried = Set<String>()
-        /// Questions answered live whose round the file holds: not asked again.
-        var brought = Set<String>()
 
         static func id(_ a: Leftovers.Ask) -> String {
             let text: String
@@ -730,14 +757,13 @@ final class StoreLaunch {
             out.done = Set((o["done"] as? [String]) ?? [])
             out.failedFirst = (o["failedFirst"] as? [String: Double]) ?? [:]
             out.failedLast = (o["failedLast"] as? [String: Double]) ?? [:]
-            out.carried = Set((o["carried"] as? [String]) ?? [])
-            out.brought = Set((o["brought"] as? [String]) ?? [])
+
             return out
         }
 
         func save(_ d: UserDefaults) {
             guard !print.isEmpty else { return }
-            d.set(["print": print, "done": done.sorted(), "failedFirst": failedFirst, "failedLast": failedLast, "carried": carried.sorted(), "brought": brought.sorted()],
+            d.set(["print": print, "done": done.sorted(), "failedFirst": failedFirst, "failedLast": failedLast],
                   forKey: Self.key)
         }
 
@@ -793,7 +819,7 @@ final class StoreLaunch {
 
     /// On the file that is the wallet already: the round after any the file holds, and the meta, in one transaction.
     /// A record the file holds that this side did not write is left, and nothing is added.
-    private func writeLeftovers(_ rounds: [String], print: String?, carried: String?, onchain: String?, _ then: @escaping (Bool) -> Void) {
+    private func writeLeftovers(_ rounds: [String], print: String?, carried: String?, asked: String?, onchain: String?, _ then: @escaping (Bool) -> Void) {
         guard let s = store else { then(false); return }
         let log = self.log
         Self.openQueue.async {
@@ -810,6 +836,7 @@ final class StoreLaunch {
                 var meta: [String: String] = [:]
                 if let print { meta[Leftovers.metaKey] = print }
                 if let carried { meta[Leftovers.carriedMetaKey] = carried }
+                if let asked { meta[AskedInFile.metaKey] = asked }
                 // the on-chain records given, named as a new file names them, so a later launch finds them had
                 if let onchain { meta[WebStore.onchainMetaKey] = onchain }
                 if !changes.isEmpty || !meta.isEmpty { try s.put(changes, meta: meta) }
@@ -832,6 +859,9 @@ final class StoreLaunch {
     /// The stop over an old store holding only what the person may leave there (`WebStore.LetGo`): what it is, the way
     /// back to it, and LEAVE IT THERE.
     static func leftBehindWords(_ lg: WebStore.LetGo) -> String { leftBehind(lg).words }
+
+    /// After the way back's steps: how to come back to this version.
+    static let comeBack = "To come back, install the newest Foxy in TestFlight."
 
     /// The month the previous version leaves TestFlight, as the words say it.
     static let previousBuildEnds = "about February 2027"
@@ -874,7 +904,7 @@ final class StoreLaunch {
                 + "If that wallet might hold money, find where you wrote its words down before you leave them behind.\n\n"
         }
         out += "To reach \(it), go back to the previous version:\n\n"
-            + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n\n"
+            + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n\n" + comeBack + "\n\n"
             + "Or tap \(leaveButton). Foxy opens without \(list). \(many ? "They stay" : "It stays") in the previous version until "
             + "that version leaves TestFlight, in \(previousBuildEnds). After that, you can't go back for \(it)."
         let confirm = (title: "Leave \(list) in the previous version?",
@@ -899,7 +929,7 @@ final class StoreLaunch {
         var out = "FOXY COULDN'T CHECK WITH YOUR MINT\n\nThe previous version of Foxy left \(many ? "these" : "this") on this phone:\n\n"
             + items.map { "\u{2022} " + $0 }.joined(separator: "\n") + "\n\n"
         // the way back: only steps that are true for anything listed (sending money out clears nothing here)
-        let back = "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild)."
+        let back = "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n\n" + comeBack
         if failing.isEmpty && refused.isEmpty {
             return out + "Foxy couldn't reach your mint to check \(them). Nothing was changed or sent.\n\n"
                 + "Open Foxy again when you're online.\n\nIf it stops again, you can reach \(them) in the previous version:\n\n" + back
@@ -929,7 +959,8 @@ final class StoreLaunch {
                 + "If \(leave.hosts.count > 1 ? "they answer" : "it answers"), Foxy brings in anything still unclaimed. Until then, "
                 + "\(theirs ? "they stay" : "it stays") in the previous version. "
         } else {
-            out += "\(theirs ? "They stay" : "It stays") in the previous version. "
+            out += "\(theirs ? "They stay" : "It stays") in the previous version. If Foxy can connect to \(hostList(leave.refusedHosts, or: true)) "
+                + "later, it brings \(left) in. "
         }
         out += "You can go back for \(left) until that version leaves TestFlight, in \(previousBuildEnds). "
             + "After that, you can't go back for \(left)."
@@ -956,7 +987,7 @@ final class StoreLaunch {
             return "FOXY COULDN'T CHECK WITH YOUR MINT\n\nThe previous version of Foxy left a few things on this phone, like a token you sent "
                 + "or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent.\n\n"
                 + "Open Foxy again when you're online.\n\nIf it stops again, you can reach them in the previous version:\n\n"
-                + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild)."
+                + "1. Open the TestFlight app.\n2. Tap Foxy.\n3. Tap Previous Builds.\n4. Install \(previousBuild).\n\n" + comeBack
         case "seedChanged":
             return "The wallet's words on this phone are not the ones its store was made with.\n\nThe store is kept exactly as it is. Nothing was sent. Restore with your words, or ask for help."
         case "seedUnknown":
