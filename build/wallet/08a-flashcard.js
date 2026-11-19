@@ -2498,11 +2498,11 @@
             var files = cardsOnFile();
             if (files[card.key]) { files[card.key] = Object.assign({}, files[card.key], { ownerC: 'claimed' }); mustSave(CARDS, files); }
           }
-          /* No keys are taught here: each currency's keysets are taught at its first deposit, in that load's tap under the PIN
-           * (`cardTeachKeys`), as a card with no owner always was. The set-up tap is shorter by a teaching (about 1.2 s on a phone), a card
-           * of both currencies has each keyset entered in its own unit by its first piece (a version 00 ID names no unit), and a deposit
-           * always wants the mint, so no card is loaded where its keys could not be taught. */
-          return 0;
+          /* Then, in the same tap and under the PIN given in it, the mint's keysets of the card's own currency (its record's) are taught
+           * (`cardTeachAtSetUp`), about 1.06 s that the first load no longer spends. The other currency of a card of both is taught at its
+           * first deposit, where its first piece enters it in its own unit (a version 00 ID names no unit, and KEYSET_KEYS files a keyset
+           * it does not hold under the record's). A card set up before this, with nothing taught, is taught at its first deposit too. */
+          return cardTeachAtSetUp(t, s.mint, s.unit).then(function (n) { mark('keys'); return n; });
         }).then(function (n) {
           said();
           // for the beta reports: the time and the outcome, nothing of the card (08j-beta.js)
@@ -2515,6 +2515,33 @@
           throw e;
         });
       });
+    });
+  }
+
+  /* A card just claimed is taught its mint's keysets in use of its own currency (`unit`, its record's), in the set-up's tap in which its
+   * PIN was given (`t.pinShown`): a 2.3 card takes the teaching of a keyset it holds no piece of yet, and files it under its record's
+   * currency, which is this keyset's. The other currency of a card of both is left to its first deposit. A card whose file is older answers
+   * 6A88 (no entry for a keyset until a piece is on it): nothing is counted taught, and its first load teaches as it always did. Never
+   * fails a set-up, not even for a card that leaves as it is taught: the claim is done by then, the card only marks a keyset taught at the
+   * end of its teaching, and what was not taught is taught at its first deposit (`cardTeachKeys`). Resolves how many were taught. */
+  function cardTeachAtSetUp(t, mint, unit) {
+    var w = wallet;
+    if (!w || !t.pinShown || canonicalMint(mintOf(w)) !== canonicalMint(mint || '')) return Promise.resolve(0);
+    var u = unit === 'usd' ? 'usd' : 'sat';
+    var at = mintOf(w), sets = keysetsOf(at, w);
+    var list = keysetIdsFor(w).filter(function (id) {
+      var ks = keysetFor(w, id);
+      return !!ks && ks.isActive !== false && keysetUnit(at, id, w, sets) === u && !!cardShortId(id);
+    }).map(function (id) { return { keyset: cardShortId(id), unit: u, marked: false, keys: false }; });
+    if (!list.length) return Promise.resolve(0);
+    // a card just set up holds no keyset yet: its table, as this tap knows it, has none taught
+    var fresh = { record: { mint: mint, unit: u }, keysets: list, pinGiven: true };
+    return cardTeachKeys(t, fresh, []).then(function (n) {
+      if (n < list.length) console.log('[foxy] card: its mint’s keys were not all taught at its set-up (' + n + ' of ' + list.length + '); its first deposit teaches the rest');
+      return n;
+    }, function (e) {
+      console.warn('[foxy] card: it left as its set-up taught its mint’s keys; it is set up, and its first deposit teaches them (' + ((e && (e.card || e.message)) || e) + ')');
+      return 0;
     });
   }
 
@@ -4299,8 +4326,8 @@
   var CARD_TEACH_MS = 800;
   function cardTapLoadTeaching() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs() - CARD_TEACH_MS) / cardProvedMs()); }
   /* A card's first load is one long tap, whatever the five seconds say: up to this many pieces in it (`cardRoomFor`), measured on a card at
-   * about 7.8 seconds for 45 with the keys already taught; the first load teaches its currency's keys too (the set-up no longer does), about
-   * 1.2 s more on a phone, and the keeper kept 45 (2026-11-15). The rest is cut as a lean first load is (one binary set, below), and what
+   * about 7.8 seconds for 45 with the keys already taught, which they are again: the set-up teaches the card's own currency's keys (a card set
+   * up before that, or the other currency of a card of both, is taught at its first deposit, about 1.06 s more then). The rest is cut as a lean first load is (one binary set, below), and what
    * a stocked drawer would add stays for the top-ups after it, which keep the five seconds. If the card is lifted part way, what went on
    * stays on and the rest stays owed to the next tap. */
   var CARD_FIRST_LOAD_PIECES = 45;
@@ -4309,10 +4336,11 @@
    * with the card's proof of its key, 780 ms, and the read after it, 190 ms. A set-up tap from the card found to its last read: 150 ms read,
    * PIN 1,520, clock 120, verify 300, record 3,260, limits 50, the owner's c 230, the claim's askings 3,270 (4 of them, 820 ms each) and the
    * read after it 680 (its proof no longer asked there): about 9,600 ms. A card of the D215 file (2026-11-15) claims at its first asking
-   * after the set-up's record, about 2,460 ms less: about 7,100 ms, which the bar is paced by (a card of an older file runs past it and
-   * the bar waits near its end). */
+   * after the set-up's record, about 2,460 ms less: about 7,100 ms. The set-up teaches the card's own currency's keys after the claim
+   * again (`cardTeachAtSetUp`), the 1,060 ms the first load spent on it measured on a phone (2026-11-18): about 8,160 ms, which the bar is
+   * paced by (a card of an older file runs past it and the bar waits near its end). */
   var CARD_BAR_PIECE_MS = 157, CARD_BAR_TEACH_MS = 1160, CARD_BAR_READ_MS = 780, CARD_BAR_AFTER_MS = 190;
-  var CARD_BAR_SETUP_MS = 7100;
+  var CARD_BAR_SETUP_MS = 8160;
   // how many of each size a card's first load is: one binary set
   var CARD_FIRST_DEPTH = 1;
   /* For a phone test, a debug build launched with `-FoxyFirstDepth N` (Foxy/FoxyWebView.swift) cuts first loads N deep for that
@@ -4645,7 +4673,7 @@
     // (`_cardTapUncapped`: for the suites whose subject is a drawer written in one tap, as before 2026-11-06)
     var timed = !FoxyWallet._cardTapUncapped;
     // (a write into keysets the card has not been taught: its tap teaches them too, `cardTeachKeys`, and writes that much less, `cardTapCap`)
-    // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, its keys taught in it as well: `first`)
+    // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, its keys taught at its set-up, or in it where they were not: `first`)
     var most = !cardIsDeep(card) ? CARD_LOAD_PIECES : (first === true ? (timed ? Math.min(CARD_WIDE_LOAD, CARD_FIRST_LOAD_PIECES) : CARD_WIDE_LOAD)
                                                                      : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
                                                                       : (timed ? Math.min(CARD_WIDE_CHANGE, cardTapCap(card, 'change')) : CARD_WIDE_CHANGE));
