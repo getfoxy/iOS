@@ -14,7 +14,7 @@ final class StoreStop {
     /// What the host does when asked. Every call is made on the main queue.
     struct Host {
         /// The stop screen: its words, its one button (nil: none), and what a tap on the button does. START EMPTY
-        /// is put behind the system's own confirmation by the host before `tapped` runs.
+        /// and LEAVE IT THERE are put behind the system's own confirmation by the host before `tapped` runs.
         var show: (_ words: String, _ button: String?, _ tapped: @escaping () -> Void) -> Void
         /// One more line under the button: what the button could not do.
         var line: (String) -> Void
@@ -58,6 +58,8 @@ final class StoreStop {
             host.show(words, "CHECK") { [self] in check() }
         case "START EMPTY"?:
             host.show(words, "START EMPTY") { [self] in startEmpty() }
+        case StoreLaunch.leaveButton?:
+            host.show(words, StoreLaunch.leaveButton) { [self] in leave() }
         default:
             host.show(words, nil) {}
         }
@@ -93,6 +95,17 @@ final class StoreStop {
             else { host.line(Self.startEmptyReadFailedLine) }
         }
     }
+
+    /// LEAVE IT THERE, once the system's confirmation was given: the old store's print is noted as left by this choice,
+    /// and the launch is run again. Nothing in either store is changed.
+    func leave() {
+        guard let launch else { return }
+        launch.leaveBehind { [self] ok in
+            if ok { host.again() } else { host.line(Self.leaveFailedLine) }
+        }
+    }
+
+    static let leaveFailedLine = "That didn't work. Close Foxy and open it again."
 
     private func go(noSeed: Bool) {
         guard let launch else { return }

@@ -218,14 +218,29 @@ function storeOf(items) {
 }
 const rowOf = (s, k) => { const r = s.rows.find((x) => x[0] === k); return r ? r[1] : null; };
 
+/* Rows a new file is given that are not money by the record (WebStore.swift, `Leftovers.kept`): the carried ones with
+ * something in them (a cashier code while its sales are listened for), and invoices whose own record says they ran out,
+ * which no mint has settled while the record is there. */
+const CARRIED = new Set(['foxy.till.passes', 'foxy.req.lockkeys', 'foxy.flashcard.lifted', 'foxy.flashcard.due', 'foxy.cid.recover']);
+function kept(name, value, ms) {
+  const p = parse(value);
+  if (p === undefined) return false;
+  if (name === KEYS.quotes || name === KEYS.quotesOld) return Array.isArray(p) && p.some((e) => !!quoteAsk(e));
+  if (name === 'foxy.till.passes') return Array.isArray(p) && p.some((r) => isMap(r) && num(r.exp) + 7 * 86400 > ms / 1000);
+  return CARRIED.has(name) && !blank(p);
+}
+
 /* What the look finds in one store: 'money', 'leftovers' or 'history', and the keys. */
 function look(items, ms) {
-  const money = new Set(), left = new Set();
+  const money = new Set(), left = new Set(), light = new Set();
   for (const [k, v] of items) {
     const name = walletName(k);
-    if (!name || !moneyLike(name, v, ms)) continue;
+    if (!name) continue;
+    if (!moneyLike(name, v, ms)) { if (kept(name, v, ms)) light.add(name); continue; }
     if (checkable(name, v, ms)) left.add(name); else money.add(name);
   }
+  left.forEach((n) => light.delete(n));
+  light.forEach((n) => left.add(n));
   return { kind: money.size ? 'money' : left.size ? 'leftovers' : 'history', money: [...money].sort(), leftovers: [...left].sort() };
 }
 
@@ -294,6 +309,8 @@ function roundOf(s, verdicts, ms, at) {
       const kept = entries.filter((e) => { const m = parse(e.value); return isMap(m) && typeof m.token === 'string' && m.token && tokenLive(m.token); });
       kept.forEach((e) => hashes.add(e.key));
       if (kept.length) items.push([name, kept.length === entries.length ? value : '{' + kept.map((e) => e.keyText + ':' + e.value).join(',') + '}']);
+    } else if (CARRIED.has(name) && !moneyLike(name, value, ms) && kept(name, value, ms)) {
+      items.push([name, value]);
     }
   }
   if (!items.length) return null;

@@ -565,7 +565,7 @@
           this.refreshBalance(); this.loadHistory();
           this.broughtInSay(r);
           // an invoice that came with it is asked about now, as at a connect, so a paid one is collected
-          if (r.invoices && W.sweepQuotes) W.sweepQuotes().then(() => { this.refreshBalance(); this.loadHistory(); }, () => {});
+          if ((r.invoices || r.oldInvoices) && W.sweepQuotes) W.sweepQuotes().then(() => { this.refreshBalance(); this.loadHistory(); }, () => {});
         }
       }, () => { this._bringingIn = false; }));
     }
@@ -615,6 +615,9 @@
       : n('tokens') + ' ecash tokens you sent that nobody has claimed yet');
     if (n('invoices')) parts.push(n('invoices') === 1 ? 'an invoice that can still be paid or collected'
       : n('invoices') + ' invoices that can still be paid or collected');
+    // an invoice whose time ran out: its mint said it was paid, or has not answered for a week (StoreLaunch)
+    if (n('oldInvoices')) parts.push(n('oldInvoices') === 1 ? 'an old invoice that may have been paid'
+      : n('oldInvoices') + ' old invoices that may have been paid');
     if (!parts.length) return '';
     const text = 'Foxy brought in what the previous version left on this phone: ' + parts.join(' and ') + '.'
       + (n('tokens') ? ' You can take ' + (n('tokens') === 1 ? 'it' : 'them') + ' back from your history.' : '');

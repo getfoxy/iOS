@@ -105,11 +105,97 @@ host already allowed, each question on a circuit of its own, waiting up to
 An answer that is not clear (no route in time, no answer, a status outside 2xx,
 text that is not the answer, a piece left out, a state not named above) is the
 stop, with nothing made, set aside or written in either store, in words of its own
-(`leftoversUnchecked`): Foxy could not check with the mint, open it again when
-online, and below that the way back to the previous build. The invoices of the
-same store whose own record says they ran out are asked about after the rest:
-live, they come in; an answer about them that is not clear leaves them as they
-were and stops nothing, and that mint is not asked about the others. What is live
+(`leftoversUnchecked`). With a route up, the check asks every question before it
+stops, so the stop names every mint involved; with no route it stops at once. The
+stop names every leftover and its amount ("a token you sent for 8 sats", "an
+invoice for 10 sats", or the thing alone, "of an amount Foxy can't read") and: with
+no route, open Foxy again when online; at a mint's first failures, open it again
+later; at a host Foxy does not ask (an http address that is not an onion, a host
+not allowed: the send's answer starts `LeftoverCheck.refusedPrefix`), that Foxy
+doesn't connect to it, with no promise of an answer and LEAVE IT THERE at once
+(no wait makes such a host clear), every amount said; each with the way back to
+the previous build below: steps 1 to 4 alone, since sending money out of it clears
+none of these, then how to come back ("To come back, install the newest Foxy in
+TestFlight."). The invoices of the
+same store whose own record says they ran out are asked about after the rest
+(the wallet drops an invoice once its mint settles it, so a record still there
+may have been paid and never collected: such a store is a leftovers store even
+with nothing else in it), each waiting 15 seconds for its answer: live, they come
+in; an answer about them that is not clear stops nothing, that mint is not asked
+about the others, and the meta `leftovers` is not written, so a later launch asks
+again. A mint that gave no clear answer while a route was up is not waited on
+again for such invoices within a day. One that has not answered about them, a
+route up, for 7 days (`Answers.extraCarryDays`) is never taken as done with them
+(one paid and not collected is money): each such invoice comes into the file once,
+as the previous version held it, so the page asks its mint in the background
+(`_sweepAway`) and its bring-in line names it once, as "an old invoice that may
+have been paid" (09-bring-in.js counts an invoice past its expiry apart,
+`oldInvoices`); and it stays owed, so the
+stores are not named asked, with the launch asking that mint once a week, only
+with a route up already and a 5-second wait, until it answers. With only such invoices, the check waits 20 seconds
+for a route, then opens without them, asking at a later launch; at a mint that has
+been silent before, only a route already up is used. So with no route, a launch
+whose only open questions are at mints the person chose to leave there, or invoices
+waiting on a silent mint, opens at once; a question never answered stops it. Answers a check was
+given that never change back (spent, collected, run out unpaid) are kept in the
+defaults (`StoreLaunch.Answers`, by the stores' print); those answered live, and
+the invoices carried unanswered after a week, are kept in the file's own meta
+`leftoversAsked` (`AskedInFile`), written with their round, so a file set aside or a
+new one START EMPTY or changed words make is given them again; none is asked again
+for the file that holds it. Beside them, each mint's first and
+last failure while a route was up, until the meta is written, so a launch cut short
+is not asked again from the start; a clear answer from a mint forgets its failures.
+
+Rows that are not money by the record but that the wallet still needs come the
+same way, whole, in the round, whatever the mints said (`Leftovers.carried`,
+`kept`): a keeper's open cashier codes (`foxy.till.passes`, while a code's sales
+are still listened for, its end plus seven days), the lock keys
+(`foxy.req.lockkeys`: a row from before the words is the only key that opens a
+late payment), a card's lifted limits and change due (`foxy.flashcard.lifted`,
+`.due`) and `foxy.cid.recover`. They come once for the same old stores: the file's
+meta `carried` names the stores' print once they are written, so a row the wallet
+has emptied since is never brought back while something else of those stores is
+still owed an answer. Such rows alone make a leftovers store that stops nothing
+(`leftoversLight`). In a store whose text could not be read exactly they are
+money, as everything in it is.
+
+**LEAVE IT THERE.** The rule: never away from real money without the amount said,
+and never because Foxy simply could not check. Two stops have the button, behind
+the system's confirmation, which names the same amounts:
+
+- An old store whose money is only what the previous version cannot move out
+  either (`WebStore.LetGo`): the recovery words of another wallet (`foxy.seed.v1`,
+  only where Build 26's move stamped them `different` or `invalid` and the phone
+  holds a seed of its own; where the move failed or never ran they may be this
+  wallet's only words, and the stop is the old one with no button), and sats or
+  cents in the piles and owed to a card (`foxy.flashcard.owed`), each amount read
+  whole as a number, 5 or less in each unit over every store together. Its stop,
+  "SOMETHING IS LEFT IN THE PREVIOUS VERSION", lists each thing and amount, says
+  recovery words are the way back into that wallet and Foxy can't show them, and
+  gives the way back and the month Build 26 leaves TestFlight (about February
+  2027). A card's row is read as Build 26 reads it (`cardRowAmt`: `sats` in a sat
+  row, `amount` in any other), beside its token and its blinded change (`blind`), the
+  largest taken; a row with nothing readable, or a list that would come out empty,
+  is never offered. Words stamped `invalid` are said as words that aren't valid
+  recovery words, not another wallet's. The tap notes `money:` and the stores' print; the launch run again goes on
+  as without that money.
+- `leftoversUnchecked`, only where every mint that stopped it gave no clear answer
+  while a route was up, at this launch and at one a day or more before, no host
+  among them is one Foxy does not ask, and every thing asked of them has an amount
+  the stop can say (never with no route, never at a first failure). The stop names
+  those mints, since when they have not answered, and what is asked of them. The tap
+  notes `leftovers:`, the print and each of those exact mints; from then on a
+  question to one of them with no clear answer, a route up, is owed instead of
+  stopping (one that failed within the day is not waited on, and where everything
+  that may be money is at such mints and no route is up, nothing waits for one);
+  any other mint that fails stops and is shown; and while anything is owed the
+  stores are not named asked: those mints are asked again, at most once a day,
+  when Foxy opens online, and what they say is live comes in.
+
+The two kinds of print are kept apart in `foxy.nativeStore.letGo`. Nothing in
+either store is written or removed; the same stores holding anything else give
+another print, and stop again. Nothing is ever left there without the person's
+tap. What is live
 becomes one bring-in round per old store ("Bringing an old store in"): the last
 token when its token is live, the live invoices, the notes whose token is live,
 and the history entries of those tokens, each record as the store wrote it. It is
@@ -131,9 +217,12 @@ money (an address in its first week, or one the mint said was paid more than it
 issued) comes the same way, and stops nothing, when every such value is a list of
 records read exactly and no two different copies of one record are found
 (`WebStore.onchainCarriable`, `onchainConflict`); otherwise it is money, and the
-launch stops as above. Such records go into a new file only: a file that is the
-wallet already and was not made with them is never merged into, and the launch
-stops as over money. They are written into the new file in the transaction that
+launch stops as above. A file that is the wallet already and was not given a
+record that may still be money (stage 2 or 3), or, at stage 3, any record at all
+(one made on a trip back to the previous version, quiet or not), is given them as
+a bring-in round before the page loads, with the meta `onchain` naming them; the
+page joins each by its quote, and a quote the file has keeps the file's. A new
+file is given them in the transaction that
 makes it the wallet (`WebStore.carryOnchain`, `StoreLaunch`), each record as its
 store wrote it, with the meta `onchain` (a short print of each record, once each
 and sorted, with the times its address was last asked about, `checked` and
@@ -408,19 +497,23 @@ for the Swift and the JavaScript stand-in alike):
   stop, with no button: nothing is set aside or made.
 - **An old store holding money, or one that could not be read**: the stop, "YOUR
   MONEY IS IN THE PREVIOUS VERSION", with the steps back through TestFlight and no
-  button. Nothing is made, set aside or written in either store, whether or not the
+  button (LEAVE IT THERE where the money is only what the previous version cannot
+  move out either, above). Nothing is made, set aside or written in either store, whether or not the
   file is there.
 - **An old store holding only leftovers** ("What an older version left"): where the
   launch would open the page, their mints are asked first, under the words
   "Checking what the previous version of Foxy left on this phone", and the launch
   goes on with what is live written into the file, or stops as over money when an
-  answer is not clear; wherever it would stop or wait, it does as over money. A file
-  whose `leftovers` meta names the same old stores opens with nobody asked.
+  answer is not clear. A file that has been the wallet keeps its own stops, each
+  with its button, and so does any file when the leftovers are only rows that are
+  not money by the record; wherever else it would stop or wait, it does as over
+  money. A file whose `leftovers` meta names the same old stores opens with nobody
+  asked.
 - **An old store holding on-chain address records that may still be money**, and
-  nothing else that is (`Found.onchainOwed`): the launch goes only where it makes a
-  new file, which takes them; a file whose `onchain` meta names the same records
-  goes as over history; wherever else it would open the page, it is the stop money
-  gets. A file that has been the wallet (stage 3 reached, or its hint) keeps its own
+  nothing else that is (`Found.onchainOwed`, which on a stage-3 file covers every
+  record it was not given): a new file takes them; a file that is the wallet is
+  given them as a bring-in round before the page; a file whose `onchain` meta names
+  the same records goes as over history. A file that has been the wallet (stage 3 reached, or its hint) keeps its own
   stops, each with its button (a damaged file, a file missing under its hint, the
   seed's two stops); while no file has been, every stop is the one money gets. A
   wait, and a newer build's stop, come first.

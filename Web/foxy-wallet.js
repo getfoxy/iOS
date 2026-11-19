@@ -32190,17 +32190,30 @@
     var said = Object.keys(added).map(function (g) { return { mint: g.slice(0, g.lastIndexOf('|')), unit: g.slice(g.lastIndexOf('|') + 1), amount: added[g] }; });
     var gone = Object.keys(spent).reduce(function (n, g) { return n + spent[g]; }, 0);
     var joined = bringJoined(touched, cur, fileText);
-    return { writes: writes, added: said, spent: gone, kept: Object.keys(left).length, fp: fp, tokens: joined.tokens, invoices: joined.invoices };
+    return { writes: writes, added: said, spent: gone, kept: Object.keys(left).length, fp: fp, tokens: joined.tokens, invoices: joined.invoices,
+             oldInvoices: joined.oldInvoices };
   }
 
   /* What joined that a person would look for: sent tokens this wallet did not have (the last token made and the tokens on
-   * notes, each text once), and invoices it did not have (by their id). For the words said once it is in. */
+   * notes, each text once), and invoices it did not have (by their id). For the words said once it is in. A load put
+   * onto a card keeps its token on its note too (`to: 'card'`, for a lost card's take-back): it was never handed to
+   * anyone, so it is not a sent token nobody claimed, and is not counted as one. */
   function bringJoined(touched, cur, fileText) {
     var had = function (k) { return bringParse(fileText(k)); };
     var tokens = {}, haveTokens = {};
-    var tokenOf = function (o) { return o && typeof o === 'object' && typeof o.token === 'string' && o.token ? o.token : ''; };
+    var tokenOf = function (o) {
+      return o && typeof o === 'object' && o.to !== 'card' && typeof o.token === 'string' && o.token ? o.token : '';
+    };
     var notesHad = had('foxy.txmeta');
     if (bringIsMap(notesHad)) Object.keys(notesHad).forEach(function (h) { var t = tokenOf(notesHad[h]); if (t) haveTokens[t] = true; });
+    // the last token made, when it is a card's load, is on that load's note: not counted either
+    [notesHad, cur['foxy.txmeta']].forEach(function (n) {
+      if (!bringIsMap(n)) return;
+      Object.keys(n).forEach(function (h) {
+        var m = n[h];
+        if (m && typeof m === 'object' && m.to === 'card' && typeof m.token === 'string' && m.token) haveTokens[m.token] = true;
+      });
+    });
     var lastHad = tokenOf(had(K.outtok));
     if (lastHad) haveTokens[lastHad] = true;
     if (touched.indexOf(K.outtok) >= 0) { var t0 = tokenOf(cur[K.outtok]); if (t0 && !haveTokens[t0]) tokens[t0] = true; }
@@ -32208,15 +32221,24 @@
       var notes = cur['foxy.txmeta'];
       Object.keys(notes).forEach(function (h) { var t = tokenOf(notes[h]); if (t && !haveTokens[t]) tokens[t] = true; });
     }
-    var invoices = 0;
+    /* An invoice whose own record says it ran out (five minutes past its expiry) can no longer be paid: it came because
+     * its mint said it was paid, or because its mint has not answered for a week, so it may have been. Counted apart
+     * (`oldInvoices`), for words that say no more than that. */
+    var invoices = 0, oldInvoices = 0;
+    var nowS = Date.now() / 1000;
     [K.quotes, K.quotesOld].forEach(function (k) {
       if (touched.indexOf(k) < 0 || !Array.isArray(cur[k])) return;
       var before = had(k);
       var ids = {};
       (Array.isArray(before) ? before : []).forEach(function (e) { if (e && e.quote) ids[e.quote] = true; });
-      cur[k].forEach(function (e) { if (e && e.quote && !ids[e.quote]) { ids[e.quote] = true; invoices += 1; } });
+      cur[k].forEach(function (e) {
+        if (!e || !e.quote || ids[e.quote]) return;
+        ids[e.quote] = true;
+        var x = Number(e.expiry) || 0;
+        if (x > 0 && x + 300 < nowS) oldInvoices += 1; else invoices += 1;
+      });
     });
-    return { tokens: Object.keys(tokens).length, invoices: invoices };
+    return { tokens: Object.keys(tokens).length, invoices: invoices, oldInvoices: oldInvoices };
   }
 
   /* The writes of one plan, in one run of script, so one batch and one transaction. A write refused part way takes back
@@ -39891,8 +39913,9 @@
     },
 
     /* Brings it in: each mint asked which of its pieces are unspent, then all of it written in one batch
-     * (`bringPlan`). Resolves { done: true, added: [{ mint, unit, amount }], spent, kept, tokens, invoices } once it is
-     * in (`tokens`, `invoices`: the sent tokens and the invoices that joined, for the words said once), or
+     * (`bringPlan`). Resolves { done: true, added: [{ mint, unit, amount }], spent, kept, tokens, invoices, oldInvoices } once
+     * it is in (`tokens`, `invoices`, `oldInvoices`: the sent tokens, the invoices that can still be paid, and those whose
+     * time ran out that may have been paid, that joined, for the words said once), or
      * { done: false, why } with nothing written: no route, a mint that did not answer, a piece still being spent, a
      * store that would not take the writes. Asked again at the next route and the next launch. */
     bringIn: function () {
@@ -39916,12 +39939,13 @@
         }).join(', ') + (plan.spent ? '; ' + plan.spent + ' spent already, left out' : '')
           + (plan.kept ? '; ' + plan.kept + ' row(s) kept aside' : '')
           + (plan.tokens ? '; ' + plan.tokens + ' sent token(s) nobody had claimed' : '')
-          + (plan.invoices ? '; ' + plan.invoices + ' invoice(s)' : ''));
+          + (plan.invoices ? '; ' + plan.invoices + ' invoice(s)' : '')
+          + (plan.oldInvoices ? '; ' + plan.oldInvoices + ' invoice(s) whose time ran out' : ''));
         if (typeof FoxyWallet._onHistoryChanged === 'function') {
           try { FoxyWallet._onHistoryChanged(); } catch (x) {}
         }
         return { done: true, added: plan.added || [], spent: plan.spent || 0, kept: plan.kept || 0,
-                 tokens: plan.tokens || 0, invoices: plan.invoices || 0 };
+                 tokens: plan.tokens || 0, invoices: plan.invoices || 0, oldInvoices: plan.oldInvoices || 0 };
       };
       return Promise.resolve().then(function () { return step(3); }).then(null, function (e) {
         console.warn('[foxy] what another version of Foxy left could not be brought in yet:', FoxyWallet.reason(e));
@@ -50315,4 +50339,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9642259fd01e357aabbf084923cb3752904de490ec4928af58be270972451362';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8b58925496656394eb32c81f5727d43ad0d0b4e29fc1ff78d6218a40d05b74ff';
