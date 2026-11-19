@@ -1387,6 +1387,35 @@ async function run() {
   const backTo2 = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
   ok(backTo2 === pass2.id && C.W.mintUrl === MINT, '(set-up) the cashier back on the two-mint code', backTo2 + ' at ' + C.W.mintUrl);
 
+  /* ---- a code that copies the worked code's id, with another key or address, is another till -------------------- */
+  {
+    const oldTok = await saleTok(17, pass2);   // a sale asked for under the keeper's code; its payer shows the token later
+    const stranger = page(PAYER_WORDS.replace('letter advice', 'abandon ability'));
+    await stranger.W.connect(MINT, { remember: true });
+    await stranger.W.primeLocks();
+    const theirs = stranger.W.tillDecode((await stranger.W.tillPassMake({ unit: 'sat' })).text);
+    const forged = enc(Object.assign({}, raw2, { lock: theirs.lock, to: theirs.to }));   // the keeper's id, mints and expiry
+    const forgedNo = await C.W.tillJoin(forged).then((r) => 'joined ' + r.pass.id, (e) => String(e.message) + (e.tillOther ? ' [other]' : ''));
+    const still = C.W.tillCashier();
+    ok(/another till/.test(forgedNo) && / \[other\]$/.test(forgedNo) && still.pass.to === pass2.to && still.pass.lock === pass2.lock,
+      'a code with the worked code’s id but another key and address is another till: refused, the keeper’s stays', forgedNo);
+    const toOnly = await C.W.tillJoin(enc(Object.assign({}, raw2, { to: theirs.to }))).then(() => 'joined', (e) => String(e.message));
+    const mintsOnly = await C.W.tillJoin(enc(Object.assign({}, raw2, { mints: [MINT] }))).then(() => 'joined', (e) => String(e.message));
+    ok(/another till/.test(toOnly) && /another till/.test(mintsOnly) && C.W.tillCashier().pass.to === pass2.to,
+      'so is one changing only the address, or only the mints', toOnly + ' / ' + mintsOnly);
+    // left, then the copy joined: a late token to the keeper's old sale still goes to the keeper, not to the copy's address
+    await C.W.tillLeave();
+    const joinedCopy = await C.W.tillJoin(forged).then((r) => r.pass.to === theirs.to, (e) => e.message);
+    const late = await C.W.tillTakeToken(oldTok.token).then((r) => r, (e) => ({ no: e.message }));
+    const lateRow = C.store('foxy.till.outbox', []).filter((r) => r.passId === pass2.id && r.amount === 17).pop() || {};
+    ok(joinedCopy === true && late.till === true && lateRow.to === pass2.to,
+      'with the copy joined after leaving, a late token to one of the keeper’s sales is sent to the keeper’s address',
+      JSON.stringify({ joinedCopy, late: late.no || late.amount, to: lateRow.to === pass2.to ? 'keeper' : lateRow.to === theirs.to ? 'STRANGER' : lateRow.to }));
+    await C.W.tillLeave();
+    const back = await C.W.tillJoin(code2.text).then((r) => r.pass.id, (e) => e.message);
+    ok(back === pass2.id, '(set-up) the cashier back on the keeper’s two-mint code', back);
+  }
+
   /* ---- a till's mints keep their keys, and fetch them again when they have gone (review, cache-evict) -------------- */
   const CACHE = 'foxy.cashu.mint.cache';
   const dropKeys = (ctx, m) => { const c = ctx.store(CACHE, {}); delete c[m]; ctx.storage.setItem(CACHE, JSON.stringify(c)); };
