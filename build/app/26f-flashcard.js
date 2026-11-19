@@ -538,15 +538,16 @@
     this.goFlashcard('tap');
   }
 
-  /* The owner's REMOVE on MONEY THAT CAN'T BE CHECKED (`fcFailed`'s `unchecked-drop`): the key of the card it was said for, for the WITHDRAW
-   * ALL or RESET run again just after it, and for no other card or later run. Taken once. */
+  /* The owner's REMOVE on MONEY THIS PHONE CAN'T CHECK (`fcFailed`'s `unchecked-drop`): the card it was said for and the set of pieces it
+   * named (`set`), for the WITHDRAW ALL or RESET run again just after it, and for no other card or later run; the wallet holds it to that
+   * very set. Taken once. */
   FC_DROP_OK_MS = 120000;
   fcDropOkFor() {
     const ok = this._fcDropOk;
     const fc = this.state && this.state.fc;
     this._fcDropOk = null;
-    if (!ok || !ok.key || !fc || fc.key !== ok.key || Date.now() - ok.at > this.FC_DROP_OK_MS) return undefined;
-    return ok.key;
+    if (!ok || !ok.key || !ok.set || !fc || fc.key !== ok.key || Date.now() - ok.at > this.FC_DROP_OK_MS) return undefined;
+    return { key: ok.key, set: ok.set };
   }
 
   // how long after a `new` tag's tap its read may still go straight on to the set-up (`fcTagNewSetUp`)
@@ -1169,8 +1170,8 @@
         reason: 'The mint could not be reached.' + safe }, again),
       /* money on the card that can't be checked and that this phone did not put on it, on its owner's WITHDRAW ALL or RESET: asked whether
        * to let it go, with the amount (08a-flashcard.js, `unchecked-drop`); REMOVE is the yes, for this card, and the same flow again */
-      'unchecked-drop': () => ({ tone: 'ask', title: 'MONEY THAT CAN\u2019T BE CHECKED', reason: said,
-        retry: 'REMOVE', go: () => { this._fcDropOk = { key: String((e && e.key) || ''), at: Date.now() }; if (typeof opt.again === 'function') opt.again(); },
+      'unchecked-drop': () => ({ tone: 'ask', title: 'MONEY THIS PHONE CAN\u2019T CHECK', reason: said,
+        retry: 'REMOVE', go: () => { this._fcDropOk = { key: String((e && e.key) || ''), set: String((e && e.set) || ''), at: Date.now() }; if (typeof opt.again === 'function') opt.again(); },
         shut: { label: 'CANCEL', tap: () => { this._fcDropOk = null; } } }),
       // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)
       // (TRY AGAIN only where another tap may read what this one could not: `e.retry`)

@@ -11,7 +11,7 @@
  * all of a card.
  */
 const crypto = require('crypto');
-const { funded, page, newCard, settle, OTHER_WORDS, PHONE_WORDS } = require('./flashcard-kit');
+const { funded, page, newCard, settle, binaryLoad, OTHER_WORDS, PHONE_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
 
 let failed = 0;
@@ -130,14 +130,21 @@ async function forgedCard() {
     card.tap();
     const asked = await res(H.W.cardWithdraw(card, { pin: '1234' }));
     ok(/9000$/.test(said) && asked.card === 'unchecked-drop' && asked.amount === 1 && asked.key === card.key
-       && asked.message === 'This card holds 1 sat that can’t be checked, so it can’t be spent. Remove it so the card can be emptied? This can’t be undone.'
+       && asked.message === 'This card holds 1 sat this phone can\u2019t check. It may be from an older load or another phone. Remove it so the card can be emptied? If it\u2019s real, RESTORE LOST CARD in the menu brings it back after its date.' && /^[0-9a-f]{64}$/.test(asked.set)
        && card.state.slots.every((x) => x.status !== 2),
        'R2  WITHDRAW ALL on the owner’s phone asks first, with the amount: nothing signed', asked.message);
     card.tap();
-    const other = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: '02' + '11'.repeat(32) }));
+    const other = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: { key: '02' + '11'.repeat(32), set: asked.set } }));
     ok(other.card === 'unchecked-drop', 'R2  a yes for another card is no yes for this one', String(other.card));
     card.tap();
-    const yes = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: card.key }));
+    const bare = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: card.key }));
+    ok(bare.card === 'unchecked-drop', 'R2  a yes that names no set of pieces is no yes', String(bare.card));
+    card.tap();
+    const wrongSet = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: { key: card.key, set: 'ab'.repeat(32) } }));
+    ok(wrongSet.card === 'unchecked-drop' && card.state.slots.every((x) => x.status !== 2),
+       'R2  a yes for another set of pieces than the card holds now (more were put on since it was asked) is no yes: nothing signed', String(wrongSet.card));
+    card.tap();
+    const yes = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: { key: card.key, set: asked.set } }));
     ok(yes.amount === 2000 && yes.spentOff === 1 && placed(card) === 0, 'R2  with the yes, the money comes off and the made-up piece is let go', JSON.stringify({ amount: yes.amount, spentOff: yes.spentOff, left: placed(card) }));
     card.tap();
     const reset = await res(H.W.cardReset(card, { pin: '1234' }));
@@ -147,7 +154,9 @@ async function forgedCard() {
   {
     const { H, card } = await forgedCard();
     card.tap();
-    const r = await res(H.W.cardEmptyAndReset(card, { pin: '1234', dropUnchecked: card.key }));
+    const q = await res(H.W.cardEmptyAndReset(card, { pin: '1234' }));
+    card.tap();
+    const r = await res(H.W.cardEmptyAndReset(card, { pin: '1234', dropUnchecked: { key: card.key, set: q.set } }));
     ok(r.reset === true && r.withdrew === 2000 && placed(card) === 0, 'R2  EMPTY+RESET with the yes, in one go', JSON.stringify({ reset: r.reset, withdrew: r.withdrew, refused: r.card }));
     await settle();
   }
@@ -163,7 +172,134 @@ async function forgedCard() {
     await settle();
   }
 
-  /* ---- R2 on the screen: MONEY THAT CAN'T BE CHECKED asks, REMOVE is the yes for that card alone, once ----------------------------- */
+  /* ---- review round 2, R3: the record holds the piece's date, which is part of the secret the mint signed --------------------------
+   * A relay in one of the owner's own top-up taps strips a piece's proof, moves its date to another load's and says "proof kept": the
+   * record (written with the date the piece was made with) does not match it, so it is never named beside the real ones. */
+  {
+    const H = await funded({}, 20000);
+    quiet(H);
+    const card = newCard(H, undefined, {});
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 1000);
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' });
+    const D1 = parseInt(card.state.slots.find((x) => x.status === 1).data.substr(154, 8), 16);
+    H.storage.setItem('foxy.flashcard.dates', '{}');
+    await new Promise((r) => setTimeout(r, 1500));
+    card.tap();
+    await H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 1000);
+    const send0 = card.send.bind(card);
+    let done = false, nonce = '', moved = 0;
+    card.send = async (apdu) => {
+      const a = String(apdu).toLowerCase();
+      if (done || !/^b03001/.test(a)) return send0(apdu);
+      done = true;
+      const lc = parseInt(a.substr(8, 2), 16);
+      const data = a.substr(10, lc * 2);
+      const shift = (parseInt(a.substr(6, 2), 16) & 1) ? 2 : 0;
+      let piece = data.substr(shift, 162);
+      nonce = piece.substr(24, 64);
+      moved = parseInt(piece.substr(154, 8), 16);
+      piece = piece.substr(0, 154) + ('00000000' + D1.toString(16)).slice(-8);
+      const body = data.substr(0, shift) + piece;
+      const r = await send0('b03000' + a.substr(6, 2) + ('0' + (body.length / 2).toString(16)).slice(-2) + body + '01');
+      return /9000$/.test(r) ? r.slice(0, -4) + '01' + '9000' : r;
+    };
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' });
+    card.send = send0;
+    const rec = (JSON.parse(H.storage.getItem('foxy.flashcard.loaded') || '{}')[card.key] || { pieces: {} }).pieces[nonce];
+    const at = card.state.slots.findIndex((x) => x.status === 1 && x.data.substr(24, 64) === nonce);
+    const real = card.state.slots.map((x, i) => (x.status === 1 && i !== at ? i : -1)).filter((i) => i >= 0);
+    card.tap();
+    const r = await res(H.W.cardWithdraw(card, { pin: '1234' }));
+    ok(moved !== D1 && !!rec && rec.date === moved && at >= 0 && r.card === 'unchecked-drop' && real.every((i) => card.state.slots[i].status === 1),
+       'R3  a piece whose date a relay moved does not match this phone’s record (which holds its date): not named, nothing signed, the owner is asked',
+       JSON.stringify({ recorded: rec && rec.date, onCard: D1, refused: r.card }));
+    await settle();
+  }
+  /* ---- review round 2, R4: the card's own change goes on this phone's record ------------------------------------------------------- */
+  {
+    const H = await funded({}, 20000);
+    quiet(H);
+    const card = newCard(H, undefined, { proofRoom: false });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    await binaryLoad(H, card, 1000, { pin: '1234' });
+    const rec = () => Object.keys(((JSON.parse(H.storage.getItem('foxy.flashcard.loaded') || '{}')[card.key]) || {}).pieces || {});
+    let changed = 0;
+    for (const amt of [1, 3, 5]) {
+      card.tap();
+      const p = await res(H.W.cardPay(card, { sats: amt, pin: '1234' }));
+      card.tap();
+      await res(H.W.cardWrite(card, { change: true }));
+      if (p && p.change && (p.change.amount || p.change.sats)) changed += 1;
+    }
+    const onCard = card.state.slots.filter((x) => x.status === 1).map((x) => x.data.substr(24, 64));
+    const notRec = onCard.filter((n) => !rec().includes(n));
+    card.tap();
+    const all = await res(H.W.cardWithdraw(card, { pin: '1234' }));
+    ok(changed > 0 && notRec.length === 0 && all.amount === 1000 - 9 && card.state.slots.every((x) => x.status !== 1),
+       'R4  the change the card made for itself is on the record: on a card with no room for proofs WITHDRAW ALL takes it all, nothing asked',
+       JSON.stringify({ changed, notRecorded: notRec.length, amount: all.amount, refused: typeof all.card === 'string' ? all.card : '' }));
+    await settle();
+  }
+  /* ---- review round 2, R5: one load's answer byte flipped by a relay does not mark the card as having no room ------------------------ */
+  {
+    const H = await funded({}, 20000);
+    quiet(H);
+    const card = newCard(H, undefined, {});
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 500);
+    const send0 = card.send.bind(card);
+    let done = false;
+    card.send = async (apdu) => {
+      const r = await send0(apdu);
+      if (done || !/^b03001/i.test(String(apdu)) || !/^[0-9a-f]{2}019000$/i.test(r)) return r;
+      done = true;
+      return r.slice(0, 2) + '00' + '9000';
+    };
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' });
+    card.send = send0;
+    card.tap();
+    const later = await res(H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 300));
+    ok(done && !H.storage.getItem('foxy.flashcard.noroom') && !(later && later.card),
+       'R5  a relay that flips one load’s answer to "no room" is asked again (GET_DLEQ on that place) and not believed: later top-ups go on',
+       JSON.stringify({ note: H.storage.getItem('foxy.flashcard.noroom'), later: later && later.card }));
+    await settle();
+  }
+  /* ---- review round 2, R7: a card this phone owns is never let go of its record for want of room -------------------------------------- */
+  {
+    const H = await funded({}, 20000);
+    quiet(H);
+    const card = newCard(H, undefined, {});
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 300);
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' });
+    // 70 other phones' cards on the record, all written after it (a till's customers)
+    const all = JSON.parse(H.storage.getItem('foxy.flashcard.loaded') || '{}');
+    const now = Date.now();
+    for (let k = 0; k < 70; k++) all['02' + ('0' + k.toString(16)).slice(-2).repeat(32)] = { at: now + k + 1, order: [], pieces: {} };
+    H.storage.setItem('foxy.flashcard.loaded', JSON.stringify(all));
+    // one more load to another card makes the record let go of some
+    const other = newCard(H, undefined, {});
+    await H.W.cardSetUp(other, { pin: '1234', recoverable: false });
+    card.tap();
+    other.tap();
+    await H.W.cardPrepare(await H.W.cardLook(other, { short: true }), 100);
+    other.tap();
+    await res(H.W.cardWrite(other, { pin: '1234' }));
+    const after = JSON.parse(H.storage.getItem('foxy.flashcard.loaded') || '{}');
+    ok(!!after[card.key] && !!after[other.key] && Object.keys(after).length <= 64 + 1,
+       'R7  the record lets go of other phones’ cards first, and keeps the card this phone owns', JSON.stringify({ own: !!after[card.key], cards: Object.keys(after).length }));
+    await settle();
+  }
+
+  /* ---- R2 on the screen: MONEY THIS PHONE CAN'T CHECK asks, REMOVE is the yes for that card and that set alone, once ----------------- */
   {
     const { JSDOM } = require('jsdom');
     const { appOn } = require('./flashcard-ui-kit');
@@ -173,13 +309,15 @@ async function forgedCard() {
     app.state.fc = { key: KEY };
     let shown = null, again = 0;
     app.blockedCard = (id, spec) => { shown = { id, spec }; };
-    app.fcFailed({ card: 'unchecked-drop', key: KEY, amount: 1, message: 'This card holds 1 sat that can\u2019t be checked, so it can\u2019t be spent. Remove it so the card can be emptied? This can\u2019t be undone.' },
+    const SET = 'cd'.repeat(32);
+    app.fcFailed({ card: 'unchecked-drop', key: KEY, set: SET, amount: 1, message: 'This card holds 1 sat this phone can\u2019t check. It may be from an older load or another phone. Remove it so the card can be emptied? If it\u2019s real, RESTORE LOST CARD in the menu brings it back after its date.' },
                  { again: () => { again += 1; } });
-    ok(!!shown && shown.spec.title === 'MONEY THAT CAN\u2019T BE CHECKED' && shown.spec.retry === 'REMOVE' && shown.spec.shut.label === 'CANCEL' && /holds 1 sat/.test(shown.spec.reason),
-       'R2  the owner is asked, with the amount: MONEY THAT CAN’T BE CHECKED, REMOVE or CANCEL', shown && JSON.stringify({ title: shown.spec.title, retry: shown.spec.retry }));
+    ok(!!shown && shown.spec.title === 'MONEY THIS PHONE CAN\u2019T CHECK' && shown.spec.retry === 'REMOVE' && shown.spec.shut.label === 'CANCEL' && /holds 1 sat/.test(shown.spec.reason),
+       'R2  the owner is asked, with the amount: MONEY THIS PHONE CAN’T CHECK, REMOVE or CANCEL', shown && JSON.stringify({ title: shown.spec.title, retry: shown.spec.retry }));
     ok(app.fcDropOkFor() === undefined, 'R2  no yes before REMOVE');
     shown.spec.go();
-    ok(again === 1 && app.fcDropOkFor() === KEY && app.fcDropOkFor() === undefined, 'R2  REMOVE runs the same flow again with the yes for this card, taken once');
+    const got = app.fcDropOkFor();
+    ok(again === 1 && got && got.key === KEY && got.set === SET && app.fcDropOkFor() === undefined, 'R2  REMOVE runs the same flow again with the yes for this card and the set it was shown, taken once', JSON.stringify(got));
     shown.spec.go();
     app.state.fc = { key: '03' + 'cd'.repeat(32) };
     ok(app.fcDropOkFor() === undefined, 'R2  and never for another card on show');
