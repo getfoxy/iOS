@@ -620,6 +620,12 @@ extension FoxyBridge {
                 print("[foxy] card: set-limit not signed: the sats the keeper's figures were set at could not be kept on the phone")
                 return false
             }
+            // a rate the keeper's yes named, written: the rate agreed for the card, which a rate written unasked is held near (CardOwner.rateAgreed)
+            if request.label == .setLimit, let shown = cardApprovals[i].approval.rate, CardOwner.rateOf(request.value) == shown,
+               !CardPegs.keep(card: request.key, rate: shown) {
+                print("[foxy] card: set-limit not signed: the rate the keeper agreed to could not be kept on the phone")
+                return false
+            }
             cardApprovals.remove(at: i)
             print("[foxy] card: \(request.label.rawValue) signed against the keeper's yes before the tap")
         } else if request.label == .setCard, CardMoves.matches(request, seen: cardSeen) {
@@ -746,7 +752,14 @@ extension FoxyBridge {
             if CardOwner.unownedSeen(body) { cardSeen.unowned = true }
             if CardOwner.ownedSeen(body) { cardSeen.owned = true }
             // the rate the card said to its owner in this tap, which a rate written with nobody asked is held near
-            if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) { cardSeen.rate = rate }
+            if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) {
+                cardSeen.rate = rate
+                /* a card this phone kept no agreed rate for (one set up before it was kept): the rate it holds now is taken as the one
+                 * agreed, at this first owner's read, so that every later rate written unasked is held near it (CardOwner.rateAgreed) */
+                if rate > 0, let key = cardSeen.key, CardPegs.rate(card: key) == 0, !CardPegs.keep(card: key, rate: rate) {
+                    print("[foxy] card: the rate it holds could not be kept on the phone as the one agreed")
+                }
+            }
         case 0x10:
             guard body.count == 33 else { break }
             // whether this key has taken an owner before, as it stood when the card first gave it in this tap
@@ -769,6 +782,10 @@ extension FoxyBridge {
                 let value = Array(c.dropFirst(5).prefix(Int(c[4])))
                 if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                     print("[foxy] card: the holder's numbers could not be pegged on the phone")
+                }
+                // and the rate written with them, the rate agreed at its set-up (CardOwner.rateAgreed)
+                if let rate = CardOwner.rateOf(value), rate > 0, !CardPegs.keep(card: key, rate: rate) {
+                    print("[foxy] card: the rate written at its set-up could not be kept on the phone")
                 }
             }
         // a reset this phone signed (RESET_CARD P1 = 0): the card is nobody's, and what this phone kept for its key goes (a card that keeps its key after a reset is set up again under it)
@@ -1120,6 +1137,21 @@ enum CardPegs {
         let list = kept()
         let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(figures)
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
+    }
+
+    /// Whether the card's peg now holds `rate` as the rate the keeper agreed to (CardOwner.rateAgreed): written, and read back. A rate
+    /// of 0 keeps nothing.
+    @discardableResult
+    static func keep(card: [UInt8], rate: UInt32) -> Bool {
+        guard rate > 0 else { return false }
+        let list = kept()
+        let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(rate: rate)
+        return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
+    }
+
+    /// The rate agreed for the card, 0 for none kept.
+    static func rate(card: [UInt8]) -> UInt32 {
+        kept().first(where: { $0.card == card })?.rate ?? 0
     }
 
     /// Whether no peg is kept for the card any more.

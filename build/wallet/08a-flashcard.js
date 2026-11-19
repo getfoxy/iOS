@@ -518,6 +518,23 @@
     return said > 0 ? said : cardRateOf(cardPriceFor(price));
   }
 
+  /* The rate the keeper last agreed to for a card this phone owns (its set-up's, or one a yes named), kept on its row (`rateAgreed`):
+   * what the rate written at a visit with nobody asked is held within half and twice of, as the phone holds it (CardOwner.rateAgreed,
+   * `cardVisitLimits`). 0 for none kept. */
+  function cardRateAgreed(cardKey) {
+    var row = cardsOnFile()[cardKey];
+    var r = row ? Number(row.rateAgreed) : 0;
+    return r > 0 ? r : 0;
+  }
+  // (`fresh`: a set-up's, which replaces whatever an earlier set-up of the same card left, none with it)
+  function cardRateAgreedNote(cardKey, rate, fresh) {
+    var r = Math.round(Number(rate) || 0);
+    var files = cardsOnFile();
+    if (!files[cardKey] || (!(r > 0) && !fresh) || Number(files[cardKey].rateAgreed || 0) === r) return;
+    files[cardKey] = Object.assign({}, files[cardKey], { rateAgreed: r > 0 ? r : 0 });
+    try { save(CARDS, files); } catch (e) {}
+  }
+
   /* The number a limit is written to the card with, worked out before the tap, for the keeper's yes (`cardApprove`'s `numbers`), which
    * binds that number: { n, unit }, in the card's own unit (`o.cardUnit`: 'usd' cents, or 'sat'). Throws `bad-limit`. */
   function cardLimitFigure(o) {
@@ -2438,6 +2455,8 @@
         return cardPinLimits(t, s.tapLimit, s.noPin, s.price);
       }).then(function () {
         mark('limits');
+        // the rate written with them, the one the keeper agreed to at the set-up (`cardRateAgreed`; the phone keeps it too)
+        cardRateAgreedNote(card.key, cardRateOf(cardPriceFor(s.price)), true);
         /* The card takes an owner only after a held count of askings, each answered 6A98 ("keep holding") after real work: a till
          * that sees the PIN cannot make itself the card's owner in a moment. Each asking is told to the screen (`s.onHold`, the number
          * asked so far), which says KEEP HOLDING. (2.3: with the card's c from this phone's words, and its clock anchored at the
@@ -3093,7 +3112,7 @@
          * sats those dollars are worth now, in one write with nobody asked (`cardVisitLimits`); then REFRESH, where the card has rolled
          * its day since the last or its clock is far past the network's (`cardRefresh`). Neither ever fails the read. */
         if (!c.mine) return c;
-        return cardVisitLimits(t, c, o.price).then(function () { mark('limits'); return cardRefresh(t, c); }).then(function () { return c; }, function (e) {
+        return cardVisitLimits(t, c, o.price, o.rate).then(function () { mark('limits'); return cardRefresh(t, c); }).then(function () { return c; }, function (e) {
           if (e && e.card === 'gone') throw e;
           return c;
         });
@@ -5351,19 +5370,47 @@
    * with nobody asked (the keeper's rule: limits set in dollars, the rate updated at each visit, no question about the price):
    *   - the rate: floor(100,000,000 / price), at a price this phone holds fresh (`cardPriceFor`: none, or one too old, writes nothing,
    *     so a figure is never moved on an old price), and only where the card said its own rate and the new one is within half and
-   *     twice of it (CardOwner.rateNear: the phone signs no other unasked; further off, the card keeps its rate);
+   *     twice of it AND of the rate the keeper last agreed to (`cardRateAgreed`; the phone's CardOwner.rateKept and rateAgreed: it
+   *     signs no other unasked). So a price that drifts one way at each visit moves the rate at most to half or twice of the agreed
+   *     one. Further off, the card keeps its rate and the read says so (`c.rateAsk`, the rate wanted): its screen asks the keeper,
+   *     with the phone's own question for the rate alone, and the read after that yes writes that rate (`rate`), every figure the
+   *     card's own, and makes it the one agreed;
    *   - on a bitcoin card, the limit on one payment and the no-PIN allowance set in dollars (`cardPaceNote`, `cardPaceNoPinNote`): the
    *     sats those dollars are worth now, rounded down, where they have drifted more than CARD_PACE_DRIFT (the phone signs these
    *     within half and twice of the sats the keeper set, CardOwner.repegged). A dollar card's figures are cents and never move.
    * One SET_LIMIT of seventeen bytes, the day's figure and the budget as the card has them. Resolves the card; writes nothing where
    * nothing moved. A refusal is said in the log and leaves the card as it was. */
-  function cardVisitLimits(t, c, price) {
+  function cardVisitLimits(t, c, price, asked) {
     var info = c.info || {};
-    var px = cardPriceFor(price);
-    if (!(px > 0) || !info.rateSaid) return Promise.resolve(c);
+    if (!info.rateSaid) return Promise.resolve(c);
     var had = Number(info.rate) || 0;
+    // a card kept before an agreed rate was: the rate it holds now, at this first owner's read (as the phone takes it, `cardSaw`)
+    var agreed = cardRateAgreed(c.key);
+    if (!(agreed > 0) && had > 0) { cardRateAgreedNote(c.key, had); agreed = had; }
+    // the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved
+    var yes = Math.round(Number(asked) || 0);
+    if (yes > 0) {
+      if (yes === had) { cardRateAgreedNote(c.key, yes); return Promise.resolve(c); }
+      return cardLimitWrite(t, c, { rate: yes }).then(function () {
+        cardRateAgreedNote(c.key, yes);
+        console.log('[foxy] card: its rate is set to ' + yes + ' sats a dollar, as its owner said yes to');
+        return c;
+      }, function (e) {
+        if (e && e.card === 'gone') throw e;
+        console.warn('[foxy] card: the rate its owner said yes to was not written:', (e && e.message) || e);
+        c.rateAsk = yes;
+        return c;
+      });
+    }
+    var px = cardPriceFor(price);
+    if (!(px > 0)) return Promise.resolve(c);
     var want = cardRateOf(px);
-    var rate = (had > 0 && want > 0 && want * 2 >= had && want <= had * 2) ? want : had;
+    var near = function (r, of) { return of > 0 && r * 2 >= of && r <= of * 2; };
+    var rate = (had > 0 && want > 0 && near(want, had) && near(want, agreed)) ? want : had;
+    if (had > 0 && want > 0 && rate === had && want !== had) {
+      c.rateAsk = want;
+      console.log('[foxy] card: today\u2019s price is more than twice, or less than half, of the rate it holds or its owner agreed to; its rate is kept and its owner is asked');
+    }
     var fig = { rate: rate };
     if (c.record && c.record.unit === 'sat') {
       var tapNow = Number(info.tapLimit) || 0, npNow = Number(info.noPin && info.noPin.limit) || 0;

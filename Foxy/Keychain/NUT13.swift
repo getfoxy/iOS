@@ -973,17 +973,29 @@ enum CardOwner {
     /// signed against the keeper's yes, or the holder's numbers written at its set-up): a later write of the same dollars at another
     /// price signs with nobody asked while each figure stays within half and twice of these sats (`repegged`). Nil is a figure not
     /// set in dollars, which a re-peg leaves as the card has it.
+    /// `rate`: the card's rate (sats to the dollar) the keeper last agreed to, on a card of either unit: the one written at its set-up,
+    /// or one a yes named (the rate alone, or with figures), or, for a card kept before this was, the rate it said at the first owner's
+    /// read that found none here. A rate written with nobody asked is held within half and twice of it as well as of the card's own
+    /// (`rateAgreed`), so that a price that drifts the same way at each visit cannot walk it. Nil, or 0, is none kept yet.
     struct Peg: Codable, Equatable {
         let card: [UInt8]
         var day: UInt32?
         var tap: UInt32?
         var noPin: UInt32?
+        var rate: UInt32?
 
         var figures: [Figure: UInt32] {
             var out: [Figure: UInt32] = [:]
             if let day { out[.day] = day }
             if let tap { out[.tap] = tap }
             if let noPin { out[.noPin] = noPin }
+            return out
+        }
+
+        /// This peg with `rate` as the rate agreed (0 is none, and is not kept).
+        func with(rate: UInt32) -> Peg {
+            var out = self
+            if rate > 0 { out.rate = rate }
             return out
         }
 
@@ -999,6 +1011,16 @@ enum CardOwner {
             }
             return out
         }
+    }
+
+    /// Whether a limit's rate is one the keeper agreed to for this card holds it near: none carried, the card's own as it said it in
+    /// this tap (which moves nothing), none agreed and kept for the card (or 0), or one within half and twice of the agreed rate
+    /// (`Peg.rate`, `rateNear`).
+    static func rateAgreed(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
+        guard let rate = rateOf(request.value) else { return true }
+        if let said = seen.rate, said == rate { return true }
+        guard let agreed = pegs.first(where: { $0.card == request.key })?.rate, agreed > 0 else { return true }
+        return rateNear(rate, agreed)
     }
 
     /// The pegs kept, with this card's replaced by `peg`, 64 at the most.
@@ -1026,8 +1048,9 @@ enum CardOwner {
     ///    set in dollars re-pegged at today's price within half and twice of the sats
     ///    they were set at (`repegged`); whose rollover budget and no-PIN switch are
     ///    the card's own; and whose rate is within half and twice of the rate the card
-    ///    said in this tap (the rate follows the phone's price); a card that said none
-    ///    is not given its first this way;
+    ///    said in this tap and of the rate the keeper last agreed to (`rateAgreed`: the
+    ///    rate follows the phone's price, and cannot be walked away from that one); a
+    ///    card that said none is not given its first this way;
     ///  - REFRESH, for the card held, which said in this tap that it has an owner: a
     ///    block header is the time and moves nothing the keeper chose;
     ///  - a limit written in the tap that sets a card up, the card having said in it
@@ -1040,7 +1063,8 @@ enum CardOwner {
         switch request.label {
         case .setLimit:
             if seen.unowned && !seen.setUpBefore { return true }
-            guard rateOf(request.value) != nil, rateKept(request, seen: seen), settingsKept(request, seen: seen) else { return false }
+            guard rateOf(request.value) != nil, rateKept(request, seen: seen), rateAgreed(request, seen: seen, pegs: pegs),
+                  settingsKept(request, seen: seen) else { return false }
             return repegged(request, seen: seen, pegs: pegs)
         case .refresh:
             return seen.owned && seen.key == request.key

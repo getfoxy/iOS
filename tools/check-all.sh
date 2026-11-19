@@ -214,6 +214,7 @@ check "flashcard keys taught at set-up, and a first load in one long tap" 1 node
 check "flashcard change in another keyset, and kept for the holder" 1 node tests/flashcard-change-moved.js
 check "flashcard set-up, visits and the claim's c" 1 node tests/flashcard-visit-claim.js
 check "flashcard set-up never claims without the c from the words" 1 node tests/flashcard-owner-c-sealed.js
+check "flashcard rate held near the one its owner agreed to" 1 node tests/flashcard-rate-agreed.js
 check "flashcard certificate" 1 node tests/flashcard-cert.js
 check "flashcard money" 1 node tests/flashcard-money.js
 check "flashcard one signature" 1 node tests/flashcard-sigall.js
