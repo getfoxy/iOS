@@ -207,6 +207,7 @@ check "card delivery" 1 node tests/card-delivery.js
 check "card drop off ids" 1 node tests/card-dropoff.js
 check "card drop off while the owner is away" 1 node tests/card-dropoff-away.js
 check "card delivery screens" 1 node tests/card-delivery-ui.js
+check "card delivery switched off" 1 node tests/card-delivery-off.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js
 check "flashcard owner key" 1 node tests/flashcard-owner-vectors.js

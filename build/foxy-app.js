@@ -41695,10 +41695,12 @@ class Component extends DCLogic {
    * tap family's screen, PUT IT ON (`fcPickupOffer`), and goes on in a tap with the card's PIN (`fcPickupRun`). MY CARDS' tile and the
    * card's screen say what waits (`fcDropLine`), and the "as of" line says when a pickup proof moved it (`myCardWhen`). */
 
-  // whether this phone can send the card on show money for pickup: the card's owner, a card not handed on, not locked or blocked
+  /* whether this phone can send the card on show money for pickup: the card's owner, a card not handed on, not locked or blocked; and
+   * only where the wallet's switch for it is on (`cardDeliveryOn`, off as Foxy ships: DEPOSIT is then as it always was) */
   fcDropCan(fc) {
     const W = this.fcW ? this.fcW() : null;
-    return !!(fc && fc.key && fc.ownedHere === true && !fc.handed && !fc.locked && fc.pin !== 'blocked' && W && typeof W.cardDropSend === 'function');
+    return !!(fc && fc.key && fc.ownedHere === true && !fc.handed && !fc.locked && fc.pin !== 'blocked' && W && typeof W.cardDropSend === 'function'
+      && typeof W.cardDeliveryOn === 'function' && W.cardDeliveryOn() === true);
   }
 
   /* DEPOSIT on a card's screen as last seen: SET AMOUNT in the card's own currency (its record's; one set up here for one currency, that
@@ -41772,7 +41774,8 @@ class Component extends DCLogic {
   /* A reader's look found money for the card it just read (the wallet's `_onCardWaiting`): offered with the tap family's screen, as
    * TAP AGAIN is. Never at a till over a sale's own screens, and never while another card flow is going. */
   fcPickupOffer(ev) {
-    if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy()) return;
+    const W = this.fcW ? this.fcW() : null;
+    if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !(W && W.cardDeliveryOn && W.cardDeliveryOn() === true)) return;
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY WAITING', amount: this.fcPrice(ev.amount, unit),
@@ -41811,7 +41814,9 @@ class Component extends DCLogic {
   // whether this phone can share a Drop Off ID for the card on show: its owner, a card not handed on, with a record
   fcDropShareCan(fc) {
     const W = this.fcW ? this.fcW() : null;
-    return !!(fc && fc.key && fc.hasRecord && fc.ownedHere === true && !fc.handed && W && typeof W.dropOffShare === 'function');
+    // (only where the wallet's switch for it is on, `cardDeliveryOn`: off as Foxy ships, so the menu has no such rows)
+    return !!(fc && fc.key && fc.hasRecord && fc.ownedHere === true && !fc.handed && W && typeof W.dropOffShare === 'function'
+      && typeof W.cardDeliveryOn === 'function' && W.cardDeliveryOn() === true);
   }
 
   // the card menu's rows: SHARE DROP OFF ID, then one row for each person with a code
@@ -41872,7 +41877,8 @@ class Component extends DCLogic {
   // a pasted or scanned code (`acceptTarget`): saved under a name, then SEND TO <name>
   dropIdPasted(text) {
     const W = window.FoxyWallet;
-    if (!W || !W.dropIdRead) return false;
+    // (switched off, `cardDeliveryOn`: a pasted code is not recognised, as before Drop Off IDs)
+    if (!W || !W.dropIdRead || !(W.cardDeliveryOn && W.cardDeliveryOn() === true)) return false;
     let r = null;
     try { r = W.dropIdRead(text); } catch (e) {
       this.blockedCard('dropBad', { tone: 'warn', title: 'THAT WON’T WORK', reason: String((e && e.message) || 'That is not a Drop Off ID.'), chip: 'Ask them to share it again.' });

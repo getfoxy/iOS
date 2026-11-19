@@ -17,7 +17,9 @@
  *   - a drop-off the owner's phone filed is copied to the recovery key, and a phone restored from the words gets it back from there.
  */
 const crypto = require('crypto');
-const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
+// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 
 let failed = 0;

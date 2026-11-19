@@ -31429,6 +31429,18 @@
    * hint only (the card answers AUTH to anyone): a send is on the card once the owner's own read lists it (`cdSeenOnCard`).
    *
    * Money that is not picked up comes back to the owner: a day after D (`cardTakeBackAfter`), by r + u (`cdTakeBack`). */
+  /* The switch for all of it: money sent to a card for pickup (this file) and Drop Off IDs (08k-card-dropoff.js). Off as Foxy ships:
+   * no read of any card asks INBOX, no box is looked in, nothing is sent, shared or saved, nothing is written, and the app offers none
+   * of it (`cardDeliveryOn`). What a build with it on left on file still comes back after its date (`cdOnConnect` takes it back and does
+   * nothing more), and the owner's own read and PIN tap still see such sends. Left in place rather than torn out: one constant turns it
+   * on, and the suites cover both. Read everywhere, set only by the suites (`FoxyWallet._cardDelivery`). */
+  var CARD_DELIVERY = false;
+  function cardDelivery(on) {
+    if (on !== undefined) CARD_DELIVERY = !!on;
+    return CARD_DELIVERY;
+  }
+  function cdOffError(words) { return cardError('off', words); }
+
   var CD_WEEK = 604800;
   var CD_INBOX_LABEL = 'CashuCard/inbox';
   var CD_PICKUP_LABEL = 'CashuCard/pickup';
@@ -31580,6 +31592,7 @@
    * phone's mint, with no route, or whose secret this phone does not trust now. */
   function cdSend(cardKey, amount, opts) {
     var o = opts || {};
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Sending money to a card for pickup is not in this version of Foxy. Nothing was sent.'));
     var row = cardsOnFile()[cardKey];
     if (!row || !CD_HEX33.test(String(row.refundKey || '')) || !(Number(row.refundIndex) >= 0)) {
       return Promise.reject(cardError('not-yours', 'Only the phone that owns a card can send it money for pickup.'));
@@ -31695,6 +31708,7 @@
   /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
    * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
   function cdPostAll() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     if (cdPosting) return cdPosting;
     var sent = 0;
     var now = Date.now();
@@ -31807,8 +31821,9 @@
    * kept for this session only, by card: { at, names: { W: N_W } }. Never fails the read but for a card that leaves. */
   var cdInboxSeen = /** @type {Object<string, {at: number, names: Object<string, string>, card: any, onCard?: Object<string, boolean>}>} */ ({});
   function cdInboxWanted(card) {
+    // (with the switch off, no read sends the card one command more than it always did)
+    if (!CARD_DELIVERY || FoxyWallet._cardInboxOff) return false;
     if (!card || !card.info || !card.info.owner || !card.info.hasRecord || card.info.locked || !card.info.headers || !(Number(card.info.now) > 0)) return false;
-    if (FoxyWallet._cardInboxOff) return false;
     if (!routeOpen()) return false;
     // its owner knows the names from c: nothing to ask
     return !cardHolderOf(card.key, card.record && card.record.refundKey);
@@ -31919,7 +31934,7 @@
    * Resolves { amount, unit, drops } of what may go on at the next tap with the PIN, kept for this session (`cdFound`). */
   function cdPickupLook(cardKey) {
     var seen = cdInboxSeen[cardKey];
-    if (!seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
+    if (!CARD_DELIVERY || !seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     if (!routeOpen()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     var card = seen.card;
     cdLookedAt[cardKey] = Date.now();
@@ -32188,7 +32203,7 @@
   function cdPickup(link, opts) {
     var o = opts || {};
     var key = o.card || (lastCardRead && lastCardRead.key) || '';
-    var found = cdFound[key];
+    var found = CARD_DELIVERY ? cdFound[key] : null;
     var drops = (found && found.drops) || [];
     if (!drops.length) return Promise.reject(cardError('nothing', 'Nothing is waiting for this card.'));
     cardTapRows = drops.map(function (d) { var row = cdTapRow(Object.assign({ card: key }, d)); row._drop = Object.assign({ card: key }, d); return row; });
@@ -32325,6 +32340,7 @@
   /* The owner's look in box 0 of each card with an open send or one picked up, for the weeks now and last: pickup proofs. One look
    * for all of them. Resolves how many proofs moved a send on. */
   function cdOwnerLook() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var now = cdNow();
     var cards = {};
     cdRows().forEach(function (r) { if (r.state === 'out' && Number(r.D) + cardTakeBackAfter() > now) cards[r.card] = true; });
@@ -32559,6 +32575,11 @@
 
   // every connect: posted again where due, the owner's box looked in, and what was not picked up taken back
   function cdOnConnect() {
+    // (switched off: what a build with it on left here still comes back after its date, and nothing else is done or written)
+    if (!CARD_DELIVERY) {
+      if (!cdRows().length) return Promise.resolve(null);
+      return cdTakeBack().then(null, function () { return null; });
+    }
     if (!cdRows().length && !doGrants().length && !doIds().length) return Promise.resolve(null);
     return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
       console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
@@ -32671,6 +32692,7 @@
     save(DO_COPY_DUE, out);
   }
   function doCopyGrants() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var m = load(DO_COPY_DUE, {});
     var due = Object.keys((m && typeof m === 'object' && !Array.isArray(m)) ? m : {}).filter(function (k) { return Number(m[k]) > 0 && Number(m[k]) <= Date.now(); });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
@@ -32701,6 +32723,8 @@
    * the same, deleted stands). Resolves 'merged', 'seen' or 'refused'. */
   function doGrantsCopyOne(j) {
     var no = function (why) { console.warn('[foxy] card: a copy of its Drop Off IDs was dropped: ' + why); return 'refused'; };
+    // (switched off: no list is kept, so none is put back; 08j-card-delivery.js `CARD_DELIVERY`)
+    if (!CARD_DELIVERY) return Promise.resolve('seen');
     if (!j || j.v !== 1 || j.type !== DO_COPY_TYPE || !CD_HEX33.test(String(j.card || '')) || !CD_HEX33.test(String(j.refundKey || ''))
         || !Number.isInteger(j.index) || j.index < 0 || !Number.isInteger(j.ownerC) || j.ownerC <= 0 || !Array.isArray(j.grants) || j.grants.length > DO_PEOPLE * DO_GENS) {
       return Promise.resolve(no('it is not shaped like one'));
@@ -32825,6 +32849,7 @@
 
   /* SHARE DROP OFF ID: a grant for `name` in the first free box, and its code. Resolves { code, name, j }. Refuses a ninth person. */
   function doShare(cardKey, name, label) {
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy.'));
     var who = String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, DO_NAME_MAX);
     if (!who) return Promise.reject(cardError('no-name', 'Give the person a name first.'));
     return doOwnerKeys(cardKey).then(function (k) {
@@ -32871,6 +32896,7 @@
 
   /* Delete: an "ended" batch posted, and no more renewals. The box rests until its last batch's weeks have passed. */
   function doDelete(cardKey, id) {
+    if (!CARD_DELIVERY) return Promise.resolve(false);
     var g0 = doGrants().filter(function (r) { return r.card === cardKey && r.id === id && r.state === 'active'; })[0];
     if (!g0) return Promise.resolve(false);
     var grant = Object.assign({}, g0, { state: 'deleted', deletedAt: Date.now(), seq: Number(g0.seq) + 1 });
@@ -32883,6 +32909,7 @@
 
   // whenever Foxy is open and has a route: a grant whose batch is a week old gets a new one (an unused code keeps renewing)
   function doRenewAll() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var due = doGrants().filter(function (r) { return r.state === 'active' && Date.now() - (Number(r.batchAt) || 0) >= DO_RENEW_MS; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     return due.reduce(function (chain, g0) {
@@ -33055,6 +33082,7 @@
   }
   // saved under `name` (the label offered); a code saved before keeps the newer of the two batches
   function doKeep(text, name) {
+    if (!CARD_DELIVERY) throw cdOffError('Drop Off IDs are not in this version of Foxy.');
     var r = doRead(text);
     var had = doIds().filter(function (x) { return x.tag === r.tag; })[0];
     var batch = (had && Number(had.batch.seq) > Number(r.batch.seq)) ? had.batch : r.batch;
@@ -33065,6 +33093,7 @@
 
   /* The newest batch for a saved code, from the relays: this week's renewals key and last week's. Resolves its state. */
   function doRefresh(tag) {
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy. Nothing was sent.'));
     var row = doIds().filter(function (x) { return x.tag === tag; })[0];
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     if (!routeOpen()) return Promise.resolve(row.batch.state);
@@ -33100,6 +33129,7 @@
   /* A drop-off: `amount` in the card's unit, from this phone's money at the card's mint, locked to the card's keys for the person's
    * date and filed in their box for every week its pickup window touches. Resolves { amount, unit, sent: true }. */
   function doSend(tag, amount) {
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy. Nothing was sent.'));
     var row = doIds().filter(function (x) { return x.tag === tag; })[0];
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     var b = row.batch;
@@ -33145,6 +33175,7 @@
    * (08j-card-delivery.js `cdOwnerLook`), finds it even when it was shut through the whole pickup, and takes the money back. */
   var DO_POST_AFTER = 3 * 604800;
   function doSentPostAll() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var now = Date.now();
     var secs = now / 1000;
     var thisWeek = cdWeekOf(secs);
@@ -49962,6 +49993,9 @@
      * ({ amount, unit, drops }); `cardPickup(link, { pin, card })` puts it on in a tap with the PIN. `_cardMail(body)` is the phone's
      * hand-over of a message heard in a look (FoxyBridge+CardMail.swift). Hooks for the app: `_onCardWaiting({ card, amount, unit })`
      * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
+    // whether any of it is on in this build (`CARD_DELIVERY`): the app offers none of it where it is not; the suites turn it on
+    cardDeliveryOn: function () { return cardDelivery(); },
+    _cardDelivery: function (on) { return cardDelivery(on); },
     cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
     cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
     cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },
@@ -51690,4 +51724,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9696b33657248878ba377e18bbaa7a0e53b0e03ac29ac54801ea003d8a4a7bb6';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '083fb0ee9adc871c0ae448823f4fe439a3f7b9b8fedc1a1499b6acd46ae2a30e';

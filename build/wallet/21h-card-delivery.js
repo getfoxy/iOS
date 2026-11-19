@@ -10,6 +10,9 @@
      * ({ amount, unit, drops }); `cardPickup(link, { pin, card })` puts it on in a tap with the PIN. `_cardMail(body)` is the phone's
      * hand-over of a message heard in a look (FoxyBridge+CardMail.swift). Hooks for the app: `_onCardWaiting({ card, amount, unit })`
      * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
+    // whether any of it is on in this build (`CARD_DELIVERY`): the app offers none of it where it is not; the suites turn it on
+    cardDeliveryOn: function () { return cardDelivery(); },
+    _cardDelivery: function (on) { return cardDelivery(on); },
     cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
     cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
     cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },

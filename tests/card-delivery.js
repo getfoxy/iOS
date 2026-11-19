@@ -14,7 +14,9 @@
  * a spent piece, a broken mint proof, a relay that is down, a reader at another mint; what was not picked up comes back after its date.
  */
 const crypto = require('crypto');
-const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS, MINT2 } = require('./flashcard-kit');
+const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS, MINT2 } = require('./flashcard-kit');
+// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 
 let failed = 0;

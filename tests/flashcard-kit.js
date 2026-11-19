@@ -176,6 +176,8 @@ function page(o) {
   // a first load cut as before 2026-11-06 (eight deep), for a suite whose subject is such a drawer (`deepFirstLoads`)
   if (firstDepth) ctx.W._cardFirstDepth = firstDepth;
   if (tapUncapped) ctx.W._cardTapUncapped = true;
+  // money sent to a card for pickup and Drop Off IDs, for the suites whose subject they are (`cardDeliveryOn`)
+  if (deliveryOn && ctx.W._cardDelivery) ctx.W._cardDelivery(true);
   /* A load's tap is costed as it was before 2026-11-14 (1.8 s of its own and 110 ms a piece), so that the suites whose subject is a drawer cut
    * as it was cut hold; the suite whose subject is the time a tap takes asks for the measured costs (`realTapCosts`). */
   if (!opts.realTapCosts) ctx.W._tapCosts = { loadOwn: 1800, provedPiece: 110 };
@@ -210,6 +212,10 @@ let firstDepth = 0;
 let tapUncapped = false;
 const deepFirstLoads = (depth) => { firstDepth = depth === undefined ? 8 : depth; };
 const uncappedTaps = () => { tapUncapped = true; };
+/* `cardDeliveryOn()`  every page made from here on has the switch for money sent to a card for pickup and Drop Off IDs on
+ *                      (08j-card-delivery.js `CARD_DELIVERY`, off as Foxy ships): the suites whose subject they are. */
+let deliveryOn = false;
+const cardDeliveryOn = () => { deliveryOn = true; };
 
 async function funded(o, sats) {
   const c = page(o);
@@ -301,5 +307,5 @@ const history = (c) => JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]');
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
-module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
+module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
                     EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits };

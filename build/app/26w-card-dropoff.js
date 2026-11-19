@@ -12,7 +12,9 @@
   // whether this phone can share a Drop Off ID for the card on show: its owner, a card not handed on, with a record
   fcDropShareCan(fc) {
     const W = this.fcW ? this.fcW() : null;
-    return !!(fc && fc.key && fc.hasRecord && fc.ownedHere === true && !fc.handed && W && typeof W.dropOffShare === 'function');
+    // (only where the wallet's switch for it is on, `cardDeliveryOn`: off as Foxy ships, so the menu has no such rows)
+    return !!(fc && fc.key && fc.hasRecord && fc.ownedHere === true && !fc.handed && W && typeof W.dropOffShare === 'function'
+      && typeof W.cardDeliveryOn === 'function' && W.cardDeliveryOn() === true);
   }
 
   // the card menu's rows: SHARE DROP OFF ID, then one row for each person with a code
@@ -73,7 +75,8 @@
   // a pasted or scanned code (`acceptTarget`): saved under a name, then SEND TO <name>
   dropIdPasted(text) {
     const W = window.FoxyWallet;
-    if (!W || !W.dropIdRead) return false;
+    // (switched off, `cardDeliveryOn`: a pasted code is not recognised, as before Drop Off IDs)
+    if (!W || !W.dropIdRead || !(W.cardDeliveryOn && W.cardDeliveryOn() === true)) return false;
     let r = null;
     try { r = W.dropIdRead(text); } catch (e) {
       this.blockedCard('dropBad', { tone: 'warn', title: 'THAT WON’T WORK', reason: String((e && e.message) || 'That is not a Drop Off ID.'), chip: 'Ask them to share it again.' });

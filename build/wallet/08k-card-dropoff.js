@@ -101,6 +101,7 @@
     save(DO_COPY_DUE, out);
   }
   function doCopyGrants() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var m = load(DO_COPY_DUE, {});
     var due = Object.keys((m && typeof m === 'object' && !Array.isArray(m)) ? m : {}).filter(function (k) { return Number(m[k]) > 0 && Number(m[k]) <= Date.now(); });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
@@ -131,6 +132,8 @@
    * the same, deleted stands). Resolves 'merged', 'seen' or 'refused'. */
   function doGrantsCopyOne(j) {
     var no = function (why) { console.warn('[foxy] card: a copy of its Drop Off IDs was dropped: ' + why); return 'refused'; };
+    // (switched off: no list is kept, so none is put back; 08j-card-delivery.js `CARD_DELIVERY`)
+    if (!CARD_DELIVERY) return Promise.resolve('seen');
     if (!j || j.v !== 1 || j.type !== DO_COPY_TYPE || !CD_HEX33.test(String(j.card || '')) || !CD_HEX33.test(String(j.refundKey || ''))
         || !Number.isInteger(j.index) || j.index < 0 || !Number.isInteger(j.ownerC) || j.ownerC <= 0 || !Array.isArray(j.grants) || j.grants.length > DO_PEOPLE * DO_GENS) {
       return Promise.resolve(no('it is not shaped like one'));
@@ -255,6 +258,7 @@
 
   /* SHARE DROP OFF ID: a grant for `name` in the first free box, and its code. Resolves { code, name, j }. Refuses a ninth person. */
   function doShare(cardKey, name, label) {
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy.'));
     var who = String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, DO_NAME_MAX);
     if (!who) return Promise.reject(cardError('no-name', 'Give the person a name first.'));
     return doOwnerKeys(cardKey).then(function (k) {
@@ -301,6 +305,7 @@
 
   /* Delete: an "ended" batch posted, and no more renewals. The box rests until its last batch's weeks have passed. */
   function doDelete(cardKey, id) {
+    if (!CARD_DELIVERY) return Promise.resolve(false);
     var g0 = doGrants().filter(function (r) { return r.card === cardKey && r.id === id && r.state === 'active'; })[0];
     if (!g0) return Promise.resolve(false);
     var grant = Object.assign({}, g0, { state: 'deleted', deletedAt: Date.now(), seq: Number(g0.seq) + 1 });
@@ -313,6 +318,7 @@
 
   // whenever Foxy is open and has a route: a grant whose batch is a week old gets a new one (an unused code keeps renewing)
   function doRenewAll() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var due = doGrants().filter(function (r) { return r.state === 'active' && Date.now() - (Number(r.batchAt) || 0) >= DO_RENEW_MS; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     return due.reduce(function (chain, g0) {
@@ -485,6 +491,7 @@
   }
   // saved under `name` (the label offered); a code saved before keeps the newer of the two batches
   function doKeep(text, name) {
+    if (!CARD_DELIVERY) throw cdOffError('Drop Off IDs are not in this version of Foxy.');
     var r = doRead(text);
     var had = doIds().filter(function (x) { return x.tag === r.tag; })[0];
     var batch = (had && Number(had.batch.seq) > Number(r.batch.seq)) ? had.batch : r.batch;
@@ -495,6 +502,7 @@
 
   /* The newest batch for a saved code, from the relays: this week's renewals key and last week's. Resolves its state. */
   function doRefresh(tag) {
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy. Nothing was sent.'));
     var row = doIds().filter(function (x) { return x.tag === tag; })[0];
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     if (!routeOpen()) return Promise.resolve(row.batch.state);
@@ -530,6 +538,7 @@
   /* A drop-off: `amount` in the card's unit, from this phone's money at the card's mint, locked to the card's keys for the person's
    * date and filed in their box for every week its pickup window touches. Resolves { amount, unit, sent: true }. */
   function doSend(tag, amount) {
+    if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy. Nothing was sent.'));
     var row = doIds().filter(function (x) { return x.tag === tag; })[0];
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     var b = row.batch;
@@ -575,6 +584,7 @@
    * (08j-card-delivery.js `cdOwnerLook`), finds it even when it was shut through the whole pickup, and takes the money back. */
   var DO_POST_AFTER = 3 * 604800;
   function doSentPostAll() {
+    if (!CARD_DELIVERY) return Promise.resolve(0);
     var now = Date.now();
     var secs = now / 1000;
     var thisWeek = cdWeekOf(secs);
