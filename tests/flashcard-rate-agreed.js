@@ -91,7 +91,7 @@ async function dollarCard(sats) {
     ok(!!note, '4  the card’s screen says its Bitcoin price is out of date', vals(a).fcNotes.map((n) => n.text).join(' | '));
     const did = [];
     a.fcApprove = (op) => { did.push(op); return Promise.resolve(true); };
-    a.fcRead = (open, own, after, rate) => { did.push({ read: rate }); };
+    a.fcRead = (open, own, after, ended, rate) => { did.push({ read: rate }); };
     if (note) { note.tap(); await new Promise((r) => setTimeout(r, 10)); }
     ok(did.length === 2 && did[0].label === 'set-limit' && did[0].rate === 3609 && !did[0].figures && did[1].read === 3609,
        '4  pressed: the phone asks “Change this card’s Bitcoin price?” for 3,609 alone, then the read writes it', JSON.stringify(did));
