@@ -276,6 +276,23 @@
   }
   // the words for a holder's card whose c this phone cannot use now (`cardKeysToLock`)
   var CARD_KEYS_CHECK_WORDS = 'This phone needs to check the card\u2019s keys before it puts money on it. Open the card on this phone and tap it, then try again. Nothing was made for it.';
+  // the words for a card this phone is not the holder of, whose keys it has not been given under the PIN in a tap (`cardKeysAsk`)
+  var CARD_KEYS_PIN_WORDS = 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.';
+
+  /* The keys the next load to `card` is locked to, as `cardPrepare` takes them: { date, keys } where this phone knows them now, and
+   * `keys-needed` otherwise (a holder whose c it cannot use now; any other phone not given them under the PIN in a tap, `cardKeysAsk`).
+   * Asked before money moves where a load is made only after it has (`cardLoadAcross`): the money would otherwise cross, and then not
+   * go on. Nothing is noted, made or asked of the card. */
+  function cardLockKeys(card) {
+    return cardSecretsLoad(card.key).then(function () {
+      var date = card.record.refundKey ? cardDateFor(card) : 0;
+      var keys = cardKeysToLock(card.key, date, card.record.refundKey);
+      if (!keys || (date && !keys.refund) || keys.key === String(card.key).toLowerCase()) {
+        throw cardError('keys-needed', cardHolderOf(card.key, card.record.refundKey) ? CARD_KEYS_CHECK_WORDS : CARD_KEYS_PIN_WORDS);
+      }
+      return { date: date, keys: keys };
+    });
+  }
 
   /* The private key that spends a piece by its refund key after its date: r + u, u of the piece's date from the card secret this phone
    * holds whose refund key for that date is the one the piece names (2.3); r itself for a piece that names R (a card before keys per
@@ -11147,6 +11164,13 @@
     if (!plan || !plan.mintQuote || !plan.invoice || !card) return Promise.reject(new Error('No load to make.'));
     try { assertRoute(); } catch (e) { return Promise.reject(e); }
     if (canonicalMint(mintUrl || '') !== plan.home) return Promise.reject(new Error('This phone is not at ' + hostOf(plan.home) + ' now. Nothing was taken.'));
+    /* The keys the pieces will be locked to, known before anything moves (`cardLockKeys`): a phone that is not the card's holder asks
+     * the card for them under its PIN in a tap first (`cardKeysAsk`). Not known, it is refused here, with nothing taken: it was refused
+     * at the card's mint, after the money had crossed and its fee was paid. */
+    if (!card.key || !card.record) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+    return cardLockKeys(card).then(function () { return cardLoadAcrossNow(plan, card, stage, also); });
+  }
+  function cardLoadAcrossNow(plan, card, stage, also) {
     var quoteId = plan.mintQuote.quote;
     var cu = unitOf(plan.cardUnit) || 'sat';
     liveMove[quoteId] = true;

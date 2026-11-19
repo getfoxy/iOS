@@ -6293,8 +6293,10 @@
    *                                  mints before anything moves; where this phone cannot cover it, said, with the button greyed;
    *   PUT ... ON CARD                the card's PIN, where it wants one and it was not typed before the read (SEND asks it first on a
    *                                  card of 1.21 and on, `fcSendPinFirst`); the owner's own proof on its screen where the card
-   *                                  takes it (`fcAddPin`'s rule); then the crossing, with this phone visiting the card's mint for
-   *                                  the claim and the pieces (`cardVisit`), and one tap that writes them under the PIN;
+   *                                  takes it (`fcAddPin`'s rule); on a phone that is not the card's holder, a tap in which the
+   *                                  card gives its keys for the load under the PIN (`fcXlKeys`), before anything moves; then the
+   *                                  crossing, with this phone visiting the card's mint for the claim and the pieces (`cardVisit`),
+   *                                  and one tap that writes them under the PIN;
    *   home                           this phone goes home after the tap, whatever it did (`fcXmHome`); SEND ends at Home, ADD FUNDS
    *                                  on the card's screen.
    *
@@ -6536,8 +6538,14 @@
       : { fcXl: null, screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
     // the pieces it leaves owed to the card at its mint go on from any mint this phone is at (`fcWriteAsk`)
     this._fcXmAt = Object.assign({}, this._fcXmAt || {}, { [x.mint]: true });
-    if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
-    Promise.resolve().then(() => W.cardLoadAcross(plan, card, () => {})).then((done) => {
+    /* The keys the card's pieces are locked to, known before any money moves: a phone that is not the card's holder asks the card for
+     * them under its PIN in a tap first (`fcXlKeys`), as a load at its own mint asks in its own tap. Not known, nothing crosses, and the
+     * load ends with nothing taken (`fcXlFailed`): it crossed first, paid its fee, and was then refused at the card's mint. */
+    const known = W.cardLoadKeysKnown ? Promise.resolve().then(() => W.cardLoadKeysKnown(card)) : Promise.resolve(true);
+    known.then((yes) => (yes ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit))).then(() => {
+      if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
+      return W.cardLoadAcross(plan, card, () => {});
+    }).then((done) => {
       if (this.hideMelt) this.hideMelt();
       const made = done.made;
       if (done.paid && done.paid.hash) this.txIsNew(String(done.paid.hash));
@@ -6548,6 +6556,21 @@
       this.loadHistory();
       this.fcXlWrite(x, made, pin, owner);
     }, (e) => this.fcXlFailed(x, e));
+  }
+
+  /* The card's keys for the load's date, asked of it under its PIN in a tap before anything crosses (the wallet's `cardKeysAsk`), on a
+   * phone that is not its holder. The card held up must be the one read for the load; with no PIN to give, refused with no tap. */
+  fcXlKeys(card, pin, land, cu) {
+    const W = this.fcW();
+    if (!pin) return Promise.resolve().then(() => W.cardKeysAsk(null, card, ''));
+    return this.fcTap({ flow: 'load', amount: this.stageMoney(land, cu) }, (link) => W.cardLook(link, { short: true }).then((c) => {
+      if (!c || c.key !== card.key) {
+        const e = /** @type {any} */ (new Error('That is not the card that was read. Nothing was put on it.'));
+        e.card = 'wrong-card';
+        throw e;
+      }
+      return W.cardKeysAsk(link, c, pin);
+    }));
   }
 
   // the one tap: the pieces made at the card's mint, written under its PIN (or its owner's proof), and home after

@@ -14,7 +14,9 @@
  *      tap that reads it brings the confirmation (nothing signed, nothing moved, the phone still at B), and PUT ... ON CARD asks no
  *      PIN again and writes the card in one more tap: the card up by the amount, B down by the amount and the fee the mint kept,
  *      nothing left at A, the phone home at B, and the load's row the card's (left out of home's list)
- *   2  somebody else's card, on a phone that knows no card: the confirmation first, then the PIN, then one tap
+ *   2  somebody else's card, on a phone that knows no card: the confirmation first, then the PIN, then a tap in which the card
+ *      gives its keys for the load, before anything moves, then the crossing and one tap that writes
+ *  2b  the same with the wrong PIN, and with another card held up for the keys: refused, nothing melted, crossed or made
  *   3  ADD FUNDS on the card's screen: the amount, the confirmation, the PIN (a card wants it from its owner too), one tap,
  *      and the card's screen after
  *   4  a dollar card at A, this phone's bitcoin at B: the dollars typed go on the card, and B pays the invoice in sats; typed in
@@ -34,6 +36,8 @@
  *  14  the pieces cannot be made at A after the claim: the money this phone's at A, nothing crossing
  *  15  the tap that should write the pieces reads no card: they are owed to the card, and written at its next tap, from B
  *  16  the confirmation says what the card will get: the pieces as cut at its mint, not the amount typed, and the fee over that
+ *  18  this phone's own card, whose secret it could not read at set-up: refused before anything moves, said why
+ *  19  somebody else's dollar card, paid from this phone's bitcoin: the keys' tap before the melt, as in 2
  *
  * The screens are the card's parts with the send parts (tests/flashcard-ui-kit.js), over the real wallet, two test mints
  * (tests/flashcard-kit.js `second`) and the model of the card (tests/flashcard-card.js). The two test mints do not know each other's
@@ -234,6 +238,10 @@ async function world(o) {
     R.nfc = k;
     const cardBefore = k.balance(), atB = R.W.balanceAt(MINT2);
     k.sent.length = 0;
+    // the taps begun before B's melt: the card's keys for the load are known before any money moves
+    let beginsAtMelt = -1;
+    const fate0 = R.fate;
+    R.fate = (m) => { const u = new URL(m.url); if (beginsAtMelt < 0 && u.origin === MINT2 && u.pathname === '/v1/melt/bolt11') beginsAtMelt = begins(R); return fate0(m); };
     a.fcSendCard();
     keyIn(a, 700);
     await confirmed(a);
@@ -247,11 +255,70 @@ async function world(o) {
     await waitFor(() => k.balance() === cardBefore + 700, 40000);
     await home(R);
     await settle();
-    ok(begins(R) === 2 && atB - R.W.balanceAt(MINT2) === 702 && R.W.balanceAt(MINT) === 0,
-       'one more tap, under the PIN: on the card, B down by the amount and its fee, nothing kept at A', JSON.stringify({ begins: begins(R), spent: atB - R.W.balanceAt(MINT2) }));
+    ok(beginsAtMelt === 2, 'a tap under the PIN gives the card’s keys before B is asked to pay anything', String(beginsAtMelt));
+    ok(begins(R) === 3 && atB - R.W.balanceAt(MINT2) === 702 && R.W.balanceAt(MINT) === 0,
+       'and one more tap, under the PIN, writes it: on the card, B down by the amount and its fee, nothing kept at A', JSON.stringify({ begins: begins(R), spent: atB - R.W.balanceAt(MINT2) }));
     const load = (await R.W.transactions(50)).filter((t) => t.card === k.key && t.memo === 'to card')[0];
     ok(!!load && !R.W.cardKnownHere(k.key), 'the load’s row names the card, which is not this phone’s: home’s list keeps it');
     booksGood('somebody else’s card at another mint', H, R);
+  }
+
+  /* ---- 2b: somebody else's card, the wrong PIN, and another card held up: nothing moves ------------------------------------- */
+  {
+    const H = page({ second: true, mintOpts: { quotesUnpaid: true } });
+    await H.W.connect(MINT, null, null, { remember: true });
+    const hq = await H.W.invoice(5000, '');
+    H.mint.payQuote(hq.hash);
+    await H.W.claim(hq.hash);
+    await H.W.primeLocks();
+    const k = newCard(H);
+    await H.W.cardSetUp(k, { pin: '1357' });
+    k.tap();
+    await H.W.cardAdd(k, { sats: 1500, pin: '1357' });
+    const k2 = newCard(H);
+    await H.W.cardSetUp(k2, { pin: '1357' });
+    const R = page({ second: true, sharedMint: H.mint, sharedMint2: H.mint2, words: OTHER_WORDS });
+    await R.W.connect(MINT2, null, null, { remember: true });
+    await R.W.claim((await R.W.invoice(3000, '')).hash);
+    await R.W.primeLocks();
+    linked(R);
+    const a = appOn(R, { screen: 'home', stack: [] }, { send: true, receive: true });
+    a.price = 60000;
+    a.mintNameOf = (u) => bare(u).replace(/^https?:\/\//, '');
+    await a.refreshBalance();
+    const nothingMoved = (what) => {
+      ok(R.melted.length === 0 && R.W.balanceAt(MINT2) === atB && R.W.balanceAt(MINT) === 0 && !R.W.pendingMoves().length && !R.W.pendingMelts().length
+         && !R.W.cardOwed().length && k.balance() === cardBefore, what + ': nothing melted, crossed, made or owed, and the card as it was',
+         JSON.stringify({ melted: R.melted, b: R.W.balanceAt(MINT2) - atB, a: R.W.balanceAt(MINT), moves: R.W.pendingMoves().length }));
+    };
+    R.nfc = k;
+    const cardBefore = k.balance(), atB = R.W.balanceAt(MINT2);
+    a.fcSendCard();
+    keyIn(a, 700);
+    await confirmed(a);
+    spec(a).go();
+    await until('the PIN pad', () => !!pad(a));
+    pad(a).type('9999');
+    await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD', 40000);
+    await settle();
+    ok(/Nothing was taken\./.test(card(a).all), 'the wrong PIN at the keys’ tap: NOT ON THE CARD, nothing taken', card(a).all);
+    nothingMoved('the wrong PIN');
+    card(a).press('CLOSE');
+    // the right PIN, and another card held up for the keys' tap
+    a.setState({ screen: 'home', stack: [], fcXl: null });
+    a.fcSendCard();
+    keyIn(a, 700);
+    await confirmed(a);
+    spec(a).go();
+    await until('the PIN pad', () => !!pad(a));
+    R.nfc = k2;
+    pad(a).type('1357');
+    await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD', 40000);
+    await settle();
+    ok(/That is not the card that was read\. Nothing was put on it\./.test(card(a).all) && /Nothing was taken\./.test(card(a).all),
+       'another card held up for the keys: refused, nothing taken', card(a).all);
+    nothingMoved('another card held up');
+    booksGood('somebody else’s card, its keys not given', H, R);
   }
 
   /* ---- 3: ADD FUNDS on the card's screen ---------------------------------------------------------------------------- */
@@ -747,6 +814,94 @@ async function world(o) {
     R.W._spareOff = true;
     R.fate = prev;
     booksGood('a card load’s fee quote on the circuit kept ready', R);
+  }
+
+  /* ---- 18: this phone's own card, whose secret it could not read at set-up: refused before anything moves ------------------
+   * (the card's holder locks a load only with the secret it holds for the card: without it, the load was refused at the card's mint
+   * after the money had crossed) */
+  {
+    const R = page({ second: true, words: OTHER_WORDS, mintOpts: { quotesUnpaid: true } });
+    await R.W.connect(MINT, null, null, { remember: true });
+    const q = await R.W.invoice(5000, '');
+    R.mint.payQuote(q.hash);
+    await R.W.claim(q.hash);
+    await R.W.primeLocks();
+    const k = newCard(R);
+    k.leaveBefore('16', 4);
+    await R.W.cardSetUp(k, { pin: '2468', recoverable: true }).then(() => null, () => null);
+    await R.W.connect(MINT2, null, null, { remember: true });
+    await R.W.claim((await R.W.invoice(4000, '')).hash);
+    await R.W.primeLocks();
+    linked(R);
+    const a = appOn(R, { screen: 'home', stack: [] }, { send: true, receive: true });
+    a.price = 60000;
+    a.mintNameOf = (u) => bare(u).replace(/^https?:\/\//, '');
+    await a.refreshBalance();
+    R.nfc = k;
+    const cardBefore = k.balance(), atB = R.W.balanceAt(MINT2), atA = R.W.balanceAt(MINT);
+    a.fcSendCard();
+    keyIn(a, 600);
+    await until('the PIN pad, or the confirmation', () => !!pad(a) || a.state.screen === 'fcXlConfirm');
+    if (pad(a)) pad(a).type('2468');
+    await confirmed(a);
+    spec(a).go();
+    await waitFor(() => !!pad(a) || (!!card(a) && card(a).title === 'NOT ON THE CARD'), 20000);
+    if (pad(a)) pad(a).type('2468');
+    await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD', 40000);
+    await home(R);
+    await settle();
+    ok(!!card(a) && /needs to check the card’s keys/.test(card(a).all) && /Nothing was taken\./.test(card(a).all),
+       'its own card, its secret not held here: NOT ON THE CARD, said why, nothing taken', card(a) && card(a).all);
+    ok(R.melted.length === 0 && R.W.balanceAt(MINT2) === atB && R.W.balanceAt(MINT) === atA && !R.W.pendingMoves().length && !R.W.pendingMelts().length
+       && !R.W.cardOwed().length && k.balance() === cardBefore, 'nothing melted, crossed, made or owed',
+       JSON.stringify({ melted: R.melted, b: R.W.balanceAt(MINT2) - atB, a: R.W.balanceAt(MINT) - atA }));
+    booksGood('its own card, its secret not held', R);
+  }
+
+  /* ---- 19: somebody else's dollar card at A, paid from this phone's bitcoin at B -------------------------------------------- */
+  {
+    const H = page({ second: true, units: ['sat', 'usd'], units2: ['sat', 'usd'], mintOpts: { quotesUnpaid: true } });
+    await H.W.connect(MINT, null, null, { remember: true });
+    const hq = await H.W.invoice(3000, '', { unit: 'usd' });
+    H.mint.payQuote(hq.hash);
+    await H.W.claim(hq.hash);
+    await H.W.primeLocks();
+    const k = newCard(H);
+    await H.W.cardSetUp(k, { pin: '1357', unit: 'usd', hold: 'usd', price: 60000 });
+    k.tap();
+    await H.W.cardAdd(k, { amount: 1000, unit: 'usd', pin: '1357' });
+    const R = page({ second: true, units: ['sat', 'usd'], units2: ['sat', 'usd'], sharedMint: H.mint, sharedMint2: H.mint2, words: OTHER_WORDS });
+    await R.W.connect(MINT2, null, null, { remember: true });
+    await R.W.claim((await R.W.invoice(20000, '')).hash);
+    await R.W.primeLocks();
+    linked(R);
+    let beginsAtMelt = -1;
+    const fate0 = R.fate;
+    R.fate = (m) => { const u = new URL(m.url); if (beginsAtMelt < 0 && u.origin === MINT2 && u.pathname === '/v1/melt/bolt11') beginsAtMelt = begins(R); return fate0(m); };
+    const a = appOn(R, { screen: 'home', stack: [] }, { send: true, receive: true });
+    a.price = 60000;
+    a.mintNameOf = (u) => bare(u).replace(/^https?:\/\//, '');
+    await a.refreshBalance();
+    R.nfc = k;
+    const cardBefore = k.balance(), atB = R.W.balanceAt(MINT2);
+    a.fcSendCard();
+    a.state.amount = '5.00';
+    a.state.unit = 'USD';
+    a.fcAmountNext();
+    await confirmed(a);
+    const x = a.state.fcXl;
+    ok(x.cardUnit === 'usd' && x.payUnit === 'sat' && !!x.plan && x.plan.amount === 500, 'somebody else’s dollar card: $5.00 to go on, paid from this phone’s bitcoin',
+       JSON.stringify({ cu: x.cardUnit, pu: x.payUnit, amount: x.plan && x.plan.amount }));
+    spec(a).go();
+    await until('the PIN pad', () => !!pad(a));
+    pad(a).type('1357');
+    await waitFor(() => k.balance() === cardBefore + 500, 40000);
+    await home(R);
+    await settle();
+    ok(k.balance() === cardBefore + 500 && beginsAtMelt === 2 && begins(R) === 3 && R.W.balanceAt(MINT2) < atB && !R.W.pendingMoves().length && !R.W.cardOwed().length,
+       'the card’s keys asked under the PIN before B pays, then the crossing, then the tap that writes the dollars on',
+       JSON.stringify({ card: k.balance() - cardBefore, beginsAtMelt, begins: begins(R) }));
+    booksGood('somebody else’s dollar card at another mint', H, R);
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed' + (until.failed ? ', ' + until.failed + ' waits timed out' : ''));

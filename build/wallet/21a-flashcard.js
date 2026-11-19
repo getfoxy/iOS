@@ -1183,13 +1183,9 @@
        * card's own key. This phone works them out from the card's secret where it holds it (the card's holder, `cardSecretsLoad`), or
        * the card gave them in a tap with its PIN (`cardKeysAsk`). Where neither, nothing is made: refused before any money moves. On the
        * holder's phone only from c it trusts, never from the card's word (`cardKeysToLock`). */
-      return cardSecretsLoad(card.key).then(function () {
-      var date = recoverable ? cardDateFor(card) : 0;
-      var keys = cardKeysToLock(card.key, date, card.record.refundKey);
-      if (!keys || (date && !keys.refund) || keys.key === String(card.key).toLowerCase()) {
-        throw cardError('keys-needed', cardHolderOf(card.key, card.record.refundKey) ? CARD_KEYS_CHECK_WORDS
-          : 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.');
-      }
+      return cardLockKeys(card).then(function (lock) {
+      var date = lock.date;
+      var keys = lock.keys;
       cardDateTaken(card.key, date);
       // `ladder.sats` is the cut's figure, in the card's unit (cents for a dollar card)
       return FoxyWallet.sendToken(ladder.sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
@@ -1371,15 +1367,25 @@
           if (cardKeysToLock(card.key, date, card.record.refundKey)) return null;
           throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
         }
-        if (pin === undefined || pin === null || pin === '') {
-          throw cardError('keys-needed', 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.');
-        }
+        if (pin === undefined || pin === null || pin === '') throw cardError('keys-needed', CARD_KEYS_PIN_WORDS);
         var pinHex = cardPinHex(pin);
         var t = cardTalk(link);
         return cardVerify(t, card, pinHex).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
           cardDateTaken(card.key, date);
           return keys;
         });
+      });
+    },
+
+    /* Whether this phone knows the keys the next load to `card` (as read) is locked to, before any money moves for it: true where it
+     * does; false where it is not the card's holder and must ask the card for them under its PIN in a tap (`cardKeysAsk`); rejects with
+     * `keys-needed` where it is the holder and cannot use the card's secret now. A card at another mint (26f-flashcard.js `fcXlRun`)
+     * asks this before its money crosses. Nothing is asked of the card. */
+    cardLoadKeysKnown: function (card) {
+      if (!card || !card.key || !card.record) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      return cardLockKeys(card).then(function () { return true; }, function (e) {
+        if (e && e.card === 'keys-needed' && !cardHolderOf(card.key, card.record.refundKey)) return false;
+        throw e;
       });
     },
 

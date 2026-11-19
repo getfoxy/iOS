@@ -13346,6 +13346,23 @@
   }
   // the words for a holder's card whose c this phone cannot use now (`cardKeysToLock`)
   var CARD_KEYS_CHECK_WORDS = 'This phone needs to check the card\u2019s keys before it puts money on it. Open the card on this phone and tap it, then try again. Nothing was made for it.';
+  // the words for a card this phone is not the holder of, whose keys it has not been given under the PIN in a tap (`cardKeysAsk`)
+  var CARD_KEYS_PIN_WORDS = 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.';
+
+  /* The keys the next load to `card` is locked to, as `cardPrepare` takes them: { date, keys } where this phone knows them now, and
+   * `keys-needed` otherwise (a holder whose c it cannot use now; any other phone not given them under the PIN in a tap, `cardKeysAsk`).
+   * Asked before money moves where a load is made only after it has (`cardLoadAcross`): the money would otherwise cross, and then not
+   * go on. Nothing is noted, made or asked of the card. */
+  function cardLockKeys(card) {
+    return cardSecretsLoad(card.key).then(function () {
+      var date = card.record.refundKey ? cardDateFor(card) : 0;
+      var keys = cardKeysToLock(card.key, date, card.record.refundKey);
+      if (!keys || (date && !keys.refund) || keys.key === String(card.key).toLowerCase()) {
+        throw cardError('keys-needed', cardHolderOf(card.key, card.record.refundKey) ? CARD_KEYS_CHECK_WORDS : CARD_KEYS_PIN_WORDS);
+      }
+      return { date: date, keys: keys };
+    });
+  }
 
   /* The private key that spends a piece by its refund key after its date: r + u, u of the piece's date from the card secret this phone
    * holds whose refund key for that date is the one the piece names (2.3); r itself for a piece that names R (a card before keys per
@@ -24217,6 +24234,13 @@
     if (!plan || !plan.mintQuote || !plan.invoice || !card) return Promise.reject(new Error('No load to make.'));
     try { assertRoute(); } catch (e) { return Promise.reject(e); }
     if (canonicalMint(mintUrl || '') !== plan.home) return Promise.reject(new Error('This phone is not at ' + hostOf(plan.home) + ' now. Nothing was taken.'));
+    /* The keys the pieces will be locked to, known before anything moves (`cardLockKeys`): a phone that is not the card's holder asks
+     * the card for them under its PIN in a tap first (`cardKeysAsk`). Not known, it is refused here, with nothing taken: it was refused
+     * at the card's mint, after the money had crossed and its fee was paid. */
+    if (!card.key || !card.record) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+    return cardLockKeys(card).then(function () { return cardLoadAcrossNow(plan, card, stage, also); });
+  }
+  function cardLoadAcrossNow(plan, card, stage, also) {
     var quoteId = plan.mintQuote.quote;
     var cu = unitOf(plan.cardUnit) || 'sat';
     liveMove[quoteId] = true;
@@ -46759,13 +46783,9 @@
        * card's own key. This phone works them out from the card's secret where it holds it (the card's holder, `cardSecretsLoad`), or
        * the card gave them in a tap with its PIN (`cardKeysAsk`). Where neither, nothing is made: refused before any money moves. On the
        * holder's phone only from c it trusts, never from the card's word (`cardKeysToLock`). */
-      return cardSecretsLoad(card.key).then(function () {
-      var date = recoverable ? cardDateFor(card) : 0;
-      var keys = cardKeysToLock(card.key, date, card.record.refundKey);
-      if (!keys || (date && !keys.refund) || keys.key === String(card.key).toLowerCase()) {
-        throw cardError('keys-needed', cardHolderOf(card.key, card.record.refundKey) ? CARD_KEYS_CHECK_WORDS
-          : 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.');
-      }
+      return cardLockKeys(card).then(function (lock) {
+      var date = lock.date;
+      var keys = lock.keys;
       cardDateTaken(card.key, date);
       // `ladder.sats` is the cut's figure, in the card's unit (cents for a dollar card)
       return FoxyWallet.sendToken(ladder.sats, { unit: unit, lockTo: keys.key, lockUntil: date || undefined,
@@ -46947,15 +46967,25 @@
           if (cardKeysToLock(card.key, date, card.record.refundKey)) return null;
           throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
         }
-        if (pin === undefined || pin === null || pin === '') {
-          throw cardError('keys-needed', 'This phone needs the card\u2019s PIN in a tap before it can put money on it. Nothing was made for it.');
-        }
+        if (pin === undefined || pin === null || pin === '') throw cardError('keys-needed', CARD_KEYS_PIN_WORDS);
         var pinHex = cardPinHex(pin);
         var t = cardTalk(link);
         return cardVerify(t, card, pinHex).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
           cardDateTaken(card.key, date);
           return keys;
         });
+      });
+    },
+
+    /* Whether this phone knows the keys the next load to `card` (as read) is locked to, before any money moves for it: true where it
+     * does; false where it is not the card's holder and must ask the card for them under its PIN in a tap (`cardKeysAsk`); rejects with
+     * `keys-needed` where it is the holder and cannot use the card's secret now. A card at another mint (26f-flashcard.js `fcXlRun`)
+     * asks this before its money crosses. Nothing is asked of the card. */
+    cardLoadKeysKnown: function (card) {
+      if (!card || !card.key || !card.record) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      return cardLockKeys(card).then(function () { return true; }, function (e) {
+        if (e && e.card === 'keys-needed' && !cardHolderOf(card.key, card.record.refundKey)) return false;
+        throw e;
       });
     },
 
@@ -49799,4 +49829,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '48c8a1b6fcc83522ce16eedd0da666f9ae96c5c9e6246d097846b1fecd49e8b1';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0a0dfd2393c29de8075d0102f41d7dc5a71b3b40227497296b930fa78d271ca7';
