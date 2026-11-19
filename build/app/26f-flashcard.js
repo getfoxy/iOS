@@ -6795,16 +6795,24 @@
     const rows = list.map((r) => {
       const mint = r.takenBack ? null : atMint[r.key];
       const shown = mint ? Math.min(this.fcAmt(mint), this.fcAmt(r)) : this.fcAmt(r);
-      const had = r.takenBack ? 0 : shown;
-      const opens = Number(r.first || r.date) || 0;
-      const locked = !r.takenBack && !r.due && opens > now;
-      const ready = !locked && !r.takenBack && !!r.due && had > 0;
+      /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
+       * after its date, `sentAt`, whether or not the card's own pieces are) */
+      const sent = Math.max(0, Math.round(Number(r.sent) || 0));
+      const sentAt = sent > 0 ? Number(r.sentAt) || 0 : 0;
+      const had = (r.takenBack ? 0 : shown) + sent;
+      const cardOpens = r.takenBack ? 0 : Number(r.first || r.date) || 0;
+      const cardDue = !r.takenBack && !!r.due && shown > 0;
+      const sentDue = sent > 0 && !!r.sentDue;
+      const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
+      const locked = !cardDue && !sentDue && opens > now;
+      const ready = !locked && (cardDue || sentDue) && had > 0;
       const when = mint ? ' at the mint' : ' when last seen';
+      const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,
         name: this.fcName(r.key).toUpperCase(),
-        sub: r.takenBack ? 'Restored to this phone'
-          : shown > 0 ? this.fcPrice(shown, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
+        sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
+          : shownAll > 0 ? this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -7571,6 +7579,7 @@
     if (on && fc && fc.key && fc.ownedHere === true && this.fcDropLine) {
       const drop = this.fcDropLine(fc.key);
       if (drop.waiting) notes.push({ text: drop.waiting + '. It goes on at the card\u2019s next tap with its PIN.', tap: () => {} });
+      if (drop.due) notes.push({ text: drop.due + '.', tap: drop.dueNow ? () => this.fcRestoreLost() : () => {} });
       if (drop.back) notes.push({ text: drop.back + '.', tap: () => {} });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)

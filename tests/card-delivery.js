@@ -203,13 +203,21 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     ok(card.balance() === before2 && (again.amount === 0 || twice === 'nothing' || twice === ''), '4  a delivery found again is not put on twice', JSON.stringify({ again: again.amount, twice }));
   }
 
-  /* ---- 5: the owner hears the proof -------------------------------------------------------------------------------------------------- */
+  /* ---- 5: the owner hears the proof, and its own read of the card says what is on it ---------------------------------------------- */
   {
+    const seen0 = H.W.cardSeen(card.key) || {};
     const moved = await H.W.cardDropOwnerLook();
     const row = H.W.cardDropRows().filter((r) => r.id === sent.id)[0];
-    ok(moved === 1 && row.state === 'oncard', '5  the owner’s phone checks the proof (AUTH under P over m) and marks the send on the card', row.state);
-    const seen = H.W.cardSeen(card.key);
-    ok(seen && seen.src === 'pickup' && seen.sat >= 1500, '5  MY CARDS moves on: as of the pickup, with what it holds', JSON.stringify({ src: seen && seen.src, sat: seen && seen.sat }));
+    ok(moved === 1 && row.state === 'out' && row.heardAt > 0, '5  the owner’s phone checks the proof (AUTH under P over m) and keeps it as a hint: the send is not marked on the card by it', row.state);
+    const seen = H.W.cardSeen(card.key) || {};
+    ok(seen.sat === seen0.sat && seen.src !== 'pickup', '5  MY CARDS does not move on a proof', JSON.stringify({ src: seen.src, sat: seen.sat }));
+    // the owner's own whole read of the card: the pieces are there, so the send is on the card, and MY CARDS shows what the card holds
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const row2 = H.W.cardDropRows().filter((r) => r.id === sent.id)[0];
+    const seen2 = H.W.cardSeen(card.key) || {};
+    ok(row2.state === 'oncard' && row2.at2 === 'pickup', '5  the owner’s own read lists its pieces: the send is on the card', row2.state);
+    ok(seen2.sat === card.balance() && seen2.sat >= 1500, '5  MY CARDS moves on with that read, by what the card holds', JSON.stringify({ sat: seen2.sat, card: card.balance() }));
     ok(H.W.cardDropSummary(card.key).waiting.sat === 0, '5  and nothing is waiting any more');
   }
 
@@ -221,6 +229,85 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     const r = await H.W.cardWrite(card, { pin: '1234' });
     const row = H.W.cardDropRows().filter((x) => x.id === s2.id)[0];
     ok(card.balance() === was + 300 && row.state === 'oncard', '6  the owner’s next tap with the PIN puts what it sent on, with no box', JSON.stringify({ d: card.balance() - was, state: row.state }));
+  }
+
+  /* ---- 6b: a pickup proof any reader can make with one tap and no PIN, with nothing loaded ---------------------------------------------
+   * The card answers AUTH to anyone, over any sixteen bytes. A reader that read INBOX (no PIN) can read the owner's send in box 0 (its
+   * nonces), ask AUTH over the m those nonces give, and post that as a pickup proof signed with s(W,0). Raw commands here: none of the
+   * app's write code. The send must stay waiting: still put on at the owner's next tap with its PIN, and still taken back after its
+   * date when it never went on, and on show meanwhile. */
+  const forgeProof = async (onCard, send) => {
+    onCard.tap();
+    await onCard.send('00a404000bf04341534855434152440100');
+    const inbox = String(await onCard.send('b01e000024'));
+    const W = parseInt(inbox.slice(64, 72), 16);
+    const box0 = R.W._cardBox(inbox.slice(0, 64), 0);
+    const drop = relay.map((e) => (e.to === box0.Q ? J(e.body) : null)).filter((j) => j && j.type === 'foxy-card-drop' && j.id === send.id)[0];
+    const nonces = R.W.tokenInfo(drop.token).proofs.map((p) => JSON.parse(p.secret)[1].nonce);
+    const rand16 = crypto.randomBytes(16).toString('hex');
+    const m = sha('CashuCard/pickup', Buffer.from(nonces.join('') + rand16, 'hex')).slice(0, 16).toString('hex');
+    const auth = String(await onCard.send('b0150000' + '10' + m + '50'));
+    const hex = nonces.length.toString(16).padStart(2, '0') + nonces.join('') + rand16 + auth.slice(0, 160);
+    const msg = { v: 1, type: 'foxy-card-pickup', W, j: 0, id: crypto.randomBytes(16).toString('hex'), D: 0, token: hex };
+    msg.sig = R.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([msg.v, msg.type, msg.W, msg.j, msg.id, msg.D, msg.token]))), box0.s);
+    relay.push({ to: box0.Q, body: JSON.stringify(msg) });
+    return /9000$/.test(auth);
+  };
+  {
+    const s9 = await H.W.cardDropSend(card.key, 1500);
+    await H.W.cardDropPost();
+    const seen0 = (H.W.cardSeen(card.key) || {}).sat || 0;
+    const bal0 = card.balance();
+    const answered = await forgeProof(card, s9);
+    await H.W.cardDropOwnerLook();
+    const row = H.W.cardDropRows().filter((r) => r.id === s9.id)[0];
+    ok(answered && card.balance() === bal0 && row.state === 'out', '6b a proof a reader made with one tap and no PIN, nothing loaded: the send still waits', row.state);
+    ok(((H.W.cardSeen(card.key) || {}).sat || 0) === seen0 && H.W.cardDropSummary(card.key).waiting.sat >= 1500, '6b MY CARDS is not moved, and the 1,500 still shows as waiting',
+       JSON.stringify({ seen: (H.W.cardSeen(card.key) || {}).sat, waiting: H.W.cardDropSummary(card.key).waiting }));
+    card.tap();
+    const was = card.balance();
+    await H.W.cardWrite(card, { pin: '1234' });
+    const row2 = H.W.cardDropRows().filter((r) => r.id === s9.id)[0];
+    ok(card.balance() === was + 1500 && row2.state === 'oncard', '6b the owner’s next tap with its PIN puts it on', JSON.stringify({ d: card.balance() - was, state: row2.state }));
+
+    // a card of its own, never tapped with its PIN again: the send a proof claimed comes back after its date
+    const card3 = newCard(H, undefined, { floorBits: CHEAP });
+    await H.W.cardSetUp(card3, { pin: '2468', recoverable: true });
+    card3.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card3, { mine: true }));
+    const s10 = await H.W.cardDropSend(card3.key, 700);
+    await H.W.cardDropPost();
+    await forgeProof(card3, s10);
+    await H.W.cardDropOwnerLook();
+    // the owner's own whole read: its pieces are not on it, so it is not on the card, and MY CARDS says what the card holds
+    card3.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card3, { mine: true }));
+    const row3 = H.W.cardDropRows().filter((r) => r.id === s10.id)[0];
+    ok(row3.state === 'out' && ((H.W.cardSeen(card3.key) || {}).sat || 0) === card3.balance(), '6b the owner’s own read does not list its pieces: still waiting, and MY CARDS shows what the card holds', row3.state);
+    // between its pickup's close and a day after its date: still on show, as not picked up, and said on the restore screen
+    const realNow = H.window.Date.now.bind(H.window.Date);
+    const mid = s10.D - now() - DAY;
+    H.window.Date.now = () => realNow() + mid * 1000;
+    const sumMid = H.W.cardDropSummary(card3.key);
+    const listMid = H.W.cardsList().filter((x) => x.key === card3.key)[0] || {};
+    H.window.Date.now = realNow;
+    ok(sumMid.waiting.sat === 0 && sumMid.due.sat === 700 && sumMid.dueAt === s10.D + DAY && listMid.sent === 700 && !listMid.sentDue,
+       '6b after its pickup closed it still shows: 700 not picked up, back a day after its date, on RESTORE LOST CARD as not due yet', JSON.stringify({ due: sumMid.due, sent: listMid.sent, sentDue: listMid.sentDue }));
+    // a day after its date: RESTORE LOST CARD on that card brings it back (as the next connect's take-back would)
+    const later = s10.D - now() + DAY + 600;
+    H.window.Date.now = () => realNow() + later * 1000;
+    keepHeader(H, now() + later);
+    const listDue = H.W.cardsList().filter((x) => x.key === card3.key)[0] || {};
+    const hb = await H.W.balanceSats();
+    let got = null;
+    try { got = await H.W.cardTakeBack(card3.key); } catch (e) { got = { refused: e.card || e.message }; }
+    await settle();
+    const ha = await H.W.balanceSats();
+    const row4 = H.W.cardDropRows().filter((r) => r.id === s10.id)[0];
+    H.window.Date.now = realNow;
+    keepHeader(H, tip);
+    ok(listDue.sentDue === true && got && got.amount === 700 && ha - hb === 700 && row4.state === 'back', '6b a day after its date RESTORE LOST CARD brings the 700 back to the owner',
+       JSON.stringify({ sentDue: listDue.sentDue, got, d: ha - hb, state: row4.state }));
   }
 
   /* ---- 7: a hostile relay, a forged or misdirected delivery ------------------------------------------------------------------------- */
@@ -380,6 +467,16 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     const early = await H.W.cardDropTakeBack();
     ok(early.sat === 0, '10 nothing is taken back before its date');
     const real = H.window.Date.now.bind(H.window.Date);
+    // two hours after the soonest date: inside the day the card keeps for a slow reader, so nothing yet (the refund key is good at the mint by now)
+    const soonest = Math.min(...H.W.cardDropRows().filter((r) => r.state === 'out' || r.state === 'kept').map((r) => r.D));
+    const inDay = soonest - now() + 2 * 3600;
+    H.window.Date.now = () => real() + inDay * 1000;
+    keepHeader(H, now() + inDay);
+    const margin = await H.W.cardDropTakeBack();
+    H.window.Date.now = real;
+    keepHeader(H, tip);
+    ok(margin.sat === 0 && margin.usd === 0,
+       '10 two hours after its date nothing is taken back: a day is kept for a slow reader', JSON.stringify(margin));
     const later = 16 * DAY;
     H.window.Date.now = () => real() + later * 1000;
     keepHeader(H, now() + later);

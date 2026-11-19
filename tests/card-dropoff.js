@@ -172,7 +172,12 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
   {
     await H.W.cardDropOwnerLook();
     const rows = H.W.cardDropRows().filter((x) => x.incoming);
-    ok(rows.length === 1 && rows[0].from === tag && rows[0].state === 'oncard', '5  the owner sees it came from Grandma, and that it is on the card', JSON.stringify(rows.map((x) => [x.from.slice(0, 6), x.state])));
+    ok(rows.length === 1 && rows[0].from === tag && rows[0].heardAt > 0, '5  the owner sees it came from Grandma, and hears a pickup proof for it', JSON.stringify(rows.map((x) => [x.from.slice(0, 6), x.state])));
+    // on the card once the owner's own read lists its pieces (a proof alone is a hint)
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const rows2 = H.W.cardDropRows().filter((x) => x.incoming);
+    ok(rows2.length === 1 && rows2[0].state === 'oncard', '5  and that it is on the card, from the owner’s own read', JSON.stringify(rows2.map((x) => x.state)));
   }
 
   /* ---- 6: not picked up: to the owner after its date, never back to the sender ------------------------------------------------ */

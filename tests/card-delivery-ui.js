@@ -64,6 +64,7 @@ function app(ctx, start) {
   a.back = () => {};
   return a;
 }
+const DAY = 86400;
 const vals = (a) => a.renderFlashcard({ s: a.state, sc: a.state.screen });
 const last = (l) => l[l.length - 1] || {};
 
@@ -110,6 +111,26 @@ const last = (l) => l[l.length - 1] || {};
     a.state.screen = 'flashcard';
     const notes = vals(a).fcNotes.map((n) => n.text);
     ok(notes.some((t) => /waiting for pickup until/.test(t)), '2  the card’s screen says it too', notes.join(' | '));
+    // its pickup closed with nothing seen on the card: still on show, and a day after its date RESTORE LOST CARD takes it back
+    const sent = H.W.cardDropRows().filter((r) => r.card === card.key && r.state === 'out')[0];
+    // (the wallet's clock and the screens' own)
+    const real = H.window.Date.now.bind(H.window.Date), realHere = Date.now;
+    const at = (secs) => { H.window.Date.now = () => secs * 1000; Date.now = () => secs * 1000; };
+    at(sent.D - DAY);
+    const tile2 = a.myCardsVals().rows[0];
+    const notes2 = vals(a).fcNotes.map((n) => n.text);
+    ok(/700 NOT PICKED UP$/.test(tile2.fee) && /^BACK AFTER /.test(tile2.feeNote) && notes2.some((t) => /700 wasn’t picked up\. It comes back to you after /.test(t)),
+       '2  after its pickup closed: not picked up, and when it comes back', tile2.fee + ' ' + tile2.feeNote + ' | ' + notes2.join(' | '));
+    at(sent.D + DAY + 60);
+    const opened = [];
+    a.fcRestoreLost = () => opened.push(1);
+    const n3 = vals(a).fcNotes.filter((n) => /wasn’t picked up\. Take it back from RESTORE LOST CARD/.test(n.text))[0];
+    if (n3) n3.tap();
+    const lost = a.fcLostRows().filter((r) => r.key === card.key)[0] || {};
+    H.window.Date.now = real;
+    Date.now = realHere;
+    ok(!!n3 && opened.length === 1 && lost.ready === true && /700/.test(lost.sub), '2  a day after its date the note opens RESTORE LOST CARD, where the card is ready to take it back',
+       JSON.stringify({ note: n3 && n3.text, ready: lost.ready, sub: lost.sub }));
   }
 
   /* ---- 3: SHARE DROP OFF ID ----------------------------------------------------------------------------------------------------- */

@@ -63,17 +63,25 @@
    * back in the last week: "$5.00 wasn't picked up and came back to you". */
   fcDropLine(key) {
     const W = this.fcW ? this.fcW() : null;
-    if (!W || !W.cardDropSummary || !key) return { waiting: '', back: '', by: '' };
+    const none = { waiting: '', back: '', by: '', due: '', dueAmount: '', dueBy: '', dueNow: false };
+    if (!W || !W.cardDropSummary || !key) return none;
     let s = null;
     try { s = W.cardDropSummary(key); } catch (e) { s = null; }
-    if (!s) return { waiting: '', back: '', by: '' };
+    if (!s) return none;
     const say = (v) => [].concat(v.usd > 0 ? [this.fcPrice(v.usd, 'usd')] : [], v.sat > 0 ? [this.fcPrice(v.sat, 'sat')] : []).join(' and ');
     const w = say(s.waiting), b = say(s.back);
+    /* (money whose pickup has closed with nothing seen on the card here: it still shows until it comes back, a day after its date, and
+     * from then RESTORE LOST CARD takes it back as well as the next connect does) */
+    const d = s.due ? say(s.due) : '';
+    const dueNow = !!d && Number(s.dueAt) > 0 && Number(s.dueAt) <= Math.floor(Date.now() / 1000);
     return {
       waiting: w ? w + ' waiting for pickup until ' + this.fcDayShort(s.closes) : '',
       by: w ? this.fcDayShort(s.closes) : '',
       amount: w,
       back: b ? b + ' wasn’t picked up and came back to you' : '',
+      due: !d ? '' : dueNow ? d + ' wasn’t picked up. Take it back from RESTORE LOST CARD'
+        : d + ' wasn’t picked up. It comes back to you after ' + this.fcDayShort(s.dueAt),
+      dueAmount: d, dueBy: d && !dueNow ? this.fcDayShort(s.dueAt) : '', dueNow,
     };
   }
 

@@ -32826,16 +32826,24 @@ class Component extends DCLogic {
     const rows = list.map((r) => {
       const mint = r.takenBack ? null : atMint[r.key];
       const shown = mint ? Math.min(this.fcAmt(mint), this.fcAmt(r)) : this.fcAmt(r);
-      const had = r.takenBack ? 0 : shown;
-      const opens = Number(r.first || r.date) || 0;
-      const locked = !r.takenBack && !r.due && opens > now;
-      const ready = !locked && !r.takenBack && !!r.due && had > 0;
+      /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
+       * after its date, `sentAt`, whether or not the card's own pieces are) */
+      const sent = Math.max(0, Math.round(Number(r.sent) || 0));
+      const sentAt = sent > 0 ? Number(r.sentAt) || 0 : 0;
+      const had = (r.takenBack ? 0 : shown) + sent;
+      const cardOpens = r.takenBack ? 0 : Number(r.first || r.date) || 0;
+      const cardDue = !r.takenBack && !!r.due && shown > 0;
+      const sentDue = sent > 0 && !!r.sentDue;
+      const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
+      const locked = !cardDue && !sentDue && opens > now;
+      const ready = !locked && (cardDue || sentDue) && had > 0;
       const when = mint ? ' at the mint' : ' when last seen';
+      const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,
         name: this.fcName(r.key).toUpperCase(),
-        sub: r.takenBack ? 'Restored to this phone'
-          : shown > 0 ? this.fcPrice(shown, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
+        sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
+          : shownAll > 0 ? this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -33602,6 +33610,7 @@ class Component extends DCLogic {
     if (on && fc && fc.key && fc.ownedHere === true && this.fcDropLine) {
       const drop = this.fcDropLine(fc.key);
       if (drop.waiting) notes.push({ text: drop.waiting + '. It goes on at the card\u2019s next tap with its PIN.', tap: () => {} });
+      if (drop.due) notes.push({ text: drop.due + '.', tap: drop.dueNow ? () => this.fcRestoreLost() : () => {} });
       if (drop.back) notes.push({ text: drop.back + '.', tap: () => {} });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
@@ -41533,7 +41542,10 @@ class Component extends DCLogic {
     const bal = rec ? this.myCardBalance(rec) : null;
     const name = String(this.fcName(r.key));
     const design = this.fcDesignOf({ design: r.design });
-    const drop = (this.fcDropLine && !(rec && rec.handed)) ? this.fcDropLine(r.key) : { amount: '', by: '' };
+    const drop0 = (this.fcDropLine && !(rec && rec.handed)) ? this.fcDropLine(r.key) : { amount: '', by: '' };
+    /* (none waiting, but money whose pickup closed with nothing seen on the card: "₿ 1,500 NOT PICKED UP", "BACK AFTER 2 DEC", or with no
+     * date once it can be taken back) */
+    const drop = drop0.amount ? drop0 : drop0.dueAmount ? { amount: drop0.dueAmount, by: drop0.dueBy, notPicked: true } : drop0;
     return {
       name, host: rec ? this.myCardWhen(rec) : 'Not seen since this phone was restored',
       big: name.toUpperCase(),
@@ -41541,7 +41553,8 @@ class Component extends DCLogic {
       // money sent for pickup and waiting: the accent line "$20.00 TO PICK UP" with "BY 20 NOV" (26v-card-delivery.js)
       lineFee: !!drop.amount,
       balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
-      wait: '', fee: drop.amount ? drop.amount + ' TO PICK UP' : '', feeNote: drop.by ? 'BY ' + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
+      wait: '', fee: drop.amount ? drop.amount + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
+      feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
       down: false, downText: '',
@@ -41734,17 +41747,25 @@ class Component extends DCLogic {
    * back in the last week: "$5.00 wasn't picked up and came back to you". */
   fcDropLine(key) {
     const W = this.fcW ? this.fcW() : null;
-    if (!W || !W.cardDropSummary || !key) return { waiting: '', back: '', by: '' };
+    const none = { waiting: '', back: '', by: '', due: '', dueAmount: '', dueBy: '', dueNow: false };
+    if (!W || !W.cardDropSummary || !key) return none;
     let s = null;
     try { s = W.cardDropSummary(key); } catch (e) { s = null; }
-    if (!s) return { waiting: '', back: '', by: '' };
+    if (!s) return none;
     const say = (v) => [].concat(v.usd > 0 ? [this.fcPrice(v.usd, 'usd')] : [], v.sat > 0 ? [this.fcPrice(v.sat, 'sat')] : []).join(' and ');
     const w = say(s.waiting), b = say(s.back);
+    /* (money whose pickup has closed with nothing seen on the card here: it still shows until it comes back, a day after its date, and
+     * from then RESTORE LOST CARD takes it back as well as the next connect does) */
+    const d = s.due ? say(s.due) : '';
+    const dueNow = !!d && Number(s.dueAt) > 0 && Number(s.dueAt) <= Math.floor(Date.now() / 1000);
     return {
       waiting: w ? w + ' waiting for pickup until ' + this.fcDayShort(s.closes) : '',
       by: w ? this.fcDayShort(s.closes) : '',
       amount: w,
       back: b ? b + ' wasn’t picked up and came back to you' : '',
+      due: !d ? '' : dueNow ? d + ' wasn’t picked up. Take it back from RESTORE LOST CARD'
+        : d + ' wasn’t picked up. It comes back to you after ' + this.fcDayShort(s.dueAt),
+      dueAmount: d, dueBy: d && !dueNow ? this.fcDayShort(s.dueAt) : '', dueNow,
     };
   }
 

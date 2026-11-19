@@ -47,6 +47,13 @@ that check.
 A pickup proof is the same shape with `type: "foxy-card-pickup"`, `D: 0`, and `token` the card program's proof bytes
 (`k ‖ n1 … nk ‖ rand16 ‖ AUTH`), posted 20 seconds to 5 minutes after the tap, to box 0 of the tap's week.
 
+A pickup proof is a hint, never proof that anything was loaded: the card answers `AUTH` to anyone, over any 16 bytes, so any reader
+that read `INBOX` can make one for a send it read in box 0. The owner's phone notes it and nothing more. A send stays waiting (still
+posted, still put on at the owner's next tap with the PIN, still taken back a day after its date if the mint says it is unspent)
+until the owner's own read of the card lists all of its pieces, or the owner's own write puts them on. MY CARDS moves only on the
+owner's own reads. A send whose pickup has closed with nothing seen on the card stays on show as not picked up, and RESTORE LOST
+CARD takes it back a day after its date, as the next connect does.
+
 ## What a reader checks
 
 Before it offers anything: the card's mint and unit, a keyset of that mint in that unit, the mint's proof (DLEQ, NUT-12) under that

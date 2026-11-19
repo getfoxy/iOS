@@ -112,7 +112,10 @@
     const bal = rec ? this.myCardBalance(rec) : null;
     const name = String(this.fcName(r.key));
     const design = this.fcDesignOf({ design: r.design });
-    const drop = (this.fcDropLine && !(rec && rec.handed)) ? this.fcDropLine(r.key) : { amount: '', by: '' };
+    const drop0 = (this.fcDropLine && !(rec && rec.handed)) ? this.fcDropLine(r.key) : { amount: '', by: '' };
+    /* (none waiting, but money whose pickup closed with nothing seen on the card: "₿ 1,500 NOT PICKED UP", "BACK AFTER 2 DEC", or with no
+     * date once it can be taken back) */
+    const drop = drop0.amount ? drop0 : drop0.dueAmount ? { amount: drop0.dueAmount, by: drop0.dueBy, notPicked: true } : drop0;
     return {
       name, host: rec ? this.myCardWhen(rec) : 'Not seen since this phone was restored',
       big: name.toUpperCase(),
@@ -120,7 +123,8 @@
       // money sent for pickup and waiting: the accent line "$20.00 TO PICK UP" with "BY 20 NOV" (26v-card-delivery.js)
       lineFee: !!drop.amount,
       balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
-      wait: '', fee: drop.amount ? drop.amount + ' TO PICK UP' : '', feeNote: drop.by ? 'BY ' + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
+      wait: '', fee: drop.amount ? drop.amount + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
+      feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
       down: false, downText: '',
