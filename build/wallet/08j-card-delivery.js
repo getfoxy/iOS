@@ -437,7 +437,7 @@
       var W = cardU32(h, 32);
       var mine = cdInboxSeen[card.key] = cdInboxSeen[card.key] || { at: 0, names: {}, card: null };
       // what the checks need of the card itself: its mint and unit, and whether it takes both units
-      mine.card = { key: card.key, record: { mint: card.record.mint, unit: card.record.unit }, info: { units: !!card.info.units } };
+      mine.card = { key: card.key, record: { mint: card.record.mint, unit: card.record.unit }, info: { units: !!card.info.units, limit: Number(card.info.limit) || 0 } };
       mine.names[String(W)] = h.substr(0, 64);
       mine.at = Date.now();
       // older weeks than two before this one are of no use (a till reads back two weeks)
@@ -551,7 +551,11 @@
     var nonceSeen = {};
     var out = [];
     return read.reduce(function (chain, d) {
-      return chain.then(function () { return cdCheckDrop(cardKey, card, d); }).then(function (why) {
+      return chain.then(function () {
+        // (a drop-off from a Drop Off ID, box 1 to 8, in the pieces Foxy makes: no dust, `cdDropShape`)
+        var shape = d.j >= 1 ? cdDropShape(d.token, card && card.info && card.info.limit) : '';
+        return shape || cdCheckDrop(cardKey, card, d);
+      }).then(function (why) {
         if (why) { console.log('[foxy] card: a delivery for it was refused: ' + why); return; }
         if (d.nonces.some(function (n) { return nonceSeen[n]; })) return;
         d.nonces.forEach(function (n) { nonceSeen[n] = true; });
@@ -596,12 +600,21 @@
    * the margin left before D by this phone's clock, a keyset of that mint in that unit with the mint's proof holding under its own
    * key, and the mint's word UNSPENT for every piece. The secret against the card's own keys is checked in the tap. */
   function cdCheckDrop(cardKey, card, d) {
+    if (Number(d.D) - cardDateMargin() < cdNow()) return Promise.resolve('its pickup has closed');
+    return cdCheckPieces(cardKey, card, d);
+  }
+
+  /* The checks of a delivery's pieces that do not hang on its date, or why it is refused ('' for none): the card's mint and unit, a
+   * keyset of that mint in that unit, the mint's proof under its own key, and the mint's word UNSPENT. A reader's (`cdCheckDrop`) and
+   * the owner's for a drop-off from a Drop Off ID (08k-card-dropoff.js `doIncoming`), which files money whose pickup closed as well, to
+   * take it back. CD_UNANSWERED are the answers that say nothing of the pieces: the mint not asked, or not answering. */
+  var CD_UNANSWERED = ['this phone is not at the card’s mint', 'the mint did not answer', 'no wallet for that unit'];
+  function cdCheckPieces(cardKey, card, d) {
     var rec = card && card.record ? card.record : null;
     if (rec && rec.mint && canonicalMint(rec.mint) !== d.mint) return Promise.resolve('another mint');
     var cu = (rec && rec.unit) || 'sat';
     // (a card of 1.23 takes both units at its mint; one of one unit takes its own)
     if (card && !(card.info && card.info.units) && d.unit !== cu) return Promise.resolve('another unit');
-    if (Number(d.D) - cardDateMargin() < cdNow()) return Promise.resolve('its pickup has closed');
     var w0 = wallet;
     if (!w0 || mintOf(w0) !== d.mint) return Promise.resolve('this phone is not at the card’s mint');
     return (d.unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(d.unit, w0, false)).then(function (w) {
@@ -616,6 +629,29 @@
         return list.some(function (x) { return x !== 'UNSPENT'; }) ? 'the mint says some of it is spent' : '';
       }, function () { return 'the mint did not answer'; });
     }, function () { return 'no wallet for that unit'; });
+  }
+
+  /* A drop-off's pieces as Foxy makes them (08k-card-dropoff.js `doSend`, `cdSplit`), or why not ('' for none): powers of two, the
+   * fewest for the amount under its largest piece, and that largest piece no smaller than the card's day's limit or CD_DROP_PIECE_FLOOR
+   * allow (whichever is less). So a drop-off of n units is at most about log2(n) + n / 64 pieces: one cannot fill the card's places
+   * with dust. (The owner's own sends are this phone's and are not held to it.) */
+  var CD_DROP_PIECE_FLOOR = 64;
+  function cdDropShape(token, limit) {
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(token); } catch (e) { info = null; }
+    var amounts = ((info && info.proofs) || []).map(function (p) { return Math.round(Number(p.amount) || 0); }).sort(function (a, b) { return b - a; });
+    if (!amounts.length || amounts.some(function (a) { return !(a > 0) || (a & (a - 1)) !== 0; })) return 'pieces that are not powers of two';
+    var sum = amounts.reduce(function (n, a) { return n + a; }, 0);
+    var top = 1;
+    while (top * 2 <= sum) top *= 2;
+    var floor = Math.min(top, CD_DROP_PIECE_FLOOR);
+    var lim = Math.round(Number(limit) || 0);
+    if (lim > 0) { var lp = 1; while (lp * 2 <= lim) lp *= 2; floor = Math.min(floor, lp); }
+    if (amounts[0] < floor) return 'pieces smaller than they need be';
+    var want = null;
+    try { want = cdSplit(sum, amounts[0]); } catch (e2) { want = null; }
+    if (!want || want.length !== amounts.length || want.some(function (a, i) { return a !== amounts[i]; })) return 'more pieces than the amount needs';
+    return '';
   }
 
   // the mint's word on pieces (NUT-07), on a circuit of their own: 'UNSPENT', 'SPENT', 'PENDING' or '' each, in order
@@ -636,6 +672,9 @@
 
   /* Of the deliveries offered for a card, those that fit this tap, whole: no more pieces than its free places less CARD-change's
    * eight, than it loads today where it said so, than one tap's time, and no piece above its day's limit. */
+  /* (money from a Drop Off ID, box 1 to 8 or `incoming` here, leaves this many more places free than the owner's own: what a person
+   * drops off never fills the card past where the owner's own top-ups still go on) */
+  var CD_DROP_RESERVE = 24;
   function cdFit(card, drops, owedPieces) {
     var info = card.info || {};
     var free = (Number(info.empty) || 0) + (Number(info.spent) || 0) - CD_CHANGE_FREE - (Number(owedPieces) || 0);
@@ -648,8 +687,11 @@
       var info2 = FoxyWallet.tokenInfo(d.token) || { proofs: [] };
       var n = info2.proofs.length;
       if (limit > 0 && (d.unit || 'sat') === ((card.record && card.record.unit) || 'sat') && info2.proofs.some(function (p) { return satsOf(p.amount) > limit; })) return;
-      if (n > room) return;
+      var dropOff = !!d.incoming || Number(d.j) >= 1;
+      if (dropOff && cdDropShape(d.token, limit)) return;
+      if (n > room || (dropOff && n > free - CD_DROP_RESERVE)) return;
       room -= n;
+      free -= n;
       out.push(d);
     });
     return out;
@@ -659,8 +701,10 @@
   function cdOwnerTapRows(card) {
     if (!card || !cardHolderOf(card.key, card.record && card.record.refundKey)) return [];
     var now = cdNow();
-    var drops = cdRows().filter(function (r) { return r.card === card.key && cdOpen(r, now); }).map(function (r) {
-      return { id: r.id, card: r.card, token: r.token, unit: r.unit, amount: r.amount, nonces: r.nonces, own: true };
+    /* (a drop-off from a Drop Off ID only once the mint's checks held for it, as a reader's do: 08k-card-dropoff.js `doIncoming`;
+     * one not checked yet waits for its check, and nothing unchecked is ever written) */
+    var drops = cdRows().filter(function (r) { return r.card === card.key && cdOpen(r, now) && (!r.incoming || r.checked === true); }).map(function (r) {
+      return { id: r.id, card: r.card, token: r.token, unit: r.unit, amount: r.amount, nonces: r.nonces, own: true, incoming: !!r.incoming };
     });
     return drops;
   }
@@ -888,6 +932,9 @@
       return looks.reduce(function (chain, some) {
         return chain.then(function () { return cdLook(some, since); }).then(function (bodies) { heard = heard.concat(bodies || []); });
       }, Promise.resolve()).then(function () { return heard; }).then(function (bodies) {
+        // (drop-offs are checked at the mint as they are filed, one at a time: `doIncoming`)
+        var filing = Promise.resolve();
+        var proofs = /** @type {Array<{card: string, hex: string}>} */ ([]);
         (bodies || []).forEach(function (b) {
           var j = null;
           try { j = JSON.parse(b); } catch (e) { j = null; }
@@ -895,15 +942,45 @@
           (byWeek[String(j.W) + '|' + String(j.j)] || []).forEach(function (where) {
             if (!cdSigOk(j, where.S)) return;
             // a drop-off in a person's box: filed as money waiting for the card, from them (08k-card-dropoff.js `doIncoming`)
-            if (j.type === CD_TYPE) { if (j.j >= 1) doIncoming(where.card, j.j, j); return; }
+            if (j.type === CD_TYPE) {
+              if (j.j >= 1) filing = filing.then(function () { return doIncoming(where.card, j.j, j); }).then(null, function (e) {
+                console.warn('[foxy] card: a drop-off was not filed: ' + ((e && e.message) || e));
+              });
+              return;
+            }
             if (j.j !== 0) return;
-            var m = cdProofArrived(where.card, String(j.token || ''));
-            if (m && (m.sat || m.usd)) moved += 1;
+            // (a pickup proof once every drop-off heard with it is filed: it may name theirs)
+            proofs.push({ card: where.card, hex: String(j.token || '') });
           });
         });
-        return moved;
+        return filing.then(function () {
+          proofs.forEach(function (p) { var m = cdProofArrived(p.card, p.hex); if (m && (m.sat || m.usd)) moved += 1; });
+          return cdRecheck();
+        }).then(function () { return moved; });
       });
     });
+  }
+
+  /* Drop-offs filed while the mint could not be asked (08k-card-dropoff.js `doIncoming`): asked again at each look. Checked, they wait
+   * for the card (or come back after their date); refused, they are no money of the owner's ('refused', `why`); spent, the card has
+   * them or had them ('spent'). Resolves how many were settled. */
+  function cdRecheck() {
+    var rows = cdRows().filter(function (r) { return r.incoming && r.checked !== true && r.state === 'out'; });
+    if (!rows.length || !routeOpen()) return Promise.resolve(0);
+    var n = 0;
+    return rows.reduce(function (chain, r) {
+      return chain.then(function () {
+        var file = cardsOnFile()[r.card];
+        if (!file) return null;
+        return cdCheckPieces(r.card, doCardLike(r.card), { mint: r.mint, unit: r.unit, token: r.token }).then(function (why) {
+          if (CD_UNANSWERED.indexOf(why) >= 0) return;
+          n += 1;
+          if (!why) { cdAmend(r.id, { checked: true, checkedAt: Date.now() }); return; }
+          console.log('[foxy] card: a drop-off filed unchecked was refused: ' + why);
+          cdAmend(r.id, { state: /spent/.test(why) ? 'spent' : 'refused', why: why });
+        });
+      });
+    }, Promise.resolve()).then(function () { return n; });
   }
 
   /* ---- what was not picked up, back to the owner ------------------------------------------------------------------------------
@@ -998,6 +1075,8 @@
   /* A send the take-back is for: waiting or kept, neither seen on the card by this phone nor taken back. (A row an earlier build
    * marked on the card on a pickup proof alone, `at2` 'pickup' with no `seenAt`, is one too: a proof never showed that.) */
   function cdBackable(r) {
+    // (a drop-off whose pieces the mint has not yet been asked about is checked first: `cdRecheck`)
+    if (r.incoming && r.checked !== true) return false;
     return r.state === 'out' || r.state === 'kept' || (r.state === 'oncard' && r.at2 === 'pickup' && !r.seenAt && !r.spentSeen);
   }
 
@@ -1013,6 +1092,8 @@
     cdRows().forEach(function (r) {
       if (r.card !== cardKey) return;
       var u = r.unit === 'usd' ? 'usd' : 'sat';
+      // (a drop-off not yet checked says nothing: it may not be money)
+      if (r.incoming && r.checked !== true) return;
       if (cdOpen(r, now)) {
         out.waiting[u] += satsOf(r.amount) || 0;
         var c = Number(r.D) - cardDateMargin();

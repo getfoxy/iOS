@@ -207,30 +207,38 @@
     }, Promise.resolve(0));
   }
 
-  /* A drop-off heard in box j of a card's week (the owner's look, `cdOwnerLook`): every piece locked to the card's keys for its date
-   * as the owner's c gives them, then filed as money waiting for the card, from that person. A box with no grant here (a phone
-   * restored without its list) finds the grant by the drop-off's tag, and it resumes at once. Answers whether it was filed. */
+  /* A drop-off heard in box j of a card's week (the owner's look, `cdOwnerLook`), filed as money for the card from that person only after
+   * every check a reader makes but the date's (`cdCheckPieces`: the card's mint and unit, a keyset of that mint, the mint's proof under its
+   * key, UNSPENT), with every secret rebuilt from the owner's c for its date, its date one of that person's and not far off, its pieces as
+   * Foxy makes them (`cdDropShape`), and no more than DO_PER_DATE of theirs for one date going on the card. A drop-off that is money but breaks a rule of
+   * the card's (not their date, dust, too many) is filed 'kept': never written to the card, taken back after its date. One the mint
+   * could not be asked about is filed unchecked and waits for its check (`cdRecheck`): nothing unchecked is ever written to a card or
+   * shown. One the mint refuses is not filed. A box with no grant here (a phone restored without its list) finds the grant by the
+   * drop-off's tag, and it resumes at once. Resolves whether it was filed. */
+  var DO_PER_DATE = 2;
   function doIncoming(cardKey, j, m) {
     var file = cardsOnFile()[cardKey];
     var held = cardSecretsHeld[cardKey];
-    if (!file || !Array.isArray(held) || !held.length || !(j >= 1 && j <= DO_PEOPLE)) return false;
+    if (!file || !Array.isArray(held) || !held.length || !(j >= 1 && j <= DO_PEOPLE)) return Promise.resolve(false);
     var c = held[held.length - 1].c, R = String(file.refundKey).toLowerCase();
+    var D = Number(m.D);
+    // (a date further off than any a person is given is no drop-off of Foxy's)
+    if (!Number.isSafeInteger(D) || D > cdNow() + cardHoldSecs() + 2 * 86400) return Promise.resolve(false);
     var info = null;
     try { info = FoxyWallet.tokenInfo(m.token); } catch (e) { info = null; }
     var ps = (info && info.proofs) || [];
-    if (!ps.length || ps.length > CD_PIECES_MOST) return false;
-    var keys = cardKeysFrom(cardKey, c, R, Number(m.D));
+    if (!ps.length || ps.length > CD_PIECES_MOST) return Promise.resolve(false);
+    var keys = cardKeysFrom(cardKey, c, R, D);
     var nonces = [];
     for (var i = 0; i < ps.length; i++) {
       var parts = cardSecretParts(ps[i].secret);
       var built = '';
-      try { built = parts ? cardSecret(parts.nonce, keys.key, Number(m.D), keys.refund, CARD_FORMAT_ALL) : ''; } catch (e2) { built = ''; }
-      if (!built || built !== String(ps[i].secret)) return false;
+      try { built = parts ? cardSecret(parts.nonce, keys.key, D, keys.refund, CARD_FORMAT_ALL) : ''; } catch (e2) { built = ''; }
+      if (!built || built !== String(ps[i].secret)) return Promise.resolve(false);
       nonces.push(parts ? parts.nonce : '');
     }
     var tag = String(m.tag || '');
     var grant = doGrants().filter(function (r) { return r.card === cardKey && r.j === j && r.id === tag; })[0];
-    var filed = cdRows().some(function (r) { return r.id === m.id; });
     if (!grant && /^[0-9a-f]{32}$/.test(tag)) {
       for (var gen = 0; gen < DO_GENS && !grant; gen++) {
         if (doTag(doCodeSecret(doGrantKey(c, j, gen))) === tag) {
@@ -240,12 +248,45 @@
         }
       }
     }
-    // (one filed already is not filed again; its grant, found again above, is all that a second hearing adds)
-    if (filed) return false;
-    cdPut({ id: m.id, card: cardKey, mint: canonicalMint(String((info && info.mint) || '')), unit: unitOf(info && info.unit) || 'sat', amount: sumProofs(ps), D: Number(m.D),
-            at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: 'out', posted: {}, tries: 0,
-            incoming: true, from: grant ? grant.id : '', copyAt: Date.now() + cidCopyDelay() });
-    return true;
+    // (filed already, by its id or by any of its pieces: a drop-off heard again, or re-posted under a new id, is filed once)
+    var have = {};
+    cdRows().forEach(function (r) { (r.nonces || []).forEach(function (n) { have[n] = true; }); if (r.id === m.id) have['id:' + r.id] = true; });
+    if (have['id:' + m.id] || nonces.some(function (n) { return have[n]; })) return Promise.resolve(false);
+    // what keeps it off the card, though it may be money: not one of that person's dates, dust, or one too many for the date
+    var keep = '';
+    if (!grant) keep = 'no Drop Off ID of this card';
+    else if (!doIsDateOf(c, grant, D)) keep = 'not a date of theirs';
+    if (!keep) keep = cdDropShape(m.token, cdMostPiece(cardKey, unitOf(info && info.unit) || 'sat'));
+    if (!keep && grant && cdRows().filter(function (r) { return r.incoming && (r.state === 'out' || r.state === 'oncard') && r.from === grant.id && Number(r.D) === D; }).length >= DO_PER_DATE) keep = 'too many for one date';
+    var mint = canonicalMint(String((info && info.mint) || ''));
+    var unit = unitOf(info && info.unit) || 'sat';
+    return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: m.token }).then(function (why) {
+      var unasked = CD_UNANSWERED.indexOf(why) >= 0;
+      if (why && !unasked) { console.log('[foxy] card: a drop-off was refused: ' + why); return false; }
+      // (heard again while this check was out)
+      if (cdRows().some(function (r) { return r.id === m.id || (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) return false;
+      if (keep) console.log('[foxy] card: a drop-off is kept off the card and comes back after its date: ' + keep);
+      cdPut({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
+              at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
+              posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
+              copyAt: Date.now() + cidCopyDelay() });
+      return true;
+    });
+  }
+
+  // whether D is one of that grant's dates: the date `doDate` gives its day, moved on by a second or two where it met one of the owner's
+  function doIsDateOf(cHex, grant, D) {
+    var o = doGrantKey(cHex, grant.j, grant.gen);
+    var day = Math.floor((D - cardHoldSecs()) / 86400);
+    for (var d = day - 1; d <= day; d++) { var base = doDate(o, d); if (D >= base && D <= base + 16) return true; }
+    return false;
+  }
+
+  // a card on file as the checks of its pieces need it: its mint and unit, and whether it takes both units (as last read)
+  function doCardLike(cardKey) {
+    var file = cardsOnFile()[cardKey] || {};
+    var seen = cardSeenAll()[cardKey] || {};
+    return { key: cardKey, record: { mint: file.mint, unit: unitOf(file.unit) || 'sat' }, info: { units: Array.isArray(seen.units) && seen.units.length > 1 } };
   }
 
   /* A card with no Drop Off ID on the list is looked for in all eight boxes at most once a day: { card key: ms }. */

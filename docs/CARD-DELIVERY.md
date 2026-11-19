@@ -63,6 +63,18 @@ already on the card loads once (the card answers `6A94`). The reader keeps nothi
 
 A reader looks only when its wallet is at the card's mint.
 
+A drop-off from a Drop Off ID (box 1 to 8) must also be in the pieces Foxy makes: powers of two, the fewest for its amount under its
+largest piece, and that largest piece at least the smaller of 64 units and the card's day's limit. And it goes on only while it
+leaves 24 more of the card's places free than the owner's own money does (32 in all). So a person can neither fill the card with
+dust nor crowd out the owner's top-ups.
+
+The owner's phone files a drop-off it hears only after the same checks a reader makes, but the date's: the card's mint and unit, a
+keyset of that mint in that unit, the mint's proof under its key, and `UNSPENT`; every secret rebuilt from c for its date; a date
+not more than the hold and two days off. One the mint refuses is not filed. One the mint could not be asked about is filed unchecked:
+it is not shown, not written and not taken back until the mint has answered (asked again at each look). Money that is real but
+breaks a rule of the card's (not one of that person's dates, not in Foxy's pieces, or a third for one date) is filed as kept: never
+written to the card, and taken back a day after its date. Nothing unchecked is ever written to a card.
+
 ## Drop Off IDs
 
 The owner can give up to 8 people a Drop Off ID each (card screen > menu > SHARE DROP OFF ID): a code the person pastes into their

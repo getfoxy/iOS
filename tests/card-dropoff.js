@@ -284,6 +284,94 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     ok(why === 'misfit-kept' && S.phone.posted.length === before, '11 money locked with another refund key is kept on the sender’s phone and never filed', why);
   }
 
+  /* ---- 12: the owner's own tap writes only drop-offs the mint's checks held for, in pieces Foxy makes -------------------------------
+   * Whoever holds the code has the card's keys for the person's dates and their box's signing key: enough to file pieces the mint
+   * never signed, or real money in dust. The owner's phone checks what a reader checks before it files a drop-off (mint, unit, keyset,
+   * the mint's proof, unspent) and its shape; what is money but not as Foxy makes it comes back to the owner and is never written. */
+  {
+    const b = inside.batch;
+    const nowS = Math.floor(Date.now() / 1000);
+    const date = b.dates.filter((d) => d[0] >= nowS + 14 * DAY).sort((x, y) => x[0] - y[0])[0];
+    const W = Math.floor(nowS / WEEK);
+    const wk = b.weeks.filter((x) => x[0] === W)[0];
+    const post = (token, D, tagged) => {
+      const m = { v: 1, type: 'foxy-card-drop', W, j: 1, id: crypto.randomBytes(16).toString('hex'), D: D || date[0], token, tag: tagged || tag };
+      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token, m.tag]))), wk[2]);
+      relay.push({ to: wk[1], body: JSON.stringify(m) });
+      return m.id;
+    };
+    const lockAt = (n, denominations, D) => S.W.sendToken(n, { unit: 'sat', lockTo: (D || date)[1], lockUntil: (D || date)[0], refundTo: (D || date)[2], sigAll: true, denominations, purpose: 'card' });
+    // what is open for the card already goes on first, so that what follows is all this section's
+    await H.W.cardDropOwnerLook();
+    card.tap();
+    try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { /* nothing to write */ }
+    const filedNow = () => H.W.cardDropRows().filter((r) => r.incoming);
+
+    // A: pieces the mint never signed (a real keyset id, any C), free to whoever holds the code
+    const own = await S.W.sendToken(1, { unit: 'sat' });
+    const ksid = S.W.tokenInfo(own.token).proofs[0].id;
+    const mintUrl = S.W.tokenInfo(own.token).mint;
+    const fake = [1024, 512].map((amount) => ({ id: ksid, amount, secret: S.W.cardSecret(crypto.randomBytes(32).toString('hex'), date[1], date[0], date[2], 4),
+      C: '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5' }));
+    const fakeId = post(S.window.CashuTS.getEncodedToken({ mint: mintUrl, unit: 'sat', proofs: fake }));
+    const w0 = H.W.cardDropSummary(card.key).waiting.sat;
+    await H.W.cardDropOwnerLook();
+    ok(!filedNow().some((r) => r.id === fakeId) && H.W.cardDropSummary(card.key).waiting.sat === w0, '12 pieces the mint never signed are not filed, nor shown as waiting',
+       JSON.stringify(H.W.cardDropSummary(card.key).waiting));
+    card.tap();
+    const before = card.balance();
+    try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { /* nothing to write */ }
+    ok(card.balance() === before, '12 and the owner’s next tap with the PIN writes none of them', String(card.balance() - before));
+
+    // B: real money in dust, 16 one-sat pieces a drop-off: money, so it comes back to the owner, but never written to the card
+    const dustIds = [];
+    for (let i = 0; i < 3; i++) dustIds.push(post((await lockAt(16, new Array(16).fill(1))).token));
+    await H.W.cardDropOwnerLook();
+    const dust = filedNow().filter((r) => dustIds.indexOf(r.id) >= 0);
+    ok(dust.length === 3 && dust.every((r) => r.state === 'kept'), '12 one-sat dust is filed as money that comes back to the owner, kept off the card', JSON.stringify(dust.map((r) => r.state)));
+    card.tap();
+    const used0 = card.state.slots.filter((x) => x.status !== 0).length;
+    try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { /* nothing to write */ }
+    ok(card.state.slots.filter((x) => x.status !== 0).length === used0, '12 and none of it fills the card’s places', String(card.state.slots.filter((x) => x.status !== 0).length - used0));
+    card.tap();
+    await R.W.cardLook(card);
+    const atReader = await R.W.cardPickupLook(card.key);
+    ok(!atReader.drops.some((d) => dustIds.indexOf(d.id) >= 0), '12 a reader does not offer the dust either');
+
+    // C: the mint not answering when the owner's phone hears a drop-off: it waits unchecked (not shown, not written), and is checked at the next look
+    const real0 = H.fate;
+    H.fate = (m) => (/\/v1\/checkstate$/.test(new URL(m.url).pathname) ? '500\nnot now' : null);
+    const goodId = post((await lockAt(96, [64, 32])).token);
+    await H.W.cardDropOwnerLook();
+    const unchecked = filedNow().filter((r) => r.id === goodId)[0];
+    const sumU = H.W.cardDropSummary(card.key).waiting.sat;
+    card.tap();
+    const b1 = card.balance();
+    try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { /* nothing to write */ }
+    ok(unchecked && unchecked.checked === false && sumU === w0 && card.balance() === b1, '12 the mint not answering: filed unchecked, not shown as waiting, not written',
+       JSON.stringify({ checked: unchecked && unchecked.checked, waiting: sumU, d: card.balance() - b1 }));
+    H.fate = real0 || null;
+    await H.W.cardDropOwnerLook();
+    const checked = filedNow().filter((r) => r.id === goodId)[0];
+    card.tap();
+    const b2 = card.balance();
+    await H.W.cardWrite(card, { pin: '1234' });
+    ok(checked && checked.checked === true && card.balance() === b2 + 96, '12 once the mint answers it is checked, and the next tap with the PIN puts it on', JSON.stringify({ checked: checked && checked.checked, d: card.balance() - b2 }));
+
+    // D: a date that is not the person's, and a third drop-off for one date: money, kept off the card
+    const notTheirs = [date[0] + 3600].map((D) => { const k = card.groupKeys(D); return [D, k.P, k.R]; })[0];
+    const otherId = post((await lockAt(64, [64], notTheirs)).token, notTheirs[0]);
+    const third = [];
+    for (let i = 0; i < 2; i++) third.push(post((await lockAt(32, [32])).token));
+    await H.W.cardDropOwnerLook();
+    const rows = filedNow();
+    const other = rows.filter((r) => r.id === otherId)[0];
+    const sameDate = rows.filter((r) => r.D === date[0] && r.from === tag && r.state !== 'refused');
+    ok(other && other.state === 'kept', '12 a drop-off on a date that is not one of the person’s is kept off the card', other && other.state);
+    ok(sameDate.filter((r) => r.state === 'out').length <= 2 && sameDate.some((r) => r.state === 'kept' && third.indexOf(r.id) >= 0),
+       '12 no more than two drop-offs of one person’s for one date go on the card; more come back to the owner', JSON.stringify(sameDate.map((r) => r.state)));
+  }
+
   console.log(failed ? '\n' + failed + ' card-dropoff check(s) failed' : '\nall card-dropoff checks pass');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });
