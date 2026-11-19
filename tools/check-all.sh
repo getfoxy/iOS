@@ -214,6 +214,7 @@ check "card delivery under a flood" 1 node tests/card-delivery-flood.js
 check "card drop off the mint did not answer for" 1 node tests/card-dropoff-unanswered.js
 check "card delivery and strangers in its boxes" 1 node tests/card-delivery-stranger.js
 check "card drop off bounds" 1 node tests/card-dropoff-bounds.js
+check "card drop off red-team fixes of 2026-11-19" 1 node tests/card-dropoff-redteam.js
 check "card log lines" 1 node tests/card-log-lines.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js

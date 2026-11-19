@@ -12,7 +12,8 @@
      * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
     // whether any of it is on in this build (`CARD_DELIVERY`): the app offers none of it where it is not; the suites turn it on
     cardDeliveryOn: function () { return cardDelivery(); },
-    _cardDelivery: function (on) { return cardDelivery(on); },
+    // (turned on or off only by the suites: page code in a shipped build reads it and cannot set it)
+    _cardDelivery: function (on) { return cdTests() ? cardDelivery(on) : cardDelivery(); },
     cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
     cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
     cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },
@@ -23,8 +24,8 @@
     cardPickupFound: function (cardKey) {
       var f = cdFound[cardKey];
       var drops = (f && f.drops) || [];
-      var unit = drops.length ? drops[0].unit : '';
-      return { amount: drops.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: drops.length };
+      // (each unit on its own: `also` the other's)
+      return Object.assign(cdByUnit(drops), { drops: drops.length });
     },
     cardPickup: function (link, opts) { return cdPickup(link, opts); },
     // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
@@ -38,6 +39,9 @@
     // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)
     _cardOwnerKey: function (cardKey) { return cdTests() ? cdOwnerKey(cardKey) : Promise.resolve(''); },
     _cardProofMs: undefined,
+    // (tests: what a connect does for sends and Drop Off IDs, `cdOnConnect`, and how a reader's figures are cut by unit, `cdByUnit`)
+    _cardDropOnConnect: function () { return cdTests() ? cdOnConnect() : Promise.resolve(null); },
+    _cardDropByUnit: function (drops) { return cdTests() ? cdByUnit(drops) : null; },
 
     /* ---- Drop Off IDs (08k-card-dropoff.js) ----
      *

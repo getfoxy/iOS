@@ -8908,6 +8908,8 @@
     // (and its name: a card reset is set up again, and named again there)
     var rows = cardsOnFile();
     if (rows[key] && Object.prototype.hasOwnProperty.call(rows[key], 'name')) { delete rows[key].name; save(CARDS, rows); }
+    // (and its Drop Off IDs end with its old key, for good: nothing more is sent to a key no card holds, 08k-card-dropoff.js `doCardReset`)
+    try { doCardReset(key); } catch (e) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e && e.message) || e); }
     if (!abandon) return;
     var keep = function (r) { return !(r && r.card === key); };
     var owed = cardStore(CARD_OWED);

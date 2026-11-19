@@ -94,21 +94,27 @@
     if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !(W && W.cardDeliveryOn && W.cardDeliveryOn() === true)) return;
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
     this.fcFamilyScreen('cardDrop', {
-      screen: '1e', title: 'MONEY WAITING', amount: this.fcPrice(ev.amount, unit),
+      screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
       words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
       chip: { icon: 'lock', text: 'Only this card can take it.' },
-      solid: { label: 'PUT IT ON', go: () => this.fcPickupRun(ev.card, ev.amount, unit) },
+      solid: { label: 'PUT IT ON', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also) },
       plain: { label: 'LATER', go: () => {} },
     });
   }
 
-  fcPickupRun(key, amount, unit) {
+  // what is waiting or went on, each unit on its own (the wallet never sums sats and cents into one figure): "$1.00 and $0.40 (₿500)"
+  fcPriceAll(amount, unit, also) {
+    return [this.fcPrice(amount, unit)].concat((also || []).filter((x) => x && x.amount > 0).map((x) => this.fcBoth(x.amount, x.unit))).join(' and ');
+  }
+
+  fcPickupRun(key, amount, unit, also) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardPickup) return;
-    this.fcAskPin({ subtitle: 'To put ' + this.fcPrice(amount, unit) + ' on the card.', cta: 'NEXT' }, (pin) => {
-      this.fcTap({ flow: 'load', amount: this.fcPrice(amount, unit), warm: true }, (link) => W.cardPickup(link, { pin, card: key })).then((r) => {
+    this.fcAskPin({ subtitle: 'To put ' + this.fcPriceAll(amount, unit, also) + ' on the card.', cta: 'NEXT' }, (pin) => {
+      this.fcTap({ flow: 'load', amount: this.fcPriceAll(amount, unit, also), warm: true }, (link) => W.cardPickup(link, { pin, card: key })).then((r) => {
         if (r && r.amount > 0) {
-          this.toast(this.fcPrice(r.amount, r.unit || unit) + ' is on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
+          const two = (r.also || []).some((x) => x && x.amount > 0);
+          this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
           if (this.haptic) this.haptic('success');
         } else if (r && r.already) {
           this.toast('That was on the card already.', true);
@@ -116,6 +122,6 @@
           // (the card would not take it: money that is not this card's. Nothing went on)
           this.toast('That money can’t go on this card. Nothing was put on it.', true);
         }
-      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit) }));
+      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit, also) }));
     });
   }

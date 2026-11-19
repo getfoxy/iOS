@@ -21978,6 +21978,8 @@
     // (and its name: a card reset is set up again, and named again there)
     var rows = cardsOnFile();
     if (rows[key] && Object.prototype.hasOwnProperty.call(rows[key], 'name')) { delete rows[key].name; save(CARDS, rows); }
+    // (and its Drop Off IDs end with its old key, for good: nothing more is sent to a key no card holds, 08k-card-dropoff.js `doCardReset`)
+    try { doCardReset(key); } catch (e) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e && e.message) || e); }
     if (!abandon) return;
     var keep = function (r) { return !(r && r.card === key); };
     var owed = cardStore(CARD_OWED);
@@ -32047,7 +32049,8 @@
    *     copyAt, copiedAt, picked: { nonce: true }, pickedAt, backAt, from }
    * `state`: 'out' (waiting; `picked`/`heardAt` where a pickup proof named its pieces, `seenOn` those this phone's read saw on it),
    * 'oncard' (every piece known on the card: written at this phone, or listed by this phone's own read of the card),
-   * 'back' (taken back after its date), 'kept' (made but not as the card writes it: never posted, taken back after its date). */
+   * 'back' (taken back after its date), 'kept' (made but not as the card writes it: never posted, taken back after its date), 'dust' (its
+   * pieces worth no more than the mint charges to take them back: finished, never asked about again). */
   function cdRows() {
     var l = load(CD_OUT, []);
     return Array.isArray(l) ? l.filter(function (r) { return r && typeof r === 'object' && typeof r.id === 'string' && typeof r.card === 'string'; }) : [];
@@ -32069,7 +32072,7 @@
   function cdStoreBytes() {
     try { return String(FoxyStore.getItem(CD_OUT) || '').length; } catch (e) { return 0; }
   }
-  /* Finished rows (taken back, refused, spent, or seen on the card by this phone) keep no token from then on, and are removed
+  /* Finished rows (taken back, refused, spent, worth less than the mint's fee to take back, or seen on the card by this phone) keep no token from then on, and are removed
    * CD_DONE_KEEP_MS after they finished. (A row an earlier build marked on the card on a pickup proof alone keeps its token: the
    * take-back may still need it, `cdBackable`.) Answers how many changed. */
   var CD_DONE_KEEP_MS = 30 * 24 * 3600 * 1000;
@@ -32078,7 +32081,7 @@
     var nowMs = Date.now();
     var changed = 0;
     var out = rows.filter(function (r) {
-      var done = r.state === 'back' || r.state === 'refused' || r.state === 'spent' || (r.state === 'oncard' && !cdBackable(r));
+      var done = r.state === 'back' || r.state === 'refused' || r.state === 'spent' || r.state === 'dust' || (r.state === 'oncard' && !cdBackable(r));
       if (!done) return true;
       if (!(Number(r.doneAt) > 0)) { r.doneAt = nowMs; changed += 1; }
       if (r.token) { r.token = ''; changed += 1; }
@@ -32435,48 +32438,85 @@
   var cdLookCapped = false;
   var cdHeardIds = /** @type {Object<string, boolean>} */ ({});
   var cdHeardOwners = /** @type {Object<string, string>|null} */ (null);
+  /* Bodies whose signature is checked in one look, signed or not, at most CD_HEARD_TRIES times what it keeps (`cdHeardMost`): only those
+   * whose signature holds count toward what it keeps, so unsigned junk never crowds out a box's real messages, and the work stays bounded. */
+  var CD_HEARD_TRIES = 2;
+  var cdHeardTried = 0;
+  /* A look's own check for messages that are not a box's (`check(j)`: null where it is not one of them, else { key, ok, most }: `ok()` the key
+   * it is signed by, or '' where it does not hold; `most` the cap for its key, CD_HEARD_PER_BOX where none), and the key each kept body was
+   * found signed by, in order (`cdHeardBy`): its caller trusts that and checks no signature again. */
+  var cdHeardCheck = /** @type {Function|null} */ (null);
+  var cdHeardBy = /** @type {Array<string>} */ ([]);
   function cdMail(body) {
     if (!cdHeard || typeof body !== 'string' || body.length > CD_BODY_MAX) return;
-    if (!cdHeardBoxes) { if (cdHeard.length < 400) cdHeard.push(body); return; }
-    if (cdHeardWork >= cdHeardMost || cdHeardBytes + body.length > CD_HEARD_BYTES) { cdLookCapped = true; return; }
-    cdHeardWork += 1;
+    if (!cdHeardBoxes && !cdHeardCheck) { if (cdHeard.length < 400) cdHeard.push(body); return; }
+    if (cdHeardTried >= cdHeardMost * CD_HEARD_TRIES || cdHeardWork >= cdHeardMost || cdHeardBytes + body.length > CD_HEARD_BYTES) { cdLookCapped = true; return; }
+    cdHeardTried += 1;
     var j = null;
     try { j = JSON.parse(body); } catch (e) { j = null; }
-    if (!j || typeof j !== 'object' || !Number.isInteger(j.W) || !Number.isInteger(j.j)) return;
-    var k = j.W + '|' + j.j;
-    var Ss = cdHeardBoxes[k];
+    if (!j || typeof j !== 'object') return;
+    var k = '', ok = null, most = CD_HEARD_PER_BOX;
+    var own = cdHeardCheck ? cdHeardCheck(j) : null;
+    if (own) { k = String(own.key); ok = own.ok; most = Number(own.most) > 0 ? Number(own.most) : most; }
+    else {
+      if (!cdHeardBoxes || !Number.isInteger(j.W) || !Number.isInteger(j.j)) return;
+      k = j.W + '|' + j.j;
+      var Ss = cdHeardBoxes[k];
+      if (!Ss) return;
+      // (a reader's look holds box 0 to the owner's mark, `cdOwnOk`: the box's own key is anybody's who read the card's INBOX)
+      var A = cdHeardOwners && cdHeardOwners[k];
+      ok = function () {
+        if (A) return cdOwnOk(j, A) ? A : '';
+        for (var i = 0; i < Ss.length; i++) if (cdSigOk(j, Ss[i])) return Ss[i];
+        return '';
+      };
+    }
     // (a message posted again, the same id in the same box, is one message: kept once, counted once)
-    var once = k + '|' + String(j.id || '');
-    if (!Ss || cdHeardIds[once]) return;
-    if ((cdHeardPer[k] || 0) >= CD_HEARD_PER_BOX) { cdLookCapped = true; return; }
-    // (a reader's look holds box 0 to the owner's mark, `cdOwnOk`: the box's own key is anybody's who read the card's INBOX)
-    var A = cdHeardOwners && cdHeardOwners[k];
-    if (A ? !cdOwnOk(j, A) : !Ss.some(function (S) { return cdSigOk(j, S); })) return;
+    var once = k + '|' + String(j.id || j.sig || '');
+    if (cdHeardIds[once]) return;
+    if ((cdHeardPer[k] || 0) >= most) { cdLookCapped = true; return; }
+    var by = ok ? ok() : '';
+    if (!by) return;
+    cdHeardWork += 1;
     cdHeardIds[once] = true;
     cdHeardPer[k] = (cdHeardPer[k] || 0) + 1;
     cdHeardBytes += body.length;
     cdHeard.push(body);
+    cdHeardBy.push(String(by));
   }
 
-  // one look: the secrets asked for, and every message heard while it was open (`boxes`: "W|j" to the keys its messages are signed by)
-  function cdLook(secrets, since, boxes, owners) {
+  /* One look: the secrets asked for, and every message heard while it was open (`boxes`: "W|j" to the keys its messages are signed by;
+   * `check`, a look's own check, `cdHeardCheck`). Resolves the bodies kept, with `by` (the key each was signed by), `answered` (a relay
+   * answered the whole look) and `capped` (a bound cut it short). */
+  function cdLook(secrets, since, boxes, owners, check) {
     var chain = cdLooking || Promise.resolve();
     var run = chain.then(null, function () {}).then(function () {
       cdHeard = [];
       cdHeardBoxes = boxes || null;
       cdHeardOwners = owners || null;
+      cdHeardCheck = check || null;
+      cdHeardBy = [];
       cdHeardPer = {};
       cdHeardIds = {};
       cdHeardWork = 0;
+      cdHeardTried = 0;
       cdHeardBytes = 0;
       cdLookCapped = false;
       var asks = [];
       for (var i = 0; i < secrets.length; i += 48) asks.push({ secrets: secrets.slice(i, i + 48), since: since });
       cdHeardMost = CD_HEARD_WORK * Math.max(1, Math.min(4, asks.length));
-      return bridgeAsk('cardMailLook', { asks: asks.slice(0, 4) }, 60000).then(function () { return null; }, function (e) {
+      var answered = false;
+      return bridgeAsk('cardMailLook', { asks: asks.slice(0, 4) }, 60000).then(function (t) { answered = Number(String(t).trim()) > 0; return null; }, function (e) {
         console.warn('[foxy] card: its box was not looked in:', (e && e.message) || e);
         return null;
-      }).then(function () { var got = cdHeard || []; cdHeard = null; cdHeardBoxes = null; cdHeardOwners = null; return got; });
+      }).then(function () {
+        var got = /** @type {any} */ (cdHeard || []);
+        got.by = cdHeardBy;
+        got.answered = answered;
+        got.capped = cdLookCapped;
+        cdHeard = null; cdHeardBoxes = null; cdHeardOwners = null; cdHeardCheck = null; cdHeardBy = [];
+        return got;
+      });
     });
     cdLooking = run;
     var done = function () { if (cdLooking === run) cdLooking = null; };
@@ -32490,7 +32530,7 @@
       if (Date.now() - (cdLookedAt[cardKey] || 0) < CD_LOOK_AGAIN_MS || Date.now() < (cdLookUntil[cardKey] || 0)) return;
       cdPickupLook(cardKey).then(function (r) {
         if (r && r.amount > 0 && typeof FoxyWallet._onCardWaiting === 'function') {
-          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, drops: r.drops.length }); } catch (e) {}
+          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, also: r.also || [], drops: r.drops.length }); } catch (e) {}
         }
       }, function () {});
     }, 0);
@@ -32533,7 +32573,7 @@
     var capped = false;
     return cdLook(secrets, since, signers, owners).then(function (bodies) {
       // (more messages than the cut keeps, however many of them are copies, is a flood too)
-      capped = cdLookCapped || (bodies || []).length > CD_PER_BOX * secrets.length;
+      capped = !!(bodies && bodies.capped) || (bodies || []).length > CD_PER_BOX * secrets.length;
       return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
     }).then(function (r) {
       if (capped || r.capped) {
@@ -32541,7 +32581,7 @@
         console.log('[foxy] card: its boxes held more than one look takes; not looked in again for a while');
       }
       cdFound[cardKey] = { at: Date.now(), drops: r.drops };
-      return { amount: r.amount, unit: r.unit, drops: r.drops };
+      return { amount: r.amount, unit: r.unit, also: r.also, drops: r.drops };
     });
   }
 
@@ -32606,15 +32646,28 @@
       });
       var proved = [];
       return valid.reduce(function (chain, d) {
-        return chain.then(function () { return cdCheckLocal(card, d, true); }).then(function (x) {
+        // (a drop-off worth no more than the mint charges to take it back is refused too: `cdCheckLocal`'s `worth`)
+        return chain.then(function () { return cdCheckLocal(card, d, true, d.j >= 1 || d.dropOff); }).then(function (x) {
           if (x.why) { console.log('[foxy] card: a delivery for it was refused: ' + x.why); return; }
           proved.push({ d: d, w: x.w, ps: x.ps });
         });
       }, Promise.resolve()).then(function () { return cdStatesOnce(cardKey, proved); });
     }).then(function (out) {
-      var unit = out.length ? out[0].unit : '';
-      return { amount: out.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: out, capped: capped };
+      return Object.assign(cdByUnit(out), { drops: out, capped: capped });
     });
+  }
+
+  /* What deliveries come to, each unit on its own (a card of 1.23 may be sent both): { amount, unit } of the first one's unit, and `also`,
+   * [{ amount, unit }] of the other where there is any. Never one figure of two units. */
+  function cdByUnit(drops) {
+    var sums = {}, order = [];
+    (drops || []).forEach(function (d) {
+      var u = unitOf(d.unit) || 'sat';
+      if (!(u in sums)) { sums[u] = 0; order.push(u); }
+      sums[u] += satsOf(d.amount) || 0;
+    });
+    var unit = order.length ? order[0] : '';
+    return { amount: unit ? sums[unit] : 0, unit: unit, also: order.slice(1).map(function (u) { return { amount: sums[u], unit: u }; }) };
   }
 
   /* The mint's word on every piece of the deliveries left, in one asking a unit (a card of both units may have both): the deliveries
@@ -32697,8 +32750,8 @@
    * the owner's for a drop-off from a Drop Off ID (08k-card-dropoff.js `doIncoming`), which files money whose pickup closed as well, to
    * take it back. CD_UNANSWERED are the answers that say nothing of the pieces: the mint not asked, or not answering. */
   var CD_UNANSWERED = ['this phone is not at the card’s mint', 'the mint did not answer', 'no wallet for that unit'];
-  function cdCheckPieces(cardKey, card, d) {
-    return cdCheckLocal(card, d).then(function (x) {
+  function cdCheckPieces(cardKey, card, d, worth) {
+    return cdCheckLocal(card, d, false, worth).then(function (x) {
       if (x.why) return x.why;
       return cdStates(x.w, 'cardbox:' + cardKey.slice(-16), x.ps).then(function (list) {
         if (list.length !== x.ps.length || list.some(function (y) { return !y; })) return 'the mint did not answer';
@@ -32709,8 +32762,11 @@
 
   /* The checks of `cdCheckPieces` that ask nobody: the card's mint and unit, a keyset of that mint in that unit, and the mint's proof on
    * every piece under the mint's own key (the keys this phone holds). Resolves { why, w, ps }: `why` '' where they hold, with the wallet
-   * of the unit and the pieces for the mint's word. */
-  function cdCheckLocal(card, d, slowly) {
+   * of the unit and the pieces for the mint's word. `worth` (a drop-off from a Drop Off ID): its pieces come to more than the mint charges
+   * to take them in (`swapFeeFor`), or it is refused as CD_DUST: it could never come back to the owner after its date, and is no money
+   * for the card either. */
+  var CD_DUST = 'worth no more than the mint charges to take it in';
+  function cdCheckLocal(card, d, slowly, worth) {
     var no = function (why) { return { why: why, w: null, ps: [] }; };
     var rec = card && card.record ? card.record : null;
     if (rec && rec.mint && canonicalMint(rec.mint) !== d.mint) return Promise.resolve(no('another mint'));
@@ -32725,6 +32781,11 @@
       if (!ps.length) return no('it holds no token');
       var sets = keysetsOf(d.mint, w);
       if (!ps.every(function (p) { var u = keysetUnit(d.mint, p.id, w, sets); return u === d.unit; })) return no('a keyset not of that mint and unit');
+      if (worth) {
+        var fee = swapFeeFor(w, ps);
+        if (!isFinite(fee) || fee < 0) fee = 0;
+        if (!(sumProofs(ps) - fee > 0)) return no(CD_DUST);
+      }
       if (!slowly) return mintSigned(w, ps) ? { why: '', w: w, ps: ps } : no('the mint’s proof does not hold');
       // (a reader's look: one piece at a time, the page given a breath between them, `cdBreath`)
       return ps.reduce(function (chain, p) {
@@ -32872,14 +32933,15 @@
       // what went on is no longer offered; the rest waits for the next tap
       cdFound[key] = { at: Date.now(), drops: drops.filter(function (d) { return went.indexOf(d) < 0; }) };
       if (proof) cdProofLater(proof);
-      var amount = went.reduce(function (n, d) { return n + d.amount; }, 0);
+      // (each unit on its own: never one figure of sats and cents together)
+      var sums = cdByUnit(went);
       /* (nothing went on: `already` only where every piece offered is on the card, as the whole read in this tap listed them,
        * `cdNoteOnCard`; otherwise the card
        * would not take it, as for money not locked to it, and nobody is told it was there already) */
       var on = Object.assign({}, (cdInboxSeen[key] && cdInboxSeen[key].onCard) || {});
       (((res && res.card) || {}).pieces || []).forEach(function (p) { if (p && p.nonce) on[p.nonce] = true; });
       var already = !went.length && drops.every(function (d) { return d.nonces.every(function (n) { return on[n]; }); });
-      return { amount: amount, unit: went.length ? went[0].unit : '', wrote: (res.landed || []).length, left: cdFound[key].drops.length, card: res.card, already: already };
+      return { amount: sums.amount, unit: sums.unit, also: sums.also, wrote: (res.landed || []).length, left: cdFound[key].drops.length, card: res.card, already: already };
     }).then(function (x) { cardTapRows = []; return x; }, function (e) { cardTapRows = []; throw e; });
   }
 
@@ -32944,6 +33006,14 @@
    * if the mint says it is unspent, and MY CARDS is not moved. Only this phone's own read of the card marks a send on it
    * (`cdSeenOnCard`). Answers how much the proof named, by unit. */
   function cdProofArrived(cardKey, hex) {
+    // (one that names none of this card's open pieces moves nothing: passed over before its signature is checked)
+    var open = {};
+    cdRows().forEach(function (r) { if (r.card === cardKey && r.state === 'out') (r.nonces || []).forEach(function (n) { open[n] = true; }); });
+    var h = String(hex || '').toLowerCase();
+    var k = /^[0-9a-f]{2}/.test(h) ? parseInt(h.substr(0, 2), 16) : 0;
+    var any = false;
+    for (var i = 0; i < k && i < CD_PIECES_MOST && !any; i++) if (open[h.substr(2 + i * 64, 64)]) any = true;
+    if (!any) return null;
     var nonces = cdProofCheck(cardKey, hex);
     if (!nonces) return null;
     var on = {};
@@ -32988,16 +33058,31 @@
     return marked;
   }
 
-  /* The owner's look in box 0 of each card with an open send or one picked up, for the weeks now and last: pickup proofs. One look
-   * for all of them. Resolves how many proofs moved a send on. */
-  function cdOwnerLook() {
+  /* The owner's look, for the weeks now and the three before: box 0 of each card with an open send or one picked up (pickup proofs), the
+   * boxes of each person with a Drop Off ID (drop-offs), and the key each of those people posts their drop-offs to again once a week after
+   * the pickup closes (08k-card-dropoff.js `doAgainKey`), so that one made late in a person's four weeks is found whenever the owner's Foxy
+   * opens. One look for all of them. Each body is trusted as `cdMail` checked it as it arrived, under the key it names (`by`): no
+   * signature is checked twice, the page gets a turn between bodies, at most CD_OWNER_PROOFS proofs a card are looked at in one look, and a
+   * proof naming none of this phone's open pieces is passed over unchecked (`cdProofArrived`). A look a bound cut short is not made again
+   * on a connect (`onConnect`) for a while: ten minutes, doubling to six hours, until one is not cut short. Then the people whose drop-offs
+   * this phone holds safe are told so (`doAckAll`). Resolves how many proofs moved a send on. */
+  var CD_OWNER_PROOFS = 32;
+  var CD_OWNER_BACKOFF_FIRST_MS = 10 * 60 * 1000;
+  var CD_OWNER_BACKOFF_MOST_MS = 6 * 3600 * 1000;
+  var cdOwnerBackOff = 0;
+  var cdOwnerUntil = 0;
+  function cdOwnerLook(onConnect) {
     if (!CARD_DELIVERY) return Promise.resolve(0);
+    if (onConnect && Date.now() < cdOwnerUntil) return Promise.resolve(0);
     var now = cdNow();
     var cards = {};
     cdRows().forEach(function (r) { if (r.state === 'out' && Number(r.D) + cardTakeBackAfter() > now) cards[r.card] = true; });
     // and every card with a Drop Off ID in use, whose boxes 1 to 8 are looked in for drop-offs (08k-card-dropoff.js)
     var boxesOf = /** @type {Object<string, Object<number, boolean>>} */ ({});
     doGrants().forEach(function (g) { if (doBoxBusy(g, cdWeekOf(now))) { cards[g.card] = true; (boxesOf[g.card] = boxesOf[g.card] || {})[g.j] = true; } });
+    // and the people whose drop-offs may still be posted again (08k-card-dropoff.js `doAgainLooked`)
+    var againOf = /** @type {Object<string, Array<any>>} */ ({});
+    doGrants().forEach(function (g) { if (doAgainLooked(g, cdWeekOf(now))) { cards[g.card] = true; (againOf[g.card] = againOf[g.card] || []).push(g); } });
     /* (a card this phone owns with no Drop Off ID on its list, as after a restore without the list: all eight boxes, at most once a
      * day, so that each person is found again by their next drop-off, `doIncoming`) */
     Object.keys(cardsOnFile()).forEach(function (k) {
@@ -33011,64 +33096,126 @@
     if (!keys.length || !routeOpen()) return Promise.resolve(0);
     // by week and box: the cards whose box 0 that is, with the key its messages must be signed by (a card's own c gives its own)
     var byWeek = /** @type {Object<string, Array<{card: string, S: string}>>} */ ({});
+    // by person and week: the key their drop-offs posted again are signed by
+    var chans = /** @type {Object<string, {X: string, card: string, grant: any}>} */ ({});
     var secrets = [];
     var W0 = cdWeekOf(now);
     var weeks = [];
     for (var wk = W0 - CD_OWNER_WEEKS + 1; wk <= W0; wk++) weeks.push(wk);
     // since the start of the oldest of them less NIP-59's two days of backdating, and never further back than the phone's look reaches
     var since = Math.max(0, weeks[0] * CD_WEEK - 2 * 86400, now - CD_LOOK_MOST_SECS);
+    // (the keys worked out a week of a card's boxes, or a person's weeks, at a time, the page given a turn between: `cdBreath`)
     return keys.reduce(function (chain, k) {
       return chain.then(function () { return cardSecretsLoad(k); }).then(function () {
         var held = cardSecretsHeld[k];
-        if (!Array.isArray(held) || !held.length) return;
+        if (!Array.isArray(held) || !held.length) return null;
         var c = held[held.length - 1].c;
-        weeks.forEach(function (W) {
-          var name = cdInboxName(c, W);
-          [0].concat(Object.keys(boxesOf[k] || {}).map(Number)).forEach(function (jx) {
-            var box = cdBox(name, jx);
-            (byWeek[W + '|' + jx] = byWeek[W + '|' + jx] || []).push({ card: k, S: box.S });
-            secrets.push(box.b);
-          });
-        });
+        var jobs = weeks.map(function (W) {
+          return function () {
+            var name = cdInboxName(c, W);
+            [0].concat(Object.keys(boxesOf[k] || {}).map(Number)).forEach(function (jx) {
+              var box = cdBox(name, jx);
+              (byWeek[W + '|' + jx] = byWeek[W + '|' + jx] || []).push({ card: k, S: box.S });
+              secrets.push(box.b);
+            });
+          };
+        }).concat((againOf[k] || []).map(function (g) {
+          return function () {
+            var gs = doCodeSecret(doGrantKey(c, g.j, g.gen));
+            weeks.forEach(function (W) {
+              var a = doAgainKey(gs, W);
+              chans[g.id + '|' + W] = { X: cdXOnly(BigInt('0x' + a)), card: k, grant: g };
+              secrets.push(a);
+            });
+          };
+        }));
+        return jobs.reduce(function (ch, job) { return ch.then(function () { job(); return cdBreath(); }); }, Promise.resolve());
       });
     }, Promise.resolve()).then(function () {
       if (!secrets.length) return 0;
       var moved = 0;
+      var capped = false;
       // (each box's messages held to its own signing key as they arrive, and capped a box at a time: `cdMail`)
       var signers = /** @type {Object<string, Array<string>>} */ ({});
       Object.keys(byWeek).forEach(function (k) { signers[k] = byWeek[k].map(function (x) { return x.S; }); });
+      // (and a drop-off posted again, held to its person's key for that week)
+      var check = function (j) {
+        if (j.type !== DO_AGAIN_TYPE) return null;
+        var x = chans[String(j.tag) + '|' + String(j.C)];
+        return { key: 'again|' + String(j.tag) + '|' + String(j.C), most: DO_AGAIN_MOST, ok: function () { return x && doAgainOk(j, x.X) ? x.X : ''; } };
+      };
       // (in looks of at most CD_LOOK_KEYS keys, one after another: none is left out)
       var looks = [];
       for (var i = 0; i < secrets.length; i += CD_LOOK_KEYS) looks.push(secrets.slice(i, i + CD_LOOK_KEYS));
       var heard = [];
+      var by = [];
       return looks.reduce(function (chain, some) {
-        return chain.then(function () { return cdLook(some, since, signers); }).then(function (bodies) { heard = heard.concat(bodies || []); });
-      }, Promise.resolve()).then(function () { return heard; }).then(function (bodies) {
-        // (drop-offs are checked at the mint as they are filed, one at a time: `doIncoming`)
-        var filing = Promise.resolve();
+        return chain.then(function () { return cdLook(some, since, signers, null, check); }).then(function (bodies) {
+          heard = heard.concat(bodies || []);
+          by = by.concat((bodies && bodies.by) || []);
+          if (bodies && bodies.capped) capped = true;
+        });
+      }, Promise.resolve()).then(function () {
         var proofs = /** @type {Array<{card: string, hex: string}>} */ ([]);
-        (bodies || []).forEach(function (b) {
-          var j = null;
-          try { j = JSON.parse(b); } catch (e) { j = null; }
-          if (!j || j.v !== 1 || (j.type !== CD_PROOF_TYPE && j.type !== CD_TYPE)) return;
-          (byWeek[String(j.W) + '|' + String(j.j)] || []).forEach(function (where) {
-            if (!cdSigOk(j, where.S)) return;
-            // a drop-off in a person's box: filed as money waiting for the card, from them (08k-card-dropoff.js `doIncoming`)
-            if (j.type === CD_TYPE) {
-              if (j.j >= 1) filing = filing.then(function () { return doIncoming(where.card, j.j, j); }).then(null, function (e) {
-                console.warn('[foxy] card: a drop-off was not filed: ' + ((e && e.message) || e));
-              });
-              return;
+        var perCard = /** @type {Object<string, number>} */ ({});
+        // what each person's drop-offs came to here, for `doAckAll`: { tag: { card, ids: { id: { said, token } } } }
+        var drops = /** @type {Object<string, any>} */ ({});
+        var noted = function (card, tag, d) {
+          return function (said) {
+            var t = String(tag || '');
+            if (!t) return;
+            var x = drops[t] = drops[t] || { card: card, ids: {} };
+            x.ids[String(d.id)] = { said: said || '', token: d.token };
+          };
+        };
+        var failed = function (e) { console.warn('[foxy] card: a drop-off was not filed: ' + ((e && e.message) || e)); };
+        // (one body at a time, the page given a turn after each: `cdBreath`; drop-offs are checked at the mint as they are filed, `doIncoming`)
+        return heard.reduce(function (chain, b, i) {
+          return chain.then(function () {
+            var j = null;
+            try { j = JSON.parse(b); } catch (e) { j = null; }
+            if (!j || j.v !== 1) return null;
+            if (j.type === DO_AGAIN_TYPE) {
+              var x = chans[String(j.tag) + '|' + String(j.C)];
+              var d = j.drop;
+              if (!x || by[i] !== x.X || !d || typeof d !== 'object' || d.v !== 1 || d.type !== CD_TYPE || d.id !== j.id || d.tag !== j.tag || d.j !== x.grant.j
+                  || typeof d.token !== 'string' || d.token.length > CD_BODY_MAX) return null;
+              return doIncoming(x.card, x.grant.j, d).then(noted(x.card, j.tag, d), failed);
             }
-            if (j.j !== 0) return;
+            if (j.type !== CD_PROOF_TYPE && j.type !== CD_TYPE) return null;
+            var where = (byWeek[String(j.W) + '|' + String(j.j)] || []).filter(function (w) { return w.S === by[i]; })[0];
+            if (!where) return null;
+            // a drop-off in a person's box: filed as money waiting for the card, from them (08k-card-dropoff.js `doIncoming`)
+            if (j.type === CD_TYPE) return j.j >= 1 ? doIncoming(where.card, j.j, j).then(noted(where.card, j.tag, j), failed) : null;
+            if (j.j !== 0) return null;
+            perCard[where.card] = (perCard[where.card] || 0) + 1;
+            if (perCard[where.card] > CD_OWNER_PROOFS) { capped = true; return null; }
             // (a pickup proof once every drop-off heard with it is filed: it may name theirs)
             proofs.push({ card: where.card, hex: String(j.token || '') });
-          });
+            return null;
+          }).then(function () { return cdBreath(); });
+        }, Promise.resolve()).then(function () {
+          return proofs.reduce(function (chain, p) {
+            return chain.then(function () {
+              var m = cdProofArrived(p.card, p.hex);
+              if (m && (m.sat || m.usd)) moved += 1;
+              return cdBreath();
+            });
+          }, Promise.resolve());
+        }).then(function () { return cdRecheck(); }).then(function () {
+          return doAckAll(drops).then(null, function () { return 0; });
+        }).then(function () {
+          cdTidy();
+          if (capped) {
+            cdOwnerBackOff = Math.min(Math.max(CD_OWNER_BACKOFF_FIRST_MS, cdOwnerBackOff * 2), CD_OWNER_BACKOFF_MOST_MS);
+            cdOwnerUntil = Date.now() + cdOwnerBackOff;
+            console.log('[foxy] card: its boxes held more than one look takes; looked in again on a connect in ' + Math.round(cdOwnerBackOff / 60000) + ' minutes');
+          } else {
+            cdOwnerBackOff = 0;
+            cdOwnerUntil = 0;
+          }
+          return moved;
         });
-        return filing.then(function () {
-          proofs.forEach(function (p) { var m = cdProofArrived(p.card, p.hex); if (m && (m.sat || m.usd)) moved += 1; });
-          return cdRecheck();
-        }).then(function () { cdTidy(); return moved; });
       });
     });
   }
@@ -33168,6 +33315,13 @@
                   back[r.unit === 'usd' ? 'usd' : 'sat'] += (got && got.amount) || 0;
                   cdAmend(r.id, { state: 'back', backAt: Date.now(), backAmount: (got && got.amount) || 0 });
                 });
+              }, function (e) {
+                /* (pieces worth no more than the mint charges to take them in can never come back: the row is finished, 'dust', and the mint
+                 * is not asked about it again. Nothing was signed or sent for it) */
+                if (!(e && e.card === 'not-enough')) throw e;
+                console.log('[foxy] card: money not picked up is worth no more than the mint charges to take it back: left, and asked about no more');
+                cdAmend(r.id, { state: 'dust', why: CD_DUST });
+                return null;
               });
             });
           });
@@ -33253,7 +33407,7 @@
     }
     if (!cdRows().length && !doGrants().length && !doIds().length) return Promise.resolve(null);
     cdTidy();
-    return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
+    return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(true); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
       console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
       return null;
     });
@@ -33314,6 +33468,33 @@
   function doCodeSecret(oHex) { return hexOf(doHash('foxy-dropoff-code-v1', [oHex])); }
   function doTag(gHex) { return hexOf(doHash('foxy-dropoff-tag-v1', [gHex]).slice(0, 16)); }
   function doChan(gHex, W) { return cdHex64(doScalar('foxy-dropoff-to-sender-v1', [gHex, cdU32(W)])); }
+  /* Two more keys a code's g gives for any week W, so the person and the owner can reach each other in any week, not only the weeks of a
+   * batch: the person posts a drop-off again to a(W) once a week after its pickup closes, signed by a(W), until the owner's phone says it
+   * holds it (`doSentPostAll`); the owner's phone says so to k(W), signed by o (`doAckAll`). Nobody without g can post to either.
+   *   a(W) = SHA-256("foxy-dropoff-again-v1" ‖ g ‖ W) mod n      k(W) = SHA-256("foxy-dropoff-got-v1" ‖ g ‖ W) mod n */
+  function doAgainKey(gHex, W) { return cdHex64(doScalar('foxy-dropoff-again-v1', [gHex, cdU32(W)])); }
+  function doAckKey(gHex, W) { return cdHex64(doScalar('foxy-dropoff-got-v1', [gHex, cdU32(W)])); }
+  var DO_AGAIN_TYPE = 'foxy-dropoff-again';
+  var DO_ACK_TYPE = 'foxy-dropoff-got';
+  // the most drop-offs posted again one person's look keeps for one week (`cdMail`): more than the person's Foxy ever has unanswered
+  var DO_AGAIN_MOST = 256;
+  /* { v: 1, type: 'foxy-dropoff-again', C, id, tag, drop, sig, pad }: `drop` the drop-off as it went into the person's box, `C` the week of
+   * a(C), the signature over [v, type, C, id, tag, SHA-256 of the drop-off's own signed fields] */
+  function doAgainDigest(m) {
+    var d = m.drop || {};
+    return sha256(cdUtf8(JSON.stringify([Number(m.v), String(m.type), Number(m.C), String(m.id), String(m.tag), hexOf(cdDigest(d))])));
+  }
+  function doAgainOk(m, X) {
+    if (!m || m.v !== 1 || m.type !== DO_AGAIN_TYPE || !Number.isInteger(m.C) || !CD_ID.test(String(m.id || '')) || !/^[0-9a-f]{32}$/.test(String(m.tag || ''))
+        || !m.drop || typeof m.drop !== 'object' || !CD_SIG.test(String(m.sig || ''))) return false;
+    try { return window.CashuTS.schnorrVerifyDigest(String(m.sig), new Uint8Array(doAgainDigest(m)), X) === true; } catch (e) { return false; }
+  }
+  // { v: 1, type: 'foxy-dropoff-got', C, tag, ids, sig }: the drop-offs of that person this phone holds safe, signed by o
+  function doAckDigest(m) { return sha256(cdUtf8(JSON.stringify([Number(m.v), String(m.type), Number(m.C), String(m.tag), (m.ids || []).map(String)]))); }
+  function doAckOk(m, O) {
+    if (!m || m.v !== 1 || m.type !== DO_ACK_TYPE || !Number.isInteger(m.C) || !Array.isArray(m.ids) || m.ids.length > DO_ACK_IDS || !CD_SIG.test(String(m.sig || ''))) return false;
+    try { return window.CashuTS.schnorrVerifyDigest(String(m.sig), new Uint8Array(doAckDigest(m)), O) === true; } catch (e) { return false; }
+  }
   function doDate(oHex, day) {
     var sec = Number(BigInt('0x' + hexOf(doHash('foxy-dropoff-date-v1', [oHex, cdU32(day)]))) % BigInt(86400));
     return day * 86400 + cardHoldSecs() + sec;
@@ -33392,7 +33573,9 @@
   /* A copy of a card's list read back after a restore (Cashu ID's recovery inbox, `cidCopyOne`): believed only where this seed's words
    * give its refund key at its index, and only the grants whose tag the card secret worked out again from the words gives for their box
    * and generation. Each comes back as the copy has it, or stays as this phone has it where this phone's is newer (a higher `seq`; on
-   * the same, deleted stands). Resolves 'merged', 'seen' or 'refused'. */
+   * the same, deleted stands). An active one comes back held (`held`): not renewed until a look at this phone's own batches for it has
+   * answered and heard no "ended" (`doRenewAll`), since a copy may be an older one than the last (a relay that kept back the newest, or a
+   * delete made in the minutes before the phone was lost). Resolves 'merged', 'seen' or 'refused'. */
   function doGrantsCopyOne(j) {
     var no = function (why) { console.warn('[foxy] card: a copy of its Drop Off IDs was dropped: ' + why); return 'refused'; };
     // (switched off: no list is kept, so none is put back; 08j-card-delivery.js `CARD_DELIVERY`)
@@ -33415,8 +33598,9 @@
           var mine = have[g.id];
           var seq = Number(g.seq) || 0;
           if (mine && (Number(mine.seq) > seq || (Number(mine.seq) === seq && (mine.state === 'deleted' || g.state !== 'deleted')))) return;
-          var row = { id: String(g.id), card: j.card, j: g.j, gen: g.gen, name: String(g.name || '').slice(0, DO_NAME_MAX), at: Number(g.at) || Date.now(),
-                      state: g.state, seq: seq, batchAt: mine ? Number(mine.batchAt) || 0 : 0, lastWeek: Number(g.lastWeek) || 0, restored: true };
+          var row = /** @type {any} */ ({ id: String(g.id), card: j.card, j: g.j, gen: g.gen, name: String(g.name || '').slice(0, DO_NAME_MAX), at: Number(g.at) || Date.now(),
+                      state: g.state, seq: seq, batchAt: mine ? Number(mine.batchAt) || 0 : 0, lastWeek: Number(g.lastWeek) || 0, restored: true });
+          if (g.state === 'active') row.held = true;
           if (g.state === 'deleted') row.deletedAt = Number(g.deletedAt) || Date.now();
           var rows = doGrants().filter(function (r) { return r.id !== row.id; });
           rows.push(row);
@@ -33430,39 +33614,70 @@
 
   /* The generations of box j this phone's own batches were signed under in the weeks a look reaches (`doChan` of each generation's g,
    * this week and the three before): what a phone restored with no copy of its list knows of the codes it gave out. Resolves
-   * { gen: 'active' | 'ended' } for each generation heard, the newest batch's state. */
+   * { gens: { gen: 'active' | 'ended' } for each generation heard (the newest batch's state; "ended" once any batch says so), seqs: { gen:
+   * newest seq }, answered }: `answered` false where no relay answered the whole look, or a bound cut it short, so that nothing heard can be
+   * taken to mean "never ended". Only batches signed by that generation's O are kept (`cdMail`), so nobody's junk crowds them out. */
   function doGensHeard(cHex, j) {
-    if (!routeOpen()) return Promise.resolve(/** @type {Object<number, string>} */ ({}));
-    var W0 = cdWeekOf(cdNow());
-    var keys = [], by = {};
+    var none = { gens: /** @type {Object<number, string>} */ ({}), seqs: /** @type {Object<number, number>} */ ({}), answered: false };
+    if (!routeOpen()) return Promise.resolve(none);
+    var by = {}, tags = {};
     for (var gen = 0; gen < DO_GENS; gen++) {
       var o = doGrantKey(cHex, j, gen), g = doCodeSecret(o);
       by[gen] = { O: cdXOnly(BigInt('0x' + o)), g: g, seq: 0, state: '' };
-      for (var W = W0 - CD_OWNER_WEEKS + 1; W <= W0 + 1; W++) keys.push(doChan(g, W));
+      tags[doTag(g)] = gen;
     }
-    var since = Math.max(0, (W0 - CD_OWNER_WEEKS + 1) * CD_WEEK - 2 * 86400, cdNow() - CD_LOOK_MOST_SECS);
-    var heard = [];
-    var looks = [];
-    for (var i = 0; i < keys.length; i += CD_LOOK_KEYS) looks.push(keys.slice(i, i + CD_LOOK_KEYS));
-    return looks.reduce(function (chain, some) {
-      return chain.then(function () { return cdLook(some, since); }).then(function (b) { heard = heard.concat(b || []); });
-    }, Promise.resolve()).then(function () {
-      heard.forEach(function (body) {
-        var b = null;
-        try { b = JSON.parse(body); } catch (e) { b = null; }
-        if (!b || b.j !== j) return;
-        Object.keys(by).forEach(function (gen) {
-          var x = by[gen];
-          if (b.tag === doTag(x.g) && doBatchOk(b, x.O, x.g) && Number(b.seq) > x.seq) { x.seq = Number(b.seq); x.state = b.state; }
-        });
+    return doBatchesHeard(Object.keys(by).map(function (gen) { return { tag: doTag(by[gen].g), O: by[gen].O, g: by[gen].g }; })).then(function (h) {
+      var out = { gens: /** @type {Object<number, string>} */ ({}), seqs: /** @type {Object<number, number>} */ ({}), answered: h.answered };
+      Object.keys(h.of).forEach(function (tag) {
+        var gen = tags[tag];
+        if (gen === undefined) return;
+        out.gens[gen] = h.of[tag].state;
+        out.seqs[gen] = h.of[tag].seq;
       });
-      var out = /** @type {Object<number, string>} */ ({});
-      Object.keys(by).forEach(function (gen) { if (by[gen].seq > 0) out[Number(gen)] = by[gen].state; });
       return out;
     });
   }
+
+  /* This phone's own batches for some codes (`codes`: [{ tag, O, g }]), heard on their renewals keys this week, the three before and the
+   * next (what a renewal or a delete posts to, `doBatchPost`, and what is posted again weekly): { of: { tag: { seq, state } }, answered }.
+   * `state` is "ended" where any batch heard says so (a code once ended never comes back), else the newest's. Kept only where O signed it. */
+  function doBatchesHeard(codes) {
+    var none = { of: /** @type {Object<string, {seq: number, state: string}>} */ ({}), answered: false };
+    if (!routeOpen() || !codes.length) return Promise.resolve(none);
+    var W0 = cdWeekOf(cdNow());
+    var keys = [], byTag = {};
+    codes.forEach(function (x) {
+      byTag[x.tag] = x;
+      for (var W = W0 - CD_OWNER_WEEKS + 1; W <= W0 + 1; W++) keys.push(doChan(x.g, W));
+    });
+    var since = Math.max(0, (W0 - CD_OWNER_WEEKS + 1) * CD_WEEK - 2 * 86400, cdNow() - CD_LOOK_MOST_SECS);
+    var check = function (b) {
+      var x = byTag[String(b.tag)];
+      return { key: 'batch|' + String(b.tag), ok: function () { return x && doBatchOk(b, x.O, x.g) ? x.O : ''; } };
+    };
+    var looks = [];
+    for (var i = 0; i < keys.length; i += CD_LOOK_KEYS) looks.push(keys.slice(i, i + CD_LOOK_KEYS));
+    var out = { of: /** @type {Object<string, {seq: number, state: string}>} */ ({}), answered: true };
+    return looks.reduce(function (chain, some) {
+      return chain.then(function () { return cdLook(some, since, null, null, check); }).then(function (bodies) {
+        if (!bodies || !bodies.answered || bodies.capped) out.answered = false;
+        (bodies || []).forEach(function (body) {
+          var b = null;
+          try { b = JSON.parse(body); } catch (e) { b = null; }
+          if (!b || !byTag[b.tag]) return;
+          var had = out.of[b.tag] || { seq: 0, state: '' };
+          var seq = Number(b.seq) || 0;
+          var state = had.state === 'ended' || b.state === 'ended' ? 'ended' : (seq > had.seq ? b.state : had.state);
+          out.of[b.tag] = { seq: Math.max(had.seq, seq), state: state };
+        });
+      });
+    }, Promise.resolve()).then(function () { return out; });
+  }
   // a box is in use while a grant in it is active, or deleted and its last batch's last week has not passed
   function doBoxBusy(r, week) { return r.state === 'active' || (r.state === 'deleted' && Number(r.lastWeek) >= week); }
+  /* a person whose drop-offs may still be posted again to a(W) (`doSentPostAll`): their code in use, or ended within DO_ENDED_MS (their Foxy
+   * goes on posting what it sent until this phone says it holds it) */
+  function doAgainLooked(r, week) { return doBoxBusy(r, week) || (r.state === 'deleted' && Date.now() - (Number(r.deletedAt) || 0) < DO_ENDED_MS); }
 
   // the owner's c for a card, trusted, and its refund key: or a refusal
   function doOwnerKeys(cardKey) {
@@ -33519,30 +33734,55 @@
     }, Promise.resolve(0));
   }
 
-  /* SHARE DROP OFF ID: a grant for `name` in the first free box, and its code. Resolves { code, name, j }. Refuses a ninth person. */
+  /* SHARE DROP OFF ID: a grant for `name` in the first free box, and its code. Resolves { code, name, j }. Refuses a ninth person.
+   *
+   * Before a box is given out, this phone's own batches for it are looked for on the relays (`doGensHeard`): the new code takes a
+   * generation above every one heard as well as every one on the list, so a phone restored with no copy of its list never gives out the
+   * twin of an old code (whose holder would read the new one's renewals). A code of this card's heard in that box that is not on the list
+   * (given out by another phone on the same words, or before a restore) is put on the list, active or ended as heard, and the next box is
+   * tried. Where that look does not answer, nothing is shared (`not-checked`). */
   function doShare(cardKey, name, label) {
     if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy.'));
     var who = String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, DO_NAME_MAX);
     if (!who) return Promise.reject(cardError('no-name', 'Give the person a name first.'));
     return doOwnerKeys(cardKey).then(function (k) {
       var week = cdWeekOf(cdNow());
-      var mine = doGrants().filter(function (r) { return r.card === cardKey; });
-      var busy = {};
-      mine.forEach(function (r) { if (doBoxBusy(r, week)) busy[r.j] = true; });
-      var j = 0;
-      for (var b = 1; b <= DO_PEOPLE; b++) if (!busy[b]) { j = b; break; }
-      if (!j) {
-        throw cardError('full', 'Eight people have a Drop Off ID for this card. Delete one to share another.');
-      }
-      /* (a generation above every one this box has had: those on the list, and, for a phone restored with no copy of its list, those
-       * its own batches were heard under; so a new code is never the twin of an old one, whose holder would read its renewals) */
-      var listed = mine.filter(function (r) { return r.j === j; }).reduce(function (m, r) { return Math.max(m, Number(r.gen) + 1); }, 0);
-      return doGensHeard(k.c, j).then(function (heard) {
-        var gen = Object.keys(heard).reduce(function (m, x) { return Math.max(m, Number(x) + 1); }, listed);
-        return doShareAt(cardKey, k, who, label, j, gen, week);
-      });
+      var tried = {};
+      var next = function () {
+        var mine = doGrants().filter(function (r) { return r.card === cardKey; });
+        var busy = {};
+        mine.forEach(function (r) { if (doBoxBusy(r, week)) busy[r.j] = true; });
+        var j = 0;
+        for (var b = 1; b <= DO_PEOPLE; b++) if (!busy[b] && !tried[b]) { j = b; break; }
+        if (!j) throw cardError('full', 'Eight people have a Drop Off ID for this card. Delete one to share another.');
+        tried[j] = true;
+        var listed = mine.filter(function (r) { return r.j === j; }).reduce(function (m, r) { return Math.max(m, Number(r.gen) + 1); }, 0);
+        return doGensHeard(k.c, j).then(function (heard) {
+          if (!heard.answered) throw cardError('not-checked', DO_NOT_CHECKED);
+          // (codes of this card's in that box that this phone does not list: listed now, as heard; the box is not free if one is in use)
+          var found = 0;
+          Object.keys(heard.gens).forEach(function (x) {
+            var gen = Number(x);
+            var tag = doTag(doCodeSecret(doGrantKey(k.c, j, gen)));
+            if (doGrants().some(function (r) { return r.id === tag; })) return;
+            var row = /** @type {any} */ ({ id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: heard.gens[gen] === 'ended' ? 'deleted' : 'active',
+                                            seq: Number(heard.seqs[gen]) || 1, batchAt: 0, lastWeek: week + 5, restored: true });
+            if (row.state === 'deleted') row.deletedAt = Date.now();
+            doGrantPut(row);
+            found += 1;
+          });
+          if (found) {
+            console.log('[foxy] card: ' + found + ' Drop Off ID(s) of this card heard in box ' + j + ' that this phone did not list: listed now');
+            return next();
+          }
+          var gen = Object.keys(heard.gens).reduce(function (m, x) { return Math.max(m, Number(x) + 1); }, listed);
+          return doShareAt(cardKey, k, who, label, j, gen, week);
+        });
+      };
+      return next();
     });
   }
+  var DO_NOT_CHECKED = 'Foxy couldn’t check this card’s Drop Off IDs. Try again later. Nothing was shared.';
 
   // a grant for `who` in box j at generation `gen`, kept on the list, and its code
   function doShareAt(cardKey, k, who, label, j, gen, week) {
@@ -33566,35 +33806,110 @@
     });
   }
 
-  /* Delete: an "ended" batch posted, and no more renewals. The box rests until its last batch's weeks have passed. */
+  /* Delete: an "ended" batch posted, and no more renewals. The box rests until its last batch's weeks have passed. The "ended" batch is
+   * posted again once a week (`doRenewAll`), so that a second phone on the same words, or this one restored from an older copy of its list,
+   * hears it before it would renew the code. */
   function doDelete(cardKey, id) {
     if (!CARD_DELIVERY) return Promise.resolve(false);
     var g0 = doGrants().filter(function (r) { return r.card === cardKey && r.id === id && r.state === 'active'; })[0];
     if (!g0) return Promise.resolve(false);
-    var grant = Object.assign({}, g0, { state: 'deleted', deletedAt: Date.now(), seq: Number(g0.seq) + 1 });
+    var grant = Object.assign({}, g0, { state: 'deleted', deletedAt: Date.now(), seq: Number(g0.seq) + 1, held: false, endedAt: 0 });
     doGrantPut(grant);
-    return doOwnerKeys(cardKey).then(function (k) {
-      var made = doBatchFor(grant, k, 'ended', grant.seq);
-      return doBatchPost(made.g, made.batch);
-    }).then(function () { return true; }, function () { return true; });
+    return doEndPost(grant).then(function () { return true; }, function () { return true; });
   }
 
-  // whenever Foxy is open and has a route: a grant whose batch is a week old gets a new one (an unused code keeps renewing)
+  // an "ended" batch for a deleted grant, posted (signed with the c it was made under: no trust in the card's present c is needed to end it)
+  function doEndPost(grant, seq) {
+    return doEndKeys(grant.card).then(function (k) {
+      var made = doBatchFor(grant, k, 'ended', Number(seq) || Number(grant.seq) || 1);
+      return doBatchPost(made.g, made.batch).then(function (n) {
+        if (n > 0) {
+          var cur = doGrants().filter(function (r) { return r.id === grant.id; })[0];
+          if (cur) doGrantPutQuiet(Object.assign({}, cur, { endedAt: Date.now(), seq: Math.max(Number(cur.seq) || 0, Number(made.batch.seq) || 0) }));
+        }
+        return n;
+      });
+    });
+  }
+  // a grant's row written with no copy of the list set (what only this phone needs to know: when it last posted)
+  function doGrantPutQuiet(row) {
+    var rows = doGrants().filter(function (r) { return r.id !== row.id; });
+    rows.push(row);
+    mustSave(DO_GRANTS, rows);
+  }
+  // the c a card's grants were made under and its refund key, for an "ended" batch: held on this phone, trusted now or not
+  function doEndKeys(cardKey) {
+    var row = cardsOnFile()[cardKey];
+    if (!row || !CD_HEX33.test(String(row.refundKey || ''))) return Promise.reject(cardError('not-yours', 'Only the phone that owns a card can end its Drop Off IDs.'));
+    return cardSecretsLoad(cardKey).then(function () {
+      var held = cardSecretsHeld[cardKey];
+      if (!Array.isArray(held) || !held.length) throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
+      return { c: held[held.length - 1].c, R: String(row.refundKey).toLowerCase(), row: row };
+    });
+  }
+
+  /* Whenever Foxy is open and has a route: a grant whose batch is a week old gets a new one (an unused code keeps renewing), a grant held
+   * after a restore (`held`) is looked into, and a deleted one's "ended" is posted again once a week for DO_ENDED_MS.
+   *
+   * Nothing is renewed, and nothing held is let go, before a look at this phone's own batches for that code has answered (`doBatchesHeard`):
+   * one that says "ended" (a delete made on another phone on the same words, or before a restore from an older copy of the list) ends the
+   * code here too, for good; one with a newer renewal than this phone's (another phone's) is renewed above it. A look that does not answer
+   * leaves everything as it was, to be tried at the next connect. Resolves how many codes were renewed. */
+  var DO_ENDED_MS = 52 * 7 * 24 * 3600 * 1000;
   function doRenewAll() {
     if (!CARD_DELIVERY) return Promise.resolve(0);
-    var due = doGrants().filter(function (r) { return r.state === 'active' && Date.now() - (Number(r.batchAt) || 0) >= DO_RENEW_MS; });
+    var nowMs = Date.now();
+    var due = doGrants().filter(function (r) {
+      if (r.state === 'active') return !!r.held || nowMs - (Number(r.batchAt) || 0) >= DO_RENEW_MS;
+      return r.state === 'deleted' && nowMs - (Number(r.endedAt) || 0) >= DO_RENEW_MS && nowMs - (Number(r.deletedAt) || 0) < DO_ENDED_MS;
+    });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     return due.reduce(function (chain, g0) {
       return chain.then(function (n) {
-        return doOwnerKeys(g0.card).then(function (k) {
-          var seq = Number(g0.seq) + 1;
-          var made = doBatchFor(g0, k, 'active', seq);
-          var lastWeek = made.batch.weeks.length ? made.batch.weeks[made.batch.weeks.length - 1][0] : g0.lastWeek;
-          doGrantPut(Object.assign({}, g0, { seq: seq, batchAt: Date.now(), lastWeek: Math.max(Number(g0.lastWeek) || 0, lastWeek) }));
-          return doBatchPost(made.g, made.batch).then(function () { return n + 1; });
-        }, function () { return n; });
+        return doEndKeys(g0.card).then(function (k) {
+          var o = doGrantKey(k.c, g0.j, g0.gen), g = doCodeSecret(o);
+          return doBatchesHeard([{ tag: g0.id, O: cdXOnly(BigInt('0x' + o)), g: g }]).then(function (h) {
+            if (!h.answered) { console.log('[foxy] card: a Drop Off ID was not renewed: its own batches could not be looked for'); return n; }
+            var heard = h.of[g0.id] || { seq: 0, state: '' };
+            var cur = doGrants().filter(function (r) { return r.id === g0.id; })[0];
+            if (!cur) return n;
+            var seq = Math.max(Number(cur.seq) || 0, heard.seq);
+            if (cur.state === 'deleted' || heard.state === 'ended') {
+              if (cur.state !== 'deleted') {
+                console.log('[foxy] card: a Drop Off ID was ended on another phone or before a restore: it stays ended');
+                cur = Object.assign({}, cur, { state: 'deleted', deletedAt: Date.now(), seq: seq, held: false, endedAt: 0,
+                                              lastWeek: Math.max(Number(cur.lastWeek) || 0, cdWeekOf(cdNow()) + 5) });
+                doGrantPut(cur);
+              }
+              // (above a renewal heard from another phone, so that the person's Foxy reads "ended" whichever it heard)
+              return doEndPost(cur, heard.state === 'ended' ? seq : seq + 1).then(function () { return n; }, function () { return n; });
+            }
+            // (only the phone whose words own the card renews it: the c must be trusted now, `doOwnerKeys`)
+            return doOwnerKeys(g0.card).then(function (k2) {
+              var made = doBatchFor(cur, k2, 'active', seq + 1);
+              var lastWeek = made.batch.weeks.length ? made.batch.weeks[made.batch.weeks.length - 1][0] : cur.lastWeek;
+              doGrantPut(Object.assign({}, cur, { seq: seq + 1, batchAt: Date.now(), held: false, lastWeek: Math.max(Number(cur.lastWeek) || 0, lastWeek) }));
+              return doBatchPost(made.g, made.batch).then(function () { return n + 1; });
+            });
+          });
+        }).then(null, function () { return n; });
       });
     }, Promise.resolve(0));
+  }
+
+  /* RESET of a card (08a-flashcard.js `cardForget`): its Drop Off IDs end with its old key. Each is deleted here at once and for good (no
+   * renewal, after a restart too), and its "ended" posted (and again weekly, `doRenewAll`): the people's Foxys say so, and nothing more is
+   * sent to a key no card holds. Answers how many were ended. */
+  function doCardReset(cardKey) {
+    var live = doGrants().filter(function (r) { return r.card === cardKey && r.state === 'active'; });
+    live.forEach(function (g0) {
+      var grant = Object.assign({}, g0, { state: 'deleted', deletedAt: Date.now(), seq: Number(g0.seq) + 1, held: false, endedAt: 0,
+                                          lastWeek: Math.max(Number(g0.lastWeek) || 0, cdWeekOf(cdNow())) });
+      doGrantPut(grant);
+      if (CARD_DELIVERY) setTimeout(function () { doEndPost(grant).then(null, function () {}); }, 0);
+    });
+    if (live.length) console.log('[foxy] card: ' + live.length + ' Drop Off ID(s) of a card that was reset are ended');
+    return live.length;
   }
 
   /* A drop-off heard in box j of a card's week (the owner's look, `cdOwnerLook`), filed as money for the card from that person only after
@@ -33604,34 +33919,35 @@
    * the card's (not their date, dust, too many) is filed 'kept': never written to the card, taken back after its date. One the mint
    * could not be asked about is filed unchecked and waits for its check (`cdRecheck`): nothing unchecked is ever written to a card or
    * shown. One the mint refuses is not filed. A box with no grant here (a phone restored without its list) finds the grant by the
-   * drop-off's tag, and it resumes at once. Resolves whether it was filed. */
+   * drop-off's tag, and it resumes at once. Resolves what became of it: 'filed', 'had' (filed already), 'refused' (no money for the card,
+   * for good: its sender's Foxy may stop posting it, `doAckAll`) or '' (not now: heard again at a later look). */
   var DO_PER_DATE = 2;
   function doIncoming(cardKey, j, m) {
     var file = cardsOnFile()[cardKey];
     var held = cardSecretsHeld[cardKey];
-    if (!file || !Array.isArray(held) || !held.length || !(j >= 1 && j <= DO_PEOPLE)) return Promise.resolve(false);
+    if (!file || !Array.isArray(held) || !held.length || !(j >= 1 && j <= DO_PEOPLE)) return Promise.resolve('');
     var c = held[held.length - 1].c, R = String(file.refundKey).toLowerCase();
     var D = Number(m.D);
     // (a date further off than any a person is given is no drop-off of Foxy's)
-    if (!Number.isSafeInteger(D) || D > cdNow() + cardHoldSecs() + 2 * 86400) return Promise.resolve(false);
+    if (!Number.isSafeInteger(D) || D > cdNow() + cardHoldSecs() + 2 * 86400) return Promise.resolve('refused');
     var info = null;
     try { info = FoxyWallet.tokenInfo(m.token); } catch (e) { info = null; }
     var ps = (info && info.proofs) || [];
-    if (!ps.length || ps.length > CD_PIECES_MOST) return Promise.resolve(false);
+    if (!ps.length || ps.length > CD_PIECES_MOST) return Promise.resolve('refused');
     var keys = cardKeysFrom(cardKey, c, R, D);
     var nonces = [];
     for (var i = 0; i < ps.length; i++) {
       var parts = cardSecretParts(ps[i].secret);
       var built = '';
       try { built = parts ? cardSecret(parts.nonce, keys.key, D, keys.refund, CARD_FORMAT_ALL) : ''; } catch (e2) { built = ''; }
-      if (!built || built !== String(ps[i].secret)) return Promise.resolve(false);
+      if (!built || built !== String(ps[i].secret)) return Promise.resolve('refused');
       nonces.push(parts ? parts.nonce : '');
     }
     var tag = String(m.tag || '');
     // (filed already, by its id or by any of its pieces: a drop-off heard again, or re-posted under a new id, is filed once)
     var have = {};
     cdRows().forEach(function (r) { (r.nonces || []).forEach(function (n) { have[n] = true; }); if (r.id === m.id) have['id:' + r.id] = true; });
-    if (have['id:' + m.id] || nonces.some(function (n) { return have[n]; })) return Promise.resolve(false);
+    if (have['id:' + m.id] || nonces.some(function (n) { return have[n]; })) return Promise.resolve('had');
     var grant = doGrants().filter(function (r) { return r.card === cardKey && r.j === j && r.id === tag; })[0];
     return (grant ? Promise.resolve(grant) : doFoundAgain(cardKey, c, j, tag, D)).then(function (g) {
       return doFile(cardKey, c, j, m, D, info, ps, nonces, keys, g || null);
@@ -33640,9 +33956,10 @@
 
   /* A phone restored without its list (or with a copy older than the grant) hears a drop-off under a tag it does not have: the grant is
    * found again by the generation whose tag it is, and resumes at once (as chosen) only where the drop-off is fresh (made in the last
-   * eight days, by its date) and the newest of this phone's own batches for it heard on the relays is not "ended": an old drop-off
-   * posted again, or the last one of a person deleted before the restore, brings nobody back. A deleted one is put back on the list as
-   * deleted. Resolves the grant, or null. */
+   * eight days, by its date) and a look at this phone's own batches for it on the relays answered and heard no "ended": an old drop-off
+   * posted again, or the last one of a person deleted before the restore, brings nobody back. Where that look did not answer, it is put
+   * on the list held (`held`): not renewed until a look answers (`doRenewAll`). A deleted one is put back on the list as deleted.
+   * Resolves the grant, or null. */
   function doFoundAgain(cardKey, c, j, tag, D) {
     if (!/^[0-9a-f]{32}$/.test(tag)) return Promise.resolve(null);
     var gen = -1;
@@ -33653,16 +33970,18 @@
       // (heard while that look was out)
       var had = doGrants().filter(function (r) { return r.id === tag; })[0];
       if (had) return had;
-      if (heard[gen] === 'ended') {
+      if (heard.gens[gen] === 'ended') {
         var gone = { id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: 'deleted', seq: 1, batchAt: 0, deletedAt: Date.now(), lastWeek: cdWeekOf(cdNow()) + 5, restored: true };
         doGrantPut(gone);
         console.log('[foxy] card: a Drop Off ID heard again after a restore was ended before it: it stays ended');
         return gone;
       }
       if (!fresh) { console.log('[foxy] card: an old drop-off was heard again after a restore: its Drop Off ID is not brought back by it'); return null; }
-      var grant = { id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: 'active', seq: 1, batchAt: 0, lastWeek: cdWeekOf(cdNow()) + 5, restored: true };
+      var grant = /** @type {any} */ ({ id: tag, card: cardKey, j: j, gen: gen, name: '', at: Date.now(), state: 'active', seq: Number(heard.seqs[gen]) || 1, batchAt: 0,
+                                        lastWeek: cdWeekOf(cdNow()) + 5, restored: true });
+      if (!heard.answered) grant.held = true;
       doGrantPut(grant);
-      console.log('[foxy] card: a Drop Off ID found again by its box after a restore; it resumes');
+      console.log('[foxy] card: a Drop Off ID found again by its box after a restore; ' + (grant.held ? 'held until its own batches can be looked for' : 'it resumes'));
       return grant;
     });
   }
@@ -33702,7 +34021,7 @@
   function doFile(cardKey, c, j, m, D, info, ps, nonces, keys, grant) {
     // (bounded before anything is asked of the mint)
     var full = doRoom(grant, D);
-    if (full) { console.log('[foxy] card: a drop-off was not filed now: ' + full); return Promise.resolve(false); }
+    if (full) { console.log('[foxy] card: a drop-off was not filed now: ' + full); return Promise.resolve(''); }
     // what keeps it off the card, though it may be money: not one of that person's dates, dust, or one too many for the date
     var keep = '';
     if (!grant) keep = 'no Drop Off ID of this card';
@@ -33711,25 +34030,89 @@
     if (!keep && grant && cdRows().filter(function (r) { return r.incoming && (r.state === 'out' || r.state === 'oncard') && r.from === grant.id && Number(r.D) === D; }).length >= DO_PER_DATE) keep = 'too many for one date';
     var mint = canonicalMint(String((info && info.mint) || ''));
     var unit = unitOf(info && info.unit) || 'sat';
-    return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: m.token }).then(function (why) {
+    // (worth no more than the mint charges to take it back: refused, never filed, since it could never come back, `cdCheckLocal`)
+    return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: m.token }, true).then(function (why) {
       var unasked = CD_UNANSWERED.indexOf(why) >= 0;
-      if (why && !unasked) { console.log('[foxy] card: a drop-off was refused: ' + why); return false; }
+      if (why && !unasked) { console.log('[foxy] card: a drop-off was refused: ' + why); return 'refused'; }
       // (its pieces not checked here at all: left on the relays for a look from the card's mint)
-      if (unasked && why !== 'the mint did not answer') { console.log('[foxy] card: a drop-off was left for a later look: ' + why); return false; }
+      if (unasked && why !== 'the mint did not answer') { console.log('[foxy] card: a drop-off was left for a later look: ' + why); return ''; }
       var wait = unasked ? doWaitRoom(grant) : '';
-      if (wait || doRoom(grant, D)) { console.log('[foxy] card: a drop-off was not filed now: ' + (wait || doRoom(grant, D))); return false; }
+      if (wait || doRoom(grant, D)) { console.log('[foxy] card: a drop-off was not filed now: ' + (wait || doRoom(grant, D))); return ''; }
       // (heard again while this check was out)
-      if (cdRows().some(function (r) { return r.id === m.id || (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) return false;
+      if (cdRows().some(function (r) { return r.id === m.id || (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) return 'had';
       if (keep) console.log('[foxy] card: a drop-off is kept off the card and comes back after its date: ' + keep);
       // (written as any other list is, never from the store's reserve kept for money steps: refused, it is filed at a later look)
-      return cdPutSoft({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
+      var put = cdPutSoft({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
               // (checked and going on the card: posted to box 0, with the owner's mark, for readers: 08j-card-delivery.js `cdPostAll`)
               at: cdNow(), weeks: (!keep && !unasked) ? cdWeeksFor(cdNow(), D) : [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
               posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
               // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
               checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0,
               copyAt: Date.now() + cidCopyDelay() });
+      return put ? 'filed' : '';
     });
+  }
+
+  /* The owner's word to each person whose drop-offs it heard in a look (08j-card-delivery.js `cdOwnerLook`): the ids of those this phone holds
+   * safe, posted to k(W) of this week signed by o, so that the person's Foxy stops posting them (`doSentPostAll`). Safe: filed here and its
+   * copy at the recovery key already (`cdCopyAll`, so a restore from the words brings it back), or finished (on the card, back, spent), or
+   * refused for good (no money for the card). One that is not yet is said at a later look, as its person goes on posting it. At most once in
+   * DO_ACK_MS for one person unless there is something new to say. Answers how many were posted. */
+  var DO_ACK_AT = 'foxy.card.dropoff.acked';
+  var DO_ACK_IDS = 128;
+  var DO_ACK_MS = 20 * 3600 * 1000;
+  function doAckAll(drops) {
+    var tags = Object.keys(drops || {});
+    if (!CARD_DELIVERY || !tags.length || !routeOpen()) return Promise.resolve(0);
+    var rows = cdRows();
+    var safe = function (id, token) {
+      var nonces = {};
+      try {
+        (((FoxyWallet.tokenInfo(token) || {}).proofs) || []).forEach(function (p) { var parts = cardSecretParts(p.secret); if (parts) nonces[parts.nonce] = true; });
+      } catch (e) {}
+      var r = rows.filter(function (x) { return x.id === id || (x.nonces || []).some(function (n) { return nonces[n]; }); })[0];
+      if (!r) return false;
+      return Number(r.copiedAt) > 0 || ['oncard', 'back', 'spent', 'refused', 'dust'].indexOf(r.state) >= 0;
+    };
+    var m0 = load(DO_ACK_AT, {});
+    var said = (m0 && typeof m0 === 'object' && !Array.isArray(m0)) ? m0 : {};
+    var W0 = cdWeekOf(cdNow());
+    var sent = 0;
+    return tags.reduce(function (chain, tag) {
+      return chain.then(function () {
+        var x = drops[tag];
+        var grant = doGrants().filter(function (r) { return r.id === tag && r.card === x.card; })[0];
+        if (!grant) return null;
+        var ids = Object.keys(x.ids).filter(function (id) { return CD_ID.test(id) && (x.ids[id].said === 'refused' || safe(id, x.ids[id].token)); }).sort();
+        if (!ids.length) return null;
+        var last = said[tag] || {};
+        var before = {};
+        (Array.isArray(last.ids) ? last.ids : []).forEach(function (id) { before[id] = true; });
+        if (Date.now() - (Number(last.at) || 0) < DO_ACK_MS && ids.every(function (id) { return before[id]; })) return null;
+        return cardSecretsLoad(x.card).then(function () {
+          var held = cardSecretsHeld[x.card];
+          if (!Array.isArray(held) || !held.length) return null;
+          var o = doGrantKey(held[held.length - 1].c, grant.j, grant.gen);
+          var g = doCodeSecret(o);
+          if (doTag(g) !== tag) return null;
+          var to = cidNprofile(cdXOnly(BigInt('0x' + doAckKey(g, W0))));
+          var chunks = [];
+          for (var i = 0; i < ids.length && chunks.length < 4; i += DO_ACK_IDS) chunks.push(ids.slice(i, i + DO_ACK_IDS));
+          return chunks.reduce(function (ch, some) {
+            return ch.then(function () {
+              var m = /** @type {any} */ ({ v: 1, type: DO_ACK_TYPE, C: W0, tag: tag, ids: some });
+              m.sig = String(window.CashuTS.schnorrSignDigest(new Uint8Array(doAckDigest(m)), o)).toLowerCase();
+              return deliverOverNostr(to, JSON.stringify(m)).then(function () { sent += 1; });
+            });
+          }, Promise.resolve()).then(function () {
+            var n = load(DO_ACK_AT, {});
+            var out = (n && typeof n === 'object' && !Array.isArray(n)) ? n : {};
+            out[tag] = { at: Date.now(), ids: ids.slice(0, 4 * DO_ACK_IDS) };
+            save(DO_ACK_AT, out);
+          });
+        }).then(null, function (e) { console.warn('[foxy] card: a person was not told their drop-offs are safe yet:', (e && e.message) || e); });
+      });
+    }, Promise.resolve()).then(function () { return sent; });
   }
 
   // whether D is one of that grant's dates: the date `doDate` gives its day, moved on by a second or two where it met one of the owner's
@@ -33799,25 +34182,30 @@
     if (!CARD_DELIVERY) throw cdOffError('Drop Off IDs are not in this version of Foxy.');
     var r = doRead(text);
     var had = doIds().filter(function (x) { return x.tag === r.tag; })[0];
-    var batch = (had && Number(had.batch.seq) > Number(r.batch.seq)) ? had.batch : r.batch;
+    // (an "ended" one stays ended: a code once ended never comes back, whatever renewal a phone posts after it)
+    var batch = (had && (had.batch.state === 'ended' || Number(had.batch.seq) > Number(r.batch.seq))) ? had.batch : r.batch;
     var row = { tag: r.tag, g: r.g, O: r.O, label: r.label, name: String(name || r.label || '').trim().slice(0, DO_NAME_MAX) || r.label, batch: batch, at: (had && had.at) || Date.now() };
     doIdPut(row);
     return { tag: row.tag, name: row.name, label: row.label, state: batch.state };
   }
 
-  /* The newest batch for a saved code, from the relays: this week's renewals key and last week's. Resolves its state. */
+  /* The newest batch for a saved code, from the relays: this week's renewals key and last week's, only those its O signed (`cdMail`), so
+   * nobody's junk crowds them out. An "ended" one, heard once, stands for good: no renewal after it (from a second phone on the same words
+   * that had not heard of the delete, or one restored from an older list) brings the code back. Resolves its state. */
   function doRefresh(tag) {
     if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy. Nothing was sent.'));
     var row = doIds().filter(function (x) { return x.tag === tag; })[0];
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     if (!routeOpen()) return Promise.resolve(row.batch.state);
     var W0 = cdWeekOf(cdNow());
-    return cdLook([doChan(row.g, W0 - 1), doChan(row.g, W0)], Math.max(0, (W0 - 1) * CD_WEEK - 2 * 86400)).then(function (bodies) {
+    var check = function (b) { return { key: 'batch', ok: function () { return b.tag === row.tag && doBatchOk(b, row.O, row.g) ? row.O : ''; } }; };
+    return cdLook([doChan(row.g, W0 - 1), doChan(row.g, W0)], Math.max(0, (W0 - 1) * CD_WEEK - 2 * 86400), null, null, check).then(function (bodies) {
       var best = row.batch;
       (bodies || []).forEach(function (b) {
         var j = null;
         try { j = JSON.parse(b); } catch (e) { j = null; }
-        if (j && doBatchOk(j, row.O, row.g) && Number(j.seq) > Number(best.seq)) best = j;
+        if (!j || best.state === 'ended' || !doBatchOk(j, row.O, row.g)) return;
+        if (j.state === 'ended' || Number(j.seq) > Number(best.seq)) best = j;
       });
       if (best !== row.batch) doIdPut(Object.assign({}, row, { batch: best }));
       return best.state;
@@ -33864,12 +34252,15 @@
     try { denominations = cdSplit(amount, Number(b.maxPiece) || 0); } catch (e2) { return Promise.reject(e2); }
     var want = denominations.reduce(function (a, x) { return a + x; }, 0);
     return (unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(unit, w0, false)).then(function (w) {
+      // (worth no more than the mint charges to take it in: the card's owner would refuse it, and it could never come back to anyone)
+      if (!(want - feeForInputs(w, denominations.length) > 0)) throw cardError('too-small', DO_TOO_SMALL);
       return FoxyWallet.sendToken(want, { unit: unit, lockTo: pick.key, lockUntil: pick.D, refundTo: pick.refund, sigAll: true,
                                           denominations: denominations, purpose: 'card' }).then(function (made) { return { w: w, made: made }; });
     }).then(function (x) {
       var made = x.made;
+      // (with what posting it again needs whatever becomes of the saved code: its g and O, and the card's mint)
       var out = { id: cdId(), tag: tag, D: pick.D, at: cdNow(), weeks: pick.weeks, later: pick.later, j: b.j, token: made.token, amount: cardMade(made), unit: unit,
-                  posted: {}, state: 'sent' };
+                  posted: {}, state: 'sent', g: row.g, O: row.O, mint: canonicalMint(b.mint) };
       var rows = doSentRows().concat([out]);
       mustSave(DO_SENT, rows);
       try { amendTx(made.hash, { memo: 'drop off for ' + (row.name || row.label || 'a card') }); } catch (e3) {}
@@ -33883,48 +34274,152 @@
     });
   }
 
+  var DO_TOO_SMALL = 'That’s too small to send to this card. The mint’s fee would take all of it. Nothing was sent. Try a larger amount.';
   function doSentRows() {
     var l = load(DO_SENT, []);
     return Array.isArray(l) ? l.filter(function (r) { return r && typeof r.id === 'string' && typeof r.token === 'string'; }) : [];
   }
   /* Each drop-off posted to the person's box of every week it touches, again once a day, until its pickup closes; and then once a week
    * to that week's box, while the batch it was made under gave that week's box, until three weeks after the day following its date
-   * (`DO_POST_AFTER`). Readers refuse it by then; the owner's Foxy, which looks back over this week and the three before it
-   * (08j-card-delivery.js `cdOwnerLook`), finds it even when it was shut through the whole pickup, and takes the money back. */
+   * (`DO_POST_AFTER`), and to a(W) of that week (`doAgainKey`), which the person's g gives for any week and the owner's Foxy looks in
+   * for as long as the code is in use or ended within a year (08j-card-delivery.js `cdOwnerLook`).
+   *
+   * The money is locked to the card and comes back only to the card's owner, so this phone's copy is how it reaches the owner: it is kept,
+   * and posted again weekly, until the owner's phone says it holds it safe (its word at k(W), signed by O: `doAckAll`), or the mint says
+   * every piece of it is spent (asked at most once a week, at the card's mint). Only then is it let go, a week on. */
   var DO_POST_AFTER = 3 * 604800;
+  var DO_SENT_DONE_MS = 7 * 24 * 3600 * 1000;
+  var DO_SPENT_ASK_MS = 7 * 24 * 3600 * 1000;
+  function doSentKeys(r) {
+    var saved = doIds().filter(function (x) { return x.tag === r.tag; })[0];
+    var g = CD_HEX32.test(String(r.g || '')) ? r.g : (saved && saved.g);
+    var O = CD_HEX32.test(String(r.O || '')) ? r.O : (saved && saved.O);
+    var mint = r.mint || (saved && saved.batch && saved.batch.mint) || '';
+    return (CD_HEX32.test(String(g || '')) && CD_HEX32.test(String(O || '')) && doTag(g) === r.tag) ? { g: g, O: O, mint: canonicalMint(mint) } : null;
+  }
+  function doSentAmend(id, fields) {
+    var rows = doSentRows();
+    rows.forEach(function (x) { if (x.id === id) Object.assign(x, fields); });
+    save(DO_SENT, rows);
+  }
   function doSentPostAll() {
     if (!CARD_DELIVERY) return Promise.resolve(0);
     var now = Date.now();
     var secs = now / 1000;
     var thisWeek = cdWeekOf(secs);
-    // (a drop-off a week past its last post is of no more use here: removed)
+    /* (one the owner holds safe, or whose money is spent, is let go a week on; one 'kept' here, never posted, as before; one 'sent' is kept
+     * whatever its age) */
     var all = doSentRows();
-    var keepRows = all.filter(function (r) { return Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER + 7 * 86400 > secs; });
+    var keepRows = all.filter(function (r) {
+      if (r.state === 'got' || r.state === 'spent') return now - (Number(r.doneAt) || 0) < DO_SENT_DONE_MS;
+      if (r.state === 'sent') return true;
+      return Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER + 7 * 86400 > secs;
+    });
     if (keepRows.length !== all.length) save(DO_SENT, keepRows);
-    var due = keepRows.filter(function (r) { return r.state === 'sent' && Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER > secs; });
+    var due = keepRows.filter(function (r) { return r.state === 'sent'; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
+    // (the closed ones not yet posted again this week: first the owner's word is looked for, then the mint's)
+    var weekly = due.filter(function (r) { return !(Number(r.D) - cardDateMargin() > secs) && !(Number((r.posted || {})['a' + thisWeek]) > 0); });
     var sent = 0;
-    return due.reduce(function (chain, r) {
-      return chain.then(function () {
-        var open = Number(r.D) - cardDateMargin() > secs;
-        var weeks = open
-          ? (r.weeks || []).filter(function (w) { return w[0] >= thisWeek - 1 && now - (Number((r.posted || {})[w[0]]) || 0) >= CD_RESEND_MS; })
-          : (r.weeks || []).concat(r.later || []).filter(function (w) { return w[0] === thisWeek && !(Number((r.posted || {})[w[0]]) > 0); });
-        return weeks.reduce(function (ch, w) {
-          return ch.then(function () {
-            var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: w[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
-            m.sig = cdSign(m, w[2]);
-            m.pad = cdPad(String(r.token).length);
-            return deliverOverNostr(cidNprofile(w[1]), JSON.stringify(m)).then(function () {
-              var rows = doSentRows();
-              rows.forEach(function (x) { if (x.id === r.id) { x.posted = Object.assign({}, x.posted || {}); x.posted[w[0]] = Date.now(); } });
-              save(DO_SENT, rows);
-              sent += 1;
-            }, function () {});
+    return doSentHeard(weekly).then(function () { return doSentSpent(weekly); }).then(function () {
+      return doSentRows().filter(function (r) { return r.state === 'sent'; }).reduce(function (chain, r) {
+        return chain.then(function () {
+          var open = Number(r.D) - cardDateMargin() > secs;
+          var weeks = open
+            ? (r.weeks || []).filter(function (w) { return w[0] >= thisWeek - 1 && now - (Number((r.posted || {})[w[0]]) || 0) >= CD_RESEND_MS; })
+            : (r.weeks || []).concat(r.later || []).filter(function (w) { return w[0] === thisWeek && Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER > secs && !(Number((r.posted || {})[w[0]]) > 0); });
+          var mark = function (key) {
+            var rows = doSentRows();
+            rows.forEach(function (x) { if (x.id === r.id) { x.posted = Object.assign({}, x.posted || {}); x.posted[key] = Date.now(); } });
+            save(DO_SENT, rows);
+            sent += 1;
+          };
+          return weeks.reduce(function (ch, w) {
+            return ch.then(function () {
+              var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: w[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
+              m.sig = cdSign(m, w[2]);
+              m.pad = cdPad(String(r.token).length);
+              return deliverOverNostr(cidNprofile(w[1]), JSON.stringify(m)).then(function () { mark(w[0]); }, function () {});
+            });
+          }, Promise.resolve()).then(function () {
+            // (closed: to a(W) of this week as well, once a week, for as long as the row is kept)
+            if (open || Number((r.posted || {})['a' + thisWeek]) > 0) return null;
+            var k = doSentKeys(r);
+            var box = (r.weeks || []).concat(r.later || [])[0];
+            if (!k || !box) return null;
+            var d = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: box[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
+            d.sig = cdSign(d, box[2]);
+            var a = doAgainKey(k.g, thisWeek);
+            var m2 = /** @type {any} */ ({ v: 1, type: DO_AGAIN_TYPE, C: thisWeek, id: r.id, tag: r.tag, drop: d });
+            m2.sig = String(window.CashuTS.schnorrSignDigest(new Uint8Array(doAgainDigest(m2)), a)).toLowerCase();
+            m2.pad = cdPad(String(r.token).length);
+            return deliverOverNostr(cidNprofile(cdXOnly(BigInt('0x' + a))), JSON.stringify(m2)).then(function () { mark('a' + thisWeek); }, function () {});
           });
-        }, Promise.resolve());
+        });
+      }, Promise.resolve());
+    }).then(function () { return sent; });
+  }
+
+  /* The owner's word on drop-offs this phone posts again (`doAckAll`): k(W) of this week and last for each person, held to O as it arrives
+   * (`cdMail`). Those it names are 'got', let go a week on. */
+  function doSentHeard(rows) {
+    var codes = {};
+    rows.forEach(function (r) { var k = doSentKeys(r); if (k) codes[r.tag] = k; });
+    var tags = Object.keys(codes);
+    if (!tags.length) return Promise.resolve(0);
+    var W0 = cdWeekOf(cdNow());
+    var keys = [];
+    tags.forEach(function (t) { keys.push(doAckKey(codes[t].g, W0 - 1), doAckKey(codes[t].g, W0)); });
+    var check = function (m) {
+      var x = codes[String(m.tag)];
+      return { key: 'got|' + String(m.tag), ok: function () { return x && m.type === DO_ACK_TYPE && doAckOk(m, x.O) ? x.O : ''; } };
+    };
+    var since = Math.max(0, (W0 - 1) * CD_WEEK - 2 * 86400);
+    var got = {};
+    var looks = [];
+    for (var i = 0; i < keys.length; i += CD_LOOK_KEYS) looks.push(keys.slice(i, i + CD_LOOK_KEYS));
+    return looks.reduce(function (chain, some) {
+      return chain.then(function () { return cdLook(some, since, null, null, check); }).then(function (bodies) {
+        (bodies || []).forEach(function (b) {
+          var m = null;
+          try { m = JSON.parse(b); } catch (e) { m = null; }
+          if (m && Array.isArray(m.ids)) m.ids.forEach(function (id) { got[m.tag + '|' + id] = true; });
+        });
       });
-    }, Promise.resolve()).then(function () { return sent; });
+    }, Promise.resolve()).then(function () {
+      var n = 0;
+      rows.forEach(function (r) {
+        if (!got[r.tag + '|' + r.id]) return;
+        doSentAmend(r.id, { state: 'got', doneAt: Date.now() });
+        n += 1;
+      });
+      if (n) console.log('[foxy] card: the card’s owner holds ' + n + ' drop-off(s) of this phone’s safe: they are not posted again');
+      return n;
+    });
+  }
+
+  // the mint's word on drop-offs still posted again, at most once a week each, where this phone is at the card's mint: every piece spent, 'spent'
+  function doSentSpent(rows) {
+    var w0 = wallet;
+    var nowMs = Date.now();
+    var ask = doSentRows().filter(function (r) {
+      var k = doSentKeys(r);
+      return r.state === 'sent' && rows.some(function (x) { return x.id === r.id; }) && k && w0 && mintOf(w0) === k.mint && nowMs - (Number(r.spentAskedAt) || 0) >= DO_SPENT_ASK_MS;
+    });
+    return ask.reduce(function (chain, r) {
+      return chain.then(function () {
+        var unit = unitOf(r.unit) || 'sat';
+        return (unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(unit, w0, false)).then(function (w) {
+          var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
+          if (!ps.length) return null;
+          return cdStates(w, 'dropsent:' + String(r.tag).slice(-16), ps).then(function (states) {
+            var fields = /** @type {any} */ ({ spentAskedAt: Date.now() });
+            if (states.length === ps.length && states.every(function (x) { return x === 'SPENT'; })) { fields.state = 'spent'; fields.doneAt = Date.now(); }
+            doSentAmend(r.id, fields);
+          });
+        }).then(null, function () { return null; });
+      });
+    }, Promise.resolve());
   }
 
   function doOnConnect() {
@@ -50757,7 +51252,8 @@
      * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
     // whether any of it is on in this build (`CARD_DELIVERY`): the app offers none of it where it is not; the suites turn it on
     cardDeliveryOn: function () { return cardDelivery(); },
-    _cardDelivery: function (on) { return cardDelivery(on); },
+    // (turned on or off only by the suites: page code in a shipped build reads it and cannot set it)
+    _cardDelivery: function (on) { return cdTests() ? cardDelivery(on) : cardDelivery(); },
     cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
     cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
     cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },
@@ -50768,8 +51264,8 @@
     cardPickupFound: function (cardKey) {
       var f = cdFound[cardKey];
       var drops = (f && f.drops) || [];
-      var unit = drops.length ? drops[0].unit : '';
-      return { amount: drops.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: drops.length };
+      // (each unit on its own: `also` the other's)
+      return Object.assign(cdByUnit(drops), { drops: drops.length });
     },
     cardPickup: function (link, opts) { return cdPickup(link, opts); },
     // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
@@ -50783,6 +51279,9 @@
     // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)
     _cardOwnerKey: function (cardKey) { return cdTests() ? cdOwnerKey(cardKey) : Promise.resolve(''); },
     _cardProofMs: undefined,
+    // (tests: what a connect does for sends and Drop Off IDs, `cdOnConnect`, and how a reader's figures are cut by unit, `cdByUnit`)
+    _cardDropOnConnect: function () { return cdTests() ? cdOnConnect() : Promise.resolve(null); },
+    _cardDropByUnit: function (drops) { return cdTests() ? cdByUnit(drops) : null; },
 
     /* ---- Drop Off IDs (08k-card-dropoff.js) ----
      *
@@ -52488,4 +52987,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c2f5a1289f9a8c64e5266f4b264e845889dac1d3262e25107e1c35fe3f352658';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '159149557d0e7af2a931ea72c05a1804d0dc3ca79a394d6da731882837af9263';
