@@ -353,7 +353,8 @@
     var said = Object.keys(added).map(function (g) { return { mint: g.slice(0, g.lastIndexOf('|')), unit: g.slice(g.lastIndexOf('|') + 1), amount: added[g] }; });
     var gone = Object.keys(spent).reduce(function (n, g) { return n + spent[g]; }, 0);
     var joined = bringJoined(touched, cur, fileText);
-    return { writes: writes, added: said, spent: gone, kept: Object.keys(left).length, fp: fp, tokens: joined.tokens, invoices: joined.invoices };
+    return { writes: writes, added: said, spent: gone, kept: Object.keys(left).length, fp: fp, tokens: joined.tokens, invoices: joined.invoices,
+             oldInvoices: joined.oldInvoices };
   }
 
   /* What joined that a person would look for: sent tokens this wallet did not have (the last token made and the tokens on
@@ -383,15 +384,24 @@
       var notes = cur['foxy.txmeta'];
       Object.keys(notes).forEach(function (h) { var t = tokenOf(notes[h]); if (t && !haveTokens[t]) tokens[t] = true; });
     }
-    var invoices = 0;
+    /* An invoice whose own record says it ran out (five minutes past its expiry) can no longer be paid: it came because
+     * its mint said it was paid, or because its mint has not answered for a week, so it may have been. Counted apart
+     * (`oldInvoices`), for words that say no more than that. */
+    var invoices = 0, oldInvoices = 0;
+    var nowS = Date.now() / 1000;
     [K.quotes, K.quotesOld].forEach(function (k) {
       if (touched.indexOf(k) < 0 || !Array.isArray(cur[k])) return;
       var before = had(k);
       var ids = {};
       (Array.isArray(before) ? before : []).forEach(function (e) { if (e && e.quote) ids[e.quote] = true; });
-      cur[k].forEach(function (e) { if (e && e.quote && !ids[e.quote]) { ids[e.quote] = true; invoices += 1; } });
+      cur[k].forEach(function (e) {
+        if (!e || !e.quote || ids[e.quote]) return;
+        ids[e.quote] = true;
+        var x = Number(e.expiry) || 0;
+        if (x > 0 && x + 300 < nowS) oldInvoices += 1; else invoices += 1;
+      });
     });
-    return { tokens: Object.keys(tokens).length, invoices: invoices };
+    return { tokens: Object.keys(tokens).length, invoices: invoices, oldInvoices: oldInvoices };
   }
 
   /* The writes of one plan, in one run of script, so one batch and one transaction. A write refused part way takes back

@@ -400,6 +400,8 @@ async function main() {
       ['foxy.req.lockkeys', JSON.stringify({ 'till-0123456789abcdef': lockRow })],
       ['foxy.till.passes', JSON.stringify([pass])],
       ['foxy.txmeta', JSON.stringify({ 'card-load-1': { to: 'card', token: load.token }, 'sent-1': { to: 'ecash', token: sent.token } })],
+      // an invoice whose time ran out, carried after its mint was silent a week (third review, T4)
+      ['foxy.cashu.quotes', JSON.stringify([{ quote: 'q-old-1', mint: 'https://slow.test', amount: 21, unit: 'sat', expiry: Math.floor(Date.now() / 1000) - 86400 }])],
     ];
     const file = Object.assign({}, w.file, { [BRING]: JSON.stringify({ rounds: [{ fp: 'ef'.repeat(16), at: 1700000300, items }] }) });
     const c = page({ storage: file, mint: w.mint, phone: w.phone });
@@ -408,6 +410,8 @@ async function main() {
     await settle(50);
     ok(r && r.done === true, 'carried rows: brought in', JSON.stringify(r));
     ok(r && r.tokens === 1, 'carried rows: the sent token is said, the card\'s load is not', JSON.stringify(r && { tokens: r.tokens }));
+    ok(r && r.oldInvoices === 1 && r.invoices === 0, 'carried rows: an invoice whose time ran out is said apart, as one that may have been paid',
+      JSON.stringify(r && { invoices: r.invoices, oldInvoices: r.oldInvoices }));
     const passes = read(c, 'foxy.till.passes', []);
     ok(passes.length === 1 && passes[0].id === pass.id, 'carried rows: the keeper\'s open cashier code is in the wallet', JSON.stringify(passes));
     const keys = read(c, 'foxy.req.lockkeys', {});

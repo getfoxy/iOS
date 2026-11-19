@@ -112,8 +112,10 @@ invoice for 10 sats", or the thing alone, "of an amount Foxy can't read") and: w
 no route, open Foxy again when online; at a mint's first failures, open it again
 later; at a host Foxy does not ask (an http address that is not an onion, a host
 not allowed: the send's answer starts `LeftoverCheck.refusedPrefix`), that Foxy
-doesn't connect to it, and the way back, with no button and no promise of an
-answer; each with the way back to the previous build below. The invoices of the
+doesn't connect to it, with no promise of an answer and LEAVE IT THERE at once
+(no wait makes such a host clear), every amount said; each with the way back to
+the previous build below: steps 1 to 4 alone, since sending money out of it clears
+none of these. The invoices of the
 same store whose own record says they ran out are asked about after the rest
 (the wallet drops an invoice once its mint settles it, so a record still there
 may have been paid and never collected: such a store is a leftovers store even
@@ -125,12 +127,18 @@ again for such invoices within a day. One that has not answered about them, a
 route up, for 7 days (`Answers.extraCarryDays`) is never taken as done with them
 (one paid and not collected is money): each such invoice comes into the file once,
 as the previous version held it, so the page asks its mint in the background
-(`_sweepAway`) and its bring-in line names it once; and it stays owed, so the
+(`_sweepAway`) and its bring-in line names it once, as "an old invoice that may
+have been paid" (09-bring-in.js counts an invoice past its expiry apart,
+`oldInvoices`); and it stays owed, so the
 stores are not named asked, with the launch asking that mint once a week, only
 with a route up already and a 5-second wait, until it answers. With only such invoices, the check waits 20 seconds
-for a route, then opens without them, asking at a later launch. Answers a check was
-given that never change back (spent, collected, run out unpaid) are kept in the
-defaults (`StoreLaunch.Answers`, by the stores' print) with each mint's first and
+for a route, then opens without them, asking at a later launch; at a mint that has
+been silent before, only a route already up is used. So with no route, a launch
+whose only open questions are at mints the person chose to leave there, or invoices
+waiting on a silent mint, opens at once; a question never answered stops it. Answers a check was
+given that never change back (spent, collected, run out unpaid), and those answered
+live once the file holds their round (`brought`), are kept in the defaults
+(`StoreLaunch.Answers`, by the stores' print), none asked again, with each mint's first and
 last failure while a route was up, until the meta is written, so a launch cut short
 is not asked again from the start; a clear answer from a mint forgets its failures.
 

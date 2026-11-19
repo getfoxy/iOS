@@ -687,24 +687,107 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertTrue(two.words.contains("until that version leaves TestFlight"))
     }
 
-    // MARK: Second review, S6. A host Foxy does not ask is "can't be asked", with the way back and no promise
+    // MARK: Second review, S6, and third review, T1. A host Foxy does not ask is never a mint that failed: its stop says so,
+    // with the way back, no promise of an answer, and LEAVE IT THERE at once with the amount, since no wait would help
 
     func testS6b_aHostFoxyDoesNotAskIsNeverAMintThatFailed() throws {
         let t0 = Date()
+        var asked = 0
         StoreLaunch.leftoverSend = { r, done in
+            asked += 1
             DispatchQueue.main.async { done(nil, LeftoverCheck.refusedPrefix + (r.url?.host ?? "") + " is not a host Foxy was allowed to ask") }
         }
         StoreLaunch.leftoverReady = { true }
         StoreLaunch.leftoverY = { "y" + $0 }
         StoreLaunch.leftoverAnswerWait = 5
         try oldStore(history + [("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("s6", mint: "https://plain.test"))\",\"sats\":8,\"hash\":\"h1\"}")])
-        for d in [0.0, 2.0] {
+        let r = launch(now: t0)
+        XCTAssertEqual(kind(r.outcome), "leftoversUnchecked")
+        XCTAssertTrue(r.words.contains("Foxy doesn't connect to plain.test"), r.words)
+        XCTAssertTrue(r.words.contains("4. Install \(StoreLaunch.previousBuild)."))
+        XCTAssertFalse(r.words.contains("5. "), "no step that would not clear it")
+        XCTAssertFalse(r.words.contains("answer"), r.words)
+        XCTAssertEqual(r.launch.stopButton, StoreLaunch.leaveButton)
+        XCTAssertTrue(r.words.contains("Foxy opens without a token you sent for 8 sats."), r.words)
+        XCTAssertEqual(r.launch.leaveConfirm.confirm, "Leave it there")
+        leave(r)
+        end(r)
+        for d in [0.0, 30.0] {
+            let after = launch(now: t0.addingTimeInterval(d * StoreLaunch.Answers.day))
+            XCTAssertEqual(kind(after.outcome), "load", "\(after.lines)")
+            end(after)
+        }
+        XCTAssertNil(fileRows()["<meta leftovers>"], "still owed: never named asked")
+    }
+
+    // MARK: Third review, T2 and T3. A live answer brought into the file is not asked again; with no route, a launch whose
+    // only open questions are at chosen mints or invoices at a silent mint opens; anything new still stops
+
+    func testT2_aLiveTokenBroughtInIsNotAskedAgainAndNoRouteOpens() throws {
+        let t0 = Date()
+        let m = Mint()
+        wire(m, now: t0)
+        m.silent = ["slow.test"]
+        StoreLaunch.leftoverExtraAnswerWait = 0.5
+        try oldStore(history + [
+            ("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("t2"))\",\"sats\":8,\"hash\":\"h1\"}"),
+            ("foxy.cashu.quotes", "[{\"quote\":\"qx\",\"mint\":\"https://slow.test\",\"amount\":10,\"expiry\":\(Int(t0.timeIntervalSince1970) - 86400)}]"),
+        ])
+        let first = launch(now: t0)
+        XCTAssertEqual(kind(first.outcome), "load")
+        end(first)
+        XCTAssertTrue((fileRows()["foxy.store.bringin"] ?? "").contains("foxy.cashu.outtoken"))
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverRouteWait = 30
+        StoreLaunch.leftoverExtraRouteWait = 30
+        for d in [1.0, 9.0, 60.0] {
+            let t = Date()
             let r = launch(now: t0.addingTimeInterval(d * StoreLaunch.Answers.day))
-            XCTAssertEqual(kind(r.outcome), "leftoversUnchecked")
-            XCTAssertNil(r.launch.stopButton)
-            XCTAssertTrue(r.words.contains("Foxy doesn't connect to plain.test"), r.words)
-            XCTAssertTrue(r.words.contains("Install \(StoreLaunch.previousBuild)."))
-            XCTAssertFalse(r.words.contains("answer"), r.words)
+            XCTAssertEqual(kind(r.outcome), "load", "day \(d)")
+            XCTAssertLessThan(Date().timeIntervalSince(t), 5, "no wait for a route")
+            end(r)
+        }
+        // online again: the live token is not asked again
+        StoreLaunch.leftoverReady = { true }
+        m.asked = []
+        end(launch(now: t0.addingTimeInterval(61 * StoreLaunch.Answers.day)))
+        XCTAssertFalse(m.asked.contains("/v1/checkstate"))
+        // a new token in the old store (a trip back): with no route it stops, and is shown
+        try oldStore(history + [
+            ("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("t2-new", amount: 64))\",\"sats\":64,\"hash\":\"h9\"}"),
+            ("foxy.cashu.quotes", "[{\"quote\":\"qx\",\"mint\":\"https://slow.test\",\"amount\":10,\"expiry\":\(Int(t0.timeIntervalSince1970) - 86400)}]"),
+        ])
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverRouteWait = 0.3
+        let new = launch(now: t0.addingTimeInterval(62 * StoreLaunch.Answers.day))
+        XCTAssertEqual(kind(new.outcome), "leftoversUnchecked")
+        XCTAssertTrue(new.words.contains("a token you sent for 64 sats"), new.words)
+        end(new)
+    }
+
+    func testT3_afterLeavingANoRouteLaunchOpensBesideAnotherMintsLiveToken() throws {
+        let t0 = Date()
+        let m = Mint()
+        wire(m, now: t0)
+        m.silent = ["a.test"]
+        try oldStore(history + [
+            ("foxy.cashu.outtoken", "{\"token\":\"\(Self.token("ta", mint: "https://a.test"))\",\"sats\":8,\"hash\":\"h1\"}"),
+            ("foxy.txmeta", "{\"h2\":{\"token\":\"\(Self.token("tb", amount: 2048))\",\"sats\":2048}}"),
+        ])
+        end(launch(now: t0))
+        let d1 = launch(now: t0.addingTimeInterval(StoreLaunch.Answers.day + 60))
+        XCTAssertEqual(d1.launch.stopButton, StoreLaunch.leaveButton)
+        leave(d1)
+        end(d1)
+        end(launch(now: t0.addingTimeInterval(StoreLaunch.Answers.day + 120)))
+        XCTAssertTrue((fileRows()["foxy.store.bringin"] ?? "").contains("h2"))
+        StoreLaunch.leftoverReady = { false }
+        StoreLaunch.leftoverRouteWait = 30
+        for d in [2.0, 30.0] {
+            let t = Date()
+            let r = launch(now: t0.addingTimeInterval(d * StoreLaunch.Answers.day))
+            XCTAssertEqual(kind(r.outcome), "load")
+            XCTAssertLessThan(Date().timeIntervalSince(t), 5)
             end(r)
         }
     }
