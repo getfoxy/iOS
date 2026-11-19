@@ -1359,6 +1359,57 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(CardOwner.Approval.self, from: try JSONEncoder().encode(alone)), alone)
     }
 
+    /// A rate written with nobody asked is held within half and twice of the rate the keeper last agreed to (`Peg.rate`) as well as of
+    /// the card's own: a price that drifts one way at each visit moves the card's rate at most to half or twice of the agreed one, and
+    /// no further, however many visits. A peg kept before it held a rate decodes with none, and holds nothing on the rate.
+    func testARateWrittenUnaskedIsNearTheRateAgreed() throws {
+        let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        func request(_ value: [UInt8]) -> CardOwner.SignRequest {
+            CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
+        }
+        let own = u32(0) + u32(500) + u32(200)
+        var seen = CardOwner.Seen()
+        seen.key = key
+        seen.unit = 0x01
+        seen.limits = [.day: 0, .tap: 500, .noPin: 200]
+        seen.budget = 7
+        let agreed = [CardOwner.Peg(card: key).with(rate: 1000)]
+        // the card at 1,900 after one honest step: 3,610 is near the card's own, and more than twice the agreed 1,000
+        seen.rate = 1900
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen), "with no agreed rate, the card's own alone holds it")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen, pegs: agreed), "past twice the agreed rate: not unasked")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(2000)), seen: seen, pegs: agreed), "twice the agreed rate")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1900)), seen: seen, pegs: agreed), "the card's own")
+        seen.rate = 1000
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(500)), seen: seen, pegs: agreed), "half the agreed rate")
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(499)), seen: seen, pegs: agreed), "under half")
+        // another card's agreed rate holds nothing here; a peg of 0 is none
+        let other = [CardOwner.Peg(card: bytes("02" + String(repeating: "11", count: 32))).with(rate: 1000)]
+        seen.rate = 1900
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(3610)), seen: seen, pegs: other))
+        XCTAssertNil(CardOwner.Peg(card: key).with(rate: 0).rate)
+        XCTAssertTrue(CardOwner.rateAgreed(request(own), seen: seen, pegs: agreed), "a limit that carries no rate")
+        var far = seen
+        far.rate = 5000
+        XCTAssertTrue(CardOwner.rateAgreed(request(own + [7] + u32(5000)), seen: far, pegs: agreed), "the card's own rate written again moves nothing")
+        XCTAssertFalse(CardOwner.rateAgreed(request(own + [7] + u32(4999)), seen: far, pegs: agreed), "any other far from the agreed one")
+        // a peg as an earlier version kept it (no rate) still reads, with none
+        let old = try JSONDecoder().decode(CardOwner.Peg.self, from: Data("{\"card\":[2,121],\"tap\":5}".utf8))
+        XCTAssertNil(old.rate)
+        XCTAssertEqual(old.tap, 5)
+        XCTAssertEqual(try JSONDecoder().decode(CardOwner.Peg.self, from: try JSONEncoder().encode(agreed[0])), agreed[0])
+        // a walk: each visit's rate 1.9 times the last, signed only while within both bands; it stops at twice the agreed rate
+        var rate: UInt32 = 1000
+        seen.rate = rate
+        for _ in 0..<6 {
+            let next = UInt32(Double(rate) * 1.9)
+            guard CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) else { continue }
+            rate = next
+            seen.rate = rate
+        }
+        XCTAssertEqual(rate, 1900, "one step of 1.9, then nothing further unasked")
+    }
+
     /// A yes to one figure never leaves another lifted. After a lift in the same tap the card is seen lifted (`seen(after:)`); a yes to
     /// the daily limit then holds the limit on one payment to what it was before the lift, not 0. The same for a card left lifted by an
     /// earlier tap, while its lift is kept. A lift kept for a card that is seen holding other figures holds nothing.

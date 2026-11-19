@@ -77,6 +77,8 @@
     if (money && date > 0 && date <= now) return { rank: 2, text: 'Its date has passed', ink: '#F7931A' };
     if (money && date > 0 && date - now < this.fcTileRenewSecs()) return { rank: 3, text: 'Renew by ' + this.fcDayShort(date), ink: '#F7931A', date };
     if (rec.locked) return { rank: 4, text: 'Locked', ink: '#F7931A' };
+    // its c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): said on its screen too (`fcNoWordsC`)
+    if (row.noWordsC) return { rank: 4, text: this.FC_NO_WORDS_C_TILE, ink: '#F7931A' };
     return null;
   }
 

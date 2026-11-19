@@ -3690,7 +3690,7 @@
    *
    * And it is the read that asks a card of software 1.20 for the mint's proofs of the pieces this phone
    * does not know to be real (`real`): they are checked once the card is let go (`fcReal`). */
-  fcRead(open, own, after, ended) {
+  fcRead(open, own, after, ended, rate) {
     const W = this.fcW();
     if (!W) return;
     // with the price, so that a limit this phone set in dollars is kept at those dollars (08a-flashcard.js, `cardLook`)
@@ -3699,7 +3699,8 @@
     // (software 1.23: every card's rate follows the price, a dollar card's too, so the price is sent for a card of it)
     // (and never another phone's price, or one too old to trust, for a card's rate: `fcRatePrice`)
     const price = (this.state.fc && this.state.fc.unit === 'usd' && !this.state.fc.v123) ? 0 : (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0);
-    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, { mine: true, price, change: true, real: true, on, progress })
+    // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
+    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done.';
         return card;
@@ -3752,6 +3753,9 @@
       unit: (card.record && card.record.unit === 'usd') ? 'usd' : 'sat',
       key: card.key, balance: card.balance, count: (card.pieces || []).length,
       room: card.info.empty + card.info.spent,
+      /* the rate (sats a dollar) today's price wants where it is more than twice, or less than half, of the card's own or of the one
+       * its owner last agreed to: kept, and asked of the owner from its screen (`fcRateAsk`); 0 for none */
+      rateAsk: Number(card.rateAsk) > 0 ? Number(card.rateAsk) : 0,
       pin: card.info.pin, locked: !!card.info.locked, hasRecord: !!card.info.hasRecord,
       /* software 1.16 and on: the PIN is optional. `setUp`: the card has its record (and, before 1.16, a PIN); `pinSet`: it has a PIN (a blocked one does);
        * `noPinKnown`: its software can be without one and has the no PIN limit; `noPin`: that limit and what is left of it today (`known`, `set`, `limit`, `left`) */
@@ -4705,6 +4709,26 @@
    * `cardUnderPin`); the one yes names that too (`fcMayLift` says where there is nothing to lift, and then it is not named, and a
    * yes to the lift alone is not asked at all). Every flow that takes money off the keeper's own card asks it: WITHDRAW, the SWAP's
    * first tap, RENEW, RESET of a card with money on it, TRANSFER, and a per tap limit that recuts the money under it. */
+  /* A card on this phone's file whose c no n of the seed phrase gives (the wallet's `cardNoWordsCMark`, on its row as `noWordsC`). */
+  FC_NO_WORDS_C_TILE = 'Seed phrase can\u2019t bring it back';
+  FC_NO_WORDS_C_NOTE = 'If you lose this phone and this card, your seed phrase can\u2019t bring back this card\u2019s money. When it\u2019s empty, reset it and set it up again.';
+  fcNoWordsC(key) {
+    const W = this.fcW();
+    if (!W || !W.cardsKnown || !key) return false;
+    try { const row = W.cardsKnown()[key]; return !!(row && row.noWordsC); } catch (e) { return false; }
+  }
+
+  /* The card's Bitcoin price, asked of its owner (`fc.rateAsk`, the rate today's price wants): the phone's own question for the rate
+   * alone ("Change this card's Bitcoin price?", `fcApprove`), then the owner's read, which writes that rate and nothing else
+   * (`fcRead`'s `rate`). A no changes nothing, and the note stays until the price comes back near or a later yes. */
+  FC_RATE_ASK_NOTE = 'This card\u2019s Bitcoin price is out of date. Press here, then tap it.';
+  fcRateAsk() {
+    const fc = this.state.fc;
+    const rate = fc && Number(fc.rateAsk) > 0 ? Number(fc.rateAsk) : 0;
+    if (!rate) return;
+    this.fcApprove({ label: 'set-limit', rate }).then(() => this.fcRead(false, null, null, null, rate), (e) => this.fcFailed(e, {}));
+  }
+
   fcApprove(op) {
     const W = this.fcW();
     const fc = this.state.fc;
@@ -7625,6 +7649,17 @@
      * back from RESTORE LOST CARD. (REMOTE DELIVERY, not built: the note for money waiting for pickup goes here too.) */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    /* Its owner's read found today's price far from the card's rate or the one its owner last agreed to (the wallet's
+     * `cardVisitLimits`): nothing was moved, and the phone's own question for the card's Bitcoin price is asked from here. */
+    if (on && fc && !asOf && !handed && fc.mine && fc.rateAsk > 0) {
+      notes.push({ text: this.FC_RATE_ASK_NOTE, tap: () => this.fcRateAsk() });
+    }
+    /* A card this phone owns whose c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): a card set up before its c
+     * came from the words, or one whose seal was left out at its set-up. The card cannot be given a new c in place, so the person is told
+     * what that means and how it ends. Nothing to press. */
+    if (on && fc && !handed && this.fcNoWordsC(fc.key)) {
+      notes.push({ text: this.FC_NO_WORDS_C_NOTE, tap: () => {} });
     }
     // a TRANSFER cut short with the money in this phone (the wallet's `cardTransfers`): finished from here (`fcMoveResume`)
     const moving = (on && fc && fc.key && W && W.cardTransfers) ? W.cardTransfers()[fc.key] : null;
