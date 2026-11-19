@@ -568,7 +568,7 @@
           .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
           .then(sweepPause).then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
-          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); })
+          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)
           .then(function () { return FoxyWallet.cardTaken().length ? FoxyWallet.cardSettle() : null; })
           // and change due to a card that could not be made when it paid

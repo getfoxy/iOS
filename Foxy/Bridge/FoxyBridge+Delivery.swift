@@ -164,6 +164,8 @@ extension FoxyBridge {
         closeTillInboxes()
         // and the Cashu ID's; the page opens it again on its wake (`cashuIdListen`)
         closeCashuIdInbox()
+        // and a card's box being looked in; the page looks again at the card's next read (`cardMailLook`)
+        closeCardMail()
         // and any that were still answering for a payment on the wire: nothing
         // of this phone's survives backgrounding, and Tor is about to be told
         // to stop anyway (TorService.backgrounded)

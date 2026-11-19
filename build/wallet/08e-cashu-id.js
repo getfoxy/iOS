@@ -2144,6 +2144,8 @@
     if (!text || text.length > CID_BODY_MAX) return no('it is larger than any payment');
     var j = null;
     try { j = JSON.parse(text); } catch (e) { j = null; }
+    // (a copy of money sent to a card for pickup: 08j-card-delivery.js `cdCopyOne`)
+    if (j && typeof j === 'object' && j.type === CD_COPY_TYPE) return cdCopyOne(j);
     if (!j || typeof j !== 'object' || j.type !== 'foxy-cashu-id-copy' || j.v !== CID_COPY_V) return no('it is not a copy of a payment');
     var contact = String(j.contact || '').toLowerCase(), to = String(j.to || '').toLowerCase(), refund = String(j.refund || '').toLowerCase();
     var locktime = Number(j.locktime), index = Number(j.index);

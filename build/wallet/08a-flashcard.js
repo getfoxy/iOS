@@ -2917,6 +2917,10 @@
         mark('table');
       });
     }).then(function () {
+      /* (2.3: the card's inbox name for this week, where it has an owner and this phone is not it, for money sent to it for pickup:
+       * INBOX, no PIN, 08j-card-delivery.js `cdInboxRead`) */
+      return cdInboxRead(t, card);
+    }).then(function () {
       // the card's secret this phone holds for it, from the keychain once a session: the keys of its pieces' dates (`cardSecretsLoad`)
       return cardSecretsLoad(card.key);
     }).then(function () {
@@ -2943,6 +2947,8 @@
       // what each place held, read whole in this time in the field: a used place's piece later in it is known from this (`cardFreeSpent`)
       cardPlacesNote(t, card.key, slots);
       card.pieces = card.slots.filter(function (x) { return x.state === 'unspent'; });
+      // (what is on it already is not offered again as money waiting for it: 08j-card-delivery.js `cdNoteOnCard`)
+      cdNoteOnCard(card);
       // a card of 1.23: its pieces by unit (`card.units`)
       cardSortUnits(card);
       /* And on its holder's own reading of a card of both (`o.mine`, `o.real`), the card's own sums of each (GET_BALANCE P1 = 1), held to
@@ -3685,7 +3691,9 @@
       var dates = (card.pieces || []).map(function (x) { return Number(x && x.date) || 0; }).filter(function (d) { return d > 0; });
       all[card.key] = { at: Date.now(), src: 'phone', usd: usd, sat: sat, unit: ru, units: units, design: String(card.design || cardDesignNoted(card.key) || ''),
                         blocked: !!(card.info && card.info.pin === 'blocked'), locked: !!(card.info && card.info.locked),
-                        date: dates.length ? Math.min.apply(null, dates) : 0, v: String((card.info && card.info.version) || '') };
+                        date: dates.length ? Math.min.apply(null, dates) : 0, v: String((card.info && card.info.version) || ''),
+                        // its day's limit as read, in its record's unit: no piece sent for pickup is larger (08j-card-delivery.js `cdMostPiece`)
+                        limit: Math.max(0, Math.round(Number(card.info && card.info.limit) || 0)) };
       save(CARD_SEEN, all);
       // a card taken off the list that this phone now owns again is on it again
       if (row.removed) { delete row.removed; files[card.key] = row; save(CARDS, files); }
@@ -3705,6 +3713,8 @@
     if (inStore(CARD_DUE, function (r) { return r.card === key; })) return true;
     if (inStore(CARD_SWAPS, function (r) { return !!r.asked && r.asked.card === key; })) return true;
     if (inStore(CARD_TAKEN, function (r) { return r.card === key; })) return true;
+    // money sent to it for pickup that has not come back or gone on (08j-card-delivery.js)
+    if (cdRows().some(function (r) { return r.card === key && (r.state === 'out' || r.state === 'kept'); })) return true;
     var row = cardsOnFile()[key];
     if (!row || row.takenBack) return false;
     var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
@@ -5712,6 +5722,11 @@
     /* The card's own change goes on with no PIN and anything else wants it: the change first, so that a refusal of a later row for
      * want of the PIN never stops the change from going on. */
     mine = mine.filter(function (r) { return !!r.blind; }).concat(mine.filter(function (r) { return !r.blind; }));
+    /* And, with the PIN in this tap, money sent to the card for pickup: what a reader was asked to put on, and on its owner's phone
+     * what it sent and is still open (08j-card-delivery.js `cdRowsForTap`). Rows for this tap alone, never filed here. */
+    var tapRows = cdRowsForTap(card, mine);
+    if (Array.isArray(only)) tapRows = tapRows.filter(function (r) { return only.indexOf(r.id) >= 0; });
+    mine = mine.concat(tapRows);
     if (!mine.length) {
       var none = { unit: (card.record && card.record.unit) || 'sat', amount: 0, sats: 0, back: 0, change: 0, refund: 0, done: [], left: [], mended: 0, refused: 0,
                    pieces: [], blind: false, cleared: false, taught: 0 };
@@ -5978,7 +5993,7 @@
             if (row.kind === 'refund') refund += worth;
             if (prep.stuck.length) return;
             // written: marked on the token's own note, so it is never taken for one that was not (`cardAdopt`). A payment put back has no note, nor has the card's own change
-            if (row.kind !== 'putback' && !row.blind) { try { FoxyWallet.tag(row.id, { carded: Date.now() }); } catch (x0) {} }
+            if (row.kind !== 'putback' && !row.blind && !row.tapOnly) { try { FoxyWallet.tag(row.id, { carded: Date.now() }); } catch (x0) {} }
             // a payment's change out of this phone: its own entry says it is back on the card as well
             if (row.kind === 'change' && row.payment) { try { amendTx(row.payment, { changeState: 'given back' }); } catch (xP) {} }
             if (row.kind === 'change' && row.forHash) { try { amendTx(row.forHash, { changeState: 'given back', changeKept: true }); } catch (x) {} }
@@ -6038,6 +6053,8 @@
       if (also) out.also = also;
       out.pieces = newly;
       out.written = written;
+      // (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js)
+      if (tapRows.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
       out.loadMs = loadMs;
       out.blind = blindWrote;
       out.cleared = cleared;

@@ -1,0 +1,97 @@
+
+  /* ---- money sent to a card for pickup (the wallet's 08j-card-delivery.js) --------------------------------------------------
+   *
+   * The send screens are still to be designed; until then the function sits behind the placement chosen for it (card screen > DEPOSIT >
+   * SET AMOUNT > where the iOS tap sheet would come up, a screen with TAP CARD NOW or SEND FOR PICKUP), built from the tap family's own
+   * screen (`fcFamilyScreen`) and buttons. It is offered on a card's screen as last seen from MY CARDS (the card is not in hand), for
+   * the phone that owns the card. A live card's DEPOSIT is as it always was, and on this phone the card's next tap with its PIN puts
+   * what was sent on in the same write (the wallet's `cdOwnerTapRows`).
+   *
+   * On any other phone a read of a card with an owner looks in its boxes once the card is let go; money found is offered with the
+   * tap family's screen, PUT IT ON (`fcPickupOffer`), and goes on in a tap with the card's PIN (`fcPickupRun`). MY CARDS' tile and the
+   * card's screen say what waits (`fcDropLine`), and the "as of" line says when a pickup proof moved it (`myCardWhen`). */
+
+  // whether this phone can send the card on show money for pickup: the card's owner, a card not handed on, not locked or blocked
+  fcDropCan(fc) {
+    const W = this.fcW ? this.fcW() : null;
+    return !!(fc && fc.key && fc.ownedHere === true && !fc.handed && !fc.locked && fc.pin !== 'blocked' && W && typeof W.cardDropSend === 'function');
+  }
+
+  /* DEPOSIT's NEXT on a card's screen as last seen: where the sheet would come up, TAP CARD NOW (the card read first, then the load as
+   * ever) or SEND FOR PICKUP. `sats` is the figure in `unit` (cents for dollars). */
+  fcDropChoice(sats, unit) {
+    const fc = this.state.fc;
+    const have = unit === 'usd' ? Math.max(0, Math.round(Number(this.state.balUsdCents) || 0)) : Math.floor(this.balNow().sats || 0);
+    if (sats > have) { this.toast('You have ' + this.fcBoth(have, unit) + '.', true); return; }
+    this.fcFamilyScreen('cardDrop', {
+      screen: '1a', title: 'DEPOSIT', amount: this.fcPrice(sats, unit),
+      words: 'Tap the card now, or send it for pickup. It goes on at the card’s next tap with its PIN, at any Foxy, within 7 days.',
+      chip: { icon: 'lock', text: 'Only this card can take it. If it isn’t picked up, it comes back to you.' },
+      solid: { label: 'TAP CARD NOW', go: () => { this.fcLeaveAmount(); this.fcLiveFirst(() => this.fcAddPin(sats)); } },
+      plain: { label: 'SEND FOR PICKUP', go: () => this.fcDropSend(fc && fc.key, sats, unit) },
+    });
+  }
+
+  fcDropSend(key, sats, unit) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !key) return;
+    W.cardDropSend(key, sats, { unit }).then((r) => {
+      this.fcLeaveAmount();
+      this.toast(this.fcBoth(r.amount, r.unit) + ' sent for pickup. It goes on at the card’s next tap with its PIN.');
+      if (this.haptic) this.haptic('success');
+      this.setState({});
+    }, (e) => {
+      const kind = String((e && e.card) || '');
+      const words = kind === 'too-many' && e.most > 0
+        ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
+        : String((e && e.message) || 'That did not work. Nothing was sent.');
+      this.blockedCard('fc-drop', { tone: 'warn', title: 'NOT SENT', reason: words, shut: { label: 'OK' } });
+    });
+  }
+
+  /* The line for money waiting for pickup on a card: "$20.00 waiting for pickup until 20 Nov", or '' for none; and money that came
+   * back in the last week: "$5.00 wasn't picked up and came back to you". */
+  fcDropLine(key) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardDropSummary || !key) return { waiting: '', back: '', by: '' };
+    let s = null;
+    try { s = W.cardDropSummary(key); } catch (e) { s = null; }
+    if (!s) return { waiting: '', back: '', by: '' };
+    const say = (v) => [].concat(v.usd > 0 ? [this.fcPrice(v.usd, 'usd')] : [], v.sat > 0 ? [this.fcPrice(v.sat, 'sat')] : []).join(' and ');
+    const w = say(s.waiting), b = say(s.back);
+    return {
+      waiting: w ? w + ' waiting for pickup until ' + this.fcDayShort(s.closes) : '',
+      by: w ? this.fcDayShort(s.closes) : '',
+      amount: w,
+      back: b ? b + ' wasn’t picked up and came back to you' : '',
+    };
+  }
+
+  /* A reader's look found money for the card it just read (the wallet's `_onCardWaiting`): offered with the tap family's screen, as
+   * TAP AGAIN is. Never at a till over a sale's own screens, and never while another card flow is going. */
+  fcPickupOffer(ev) {
+    if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy()) return;
+    const unit = ev.unit === 'usd' ? 'usd' : 'sat';
+    this.fcFamilyScreen('cardDrop', {
+      screen: '1e', title: 'MONEY WAITING', amount: this.fcPrice(ev.amount, unit),
+      words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
+      chip: { icon: 'lock', text: 'Only this card can take it.' },
+      solid: { label: 'PUT IT ON', go: () => this.fcPickupRun(ev.card, ev.amount, unit) },
+      plain: { label: 'LATER', go: () => {} },
+    });
+  }
+
+  fcPickupRun(key, amount, unit) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardPickup) return;
+    this.fcAskPin({ subtitle: 'To put ' + this.fcPrice(amount, unit) + ' on the card.', cta: 'NEXT' }, (pin) => {
+      this.fcTap({ flow: 'load', amount: this.fcPrice(amount, unit), warm: true }, (link) => W.cardPickup(link, { pin, card: key })).then((r) => {
+        if (r && r.amount > 0) {
+          this.toast(this.fcPrice(r.amount, r.unit || unit) + ' is on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
+          if (this.haptic) this.haptic('success');
+        } else {
+          this.toast('That was on the card already.', true);
+        }
+      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit) }));
+    });
+  }

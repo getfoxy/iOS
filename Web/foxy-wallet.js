@@ -15987,6 +15987,10 @@
         mark('table');
       });
     }).then(function () {
+      /* (2.3: the card's inbox name for this week, where it has an owner and this phone is not it, for money sent to it for pickup:
+       * INBOX, no PIN, 08j-card-delivery.js `cdInboxRead`) */
+      return cdInboxRead(t, card);
+    }).then(function () {
       // the card's secret this phone holds for it, from the keychain once a session: the keys of its pieces' dates (`cardSecretsLoad`)
       return cardSecretsLoad(card.key);
     }).then(function () {
@@ -16013,6 +16017,8 @@
       // what each place held, read whole in this time in the field: a used place's piece later in it is known from this (`cardFreeSpent`)
       cardPlacesNote(t, card.key, slots);
       card.pieces = card.slots.filter(function (x) { return x.state === 'unspent'; });
+      // (what is on it already is not offered again as money waiting for it: 08j-card-delivery.js `cdNoteOnCard`)
+      cdNoteOnCard(card);
       // a card of 1.23: its pieces by unit (`card.units`)
       cardSortUnits(card);
       /* And on its holder's own reading of a card of both (`o.mine`, `o.real`), the card's own sums of each (GET_BALANCE P1 = 1), held to
@@ -16755,7 +16761,9 @@
       var dates = (card.pieces || []).map(function (x) { return Number(x && x.date) || 0; }).filter(function (d) { return d > 0; });
       all[card.key] = { at: Date.now(), src: 'phone', usd: usd, sat: sat, unit: ru, units: units, design: String(card.design || cardDesignNoted(card.key) || ''),
                         blocked: !!(card.info && card.info.pin === 'blocked'), locked: !!(card.info && card.info.locked),
-                        date: dates.length ? Math.min.apply(null, dates) : 0, v: String((card.info && card.info.version) || '') };
+                        date: dates.length ? Math.min.apply(null, dates) : 0, v: String((card.info && card.info.version) || ''),
+                        // its day's limit as read, in its record's unit: no piece sent for pickup is larger (08j-card-delivery.js `cdMostPiece`)
+                        limit: Math.max(0, Math.round(Number(card.info && card.info.limit) || 0)) };
       save(CARD_SEEN, all);
       // a card taken off the list that this phone now owns again is on it again
       if (row.removed) { delete row.removed; files[card.key] = row; save(CARDS, files); }
@@ -16775,6 +16783,8 @@
     if (inStore(CARD_DUE, function (r) { return r.card === key; })) return true;
     if (inStore(CARD_SWAPS, function (r) { return !!r.asked && r.asked.card === key; })) return true;
     if (inStore(CARD_TAKEN, function (r) { return r.card === key; })) return true;
+    // money sent to it for pickup that has not come back or gone on (08j-card-delivery.js)
+    if (cdRows().some(function (r) { return r.card === key && (r.state === 'out' || r.state === 'kept'); })) return true;
     var row = cardsOnFile()[key];
     if (!row || row.takenBack) return false;
     var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
@@ -18782,6 +18792,11 @@
     /* The card's own change goes on with no PIN and anything else wants it: the change first, so that a refusal of a later row for
      * want of the PIN never stops the change from going on. */
     mine = mine.filter(function (r) { return !!r.blind; }).concat(mine.filter(function (r) { return !r.blind; }));
+    /* And, with the PIN in this tap, money sent to the card for pickup: what a reader was asked to put on, and on its owner's phone
+     * what it sent and is still open (08j-card-delivery.js `cdRowsForTap`). Rows for this tap alone, never filed here. */
+    var tapRows = cdRowsForTap(card, mine);
+    if (Array.isArray(only)) tapRows = tapRows.filter(function (r) { return only.indexOf(r.id) >= 0; });
+    mine = mine.concat(tapRows);
     if (!mine.length) {
       var none = { unit: (card.record && card.record.unit) || 'sat', amount: 0, sats: 0, back: 0, change: 0, refund: 0, done: [], left: [], mended: 0, refused: 0,
                    pieces: [], blind: false, cleared: false, taught: 0 };
@@ -19048,7 +19063,7 @@
             if (row.kind === 'refund') refund += worth;
             if (prep.stuck.length) return;
             // written: marked on the token's own note, so it is never taken for one that was not (`cardAdopt`). A payment put back has no note, nor has the card's own change
-            if (row.kind !== 'putback' && !row.blind) { try { FoxyWallet.tag(row.id, { carded: Date.now() }); } catch (x0) {} }
+            if (row.kind !== 'putback' && !row.blind && !row.tapOnly) { try { FoxyWallet.tag(row.id, { carded: Date.now() }); } catch (x0) {} }
             // a payment's change out of this phone: its own entry says it is back on the card as well
             if (row.kind === 'change' && row.payment) { try { amendTx(row.payment, { changeState: 'given back' }); } catch (xP) {} }
             if (row.kind === 'change' && row.forHash) { try { amendTx(row.forHash, { changeState: 'given back', changeKept: true }); } catch (x) {} }
@@ -19108,6 +19123,8 @@
       if (also) out.also = also;
       out.pieces = newly;
       out.written = written;
+      // (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js)
+      if (tapRows.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
       out.loadMs = loadMs;
       out.blind = blindWrote;
       out.cleared = cleared;
@@ -30264,6 +30281,8 @@
     if (!text || text.length > CID_BODY_MAX) return no('it is larger than any payment');
     var j = null;
     try { j = JSON.parse(text); } catch (e) { j = null; }
+    // (a copy of money sent to a card for pickup: 08j-card-delivery.js `cdCopyOne`)
+    if (j && typeof j === 'object' && j.type === CD_COPY_TYPE) return cdCopyOne(j);
     if (!j || typeof j !== 'object' || j.type !== 'foxy-cashu-id-copy' || j.v !== CID_COPY_V) return no('it is not a copy of a payment');
     var contact = String(j.contact || '').toLowerCase(), to = String(j.to || '').toLowerCase(), refund = String(j.refund || '').toLowerCase();
     var locktime = Number(j.locktime), index = Number(j.index);
@@ -31361,6 +31380,950 @@
     remindSave({ on: s.on, asked: true, owed: s.owed });
   }
 
+  /* ---- money sent to a Cashu Card 2.3 for pickup -------------------------------------------------------------------------
+   *
+   * The card's owner (the phone that claimed it and holds its secret c and the refund key's r) sends money to the card while the
+   * card is somewhere else: a child's card, owned by a parent's phone. The money waits, locked to the card, until the card's next
+   * tap with its PIN at any Foxy, which puts it on. The card program's rules (spec/APDU.md, INBOX, "What waits under the name MUST
+   * be locked to the card, dated, with its refund key") are followed to the letter:
+   *
+   *   - every piece is locked to the card's key for its date D, P + t·G, with the refund key for D, R + u·G, in the exact secret the
+   *     card rebuilds (`cardSecret`, format 4: locktime, refund, then SIG_ALL); never to P alone, never to anybody else's key;
+   *   - D is the filing time plus the card's hold (fourteen days), never less, and never moved; pickup closes `cardDateMargin()`
+   *     (seven days) before D, and a reader refuses a piece with less left;
+   *   - the owner files each delivery under the card's inbox name of every week its pickup window touches: the week it is filed in
+   *     and the week of D less seven days (two at the most, `cdWeeksFor`);
+   *   - only the owner's phone files. A reader never does.
+   *
+   * Where it waits: Foxy's box 0 of the card's inbox name for the week (Foxy's own docs, docs/CARD-DELIVERY.md):
+   *
+   *   N_W     = SHA-256("CashuCard/inbox" ‖ c ‖ W)                 the 32 bytes INBOX answers (W = floor(time / 604800), 4 bytes)
+   *   b(W,j)  = SHA-256("foxy-card-box-v1"    ‖ N_W ‖ j) mod n      the box's private key (hashed again with 0xFF where 0)
+   *   s(W,j)  = SHA-256("foxy-card-sender-v1" ‖ N_W ‖ j) mod n      the key that signs what goes into the box
+   *   Q(W,j)  = x(b·G), the Nostr key a delivery is gift-wrapped to; S(W,j) = x(s·G)
+   *
+   * Box 0 is the owner's own: its deliveries and the pickup proofs a reader leaves go there. Boxes 1 to 8 are the seams for the
+   * people the owner gives a Drop Off ID (`cdBox`'s `j`). A reader that read N_W from the card (INBOX, no PIN, `cdInboxRead`) works
+   * out every box of that week; a relay sees only box addresses it cannot tie to the card.
+   *
+   * What goes into a box is one JSON message, its signature by s(W,j) over SHA-256 of its fields in a fixed order (`cdDigest`):
+   *   { v: 1, type: 'foxy-card-drop', W, j, id, D, token, pad, sig }
+   * A reader keeps a message only where the signature holds under S(W,j) of the card in its field: so nothing posted by a stranger,
+   * a relay, or for another card is ever looked at past that check.
+   *
+   * Before anything is offered for the card, every piece is checked as the card program asks (`cdCheckDrop`): its mint is the card's
+   * mint and its keyset one of that mint's in the card's unit, the mint's proof (DLEQ, NUT-12) verifies under that mint's key, at
+   * least seven days are left before D, and the mint says UNSPENT (NUT-07). In the tap, before LOAD_PROOF, the card's own keys for
+   * D (GROUP_KEYS, under the PIN) rebuild each secret byte for byte (`cardWriteKeys`, `cardPiecesOf`): money locked to any other
+   * key, date or text is never written. A piece found under two names, or twice, loads once (the card answers 6A94).
+   *
+   * Nothing a reader is handed is saved: the rows it writes live for the tap alone (`cardTapRows`), since that money is not the
+   * reader's. The owner's own phone needs no box: at the card's next tap with its PIN on the owner's phone, what it sent and is
+   * still open goes on in the same write (`cdOwnerTapRows`).
+   *
+   * What the owner is told: a reader that loads waiting pieces leaves a pickup proof in box 0, 20 seconds to 5 minutes after the
+   * tap (spec/APDU.md, "What the owner is told"): m = SHA-256("CashuCard/pickup" ‖ n1 … nk ‖ rand16)[0..15], the card's AUTH of m in
+   * that tap, and k ‖ n1 … nk ‖ rand16 ‖ AUTH. The owner rebuilds m and checks AUTH under the card's key P (`cdProofCheck`).
+   *
+   * Money that is not picked up comes back to the owner: a day after D (`cardTakeBackAfter`), by r + u (`cdTakeBack`). */
+  var CD_WEEK = 604800;
+  var CD_INBOX_LABEL = 'CashuCard/inbox';
+  var CD_PICKUP_LABEL = 'CashuCard/pickup';
+  var CD_BOX_LABEL = 'foxy-card-box-v1';
+  var CD_SENDER_LABEL = 'foxy-card-sender-v1';
+  var CD_TYPE = 'foxy-card-drop';
+  var CD_PROOF_TYPE = 'foxy-card-pickup';
+  var CD_COPY_TYPE = 'foxy-card-drop-copy';
+  // the owner's sends
+  var CD_OUT = 'foxy.card.deliveries';
+  // one tap's worth: a delivery is written whole in one tap (spec: a loader's checks, and Foxy's five seconds)
+  var CD_PIECES_MOST = 16;
+  // boxes per week: the owner's (0) and eight for Drop Off IDs
+  var CD_BOXES = 9;
+  // at most this many deliveries a reader looks at in one box of one week, the newest
+  var CD_PER_BOX = 10;
+  // the places a reader leaves free on the card for its change (spec: "up to 8 left free for its change")
+  var CD_CHANGE_FREE = 8;
+  // what a message may be at the most
+  var CD_BODY_MAX = 64 * 1024;
+  // a delivery is posted again once a day while it is open (to the week names its window touches)
+  var CD_RESEND_MS = 24 * 3600 * 1000;
+  // a reader looks in a card's boxes at most once in ten minutes
+  var CD_LOOK_AGAIN_MS = 10 * 60 * 1000;
+  // the pickup proof waits 20 seconds to 5 minutes (spec)
+  var CD_PROOF_MIN_MS = 20000, CD_PROOF_MAX_MS = 300000;
+  var CD_HEX32 = /^[0-9a-f]{64}$/;
+  var CD_HEX33 = /^0[23][0-9a-f]{64}$/;
+  var CD_ID = /^[0-9a-f]{32}$/;
+  var CD_SIG = /^[0-9a-f]{128}$/;
+
+  function cdTests() { return !!(typeof window !== 'undefined' && window.__foxyTestHooks === true); }
+  function cdNow() { return Math.floor(Date.now() / 1000); }
+  function cdWeekOf(secs) { return Math.floor(Number(secs) / CD_WEEK); }
+  function cdU32(n) { return ('00000000' + ((Number(n) >>> 0).toString(16))).slice(-8); }
+  function cdUtf8(text) { return Array.prototype.slice.call(new TextEncoder().encode(String(text))); }
+
+  /* The card's inbox name for week W, from c: what INBOX answers that week (spec/APDU.md, INBOX). 64 hex. */
+  function cdInboxName(cHex, week) {
+    if (!CD_HEX32.test(String(cHex))) throw new Error('That is not a card secret.');
+    return hexOf(sha256(cardAscii(CD_INBOX_LABEL).concat(cardBytesOf(String(cHex)), cardBytesOf(cdU32(week)))));
+  }
+
+  // SHA-256 of a label, the name and a byte, as a number below the curve's order and above 0 (hashed again with 0xFF where 0)
+  function cdScalar(label, nameHex, j) {
+    var bytes = cardAscii(label).concat(cardBytesOf(nameHex), [Number(j) & 255]);
+    for (var i = 0; i < 4; i++) {
+      var k = BigInt('0x' + hexOf(sha256(bytes))) % CURVE_N;
+      if (k !== BigInt(0)) return k;
+      bytes = bytes.concat([0xff]);
+    }
+    throw new Error('No key could be made.');
+  }
+  function cdHex64(k) { return ('0'.repeat(64) + k.toString(16)).slice(-64); }
+  function cdXOnly(k) { return window.CashuTS.pointFromHex(CURVE_G).multiply(k).toHex(true).slice(2).toLowerCase(); }
+
+  /* Box j of a week's name: { b, s } private (64 hex) and { Q, S } x-only public (64 hex). */
+  function cdBox(nameHex, j) {
+    var n = String(nameHex || '').toLowerCase();
+    if (!CD_HEX32.test(n) || !(j >= 0 && j < CD_BOXES)) throw new Error('That is not a card box.');
+    var b = cdScalar(CD_BOX_LABEL, n, j), s = cdScalar(CD_SENDER_LABEL, n, j);
+    return { b: cdHex64(b), s: cdHex64(s), Q: cdXOnly(b), S: cdXOnly(s) };
+  }
+
+  /* The weeks a delivery filed at `filedAt` with date D is filed under: from the week it is filed in to the week its pickup
+   * closes in (D less `cardDateMargin()`), in order. */
+  function cdWeeksFor(filedAt, D) {
+    var from = cdWeekOf(filedAt), to = cdWeekOf(Number(D) - cardDateMargin());
+    var out = [];
+    for (var w = from; w <= Math.max(from, to) && out.length < 4; w++) out.push(w);
+    return out;
+  }
+
+  // the digest a message's signature is over: its fields in this order, as JSON
+  function cdDigest(j) {
+    return sha256(cdUtf8(JSON.stringify([Number(j.v), String(j.type), Number(j.W), Number(j.j), String(j.id), Number(j.D), String(j.token)])));
+  }
+  function cdSign(j, sHex) {
+    return String(window.CashuTS.schnorrSignDigest(new Uint8Array(cdDigest(j)), sHex)).toLowerCase();
+  }
+  function cdSigOk(j, Shex) {
+    try { return window.CashuTS.schnorrVerifyDigest(String(j.sig || ''), new Uint8Array(cdDigest(j)), Shex) === true; } catch (e) { return false; }
+  }
+
+  // a random id: 16 bytes as hex
+  function cdId() {
+    var r = new Uint8Array(16);
+    window.crypto.getRandomValues(r);
+    return hexOf(r);
+  }
+
+  /* ---- the owner's outbox ---------------------------------------------------------------------------------------------------
+   * A row for each send, written the moment its pieces exist and before anything else is done with them:
+   *   { id, card, mint, unit, amount, D, at, weeks, token, nonces, key, refund, state, posted: { W: ms }, tries,
+   *     copyAt, copiedAt, picked: { nonce: true }, pickedAt, backAt, from }
+   * `state`: 'out' (waiting), 'oncard' (every piece known on the card: written at this phone, or proved by a pickup proof),
+   * 'back' (taken back after its date), 'kept' (made but not as the card writes it: never posted, taken back after its date). */
+  function cdRows() {
+    var l = load(CD_OUT, []);
+    return Array.isArray(l) ? l.filter(function (r) { return r && typeof r === 'object' && typeof r.id === 'string' && typeof r.card === 'string'; }) : [];
+  }
+  function cdPut(row) {
+    var rows = cdRows().filter(function (r) { return r.id !== row.id; });
+    rows.push(row);
+    mustSave(CD_OUT, rows);
+  }
+  function cdAmend(id, fields) {
+    var rows = cdRows();
+    var hit = null;
+    rows.forEach(function (r) { if (r.id === id) { Object.assign(r, fields); hit = r; } });
+    if (hit) save(CD_OUT, rows);
+    return hit;
+  }
+  // open: waiting, and still inside its pickup window by this phone's clock
+  function cdOpen(r, now) { return r.state === 'out' && Number(r.D) - cardDateMargin() > (now === undefined ? cdNow() : now); }
+
+  /* A send's pieces cut: powers of two, none above `most` (0 for no cap), the fewest. Throws `too-many` where more than
+   * CD_PIECES_MOST would be needed, saying the most that fits. */
+  function cdSplit(amount, most) {
+    var want = Math.round(Number(amount));
+    if (!(want > 0)) throw cardError('bad-amount', 'Ask for an amount above zero.');
+    var top = 1;
+    var cap = Number(most) > 0 ? Math.round(Number(most)) : 0;
+    while (top * 2 <= want && (!cap || top * 2 <= cap)) top *= 2;
+    var out = [];
+    var left = want;
+    while (left >= top && out.length <= CD_PIECES_MOST) { out.push(top); left -= top; }
+    for (var p = top / 2; p >= 1 && left > 0; p /= 2) if (left >= p) { out.push(p); left -= p; }
+    if (out.length > CD_PIECES_MOST || left > 0) {
+      var fit = (cap ? top : Math.pow(2, Math.floor(Math.log2(want)))) * CD_PIECES_MOST;
+      throw cardError('too-many', 'That is more than one tap puts on the card.', { most: Math.min(fit, want - 1) });
+    }
+    return out;
+  }
+
+  /* The owner's send: `amount` in the card's unit (cents for dollars), made at the card's mint and filed for pickup. Resolves
+   * { id, amount, unit, D, closes, pieces }. Refuses before anything is made: a card not this phone's, handed over, not at this
+   * phone's mint, with no route, or whose secret this phone does not trust now. */
+  function cdSend(cardKey, amount, opts) {
+    var o = opts || {};
+    var row = cardsOnFile()[cardKey];
+    if (!row || !CD_HEX33.test(String(row.refundKey || '')) || !(Number(row.refundIndex) >= 0)) {
+      return Promise.reject(cardError('not-yours', 'Only the phone that owns a card can send it money for pickup.'));
+    }
+    var seen = cardSeenAll()[cardKey];
+    if (seen && seen.handed) return Promise.reject(cardError('handed', 'This card belongs to another phone now. Nothing was sent.'));
+    if (seen && (seen.locked || seen.blocked)) return Promise.reject(cardError('locked', 'This card can’t take money now. Nothing was sent.'));
+    var w0;
+    try { w0 = need(); } catch (e) { return Promise.reject(e); }
+    if (canonicalMint(row.mint) !== mintOf(w0)) {
+      return Promise.reject(cardError('other-mint', 'That card’s money is at ' + hostOf(row.mint) + '. Switch to it first.', { mint: canonicalMint(row.mint) }));
+    }
+    if (!routeOpen()) return Promise.reject(cardError('no-route', 'There is no connection to the mint. Nothing was sent.'));
+    var unit = unitOf(o.unit) || unitOf(row.unit) || 'sat';
+    if (unit !== 'sat' && unit !== 'usd') return Promise.reject(cardError('wrong-unit', 'This card can’t hold that.'));
+    var denominations;
+    try { denominations = cdSplit(amount, o.most !== undefined ? o.most : cdMostPiece(cardKey, unit)); } catch (e) { return Promise.reject(e); }
+    var want = denominations.reduce(function (a, b) { return a + b; }, 0);
+    var R = String(row.refundKey).toLowerCase();
+    var D = 0, keys = null;
+    return cardSecretsLoad(cardKey).then(function () {
+      if (!cardSecretTrusted(cardKey)) throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
+      // D: the hold from now, to the second, never a date this phone's own top-ups of the card use
+      var used = cardDatesAll()[cardKey] || {};
+      D = cdNow() + cardHoldSecs();
+      while (Object.prototype.hasOwnProperty.call(used, String(D)) || cdRows().some(function (r) { return r.card === cardKey && Number(r.D) === D; })) D += 1;
+      keys = cardKeysToLock(cardKey, D, R);
+      if (!keys || !keys.refund || keys.key === String(cardKey).toLowerCase()) throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
+      return unit === 'sat' ? w0 : cardWalletFor(unit, w0, false);
+    }).then(function (w) {
+      return FoxyWallet.sendToken(want, { unit: unit, lockTo: keys.key, lockUntil: D, refundTo: keys.refund, sigAll: true,
+                                          denominations: denominations, purpose: 'card' }).then(function (made) { return { w: w, made: made }; });
+    }).then(function (x) {
+      var made = x.made;
+      var info = FoxyWallet.tokenInfo(made.token) || { proofs: [] };
+      var nonces = (info.proofs || []).map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
+      var at = cdNow();
+      /* Filed first: from here the pieces exist, only the card can spend them before D and only this phone after, and this row is
+       * how they reach the card or come back. Nothing that can throw comes before it. */
+      var out = { id: cdId(), card: cardKey, mint: canonicalMint(row.mint), unit: unit, amount: cardMade(made), D: D, at: at,
+                  weeks: cdWeeksFor(at, D), token: made.token, nonces: nonces, key: keys.key, refund: keys.refund, state: 'out',
+                  posted: {}, tries: 0, hash: made.hash || '', from: String(o.from || '') };
+      cdPut(out);
+      try { amendTx(made.hash, { memo: 'for pickup', card: cardKey }); } catch (e1) {}
+      // every piece as the card rebuilds it, with the mint's proof: otherwise it is kept, never posted, and comes back after D
+      var bad = cdMadeProblem(x.w, made.token, keys, D);
+      if (bad) {
+        cdAmend(out.id, { state: 'kept', why: bad });
+        throw cardError('misfit-kept', 'That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after ' + 'its date.');
+      }
+      console.log('[foxy] card: ' + cardSaid(out.amount, unit) + ' sent for pickup, in ' + nonces.length + ' pieces, open until ' + (D - cardDateMargin()));
+      setTimeout(function () { cdPostAll().then(null, function () {}); }, 0);
+      return { id: out.id, amount: out.amount, unit: unit, D: D, closes: D - cardDateMargin(), pieces: nonces.length };
+    });
+  }
+
+  // the largest piece a send may hold: the card's day's limit as this phone last read it (a larger piece the card refuses, 6A8F)
+  function cdMostPiece(cardKey, unit) {
+    var rec = cardSeenAll()[cardKey];
+    var lim = rec ? Math.max(0, Math.round(Number(rec.limit) || 0)) : 0;
+    // (the limit is in the record's unit; a piece of the other unit is not capped by it here)
+    return (rec && (rec.unit || 'sat') === unit) ? lim : 0;
+  }
+
+  /* What is wrong with a token made for a card, or '': every secret the card's (format 4, the date's keys), and the mint's proof on
+   * every piece. */
+  function cdMadeProblem(w, token, keys, D) {
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(token); } catch (e) { info = null; }
+    var ps = (info && info.proofs) || [];
+    if (!ps.length || ps.length > CD_PIECES_MOST) return 'pieces';
+    for (var i = 0; i < ps.length; i++) {
+      var parts = cardSecretParts(ps[i].secret);
+      var built = '';
+      try { built = parts ? cardSecret(parts.nonce, keys.key, D, keys.refund, CARD_FORMAT_ALL) : ''; } catch (e2) { built = ''; }
+      if (!built || built !== String(ps[i].secret)) return 'secret';
+    }
+    if (!mintSigned(w, ps)) return 'proof';
+    return '';
+  }
+
+  /* ---- posting -------------------------------------------------------------------------------------------------------------- */
+
+  // the c a row was made under: one this phone holds for the card that gives the row's keys for its date
+  function cdCFor(row) {
+    var held = (cardSecretsHeld[row.card] || []).slice().reverse();
+    var files = cardsOnFile()[row.card] || {};
+    var R = String(files.refundKey || '').toLowerCase();
+    for (var i = 0; i < held.length; i++) {
+      try {
+        var k = cardKeysFrom(row.card, held[i].c, held[i].refundKey || R, Number(row.D));
+        if (k.key === row.key && k.refund === row.refund) return held[i].c;
+      } catch (e) {}
+    }
+    return '';
+  }
+
+  function cdPad(n) {
+    var r = new Uint8Array(2);
+    window.crypto.getRandomValues(r);
+    return new Array(((r[0] << 8) | r[1]) % (Math.max(64, Math.floor(n / 2)) + 1) + 1).join('0');
+  }
+
+  // a message for box j of week W, signed by s(W,j)
+  function cdBody(row, W, j, box) {
+    var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: W, j: j, id: row.id, D: Number(row.D), token: row.token });
+    m.sig = cdSign(m, box.s);
+    m.pad = cdPad(String(row.token).length);
+    return JSON.stringify(m);
+  }
+
+  var cdPosting = null;
+  /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
+   * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
+  function cdPostAll() {
+    if (cdPosting) return cdPosting;
+    var sent = 0;
+    var now = Date.now();
+    var due = cdRows().filter(function (r) { return cdOpen(r); });
+    var run = due.reduce(function (chain, r) {
+      return chain.then(function () { return cardSecretsLoad(r.card); }).then(function () {
+        if (!routeOpen()) return null;
+        var c = cdCFor(r);
+        if (!c) { console.warn('[foxy] card: a delivery is not posted: this phone no longer holds the card secret it was made under'); return null; }
+        var thisWeek = cdWeekOf(now / 1000);
+        return (r.weeks || []).filter(function (W) { return W >= thisWeek - 1 && now - (Number((r.posted || {})[W]) || 0) >= CD_RESEND_MS; }).reduce(function (ch, W) {
+          return ch.then(function () {
+            var box = cdBox(cdInboxName(c, W), 0);
+            return deliverOverNostr(cidNprofile(box.Q), cdBody(r, W, 0, box)).then(function () {
+              var fresh = cdRows().filter(function (x) { return x.id === r.id; })[0] || r;
+              var posted = Object.assign({}, fresh.posted || {});
+              posted[W] = Date.now();
+              var fields = /** @type {any} */ ({ posted: posted });
+              if (!fresh.copyAt && !fresh.copiedAt) fields.copyAt = Date.now() + cidCopyDelay();
+              cdAmend(r.id, fields);
+              sent += 1;
+            }, function (e) {
+              cdAmend(r.id, { tries: (Number(r.tries) || 0) + 1 });
+              console.warn('[foxy] card: a delivery was not posted yet:', (e && e.message) || e);
+            });
+          });
+        }, Promise.resolve());
+      });
+    }, Promise.resolve()).then(function () { return cdCopyAll(); }).then(function () { return sent; }, function () { return sent; });
+    cdPosting = run;
+    var done = function () { if (cdPosting === run) cdPosting = null; };
+    run.then(done, done);
+    return run;
+  }
+
+  /* The copy of each row to this seed's recovery key, once its moment has come: what a phone restored from the words needs to take
+   * the money back if the card never picks it up (`cdCopyOne`). */
+  function cdCopyAll() {
+    var now = Date.now();
+    var due = cdRows().filter(function (r) { return r.state === 'out' && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now; });
+    if (!due.length || !routeOpen()) return Promise.resolve(0);
+    var sent = 0;
+    return cidMine().then(function () {
+      if (!CD_HEX32.test(String(cidRecoveryKey || ''))) throw new Error('the phone gave no recovery key');
+      var to = cidNprofile(cidRecoveryKey);
+      return due.reduce(function (chain, r) {
+        return chain.then(function () {
+          var file = cardsOnFile()[r.card] || {};
+          var body = JSON.stringify({ v: 1, type: CD_COPY_TYPE, id: r.id, card: r.card, refundKey: file.refundKey, index: Number(file.refundIndex),
+                                      ownerC: Number(file.ownerC) || 0, mint: r.mint, unit: r.unit, amount: r.amount, D: Number(r.D), at: r.at,
+                                      token: r.token, from: r.from || '' });
+          return deliverOverNostr(to, body).then(function () { cdAmend(r.id, { copiedAt: Date.now() }); sent += 1; },
+            function () { cdAmend(r.id, { copyAt: Date.now() + cidCopyDelay() }); });
+        });
+      }, Promise.resolve());
+    }).then(function () { return sent; }, function () { return sent; });
+  }
+
+  /* A copy read back after a restore (Cashu ID's recovery inbox, `cidCopyOne`): believed only where this seed's words give the
+   * refund key at its index and, worked out again from the words (`cardOwnerCDerive`), the card secret whose keys every piece is
+   * locked to. Then the card's row on file is rebuilt where it is missing and the outbox row put back, so that the money is taken
+   * back after its date if the card never picks it up. Resolves 'rebuilt', 'seen' or 'refused'. */
+  function cdCopyOne(j) {
+    var no = function (why) { console.warn('[foxy] card: a delivery copy was dropped: ' + why); return 'refused'; };
+    if (!j || j.v !== 1 || j.type !== CD_COPY_TYPE || typeof j.token !== 'string' || !CD_HEX33.test(String(j.card || ''))
+        || !CD_HEX33.test(String(j.refundKey || '')) || !Number.isInteger(j.index) || j.index < 0 || !Number.isInteger(j.ownerC) || j.ownerC <= 0
+        || !Number.isSafeInteger(j.D) || j.D <= 0 || !CD_ID.test(String(j.id || ''))) return Promise.resolve(no('it is not shaped like one'));
+    if (cdRows().some(function (r) { return r.id === j.id; })) return Promise.resolve('seen');
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(j.token); } catch (e) { info = null; }
+    var ps = (info && info.proofs) || [];
+    if (!ps.length || ps.length > CD_PIECES_MOST) return Promise.resolve(no('its token holds no pieces'));
+    return nativeJson('p2pkPubkeys', { start: j.index, count: 1 }, 60000).then(function (k) {
+      var pub = String(((k && k.pubkeys) || [])[0] || '').toLowerCase();
+      if (pub !== String(j.refundKey).toLowerCase()) return no('its refund key is not this seed’s');
+      return cardOwnerCDerive(j.card, j.ownerC).then(function (c) {
+        if (!c) return no('the words give no secret for that card');
+        var keys = cardKeysFrom(j.card, c, String(j.refundKey).toLowerCase(), j.D);
+        var good = ps.every(function (p) {
+          var parts = cardSecretParts(p.secret);
+          try { return !!parts && cardSecret(parts.nonce, keys.key, j.D, keys.refund, CARD_FORMAT_ALL) === String(p.secret); } catch (e2) { return false; }
+        });
+        if (!good) return no('its pieces are not locked to that card as this seed locks');
+        var files = cardsOnFile();
+        if (!files[j.card]) {
+          files[j.card] = { refundKey: String(j.refundKey).toLowerCase(), refundIndex: j.index, mint: canonicalMint(String(j.mint || info.mint || '')),
+                            unit: unitOf(j.unit) || 'sat', at: Date.now(), ownerC: j.ownerC, format: CARD_FORMAT_ALL };
+          mustSave(CARDS, files);
+        }
+        var nonces = ps.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
+        cdPut({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
+                D: j.D, at: Number(j.at) || 0, weeks: cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
+                state: 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || '') });
+        return 'rebuilt';
+      });
+    });
+  }
+
+  /* ---- the card's inbox, read at a tap ----------------------------------------------------------------------------------------
+   * At a read of a card with an owner that this phone does not own, with a route: INBOX (no PIN, about one command), before and
+   * after the newest block header (`cardClock` gives the header first; the card answers the week of its own clock). The names are
+   * kept for this session only, by card: { at, names: { W: N_W } }. Never fails the read but for a card that leaves. */
+  var cdInboxSeen = /** @type {Object<string, {at: number, names: Object<string, string>, card: any, onCard?: Object<string, boolean>}>} */ ({});
+  function cdInboxWanted(card) {
+    if (!card || !card.info || !card.info.owner || !card.info.hasRecord || card.info.locked || !card.info.headers || !(Number(card.info.now) > 0)) return false;
+    if (FoxyWallet._cardInboxOff) return false;
+    if (!routeOpen()) return false;
+    // its owner knows the names from c: nothing to ask
+    return !cardHolderOf(card.key, card.record && card.record.refundKey);
+  }
+  function cdInboxRead(t, card) {
+    if (!cdInboxWanted(card)) return Promise.resolve(null);
+    return t.ask(cardCommand('1e', 0, '', 0x24)).then(function (r) {
+      var h = String((r && r.data) || '').toLowerCase();
+      if (!r || r.sw !== '9000' || !cardHexOk(h, 36)) return null;
+      var W = cardU32(h, 32);
+      var mine = cdInboxSeen[card.key] = cdInboxSeen[card.key] || { at: 0, names: {}, card: null };
+      // what the checks need of the card itself: its mint and unit, and whether it takes both units
+      mine.card = { key: card.key, record: { mint: card.record.mint, unit: card.record.unit }, info: { units: !!card.info.units } };
+      mine.names[String(W)] = h.substr(0, 64);
+      mine.at = Date.now();
+      // older weeks than two before this one are of no use (a till reads back two weeks)
+      Object.keys(mine.names).forEach(function (k) { if (Number(k) < W - 2) delete mine.names[k]; });
+      cardAfter(function () { cdLookSoon(card.key); });
+      return null;
+    }, function (e) { if (e && e.card === 'gone') throw e; return null; });
+  }
+
+  // the pieces a whole read found on a card whose inbox it read: a delivery all of whose pieces are on it already is not offered
+  function cdNoteOnCard(card) {
+    var s = card && cdInboxSeen[card.key];
+    if (!s || card.bare) return;
+    s.onCard = {};
+    (card.pieces || []).forEach(function (x) { if (x && x.nonce) s.onCard[x.nonce] = true; });
+  }
+
+  /* ---- a reader's look in a card's boxes --------------------------------------------------------------------------------------
+   * One look at a time through the phone (`cardMailLook`, FoxyBridge+CardMail.swift): the secrets of every box of the weeks read,
+   * since the start of the oldest less two days (NIP-59 moves `created_at` back up to two days). Each message comes back through
+   * `FoxyWallet._cardMail(body)` while the look is open. */
+  var cdLooking = null;
+  var cdHeard = /** @type {Array<string>|null} */ (null);
+  var cdLookedAt = /** @type {Object<string, number>} */ ({});
+  // what a look found for a card, this session only: { at, drops: [ { id, j, W, D, token, amount, unit, nonces } ] }
+  var cdFound = /** @type {Object<string, any>} */ ({});
+
+  // a message the phone heard while a look was open; anything else is dropped
+  function cdMail(body) {
+    if (cdHeard && typeof body === 'string' && body.length <= CD_BODY_MAX && cdHeard.length < 400) cdHeard.push(body);
+  }
+
+  // one look: the secrets asked for, and every message heard while it was open
+  function cdLook(secrets, since) {
+    var chain = cdLooking || Promise.resolve();
+    var run = chain.then(null, function () {}).then(function () {
+      cdHeard = [];
+      var asks = [];
+      for (var i = 0; i < secrets.length; i += 48) asks.push({ secrets: secrets.slice(i, i + 48), since: since });
+      return bridgeAsk('cardMailLook', { asks: asks.slice(0, 4) }, 60000).then(function () { return null; }, function (e) {
+        console.warn('[foxy] card: its box was not looked in:', (e && e.message) || e);
+        return null;
+      }).then(function () { var got = cdHeard || []; cdHeard = null; return got; });
+    });
+    cdLooking = run;
+    var done = function () { if (cdLooking === run) cdLooking = null; };
+    run.then(done, done);
+    return run;
+  }
+
+  function cdLookSoon(cardKey) {
+    setTimeout(function () {
+      if (cardSheetUp()) { cardAfter(function () { cdLookSoon(cardKey); }); return; }
+      if (Date.now() - (cdLookedAt[cardKey] || 0) < CD_LOOK_AGAIN_MS) return;
+      cdPickupLook(cardKey).then(function (r) {
+        if (r && r.amount > 0 && typeof FoxyWallet._onCardWaiting === 'function') {
+          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, drops: r.drops.length }); } catch (e) {}
+        }
+      }, function () {});
+    }, 0);
+  }
+
+  /* A look in the boxes of a card whose inbox names a tap read (`cdInboxSeen`), and every delivery found checked (`cdCheckDrop`).
+   * Resolves { amount, unit, drops } of what may go on at the next tap with the PIN, kept for this session (`cdFound`). */
+  function cdPickupLook(cardKey) {
+    var seen = cdInboxSeen[cardKey];
+    if (!seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
+    if (!routeOpen()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
+    var card = seen.card;
+    cdLookedAt[cardKey] = Date.now();
+    var boxes = {};
+    var secrets = [];
+    Object.keys(seen.names).forEach(function (W) {
+      for (var j = 0; j < CD_BOXES; j++) {
+        var box = cdBox(seen.names[W], j);
+        boxes[box.Q] = { W: Number(W), j: j, S: box.S, name: seen.names[W] };
+        secrets.push(box.b);
+      }
+    });
+    var oldest = Math.min.apply(null, Object.keys(seen.names).map(Number));
+    var since = Math.max(0, oldest * CD_WEEK - 2 * 86400);
+    return cdLook(secrets, since).then(function (bodies) {
+      return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
+    }).then(function (r) {
+      cdFound[cardKey] = { at: Date.now(), drops: r.drops };
+      return r;
+    });
+  }
+
+  /* Every body heard, read (`cdReadDrop`) and checked (`cdCheckDrop`): at most CD_PER_BOX of a box a week, the newest; a delivery or
+   * a piece seen twice counted once. */
+  function cdCheckAll(cardKey, card, bodies, names, onCard) {
+    var read = [];
+    var ids = {};
+    (bodies || []).forEach(function (b) {
+      var d = cdReadDrop(b, names);
+      if (!d.drop || ids[d.drop.id]) { if (d.why) console.log('[foxy] card: a message in its box was left: ' + d.why); return; }
+      if (d.drop.nonces.every(function (n) { return onCard && onCard[n]; })) return;
+      ids[d.drop.id] = true;
+      read.push(d.drop);
+    });
+    var per = {};
+    read.sort(function (a, b) { return b.D - a.D; });
+    read = read.filter(function (d) { var k = d.W + '|' + d.j; per[k] = (per[k] || 0) + 1; return per[k] <= CD_PER_BOX; });
+    var nonceSeen = {};
+    var out = [];
+    return read.reduce(function (chain, d) {
+      return chain.then(function () { return cdCheckDrop(cardKey, card, d); }).then(function (why) {
+        if (why) { console.log('[foxy] card: a delivery for it was refused: ' + why); return; }
+        if (d.nonces.some(function (n) { return nonceSeen[n]; })) return;
+        d.nonces.forEach(function (n) { nonceSeen[n] = true; });
+        out.push(d);
+      });
+    }, Promise.resolve()).then(function () {
+      var unit = out.length ? out[0].unit : '';
+      return { amount: out.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: out };
+    });
+  }
+
+  /* A body as a delivery for the card whose names are `names`: { drop } or { why }. The signature under S(W,j) of the card in the
+   * field is checked first, with no network: anything else is dropped unread. */
+  function cdReadDrop(body, names) {
+    var j = null;
+    if (typeof body !== 'string' || body.length > CD_BODY_MAX) return { why: 'too large' };
+    try { j = JSON.parse(body); } catch (e) { j = null; }
+    if (!j || typeof j !== 'object' || j.v !== 1 || j.type !== CD_TYPE) return { why: '' };
+    if (!Number.isInteger(j.W) || !Number.isInteger(j.j) || j.j < 0 || j.j >= CD_BOXES || !CD_ID.test(String(j.id || ''))
+        || !Number.isSafeInteger(j.D) || typeof j.token !== 'string' || !CD_SIG.test(String(j.sig || ''))) return { why: 'not shaped like a delivery' };
+    var name = names[String(j.W)];
+    if (!name) return { why: 'not of a week this card said' };
+    var box = cdBox(name, j.j);
+    if (!cdSigOk(j, box.S)) return { why: 'its signature is not its box’s' };
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(j.token); } catch (e2) { info = null; }
+    if (!info || !Array.isArray(info.proofs) || !info.proofs.length) return { why: 'it holds no token' };
+    if (info.proofs.length > CD_PIECES_MOST) return { why: 'more pieces than one tap' };
+    var nonces = [];
+    for (var i = 0; i < info.proofs.length; i++) {
+      var parts = cardSecretParts(info.proofs[i].secret);
+      if (!parts || !CD_HEX32.test(parts.nonce) || Number(parts.date) !== j.D || !parts.all || !CD_HEX33.test(parts.key) || !CD_HEX33.test(parts.refundKey)) {
+        return { why: 'a piece is not a dated card piece' };
+      }
+      nonces.push(parts.nonce);
+    }
+    return { drop: { id: j.id, W: j.W, j: j.j, D: j.D, token: j.token, mint: canonicalMint(String(info.mint || '')), unit: unitOf(info.unit) || 'sat',
+                     amount: sumProofs(info.proofs), nonces: nonces } };
+  }
+
+  /* The checks a reader makes before a delivery is offered, or why it is refused ('' for none): the card's mint and unit, at least
+   * the margin left before D by this phone's clock, a keyset of that mint in that unit with the mint's proof holding under its own
+   * key, and the mint's word UNSPENT for every piece. The secret against the card's own keys is checked in the tap. */
+  function cdCheckDrop(cardKey, card, d) {
+    var rec = card && card.record ? card.record : null;
+    if (rec && rec.mint && canonicalMint(rec.mint) !== d.mint) return Promise.resolve('another mint');
+    var cu = (rec && rec.unit) || 'sat';
+    // (a card of 1.23 takes both units at its mint; one of one unit takes its own)
+    if (card && !(card.info && card.info.units) && d.unit !== cu) return Promise.resolve('another unit');
+    if (Number(d.D) - cardDateMargin() < cdNow()) return Promise.resolve('its pickup has closed');
+    var w0 = wallet;
+    if (!w0 || mintOf(w0) !== d.mint) return Promise.resolve('this phone is not at the card’s mint');
+    return (d.unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(d.unit, w0, false)).then(function (w) {
+      var info = FoxyWallet.tokenInfo(d.token);
+      var ps = (info && info.proofs) || [];
+      if (!ps.length) return 'it holds no token';
+      var sets = keysetsOf(d.mint, w);
+      if (!ps.every(function (p) { var u = keysetUnit(d.mint, p.id, w, sets); return u === d.unit; })) return 'a keyset not of that mint and unit';
+      if (!mintSigned(w, ps)) return 'the mint’s proof does not hold';
+      return cdStates(w, 'cardbox:' + cardKey.slice(-16), ps).then(function (list) {
+        if (list.length !== ps.length || list.some(function (x) { return !x; })) return 'the mint did not answer';
+        return list.some(function (x) { return x !== 'UNSPENT'; }) ? 'the mint says some of it is spent' : '';
+      }, function () { return 'the mint did not answer'; });
+    }, function () { return 'no wallet for that unit'; });
+  }
+
+  // the mint's word on pieces (NUT-07), on a circuit of their own: 'UNSPENT', 'SPENT', 'PENDING' or '' each, in order
+  function cdStates(w, key, ps) {
+    var asking = onCircuit(w, key);
+    return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(ps); }), 30000, 'the mint\u2019s word on a card\u2019s delivery')
+      .then(function (states) {
+        return ps.map(function (p, i) { var st = (states && states[i]) || {}; return String(st.state || st.State || '').toUpperCase(); });
+      });
+  }
+
+  /* ---- the rows a tap writes that are not this phone's to keep --------------------------------------------------------------- */
+  var cardTapRows = /** @type {Array<any>} */ ([]);
+  function cdTapRow(drop) {
+    return Object.assign({ id: 'pickup-' + drop.id, card: drop.card, token: drop.token, kind: 'pickup', tapOnly: true, drop: drop.id, at: Date.now() },
+                         cardFig(drop.unit, drop.amount));
+  }
+
+  /* Of the deliveries offered for a card, those that fit this tap, whole: no more pieces than its free places less CARD-change's
+   * eight, than it loads today where it said so, than one tap's time, and no piece above its day's limit. */
+  function cdFit(card, drops, owedPieces) {
+    var info = card.info || {};
+    var free = (Number(info.empty) || 0) + (Number(info.spent) || 0) - CD_CHANGE_FREE - (Number(owedPieces) || 0);
+    var loads = Number(info.loadsLeft) > 0 ? Number(info.loadsLeft) : Infinity;
+    var tap = Math.max(CD_PIECES_MOST, cardTapCap(card, 'load')) - (Number(owedPieces) || 0);
+    var limit = Number(info.limit) || 0;
+    var room = Math.min(free, loads, tap);
+    var out = [];
+    (drops || []).forEach(function (d) {
+      var info2 = FoxyWallet.tokenInfo(d.token) || { proofs: [] };
+      var n = info2.proofs.length;
+      if (limit > 0 && (d.unit || 'sat') === ((card.record && card.record.unit) || 'sat') && info2.proofs.some(function (p) { return satsOf(p.amount) > limit; })) return;
+      if (n > room) return;
+      room -= n;
+      out.push(d);
+    });
+    return out;
+  }
+
+  // the owner's own open sends to a card, as tap rows, for a tap with the PIN on this phone
+  function cdOwnerTapRows(card) {
+    if (!card || !cardHolderOf(card.key, card.record && card.record.refundKey)) return [];
+    var now = cdNow();
+    var drops = cdRows().filter(function (r) { return r.card === card.key && cdOpen(r, now); }).map(function (r) {
+      return { id: r.id, card: r.card, token: r.token, unit: r.unit, amount: r.amount, nonces: r.nonces, own: true };
+    });
+    return drops;
+  }
+
+  /* The rows this tap writes besides the owed store's (`cardWriteOwed`): with the PIN in the tap, the deliveries a reader was asked
+   * to put on (`cardTapRows`), and on the owner's phone its own open sends; cut to what fits. */
+  function cdRowsForTap(card, owedRows) {
+    // (a load wants the PIN given in its tap: the owner's grant opens none)
+    if (!card || !card.pinGiven) return [];
+    var owed = 0;
+    (owedRows || []).forEach(function (r) {
+      try { owed += r.blind ? r.blind.length : ((FoxyWallet.tokenInfo(r.token) || {}).proofs || []).length; } catch (e) {}
+    });
+    var asked = cardTapRows.filter(function (r) { return r.card === card.key; });
+    var own = cdOwnerTapRows(card).filter(function (d) { return !asked.some(function (a) { return a.drop === d.id; }); });
+    var drops = asked.map(function (r) { return r._drop; }).concat(own);
+    return cdFit(card, drops, owed).map(function (d) { return Object.assign(cdTapRow(d), { own: !!d.own }); });
+  }
+
+  /* After a write, what of the tap rows went on: the owner's rows marked on the card, and the nonces a reader proves. */
+  function cdAfterWrite(card, rows, wrote) {
+    var on = {};
+    ((wrote && wrote.pieces) || []).forEach(function (p) { if (p && p.nonce) on[p.nonce] = true; });
+    (rows || []).forEach(function (row) {
+      if (!row.own) return;
+      var r = cdRows().filter(function (x) { return x.id === row.drop; })[0];
+      if (!r) return;
+      var done = (wrote && Array.isArray(wrote.done) && wrote.done.indexOf(row.id) >= 0);
+      if (done) cdAmend(r.id, { state: 'oncard', pickedAt: Date.now(), at2: 'phone' });
+    });
+    return on;
+  }
+
+  /* ---- a reader's pickup tap ------------------------------------------------------------------------------------------------- */
+
+  /* The tap that puts what was found for a card on it (`cdFound`), with its PIN: the card's own keys for each date asked under the
+   * PIN and every secret held to them byte for byte before anything is written (`cardWriteKeys`, `cardPiecesOf`); then AUTH of the
+   * pickup proof's m in the same tap, and the proof posted to box 0 a while later. Resolves { amount, unit, wrote, left, card }. */
+  function cdPickup(link, opts) {
+    var o = opts || {};
+    var key = o.card || (lastCardRead && lastCardRead.key) || '';
+    var found = cdFound[key];
+    var drops = (found && found.drops) || [];
+    if (!drops.length) return Promise.reject(cardError('nothing', 'Nothing is waiting for this card.'));
+    cardTapRows = drops.map(function (d) { var row = cdTapRow(Object.assign({ card: key }, d)); row._drop = Object.assign({ card: key }, d); return row; });
+    var res = null;
+    var t = cardTalk(link);
+    return FoxyWallet.cardWrite(link, { pin: o.pin }).then(function (r) {
+      res = r;
+      if (r.card && r.card.key !== key) throw cardError('wrong-card', 'That is not the card the money is waiting for. Nothing was put on it.');
+      /* What this tap finished, whole: its pieces are on the card now (some may have gone on in a tap pulled away before). The
+       * proof names them all, so the owner hears of the whole send. */
+      var finished = {};
+      (r.done || []).forEach(function (id) { finished[id] = true; });
+      var went0 = drops.filter(function (d) { return finished['pickup-' + d.id]; });
+      var proved = [];
+      went0.forEach(function (d) { proved = proved.concat(d.nonces); });
+      if (!proved.length || !(r.landed || []).length) return { went: went0, proof: null };
+      return cdProve(t, r.card, proved.slice(0, CD_PIECES_MOST)).then(function (p) { return { went: went0, proof: p }; });
+    }).then(function (x) {
+      var went = x.went;
+      var proof = x.proof;
+      // what went on is no longer offered; the rest waits for the next tap
+      cdFound[key] = { at: Date.now(), drops: drops.filter(function (d) { return went.indexOf(d) < 0; }) };
+      if (proof) cdProofLater(proof);
+      var amount = went.reduce(function (n, d) { return n + d.amount; }, 0);
+      return { amount: amount, unit: went.length ? went[0].unit : '', wrote: (res.landed || []).length, left: cdFound[key].drops.length, card: res.card };
+    }).then(function (x) { cardTapRows = []; return x; }, function (e) { cardTapRows = []; throw e; });
+  }
+
+  /* AUTH of the pickup proof's m (spec/APDU.md, "What the owner is told"): m = SHA-256("CashuCard/pickup" ‖ n1 … nk ‖ rand16)[0..15].
+   * Resolves { card, W, hex } or null where the card gave no good answer (the money is on it all the same). */
+  function cdProve(t, card, nonces) {
+    var rand = new Uint8Array(16);
+    window.crypto.getRandomValues(rand);
+    var rand16 = hexOf(rand);
+    var m = hexOf(sha256(cardAscii(CD_PICKUP_LABEL).concat(cardBytesOf(nonces.join('')), cardBytesOf(rand16))).slice(0, 16));
+    return t.want(cardCommand(CARD_INS.auth, 0, m, 80), 'to prove it took the money').then(function (a) {
+      if (!cdAuthOk(card.key, m, a)) return null;
+      var seen = cdInboxSeen[card.key];
+      var weeks = seen ? Object.keys(seen.names).map(Number).sort(function (x, y) { return y - x; }) : [];
+      if (!weeks.length) return null;
+      var hex = cardByte(nonces.length) + nonces.join('') + rand16 + String(a).toLowerCase();
+      return { card: card.key, W: weeks[0], name: seen.names[String(weeks[0])], hex: hex };
+    }, function (e) { if (e && e.card === 'gone') return null; return null; });
+  }
+  function cdAuthOk(cardKey, m, a) {
+    if (!cardHexOk(String(a || '').toLowerCase(), 80)) return false;
+    var tag = sha256(cardAscii(CARD_AUTH_LABEL));
+    var said = tag.concat(tag, cardBytesOf(m), cardBytesOf(String(a).slice(0, 32)), cardBytesOf(cardKey));
+    try { return window.CashuTS.schnorrVerifyDigest(String(a).slice(32), new Uint8Array(sha256(said)), cardKey) === true; } catch (e) { return false; }
+  }
+  function cdProofLater(p) {
+    var r = new Uint8Array(2);
+    window.crypto.getRandomValues(r);
+    var ms = cdTests() && Number(FoxyWallet._cardProofMs) >= 0 && FoxyWallet._cardProofMs !== undefined ? Number(FoxyWallet._cardProofMs)
+      : CD_PROOF_MIN_MS + (((r[0] << 8) | r[1]) % (CD_PROOF_MAX_MS - CD_PROOF_MIN_MS + 1));
+    setTimeout(function () {
+      var box = cdBox(p.name, 0);
+      var m = /** @type {any} */ ({ v: 1, type: CD_PROOF_TYPE, W: p.W, j: 0, id: hexOf(sha256(cardBytesOf(p.hex)).slice(0, 16)), D: 0, token: p.hex });
+      m.sig = cdSign(m, box.s);
+      deliverOverNostr(cidNprofile(box.Q), JSON.stringify(m)).then(null, function (e) {
+        console.warn('[foxy] card: a pickup proof was not posted:', (e && e.message) || e);
+      });
+    }, ms);
+  }
+
+  /* ---- the owner's side: proofs heard, and what came back ------------------------------------------------------------------- */
+
+  /* A pickup proof checked: k, the nonces, rand16 and AUTH; m rebuilt and AUTH's signature under the card's key P with its sixteen
+   * reader bytes m. Resolves the nonces it proves were on the card, or null. */
+  function cdProofCheck(cardKey, hex) {
+    var h = String(hex || '').toLowerCase();
+    if (!/^[0-9a-f]+$/.test(h) || h.length < 2) return null;
+    var k = parseInt(h.substr(0, 2), 16);
+    if (!(k >= 1 && k <= CD_PIECES_MOST) || h.length !== 2 + k * 64 + 32 + 160) return null;
+    var nonces = [];
+    for (var i = 0; i < k; i++) nonces.push(h.substr(2 + i * 64, 64));
+    var rand16 = h.substr(2 + k * 64, 32);
+    var a = h.substr(2 + k * 64 + 32, 160);
+    var m = hexOf(sha256(cardAscii(CD_PICKUP_LABEL).concat(cardBytesOf(nonces.join('')), cardBytesOf(rand16))).slice(0, 16));
+    return cdAuthOk(cardKey, m, a) ? nonces : null;
+  }
+
+  /* A proof that holds: the open rows of that card whose nonces it names are on the card; MY CARDS is moved on by what they hold
+   * ("as of …, from a pickup"). Answers how much it moved, by unit. */
+  function cdProofArrived(cardKey, hex) {
+    var nonces = cdProofCheck(cardKey, hex);
+    if (!nonces) return null;
+    var on = {};
+    nonces.forEach(function (n) { on[n] = true; });
+    var moved = { sat: 0, usd: 0 };
+    cdRows().forEach(function (r) {
+      if (r.card !== cardKey || r.state !== 'out' || !(r.nonces || []).length) return;
+      // (a send put on over two taps, its card pulled away part way, is proved by two proofs: what each names is kept)
+      var picked = Object.assign({}, r.picked || {});
+      var named = r.nonces.filter(function (n) { return on[n]; });
+      if (!named.length) return;
+      named.forEach(function (n) { picked[n] = true; });
+      if (!r.nonces.every(function (n) { return picked[n]; })) { cdAmend(r.id, { picked: picked }); return; }
+      cdAmend(r.id, { state: 'oncard', picked: picked, pickedAt: Date.now(), at2: 'pickup' });
+      moved[r.unit === 'usd' ? 'usd' : 'sat'] += satsOf(r.amount) || 0;
+      // and on file as on the card, with the keys their secrets name: so that RESTORE LOST CARD can take them back after their date
+      try { cdFileOnCard(r); } catch (e) {}
+    });
+    if (moved.sat || moved.usd) {
+      var all = cardSeenAll();
+      var rec = all[cardKey];
+      if (rec && !rec.handed) {
+        all[cardKey] = Object.assign({}, rec, { at: Date.now(), src: 'pickup', sat: (Number(rec.sat) || 0) + moved.sat, usd: (Number(rec.usd) || 0) + moved.usd,
+                                                picked: moved, date: rec.date ? Math.min(Number(rec.date), cdSoonest(cardKey)) : cdSoonest(cardKey) });
+        save(CARD_SEEN, all);
+      }
+      if (typeof FoxyWallet._onCardPicked === 'function') { try { FoxyWallet._onCardPicked({ card: cardKey, sat: moved.sat, usd: moved.usd }); } catch (e3) {} }
+    }
+    return moved;
+  }
+  function cdSoonest(cardKey) {
+    var ds = cdRows().filter(function (r) { return r.card === cardKey && r.state === 'oncard'; }).map(function (r) { return Number(r.D); });
+    return ds.length ? Math.min.apply(null, ds) : 0;
+  }
+  function cdFileOnCard(r) {
+    var info = FoxyWallet.tokenInfo(r.token);
+    var all = cardsOnFile();
+    var row = all[r.card];
+    if (!row || !info) return;
+    var seen = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
+    info.proofs.forEach(function (p) {
+      var parts = cardSecretParts(p.secret);
+      if (!parts || seen[parts.nonce]) return;
+      seen[parts.nonce] = { keyset: cardShortId(p.id), amount: satsOf(p.amount), C: String(p.C).toLowerCase(), date: Number(r.D), k: r.key, rk: r.refund, unit: r.unit };
+    });
+    row.pieces = seen;
+    all[r.card] = row;
+    mustSave(CARDS, all);
+  }
+
+  /* The owner's look in box 0 of each card with an open send or one picked up, for the weeks now and last: pickup proofs. One look
+   * for all of them. Resolves how many proofs moved a send on. */
+  function cdOwnerLook() {
+    var now = cdNow();
+    var cards = {};
+    cdRows().forEach(function (r) { if (r.state === 'out' && Number(r.D) + cardTakeBackAfter() > now) cards[r.card] = true; });
+    var keys = Object.keys(cards);
+    if (!keys.length || !routeOpen()) return Promise.resolve(0);
+    // by week and box: the cards whose box 0 that is, with the key its messages must be signed by (a card's own c gives its own)
+    var byWeek = /** @type {Object<string, Array<{card: string, S: string}>>} */ ({});
+    var secrets = [];
+    var W0 = cdWeekOf(now);
+    return keys.reduce(function (chain, k) {
+      return chain.then(function () { return cardSecretsLoad(k); }).then(function () {
+        var held = cardSecretsHeld[k];
+        if (!Array.isArray(held) || !held.length) return;
+        var c = held[held.length - 1].c;
+        [W0 - 1, W0].forEach(function (W) {
+          var box = cdBox(cdInboxName(c, W), 0);
+          (byWeek[W + '|0'] = byWeek[W + '|0'] || []).push({ card: k, S: box.S });
+          secrets.push(box.b);
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      if (!secrets.length) return 0;
+      var moved = 0;
+      return cdLook(secrets, Math.max(0, (W0 - 1) * CD_WEEK - 2 * 86400)).then(function (bodies) {
+        (bodies || []).forEach(function (b) {
+          var j = null;
+          try { j = JSON.parse(b); } catch (e) { j = null; }
+          if (!j || j.v !== 1 || j.type !== CD_PROOF_TYPE) return;
+          (byWeek[String(j.W) + '|' + String(j.j)] || []).forEach(function (where) {
+            if (!cdSigOk(j, where.S)) return;
+            var m = cdProofArrived(where.card, String(j.token || ''));
+            if (m && (m.sat || m.usd)) moved += 1;
+          });
+        });
+        return moved;
+      });
+    });
+  }
+
+  /* ---- what was not picked up, back to the owner ------------------------------------------------------------------------------
+   * A day after D (`cardTakeBackAfter`, by the network's newest block where this phone holds one), every row still 'out' or 'kept'
+   * is taken back with r + u: the pieces of one date sign together over the swap they come back in, as RESTORE LOST CARD takes a
+   * card's (`cardTakeBack`). Pieces the mint says are spent are the card's (picked up and paid with), and are left. Resolves what
+   * came back, by unit. */
+  function cdTakeBack() {
+    var now = cdNow();
+    var tip = headerKept();
+    if (tip && Number(tip.time) > 0) now = Math.min(now, Number(tip.time));
+    var due = cdRows().filter(function (r) { return (r.state === 'out' || r.state === 'kept') && Number(r.D) + cardTakeBackAfter() <= now; });
+    var back = { sat: 0, usd: 0 };
+    if (!due.length || !routeOpen()) return Promise.resolve(back);
+    var w0;
+    try { w0 = need(); } catch (e) { return Promise.resolve(back); }
+    var CT = window.CashuTS;
+    return due.reduce(function (chain, r) {
+      return chain.then(function () {
+        var file = cardsOnFile()[r.card];
+        if (!file || canonicalMint(r.mint) !== mintOf(w0)) return null;
+        return cardSecretsLoad(r.card).then(function () {
+          return nativeJson('p2pkKey', { index: Number(file.refundIndex) }, 60000);
+        }).then(function (j) {
+          var key = String((j && j.privkey) || '').toLowerCase();
+          if (!CD_HEX32.test(key) || String((j && j.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return null;
+          return (r.unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(r.unit, w0, false)).then(function (uw) {
+            var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
+            if (!ps.length) return null;
+            return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
+              // (no answer for a piece: nothing of that row is taken back now)
+              if (states.some(function (x) { return !x; })) return null;
+              var live = ps.filter(function (p, i) { return states[i] === 'UNSPENT'; });
+              if (!live.length) { cdAmend(r.id, { state: 'oncard', spentSeen: Date.now() }); return null; }
+              return cardSwapPlan(uw, live).then(function (plan) {
+                var gkey = cardRefundPriv(r.card, key, plan.inputs[0].secret, file.refundKey);
+                if (!gkey) throw cardError('no-key', 'This phone does not hold the card’s secret that money was locked under.');
+                var by = CT.signP2PKProofs([plan.inputs[0]], gkey, undefined, plan.message)[0];
+                var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
+                                                witness: typeof by.witness === 'string' ? by.witness : JSON.stringify(by.witness) });
+                var good = false;
+                try { good = CT.isP2PKSpendAuthorised(one, undefined, plan.message) === true; } catch (e2) { good = false; }
+                if (!good) throw cardError('too-soon', 'The mint would not take this phone’s key for that money yet.');
+                cardSwapWrite(plan, null);
+                var pieces = [one].concat(plan.inputs.slice(1));
+                var row = Object.assign({ id: 'cardback-' + plan.id, token: encodeToken(mintOf(uw), pieces, r.unit), worth: sumProofs(pieces), over: 0, all: true,
+                                          card: r.card, memo: 'not picked up', lost: true, at: Date.now() }, cardFig(r.unit, 0));
+                mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).concat([row]));
+                return cardSwapTaken(row).then(function (got) {
+                  back[r.unit === 'usd' ? 'usd' : 'sat'] += (got && got.amount) || 0;
+                  cdAmend(r.id, { state: 'back', backAt: Date.now(), backAmount: (got && got.amount) || 0 });
+                });
+              });
+            });
+          });
+        }).then(null, function (e) { console.warn('[foxy] card: money not picked up was not taken back yet:', (e && e.message) || e); });
+      });
+    }, Promise.resolve()).then(function () { return back; });
+  }
+
+  /* What MY CARDS and a card's screen say of a card's sends: { waiting: { sat, usd }, closes (the soonest pickup close), back:
+   * { sat, usd } within the last week, picked: the newest pickup's time }. */
+  function cdSummary(cardKey) {
+    var now = cdNow();
+    var out = { waiting: { sat: 0, usd: 0 }, closes: 0, back: { sat: 0, usd: 0 }, picked: 0 };
+    cdRows().forEach(function (r) {
+      if (r.card !== cardKey) return;
+      var u = r.unit === 'usd' ? 'usd' : 'sat';
+      if (cdOpen(r, now)) {
+        out.waiting[u] += satsOf(r.amount) || 0;
+        var c = Number(r.D) - cardDateMargin();
+        out.closes = out.closes ? Math.min(out.closes, c) : c;
+      }
+      if (r.state === 'back' && Date.now() - (Number(r.backAt) || 0) < 7 * 86400000) out.back[u] += satsOf(r.backAmount) || satsOf(r.amount) || 0;
+      if (r.state === 'oncard' && r.at2 === 'pickup') out.picked = Math.max(out.picked, Number(r.pickedAt) || 0);
+    });
+    return out;
+  }
+
+  // every connect: posted again where due, the owner's box looked in, and what was not picked up taken back
+  function cdOnConnect() {
+    if (!cdRows().length) return Promise.resolve(null);
+    return cdPostAll().then(function () { return cdOwnerLook(); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
+      console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
+      return null;
+    });
+  }
+
+  // the catch-up on a connect and a return, waited for by nobody
+  function cdCatchUp() { cdOnConnect().then(null, function () {}); }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
    * The file is the wallet. Where a phone's native side finds money an older version of Foxy left in the web view's own
@@ -32609,7 +33572,7 @@
           .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
           .then(sweepPause).then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
-          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); })
+          .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)
           .then(function () { return FoxyWallet.cardTaken().length ? FoxyWallet.cardSettle() : null; })
           // and change due to a card that could not be made when it paid
@@ -46902,6 +47865,10 @@
                  left: wrote.left.length, why: wrote.why || '', taught: wrote.taught || 0, words: wrote.words || '' });
         // (a card of 1.23 written in both units in the tap: the other, apart)
         if (wrote.also) out.also = wrote.also;
+        // the nonces this write put on the card, in order (a pickup proof names them: 08j-card-delivery.js `cdProve`)
+        out.landed = (wrote.pieces || []).map(function (p) { return p && p.nonce; }).filter(Boolean);
+        // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)
+        out.done = (wrote.done || []).slice();
         return out;
       });
     },
@@ -48116,6 +49083,41 @@
     shopLeftover: function () { return shopLeftover(); },
     shopLeftTold: function () { shopLeftTold(); },
 
+
+    /* ---- money sent to a Cashu Card 2.3 for pickup (08j-card-delivery.js) ----
+     *
+     * The owner's side: `cardDropSend(cardKey, amount, { unit })` makes the pieces at the card's mint, locked to the card's keys for
+     * a date fourteen days on, files them and posts them to the card's box; `cardDropSummary(cardKey)` is what is waiting, came
+     * back, or was picked up; `cardDropRows()` every send. `cardDropOwnerLook()` looks for pickup proofs, `cardDropTakeBack()` takes
+     * back what was not picked up a day after its date (both also run at every connect).
+     *
+     * A reader's side: `cardPickupLook(cardKey)` looks in the boxes of a card whose inbox a tap read and checks what it finds
+     * ({ amount, unit, drops }); `cardPickup(link, { pin, card })` puts it on in a tap with the PIN. `_cardMail(body)` is the phone's
+     * hand-over of a message heard in a look (FoxyBridge+CardMail.swift). Hooks for the app: `_onCardWaiting({ card, amount, unit })`
+     * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
+    cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
+    cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
+    cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },
+    cardDropOwnerLook: function () { return cdOwnerLook(); },
+    cardDropTakeBack: function () { return cdTakeBack(); },
+    cardDropPost: function () { return cdPostAll(); },
+    cardPickupLook: function (cardKey) { return cdPickupLook(cardKey); },
+    cardPickupFound: function (cardKey) {
+      var f = cdFound[cardKey];
+      var drops = (f && f.drops) || [];
+      var unit = drops.length ? drops[0].unit : '';
+      return { amount: drops.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: drops.length };
+    },
+    cardPickup: function (link, opts) { return cdPickup(link, opts); },
+    // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
+    cardInboxRead: function (cardKey) { var s = cdInboxSeen[cardKey]; return !!(s && Object.keys(s.names).length); },
+    _cardMail: function (body) { cdMail(body); },
+    _cardDropCopy: function (j) { return cdCopyOne(j); },
+    // (tests: the box keys and the inbox name as this page works them out, for a second implementation to hold them to)
+    _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
+    _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
+    _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
+    _cardProofMs: undefined,
     /* ---- the screen lock ---------------------------------------------
      *
      * A PIN in front of the app. The PIN itself is never stored: what is kept
@@ -49209,7 +50211,7 @@
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
         // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js)
-        .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); })
+        .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
         .catch(function (e) { console.warn('[foxy] resume sweep:', e && e.message); })
         /* After the melts are settled, so a crossing whose melt was cut has
          * been paid or given back by the time its note is looked at. */
@@ -49799,4 +50801,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '48c8a1b6fcc83522ce16eedd0da666f9ae96c5c9e6246d097846b1fecd49e8b1';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '52fc8148d3bfe7a0028fd71f4fcd37fbe6e0751406507ba770872d70e27b2262';

@@ -65,6 +65,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cashuIdCopies: NostrInbox?
     var cashuIdCopiesTicket: UUID?
     var cashuIdCopiesAnswer: ((Int) -> Void)?
+    /// A card's boxes, looked in once after a tap read its inbox, and the page's call waiting on it (FoxyBridge+CardMail.swift).
+    var cardMailInbox: NostrInbox?
+    var cardMailAnswer: ((Int) -> Void)?
     /// Tap to pay over Bluetooth (FoxyBridge+Tap.swift): the invoice on screen,
     /// advertised; or the search for one, and the page's request waiting on it.
     /// `TapRx`/`TapTx`: the Bluetooth link on a phone, its stand-in in the
@@ -502,6 +505,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cashuIdInboxClose": FoxyBridge.handleCashuIdInboxClose,
         // and on the recovery key, for this phone's own copies after a restore
         "cashuIdCopiesOpen": FoxyBridge.handleCashuIdCopiesOpen,
+        // A Cashu Card's boxes: money sent to it for pickup, and pickup proofs (FoxyBridge+CardMail.swift)
+        "cardMailLook": FoxyBridge.handleCardMailLook,
         // Tap to pay: an invoice handed between two phones over Bluetooth (FoxyBridge+Tap.swift)
         "tapReceiveStart": FoxyBridge.handleTapReceiveStart,
         "tapReceiveStop": FoxyBridge.handleTapReceiveStop,

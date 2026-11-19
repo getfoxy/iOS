@@ -1,0 +1,35 @@
+
+    /* ---- money sent to a Cashu Card 2.3 for pickup (08j-card-delivery.js) ----
+     *
+     * The owner's side: `cardDropSend(cardKey, amount, { unit })` makes the pieces at the card's mint, locked to the card's keys for
+     * a date fourteen days on, files them and posts them to the card's box; `cardDropSummary(cardKey)` is what is waiting, came
+     * back, or was picked up; `cardDropRows()` every send. `cardDropOwnerLook()` looks for pickup proofs, `cardDropTakeBack()` takes
+     * back what was not picked up a day after its date (both also run at every connect).
+     *
+     * A reader's side: `cardPickupLook(cardKey)` looks in the boxes of a card whose inbox a tap read and checks what it finds
+     * ({ amount, unit, drops }); `cardPickup(link, { pin, card })` puts it on in a tap with the PIN. `_cardMail(body)` is the phone's
+     * hand-over of a message heard in a look (FoxyBridge+CardMail.swift). Hooks for the app: `_onCardWaiting({ card, amount, unit })`
+     * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
+    cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
+    cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
+    cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },
+    cardDropOwnerLook: function () { return cdOwnerLook(); },
+    cardDropTakeBack: function () { return cdTakeBack(); },
+    cardDropPost: function () { return cdPostAll(); },
+    cardPickupLook: function (cardKey) { return cdPickupLook(cardKey); },
+    cardPickupFound: function (cardKey) {
+      var f = cdFound[cardKey];
+      var drops = (f && f.drops) || [];
+      var unit = drops.length ? drops[0].unit : '';
+      return { amount: drops.filter(function (d) { return d.unit === unit; }).reduce(function (n, d) { return n + d.amount; }, 0), unit: unit, drops: drops.length };
+    },
+    cardPickup: function (link, opts) { return cdPickup(link, opts); },
+    // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
+    cardInboxRead: function (cardKey) { var s = cdInboxSeen[cardKey]; return !!(s && Object.keys(s.names).length); },
+    _cardMail: function (body) { cdMail(body); },
+    _cardDropCopy: function (j) { return cdCopyOne(j); },
+    // (tests: the box keys and the inbox name as this page works them out, for a second implementation to hold them to)
+    _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
+    _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
+    _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
+    _cardProofMs: undefined,
