@@ -202,6 +202,9 @@
          * until this is there, and a request taken before the page knew whether
          * it was locked would be acted on past the lock. */
         W._cardTapped = (kind, key) => this.cardTapped(kind, key);
+        /* And which cards are this phone's now, for a rotating tag's check (26u-my-cards.js, `cardTagKeys`): put on with
+         * the tap, so the phone's check waits for the same moment. */
+        W._cardTagKeys = () => this.cardTagKeys();
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
         this.arrivalWatch();

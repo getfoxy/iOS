@@ -15,7 +15,8 @@ import Foundation
 ///
 ///   `new`     `#new`: the card's set-up (the phone's sheet, the card read, its set-up);
 ///   `mine`    M is right for one of the cards whose c this phone keeps: that card's screen as last seen;
-///   `other`   a well-formed R and M that no card here answers to: SET AMOUNT, someone paying this phone;
+///   `other`   a well-formed R and M that no card here answers to, every card of this phone's tried: SET AMOUNT,
+///             someone paying this phone (where one may have gone untried, the address is `plain` instead);
 ///   `plain`   no fragment, or anything else (another length, upper case, percent signs, a query, text): what the
 ///             card's address has always done, the card's screen and the phone's sheet.
 ///
@@ -24,7 +25,8 @@ import Foundation
 /// gain from that, since the screen is the owner's own and the card itself is read before anything moves.
 ///
 /// The work is bounded before any of it is done: the fragment's length is checked first, and at most `mostCards`
-/// cards are tried, each with the same work whether it matched or not, and the eight bytes compared in constant
+/// cards are tried (the cards MY CARDS lists as this phone's now, newest seen first: never the keys of cards reset or
+/// handed on, which the keychain keeps for take-backs), each with the same work whether it matched or not, and the eight bytes compared in constant
 /// time. Nothing of the fragment, the key or the card that matched is logged. Nothing here touches the keychain,
 /// NFC or the web view, so it is tested on its own (tools/nativetests, FoxyCardTap).
 enum CardTag {
@@ -136,15 +138,32 @@ enum CardTag {
         return text.hasPrefix("02") || text.hasPrefix("03")
     }
 
-    /// The route for the card's address. `owned` is asked only for a tagged fragment, and at most `mostCards` of what it
-    /// gives are tried, every one of them in full, whichever matched. A card's key that is not one is never told to the page.
+    /// The cards to try for a tagged address: those MY CARDS lists as this phone's now, newest seen first, with their c, and
+    /// whether any card of this phone's may have gone untried (more than `mostCards` listed, or one with no c kept, as after a
+    /// restore from the words, or one whose c could not be read). An address none of them answers is then not taken for
+    /// somebody else's card: it is the plain address, today's tap, and the card read that follows says whose it is.
+    struct Mine {
+        let owned: [Owned]
+        let unsure: Bool
+        init(owned: [Owned], unsure: Bool) { self.owned = owned; self.unsure = unsure }
+    }
+
+    /// The route for the card's address, with cards whose every one is known to have been tried.
     static func route(_ url: URL?, owned: () -> [Owned]) -> Route {
+        route(url, mine: { Mine(owned: owned(), unsure: false) })
+    }
+
+    /// The route for the card's address. `mine` is asked only for a tagged fragment, and at most `mostCards` of what it
+    /// gives are tried, every one of them in full, whichever matched. A card's key that is not one is never told to the page.
+    /// No match is `other` (SET AMOUNT) only when every card of this phone's was tried; otherwise it is `plain`.
+    static func route(_ url: URL?, mine: () -> Mine) -> Route {
         switch shape(of: url) {
         case .plain: return .plain
         case .new: return .new
         case .tagged(let random, let mac):
+            let cards = mine()
             var found: String?
-            for one in owned().prefix(mostCards) {
+            for one in cards.owned.prefix(mostCards) {
                 guard one.c.count == 32, isCardKey(one.card) else { continue }
                 var k = key(c: one.c)
                 let ok = same(self.mac(key: k, random: random), mac)
@@ -152,7 +171,7 @@ enum CardTag {
                 if ok && found == nil { found = one.card }
             }
             if let found { return .mine(found) }
-            return .other
+            return cards.unsure || cards.owned.count > mostCards ? .plain : .other
         }
     }
 

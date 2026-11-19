@@ -111,10 +111,21 @@ final class CardTagTests: XCTestCase {
     func testTheWorkIsBounded() {
         let mine = "https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c1), random: bytes("0123456789abcdeffedcba9876543210"))
         let filler = (0..<CardTag.mostCards).map { i in CardTag.Owned(card: "02" + String(format: "%064x", i + 1), c: [UInt8](repeating: UInt8(i), count: 32)) }
-        XCTAssertEqual(CardTag.route(url(mine), owned: { filler + [CardTag.Owned(card: self.cardA, c: self.bytes(self.c1))] }), .other,
-                       "the card past the cap is not tried")
+        XCTAssertEqual(CardTag.route(url(mine), owned: { filler + [CardTag.Owned(card: self.cardA, c: self.bytes(self.c1))] }), .plain,
+                       "the card past the cap is not tried, and is not taken for somebody else's")
         XCTAssertEqual(CardTag.route(url(mine), owned: { [CardTag.Owned(card: "zz", c: self.bytes(self.c1))] }), .other, "not a card's key")
         XCTAssertEqual(CardTag.route(url(mine), owned: { [CardTag.Owned(card: self.cardA, c: [1, 2, 3])] }), .other, "not a c")
+    }
+
+    /// Where a card of this phone's may have gone untried (no c kept after a restore from the words, a list that did not read,
+    /// more cards than are tried), an address none of the others answers is the plain one, today's tap, never SET AMOUNT.
+    func testUnsureIsPlainNeverSomebodyElses() {
+        let theirs = "https://getfoxy.io/card#" + CardTag.fragment(c: [UInt8](repeating: 0x42, count: 32), random: [UInt8](repeating: 1, count: 16))
+        let a = "https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c1), random: [UInt8](repeating: 1, count: 16))
+        XCTAssertEqual(CardTag.route(url(theirs), mine: { CardTag.Mine(owned: self.owned, unsure: true) }), .plain)
+        XCTAssertEqual(CardTag.route(url(theirs), mine: { CardTag.Mine(owned: self.owned, unsure: false) }), .other)
+        XCTAssertEqual(CardTag.route(url(a), mine: { CardTag.Mine(owned: self.owned, unsure: true) }), .mine(cardA), "a match is a match")
+        XCTAssertEqual(CardTag.route(url("https://getfoxy.io/card#new"), mine: { CardTag.Mine(owned: [], unsure: true) }), .new)
     }
 
     /// Constant-time comparison gives the same answers as ==.
@@ -143,10 +154,17 @@ final class CardTagTests: XCTestCase {
         var calls: [String] = []
         var lines: [String] = []
         var secretsRead = 0
+        var keysAsked = 0
+        var keysTried: [[String]] = []
         init(owned: [CardTag.Owned]) {
             delivery.say = { [unowned self] in self.lines.append($0) }
             delivery.wait = { _, _ in }
-            delivery.ownedCards = { [unowned self] in self.secretsRead += 1; return owned }
+            delivery.ownedKeys = { [unowned self] done in self.keysAsked += 1; done(.keys(owned.map { $0.card })) }
+            delivery.ownedCards = { [unowned self] keys in
+                self.secretsRead += 1
+                self.keysTried.append(keys)
+                return CardTag.Mine(owned: owned.filter { keys.contains($0.card) }, unsure: false)
+            }
             delivery.tell = { [unowned self] done in self.calls.append(self.delivery.pageCall); done(true) }
             delivery.pageLoaded()
             delivery.coverChanged(up: false)
@@ -173,21 +191,95 @@ final class CardTagTests: XCTestCase {
         }
     }
 
-    /// A launch from the banner: the address comes before the controller has said which cards this phone owns, and is
-    /// read against them when the page is first asked, not against none (which would have sent the owner to SET AMOUNT).
-    func testTheRouteIsReadWhenThePageIsFirstAsked() {
+    /// A launch from the banner: the address comes before the page can say which cards are this phone's. It is read against
+    /// them once the page says, not against none (which would have sent the owner to SET AMOUNT): while the page cannot say
+    /// yet, it is asked again, and nothing is told meanwhile.
+    func testTheRouteIsReadWhenThePageCanSay() {
         let delivery = CardTapDelivery()
         var calls: [String] = []
+        var answers: [CardTapDelivery.OwnedKeys] = [.notYet, .notYet, .keys([cardB, cardA])]
+        var waits = 0
         delivery.say = { _ in }
-        delivery.wait = { _, _ in }
+        delivery.wait = { _, run in waits += 1; run() }
         delivery.received(url("https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c1), random: bytes("0123456789abcdeffedcba9876543210"))))
-        delivery.ownedCards = { self.owned }
+        delivery.ownedKeys = { done in done(answers.removeFirst()) }
+        delivery.ownedCards = { keys in CardTag.Mine(owned: self.owned.filter { keys.contains($0.card) }, unsure: false) }
         delivery.tell = { done in calls.append(delivery.pageCall); done(true) }
         delivery.pageLoaded()
         XCTAssertTrue(calls.isEmpty, "the launch image is still up")
         delivery.coverChanged(up: false)
         XCTAssertEqual(calls, [CardTag.pageCall(.mine(cardA))])
+        XCTAssertEqual(waits, 2, "asked again while the page could not say")
         XCTAssertEqual(delivery.route, .plain)
+    }
+
+    /// Only the cards the page lists now are tried, in its order (newest seen first); a list the page cannot read is the plain
+    /// address; and a card the page no longer lists is somebody else's.
+    func testOnlyTheCardsThePageListsAreTried() {
+        let a = "https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c1), random: bytes("0123456789abcdeffedcba9876543210"))
+        for (answer, expected) in [(CardTapDelivery.OwnedKeys.keys([cardB, cardA]), CardTag.Route.mine(cardA)),
+                                   (.keys([cardB]), .other), (.unknown, .plain)] {
+            let delivery = CardTapDelivery()
+            var calls: [String] = []
+            var tried: [[String]] = []
+            delivery.say = { _ in }
+            delivery.wait = { _, _ in }
+            delivery.ownedKeys = { done in done(answer) }
+            delivery.ownedCards = { keys in tried.append(keys); return CardTag.Mine(owned: self.owned.filter { keys.contains($0.card) }, unsure: false) }
+            delivery.tell = { done in calls.append(delivery.pageCall); done(true) }
+            delivery.pageLoaded()
+            delivery.coverChanged(up: false)
+            delivery.received(url(a))
+            XCTAssertEqual(calls, [CardTag.pageCall(expected)])
+            if case .keys(let keys) = answer { XCTAssertEqual(tried, [keys], "the page's list, in its order") } else { XCTAssertTrue(tried.isEmpty) }
+        }
+    }
+
+    /// A second address that comes while the page is asked which cards are this phone's is the one read; one that comes while
+    /// the page is told is the same tap, and nothing of it is kept once the page has taken the first.
+    func testAnAddressThatComesMeanwhile() {
+        let a = "https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c1), random: bytes("0123456789abcdeffedcba9876543210"))
+        let b = "https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c3), random: bytes("0123456789abcdeffedcba9876543210"))
+        let delivery = CardTapDelivery()
+        var calls: [String] = []
+        var pendingKeys: [(CardTapDelivery.OwnedKeys) -> Void] = []
+        var pendingTell: [(Bool) -> Void] = []
+        var tried = 0
+        delivery.say = { _ in }
+        delivery.wait = { _, _ in }
+        delivery.ownedKeys = { done in pendingKeys.append(done) }
+        delivery.ownedCards = { keys in tried += 1; return CardTag.Mine(owned: self.owned.filter { keys.contains($0.card) }, unsure: false) }
+        delivery.tell = { done in calls.append(delivery.pageCall); pendingTell.append(done) }
+        delivery.pageLoaded()
+        delivery.coverChanged(up: false)
+        delivery.received(url(a))
+        delivery.received(url(b))
+        XCTAssertEqual(pendingKeys.count, 1)
+        pendingKeys.removeFirst()(.keys([cardA, cardB]))
+        XCTAssertEqual(tried, 0, "the first answer is for an address no longer waiting")
+        XCTAssertEqual(pendingKeys.count, 1, "asked again for the second")
+        pendingKeys.removeFirst()(.keys([cardA, cardB]))
+        XCTAssertEqual(calls, [CardTag.pageCall(.mine(cardB))])
+        // now one comes while the page is told: taken, and nothing of the second is left
+        delivery.received(url(a))
+        pendingTell.removeFirst()(true)
+        XCTAssertEqual(delivery.route, .plain)
+        delivery.cardTapped()   // a tap with no address of its own (an arrival's, after a first run)
+        XCTAssertEqual(pendingKeys.count, 0, "nothing of the address that came meanwhile is read")
+        XCTAssertEqual(calls.last, CardAddress.pageCall, "the plain tap")
+    }
+
+    /// What the page says of its cards: a list of text, or not yet, or unknown.
+    func testThePagesAnswer() {
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: nil), .notYet)
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: false), .notYet)
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: NSNumber(value: 0)), .notYet)
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: "[]"), .keys([]))
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: "[\"\(cardA)\",\"\(cardB)\"]"), .keys([cardA, cardB]))
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: ""), .unknown)
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: "{}"), .unknown)
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: "[1]"), .unknown)
+        XCTAssertEqual(CardTapDelivery.keys(fromPage: "[\"" + String(repeating: "a", count: 70_000) + "\"]"), .unknown)
     }
 
     /// On a first run the card's address is the arrival it always was, whatever its fragment, and no secret is read.

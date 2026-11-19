@@ -2522,6 +2522,9 @@ class Component extends DCLogic {
          * until this is there, and a request taken before the page knew whether
          * it was locked would be acted on past the lock. */
         W._cardTapped = (kind, key) => this.cardTapped(kind, key);
+        /* And which cards are this phone's now, for a rotating tag's check (26u-my-cards.js, `cardTagKeys`): put on with
+         * the tap, so the phone's check waits for the same moment. */
+        W._cardTagKeys = () => this.cardTagKeys();
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
         this.arrivalWatch();
@@ -26540,7 +26543,8 @@ class Component extends DCLogic {
     }
     const route = this._cardTapRoute || { kind: '', key: '' };
     this._cardTapRoute = null;
-    console.log('[foxy] card tap: opening ' + (route.kind === 'mine' || route.kind === 'other' ? 'the screen it asks for' : 'the card screen') + ' from ' + f.screen
+    // one line for every route: the log does not tell a coded tag from a plain one, nor which card
+    console.log('[foxy] card tap: acting on it from ' + f.screen
       + (this._cardTapKept ? ', after ' + Math.round((Date.now() - at) / 1000) + ' s kept' : ''));
     this.cardTapAct(route);
   }
@@ -41586,6 +41590,22 @@ class Component extends DCLogic {
     try { rows = (W && W.cardsMine) ? W.cardsMine() : []; } catch (e) { rows = []; }
     const editing = rows.some((r) => r.removable) && !!this.state.mrEdit;
     return { rows: this.myCardsOrder(rows).map((it) => this.myCardTile(it, editing)), canEdit: rows.some((r) => r.removable) };
+  }
+
+  /* For a rotating tag's check on the phone (Foxy/Flashcard/CardTag.swift, CardTapDelivery `keysCall`): the keys of the cards MY
+   * CARDS lists as this phone's now (not those another phone owns now, nor those taken off the list), newest seen first, as JSON
+   * text; '' where the list cannot be read. The phone reads each one's c by its key and tries those, so a card reset with a new
+   * key, or handed on, never takes a place. Nothing else of a card is said. */
+  cardTagKeys() {
+    const W = this.fcW ? this.fcW() : null;
+    let rows;
+    try { rows = (W && W.cardsMine) ? W.cardsMine() : []; } catch (e) { return ''; }
+    if (!Array.isArray(rows)) return '';
+    const at = (r) => Number(r.seen && r.seen.at) || 0;
+    const keys = rows.filter((r) => !!r && !r.handed && typeof r.key === 'string' && /^0[23][0-9a-f]{64}$/.test(r.key))
+      .sort((a, b) => at(b) - at(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((r) => r.key);
+    return JSON.stringify(keys);
   }
 
   // ADD ANOTHER CARD: the phone's sheet, as CARD does with no card of its own; a card read comes to its screen, and the back button returns here

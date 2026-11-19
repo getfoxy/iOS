@@ -1,6 +1,10 @@
 import XCTest
 import Security
+import LocalAuthentication
 @testable import Foxy
+#if canImport(FoxyCardTap)
+@testable import FoxyCardTap
+#endif
 
 /// A Cashu Card's secret c, kept in the keychain for each card whose refund key is this phone's (CardSecrets.swift): the checks
 /// on what the page sends, the list kept newest last with nothing kept twice and nothing dropped, and what a keychain that does not
@@ -117,46 +121,127 @@ final class CardSecretsTests: XCTestCase {
         }
     }
 
-    /// The rotating tag's check reads each card's newest c from the items already kept, at most `most` cards, and passes over
-    /// every other item (the seed's among them) and every list that will not read; a keychain that does not answer is no cards.
-    func testTheTagsCheckReadsEachCardsNewestC() {
+    // ---- the rotating tag's check (CardSecrets.forTag, CardTag.route) ----
+
+    /// A keychain for the tag's check that fails the test if the service is ever listed, if anything but one card's own item
+    /// is asked for, if the seed's item is touched, or if a read may ask the person anything.
+    private final class StrictKeychain {
+        var items: [String: Data] = ["foxy.seed.v1": Data("words".utf8), "foxy.seed.protected.v1": Data("words".utf8)]
+        var reads: [String] = []
+        var broken: Set<String> = []
+        func calls() -> SeedStore.Calls {
+            SeedStore.Calls(
+                update: { _, _ in XCTFail("the check writes nothing"); return errSecIO },
+                add: { _ in XCTFail("the check writes nothing"); return errSecIO },
+                delete: { _ in XCTFail("the check deletes nothing"); return errSecIO },
+                copy: { q, out in
+                    let d = q as NSDictionary
+                    let limit = d[kSecMatchLimit as String] as? String
+                    guard limit == (kSecMatchLimitOne as String) else { XCTFail("the service was listed"); return errSecIO }
+                    guard let k = d[kSecAttrAccount as String] as? String, k.hasPrefix(CardSecrets.prefix) else {
+                        XCTFail("an item that is not a card's was asked for: " + String(describing: d[kSecAttrAccount as String]))
+                        return errSecIO
+                    }
+                    guard (d[kSecAttrService as String] as? String) == "io.getfoxi.foxy" else { XCTFail("another service"); return errSecIO }
+                    guard let ctx = d[kSecUseAuthenticationContext as String] as? LAContext, ctx.interactionNotAllowed else {
+                        XCTFail("a read that may ask the person"); return errSecIO
+                    }
+                    self.reads.append(String(k.dropFirst(CardSecrets.prefix.count)))
+                    if self.broken.contains(k) { return errSecIO }
+                    guard let v = self.items[k] else { return errSecItemNotFound }
+                    out?.pointee = v as CFData
+                    return errSecSuccess
+                })
+        }
+    }
+
+    private func key(_ i: Int, _ first: String = "02") -> String { first + String(format: "%064x", i + 1) }
+    private func cHex(_ i: Int) -> String { String(format: "%064x", 0x5000 + i) }
+    private func bytes(_ hex: String) -> [UInt8] {
+        var out: [UInt8] = []
+        var i = hex.startIndex
+        while i < hex.endIndex { let j = hex.index(i, offsetBy: 2); out.append(UInt8(hex[i..<j], radix: 16)!); i = j }
+        return out
+    }
+    private func keepFor(_ keychain: StrictKeychain, _ card: String, _ cs: [String]) {
+        keychain.items[CardSecrets.prefix + card] = Data(CardSecrets.encode(cs.map { .init(c: $0, refundKey: "") }).utf8)
+    }
+    /// The route the app finds for a tag made with `c`, the page listing `listed` as this phone's cards (as the controller wires it).
+    private func route(_ c: String, listed: [String]) -> CardTag.Route {
+        let fragment = CardTag.fragment(c: bytes(c), random: Array(repeating: 0x11, count: 16))
+        return CardTag.route(URL(string: "https://getfoxy.io/card#" + fragment), mine: {
+            let found = CardSecrets.forTag(cards: listed, most: CardTag.mostCards)
+            return CardTag.Mine(owned: found.owned.map { CardTag.Owned(card: $0.card, c: $0.c) }, unsure: found.unsure)
+        })
+    }
+
+    /// Each listed card's newest c, read by its own name, in the order listed; never a list of the service, never the seed.
+    func testTheTagsCheckReadsEachListedCardByName() {
         let saved = SeedStore.calls
         defer { SeedStore.calls = saved }
+        let k = StrictKeychain()
+        SeedStore.calls = k.calls()
         let other = "03" + String(repeating: "ef", count: 32)
-        let third = "02" + String(repeating: "01", count: 32)
-        var items: [String: Data] = [
-            CardSecrets.prefix + card: Data(CardSecrets.encode([.init(c: c1, refundKey: refund), .init(c: c2, refundKey: refund)]).utf8),
-            CardSecrets.prefix + other: Data(CardSecrets.encode([.init(c: c1, refundKey: "")]).utf8),
-            CardSecrets.prefix + third: Data("not a list".utf8),
-            CardSecrets.prefix + "nope": Data(CardSecrets.encode([.init(c: c1, refundKey: "")]).utf8),
-            "foxy.seed.v1": Data("words".utf8),
-        ]
-        var stuck = false
-        var asked: [String] = []
-        SeedStore.calls = SeedStore.Calls(
-            update: { _, _ in errSecIO }, add: { _ in errSecIO }, delete: { _ in errSecIO },
-            copy: { q, out in
-                if stuck { return errSecIO }
-                let d = q as NSDictionary
-                if (d[kSecMatchLimit as String] as? String) == (kSecMatchLimitAll as String) {
-                    out?.pointee = items.keys.map { [kSecAttrAccount as String: $0] } as CFArray
-                    return errSecSuccess
-                }
-                let k = (d[kSecAttrAccount as String] as? String) ?? ""
-                asked.append(k)
-                guard let v = items[k] else { return errSecItemNotFound }
-                out?.pointee = v as CFData
-                return errSecSuccess
-            })
-        let hex = { (b: [UInt8]) in b.map { String(format: "%02x", $0) }.joined() }
-        let found = CardSecrets.ownedForTag(most: 32)
-        XCTAssertEqual(found.map { $0.card }, [card, third, other].sorted().filter { $0 != third }, "the two that read, by key")
-        XCTAssertEqual(found.first { $0.card == card }.map { hex($0.c) }, c2, "the newest c")
-        XCTAssertEqual(found.first { $0.card == other }.map { hex($0.c) }, c1)
-        XCTAssertFalse(asked.contains("foxy.seed.v1"), "the seed is never read")
-        XCTAssertEqual(CardSecrets.ownedForTag(most: 2).count, 1, "at most `most` cards tried, by key: the unreadable one and one other")
-        items[CardSecrets.prefix + card] = nil
-        stuck = true
-        XCTAssertEqual(CardSecrets.ownedForTag(most: 32).count, 0)
+        keepFor(k, card, [c1, c2])
+        keepFor(k, other, [c1])
+        let found = CardSecrets.forTag(cards: [other, card, "nope", other], most: 32)
+        XCTAssertEqual(found.owned.map { $0.card }, [other, card], "in the order listed, a key that is not one passed over, none twice")
+        XCTAssertEqual(found.owned.last.map { $0.c }, bytes(c2), "the newest c")
+        XCTAssertFalse(found.unsure)
+        XCTAssertEqual(k.reads, [other, card], "one read a card, by name")
+    }
+
+    /// The owner's card, reset many times or one of many cards set up and handed on: the keychain keeps every old key's list
+    /// (take-backs need them), 33 or 100 of them, and the owner's card is still found, since only the cards listed now are tried.
+    func testOldListsNeverHideTheOwnersCard() {
+        let saved = SeedStore.calls
+        defer { SeedStore.calls = saved }
+        for kept in [33, 100] {
+            let k = StrictKeychain()
+            SeedStore.calls = k.calls()
+            for i in 0..<kept { keepFor(k, key(i), [cHex(i)]) }   // old keys, all sorting before the owner's
+            let owners = "03" + String(repeating: "ff", count: 32)
+            keepFor(k, owners, [String(repeating: "5c", count: 32)])
+            XCTAssertEqual(route(String(repeating: "5c", count: 32), listed: [owners]), .mine(owners), "\(kept) old lists")
+            XCTAssertEqual(k.reads, [owners], "only the listed card is read")
+            // somebody else's card, every card of this phone's tried: SET AMOUNT
+            XCTAssertEqual(route(String(repeating: "77", count: 32), listed: [owners]), .other)
+        }
+    }
+
+    /// Newest seen first, and capped: of 100 cards listed, the first 32 are read and no more; the owner's card first in the list
+    /// is found; one past the cap is not tried, and the address is then the plain one, never SET AMOUNT.
+    func testNewestFirstAndCapped() {
+        let saved = SeedStore.calls
+        defer { SeedStore.calls = saved }
+        let k = StrictKeychain()
+        SeedStore.calls = k.calls()
+        let listed = (0..<100).map { key($0, $0 % 2 == 0 ? "02" : "03") }
+        for (i, card) in listed.enumerated() { keepFor(k, card, [cHex(i)]) }
+        XCTAssertEqual(route(cHex(0), listed: listed), .mine(listed[0]))
+        XCTAssertEqual(k.reads.count, CardTag.mostCards, "the work is bounded before any of it is done")
+        XCTAssertEqual(route(cHex(31), listed: listed), .mine(listed[31]))
+        XCTAssertEqual(route(cHex(32), listed: listed), .plain, "past the cap: not tried, so not taken for somebody else's")
+        XCTAssertEqual(route(cHex(32), listed: Array(listed[32...]) + Array(listed[..<32])), .mine(listed[32]), "seen last, tried first")
+    }
+
+    /// A phone restored from its words keeps no c until it reads its card again: its own card's tag is the plain address (today's
+    /// tap, which reads the card), never SET AMOUNT; and a list that does not read is the same.
+    func testNoKeptSecretIsThePlainAddress() {
+        let saved = SeedStore.calls
+        defer { SeedStore.calls = saved }
+        let k = StrictKeychain()
+        SeedStore.calls = k.calls()
+        let restored = String(repeating: "5c", count: 32)
+        XCTAssertEqual(route(restored, listed: [card]), .plain, "no c kept for the card")
+        XCTAssertTrue(CardSecrets.forTag(cards: [card], most: 32).unsure)
+        XCTAssertEqual(route(restored, listed: []), .other, "a phone with no cards: somebody else's")
+        k.items[CardSecrets.prefix + card] = Data("not a list".utf8)
+        XCTAssertEqual(route(restored, listed: [card]), .plain, "a list that does not read")
+        keepFor(k, card, [c1])
+        k.broken = [CardSecrets.prefix + card]
+        XCTAssertEqual(route(restored, listed: [card]), .plain, "a keychain that does not answer")
+        k.broken = []
+        XCTAssertEqual(route(restored, listed: [card]), .other)
     }
 }

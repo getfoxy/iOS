@@ -546,7 +546,7 @@ const nap = (ms) => new Promise((go) => setTimeout(go, ms));
     ok(app.cardTapped() === true, 'the page says it has the request');
     ok(app.acted === 1 && app.state.open0 === false && app._cardTapAt === 0 && !app._cardTapT,
       'at home it acts at once: the drawer is shut as a menu row shuts it, and nothing is left waiting', JSON.stringify({ acted: app.acted, open0: app.state.open0 }));
-    ok(cardLines.length === 1 && cardLines[0] === 'opening the card screen from home', 'one line for the outcome', JSON.stringify(cardLines));
+    ok(cardLines.length === 1 && cardLines[0] === 'acting on it from home', 'one line for the outcome', JSON.stringify(cardLines));
     // the tap's screen is up now, as it is the moment the real one begins: a second request is ignored
     cardLines.length = 0;
     app.cardTapped();
@@ -600,7 +600,7 @@ const nap = (ms) => new Promise((go) => setTimeout(go, ms));
     app._pinEl = null;
     await nap(40);
     ok(app.acted === 1 && app._cardTapAt === 0 && !app._cardTapT, 'unlocked within the minute: the card screen opens, once');
-    ok(/^opening the card screen from home, after \d+ s kept$/.test(cardLines[cardLines.length - 1]), 'and the line says it was kept', cardLines[cardLines.length - 1]);
+    ok(/^acting on it from home, after \d+ s kept$/.test(cardLines[cardLines.length - 1]), 'and the line says it was kept', cardLines[cardLines.length - 1]);
     // starting: the launch screens, the warning, the gate
     const second = pageApp();
     second.win.FoxyGate = { visible: () => true };
@@ -710,6 +710,28 @@ const nap = (ms) => new Promise((go) => setTimeout(go, ms));
     runs(null, null, 'mine', KEY);
     runs(null, null, 'other');
     ok(cardLines.length === 2 && cardLines.every((l) => l.indexOf(KEY) < 0 && !/mine|other|SET AMOUNT/.test(l)), 'the lines name no card and no route', JSON.stringify(cardLines));
+    // and the line is the same whatever the route: the log does not tell a coded tag from a plain one
+    cardLines.length = 0;
+    runs(null, null, 'mine', KEY);
+    runs(null, null, 'other');
+    runs(null, null, 'new');
+    runs(null, null);
+    ok(cardLines.length === 4 && cardLines.every((l) => l === cardLines[0]), 'one line for every route', JSON.stringify(cardLines));
+    // which cards are this phone's now, for the phone's check: MY CARDS' own, newest seen first, never one another phone owns now
+    const K3 = '02' + 'c3'.repeat(32), K4 = '03' + 'd4'.repeat(32), K5 = '02' + 'e5'.repeat(32);
+    const listed = routed(null, [{ key: KEY, seen: { at: 5 } }, { key: KEY2, seen: { at: 9 } }, { key: K3, seen: { at: 7, handed: 1 }, handed: true },
+      { key: K4, seen: null }, { key: 'not a key', seen: { at: 99 } }, { key: K5, seen: { at: 8 } }]).app;
+    ok(listed.cardTagKeys() === JSON.stringify([KEY2, K5, KEY, K4]), 'the cards MY CARDS lists as this phone\'s, newest seen first', listed.cardTagKeys());
+    ok(routed(null, []).app.cardTagKeys() === '[]', 'none: an empty list');
+    const broken = routed();
+    broken.win.FoxyWallet.cardsMine = () => { throw new Error('the cards on file could not be read'); };
+    ok(broken.app.cardTagKeys() === '', 'a list that cannot be read is said so, not said to be empty');
+    const boot = fs.readFileSync(path.join(ROOT, 'build', 'app', '06-wallet-boot-and-restore.js'), 'utf8');
+    const delivery = fs.readFileSync(path.join(ROOT, 'Foxy', 'Flashcard', 'CardTapDelivery.swift'), 'utf8');
+    ok(/W\._cardTagKeys = \(\) => this\.cardTagKeys\(\);/.test(boot)
+       && delivery.indexOf('static let keysCall = "window.FoxyWallet && window.FoxyWallet._cardTagKeys && window.FoxyWallet._cardTagKeys()"') > 0
+       && web.indexOf('webView.evaluateJavaScript(CardTapDelivery.keysCall)') > 0,
+      'the phone asks the page for them by the name the page puts on its wallet');
     // the first run's arrival opens what a plain address opens
     const first = routed();
     first.app.arrivalOpen({ kind: 'card', code: '' });

@@ -112,12 +112,36 @@ final class CardTapDelivery {
     private var arrivalSince: Date?
     private var askingArrival = false
 
-    /// The cards this phone owns, with their c, for the tag's check (CardTag): asked only for a
-    /// tagged address, off a first run, and only once the page can be asked, so a launch from
-    /// the banner, whose address comes before the web view's controller has set this, is checked
-    /// against the cards and not against none. The controller sets it from the keychain
-    /// (CardSecrets.ownedForTag); none by default.
-    var ownedCards: () -> [CardTag.Owned] = { [] }
+    /// What the page says of the cards MY CARDS lists as this phone's now, for a rotating tag's check (CardTag).
+    enum OwnedKeys: Equatable {
+        /// The page cannot say yet (not loaded, not booted, the lock not decided): asked again.
+        case notYet
+        /// The page could not read its list: the address is the plain one, today's tap.
+        case unknown
+        /// The cards' keys, newest seen first.
+        case keys([String])
+    }
+
+    /// What the page is asked for the cards' keys (`ownedKeys`).
+    static let keysCall = "window.FoxyWallet && window.FoxyWallet._cardTagKeys && window.FoxyWallet._cardTagKeys()"
+
+    /// The page's answer to `keysCall`: JSON text, a list of the cards' keys; anything that is not text is not yet, and text
+    /// that is not a list of text (or is longer than any list of cards could be) is unknown.
+    static func keys(fromPage answer: Any?) -> OwnedKeys {
+        guard let text = answer as? String else { return .notYet }
+        guard text.utf8.count <= 65_536, let data = text.data(using: .utf8),
+              let list = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return .unknown }
+        let keys = list.compactMap { $0 as? String }
+        return keys.count == list.count ? .keys(keys) : .unknown
+    }
+
+    /// Asks the page which cards MY CARDS lists as this phone's now (`keysCall`). Asked only for a tagged address, off a first
+    /// run, and only once the page can be asked, so a launch from the banner is checked against this phone's cards and not
+    /// against none. The web view's controller sets it; with none, a tagged address is the plain one.
+    var ownedKeys: ((@escaping (OwnedKeys) -> Void) -> Void)?
+    /// Those cards, each with its c, for the check: the controller reads them from the keychain by name (CardSecrets.forTag),
+    /// never the seed's item; none by default.
+    var ownedCards: ([String]) -> CardTag.Mine = { _ in CardTag.Mine(owned: [], unsure: false) }
     /// The card's address not yet read for its route, in memory only, until the page is first asked.
     private var unread: URL?
     /// Where the address waiting to be told sends the person (CardTag.Route): a hint for the
@@ -242,8 +266,33 @@ final class CardTapDelivery {
         }
         guard ready, !asking, let tell else { return }
         if let url = unread {
+            if case .tagged = CardTag.shape(of: url), let ownedKeys {
+                // which cards are this phone's now is the page's to say: asked, then this is tried again
+                asking = true
+                ownedKeys { [weak self] answer in
+                    guard let self else { return }
+                    self.asking = false
+                    guard self.since != nil else { return }
+                    // another address came while the page was asked: that one is read instead
+                    guard self.unread == url else { self.attempt(); return }
+                    switch answer {
+                    case .notYet:
+                        self.wait(Self.retryAfter) { [weak self] in self?.attempt() }
+                        return
+                    case .unknown:
+                        self.unread = nil
+                        self.route = .plain
+                    case .keys(let keys):
+                        self.unread = nil
+                        self.route = CardTag.route(url, mine: { self.ownedCards(keys) })
+                    }
+                    self.attempt()
+                }
+                return
+            }
             unread = nil
-            route = CardTag.route(url, owned: ownedCards)
+            // plain, new, or a tagged address with nobody to ask which cards are this phone's: never somebody else's
+            route = CardTag.route(url, mine: { CardTag.Mine(owned: [], unsure: true) })
         }
         asking = true
         tell { [weak self] taken in
@@ -252,6 +301,8 @@ final class CardTapDelivery {
             guard self.since != nil else { return }
             if taken {
                 self.since = nil
+                // an address that came while this one was told is the same tap: nothing of it is kept
+                self.unread = nil
                 self.route = .plain
                 self.say("told the page")
                 return

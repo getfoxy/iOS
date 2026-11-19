@@ -509,7 +509,8 @@
     }
     const route = this._cardTapRoute || { kind: '', key: '' };
     this._cardTapRoute = null;
-    console.log('[foxy] card tap: opening ' + (route.kind === 'mine' || route.kind === 'other' ? 'the screen it asks for' : 'the card screen') + ' from ' + f.screen
+    // one line for every route: the log does not tell a coded tag from a plain one, nor which card
+    console.log('[foxy] card tap: acting on it from ' + f.screen
       + (this._cardTapKept ? ', after ' + Math.round((Date.now() - at) / 1000) + ' s kept' : ''));
     this.cardTapAct(route);
   }
