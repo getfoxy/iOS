@@ -1263,24 +1263,26 @@ final class NUT13Tests: XCTestCase {
         seen.rate = 1000
         seen.said = 1000
         XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen, pegs: agreed))
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1100)), seen: seen, pegs: agreed), "10% above the agreed rate")
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(900)), seen: seen, pegs: agreed), "10% under it")
-        for far: UInt32 in [1101, 899, 2000, 500, 1, 0, 0xFFFF_FFFF] {
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1111)), seen: seen, pegs: agreed), "a price 10% under the agreed one")
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(910)), seen: seen, pegs: agreed), "a price 9.9% over it")
+        for far: UInt32 in [1112, 909, 900, 2000, 500, 1, 0, 0xFFFF_FFFF] {
             XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(far)), seen: seen, pegs: agreed), "\(far)")
         }
         XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1050)), seen: seen), "with no rate agreed, no rate")
         XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen), "not even the card's own: it waits for a yes that names one")
-        // exactly, with no rounding: 1,001 agreed takes 901 (9,010 >= 9,009) and 1,101 (11,010 <= 11,011), not 900 nor 1,102
+        // exactly, with no rounding: 1,001 agreed takes 910 (10,010 >= 10,010) and 1,112 (10,008 <= 10,010), not 909 nor 1,113
         let odd = [CardOwner.Peg(card: key).with(rate: 1001)]
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(901)), seen: seen, pegs: odd))
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(900)), seen: seen, pegs: odd))
-        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1101)), seen: seen, pegs: odd))
-        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1102)), seen: seen, pegs: odd))
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(910)), seen: seen, pegs: odd))
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(909)), seen: seen, pegs: odd))
+        XCTAssertTrue(CardOwner.signsUnasked(request(own + [7] + u32(1112)), seen: seen, pegs: odd))
+        XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1113)), seen: seen, pegs: odd))
         XCTAssertTrue(CardOwner.rateWithin(0xFFFF_FFFF, of: 0xFFFF_FFFF), "no overflow")
         XCTAssertFalse(CardOwner.rateWithin(0xFFFF_FFFF, of: 1))
         XCTAssertFalse(CardOwner.rateWithin(1, of: 0xFFFF_FFFF))
-        XCTAssertTrue(CardOwner.rateWithin(3_904_515_724, of: 0xFFFF_FFFF), "9/10 of the largest, rounded up")
-        XCTAssertFalse(CardOwner.rateWithin(3_865_470_565, of: 0xFFFF_FFFF), "9/10 of the largest, rounded down")
+        XCTAssertTrue(CardOwner.rateWithin(3_904_515_723, of: 0xFFFF_FFFF), "10/11 of the largest, rounded up")
+        XCTAssertFalse(CardOwner.rateWithin(3_904_515_722, of: 0xFFFF_FFFF), "10/11 of the largest, rounded down")
+        XCTAssertTrue(CardOwner.rateWithin(0xFFFF_FFFF, of: 3_865_470_566), "10/9 of 3,865,470,566 is past the largest")
+        XCTAssertFalse(CardOwner.rateWithin(0xFFFF_FFFF, of: 3_865_470_565), "10/9 of it, a little under")
         XCTAssertFalse(CardOwner.rateWithin(0, of: 0), "no rate agreed holds nothing")
         XCTAssertFalse(CardOwner.rateWithin(1000, of: 0))
         // the budget and the no-PIN switch it carries are the card's own (00 read as 7)
@@ -1317,7 +1319,7 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), lift, seen: seen, pegs: agreed))
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1100)), lift, seen: seen, pegs: agreed))
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1000)), lift, seen: seen), "with none agreed, no rate")
-        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1101)), lift, seen: seen, pegs: agreed), "a lift 10% and a sat off")
+        XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(1112)), lift, seen: seen, pegs: agreed), "a lift a sat past 10%")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(2000)), lift, seen: seen, pegs: agreed), "a lift at twice")
         XCTAssertFalse(CardOwner.matches(request(u32(0) + u32(0) + u32(50) + [7] + u32(0xFFFF_FFFF)), lift, seen: seen, pegs: agreed), "a lift with a rate far off")
         XCTAssertFalse(CardOwner.isLift(request(u32(0) + u32(0) + u32(50) + [7] + u32(1)), seen: seen, pegs: agreed))
@@ -1331,7 +1333,7 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1050)), kept, seen: lifted, pegs: agreed), 0)
         XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted), "with none agreed, no rate")
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted, pegs: agreed), 0)
-        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1101)), kept, seen: lifted, pegs: agreed), "10% and a sat off")
+        XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1112)), kept, seen: lifted, pegs: agreed), "a sat past 10%")
         XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(0xFFFF_FFFF)), kept, seen: lifted, pegs: agreed), "put back with a rate far off")
         lifted.rate = nil
         XCTAssertNil(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), kept, seen: lifted, pegs: agreed), "nor where the card said none")
@@ -1341,7 +1343,7 @@ final class NUT13Tests: XCTestCase {
         XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1050)), limit, seen: seen, pegs: agreed))
         XCTAssertTrue(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: seen, pegs: agreed), "the card's own")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: seen), "with none agreed, no rate")
-        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1101)), limit, seen: seen, pegs: agreed), "10% and a sat off")
+        XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1112)), limit, seen: seen, pegs: agreed), "a sat past 10%")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(3000)), limit, seen: seen, pegs: agreed), "a far rate the keeper was not shown")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(500) + u32(50) + [7] + u32(1000)), limit, seen: noRate, pegs: agreed), "nor any, the card having said none")
         let shown = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd", "rate": 2000])
@@ -1363,7 +1365,7 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(1000)), alone, seen: seen, pegs: agreed), "not even the card's own")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200)), alone, seen: seen), "a card before 1.23 takes no rate")
         XCTAssertFalse(CardOwner.matches(request(u32(1000) + u32(200) + u32(50) + [7] + u32(2000)), alone, seen: CardOwner.Seen()), "nor a card that said no figures")
-        for bad in [0, 1.5, -3, Double(UInt32.max) + 1, true, "2000"] as [Any] {
+        for bad in [0, 1.5, -3, Double(UInt32.max) + 1, true, "2000", 99, 20_001, 0xFFFF_FFFF, 70_000_000] as [Any] {
             XCTAssertNil(CardOwner.approval(["label": "set-limit", "rate": bad], at: 0), "\(bad)")
         }
         XCTAssertNil(CardOwner.approval(["label": "set-limit", "lift": true, "rate": 2000], at: 0), "a lift alone names no rate")
@@ -1419,7 +1421,7 @@ final class NUT13Tests: XCTestCase {
             let next = rate + rate / 20
             if CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) { rate = next; taken.append(next) }
         }
-        XCTAssertEqual(taken, [1050], "one step of 5%, then 1,102 is past 1,100 and is not signed: \(taken)")
+        XCTAssertEqual(taken, [1050, 1102], "two steps of 5%, then 1,157 is past 1,111 and is not signed: \(taken)")
         // and down
         rate = 1000
         taken = []
@@ -1428,7 +1430,7 @@ final class NUT13Tests: XCTestCase {
             let next = rate - rate / 20
             if CardOwner.signsUnasked(request(own + [7] + u32(next)), seen: seen, pegs: agreed) { rate = next; taken.append(next) }
         }
-        XCTAssertEqual(taken, [950, 903], "down to 903, then 858 is under 900")
+        XCTAssertEqual(taken, [950], "down to 950, then 903 is under 910")
         // a card walked before this rule: nothing signs unasked, its own rate included; the keeper's yes to a rate is the way back
         seen.rate = 64_000
         seen.said = 64_000
@@ -1599,7 +1601,7 @@ final class NUT13Tests: XCTestCase {
         phone.pegs = [CardOwner.Peg(card: key).with(rate: 1_000)]
         XCTAssertNil(phone.sign(req(limit(100_000, 20_000, 5_000, rate: 2_000))), "twice the agreed, unasked")
         XCTAssertNil(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 4_000))), "the yes to the one-payment limit, carrying four times")
-        XCTAssertNil(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 1_101))), "or 10% and a sat")
+        XCTAssertNil(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 1_112))), "or a sat past 10%")
         XCTAssertEqual(phone.sign(req(limit(100_000, 30_000, 5_000, rate: 1_100))), "yes(0)", "within 10%")
         XCTAssertEqual(CardOwner.agreedRate(key, pegs: phone.pegs), 1_000, "a rate the yes did not name is not agreed")
         // a yes that names the rate: its alert says it in dollars for one bitcoin, and it is the rate agreed once signed
@@ -1647,6 +1649,7 @@ final class NUT13Tests: XCTestCase {
             seen.budget = u(s["budget"]).map { UInt8($0) }
             seen.window = u(s["window"]).map { UInt8($0) }
             seen.owned = s["owned"] as? Bool ?? false
+            seen.rateSigned = s["rateSigned"] as? Bool ?? false
             seen.granted = true
             return seen
         }
@@ -1661,8 +1664,8 @@ final class NUT13Tests: XCTestCase {
         }
         let pegs: [[CardOwner.Peg]] = try XCTUnwrap(all["pegs"] as? [[[String: Any]]]).map { set in
             set.compactMap { p in
-                guard let card = (p["card"] as? String).flatMap({ CardOwner.key(from: $0) }), let rate = u(p["rate"]) else { return nil }
-                return CardOwner.Peg(card: card).with(rate: rate)
+                guard let card = (p["card"] as? String).flatMap({ CardOwner.key(from: $0) }) else { return nil }
+                return CardOwner.Peg(card: card).with(figures(p["figures"]) ?? [:]).with(rate: u(p["rate"]) ?? 0)
             }
         }
         func limit(_ shape: String, _ r: UInt32) -> [UInt8] {
@@ -1670,6 +1673,7 @@ final class NUT13Tests: XCTestCase {
             case "own": return Array(self.limit(1000, 200, 50, rate: r).dropLast())
             case "lift": return Array(self.limit(0, 0, 50, rate: r).dropLast())
             case "tap": return Array(self.limit(1000, 700, 50, rate: r).dropLast())
+            case "repeg": return Array(self.limit(1000, 400, 50, rate: r).dropLast())
             default: return u32(1000) + u32(200) + u32(50)
             }
         }
@@ -1705,6 +1709,23 @@ final class NUT13Tests: XCTestCase {
             var seen = CardOwner.Seen()
             seen.said = rate
             XCTAssertEqual(CardOwner.seedsAgreed(card: key, seen: seen, pegs: list), want, "\(s)")
+        }
+        // what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do, as the model's own `saw` does them
+        let other = [UInt8]([0x03] + [UInt8](repeating: 0x22, count: 32))
+        for s in try XCTUnwrap(all["saws"] as? [[Any]]) {
+            var seen = CardOwner.Seen()
+            seen.key = key
+            seen.unowned = s[0] as? Bool ?? false
+            seen.setUpBefore = s[1] as? Bool ?? false
+            switch (s[2] as? NSNumber)?.intValue { case 1: seen.resetSigned = key; case 2: seen.resetSigned = other; default: break }
+            XCTAssertEqual(CardOwner.pegsAtSetUp(seen: seen), s[3] as? Bool, "pegs at the set-up: \(s)")
+            XCTAssertEqual(CardOwner.dropsAtReset(seen: seen, key: key), s[4] as? Bool, "drops at the reset: \(s)")
+        }
+        // yeses the phone refuses to ask, as the model refuses to keep them
+        for r in try XCTUnwrap(all["refused"] as? [[Any]]) {
+            let body = try XCTUnwrap(r[0] as? [String: Any])
+            XCTAssertEqual(r[1] as? Bool, true, "the model refuses \(body)")
+            XCTAssertNil(CardOwner.approval(body, at: 0), "the phone refuses \(body)")
         }
     }
 
@@ -1837,9 +1858,13 @@ final class NUT13Tests: XCTestCase {
         // the list: a key once, the newest last, and no longer than its most
         let a = bytes("03" + String(repeating: "11", count: 32)), b = bytes("02" + String(repeating: "22", count: 32))
         XCTAssertEqual(CardOwner.keepSetUp(CardOwner.keepSetUp([a], b), a), [b, a])
-        var many: [[UInt8]] = []
+        // review R2: none is pushed out; once full a new key is not kept, and the keeper's card stays however many others are set up
+        var many: [[UInt8]] = [a]
         for i in 0..<(CardOwner.mostSetUp + 3) { many = CardOwner.keepSetUp(many, [0x02] + [UInt8](repeating: UInt8(i & 0xff), count: 31) + [UInt8(i >> 8)]) }
         XCTAssertEqual(many.count, CardOwner.mostSetUp)
+        XCTAssertEqual(many.first, a, "the first card set up is still kept")
+        XCTAssertFalse(many.contains([0x02] + [UInt8](repeating: UInt8(CardOwner.mostSetUp & 0xff), count: 31) + [UInt8(CardOwner.mostSetUp >> 8)]), "the 513th is not")
+        XCTAssertEqual(CardOwner.keepSetUp(many, a).last, a, "one kept already moves to the end")
     }
 }
 

@@ -590,7 +590,8 @@ enum CardOwner {
             var rate: UInt32?
             if let given = body["rate"] {
                 guard let n = given as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
-                      let whole = UInt32(exactly: n.doubleValue), whole > 0, n.doubleValue == Double(whole) else { return nil }
+                      let whole = UInt32(exactly: n.doubleValue), n.doubleValue == Double(whole),
+                      (rateLowest...rateHighest).contains(whole) else { return nil }
                 rate = whole
             }
             // the rate alone: no figure the keeper sets, nothing lifted (a lift alone names no rate), every figure the card's own
@@ -682,6 +683,9 @@ enum CardOwner {
         var said: UInt32?
         /// A rate was signed in this tap: what the card says after it is never taken as agreed (the keeper's 2026-11-19 rule).
         var rateSigned = false
+        /// The card key this phone signed a reset for in this tap (against the keeper's yes): only a RESET_CARD answered 9000 after it lets
+        /// the phone forget that card's set-up and its agreed rate (`dropsAtReset`).
+        var resetSigned: [UInt8]?
         /// The card's rollover budget (its record, GET_CARD byte 77, 00 read as the default 7) and its no-PIN window's switch (byte 87),
         /// as it said them in this tap (Cashu Card 2.3): a limit written with nobody asked carries them as they are.
         var budget: UInt8?
@@ -735,20 +739,25 @@ enum CardOwner {
     }
 
     /// The keeper's rule for a card's rate (2026-11-19, "10% everywhere"): every limit the phone signs that carries a rate carries one
-    /// within 10% of the rate the keeper last agreed to for that card (`Peg.rate`), the card's own included. That holds for the rate
-    /// written at a visit with nobody asked, a lift, its put-back and a yes to limits that named no rate. Further off needs the keeper's
-    /// yes to that rate, whose alert names it in dollars for one bitcoin (`rateWords`), and which becomes the rate agreed once signed.
-    /// In tenths: agreed x 9 <= rate x 10 <= agreed x 11.
-    static let rateTenthsLow: UInt64 = 9, rateTenthsHigh: UInt64 = 11
+    /// whose price (dollars for one bitcoin, 100,000,000 / rate) is within 10% of the price the keeper last agreed to for that card
+    /// (`Peg.rate`), the card's own included, up or down. That holds for the rate written at a visit with nobody asked, a lift, its
+    /// put-back and a yes to limits that named no rate. Further off needs the keeper's yes to that rate, whose alert names it in dollars
+    /// for one bitcoin (`rateWords`), and which becomes the rate agreed once signed.
+    static let priceTenthsLow: UInt64 = 9, priceTenthsHigh: UInt64 = 11
 
-    /// Whether `rate` is within 10% of `agreed`: agreed x 0.9 <= rate <= agreed x 1.1, worked out exactly in whole numbers (rate x 10
-    /// against agreed x 9 and agreed x 11, in 64 bits, which no 32-bit rate overflows), so nothing is rounded. No rate agreed (0) holds
-    /// nothing within it.
+    /// Whether the price `rate` means is within 10% of the price `agreed` means: agreed price x 0.9 <= price <= agreed price x 1.1, so
+    /// agreed / 1.1 <= rate <= agreed / 0.9, worked out exactly in whole numbers (rate x 11 >= agreed x 10 and rate x 9 <= agreed x 10, in
+    /// 64 bits, which no 32-bit rate overflows): nothing is rounded. No rate agreed (0) holds nothing within it.
     static func rateWithin(_ rate: UInt32, of agreed: UInt32) -> Bool {
         guard agreed > 0 else { return false }
-        let tenfold = UInt64(rate) * 10
-        return tenfold >= UInt64(agreed) * rateTenthsLow && tenfold <= UInt64(agreed) * rateTenthsHigh
+        let r = UInt64(rate), a = UInt64(agreed) * 10
+        return r * priceTenthsHigh >= a && r * priceTenthsLow <= a
     }
+
+    /// The rates a yes may name, sats per dollar: those of the prices the page's own price check takes, $5,000 to $1,000,000 for one
+    /// bitcoin (20,000 to 100 sats a dollar). A yes to any other is refused before it is asked, so the alert never names a price no one
+    /// could have meant ("$0", "$1").
+    static let rateLowest: UInt32 = 100, rateHighest: UInt32 = 20_000
 
     /// Whether `rate` is within half and twice `card`, the rate the card holds as this tap knows it. A card that holds none (0) is near
     /// no rate but none.
@@ -1013,10 +1022,23 @@ enum CardOwner {
     /// The most card keys kept as having taken an owner (`keepSetUp`).
     static let mostSetUp = 512
 
-    /// The card keys seen taking an owner, with `key` last, `mostSetUp` at the most.
+    /// The card keys seen taking an owner, with `key` last, `mostSetUp` at the most. None is ever pushed out: a key out of the list could
+    /// say it has no owner and be set up again with any limit (`signsUnasked`), so once the list is full a new key is not kept (and the
+    /// set-up that needs it signs nothing) until a reset this phone signed frees a place.
     static func keepSetUp(_ kept: [[UInt8]], _ key: [UInt8]) -> [[UInt8]] {
-        Array((kept.filter { $0 != key } + [key]).suffix(mostSetUp))
+        if kept.contains(key) { return kept.filter { $0 != key } + [key] }
+        guard kept.count < mostSetUp else { return kept }
+        return kept + [key]
     }
+
+    /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only
+    /// in a tap where the card said it had no owner and its key was never seen take one here (the tap that sets it up). Any other device
+    /// that answers 9000 to it moves nothing.
+    static func pegsAtSetUp(seen: Seen) -> Bool { seen.unowned && !seen.setUpBefore && seen.key != nil }
+
+    /// Whether a RESET_CARD (P1 = 0) answered 9000 lets this phone forget `key`'s set-up and its pegs: only after this phone signed a
+    /// reset for that key in this tap, against the keeper's yes. A device that answers 9000 to a reset nobody signed moves nothing.
+    static func dropsAtReset(seen: Seen, key: [UInt8]) -> Bool { seen.resetSigned == key }
 
     /// A bitcoin card's figures as the keeper set them in dollars, in the sats they were at the moment the keeper chose them (a limit
     /// signed against the keeper's yes, or the holder's numbers written at its set-up): a later write of the same dollars at another

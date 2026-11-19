@@ -4,8 +4,8 @@
  *
  *     node tests/flashcard-rate-ten.js            (--record writes tests/fixtures/card-rate-vectors.json)
  *
- * Every limit the phone signs that carries a rate (sats to the dollar) carries one within 10% of the rate the keeper last agreed to for
- * that card (agreed x 9 <= rate x 10 <= agreed x 11, exactly), the card's own included, or the rate a yes named, whose alert names it in
+ * Every limit the phone signs that carries a rate (sats to the dollar) carries one whose price is within 10% of the price the keeper last
+ * agreed to for that card, up or down (rate x 11 >= agreed x 10 and rate x 9 <= agreed x 10, exactly), the card's own included, or the rate a yes named, whose alert names it in
  * dollars for one bitcoin and which becomes the rate agreed once signed. That holds for the rate written at a visit with nobody asked,
  * a lift, its put-back and a yes to figures that named no rate. A rate signed in a tap is never taken as agreed. With none agreed, only
  * none, on a card that said none. The agreed rate is taken at the first owner's read whichever of the key and the rate comes first.
@@ -18,6 +18,7 @@
  *   F  the page's model (harness.js `cardGate`) against every case of tests/fixtures/card-rate-vectors.json, which FoxyTests replays
  *      through CardOwner.way (NUT13Tests testThePagesModelAndThePhoneAgreeOnEveryRate): the model and the phone answer each the same
  *   G  the card's own rate is no exception (a card walked before the rule waits for a yes), and the order of the reads
+ *   H  review of 6060463c: R1 a device's 9000 to SET_LIMIT_PIN or RESET_CARD moves no anchor, R2 the set-up list, R3 the yes's rate bounds
  */
 const fs = require('fs');
 const path = require('path');
@@ -73,8 +74,10 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(g.agreedOf(KEY) === 1000, 'A  the agreed rate taken at the first owner’s read: 1,000', String(g.agreedOf(KEY)));
     ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 4000))), 'A  control: four times the agreed rate, unasked: refused');
     ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 2000))), 'A  twice the agreed rate, unasked: refused now (half and twice before)');
-    ok(visitOf(() => sign(g, KEY, limit(5000, 500, 200, 1100))), 'A  10% past it, unasked: signed');
-    ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 1101))), 'A  10% and a sat past it: refused');
+    ok(visitOf(() => sign(g, KEY, limit(5000, 500, 200, 1111))), 'A  1,111 unasked (a price 10% under the agreed $100,000): signed');
+    ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 1112))), 'A  1,112, a sat further: refused');
+    ok(visitOf(() => sign(g, KEY, limit(5000, 500, 200, 910))), 'A  910 unasked (a price 9.9% over): signed');
+    ok(!visitOf(() => sign(g, KEY, limit(5000, 500, 200, 909))), 'A  909 (a price 10.01% over): refused');
     const walk = [];
     for (let w = 1; w <= 3; w++) {
       g.approve({ label: 'set-limit', lift: true, card: KEY });
@@ -213,10 +216,16 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     for (let n = 0; n < 600; n++) { g.begin(); ownerRead(g, fake(n), { day: 0, tap: 500, noPin: 200 }, 1); g.end(); }
     ok(g.pegs.length === 512 && g.agreedOf(card.key) === 1000, 'E  600 others read: 511 of their rates kept and this card’s agreed rate stays (a read takes one only with room)',
        JSON.stringify({ kept: g.pegs.length, agreed: g.agreedOf(card.key) }));
-    // 512 others set up (each a SET_LIMIT_PIN the phone saw, with its rate): those do push it out
+    // a device answering 9000 to SET_LIMIT_PIN under keys that say they have an owner pegs nothing (review R1)
+    for (let n = 0; n < 600; n++) { g.begin(); g.saw('b0100000', fake(2000 + n) + '9000'); g.saw('b033000011' + limit(0, 500, 200, 1000), '9000'); g.end(); }
+    ok(g.agreedOf(card.key) === 1000 && !g.pegs.some((p) => p.card === fake(2000)),
+       'E  600 SET_LIMIT_PIN answered 9000 outside a set-up: nothing pegged', String(g.pegs.length));
+    // 512 others set up (each saying it has no owner, then a SET_LIMIT_PIN the phone saw, with its rate): those do push it out
+    const ownerless = Buffer.alloc(59); ownerless[16] = 0;
     for (let n = 0; n < 512; n++) {
       g.begin();
       g.saw('b0100000', fake(1000 + n) + '9000');
+      g.saw('b0010400', ownerless.toString('hex') + '9000');
       g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
       g.end();
     }
@@ -234,21 +243,21 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     const g = cardGate();
     const lim = { day: 5000, tap: 500, noPin: 200 };
     g.begin(); ownerRead(g, KEY, lim, 1000); g.end();
-    // a card walked before this rule: it says 64,000 to a phone that agreed 1,000
-    g.begin(); ownerRead(g, KEY, lim, 64000);
-    const own = sign(g, KEY, limit(5000, 500, 200, 64000));
+    // a card walked before this rule: it says 15,000 to a phone that agreed 1,000
+    g.begin(); ownerRead(g, KEY, lim, 15000);
+    const own = sign(g, KEY, limit(5000, 500, 200, 15000));
     g.end();
     g.approve({ label: 'set-limit', lift: true, card: KEY });
-    g.begin(); ownerRead(g, KEY, lim, 64000);
-    const lift = sign(g, KEY, limit(0, 0, 200, 64000));
+    g.begin(); ownerRead(g, KEY, lim, 15000);
+    const lift = sign(g, KEY, limit(0, 0, 200, 15000));
     g.end();
-    ok(!own && !lift && g.agreedOf(KEY) === 1000, 'G  a card walked to 64,000: its own rate written again, or in a lift, is refused; it waits for the keeper’s yes',
+    ok(!own && !lift && g.agreedOf(KEY) === 1000, 'G  a card walked to 15,000: its own rate written again, or in a lift, is refused; it waits for the keeper’s yes',
        JSON.stringify({ own, lift }));
-    g.approve({ label: 'set-limit', rate: 64000, card: KEY });
-    g.begin(); ownerRead(g, KEY, lim, 64000);
-    const yes = sign(g, KEY, limit(5000, 500, 200, 64000));
+    g.approve({ label: 'set-limit', rate: 15000, card: KEY });
+    g.begin(); ownerRead(g, KEY, lim, 15000);
+    const yes = sign(g, KEY, limit(5000, 500, 200, 15000));
     g.end();
-    ok(yes && g.agreedOf(KEY) === 64000, 'G  the keeper’s yes to 64,000 signs it and makes it the agreed rate', String(g.agreedOf(KEY)));
+    ok(yes && g.agreedOf(KEY) === 15000, 'G  the keeper’s yes to 15,000 signs it and makes it the agreed rate', String(g.agreedOf(KEY)));
     // its page: the read at a price that wants exactly the walked rate still asks
     const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
     priceAt(H, 100000);
@@ -281,6 +290,40 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(first && q.agreedOf(KEY) === 0, 'G  a rate read after one was signed in the same tap is not taken as agreed', String(q.agreedOf(KEY)));
   }
 
+  /* ---- H: review of 6060463c, R1 (p1-device-repegs-anchor.js) and R2: a device answering 9000 moves no anchor ---------------- */
+  {
+    const pinSet = (v) => 'b0330000' + (v.length / 2).toString(16).padStart(2, '0') + v;
+    const g = cardGate();
+    // the keeper's set-up: the card says it has no owner, and its key never took one here; the holder's numbers and rate 1,000
+    g.begin(); g.saw('b0100000', KEY + '9000'); g.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000'); g.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000'); g.end();
+    g.setUp.push(KEY);
+    ok(g.agreedOf(KEY) === 1000, 'H  the set-up\u2019s SET_LIMIT_PIN pegs its rate: 1,000');
+    // a device giving the card's key and answering 9000 to a SET_LIMIT_PIN, then to a RESET_CARD nobody signed
+    const device = (apdus) => { g.begin(); g.saw('b0100000', KEY + '9000'); apdus.forEach((a) => g.saw(a, '9000')); g.end(); };
+    device([pinSet(limit(0, 0, 1e9, 1900) + '01')]);
+    ok(g.agreedOf(KEY) === 1000 && JSON.stringify(g.pegs.find((p) => p.card === KEY).figures) === JSON.stringify({ day: 0, tap: 500, noPin: 200 }),
+       'H  R1: a device\u2019s SET_LIMIT_PIN answered 9000 outside a set-up pegs nothing', JSON.stringify(g.pegs));
+    device(['b0510000']);
+    ok(g.agreedOf(KEY) === 1000 && g.setUp.includes(KEY), 'H  R1: a RESET_CARD answered 9000 that this phone did not sign forgets nothing');
+    // a reset this phone signed in the tap (the keeper's yes), then the card's 9000: forgotten
+    g.approve({ label: 'reset', value: '', card: KEY });
+    g.begin(); ownerRead(g, KEY, { day: 5000, tap: 500, noPin: 200 }, 1000);
+    const signed = g.allows({ key: KEY, label: 'reset', nonce: '00', value: '' });
+    g.saw('b0510000', '9000');
+    g.end();
+    ok(signed && g.agreedOf(KEY) === 0 && !g.setUp.includes(KEY), 'H  a reset signed and answered 9000 forgets the card', JSON.stringify({ signed, agreed: g.agreedOf(KEY) }));
+    // R2: 512 others set up do not push the keeper's card out of the set-up list; the 513th is refused
+    const s2 = cardGate();
+    s2.setUp = [KEY];
+    let kept = 0;
+    for (let n = 0; n < 520; n++) if (s2.keepSetUp('03' + ('0000' + n.toString(16)).slice(-4) + '44'.repeat(30))) kept += 1;
+    ok(s2.setUp.length === 512 && s2.setUp[0] === KEY && kept === 511, 'H  R2: the set-up list full, the keeper\u2019s card stays and new keys are refused', String(kept));
+    // R3: a yes may name only a rate from the page's own price check, 100 to 20,000 sats a dollar ($1,000,000 to $5,000)
+    ok(s2.approve({ label: 'set-limit', rate: 4294967295 }) === false && s2.approve({ label: 'set-limit', rate: 99 }) === false
+       && s2.approve({ label: 'set-limit', rate: 20001 }) === false && s2.approve({ label: 'set-limit', rate: 100 }) !== false,
+       'H  R3: a yes to a rate outside $5,000 to $1,000,000 is refused');
+  }
+
   /* ---- F: the model and the phone, case by case ------------------------------------------------------------------------------- */
   {
     const fix = path.join(__dirname, 'fixtures', 'card-rate-vectors.json');
@@ -307,45 +350,57 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
  * the card's own, with none agreed, 1,000 agreed and an agreed rate near the 32-bit top. */
 function vectors() {
   const key = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+  const other = '03' + '22'.repeat(32);
   const full = { day: 1000, tap: 200, noPin: 50 }, lifted = { day: 0, tap: 0, noPin: 50 };
   const shapes = {
     own: (r) => limit(1000, 200, 50, r),
     lift: (r) => limit(0, 0, 50, r),
     tap: (r) => limit(1000, 700, 50, r),
+    repeg: (r) => limit(1000, 400, 50, r),
     short: () => u32(1000) + u32(200) + u32(50),
   };
   const shapeNames = Object.keys(shapes);
-  const out = { key, shapes: shapeNames, seens: [], yeses: [], lifts: [[], [{ card: key, from: full }]], pegs: [], cases: [], seeds: [] };
+  const out = { key, shapes: shapeNames, seens: [], yeses: [], lifts: [[], [{ card: key, from: full }]], pegs: [], cases: [], seeds: [], saws: [], refused: [] };
   const top = 4294967295;
   const cap = (n) => Math.max(0, Math.min(top, Math.floor(n)));
-  for (const agreed of [0, 1000, 4000000000]) {
+  const inRange = (n) => Math.max(100, Math.min(20000, Math.floor(n)));
+  for (const agreed of [0, 1000, 20000, 4000000000]) {
     const B = agreed || 1000;
-    const pegIdx = out.pegs.push(agreed ? [{ card: key, rate: agreed }] : []) - 1;
+    // the agreed rate alone; and on a bitcoin card, with the one payment's figure pegged at 300 sats (CardOwner.repegged)
+    const pegSets = [agreed ? [{ card: key, rate: agreed }] : [], [{ card: key, rate: agreed || undefined, figures: { tap: 300 } }]].map((x) => out.pegs.push(x) - 1);
     const yesSets = [
       [],
       [{ label: 'set-limit', lift: true, card: key }],
       [{ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', card: key }],
-      [{ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', card: key, rate: cap(B * 2) }],
-      [{ label: 'set-limit', rate: cap(B + B / 20), card: key }],
+      [{ label: 'set-limit', figures: ['tap'], numbers: { tap: 700 }, unit: 'usd', card: key, rate: inRange(B * 2) }],
+      [{ label: 'set-limit', rate: inRange(B + B / 20), card: key }],
     ];
     const yesIdx = yesSets.map((y) => out.yeses.push(y) - 1);
-    const rates = [...new Set([0, 1, B, Math.floor(B * 9 / 10), Math.ceil(B * 9 / 10), Math.ceil(B * 9 / 10) - 1, Math.floor(B * 11 / 10), Math.floor(B * 11 / 10) + 1,
+    const rates = [...new Set([0, 1, B, Math.floor(B * 10 / 11), Math.ceil(B * 10 / 11), Math.ceil(B * 10 / 11) - 1, Math.floor(B * 10 / 9), Math.floor(B * 10 / 9) + 1,
       B + Math.floor(B / 20), B * 2, Math.floor(B / 2), top].map(cap))];
+    const states = [];
     for (const [limits, liftIdx] of [[full, 0], [lifted, 1], [full, 1]]) {
-      for (const said of [null, 0, B, cap(B * 2)]) {
-        const seen = { key, limits, rate: said, said, unit: 1, budget: 7, window: 0, owned: true };
-        const seenIdx = out.seens.push(seen) - 1;
+      for (const said of [null, 0, B, cap(B * 2)]) states.push([{ key, limits, rate: said, said, unit: 1, budget: 7, window: 0, owned: true }, liftIdx]);
+    }
+    // a bitcoin card; and a tap where a rate was signed after the card said its own (`rate` then differs from `said`)
+    states.push([{ key, limits: full, rate: B, said: B, unit: 0, budget: 7, window: 0, owned: true }, 0]);
+    states.push([{ key, limits: full, rate: cap(B * 10 / 9), said: B, rateSigned: true, unit: 1, budget: 7, window: 0, owned: true }, 0]);
+    states.push([{ key, limits: full, rate: B, said: cap(B * 2), rateSigned: true, unit: 0, budget: 7, window: 0, owned: true }, 0]);
+    for (const [seen, liftIdx] of states) {
+      const seenIdx = out.seens.push(seen) - 1;
+      for (const pegIdx of (seen.unit === 0 ? pegSets : [pegSets[0]])) {
         for (const yi of yesIdx) {
           for (const shape of shapeNames) {
+            if (shape === 'repeg' && seen.unit !== 0) continue;
             for (const r of (shape === 'short' ? [0] : rates)) {
               const g = cardGate();
               out.yeses[yi].forEach((b) => g.approve(b));
               g.begin();
-              Object.assign(g.seen, seen, { limits: Object.assign({}, limits), granted: true });
-              g.pegs = out.pegs[pegIdx].map((p) => ({ card: p.card, figures: {}, rate: p.rate }));
+              Object.assign(g.seen, seen, { limits: Object.assign({}, seen.limits), granted: true });
+              g.pegs = out.pegs[pegIdx].map((p) => Object.assign({ card: p.card, figures: Object.assign({}, p.figures || {}) }, p.rate ? { rate: p.rate } : {}));
               g.lifts = out.lifts[liftIdx].map((l) => ({ card: l.card, from: Object.assign({}, l.from) }));
               const way = g.way({ key, label: 'set-limit', nonce: '00', value: shapes[shape](r) }) || 'none';
-              out.cases.push([seenIdx, yi, liftIdx, pegIdx, shapeNames.indexOf(shape), r, way.replace('yes:', 'yes:')]);
+              out.cases.push([seenIdx, yi, liftIdx, pegIdx, shapeNames.indexOf(shape), r, way]);
             }
           }
         }
@@ -359,6 +414,30 @@ function vectors() {
     for (let n = 0; n < filler; n++) g.pegs.push({ card: '02' + ('0000' + n.toString(16)).slice(-4) + '33'.repeat(30), figures: {}, rate: 1 });
     if (agreed) g.pegs.push({ card: key, figures: {}, rate: agreed });
     out.seeds.push([filler, agreed, rate, g.seedsAgreed(key, rate)]);
+  }
+  /* what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do (CardOwner.pegsAtSetUp, dropsAtReset), as the model's own `saw` does them:
+   * [unowned, setUpBefore, reset signed for (null, the key, another), pegs at the set-up, drops at the reset] */
+  for (const unowned of [false, true]) {
+    for (const setUpBefore of [false, true]) {
+      for (const resetFor of [null, key, other]) {
+        const g = cardGate();
+        g.begin();
+        Object.assign(g.seen, { key, unowned, setUpBefore, resetSigned: resetFor });
+        g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
+        const pegged = g.agreedOf(key) === 1000;
+        g.pegs = [{ card: key, figures: {}, rate: 777 }];
+        g.setUp = [key];
+        g.saw('b0510000', '9000');
+        const dropped = g.agreedOf(key) === 0 && !g.setUp.includes(key);
+        out.saws.push([unowned, setUpBefore, resetFor === null ? 0 : resetFor === key ? 1 : 2, pegged, dropped]);
+      }
+    }
+  }
+  // yeses the phone refuses to ask, and the model to keep: a rate of 0, negative, a fraction, a string, or outside $5,000 to $1,000,000
+  for (const rate of [0, -1000, 1000.5, '1000', 99, 20001, 4294967295]) {
+    const body = { label: 'set-limit', rate, card: key };
+    const g = cardGate();
+    out.refused.push([body, g.approve(body) === false && g.approvals.length === 0]);
   }
   return out;
 }

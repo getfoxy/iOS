@@ -544,12 +544,12 @@
     return r > 0 ? r : 0;
   }
   // (`fresh`: a set-up's, which replaces whatever an earlier set-up of the same card left, none with it)
-  /* Whether `rate` is within 10% of `agreed`, the keeper's rule (2026-11-19, "10% everywhere"): agreed x 9 <= rate x 10 <= agreed x 11,
-   * exactly, as the phone works it out (CardOwner.rateWithin; each side a whole number under 2^36, which a double holds exactly). None
-   * agreed (0) holds nothing. */
+  /* Whether the price `rate` means (100,000,000 / rate, dollars for one bitcoin) is within 10% of the price `agreed` means, up or down,
+   * the keeper's rule (2026-11-19, "10% everywhere"): rate x 11 >= agreed x 10 and rate x 9 <= agreed x 10, exactly, as the phone works
+   * it out (CardOwner.rateWithin; each side a whole number under 2^36, which a double holds exactly). None agreed (0) holds nothing. */
   function cardRateWithin(rate, agreed) {
     var r = Number(rate), a = Number(agreed);
-    return a > 0 && r >= 0 && r * 10 >= a * 9 && r * 10 <= a * 11;
+    return a > 0 && r >= 0 && r * 11 >= a * 10 && r * 9 <= a * 10;
   }
   function cardRateAgreedNote(cardKey, rate, fresh) {
     var r = Math.round(Number(rate) || 0);
@@ -5440,13 +5440,14 @@
   /* At an owner's visit (its grant given in this tap, `cardLook`'s `mine`): the card's limits as the keeper set them, at today's price,
    * with nobody asked (the keeper's rule: limits set in dollars, the rate updated at each visit, no question about the price):
    *   - the rate: floor(100,000,000 / price), at a price this phone holds fresh (`cardPriceFor`: none, or one too old, writes nothing,
-   *     so a figure is never moved on an old price), and only where the card said its own rate (not 0) and the new one is within 10%
-   *     of the rate the keeper last agreed to (`cardRateWithin`, `cardRateAgreed`; the phone's CardOwner.rateHeld: it signs no other
-   *     unasked). So a price that drifts one way at each visit moves the rate at most 10% from the agreed one. Further off, the card
+   *     so a figure is never moved on an old price), and only where the card said its own rate (not 0) and the new one's price is
+   *     within 10% of the price the keeper last agreed to (`cardRateWithin`, `cardRateAgreed`; the phone's CardOwner.rateHeld: it signs
+   *     no other unasked). So a price that drifts one way at each visit moves the card's price at most 10% from the agreed one. Further
+   *     off, the card
    *     keeps its rate and the read says so (`c.rateAsk`, the rate wanted): its screen asks the keeper, with the phone's own question
    *     for the rate alone, and the read after that yes writes that rate (`rate`), every figure the card's own, and makes it the one
    *     agreed. The same for a card that holds no rate at all (0: set up with no price) once this phone has a fresh one, for a card
-   *     whose own rate is more than 10% from the agreed one (the phone signs no rate of it, its own included, without that yes), and
+   *     whose own price is more than 10% from the agreed one (the phone signs no rate of it, its own included, without that yes), and
    *     for a rate the phone declined to sign with nobody asked (its own agreed rate is the one that counts, and may differ from this
    *     row's);
    *   - on a bitcoin card, the limit on one payment and the no-PIN allowance set in dollars (`cardPaceNote`, `cardPaceNoPinNote`): the

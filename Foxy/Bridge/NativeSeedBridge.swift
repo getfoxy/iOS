@@ -643,6 +643,8 @@ extension FoxyBridge {
         }
         // what the card holds once it takes this, for what is asked after it in the tap
         cardSeen = CardOwner.seen(after: request, cardSeen)
+        // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
+        if request.label == .reset { cardSeen.resetSigned = request.key }
         return true
     }
 
@@ -782,7 +784,8 @@ extension FoxyBridge {
         /* the holder's numbers written at a card's first set-up (SET_LIMIT_PIN, under the PIN, before this phone claims it): the figures
          * the keeper chose, pegged at those sats for the re-peg at a later price (CardOwner.repegged) */
         case 0x33:
-            if let key = cardSeen.key, c.count >= 5 {
+            // only in the tap that sets the card up (it said no owner, and its key never took one here): any other 9000 moves nothing
+            if let key = cardSeen.key, c.count >= 5, CardOwner.pegsAtSetUp(seen: cardSeen) {
                 let value = Array(c.dropFirst(5).prefix(Int(c[4])))
                 if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                     print("[foxy] card: the holder's numbers could not be pegged on the phone")
@@ -794,9 +797,10 @@ extension FoxyBridge {
             }
         // a reset this phone signed (RESET_CARD P1 = 0): the card is nobody's, and what this phone kept for its key goes (a card that keeps its key after a reset is set up again under it)
         case 0x51:
-            if c[2] == 0x00, let key = cardSeen.key {
+            if c[2] == 0x00, let key = cardSeen.key, CardOwner.dropsAtReset(seen: cardSeen, key: key) {
                 if !CardsSetUp.drop(key) { print("[foxy] card: a card reset could not be let go on the phone") }
                 _ = CardPegs.drop(card: key)
+                cardSeen.resetSigned = nil
             }
         // the owner's grant (6200 on a card of 2.3; 9000 in the flows recorded before it): from here the card says its limit on one payment
         case 0x45: cardSeen.granted = true

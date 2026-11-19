@@ -4,8 +4,8 @@
  *     node tests/flashcard-rate-agreed.js
  *
  * The card's rate (sats to the dollar) weighs a payment in its other unit against its limits, the no-PIN allowance among them. At each
- * owner's visit the phone writes the rate at its own price with nobody asked (the keeper's rule), held within 10% of the rate the keeper
- * last agreed to (the keeper's rule of 2026-11-19, "10% everywhere"): the one written at the set-up, or one a yes named (the phone's
+ * owner's visit the phone writes the rate at its own price with nobody asked (the keeper's rule), its price held within 10% of the price
+ * the keeper last agreed to (the keeper's rule of 2026-11-19, "10% everywhere"): the one written at the set-up, or one a yes named (the phone's
  * question for the rate alone). A card kept before that rate was takes its rate at the first owner's read as the agreed one. Further
  * off, the card keeps its rate and its screen asks the owner; after the yes, the next read writes that rate and makes it the agreed one.
  *
@@ -58,7 +58,7 @@ async function dollarCard(sats) {
       if (c.rateAsk > 0) asked += 1;
     }
     ok(rates[0] === 1000 && rates[1] === 1041, '1  set up at 1,000 sats a dollar; the first visit moves it with nobody asked (an honest-sized step)', rates.join(' > '));
-    ok(Math.max(...rates) <= 1100 && Math.max(...rates) >= 1085, '1  six visits walk it no further than 10% past the rate agreed at the set-up', rates.join(' > '));
+    ok(Math.max(...rates) <= 1111 && Math.max(...rates) >= 1085, '1  six visits move its price no further than 10% from the one agreed at the set-up', rates.join(' > '));
     ok(H.phone.gate.declined.length === 0, '1  and the phone was never asked to sign past it (the page holds the same rule)', JSON.stringify(H.phone.gate.declined));
     ok(asked >= 3, '1  each visit that would go further says so, for the owner to be asked', String(asked));
     ok(Number((H.W.cardsKnown()[card.key] || {}).rateAgreed) === 1000, '1  the agreed rate is the set-up\u2019s', String((H.W.cardsKnown()[card.key] || {}).rateAgreed));
@@ -77,10 +77,17 @@ async function dollarCard(sats) {
     const c = await visit(H, card, tap, 95000);
     ok(card.state.rate === 1052 && !(c.rateAsk > 0) && H.phone.gate.declined.length === 0, '3  $100,000 to $95,000: 1,052 sats a dollar, nobody asked', String(card.state.rate));
     const at = await visit(H, card, tap, 90910);
-    ok(card.state.rate === 1099 && !(at.rateAsk > 0), '3  $90,910: 1,099, still within 10% of 1,000, nobody asked', String(card.state.rate));
-    const past = await visit(H, card, tap, 90800);
-    ok(card.state.rate === 1099 && past.rateAsk === 1101 && H.phone.gate.declined.length === 0, '3  $90,800 wants 1,101, a sat past 10%: kept at 1,099 and the owner asked',
+    ok(card.state.rate === 1099 && !(at.rateAsk > 0), '3  $90,910: 1,099, a price within 10% of $100,000, nobody asked', String(card.state.rate));
+    const edge = await visit(H, card, tap, 90000);
+    ok(card.state.rate === 1111 && !(edge.rateAsk > 0), '3  $90,000, 10% under the agreed price: 1,111, nobody asked', String(card.state.rate));
+    const past = await visit(H, card, tap, 89900);
+    ok(card.state.rate === 1111 && past.rateAsk === 1112 && H.phone.gate.declined.length === 0, '3  $89,900 wants 1,112, a price past 10%: kept at 1,111 and the owner asked',
        JSON.stringify({ rate: card.state.rate, ask: past.rateAsk }));
+    // and up: $110,000 wants 909, whose price ($110,011) is a little past 10%; $109,990 wants 909 too; $109,000 wants 917
+    const up = await visit(H, card, tap, 109000);
+    ok(card.state.rate === 917 && !(up.rateAsk > 0), '3  $109,000: 917, nobody asked', String(card.state.rate));
+    const over = await visit(H, card, tap, 110000);
+    ok(card.state.rate === 917 && over.rateAsk === 909, '3  $110,000 wants 909, a price of $110,011: kept and the owner asked', JSON.stringify({ rate: card.state.rate, ask: over.rateAsk }));
   }
 
   /* ---- 4: past 10% of the agreed rate: kept and asked; the owner's yes writes it at the next read, and it is the agreed one now ---- */
@@ -121,7 +128,7 @@ async function dollarCard(sats) {
     H.phone.gate.pegs.forEach((p) => { delete p.rate; });
     const rates = [card.state.rate];
     for (let v = 1; v <= 6; v++) { await visit(H, card, tap, Math.round(95000 * Math.pow(0.96, v))); rates.push(card.state.rate); }
-    ok(rates[0] === 1052 && Math.max(...rates) <= 1157 && Math.max(...rates) > 1100 && H.phone.gate.declined.length === 0,
+    ok(rates[0] === 1052 && Math.max(...rates) <= 1168 && Math.max(...rates) > 1100 && H.phone.gate.declined.length === 0,
        '5  an older card: its rate at the first read after the update (1,052) is the agreed one, and the walk stops within 10% of it', rates.join(' > '));
     ok(Number(H.W.cardsKnown()[card.key].rateAgreed) === 1052 && H.phone.gate.agreedOf(card.key) === 1052, '5  kept on its row and on the phone');
   }
@@ -135,7 +142,7 @@ async function dollarCard(sats) {
     await tap(() => H.W.cardSetUp(card, { pin: '1234', recoverable: true, tapLimit: 5000, noPin: 2000, price: 100000 }));
     const rates = [card.state.rate];
     for (let v = 1; v <= 6; v++) { await visit(H, card, tap, WALK[v]); rates.push(card.state.rate); }
-    ok(rates[0] === 1000 && Math.max(...rates) <= 1100 && H.phone.gate.declined.length === 0, '6  a bitcoin card, figures in sats: the rate stops within 10% of the agreed', rates.join(' > '));
+    ok(rates[0] === 1000 && Math.max(...rates) <= 1111 && H.phone.gate.declined.length === 0, '6  a bitcoin card, figures in sats: the rate stops within 10% of the agreed', rates.join(' > '));
   }
 
   /* ---- 7: the phone's rule alone (a page whose own agreed rate differs): a rate past 10% of the phone's agreed rate is not signed, and
