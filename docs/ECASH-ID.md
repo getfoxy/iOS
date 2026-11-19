@@ -1,8 +1,8 @@
-# The Cashu ID
+# The Ecash ID
 
 A name another wallet keeps in its contacts and pays, with no server in the
 middle: something like a Lightning address, with more privacy. MENU › MY
-CASHU ID shows it as a QR code with SHARE. Another Foxy scans it, or pastes it
+ECASH ID shows it as a QR code with SHARE. Another Foxy scans it, or pastes it
 on the home screen, names the contact, and from then on pays it from
 CONTACTS (SEND › CONTACTS, or CONTACTS in the menu). The ID itself is never what the money is locked to: every payment
 is locked, by NUT-28 (pay-to-blinded-key, P2BK), to keys nobody has seen
@@ -34,13 +34,13 @@ every level hardened:
 | recovery key | `m/129373'/20'/3'/0'/0'` | the copies this phone sends itself of what it pays (Restoring, below); its x-only public half is the only address they go to, in no string, never shown, and used for nothing else |
 
 129373' is the purpose NUT-13 gives P2PK keys; a payment request's lock keys
-are its account 10' (`m/129373'/10'/0'/0'/i`), and 20' is the Cashu ID's. A
+are its account 10' (`m/129373'/10'/0'/0'/i`), and 20' is the Ecash ID's. A
 restore from the words gives the same keys and so the same ID string. The
 private halves stay in native code (`SEED-HANDLING.md`).
 
 ## The ID string
 
-`foxyid1` followed by base64url, no padding, of 134 bytes (version 2):
+`ecashid1` followed by base64url, no padding, of 134 bytes (version 2). The strings made before the rename started `foxyid1` (TestFlight builds shared them): the same bytes behind another prefix. Foxy reads both and makes only `ecashid1`. A contact is kept by the ID key inside the string, never by the string, so the two forms of one ID are one contact, and an old contact keeps working as it was stored. No message on the wire carries the string (a delivery holds keys and tokens), so a phone on Build 27 understands a new phone as before:
 
 | bytes | |
 |---|---|
@@ -52,7 +52,7 @@ private halves stay in native code (`SEED-HANDLING.md`).
 
 186 characters in all. A string whose checksum does not match, or whose
 signature is not the ID key's over its own delivery key, is refused: "That is
-not a Cashu ID." A version above 2 is "from a newer Foxy"; both keys must be
+not an Ecash ID." A version above 2 is "from a newer Foxy"; both keys must be
 points on the curve. Version 1 (70 bytes, no signature, 101 characters), which
 early test builds showed, is refused the same way, pasted or scanned: nothing in
 it says the delivery key is the ID's own. So a contact's address changes only by
@@ -61,7 +61,7 @@ about` (the tests' phone), whose keys are
 `ID = 0365233b8ef683341a31e9cd29dcbc2612c5f4e07bb5dbad2d2e7d64fefc0bd896` and
 `nostr = 666dc8e5c853e51553d257ee7af3626b26c9e11d3db11ae8048d14f778f20dba`:
 
-    foxyid1AgNlIzuO9oM0GjHpzSncvCYSxfTge7XbrS0ufWT-_AvYlmZtyOXIU-UVU9JX7nrzYmsmyeEdPbEa6ASNFPd48g26EPOPUFyYCy9xZzTbsvViIhV2HDzAJDNeGcYIGblEp2iMep1sFKXAuXUXqKl1GLigDLYZscBObqRIv-AtDSG9YJyYCL4
+    ecashid1AgNlIzuO9oM0GjHpzSncvCYSxfTge7XbrS0ufWT-_AvYlmZtyOXIU-UVU9JX7nrzYmsmyeEdPbEa6ASNFPd48g26EPOPUFyYCy9xZzTbsvViIhV2HDzAJDNeGcYIGblEp2iMep1sFKXAuXUXqKl1GLigDLYZscBObqRIv-AtDSG9YJyYCL4
 
 **Why not a NUT-18 payment request.** cashu-ts can encode a static request
 (no amount, `nut10` P2PK to the ID key, a Nostr transport to the delivery key's
@@ -72,8 +72,8 @@ replaced it. A wallet handed a static P2PK request locks to the key it names,
 as it is. Every payment from such a wallet would be locked to the ID key itself,
 which the mint then sees at every claim (every payment to one person linked),
 and the ID key would become a lock key, which this design never lets it be.
-Until NUT-18 can carry "blind the keys", the ID stays `foxyid1`, and a wallet
-that is not a Foxy has no way to pay a Cashu ID now: the one-time request that
+Until NUT-18 can carry "blind the keys", the ID stays a string of its own, `ecashid1`, and a wallet
+that is not a Foxy has no way to pay an Ecash ID now: the one-time request that
 served it (below, "Any wallet") has no screen, so nothing shows it.
 
 ## Paying
@@ -223,7 +223,7 @@ restore loses, below).
 The receiver's phone listens on the drop boxes (above), NIP-17 gift wraps
 (kind 1059), page by page (500 to a page, up to eight, each reaching back from
 the oldest of the last with `until`), while Foxy is in front, and only once the
-ID is in use on it: MY CASHU ID shown, or its words restored. For each
+ID is in use on it: MY ECASH ID shown, or its words restored. For each
 delivery:
 
 1. **Read and bounded**: at most 64 kB and 100 pieces, a token in sats or
@@ -249,7 +249,7 @@ delivery:
    out.
 6. **Named only when proved**: `from` is believed only where `tag` is the one
    this phone works out from its own `d` and `from` (`cashuIdTag`) and `from` is
-   a contact; the history row says `From <name>`, otherwise `From a Cashu ID`.
+   a contact; the history row says `From <name>`, otherwise `From an Ecash ID`.
 7. Taken in as any locked ecash that arrives signed for (`receiveToken`), with E
    removed: swapped at its own mint, at once. A mint of this phone's that it is
    not on is swapped there by a wallet made for it, the phone staying where it
@@ -290,7 +290,7 @@ across a restart), and outside that mint's backoff:
        DECIDE LATER
 
    The amount is in the delivery's unit ("$3.00"), and the name is the
-   contact's where the payer proved it (above), "A Cashu ID" otherwise. Under
+   contact's where the payer proved it (above), "An Ecash ID" otherwise. Under
    BRING IT HOME is the fee the way home was quoted at, in the delivery's unit,
    and what it lands as where that is another unit ("fee about $0.06 · lands as
    3,875 sats"). With more waiting at that mint in that unit the card says so
@@ -362,9 +362,9 @@ use the two as they are.
 
 ## Any wallet
 
-MY CASHU ID shows its code with SHARE and DONE; it has no ANY WALLET button, and
+MY ECASH ID shows its code with SHARE and DONE; it has no ANY WALLET button, and
 the screen that button opened is gone, so a wallet that is not a Foxy has no way
-to pay a Cashu ID until something shows the request again. What stays is the wallet's half: for a
+to pay an Ecash ID until something shows the request again. What stays is the wallet's half: for a
 payer whose wallet cannot blind (Minibits, Cashu.me, any wallet that reads a
 NUT-18 request), `cashuIdAnyRequest` (`cidAnyRequest`) makes a standard payment
 request, and a payment to it comes in by the ID's inbox as ever. Its fields, as
@@ -401,7 +401,7 @@ the key is asked for over a year (ANY WALLET keys, above), so the relays can
 tie the days its REQs are asked to each other; and the payer sees an ordinary
 lock key, as for any request. A code is good for a year; money paid to a code
 more than a year old is not heard and is lost. No screen of the app shows an
-ANY WALLET code today (MY CASHU ID shows the ID alone); a screen that shows one
+ANY WALLET code today (MY ECASH ID shows the ID alone); a screen that shows one
 again must say the code is good for a year.
 
 ## Paid to the ID key itself
@@ -545,25 +545,25 @@ needs `d`. The ID key leaking is the words leaking.
 
 ## The screens
 
-MY CASHU ID is the round button at the top left of home (the menu button's
+MY ECASH ID is the round button at the top left of home (the menu button's
 twin, with a head-and-shoulders drawing) and a row in the menu's WALLET; both
 open the same screen: the ID as a QR code with SHARE and DONE. Opened from home,
 DONE goes back to home; opened from the menu, back to the menu. With no ID read
-yet, both say NO CASHU ID and why.
+yet, both say NO ECASH ID and why.
 
-CONTACTS, from the menu or from SEND, lists the contacts; a Cashu ID reads
-CASHU ID, and tapping it goes to SET AMOUNT for that contact (the payment
+CONTACTS, from the menu or from SEND, lists the contacts; an Ecash ID reads
+ECASH ID, and tapping it goes to SET AMOUNT for that contact (the payment
 above), from either. An empty CONTACTS says "Ask another Foxy user to share
-their Cashu ID with you to add them as a contact." with ADD A CASHU ID, a card
-with a field to paste the ID into (PASTE A CASHU ID, NEXT reads it as a pasted
-one is), and SCAN A CASHU ID under it (the camera, then the same). Neither is
+their Ecash ID with you to add them as a contact." with ADD AN ECASH ID, a card
+with a field to paste the ID into (PASTE AN ECASH ID, NEXT reads it as a pasted
+one is), and SCAN AN ECASH ID under it (the camera, then the same). Neither is
 offered where the wallet cannot read an ID, and SCAN is not where it cannot
 scan.
 
 The menu, in this order, every section open until it is tapped shut:
 
     BACKUP ACCOUNT    only while the wallet holds a balance and the words are not verified
-    WALLET            MY CASHU ID · HISTORY · CONTACTS · HIDE BALANCE
+    WALLET            MY ECASH ID · HISTORY · CONTACTS · HIDE BALANCE
     MINTS             SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · SWAP and WHAT YOU HOLD
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
     TOOLS             POINT OF SALE · SPLIT A BILL
@@ -571,12 +571,12 @@ The menu, in this order, every section open until it is tapped shut:
 
 ## Shops
 
-A shop pays a Cashu ID as any phone does. Its payment engine takes the sale,
-and for each split that is a Cashu ID it sends the share as an ordinary payment
+A shop pays an Ecash ID as any phone does. Its payment engine takes the sale,
+and for each split that is an Ecash ID it sends the share as an ordinary payment
 (Paying, above): every piece locked to the ID blinded by that piece's own `E`,
 a locktime 30 days on and the engine's own refund key, in the envelope with a
 note and no `from` or `tag`, through the drop boxes. The phone takes it as it
-takes any other, "From a Cashu ID" with its note; a share at a mint the phone
+takes any other, "From an Ecash ID" with its note; a share at a mint the phone
 does not use waits for its answer, as in Receiving from a mint you don't use. Nothing on the phone knows the shop, and
 nothing is set up for it. `tests/engine-share.js` holds one delivery the engine
 made to that shape, and refuses it changed three ways (a lock to the bare ID, a
@@ -592,12 +592,12 @@ locktime under a day, a second key).
   is on, in the balance the keypad is in.
 - Rotating the ID itself, and more than one ID. (What rotates is the drop box a
   payment is left in, above.)
-- A Cashu ID as a NUT-18 request: NUT-18 cannot yet ask a payer to blind the
+- An Ecash ID as a NUT-18 request: NUT-18 cannot yet ask a payer to blind the
   key (above). A proposal to add that marker is drafted, not sent. The
   one-time request (no screen shows it) was the stand-in.
 - The one-time request with an amount, or across mints this phone does not use; and a
   payment to the ID key itself at a mint this phone does not use (refused).
-- Messages between two Cashu IDs. A contact is paid and nothing else; a
+- Messages between two Ecash IDs. A contact is paid and nothing else; a
   payment's note goes in its own envelope (above). An earlier build had them;
   this build drops their stores at its first boot (`foxy.msg.threads`,
   `foxy.msg.outbox`, `foxy.msg.seen`, STORAGE.md), and a first message an older

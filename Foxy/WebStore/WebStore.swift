@@ -102,12 +102,12 @@ enum WebStore {
      * answer never came; a melt still routing; swaps whose answer has not arrived; a transfer between mints, an
      * on-chain payout, a swap between two balances, a conversion or a payment being brought home, mid-flight; the last
      * token made; ecash arrived and not swapped in; a bill being collected; ecash owed to a card, signed by a card and
-     * not swapped, and a card's swap rows; Cashu ID payments waiting to be taken; the till's outbox, inbox and sale
+     * not swapped, and a card's swap rows; Ecash ID payments waiting to be taken; the till's outbox, inbox and sale
      * keys; a bring-in record and what one kept aside.
      *
      * Entry by entry, where finished entries are kept: an invoice not yet expired, not collected, or claimed part way;
      * an on-chain address in its first week, or one the mint said was paid more than it issued; a note that still holds
-     * a sent token's text (nobody is known to have claimed it); a payment to a Cashu ID not collected and not come back.
+     * a sent token's text (nobody is known to have claimed it); a payment to an Ecash ID not collected and not come back.
      *
      * History is never money: the log, the audit trail and the pieces the mint called spent. Every other key of the
      * wallet is money when its value holds a piece (a secret with its signature) or a token, anywhere inside it. */
@@ -782,7 +782,7 @@ enum WebStore {
  *   foxy.txmeta                  each note that holds a sent token (`token`), NUT-07 as above
  *
  * Everything else that may be money is money now, and stops the launch exactly as before: the piles, held pieces, melts
- * and swaps under way, a card's, the till's and the Cashu ID's records, on-chain addresses, words, and any value that
+ * and swaps under way, a card's, the till's and the Ecash ID's records, on-chain addresses, words, and any value that
  * cannot be read as the wallet writes it. The launch asks each leftover's mint (StoreLaunch, `LeftoverCheck`): what is
  * live comes into the new file as a bring-in round (docs/STORAGE.md, "Bringing an old store in"), which the page brings in
  * whole; what is done with is left; an answer that is not clear keeps the stop. */

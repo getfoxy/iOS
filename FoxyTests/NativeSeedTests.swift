@@ -35,7 +35,7 @@ final class NativeSeedTests: XCTestCase {
             "cardOwnerKey", "cardOwnerSign",
             // and a card's c from the words, s sealed to the card's PIN key and never answered (Foxy/Keychain/CardOwnerC.swift)
             "cardOwnerC",
-            // the Cashu ID (Foxy/Keychain/CashuID.swift): public keys, one-time signatures, the proved name, a payment's base
+            // the Ecash ID (Foxy/Keychain/CashuID.swift): public keys, one-time signatures, the proved name, a payment's base
             "cashuIdPublic", "cashuIdSign", "cashuIdTag", "cashuIdEphemeral",
             // and the ID key's own signature, for a delivery paid to it unblinded that the receiver takes anyway
             "cashuIdSignUnblinded",

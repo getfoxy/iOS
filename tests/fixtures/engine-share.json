@@ -1,8 +1,8 @@
 {
-  "about": "Made by FoxyEngine test/make-share-fixture.js: one Cashu ID share as the engine delivers it (two sales in one bundle), to the Cashu ID of a BIP-39 test vector (public test words), at the harness fake mint (64 bytes of 07 as its seed, sat only, p2pk on). The engine clock was 2030-01-01, so the locktime stays more than a day away until early 2030; make it again before then. The engine keeps no throwaway key e: each piece carries its E. Nothing here is a wallet key.",
+  "about": "Made by FoxyEngine test/make-share-fixture.js: one Ecash ID share as the engine delivers it (two sales in one bundle), to the Ecash ID of a BIP-39 test vector (public test words), at the harness fake mint (64 bytes of 07 as its seed, sat only, p2pk on). The engine clock was 2030-01-01, so the locktime stays more than a day away until early 2030; make it again before then. The engine keeps no throwaway key e: each piece carries its E. Nothing here is a wallet key.",
   "holder": {
     "words": "legal winner thank year wave sausage worth useful legal winner thank yellow",
-    "text": "foxyid1AgI7JGB5OEjkFM8rIqRsCYYMQrxYzzoDrSHUG6LQ8i0TG4xurEcv1r4-7MQLRvO5oNU0v4eo4qD1c9OMf6i7J8F_yP_jOp9jbHnr1TPySWvJIQ0Qg44jw587t60jaMIo_deh76IHNamLx6AJlMLpmaHgwzCes-odbRKybudBVFJO_o61LQc",
+    "text": "ecashid1AgI7JGB5OEjkFM8rIqRsCYYMQrxYzzoDrSHUG6LQ8i0TG4xurEcv1r4-7MQLRvO5oNU0v4eo4qD1c9OMf6i7J8F_yP_jOp9jbHnr1TPySWvJIQ0Qg44jw587t60jaMIo_deh76IHNamLx6AJlMLpmaHgwzCes-odbRKybudBVFJO_o61LQc",
     "id": "023b2460793848e414cf2b22a46c09860c42bc58cf3a03ad21d41ba2d0f22d131b",
     "nostr": "8c6eac472fd6be3eecc40b46f3b9a0d534bf87a8e2a0f573d38c7fa8bb27c17f"
   },

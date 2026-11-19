@@ -1688,7 +1688,7 @@ nostr31 = {'secp256k1_ecdh', 'secp256k1_ec_pubkey_parse', 'secp256k1_keypair_cre
            'secp256k1_keypair_xonly_pub', 'secp256k1_xonly_pubkey_serialize', 'secp256k1_xonly_pubkey_parse',
            'secp256k1_schnorrsig_sign32', 'secp256k1_schnorrsig_verify'}
 NOSTR_DIR = os.path.join('Foxy', 'Nostr')
-# and what NUT13.swift alone may call for the Cashu ID (CashuID.swift): d·E, NUT-28's blinding, the delivery key's
+# and what NUT13.swift alone may call for the Ecash ID (CashuID.swift): d·E, NUT-28's blinding, the delivery key's
 # x-only half, and NUT-11's BIP-340 signature by a payment's one-time key, which never leaves native code
 cashuid31 = {'secp256k1_ec_pubkey_parse', 'secp256k1_ec_pubkey_tweak_mul', 'secp256k1_keypair_create',
              'secp256k1_keypair_xonly_pub', 'secp256k1_xonly_pubkey_serialize', 'secp256k1_schnorrsig_sign32',
@@ -1860,7 +1860,7 @@ actions32 = ['seedStatus', 'seedCreate', 'seedMigrate', 'countersImport', 'count
              # a card's owner key, from the seed and the card's key: its public half, and signatures for a fixed list of labels;
              # and its c from the words, s sealed to the card's PIN key, never answered (CardOwnerC.swift)
              'cardOwnerKey', 'cardOwnerSign', 'cardOwnerC',
-             # the Cashu ID: its public keys, signatures by a payment's one-time key (never the key), the payer's
+             # the Ecash ID: its public keys, signatures by a payment's one-time key (never the key), the payer's
              # proved name, and the base of this phone's own throwaway keys for what it pays
              'cashuIdPublic', 'cashuIdSign', 'cashuIdTag', 'cashuIdEphemeral',
              # and the ID key's own signature, for a delivery paid to it unblinded that the receiver takes anyway

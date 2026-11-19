@@ -28,6 +28,6 @@ Foxy/Bluetooth/TapCrypto.swift  tap-native/react-native/android/src/main/java/io
 # the test mint and the P-256 helpers: blocks of tests/harness.js, found by their first and last lines
 tests/harness.js  card-ts/test/vendor/harness.js  block:^function\sfakeMint\(~^\}$
 tests/harness.js  card-ts/test/vendor/harness.js  block:^const\sP256_ORDER~^\s\s\}\scatch\s\(e\)\s\{\sreturn\sfalse;\s\}$
-# the Cashu ID vectors, and the payment engine's copy of them (FoxyEngine beside the folder: its test/conformance.test.js
-# runs its own Cashu ID code against them); a share it delivers is held to the app by tests/engine-share.js
+# the Ecash ID vectors, and the payment engine's copy of them (FoxyEngine beside the folder: its test/conformance.test.js
+# runs its own Ecash ID code against them); a share it delivers is held to the app by tests/engine-share.js
 tests/fixtures/cashu-id-vectors.json  ../FoxyEngine/test/fixtures/cashu-id-vectors.json
