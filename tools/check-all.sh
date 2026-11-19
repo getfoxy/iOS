@@ -210,6 +210,7 @@ check "card delivery screens" 1 node tests/card-delivery-ui.js
 check "card delivery switched off" 1 node tests/card-delivery-off.js
 check "card delivery under a flood" 1 node tests/card-delivery-flood.js
 check "card drop off the mint did not answer for" 1 node tests/card-dropoff-unanswered.js
+check "card delivery and strangers in its boxes" 1 node tests/card-delivery-stranger.js
 check "card set-up without a connection" 1 node tests/card-setup.js
 check "flashcard mend" 1 node tests/flashcard-mend.js
 check "flashcard owner key" 1 node tests/flashcard-owner-vectors.js

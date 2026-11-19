@@ -177,7 +177,7 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     ok(card.sent.some((a) => /^b01e/.test(a)), '4  INBOX was asked of the card');
     const found = await R.W.cardPickupLook(card.key);
     ok(found.amount === 1500 && found.drops.length === 1, '4  it finds 1,500 sats waiting, checked (mint, unit, date, the mint’s proof, unspent)', JSON.stringify({ a: found.amount, n: found.drops.length }));
-    ok(R.phone.looks.length === 1 && R.phone.looks[0].keys === 9 * Object.keys({ a: 1 }).length * 1, '4  one look, the nine boxes of the week read', JSON.stringify(R.phone.looks));
+    ok(R.phone.looks.length === 1 && R.phone.looks[0].keys === 1, '4  one look, box 0 of the week alone read (the owner’s, held to its mark)', JSON.stringify(R.phone.looks));
     const was = card.balance();
     // the card pulled away part way through the load: what went on stays on, nothing is lost or doubled
     card.tap();
@@ -327,6 +327,13 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     moved.W = W; moved.j = 0;
     const digest = sha(JSON.stringify([moved.v, moved.type, moved.W, moved.j, moved.id, moved.D, moved.token]));
     moved.sig = H.window.CashuTS.schnorrSignDigest(new Uint8Array(digest), boxA.s);
+    // (one with no owner's mark, as anybody who read the card's inbox could post, under another id: dropped unread)
+    const unmarked = Object.assign({}, moved, { id: 'cd'.repeat(16) });
+    delete unmarked.own;
+    unmarked.sig = H.window.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify([unmarked.v, unmarked.type, unmarked.W, unmarked.j, unmarked.id, unmarked.D, unmarked.token]))), boxA.s);
+    relay.push({ to: boxA.Q, body: JSON.stringify(unmarked) });
+    // (and the same carrying the owner's mark for this card, as only its owner could sign: it is read, and the tap refuses it below)
+    moved.own = H.window.CashuTS.schnorrSignDigest(new Uint8Array(sha('foxy-card-owner-v1', digest)), await H.W._cardOwnerKey(card.key));
     relay.push({ to: boxA.Q, body: JSON.stringify(moved) });
     // a forged signature in box 1, on a real send for this card that its owner never posted (taken off the relays here)
     const sx = await H.W.cardDropSend(card.key, 24);
@@ -342,7 +349,7 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     card.tap();
     await R.W.cardLook(card);
     const found = await R.W.cardPickupLook(card.key);
-    ok(found.drops.length === 1 && found.drops[0].id === s3.id, '7  a forged signature, junk and an over-large body are dropped unread; a re-signed one is read', JSON.stringify(found.drops.map((d) => d.id.slice(0, 6))));
+    ok(found.drops.length === 1 && found.drops[0].id === s3.id, '7  a forged signature, junk, an over-large body and a message with no owner’s mark are dropped unread; one with the mark is read', JSON.stringify(found.drops.map((d) => d.id.slice(0, 6))));
     card.tap();
     const was = card.balance();
     let why = '';

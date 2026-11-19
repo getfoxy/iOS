@@ -179,11 +179,17 @@ const at = (ctx, secs) => {
     const W1 = Math.floor(late.t / WEEK) + 1;
     const when = W1 * WEEK + 3600;
     if (when < late.D - 7 * DAY) {
+      // (readers look in box 0 alone, held to the owner's mark: the owner's Foxy files it the day it was sent and posts it there for
+      // every week its pickup touches, 08j-card-delivery.js `cdPostAll`)
+      if (fresh === null) H.storage.removeItem(KEY); else H.storage.setItem(KEY, fresh);
+      at(H, late.t + 3600);
+      await H.W.cardDropOwnerLook();
+      await H.W.cardDropPost();
       at(R, when);
       card.tap();
       await R.W.cardLook(card);
       const f = await R.W.cardPickupLook(card.key);
-      ok(f.drops.some((d) => d.id === late.id), '3  a reader that reads the card the week after a drop-off posted once finds it', JSON.stringify({ found: f.drops.map((d) => d.amount) }));
+      ok(f.drops.some((d) => d.id === late.id), '3  a reader that reads the card the week after a drop-off posted once finds it, once the owner’s Foxy checked it', JSON.stringify({ found: f.drops.map((d) => d.amount) }));
     } else {
       ok(false, '3  (the drop-off sent latest in its week closes before the next week begins)');
     }

@@ -75,10 +75,15 @@ const withRelays = (words) => {
   };
   return phone;
 };
+/* a message signed as Foxy signs one: by the box's key, and (`ownKey`, where the card's owner signs it: a reader holds box 0 to it) by
+ * the owner's key over the same fields (08j-card-delivery.js `cdOwnDigest`) */
+let ownKey = '';
 const signBox = (w, m, sHex) => {
   const a = [m.v, m.type, m.W, m.j, m.id, m.D, m.token];
   if (m.tag !== undefined) a.push(m.tag);
-  m.sig = w.CashuTS.schnorrSignDigest(new Uint8Array(sha(JSON.stringify(a))), sHex);
+  const d = sha(JSON.stringify(a));
+  m.sig = w.CashuTS.schnorrSignDigest(new Uint8Array(d), sHex);
+  if (ownKey) m.own = w.CashuTS.schnorrSignDigest(new Uint8Array(sha('foxy-card-owner-v1', d)), ownKey);
   return m;
 };
 // the page's longest wait for a turn while `run` goes on: a timer in the same event loop
@@ -105,6 +110,8 @@ const asked = (ctx) => ctx.trace.filter((t) => t === 'mint /v1/checkstate').leng
   X.W.cardSeenNote(await X.W.cardLook(card, { mine: true }));
   const W = Math.floor(now() / WEEK);
   const name = X.W._cardInboxName(card.state.c, W);
+  // X owns the card: every message of the flood carries the owner's mark, the worst a reader can be handed (where the wallet has one)
+  ownKey = X.W._cardOwnerKey ? await X.W._cardOwnerKey(card.key) : '';
   const mkReader = async () => {
     const R = await funded({ feePpk: 0, sharedMint: X.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 0);
     keepHeader(R); R.window.__foxyTestHooks = true; R.W._cardProofMs = 0;

@@ -3,7 +3,13 @@
 The owner of a Cashu Card 2.3 (the phone that claimed it, which keeps its secret c and its refund key) can send the card money
 while the card is somewhere else. The money waits, locked to the card, until the card's next tap with its PIN at any Foxy. Code:
 `build/wallet/08j-card-delivery.js` (the wallet), `build/app/26v-card-delivery.js` (the screens),
-`Foxy/Bridge/FoxyBridge+CardMail.swift` (the look at the relays). Tests: `tests/card-delivery.js`.
+`Foxy/Bridge/FoxyBridge+CardMail.swift` (the look at the relays). Tests: `tests/card-delivery.js`, `tests/card-delivery-flood.js`,
+`tests/card-delivery-stranger.js`, `tests/card-delivery-off.js`.
+
+It is all behind one switch, `CARD_DELIVERY` in `08j-card-delivery.js`, off as Foxy ships. With it off no read of a card sends `INBOX`
+(a stranger's read sends exactly the commands Build 27's does), no box is looked in, nothing is sent, shared, saved or written, and the
+app shows no SEND FOR PICKUP, no SHARE DROP OFF ID and no MONEY WAITING, and does not take a pasted code. What a build with it on left
+on file still comes back after its date.
 
 The card program's own rules come first (spec/APDU.md, INBOX: "What waits under the name MUST be locked to the card, dated, with its
 refund key"). This file says how Foxy divides the card's weekly inbox name into boxes, which the card spec leaves to the wallet.
@@ -31,7 +37,8 @@ For week `W = floor(time / 604800)` (four bytes, big-endian):
 
 `j` is one byte, 0 to 8. A result of 0 is hashed again with the byte 0xFF appended. `n` is the order of secp256k1.
 
-- Box 0 is the owner's: its own sends, and the pickup proofs readers leave.
+- Box 0 is the owner's: its own sends, the drop-offs it checked (posted there again, with their tag), and the pickup proofs readers
+  leave. Readers look in box 0 alone.
 - Boxes 1 to 8 are for the people the owner gives a Drop Off ID.
 
 A send is filed under every week its pickup window touches: the week it is sent in and the week its pickup closes in.
@@ -40,9 +47,13 @@ A send is filed under every week its pickup window touches: the week it is sent 
 
     { v: 1, type: "foxy-card-drop", W, j, id (16 bytes hex), D, token (cashuB, a mint proof on every piece), pad, sig }
 
-`sig` is BIP-340 by `s(W,j)` over SHA-256 of the JSON array `[v, type, W, j, id, D, token]`. A reader keeps a message only where it
-verifies under `S(W,j)` worked out from the card in its field. Nothing a stranger, a relay or another card's owner posts gets past
-that check.
+`sig` is BIP-340 by `s(W,j)` over SHA-256 of the JSON array `[v, type, W, j, id, D, token]` (with `tag` last where there is one).
+
+Every box key comes from `N_W`, which the card answers `INBOX` with to anyone, no PIN. So in box 0 the owner also signs (`own`): BIP-340
+over SHA-256("foxy-card-owner-v1" ‖ that digest), by `a = r + t mod n`, where `t = SHA-256("foxy-card-owner-v1" ‖ R) mod n` and `R` is
+the card's refund key (33 bytes, as the card's record says it to anyone; `r` is on the owner's phone only). A reader works out
+`A = x(R + t·G)` and keeps in box 0 only what verifies under it, checked as each message arrives: nothing a stranger, a relay or a past
+reader posts is looked at past that one signature, counted, or offered.
 
 A pickup proof is the same shape with `type: "foxy-card-pickup"`, `D: 0`, and `token` the card program's proof bytes
 (`k ‖ n1 … nk ‖ rand16 ‖ AUTH`), posted 20 seconds to 5 minutes after the tap, to box 0 of the tap's week.
@@ -56,24 +67,34 @@ CARD takes it back a day after its date, as the next connect does.
 
 ## What a reader checks
 
-Before it offers anything: the card's mint and unit, a keyset of that mint in that unit, the mint's proof (DLEQ, NUT-12) under that
-mint's own key, at least 7 days left before D, and the mint's word `UNSPENT` (NUT-07). At most 10 messages a box a week, and the
-cut is made only among messages that passed every check that asks nobody (in this order: as each body arrives, its signature under
-its own box's key, at most 100 signed messages a box a look, a message posted again counted once, at most 4,000 bodies looked at in
-one look; then a date inside the pickup window; then the shape, mint, unit, keyset and the mint's proof); only the 10 left are asked
-of the mint. The owner's look holds each box to its own key and cap in the same way, so one box's flood never hides another's.
+Before it offers anything: the owner's mark, the card's mint and unit, a keyset of that mint in that unit, the mint's proof (DLEQ,
+NUT-12) under that mint's own key, at least 7 days left before D, and the mint's word `UNSPENT` (NUT-07).
 
-What a flood can still do: anyone who read a card's `INBOX` that week can sign into its boxes, so more than 100 signed messages in one
-box in one week, heard before the real ones, still hide that box's real ones for that week from that look. A relay also answers a
-look with at most about a thousand events per address, newest first, so a big enough flood of anything to one address can push older
-real events out of what the relay sends. Neither loses money: the owner's own next tap with the PIN puts its sends on without any
-box, and what is not picked up comes back after its date. In the tap,
+The work of one look is bounded whatever box 0 holds, and done after the tap, never in it, with the page given a turn between its
+pieces and none while a card's sheet is up:
+- as each body arrives (the phone hands each over in a task of its own): the owner's mark; at most 100 marked messages a box, a
+  message posted again counted once, at most 1,000 bodies a request and 4 MiB in all;
+- then, a few at a time: each read (shape, date window, dated card pieces); in date order, a delivery whose id or any piece was seen
+  already is passed over, so one token posted under many ids is read once;
+- the shape, mint, unit and keyset (no network, no mint proof);
+- the cut: at most 10 a box a week, the soonest to close first, and at most 48 pieces in all (three taps' worth);
+- the mint's proof of those pieces only, one at a time;
+- one request to the mint, `UNSPENT`, for every piece left.
+A look that met any bound is not made again for that card for six hours (the normal pause is ten minutes).
+
+What a flood can still do: the card's owner (or someone holding its refund key's secret) can fill box 0, and a look then reads at most
+the bounds above. A relay answers a request with at most about a thousand events per address, newest first, so more than that posted
+to box 0's address after the owner's newest post (the owner posts each send again once a day) can push it out of what the relay sends.
+Neither loses money: the owner's own next tap with the PIN puts its sends on without any box, and what is not picked up comes back
+after its date.
+
+In the tap,
 with the PIN: the card's own keys for D (`GROUP_KEYS`) rebuild every secret byte for byte, or nothing of it is written. A piece
 already on the card loads once (the card answers `6A94`). The reader keeps nothing: the rows it writes live for that tap alone.
 
 A reader looks only when its wallet is at the card's mint.
 
-A drop-off from a Drop Off ID (box 1 to 8) must also be in the pieces Foxy makes: powers of two, the fewest for its amount under its
+A drop-off (one the owner's phone checked and posted to box 0 with its tag) must also be in the pieces Foxy makes: powers of two, the fewest for its amount under its
 largest piece, and that largest piece at least the smaller of 64 units and the card's day's limit. And it goes on only while it
 leaves 24 more of the card's places free than the owner's own money does (32 in all). So a person can neither fill the card with
 dust nor crowd out the owner's top-ups.
@@ -107,7 +128,9 @@ or another box. The code holds the first four weeks itself; the owner's Foxy pos
 `p(W)` of this week and the next, for every code not deleted, used or not.
 
 A drop-off is the same message as an owner's send, in box `j`, with `tag` added (and covered by the signature). The owner's Foxy
-looks in boxes 1 to 8 and files each drop-off it can rebuild from c as money waiting for the card, from that person. A phone
+looks in boxes 1 to 8 and files each drop-off it can rebuild from c as money waiting for the card, from that person. Once it has
+checked one that is to go on the card, it posts it to box 0 with its mark, for readers: a drop-off reaches a reader only after the
+owner's Foxy has been opened since it was sent (the owner's own tap with the PIN puts it on in any case). A phone
 restored without its list looks in all eight boxes once a day and finds each person again by the tag of their next drop-off.
 
 So that money nobody picks up always reaches the owner: the person's Foxy posts a drop-off to every week its pickup window touches
@@ -115,7 +138,7 @@ when it is sent, again once a day while it is open until pickup closes, and then
 gave it) until three weeks after the day following its date. The owner's Foxy looks in this week's boxes and the three weeks' before
 (since the oldest one's start less two days, never more than 24 days back, the phone's limit), so a drop-off is found whenever the
 owner's Foxy is opened within 21 days of it being sent, or within about three weeks of the person's Foxy last being opened before
-then. A reader looks in this week's boxes since ten days before the week began (a send is posted to a week's box up to eight days
+then. A reader looks in this week's box 0 since ten days before the week began (a send is posted to a week's box up to eight days
 before that week starts). A drop-off the owner's phone filed is copied to its recovery key, as its own sends are. Known limit: if
 the person's Foxy is opened only to send and the owner's stays shut for more than about three weeks, the drop-off is no longer on
 any relay the owner's phone may ask; the money stays locked to the card and its refund key, and nobody else can take it.

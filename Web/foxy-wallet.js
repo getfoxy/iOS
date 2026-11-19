@@ -31535,6 +31535,41 @@
     try { return window.CashuTS.schnorrVerifyDigest(String(j.sig || ''), new Uint8Array(cdDigest(j)), Shex) === true; } catch (e) { return false; }
   }
 
+  /* The owner's mark on what goes into box 0 (`own`): a second signature over the message, by a key only the card's owner holds and that
+   * every reader works out from the card's record: A = R + t·G, t = SHA-256("foxy-card-owner-v1" ‖ R) mod n, R the card's refund key
+   * (its record says it to anyone), signed with r + t (r the refund key's secret, on the owner's phone only). Every box's own key comes from
+   * the week's name INBOX gives anyone; this one does not. So a reader keeps in box 0 only the owner's sends (and the drop-offs the owner
+   * checked and posted there): nothing a stranger posts there is ever looked at past that one signature, or counted, or offered. */
+  var CD_OWNER_LABEL = 'foxy-card-owner-v1';
+  function cdOwnerTweak(R) {
+    var t = BigInt('0x' + hexOf(sha256(cardAscii(CD_OWNER_LABEL).concat(cardBytesOf(String(R).toLowerCase()))))) % CURVE_N;
+    if (t === BigInt(0)) throw new Error('No key could be made.');
+    return t;
+  }
+  function cdOwnerPub(R) {
+    if (!CD_HEX33.test(String(R || '').toLowerCase())) return '';
+    try {
+      var CT = window.CashuTS;
+      return CT.pointFromHex(String(R).toLowerCase()).add(CT.pointFromHex(CURVE_G).multiply(cdOwnerTweak(R))).toHex(true).slice(2).toLowerCase();
+    } catch (e) { return ''; }
+  }
+  function cdOwnerPriv(rHex, R) { return cdHex64((BigInt('0x' + rHex) + cdOwnerTweak(R)) % CURVE_N); }
+  function cdOwnDigest(j) { return sha256(cardAscii(CD_OWNER_LABEL).concat(cdDigest(j))); }
+  function cdOwnOk(j, A) {
+    if (!CD_SIG.test(String(j.own || ''))) return false;
+    try { return window.CashuTS.schnorrVerifyDigest(String(j.own), new Uint8Array(cdOwnDigest(j)), A) === true; } catch (e) { return false; }
+  }
+  // the owner's key for a card this phone owns: r + t, or '' (the refund key's secret from the phone, held to the card's refund key)
+  function cdOwnerKey(cardKey) {
+    var file = cardsOnFile()[cardKey];
+    if (!file || !CD_HEX33.test(String(file.refundKey || '')) || !(Number(file.refundIndex) >= 0)) return Promise.resolve('');
+    return nativeJson('p2pkKey', { index: Number(file.refundIndex) }, 60000).then(function (k) {
+      var r = String((k && k.privkey) || '').toLowerCase();
+      if (!CD_HEX32.test(r) || String((k && k.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return '';
+      return cdOwnerPriv(r, file.refundKey);
+    }, function () { return ''; });
+  }
+
   // a random id: 16 bytes as hex
   function cdId() {
     var r = new Uint8Array(16);
@@ -31697,9 +31732,13 @@
   }
 
   // a message for box j of week W, signed by s(W,j)
-  function cdBody(row, W, j, box) {
+  /* a message for box j of week W, signed by s(W,j) and by the owner's key (`own`, `cdOwnerPub`); a drop-off the owner checked and posts
+   * to box 0 carries its Drop Off ID's tag, which says to a reader that it is a drop-off (`cdFit`, `cdDropShape`) */
+  function cdBody(row, W, j, box, ownKey) {
     var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: W, j: j, id: row.id, D: Number(row.D), token: row.token });
+    if (row.incoming) m.tag = String(row.from || '');
     m.sig = cdSign(m, box.s);
+    m.own = String(window.CashuTS.schnorrSignDigest(new Uint8Array(cdOwnDigest(m)), ownKey)).toLowerCase();
     m.pad = cdPad(String(row.token).length);
     return JSON.stringify(m);
   }
@@ -31712,18 +31751,23 @@
     if (cdPosting) return cdPosting;
     var sent = 0;
     var now = Date.now();
-    // (a drop-off from a Drop Off ID is its sender's to post: `incoming`)
-    var due = cdRows().filter(function (r) { return cdOpen(r) && !r.incoming; });
+    /* (a drop-off from a Drop Off ID is its sender's to post, in its own box; once this phone checked it and it is to go on the card, it
+     * is posted to box 0 as well, with the owner's mark: readers look nowhere else) */
+    var due = cdRows().filter(function (r) { return cdOpen(r) && (!r.incoming || r.checked === true); });
+    var keys = /** @type {Object<string, string>} */ ({});
     var run = due.reduce(function (chain, r) {
       return chain.then(function () { return cardSecretsLoad(r.card); }).then(function () {
+        return keys[r.card] !== undefined ? keys[r.card] : cdOwnerKey(r.card).then(function (k) { keys[r.card] = k; return k; });
+      }).then(function (ownKey) {
         if (!routeOpen()) return null;
         var c = cdCFor(r);
         if (!c) { console.warn('[foxy] card: a delivery is not posted: this phone no longer holds the card secret it was made under'); return null; }
+        if (!ownKey) { console.warn('[foxy] card: a delivery is not posted: the phone gave no key for the card’s refund key'); return null; }
         var thisWeek = cdWeekOf(now / 1000);
         return (r.weeks || []).filter(function (W) { return W >= thisWeek - 1 && now - (Number((r.posted || {})[W]) || 0) >= CD_RESEND_MS; }).reduce(function (ch, W) {
           return ch.then(function () {
             var box = cdBox(cdInboxName(c, W), 0);
-            return deliverOverNostr(cidNprofile(box.Q), cdBody(r, W, 0, box)).then(function () {
+            return deliverOverNostr(cidNprofile(box.Q), cdBody(r, W, 0, box, ownKey)).then(function () {
               var fresh = cdRows().filter(function (x) { return x.id === r.id; })[0] || r;
               var posted = Object.assign({}, fresh.posted || {});
               posted[W] = Date.now();
@@ -31837,7 +31881,8 @@
       var W = cardU32(h, 32);
       var mine = cdInboxSeen[card.key] = cdInboxSeen[card.key] || { at: 0, names: {}, card: null };
       // what the checks need of the card itself: its mint and unit, and whether it takes both units
-      mine.card = { key: card.key, record: { mint: card.record.mint, unit: card.record.unit }, info: { units: !!card.info.units, limit: Number(card.info.limit) || 0 } };
+      mine.card = { key: card.key, record: { mint: card.record.mint, unit: card.record.unit, refundKey: String(card.record.refundKey || '').toLowerCase() },
+                    info: { units: !!card.info.units, limit: Number(card.info.limit) || 0 } };
       mine.names[String(W)] = h.substr(0, 64);
       mine.at = Date.now();
       // older weeks than two before this one are of no use (a till reads back two weeks)
@@ -31889,6 +31934,7 @@
   var cdHeardBytes = 0;
   var cdLookCapped = false;
   var cdHeardIds = /** @type {Object<string, boolean>} */ ({});
+  var cdHeardOwners = /** @type {Object<string, string>|null} */ (null);
   function cdMail(body) {
     if (!cdHeard || typeof body !== 'string' || body.length > CD_BODY_MAX) return;
     if (!cdHeardBoxes) { if (cdHeard.length < 400) cdHeard.push(body); return; }
@@ -31903,7 +31949,9 @@
     var once = k + '|' + String(j.id || '');
     if (!Ss || cdHeardIds[once]) return;
     if ((cdHeardPer[k] || 0) >= CD_HEARD_PER_BOX) { cdLookCapped = true; return; }
-    if (!Ss.some(function (S) { return cdSigOk(j, S); })) return;
+    // (a reader's look holds box 0 to the owner's mark, `cdOwnOk`: the box's own key is anybody's who read the card's INBOX)
+    var A = cdHeardOwners && cdHeardOwners[k];
+    if (A ? !cdOwnOk(j, A) : !Ss.some(function (S) { return cdSigOk(j, S); })) return;
     cdHeardIds[once] = true;
     cdHeardPer[k] = (cdHeardPer[k] || 0) + 1;
     cdHeardBytes += body.length;
@@ -31911,11 +31959,12 @@
   }
 
   // one look: the secrets asked for, and every message heard while it was open (`boxes`: "W|j" to the keys its messages are signed by)
-  function cdLook(secrets, since, boxes) {
+  function cdLook(secrets, since, boxes, owners) {
     var chain = cdLooking || Promise.resolve();
     var run = chain.then(null, function () {}).then(function () {
       cdHeard = [];
       cdHeardBoxes = boxes || null;
+      cdHeardOwners = owners || null;
       cdHeardPer = {};
       cdHeardIds = {};
       cdHeardWork = 0;
@@ -31927,7 +31976,7 @@
       return bridgeAsk('cardMailLook', { asks: asks.slice(0, 4) }, 60000).then(function () { return null; }, function (e) {
         console.warn('[foxy] card: its box was not looked in:', (e && e.message) || e);
         return null;
-      }).then(function () { var got = cdHeard || []; cdHeard = null; cdHeardBoxes = null; return got; });
+      }).then(function () { var got = cdHeard || []; cdHeard = null; cdHeardBoxes = null; cdHeardOwners = null; return got; });
     });
     cdLooking = run;
     var done = function () { if (cdLooking === run) cdLooking = null; };
@@ -31961,15 +32010,18 @@
     if (!CARD_DELIVERY || !seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     if (!routeOpen()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     var card = seen.card;
+    // (box 0 alone, held to the owner's mark: what the owner sent, and the drop-offs it checked and posted there)
+    var A = cdOwnerPub(card && card.record && card.record.refundKey);
+    if (!A) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     cdLookedAt[cardKey] = Date.now();
     var boxes = {};
     var secrets = [];
+    var owners = /** @type {Object<string, string>} */ ({});
     Object.keys(seen.names).forEach(function (W) {
-      for (var j = 0; j < CD_BOXES; j++) {
-        var box = cdBox(seen.names[W], j);
-        boxes[box.Q] = { W: Number(W), j: j, S: box.S, name: seen.names[W] };
-        secrets.push(box.b);
-      }
+      var box = cdBox(seen.names[W], 0);
+      boxes[box.Q] = { W: Number(W), j: 0, S: box.S, name: seen.names[W] };
+      owners[W + '|0'] = A;
+      secrets.push(box.b);
     });
     var oldest = Math.min.apply(null, Object.keys(seen.names).map(Number));
     /* (a send is posted under a week's name from the moment it is made, which is up to eight days before that week starts: its pickup
@@ -31979,7 +32031,7 @@
     var signers = /** @type {Object<string, Array<string>>} */ ({});
     Object.keys(boxes).forEach(function (Q) { var x = boxes[Q]; (signers[x.W + '|' + x.j] = signers[x.W + '|' + x.j] || []).push(x.S); });
     var capped = false;
-    return cdLook(secrets, since, signers).then(function (bodies) {
+    return cdLook(secrets, since, signers, owners).then(function (bodies) {
       // (more messages than the cut keeps, however many of them are copies, is a flood too)
       capped = cdLookCapped || (bodies || []).length > CD_PER_BOX * secrets.length;
       return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
@@ -32037,7 +32089,7 @@
       });
       var valid = read.filter(function (d) {
         // (a drop-off from a Drop Off ID, box 1 to 8, in the pieces Foxy makes: no dust, `cdDropShape`)
-        var why = d.j >= 1 ? cdDropShape(d.token, card && card.info && card.info.limit) : '';
+        var why = (d.j >= 1 || d.dropOff) ? cdDropShape(d.token, card && card.info && card.info.limit) : '';
         if (!why) why = cdCheckNear(card, d);
         if (why) { console.log('[foxy] card: a delivery for it was refused: ' + why); return false; }
         return true;
@@ -32129,7 +32181,7 @@
       nonces.push(parts.nonce);
     }
     return { drop: { id: j.id, W: j.W, j: j.j, D: j.D, token: j.token, mint: canonicalMint(String(info.mint || '')), unit: unitOf(info.unit) || 'sat',
-                     amount: sumProofs(info.proofs), nonces: nonces } };
+                     amount: sumProofs(info.proofs), nonces: nonces, dropOff: j.tag !== undefined } };
   }
 
   /* The checks a reader makes before a delivery is offered, or why it is refused ('' for none): the card's mint and unit, at least
@@ -32237,7 +32289,7 @@
       var info2 = FoxyWallet.tokenInfo(d.token) || { proofs: [] };
       var n = info2.proofs.length;
       if (limit > 0 && (d.unit || 'sat') === ((card.record && card.record.unit) || 'sat') && info2.proofs.some(function (p) { return satsOf(p.amount) > limit; })) return;
-      var dropOff = !!d.incoming || Number(d.j) >= 1;
+      var dropOff = !!d.incoming || Number(d.j) >= 1 || !!d.dropOff;
       if (dropOff && cdDropShape(d.token, limit)) return;
       if (n > room || (dropOff && n > free - CD_DROP_RESERVE)) return;
       room -= n;
@@ -32312,7 +32364,7 @@
       var went0 = drops.filter(function (d) { return finished['pickup-' + d.id]; });
       var proved = [];
       went0.forEach(function (d) { proved = proved.concat(d.nonces); });
-      if (!proved.length || !(r.landed || []).length) return { went: went0, proof: null };
+      if (!proved.length || !(r.landed || []).length) return { went: went0, proof: null, card: r.card };
       return cdProve(t, r.card, proved.slice(0, CD_PIECES_MOST)).then(function (p) { return { went: went0, proof: p }; });
     }).then(function (x) {
       var went = x.went;
@@ -32321,7 +32373,13 @@
       cdFound[key] = { at: Date.now(), drops: drops.filter(function (d) { return went.indexOf(d) < 0; }) };
       if (proof) cdProofLater(proof);
       var amount = went.reduce(function (n, d) { return n + d.amount; }, 0);
-      return { amount: amount, unit: went.length ? went[0].unit : '', wrote: (res.landed || []).length, left: cdFound[key].drops.length, card: res.card };
+      /* (nothing went on: `already` only where every piece offered is on the card, as the whole read in this tap listed them,
+       * `cdNoteOnCard`; otherwise the card
+       * would not take it, as for money not locked to it, and nobody is told it was there already) */
+      var on = Object.assign({}, (cdInboxSeen[key] && cdInboxSeen[key].onCard) || {});
+      (((res && res.card) || {}).pieces || []).forEach(function (p) { if (p && p.nonce) on[p.nonce] = true; });
+      var already = !went.length && drops.every(function (d) { return d.nonces.every(function (n) { return on[n]; }); });
+      return { amount: amount, unit: went.length ? went[0].unit : '', wrote: (res.landed || []).length, left: cdFound[key].drops.length, card: res.card, already: already };
     }).then(function (x) { cardTapRows = []; return x; }, function (e) { cardTapRows = []; throw e; });
   }
 
@@ -32542,7 +32600,8 @@
             return;
           }
           n += 1;
-          if (!why) { cdAmend(r.id, { checked: true, checkedAt: Date.now() }); return; }
+          // (checked and going on the card: posted to box 0 for readers from here, `cdPostAll`)
+          if (!why) { cdAmend(r.id, { checked: true, checkedAt: Date.now(), weeks: r.state === 'out' ? cdWeeksFor(cdNow(), Number(r.D)) : [] }); return; }
           console.log('[foxy] card: a drop-off filed unchecked was refused: ' + why);
           cdAmend(r.id, { state: /spent/.test(why) ? 'spent' : 'refused', why: why });
         });
@@ -33122,7 +33181,8 @@
       if (cdRows().some(function (r) { return r.id === m.id || (r.nonces || []).some(function (n) { return nonces.indexOf(n) >= 0; }); })) return false;
       if (keep) console.log('[foxy] card: a drop-off is kept off the card and comes back after its date: ' + keep);
       cdPut({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
-              at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
+              // (checked and going on the card: posted to box 0, with the owner's mark, for readers: 08j-card-delivery.js `cdPostAll`)
+              at: cdNow(), weeks: (!keep && !unasked) ? cdWeeksFor(cdNow(), D) : [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
               posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
               // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
               checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0,
@@ -50131,6 +50191,8 @@
     _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
+    // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)
+    _cardOwnerKey: function (cardKey) { return cdTests() ? cdOwnerKey(cardKey) : Promise.resolve(''); },
     _cardProofMs: undefined,
 
     /* ---- Drop Off IDs (08k-card-dropoff.js) ----
@@ -51837,4 +51899,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '312f1378a8cdd0743883a1363693f9b77493b0da0a92fdebd169881702365246';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '11dba148372562a4d87dfa576189a1fb7a6f2894668fea3a7c09b1268f05431a';

@@ -35,6 +35,8 @@
     _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
+    // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)
+    _cardOwnerKey: function (cardKey) { return cdTests() ? cdOwnerKey(cardKey) : Promise.resolve(''); },
     _cardProofMs: undefined,
 
     /* ---- Drop Off IDs (08k-card-dropoff.js) ----

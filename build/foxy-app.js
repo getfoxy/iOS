@@ -41794,8 +41794,11 @@ class Component extends DCLogic {
         if (r && r.amount > 0) {
           this.toast(this.fcPrice(r.amount, r.unit || unit) + ' is on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
           if (this.haptic) this.haptic('success');
-        } else {
+        } else if (r && r.already) {
           this.toast('That was on the card already.', true);
+        } else {
+          // (the card would not take it: money that is not this card's. Nothing went on)
+          this.toast('That money can’t go on this card. Nothing was put on it.', true);
         }
       }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit) }));
     });

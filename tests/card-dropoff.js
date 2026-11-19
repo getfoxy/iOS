@@ -159,10 +159,19 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     ok(boxOk, '4  filed in their own box (1) of the weeks its pickup touches, with their tag', String(posts.length));
     await S.W.dropSentPost();
     ok(S.phone.posted.filter((p) => J(p.body).type === 'foxy-card-drop').length === posts.length, '4  and not again the same day');
+    // a reader looks in box 0 alone, held to the owner's mark: nothing yet, until the owner's Foxy checked it and posted it there
+    card.tap();
+    await R.W.cardLook(card);
+    const before0 = await R.W.cardPickupLook(card.key);
+    ok(before0.amount === 0, '4  a reader offers nothing the owner’s Foxy has not checked', String(before0.amount));
+    await H.W.cardDropOwnerLook();
+    await H.W.cardDropPost();
+    const mark = H.phone.posted.map((p) => J(p.body)).filter((j) => j.type === 'foxy-card-drop' && j.j === 0 && j.tag === tag);
+    ok(mark.length >= 1 && mark.every((j) => /^[0-9a-f]{128}$/.test(String(j.own || ''))), '4  the owner’s Foxy, once it checked it, posts it to box 0 with its mark and the tag', String(mark.length));
     card.tap();
     await R.W.cardLook(card);
     const found = await R.W.cardPickupLook(card.key);
-    ok(found.amount === 500, '4  a reader finds it in box 1 and checks it', String(found.amount));
+    ok(found.amount === 500, '4  a reader then finds it and checks it', String(found.amount));
     const was = card.balance();
     card.tap();
     const r = await R.W.cardPickup(card, { pin: '1234', card: card.key });
