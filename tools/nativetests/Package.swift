@@ -43,6 +43,10 @@
 // Foxy in the app, and runs a real WKWebView on the Mac (no network: nothing it loads
 // leaves the handler).
 //
+// Foxy/Debug/BetaReports.swift, the beta reports' fixed lists, queue and sending rules, is a
+// module too, FoxyBetaReports: it needs Foundation and CryptoKit only. BetaReportsTests imports
+// it as FoxyBetaReports here and as Foxy in the app.
+//
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
 // tools/check-all.sh runs this, and GitHub's checks run it on macOS.
@@ -95,9 +99,13 @@ let package = Package(
             name: "FoxyTextExport",
             path: "Sources/FoxyTextExport"
         ),
+        .target(
+            name: "FoxyBetaReports",
+            path: "Sources/FoxyBetaReports"
+        ),
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport"],
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -133,6 +141,7 @@ let package = Package(
                 "StoreSeedTagTests.swift",
                 "StoreSeedWireTests.swift",
                 "TextExportTests.swift",
+                "BetaReportsTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
             ]

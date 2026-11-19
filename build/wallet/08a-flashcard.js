@@ -2442,10 +2442,13 @@
           return 0;
         }).then(function (n) {
           said();
+          // for the beta reports: the time and the outcome, nothing of the card (08j-beta.js)
+          betaStep('card.setup', began, 'ok', { mint: s.mint });
           return n;
         }, function (e) {
           mark('stopped');
           said();
+          betaStep('card.setup', began, betaCardOutcome(e), { mint: s.mint });
           throw e;
         });
       });
@@ -2816,6 +2819,7 @@
       /* The card's software, and its design where the read has it, close the line: so a log can say which card was read. */
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
       try { console.log('[foxy] card: read in ' + (Date.now() - began) + ' ms (' + took.join(', ') + kind + ')'); } catch (e) {}
+      betaStep('card.read', began, 'ok', { card: betaCardSoftware(c && c.info && c.info.version) });
       return c;
     };
     /* Within one tap the card is told the time once, and its key is asked for
@@ -6008,6 +6012,10 @@
       if (written > 0) {
         console.log('[foxy] card: wrote ' + written + ' piece(s), ' + sentWith + ' with the mint\u2019s proof' + (sentWith ? ' (' + kept + ' kept by the card)' : '')
           + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : ''));
+        if (loadBegan) {
+          betaStep('card.load.write', loadBegan, stopped ? 'cut' : 'ok',
+                   { counts: { pieces: written }, card: betaCardSoftware(card.info && card.info.version) });
+        }
       }
       /* Nothing finished, but some pieces went on before the card left: said on
        * the error (`wrote`), so the screen can ask for the tap that finishes it
@@ -8406,6 +8414,7 @@
         if (t.link && t.link.one) t.link.one.paid = (Number(t.link.one.paid) || 0) + 1;
         mark(waited ? 'waits and signature' : 'signature');
         try { console.log('[foxy] card: signed in ' + (Date.now() - began) + ' ms (' + took.join(', ') + ')'); } catch (eL) {}
+        betaStep('card.pay.sign', began, 'ok', { counts: { inputs: plan.inputs.length }, card: betaCardSoftware(card.info && card.info.version) });
         return { plan: plan, signed: [first].concat(plan.inputs.slice(1)) };
       }, function (e) {
         // the card would have waited, and there is a cheaper set: that one, with nothing asked of this one

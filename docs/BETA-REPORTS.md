@@ -1,0 +1,121 @@
+# Beta reports
+
+While Foxy is in testing, a beta build sends home how long its own steps take and whether they worked, so slow and
+broken steps can be found without asking anyone. This file is what the app sends and the exact request a collector
+must accept. The collector is not built yet: the app's address for it (`BetaReports.destination` in
+`Foxy/Debug/BetaReports.swift`) is empty, and with it empty nothing is ever sent.
+
+## The rules the app keeps
+
+- **Beta builds only.** A TestFlight or Xcode install (its receipt is `sandboxReceipt`). An App Store install
+  (`receipt`), or a binary built with the `FOXY_APP_STORE` compilation condition, keeps nothing, deletes anything an
+  earlier beta kept, sends nothing and shows no switch.
+- **Told first.** At the first launch past the lock, a notice says what is sent and how to turn it off (OK, or
+  TURN OFF). Nothing is kept before it has been shown.
+- **One switch.** MENU, SETTINGS, SHARE BETA REPORTS. Off deletes everything waiting and the week's tag at once.
+  BETA REPORTS shows what is waiting, word for word, with DELETE.
+- **A fixed list.** Every field and every value is on the lists below or is a number the app rounds or bands. One
+  field or value off the lists drops the whole step. There is no free text anywhere: no amount, mint address, key,
+  token, invoice, card id, name, address or error message can be carried.
+- **Kept small.** In its own file (`Application Support/foxy-beta/`, not backed up), never the wallet's store, at most
+  500 steps; the oldest go first.
+- **Sent late, over Tor only.** A step waits a random 1 to 6 hours past the hour it happened in. A batch goes at most
+  once an hour, when Tor is up and Foxy comes to the front or is put away, through Tor's own port to an onion address
+  (`OnionPost`), on a circuit of its own. Never the open connection, even when the person chose to continue without Tor.
+  A batch the collector does not take stays for a later try.
+
+## The request
+
+```
+POST /r HTTP/1.1
+Host: <56 characters>.onion
+Content-Type: application/json
+Content-Length: 4096 | 16384
+Connection: close
+
+<body>
+```
+
+No other headers: no cookies, no user agent, nothing that names the phone. The address is `http://<v3 onion>/r` on
+port 80 and nothing else (`BetaReports.destinationURL`).
+
+The body is one JSON object, keys sorted, exactly 4,096 or 16,384 bytes (padded with `pad`):
+
+```json
+{"batch":"9f2c4e1a7b3d5f60","build":"27","events":[{"code":"http.200","counts":{"pieces":"13-24"},"hour":"2026-11-14T16:00Z","mint":"minibits","ms":5600,"net":"wifi","outcome":"ok","step":"mint.swap"}],"ios":"26","pad":"000…","phone":"iPhone17,1","pow":"40211","tag":"0b7e5d2c9a314f86","v":1}
+```
+
+| key | value |
+|---|---|
+| `v` | `1` |
+| `batch` | 16 lowercase hex characters, random, new for every batch |
+| `tag` | 16 lowercase hex characters, random, new every week (weeks since 1970, UTC); never derived from the phone |
+| `build` | the build number, 1 to 6 digits, or `other` |
+| `ios` | iOS's major version, 1 or 2 digits, or `other` |
+| `phone` | the model identifier, `^(iPhone|iPad|iPod)[0-9]{1,2},[0-9]{1,2}$`, or `simulator`, or `other` |
+| `pow` | a decimal number: SHA-256 of `foxy-beta-1:<batch>:<pow>` (UTF-8) starts with 16 zero bits |
+| `events` | 1 to 100 steps, each as below |
+| `pad` | only `0` characters, as many as make the body exactly 4,096 or 16,384 bytes |
+
+Each step holds `step`, `ms`, `outcome`, `hour` and `net`, and may hold `code`, `counts`, `mint` and `card`. Nothing else.
+
+| key | value |
+|---|---|
+| `step` | one of the steps below |
+| `ms` | a whole number, 0 to 3,600,000, rounded to two significant figures at and above 100 |
+| `outcome` | one of the outcomes below |
+| `hour` | `YYYY-MM-DDTHH:00Z`, the UTC hour it happened in |
+| `net` | one of the networks below |
+| `code` | one of the codes below |
+| `counts` | an object of at most six of the counts below, each a band: `pieces` is `0`, `1-4`, `5-12`, `13-24` or `25+`; the rest are `0`, `1`, `2`, `3`, `4-6` or `7+` |
+| `mint` | one of the mints below |
+| `card` | one of the card software values below |
+
+Steps: `app.launch.home`, `app.page.reload`, `tor.bootstrap`, `tor.return`, `mint.info`, `mint.keys`,
+`mint.keysets`, `mint.swap`, `mint.checkstate`, `mint.restore`, `mint.quote.mint`, `mint.mint`, `mint.quote.melt`,
+`mint.melt`, `mint.other`, `clock.header`, `price.fetch`, `card.setup`, `card.load.write`, `card.pay.sign`,
+`card.read`, `tap.ble.deliver`
+
+Outcomes: `ok`, `refused`, `failed`, `cut`
+
+Codes: `http.200`, `http.201`, `http.204`, `http.400`, `http.401`, `http.403`, `http.404`, `http.408`, `http.409`,
+`http.413`, `http.422`, `http.429`, `http.500`, `http.502`, `http.503`, `http.504`, `http.other`, `sw.9000`,
+`sw.6300`, `sw.6700`, `sw.6982`, `sw.6983`, `sw.6984`, `sw.6985`, `sw.6986`, `sw.6A80`, `sw.6A82`, `sw.6A84`,
+`sw.6A86`, `sw.6A88`, `sw.6D00`, `sw.6E00`, `sw.6F00`, `sw.other`, `timeout`, `cancelled`, `no_stream`,
+`connection_lost`, `offline`, `no_connection`, `no_such_host`, `tls`, `bad_answer`, `too_large`, `no_route`,
+`put_away`, `nfc.session_ended`, `nfc.lost`, `nfc.refused`, `ble.none`, `ble.lost`, `via.direct`, `via.bridge`,
+`via.orbot`, `other`
+
+Mints: `forge`, `minibits`, `macadamia`, `other`
+
+Cards: `2.3`, `2.2`, `2.1`, `2.0`, `1.x`, `other`
+
+Networks: `wifi`, `cellular`, `wired`, `other`, `none`, `unknown`
+
+Counts: `pieces`, `outputs`, `inputs`, `retries`, `tries`, `taps`
+
+`tests/beta-reports.js` fails when these lists and the app's differ.
+
+## What the collector must do
+
+- Answer `204` (or `200`) with an empty body when it keeps a batch; the app then deletes those steps. Any other answer,
+  or none, and the app keeps them for a later try.
+- Refuse (`400`, nothing kept) a body that is not exactly 4,096 or 16,384 bytes, is not one JSON object, has a key or a
+  value not listed here, has a proof of work that does not hold, or names a `batch` it has seen before.
+- Keep no address, time of arrival finer than the hour, or anything about the connection. It is an onion service, so it
+  sees no IP address.
+- Keep reports 90 days; summaries (medians, the slowest 5 percent, failure rates per build) may be kept longer, and
+  hide any group smaller than 5.
+- Send nothing back that the app acts on: the app reads only the status.
+
+## What the app measures now
+
+- `tor.bootstrap` and `tor.return`: from a Tor set-up's start to its first circuit, with `via.direct`, `via.bridge`
+  or `via.orbot`.
+- `mint.*`: every mint request, by what it asks, with its status or failure as a code and the mint as a shipped name or
+  `other` (the page's spare circuit being opened is not counted).
+- `app.launch.home`: from the page's start to the wallet ready.
+- `card.setup` (with the mint), and `card.read`, `card.load.write` (with `pieces`) and `card.pay.sign` (with
+  `inputs`), each with the card's software family. Cut short and refused set-ups too; the others when they finish.
+
+The other steps are listed so they can be measured later without a change to the collector.
