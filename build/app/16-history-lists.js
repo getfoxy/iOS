@@ -7,10 +7,10 @@
       .sort((a, b) => String(a.name || a.handle)
         .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
     return list.map(c => ({
-      name: c.name || c.handle,
+      name: this.legacyName(c.name || c.handle),
       // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
       handle: c.cid ? 'ECASH ID' : c.handle,
-      ini: String(c.name || c.handle).charAt(0).toUpperCase(),
+      ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
       tint: c.tint || 'var(--acc)',
       // an Ecash ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
       tap: c.cid ? () => this.cidPayStart(c) : () => this.setState(p => ({
@@ -468,7 +468,7 @@
       const named = this.txCardName(t);
       return named ? (this.CARD_NAMED[t.memo] || 'From ') + named : this.CARD_MEMOS[t.memo];
     }
-    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return t.memo.trim();
+    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return this.legacyName(t.memo.trim());
     return t.dir === 'in' ? 'Received' : 'Sent';
   }
 

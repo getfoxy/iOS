@@ -13114,10 +13114,10 @@ class Component extends DCLogic {
       .sort((a, b) => String(a.name || a.handle)
         .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
     return list.map(c => ({
-      name: c.name || c.handle,
+      name: this.legacyName(c.name || c.handle),
       // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
       handle: c.cid ? 'ECASH ID' : c.handle,
-      ini: String(c.name || c.handle).charAt(0).toUpperCase(),
+      ini: String(this.legacyName(c.name || c.handle)).charAt(0).toUpperCase(),
       tint: c.tint || 'var(--acc)',
       // an Ecash ID goes to the amount (`cidPayStart`), from the menu's CONTACTS and from SEND's alike, as an address does
       tap: c.cid ? () => this.cidPayStart(c) : () => this.setState(p => ({
@@ -13575,7 +13575,7 @@ class Component extends DCLogic {
       const named = this.txCardName(t);
       return named ? (this.CARD_NAMED[t.memo] || 'From ') + named : this.CARD_MEMOS[t.memo];
     }
-    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return t.memo.trim();
+    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return this.legacyName(t.memo.trim());
     return t.dir === 'in' ? 'Received' : 'Sent';
   }
 
@@ -20522,7 +20522,7 @@ class Component extends DCLogic {
         : String(tx.hash || '').indexOf('onchain-') === 0 ? 'ON-CHAIN'
         : (tx.rail || 'LIGHTNING'),
       txPartyLabel: tx.dir === 'in' ? 'FROM' : 'TO',
-      txParty: tx.party || tx.name || '—',
+      txParty: this.legacyName(tx.party || tx.name || '—'),
       txHasNote: !!tx.note,
       txNote: tx.note || '',
       // a note can be added to any payment, and changed
@@ -20644,8 +20644,8 @@ class Component extends DCLogic {
       ctResults: (function (qq) {
         if (!qq || s.fresh) return [];
         return (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)
-          .map(c => ({ name: c.name, handle: c.cid ? 'ECASH ID' : c.handle, initial: c.name.charAt(0), tint: c.tint }));
-      })((s.ctQuery || '').trim().toLowerCase()),
+          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint }));
+      }).call(this, (s.ctQuery || '').trim().toLowerCase()),
       ctHasResults: (function (qq) {
         if (!qq || s.fresh) return false;
         return (s.contacts || []).some(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0);
@@ -39525,7 +39525,7 @@ class Component extends DCLogic {
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a contact'); return; }
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
-      recipient: String(c.handle || ''), recipientKind: 'cashuid', recipientName: String(c.name || 'Ecash ID'),
+      recipient: String(c.handle || ''), recipientKind: 'cashuid', recipientName: this.legacyName(c.name || 'Ecash ID'),
       asset: '', network: '', amount: '', unit: 'USD', ctSearch: false,
       wallet: '', walletAuto: false, walletTapped: false, feeQ: null, cidBusy: false, cidErr: '',
     }));
@@ -39644,6 +39644,12 @@ class Component extends DCLogic {
   /* Payments to this ID at a mint this phone does not use, waiting for their receiver (08e-cashu-id.js, `cidForeign`): rows
    * for HISTORY, pending and in no balance, "From <name>", "At <mint> · tap to decide". Tapped, the card again. One not
    * answered goes back to its payer a day before its locktime. */
+  /* A stored name or memo as shown: the words of before the rename ('a Cashu ID', 'Foxy ID') in today's (08e-cashu-id.js `legacyName`). */
+  legacyName(text) {
+    const W = window.FoxyWallet;
+    return W && W.legacyName ? W.legacyName(text) : String(text == null ? '' : text);
+  }
+
   cidWaitingRows() {
     const W = window.FoxyWallet;
     let list = [];
@@ -39653,7 +39659,7 @@ class Component extends DCLogic {
       const at = (this.mintNameOf && this.mintNameOf(o.mint)) || o.host || 'another mint';
       const usd = o.unit === 'usd';
       const row = {
-        name: 'From ' + (o.name || 'an Ecash ID'), party: 'From ' + (o.name || 'an Ecash ID'), note: '',
+        name: 'From ' + this.legacyName(o.name || 'an Ecash ID'), party: 'From ' + this.legacyName(o.name || 'an Ecash ID'), note: '',
         hash: 'cid-waiting-' + o.key, dir: 'in', sats: usd ? 0 : Math.round(Number(o.amount) || 0), fee: 0, rail: 'Ecash ID',
         time: this.txLabel ? this.txLabel(new Date(Number(o.at) || Date.now()), now) : '', atMs: Number(o.at) || 0,
         pending: true, cidWait: true, cidKey: o.key, cidLine: 'At ' + at + ' \u00b7 tap to decide', mint: o.mint, token: '',
@@ -39681,7 +39687,7 @@ class Component extends DCLogic {
     if (!v || !v.key) return;
     const unit = v.unit === 'usd' ? 'usd' : 'sat';
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'another mint';
-    const who = v.name || 'An Ecash ID';
+    const who = this.legacyName(v.name || 'An Ecash ID');
     let reason = who + ' sent you ' + this.cidMoney(v.amount, unit) + ' at ' + at + ', a mint you don\u2019t use.';
     if (v.others > 0) {
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')

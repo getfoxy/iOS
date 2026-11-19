@@ -178,7 +178,7 @@
     if (this.offlineNow && this.offlineNow()) { this.offlineNo('Paying a contact'); return; }
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
-      recipient: String(c.handle || ''), recipientKind: 'cashuid', recipientName: String(c.name || 'Ecash ID'),
+      recipient: String(c.handle || ''), recipientKind: 'cashuid', recipientName: this.legacyName(c.name || 'Ecash ID'),
       asset: '', network: '', amount: '', unit: 'USD', ctSearch: false,
       wallet: '', walletAuto: false, walletTapped: false, feeQ: null, cidBusy: false, cidErr: '',
     }));
@@ -297,6 +297,12 @@
   /* Payments to this ID at a mint this phone does not use, waiting for their receiver (08e-cashu-id.js, `cidForeign`): rows
    * for HISTORY, pending and in no balance, "From <name>", "At <mint> · tap to decide". Tapped, the card again. One not
    * answered goes back to its payer a day before its locktime. */
+  /* A stored name or memo as shown: the words of before the rename ('a Cashu ID', 'Foxy ID') in today's (08e-cashu-id.js `legacyName`). */
+  legacyName(text) {
+    const W = window.FoxyWallet;
+    return W && W.legacyName ? W.legacyName(text) : String(text == null ? '' : text);
+  }
+
   cidWaitingRows() {
     const W = window.FoxyWallet;
     let list = [];
@@ -306,7 +312,7 @@
       const at = (this.mintNameOf && this.mintNameOf(o.mint)) || o.host || 'another mint';
       const usd = o.unit === 'usd';
       const row = {
-        name: 'From ' + (o.name || 'an Ecash ID'), party: 'From ' + (o.name || 'an Ecash ID'), note: '',
+        name: 'From ' + this.legacyName(o.name || 'an Ecash ID'), party: 'From ' + this.legacyName(o.name || 'an Ecash ID'), note: '',
         hash: 'cid-waiting-' + o.key, dir: 'in', sats: usd ? 0 : Math.round(Number(o.amount) || 0), fee: 0, rail: 'Ecash ID',
         time: this.txLabel ? this.txLabel(new Date(Number(o.at) || Date.now()), now) : '', atMs: Number(o.at) || 0,
         pending: true, cidWait: true, cidKey: o.key, cidLine: 'At ' + at + ' \u00b7 tap to decide', mint: o.mint, token: '',
@@ -334,7 +340,7 @@
     if (!v || !v.key) return;
     const unit = v.unit === 'usd' ? 'usd' : 'sat';
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'another mint';
-    const who = v.name || 'An Ecash ID';
+    const who = this.legacyName(v.name || 'An Ecash ID');
     let reason = who + ' sent you ' + this.cidMoney(v.amount, unit) + ' at ' + at + ', a mint you don\u2019t use.';
     if (v.others > 0) {
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')

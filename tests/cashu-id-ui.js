@@ -858,6 +858,21 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await settle();
   }
 
+  /* legacyName in the screens: old stored names and memos are shown in today's words, nothing stored changes */
+  {
+    const WL = stubWallet();
+    WL.legacyName = REAL.legacyName;
+    await fresh(WL, { screen: 'home' });
+    A.setState({ contacts: [{ name: 'Cashu ID', handle: 'foxyid1x', cid: { id: '02' + '1'.repeat(64), nostr: '1'.repeat(64) } }, { name: 'Dana', handle: 'dana@x.test' }] });
+    const rows = A.contactRows();
+    ok(rows.map((r) => r.name).sort().join('|') === 'Dana|Ecash ID', 'contacts: a contact saved as Cashu ID is listed as Ecash ID', rows.map((r) => r.name).join('|'));
+    ok(A.txWho({ memo: 'From a Cashu ID', dir: 'in' }) === 'From an Ecash ID', 'history: a stored memo From a Cashu ID is shown as From an Ecash ID', A.txWho({ memo: 'From a Cashu ID', dir: 'in' }));
+    ok(A.state.contacts[0].name === 'Cashu ID', 'and the stored contact is as it was');
+    WL.cashuIdWaiting = () => [{ key: 'k1', mint: MINT, unit: 'sat', amount: 5, at: Date.now(), name: 'a Foxy ID' }];
+    const wrows = A.cidWaitingRows();
+    ok(wrows.length === 1 && wrows[0].party === 'From an Ecash ID', 'waiting at another mint: a payer stored as a Foxy ID is shown as an Ecash ID', JSON.stringify(wrows.map((r) => r.party)));
+  }
+
   if (errors.length) console.log('      page errors: ' + errors.slice(0, 3).join(' | '));
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

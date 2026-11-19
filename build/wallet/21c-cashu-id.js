@@ -37,6 +37,7 @@
 
     /* An ID string read: { id, nostr }, or null. `cashuIdProblem` says why
      * not in a sentence, '' for a good one. Never throws. */
+    legacyName: legacyName,
     cashuIdDecode: function (text) { var r = cidRead(text); return r.id ? { id: r.id, nostr: r.nostr } : null; },
     cashuIdProblem: function (text) { var r = cidRead(text); return r.id ? '' : String(r.why || 'That is not an Ecash ID.'); },
 

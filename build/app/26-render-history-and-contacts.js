@@ -639,7 +639,7 @@
         : String(tx.hash || '').indexOf('onchain-') === 0 ? 'ON-CHAIN'
         : (tx.rail || 'LIGHTNING'),
       txPartyLabel: tx.dir === 'in' ? 'FROM' : 'TO',
-      txParty: tx.party || tx.name || '—',
+      txParty: this.legacyName(tx.party || tx.name || '—'),
       txHasNote: !!tx.note,
       txNote: tx.note || '',
       // a note can be added to any payment, and changed
@@ -761,8 +761,8 @@
       ctResults: (function (qq) {
         if (!qq || s.fresh) return [];
         return (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)
-          .map(c => ({ name: c.name, handle: c.cid ? 'ECASH ID' : c.handle, initial: c.name.charAt(0), tint: c.tint }));
-      })((s.ctQuery || '').trim().toLowerCase()),
+          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint }));
+      }).call(this, (s.ctQuery || '').trim().toLowerCase()),
       ctHasResults: (function (qq) {
         if (!qq || s.fresh) return false;
         return (s.contacts || []).some(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0);

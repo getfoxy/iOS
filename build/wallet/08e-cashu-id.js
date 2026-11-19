@@ -372,6 +372,14 @@
     return hit || null;
   }
 
+  /* What a stored name or memo is SHOWN as. Builds before the rename wrote 'Cashu ID' / 'Foxy ID' as a contact's default name and
+   * 'a Cashu ID' / 'a Foxy ID' where a payment had no name ('From a Cashu ID', 'Came back: a Cashu ID did not collect it').
+   * Those become today's wording; every other text comes back as it is. Stored data is never rewritten by this. */
+  function legacyName(text) {
+    var t = String(text == null ? '' : text);
+    return t.replace(/\ba (?:Cashu|Foxy) ID\b/g, 'an Ecash ID').replace(/^(?:Cashu|Foxy) ID$/, 'Ecash ID');
+  }
+
   function cidCleanName(name) {
     return String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CID_NAME_MAX);
   }
@@ -577,7 +585,7 @@
     var out = cidOutboxRows().filter(function (r) { return r.contact === id && CID_HEX32.test(String(r.to || '')); }).pop();
     // a row kept by a build that named the ID differently says 'a Cashu ID' or 'a Foxy ID' (or 'an Ecash ID' now); none is a name
     var nm = cidCleanName(out && out.name);
-    return out ? { id: id, nostr: out.to, name: nm === 'an Ecash ID' || nm === 'a Cashu ID' || nm === 'a Foxy ID' ? '' : nm } : null;
+    return out ? { id: id, nostr: out.to, name: legacyName(nm) === 'an Ecash ID' ? '' : nm } : null;
   }
 
   /* Who sent a delivery, as far as it can be proved: `name` a contact's (the
@@ -2001,7 +2009,7 @@
   // what goes to the recovery key: the row, everything a restore needs to watch it and bring it back
   function cidCopyBody(r) {
     return JSON.stringify({ v: CID_COPY_V, type: 'foxy-cashu-id-copy', token: r.token, E: r.E, contact: r.contact, to: r.to,
-                            locktime: Number(r.lockUntil), index: Number(r.index), refund: r.refundPub, name: String(r.name || ''),
+                            locktime: Number(r.lockUntil), index: Number(r.index), refund: r.refundPub, name: legacyName(r.name || ''),
                             mint: r.mint, unit: r.unit, amount: r.amount, at: r.at, sentAt: r.sentAt || null });
   }
 
@@ -2292,7 +2300,7 @@
       if (!signed.every(function (pr) { try { return CT.isP2PKSpendAuthorised(pr) === true; } catch (e) { return false; } })) {
         throw new Error('the refund key cannot take it back yet');
       }
-      var memo = 'Came back: ' + r.name + ' did not collect it';
+      var memo = 'Came back: ' + legacyName(r.name) + ' did not collect it';
       var mint = canonicalMint(String(info.mint));
       var token = encodeToken(mint, signed, unitOf(info.unit) || 'sat');
       return FoxyWallet.receiveToken(token, { memo: memo, away: canonicalMint(mintUrl || '') !== mint }).then(function (got) {

@@ -768,11 +768,12 @@ async function run() {
   relay = [];
   await B.W.cashuIdDeliver();
   ok(relay.length === 0, 'L2: past its locktime a payment is not sent again');
+  { const rs = B.store('foxy.cid.outbox', []); rs.forEach((r) => { if (r.id === early.row) r.name = 'a Foxy ID'; }); B.put('foxy.cid.outbox', rs); }
   const after = await B.W.cashuIdWatch();
   ok(after.back === 1, 'after it, the payer’s refund key brings it back', JSON.stringify(after));
   ok((await balance(B)) === bMid, 'the whole 40', String(await balance(B)));
   ok((B.store('foxy.cid.outbox', []).find((r) => r.id === early.row) || {}).state === 'back', 'its row says back');
-  ok((logRows(B).filter((e) => e.dir === 'in')[0] || {}).memo === 'Came back: Alice did not collect it', 'and the history: Came back: Alice did not collect it');
+  ok((logRows(B).filter((e) => e.dir === 'in')[0] || {}).memo === 'Came back: an Ecash ID did not collect it', 'and the history: a row stored with the old placeholder "a Foxy ID" says Came back: an Ecash ID did not collect it');
   ok((await B.W.cashuIdWatch()).back === 0, 'once');
 
   /* M3: a payment no relay ever took comes back after its locktime too (attack.js P4) */
@@ -1125,8 +1126,18 @@ async function run() {
   {
     const P = page(PHONE_WORDS, { release: true });
     P.W._cashuIdLockS = 2;
+    ok(P.W._cashuIdBackTo(V.id) === null, 'L6: a release page answers no test hook _cashuIdBackTo');
     ok(P.W.cashuIdLockSeconds() === 30 * DAY && P.W._cashuIdBlind(V.id, V.e) === null && P.W._cashuIdEncode(V.id, V.nostr) === null,
       'L6: a page in the app ignores _cashuIdLockS and answers no test arithmetic');
+  }
+
+  /* legacyName: the words of before the rename are shown as today's; stored data is not touched, other text comes back as it is */
+  {
+    const L = A.W.legacyName;
+    ok(L('Cashu ID') === 'Ecash ID' && L('Foxy ID') === 'Ecash ID' && L('Ecash ID') === 'Ecash ID', 'legacyName: a contact’s old default name becomes Ecash ID');
+    ok(L('a Cashu ID') === 'an Ecash ID' && L('a Foxy ID') === 'an Ecash ID' && L('an Ecash ID') === 'an Ecash ID', 'legacyName: an old placeholder becomes an Ecash ID');
+    ok(L('From a Cashu ID') === 'From an Ecash ID' && L('From a Foxy ID, brought home') === 'From an Ecash ID, brought home', 'legacyName: a stored memo starting From a Cashu ID is shown as From an Ecash ID');
+    ok(L('Dana') === 'Dana' && L('Cashu ID Club') === 'Cashu ID Club' && L('') === '' && L(null) === '', 'legacyName: any other text is as it was');
   }
 
   /* the placeholder name of old outbox rows: a build that wrote 'a Cashu ID' or 'a Foxy ID' (and now 'an Ecash ID') is no name */
