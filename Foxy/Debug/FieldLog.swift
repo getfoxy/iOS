@@ -145,15 +145,14 @@ enum FieldLog {
         return text.hasSuffix(" launched") || text.contains(" extended, ") || text.contains(" built, ") || text.contains(" closed, ")
     }
 
-    /// The folded count as one line; called with the lock held.
-    private static func torFoldOut(_ now: Date) {
-        guard torFolded > 0 else { return }
+    /// The folded count as one line, or nil with nothing folded; called with the lock held. It is stored by `write`,
+    /// the one place a line is stored, and holds only counts (passed through the redaction all the same).
+    private static func torFoldOut(_ now: Date) -> Line? {
+        guard torFolded > 0 else { return nil }
         let secs = torFoldedSince.map { now.timeIntervalSince($0) } ?? 0
-        let line = Line(at: now, text: "[foxy] tor: \(torFolded) circuit lines folded after the route opened (\(torFoldedBuilt) built) over \(String(format: "%.1f", secs)) s",
-                        bad: false)
-        ring.append(line)
-        keep.append(line)
+        let said = "[foxy] tor: \(torFolded) circuit lines folded after the route opened (\(torFoldedBuilt) built) over \(String(format: "%.1f", secs)) s"
         torFolded = 0; torFoldedBuilt = 0; torFoldedSince = nil
+        return Line(at: now, text: redact(said), bad: false)
     }
     /* And more of the diary that survives a relaunch.
      *
@@ -256,26 +255,30 @@ enum FieldLog {
         let low = text.lowercased()
         let line = Line(at: Date(), text: text, bad: troubles.contains { low.contains($0) })
         lock.lock()
+        // what this call stores, in order: a folded count first where one is due, then the line unless it is folded
+        var store: [Line] = []
         // a new set-up, or Foxy going away: what was folded is said first, and the next opening is kept whole
         if text.contains("tor: set-up +0 ms") || text.contains("app: in the background") || text.contains("tor: off the network") {
-            torFoldOut(line.at)
+            if let folded = torFoldOut(line.at) { store.append(folded) }
             if text.contains("tor: set-up +0 ms") { torOpening = true }
         }
         if !torOpening && torChatter(text) {
             if torFolded == 0 { torFoldedSince = line.at }
             torFolded += 1
             if text.contains(" built, ") { torFoldedBuilt += 1 }
-            if torFolded >= 500 { torFoldOut(line.at) }
-            lock.unlock()
-            return
+            if torFolded >= 500, let folded = torFoldOut(line.at) { store.append(folded) }
+        } else {
+            if text.contains("route is open") || text.contains("tor: circuit established") { torOpening = false }
+            store.append(line)
         }
-        if text.contains("route is open") || text.contains("tor: circuit established") { torOpening = false }
-        ring.append(line)
-        if ring.count > capacity { ring.removeFirst(ring.count - capacity) }
-        if kept(text) {
-            keep.append(line)
-            if keep.count > keepCapacity { keep.removeFirst(keep.count - keepCapacity) }
-            saveSoon()
+        for one in store {
+            ring.append(one)
+            if ring.count > capacity { ring.removeFirst(ring.count - capacity) }
+            if kept(one.text) {
+                keep.append(one)
+                if keep.count > keepCapacity { keep.removeFirst(keep.count - keepCapacity) }
+                saveSoon()
+            }
         }
         lock.unlock()
     }
