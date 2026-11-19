@@ -247,6 +247,7 @@
        * `cardProvedLately`) instead of asking again, most of a second, and a card held up with another key is refused below. A set-up
        * with no such proof asks the card here, as before. */
       var setUpAuth = !!o.only && cardProvedLately(o.only);
+      var finishing = false;
       return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c) {
         card = c;
         // (proved at the first scan: said for this sheet too, so that the read after the set-up asks no proof either, `cardProvedHere`)
@@ -255,6 +256,16 @@
          * Any other card held up is refused before anything is written to it. */
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
         if (card.info.locked) throw cardRefused('6986');
+        /* A set-up of this phone's cut short after its claim (the card left as it was taught its mint's keys, or in the read after): the
+         * card the set-up began on (`o.only`), with nothing on it and this phone's refund key and mint in its record, is finished in this
+         * tap once the card takes this phone's grant as its owner's (`setUpFinish`, below), not refused as somebody else's. */
+        var row = o.only && recoverable ? cardsOnFile()[card.key] : null;
+        if (card.info.owner && row && row.refundKey && card.record && card.record.refundKey === row.refundKey && !card.info.unspent && !card.info.changeOwed
+            && canonicalMint(card.record.mint || '') === canonicalMint(mint) && (card.record.unit || 'sat') === unit) {
+          finishing = true;
+          design = String(card.record.design || o.design || '');
+          return null;
+        }
         /* A card with an owner is not open, set up or not: it is its owner's, and
          * only that owner's proof changes it. */
         if (card.info.owner) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can set it up again.');
@@ -264,6 +275,15 @@
         /* who made it, where the certificate check is on (`cardCertCheck`, off in this build: nothing read, nothing refused) */
         return cardCertCheck(t, card, !!o.diyOk);
       }).then(function () {
+        /* (finishing a set-up cut short after its claim: this phone's grant taken as the owner's, the PIN given, and the card's own
+         * currency's keys taught where they were not, `cardTeachAtSetUp`; refused as any card with an owner is where the grant is not) */
+        if (finishing) {
+          return cardGrant(t, card.key).then(function (yes) {
+            if (!yes) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can set it up again.');
+            console.log('[foxy] card: a set-up of this phone\u2019s cut short after its claim is finished');
+            return cardVerify(t, card, pin);
+          }).then(function () { return cardTeachAtSetUp(t, mint, unit); });
+        }
         /* (2.3: a card with no PIN takes the newest block this phone holds as its clock in its first set-up, however far ahead its clock
          * is (`cardFirstHeader`, and the claim's anchor). A set-up cut short, a card with a PIN and no owner, is finished after a reset by
          * its PIN, anchored at that block (`cardResetForSetUp`), and goes on with the card as it reads after it.) */
@@ -272,6 +292,7 @@
           return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c2) { card = c2; if (setUpAuth && card.key === o.only) card.proved = true; });
         });
       }).then(function () {
+        if (finishing) return null;
         return cardFirstSetUp(t, card, { pin: pin, mint: mint, unit: unit, hold: hold, design: design, recoverable: recoverable, tip: tip,
                                          tapLimit: tapLimit, noPin: noPinLimit, price: o.price, onHold: o.onHold });
       }).then(function () {

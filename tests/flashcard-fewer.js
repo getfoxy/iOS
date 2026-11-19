@@ -586,8 +586,8 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     await P.W.cardWrite(c3, { pin: '1234', progress: (p) => { writes.push(p.step + ' ' + p.i + '/' + p.n); reports.push(p); } });
     // the plan is reported once, first (the keeper, 2026-11-15: it paces the tap's bar), with the pieces to write and the keysets to teach; then the pieces as before
     const planAt = reports.map((p, i) => p.step === 'plan' ? i : -1).filter((i) => i >= 0);
-    ok(planAt.length === 1 && planAt[0] === 0 && reports[0].n === 38 && reports[0].teach === 1,
-      'a card being written to reports its plan once, first: the pieces to write (1,000 is thirty-eight) and the one keyset to teach', JSON.stringify(reports[0]));
+    ok(planAt.length === 1 && planAt[0] === 0 && reports[0].n === 38 && reports[0].teach === 0,
+      'a card being written to reports its plan once, first: the pieces to write (1,000 is thirty-eight) and no keyset to teach (its set-up taught it)', JSON.stringify(reports[0]));
     const written = writes.slice(1);
     ok(written.length === 38 && written.every((x, i) => x === 'writing ' + (i + 1) + '/38'), 'then says which piece, of how many (1,000 is thirty-eight)', writes.join(', '));
 
