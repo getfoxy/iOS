@@ -88,5 +88,15 @@ A drop-off is the same message as an owner's send, in box `j`, with `tag` added 
 looks in boxes 1 to 8 and files each drop-off it can rebuild from c as money waiting for the card, from that person. A phone
 restored without its list looks in all eight boxes once a day and finds each person again by the tag of their next drop-off.
 
+So that money nobody picks up always reaches the owner: the person's Foxy posts a drop-off to every week its pickup window touches
+when it is sent, again once a day while it is open until pickup closes, and then once a week (to that week's box, while its batch
+gave it) until three weeks after the day following its date. The owner's Foxy looks in this week's boxes and the three weeks' before
+(since the oldest one's start less two days, never more than 24 days back, the phone's limit), so a drop-off is found whenever the
+owner's Foxy is opened within 21 days of it being sent, or within about three weeks of the person's Foxy last being opened before
+then. A reader looks in this week's boxes since ten days before the week began (a send is posted to a week's box up to eight days
+before that week starts). A drop-off the owner's phone filed is copied to its recovery key, as its own sends are. Known limit: if
+the person's Foxy is opened only to send and the owner's stays shut for more than about three weeks, the drop-off is no longer on
+any relay the owner's phone may ask; the money stays locked to the card and its refund key, and nobody else can take it.
+
 Deleting a code posts an `ended` batch and renews no more. A person whose Foxy has not heard can still use the dates it holds, four
 weeks at most. The box rests until the last week it gave out has passed before anyone else gets it. Unpicked money goes to the owner.

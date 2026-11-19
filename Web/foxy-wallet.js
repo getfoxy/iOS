@@ -31451,6 +31451,13 @@
   var CD_RESEND_MS = 24 * 3600 * 1000;
   // a reader looks in a card's boxes at most once in ten minutes
   var CD_LOOK_AGAIN_MS = 10 * 60 * 1000;
+  /* The owner's look reaches back over this week and the three before it (so a drop-off is found until well after its date plus a
+   * day, D being at most fifteen days after it was posted), never further than the phone's look allows (FoxyBridge+CardMail.swift,
+   * `cardMailWindow`, 24 days), less an hour for the clocks. */
+  var CD_OWNER_WEEKS = 4;
+  var CD_LOOK_MOST_SECS = 24 * 86400 - 3600;
+  // one look asks at most four REQs of 48 keys (`cardMailMostAsks`, `NostrInbox.askKeys`): more keys are asked in further looks
+  var CD_LOOK_KEYS = 4 * 48;
   // the pickup proof waits 20 seconds to 5 minutes (spec)
   var CD_PROOF_MIN_MS = 20000, CD_PROOF_MAX_MS = 300000;
   var CD_HEX32 = /^[0-9a-f]{64}$/;
@@ -31726,7 +31733,11 @@
    * the money back if the card never picks it up (`cdCopyOne`). */
   function cdCopyAll() {
     var now = Date.now();
-    var due = cdRows().filter(function (r) { return r.state === 'out' && !r.incoming && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now; });
+    /* (a drop-off filed here from a Drop Off ID is copied too, once its pieces were checked: after a restore it is how the money comes
+     * back if the card never picks it up, 08k-card-dropoff.js `doIncoming`) */
+    var due = cdRows().filter(function (r) {
+      return (r.state === 'out' || (r.incoming && r.state === 'kept')) && (!r.incoming || r.checked !== false) && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now;
+    });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
     return cidMine().then(function () {
@@ -31737,7 +31748,7 @@
           var file = cardsOnFile()[r.card] || {};
           var body = JSON.stringify({ v: 1, type: CD_COPY_TYPE, id: r.id, card: r.card, refundKey: file.refundKey, index: Number(file.refundIndex),
                                       ownerC: Number(file.ownerC) || 0, mint: r.mint, unit: r.unit, amount: r.amount, D: Number(r.D), at: r.at,
-                                      token: r.token, from: r.from || '' });
+                                      token: r.token, from: r.from || '', incoming: !!r.incoming, kept: r.state === 'kept' });
           return deliverOverNostr(to, body).then(function () { cdAmend(r.id, { copiedAt: Date.now() }); sent += 1; },
             function () { cdAmend(r.id, { copyAt: Date.now() + cidCopyDelay() }); });
         });
@@ -31777,9 +31788,12 @@
           mustSave(CARDS, files);
         }
         var nonces = ps.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
-        cdPut({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
-                D: j.D, at: Number(j.at) || 0, weeks: cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
-                state: 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || '') });
+        // (a drop-off's copy comes back as one: checked when it was filed, never posted from here, and kept off the card where it was then)
+        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
+                D: j.D, at: Number(j.at) || 0, weeks: j.incoming === true ? [] : cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
+                state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || '') });
+        if (j.incoming === true) { row.incoming = true; row.checked = true; }
+        cdPut(row);
         return 'rebuilt';
       });
     });
@@ -31889,7 +31903,10 @@
       }
     });
     var oldest = Math.min.apply(null, Object.keys(seen.names).map(Number));
-    var since = Math.max(0, oldest * CD_WEEK - 2 * 86400);
+    /* (a send is posted under a week's name from the moment it is made, which is up to eight days before that week starts: its pickup
+     * closes up to eight days after it is made, and every week its window touches is posted to at once. So since then, less NIP-59's two
+     * days, or a send posted once is never heard in its later week.) */
+    var since = Math.max(0, oldest * CD_WEEK - 10 * 86400, cdNow() - CD_LOOK_MOST_SECS);
     return cdLook(secrets, since).then(function (bodies) {
       return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
     }).then(function (r) {
@@ -32225,12 +32242,16 @@
     var byWeek = /** @type {Object<string, Array<{card: string, S: string}>>} */ ({});
     var secrets = [];
     var W0 = cdWeekOf(now);
+    var weeks = [];
+    for (var wk = W0 - CD_OWNER_WEEKS + 1; wk <= W0; wk++) weeks.push(wk);
+    // since the start of the oldest of them less NIP-59's two days of backdating, and never further back than the phone's look reaches
+    var since = Math.max(0, weeks[0] * CD_WEEK - 2 * 86400, now - CD_LOOK_MOST_SECS);
     return keys.reduce(function (chain, k) {
       return chain.then(function () { return cardSecretsLoad(k); }).then(function () {
         var held = cardSecretsHeld[k];
         if (!Array.isArray(held) || !held.length) return;
         var c = held[held.length - 1].c;
-        [W0 - 1, W0].forEach(function (W) {
+        weeks.forEach(function (W) {
           var name = cdInboxName(c, W);
           [0].concat(Object.keys(boxesOf[k] || {}).map(Number)).forEach(function (jx) {
             var box = cdBox(name, jx);
@@ -32242,7 +32263,13 @@
     }, Promise.resolve()).then(function () {
       if (!secrets.length) return 0;
       var moved = 0;
-      return cdLook(secrets, Math.max(0, (W0 - 1) * CD_WEEK - 2 * 86400)).then(function (bodies) {
+      // (in looks of at most CD_LOOK_KEYS keys, one after another: none is left out)
+      var looks = [];
+      for (var i = 0; i < secrets.length; i += CD_LOOK_KEYS) looks.push(secrets.slice(i, i + CD_LOOK_KEYS));
+      var heard = [];
+      return looks.reduce(function (chain, some) {
+        return chain.then(function () { return cdLook(some, since); }).then(function (bodies) { heard = heard.concat(bodies || []); });
+      }, Promise.resolve()).then(function () { return heard; }).then(function (bodies) {
         (bodies || []).forEach(function (b) {
           var j = null;
           try { j = JSON.parse(b); } catch (e) { j = null; }
@@ -32643,7 +32670,7 @@
     if (filed) return false;
     cdPut({ id: m.id, card: cardKey, mint: canonicalMint(String((info && info.mint) || '')), unit: unitOf(info && info.unit) || 'sat', amount: sumProofs(ps), D: Number(m.D),
             at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: 'out', posted: {}, tries: 0,
-            incoming: true, from: grant ? grant.id : '' });
+            incoming: true, from: grant ? grant.id : '', copyAt: Date.now() + cidCopyDelay() });
     return true;
   }
 
@@ -32732,7 +32759,10 @@
     b.weeks.forEach(function (w) { weeks[w[0]] = w; });
     var need = cdWeeksFor(now, D[0]);
     if (!need.every(function (W) { return weeks[W]; })) return null;
-    return { D: D[0], key: D[1], refund: D[2], weeks: need.map(function (W) { return weeks[W]; }) };
+    // (and the batch's later weeks, for the weekly post after pickup closes: `doSentPostAll`)
+    var lastNeed = need[need.length - 1];
+    var later = b.weeks.filter(function (w) { return w[0] > lastNeed; });
+    return { D: D[0], key: D[1], refund: D[2], weeks: need.map(function (W) { return weeks[W]; }), later: later };
   }
 
   /* A drop-off: `amount` in the card's unit, from this phone's money at the card's mint, locked to the card's keys for the person's
@@ -32758,7 +32788,7 @@
                                           denominations: denominations, purpose: 'card' }).then(function (made) { return { w: w, made: made }; });
     }).then(function (x) {
       var made = x.made;
-      var out = { id: cdId(), tag: tag, D: pick.D, at: cdNow(), weeks: pick.weeks, j: b.j, token: made.token, amount: cardMade(made), unit: unit,
+      var out = { id: cdId(), tag: tag, D: pick.D, at: cdNow(), weeks: pick.weeks, later: pick.later, j: b.j, token: made.token, amount: cardMade(made), unit: unit,
                   posted: {}, state: 'sent' };
       var rows = doSentRows().concat([out]);
       mustSave(DO_SENT, rows);
@@ -32777,16 +32807,25 @@
     var l = load(DO_SENT, []);
     return Array.isArray(l) ? l.filter(function (r) { return r && typeof r.id === 'string' && typeof r.token === 'string'; }) : [];
   }
-  /* Each drop-off posted to the person's box of every week it touches, again once a day, until its pickup closes. */
+  /* Each drop-off posted to the person's box of every week it touches, again once a day, until its pickup closes; and then once a week
+   * to that week's box, while the batch it was made under gave that week's box, until three weeks after the day following its date
+   * (`DO_POST_AFTER`). Readers refuse it by then; the owner's Foxy, which looks back over this week and the three before it
+   * (08j-card-delivery.js `cdOwnerLook`), finds it even when it was shut through the whole pickup, and takes the money back. */
+  var DO_POST_AFTER = 3 * 604800;
   function doSentPostAll() {
     var now = Date.now();
-    var due = doSentRows().filter(function (r) { return r.state === 'sent' && Number(r.D) - cardDateMargin() > now / 1000; });
+    var secs = now / 1000;
+    var thisWeek = cdWeekOf(secs);
+    var due = doSentRows().filter(function (r) { return r.state === 'sent' && Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER > secs; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
     return due.reduce(function (chain, r) {
       return chain.then(function () {
-        var thisWeek = cdWeekOf(now / 1000);
-        return (r.weeks || []).filter(function (w) { return w[0] >= thisWeek - 1 && now - (Number((r.posted || {})[w[0]]) || 0) >= CD_RESEND_MS; }).reduce(function (ch, w) {
+        var open = Number(r.D) - cardDateMargin() > secs;
+        var weeks = open
+          ? (r.weeks || []).filter(function (w) { return w[0] >= thisWeek - 1 && now - (Number((r.posted || {})[w[0]]) || 0) >= CD_RESEND_MS; })
+          : (r.weeks || []).concat(r.later || []).filter(function (w) { return w[0] === thisWeek && !(Number((r.posted || {})[w[0]]) > 0); });
+        return weeks.reduce(function (ch, w) {
           return ch.then(function () {
             var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: w[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
             m.sig = cdSign(m, w[2]);
@@ -51316,4 +51355,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bfcf6f916e6d80596ae0d55f4820806f179c2151aeeaa0a2c843b42e04cdaf36';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '836be5a17d6ba71ff058755ae081e39b0d360a9cbf34ecb659d2daa3a0a9a119';

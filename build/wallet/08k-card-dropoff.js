@@ -244,7 +244,7 @@
     if (filed) return false;
     cdPut({ id: m.id, card: cardKey, mint: canonicalMint(String((info && info.mint) || '')), unit: unitOf(info && info.unit) || 'sat', amount: sumProofs(ps), D: Number(m.D),
             at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: 'out', posted: {}, tries: 0,
-            incoming: true, from: grant ? grant.id : '' });
+            incoming: true, from: grant ? grant.id : '', copyAt: Date.now() + cidCopyDelay() });
     return true;
   }
 
@@ -333,7 +333,10 @@
     b.weeks.forEach(function (w) { weeks[w[0]] = w; });
     var need = cdWeeksFor(now, D[0]);
     if (!need.every(function (W) { return weeks[W]; })) return null;
-    return { D: D[0], key: D[1], refund: D[2], weeks: need.map(function (W) { return weeks[W]; }) };
+    // (and the batch's later weeks, for the weekly post after pickup closes: `doSentPostAll`)
+    var lastNeed = need[need.length - 1];
+    var later = b.weeks.filter(function (w) { return w[0] > lastNeed; });
+    return { D: D[0], key: D[1], refund: D[2], weeks: need.map(function (W) { return weeks[W]; }), later: later };
   }
 
   /* A drop-off: `amount` in the card's unit, from this phone's money at the card's mint, locked to the card's keys for the person's
@@ -359,7 +362,7 @@
                                           denominations: denominations, purpose: 'card' }).then(function (made) { return { w: w, made: made }; });
     }).then(function (x) {
       var made = x.made;
-      var out = { id: cdId(), tag: tag, D: pick.D, at: cdNow(), weeks: pick.weeks, j: b.j, token: made.token, amount: cardMade(made), unit: unit,
+      var out = { id: cdId(), tag: tag, D: pick.D, at: cdNow(), weeks: pick.weeks, later: pick.later, j: b.j, token: made.token, amount: cardMade(made), unit: unit,
                   posted: {}, state: 'sent' };
       var rows = doSentRows().concat([out]);
       mustSave(DO_SENT, rows);
@@ -378,16 +381,25 @@
     var l = load(DO_SENT, []);
     return Array.isArray(l) ? l.filter(function (r) { return r && typeof r.id === 'string' && typeof r.token === 'string'; }) : [];
   }
-  /* Each drop-off posted to the person's box of every week it touches, again once a day, until its pickup closes. */
+  /* Each drop-off posted to the person's box of every week it touches, again once a day, until its pickup closes; and then once a week
+   * to that week's box, while the batch it was made under gave that week's box, until three weeks after the day following its date
+   * (`DO_POST_AFTER`). Readers refuse it by then; the owner's Foxy, which looks back over this week and the three before it
+   * (08j-card-delivery.js `cdOwnerLook`), finds it even when it was shut through the whole pickup, and takes the money back. */
+  var DO_POST_AFTER = 3 * 604800;
   function doSentPostAll() {
     var now = Date.now();
-    var due = doSentRows().filter(function (r) { return r.state === 'sent' && Number(r.D) - cardDateMargin() > now / 1000; });
+    var secs = now / 1000;
+    var thisWeek = cdWeekOf(secs);
+    var due = doSentRows().filter(function (r) { return r.state === 'sent' && Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER > secs; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
     return due.reduce(function (chain, r) {
       return chain.then(function () {
-        var thisWeek = cdWeekOf(now / 1000);
-        return (r.weeks || []).filter(function (w) { return w[0] >= thisWeek - 1 && now - (Number((r.posted || {})[w[0]]) || 0) >= CD_RESEND_MS; }).reduce(function (ch, w) {
+        var open = Number(r.D) - cardDateMargin() > secs;
+        var weeks = open
+          ? (r.weeks || []).filter(function (w) { return w[0] >= thisWeek - 1 && now - (Number((r.posted || {})[w[0]]) || 0) >= CD_RESEND_MS; })
+          : (r.weeks || []).concat(r.later || []).filter(function (w) { return w[0] === thisWeek && !(Number((r.posted || {})[w[0]]) > 0); });
+        return weeks.reduce(function (ch, w) {
           return ch.then(function () {
             var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: w[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
             m.sig = cdSign(m, w[2]);
