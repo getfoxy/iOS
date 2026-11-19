@@ -31749,10 +31749,10 @@
    * the money back if the card never picks it up (`cdCopyOne`). */
   function cdCopyAll() {
     var now = Date.now();
-    /* (a drop-off filed here from a Drop Off ID is copied too, once its pieces were checked: after a restore it is how the money comes
-     * back if the card never picks it up, 08k-card-dropoff.js `doIncoming`) */
+    /* (a drop-off filed here from a Drop Off ID is copied too, checked or not yet: after a restore it is how the money comes back if the
+     * card never picks it up, 08k-card-dropoff.js `doIncoming`; one not checked yet comes back as one, `checked`) */
     var due = cdRows().filter(function (r) {
-      return (r.state === 'out' || (r.incoming && r.state === 'kept')) && (!r.incoming || r.checked !== false) && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now;
+      return (r.state === 'out' || (r.incoming && r.state === 'kept')) && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now;
     });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
@@ -31764,7 +31764,8 @@
           var file = cardsOnFile()[r.card] || {};
           var body = JSON.stringify({ v: 1, type: CD_COPY_TYPE, id: r.id, card: r.card, refundKey: file.refundKey, index: Number(file.refundIndex),
                                       ownerC: Number(file.ownerC) || 0, mint: r.mint, unit: r.unit, amount: r.amount, D: Number(r.D), at: r.at,
-                                      token: r.token, from: r.from || '', incoming: !!r.incoming, kept: r.state === 'kept' });
+                                      token: r.token, from: r.from || '', incoming: !!r.incoming, kept: r.state === 'kept',
+                                      checked: !r.incoming || r.checked === true });
           return deliverOverNostr(to, body).then(function () { cdAmend(r.id, { copiedAt: Date.now() }); sent += 1; },
             function () { cdAmend(r.id, { copyAt: Date.now() + cidCopyDelay() }); });
         });
@@ -31808,7 +31809,7 @@
         var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
                 D: j.D, at: Number(j.at) || 0, weeks: j.incoming === true ? [] : cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
                 state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || '') });
-        if (j.incoming === true) { row.incoming = true; row.checked = true; }
+        if (j.incoming === true) { row.incoming = true; row.checked = j.checked !== false; if (!row.checked) { row.checks = 0; row.nextCheck = 0; } }
         cdPut(row);
         return 'rebuilt';
       });
@@ -32514,11 +32515,20 @@
     });
   }
 
-  /* Drop-offs filed while the mint could not be asked (08k-card-dropoff.js `doIncoming`): asked again at each look. Checked, they wait
-   * for the card (or come back after their date); refused, they are no money of the owner's ('refused', `why`); spent, the card has
-   * them or had them ('spent'). Resolves how many were settled. */
+  /* Drop-offs filed while the mint could not be asked (08k-card-dropoff.js `doIncoming`), whether they wait for the card or were kept
+   * off it: asked again at a later look, the pause doubling from CD_RECHECK_FIRST_MS up to a day, CD_RECHECK_MOST times at the most.
+   * Checked, they wait for the card (or come back after their date); refused, they are no money of the owner's ('refused', `why`);
+   * spent, the card has them or had them ('spent'). One never answered for is taken back after its date all the same (`cdBackable`,
+   * `cdTakeBack`), and is copied to the recovery key as every drop-off is (`cdCopyAll`): nothing is stranded by a mint's bad minute.
+   * Resolves how many were settled. */
+  var CD_RECHECK_FIRST_MS = 10 * 60 * 1000;
+  var CD_RECHECK_MOST = 8;
+  function cdRecheckLater(tries) { return Date.now() + Math.min(CD_RECHECK_FIRST_MS * Math.pow(2, Math.max(0, tries)), 24 * 3600 * 1000); }
   function cdRecheck() {
-    var rows = cdRows().filter(function (r) { return r.incoming && r.checked !== true && r.state === 'out'; });
+    var nowMs = Date.now();
+    var rows = cdRows().filter(function (r) {
+      return r.incoming && r.checked !== true && (r.state === 'out' || r.state === 'kept') && (Number(r.checks) || 0) < CD_RECHECK_MOST && nowMs >= (Number(r.nextCheck) || 0);
+    });
     if (!rows.length || !routeOpen()) return Promise.resolve(0);
     var n = 0;
     return rows.reduce(function (chain, r) {
@@ -32526,7 +32536,11 @@
         var file = cardsOnFile()[r.card];
         if (!file) return null;
         return cdCheckPieces(r.card, doCardLike(r.card), { mint: r.mint, unit: r.unit, token: r.token }).then(function (why) {
-          if (CD_UNANSWERED.indexOf(why) >= 0) return;
+          if (CD_UNANSWERED.indexOf(why) >= 0) {
+            var tries = (Number(r.checks) || 0) + 1;
+            cdAmend(r.id, { checks: tries, nextCheck: cdRecheckLater(tries) });
+            return;
+          }
           n += 1;
           if (!why) { cdAmend(r.id, { checked: true, checkedAt: Date.now() }); return; }
           console.log('[foxy] card: a drop-off filed unchecked was refused: ' + why);
@@ -32560,7 +32574,13 @@
         }).then(function (j) {
           var key = String((j && j.privkey) || '').toLowerCase();
           if (!CD_HEX32.test(key) || String((j && j.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return null;
-          return (r.unit === 'sat' ? Promise.resolve(w0) : cardWalletFor(r.unit, w0, false)).then(function (uw) {
+          // (a drop-off never checked: the checks that ask nobody first, keyset and the mint's proof; one that fails them is no money)
+          return (r.incoming && r.checked !== true ? cdCheckLocal(doCardLike(r.card), { mint: r.mint, unit: r.unit, token: r.token }) : Promise.resolve({ why: '' })).then(function (x) {
+            if (x.why && CD_UNANSWERED.indexOf(x.why) < 0) { cdAmend(r.id, { state: 'refused', why: x.why }); return null; }
+            if (x.why) return null;
+            return r.unit === 'sat' ? w0 : cardWalletFor(r.unit, w0, false);
+          }).then(function (uw) {
+            if (!uw) return null;
             var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
             if (!ps.length) return null;
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
@@ -32628,8 +32648,7 @@
   /* A send the take-back is for: waiting or kept, neither seen on the card by this phone nor taken back. (A row an earlier build
    * marked on the card on a pickup proof alone, `at2` 'pickup' with no `seenAt`, is one too: a proof never showed that.) */
   function cdBackable(r) {
-    // (a drop-off whose pieces the mint has not yet been asked about is checked first: `cdRecheck`)
-    if (r.incoming && r.checked !== true) return false;
+    // (a drop-off whose pieces the mint was never asked about is one too: the take-back checks it first, `cdTakeBack`)
     return r.state === 'out' || r.state === 'kept' || (r.state === 'oncard' && r.at2 === 'pickup' && !r.seenAt && !r.spentSeen);
   }
 
@@ -33105,6 +33124,8 @@
       cdPut({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
               at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
               posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
+              // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
+              checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0,
               copyAt: Date.now() + cidCopyDelay() });
       return true;
     });
@@ -51816,4 +51837,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0e515313a9c33fcb042b627607a31543b7774fedfab3600301fa60c3561dbd69';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '312f1378a8cdd0743883a1363693f9b77493b0da0a92fdebd169881702365246';

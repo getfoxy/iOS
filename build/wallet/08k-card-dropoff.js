@@ -422,6 +422,8 @@
       cdPut({ id: m.id, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
               at: cdNow(), weeks: [], token: m.token, nonces: nonces, key: keys.key, refund: keys.refund, state: keep ? 'kept' : 'out', why: keep || undefined,
               posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(), from: grant ? grant.id : '',
+              // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
+              checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0,
               copyAt: Date.now() + cidCopyDelay() });
       return true;
     });

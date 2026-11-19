@@ -340,7 +340,7 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     const atReader = await R.W.cardPickupLook(card.key);
     ok(!atReader.drops.some((d) => dustIds.indexOf(d.id) >= 0), '12 a reader does not offer the dust either');
 
-    // C: the mint not answering when the owner's phone hears a drop-off: it waits unchecked (not shown, not written), and is checked at the next look
+    // C: the mint not answering when the owner's phone hears a drop-off: it waits unchecked (not shown, not written), and is checked at a look after a pause
     const real0 = H.fate;
     H.fate = (m) => (/\/v1\/checkstate$/.test(new URL(m.url).pathname) ? '500\nnot now' : null);
     const goodId = post((await lockAt(96, [64, 32])).token);
@@ -353,7 +353,11 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     ok(unchecked && unchecked.checked === false && sumU === w0 && card.balance() === b1, '12 the mint not answering: filed unchecked, not shown as waiting, not written',
        JSON.stringify({ checked: unchecked && unchecked.checked, waiting: sumU, d: card.balance() - b1 }));
     H.fate = real0 || null;
+    // (asked again after a pause, not at once: 08j-card-delivery.js `cdRecheck`)
+    const realNow = H.window.Date.now.bind(H.window.Date);
+    H.window.Date.now = () => realNow() + 15 * 60 * 1000;
     await H.W.cardDropOwnerLook();
+    H.window.Date.now = realNow;
     const checked = filedNow().filter((r) => r.id === goodId)[0];
     card.tap();
     const b2 = card.balance();
