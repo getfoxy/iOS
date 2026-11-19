@@ -1222,7 +1222,7 @@
  "history, a payment at risk beside an ordinary pending one": {
   "file": "231-history-a-payment-at-risk-beside-an-ordinary-pending-one.html",
   "markup": "ee521ca378d4fbfc299f518977b566342cc5b06baca9b2696ae441b87a3c9394",
-  "vals": "ce22e644a855b5937cb1f4ae7dc87eb162c6e5d3b92b0190ac3011e113768310"
+  "vals": "0a8d320d3f3a0da10b7050cd4ee602b24680140e44cfc3cc62f853e6f7d9ae27"
  },
  "txDetail, a payment at risk": {
   "file": "232-txdetail-a-payment-at-risk.html",
@@ -1237,7 +1237,7 @@
  "history, a card payment taken offline, waiting for the mint": {
   "file": "458-history-a-card-payment-taken-offline-waiting-for-the-mint.html",
   "markup": "734cb68207fd6f2437409620e01e2913e2db83becaede8544f7164e27d777244",
-  "vals": "3deda0d60b60866a8cd3d8f8bdfe9456c3d73054961594f0d06a9b6525582e40"
+  "vals": "10447a7d37274a8f71047dd4d86ad9a863483a6cbb8f5d91462bb9ff388a282d"
  },
  "txDetail, a card payment taken offline, waiting for the mint": {
   "file": "459-txdetail-a-card-payment-taken-offline-waiting-for-the-mint.html",
@@ -1252,7 +1252,7 @@
  "home, a card payment waiting for the mint: the ring amber": {
   "file": "461-home-a-card-payment-waiting-for-the-mint-the-ring-amber.html",
   "markup": "89bd80039c9cf5665f49a5ddcb5c62a7112cfc24dca89eb0af794ea3c8a53572",
-  "vals": "30c38a376752fa2759417649c513c6526af5585c298b1bdaeba2435ed0929361"
+  "vals": "8ed0a8a83db3335a34799ddb479281994042841de49e1c053809bf3937aa95b8"
  },
  "txDetail, paid with change back": {
   "file": "236-txdetail-paid-with-change-back.html",
@@ -1272,7 +1272,7 @@
  "home, a payment at risk is still out there": {
   "file": "233-home-a-payment-at-risk-is-still-out-there.html",
   "markup": "89bd80039c9cf5665f49a5ddcb5c62a7112cfc24dca89eb0af794ea3c8a53572",
-  "vals": "76f70f9c9ede842145c9cfb52ba96108a6e403d875dc67e46b89b808ab2fe762"
+  "vals": "8ee781ad1b90cc9ea273c4263b61416207b0a92a041cf901742f31f3572797ec"
  },
  "history, outgoing only": {
   "file": "105-history-outgoing-only.html",

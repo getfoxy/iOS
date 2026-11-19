@@ -43,6 +43,9 @@
     _headerAfterMs: 4000,
     // how long one explorer may take, all its requests together, before it is given up on, in ms (the suites set it short)
     _headerAskMs: 8000,
+    /* the least work a block header must show, as `bits`, where a suite mines its headers cheaply (08b-block-headers.js `headerFloor`):
+     * read only on a page made for the suites; 0 is the card's own floor */
+    _headerFloorBits: 0,
     cardPick: function (w, have, want, cap, card, tapCap) { return cardPick(w, have, want, cap, card, tapCap); },
     // a token's pieces as the card would hold them, or the refusal (`misfit`): for the suites, which hold it to the card's unit
     _cardPiecesOf: function (token, card) { return cardPiecesOf(token, card); },
