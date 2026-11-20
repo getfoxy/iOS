@@ -2,8 +2,8 @@
 
 While Foxy is in testing, a beta build sends home how long its own steps take and whether they worked, so slow and
 broken steps can be found without asking anyone. This file is what the app sends and the exact request a collector
-must accept. The collector is not built yet: the app's address for it (`BetaReports.destination` in
-`Foxy/Debug/BetaReports.swift`) is empty, and with it empty nothing is ever sent.
+must accept. The collector is built and running: the app's address for it (`BetaReports.destination` in
+`Foxy/Debug/BetaReports.swift`) is set from build 28. A build with it empty sends nothing.
 
 ## The rules the app keeps
 

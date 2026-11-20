@@ -1,6 +1,6 @@
 # Foxy Wallet privacy policy
 
-Effective date: 2026-10-13
+Effective date: 2026-11-19
 
 This policy covers Foxy Wallet for iPhone, published by Island Bitcoin LLC. Questions go to apple@islandbitcoin.com.
 
@@ -8,9 +8,15 @@ This policy covers Foxy Wallet for iPhone, published by Island Bitcoin LLC. Ques
 
 Foxy is a bitcoin wallet for Lightning and Cashu ecash whose seed stays on
 your iPhone. The app talks directly to the services you pay and get paid
-through. Island Bitcoin runs no server that the app talks to, and receives no
-data from the app. Foxy works without an account. The app contains no
-analytics, advertising or crash-reporting code.
+through. Foxy works without an account. The app contains no advertising or
+crash-reporting code, and no analytics apart from the beta reports below.
+
+An App Store install of Foxy sends Island Bitcoin nothing: Island Bitcoin runs
+no server that it talks to. A beta build (a TestFlight or Xcode install) can
+send Island Bitcoin beta reports: how long the app's own steps take and whether
+they worked, in words and rounded numbers from a fixed list, over Tor only, with
+no amounts, addresses, keys or names. You can see them and turn them off. See
+"Beta builds" below.
 
 ## What leaves your iPhone, and where it goes
 
@@ -69,6 +75,9 @@ User-Agent and no cookies.
   starting Snowflake, as with any Snowflake user. Mints, amounts and payments
   travel only inside Tor.
 
+A beta build can also send beta reports to Island Bitcoin, over Tor only. See
+"Beta builds" below.
+
 Three exceptions leave Foxy's Tor:
 
 - If Tor cannot connect, Foxy offers CONTINUE UNPROTECTED. It takes effect
@@ -99,8 +108,8 @@ Three exceptions leave Foxy's Tor:
 - **Your wallet.** Your ecash, history, contacts, notes and settings are kept
   in Foxy's own storage on the iPhone, excluded from iCloud and computer
   backups and unreadable while the iPhone is locked. Foxy's other files (Tor's
-  state, the wallet's counters and the diagnostic record below) are excluded
-  from backups too. One small file that marks the installation is included in
+  state, the wallet's counters, the diagnostic record below and a beta build's
+  waiting beta reports) are excluded from backups too. One small file that marks the installation is included in
   backups on purpose, so that a backup restored to the same iPhone keeps its
   seed. Your recovery words are the way to restore the wallet on another
   iPhone.
@@ -151,7 +160,8 @@ Three exceptions leave Foxy's Tor:
   when it is read. You can read the log on the LOGS screen, where CONNECTION
   shows only how each request to a mint went (its timing, circuit and result,
   never what it said) and the network's changes. It leaves the
-  iPhone only if you tap SHARE and send it somewhere yourself.
+  iPhone only if you tap SHARE and send it somewhere yourself. Beta reports
+  are kept apart from this log. See "Beta builds" below.
 
 Deleting Foxy deletes its storage from the iPhone. Keychain items survive an
 app deletion on iOS, so on the first launch after a reinstall Foxy deletes the
@@ -179,7 +189,8 @@ learn from each operation.
 
 These are all the permissions Foxy asks for. Foxy does not use location,
 contacts, photos, the microphone or tracking, and it reads no advertising or
-device identifier.
+device identifier. A beta build's reports name the phone's model (such as
+iPhone17,1), which every phone of that model shares.
 
 ## The getfoxy.io website
 
@@ -196,7 +207,70 @@ Foxy is distributed through Apple. If you install it through TestFlight or the
 App Store and allow sharing with app developers in iOS settings, Apple may
 share crash reports and usage statistics with Island Bitcoin, and feedback
 you send through TestFlight reaches Island Bitcoin with the details you
-include. Apple's privacy policy applies to that.
+include. Apple's privacy policy applies to that. A TestFlight build also has
+Foxy's own beta reports, described next.
+
+## Beta builds
+
+A beta build is Foxy installed through TestFlight or from Xcode. An App Store
+install keeps no beta reports, sends none and shows no switch for them.
+
+Beta builds from build 28 on send beta reports to Island Bitcoin's collector.
+An earlier beta build has no address set and sends nothing.
+
+What a beta build sends.
+
+- Each of a fixed list of the app's steps (starting the app, starting Tor, each
+  request to a mint, setting up, reading, loading and paying from a Foxy Card,
+  and handing over a tap payment), with how long it took, rounded to two
+  figures, and how it ended (ok, refused, failed or cut short).
+- With each step: the hour it happened in (UTC), the kind of network (such as
+  Wi-Fi or cellular), a result code from a fixed list, the mint as one of the
+  three mints Foxy lists or "other", a Foxy Card's software family, and counts
+  in bands (such as 1-4 pieces).
+- With each batch: Foxy's build number, iOS's major version, the phone's model
+  (such as iPhone17,1), a random number for the batch, and a random tag that is
+  new every week. The tag is not made from anything on the phone.
+
+Every field and value is on a fixed list or is a rounded number. A step with
+anything else is dropped. There is no free text: no amount, mint address, key,
+token, invoice, card number, name, address or error message.
+
+How it travels. Each step waits a random 1 to 6 hours after the hour it
+happened in. A batch goes at most once an hour, through Foxy's own Tor only, on
+a circuit of its own, to an onion address Island Bitcoin runs. It never goes
+over an open connection, even after CONTINUE UNPROTECTED. The request carries
+no cookies, no user agent and nothing that names the phone, and its body is
+padded to one of two fixed sizes. An onion service sees no IP address.
+
+Your choice. At the first launch past the lock, a notice says what is sent,
+with OK and TURN OFF. Nothing is kept before it has been shown. MENU, SETTINGS,
+SHARE BETA REPORTS turns it on and off. Off deletes everything waiting, and the
+week's tag, at once. BETA REPORTS shows what is waiting, word for word, with
+DELETE. Waiting reports sit in their own file on the iPhone, excluded from
+backups, at most 500 steps, oldest deleted first.
+
+What Island Bitcoin keeps. The collector is run by Island Bitcoin LLC.
+
+- It keeps no IP address (it has none), no request header and no arrival time
+  finer than the week.
+- For the first 90 days it keeps each batch's random number, its weekly tag,
+  the build, iOS's major version and the phone's family only ("iPhone", not the
+  model), and each step as sent except that its hour is cut to the day.
+- The weekly tag shows which reports in one week came from the same phone.
+  Nothing the collector keeps links one week's tag to the next. In a very small
+  beta, the build, the iOS version and the days of use could still hint that
+  two weeks came from the same phone. The file's own modified time shows when
+  the last report arrived.
+- Raw reports are deleted once their week began 90 days ago, and none is kept
+  past 91 days. Backups hold summaries only.
+- After that, only weekly totals per build, step and mint are kept: how many,
+  how many failed, the median time and the slowest 5 percent. A total is kept
+  only when it holds at least five different weekly tags. Anyone who sends
+  reports can make up tags, so "five" means five different weekly tags, not
+  five proven phones. The totals are for Island Bitcoin's own use.
+- The collector sends nothing back that the app acts on. The app reads only
+  whether the batch was taken.
 
 ## Children
 

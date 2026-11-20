@@ -42148,10 +42148,11 @@ class Component extends DCLogic {
    * turns it off. In SETTINGS, SHARE BETA REPORTS is the switch (off deletes everything waiting at once) and BETA REPORTS
    * opens the LOGS screen on what is waiting, every word of it, with DELETE. */
 
-  BETA_NOTICE = 'While Foxy is in testing, it sends us how long things take and whether they worked, so we can fix '
-    + 'what’s slow or broken. Never an amount, an address, a key, a mint you added or anything you type. Reports go '
-    + 'over Tor, hours later, with no name for your phone. You can see what’s waiting, or turn this off, in the MENU '
-    + 'under SETTINGS.';
+  BETA_NOTICE = 'While Foxy is in testing, it sends us how long its steps take and whether they worked, so we can fix '
+    + 'what’s slow or broken. Never an amount, an address, a key, a name or anything you type. It does send the build, '
+    + 'your iOS version, your phone’s model and your network type. Reports go over Tor, 1 to 6 hours late, with a tag '
+    + 'that changes every week. We delete them after 90 days and keep only totals. See what’s waiting, or turn this '
+    + 'off, in MENU under SETTINGS.';
 
   /* Once a launch, past the lock: the phone's answer for the menu, and the notice if it has never been shown. */
   betaNoticeMaybe() {

@@ -157,7 +157,8 @@ const SHIPPED = (() => {
       ok(lits.every((s) => STEPS.has(s)) && (lits.length > 0 || /BetaSchema\.mintStep\(/.test(c[1])),
         'native step ' + c[1].trim() + ' is on the list');
     }
-    ok(/static let destination = ""\n/.test(SWIFT), 'the address beta reports go to is empty: nothing is sent until the keeper says yes');
+    ok(SWIFT.indexOf('static let destination = "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r"\n') >= 0,
+      'the address beta reports go to is the collector\u2019s onion, set once the keeper said yes (FoxyBeta RUNBOOK.md)');
     ok(/static let capacity = 500\n/.test(SWIFT), 'the queue holds at most 500 steps');
     ok(!/URLSession|https:\/\//.test(SWIFT.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')),
       'BetaReports.swift has no way out but the transport it is given');
@@ -264,8 +265,10 @@ const SHIPPED = (() => {
     A.betaNoticeMaybe();
     await settle();
     ok(/BETA REPORTS/.test(card()) && card().indexOf(A.BETA_NOTICE) >= 0, 'a beta not yet told: the notice', card());
-    ok(/Never an amount, an address, a key, a mint you added or anything you type\./.test(card()) && /over Tor/.test(card()),
-      'it says what is never sent, and that it goes over Tor');
+    // (the notice of build 28, PRIVACY.md's "Beta builds": what is never sent, what is, and how it travels)
+    ok(/Never an amount, an address, a key, a name or anything you type\./.test(card()) && /over Tor/.test(card())
+      && /It does send the build, your iOS version, your phone’s model and your network type\./.test(card()),
+      'it says what is never sent, what is, and that it goes over Tor');
     ok(/OK/.test(card()) && /TURN OFF/.test(card()), 'OK and TURN OFF');
     press(A._blockedEl, 'OK');
     await settle();

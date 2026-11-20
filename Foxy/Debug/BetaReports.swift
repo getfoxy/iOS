@@ -317,10 +317,11 @@ struct BetaEvent: Codable, Equatable {
 final class BetaReports {
 
     /// The collector's address: `http://<56 characters>.onion/r`, and nothing
-    /// else will do (`destinationURL`). EMPTY until the collector is built and the
-    /// keeper says yes to it: with it empty nothing is ever sent, and the queue
-    /// stays on the phone, within `capacity`, for the BETA REPORTS screen.
-    static let destination = ""
+    /// else will do (`destinationURL`). Set from build 28, once the keeper said yes
+    /// to sending (FoxyBeta's RUNBOOK.md, "The onion address step"). With it empty
+    /// nothing is ever sent, and the queue stays on the phone, within `capacity`,
+    /// for the BETA REPORTS screen.
+    static let destination = "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r"
 
     /// At most this many events kept; the oldest go first.
     static let capacity = 500

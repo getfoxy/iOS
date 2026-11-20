@@ -87,9 +87,14 @@ final class BetaReportsTests: XCTestCase {
 
     // MARK: The address
 
-    func testTheShippedAddressIsEmptyAndWithItNothingIsEverSent() {
-        XCTAssertEqual(BetaReports.destination, "")
-        let r = reports(destination: BetaReports.destination)
+    /// The shipped address is the collector's onion (set from build 28, FoxyBeta's RUNBOOK.md), and one the app accepts.
+    func testTheShippedAddressIsTheCollectorsOnion() {
+        XCTAssertEqual(BetaReports.destination, "http://x27dyh5ij5keg2vyp4nom7e3k4rxn62ne7tscxvw2qbsb7rikxbcjiid.onion/r")
+        XCTAssertNotNil(BetaReports.destinationURL(BetaReports.destination))
+    }
+
+    func testWithAnEmptyAddressNothingIsEverSent() {
+        let r = reports(destination: "")
         r.markSeen()
         for i in 0..<1200 { r.record(["step": "mint.info", "ms": i, "outcome": "ok"]) }
         // kept on the phone, within the limit, for the screen
