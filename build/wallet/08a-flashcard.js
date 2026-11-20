@@ -9111,9 +9111,21 @@
     if (!row) return;
     var seen = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
     var here = {};
-    (pieces || []).forEach(function (x) {
+    /* A piece this phone itself put on the card (`cardLoadedNote`, written with the values it was made with) is filed as it was made,
+     * whatever a read of the card says of it: a read that disagrees (a relay moved its date, or its point, on its way onto the card) is
+     * tampering, and is logged; the take-back after its date (RESTORE LOST CARD) is built from what the mint signed. */
+    var own = (cardLoadedAll()[card.key] || {}).pieces || {};
+    var moved = 0;
+    (pieces || []).forEach(function (piece) {
+      var x = piece;
       if (!x || !x.nonce) return;
       here[x.nonce] = true;
+      var mine = own[String(x.nonce).toLowerCase()];
+      if (mine && typeof mine.date === 'number') {
+        if (mine.keyset !== cardShortId(x.keyset) || satsOf(mine.amount) !== satsOf(x.amount) || mine.C !== String(x.C || '').toLowerCase()
+            || mine.date !== (Number(x.date) || 0)) moved += 1;
+        x = Object.assign({}, x, { keyset: mine.keyset, amount: mine.amount, C: mine.C, date: mine.date });
+      }
       seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C, date: x.date || 0 };
       /* (2.3: the keys its secret names, the card's for its date and its refund key for it, as this phone knew them, so that it can be
        * taken back with no card to ask: `cardFiledProof`, and r + u in `cardTakeBack`. Public keys, kept where a read did not know them.) */
@@ -9129,6 +9141,7 @@
      * swapped is still unspent at the mint, the card will never sign for it
      * again, and this row is the only road by which it comes back. What a
      * screen says the card holds leaves the marked ones out (`cardsList`). */
+    if (moved) console.warn('[foxy] card: ' + moved + ' piece(s) this phone put on it read back different from how they were made; filed as they were made');
     if (whole) cardLeft(seen, Object.keys(seen).filter(function (n) { return !here[n]; }));
     row.pieces = seen;
     row.seen = Date.now();

@@ -217,6 +217,23 @@ async function forgedCard() {
     ok(moved !== D1 && !!rec && rec.date === moved && at >= 0 && r.card === 'unchecked-drop' && real.every((i) => card.state.slots[i].status === 1),
        'R3  a piece whose date a relay moved does not match this phone’s record (which holds its date): not named, nothing signed, the owner is asked',
        JSON.stringify({ recorded: rec && rec.date, onCard: D1, refused: r.card }));
+    /* R8 (review round 3): an owner's read of the card does not rewrite what the write filed for that piece; after REMOVE the take-back
+     * after its date (RESTORE LOST CARD) is built from the date the mint signed, and brings it back */
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    const fileOf = () => ((JSON.parse(H.storage.getItem('foxy.flashcard.cards') || '{}')[card.key] || {}).pieces || {})[nonce] || {};
+    const afterRead = fileOf().date;
+    card.tap();
+    const gone = await res(H.W.cardWithdraw(card, { pin: '1234', dropUnchecked: { key: card.key, set: r.set } }));
+    const filed = fileOf();
+    const real0 = H.window.Date.now.bind(H.window.Date);
+    H.window.Date.now = () => real0() + 31 * 86400 * 1000;
+    const back = await res(H.W.cardTakeBack(card.key));
+    H.window.Date.now = real0;
+    const spentNow = H.mint.spentSecrets.some((x) => x.indexOf(nonce) >= 0);
+    ok(afterRead === moved && gone.amount > 0 && filed.date === moved && !!filed.gone && back && back.sats >= 512 && spentNow,
+       'R8  the owner’s read keeps the date the write filed; after REMOVE, RESTORE LOST CARD takes the moved piece back by its real date',
+       JSON.stringify({ afterRead, moved, filed: filed.date, back: back && (back.sats || back.card), spentNow }));
     await settle();
   }
   /* ---- review round 2, R4: the card's own change goes on this phone's record ------------------------------------------------------- */
