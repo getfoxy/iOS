@@ -844,8 +844,11 @@
     return u === 'sat' ? 'sat' : u.toUpperCase();
   }
 
+  /* `satsOf`, not `Number`: a melt quote's amount is a cashu-ts `Amount`, and
+   * `Number(amount)` coerces it through `Symbol.toPrimitive`, which warns and
+   * throws in cashu-ts v5 (the melt log line in 16-sending.js reached here). */
   function formatAmount(amount, unit) {
-    var n = Number(amount) || 0;
+    var n = satsOf(amount);
     var u = unitOf(unit) || String(unit || '');
     var neg = n < 0 ? '-' : '';
     var abs = Math.abs(n);

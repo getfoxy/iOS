@@ -46,8 +46,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(HERE, 'Web')
 
 EXPECTED = {
-    'cashu-ts.js': (270256,
-                    '34c1bdabdbb6440ce8d9b18291b95ac8515ec54737d8e17a12e0d43451553d2e',
+    'cashu-ts.js': (283143,
+                    '7cf2cda444e573d6a7a0fe96a3606e38310009fd1ce7684d9fe0a17ebaa441be',
                     'var CashuTS='),
     'bip39.js': (30942,
                  '6a32952398760a90536a33a836e533273251ec3ef334de8bb2ec0c1993a4dc92',
@@ -176,7 +176,7 @@ if os.path.exists(bip):
 # pins exactly those inputs, and the bundle's license footer names only the
 # packages it is supposed to contain. The rebuild itself is opt-in: --network.
 CASHU_LOCK = {
-    '@cashu/cashu-ts': ('4.11.0', 'sha512-euNst5ZZCCAYDpIs9qXm0CElJYgvUargsODu+WvlI7SiRCVjTEPOIoeSsdBuEfj30qYfyufBopEDipVzS0d22Q=='),
+    '@cashu/cashu-ts': ('4.13.1', 'sha512-D8i6yKd8ZUszq0dh8BFnLQKfKcNKcqLxLQADZuh3io/huyp/+XfrNoJUzLQQw5n6RRV9IAKNBk/HUAdJmUYMbg=='),
     '@noble/curves':   ('2.4.0',  'sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew=='),
     '@noble/hashes':   ('2.4.0',  'sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=='),
     '@scure/base':     ('2.4.0',  'sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg=='),

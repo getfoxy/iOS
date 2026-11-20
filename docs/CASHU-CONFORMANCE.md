@@ -10,7 +10,7 @@ page has no other path. Compared against:
 | Reference | Version |
 |---|---|
 | NUT specs | `cashubtc/nuts` 38d243a for the text; the test vectors in `tests/vectors/` are from `3bc8b6d5b160` (`tests/vectors/README.md`) |
-| cashu-ts (bundled as `Web/cashu-ts.js`) | 4.11.0 |
+| cashu-ts (bundled as `Web/cashu-ts.js`) | 4.13.1 |
 | Nutshell | 6e77e85 (wallet code); mint 0.21.0 in the live tests |
 | CDK | ca1dd83 (wallet code); `cdk-mintd` 0.18.1 in the live tests |
 
@@ -24,7 +24,7 @@ unless they start with another folder.
 - **cashu-ts does the protocol.** Hashing to the curve, blinding, unblinding,
   DLEQ checks, keyset loading, coin selection, fees, token encoding and
   decoding, payment request decoding and NUT-20 signing are all cashu-ts
-  4.11.0. The bundle is rebuilt byte for byte from cashu-ts's git
+  4.13.1. The bundle is rebuilt byte for byte from cashu-ts's git
   tag (`bash tools/vendor/verify-cashu-ts.sh --from-source`). Foxy does not
   reimplement any of it.
 - **The phone does NUT-13.** Swift makes the twelve words and derives every
@@ -115,7 +115,7 @@ Status:
   payment. Foxy asks about every address it made for as long as the address
   is on file: as often as before in its first week, about daily up to a month,
   about weekly after that, a few addresses per pass. The NUT-20 key is a random
-  one, as cashu-ts 4.11.0 makes it, kept in the address's record, and a record
+  one, as cashu-ts 4.13.1 makes it, kept in the address's record, and a record
   that holds a key is never dropped.
 - **Under the mint's floor the money is gone**, not refused: the spec says a
   payment below `min_amount` does not count towards the quote and cannot be
@@ -160,7 +160,7 @@ Status:
   `m/129373'/10'/0'/0'/{index}` — purpose 129373, account 10, and a
   **non-hardened** `{index}`, as CDK derives it
   (`crates/cdk/src/wallet/p2pk.rs`, `P2PK_PURPOSE`, `P2PK_ACCOUNT`). cashu-ts
-  has this only on its v5 line and Foxy bundles 4.11.0, so the phone walks it
+  has this only on its v5 line and Foxy bundles 4.13.1, so the phone walks it
   (`Foxy/Keychain/P2PK.swift`). Before, the key was random: nothing in the
   twelve words could rebuild it, so ecash locked to one on a phone that was lost
   was money nobody could ever move. `foxy.req.lockkeys` now keeps `{i, pub}` and
@@ -400,7 +400,7 @@ Proven against other wallets on local mints (results below):
 - A quote whose signatures fail their DLEQ check is never retried.
 
 **NUT-20 and CDK 0.17.5.**
-- cashu-ts 4.11.0 signs the amended message (nuts#375) first. On a `20008` it
+- cashu-ts 4.13.1 signs the amended message (nuts#375) first. On a `20008` it
   retries once with the legacy message (`Wallet.ts`, in cashu-ts's mint-quote
   signing).
 - CDK 0.17.5, and Nutshell 0.18 mints such as testnut, refuse

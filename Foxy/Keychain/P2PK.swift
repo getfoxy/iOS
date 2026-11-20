@@ -21,8 +21,8 @@ import Foundation
 /// request. **The last level is a normal child, not a hardened one** — that is
 /// the spec, and CDK derives it the same way (`crates/cdk/src/wallet/p2pk.rs`,
 /// `P2PK_PURPOSE = 129373`, `P2PK_ACCOUNT = 10`). cashu-ts has it only on its v5
-/// line and Foxy bundles 4.11.0, so it is written here. (Checked:
-/// the string `129373` does not appear in the shipped bundle. cashu-ts 4.11.0
+/// line and Foxy bundles 4.13.1, so it is written here. (Checked:
+/// the string `129373` does not appear in the shipped bundle. cashu-ts 4.13.1
 /// derives P2*B*K blinded keys, which is a different thing.)
 ///
 /// **What this does and does not buy.** A restore cannot *find* P2PK-locked

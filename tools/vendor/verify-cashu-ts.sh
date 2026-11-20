@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify-cashu-ts.sh — prove Web/cashu-ts.js is esbuild's output over the npm
-# release of @cashu/cashu-ts 4.11.0 and its pinned dependencies, and nothing else.
+# release of @cashu/cashu-ts 4.13.1 and its pinned dependencies, and nothing else.
 #
 #     bash tools/vendor/verify-cashu-ts.sh            # registry + rebuild + compare
 #     bash tools/vendor/verify-cashu-ts.sh --no-git   # skip the github.com lockfile cross-check
@@ -29,11 +29,11 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 SHIPPED="$ROOT/Web/cashu-ts.js"
 
-CASHU_VERSION="4.11.0"
+CASHU_VERSION="4.13.1"
 UPSTREAM_REPO="https://github.com/cashubtc/cashu-ts.git"
-UPSTREAM_TAG="v4.11.0"
-UPSTREAM_COMMIT="05f80b726f5f3786418adf38427627fabcafc7d0"
-EXPECTED_SHA256="34c1bdabdbb6440ce8d9b18291b95ac8515ec54737d8e17a12e0d43451553d2e"
+UPSTREAM_TAG="v4.13.1"
+UPSTREAM_COMMIT="1e485e3e5df0da99ecd4b0176206fba16a8523c7"
+EXPECTED_SHA256="7cf2cda444e573d6a7a0fe96a3606e38310009fd1ce7684d9fe0a17ebaa441be"
 REGISTRY="https://registry.npmjs.org"
 
 # The runtime inputs of the bundle. esbuild is a build tool, not bundled code,

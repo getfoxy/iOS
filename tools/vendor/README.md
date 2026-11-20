@@ -1,6 +1,6 @@
 # tools/vendor — checking `Web/cashu-ts.js`
 
-`Web/cashu-ts.js` (270,256 bytes, sha256 `34c1bdab…3d2e`) is the vendored file
+`Web/cashu-ts.js` (283,143 bytes, sha256 `7cf2cda4…41be`) is the vendored file
 that holds the Cashu protocol and its key handling. (`Web/bip39.js` and
 libsecp256k1 hold key-handling code too: see `Web/VENDOR.md` and
 `Vendor/README.md`.) This directory lets anyone check, from public sources,
@@ -41,17 +41,17 @@ directory. It exits 0 only if every step passes and ends with `VERIFIED:`.
 | step | checks | a failure would mean |
 |---|---|---|
 | 1 | each lockfile `integrity` equals the npm registry's `dist.integrity` | the lockfile was edited, or npm serves different bytes |
-| 2 | sha512 of the cashu-ts 4.11.0 tarball, computed with openssl rather than npm | same, checked without trusting npm's client |
-| 3 | tag `v4.11.0` is commit `05f80b726f5f…`, and its own `package-lock.json` pins @noble/curves, @noble/hashes, @scure/base and @scure/bip32 at the same versions and hashes as ours | Foxy's dependencies differ from what cashu-ts released and tested with |
+| 2 | sha512 of the cashu-ts 4.13.1 tarball, computed with openssl rather than npm | same, checked without trusting npm's client |
+| 3 | tag `v4.13.1` is commit `1e485e3e5df0…`, and its own `package-lock.json` pins @noble/curves, @noble/hashes, @scure/base and @scure/bip32 at the same versions and hashes as ours | Foxy's dependencies differ from what cashu-ts released and tested with |
 | 4 | `npm ci --ignore-scripts` from the lockfile (npm checks each tarball's sha512 again) | |
 | 5 | `esbuild 0.25.0 --bundle --format=iife --global-name=CashuTS --platform=browser --target=es2020 --minify` over `export * from '@cashu/cashu-ts'` | |
 | 6 | **the output is byte-identical to `Web/cashu-ts.js`** and to the hash in `Web/VENDOR.md` | the shipped file has code that is not in these inputs |
-| 7 | the bundle loads and exports `Wallet`, `Mint`, `getDecodedToken`, `getEncodedToken` (150 exports) | |
-| 8 (`--from-source`) | every file esbuild read (19 files, listed from its metafile) is rebuilt from its git tag with that repo's own lockfile and compared byte for byte: cashu-ts `v4.11.0` (`npm run compile`, vite 8.0.10), noble-curves, noble-hashes, scure-base and scure-bip32 `2.4.0` (`npm run build`, tsc) | an npm tarball contains code that is not in the public repository |
+| 7 | the bundle loads and exports `Wallet`, `Mint`, `getDecodedToken`, `getEncodedToken` (166 exports) | |
+| 8 (`--from-source`) | every file esbuild read (19 files, listed from its metafile) is rebuilt from its git tag with that repo's own lockfile and compared byte for byte: cashu-ts `v4.13.1` (`npm run compile`, vite 8.0.10), noble-curves, noble-hashes, scure-base and scure-bip32 `2.4.0` (`npm run build`, tsc) | an npm tarball contains code that is not in the public repository |
 
 **What passing proves.** Every byte of `Web/cashu-ts.js` is the deterministic
 output of esbuild 0.25.0 over the published npm releases of @cashu/cashu-ts
-4.11.0, @noble/curves 2.4.0, @noble/hashes 2.4.0, @scure/base 2.4.0 and
+4.13.1, @noble/curves 2.4.0, @noble/hashes 2.4.0, @scure/base 2.4.0 and
 @scure/bip32 2.4.0. With `--from-source`, each of those releases is also the
 build of its public git tag, so the bundle traces to reviewable source with no
 trust in npm publishers. Nothing in the bundle comes from anywhere else.
@@ -76,7 +76,7 @@ tools/verify-vendor.py --network` also runs `verify-cashu-ts.sh`.
 bash tools/vendor/test-cashu-ts-bundle.sh    # ~2 min, ~400 dev dependencies
 ```
 
-It clones `v4.11.0`, runs `npm ci` from its lockfile, then runs vitest's `node`
+It clones `v4.13.1`, runs `npm ci` from its lockfile, then runs vitest's `node`
 project twice. It runs no integration tests, needs no mint and downloads no
 browsers.
 
@@ -87,20 +87,23 @@ browsers.
    (`getKeepAmounts`, `NULL_LOGGER`, `* as utils` for spying and so on) are
    not in the bundle, so they stay on source.
 
-Result at 4.11.0: **2,444 of 2,524 pass**. By file:
+Result at 4.13.1: **2,604 of 2,713 pass** (the control against `src/`: 2,713
+of 2,713). By file:
 
 | | files | tests | failed |
 |---|---|---|---|
-| A: bundle only | 23 | 631 | **0** |
-| B: bundle, and the test passes its own @noble objects in | 15 | 438 | 2 |
-| C: bundle plus internal names from `src/` | 29 | 1455 | 78 |
+| A: bundle only | 21 | 623 | **0** |
+| B: bundle, and the test passes its own @noble objects in | 18 | 509 | 2 |
+| C: bundle plus internal names from `src/` | 31 | 1581 | 107 |
 
-(4.10.2 measured 2,458 tests and 704 in group A. Group A got smaller while the
-suite grew: upstream added ~6,900 lines of tests, and several files that used
-to import only public API now reach into `src/`, which moves them A → C. The
-failure count fell from 119 to 80.)
+(4.11.0 measured 2,524 tests, 631 in group A and 80 failures. The 29 more
+failures at 4.13.1 are new upstream tests of the same three kinds below: 36 in
+`test/utils/core.test.ts` are the v4 token decoder's new text-field checks
+expecting the source's `CTSError` class, and the rest are
+`test/transport/request.node.test.ts` and `test/auth/AuthManager.node.test.ts`
+meeting the bundle's error, `Amount` and point classes.)
 
-All 80 failures are the harness, not the bundle. The bundle is byte-identical
+All 109 failures are the harness, not the bundle. The bundle is byte-identical
 to a build of the same code that passes the suite. Examined one by one, they
 fall into three groups:
 
@@ -114,8 +117,8 @@ fall into three groups:
   `vi.mock('../../src/wallet')`, `vi.spyOn(OutputData, …)` and
   `vi.stubGlobal` set on source modules. The bundle never calls those.
 
-Group A is the clean signal. The script reruns those 23 files by themselves,
-and the config records every `src/` file vitest loads: **631/631 pass, with 0
+Group A is the clean signal. The script reruns those 21 files by themselves,
+and the config records every `src/` file vitest loads: **623/623 pass, with 0
 source modules loaded.** They cover `Mint`, wallet operations (swap, send,
 receive, fees, state, P2PK, auth, bolt11/bolt12, WebSocket), keychain and
 keysets, proof selection, NUT-10, `Amount`, the error types and JSONInt, and

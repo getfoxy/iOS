@@ -18,7 +18,7 @@
 # is an esbuild bundle wrapped in a global, built on someone's laptop, and the
 # command that produced it was never written down. Web/VENDOR.md identifies
 # what is inside them by content — every string and export of
-# @cashu/cashu-ts@4.11.0 is present, the BIP-39 wordlist matches upstream word
+# @cashu/cashu-ts@4.13.1 is present, the BIP-39 wordlist matches upstream word
 # for word — but identification is not verification. Nobody can prove those
 # files contain ONLY upstream code.
 #
@@ -66,7 +66,7 @@ set -uo pipefail
 ADOPT=0
 if [ "${1:-}" = "--adopt" ]; then ADOPT=1; fi
 
-CASHU_VERSION="4.11.0"
+CASHU_VERSION="4.13.1"
 BIP39_VERSION="2.4.0"
 ESBUILD_VERSION="0.25.0"
 
