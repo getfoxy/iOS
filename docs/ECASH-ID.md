@@ -17,7 +17,7 @@ arrivals, the receiver's choice at other mints), `build/app/26o-cashu-id.js`
 `FoxyTests/CashuIDTests.swift`, all held to `tests/fixtures/cashu-id-vectors.json`
 (NUT-28's own vectors and Foxy's).
 
-On the numbering: the blinding is the one cashu-ts 4.11.0 bundles as
+On the numbering: the blinding is the one cashu-ts 4.13.1 bundles as
 `deriveP2BKBlindedPubkeys` and calls NUT-28 (cashubtc/nuts `28.md`; it was
 proposed as NUT-26, a number now given to bech32 payment requests).
 

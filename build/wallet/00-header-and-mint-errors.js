@@ -696,7 +696,7 @@
    * Amount objects, and Number() on one of those is NaN. */
   /* A number from whatever cashu-ts calls an amount, without tripping over it.
    *
-   * cashu-ts 4.11.0 backs amounts with `Amount`, a BigInt wrapper, and
+   * cashu-ts 4.13.1, as 4.11.0 did, backs amounts with `Amount`, a BigInt wrapper, and
    * `Number(amount)` goes through its `Symbol.toPrimitive` — which warns
    * "implicit numeric coercion is deprecated" and **throws in cashu-ts v5**.
    * The warning turned up once per payment in testing.

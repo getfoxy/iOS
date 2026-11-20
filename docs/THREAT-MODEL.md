@@ -1619,7 +1619,7 @@ should know what was not looked at, and why, rather than infer it.
 - **The Cashu protocol itself, and `cashu-ts` as a library.** This is the
   exclusion to look at hardest: `cashu-ts` builds every proof and secret in
   the app. `Web/VENDOR.md` establishes that the shipped copy is genuinely
-  `@cashu/cashu-ts@4.11.0` and unmodified. It does not establish that the
+  `@cashu/cashu-ts@4.13.1` and unmodified. It does not establish that the
   library is correct, and nothing here does.
 - **The mint's own infrastructure.** A mint can keep the money without any
   software failing. That is §5, and it is a property of Cashu rather than a

@@ -1,7 +1,8 @@
 # MINT-PRIVACY.md — what a mint can learn, and what ties it together
 
 Written from an inventory of every request Foxy makes to a mint
-(build/wallet, build/app, cashu-ts 4.11.0). THREAT-MODEL.md §4 describes Tor;
+(build/wallet, build/app, cashu-ts 4.11.0; the bundle is 4.13.1 since, which calls
+the same mint endpoints: Web/VENDOR.md). THREAT-MODEL.md §4 describes Tor;
 MONEY.md describes what each operation writes. This file is about one question:
 **how could a mint tie many of one person's operations together, and what does
 Foxy do about each way?**
