@@ -2225,6 +2225,11 @@ function nativePhone(opts) {
       for (const id of [...phone.candidates.keys()]) if (id !== m.candidate) phone.candidates.delete(id);
       closeWindow();
       seedChanged();
+      // a refusal after the keychain write (SeedActions.adopt's "the seed was replaced, but …"): the words are saved
+      if (phone.hooks.adoptAfterWrite) {
+        const why = phone.hooks.adoptAfterWrite(cand.words);
+        if (why) return no(why);
+      }
       raise();
       return ok({ adopted: true });
     },

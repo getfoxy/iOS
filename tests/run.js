@@ -304,6 +304,29 @@ const eq = (got, want, what) =>
     return eq(ctx.phone.keychain.words, NEW_WORDS, 'the seed on the phone');
   });
 
+  await test('a refusal after the phone saved the restored words is told as saved, and the old seed\'s lock keys go', async () => {
+    const ctx = phone(WORDS);
+    await ctx.W.seedReady();
+    ctx.storage.setItem('foxy.req.lockpool', JSON.stringify([{ i: 3, pub: '02' + '11'.repeat(32) }]));
+    ctx.phone.hooks.enter = () => NEW_WORDS;
+    ctx.phone.hooks.adoptAfterWrite = () => 'the seed was replaced, but its counters could not be raised';
+    const candidate = await ctx.W.enterSeedNative();
+    let said = null;
+    try { await ctx.W.adoptScan([], { candidate }); } catch (e) { said = e.message; }
+    if (said !== 'Those words were saved, but nothing was restored. Restore them again to finish. (the seed was replaced, but its counters could not be raised)') return 'said: ' + said;
+    if (ctx.phone.keychain.words !== NEW_WORDS) return 'the phone does not hold the new words';
+    if (ctx.storage.getItem('foxy.req.lockpool') !== '[]') return 'the old seed\'s lock keys were kept: ' + ctx.storage.getItem('foxy.req.lockpool');
+    // a refusal before the write is still told as nothing saved
+    const other = phone(WORDS);
+    await other.W.seedReady();
+    other.phone.hooks.enter = () => NEW_WORDS;
+    other.phone.hooks.adopt = () => false;
+    const c2 = await other.W.enterSeedNative();
+    let kept = null;
+    try { await other.W.adoptScan([], { candidate: c2 }); } catch (e) { kept = e.message; }
+    return /^Those words were not saved, so nothing was restored\./.test(String(kept)) ? null : 'before the write: ' + kept;
+  });
+
   await test('a page with no bridge refuses to connect or scan, and builds no wallet on random secrets', async () => {
     const ctx = phone(WORDS, { phone: false });
     let refused = null;

@@ -916,6 +916,8 @@
   /* `counters`: { keysetId: next } the page's scans found, which the phone raises to (no further than it served the
    * words for each); without them an older phone raises each to what it served, less 1,000. */
   var ADOPT_COUNTERS_MOST = 256;      // NativeSeedBridge.mostImportedKeysets
+  // how every refusal of seedAdopt after its keychain write begins (SeedActions.adopt)
+  var SEED_REPLACED_BUT = 'the seed was replaced, but';
   function adoptCandidate(candidate, counters, reach) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
@@ -960,8 +962,19 @@
         }
         throw new Error('the phone’s answer to seedAdopt was not understood');
       }, function (e) {
-        console.error('[foxy] the phone kept the old seed:', e.message);
-        throw new Error('Those words were not saved, so nothing was restored. (' + e.message + ')');
+        var why = String((e && e.message) || e);
+        /* "the seed was replaced, but …": the phone holds the new words, and its counters for them are not finished
+         * (they settle at the seed's first use). What this page holds is the old seed's, and goes as on success; told
+         * as saved, since it is, and adopting the same words again finishes it ("same"). */
+        if (why.indexOf(SEED_REPLACED_BUT) === 0) {
+          clearNativeSecrets(true, false);
+          nativeSeedKnown = true;
+          console.error('[foxy] the phone saved the restored words but did not finish:', why);
+          try { cidRestored(); } catch (x) {}
+          throw new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+        }
+        console.error('[foxy] the phone kept the old seed:', why);
+        throw new Error('Those words were not saved, so nothing was restored. (' + why + ')');
       });
     });
   }
