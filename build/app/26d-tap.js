@@ -493,7 +493,14 @@
      * first RECEIVE or SEND asks. */
     const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
       && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
-    if (!btOk && !gateUp && !this._tapTalking
+    /* Somebody else's card held to this phone opened SET AMOUNT (26f-flashcard.js `cardTapAct`): the card pays, and
+     * needs no Bluetooth, so the question is held for as long as that receive lasts and not put over it. Home, or any
+     * screen out of the receive, ends it once the receive has been reached (1: on its way, 2: in it). */
+    const inReceive = s.flow === 'receive' && s.screen !== 'home';
+    if (this._cardRecv === 1 && inReceive) this._cardRecv = 2;
+    else if (this._cardRecv === 2 && !inReceive) this._cardRecv = 0;
+    /* Nor over the PIN lock (10-pin.js): it is asked once the lock is gone, where the person is. */
+    if (!btOk && !gateUp && !this._tapTalking && !this._pinLocked && !this._cardRecv
         && ((asking && this.tapAutoArms() && !this._tapPaused) || (wouldListen && s.screen !== 'home'))) {
       console.log('[foxy] tap: Bluetooth is wanted on ' + s.screen + ' and Foxy has not asked yet; asking');
       this.bluetoothAsk();

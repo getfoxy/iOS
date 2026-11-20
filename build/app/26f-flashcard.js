@@ -525,7 +525,8 @@
     if (this.state.open0) this.setState({ open0: false });
     if (this.hideGetDollars) this.hideGetDollars();
     const r = route || { kind: '', key: '' };
-    if (r.kind === 'other' && this.goReceiveAmount) { this.goReceiveAmount(); return; }
+    // a card payment: no Bluetooth question over it while it lasts (26d-tap.js `syncTap`)
+    if (r.kind === 'other' && this.goReceiveAmount) { this._cardRecv = 1; this.goReceiveAmount(); return; }
     if (r.kind === 'mine' && this.myCardOpen && this.state.screen !== 'flashcard') {
       const W = this.fcW ? this.fcW() : null;
       let listed = false;

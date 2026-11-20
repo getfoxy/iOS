@@ -423,6 +423,42 @@ function opening(o) {
     w.FoxyGate = keep;
   }
   {
+    // somebody else's card held to the phone opens SET AMOUNT: a card payment, which needs no Bluetooth, so the question
+    // is not put over it (red team 2026-11-20, C-3); out of it, the first RECEIVE asks as ever
+    const W = await fresh(false);
+    A.cardTapAct({ kind: 'other', key: '' });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(A.state.screen === 'amount' && A.state.flow === 'receive' && gate.asks === 0 && W.radio.length === 0,
+      'a card payment\'s SET AMOUNT: no Bluetooth question over it, and no Bluetooth', A.state.screen + ' asks=' + gate.asks + ' ' + W.radio.join(' '));
+    A.setState({ recvAmount: 1000, amount: '10' });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(gate.asks === 0, 'nor while that receive lasts');
+    A.setState({ screen: 'home', stack: [], flow: '' });
+    await settle();
+    V().goReceive();
+    await settle();
+    ok(gate.asks === 1 && A.state.screen === 'home', 'back on home, the first RECEIVE asks as before');
+    await answer();
+    await settle();
+  }
+  {
+    // never over the PIN lock (red team 2026-11-20, C-4): held, and asked once it is unlocked
+    A._pinLocked = true;
+    const W = await fresh(false, { screen: 'amount', flow: 'receive', stack: ['home'] });
+    A.syncTap();
+    await settle();
+    ok(gate.asks === 0 && W.radio.length === 0, 'a receive screen behind the PIN lock: no Bluetooth question over the lock', 'asks=' + gate.asks);
+    A._pinLocked = false;
+    A.syncTap();
+    await settle();
+    ok(gate.asks === 1, 'unlocked: asked there');
+    await answer();
+  }
+  {
     // SHARE BETA REPORTS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)
     await fresh(true, { open0: true });
     const row = (label) => V().menuItems.find((x) => x.label === label);

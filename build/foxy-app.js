@@ -8691,6 +8691,8 @@ class Component extends DCLogic {
       this.pinDismiss();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
+      // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
+      if (this.syncTap) this.syncTap();
     };
 
     /* Face ID first, when it is there and wanted.
@@ -22476,7 +22478,14 @@ class Component extends DCLogic {
      * first RECEIVE or SEND asks. */
     const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
       && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
-    if (!btOk && !gateUp && !this._tapTalking
+    /* Somebody else's card held to this phone opened SET AMOUNT (26f-flashcard.js `cardTapAct`): the card pays, and
+     * needs no Bluetooth, so the question is held for as long as that receive lasts and not put over it. Home, or any
+     * screen out of the receive, ends it once the receive has been reached (1: on its way, 2: in it). */
+    const inReceive = s.flow === 'receive' && s.screen !== 'home';
+    if (this._cardRecv === 1 && inReceive) this._cardRecv = 2;
+    else if (this._cardRecv === 2 && !inReceive) this._cardRecv = 0;
+    /* Nor over the PIN lock (10-pin.js): it is asked once the lock is gone, where the person is. */
+    if (!btOk && !gateUp && !this._tapTalking && !this._pinLocked && !this._cardRecv
         && ((asking && this.tapAutoArms() && !this._tapPaused) || (wouldListen && s.screen !== 'home'))) {
       console.log('[foxy] tap: Bluetooth is wanted on ' + s.screen + ' and Foxy has not asked yet; asking');
       this.bluetoothAsk();
@@ -26810,7 +26819,8 @@ class Component extends DCLogic {
     if (this.state.open0) this.setState({ open0: false });
     if (this.hideGetDollars) this.hideGetDollars();
     const r = route || { kind: '', key: '' };
-    if (r.kind === 'other' && this.goReceiveAmount) { this.goReceiveAmount(); return; }
+    // a card payment: no Bluetooth question over it while it lasts (26d-tap.js `syncTap`)
+    if (r.kind === 'other' && this.goReceiveAmount) { this._cardRecv = 1; this.goReceiveAmount(); return; }
     if (r.kind === 'mine' && this.myCardOpen && this.state.screen !== 'flashcard') {
       const W = this.fcW ? this.fcW() : null;
       let listed = false;

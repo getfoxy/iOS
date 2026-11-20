@@ -798,6 +798,8 @@
       this.pinDismiss();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
+      // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
+      if (this.syncTap) this.syncTap();
     };
 
     /* Face ID first, when it is there and wanted.
