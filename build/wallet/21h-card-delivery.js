@@ -41,6 +41,8 @@
     _cardProofMs: undefined,
     // (tests: what a connect does for sends and Drop Off IDs, `cdOnConnect`, and how a reader's figures are cut by unit, `cdByUnit`)
     _cardDropOnConnect: function () { return cdTests() ? cdOnConnect() : Promise.resolve(null); },
+    // (tests: the check at the mint of what was filed or rebuilt unchecked, `cdRecheck`, as an owner's look runs it)
+    _cardDropRecheck: function () { return cdTests() ? cdRecheck() : Promise.resolve(0); },
     _cardDropByUnit: function (drops) { return cdTests() ? cdByUnit(drops) : null; },
 
     /* ---- Drop Off IDs (08k-card-dropoff.js) ----

@@ -4,12 +4,13 @@ The owner of a Cashu Card 2.3 (the phone that claimed it, which keeps its secret
 while the card is somewhere else. The money waits, locked to the card, until the card's next tap with its PIN at any Foxy. Code:
 `build/wallet/08j-card-delivery.js` (the wallet), `build/app/26v-card-delivery.js` (the screens),
 `Foxy/Bridge/FoxyBridge+CardMail.swift` (the look at the relays). Tests: `tests/card-delivery.js`, `tests/card-delivery-flood.js`,
-`tests/card-delivery-stranger.js`, `tests/card-delivery-off.js`.
+`tests/card-delivery-stranger.js`, `tests/card-delivery-off.js`, `tests/card-delivery-copy.js`.
 
 It is all behind one switch, `CARD_DELIVERY` in `08j-card-delivery.js`, off as Foxy ships. With it off no read of a card sends `INBOX`
 (a stranger's read sends exactly the commands Build 27's does), no box is looked in, nothing is sent, shared, saved or written, and the
-app shows no SEND FOR PICKUP, no SHARE DROP OFF ID and no MONEY WAITING, and does not take a pasted code. What a build with it on left
-on file still comes back after its date.
+app shows no SEND FOR PICKUP, no SHARE DROP OFF ID and no MONEY WAITING, and does not take a pasted code. A recovery copy of a send
+(below) is not read and nothing of it is kept. What a build with it on left on file still comes back after its date, and the owner's own
+tap with the PIN still puts such a send on the card where it was checked (never one rebuilt from a copy and not checked since).
 
 The card program's own rules come first (spec/APDU.md, INBOX: "What waits under the name MUST be locked to the card, dated, with its
 refund key"). This file says how Foxy divides the card's weekly inbox name into boxes, which the card spec leaves to the wallet.
@@ -22,8 +23,13 @@ refund key"). This file says how Foxy divides the card's weekly inbox name into 
 - At most 16 pieces a send (one tap), no piece above the card's day's limit.
 - Not picked up: a day after D the owner's phone takes it back with `r + u`. The sender never gets it back; it is the owner's.
 - A copy of each send goes to the seed's recovery key 1 to 30 minutes after a relay takes it. A phone restored from the words reads
-  it back with the Ecash ID's copies, believes it only where the words give its refund key and the card secret its pieces are locked
-  under, and takes the money back after its date if the card never picks it up.
+  it back with the Ecash ID's copies, keeps it only where the words give its refund key and the card secret its pieces are locked
+  under, and takes the money back after its date if the card never picks it up. The words prove the lock, not the money: anybody who
+  knows the card's keys for one date (a Drop Off ID holder, a till given its keys under the PIN) can lock made-up pieces so. So a row
+  rebuilt from a copy is unchecked, whatever the copy says: shown nowhere, posted nowhere, written to no card until the mint's proof
+  (DLEQ) holds on every piece under the mint's own keys and the mint says UNSPENT (NUT-07). The mint's answer only lets it onto a card;
+  it never ends it. It is refused only for what the phone works out itself (a proof that does not hold); a piece the mint calls spent
+  leaves it unchecked, asked again, and taken back after its date like any send. Switched off, such copies are not read at all.
 
 ## The boxes
 

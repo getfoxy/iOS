@@ -219,6 +219,8 @@ check "card delivery switched off" 1 node tests/card-delivery-off.js
 check "card delivery under a flood" 1 node tests/card-delivery-flood.js
 check "card drop off the mint did not answer for" 1 node tests/card-dropoff-unanswered.js
 check "card delivery and strangers in its boxes" 1 node tests/card-delivery-stranger.js
+# a recovery copy of a send is not read switched off, and is checked at the mint before anything of it goes on a card (red team 2026-11-20, L1)
+check "card delivery copies"  1 node tests/card-delivery-copy.js
 check "card drop off bounds" 1 node tests/card-dropoff-bounds.js
 check "card drop off red-team fixes of 2026-11-19" 1 node tests/card-dropoff-redteam.js
 check "card log lines" 1 node tests/card-log-lines.js

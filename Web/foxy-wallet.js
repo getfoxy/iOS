@@ -33482,6 +33482,13 @@
   }
   // open: waiting, and still inside its pickup window by this phone's clock
   function cdOpen(r, now) { return r.state === 'out' && Number(r.D) - cardDateMargin() > (now === undefined ? cdNow() : now); }
+  /* Not checked at the mint yet: a drop-off from a Drop Off ID filed while the mint could not be asked (08k-card-dropoff.js `doIncoming`),
+   * or any row rebuilt from a recovery copy (`cdCopyOne`, `restored`) until its own check held (`provenAt`), whatever an older build
+   * marked on it. Such a row is shown nowhere, posted nowhere and written to no card; it is checked again (`cdRecheck`) and, never
+   * checked, taken back after its date like any send (`cdTakeBack`, which checks the mint's proof first). */
+  function cdUnproven(r) {
+    return (!!r.incoming && r.checked !== true) || (r.restored === true && !(Number(r.provenAt) > 0));
+  }
 
   /* A send's pieces cut: powers of two, none above `most` (0 for no cap), the fewest. Throws `too-many` where more than
    * CD_PIECES_MOST would be needed, saying the most that fits. */
@@ -33647,7 +33654,7 @@
     var now = Date.now();
     /* (a drop-off from a Drop Off ID is its sender's to post, in its own box; once this phone checked it and it is to go on the card, it
      * is posted to box 0 as well, with the owner's mark: readers look nowhere else) */
-    var due = cdRows().filter(function (r) { return cdOpen(r) && (!r.incoming || r.checked === true); });
+    var due = cdRows().filter(function (r) { return cdOpen(r) && !cdUnproven(r); });
     var keys = /** @type {Object<string, string>} */ ({});
     var run = due.reduce(function (chain, r) {
       return chain.then(function () { return cardSecretsLoad(r.card); }).then(function () {
@@ -33714,9 +33721,18 @@
   /* A copy read back after a restore (the Ecash ID's recovery inbox, `cidCopyOne`): believed only where this seed's words give the
    * refund key at its index and, worked out again from the words (`cardOwnerCDerive`), the card secret whose keys every piece is
    * locked to. Then the card's row on file is rebuilt where it is missing and the outbox row put back, so that the money is taken
-   * back after its date if the card never picks it up. Resolves 'rebuilt', 'seen' or 'refused'. */
+   * back after its date if the card never picks it up. Resolves 'rebuilt', 'seen' or 'refused'.
+   *
+   * What the words check is the lock, never the money: anybody who knows the card's keys for one date (a Drop Off ID holder, from their
+   * batch; a till given GROUP_KEYS under the PIN) can lock made-up pieces so, and post them to the recovery key (its public half is on
+   * every wrap a relay holds). So a row rebuilt from a copy is unchecked (`restored`, no `provenAt`: `cdUnproven`), the copy's own word
+   * that it was checked counting for nothing: it is shown nowhere, posted nowhere and written to no card until its check at the mint
+   * holds (`cdRecheck`: the mint's proof on every piece under the mint's own keys, and its word UNSPENT). Switched off, a copy of this
+   * kind is not read at all, and nothing of it is kept. (Red-team round of 2026-11-20, L1.) */
   function cdCopyOne(j) {
     var no = function (why) { console.warn('[foxy] card: a delivery copy was dropped: ' + why); return 'refused'; };
+    // (switched off: no send is kept from a copy, so none is put back; as a copy of a card's Drop Off IDs, 08k-card-dropoff.js `doGrantsCopyOne`)
+    if (!CARD_DELIVERY) return Promise.resolve('seen');
     if (!j || j.v !== 1 || j.type !== CD_COPY_TYPE || typeof j.token !== 'string' || !CD_HEX33.test(String(j.card || ''))
         || !CD_HEX33.test(String(j.refundKey || '')) || !Number.isInteger(j.index) || j.index < 0 || !Number.isInteger(j.ownerC) || j.ownerC <= 0
         || !Number.isSafeInteger(j.D) || j.D <= 0 || !CD_ID.test(String(j.id || ''))) return Promise.resolve(no('it is not shaped like one'));
@@ -33746,9 +33762,11 @@
         // (a drop-off's copy comes back as one: checked when it was filed, never posted from here, and kept off the card where it was then)
         var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
                 D: j.D, at: Number(j.at) || 0, weeks: j.incoming === true ? [] : cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
-                state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || '') });
+                state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || ''),
+                checks: 0, nextCheck: 0 });
         if (j.incoming === true) {
-          row.incoming = true; row.checked = j.checked !== false; if (!row.checked) { row.checks = 0; row.nextCheck = 0; }
+          // (unchecked whatever the copy says of it: `cdUnproven`)
+          row.incoming = true; row.checked = false;
           // (the id, tag and token it was heard under: what its sender's Foxy is told it by, 08k-card-dropoff.js `doAckAll`)
           row.sid = CD_ID.test(String(j.sid || '')) ? String(j.sid) : String(j.id);
           row.stag = /^[0-9a-f]{32}$/.test(String(j.stag || '')) ? String(j.stag) : String(j.from || '');
@@ -34401,9 +34419,10 @@
   function cdOwnerTapRows(card) {
     if (!card || !cardHolderOf(card.key, card.record && card.record.refundKey)) return [];
     var now = cdNow();
-    /* (a drop-off from a Drop Off ID only once the mint's checks held for it, as a reader's do: 08k-card-dropoff.js `doIncoming`;
-     * one not checked yet waits for its check, and nothing unchecked is ever written) */
-    var drops = cdRows().filter(function (r) { return r.card === card.key && cdOpen(r, now) && (!r.incoming || r.checked === true); }).map(function (r) {
+    /* (a drop-off from a Drop Off ID, or a row rebuilt from a recovery copy, only once the mint's checks held for it, as a reader's do:
+     * 08k-card-dropoff.js `doIncoming`, `cdCopyOne`; one not checked yet waits for its check, and nothing unchecked is ever written.
+     * Read with the switch off too: what a switched-on build sent from this phone, and left here, still goes on at the owner's tap) */
+    var drops = cdRows().filter(function (r) { return r.card === card.key && cdOpen(r, now) && !cdUnproven(r); }).map(function (r) {
       return { id: r.id, card: r.card, token: r.token, unit: r.unit, amount: r.amount, nonces: r.nonces, own: true, incoming: !!r.incoming };
     });
     return drops;
@@ -34876,12 +34895,16 @@
    * `cdTakeBack`), and is copied to the recovery key as every drop-off is (`cdCopyAll`): nothing is stranded by a mint's bad minute.
    * Resolves how many were settled. */
   var CD_RECHECK_FIRST_MS = 10 * 60 * 1000;
+  /* The refusals of a row rebuilt from a recovery copy that end it: what this phone works out itself, from the copy and the keys it holds
+   * (its pieces not signed by the mint under the mint's own keys, no token, not the card's mint or unit). The mint's word on the pieces
+   * (spent, some spent) and its list of keysets are answers of the mint's, and a single one never ends what may be the owner's money. */
+  var CD_COPY_FINAL = ['the mint’s proof does not hold', 'it holds no token', 'another mint', 'another unit'];
   var CD_RECHECK_MOST = 8;
   function cdRecheckLater(tries) { return Date.now() + Math.min(CD_RECHECK_FIRST_MS * Math.pow(2, Math.max(0, tries)), 24 * 3600 * 1000); }
   function cdRecheck() {
     var nowMs = Date.now();
     var rows = cdRows().filter(function (r) {
-      return r.incoming && r.checked !== true && (r.state === 'out' || r.state === 'kept') && (Number(r.checks) || 0) < CD_RECHECK_MOST && nowMs >= (Number(r.nextCheck) || 0);
+      return cdUnproven(r) && (r.state === 'out' || r.state === 'kept') && (Number(r.checks) || 0) < CD_RECHECK_MOST && nowMs >= (Number(r.nextCheck) || 0);
     });
     if (!rows.length || !routeOpen()) return Promise.resolve(0);
     var n = 0;
@@ -34895,9 +34918,24 @@
             cdAmend(r.id, { checks: tries, nextCheck: cdRecheckLater(tries) });
             return;
           }
+          /* (a row rebuilt from a recovery copy: the mint's answer only lets it onto a card, never ends it. Checked, it may go on; refused,
+           * only for what this phone works out itself (`CD_COPY_FINAL`); any other answer, a piece spent among them, leaves it unchecked,
+           * asked again, and taken back after its date as any send, `cdTakeBack`) */
+          if (r.restored === true && !r.incoming) {
+            if (!why) { n += 1; cdAmend(r.id, { provenAt: Date.now() }); return; }
+            if (CD_COPY_FINAL.indexOf(why) >= 0) { n += 1; console.log('[foxy] card: a send rebuilt from a copy was refused: ' + why); cdAmend(r.id, { state: 'refused', why: why }); return; }
+            var tries2 = (Number(r.checks) || 0) + 1;
+            cdAmend(r.id, { checks: tries2, nextCheck: cdRecheckLater(tries2), why: why });
+            return;
+          }
+          if (r.restored === true && why && CD_COPY_FINAL.indexOf(why) < 0) {
+            var tries3 = (Number(r.checks) || 0) + 1;
+            cdAmend(r.id, { checks: tries3, nextCheck: cdRecheckLater(tries3), why: why });
+            return;
+          }
           n += 1;
           // (checked and going on the card: posted to box 0 for readers from here, `cdPostAll`)
-          if (!why) { cdAmend(r.id, { checked: true, checkedAt: Date.now(), weeks: r.state === 'out' ? cdWeeksFor(cdNow(), Number(r.D)) : [] }); return; }
+          if (!why) { cdAmend(r.id, { checked: true, checkedAt: Date.now(), provenAt: Date.now(), weeks: r.state === 'out' ? cdWeeksFor(cdNow(), Number(r.D)) : [] }); return; }
           // (some of it spent, the rest not: the rest is still the owner's to take back after its date, as any send's, `cdTakeBack`)
           if (why === 'the mint says some of it is spent') { cdAmend(r.id, { checked: true, checkedAt: Date.now(), why: why }); return; }
           console.log('[foxy] card: a drop-off filed unchecked was refused: ' + why);
@@ -34932,8 +34970,8 @@
           var key = String((j && j.privkey) || '').toLowerCase();
           if (!CD_HEX32.test(key) || String((j && j.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return null;
           // (a drop-off never checked: the checks that ask nobody first, keyset and the mint's proof; one that fails them is no money)
-          return (r.incoming && r.checked !== true ? cdCheckLocal(doCardLike(r.card), { mint: r.mint, unit: r.unit, token: r.token }) : Promise.resolve({ why: '' })).then(function (x) {
-            if (x.why && CD_UNANSWERED.indexOf(x.why) < 0) { cdAmend(r.id, { state: 'refused', why: x.why }); return null; }
+          return (cdUnproven(r) ? cdCheckLocal(doCardLike(r.card), { mint: r.mint, unit: r.unit, token: r.token }) : Promise.resolve({ why: '' })).then(function (x) {
+            if (x.why && CD_UNANSWERED.indexOf(x.why) < 0 && (r.restored !== true || CD_COPY_FINAL.indexOf(x.why) >= 0)) { cdAmend(r.id, { state: 'refused', why: x.why }); return null; }
             if (x.why) return null;
             return r.unit === 'sat' ? w0 : cardWalletFor(r.unit, w0, false);
           }).then(function (uw) {
@@ -35039,8 +35077,8 @@
     cdRows().forEach(function (r) {
       if (r.card !== cardKey) return;
       var u = r.unit === 'usd' ? 'usd' : 'sat';
-      // (a drop-off not yet checked says nothing: it may not be money)
-      if (r.incoming && r.checked !== true) return;
+      // (a drop-off or a copy not yet checked says nothing: it may not be money, `cdUnproven`)
+      if (cdUnproven(r)) return;
       if (cdOpen(r, now)) {
         out.waiting[u] += satsOf(r.amount) || 0;
         var c = Number(r.D) - cardDateMargin();
@@ -53410,6 +53448,8 @@
     _cardProofMs: undefined,
     // (tests: what a connect does for sends and Drop Off IDs, `cdOnConnect`, and how a reader's figures are cut by unit, `cdByUnit`)
     _cardDropOnConnect: function () { return cdTests() ? cdOnConnect() : Promise.resolve(null); },
+    // (tests: the check at the mint of what was filed or rebuilt unchecked, `cdRecheck`, as an owner's look runs it)
+    _cardDropRecheck: function () { return cdTests() ? cdRecheck() : Promise.resolve(0); },
     _cardDropByUnit: function (drops) { return cdTests() ? cdByUnit(drops) : null; },
 
     /* ---- Drop Off IDs (08k-card-dropoff.js) ----
@@ -55135,4 +55175,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5ff9e5ac28b132289c8bb4fec1d22ae6d574366c3189bf23074b542ae53c3473';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '272053da55d5e8bb1fba1014509211b5fab6e529515485ed91c798cc4c379ecd';
