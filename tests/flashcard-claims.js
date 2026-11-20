@@ -309,6 +309,19 @@ async function world(mintOpts, load) {
        'asked a sixth time, then not at all; kept, and the tap after writes nothing for them', JSON.stringify({ planted, first, then: againsOf(card, n0), writes: [wFirst, w], open: R.W.cardAskedOpen() }));
   });
 
+  await section('a claim is never let fall for its age', async () => {
+    const { R, card } = await world();
+    card.loseSignature(1);
+    await pay(R.W, card, { sats: 1024, pin: '1234' });
+    const aged = JSON.parse(R.storage.getItem('foxy.flashcard.swaps') || '[]').map((r) => (r && r.asked ? Object.assign(r, { at: Date.now() - 120 * 24 * 3600 * 1000 }) : r));
+    R.storage.setItem('foxy.flashcard.swaps', JSON.stringify(aged));
+    // another payment writes its own row, which is where rows nothing came back for are let fall
+    const deny = relay(card, async (apdu) => (/^b025/.test(apdu) ? '6a88' : undefined));
+    card.tap();
+    const other = await pay(R.W, deny, { sats: 128, pin: '1234' });
+    ok(other.sats === 128 && R.W.cardAskedOpen() === 1, 'four months old, the claim is kept when another payment’s row is written', JSON.stringify({ other, open: R.W.cardAskedOpen() }));
+  });
+
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

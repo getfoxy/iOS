@@ -8415,10 +8415,11 @@
 
   function cardSwapWrite(plan, asked) {
     var row = cardSwapRowOf(plan, asked);
-    // rows nothing has come back for in longer than any card's date is off are let fall
+    /* rows nothing has come back for in longer than any card's date is off are let fall; never a claim (`asked`: a payment the card may
+     * have signed), however old: only its signature had and swapped, or the mint, ends it */
     var old = Date.now() - (cardDateAhead() + 35 * 24 * 3600) * 1000;
     // never sent on a write that did not land: the card is not asked for a signature nothing could use
-    mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).filter(function (r) { return r && r.id !== plan.id && !(Number(r.at) < old); }).concat([row]), true);
+    mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).filter(function (r) { return r && r.id !== plan.id && (!!r.asked || !(Number(r.at) < old)); }).concat([row]), true);
   }
 
   /* The card's change, answered, goes into its swap's row before the card is
