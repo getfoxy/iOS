@@ -1663,9 +1663,17 @@
      * being what the mint signed for each output (the blinded message, its signature and the key), which is what
      * a restore of the card's openings by the owner's phone (NUT-09) would be given. */
     cardStuck: function () {
-      return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck; }).map(function (r) {
+      return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck && r.why !== 'gone'; }).map(function (r) {
         return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)),
                              { forHash: r.forHash || '', why: r.why || '', blind: (r.blind || []).slice() });
+      });
+    },
+
+    /* (2.3) A card's own change let go on its word with its opening no longer listed (`why` 'gone'), kept out of what is owed and out of
+     * what is stuck for 30 days, and owed again should a read of the card list its opening after all (`cardGoneSettle`). */
+    cardGone: function () {
+      return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck && r.why === 'gone'; }).map(function (r) {
+        return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)), { forHash: r.forHash || '', at: Number(r.stuckAt) || 0 });
       });
     },
 

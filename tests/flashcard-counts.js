@@ -6,7 +6,10 @@
  *
  * The 2.3 lists are pinned (COUNTS_23): they are what the app sent at d65ee147, before 3.0, counted with this file against that
  * build's Web/foxy-wallet.js (FOXY_WALLET_JS). A change to them is a change to every card in the field, and is made here on purpose:
- * the one since is a lost signature asked for by its digest (SPEND_ALL_AGAIN P1 = 1, not 0), the same count of commands. */
+ * the one since is a lost signature asked for by its digest (SPEND_ALL_AGAIN P1 = 1, not 0), the same count of commands; and one more
+ * command where the card's own change is written (GET_DLEQ, one for every two pieces of it, after its LOAD_CHANGEs): the change owed ends
+ * only on the card's r rebuilding the blinded message it made (review 2026-11-20 item 3: a reader that answered LOAD_CHANGE 9000 with a
+ * piece made up ended the change, and the holder was short by it). */
 /*
  * Telling a 3.0 card from a 2.3 one costs no command: the answer to SELECT, which every tap sends first, says which. */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');

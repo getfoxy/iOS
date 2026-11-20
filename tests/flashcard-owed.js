@@ -300,7 +300,9 @@ function holdRestores(ctx) {
     const taken = await L.R.W.cardWrite(L.card, { change: true });
     ok(taken.left === 0 && L.card.balance() === 1000 && pending(L.card).length === 0 && L.R.W.cardOwed().length === 0, 'the till taps the card for its change, and puts it on', 'card ' + L.card.balance());
     const stale = await read(L.H, L.card);
-    ok((CHANGE_KEPT ? L.H.W.cardOwed().length === 1 : (stale.owes === undefined && L.H.W.cardOwed().length === 0 && owedRows(L.H).length === 0)) && L.H.W.cardStuck().length === 0 && L.card.balance() === 1000
+    /* (2.3: let go on a fresh read of the card's openings that no longer lists them, and kept out of sight for 30 days, `cardGone`, in case
+     * that read was a relay's: review 2026-11-20, T3) */
+    ok((CHANGE_KEPT ? L.H.W.cardOwed().length === 1 : (stale.owes === undefined && L.H.W.cardOwed().length === 0 && owedRows(L.H).every((r) => r.stuck && r.why === 'gone') && L.H.W.cardGone().length === owedRows(L.H).length)) && L.H.W.cardStuck().length === 0 && L.card.balance() === 1000
        && new Set(nonces(L.card)).size === nonces(L.card).length && writes(L.card) === 0,
        'the owner’s read finds no openings and settles what it had fetched: nothing is left saying change is waiting, nothing is stuck, and nothing was written', 'card ' + L.card.balance());
     L.H.W._cardFetchWait = 15000;
