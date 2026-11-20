@@ -181,20 +181,33 @@ final class CounterStore {
         return out
     }
 
-    /// How a file is deleted; FoxyTests make it fail.
+    /// How a file is deleted (`dropReach`, `discard`); FoxyTests make it fail.
     var removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+    /// How the reach is written empty when it cannot be deleted (`dropReach`); FoxyTests make it fail.
+    lazy var emptyReach: () throws -> Void = { [unowned self] in try self.write([:], to: self.reachURL) }
 
     /// Lock held. The reach is the seed's that is going. A file that cannot be
     /// deleted is written empty instead: left as it was, the next launch read the
-    /// old seed's reach for the new seed (review X2).
-    private func dropReach() {
+    /// old seed's reach for the new seed (review X2). False when it could be
+    /// neither: the set-aside then fails, as one whose counters could not go
+    /// does (review 2026-11-20 Y3, Android 416d710).
+    private func dropReach() -> Bool {
         reachStored = [:]
-        guard FileManager.default.fileExists(atPath: reachURL.path) else { return }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: reachURL.path) else { return true }
         do {
             try removeFile(reachURL)
+            if !fm.fileExists(atPath: reachURL.path) { return true }
         } catch {
             print("[foxy] counters: how far the old seed was read could not be deleted (\(error)); emptied instead")
-            try? write([:], to: reachURL)
+        }
+        do {
+            try emptyReach()
+            return true
+        } catch {
+            print("[foxy] counters: how far the old seed was read could not be emptied either (\(error))")
+            reachStored = nil
+            return false
         }
     }
 
@@ -363,16 +376,20 @@ final class CounterStore {
     ///
     /// Both files, under one stamp, so a seed's counters and its lock indices are
     /// recognisable afterwards as one pair.
+    ///
+    /// A reach that can be neither deleted nor emptied fails it before anything
+    /// is moved (`.unwritable`), so the caller's fallback (`discard`) or refusal
+    /// follows (review 2026-11-20 Y3).
     @discardableResult
     func moveAside() throws -> URL? {
         try locked {
             let fm = FileManager.default
-            let hasCounters = fm.fileExists(atPath: fileURL.path)
-            let hasIndex = fm.fileExists(atPath: p2pkURL.path)
             /* The served window is this app session's, and the session is now
              * looking at a different seed. Cleared whatever the moves do. */
             p2pkServedEnd = 0
-            dropReach()
+            guard dropReach() else { throw Failure.unwritable }
+            let hasCounters = fm.fileExists(atPath: fileURL.path)
+            let hasIndex = fm.fileExists(atPath: p2pkURL.path)
             guard hasCounters || hasIndex else {
                 counters = [:]
                 p2pkStored = 0
@@ -423,26 +440,27 @@ final class CounterStore {
     }
 
     /// The files deleted, when they could not be set aside, and the store
-    /// empty: true when neither is left. For a seed already replaced, whose old
-    /// counters must not count on under the new one. Kept, they put the new
-    /// seed's next ecash at the old seed's high counters, past where any restore
-    /// from the new words looks; gone, a restore scans from zero and finds it.
+    /// empty: true when neither is left and the reach went too. For a seed
+    /// already replaced, whose old counters must not count on under the new one.
+    /// Kept, they put the new seed's next ecash at the old seed's high counters,
+    /// past where any restore from the new words looks; gone, a restore scans
+    /// from zero and finds it.
     func discard() -> Bool {
         locked {
             let fm = FileManager.default
             for url in [fileURL, p2pkURL] where fm.fileExists(atPath: url.path) {
                 do {
-                    try fm.removeItem(at: url)
+                    try removeFile(url)
                 } catch {
                     print("[foxy] \(url.lastPathComponent): could not be deleted either: \(error)")
                 }
             }
             p2pkServedEnd = 0
-            dropReach()
+            let reachGone = dropReach()
             let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
             counters = gone ? [:] : nil
             p2pkStored = gone ? 0 : nil
-            return gone
+            return gone && reachGone
         }
     }
 

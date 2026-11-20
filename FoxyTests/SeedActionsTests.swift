@@ -405,6 +405,35 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(again.reach(aliases[0]), 0, "the next launch reads no reach from the old seed")
     }
 
+    // Review 2026-11-20 Y3 (Android 416d710): a reach that can be neither deleted nor emptied fails the set-aside
+    // before anything moves, and discard() with it, so an adoption that cannot drop it is refused, as one whose
+    // counters could not go is. Before, the old seed's reach stayed and widened the new seed's restore window.
+    func testAReachThatCanBeNeitherDeletedNorEmptiedFailsTheSetAsideAndTheDiscard() throws {
+        let aliases = CounterRulesTests.aliases
+        run(SeedActions.counterReserve(range(v00, 0, 7), env: env))
+        env.counters.raiseReach([aliases[0]: 5_000])
+        env.counters.removeFile = { _ in throw CocoaError(.fileWriteNoPermission) }
+        env.counters.emptyReach = { throw CocoaError(.fileWriteNoPermission) }
+        XCTAssertThrowsError(try env.counters.moveAside()) { XCTAssertEqual($0 as? CounterStore.Failure, .unwritable) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: env.counters.fileURL.path), "nothing moved")
+        XCTAssertFalse(env.counters.discard(), "the reach did not go")
+        XCTAssertEqual(CounterStore(directory: env.counters.directory).reach(aliases[0]), 5_000, "it is still there")
+    }
+
+    func testAnAdoptionWhoseOldReachCannotGoIsRefused() throws {
+        let aliases = CounterRulesTests.aliases
+        run(SeedActions.counterReserve(range(v00, 0, 7), env: env))
+        env.counters.raiseReach([aliases[0]: 5_000])
+        let id = try env.candidates.add(typedOther)
+        XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(v01, 0, 1_420), candidate: id), env: env)).error)
+        env.counters.removeFile = { _ in throw CocoaError(.fileWriteNoPermission) }
+        env.counters.emptyReach = { throw CocoaError(.fileWriteNoPermission) }
+        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).error,
+                       "the seed was replaced, but its old counters could be neither set aside nor deleted")
+        XCTAssertEqual(vault.words, typedOther, "the words are the new seed's; the old counters and reach are not counted on")
+        XCTAssertEqual(CounterStore(directory: env.counters.directory).reach(aliases[0]), 5_000, "and are still there, refused")
+    }
+
     func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {
         let aliases = CounterRulesTests.aliases
         let id = try env.candidates.add(saved)
