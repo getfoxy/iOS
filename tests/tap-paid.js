@@ -148,6 +148,8 @@ async function run() {
         setState() {}, tapOffering: () => null, haptic() {}, tapBuzz() {}, hideTapNearby() {}, syncConnectRecv() {},
         // Foxy's Bluetooth question answered: this phone listens (26d-tap.js, `bluetoothAnswered`)
         bluetoothAnswered: () => true,
+        // and not by REJECT: the one gate syncTap asks (26d-tap.js, `bluetoothMayStart`)
+        bluetoothMayStart: () => true,
         tapAutoArms: () => true, changeStillDue: () => false, offlineNow: () => false,
         railRequest: () => '', railRequestPending: () => false, showConnecting() {}, hideConnecting() {},
         tapStartPay() { starts.push(Date.now()); },
