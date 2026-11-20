@@ -297,6 +297,36 @@ and the melt's log line passed it the quote's `Amount`, the coercion cashu-ts
 warns is deprecated and will throw in v5. It goes through `satsOf` now, and
 `tests/amount-coercion.js` runs a top-up, a payment, a token and its receipt
 with every numeric coercion of an `Amount` recorded, and fails on any.
+`sendToken` read its amount with `Math.round(Number(sats))`; it uses `satsOf`
+too, and the same suite makes a token for an `Amount`.
+
+### Before cashu-ts v5
+
+Every node suite run with each numeric coercion of an `Amount` recorded
+(the independent review of 2026-11-20) found the wallet itself clean once
+`sendToken` was fixed, and 41 places **in the tests** that still call
+`Number()` (or `+`, `Math.*`) on an `Amount`. They pass under 4.x, which only
+warns; under v5 each throws and its suite fails. None is in what ships. Change
+them to `satsOf`-style reads (`toNumber()`) before moving to v5:
+
+- `tests/card-dropoff-redteam.js` 372, 807, 820, 821, 829, 937
+- `tests/change-leg.js` 202
+- `tests/flashcard-usd.js` 60, 231
+- `tests/forward-locked.js` 267
+- `tests/hostile-mint.js` 124 (two), 147 (two)
+- `tests/interleave.js` 279 (`books`)
+- `tests/locked-send-lost.js` 139, 191 (two), 192, 210, 251, 286, 369
+- `tests/mint-answers.js` 147
+- `tests/nut-vectors.js` 124
+- `tests/pile-merge-recovery.js` 37, 558, 560 (`partOneSpent`)
+- `tests/spend-offline.js` 143, 208, 220, 221, 334, 339, 396, 403
+- `tests/store-bring-in.js` 100
+- `tests/store-full.js` 600
+- `tests/store-leftovers.js` 441
+- `tests/store-prefix.js` 110 (two, `take`)
+
+(Lines as of the 4.13.1 update. Recording `Amount`'s coercions as
+`tests/amount-coercion.js` does, in each suite, finds any that move.)
 
 ### What 4.11.0 changed for Foxy
 
