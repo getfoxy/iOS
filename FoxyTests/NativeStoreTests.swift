@@ -14,6 +14,20 @@ final class NativeStoreTests: XCTestCase {
 
     private var temp: URL!
 
+    /// The app's own store file as it stands: its size and the second it was last written, or "none".
+    private static func liveMark() -> String {
+        guard let live = NativeStore.liveFolder(), NativeStore.exists(in: live),
+              let a = try? FileManager.default.attributesOfItem(atPath: NativeStore.file(in: live).path) else { return "none" }
+        let when = (a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(a[.size] as? Int ?? -1) \(when)"
+    }
+    private static let liveAtLoad = liveMark()
+
+    override class func setUp() {
+        super.setUp()
+        _ = liveAtLoad
+    }
+
     override func setUpWithError() throws {
         temp = FileManager.default.temporaryDirectory.appendingPathComponent("nativestore-" + UUID().uuidString, isDirectory: true)
     }
@@ -398,7 +412,9 @@ final class NativeStoreTests: XCTestCase {
         guard let live = NativeStore.liveFolder() else { return }
         XCTAssertNotEqual(live.standardizedFileURL, temp.standardizedFileURL)
         XCTAssertFalse(temp.path.hasPrefix(live.path))
-        XCTAssertFalse(NativeStore.exists(in: live), "a store exists in the app's own folder; part A makes none")
+        // The wallet keeps its money in this file from the first launch (eef42ef8), so a simulator Foxy has run
+        // on holds one: what must hold is that no test wrote it. It is as it was when this class was loaded.
+        XCTAssertEqual(Self.liveMark(), Self.liveAtLoad, "a test touched the store in the app's own folder")
     }
 
     // MARK: The writer
