@@ -528,6 +528,8 @@
       return Promise.resolve().then(adopt);
 
       function adopt() {
+        // a seedAdopt whose answer was never seen: the old seed's proofs marked before any pile is overwritten
+        settleReplacing();
         // the phone set the old counters aside; what is remembered is which seed this is
         if (newSeed) seedReplaced = 'phone:' + secretEpoch;
         /* The seed this restore put in place, still the seed: every later

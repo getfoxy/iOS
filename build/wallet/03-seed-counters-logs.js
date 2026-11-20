@@ -918,6 +918,48 @@
   var ADOPT_COUNTERS_MOST = 256;      // NativeSeedBridge.mostImportedKeysets
   // how every refusal of seedAdopt after its keychain write begins (SeedActions.adopt)
   var SEED_REPLACED_BUT = 'the seed was replaced, but';
+
+  /* A seed replaced leaves its proofs in the piles, and only its own words can bring them back: from then on they are
+   * proofs from elsewhere, and are marked as imported (K.imported), so no restore's overwrite drops them as ones the
+   * words can rebuild, and a spent one is set aside rather than deleted (MONEY.md §6). seedReplaced did this for the
+   * session only, and only on success: a refusal after the phone's write, then the retry its message asks for ("same"),
+   * dropped them, and so did a relaunch, then the same words restored again (review 2026-11-20 round 2, H1).
+   *
+   * `foxy.seed.replacing` is written before seedAdopt is asked and removed once its answer is known. Adopted, or refused
+   * after the write ("the seed was replaced, but"): every proof held is marked first. Same, or refused by the phone
+   * before the write: nothing was replaced, and nothing is marked. No answer (the page killed, "did not answer"): not
+   * known, so the next restore marks them first (`settleReplacing`), the safe side: a proof of the seed still saved
+   * marked by mistake is kept by an overwrite and set aside when spent, never lost. */
+  var REPLACING_KEY = 'foxy.seed.replacing';
+  var adoptAsking = 0;
+  function keepReplacedProofs() {
+    var have = load(K.imported, []);
+    if (!Array.isArray(have)) have = [];
+    var seen = /** @type {Object<string, boolean>} */ ({}), alive = /** @type {Object<string, boolean>} */ ({});
+    have.forEach(function (s) { seen[s] = true; });
+    everyHeldProof().forEach(function (p) {
+      if (!p || typeof p.secret !== 'string') return;
+      alive[p.secret] = true;
+      if (!seen[p.secret]) { seen[p.secret] = true; have.push(p.secret); }
+    });
+    // a write that does not land throws, and the flag stays for the next restore to try again
+    mustSave(K.imported, have.filter(function (s) { return alive[s]; }));
+  }
+  function replacingDone() {
+    try { FoxyStore.removeItem(REPLACING_KEY); } catch (e) {}
+  }
+  /* A seedAdopt whose answer this page never saw: the seed may have been replaced. Throws when the proofs cannot be
+   * marked, so nothing is overwritten meanwhile. */
+  function settleReplacing() {
+    if (adoptAsking) return;
+    var flag = null;
+    try { flag = FoxyStore.getItem(REPLACING_KEY); } catch (e) { flag = null; }
+    if (flag === null || flag === undefined) return;
+    console.warn('[foxy] a restore\u2019s words may have replaced the seed with no answer seen; every proof held is kept');
+    keepReplacedProofs();
+    replacingDone();
+  }
+
   function adoptCandidate(candidate, counters, reach) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
@@ -925,6 +967,7 @@
     return nativeReady().then(function () {
       return refuseWhileSettling(candidate);
     }).then(function () {
+      settleReplacing();
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
         /* One per slot (the phone keeps one counter for each), the highest, and the 256 highest at most: the phone
@@ -946,8 +989,18 @@
           if (counterSlot(low) && Number.isSafeInteger(n) && n > 0 && Object.keys(ask.reach).length < ADOPT_COUNTERS_MOST) ask.reach[low] = n;
         });
       }
+      // written before the question, so a page killed before its answer still keeps the old seed's proofs
+      mustSave(REPLACING_KEY, { at: Date.now() }, true);
+      adoptAsking++;
       return nativeJson('seedAdopt', ask, PERSON_MS).then(function (j) {
+        adoptAsking--;
         if (j.adopted === true) {
+          try {
+            keepReplacedProofs();
+            replacingDone();
+          } catch (x) {
+            console.error('[foxy] the old seed\u2019s proofs could not be marked; the next restore marks them first');
+          }
           clearNativeSecrets(true, false);   // anything held was for the seed before
           nativeSeedKnown = true;
           adoptedCandidates[candidate] = secretEpoch;
@@ -957,22 +1010,32 @@
           return true;
         }
         if (j.adopted === false && j.same === true) {
+          replacingDone();
           adoptedCandidates[candidate] = secretEpoch;
           return false;
         }
         throw new Error('the phone’s answer to seedAdopt was not understood');
       }, function (e) {
+        adoptAsking--;
         var why = String((e && e.message) || e);
         /* "the seed was replaced, but …": the phone holds the new words, and its counters for them are not finished
          * (they settle at the seed's first use). What this page holds is the old seed's, and goes as on success; told
          * as saved, since it is, and adopting the same words again finishes it ("same"). */
         if (why.indexOf(SEED_REPLACED_BUT) === 0) {
+          var marked = true;
+          try { keepReplacedProofs(); replacingDone(); } catch (x) { marked = false; }
           clearNativeSecrets(true, false);
           nativeSeedKnown = true;
+          // and for this session, as on success: the retry the message asks for answers "same" (13-restore.js)
+          seedReplaced = 'phone:' + secretEpoch;
+          if (!marked) console.error('[foxy] the old seed\u2019s proofs could not be marked; the next restore marks them first');
           console.error('[foxy] the phone saved the restored words but did not finish:', why);
           try { cidRestored(); } catch (x) {}
           throw new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')');
         }
+        /* The phone's own refusal comes before its write (every one after it begins as above), so nothing was
+         * replaced. No answer at all ("did not answer"): not known, and the flag stays for the next restore. */
+        if (!/ did not answer\.$/.test(why)) replacingDone();
         console.error('[foxy] the phone kept the old seed:', why);
         throw new Error('Those words were not saved, so nothing was restored. (' + why + ')');
       });

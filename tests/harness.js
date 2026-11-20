@@ -2228,7 +2228,8 @@ function nativePhone(opts) {
       // a refusal after the keychain write (SeedActions.adopt's "the seed was replaced, but …"): the words are saved
       if (phone.hooks.adoptAfterWrite) {
         const why = phone.hooks.adoptAfterWrite(cand.words);
-        if (why) return no(why);
+        // a string is the refusal; anything else (a promise that never settles) is no answer: the page killed meanwhile
+        if (why) return typeof why === 'string' ? no(why) : why;
       }
       raise();
       return ok({ adopted: true });

@@ -793,6 +793,19 @@ depends on that. `tests/run.js` "MONEY §6 a mint adopted after new words keeps
 the replaced seed's proofs" failed before the fix. *Superseded:* "Open, from
 reading the code (not tested)", which described the drop above.
 
+**A replaced seed's proofs, after the session or a refusal** (fixed, review 2026-11-20 round 2, H1). `seedReplaced`
+lived in memory and was set only on success. A `seedAdopt` refused after the phone wrote the words ("the seed was
+replaced, but …", told "Those words were saved, but nothing was restored. Restore them again to finish.") left it unset,
+and the retry the message asks for answers "same": its overwrite dropped the replaced seed's proofs. So did a relaunch,
+then the same words restored again, and a page killed before the phone answered. Now the replaced seed's proofs are
+marked as imported (`foxy.cashu.imported`), which is what they are from then on: proofs only other words can rebuild.
+Before `seedAdopt` is asked, `foxy.seed.replacing` is written; adopted, or refused after the write, every proof held is
+marked and the flag removed; "same", or refused by the phone before its write, removes it with nothing marked; no answer
+leaves it, and the next restore (`adoptScan`, `adoptCandidate`) marks every proof held before anything is overwritten.
+Marking a proof of the seed still saved by mistake (a No the page never heard) keeps it on an overwrite and sets it aside
+when spent: never a loss. `seedReplaced` is also set on a refusal after the write. `tests/run.js` "H1: …" (four failed
+before the fix).
+
 ---
 
 ## 7. Move between mints — `moveQuote()` → `moveRun()`
