@@ -1650,7 +1650,14 @@ function nativePhone(opts) {
     validate: (x) => typeof x === 'string' && x.trim().split(/\s+/).length === 12,
   };
   const toSeed = (words) => (phone.toSeed || standIn.toSeed)(words);
-  const derive = (seed, id, counter) => (phone.derive || standIn.derive)(seed, id, counter);
+  /* The seed is kept as the page that first derived it made it: a Uint8Array of that page's JavaScript context. A page launched
+   * again on this phone (`page({ phone })`) has its own context, and its cashu-ts refuses a Uint8Array of another one ("seed must
+   * be a 16 to 64 byte Uint8Array"), so a relaunched page could not get a secret. The seed is copied into the context of the page
+   * the phone is attached to now (`realm`), as the phone hands every page the same bytes. */
+  /* (only where the phone derives with that page's own cashu-ts: a suite that hands the phone another derive keeps what it gave) */
+  const inRealm = (seed) => (phone.realm && phone.realm.CashuTS && phone.derive === phone.realm.CashuTS.deriveSecretAndBlindingFactor
+    ? phone.realm.Uint8Array.from(seed) : seed);
+  const derive = (seed, id, counter) => (phone.derive ? phone.derive(inRealm(seed), id, counter) : standIn.derive(seed, id, counter));
   const generate = () => (phone.generate || standIn.generate)();
   const validate = (x) => (phone.validate || standIn.validate)(x);
   const WORDS = new Set(['seedRead', 'seedWrite', 'seedDelete', 'seedSecrets']);
@@ -1717,6 +1724,8 @@ function nativePhone(opts) {
     phone.generate = () => B.generateMnemonic(B.wordlist, 128);
     phone.validate = (x) => B.validateMnemonic(x, B.wordlist);
     phone.derive = w.CashuTS.deriveSecretAndBlindingFactor;
+    // (and the context the seed is handed to it in: `inRealm`)
+    phone.realm = w;
   };
   phone.background = () => { phone.candidates.clear(); };
   phone.relaunch = () => {

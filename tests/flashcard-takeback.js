@@ -188,8 +188,6 @@ function later(c, ms) {
     const kept = {};
     for (let i = 0; i < H.storage.length; i++) kept[H.storage.key(i)] = H.storage.getItem(H.storage.key(i));
     const H2 = page({ storage: kept, phone: H.phone, sharedMint: H.mint });
-    // (the phone's seed was derived once, with the first page's libraries: it derives with those still, as one phone would)
-    H.phone.derive = H.window.CashuTS.deriveSecretAndBlindingFactor;
     const again = H2.W.cardsList().filter((c) => c.key === c5.key)[0];
     ok(again && again.amount === 1024 && again.date === row5.date && again.first === row5.first,
        'launched again, the phone still has the card’s row as it was', JSON.stringify(again));
