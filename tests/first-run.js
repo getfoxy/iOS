@@ -165,6 +165,30 @@ function opening(o) {
     ok(lost.length === 0, 'no "seen" that failed is left as an unhandled error', JSON.stringify(lost));
   }
 
+  // window.__foxyLaunch as the phone sets it (FoxyWebView.swift `launchFacts`, red team 2026-11-20, A-4): fixed and frozen
+  {
+    const swift = fs.readFileSync(path.join(ROOT, 'Foxy', 'FoxyWebView.swift'), 'utf8');
+    const fn = swift.slice(swift.indexOf('static func launchFacts('));
+    const body = fn.slice(fn.indexOf('return "'), fn.indexOf('\n    }\n'));
+    // the Swift string literal(s), joined, with the interpolations filled in as an App Store build with iOS unasked
+    const js = (body.match(/"((?:[^"\\]|\\.)*)"/g) || []).map((q) => q.slice(1, -1)).join('')
+      .replace(/\\\(beta && betaSeen\)/g, 'false').replace(/\\\(beta\)/g, 'false').replace(/\\\(said\)/g, 'notDetermined');
+    const d = new JSDOM('<body></body>', { runScripts: 'dangerously' });
+    const lw = d.window;
+    const run = (code) => { const sc = lw.document.createElement('script'); sc.textContent = code; lw.document.body.appendChild(sc); };
+    run(js);
+    ok(lw.__foxyLaunch && lw.__foxyLaunch.beta === false && lw.__foxyLaunch.bluetooth === 'notDetermined', 'the launch facts as the phone writes them', js);
+    run('try { window.__foxyLaunch = { beta: true, betaSeen: false, bluetooth: "allowed" }; } catch (e) {}'
+      + 'try { window.__foxyLaunch.bluetooth = "allowed"; window.__foxyLaunch.beta = true; } catch (e) {}'
+      + 'try { delete window.__foxyLaunch; } catch (e) {}'
+      + 'try { Object.defineProperty(window, "__foxyLaunch", { value: { beta: true, bluetooth: "allowed" } }); } catch (e) {}');
+    run('"use strict"; try { window.__foxyLaunch.bluetooth = "allowed"; } catch (e) { window.__strictThrew = true; }');
+    const desc = Object.getOwnPropertyDescriptor(lw, '__foxyLaunch');
+    ok(!!desc && desc.writable === false && desc.configurable === false && lw.Object.isFrozen(lw.__foxyLaunch)
+      && lw.__foxyLaunch.beta === false && lw.__foxyLaunch.bluetooth === 'notDetermined' && lw.__strictThrew === true,
+      'a page script cannot replace, change, delete or redefine them', JSON.stringify(lw.__foxyLaunch));
+  }
+
   // ---- 1 and 3: not a beta build ----
   for (const [what, launch] of [['an App Store build', { beta: false, betaSeen: false, bluetooth: 'notDetermined' }],
     ['a phone that does not say which build it is', undefined]]) {

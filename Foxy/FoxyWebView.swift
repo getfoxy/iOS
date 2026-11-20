@@ -791,6 +791,8 @@ final class WebHostController: UIViewController {
     }
 
     /// `window.__foxyLaunch`: the facts the opening screen needs before the wallet loads (see where it is added).
+    /// Frozen and fixed on the window (not writable, not configurable): a later page script cannot change what the
+    /// opening screen and the Bluetooth question believe (whether this is a beta, whether iOS was asked).
     static func launchFacts(beta: Bool, betaSeen: Bool, bluetooth: CBManagerAuthorization) -> String {
         let said: String
         switch bluetooth {
@@ -800,7 +802,8 @@ final class WebHostController: UIViewController {
         case .notDetermined: said = "notDetermined"
         @unknown default: said = "unknown"
         }
-        return "window.__foxyLaunch = {beta: \(beta), betaSeen: \(beta && betaSeen), bluetooth: '\(said)'};"
+        return "Object.defineProperty(window, '__foxyLaunch', {value: Object.freeze({beta: \(beta), "
+            + "betaSeen: \(beta && betaSeen), bluetooth: '\(said)'}), writable: false, configurable: false, enumerable: true});"
     }
 
     /// Removes the page's WebRTC constructors and locks them so a later script
