@@ -417,6 +417,121 @@ const eq = (got, want, what) =>
       if (no.storage.getItem('foxy.seed.replacing') !== null) return 'the flag stayed after a No';
       return JSON.parse(no.storage.getItem('foxy.cashu.imported') || '[]').length ? 'a No marked proofs as imported' : null;
     });
+
+    /* Review 2026-11-20 round 3, H1-bis: only an answer known to come before the phone's write marks nothing. A
+     * refusal after the write that lacks "the seed was replaced, but" (SeedVault.write's own problems, passed on), this
+     * page's own timer, and an answer not understood all may have saved the words: every proof held is marked, the
+     * flag stays, and the person is never told the words were not saved. */
+    const marked = (ctx) => JSON.parse(ctx.storage.getItem('foxy.cashu.imported') || '[]').includes(oldProof.secret);
+    const NOT_SAVED = /^Those words were not saved/;
+    const MAY = 'Those words may have been saved, but nothing was restored. Restore them again to finish. (';
+    const writtenThen = async (refusal) => {
+      const ctx = await start();
+      ctx.phone.hooks.adoptAfterWrite = refusal;
+      const c = await ctx.W.enterSeedNative();
+      let said = null;
+      try { await ctx.W.adoptScan([found()], { overwrite: true, candidate: c }); } catch (e) { said = e.message; }
+      ctx.phone.hooks.adoptAfterWrite = null;
+      return { ctx, c, said };
+    };
+    for (const why of ['it did not read back', 'the keychain refused the write', 'the seed did not persist']) {
+      await test('H1-bis: written, then "' + why + '" with no prefix: proofs marked, the flag kept, the retry keeps them', async () => {
+        const { ctx, c, said } = await writtenThen(() => why);
+        if (ctx.phone.keychain.words !== NEW_WORDS) return 'the phone did not write the words';
+        if (said !== MAY + why + ')') return 'said: ' + said;
+        if (!marked(ctx)) return 'the replaced seed\'s proof was not marked';
+        if (ctx.storage.getItem('foxy.seed.replacing') === null) return 'the flag went';
+        await ctx.W.adoptScan([found()], { overwrite: true, candidate: c });   // "same"
+        if (!oldKept(ctx)) return 'the retry dropped the replaced seed\'s proof';
+        const next = relaunch(ctx);
+        await next.W.seedReady();
+        await again(next);
+        return oldKept(next) ? null : 'dropped after a relaunch';
+      });
+    }
+
+    await test('H1-bis: the keychain could not say whether it wrote: "may have been saved", proofs marked, the flag kept', async () => {
+      const why = 'the seed was replaced, but the keychain could not say so (it did not read back)';
+      const { ctx, c, said } = await writtenThen(() => why);
+      if (said !== MAY + why + ')') return 'said: ' + said;
+      if (!marked(ctx) || ctx.storage.getItem('foxy.seed.replacing') === null) return 'not marked, or the flag went';
+      await ctx.W.adoptScan([found()], { overwrite: true, candidate: c });
+      return oldKept(ctx) ? null : 'the retry dropped the replaced seed\'s proof';
+    });
+
+    await test('H1-bis: an answer not understood is taken as maybe saved', async () => {
+      const { ctx, c, said } = await writtenThen(() => ['{"what":1}', null]);
+      if (!said || NOT_SAVED.test(said) || said.indexOf(MAY) !== 0) return 'said: ' + said;
+      if (!marked(ctx) || ctx.storage.getItem('foxy.seed.replacing') === null) return 'not marked, or the flag went';
+      await ctx.W.adoptScan([found()], { overwrite: true, candidate: c });
+      return oldKept(ctx) ? null : 'the retry dropped the replaced seed\'s proof';
+    });
+
+    await test('H1-bis: this page stops waiting ("timed out"), the phone writes after: the retry keeps the replaced seed\'s proofs', async () => {
+      const ctx = await start();
+      let late = null;
+      ctx.phone.hooks.adoptAfterWrite = null;
+      // the person still on the Replace alert: the phone writes only once `late` is called
+      const adopt = ctx.phone.hooks.adopt;
+      let held = null;
+      ctx.phone.hooks.adopt = () => true;
+      const words = ctx.phone.keychain;
+      const c = await ctx.W.enterSeedNative();
+      // the page's 30 minutes pass in 50 ms for this one question; the phone answers later
+      const st = ctx.window.setTimeout;
+      ctx.window.setTimeout = (f, ms, ...r) => st(f, ms === 30 * 60 * 1000 ? 50 : ms, ...r);
+      ctx.phone.hooks.adoptAfterWrite = () => new Promise(r => { late = r; });
+      // the write itself is held until after the page's timer: the keychain is put back, and written again later
+      let said = null;
+      const asked = ctx.W.adoptScan([found()], { overwrite: true, candidate: c }).then(() => 'ok', e => e.message);
+      await new Promise(r => setTimeout(r, 5));
+      held = words.words;
+      words.words = WORDS;                         // not yet written when the page stops waiting
+      said = await asked;
+      ctx.window.setTimeout = st;
+      if (said !== MAY + 'timed out)') return 'said: ' + said;
+      if (ctx.storage.getItem('foxy.seed.replacing') === null) return 'the flag went at the timeout';
+      if (!marked(ctx)) return 'nothing marked at the timeout';
+      words.words = held;                          // now the phone writes
+      late(['{"adopted":true}', null]);
+      ctx.phone.hooks.adoptAfterWrite = null;
+      ctx.phone.hooks.adopt = adopt;
+      await again(ctx);                            // the retry the message asks for
+      if (!oldKept(ctx)) return 'the retry dropped the replaced seed\'s proof';
+      if (ctx.storage.getItem('foxy.seed.replacing') !== null) return 'the flag stayed after "same"';
+      const next = relaunch(ctx);
+      await next.W.seedReady();
+      await again(next);
+      return oldKept(next) ? null : 'dropped after a relaunch';
+    });
+
+    await test('H1-bis: exactly the refusals known to come before the write mark nothing; any other marks everything', async () => {
+      const rules = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures/native-rules.json'), 'utf8'));
+      const before = rules.adoptBeforeWrite;
+      if (!Array.isArray(before) || before.length < 8) return 'native-rules.json has no adoptBeforeWrite list';
+      const cases = before.concat(['The keychain did not answer (-25308), so nothing was written.']);
+      for (const why of cases) {
+        const ctx = await start();
+        ctx.phone.hooks.refuse = m => (m.action === 'seedAdopt' ? why : null);
+        const c = await ctx.W.enterSeedNative();
+        let said = null;
+        try { await ctx.W.adoptScan([found()], { overwrite: true, candidate: c }); } catch (e) { said = e.message; }
+        if (said !== 'Those words were not saved, so nothing was restored. (' + why + ')') return why + ': said ' + said;
+        if (ctx.storage.getItem('foxy.seed.replacing') !== null) return why + ': the flag stayed';
+        if (marked(ctx)) return why + ': marked';
+      }
+      for (const why of ['a refusal nobody listed', 'Nothing was changed', 'the counters could not be saved.', 'timed out', 'seedAdopt did not answer.']) {
+        const ctx = await start();
+        ctx.phone.hooks.refuse = m => (m.action === 'seedAdopt' ? why : null);
+        const c = await ctx.W.enterSeedNative();
+        let said = null;
+        try { await ctx.W.adoptScan([found()], { overwrite: true, candidate: c }); } catch (e) { said = e.message; }
+        if (said !== MAY + why + ')') return why + ': said ' + said;
+        if (ctx.storage.getItem('foxy.seed.replacing') === null) return why + ': the flag went';
+        if (!marked(ctx)) return why + ': nothing marked';
+      }
+      return null;
+    });
   }
 
   await test('a page with no bridge refuses to connect or scan, and builds no wallet on random secrets', async () => {
