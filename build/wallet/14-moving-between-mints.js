@@ -585,7 +585,7 @@
       var claimWhenPaid = function () {
         var began = Date.now();
         return claimOnce().catch(function (e) {
-          if (!/not paid|unpaid|not been paid/i.test(String((e && e.message) || e))) throw e;
+          if (!quoteNotPaidYet(e)) throw e;
           claimTimes.first = false;
           var cap = Number(FoxyWallet._claimPollMostMs) > 0 ? Number(FoxyWallet._claimPollMostMs) : 30000;
           var ask = function () {

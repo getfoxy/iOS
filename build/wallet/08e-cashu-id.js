@@ -982,7 +982,7 @@
           return { taken: true, r: r, name: name };
         }, function (e) {
           var why = String((e && e.message) || e);
-          if (/already|spent/i.test(why)) {
+          if (takenAlready(e, /already|spent/i)) {
             cidSeenAdd(proofs);
             cidOfferDrop(at);
             return { why: 'the mint has it as spent already', drop: true };
@@ -1532,7 +1532,7 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
-      if (/already|spent/i.test(why)) { cidSeenAdd(proofs); return refuse('the mint has it as spent already'); }
+      if (takenAlready(e, /already|spent/i)) { cidSeenAdd(proofs); return refuse('the mint has it as spent already'); }
       return refuse('it was not taken (' + why.slice(0, 120) + ')');
     }).then(function (st) { held(); return st; }, function (e) { held(); throw e; });
   }
@@ -1627,7 +1627,7 @@
           return 'taken';
         }, function (e) {
           var why = String((e && e.message) || e);
-          if (/already|spent/i.test(why)) { cidSeenAdd(proofs); delete cidBareWaiting[key]; return refuse('the mint has it as spent already'); }
+          if (takenAlready(e, /already|spent/i)) { cidSeenAdd(proofs); delete cidBareWaiting[key]; return refuse('the mint has it as spent already'); }
           return refuse('it was not taken (' + why.slice(0, 120) + ')');
         });
       });

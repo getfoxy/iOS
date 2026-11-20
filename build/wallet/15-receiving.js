@@ -257,7 +257,7 @@
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined).then(function (got) {
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
-          if (onWord && /not paid|unpaid|not been paid/i.test(String((e && e.message) || e))) {
+          if (onWord && quoteNotPaidYet(e)) {
             console.log('[foxy] watch: claimed on the payer’s word, and the mint has not marked the invoice paid yet; asking it');
             done = false;
             relist();

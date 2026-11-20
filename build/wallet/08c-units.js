@@ -670,11 +670,8 @@
    * code. "Invoice already paid or pending" (CDK's 20006 on used counters,
    * `mintSaysPaidOrPending`) is not one of them. */
   function quoteNotPaidYet(e) {
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    if (code === 20001 || code === 20005) return true;
-    var m = String((e && (e.message || e.detail)) || e || '');
-    if (/already paid/i.test(m)) return false;
-    return /\bnot (yet )?paid\b|\bunpaid\b|not been paid|quote (is )?pending/i.test(m);
+    var k = mintKind(e);
+    return k === 'quote-not-paid' || k === 'quote-pending';
   }
 
   /* ---- money paid in the other unit: foxy.cashu.convert ----

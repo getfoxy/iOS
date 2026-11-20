@@ -1,0 +1,162 @@
+'use strict';
+/* mint-codes.js — a mint's refusal read the same way whichever NUT error table the mint follows.
+ *
+ *     node tests/mint-codes.js
+ *
+ * The NUT error codes were renumbered in late 2025 (cashubtc/nuts error_codes.md), and the mints in the field send both
+ * tables: Nutshell up to 0.18 and CDK up to 0.14 the old, Nutshell 0.21 and CDK 0.15 on the new, Nutshell 0.19 and 0.20
+ * mostly the new. Five numbers mean one thing in the old table and another in the new (11002, 11003, 11004, 11005 and
+ * 11012); for those the words decide, and without words the reading that keeps money safe is taken. Every answer below is
+ * one a released mint gives, code and words as its source has them (docs/CASHU-CONFORMANCE.md "Mint error codes").
+ *
+ *   A. every answer read as what it is (`_mintSaid`), and definite only where nothing of the request was done;
+ *   B. the wallet's own readings that act on it: used counters, spent, never issued, keyset, quote not paid yet. */
+const { load } = require('./harness');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
+  if (!good) failed += 1;
+};
+const ctx = load({});
+const W = ctx.W;
+const said = (code, detail) => {
+  const e = new Error(detail);
+  if (code !== null) e.code = code;
+  e.status = 400;
+  return W._mintSaid(e);
+};
+
+// [who says it, code, words, kind, definite]
+const ANSWERS = [
+  // Nutshell 0.21 and later, and the NUT table now
+  ['Nutshell new', 10001, 'proofs could not be verified', 'not-verified', true],
+  ['Nutshell new', 10001, 'no secret in proofs', 'not-verified', true],
+  ['Nutshell new', 11001, 'proofs already spent', 'spent', true],
+  ['Nutshell new', 11002, 'proofs are pending', 'pending', false],
+  ['Nutshell new', 11003, 'outputs already signed', 'signed', true],
+  ['Nutshell new', 11004, 'outputs are pending', 'outputs-pending', true],
+  ['Nutshell new', 11000, 'inputs (8) - fees (0) vs outputs (9) are not balanced.', 'unbalanced', true],
+  ['NUT table new', 11005, 'Transaction is not balanced (inputs != outputs)', 'unbalanced', true],
+  ['Nutshell new', 11006, 'Amount must be between 1 and 1000', 'limit', true],
+  ['Nutshell new', 11007, 'Duplicate inputs provided', 'duplicate-inputs', true],
+  ['Nutshell new', 11008, 'Duplicate outputs provided', 'signed', true],
+  ['Nutshell new', 11010, 'Inputs and outputs not of same unit', 'unit', true],
+  ['Nutshell new', 11011, 'Amountless invoice is not supported', 'amountless', true],
+  ['Nutshell new', 11012, 'Amount in request does not equal invoice', 'pending', false],
+  ['Nutshell new', 11013, 'Unit in request is not supported', 'unit', true],
+  ['Nutshell new', 12001, 'keyset not found: 00ab', 'keyset-unknown', true],
+  ['Nutshell new', 12002, 'keyset is inactive, cannot sign messages', 'keyset-inactive', true],
+  ['NUT table new', 12003, 'Keyset has expired', 'keyset-expired', true],
+  ['Nutshell new', 20001, 'quote not paid', 'quote-not-paid', true],
+  ['Nutshell new', 20002, 'quote already issued', 'quote-issued', true],
+  ['Nutshell new', 20005, 'Mint quote already pending', 'quote-pending', false],
+  ['Nutshell new', 20006, 'invoice already paid', 'invoice-paid', true],
+  ['Nutshell new', 20007, 'quote is expired', 'quote-expired', true],
+  ['Nutshell new', 20008, 'Signature for mint request invalid', 'witness', true],
+  ['Nutshell new', 11000, 'validation of input spending conditions failed.', 'refused', true],
+  // Nutshell 0.19 and 0.20: the new numbers, with two old ones still on 11003 and 11004
+  ['Nutshell 0.19', 11003, 'secret too long', 'malformed', true],
+  ['Nutshell 0.20', 11004, 'witness too long', 'malformed', true],
+  // Nutshell up to 0.18
+  ['Nutshell old', 10002, 'outputs have already been signed before.', 'signed', true],
+  ['Nutshell old', 10003, 'proofs could not be verified', 'not-verified', true],
+  ['Nutshell old', 11001, 'Token already spent.', 'spent', true],
+  ['Nutshell old', 11002, 'inputs (8) - fees (0) vs outputs (9) are not balanced.', 'unbalanced', true],
+  ['Nutshell old', 11003, 'secret too long', 'malformed', true],
+  ['Nutshell old', 11004, 'no secret in proofs', 'malformed', true],
+  ['Nutshell old', 11005, 'inputs have different units.', 'unit', true],
+  ['Nutshell old', 11000, 'proofs are pending.', 'pending', false],
+  ['Nutshell old', 11000, 'keyset id unknown.', 'keyset-unknown', true],
+  ['Nutshell old', 11000, 'keyset id inactive.', 'keyset-inactive', true],
+  ['Nutshell old', 11000, 'Mint quote already pending.', 'quote-pending', false],
+  ['Nutshell old', 11000, 'Mint quote is not paid yet.', 'quote-not-paid', true],
+  ['Nutshell old', 11000, 'Melt quote already paid or pending.', 'quote-pending', false],
+  ['Nutshell old', 11000, 'Mint quote already issued.', 'quote-issued', true],
+  ['Nutshell old', 11000, 'quote expired', 'quote-expired', true],
+  ['Nutshell old', 20001, 'quote not paid', 'quote-not-paid', true],
+  // CDK 0.15 and later
+  ['CDK new', 10001, 'Token not verified', 'not-verified', true],
+  ['CDK new', 11001, 'Token Already Spent', 'spent', true],
+  ['CDK new', 11002, 'Token Pending', 'pending', false],
+  ['CDK new', 11003, 'Blinded Message is already signed', 'signed', true],
+  ['CDK new', 11004, 'Outputs are pending', 'outputs-pending', true],
+  ['CDK new', 11005, 'Inputs: 8, Outputs: 9, expected_fee: 0. Transaction inputs should equal outputs less fee', 'unbalanced', true],
+  ['CDK new', 11005, 'Insufficient funds', 'unbalanced', true],
+  ['CDK new', 11013, 'Unit unsupported', 'unit', true],
+  ['CDK new', 12001, 'Unknown Keyset', 'keyset-unknown', true],
+  ['CDK new', 12002, 'Inactive Keyset', 'keyset-inactive', true],
+  ['CDK new', 12003, 'Keyset has expired', 'keyset-expired', true],
+  ['CDK new', 20005, 'Quote pending', 'quote-pending', false],
+  ['CDK new', 20006, 'Invoice already paid or pending', 'invoice-paid', true],
+  ['CDK new', 20008, 'Spending condition locktime not provided', 'witness', true],
+  ['CDK new', 50000, 'Concurrent update detected', 'busy', false],
+  ['CDK new', 50000, 'Payment backend error', 'unknown', false],
+  ['CDK new', 50000, 'Unknown quote', 'unknown', false],
+  // CDK up to 0.14
+  ['CDK old', 10002, 'Blinded Message is already signed', 'signed', true],
+  ['CDK old', 10003, 'Token not verified', 'not-verified', true],
+  ['CDK old', 11002, 'Inputs: 8, Outputs: 9, Expected Fee: 0', 'unbalanced', true],
+  ['CDK old', 11005, 'Unit unsupported', 'unit', true],
+  ['CDK old', 11012, 'Token Pending', 'pending', false],
+  ['CDK old', 9999, 'Database error', 'unknown', false],
+  // a number with no words that tell, read the safe way
+  ['no words', 11002, 'error', 'pending', false],
+  ['no words', 11003, 'error', 'signed', true],
+  ['no words', 11004, 'error', 'outputs-pending', true],
+  ['no words', 11005, 'error', 'refused', true],
+  ['no words', 11012, 'error', 'pending', false],
+  ['no words', 77777, 'error', 'unknown', false],
+  // no code at all: the words alone
+  ['no code', null, 'Token already spent.', 'spent', true],
+  ['no code', null, 'The mint answered 400.', '', false],
+];
+
+for (const [who, code, words, kind, definite] of ANSWERS) {
+  const r = said(code, words);
+  ok(r.kind === kind && r.definite === definite, 'A: ' + who + ' ' + (code === null ? '(no code)' : code) + ' "' + words + '"',
+     r.kind === kind && r.definite === definite ? '' : 'read as ' + r.kind + (r.definite ? ', definite' : ', not definite')
+       + '; wanted ' + kind + (definite ? ', definite' : ', not definite'));
+}
+
+// B. [who says it, code, words, what each reading should make of it (those not named: false)]
+const READINGS = [
+  ['Nutshell new', 11002, 'proofs are pending', {}],
+  ['CDK new', 11002, 'Token Pending', {}],
+  ['CDK old', 11012, 'Token Pending', {}],
+  ['Nutshell old', 11000, 'proofs are pending.', {}],
+  ['CDK new', 50000, 'Concurrent update detected', {}],
+  ['CDK new', 50000, 'Database error', {}],
+  ['Nutshell new', 20005, 'Mint quote already pending', { notPaidYet: true }],
+  ['Nutshell new', 11003, 'outputs already signed', { refused: true, signed: true, tillNo: true }],
+  ['CDK new', 11003, 'Blinded Message is already signed', { refused: true, signed: true, tillNo: true }],
+  ['Nutshell 0.19', 11003, 'secret too long', { refused: true, tillNo: true }],
+  ['Nutshell old', 11004, 'no secret in proofs', { refused: true, tillNo: true }],
+  ['Nutshell new', 11004, 'outputs are pending', { refused: true, signed: true, tillNo: true }],
+  ['CDK new', 10001, 'Token not verified', { refused: true, notIssued: true, tillNo: true }],
+  ['Nutshell new', 10001, 'proofs could not be verified', { refused: true, notIssued: true, tillNo: true }],
+  ['Nutshell old', 10003, 'proofs could not be verified', { refused: true, notIssued: true, tillNo: true }],
+  ['CDK new', 11001, 'Token Already Spent', { refused: true, spent: true, taken: true, tillNo: true }],
+  ['Nutshell new', 11001, 'proofs already spent', { refused: true, spent: true, taken: true, tillNo: true }],
+  ['Nutshell new', 20002, 'quote already issued', { refused: true, tillNo: true }],
+  ['CDK new', 20006, 'Invoice already paid.', { refused: true, paidOrPending: true, tillNo: true }],
+  ['CDK new', 12003, 'Keyset has expired', { refused: true, keyset: true, tillNo: true }],
+  ['Nutshell old', 11000, 'keyset id inactive.', { refused: true, keyset: true, tillNo: true }],
+  ['CDK new', 20001, 'Quote not paid', { refused: true, notPaidYet: true, tillNo: true }],
+];
+for (const [who, code, words, want] of READINGS) {
+  const e = new Error(words);
+  e.code = code;
+  e.status = 400;
+  const got = W._mintReadings(e);
+  const wrong = Object.keys(got).filter((k) => got[k] !== !!want[k]);
+  ok(!wrong.length, 'B: ' + who + ' ' + code + ' "' + words + '"', wrong.map((k) => k + ' ' + got[k]).join(', '));
+}
+// the wallet's own words, with no code: "already" is still this phone having taken it
+{
+  const got = W._mintReadings(new Error('This till has taken that ecash already.'));
+  ok(got.taken === true && got.spent === false, 'B: this phone\u2019s own "taken that ecash already" is still read as taken', JSON.stringify(got));
+}
+
+if (failed) { console.log('\n' + failed + ' failed'); process.exit(1); }
+console.log('\nall passed');

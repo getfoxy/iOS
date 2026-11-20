@@ -1859,6 +1859,16 @@ const eq = (got, want, what) =>
     return eq(r.seen.calls, 3, 'mint asked');
   });
 
+  await test('Nutshell before the renumbering said "secret too long" as 11003 and "no secret in proofs" as 11004: not used counters', async () => {
+    for (const [code, words] of [[11003, 'secret too long'], [11004, 'no secret in proofs'], [11004, 'witness too long']]) {
+      const r = await claimWith([mintErr(code, words)]);
+      if (!r.error) return code + ' "' + words + '" was claimed on a second try';
+      if (r.seen.calls !== 1) return code + ' "' + words + '": the mint was asked ' + r.seen.calls + ' times, with the counters moved on';
+      if (r.counter >= 10) return code + ' "' + words + '": the counters moved on to ' + r.counter;
+    }
+    return '';
+  });
+
   await test('a longer run of used counters: 10, then 50, then 100, then it gives up', async () => {
     const used = () => mintErr(11008, 'Duplicate outputs');
     const ok = await claimWith([used(), used(), used()]);

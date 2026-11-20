@@ -824,6 +824,8 @@
     var why = String((e && e.message) || e || '');
     if (lockBusy(why) || /database lock|no route|connection|timed? ?out|did not answer|not answering|offline|\bTor\b/i.test(why)) return false;
     if (mintRefused(e)) return true;
+    // a coded answer that is not final (pieces pending, a code in neither NUT table) is not one, whatever its words
+    if (mintCodeOf(e)) return false;
     return /verif|invalid|signature|unknown keyset|witness|not allowed|unbalanced|outputs? .*(signed|already)/i.test(why);
   }
 
@@ -992,7 +994,7 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
-      if (/already|spent/i.test(why)) {
+      if (takenAlready(e, /already|spent/i)) {
         tillSeenAdd(proofs);
         if (sale) tillSaleDrop(sale.pub);
         key = at;

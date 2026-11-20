@@ -9727,7 +9727,7 @@
     var all = (tok && tok.proofs) || [];
     var strike = function () { mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (r) { return !(r && r.id === row.id); })); };
     // pieces the mint never signed are worth nothing, and are not put back on a card
-    if (Number(e && e.code) === 10003) {
+    if (mintCodeOf(e) && mintKind(e) === 'not-verified') {
       strike();
       return Promise.reject(cardError('bad-pieces', 'The card gave pieces the mint did not sign. Nothing was paid.', { id: row.id }));
     }
@@ -10239,7 +10239,7 @@
      * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer ends a payment by its words. The
      * library says a mint's 12001 and 12002 as a stale keyset. */
     var mintSaid = !(e && e.noCounters) && (code >= 10000 || mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-    if (code === 12001 || code === 12002 || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
+    if ((mintCodeOf(e) && /^keyset-/.test(mintKind(e))) || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
       return Promise.resolve(cardKeptEnd(id, rec, 'retired', why));
     }
     if (mintSaid && /signature|witness|locktime/i.test(why)) {
@@ -10251,7 +10251,7 @@
      * outputs are both fixed by a signature never will again (NUT error 11002). */
     var cached = false;
     try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
-    var unbalanced = code === 11002 || /do not balance|not balanced|unbalanced/i.test(why);
+    var unbalanced = mintCodeOf(e) ? mintKind(e) === 'unbalanced' : /do not balance|not balanced|unbalanced/i.test(why);
     if (!cached && (unbalanced || (((e && e.noCounters) || mintRefused(e)) && cardKeptChanged(rec, wallet)))) {
       return Promise.resolve(cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why));
     }
@@ -11956,7 +11956,7 @@
       return Promise.resolve().then(function () { return unitWalletOn(need(), cu); }).then(function (uw) {
         return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw });
       }).catch(function (e) {
-        var notYet = /not paid|unpaid|not been paid/i.test(String((e && e.message) || e));
+        var notYet = quoteNotPaidYet(e);
         if (!notYet || left <= 0) throw e;
         return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return claimPatiently(left - 1); });
       });

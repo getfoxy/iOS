@@ -312,6 +312,28 @@ const booksGood = (name, ...pages) => {
     booksGood('the books add up', R5);
   }
 
+  /* ---- 5c: the mint says the pieces are pending (NUT error 11002 since the renumbering, "not balanced" before it) ----
+   * Nutshell 0.21 and CDK 0.15 on say 11002 for pieces another request holds. Read as the old table's "not balanced", it
+   * ended the kept payment as retired: the entry failed and the row and its swap went, while the pieces were only held. */
+  for (const [who, said] of [['Nutshell', 'proofs are pending'], ['CDK', 'Token Pending']]) {
+    const W5c = await world();
+    const { R, card } = W5c;
+    const heard = listen(R);
+    const got = await payOffline(R, card, 592);
+    const id = got.hash.slice(4);
+    R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n' + JSON.stringify({ code: 11002, detail: said }) : null);
+    online(R);
+    await R.W.claimUnclaimed();
+    await settle();
+    R.fate = null;
+    const mid = R.W.cardKept(id);
+    ok(mid.state === 'kept' && !!unclaimedRows(R)[id] && heard.length === 0 && (await bal(R)) === 592,
+       who + '’s 11002 "' + said + '": the kept payment is kept for the next try, not ended', JSON.stringify({ s: mid.state, why: mid.why, heard: heard.length }));
+    for (let i = 0; i < 4 && R.W.cardKeptWaiting().length; i++) { await R.W.claimUnclaimed(); await settle(); }
+    ok(R.W.cardKept(id).state === 'settled' && (await bal(R)) === 592, 'and once the mint takes the pieces, settled', JSON.stringify({ s: R.W.cardKept(id).state }));
+    booksGood('the books add up', R);
+  }
+
   /* ---- 6: the owner's take-back, before and after the payment settles ------------- */
   {
     // the owner first: the till is told the money went back

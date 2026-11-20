@@ -951,6 +951,115 @@
     ]);
   }
 
+  /* ---- what a mint's refusal says: one reading, for every place that acts on it ----
+   *
+   * The NUT table of error codes was renumbered (late 2025), and the mints in the field send both:
+   *   old (Nutshell up to 0.18, CDK up to 0.14): 10002 outputs already signed, 10003 proofs not verified, 11001 spent,
+   *     11002 not balanced, 11003 secret too long (Nutshell), 11004 no secret in proofs (Nutshell), 11005 unit not
+   *     supported, 11006 amount limit, 11012 proofs pending (CDK), 12001/12002 keyset, 20001... quotes; Nutshell said a
+   *     pending piece, an unknown or inactive keyset and most quote states as 11000 with words;
+   *   new (Nutshell 0.21 on, CDK 0.15 on; Nutshell 0.19 and 0.20 between, with "secret too long" and "witness too long"
+   *     still on 11003 and 11004): 10001 proofs not verified, 11001 spent, 11002 proofs pending, 11003 outputs already
+   *     signed, 11004 outputs pending, 11005 not balanced, 11006 limit, 11007-11010, 11011 amountless, 11012 amount does
+   *     not equal the invoice, 11013 unit, 11014-11017, 12001-12003 keyset unknown / inactive / expired, 20001-20009.
+   * Five numbers mean different things in the two: 11002, 11003, 11004, 11005 and 11012. For those the mint's words
+   * decide; where the words say neither, the reading that keeps money safe is taken (11002 and 11012: pieces pending,
+   * which is never a final answer). A code in neither table (CDK's 50000 for a database or internal error, 9999 and
+   * 99999) is read by its words, and otherwise as unknown: never a definite refusal, so nothing is dropped, ended or
+   * given back on it. A number in both tables with one meaning is read by its number.
+   *
+   * `mintSaid(e)`: { kind, code, definite }. kind is one of: 'spent', 'pending' (the pieces are held by another
+   * operation at the mint), 'signed' (the outputs were signed before), 'outputs-pending', 'not-verified', 'malformed',
+   * 'unbalanced', 'keyset-unknown', 'keyset-inactive', 'keyset-expired', 'unit', 'amountless', 'limit',
+   * 'duplicate-inputs', 'quote-not-paid', 'quote-pending', 'quote-issued', 'quote-expired', 'invoice-paid',
+   * 'minting-disabled', 'lightning-failed', 'witness', 'auth', 'busy', 'refused' (a refusal that says nothing more),
+   * 'unknown' (a code nobody lists) or '' (not a mint's answer at all). definite: the mint read the request and
+   * refused it, and nothing of it was done. */
+  /** @type {Object<number, string>} */
+  var MINT_CODE_KINDS = {
+    10000: 'refused', 10001: 'not-verified', 10002: 'signed', 10003: 'not-verified',
+    11000: 'refused', 11001: 'spent', 11006: 'limit', 11007: 'duplicate-inputs', 11008: 'signed', 11009: 'unit',
+    11010: 'unit', 11011: 'amountless', 11013: 'unit', 11014: 'limit', 11015: 'limit', 11016: 'refused', 11017: 'limit',
+    12000: 'refused', 12001: 'keyset-unknown', 12002: 'keyset-inactive', 12003: 'keyset-expired',
+    20000: 'lightning-failed', 20001: 'quote-not-paid', 20002: 'quote-issued', 20003: 'minting-disabled',
+    20004: 'lightning-failed', 20005: 'quote-pending', 20006: 'invoice-paid', 20007: 'quote-expired', 20008: 'witness',
+    20009: 'witness', 30001: 'auth', 30002: 'auth', 31001: 'auth', 31002: 'auth', 31003: 'auth', 31004: 'auth',
+    80001: 'auth', 80002: 'auth', 81001: 'auth', 81002: 'auth', 81003: 'auth', 81004: 'auth'
+  };
+  // the numbers that mean one thing in the old table and another in the new: [what the words may say, the safe reading]
+  /** @type {Object<number, [Array<string>, string]>} */
+  var MINT_CODE_TWO_WAYS = {
+    11002: [['unbalanced', 'pending'], 'pending'],
+    11003: [['malformed', 'signed'], 'signed'],
+    11004: [['malformed', 'not-verified', 'outputs-pending'], 'outputs-pending'],
+    11005: [['unit', 'unbalanced'], 'refused'],
+    11012: [['pending', 'limit', 'refused'], 'pending']
+  };
+  // the words, first match wins: Nutshell's (old and new), CDK's (old and new), this wallet's own for the same things
+  /** @type {Array<[string, RegExp]>} */
+  var MINT_WORDS = [
+    ['spent', /already spent/i],
+    ['outputs-pending', /outputs? (are |is )?pending/i],
+    ['pending', /\b(proofs?|tokens?|inputs?) (are |is )?pending\b/i],
+    ['signed', /outputs? (have )?already (been )?signed|blinded messages? (is |are )?already signed|duplicate outputs|duplicate key/i],
+    ['malformed', /secret too long|witness too long|no secret in proofs?/i],
+    ['not-verified', /proofs? could not be verified|token not verified|signatures do not match the keys/i],
+    ['unbalanced', /not balanced|unbalanced|do not balance|inputs should equal outputs|inputs: \d+, outputs: \d+|insufficient funds|not enough inputs/i],
+    ['keyset-expired', /keyset (has )?expired|expired keyset/i],
+    ['keyset-inactive', /keyset\b.{0,24}\binactive|inactive keyset|no active keyset/i],
+    ['keyset-unknown', /keyset\b.{0,24}\b(unknown|not known|not found)|unknown keyset/i],
+    ['amountless', /amount ?less invoice|amountless/i],
+    ['unit', /unit.{0,24}(not supported|unsupported)|unsupported unit|not (of )?(one|the same|same) unit|different units|multiple units|unit must match/i],
+    ['limit', /outside (of )?(the )?limit|must be between|exceeds? (the )?(limit|max)|max(imum)? (inputs|outputs|batch)/i],
+    ['duplicate-inputs', /duplicate inputs/i],
+    ['quote-issued', /already issued/i],
+    ['invoice-paid', /invoice (is )?already paid|quote is already paid|request already paid/i],
+    ['quote-pending', /quote (is |already )?(paid or )?pending|payment pending/i],
+    ['quote-expired', /quote.{0,12}expired|expired.{0,12}quote/i],
+    ['quote-not-paid', /\bnot (yet )?paid\b|not been paid|\bunpaid\b/i],
+    ['minting-disabled', /minting (is )?disabled/i],
+    ['witness', /witness|signature for mint request|signatures? (are )?(required|missing|invalid)|p2pk|locktime/i],
+    ['lightning-failed', /lightning payment failed|payment failed/i],
+    ['auth', /requires (clear|blind) auth|authentication failed/i],
+    ['busy', /concurrent update|database is locked|failed to acquire database lock/i]
+  ];
+  /** @type {Object<number, number>} */
+  var MINT_CODE_GENERIC = { 10000: 1, 11000: 1, 12000: 1 };
+  /** @type {Object<string, number>} */
+  var MINT_NOT_FINAL = { pending: 1, 'outputs-pending': 0, 'quote-pending': 1, busy: 1, unknown: 1, '': 1 };
+  function mintCodeOf(e) {
+    if (!e || typeof e !== 'object') return 0;
+    var c = Number(e.code || (e.response && e.response.code) || (e.body && typeof e.body === 'object' && e.body.code));
+    return isFinite(c) && c > 0 ? Math.round(c) : 0;
+  }
+  function mintWordsKind(e) {
+    var text = (e && typeof e === 'object')
+      ? String(e.message || '') + ' ' + String(e.detail || '') + ' ' + String((e.body && typeof e.body === 'object' && e.body.detail) || '')
+      : String(e || '');
+    for (var i = 0; i < MINT_WORDS.length; i++) if (MINT_WORDS[i][1].test(text)) return MINT_WORDS[i][0];
+    return '';
+  }
+  function mintSaid(e) {
+    var code = mintCodeOf(e);
+    var words = mintWordsKind(e);
+    var kind;
+    // Nutshell's catch-alls (11000 above all, for a pending piece, a keyset, a quote's state): its words say which
+    if (code && MINT_CODE_GENERIC[code]) kind = words || MINT_CODE_KINDS[code];
+    else if (code && MINT_CODE_KINDS[code]) kind = MINT_CODE_KINDS[code];
+    else if (code && MINT_CODE_TWO_WAYS[code]) kind = MINT_CODE_TWO_WAYS[code][0].indexOf(words) >= 0 ? words : MINT_CODE_TWO_WAYS[code][1];
+    else if (code) kind = words || 'unknown';
+    else kind = words;
+    return { kind: kind, code: code, definite: !!kind && !MINT_NOT_FINAL[kind] };
+  }
+  function mintKind(e) { return mintSaid(e).kind; }
+  /* "Spent" said by the mint, or, for an error with no mint code (this wallet's own words: "This till has taken that
+   * ecash already"), by `wide`. A coded refusal is read by `mintSaid` alone: "outputs already signed", "quote already
+   * issued" and "Invoice already paid" all hold "already" and none of them is the ecash gone. */
+  function takenAlready(e, wide) {
+    if (mintCodeOf(e)) return mintKind(e) === 'spent';
+    return wide.test(String((e && (e.message || e.detail)) || e || ''));
+  }
+
   /* "Outputs have already been signed" (NUT error 10002).
    *
    * The mint has signed outputs at these counters before — after a restore
@@ -970,14 +1079,14 @@
    * outputs" and nothing moved the counters on. Seen on a device.
    *
    * A genuine duplicate inside one request would also say 11008. Retrying that
-   * is safe: the mint refuses the whole request before signing anything. */
-  var USED_OUTPUT_CODES = [10002, 11003, 11004, 11008];
-
+   * is safe: the mint refuses the whole request before signing anything.
+   *
+   * Read by `mintSaid`: 10002, 11008, and 11003 / 11004 unless the words say
+   * what those two numbers meant to Nutshell before the renumbering ("secret
+   * too long", "no secret in proofs"), which no moving of counters mends. */
   function alreadySigned(e) {
-    var m = String((e && (e.message || e.detail)) || e || '');
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    return USED_OUTPUT_CODES.indexOf(code) >= 0
-      || /outputs? (have )?already (been )?signed|blinded message is already signed|outputs are pending|duplicate outputs|duplicate key/i.test(m);
+    var k = mintKind(e);
+    return k === 'signed' || k === 'outputs-pending';
   }
 
   /* CDK's answer to a mint (claim) request on used counters: its database
@@ -985,9 +1094,7 @@
    * claim, and only while the mint still says the quote is PAID — on a melt
    * the same words can mean the invoice really was paid. */
   function mintSaysPaidOrPending(e) {
-    var m = String((e && (e.message || e.detail)) || e || '');
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    return code === 20006 || /invoice already paid or pending/i.test(m);
+    return mintKind(e) === 'invoice-paid';
   }
 
   /* How far counters may still be moved on, per keyset, this session.
@@ -1048,15 +1155,16 @@
   // the most steps toward a restore's walk end one request takes (`walkEndJump`, 900 each)
   var WALK_END_STEPS = 30;
 
-  /* The mint refusing the keyset a request's outputs were set out on: NUT error 12001 (not known) or 12002 (inactive),
-   * cashu-ts's StaleKeysetError for either, or the words a mint gives them. A mint that rotated its keys answers this to
-   * every request built on the keyset it retired, until the wallet reads its keysets again. */
+  /* The mint refusing the keyset a request's outputs were set out on: NUT error 12001 (not known), 12002 (inactive) or
+   * 12003 (expired), cashu-ts's StaleKeysetError for any of them, or the words a mint gives them (Nutshell before the
+   * renumbering said them as 11000). A mint that rotated its keys answers this to every request built on the keyset it
+   * retired, until the wallet reads its keysets again. */
   function keysetRefused(e) {
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    if (code === 12001 || code === 12002) return true;
     if (e && e.name === 'StaleKeysetError') return true;
+    if (e && e.noCounters) return false;
+    if (/^keyset-/.test(mintKind(e))) return true;
     var why = String((e && (e.message || e.detail)) || e || '');
-    return /keyset/i.test(why) && /inactive|unknown|not known|not found|stale/i.test(why) && !(e && e.noCounters);
+    return /keyset/i.test(why) && /stale/i.test(why);
   }
 
   // quotePaid: for a claim, resolves true while the mint still calls the quote PAID
@@ -1126,15 +1234,13 @@
       .test(String((e && (e.message || e.detail)) || e || ''));
   }
 
-  /* The mint saying these proofs are not its own: NUT error 10003, or this
-   * wallet's own DLEQ check saying the same before the mint was asked. Ecash
-   * refused for that is not money waiting to be swapped and never will be, so
-   * it does not stay on a list the balance counts (audit N1). */
+  /* The mint saying these proofs are not its own: NUT error 10003 (old
+   * table) or 10001 (new), in Nutshell's words or CDK's ("Token not verified"),
+   * or this wallet's own DLEQ check saying the same before the mint was asked.
+   * Ecash refused for that is not money waiting to be swapped and never will
+   * be, so it does not stay on a list the balance counts (audit N1). */
   function notIssued(e) {
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    if (code === 10003) return true;
-    return /signatures do not match the keys|proofs? could not be verified/i
-      .test(String((e && (e.message || e.detail)) || e || ''));
+    return mintKind(e) === 'not-verified';
   }
 
   var badSigTold = {};
@@ -6626,15 +6732,22 @@
    * has signed before, or signatures that do not verify (which Foxy never
    * accepts, so there is nothing to recover). Anything else — no answer, a
    * timeout, a 5xx from a proxy that may have passed the request on — leaves
-   * open that the mint did the work. */
+   * open that the mint did the work.
+   *
+   * A coded answer is read by `mintSaid`, whatever its status: the pieces
+   * pending (new 11002, CDK's old 11012, Nutshell's old 11000 "proofs are
+   * pending"), a quote pending, a busy database, or a code in neither NUT table
+   * (CDK's 50000) is not a refusal anything may be dropped, ended or given back
+   * on. Before, any 400 or any code of 10000 and over was, and the new 11002
+   * ("proofs are pending") ended a card's kept payment as "not balanced". */
   function mintRefused(e) {
     if (!e) return false;
     if (e.definite) return true;
     if (alreadySigned(e) || badSignatures(e)) return true;
+    // cashu-ts's own MintOperationError carries the mint's NUT error code
+    if (mintCodeOf(e)) return mintSaid(e).definite;
     var status = Number(e.status || (e.response && e.response.status)) || 0;
     if (status >= 400 && status < 500) return true;
-    // cashu-ts's own MintOperationError carries the mint's NUT error code
-    if (!status && typeof e.code === 'number' && e.code >= 10000) return true;
     return false;
   }
 
@@ -8621,9 +8734,7 @@
 
   /* Did the mint refuse because some of the ecash sent was already spent? */
   function inputsSpent(e) {
-    if (!e) return false;
-    if (Number(e.code) === 11001) return true;
-    return /already spent/i.test(String(e.message || '') + ' ' + String(e.detail || ''));
+    return !!e && mintKind(e) === 'spent';
   }
 
   /* A payment refused because some of its ecash was already spent: which of
@@ -23306,7 +23417,7 @@
     var all = (tok && tok.proofs) || [];
     var strike = function () { mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (r) { return !(r && r.id === row.id); })); };
     // pieces the mint never signed are worth nothing, and are not put back on a card
-    if (Number(e && e.code) === 10003) {
+    if (mintCodeOf(e) && mintKind(e) === 'not-verified') {
       strike();
       return Promise.reject(cardError('bad-pieces', 'The card gave pieces the mint did not sign. Nothing was paid.', { id: row.id }));
     }
@@ -23818,7 +23929,7 @@
      * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer ends a payment by its words. The
      * library says a mint's 12001 and 12002 as a stale keyset. */
     var mintSaid = !(e && e.noCounters) && (code >= 10000 || mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-    if (code === 12001 || code === 12002 || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
+    if ((mintCodeOf(e) && /^keyset-/.test(mintKind(e))) || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
       return Promise.resolve(cardKeptEnd(id, rec, 'retired', why));
     }
     if (mintSaid && /signature|witness|locktime/i.test(why)) {
@@ -23830,7 +23941,7 @@
      * outputs are both fixed by a signature never will again (NUT error 11002). */
     var cached = false;
     try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
-    var unbalanced = code === 11002 || /do not balance|not balanced|unbalanced/i.test(why);
+    var unbalanced = mintCodeOf(e) ? mintKind(e) === 'unbalanced' : /do not balance|not balanced|unbalanced/i.test(why);
     if (!cached && (unbalanced || (((e && e.noCounters) || mintRefused(e)) && cardKeptChanged(rec, wallet)))) {
       return Promise.resolve(cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why));
     }
@@ -25535,7 +25646,7 @@
       return Promise.resolve().then(function () { return unitWalletOn(need(), cu); }).then(function (uw) {
         return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw });
       }).catch(function (e) {
-        var notYet = /not paid|unpaid|not been paid/i.test(String((e && e.message) || e));
+        var notYet = quoteNotPaidYet(e);
         if (!notYet || left <= 0) throw e;
         return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return claimPatiently(left - 1); });
       });
@@ -26950,11 +27061,8 @@
    * code. "Invoice already paid or pending" (CDK's 20006 on used counters,
    * `mintSaysPaidOrPending`) is not one of them. */
   function quoteNotPaidYet(e) {
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    if (code === 20001 || code === 20005) return true;
-    var m = String((e && (e.message || e.detail)) || e || '');
-    if (/already paid/i.test(m)) return false;
-    return /\bnot (yet )?paid\b|\bunpaid\b|not been paid|quote (is )?pending/i.test(m);
+    var k = mintKind(e);
+    return k === 'quote-not-paid' || k === 'quote-pending';
   }
 
   /* ---- money paid in the other unit: foxy.cashu.convert ----
@@ -28237,6 +28345,8 @@
     var why = String((e && e.message) || e || '');
     if (lockBusy(why) || /database lock|no route|connection|timed? ?out|did not answer|not answering|offline|\bTor\b/i.test(why)) return false;
     if (mintRefused(e)) return true;
+    // a coded answer that is not final (pieces pending, a code in neither NUT table) is not one, whatever its words
+    if (mintCodeOf(e)) return false;
     return /verif|invalid|signature|unknown keyset|witness|not allowed|unbalanced|outputs? .*(signed|already)/i.test(why);
   }
 
@@ -28405,7 +28515,7 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
-      if (/already|spent/i.test(why)) {
+      if (takenAlready(e, /already|spent/i)) {
         tillSeenAdd(proofs);
         if (sale) tillSaleDrop(sale.pub);
         key = at;
@@ -30718,7 +30828,7 @@
           return { taken: true, r: r, name: name };
         }, function (e) {
           var why = String((e && e.message) || e);
-          if (/already|spent/i.test(why)) {
+          if (takenAlready(e, /already|spent/i)) {
             cidSeenAdd(proofs);
             cidOfferDrop(at);
             return { why: 'the mint has it as spent already', drop: true };
@@ -31268,7 +31378,7 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
-      if (/already|spent/i.test(why)) { cidSeenAdd(proofs); return refuse('the mint has it as spent already'); }
+      if (takenAlready(e, /already|spent/i)) { cidSeenAdd(proofs); return refuse('the mint has it as spent already'); }
       return refuse('it was not taken (' + why.slice(0, 120) + ')');
     }).then(function (st) { held(); return st; }, function (e) { held(); throw e; });
   }
@@ -31363,7 +31473,7 @@
           return 'taken';
         }, function (e) {
           var why = String((e && e.message) || e);
-          if (/already|spent/i.test(why)) { cidSeenAdd(proofs); delete cidBareWaiting[key]; return refuse('the mint has it as spent already'); }
+          if (takenAlready(e, /already|spent/i)) { cidSeenAdd(proofs); delete cidBareWaiting[key]; return refuse('the mint has it as spent already'); }
           return refuse('it was not taken (' + why.slice(0, 120) + ')');
         });
       });
@@ -36843,6 +36953,15 @@
       return url ? { url: url } : null;
     },
 
+    // how a mint's refusal is read (`mintSaid`, 00-header-and-mint-errors.js), for the tests
+    _mintSaid: function (e) { return mintSaid(e); },
+    // and what each reading of it that acts on money makes of it
+    _mintReadings: function (e) {
+      return { refused: mintRefused(e), signed: alreadySigned(e), notIssued: notIssued(e), spent: inputsSpent(e),
+               keyset: keysetRefused(e), notPaidYet: quoteNotPaidYet(e), paidOrPending: mintSaysPaidOrPending(e),
+               taken: takenAlready(e, /already|spent/i), tillNo: tillMintSaidNo(e) };
+    },
+
     /* ---- where traffic goes ------------------------------------------- */
 
     /* Every change, from the native side; and the answer to the calls below. */
@@ -39198,7 +39317,7 @@
       var claimWhenPaid = function () {
         var began = Date.now();
         return claimOnce().catch(function (e) {
-          if (!/not paid|unpaid|not been paid/i.test(String((e && e.message) || e))) throw e;
+          if (!quoteNotPaidYet(e)) throw e;
           claimTimes.first = false;
           var cap = Number(FoxyWallet._claimPollMostMs) > 0 ? Number(FoxyWallet._claimPollMostMs) : 30000;
           var ask = function () {
@@ -39899,7 +40018,7 @@
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined).then(function (got) {
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
-          if (onWord && /not paid|unpaid|not been paid/i.test(String((e && e.message) || e))) {
+          if (onWord && quoteNotPaidYet(e)) {
             console.log('[foxy] watch: claimed on the payer’s word, and the mint has not marked the invoice paid yet; asking it');
             done = false;
             relist();
@@ -49210,7 +49329,7 @@
           // nothing was taken, so no change is going back for it
           changeHoldOver('req-' + p.id);
           tell('failed');
-          var spent = /spent|already|nothing to take/i.test(String((e && e.message) || ''));
+          var spent = takenAlready(e, /spent|already|nothing to take/i);
           /* Proofs the mint has already taken are not money waiting to be
            * swapped, and leaving them on the unclaimed list counted them in the
            * balance — sats that were refused, shown as held. Gone
@@ -55026,4 +55145,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8b74943d35c325d99e63369d0b2621c7134d56e58f44e0feb54a9b40de5f3e02';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8c9715a024a858d135ee76ff9a34d45e85f10f627b2a2de9125e64b9c8fa4ecc';

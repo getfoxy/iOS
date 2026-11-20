@@ -2202,7 +2202,7 @@
           // nothing was taken, so no change is going back for it
           changeHoldOver('req-' + p.id);
           tell('failed');
-          var spent = /spent|already|nothing to take/i.test(String((e && e.message) || ''));
+          var spent = takenAlready(e, /spent|already|nothing to take/i);
           /* Proofs the mint has already taken are not money waiting to be
            * swapped, and leaving them on the unclaimed list counted them in the
            * balance — sats that were refused, shown as held. Gone
