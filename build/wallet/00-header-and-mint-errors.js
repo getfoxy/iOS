@@ -957,8 +957,8 @@
    *     11002 not balanced, 11003 secret too long (Nutshell), 11004 no secret in proofs (Nutshell), 11005 unit not
    *     supported, 11006 amount limit, 11012 proofs pending (CDK), 12001/12002 keyset, 20001... quotes; Nutshell said a
    *     pending piece, an unknown or inactive keyset and most quote states as 11000 with words;
-   *   new (Nutshell 0.21 on, CDK 0.15 on; Nutshell 0.19 and 0.20 between, with "secret too long" and "witness too long"
-   *     still on 11003 and 11004): 10001 proofs not verified, 11001 spent, 11002 proofs pending, 11003 outputs already
+   *   new (Nutshell 0.19 on, CDK 0.15 on; Nutshell 0.19 and 0.20 with "secret too long" and "witness too long" still
+   *     defined on 11003 and 11004): 10001 proofs not verified, 11001 spent, 11002 proofs pending, 11003 outputs already
    *     signed, 11004 outputs pending, 11005 not balanced, 11006 limit, 11007-11010, 11011 amountless, 11012 amount does
    *     not equal the invoice, 11013 unit, 11014-11017, 12001-12003 keyset unknown / inactive / expired, 20001-20009.
    * Five numbers mean different things in the two: 11002, 11003, 11004, 11005 and 11012. For those the mint's words
@@ -1003,7 +1003,7 @@
     ['signed', /outputs? (have )?already (been )?signed|blinded messages? (is |are )?already signed|duplicate outputs|duplicate key/i],
     ['malformed', /secret too long|witness too long|no secret in proofs?/i],
     ['not-verified', /proofs? could not be verified|token not verified|signatures do not match the keys/i],
-    ['unbalanced', /not balanced|unbalanced|do not balance|inputs should equal outputs|inputs: \d+, outputs: \d+|insufficient funds|not enough inputs/i],
+    ['unbalanced', /not balanced|unbalanced|do not balance|inputs should equal outputs|inputs: \d+, outputs: \d+|insufficient funds|not enough inputs|input amounts( \(\d+\))? less than output/i],
     ['keyset-expired', /keyset (has )?expired|expired keyset/i],
     ['keyset-inactive', /keyset\b.{0,24}\binactive|inactive keyset|no active keyset/i],
     ['keyset-unknown', /keyset\b.{0,24}\b(unknown|not known|not found)|unknown keyset/i],
@@ -1017,7 +1017,7 @@
     ['quote-expired', /quote.{0,12}expired|expired.{0,12}quote/i],
     ['quote-not-paid', /\bnot (yet )?paid\b|not been paid|\bunpaid\b/i],
     ['minting-disabled', /minting (is )?disabled/i],
-    ['witness', /witness|signature for mint request|signatures? (are )?(required|missing|invalid)|p2pk|locktime/i],
+    ['witness', /witness|signature for mint request|signatures? (are )?(required|missing|invalid)|p2pk|locktime|spending conditions?/i],
     ['lightning-failed', /lightning payment failed|payment failed/i],
     ['auth', /requires (clear|blind) auth|authentication failed/i],
     ['busy', /concurrent update|database is locked|failed to acquire database lock/i]
@@ -1034,6 +1034,8 @@
   function mintWordsKind(e) {
     var text = (e && typeof e === 'object')
       ? String(e.message || '') + ' ' + String(e.detail || '') + ' ' + String((e.body && typeof e.body === 'object' && e.body.detail) || '')
+        // CDK up to 0.8 put its words in `error`, with `detail` often null
+        + ' ' + String((e.body && typeof e.body === 'object' && e.body.error) || '')
       : String(e || '');
     for (var i = 0; i < MINT_WORDS.length; i++) if (MINT_WORDS[i][1].test(text)) return MINT_WORDS[i][0];
     return '';
@@ -1042,13 +1044,17 @@
     var code = mintCodeOf(e);
     var words = mintWordsKind(e);
     var kind;
-    // Nutshell's catch-alls (11000 above all, for a pending piece, a keyset, a quote's state): its words say which
-    if (code && MINT_CODE_GENERIC[code]) kind = words || MINT_CODE_KINDS[code];
+    /* Nutshell's catch-alls (11000 above all, for a pending piece, a keyset, a quote's state, not balanced): its words say
+     * which, and words this reading does not know leave it unknown, never final ("Mint quote not found.", "secrets do not
+     * match criteria.") */
+    if (code && MINT_CODE_GENERIC[code]) kind = words || 'unknown';
     else if (code && MINT_CODE_KINDS[code]) kind = MINT_CODE_KINDS[code];
     else if (code && MINT_CODE_TWO_WAYS[code]) kind = MINT_CODE_TWO_WAYS[code][0].indexOf(words) >= 0 ? words : MINT_CODE_TWO_WAYS[code][1];
     else if (code) kind = words || 'unknown';
     else kind = words;
-    return { kind: kind, code: code, definite: !!kind && !MINT_NOT_FINAL[kind] };
+    // said with a 5xx (CDK up to 0.14 for some refusals, a proxy for anything), it is a word to check, never final
+    var status = (e && typeof e === 'object') ? Number(e.status || (e.response && e.response.status)) || 0 : 0;
+    return { kind: kind, code: code, definite: !!kind && !MINT_NOT_FINAL[kind] && status < 500 };
   }
   function mintKind(e) { return mintSaid(e).kind; }
   /* "Spent" said by the mint, or, for an error with no mint code (this wallet's own words: "This till has taken that
@@ -1239,7 +1245,9 @@
    * Ecash refused for that is not money waiting to be swapped and never will
    * be, so it does not stay on a list the balance counts (audit N1). */
   function notIssued(e) {
-    return mintKind(e) === 'not-verified';
+    var said = mintSaid(e);
+    // not on a 5xx (CDK 0.14 says "Token not verified" with 500 and 9999): a word to check, and ecash is not dropped on it
+    return said.kind === 'not-verified' && said.definite;
   }
 
   var badSigTold = {};

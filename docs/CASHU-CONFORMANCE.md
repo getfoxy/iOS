@@ -226,19 +226,32 @@ Status:
 The NUT table of error codes (`error_codes.md` in cashubtc/nuts) was renumbered
 in late 2025, and the mints in the field send both tables:
 
-- **Old table**: Nutshell up to 0.18.x, CDK up to 0.14.x. testnut ran 0.18.2.
-- **New table**: Nutshell from 0.21.0 and CDK from 0.15.0. Nutshell 0.19 and 0.20
-  are mostly new, but still say "secret too long" on 11003 and "witness too
-  long" on 11004, colliding with the new meanings.
-- **Nutshell's catch-alls**: 11000 (and 10000) with words of its own. Before
-  0.19 Nutshell said a pending piece, an unknown or inactive keyset, and most
-  quote states this way ("proofs are pending.", "keyset id unknown.", "Mint
-  quote already pending."). Nutshell main still says "not balanced" on a swap
-  as 11000 with its words.
+- **The table itself** changed on 2026-01-02 (cashubtc/nuts #314). 11014 and
+  11015 came in 2026-02, 11016 and 11017 with NUT-29, and 12003 on 2026-04-29.
+- **Old table**: Nutshell up to 0.18.2, CDK up to 0.14.3. testnut ran 0.18.2.
+- **New table**: Nutshell from 0.19 and CDK from 0.15.0. Nutshell 0.19 and 0.20
+  still define "secret too long" on 11003 and "witness too long" on 11004,
+  colliding with the new meanings (moved to 11000 in 0.21).
+- **Nutshell's catch-alls**: 11000 (and 10000) with words of its own, in every
+  version. A pending piece up to 0.18.2 ("proofs are pending."), an unknown
+  keyset on a swap's outputs in every version and an inactive one up to 0.20
+  ("keyset id unknown.", "keyset id inactive."), "not balanced" in every version
+  (its not-balanced class is defined and never raised), unit unsupported as
+  10000 up to 0.20, and most quote states before 0.21.
 - **CDK's codes outside the table**: 50000 (0.15 on) and 9999 (before) for a
   database error, an internal error, an unknown quote, a payment backend error
-  and "Concurrent update detected". Older CDK also used 20009 for a duplicate
-  P2PK signature. Every CDK sends 20008 for any P2PK witness failure.
+  and "Concurrent update detected". CDK up to 0.14 also sent 9999 for a bad
+  signature, an unknown keyset and an inactive keyset, used 11012 for a pending
+  piece, and used 20009 for a duplicate P2PK signature. Every CDK sends 20008 for
+  any P2PK witness failure.
+- **HTTP status**: CDK 0.8 answers every refusal with 500, its words in `error`
+  and `detail` often null; CDK 0.14 answers 500 for 9999 and Lightning errors
+  and 400 for the rest; CDK 0.15 on and every Nutshell answer 400 (Nutshell's
+  rate limit is 429 with no code).
+
+The reviewer's table of every answer, per version, with links to the source
+lines: `Local/reports/redteam-2026-11-20/libraries-round4/errcodes/TABLE.md`
+(local, not in the repository).
 
 Checked against the sources on 2026-11-20:
 - cashubtc/nuts `error_codes.md` at main;
@@ -262,7 +275,8 @@ refused it, and did nothing of it.
 The rules:
 1. **A number with one meaning in both tables** is read by its number.
 2. **Nutshell's catch-alls** (10000, 11000, 12000) are read by their words.
-   With no words that say anything, they are `refused`.
+   With words this reading does not know ("Mint quote not found.", "secrets
+   do not match criteria."), they are `unknown`: never final.
 3. **The five numbers that changed meaning** (11002, 11003, 11004, 11005,
    11012) are read by their words, when the words name one of the number's
    two meanings. Otherwise the safe reading is taken:
@@ -281,26 +295,42 @@ The rules:
    reserved, as for an answer lost on the way back.
 6. **No code at all**: the words alone, and the HTTP status. A plain 4xx is
    still a refusal, as before.
+7. **A 5xx is never final**, whatever its code and words: they are read for
+   what kind of answer it is, but nothing is dropped on it. The swap is treated
+   as an answer lost on the way back, and the mint is asked: NUT-07 on the
+   pieces that went in, NUT-09 on the outputs.
+8. **The words** are read from the message, `detail`, and `error` (CDK 0.8).
 
 `mintRefused`, `alreadySigned`, `notIssued`, `inputsSpent`, `keysetRefused`,
 `quoteNotPaidYet`, `mintSaysPaidOrPending` and `takenAlready` all read
 `mintSaid`. No other place in the wallet reads a mint's code.
+
+**A lost swap is not settled by one answer.** A swap whose answer was lost,
+then a restore that answers, well formed, that nothing was signed at its
+counters: two minutes on, the record used to go and its held piece came back
+to the pile, while the mint may have made it (a restore late, broken or
+untrue). Now the pieces that went in are asked about first (NUT-07): all
+unspent, it was never made; any spent or pending, or no answer, the record
+and the hold stay and the restore is asked again later (`_recoverSwapsOnce`,
+`tests/held-swap.js`). And a record whose last try was written down by a clock
+that ran fast is asked about again at once once the clock is put right, not
+when the clock catches up.
 
 **Where each code is read.** "AMBIGUOUS" marks a number whose meaning
 changed.
 
 | Code | Old table | New table | Where Foxy reads it | What Foxy does |
 |---|---|---|---|---|
-| 10000 | not allowed (Nutshell, catch-all) | same | `mintSaid` (words) | by its words, else a definite refusal |
+| 10000 | not allowed (Nutshell, catch-all; unit unsupported up to 0.20) | same | `mintSaid` (words) | by its words, else unknown (not final) |
 | 10001 | — | proof verification failed (Nutshell also "no secret in proofs"; CDK "Token not verified") | `notIssued`: unclaimed rows (`20-helpers.js`), a card's kept payment and a card refusal (`08a-flashcard.js`) | ecash the mint never issued: dropped from the unclaimed list, not put back on a card |
 | 10002 | outputs already signed | — | `alreadySigned` → `onceMoreIfSigned`, `restoreSwap`'s `lost` | counters moved on toward the restore's walk end, then by 10 / 50 / 100, and asked once more |
 | 10003 | proofs could not be verified | — | `notIssued` | as 10001 |
-| 11000 | transaction error (Nutshell catch-all) | same | `mintSaid` (words) | by its words: "proofs are pending." is `pending`, "keyset id unknown." a keyset, and so on |
+| 11000 | transaction error (Nutshell catch-all) | same | `mintSaid` (words) | by its words: "proofs are pending." is `pending`, "keyset id unknown." a keyset, "… are not balanced." `unbalanced`, "validation of input spending conditions failed." `witness`; other words unknown (not final) |
 | 11001 | already spent | same | `inputsSpent`, `mineIfTaken`, `takenAlready` (till and Ecash ID inboxes, claims of request payments), a card's payment and its kept payment | the spent pieces leave the pile; a claim beaten by this phone's own is settled; a till delivery is refused as spent |
-| **11002 AMBIGUOUS** | not balanced (Nutshell up to 0.18; CDK up to 0.14) | proofs are pending | `mintRefused`; a card's kept payment (`cardKeptFailed`) | by its words; else `pending`: not a refusal, the kept payment kept, the till delivery tried again |
+| **11002 AMBIGUOUS** | not balanced (CDK up to 0.14; Nutshell never sent it) | proofs are pending | `mintRefused`; a card's kept payment (`cardKeptFailed`) | by its words; else `pending`: not a refusal, the kept payment kept, the till delivery tried again |
 | **11003 AMBIGUOUS** | secret too long (Nutshell up to 0.20) | outputs already signed | `alreadySigned` | "secret too long" is `malformed`: the refusal stands, no counters moved. Otherwise used counters, as 10002 |
 | **11004 AMBIGUOUS** | no secret in proofs (Nutshell up to 0.18); witness too long (0.19, 0.20) | outputs are pending | `alreadySigned` | "no secret in proofs" and "witness too long" are `malformed`. Otherwise used counters, as 10002 |
-| **11005 AMBIGUOUS** | unit not supported | not balanced | a card's kept payment: `unbalanced` ends it as the mint's keys or fee changed | by its words (Nutshell's "are not balanced.", CDK's "Inputs: …, Outputs: …"); else `refused` |
+| **11005 AMBIGUOUS** | unit not supported (CDK up to 0.14); mixed units (Nutshell 0.16) | not balanced (CDK 0.15 on; Nutshell never sends it) | a card's kept payment: `unbalanced` ends it as the mint's keys or fee changed | by its words (Nutshell's "are not balanced.", CDK's "Inputs: …, Outputs: …"); else `refused` |
 | 11006 | amount outside the limit | same | not read by code; the words reach the screen | — |
 | 11007 | duplicate inputs | same | not read by code | — |
 | 11008 | duplicate outputs | same | `alreadySigned` | used counters (CDK refuses outputs it has stored with it) |
@@ -317,7 +347,7 @@ changed.
 | 20002 | quote already issued | same | not read by code; a claim asks the quote's state | — |
 | 20003 | minting disabled | same | not read by code | — |
 | 20004 | — | Lightning payment failed | not read by code; a melt asks its quote's state | — |
-| 20005 | quote pending | same | `quoteNotPaidYet`; `mintRefused` | asked again; not counted as a refusal of a claim |
+| 20005 | quote pending | same | `mintRefused` | not a refusal: a claim is left to the sweep (another claim of the quote is under way), and not counted toward giving it up |
 | 20006 | invoice already paid | same (CDK: "Invoice already paid or pending" on used counters too) | `mintSaysPaidOrPending` (claims only) | while the quote still reads `PAID`, used counters |
 | 20007 | quote expired | same | the words, for the screen | — |
 | 20008 | witness missing or invalid | signature for mint request invalid (CDK: any P2PK failure) | cashu-ts retries a NUT-20 claim once with the legacy signature | — |

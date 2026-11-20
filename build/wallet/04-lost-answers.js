@@ -34,9 +34,13 @@
     if (!e) return false;
     if (e.definite) return true;
     if (alreadySigned(e) || badSignatures(e)) return true;
+    var status = Number(e.status || (e.response && e.response.status)) || 0;
+    /* A 5xx is never a refusal, whatever code it carries. CDK up to 0.8 answered every refusal 500, and 0.14 answers
+     * 500 with 9999 for a bad signature or a keyset it does not know; a proxy's 5xx may follow a mint that did the work.
+     * The mint is asked afterwards (NUT-07 on the inputs, NUT-09 on the outputs: `answerLost`). */
+    if (status >= 500) return false;
     // cashu-ts's own MintOperationError carries the mint's NUT error code
     if (mintCodeOf(e)) return mintSaid(e).definite;
-    var status = Number(e.status || (e.response && e.response.status)) || 0;
     if (status >= 400 && status < 500) return true;
     return false;
   }

@@ -20,10 +20,12 @@ const ok = (good, name, detail) => {
 };
 const ctx = load({});
 const W = ctx.W;
-const said = (code, detail) => {
+// status: the HTTP status (400 unless said); body: the JSON as it came, for a mint whose words are in `error` (CDK 0.8)
+const said = (code, detail, status, body) => {
   const e = new Error(detail);
   if (code !== null) e.code = code;
-  e.status = 400;
+  e.status = status || 400;
+  if (body) e.body = body;
   return W._mintSaid(e);
 };
 
@@ -54,7 +56,9 @@ const ANSWERS = [
   ['Nutshell new', 20006, 'invoice already paid', 'invoice-paid', true],
   ['Nutshell new', 20007, 'quote is expired', 'quote-expired', true],
   ['Nutshell new', 20008, 'Signature for mint request invalid', 'witness', true],
-  ['Nutshell new', 11000, 'validation of input spending conditions failed.', 'refused', true],
+  ['Nutshell new', 11000, 'validation of input spending conditions failed.', 'witness', true],
+  ['Nutshell new', 11000, 'Mint quote not found.', 'unknown', false],
+  ['Nutshell new', 10000, 'Mint has reached maximum balance.', 'unknown', false],
   // Nutshell 0.19 and 0.20: the new numbers, with two old ones still on 11003 and 11004
   ['Nutshell 0.19', 11003, 'secret too long', 'malformed', true],
   ['Nutshell 0.20', 11004, 'witness too long', 'malformed', true],
@@ -100,6 +104,10 @@ const ANSWERS = [
   ['CDK old', 11005, 'Unit unsupported', 'unit', true],
   ['CDK old', 11012, 'Token Pending', 'pending', false],
   ['CDK old', 9999, 'Database error', 'unknown', false],
+  ['CDK 0.14', 11002, 'Inputs: 8, Outputs: 9, expected_fee: 0. Transaction inputs should equal outputs less fee', 'unbalanced', true],
+  ['Nutshell old', 10000, "unit 'usd' not supported in any keyset.", 'unit', true],
+  ['Nutshell old', 11000, 'input amounts less than output.', 'unbalanced', true],
+  ['Nutshell new', 11000, 'input amounts (8) less than output amounts (9).', 'unbalanced', true],
   // a number with no words that tell, read the safe way
   ['no words', 11002, 'error', 'pending', false],
   ['no words', 11003, 'error', 'signed', true],
@@ -112,8 +120,18 @@ const ANSWERS = [
   ['no code', null, 'The mint answered 400.', '', false],
 ];
 
-for (const [who, code, words, kind, definite] of ANSWERS) {
-  const r = said(code, words);
+// said with a 5xx (CDK 0.8 answers every refusal 500, its words in `error`; CDK 0.14 answers 500 with 9999 for some): read, never final
+ANSWERS.push(
+  ['CDK 0.8 (500)', 11001, 'Token Already Spent', 'spent', false, 500],
+  ['CDK 0.8 (500)', 11012, 'Token Pending', 'pending', false, 500],
+  ['CDK 0.8 (500)', 11002, 'Transaction inputs should equal outputs less fee', 'unbalanced', false, 500],
+  ['CDK 0.8 (500, words in error)', 9999, '', 'keyset-inactive', false, 500, { code: 9999, error: 'Inactive Keyset', detail: null }],
+  ['CDK 0.14 (500)', 9999, 'Token not verified', 'not-verified', false, 500],
+  ['CDK 0.14 (500)', 9999, 'Unknown Keyset', 'keyset-unknown', false, 500],
+);
+
+for (const [who, code, words, kind, definite, status, body] of ANSWERS) {
+  const r = said(code, words, status, body);
   ok(r.kind === kind && r.definite === definite, 'A: ' + who + ' ' + (code === null ? '(no code)' : code) + ' "' + words + '"',
      r.kind === kind && r.definite === definite ? '' : 'read as ' + r.kind + (r.definite ? ', definite' : ', not definite')
        + '; wanted ' + kind + (definite ? ', definite' : ', not definite'));
@@ -127,7 +145,7 @@ const READINGS = [
   ['Nutshell old', 11000, 'proofs are pending.', {}],
   ['CDK new', 50000, 'Concurrent update detected', {}],
   ['CDK new', 50000, 'Database error', {}],
-  ['Nutshell new', 20005, 'Mint quote already pending', { notPaidYet: true }],
+  ['Nutshell new', 20005, 'Mint quote already pending', {}],
   ['Nutshell new', 11003, 'outputs already signed', { refused: true, signed: true, tillNo: true }],
   ['CDK new', 11003, 'Blinded Message is already signed', { refused: true, signed: true, tillNo: true }],
   ['Nutshell 0.19', 11003, 'secret too long', { refused: true, tillNo: true }],
@@ -143,11 +161,14 @@ const READINGS = [
   ['CDK new', 12003, 'Keyset has expired', { refused: true, keyset: true, tillNo: true }],
   ['Nutshell old', 11000, 'keyset id inactive.', { refused: true, keyset: true, tillNo: true }],
   ['CDK new', 20001, 'Quote not paid', { refused: true, notPaidYet: true, tillNo: true }],
+  ['CDK 0.14 (500)', 9999, 'Token not verified', { keyset: false }, 500],
+  ['CDK 0.14 (500)', 9999, 'Unknown Keyset', { keyset: true }, 500],
+  ['CDK 0.8 (500)', 11001, 'Token Already Spent', { spent: true, taken: true }, 500],
 ];
-for (const [who, code, words, want] of READINGS) {
+for (const [who, code, words, want, status] of READINGS) {
   const e = new Error(words);
   e.code = code;
-  e.status = 400;
+  e.status = status || 400;
   const got = W._mintReadings(e);
   const wrong = Object.keys(got).filter((k) => got[k] !== !!want[k]);
   ok(!wrong.length, 'B: ' + who + ' ' + code + ' "' + words + '"', wrong.map((k) => k + ' ' + got[k]).join(', '));

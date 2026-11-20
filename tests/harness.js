@@ -472,31 +472,36 @@ function fakeMint(w, opts) {
   /* The mint's error codes and words, as one of the mints in the field says them (o.codes, or FOXY_MINT_CODES in the
    * environment, which tools/check-all.sh sets to run the refusal suites under each):
    *   'old'           as this fake mint always said them (the default): the NUT table before its renumbering, words of its own;
-   *   'nutshell-old'  Nutshell up to 0.18: 10002 / 10003 / 11002 not balanced / 11005 unit, a pending piece as 11000;
-   *   'cdk-old'       CDK up to 0.14: the same numbers in CDK's words, a pending piece as 11012;
-   *   'nutshell'      Nutshell 0.21 and later (the NUT table now): 10001 / 11002 pending / 11003 signed / 11005 not balanced
-   *                   / 11013 unit / 12003, in Nutshell's words;
+   *   'nutshell-old'  Nutshell up to 0.18.2: 10002 / 10003, and not balanced, a pending piece and an inactive keyset as
+   *                   11000 with words, unit unsupported as 10000;
+   *   'cdk-old'       CDK 0.14: 10002, 11002 not balanced, 11005 unit, 11012 a pending piece, and 9999 with HTTP 500 for
+   *                   a bad signature and an inactive keyset;
+   *   'nutshell'      Nutshell 0.21 and later (the NUT table now): 10001 / 11002 pending / 11003 signed / 11013 unit /
+   *                   12002, and not balanced as 11000 with words, in Nutshell's words;
    *   'cdk'           CDK 0.15 and later: the same numbers, in CDK's words.
    * Each refusal below is written as it always was (the old number and words); `no` says it in the mint's own. */
   const codes = String(o.codes || process.env.FOXY_MINT_CODES || 'old');
   const MINT_SAYS = {
     signed: { 'nutshell-old': [10002, 'outputs have already been signed before.'], 'cdk-old': [10002, 'Blinded Message is already signed'],
               nutshell: [11003, 'outputs already signed'], cdk: [11003, 'Blinded Message is already signed'] },
-    forged: { 'nutshell-old': [10003, 'proofs could not be verified'], 'cdk-old': [10003, 'Token not verified'],
+    // CDK up to 0.14 sends a bad signature, an unknown keyset and an inactive one as 9999, with HTTP 500 (the third figure)
+    forged: { 'nutshell-old': [10003, 'proofs could not be verified'], 'cdk-old': [9999, 'Token not verified', 500],
               nutshell: [10001, 'proofs could not be verified'], cdk: [10001, 'Token not verified'] },
     spent: { 'nutshell-old': [11001, 'Token already spent.'], 'cdk-old': [11001, 'Token Already Spent'],
              nutshell: [11001, 'proofs already spent'], cdk: [11001, 'Token Already Spent'] },
     pending: { 'nutshell-old': [11000, 'proofs are pending.'], 'cdk-old': [11012, 'Token Pending'],
                nutshell: [11002, 'proofs are pending'], cdk: [11002, 'Token Pending'] },
-    unbalanced: { 'nutshell-old': [11002, (d) => d], 'cdk-old': [11002, (d) => d],
-                  nutshell: [11005, (d, n) => 'inputs (' + n.in + ') - fees (' + n.fee + ') vs outputs (' + n.out + ') are not balanced.'],
+    // Nutshell never raises its not-balanced class: every version says it as 11000 with these words
+    unbalanced: { 'nutshell-old': [11000, (d, n) => 'inputs (' + n.in + ') - fees (' + n.fee + ') vs outputs (' + n.out + ') are not balanced.'],
+                  'cdk-old': [11002, (d, n) => 'Inputs: ' + n.in + ', Outputs: ' + n.out + ', expected_fee: ' + n.fee + '. Transaction inputs should equal outputs less fee'],
+                  nutshell: [11000, (d, n) => 'inputs (' + n.in + ') - fees (' + n.fee + ') vs outputs (' + n.out + ') are not balanced.'],
                   cdk: [11005, (d, n) => 'Inputs: ' + n.in + ', Outputs: ' + n.out + ', expected_fee: ' + n.fee + '. Transaction inputs should equal outputs less fee'] },
-    unit: { 'nutshell-old': [11005, (d) => d], 'cdk-old': [11005, 'Unit unsupported'], nutshell: [11013, 'Unit in request is not supported'], cdk: [11013, 'Unit unsupported'] },
-    sameUnit: { 'nutshell-old': [11005, (d) => d], 'cdk-old': [11010, 'Input unit must match output'],
+    unit: { 'nutshell-old': [10000, "unit 'sat' not supported in any keyset."], 'cdk-old': [11005, 'Unit unsupported'], nutshell: [11013, 'Unit in request is not supported'], cdk: [11013, 'Unit unsupported'] },
+    sameUnit: { 'nutshell-old': [11010, 'Inputs and outputs not of same unit'], 'cdk-old': [11010, 'Input unit must match output'],
                 nutshell: [11010, 'Inputs and outputs not of same unit'], cdk: [11010, 'Input unit must match output'] },
     amountless: { 'nutshell-old': [11005, (d) => d], 'cdk-old': [11005, 'Unit unsupported'],
                   nutshell: [11011, 'Amountless invoice is not supported'], cdk: [11011, 'Amount Less Invoice is not allowed'] },
-    inactive: { 'nutshell-old': [11000, 'keyset id inactive.'], 'cdk-old': [12002, 'Inactive Keyset'],
+    inactive: { 'nutshell-old': [11000, 'keyset id inactive.'], 'cdk-old': [9999, 'Inactive Keyset', 500],
                 nutshell: [12002, 'keyset is inactive, cannot sign messages'], cdk: [12002, 'Inactive Keyset'] },
     notPaid: { 'nutshell-old': [20001, 'quote not paid'], 'cdk-old': [20001, 'Quote not paid'], nutshell: [20001, 'quote not paid'], cdk: [20001, 'Quote not paid'] },
     issued: { 'nutshell-old': [11000, 'Mint quote already issued.'], 'cdk-old': [20002, 'Quote already issued'],
@@ -527,11 +532,13 @@ function fakeMint(w, opts) {
   const no = (code, detail, n) => {
     const said = MINT_SAYS[kindOf(code, detail)];
     const as = said && said[codes];
+    let status = 400;
     if (as) {
       code = as[0];
       detail = typeof as[1] === 'function' ? as[1](detail, n || { in: 0, out: 0, fee: 0 }) : as[1];
+      status = as[2] || 400;
     }
-    return '400\n' + JSON.stringify({ code, detail });
+    return status + '\n' + JSON.stringify({ code, detail });
   };
   // pieces held by a melt still routing: a mint that tells them apart says so (`MINT_SAYS.pending`), the fake mint of old said spent
   const heldPending = (inputs) => codes !== 'old' && (inputs || []).some((pr) =>
