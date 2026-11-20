@@ -2096,8 +2096,12 @@ if not (0 <= create30.find('env.counters.holdsAnything()') < create30.find('env.
 if 'static let seedFileName = "foxy-counters-seed.json"' not in counters32:
     problems32.append('the counter files\' seed file changed its name')
 # review M2: typed words raise the counters to where they were served, the saved seed's own words too
-same32 = adoptfn32.split('where saved.sameBytes(as: typed):', 1)[-1].split('case .found, .absent:', 1)[0]
+# the "same seed" branch alone: from its case to the next case, which must be there (review 2026-11-20 J: the split
+# was on a case that no longer exists, so the "branch" ran to the end of the function)
+same32 = adoptfn32.split('where saved.sameBytes(as: typed):', 1)[-1]
+same32 = same32.split('case .found(let saved):', 1)[0] if 'case .found(let saved):' in same32 else ''
 if 'env.counters.raise(served)' not in same32 or adoptfn32.count('env.counters.raise(served)') != 2 \
+        or not (0 <= same32.find('env.counters.belongTo(saved)') < same32.find('env.counters.raise(served)')) \
         or adoptfn32.rfind('env.counters.raise(served)') < adoptfn32.find('env.setCountersAside(env.counters)'):
     problems32.append('typed words served past the counters do not raise them when adopted or found to be the saved seed')
 # M6: the adopted candidate is kept through its own write
