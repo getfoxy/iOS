@@ -148,7 +148,8 @@ final class CounterStore {
         locked {
             var r = loadReach()
             let before = r
-            for (id, end) in ends {
+            // sorted, so which slots a full file takes is not up to the dictionary (as Android's toSortedMap)
+            for (id, end) in ends.sorted(by: { $0.key < $1.key }) {
                 guard let slot = CounterRules.slot(id), let version = NUT13.keysetVersion(id), end > 0 else { continue }
                 guard r[slot] != nil || r.count < CounterRules.mostKeysets else { continue }
                 r[slot] = max(r[slot] ?? 0, CounterRules.capped(end, version: version))
