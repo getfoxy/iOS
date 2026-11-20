@@ -11,6 +11,7 @@
  *      says so; opening one closes the other
  *   5  where the site pages are on this Mac (FOXY_SITE_PAGES, or Local/demo-video/site-pages), the texts still match
  *      them (tools/legal-from-site.py --check); skipped where they are not
+ *   6  a name that is not a text (`constructor`, `__proto__`, `toString`) opens nothing and throws nothing
  *
  * To change the texts: `python3 tools/legal-from-site.py <site-pages>` (the folder with terms/index.html and
  * privacy/index.html), then run this. */
@@ -104,6 +105,16 @@ if (siteToo) {
   ok(good, 'the texts match the site pages in ' + siteToo, said.trim());
 } else {
   console.log('skip  the site pages are not on this Mac (FOXY_SITE_PAGES): not compared');
+}
+
+// ---- 6: names that are not texts ----
+for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+  let said;
+  try { said = L.show(name); } catch (e) { said = 'threw ' + e.message; }
+  let rest;
+  try { rest = [L.title(name), L.text(name), JSON.stringify(L.blocks(name))].join('|'); } catch (e) { rest = 'threw ' + e.message; }
+  ok(said === false && !L.visible() && !w.document.getElementById('foxy-legal') && rest === '||[]',
+    'FoxyLegal.show(\'' + name + '\') says false and opens nothing, and its title, text and blocks are empty', said + ' ' + rest);
 }
 
 console.log('');

@@ -131,8 +131,14 @@ var TEXTS = {
     return runs.map(function (r) { return typeof r === 'string' ? r : String(r[1]); }).join('');
   }
 
+  /* A text by its name, and only by a name of its own: 'constructor', '__proto__' and the like are no text. */
+  function textOf(which) {
+    var name = String(which);
+    return Object.prototype.hasOwnProperty.call(TEXTS, name) ? TEXTS[name] : null;
+  }
+
   function title(which) {
-    var t = TEXTS[which];
+    var t = textOf(which);
     var h = t && t.blocks.filter(function (b) { return b[0] === 'h1'; })[0];
     return h ? words(h[1]).toUpperCase() : '';
   }
@@ -148,7 +154,7 @@ var TEXTS = {
   /* The text named ('terms' or 'privacy') on a screen of its own, over everything; the back button closes it and
    * `done` is called. Opening another first closes the one that is up. */
   function show(which, done) {
-    var t = TEXTS[which];
+    var t = textOf(which);
     if (!t) return false;
     hide();
     var root = node('div', 'position:fixed;inset:0;z-index:2147483610;display:flex;flex-direction:column;' +
@@ -225,9 +231,9 @@ var TEXTS = {
   w.FoxyLegal = {
     names: function () { return Object.keys(TEXTS); },
     // the text's blocks as they are kept: [kind, words], kind one of h1, h2, p, li, end
-    blocks: function (which) { return TEXTS[which] ? JSON.parse(JSON.stringify(TEXTS[which].blocks)) : []; },
+    blocks: function (which) { var t = textOf(which); return t ? JSON.parse(JSON.stringify(t.blocks)) : []; },
     // every word of it, one block a line
-    text: function (which) { return TEXTS[which] ? TEXTS[which].blocks.map(function (b) { return words(b[1]); }).join('\n') : ''; },
+    text: function (which) { var t = textOf(which); return t ? t.blocks.map(function (b) { return words(b[1]); }).join('\n') : ''; },
     title: title,
     show: show,
     hide: hide,
