@@ -19254,7 +19254,7 @@
    * is, `cardKeepsChange`, is the owner's to decide: this is the rule that is safe either way.) */
   var CARD_GONE_KEEP_MS = 30 * 24 * 3600 * 1000;
 
-  function cardLoadChange(t, card, row, openings, landed, mend) {
+  function cardLoadChange(t, card, row, openings, landed, mend, writing) {
     var CT = window.CashuTS;
     var date = Number(row.date) || 0, onIt = {}, pieces = [], stuck = [], refused = 0, mended = 0;
     // outputs answered written (9000, or at an earlier tap), proved by the card's r below (`cardChangeProve`); 2.3's doubted words
@@ -19348,10 +19348,20 @@
             var h = String(r.data).toLowerCase();
             var piece = { keyset: h.substr(4, 16), amount: cardU32(h, 10), nonce: h.substr(28, 64), C: h.substr(92, 66), date: cardU32(h, 79) };
             var place = parseInt(h.substr(0, 2), 16) & 0x7f;
+            /* (a card this phone knows to have no room for proofs, `cardNoRoomOf`, keeps no r with the piece (its second byte 00), and has nothing
+             * to prove it by: taken on its word, as before, for that card alone) */
+            if (h.substr(2, 2) === '00' && cardNoRoomOf(card.key)) {
+              pieces.push(piece);
+              if (other) mended += amount;
+              try { landed(piece); } catch (eN) {}
+              return null;
+            }
             /* The card's 9000 is written down against its output at once (`written`, with the piece's date and place): a tap cut short after
              * it leaves the row owed, and the output ends only once the card proves the piece by its r (`cardChangeProve`, below, or at
              * the next tap). */
             cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, place: place });
+            // (said as written on the screen at once; counted as on the card only once proved, below)
+            try { if (typeof writing === 'function') writing(piece); } catch (eWr) {}
             if (other) mended += amount;
             writ.push({ b: b, nonce: piece.nonce, date: piece.date, place: place, piece: piece });
             return null;
@@ -20168,13 +20178,15 @@
           }
           // the card's own change is finished from its openings; any other row is the pieces its token holds
           if (row.blind) blindWrote = true;
+          var toldAt = /** @type {Object<string, boolean>} */ ({}), told = 0;
           got = row.blind ? openingsOf().then(function (list) {
                               return cardLoadChange(t, card, row, list, function (piece) {
                                 onCard[piece.nonce] = true; written += 1; sentWith += 1; kept += 1; fresh.push(piece.nonce);
                                 // (its own change, from this phone's own swap: on this phone's record of what it put on the card, `cardLoadedNote`)
                                 changeWrote.push(piece);
-                                tell({ step: 'writing', i: written, n: Math.max(toWrite, written) });
-                              }, mend).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
+                                // (said once a piece: at the card's word where it was said then, `toldAt`)
+                                if (!toldAt[piece.nonce]) tell({ step: 'writing', i: written, n: Math.max(toWrite, written) });
+                              }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
                             })
                           : Promise.resolve({ pieces: cardPiecesOf(row.token, as), stuck: [] });
           /* Begun, once the row fits this card (its mint, its unit, its pieces): from here a tap cut short leaves it owed with some of it
@@ -22418,7 +22430,7 @@
       var sets = [];
       try { sets = (w.keyChain && w.keyChain.getKeysets) ? w.keyChain.getKeysets() : []; } catch (x1) { sets = []; }
       var amounts = (spec.amounts || []).map(function (a) { return String(Math.round(Number(a))); })
-        .concat(((spec.change && spec.change.outs) || []).map(function (o) { return String(Math.round(Number(o.amount))); }));
+        .concat(((spec.change && spec.change.outs) || []).map(function (o) { return String(satsOf(o.amount)); }));
       var good = sets.filter(function (k) {
         var active = k && (k.isActive !== undefined ? !!k.isActive : k.active !== false);
         if (!active || String(k.id) === String(spec.keyset) || String(k.unit || '').toLowerCase() !== unit) return false;
@@ -23909,7 +23921,7 @@
       var e0 = load(K.log, []).filter(function (e) {
         if (!e || e.untold !== true || e.card !== card.key || e.dir !== 'in') return false;
         if (!(now - (Number(e.untoldAt) || 0) < CARD_UNTOLD_MS)) return false;
-        var n = (unitOf(e.unit) || 'sat') === 'sat' ? Number(e.sats) : Number(e.amount);
+        var n = (unitOf(e.unit) || 'sat') === 'sat' ? satsOf(e.sats) : satsOf(e.amount);
         return (unitOf(e.unit) || 'sat') === cu && n === want;
       })[0];
       if (!e0) return null;
@@ -25686,7 +25698,7 @@
             return chain.then(function (sum) {
               return cardHeldRelease(r, w).then(function (back) {
                 if (!sum) return back;
-                return Object.assign({}, sum, { amount: (Number(sum.amount) || 0) + (Number(back.amount) || 0), sats: (Number(sum.sats) || 0) + (Number(back.sats) || 0), made: !!(sum.made && back.made) });
+                return Object.assign({}, sum, { amount: satsOf(sum.amount) + satsOf(back.amount), sats: satsOf(sum.sats) + satsOf(back.sats), made: !!(sum.made && back.made) });
               });
             });
           }, Promise.resolve(/** @type {any} */ (null))).then(function (back) { result.letGo = back; });
@@ -55905,4 +55917,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '975c1f4841bee548f35df5fe0e9867075193adf0c4ae5a2f1f7f6ccc2a392540';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9599101940494c294aaf2e1df4ff3c2a255054be1968242b0b4d2fcf6551600c';

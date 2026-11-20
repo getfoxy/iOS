@@ -499,8 +499,9 @@ async function forge(ctx, card, o) {
     const fresh = placed(card).filter((p) => !before.has(p.nonce));
     ok(second.sats === 700 && open2.length >= 1 && fetched.owes && fetched.owes.wrote > 0 && fresh.length === open2.length && fresh.every((p) => /^[0-9a-f]{192}$/.test(card.state.dleq[p.i])),
        'change a till never handed over, fetched from the mint by the owner’s phone and put on in its read, carries the mint’s proof as well', fresh.length + ' pieces');
-    ok(count(card, '1a') === 0 && (await owner.W.cardRealCheck(fetched)) === 'ok' && fresh.every((p) => realOf(owner, card).indexOf(p.nonce) >= 0),
-       'the owner’s phone had those from the mint and asks the card for no proof of them: the check says ok');
+    // (bar the proof that it wrote them, GET_DLEQ two to a command for the pieces it wrote: review 2026-11-20 item 3)
+    ok(count(card, '1a') === Math.ceil(fresh.length / 2) && (await owner.W.cardRealCheck(fetched)) === 'ok' && fresh.every((p) => realOf(owner, card).indexOf(p.nonce) >= 0),
+       'the owner’s phone had those from the mint and asks the card for no proof of them but that it wrote them: the check says ok', String(count(card, '1a')));
     const verify = await readAs(till, card);
     ok(verify.seen.pieces.filter((p) => open2.some((op) => op.nonce === p.nonce)).every((p) => p.dleq && p.dleq.r === open2.filter((op) => op.nonce === p.nonce)[0].r),
        'and the proof of each, as another phone reads it from the card, has the blinding factor the card kept for it');
@@ -568,8 +569,10 @@ async function forge(ctx, card, o) {
     await owner.W.cardWithdraw(card, { pin: '1234', sats: 100 });
     const told3 = said(log.done());
     asks.push(count(card, '1a'));
-    ok(paid.sats === 1000 && told1.places === named1 && asks[0] === Math.ceil(named1 / 2) && asks[0] === told1.asks && asks[1] === 0 && asks[2] === told3.asks && asks[2] === Math.ceil(told3.places / 2) && told3.places > 0,
-       'a payment asks for the proofs of the places it names and no others, two to a command; the tap that writes its change asks for none, and a withdrawal for its own places',
+    /* (the tap that writes the card's own change asks GET_DLEQ for its new pieces, two to a command: their r is the card's proof that it wrote
+     * them, review 2026-11-20 item 3) */
+    ok(paid.sats === 1000 && told1.places === named1 && asks[0] === Math.ceil(named1 / 2) && asks[0] === told1.asks && asks[1] >= 1 && asks[1] <= 2 && asks[2] === told3.asks && asks[2] === Math.ceil(told3.places / 2) && told3.places > 0,
+       'a payment asks for the proofs of the places it names and no others, two to a command; the tap that writes its change asks only for its new pieces’ proofs, and a withdrawal for its own places',
        asks.join(' ') + ' for ' + named1 + ' and ' + told3.places + ' places');
     ok(realOf(till, card).length === 2 && Object.keys(realStore(till)).length === 1,
        'and the till’s store holds only what it wrote itself: the two pieces of change it put back', realOf(till, card).length + ' nonces');

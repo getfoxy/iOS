@@ -278,11 +278,15 @@ const booksGood = (name, ...pages) => {
     await R.W.claimUnclaimed();
     await settle();
     R.fate = null;
+    /* (review 2026-11-20, T2: the card's signature is over the outputs' amounts and blinded messages, not their keyset; refused on its keyset
+     * with no other of the unit active, the payment is never ended on that: kept, and posted again once the mint signs) */
     const rec = R.W.cardKept(id), e = entryOf(R, got.hash);
-    ok(rec.state === 'retired' && rec.endedAt > 0 && e.state === 'failed' && e.settled === false && e.cardKept === 'retired' && !unclaimedRows(R)[id] && swaps(R).length === 0,
-       'a keyset retired after the tap: the record is retired, the entry failed, the row and its swap gone', JSON.stringify({ s: rec.state, e: e.state, k: e.cardKept }));
-    ok((await bal(R)) === 0 && heard.length === 1 && heard[0].cause === 'retired' && heard[0].sats === 592 && heard[0].id === id && heard[0].date === rec.dates.first,
-       'the balance is back where it was, and the page is told, once, why', JSON.stringify(heard));
+    ok(rec.state === 'kept' && !(rec.endedAt > 0) && e.state !== 'failed' && e.cardKept === 'waiting' && !!unclaimedRows(R)[id] && heard.length === 0,
+       'a keyset refused after the tap, with no other active: the payment is kept, its entry waiting, and nothing ended', JSON.stringify({ s: rec.state, e: e.state, k: e.cardKept }));
+    await R.W.claimUnclaimed();
+    await settle();
+    ok(R.W.cardKept(id).state === 'settled' && (await bal(R)) === 592 && entryOf(R, got.hash).cardKept === 'settled',
+       'and once the mint signs again, the same signed swap is made: settled, 592', JSON.stringify({ s: R.W.cardKept(id).state, bal: await bal(R) }));
     booksGood('the books add up', R);
 
     // the fee: a wallet built from storage keeps it, and the real connect retires it
@@ -760,7 +764,7 @@ const booksGood = (name, ...pages) => {
     R.W.splitNoteCard('inv-share-1', got.hash);
     await R.W.splitReconcile().catch(() => {});
     ok(rows()[0].paid === true && rows()[0].card === got.hash, 'a share paid by the card with no route is ticked at the tap, its entry received', JSON.stringify(rows()[0]));
-    R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
+    R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":11002,"detail":"Transaction is not balanced"}' : null);
     online(R);
     await R.W.claimUnclaimed();
     await settle();
@@ -802,7 +806,7 @@ const booksGood = (name, ...pages) => {
         const rec0 = R.W.cardKept(id);
         W21.H.mint.handle({ url: MINT + '/v1/swap', method: 'POST', body: JSON.stringify({ inputs: rec0.request.inputs, outputs: rec0.request.outputs }) });
       } else {
-        R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
+        R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":11002,"detail":"Transaction is not balanced"}' : null);
       }
       online(R);
       await R.W.claimUnclaimed();
