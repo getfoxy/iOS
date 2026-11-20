@@ -27,6 +27,7 @@ function fresh(state) {
   const store = new Map();
   win.FoxyStore = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   win.FoxyWallet = { bridged: () => true };
+  fresh.lastWin = win;
   const app = appOn({ window: win, W: win.FoxyWallet }, Object.assign({ balSats: 0, balUsd: 0, balUsdCents: null, animFrom: null }, state));
   app.balNow = balNow;
   let shown = null;
@@ -70,6 +71,22 @@ function fresh(state) {
   const { app, shown } = fresh({ balSats: 0, balUsdCents: 500, till: { role: 'keeper' } });
   app.offerSecureFoxy();
   ok(!shown(), 'never over a till');
+}
+/* A protection chosen already (review finding 6): Face ID or NO PROTECTION from the menu or a till's SET A LOCK FIRST, or a Foxy PIN set,
+ * is an answer; SECURE FOXY is never put over it, and is written down as asked. */
+for (const [why, wallet] of [['Face ID chosen', { secureChoice: () => 'device' }], ['NO PROTECTION chosen', { secureChoice: () => 'none' }],
+                             ['a Foxy PIN set', { secureChoice: () => '', pinIsSet: () => true }]]) {
+  const { app, store, shown } = fresh({ balSats: 2100, balUsdCents: 500 });
+  Object.assign(fresh.lastWin.FoxyWallet, wallet);
+  app.offerSecureFoxy();
+  ok(!shown() && !!store.get('foxy.secure.asked'), why + ': SECURE FOXY is not put, and it is marked asked', shown() ? shown().spec.title : 'not shown');
+}
+{
+  // nobody asked yet (secureChoice '' and no PIN): still offered
+  const { app, shown } = fresh({ balSats: 2100, balUsdCents: null });
+  Object.assign(fresh.lastWin.FoxyWallet, { secureChoice: () => '', pinIsSet: () => false });
+  app.offerSecureFoxy();
+  ok(!!shown() && shown().spec.title === 'SECURE FOXY', 'no protection chosen yet: offered as before', shown() ? shown().id : 'not shown');
 }
 
 console.log('\n' + (failed ? failed + ' secure-foxy-dollars check(s) failed' : 'all secure-foxy-dollars checks pass'));

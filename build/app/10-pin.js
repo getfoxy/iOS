@@ -45,6 +45,11 @@
     const W = window.FoxyWallet;
     if (!W || !W.bridged || !W.bridged()) return false;
     try { if (FoxyStore.getItem(this.SECURE_ASKED)) return false; } catch (e) { return false; }
+    /* A protection chosen already (Face ID or none, in the menu or at a till's SET A LOCK FIRST; or a Foxy PIN set): the question has
+     * been answered, so it is never put, and it is written down as asked. */
+    let chosen = false;
+    try { chosen = (W.secureChoice && W.secureChoice() !== '') || !!(W.pinIsSet && W.pinIsSet()); } catch (e) { chosen = false; }
+    if (chosen) { this.secureCardShown(); return false; }
     const held = this.secureHeld();
     return held.sats || held.cents;
   }
