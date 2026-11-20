@@ -282,7 +282,8 @@
      * payment, so each press is its own receiver with its own service UUID —
      * two people paying one bill are not two payments from one number. */
     v.spTapArm = () => this.tapArm();
-    v.spTapArmedShown = s.screen === 'spPayer' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff;
+    v.spTapArmedShown = s.screen === 'spPayer' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff
+      && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0;
     v.spTapArmedHint = s.tapRecvStage === 'connecting' ? 'CONNECTING\u2026' : 'HOLD A PHONE HERE';
     // the label never changes; the accent is what says it is on the air
     v.spTapArmBg = s.tapArmed ? 'var(--acc)' : 'var(--ink)';

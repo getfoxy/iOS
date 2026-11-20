@@ -267,6 +267,8 @@ function offerOf(c, a, text, o) {
     _tapOffer: null, _tapTalking: false,
     // Foxy's Bluetooth question answered: this receiver is on the air (26d-tap.js, `bluetoothAnswered`)
     bluetoothAnswered: () => true,
+    // and not by REJECT: the one gate syncTap asks (26d-tap.js, `bluetoothMayStart`)
+    bluetoothMayStart: () => true,
   }));
   s.syncTap();
   return said.length ? said[said.length - 1] : '';

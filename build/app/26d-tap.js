@@ -155,10 +155,56 @@
     return !(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
   }
 
+  /* REJECT, written down (foxy-tor-gate.js, `bluetoothRejected`), and no TAP pressed since. It holds (the keeper,
+   * 2026-11-20): nothing starts Bluetooth by itself after it, on this launch or a later one — not the receive screen
+   * arming itself, not home or SEND listening for a phone to pay, not a till, not a retry — until the person presses
+   * TAP (`tapArm`), which writes itself down in its place — or iOS shows Bluetooth allowed, given after it. With no
+   * gate loaded, the same rule read here. */
+  bluetoothRejected() {
+    const G = window.FoxyGate;
+    if (G && G.bluetoothRejected) return !!G.bluetoothRejected();
+    let said = '';
+    try { said = String(FoxyStore.getItem('foxy.bt.asked') || ''); } catch (e) {}
+    if (said.indexOf('rejected') !== 0) return false;
+    // iOS showing Bluetooth allowed (the launch facts, read with no prompt) is the later yes, unless this REJECT was
+    // given over it (foxy-tor-gate.js `bluetoothRejected`)
+    const L = window.__foxyLaunch;
+    if (!(L && L.bluetooth === 'allowed') || /; iOS said allowed$/.test(said)) return true;
+    try { FoxyStore.setItem('foxy.bt.asked', 'approved: iOS shows Bluetooth allowed'); } catch (e) {}
+    console.log('[foxy] bluetooth: an earlier REJECT, and iOS shows Bluetooth allowed since; taken as a yes');
+    return false;
+  }
+
+  /* The one gate every Bluetooth start in the app goes through (`syncTap`): the question answered, and not by REJECT.
+   * The wallet holds the same line under `tapReceive` and `tapPay` (21-native-bridges.js). */
+  bluetoothMayStart() {
+    return this.bluetoothAnswered() && !this.bluetoothRejected();
+  }
+
+  /* TAP pressed after REJECT: the person's own yes, written down over the REJECT, and Foxy goes on as after APPROVE.
+   * iOS's own question comes as the radio starts, as it did after REJECT before. Answers '' once the yes is written
+   * (or there was no REJECT), or the store's own words when it refused the write: then the REJECT stands, and the
+   * caller starts nothing (red team 2026-11-20, M2). */
+  bluetoothPressed() {
+    if (!this.bluetoothRejected()) return '';
+    const G = window.FoxyGate;
+    try {
+      if (G && G.bluetoothPressed) G.bluetoothPressed();
+      else {
+        FoxyStore.setItem('foxy.bt.asked', 'approved by pressing TAP after a reject');
+        console.log('[foxy] bluetooth: TAP pressed after REJECT; taken as a yes');
+      }
+    } catch (e) {
+      console.warn('[foxy] bluetooth: TAP pressed after REJECT, but the yes could not be written down:', e && e.message);
+      return String((e && e.message) || e);
+    }
+    return this.bluetoothRejected() ? 'Foxy could not save to this phone, so nothing was sent.' : '';
+  }
+
   /* Foxy's Bluetooth question, if it has not been answered, and then `then` (at once, if it had). The first RECEIVE
    * and the first SEND ask it before their screen (23-render-home-and-amount.js); `syncTap` asks it on any other
    * screen that would start Bluetooth first. Whatever the answer, the person goes on where they were going: APPROVE
-   * has had iOS's question answered by then, and after REJECT iOS asks when Bluetooth first starts, as it always did.
+   * has had iOS's question answered by then, and after REJECT nothing starts until TAP (`bluetoothRejected`).
    * With no gate to ask it, nothing is asked and Bluetooth stays off. */
   bluetoothAsk(then) {
     if (this.bluetoothAnswered()) { if (then) then(); return; }
@@ -177,8 +223,10 @@
     // the CONNECT TO PAY card follows the screen as well as the payer
     if (this.syncConnectRecv) this.syncConnectRecv();
     const asking = this.tapOffering();
-    // Bluetooth starts only once Foxy's question has been answered (`bluetoothAnswered`)
-    const btOk = !this.bluetoothAnswered || this.bluetoothAnswered();
+    // Bluetooth starts only once Foxy's question has been answered (`bluetoothAnswered`), and not by REJECT until TAP
+    const btAsked = !this.bluetoothAnswered || this.bluetoothAnswered();
+    // the one gate (`bluetoothMayStart`)
+    const btOk = this.bluetoothMayStart ? this.bluetoothMayStart() : btAsked;
     /* Being able to go on the air, and choosing to.
      *
      * `tapOffering` says this screen has something a payer could pay. It used
@@ -491,8 +539,11 @@
      * question. A receive screen that arms itself, a till's, a split's share, or SEND (reached some way other than
      * home's SEND, which asked first). Never on home, whose listening is nobody's choice: it waits, quietly, and the
      * first RECEIVE or SEND asks. */
+    /* And not with BLUETOOTH TAP off: off is tap to pay off everywhere, listening as well as screens arming themselves
+     * (the keeper, 2026-11-20). A payment already crossing is not this: it is off home by then, and held below. */
     const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
-      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
+      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till
+      && !!(this.tapAutoArms && this.tapAutoArms());
     /* Somebody else's card held to this phone opened SET AMOUNT (26f-flashcard.js `cardTapAct`): the card pays, and
      * needs no Bluetooth, so the question is held for as long as that receive lasts and not put over it. Home, or any
      * screen out of the receive, ends it once the receive has been reached (1: on its way, 2: in it). */
@@ -500,7 +551,7 @@
     if (this._cardRecv === 1 && inReceive) this._cardRecv = 2;
     else if (this._cardRecv === 2 && !inReceive) this._cardRecv = 0;
     /* Nor over the PIN lock (10-pin.js): it is asked once the lock is gone, where the person is. */
-    if (!btOk && !gateUp && !this._tapTalking && !this._pinLocked && !this._cardRecv
+    if (!btAsked && !gateUp && !this._tapTalking && !this._pinLocked && !this._cardRecv
         && ((asking && this.tapAutoArms() && !this._tapPaused) || (wouldListen && s.screen !== 'home'))) {
       console.log('[foxy] tap: Bluetooth is wanted on ' + s.screen + ' and Foxy has not asked yet; asking');
       this.bluetoothAsk();
@@ -837,8 +888,10 @@
    * would put the same number back on the air and hand the next customer a
    * conversation the last payer's keys belong to (FoxyBridge+Tap.swift).
    * Here that is just: clear what the last payer left on screen, and ask. */
-  /* Whether the invoice screen arms itself. On unless the person turned it off (MENU > SETTINGS > BLUETOOTH TAP, the
-   * stored `foxy.tap.auto`); the press and the shake work either way. */
+  /* Whether tap to pay is on. On unless the person turned it off (MENU > SETTINGS > BLUETOOTH TAP, the stored
+   * `foxy.tap.auto`). Off, nothing goes on the air or listens by itself — not the invoice screens, not home or SEND,
+   * not a till (the keeper, 2026-11-20); TAP pressed on an invoice or split screen still puts that screen on the air,
+   * and leaves the switch as it is. The shake presses TAP either way. */
   tapAutoArms() {
     try { return FoxyStore.getItem('foxy.tap.auto') !== 'off'; } catch (e) { return true; }
   }
@@ -946,29 +999,73 @@
     this.syncTap();
   }
 
+  /* BLUETOOTH NOT ALLOWED, with OPEN SETTINGS: iOS refused Bluetooth and will not ask again. */
+  bluetoothDeniedCard() {
+    const W = window.FoxyWallet;
+    this.blockedCard('bluetoothDenied', {
+      tone: 'warn',
+      title: 'BLUETOOTH NOT ALLOWED',
+      reason: 'Tap to pay needs Bluetooth, and Foxy was not allowed to use it. Turn it on for Foxy in Settings.',
+      retry: 'OPEN SETTINGS',
+      go: () => { if (W && W.openSettings) W.openSettings(); },
+    });
+  }
+
+  /* The person's own yes after REJECT: TAP pressed (`tapArm`), or BLUETOOTH TAP switched on in SETTINGS. Answers whether
+   * Bluetooth may start now.
+   * - iOS never asked: the yes is written down, and iOS's own prompt comes once, as the radio starts.
+   * - iOS allowed: never reached, as that is a yes already (`bluetoothRejected`).
+   * - iOS refused it, or restricts it: the yes is written down and the radio is asked all the same, because the
+   *   launch facts are iOS's answer at launch and the person may have allowed it in Settings since. The phone reads it
+   *   as it is now; if it still refuses, it says `denied` and BLUETOOTH NOT ALLOWED comes up (`tapHeard`), and the
+   *   TAP HERE card is not left over a refused radio (24-render-receive-and-send.js `tapArmedShown`).
+   * - The store refuses the write: the REJECT stands, nothing starts, and the store's own words say why (M2). */
+  bluetoothYes() {
+    if (!(this.bluetoothRejected && this.bluetoothRejected())) return true;
+    const refused = this.bluetoothPressed();
+    if (refused) { this.toast(refused, true); return false; }
+    this._btYesAt = Date.now();
+    return true;
+  }
+
   tapArm() {
     /* With the radio off there is nothing to arm: the button is greyed and
      * says why. */
     if (['off', 'denied', 'unsupported'].indexOf(this.state.tapRecvStage) >= 0) {
       /* Refused once, iOS never asks again: the only way back is Foxy's own
-       * page in Settings, and the button takes them there. */
-      if (this.state.tapRecvStage === 'denied') {
+       * page in Settings. The person may have been there since, and nothing
+       * on this side would know (the launch facts are as at launch), so the
+       * phone is asked again — it reads iOS's answer as it is now — and
+       * BLUETOOTH NOT ALLOWED, with the button that takes them there, comes
+       * only if it still refuses (`tapHeard`; red team 2026-11-20 round 2, L-C). */
+      if (this.state.tapRecvStage === 'denied' && this.tapOffering()) {
+        console.log('[foxy] tap: TAP pressed after iOS refused Bluetooth; asking the phone again');
+        this._btYesAt = Date.now();
+        /* With a fresh receiver: the refused one is still armed on the native side, and arming it again says nothing,
+         * so iOS's answer would never be read afresh and TAP HERE would wait over a radio that is off (round 3, R3). */
         const W = window.FoxyWallet;
-        this.blockedCard('bluetoothDenied', {
-          tone: 'warn',
-          title: 'BLUETOOTH NOT ALLOWED',
-          reason: 'Tap to pay needs Bluetooth, and Foxy was not allowed to use it. Turn it on for Foxy in Settings.',
-          retry: 'OPEN SETTINGS',
-          go: () => { if (W && W.openSettings) W.openSettings(); },
-        });
+        if (W && W.tapReceiveStop) W.tapReceiveStop();
+        this._tapOffer = null;
+        this.setState({ tapArmed: true, tapShownCode: '', tapCardOff: false, tapRecvStage: '' });
+        return;
+      }
+      if (this.state.tapRecvStage === 'denied') {
+        this.bluetoothDeniedCard();
         return;
       }
       this.toast('Enable Bluetooth to use tap to pay.', true);
       return;
     }
     if (!this.tapOffering()) { this.toast('This cannot be paid by tap.', true); return; }
-    // TAP before Foxy's Bluetooth question was answered: the question, then the press
-    if (this.bluetoothAnswered && !this.bluetoothAnswered()) { this.bluetoothAsk(() => this.tapArm()); return; }
+    /* TAP before Foxy's Bluetooth question was answered: the question, then the press — after APPROVE. REJECT is the
+     * later word, and the press waits for the next one. */
+    if (this.bluetoothAnswered && !this.bluetoothAnswered()) {
+      this.bluetoothAsk(() => { if (!(this.bluetoothRejected && this.bluetoothRejected())) this.tapArm(); });
+      return;
+    }
+    /* TAP pressed after REJECT: the person's yes, and it stands from then on (`bluetoothPressed`). Not written down,
+     * nothing is armed: the screen would say HOLD A PHONE HERE over a radio that stays off. */
+    if (this.bluetoothRejected && this.bluetoothRejected() && !this.bluetoothYes()) return;
     const s = this.state;
     /* Pressed while the card is up, it is the card's X.
      *
@@ -1009,6 +1106,7 @@
       this.setState({ tapCardOff: false });
       return;
     }
+    this._btYesAt = Date.now();
     console.log('[foxy] tap: TAP pressed; going on the air'
       + (s.tapArmed ? ' again, with a new number and new keys' : ''));
     this._tapOffer = null;
@@ -1179,6 +1277,13 @@
   }
 
   tapHeard(ev) {
+    /* iOS refused Bluetooth just after the person said yes to it (TAP, or BLUETOOTH TAP switched on): BLUETOOTH NOT
+     * ALLOWED says where to turn it on. Asked of the phone, which reads iOS's answer as it is now, not as it was at
+     * launch, so a person back from allowing it in Settings is let through (red team 2026-11-20 round 2, L-C). */
+    if (ev.stage === 'denied' && this._btYesAt && Date.now() - this._btYesAt < 15000) {
+      this._btYesAt = 0;
+      if (this.bluetoothDeniedCard) this.bluetoothDeniedCard();
+    }
     /* How far a large payment has got across the link. Said by both radios
      * for anything that will take more than a moment, and shown where the
      * person is already looking: the payer's SENDING, and on the receiver a
@@ -1217,6 +1322,11 @@
       if (!onScreen || s.tapArmed || s.tapShownCode || s.tapRecvStage === 'connecting') {
         console.log('[foxy] tap: shake ignored \u2014 '
           + (!onScreen ? 'not on a receive screen with an offer' : 'already on the air'));
+        return;
+      }
+      /* After REJECT only the button itself starts Bluetooth: a shake is not somebody choosing it. */
+      if (this.bluetoothRejected && this.bluetoothRejected()) {
+        console.log('[foxy] tap: shake ignored \u2014 Bluetooth was rejected; TAP turns it on');
         return;
       }
       console.log('[foxy] tap: shaken; pressing TAP');

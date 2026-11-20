@@ -329,7 +329,7 @@ ok(/if \(writing \|\| !outgoing\.isEmpty\), let t = target, t\.state == \.connec
   const gate = read('Web/foxy-tor-gate.js');
   ok(!/showBluetooth\(/.test(gate.slice(gate.indexOf('function showWarning'), gate.indexOf('function bluetoothAnswered')))
      && /askBluetooth: function \(then\) \{ return askBluetooth\(then\); \}/.test(gate) && /action: 'bluetoothAsk'/.test(gate)
-     && !/iOS said no; staying/.test(gate) && /rejected; iOS asks when Bluetooth is first needed/.test(gate),
+     && !/iOS said no; staying/.test(gate) && /rejected; iOS asks when TAP is pressed/.test(gate),
      'the Bluetooth screen is no longer after the opening screen but asked when first needed (FoxyGate.askBluetooth): APPROVE asks the phone and moves on whatever iOS says, REJECT moves on without asking');
   ok(/"bluetoothAsk": FoxyBridge\.handleBluetoothAsk/.test(read('Foxy/Bridge/FoxyBridge.swift'))
      && /final class BluetoothAsk: NSObject, CBCentralManagerDelegate/.test(read('Foxy/Bridge/FoxyBridge+Tap.swift'))

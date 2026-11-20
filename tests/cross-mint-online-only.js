@@ -302,6 +302,8 @@ async function run() {
         offlineNow: () => false, changeStillDue: () => false,
         // Foxy's Bluetooth question answered: this receiver is on the air (26d-tap.js, `bluetoothAnswered`)
         bluetoothAnswered: () => true,
+        // and not by REJECT: the one gate syncTap asks (26d-tap.js, `bluetoothMayStart`)
+        bluetoothMayStart: () => true,
         _tapOffer: had, _tapTalking: talking, _tapInvTold: '',
       }));
     };
