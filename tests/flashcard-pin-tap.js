@@ -174,6 +174,39 @@ async function tap(c, card, o) {
     await settle();
   }
 
+  /* ---- 6: a test build's line of a sheet's commands (CardTimes) ------------------------------------------------------------ */
+  {
+    const { R, card } = await world(THIRD);
+    // the line itself, from a list as the phone gives it: work, the chosen wait, a card gone, a look again
+    const line = R.W.cardParse.times({ n: 6, ms: 1500, trips: 5 }, { looks: 1, c: [[0xa4, 4, '9000', 17, 'work'], [0x40, 1, '9000', 133, 'work'], [0x24, 0, '9000', 488, 'not-yet'],
+      [0x24, 0, '9000', 490, 'not-yet'], [0x24, 0, '9000', 610, 'work'], [0x43, 0, '6a98', 50, 'hold']] });
+    ok(line === '[foxy] card: commands this sheet: 6, 1500 ms at the page, 1788 ms at the card (work 760 ms in 3, chosen wait 1028 ms in 2 not yet and 1 keep holding), 0 ms crossing (0 ms a trip, 5 trips); looked again 1; work by command: SELECT/4 1x 17, VERIFY_PIN/1 1x 133, SIGN/0 1x 610; waits: SIGN/0 2x 978, SET_OWNER/0 1x 50',
+       'the line splits the card’s time into its work and the wait its holder chose, and says the crossing', line);
+    ok(R.W.cardParse.times({ n: 1, ms: 5, trips: 1 }, { c: 'x' }) === '' && R.W.cardParse.times({ n: 1, ms: 5, trips: 1 }, null) === '', 'a list that is not one writes nothing');
+    // a payment in a sheet of a test build: the line is written once the sheet ends, with what the phone timed
+    R.timesOn = true;
+    R.timesMs = (kind) => (kind === 'work' ? 20 : 400);
+    R.nfc = card;
+    const log = logging(R);
+    const first = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 300 })).then(() => null, (e) => e);
+    const paid = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 300, pin: '1234' })).then((r) => r, (e) => e);
+    await settle();
+    const lines = log.done().filter((l) => /commands this sheet/.test(l));
+    ok(first && first.card === 'pin-needed' && paid && paid.sats === 300 && lines.length === 2,
+       'each sheet of a test build writes one line of its commands', lines.length + ' line(s)');
+    const m = /commands this sheet: (\d+), \d+ ms at the page, (\d+) ms at the card \(work (\d+) ms in (\d+), chosen wait 0 ms in 0 not yet and 0 keep holding\)/.exec(lines[1] || '');
+    ok(!!m && Number(m[2]) === 20 * Number(m[1]) && Number(m[4]) === Number(m[1]) && /GET_NONCE\/1 1x 20/.test(lines[1]) && /VERIFY_PIN\/1 1x 20/.test(lines[1]) && /SIGN\/0 1x 20/.test(lines[1]),
+       'the PIN’s sheet: every command it carried, timed by the phone, by name', lines[1]);
+    ok(lines.every((l) => !/[0-9a-f]{12}/i.test(l)), 'and nothing of any command’s data or answer: no PIN, key, secret, signature or piece', lines.join(' | '));
+    // a shipped build: the phone answers off, and nothing is written
+    R.timesOn = false;
+    const log2 = logging(R);
+    const again = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 100, pin: '1234' })).then((r) => r, (e) => e);
+    await settle();
+    ok(again && again.sats === 100 && !log2.done().some((l) => /commands this sheet/.test(l)), 'in a shipped build no line is written, and the payment is as ever');
+    await settle();
+  }
+
   /* ---- 7: the swap set out while the card checks the PIN ------------------------------------------------------------------- */
   {
     // a drawer cut in powers of two, so that a payment of 1,000 needs change the card makes for itself (its table of keysets is read for it)

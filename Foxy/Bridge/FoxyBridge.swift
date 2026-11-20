@@ -93,6 +93,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// for the card again (`cardAgain`) and each session ended. An answer or a batch
     /// from before it is not this card's.
     var cardTap = 0
+    /// A test build's time for each command of the session open (CardTimes, FoxyBridge+Flashcard.swift): begun again at each session.
+    var cardTimes = CardTimes()
     /* How the payer's page answers for change it was handed: held from the moment
      * M7 arrives until the page says whether it kept it. One at a time, because a
      * link carries one change message. */
@@ -530,6 +532,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardSay": FoxyBridge.handleCardSay,
         "cardAgain": FoxyBridge.handleCardAgain,
         "cardEnd": FoxyBridge.handleCardEnd,
+        "cardTimes": FoxyBridge.handleCardTimes,
         // A card's owner key stays in native code: the page gets its public half and signatures for a
         // fixed list of labels (NativeSeedBridge.swift)
         "cardOwnerKey": FoxyBridge.handleCardOwnerKey,

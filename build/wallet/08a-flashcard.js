@@ -1680,6 +1680,74 @@
     };
   }
 
+  /* ---- a test build's time for each command of a sheet (2026-11-19) ----------------------------------------------------------
+   *
+   * Where the seconds of a tap went, on a phone: the speed study timed the card on a reader, and could only guess what the phone's own
+   * field does to it. Each command the sheet carries is timed here, from the page's asking to its answer (`cardTimesTrip`, a count and a
+   * sum, nothing of the command), and by the phone at the tag (Foxy/Flashcard/CardTimes.swift: the instruction, P1, the status word, the
+   * tag's time and whether the answer was work, a "not yet" or a "keep holding"; never any data). When the sheet ends the phone is asked
+   * for its list once (`cardTimes`), and one line is written: the card's time split into its work and the wait its holder chose, and the
+   * time spent crossing between the page and the phone. A shipped build answers `off` and nothing is written. */
+  var CARD_INS_NAMES = { a4: 'SELECT', '01': 'GET_INFO', '10': 'GET_PUBKEY', '11': 'GET_BALANCE', '13': 'GET_PROOF', '14': 'GET_SLOTS', '15': 'AUTH',
+    '16': 'GET_CARD', '17': 'GET_PIECES', '18': 'GET_LOG', '19': 'GET_CHANGE', '1a': 'GET_DLEQ', '1c': 'CERT_READ', '1d': 'GROUP_KEYS', '1e': 'INBOX',
+    '22': 'BEGIN', '23': 'OUTPUTS', '24': 'SIGN', '25': 'SIGN_AGAIN', '26': 'CHANGE', '27': 'LOAD_CHANGE', '30': 'LOAD_PROOF', '31': 'CLEAR',
+    '32': 'SET_CARD', '33': 'SET_LIMIT', '34': 'SET_LIMIT_OWNER', '36': 'SET_HEADER', '37': 'TELL_TIME', '38': 'KEYSET_KEYS', '40': 'VERIFY_PIN',
+    '41': 'SET_PIN', '42': 'CHANGE_PIN', '43': 'SET_OWNER', '44': 'GET_NONCE', '45': 'ALLOW_LOAD', '51': 'RESET_CARD', '53': 'REFRESH' };
+  function cardNowMs() {
+    try { if (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') return performance.now(); } catch (e) {}
+    return Date.now();
+  }
+  // one trip to the phone carrying `n` commands: its time added to the sheet's, answered or not
+  function cardTimesTrip(timed, n, trip) {
+    var at = cardNowMs();
+    var add = function () { if (timed) { timed.n += n; timed.trips += 1; timed.ms += cardNowMs() - at; } };
+    return trip.then(function (r) { add(); return r; }, function (e) { add(); throw e; });
+  }
+  /* The line, from the page's sum (`timed`) and the phone's list (CardTimes.json: { looks, c: [[ins, p1, sw, ms, kind]] }). Answers '' for
+   * a list that is not one. Exported for its test. */
+  function cardTimesLine(timed, j) {
+    var rows = (j && Array.isArray(j.c)) ? j.c.filter(function (r) { return Array.isArray(r) && r.length >= 5 && Number(r[3]) >= 0; }) : null;
+    if (!rows || !rows.length) return '';
+    var r0 = function (x) { return Math.round(Number(x) || 0); };
+    var name = function (r) { var ins = ('0' + (Number(r[0]) & 255).toString(16)).slice(-2); return (CARD_INS_NAMES[ins] || ins) + '/' + (Number(r[1]) & 255); };
+    var card = 0, work = 0, workN = 0, wait = 0, notYet = 0, hold = 0, gone = 0, by = {}, order = [], waits = {}, wOrder = [];
+    rows.forEach(function (r) {
+      var ms = Number(r[3]) || 0, k = String(r[4]), n = name(r);
+      card += ms;
+      if (!r[2]) gone += 1;
+      if (k === 'not-yet' || k === 'hold') {
+        wait += ms;
+        if (k === 'not-yet') notYet += 1; else hold += 1;
+        if (!waits[n]) { waits[n] = { c: 0, ms: 0 }; wOrder.push(n); }
+        waits[n].c += 1; waits[n].ms += ms;
+        return;
+      }
+      work += ms; workN += 1;
+      if (!by[n]) { by[n] = { c: 0, ms: 0 }; order.push(n); }
+      by[n].c += 1; by[n].ms += ms;
+    });
+    var page = Number(timed && timed.ms) || 0, pageN = Number(timed && timed.n) || 0, trips = Number(timed && timed.trips) || 0;
+    var cross = Math.max(0, page - card);
+    return '[foxy] card: commands this sheet: ' + rows.length + (pageN !== rows.length ? ' (' + pageN + ' asked by the page)' : '') + ', ' + r0(page) + ' ms at the page, '
+      + r0(card) + ' ms at the card (work ' + r0(work) + ' ms in ' + workN + ', chosen wait ' + r0(wait) + ' ms in ' + notYet + ' not yet and ' + hold + ' keep holding'
+      + (gone ? ', ' + gone + ' unanswered' : '') + '), ' + r0(cross) + ' ms crossing (' + (trips ? r0(cross / trips) : 0) + ' ms a trip, ' + trips + ' trips)'
+      + (Number(j.looks) > 0 ? '; looked again ' + r0(j.looks) : '')
+      + '; work by command: ' + order.map(function (n) { return n + ' ' + by[n].c + 'x ' + r0(by[n].ms); }).join(', ')
+      + (wOrder.length ? '; waits: ' + wOrder.map(function (n) { return n + ' ' + waits[n].c + 'x ' + r0(waits[n].ms); }).join(', ') : '');
+  }
+  // once a sheet: the phone's list asked for, and the line written where it gives one (a test build); never waited for, never fails anything
+  function cardTimesSay(timed) {
+    if (!timed || timed.said || !(timed.n > 0)) return;
+    timed.said = true;
+    try {
+      bridgeAsk('cardTimes', {}, 3000).then(function (text) {
+        var line = '';
+        try { line = cardTimesLine(timed, JSON.parse(String(text || ''))); } catch (e) { line = ''; }
+        if (line) console.log(line);
+      }, function () {});
+    } catch (e) { /* a log line is never worth a tap */ }
+  }
+
   /* A PIN as the card takes it: its digits, as text. Four to eight. */
   function cardPinHex(pin) {
     var text = String(pin === undefined || pin === null ? '' : pin);

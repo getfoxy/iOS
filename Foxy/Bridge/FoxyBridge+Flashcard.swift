@@ -7,7 +7,9 @@ import Foundation
  * phone's sheet, and closes it. What it may say to the card is CardGate's to
  * decide, command by command: this app's applet, chosen by name, and then that
  * applet's own instructions. Nothing a card says or is told is kept or logged
- * here. One of the commands carries the card's PIN.
+ * here. One of the commands carries the card's PIN. (A test build keeps, for the
+ * session open, each command's instruction, first parameter, status word and
+ * time, and nothing of its data or the answer's: `cardTimes`, CardTimes.swift.)
  *
  * The session ends by itself when the page closes it, when the person
  * dismisses the sheet, after a minute with no card, and when Foxy leaves the
@@ -57,6 +59,15 @@ extension FoxyBridge {
             self.cardLink = link
             self.cardSelected = false
             self.cardTap += 1
+            /* A test build times each command for the tap's log line (CardTimes: the instruction, P1, the status word and the tag's time,
+             * never the data). A shipped build sets no measure on the link, and nothing is timed or kept. */
+            self.cardTimes = CardTimes()
+            if Self.cardTimed {
+                link.timed = { [weak self, weak link] apdu, answer, took in
+                    guard let self, let link, self.cardLink === link else { return }
+                    self.cardTimes.note(apdu: apdu, answer: answer, seconds: took)
+                }
+            }
             // the keeper's yeses given since the last session are for this one (handleCardOwnerApprove)
             self.cardSessionBegan()
             link.onGone = { [weak self, weak link] in
@@ -186,6 +197,7 @@ extension FoxyBridge {
             }
             // perhaps another card: what the last one said is not this one's, and nothing from before goes on to it
             self.cardLookedAgain()
+            self.cardTimes.lookedAgain()
             link.again(text: text.isEmpty ? "Hold the card here again" : text) { [weak self, weak link] why in
                 guard let self else { return }
                 if let why {
@@ -209,6 +221,21 @@ extension FoxyBridge {
     /// Whether a batch begun at `tap` on `link` sends its next command: the same link, the same card, the applet chosen.
     func cardBatchGoesOn(_ link: CardReader, tap: Int) -> Bool {
         cardLink === link && cardTap == tap && cardSelected
+    }
+
+    /// Whether this build times a card's commands: a test build (Debug or TestFlight), as the card's log lines are kept across a restart
+    /// in a test build only (FieldLog `keepInTesting`); never the App Store's.
+    static let cardTimed = FieldLog.channel != "App Store"
+
+    /// {}: the time of each command of the last session, as CardTimes.json gives it, once; begun again empty. Refused ("off") in a
+    /// shipped build, which keeps none.
+    func handleCardTimes(id: String, body: [String: Any]) {
+        DispatchQueue.main.async {
+            guard Self.cardTimed else { return self.resolve(id: id, text: nil, error: "off") }
+            let text = self.cardTimes.json()
+            self.cardTimes = CardTimes()
+            self.resolve(id: id, text: text, error: nil)
+        }
     }
 
     /// {text}: the line on the phone's sheet, changed while a session is open.
