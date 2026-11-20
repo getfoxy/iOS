@@ -37,7 +37,7 @@ function relay(card, on) {
 }
 
 let seq = 0;
-async function world(mintOpts) {
+async function world(mintOpts, load) {
   seq += 1;
   const words = ['scheme spot photo card baby mountain device kick cradle pact join borrow', OTHER_WORDS,
                  'letter advice cage absurd amount doctor acoustic avoid letter advice cage above'];
@@ -46,7 +46,7 @@ async function world(mintOpts) {
   const R2 = await funded({ sharedMint: H.mint, words: words[2] }, 0);
   const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
-  await binaryLoad(H, card, 1536 + 256 + 128, { pin: '1234' });   // 1024, 512, 256, 128
+  await binaryLoad(H, card, load || (1536 + 256 + 128), { pin: '1234' });   // 1024, 512, 256, 128
   card.sent.length = 0;
   card.tap();
   return { H, R, R2, card };
@@ -204,6 +204,110 @@ async function world(mintOpts) {
       ok(R.W.cardAskedOpen() === 0, 'the claim of the payment given up is settled by the one signed', String(R.W.cardAskedOpen()));
     });
   }
+
+  /* ---- review 2026-11-20: what ends no claim, and what a claim costs ---------------------------------------------------------- */
+  const pay = (W, link, o) => W.cardPay(link, o).then((x) => ({ sats: x.sats, x }), (e) => ({ refused: e && e.card }));
+  const againsOf = (card, from, p1) => card.sent.slice(from).filter((a) => new RegExp('^b025' + (p1 || '')).test(String(a).toLowerCase())).length;
+  /* a relay that lets SIGN through, answers `word` where the card signed, and makes the next GET_PIECES P2=2 read every place unspent */
+  const forger = (card, word) => {
+    let armed = false;
+    return relay(card, async (apdu, c) => {
+      if (/^b024/.test(apdu)) { const real = await c.send(apdu); if (sw(real) === '9000' && real.length === 132) { armed = true; return word; } return real; }
+      if (armed && /^b017..02/.test(apdu)) {
+        const real = await c.send(apdu); armed = false;
+        const d = real.slice(0, -4);
+        let out = '';
+        for (let i = 0; i < d.length; i += 164) out += '01' + d.slice(i + 2, i + 164);
+        return out + '9000';
+      }
+      return undefined;
+    });
+  };
+
+  await section('a card that kept no receipt of a payment gives its signature as its last (AGAIN P1 = 0)', async () => {
+    const { R, card } = await world();
+    const before = card.balance();
+    card.loseSignature(1);
+    await pay(R.W, card, { sats: 1024, pin: '1234' });
+    ok(R.W.cardAskedOpen() === 1 && card.balance() === before - 1024, 'signed with its answer lost: the claim is kept', String(R.W.cardAskedOpen()));
+    // the card answers 6A88 to the payment's digest, as one that could not store its receipt does
+    const noReceipt = relay(card, async (apdu) => (/^b02501/.test(apdu) ? '6a88' : undefined));
+    card.tap();
+    const n0 = card.sent.length;
+    const then = await pay(R.W, noReceipt, { sats: 1024, pin: '1234' });
+    ok(then.sats === 1024 && (await bal(R)) === 1024 && card.balance() === before - 1024 && R.W.cardAskedOpen() === 0 && againsOf(card, n0, '00') === 1,
+       'the next tap asks for the last signature, which verifies for that payment: paid once, the claim settled', JSON.stringify({ then, r: await bal(R), card: card.balance(), open: R.W.cardAskedOpen(), p0: againsOf(card, n0, '00') }));
+  });
+
+  await section('the last signature taken only for the payment it signs', async () => {
+    const { R, R2, card } = await world();
+    const before = card.balance();
+    card.loseSignature(1);
+    await pay(R.W, card, { sats: 1024, pin: '1234' });
+    // the card pays another till since: its last signature is that till's
+    card.tap();
+    const other = await pay(R2.W, card, { sats: 256, pin: '1234' });
+    const noReceipt = relay(card, async (apdu) => (/^b02501/.test(apdu) ? '6a88' : undefined));
+    card.tap();
+    const n0 = card.sent.length;
+    const then = await pay(R.W, noReceipt, { sats: 128, pin: '1234' });
+    const owed = R.W.cardOwed().filter((r) => r.card === card.key).reduce((n, r) => n + (r.sats || 0), 0);
+    ok(other.sats === 256 && againsOf(card, n0, '00') === 1 && R.W.cardAskedOpen() === 1 && (await bal(R)) === (then.sats || 0) && owed === 0,
+       'asked, the other till’s signature does not verify for this claim: nothing is taken for it, and the claim is kept', JSON.stringify({ other, then, open: R.W.cardAskedOpen(), r: await bal(R), owed, card: before - card.balance() }));
+  });
+
+  await section('a claim whose pieces the card burned is asked at every tap, however often it was denied', async () => {
+    const { R, card } = await world();
+    card.loseSignature(1);
+    await pay(R.W, card, { sats: 1024, pin: '1234' });
+    const deny = relay(card, async (apdu) => (/^b025/.test(apdu) ? '6a88' : undefined));
+    for (let i = 0; i < 4; i++) { card.tap(); await pay(R.W, deny, { sats: 1, pin: '1234' }); }
+    const row = JSON.parse(R.storage.getItem('foxy.flashcard.swaps') || '[]').filter((r) => r.asked)[0] || {};
+    card.tap();
+    const n0 = card.sent.length;
+    await pay(R.W, card, { sats: 1, pin: '1234' });
+    ok(row.noSig === 4 && againsOf(card, n0) >= 1 && R.W.cardAskedOpen() === 0,
+       'after four "no such signature" answers it is still asked at the next tap, and its signature is had', JSON.stringify({ noSig: row.noSig, agains: againsOf(card, n0), open: R.W.cardAskedOpen() }));
+  });
+
+  await section('a PIN payment let go on a forged word is not paid again without the PIN', async () => {
+    const { R, card } = await world(null, 4032);
+    card.state.noPinLimit = 5000;
+    const before = card.balance();
+    const a = await pay(R.W, forger(card, '6a8f'), { sats: 1024, pin: '1234' });
+    card.tap();
+    const b = await pay(R.W, card, { sats: 1024 });
+    ok(!!a.refused && R.W.cardAskedOpen() === 1 && b.refused === 'pin-needed' && (await bal(R)) === 0 && card.balance() === before - 1024,
+       'its pieces read gone at the retry with no PIN: the PIN is asked for, and the card pays nothing more', JSON.stringify({ a: a.refused, b, r: await bal(R), taken: before - card.balance() }));
+    card.tap();
+    const c = await pay(R.W, card, { sats: 1024, pin: '1234' });
+    ok(c.sats === 1024 && (await bal(R)) === 1024 && card.balance() === before - 1024 && R.W.cardAskedOpen() === 0,
+       'with the PIN, the payment the card signed is the one paid', JSON.stringify({ c, r: await bal(R), taken: before - card.balance() }));
+  });
+
+  await section('claims a reader planted (never signed) are asked no more after the card’s answers, at one write a tap', async () => {
+    const { R, card } = await world(null, 4032);
+    const fake = relay(card, async (apdu, c) => (/^b024/.test(apdu) ? (c.send('b0010000'), '6a94') : undefined));
+    for (const s0 of [64, 128, 256]) { card.tap(); await pay(R.W, fake, { sats: s0, pin: '1234' }); }
+    const planted = R.W.cardAskedOpen();
+    // each as if denied CARD_CLAIM_ASKS - 1 times already, and due to be asked at the next tap
+    const rows = JSON.parse(R.storage.getItem('foxy.flashcard.swaps') || '[]').map((r) => (r && r.asked ? Object.assign(r, { noSig: 5, taps: 31 }) : r));
+    R.storage.setItem('foxy.flashcard.swaps', JSON.stringify(rows));
+    const proto = R.window.Storage.prototype, set = proto.setItem; let w = 0;
+    proto.setItem = function (k, v) { if (k === 'foxy.flashcard.swaps') w += 1; return set.call(this, k, v); };
+    // (taps of a sale the card cannot cover: its claims are asked, and nothing is signed or written for a payment)
+    card.tap();
+    let n0 = card.sent.length;
+    await pay(R.W, card, { sats: 100000, pin: '1234' });
+    const first = againsOf(card, n0), wFirst = w;
+    w = 0;
+    card.tap();
+    n0 = card.sent.length;
+    await pay(R.W, card, { sats: 100000, pin: '1234' });
+    proto.setItem = set;
+    ok(planted === 3 && first === 3 && againsOf(card, n0) === 0 && w <= 1 && R.W.cardAskedOpen() === 3,
+       'asked a sixth time, then not at all; kept, and the tap after writes nothing for them', JSON.stringify({ planted, first, then: againsOf(card, n0), writes: [wFirst, w], open: R.W.cardAskedOpen() }));
+  });
 
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);

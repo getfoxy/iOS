@@ -9368,10 +9368,22 @@
   /* `cardAskedBack` for a card held to the claim rules (`cardKeepsClaims`): every payment asked of this card and not settled, kept as
    * asked or let go with its claim kept, is asked for by its own digest (SPEND_ALL_AGAIN P1 = 1), never by the card's last signature,
    * which may be another till's. A signature that holds is the payment in hand. "No such signature" (6A88) asked with the PIN given, or
-   * of a card with no PIN, counts once for that tap: a claim whose pieces all read unspent is let go after CARD_CLAIM_ASKS of them; one
-   * whose pieces are gone is lost for now, asked again at every tap and never let go here. Asked with no PIN of a card that has one, a
-   * 6A88 or 6982 says nothing: where the pieces are gone and the payment was not let go, the PIN is asked for (the sale is not paid a
-   * second time while its first may be signed); otherwise the tap goes on. Resolves [{ spec, signed }] as `cardAskedBack`. */
+   * of a card with no PIN, counts once for that tap.
+   *
+   * A claim whose pieces read gone from the card at this tap (the card burned them: it may have signed) is asked at every tap, never
+   * aged: the card keeps the signatures of its last sixteen payments, and a claim asked only now and then can see its signature roll
+   * out of that ring between two askings. Where P1 = 1 gives no signature for it (a card that could not store that payment's receipt
+   * answers 6A88 to its digest and still gives the signature as its last, `SPEND_ALL_AGAIN` P1 = 0), P1 = 0 is asked once in the tap,
+   * and its answer is taken only for a claim whose digest it verifies against, under that claim's own key. Asked with no PIN of a card
+   * that has one, a 6A88 or 6982 says nothing, and the PIN is asked for (the sale is not paid a second time while its first may be
+   * signed), for a claim let go as for any other: the holder may decline it, and nothing is paid.
+   *
+   * A claim whose pieces are all still on the card is aged (asked at every 2^min(N, 6)th tap after N "no such signature" answers), and
+   * after CARD_CLAIM_ASKS of them it is asked no more and its taps are not counted: pieces still on the card were never signed for,
+   * and a reader that plants claims (a SIGN it answered itself) costs a tap nothing for long. It is kept all the same; were its pieces
+   * to go, it is asked again. At most CARD_CLAIMS_PER_TAP are asked in one tap, those whose pieces are gone first. Resolves
+   * [{ spec, signed }] as `cardAskedBack`. */
+  var CARD_CLAIM_ASKS = 6;
   function cardClaimsAsked(t, card, pinHex, mine) {
     var onCard = {};
     (card.pieces || []).forEach(function (x) { if (x && x.nonce) onCard[x.nonce] = true; });
@@ -9379,41 +9391,51 @@
       return (r.asked.proofs || []).length > 0 && (r.asked.proofs || []).every(function (p) { var parts = cardSecretParts(p.secret); return !!(parts && onCard[parts.nonce]); });
     };
     var conclusive = !!pinHex || !(card.info && card.info.pinSet);
-    var found = [], needPin = false, walk = cardVerify(t, card, pinHex);
-    /* At most CARD_CLAIMS_PER_TAP asked in one tap: payments kept as asked before those let go, oldest first; and a claim the card has
-     * said "no such signature" to N times is asked at every 2^min(N, 6)th tap of the card, so old claims cost a tap almost nothing.
-     * Every claim not asked has its tap counted. */
-    var order = mine.slice().sort(function (a, b) { return (a.letGo ? 1 : 0) - (b.letGo ? 1 : 0) || (Number(a.at) || 0) - (Number(b.at) || 0); });
-    var asked = [];
-    order.forEach(function (row) {
-      var taps = (Number(row.taps) || 0) + 1, every = Math.pow(2, Math.min(Number(row.noSig) || 0, 6));
-      if (asked.length < CARD_CLAIMS_PER_TAP && taps % every === 0) asked.push(row);
-      mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).map(function (x) { return x && x.id === row.id ? Object.assign({}, x, { taps: taps }) : x; }), true);
+    var found = [], needPin = false, missed = [], walk = cardVerify(t, card, pinHex);
+    var signerOf = function (row) {
+      try { var p0parts = cardSecretParts(row.asked.proofs[0].secret); return (p0parts && p0parts.key) || ''; } catch (eS) { return ''; }
+    };
+    var holds = function (row, sig) {
+      var signer = signerOf(row);
+      try { return cardHexOk(sig, 64) && /^0[23][0-9a-f]{64}$/.test(signer) && /^[0-9a-f]{64}$/.test(String(row.digest || '')) && window.CashuTS.schnorrVerifyDigest(sig, bytesOfHex(row.digest), signer) === true; } catch (e) { return false; }
+    };
+    var take = function (row, sig) {
+      var p0 = row.asked.proofs[0];
+      var first = { id: p0.id, amount: p0.amount, secret: p0.secret, C: p0.C, witness: JSON.stringify({ signatures: [sig] }) };
+      // a claim kept under an id of its own goes back to its pieces' fingerprint, which the swap is found by (`cardSwapFor`)
+      var spec = row;
+      if (row.fp && row.id !== row.fp) {
+        spec = Object.assign({}, row, { id: row.fp });
+        delete spec.fp; delete spec.letGo;
+        mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).filter(function (x) { return !(x && (x.id === row.id || x.id === row.fp)); }).concat([spec]), true);
+      }
+      found.push({ spec: spec, signed: [first].concat(row.asked.proofs.slice(1)) });
+    };
+    /* Those whose pieces are gone first, then payments kept as asked before those let go, oldest first. Every claim still asked has its
+     * tap counted, in one write. */
+    var order = mine.slice().sort(function (a, b) {
+      return (unspentAll(a) ? 1 : 0) - (unspentAll(b) ? 1 : 0) || (a.letGo ? 1 : 0) - (b.letGo ? 1 : 0) || (Number(a.at) || 0) - (Number(b.at) || 0);
     });
+    var asked = [], counted = /** @type {Object<string, number>} */ ({}), anyCounted = false;
+    order.forEach(function (row) {
+      var still = unspentAll(row);
+      if (still && (Number(row.noSig) || 0) >= CARD_CLAIM_ASKS) return;
+      var taps = (Number(row.taps) || 0) + 1, every = still ? Math.pow(2, Math.min(Number(row.noSig) || 0, 6)) : 1;
+      if (asked.length < CARD_CLAIMS_PER_TAP && taps % every === 0) asked.push(row);
+      counted[row.id] = taps;
+      anyCounted = true;
+    });
+    if (anyCounted) mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).map(function (x) { return x && counted[x.id] ? Object.assign({}, x, { taps: counted[x.id] }) : x; }), true);
     asked.forEach(function (row) {
       walk = walk.then(function () {
         if (!/^[0-9a-f]{64}$/.test(String(row.digest || ''))) return null;
         return t.ask(cardCommand(CARD_INS.again, 1, String(row.digest), 64));
       }).then(function (r) {
         if (!r) return;
-        var signer = '';
-        try { var p0parts = cardSecretParts(row.asked.proofs[0].secret); signer = (p0parts && p0parts.key) || ''; } catch (eS) { signer = ''; }
-        var good = false;
-        try { good = r.sw === '9000' && cardHexOk(r.data, 64) && /^0[23][0-9a-f]{64}$/.test(signer) && window.CashuTS.schnorrVerifyDigest(r.data, bytesOfHex(row.digest), signer) === true; } catch (e) { good = false; }
-        if (good) {
-          var p0 = row.asked.proofs[0];
-          var first = { id: p0.id, amount: p0.amount, secret: p0.secret, C: p0.C, witness: JSON.stringify({ signatures: [r.data] }) };
-          // a claim kept under an id of its own goes back to its pieces' fingerprint, which the swap is found by (`cardSwapFor`)
-          var spec = row;
-          if (row.fp && row.id !== row.fp) {
-            spec = Object.assign({}, row, { id: row.fp });
-            delete spec.fp; delete spec.letGo;
-            mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).filter(function (x) { return !(x && (x.id === row.id || x.id === row.fp)); }).concat([spec]), true);
-          }
-          found.push({ spec: spec, signed: [first].concat(row.asked.proofs.slice(1)) });
-          return;
-        }
+        if (r.sw === '9000' && holds(row, r.data)) { take(row, r.data); return; }
         var still = unspentAll(row);
+        // no signature by its digest for a payment whose pieces are gone: P1 = 0 is asked once, below
+        if (!still) missed.push(row);
         if ((r.sw === '6a88' && conclusive) || (r.sw === '6982' && conclusive)) {
           // (counted for the aging alone: a count of "no such signature" ends nothing, since any device can answer it)
           var asks = (Number(row.noSig) || 0) + 1;
@@ -9421,7 +9443,19 @@
           if (!still) console.warn('[foxy] card: ' + sumProofs(row.asked.proofs) + ' it was asked to sign for are gone from it and its signature for them is not to be had yet; kept, and asked again at its next tap');
           return;
         }
-        if (!still && !row.letGo && !row.lost && (r.sw === '6a88' || r.sw === '6982')) needPin = true;
+        if (!still && (r.sw === '6a88' || r.sw === '6982')) needPin = true;
+      });
+    });
+    walk = walk.then(function () {
+      if (!missed.length) return null;
+      // the card's last signature (P1 = 0), taken only where it verifies against a claim's own digest and key
+      return t.ask(cardCommand(CARD_INS.again, 0, '', 64)).then(function (r) {
+        if (r.sw !== '9000') return;
+        missed.forEach(function (row) {
+          if (!holds(row, r.data)) return;
+          take(row, r.data);
+          console.log('[foxy] card: a payment it did not keep the receipt of gave its signature as its last; that payment is in hand');
+        });
       });
     });
     return walk.then(function () {
