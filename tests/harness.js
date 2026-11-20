@@ -1725,7 +1725,11 @@ function nativePhone(opts) {
     phone.toSeed = B.mnemonicToSeedSync;
     phone.generate = () => B.generateMnemonic(B.wordlist, 128);
     phone.validate = (x) => B.validateMnemonic(x, B.wordlist);
-    phone.derive = w.CashuTS.deriveSecretAndBlindingFactor;
+    /* The seed handed to the page's own cashu-ts is copied into that page's realm: a seed made where an earlier page ran (a page
+     * relaunched on the same phone, tests/flashcard-kill.js) is a Uint8Array of a realm the new page's cashu-ts does not take as one,
+     * and the relaunched page hung on its first derivation. */
+    const D = w.CashuTS.deriveSecretAndBlindingFactor;
+    phone.derive = (seed, id, counter) => D(new w.Uint8Array(Array.from(seed)), id, counter);
   };
   phone.background = () => { phone.candidates.clear(); };
   phone.relaunch = () => {
