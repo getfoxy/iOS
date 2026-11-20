@@ -1581,6 +1581,27 @@ Superseded from the earlier list:
   see the screen. The gate that would close it against an active device is
   ultra wideband ranging, specified in `UWB-TAP.md` and not built; nothing at
   the Bluetooth layer closes it.
+- **Foxy's Bluetooth question is kept by the page, not the phone.** Until the
+  question is answered, the app starts no Bluetooth and the wallet's `tapReceive`
+  and `tapPay` refuse (§1, `bluetoothAsk`), but the native side does not check:
+  a script running in the page can post `tapReceiveStart` or `tapPayStart`
+  straight to the bridge, and iOS's own Bluetooth question then comes first. The
+  answer lives in the page's store (`foxy.bt.asked`), which the native side
+  cannot read, and REJECT on it tells the phone nothing (iOS asks when
+  Bluetooth first starts), so a native refusal would have to be taught both
+  before it could refuse safely. Nothing is paid or lost by it: the question is
+  about who asks first, not about money.
+- **Any script in the page can say a beta's notice was seen, and turn reports
+  on.** `betaReports` with `seen` or `on` is checked natively only for being a
+  beta build (`BetaReports.markSeen`, `setOn`), not for the opening screen's
+  PROCEED having been pressed, so a script in the page can start beta reports
+  without the person having seen what they carry. What a report can carry is
+  fixed natively, field by field (§1, `betaStep`), whoever turned them on; an App
+  Store build keeps and sends nothing whatever the page says. The opening
+  screen writes down that the notice was told only once the phone has answered
+  that it is seen, so a "seen" lost on the way shows the notice again at the
+  next launch, and SETTINGS reads SHARE BETA REPORTS as off until the phone
+  holds it seen.
 
 ## 10. Out of scope
 

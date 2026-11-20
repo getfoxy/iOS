@@ -15,9 +15,12 @@ must accept. The collector is built and running: the app's address for it (`Beta
   Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `BetaReports.markSeen`); before that nothing
   is kept and nothing is sent. The phone tells the page at load whether this is a beta build and whether the notice was
   seen (`window.__foxyLaunch`), so an App Store build's screen says nothing about reports and sends no `seen`, and a
-  beta that passed the screen on an earlier build without the notice is shown it once more. The switch works from the
-  first launch on; turning it on or off also counts as seen.
-- **One switch.** MENU, SETTINGS, SHARE BETA REPORTS. Off deletes everything waiting and the week's tag at once.
+  beta that passed the screen on an earlier build without the notice is shown it once more. The page writes down that
+  the notice was told only once the phone has answered that it is seen: a `seen` lost on the way leaves it due, and it
+  is shown again at the next launch. The phone's `__foxyLaunch` is fixed and frozen, so no later script can change
+  what it says. The switch works from the first launch on; turning it on or off also counts as seen.
+- **One switch.** MENU, SETTINGS, SHARE BETA REPORTS. It reads on only while the phone holds the notice as seen and
+  the switch on, since before that nothing is kept or sent. Off deletes everything waiting and the week's tag at once.
   BETA REPORTS shows what is waiting, word for word, with DELETE.
 - **A fixed list.** Every field and every value is on the lists below or is a number the app rounds or bands. One
   field or value off the lists drops the whole step. There is no free text anywhere: no amount, mint address, key,
