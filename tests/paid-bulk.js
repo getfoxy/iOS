@@ -51,7 +51,23 @@ function method(sig, optional) {
   return src.slice(at + 3, i + 1);
 }
 const SIGS = ['announcePayment(ev) {', 'nextPaidScreen() {', 'queueLater() {', 'paidDismissed() {', 'renderPaid(c) {', 'renderPaidBase(c) {',
-  'renderPaidRest(c, v) {', 'txWhen(t) {', 'txClock(d) {', 'txDay(d, now) {', 'txWho(t) {', 'mintNameOf(url) {', 'shortMintName(raw, url) {', 'mintKnownName(url) {'];
+  'renderPaidRest(c, v) {', 'txWhen(t) {', 'txClock(d) {', 'txDay(d, now) {', 'txWho(t) {', 'mintNameOf(url) {', 'shortMintName(raw, url) {', 'mintKnownName(url) {',
+  // a stored name or memo as shown (26o-cashu-id.js), which txWho reads through, as the app does
+  'legacyName(text) {'];
+/* The wallet's own `legacyName` (08e-cashu-id.js, exported by 21c-cashu-id.js), lifted from Web/foxy-wallet.js as the page loads it:
+ * the app's `legacyName` asks the wallet. */
+const WSRC = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+function wfn(name) {
+  const m = new RegExp('\\n  function ' + name + '\\(').exec(WSRC);
+  if (!m) throw new Error('no ' + name + ' in the wallet');
+  let i = WSRC.indexOf('{', m.index), depth = 0;
+  for (; i < WSRC.length; i++) {
+    if (WSRC[i] === '{') depth++;
+    else if (WSRC[i] === '}') { depth--; if (depth === 0) break; }
+  }
+  return WSRC.slice(m.index + 3, i + 1);
+}
+const legacyName = new Function(wfn('legacyName') + '\nreturn legacyName;')();
 // the bulk screen's own parts, which the base does not have (so its checks fail there rather than the suite throwing)
 const NEW = ['paidJoinable(ev) {', 'paidRowOf(ev) {', 'paidRowFromState(p) {', 'paidJoinQueued() {', 'queuedEv(next) {',
   'paidBulkWhen(at, now) {', 'paidBulkTotal(rows) {', 'paidBulkRows(rows) {', 'paidBulkVals(s) {', 'paidDismiss(history) {', 'paidDismissingNow() {'];
@@ -67,6 +83,7 @@ function make(o) {
     notify(k) { this.notified.push(k); },
     tagsFor: (h) => tags[h] || {},
     canonicalMint: (u) => String(u || '').replace(/\/+$/, ''),
+    legacyName,
   };
   const win = { FoxyWallet: W, __foxyClock24: false };
   const doc = { visibilityState: 'visible' };

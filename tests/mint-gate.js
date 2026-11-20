@@ -52,7 +52,9 @@ function method(name) {
 const NAMES = ['mintOnPhone', 'mintGate', 'lockAsk', 'typeMintGated', 'scanOtherMint', 'newMintKeep', 'adoptRestoreMint',
   'tillJoinGo', 'makeTokenForRequest', 'reqMints', 'reqCanon', 'reqPayMint', 'onMint', 'mintTileTap', 'cidOfferCard', 'cidDecideGo',
   'connectBack', 'trPick', 'trPickTo', 'trHeldAt', 'quoteTransfer', 'trCancel', 'newMintRedeem', 'homeAgain', 'reclaimFromTx',
-  'runTransfer', 'crossComeHome', 'back', 'offerNewMint'];
+  'runTransfer', 'crossComeHome', 'back', 'offerNewMint',
+  // a stored name as shown (26o-cashu-id.js), which cidOfferCard reads through, as the app does
+  'legacyName'];
 const lifted = NAMES.map(method).filter(Boolean);
 // the busy questions as the app asks them, for the sections that want them (the stand-in's own answer stays for the rest)
 const busyMethods = new Function('return {' + ['moneyBusy', 'refuseSwitchWhileBusy'].map(method).filter(Boolean).join(',\n') + '}')();
@@ -73,6 +75,8 @@ function wfn(name) {
 }
 const canonicalMint = new Function(wfn('canonicalMint') + '\nreturn canonicalMint;')();
 const mintUrlProblem = new Function(wfn('mintUrlProblem') + '\nreturn mintUrlProblem;')();
+// and the wallet's `legacyName` (08e-cashu-id.js), which the app's `legacyName` asks
+const legacyName = new Function(wfn('legacyName') + '\nreturn legacyName;')();
 
 const HERE = 'https://mint.here', KNOWN = 'https://mint.known', NEW = 'https://mint.new';
 // on the list from a visit only (a crossing, PAY FROM, MOVE TO YOUR MINT), not chosen
@@ -90,7 +94,7 @@ const ok = (good, name, detail) => {
 function wallet(lock, over) {
   const L = Object.assign({ pin: '', face: false, faceSays: 'yes' }, lock || {});
   return Object.assign({
-    calls: [], faces: [], mintUrl: HERE, scanned: NEW,
+    calls: [], faces: [], mintUrl: HERE, scanned: NEW, legacyName,
     mintHost() { return 'mint.here'; },
     mints() { return [KNOWN, VISITED, PATHED]; },
     // every mint on the list was used before; only some were chosen
