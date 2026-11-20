@@ -67,7 +67,8 @@ console.log('1. the time, by the phone’s clock');
 console.log('\n2. the note is what the card says');
 {
   // (a card's own list names its rows for what they were to the card: section 5)
-  ok('a row with a note shows the note; one without shows what it showed', /name: ofCard \? cardName\(t\) : \(\(t\.note && String\(t\.note\)\.trim\(\)\) \|\| t\.name\),/.test(app));
+  // (and where its name is only the wallet's fallback, its QUICK CODE: tests/quick-code.js)
+  ok('a row with a note shows the note; one without shows what it showed', /name: ofCard \? cardName\(t\) : \(\(t\.note && String\(t\.note\)\.trim\(\)\) \|\| \(t\.whoPlain && t\.quick\) \|\| t\.name\),/.test(app));
   // the history list's own row, not the home screen's
   const row = /<div style="([^"]*)">\{\{ t\.name \}\}<\/div>/.exec(markup.slice(markup.indexOf('list="{{ g.items }}"')));
   ok('on one line, cut with an ellipsis, so the card is no taller', !!row && /white-space:nowrap/.test(row[1]) && /text-overflow:ellipsis/.test(row[1]) && /overflow:hidden/.test(row[1]), row ? row[1] : 'row not found');

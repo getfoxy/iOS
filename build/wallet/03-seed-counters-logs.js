@@ -2667,6 +2667,9 @@
     var parts = (Array.isArray(list) ? list : []).map(function (p) {
       return String((p && p.secret) || '');
     }).filter(Boolean).sort().join('|');
+    /* No secret, no name: '' for an empty list or pieces without secrets, never the one fold every such list would share
+     * (a QUICK CODE made from it would name every one of them, 09a-payment-words.js). */
+    if (!parts) return '';
     var h1 = 0x811c9dc5, h2 = 0x01000193;
     for (var i = 0; i < parts.length; i++) {
       var c = parts.charCodeAt(i);
@@ -2736,7 +2739,12 @@
        * waiting takes the price of the moment it stopped waiting. One that
        * was already settled keeps the price it has. */
       var settling = fields && fields.settled === true && e.settled !== true;
+      /* The fingerprint of the pieces an entry was written with (`fp`) is its QUICK CODE's (09a-payment-words.js), the
+       * payer's pieces, and is never written over: a payment taken offline, part handed on and the rest claimed later, is
+       * finished with the pieces that were left, and its code changed under it (review p7). */
+      var hadFp = typeof e.fp === 'string' && e.fp ? e.fp : '';
       Object.assign(e, fields);
+      if (hadFp) e.fp = hadFp;
       if ((settling || !(Number(e.rate) > 0)) && rateNow()) e.rate = rateNow();
       found = true;
     });

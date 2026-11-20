@@ -309,7 +309,9 @@
            * mint what became of it. */
           var meltOutputs = [];      // the change outputs the melt reserves, as cashu-ts reports them
           try {
-            holdMelt(quote, split.send, inv, at, opts && opts.payee, splitFee, unit,
+            holdMelt(quote, split.send, inv, at, opts && opts.payee, splitFee, unit, Object.assign(
+                     // one leg of this phone's own money moving between mints (`opts.leg`): its entry says so, however late it is settled
+                     payLeg(opts) ? { leg: true } : {},
                      heldId ? { cardOut: heldId, card: (opts && opts.card) || (cardHold && cardHold.card) || '', cardHold: cardHold,
                                 // the melt's change is the card's (`opts.changeToCard`), however late the melt is settled
                                 changeToCard: (opts && opts.changeToCard) || undefined }
@@ -317,7 +319,7 @@
                          // a swap from a card's screen: the card it is for, on the record only; the row names no card (`swapMarks`)
                          swapCard: (opts && opts.swapCard) || undefined,
                          // paid over its need: what comes back is checked when the sweep settles it too
-                         changeOnMelt: (asIs && asIs.path === 'change') || undefined } : null);
+                         changeOnMelt: (asIs && asIs.path === 'change') || undefined } : {}));
             /* The card's pieces are the melt's now: out of their hold, once the melt's hold has them (never in neither). A hold
              * that cannot be let go is a melt that is not sent: the pieces stay where they were. */
             if (heldId) {
@@ -414,6 +416,10 @@
               mint: at,
               // the mint's price in this payment, when it converted dollars
               mintRate: rateHere > 0 ? rateHere : undefined,
+              /* one leg of this phone's own money moving between mints (`payLeg`): a TRANSFER, a payment brought home, a
+               * crossing, PAY FROM. Its invoice is this phone's own, so its QUICK CODE names nobody else's payment, and the
+               * HISTORY card keeps its own word (16-history-lists.js `txWhoPlain`) */
+              leg: payLeg(opts) || undefined,
             })));
             logAudit({
               hash: quote.quote,

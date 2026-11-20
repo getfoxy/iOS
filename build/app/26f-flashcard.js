@@ -1845,7 +1845,8 @@
       if (q && q.quote && q.quote.quote) this.txIsNew(String(q.quote.quote));
       const need = (q && W.payNeed) ? W.payNeed(q.amount, q.feeReserve, { unit: 'sat' }) : null;
       if (need && !need.ok) { const e = /** @type {any} */ (new Error(noFee)); e.plain = noFee; throw e; }
-      return W.pay(usd.bolt11, () => {}, q ? { unit: 'sat', quote: q } : { unit: 'sat' });
+      // this phone's own invoice, paid from its own bitcoin: one leg of its own money (`leg`), never a QUICK CODE on the card
+      return W.pay(usd.bolt11, () => {}, q ? { unit: 'sat', quote: q, leg: true } : { unit: 'sat', leg: true });
     }).then((paid) => {
       if (paid && paid.hash) this.txIsNew(String(paid.hash));
       if (paid && paid.pending) { waiting(); return; }

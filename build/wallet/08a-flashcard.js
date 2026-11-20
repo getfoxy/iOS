@@ -11961,7 +11961,8 @@
         return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return claimPatiently(left - 1); });
       });
     };
-    var run = FoxyWallet.pay(plan.invoice, stage, { unit: plan.payUnit, quote: plan.melt }).then(null, function (e) {
+    // (one leg of this phone's own money moving: its entry keeps its own word, never a QUICK CODE, `payLeg`)
+    var run = FoxyWallet.pay(plan.invoice, stage, { unit: plan.payUnit, quote: plan.melt, leg: true }).then(null, function (e) {
       // not paid, and nothing held that could still pay it: the note would be a note of nothing
       var held = load(K.melting, []).some(function (h) { return h && h.bolt11 === plan.invoice; });
       if (!held) dropMoveNote(quoteId);

@@ -789,6 +789,8 @@
               logTx(unitRow(unit, {
                 dir: 'in', sats: tok.amount, feeSats: 0, settled: false, state: 'pending',
                 trusted: true, memo: 'ecash, offline', hash: 'req-' + fp,
+                // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
+                fp: FoxyWallet.piecesFingerprint(tok.proofs),
               }));
               console.log('[foxy] offline: ' + said(tok.amount) + ' of plain ecash taken on trust,'
                 + ' to be swapped in when there is a route');
@@ -875,6 +877,8 @@
         logTx(unitRow(unit, {
           dir: 'in', sats: tok.amount, feeSats: 0, settled: true, state: 'success',
           memo: 'ecash', hash: 'req-' + id,
+          // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
+          fp: FoxyWallet.piecesFingerprint(tok.proofs),
         }));
         console.log('[foxy] offline: ' + said(tok.amount) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -977,6 +981,8 @@
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
           guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined,
+            // its QUICK CODE's fingerprint, for the entry a relaunch writes if the app dies with the swap at the mint (`recoverSwaps`)
+            fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
             fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined });
@@ -1068,6 +1074,8 @@
             memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
             hash: into || 'token-' + Date.now(),
           });
+          // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
+          Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
             entryU.changeAmount = changeU + toCardU;
@@ -1131,6 +1139,8 @@
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
           hash: into || 'token-' + Date.now(),
         };
+        // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
+        Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
         if ((opts && Number(opts.changeSats) > 0) || toCard > 0) {
@@ -1749,13 +1759,17 @@
          * locked one's record stays to rebuild it (`keepSentToken`). */
         var handed = {};
         (split.handedOn || []).forEach(function (p) { if (p && p.secret) handed[p.secret] = true; });
+        // the fingerprint of the pieces sent: its QUICK CODE, on its note and its entry (09a-payment-words.js)
+        var sendFp = piecesFingerprint(split.send);
         keepSentToken({ token: token, sats: sumProofs(split.send), unit: 'sat', mint: at,
                         hash: hash, at: Date.now(), swapped: split.swapped },
                       { split: split, at: at, w: w, unit: 'sat', lockTo: lockTo, fee: tokFee,
                         back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
                         // its note, written with it (`keepSentToken`): where the token lasts
-                        note: (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token }
-                          : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true } : { to: 'ecash', token: token } });
+                        // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
+                        note: (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token, fp: sendFp }
+                          : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
+                          : { to: 'ecash', token: token, fp: sendFp } });
         try {
           /* The token exists and is written down: now the locked pieces in it
            * are struck off, all of them, in the same breath. */
@@ -1812,6 +1826,8 @@
             memo: 'ecash',
             hash: hash,
             mint: at,
+            // the fingerprint of the pieces in the token, which the receiver's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: sendFp,
           });
           logAudit({
             hash: hash,
@@ -1842,9 +1858,9 @@
            * confirmation of withdrawal thirteen seconds before they said no.
            * Tagged as it is written, not a
            * moment later: the pass runs on a heartbeat and would race it. */
-          FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token }
-                      : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true }
-                      : { to: 'ecash', token: token });
+          FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, fp: sendFp }
+                      : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
+                      : { to: 'ecash', token: token, fp: sendFp });
           return { token: token, sats: sumProofs(split.send), mint: at, hash: hash,
                    swapped: split.swapped, lockedTo: lockTo || '',
                    // what the swap cost; change has no row of its own, so its

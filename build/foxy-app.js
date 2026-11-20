@@ -13729,6 +13729,36 @@ class Component extends DCLogic {
     return t.dir === 'in' ? 'Received' : 'Sent';
   }
 
+  /* Whether the name a row would show (`txWho`, or the note's `to`) is only the wallet's fallback: nothing a person chose
+   * or was told. Then the HISTORY card shows the payment's QUICK CODE in its place, where it has one (26-render-history-
+   * and-contacts.js). Those are: "Received" and "Sent" (no memo), the bare word "ecash" (a token sent, or one taken with
+   * no memo of its own), "on chain" (a deposit), and a Lightning invoice's own text (paid by pasting it). A note, a
+   * contact's or a card's name, an address, a memo that came with the payment, an Ecash ID's payment, and every word the
+   * wallet says of what happened (reclaimed, refused, offline, till, swap, merge…) are kept. */
+  txWhoPlain(t, meta) {
+    if (!t || t.lost) return false;
+    /* One leg of this phone's own money moving between mints (a TRANSFER, a payment brought home, a crossing, PAY FROM: the
+     * wallet's `leg`): its invoice is this phone's own, so its code names no payment anybody else holds. It keeps its own
+     * word ("Sent"). */
+    if (t.leg) return false;
+    const m = meta || {};
+    if (m.bank) return false;
+    /* An Ecash ID's payment names its contact on the entry ("To Bob", "From Alice"): the contact's name wins, so the title
+     * stays as it is, even where a payer's card says "ecash" from its note (`to`). */
+    if (t.cid) return false;
+    if (m.to) {
+      const to = String(m.to).trim();
+      if (to === 'ecash' || to === 'on chain') return true;
+      // an invoice: the wallet reads its payment hash from it (`invoiceHash`)
+      const W = window.FoxyWallet;
+      return !!(W && typeof W.invoiceHash === 'function' && W.invoiceHash(to));
+    }
+    const hay = (t.memo || '') + ' ' + JSON.stringify(t.extra || {});
+    if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(hay)) return false;
+    const memo = String(t.memo || '').trim();
+    return !memo || memo === 'Foxy' || memo === 'ecash';
+  }
+
   loadHistory() {
     const W = window.FoxyWallet;
     if (!W || !W.connected) return;
@@ -13794,6 +13824,11 @@ class Component extends DCLogic {
           ? 'To ' + this.bankName(meta.bank) : (meta.to || this.txWho(t));
         buckets[key].push({
           name: who,
+          /* The payment's QUICK CODE (the wallet's `paymentWords`): three words the other side's Foxy shows for the same
+           * payment, worked out now from what the entry kept, '' where it kept nothing to make one from. Shown on the
+           * detail, and on the card in place of `who` where that is only the fallback (`txWhoPlain`). */
+          quick: (W.paymentWords && W.paymentWords(t, meta)) || '',
+          whoPlain: this.txWhoPlain(t, meta),
           /* The detail screen gets the whole address where there is one.
            *
            * `who` is elided to seventeen characters for the tile, which is all
@@ -14107,7 +14142,8 @@ class Component extends DCLogic {
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
         txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({
-          name: t.name, dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
+          // the name its HISTORY card shows (26-render-history-and-contacts.js): the note, its QUICK CODE in place of a fallback, or the name
+          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by
           hash: t.hash, memo: t.memo,
         })),
@@ -17642,7 +17678,8 @@ class Component extends DCLogic {
       showLimitsCta: !!s.priceCollapsed,
       homeTxs: [].map(t => ({
         name: s.hidden ? '••••••••' : t.name,
-        initial: s.hidden ? '•' : t.name.slice(0, 1).toUpperCase(),
+        // (`t.name` is the name its HISTORY card gives it already, `loadHistory`)
+        initial: s.hidden ? '•' : String(t.name || '').slice(0, 1).toUpperCase(),
         time: s.hidden ? '•••••' : t.time,
         tileBg: s.hidden ? 'rgba(var(--ink-rgb),.16)' : (t.dir === 'in' ? 'var(--acc)' : 'rgba(var(--ink-rgb),.16)'),
         stroke: s.hidden ? 'rgba(var(--ink-rgb),.14)' : (t.dir === 'in' ? 'rgba(var(--acc-rgb),.7)' : 'rgba(229,72,77,.7)'),
@@ -20236,8 +20273,11 @@ class Component extends DCLogic {
          * "ecash" or the first characters of an invoice. One line, as wide
          * as the card allows, cut with an ellipsis; the card is no taller for
          * it. */
-        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || t.name),
-        initial: (ofCard ? cardName(t) : t.name).slice(0, 1).toUpperCase(),
+        /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
+         * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
+        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
+        // its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js, 26m-till.js)
+        initial: (ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */
@@ -20458,6 +20498,14 @@ class Component extends DCLogic {
         : (tx.convert === 'kept' && tx.convertWhy === 'small') ? 'Too little after the fee'
         : (tx.convert === 'kept' && tx.convertWhy === 'spent') ? 'Spent first'
         : tx.convert === 'kept' ? 'Kept as bitcoin' : '',
+      /* The payment's QUICK CODE: three words the other side's Foxy shows for this same payment (09a-payment-words.js), for
+       * naming it over the phone or against a shop's order. Only where the entry kept what it is made from; tap to copy. */
+      txQuick: tx.quick || '',
+      txHasQuick: !!tx.quick,
+      txCopyQuick: () => {
+        if (!tx.quick) return;
+        this.toast(this.copyText(tx.quick) ? 'Quick code copied' : 'Could not copy');
+      },
       txPaymentId: tx.hash || '',
       txHasPaymentId: !!tx.hash,
       /* The one identifier on this screen an explorer can find.
@@ -28289,7 +28337,8 @@ class Component extends DCLogic {
       if (q && q.quote && q.quote.quote) this.txIsNew(String(q.quote.quote));
       const need = (q && W.payNeed) ? W.payNeed(q.amount, q.feeReserve, { unit: 'sat' }) : null;
       if (need && !need.ok) { const e = /** @type {any} */ (new Error(noFee)); e.plain = noFee; throw e; }
-      return W.pay(usd.bolt11, () => {}, q ? { unit: 'sat', quote: q } : { unit: 'sat' });
+      // this phone's own invoice, paid from its own bitcoin: one leg of its own money (`leg`), never a QUICK CODE on the card
+      return W.pay(usd.bolt11, () => {}, q ? { unit: 'sat', quote: q, leg: true } : { unit: 'sat', leg: true });
     }).then((paid) => {
       if (paid && paid.hash) this.txIsNew(String(paid.hash));
       if (paid && paid.pending) { waiting(); return; }
@@ -39520,8 +39569,9 @@ class Component extends DCLogic {
           };
         }
         return {
-          name: (t.note && String(t.note).trim()) || t.name || 'Received',
-          initial: String(t.name || 'R').slice(0, 1).toUpperCase(),
+          // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
+          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
+          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting ? amber : ok,
           stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',

@@ -112,7 +112,10 @@ Three exceptions leave Foxy's Tor:
   waiting beta reports) are excluded from backups too. One small file that marks the installation is included in
   backups on purpose, so that a backup restored to the same iPhone keeps its
   seed. Your recovery words are the way to restore the wallet on another
-  iPhone.
+  iPhone. Each history entry keeps a short fingerprint of the ecash pieces
+  paid (never the pieces). The same fingerprint is on the payer's and the
+  receiver's phones, so the two can be matched by anyone holding both phones,
+  or by a mint that recorded the pieces.
 - **Hosts you allowed.** The mints and payment domains you allowed in the iOS
   alert are kept in the keychain, this device only.
 - **Camera.** Foxy uses the camera to scan QR codes. Frames are decoded on the

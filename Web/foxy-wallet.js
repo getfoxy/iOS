@@ -6571,6 +6571,9 @@
     var parts = (Array.isArray(list) ? list : []).map(function (p) {
       return String((p && p.secret) || '');
     }).filter(Boolean).sort().join('|');
+    /* No secret, no name: '' for an empty list or pieces without secrets, never the one fold every such list would share
+     * (a QUICK CODE made from it would name every one of them, 09a-payment-words.js). */
+    if (!parts) return '';
     var h1 = 0x811c9dc5, h2 = 0x01000193;
     for (var i = 0; i < parts.length; i++) {
       var c = parts.charCodeAt(i);
@@ -6640,7 +6643,12 @@
        * waiting takes the price of the moment it stopped waiting. One that
        * was already settled keeps the price it has. */
       var settling = fields && fields.settled === true && e.settled !== true;
+      /* The fingerprint of the pieces an entry was written with (`fp`) is its QUICK CODE's (09a-payment-words.js), the
+       * payer's pieces, and is never written over: a payment taken offline, part handed on and the rest claimed later, is
+       * finished with the pieces that were left, and its code changed under it (review p7). */
+      var hadFp = typeof e.fp === 'string' && e.fp ? e.fp : '';
       Object.assign(e, fields);
+      if (hadFp) e.fp = hadFp;
       if ((settling || !(Number(e.rate) > 0)) && rateNow()) e.rate = rateNow();
       found = true;
     });
@@ -7274,6 +7282,8 @@
         finally { walkCalling = was; }
       }).then(function (done) {
         dropCarryJob(id);
+        // the row at home is the same payment: its QUICK CODE is the one the payment's own row keeps (09a-payment-words.js)
+        try { carryCodeHome(job.hash, pl.mintQuote.quote); } catch (xC) {}
         // a payment to this phone's Ecash ID at a mint it does not use: its row at home says so, with the fee (08e-cashu-id.js)
         if (job.cid) { try { cidCameHome(job, pl.mintQuote.quote, Number(done && done.sats) || lands, done); } catch (x) {} }
         return { state: 'home', sats: Number(done && done.sats) || lands, done: done, job: job, quote: pl.mintQuote.quote };
@@ -8435,18 +8445,19 @@
       var hash = (typeof rec.hash === 'string' && rec.hash) ? rec.hash : 'token-' + String(rec.id).replace(/^send-/, '');
       // on its note first, as every token this phone makes (`keepSentToken`), then the last-token slot
       noteLastToken();
-      FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true }, true);
+      // (with the fingerprint of its pieces: its QUICK CODE, as the receiver's entry keeps it)
+      FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) }, true);
       // in the send's own unit: a dollar payment rebuilt is a dollar entry, in cents
       mustSave(K.outtok, unit === 'sat'
         ? { token: token, sats: sats, unit: unit, mint: at, hash: hash, at: Date.now(), swapped: true }
         : { token: token, sats: 0, unit: unit, amount: sats, mint: at, hash: hash, at: Date.now(), swapped: true });
       logTx(unitRow(unit, { dir: 'out', sats: sats, grossSats: sats, changeSats: 0, changeState: '', feeSats: fee,
-              settled: true, state: 'success', memo: 'ecash', hash: hash, mint: canonicalMint(at) }), hash);
+              settled: true, state: 'success', memo: 'ecash', hash: hash, mint: canonicalMint(at), fp: piecesFingerprint(send) || undefined }), hash);
       logAudit(unit === 'sat' ? { hash: hash, sats: sats, feeSats: fee, kind: 'token',
                                   inputs: (rec.inputs || []).slice(), outputs: (change || []).map(scrub) }
         : { hash: hash, sats: 0, feeSats: 0, unit: unit, amount: sats, kind: 'token',
             inputs: (rec.inputs || []).slice(), outputs: (change || []).map(scrub) });
-      try { FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true }); } catch (e2) {}
+      try { FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) }); } catch (e2) {}
       console.log('[foxy] a locked payment of ' + (unit === 'sat' ? sats + ' sats' : moneyWords(sats, unit)) + ' that was being made when Foxy closed is rebuilt;'
         + ' it is on its own entry, to be handed over');
     }
@@ -8856,6 +8867,8 @@
     if (meta && meta.expect != null && isFinite(Number(meta.expect))) rec.expect = Math.round(Number(meta.expect));
     // the history entry this swap finishes (a request's `req-…`), so a restore amends it rather than adding one
     if (meta && typeof meta.into === 'string' && meta.into) rec.into = meta.into;
+    // a receive's QUICK CODE fingerprint (`piecesFingerprint` of the pieces taken): the entry a restore writes keeps it
+    if (meta && typeof meta.fp === 'string' && /^[0-9a-z]{14}$/.test(meta.fp)) rec.fp = meta.fp;
     /* What a locked send was for: a payment, or change that is the rest of
      * one (`forHash`). If the app dies with the swap at the mint, this is all
      * that is left to say which history entry the rebuilt token belongs on
@@ -25654,7 +25667,8 @@
         return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return claimPatiently(left - 1); });
       });
     };
-    var run = FoxyWallet.pay(plan.invoice, stage, { unit: plan.payUnit, quote: plan.melt }).then(null, function (e) {
+    // (one leg of this phone's own money moving: its entry keeps its own word, never a QUICK CODE, `payLeg`)
+    var run = FoxyWallet.pay(plan.invoice, stage, { unit: plan.payUnit, quote: plan.melt, leg: true }).then(null, function (e) {
       // not paid, and nothing held that could still pay it: the note would be a note of nothing
       var held = load(K.melting, []).some(function (h) { return h && h.bolt11 === plan.invoice; });
       if (!held) dropMoveNote(quoteId);
@@ -28495,7 +28509,12 @@
     }
     var at = tillInboxKey(id, j);
     var away = canonicalMint(mintUrl || '') !== mint;
-    return FoxyWallet.receiveToken(token, { till: true, memo: 'till', away: away }).then(function (r) {
+    /* Its QUICK CODE (09a-payment-words.js), as the payer and the cashier show it: a sale paid by Lightning by the invoice's
+     * payment hash (`payHash`), one paid with the payer's own pieces by their fingerprint (`codeOf`), and a body that says
+     * neither (a cashier before this) none: its pieces may be minted for an invoice, and their fingerprint is nobody's code. */
+    var codeHow = (typeof j.payHash === 'string' && /^[0-9a-f]{64}$/.test(j.payHash)) ? { payHash: j.payHash }
+      : j.codeOf === 'pieces' ? {} : { noCode: true };
+    return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away }, codeHow)).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
       tillInboxDrop(at);
@@ -28863,6 +28882,10 @@
     if (row.tip > 0) row.base = Math.max(0, row.amount - row.tip);
     // the nonce the sale's key was moved by (`tillSaleKey`), which the keeper needs to spend it
     if (typeof o.nonce === 'string' && TILL_NONCE.test(o.nonce)) row.nonce = o.nonce;
+    /* How the sale was paid, for the keeper's QUICK CODE (09a-payment-words.js): a Lightning invoice's payment hash
+     * (`payHash`), the payer and this phone know the sale by; or the payer's own pieces, sent on as they came (`ecash`). */
+    if (typeof o.payHash === 'string' && /^[0-9a-f]{64}$/.test(o.payHash)) row.payHash = o.payHash;
+    else if (o.ecash === true) row.ecash = true;
     /* Paid in the other unit than its sale's: the sale's unit, what it was counted as there, and the price it was
      * counted at, said to the keeper for the books. The money itself stays in its own unit. */
     if (o.across && Number(o.across.rate) > 0) {
@@ -28887,7 +28910,16 @@
       /* Not this phone's money: it went to the keeper. Whatever adds up this
        * phone's books leaves a row that says this out. */
       forKeeper: true,
-    }, tillSaleMarks(more))));
+    }, tillSaleMarks(more), tillCodeMarks(more))));
+  }
+
+  /* What the row's QUICK CODE is made from (09a-payment-words.js), from `more`: the fingerprint of the pieces taken (`fp`),
+   * or a Lightning invoice's payment hash (`payHash`). The payer's entry holds the same. */
+  function tillCodeMarks(o) {
+    var out = /** @type {any} */ ({});
+    if (o && typeof o.fp === 'string' && o.fp) out.fp = o.fp;
+    if (o && typeof o.payHash === 'string' && /^[0-9a-f]{64}$/.test(o.payHash)) out.payHash = o.payHash;
+    return out;
   }
 
   /* The history row's word of its sale, from a payment's `notSale` and `across` ({ unit, value, rate }): not a sale, for
@@ -28966,6 +28998,11 @@
           if (typeof r.nonce === 'string' && TILL_NONCE.test(r.nonce)) sends.n = r.nonce;
           // and, for the keeper's books, a payment that is no sale, or the sale's unit it was counted toward and at what price
           if (r.notSale) sends.notSale = true;
+          /* and how it was paid, for the keeper's QUICK CODE: the invoice's payment hash, or `codeOf: 'pieces'` for the
+           * payer's own pieces. A keeper that reads neither (a body from a cashier before this) shows no code. Fields an
+           * older keeper does not read are passed over by it (`tillArriveOne` reads each field by name). */
+          if (typeof r.payHash === 'string' && /^[0-9a-f]{64}$/.test(r.payHash)) sends.payHash = r.payHash;
+          else if (r.ecash === true) sends.codeOf = 'pieces';
           if (Number(r.rate) > 0 && (r.forUnit === 'usd' || r.forUnit === 'sat')) { sends.forUnit = r.forUnit; sends.value = Math.floor(Number(r.value) || 0); sends.rate = Number(r.rate); }
           var body = JSON.stringify(sends);
           return deliverOverNostr(r.to, body).then(function () {
@@ -29249,14 +29286,16 @@
         // the tip in what came, at the price it was counted at (none on one that is no sale)
         var tipIn = !sale ? 0 : across ? tillAtRate(Number(open.tillTip) || 0, su, pu, across.rate) : Number(open.tillTip) || 0;
         tillOutboxAdd({ proofs: p.proofs, mint: p.mint, unit: pu, amount: kept, to: open.tillTo, passId: open.tillPass,
-                        exp: open.tillExp, hash: hash, tip: tipIn, nonce: open.tillNonce, across: sale ? across : null, notSale: !sale });
+                        exp: open.tillExp, hash: hash, tip: tipIn, nonce: open.tillNonce, across: sale ? across : null, notSale: !sale,
+                        // the payer's own pieces, sent on as they came: the keeper's QUICK CODE is theirs
+                        ecash: true });
       } catch (e) {
         console.error('[foxy] till: a payment could not be written down; refusing it:', (e && e.message) || e);
         return no(422, 'This phone could not write the payment down, so it was not taken. Try again.');
       }
       release();
       if (!sale) {
-        try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { notSale: true }); }
+        try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { notSale: true, fp: piecesFingerprint(p.proofs) }); }
         catch (e) { console.warn('[foxy] till: the history row for a payment could not be written:', (e && e.message) || e); }
         if (!side) delete FoxyWallet._requestsBeingPaid[p.id];
         console.log('[foxy] till: a payment short of its sale was taken for the keeper as no sale; the sale stays open');
@@ -29269,7 +29308,7 @@
       }
       // and its key takes nothing more, by scan or post (`tillIssuedFor`)
       tillIssuedPaid(lock, { value: worth, unit: pu, amount: kept, rate: across ? across.rate : 0 });
-      try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { across: across }); }
+      try { tillLogIn(hash, kept, pu, p.mint, open.tillPass, { across: across, fp: piecesFingerprint(p.proofs) }); }
       catch (e) { console.warn('[foxy] till: the history row for a payment could not be written:', (e && e.message) || e); }
       delete FoxyWallet._requestsBeingPaid[p.id];
       dropOpenRequest(p.id);
@@ -29336,13 +29375,14 @@
       already = tillOutboxHolds(fresh);
       if (!already) {
         tillOutboxAdd({ proofs: fresh, mint: at, unit: unit, amount: got, to: entry.tillTo, passId: entry.tillPass,
-                        exp: entry.tillExp, hash: quoteId, tip: Number(entry.tillTip) || 0, nonce: entry.tillNonce });
+                        exp: entry.tillExp, hash: quoteId, tip: Number(entry.tillTip) || 0, nonce: entry.tillNonce,
+                        payHash: entry.payHash });
       }
     } finally { free(); }
     drop();
     noteClaimed(quoteId, got);
     if (!already) {
-      try { tillLogIn(quoteId, got, unit, at, entry.tillPass); }
+      try { tillLogIn(quoteId, got, unit, at, entry.tillPass, { payHash: entry.payHash }); }
       catch (e) { console.warn('[foxy] till: the history row for an invoice could not be written:', (e && e.message) || e); }
       console.log('[foxy] till: an invoice was paid, ' + formatAmount(got, unit) + ' locked to the keeper; sending');
     }
@@ -29573,7 +29613,9 @@
       var tip = whole && !extra ? (across ? tillAtRate(asked.tip, across.unit, unit, across.rate) : asked.tip) : 0;
       try {
         tillOutboxAdd({ proofs: proofs, mint: at, unit: unit, amount: kept, to: saleTo, passId: pass.id, exp: pass.exp, hash: hash,
-                        nonce: asked.nonce, tip: tip, across: whole && !extra ? across : null, notSale: !whole || extra });
+                        nonce: asked.nonce, tip: tip, across: whole && !extra ? across : null, notSale: !whole || extra,
+                        // the payer's own pieces, sent on as they came: the keeper's QUICK CODE is theirs
+                        ecash: true });
       } finally { free(); }
       // paid: the request it was for is closed, and its key's later tokens are extra money
       if (extra) {
@@ -29584,7 +29626,8 @@
         if (reqId) dropOpenRequest(reqId);
         tillIssuedPaid(asked.lock, { value: value, unit: unit, amount: kept, rate: across ? across.rate : 0 });
       }
-      try { tillLogIn(hash, kept, unit, at, pass.id, { notSale: !whole || extra, across: whole && !extra ? across : null }); }
+      try { tillLogIn(hash, kept, unit, at, pass.id, { notSale: !whole || extra, across: whole && !extra ? across : null,
+                                                  fp: piecesFingerprint(proofs) }); }
       catch (e) { console.warn('[foxy] till: the history row for a token could not be written:', (e && e.message) || e); }
       console.log('[foxy] till: a token was taken for the keeper; sending');
       tillDeliverSoon();
@@ -36707,6 +36750,184 @@
       });
     }, Promise.resolve());
   }
+  /* ---- a payment's QUICK CODE: three words both sides show ---------------------------------------------------------------
+   *
+   * Every payment and receive gets a quick code of three everyday words, a feeling, a color and an animal ("cheerful teal
+   * otter"), so two people can name one payment over the phone, and a shop's order can carry the same words. Both sides'
+   * Foxys show the same three words because they are made from something both sides already hold, never at random:
+   *
+   *   Lightning  the payment hash ("ln:" and the hash in small hex): a receive's `payHash`, a payment's invoice (`bolt11`),
+   *              or its preimage hashed
+   *   ecash      the fingerprint of the pieces paid ("ecash:" and `piecesFingerprint`, a fold of their sorted secrets): the
+   *              receiver's entry keeps it (`fp`), the payer's entry and its note on the token keep it (`fp`), and an
+   *              entry named by its pieces (a till's, a scanned token's, an Ecash ID's) carries it in its name
+   *   on chain   the transaction id ("chain:" and the id in small hex), which only the payer's side is told by its mint
+   *
+   * The code is SHA-256 of "foxy-words/1" and that text: the first byte picks the feeling (of 128), the second the color
+   * (of 32), the third the animal (of 128), 524,288 codes in all. The lists are fixed: a word moved, added or taken out
+   * changes every code already shown, and a shop's server and the Android app hold the same lists (tests/quick-code.js pins
+   * them, with tests/fixtures/quick-code-vectors.json). Each word is a plain everyday word that is easy to say and to spell
+   * after hearing it once.
+   *
+   * An entry made before entries kept what the code is made from has none, and shows none: never a made-up code.
+   *
+   * The fingerprint (`piecesFingerprint`, 03-seed-counters-logs.js) is floating-point JavaScript: its products are doubles,
+   * rounded, before `>>> 0`. A native port must reproduce that bit for bit; one that multiplies as 32-bit integers gives
+   * other words for nearly every payment (the vectors file's `fingerprintIntegerPort` catches it).
+   *
+   * A code NAMES a payment and never proves one: a payer can choose its pieces to make any code it likes, and 524,288
+   * codes means two payments in one history share one often (about one history in five of 500 entries). Nothing is ever
+   * keyed on a code: no lookup, match, refund or settlement reads one (tests/quick-code-cases.js pins it).
+   *
+   * Shown on the payment's detail (QUICK CODE) and as the HISTORY card's title where the person gave the payment nothing
+   * of their own (16-history-lists.js). Worked out on this phone each time it is shown, from what the entry holds: never
+   * kept, never sent anywhere, never written to the log. */
+  var WORDS_FEELINGS = [
+    'active', 'alert', 'amazed', 'awake', 'balanced', 'bashful', 'beaming', 'bold', 'bouncy', 'brainy', 'brave', 'breezy',
+    'brilliant', 'bubbly', 'candid', 'carefree', 'careful', 'caring', 'chatty', 'cheerful', 'chirpy', 'classy', 'clever',
+    'comfy', 'cool', 'cozy', 'crisp', 'cuddly', 'curious', 'dashing', 'devoted', 'dreamy', 'dynamic', 'eager', 'easy',
+    'elegant', 'excited', 'faithful', 'fancy', 'fearless', 'festive', 'fine', 'fluffy', 'fond', 'fresh', 'friendly',
+    'generous', 'gentle', 'gifted', 'giggly', 'glad', 'gleeful', 'glowing', 'good', 'grateful', 'handy', 'happy', 'hearty',
+    'helpful', 'heroic', 'hopeful', 'humble', 'jolly', 'joyful', 'kind', 'lively', 'loving', 'loyal', 'lucky', 'magic',
+    'mellow', 'mindful', 'modest', 'musical', 'neat', 'nice', 'nifty', 'nimble', 'noble', 'patient', 'peaceful', 'playful',
+    'pleasant', 'pleased', 'polite', 'positive', 'proud', 'quick', 'quiet', 'quirky', 'radiant', 'relaxed', 'rested', 'shy',
+    'silly', 'sincere', 'sleepy', 'smart', 'smiley', 'smooth', 'snug', 'social', 'soft', 'solid', 'sparkly', 'splendid',
+    'sporty', 'steady', 'sunny', 'super', 'sweet', 'talented', 'thankful', 'thrilled', 'tidy', 'trusty', 'upbeat', 'useful',
+    'vibrant', 'vivid', 'warm', 'willing', 'wise', 'witty', 'wonderful', 'youthful', 'zesty', 'zippy',
+  ];
+  var WORDS_COLORS = [
+    'amber', 'apricot', 'bronze', 'cherry', 'clay', 'cobalt', 'copper', 'crimson', 'denim', 'emerald', 'gold', 'grape',
+    'green', 'hazel', 'honey', 'indigo', 'ivory', 'lavender', 'lemon', 'lilac', 'magenta', 'mango', 'maple', 'mint', 'navy',
+    'olive', 'orange', 'peach', 'pink', 'purple', 'ruby', 'silver',
+  ];
+  var WORDS_ANIMALS = [
+    'alpaca', 'angelfish', 'anteater', 'antelope', 'armadillo', 'badger', 'beetle', 'bison', 'bluebird', 'bobcat',
+    'buffalo', 'bulldog', 'bumblebee', 'bunny', 'butterfly', 'camel', 'canary', 'cardinal', 'caterpillar', 'chipmunk',
+    'clam', 'clownfish', 'collie', 'condor', 'crane', 'cricket', 'crow', 'dingo', 'dolphin', 'dragonfly', 'duck',
+    'duckling', 'eagle', 'elephant', 'elk', 'falcon', 'ferret', 'finch', 'firefly', 'flamingo', 'fox', 'frog', 'gazelle',
+    'gecko', 'gerbil', 'giraffe', 'goat', 'goose', 'gopher', 'grasshopper', 'hamster', 'hawk', 'hedgehog', 'heron', 'hippo',
+    'hummingbird', 'husky', 'jaguar', 'jellyfish', 'kangaroo', 'kingfisher', 'kitten', 'kiwi', 'koala', 'ladybug', 'lemur',
+    'lion', 'lizard', 'lobster', 'magpie', 'manatee', 'meerkat', 'mink', 'mongoose', 'moth', 'mouse', 'newt', 'octopus',
+    'ostrich', 'otter', 'owl', 'panda', 'parakeet', 'parrot', 'pelican', 'penguin', 'piglet', 'platypus', 'pony', 'poodle',
+    'porcupine', 'possum', 'puffin', 'puppy', 'rabbit', 'raven', 'reindeer', 'robin', 'rooster', 'salamander', 'sardine',
+    'seagull', 'seahorse', 'seal', 'sheep', 'sheepdog', 'skylark', 'snail', 'spaniel', 'sparrow', 'squid', 'squirrel',
+    'starfish', 'starling', 'stork', 'sunfish', 'swan', 'tadpole', 'terrier', 'tiger', 'trout', 'tuna', 'turtle', 'wallaby',
+    'walrus', 'wombat', 'yak', 'zebra',
+  ];
+  var WORDS_LABEL = 'foxy-words/1';
+  var wordsMemo = {};
+  var wordsMemoSize = 0;
+
+  /* The three words for one input ("ln:…", "ecash:…", "chain:…"), or '' for none. */
+  function wordsOf(input) {
+    var s = String(input || '');
+    if (!s) return '';
+    if (wordsMemo[s]) return wordsMemo[s];
+    var d = sha256(Array.prototype.slice.call(new TextEncoder().encode(WORDS_LABEL + s)));
+    var w = WORDS_FEELINGS[d[0] & 127] + ' ' + WORDS_COLORS[d[1] & 31] + ' ' + WORDS_ANIMALS[d[2] & 127];
+    // a few hundred at most, the length of the history the screen reads; let go wholesale past that
+    if (wordsMemoSize >= 2000) { wordsMemo = {}; wordsMemoSize = 0; }
+    wordsMemo[s] = w;
+    wordsMemoSize += 1;
+    return w;
+  }
+
+  /* What an entry's code is made from, read from the entry and its note (`m`), or '' where this phone kept none of it:
+   * a Lightning entry first (a payment from a card names its invoice), then on chain, then ecash. */
+  function wordsInputOf(r, m) {
+    if (!r || typeof r !== 'object') return '';
+    /* Marked as having none (`receivedCodeMarks`): a keeper's till row from a cashier that did not say how its sale was paid,
+     * whose pieces may be minted from a Lightning invoice the payer knows by its payment hash. None, never another. */
+    if (r.noCode === true) return '';
+    /* One leg of this phone's own money moving between mints (`payLeg`): its invoice is this phone's own, and its words
+     * would name a payment nobody else holds. None, on its card and on its detail (round-2 review N2). */
+    if (r.leg === true) return '';
+    var meta = m && typeof m === 'object' ? m : {};
+    var hex64 = /^[0-9a-f]{64}$/;
+    var pay = typeof r.payHash === 'string' ? r.payHash.trim().toLowerCase() : '';
+    // (a till keeper's row: the payment hash its cashier said the sale was paid by, `saleHash`, for the code alone)
+    if (!/^[0-9a-f]{64}$/.test(pay) && typeof r.saleHash === 'string') pay = r.saleHash.trim().toLowerCase();
+    if (!hex64.test(pay) && typeof r.bolt11 === 'string' && r.bolt11) pay = invoicePaymentHash(r.bolt11);
+    if (!hex64.test(pay) && typeof r.preimage === 'string' && hex64.test(r.preimage.trim().toLowerCase())) {
+      try { pay = hexOf(sha256(Array.prototype.slice.call(bytesOfHex(r.preimage.trim().toLowerCase())))); } catch (e) { pay = ''; }
+    }
+    if (hex64.test(pay)) return 'ln:' + pay;
+    var txid = typeof meta.txid === 'string' ? meta.txid.trim().toLowerCase().replace(/:\d+$/, '') : '';
+    if (hex64.test(txid)) return 'chain:' + txid;
+    var fp = typeof r.fp === 'string' && r.fp ? r.fp : typeof meta.fp === 'string' && meta.fp ? meta.fp : '';
+    if (!fp) {
+      var named = /^(?:till-|req-scan-|cid:)([0-9a-z]{14})$/.exec(String(r.hash || ''));
+      if (named) fp = named[1];
+    }
+    if (!fp) {
+      var text = [meta.token, meta.kept].filter(function (x) { return typeof x === 'string' && x; })[0];
+      if (text) fp = fpOfText(text);
+    }
+    return fp ? 'ecash:' + fp : '';
+  }
+
+  /* The pieces a token names, read from its text alone (`getTokenMetadata`): no wallet, no keysets, no mint asked. Each with
+   * its secret, which is all a fingerprint is made of. [] for text that is not a token. */
+  function piecesOfText(text) {
+    try {
+      var t = FoxyWallet.unwrap(text);
+      if (!/^cashu[AB]/.test(t)) return [];
+      var meta = window.CashuTS.getTokenMetadata(t);
+      return (meta && Array.isArray(meta.incompleteProofs) ? meta.incompleteProofs : []).filter(function (p) {
+        return !!(p && typeof p.secret === 'string' && p.secret);
+      });
+    } catch (e) { return []; }
+  }
+
+  // the fingerprint of a token's pieces, read from its text (`piecesOfText`), or '': remembered, as the list reads it often
+  var fpTextMemo = {};
+  var fpTextMemoSize = 0;
+  function fpOfText(text) {
+    var s = String(text || '');
+    if (!s) return '';
+    if (Object.prototype.hasOwnProperty.call(fpTextMemo, s)) return fpTextMemo[s];
+    var held = piecesOfText(s);
+    var f = held.length ? piecesFingerprint(held) : '';
+    if (fpTextMemoSize >= 300) { fpTextMemo = {}; fpTextMemoSize = 0; }
+    fpTextMemo[s] = f;
+    fpTextMemoSize += 1;
+    return f;
+  }
+
+  /* What a receive's entry keeps for its QUICK CODE (`receiveToken`), from the pieces taken and what the caller says of them:
+   *   { saleHash } a till keeper's row of a sale the cashier says was paid by Lightning (`opts.payHash`): the pieces were
+   *                minted for the cashier's invoice, and the payer and the cashier both know the sale by its payment hash
+   *   { noCode }   a caller that says the pieces are not the payer's (`opts.noCode`): a cashier that did not say how its
+   *                sale was paid; no code rather than one the payer does not have
+   *   { fp }       every other receive: the fingerprint of the pieces taken, which the payer's entry keeps too
+   *   {}           pieces with no secret to fingerprint */
+  function receivedCodeMarks(proofs, opts) {
+    var o = opts && typeof opts === 'object' ? opts : {};
+    var pay = typeof o.payHash === 'string' ? o.payHash.trim().toLowerCase() : '';
+    /* Kept as `saleHash`, never as the row's `payHash`: it is the cashier's word, which this phone cannot check, so it names the
+     * sale for its QUICK CODE and is never shown as the payment's PAYMENT HASH (round-2 review N1) */
+    if (/^[0-9a-f]{64}$/.test(pay)) return { saleHash: pay };
+    if (o.noCode === true) return { noCode: true };
+    var f = piecesFingerprint(proofs);
+    return f ? { fp: f } : {};
+  }
+
+  /* Whether a payment out is one leg of this phone's own money moving between mints (`pay`'s `opts`): a move (`what:
+   * 'transfer'`, 14-moving-between-mints.js `moveRun`: TRANSFER, a payment brought home, a crossing, PAY FROM, a card's
+   * WITHDRAW TO), or a caller that says so (`leg`: a card loaded at another mint, a dollar card's own invoice paid from
+   * this phone's bitcoin). Its entry is marked `leg`, and the HISTORY card keeps its own word for it, never a QUICK CODE. */
+  function payLeg(opts) {
+    return !!(opts && (opts.leg === true || opts.what === 'transfer'));
+  }
+
+  /* A payment taken at the payer's mint and brought home (`carryHome`): the row its landing wrote at home (`toHash`, the
+   * far mint's quote) is given the fingerprint the payment's own row keeps (`fromHash`), so it shows the payer's words
+   * where the person looks, at home. Nothing where the payment's row kept none. */
+  function carryCodeHome(fromHash, toHash) {
+    if (!fromHash || !toHash) return;
+    var src = (load(K.log, []) || []).filter(function (e) { return e && e.hash === fromHash; })[0];
+    if (src && typeof src.fp === 'string' && /^[0-9a-z]{14}$/.test(src.fp)) amendTx(toHash, { fp: src.fp });
+  }
   var FoxyWallet = {
 
     /* ---- connection ---------------------------------------------------- */
@@ -40866,11 +41087,13 @@
                  * gone below, and it would say it waits for the mint for good. */
                 var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
                 if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
-                else logTx(unit === 'sat'
+                else logTx(Object.assign(unit === 'sat'
                   ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
                       memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: into || hashPre + Date.now() }
                   : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
-                      state: 'success', memo: 'ecash', hash: into || hashPre + Date.now() }, into || undefined);
+                      state: 'success', memo: 'ecash', hash: into || hashPre + Date.now() },
+                  // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
+                  r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), into || undefined);
                 if (/^req-/.test(into)) {
                   try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
                 }
@@ -41175,6 +41398,8 @@
                   preimage: preimageOf(q) || undefined,
                   // where it was made, which is not always where the phone is now
                   mint: here,
+                  // one leg of this phone's own money moving between mints, as pay's own entry says it (`payLeg`)
+                  leg: entry.leg === true || undefined,
                 })));
                 dropMelt(entry.quote);
                 if (entry.cardOut) FoxyWallet.cardOutDone(entry.cardOut);
@@ -41574,7 +41799,9 @@
            * mint what became of it. */
           var meltOutputs = [];      // the change outputs the melt reserves, as cashu-ts reports them
           try {
-            holdMelt(quote, split.send, inv, at, opts && opts.payee, splitFee, unit,
+            holdMelt(quote, split.send, inv, at, opts && opts.payee, splitFee, unit, Object.assign(
+                     // one leg of this phone's own money moving between mints (`opts.leg`): its entry says so, however late it is settled
+                     payLeg(opts) ? { leg: true } : {},
                      heldId ? { cardOut: heldId, card: (opts && opts.card) || (cardHold && cardHold.card) || '', cardHold: cardHold,
                                 // the melt's change is the card's (`opts.changeToCard`), however late the melt is settled
                                 changeToCard: (opts && opts.changeToCard) || undefined }
@@ -41582,7 +41809,7 @@
                          // a swap from a card's screen: the card it is for, on the record only; the row names no card (`swapMarks`)
                          swapCard: (opts && opts.swapCard) || undefined,
                          // paid over its need: what comes back is checked when the sweep settles it too
-                         changeOnMelt: (asIs && asIs.path === 'change') || undefined } : null);
+                         changeOnMelt: (asIs && asIs.path === 'change') || undefined } : {}));
             /* The card's pieces are the melt's now: out of their hold, once the melt's hold has them (never in neither). A hold
              * that cannot be let go is a melt that is not sent: the pieces stay where they were. */
             if (heldId) {
@@ -41679,6 +41906,10 @@
               mint: at,
               // the mint's price in this payment, when it converted dollars
               mintRate: rateHere > 0 ? rateHere : undefined,
+              /* one leg of this phone's own money moving between mints (`payLeg`): a TRANSFER, a payment brought home, a
+               * crossing, PAY FROM. Its invoice is this phone's own, so its QUICK CODE names nobody else's payment, and the
+               * HISTORY card keeps its own word (16-history-lists.js `txWhoPlain`) */
+              leg: payLeg(opts) || undefined,
             })));
             logAudit({
               hash: quote.quote,
@@ -42790,7 +43021,12 @@
           }
           console.log('[foxy] on chain: handed over', plan.sats, 'sats, fee', paidFee, '\u2014', state);
           return Object.assign({ sats: plan.sats, feeSats: paidFee, state: state, quote: plan.id,
-            outpoint: (out && out.outpoint) || '' },
+            /* The transaction the mint broadcast (`txid:vout`): cashu-ts 4.13 answers a melt as { quote, change, outputData },
+             * the outpoint on the quote, and `out.outpoint` was always empty. A payout the mint answered PAID at once is
+             * followed by nobody after this (`onchainSending` leaves PAID out), so its transaction id and its QUICK CODE came
+             * from nowhere (review B6). */
+            outpoint: (out && typeof out.outpoint === 'string' && out.outpoint)
+              || (out && out.quote && typeof out.quote.outpoint === 'string' && out.quote.outpoint) || '' },
             // what of a card's payment came back, held for the card: the caller owes it to the card (`cardOutBack`)
             heldId ? { card: (cardHold && cardHold.card) || '', cardChange: change.length ? { id: changeId, sats: sumProofs(change) } : null } : {});
         }, function (e) {
@@ -43539,12 +43775,16 @@
           // the string is the money now: written down before anything else, with the swap's record still standing (`keepSentToken`)
           var handed = {};
           (split.handedOn || []).forEach(function (p) { if (p && p.secret) handed[p.secret] = true; });
+          // the fingerprint of the pieces sent: its QUICK CODE, on its note and its entry (09a-payment-words.js)
+          var sendFp = piecesFingerprint(split.send);
           keepSentToken({ token: token, sats: 0, unit: u, amount: sent, mint: at,
                           hash: hash, at: Date.now(), swapped: split.swapped },
                         { split: split, at: at, w: w, unit: u, lockTo: lockTo, fee: tokFee,
                           back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
-                          note: isChange ? { to: 'change', change: true, token: token, unit: u }
-                            : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true } : { to: 'ecash', token: token, unit: u } });
+                          // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
+                          note: isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
+                            : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
+                            : { to: 'ecash', token: token, unit: u, fp: sendFp } });
           try {
             // the locked pieces in it struck off, all of them, now that the token is written down
             if (split.handedOn && split.handedOn.length) {
@@ -43566,13 +43806,15 @@
                                  changeSats: over > 0 ? over : undefined, changeState: over > 0 ? 'owed' : '',
                                  dustSats: dust || undefined, feeSats: tokFee, swapInSats: costOff.swapInSats,
                                  swapOutSats: costOff.swapOutSats, settled: true, state: 'success',
-                                 memo: 'ecash', hash: hash, mint: at }));
+                                 memo: 'ecash', hash: hash, mint: at,
+                                 // the pieces' fingerprint, as the receiver's entry keeps it: its QUICK CODE (09a-payment-words.js)
+                                 fp: sendFp }));
             }
             logAudit({ hash: hash, sats: 0, feeSats: 0, unit: u, amount: sent, kind: 'token',
                        inputs: (split.send || []).map(scrub), outputs: (split.keep || []).map(scrub) });
-            FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u }
-              : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true }
-              : { to: 'ecash', token: token, unit: u });
+            FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
+              : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
+              : { to: 'ecash', token: token, unit: u, fp: sendFp });
             return { token: token, unit: u, amount: sent, sats: 0, mint: at, hash: hash,
                      swapped: split.swapped, lockedTo: lockTo || '', fee: tokFee, over: over, asked: want, dust: dust,
                      changeAsked: !!(changeNoteKey && over > 0) };
@@ -45701,6 +45943,8 @@
               logTx(unitRow(unit, {
                 dir: 'in', sats: tok.amount, feeSats: 0, settled: false, state: 'pending',
                 trusted: true, memo: 'ecash, offline', hash: 'req-' + fp,
+                // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
+                fp: FoxyWallet.piecesFingerprint(tok.proofs),
               }));
               console.log('[foxy] offline: ' + said(tok.amount) + ' of plain ecash taken on trust,'
                 + ' to be swapped in when there is a route');
@@ -45787,6 +46031,8 @@
         logTx(unitRow(unit, {
           dir: 'in', sats: tok.amount, feeSats: 0, settled: true, state: 'success',
           memo: 'ecash', hash: 'req-' + id,
+          // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
+          fp: FoxyWallet.piecesFingerprint(tok.proofs),
         }));
         console.log('[foxy] offline: ' + said(tok.amount) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -45889,6 +46135,8 @@
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
           guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined,
+            // its QUICK CODE's fingerprint, for the entry a relaunch writes if the app dies with the swap at the mint (`recoverSwaps`)
+            fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
             fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined });
@@ -45980,6 +46228,8 @@
             memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
             hash: into || 'token-' + Date.now(),
           });
+          // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
+          Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
             entryU.changeAmount = changeU + toCardU;
@@ -46043,6 +46293,8 @@
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
           hash: into || 'token-' + Date.now(),
         };
+        // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
+        Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
         if ((opts && Number(opts.changeSats) > 0) || toCard > 0) {
@@ -46661,13 +46913,17 @@
          * locked one's record stays to rebuild it (`keepSentToken`). */
         var handed = {};
         (split.handedOn || []).forEach(function (p) { if (p && p.secret) handed[p.secret] = true; });
+        // the fingerprint of the pieces sent: its QUICK CODE, on its note and its entry (09a-payment-words.js)
+        var sendFp = piecesFingerprint(split.send);
         keepSentToken({ token: token, sats: sumProofs(split.send), unit: 'sat', mint: at,
                         hash: hash, at: Date.now(), swapped: split.swapped },
                       { split: split, at: at, w: w, unit: 'sat', lockTo: lockTo, fee: tokFee,
                         back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
                         // its note, written with it (`keepSentToken`): where the token lasts
-                        note: (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token }
-                          : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true } : { to: 'ecash', token: token } });
+                        // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
+                        note: (opts && opts.purpose === 'change') ? { to: 'change', change: true, token: token, fp: sendFp }
+                          : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
+                          : { to: 'ecash', token: token, fp: sendFp } });
         try {
           /* The token exists and is written down: now the locked pieces in it
            * are struck off, all of them, in the same breath. */
@@ -46724,6 +46980,8 @@
             memo: 'ecash',
             hash: hash,
             mint: at,
+            // the fingerprint of the pieces in the token, which the receiver's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: sendFp,
           });
           logAudit({
             hash: hash,
@@ -46754,9 +47012,9 @@
            * confirmation of withdrawal thirteen seconds before they said no.
            * Tagged as it is written, not a
            * moment later: the pass runs on a heartbeat and would race it. */
-          FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token }
-                      : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true }
-                      : { to: 'ecash', token: token });
+          FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, fp: sendFp }
+                      : (opts && opts.inflight) ? { to: 'ecash', token: token, inflight: true, fp: sendFp }
+                      : { to: 'ecash', token: token, fp: sendFp });
           return { token: token, sats: sumProofs(split.send), mint: at, hash: hash,
                    swapped: split.swapped, lockedTo: lockTo || '',
                    // what the swap cost; change has no row of its own, so its
@@ -47433,7 +47691,15 @@
     tag: function (hash, meta, must) {
       if (!hash) return;
       var all = load('foxy.txmeta', {});
+      var hadFp = all[hash] && typeof all[hash].fp === 'string' ? all[hash].fp : '';
       all[hash] = Object.assign({}, all[hash] || {}, meta || {});
+      /* A token's note keeps the fingerprint of its pieces (`fp`, `piecesFingerprint`): the payment's QUICK CODE reads it
+       * after the token's text is let go (`trimKeptTokens`, `forgetClaimedToken`), 09a-payment-words.js. Given by the
+       * caller that made the token from its pieces, never worked out here from the token's text: that read the whole token
+       * again on every send (825 ms at 10,000 pieces, review p12), and a note given another token later (change made for
+       * a payment taken) is not the payment's pieces. The first one kept stays. Nothing that spends. */
+      if (hadFp) all[hash].fp = hadFp;
+      else if (!(typeof all[hash].fp === 'string' && /^[0-9a-z]{14}$/.test(all[hash].fp))) delete all[hash].fp;
       trimKeptTokens(all);
       var keys = Object.keys(all);
       if (keys.length > 300) {
@@ -47785,6 +48051,17 @@
     invoiceSigner: function (bolt11) { return invoicePayee(bolt11); },
     /* The invoice's payment hash, or ''. */
     invoiceHash: function (bolt11) { return invoicePaymentHash(bolt11); },
+
+    /* A payment's QUICK CODE (09a-payment-words.js), from its entry and the note kept with it; '' where neither holds what
+     * it is made from. Worked out here, never kept, never sent, never logged. */
+    paymentWords: function (entry, meta) {
+      try { return wordsOf(wordsInputOf(entry, meta || (entry && entry.hash ? (load('foxy.txmeta', {}) || {})[entry.hash] : null))); } catch (e) { return ''; }
+    },
+    /* The three lists, in their fixed order, and the code one input makes: for the tests that pin them. */
+    paymentWordLists: function () {
+      return { feelings: WORDS_FEELINGS.slice(), colors: WORDS_COLORS.slice(), animals: WORDS_ANIMALS.slice() };
+    },
+    paymentWordsOf: function (input) { try { return wordsOf(input); } catch (e) { return ''; } },
 
     /* Was this invoice made by the mint this wallet pays from? True only when
      * its signing node is that mint's known node (05-paying-this-mint.js). */
@@ -49246,6 +49523,8 @@
             trusted: true, memo: 'ecash, offline', hash: into,
             // the mint the request named and the payment is at (`readPayment`), wherever the phone is by now
             mint: p.mint,
+            // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: piecesFingerprint(p.proofs),
           }));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept, trusted: true });
           return;
@@ -49288,6 +49567,8 @@
             memo: 'ecash', hash: into,
             // the mint the request named and the payment is at (`readPayment`), wherever the phone is by now
             mint: p.mint,
+            // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().catch(function (e) {
@@ -55144,4 +55425,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0e953e4bae235fd10bb7f72822b0af29aead67742457a21eb6de46ec05e8d881';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0bd60fd7c16793996f42013bfbfb5de02206d01ca5d727e89c0972ac81d84324';

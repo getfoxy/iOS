@@ -315,6 +315,10 @@ check "received, at rest" 1 node tests/paid-rest.js
 check "received, several" 1 node tests/paid-bulk.js
 check "history notes"  1 node tests/history-notes.js
 check "history by mint" 1 node tests/history-mint.js
+# a payment's QUICK CODE: the same three words on both sides of every kind of payment (tests/fixtures/quick-code-vectors.json)
+check "quick code"     1 node tests/quick-code.js
+# and the cases a review found the two sides showing different words in (a till's Lightning sale, a payment handed on in part, a killed receive, a leg between mints)
+check "quick code cases" 1 node tests/quick-code-cases.js
 check "cross online"   1 node tests/cross-mint-online-only.js
 check "settle quiet"   1 node tests/settle-quiet.js
 check "retry/re-arm"   1 node tests/retry-and-rearm.js

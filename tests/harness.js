@@ -458,6 +458,9 @@ function fakeMint(w, opts) {
   /* o.onchainChangeLater (or `changeLater(true)`): a payout's change is signed only when its transaction confirms, and said
    * on the quote then, not in the melt's answer. Until then the blanks wait here: { outputs, back } by quote. */
   let changeLater = !!o.onchainChangeLater;
+  /* o.onchainPaidAtOnce (or `paidAtOnce(true)`): a payout is answered PAID at once, its outpoint on the answer, as a mint
+   * that broadcasts and counts the transaction as made before it confirms does. */
+  let paidAtOnce = !!o.onchainPaidAtOnce;
   const chainChange = {};
   /* o.quoteFrom: the number this mint's quotes start from. Two mints in one
    * test must not hand out the same quote id — Foxy keys a history entry by
@@ -887,7 +890,7 @@ function fakeMint(w, opts) {
       change.push(...sigs);
       /* PENDING, not PAID. The mint has the ecash and a transaction to
        * broadcast; whether it confirms is what onchainConfirm below decides. */
-      Object.assign(q, { state: 'PENDING', selected_fee_index: pick.fee_index,
+      Object.assign(q, { state: paidAtOnce ? 'PAID' : 'PENDING', selected_fee_index: pick.fee_index,
                          outpoint: chainTxid(q.quote) + ':0' });
       return ok(Object.assign({}, q, { change: sigs }));
     }
@@ -991,6 +994,8 @@ function fakeMint(w, opts) {
     },
     // from now on, a payout's change is signed only when it confirms (o.onchainChangeLater), or with the answer again
     changeLater: (on) => { changeLater = !!on; },
+    // from now on, a payout is answered PAID at once (o.onchainPaidAtOnce), or PENDING again
+    paidAtOnce: (on) => { paidAtOnce = !!on; },
   };
 }
 

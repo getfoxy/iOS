@@ -164,8 +164,11 @@
          * "ecash" or the first characters of an invoice. One line, as wide
          * as the card allows, cut with an ellipsis; the card is no taller for
          * it. */
-        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || t.name),
-        initial: (ofCard ? cardName(t) : t.name).slice(0, 1).toUpperCase(),
+        /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
+         * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
+        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
+        // its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js, 26m-till.js)
+        initial: (ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */
@@ -386,6 +389,14 @@
         : (tx.convert === 'kept' && tx.convertWhy === 'small') ? 'Too little after the fee'
         : (tx.convert === 'kept' && tx.convertWhy === 'spent') ? 'Spent first'
         : tx.convert === 'kept' ? 'Kept as bitcoin' : '',
+      /* The payment's QUICK CODE: three words the other side's Foxy shows for this same payment (09a-payment-words.js), for
+       * naming it over the phone or against a shop's order. Only where the entry kept what it is made from; tap to copy. */
+      txQuick: tx.quick || '',
+      txHasQuick: !!tx.quick,
+      txCopyQuick: () => {
+        if (!tx.quick) return;
+        this.toast(this.copyText(tx.quick) ? 'Quick code copied' : 'Could not copy');
+      },
       txPaymentId: tx.hash || '',
       txHasPaymentId: !!tx.hash,
       /* The one identifier on this screen an explorer can find.

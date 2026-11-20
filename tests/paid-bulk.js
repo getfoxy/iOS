@@ -51,7 +51,7 @@ function method(sig, optional) {
   return src.slice(at + 3, i + 1);
 }
 const SIGS = ['announcePayment(ev) {', 'nextPaidScreen() {', 'queueLater() {', 'paidDismissed() {', 'renderPaid(c) {', 'renderPaidBase(c) {',
-  'renderPaidRest(c, v) {', 'txWhen(t) {', 'txClock(d) {', 'txDay(d, now) {', 'txWho(t) {', 'mintNameOf(url) {', 'shortMintName(raw, url) {', 'mintKnownName(url) {',
+  'renderPaidRest(c, v) {', 'txWhen(t) {', 'txClock(d) {', 'txDay(d, now) {', 'txWho(t) {', 'txWhoPlain(t, meta) {', 'mintNameOf(url) {', 'shortMintName(raw, url) {', 'mintKnownName(url) {',
   // a stored name or memo as shown (26o-cashu-id.js), which txWho reads through, as the app does
   'legacyName(text) {'];
 /* The wallet's own `legacyName` (08e-cashu-id.js, exported by 21c-cashu-id.js), lifted from Web/foxy-wallet.js as the page loads it:
