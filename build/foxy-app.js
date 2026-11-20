@@ -16652,7 +16652,8 @@ class Component extends DCLogic {
      * payment, so each press is its own receiver with its own service UUID —
      * two people paying one bill are not two payments from one number. */
     v.spTapArm = () => this.tapArm();
-    v.spTapArmedShown = s.screen === 'spPayer' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff;
+    v.spTapArmedShown = s.screen === 'spPayer' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff
+      && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0;
     v.spTapArmedHint = s.tapRecvStage === 'connecting' ? 'CONNECTING\u2026' : 'HOLD A PHONE HERE';
     // the label never changes; the accent is what says it is on the air
     v.spTapArmBg = s.tapArmed ? 'var(--acc)' : 'var(--ink)';
@@ -17136,7 +17137,9 @@ class Component extends DCLogic {
       // FACE ID, SET PIN, then BLUETOOTH TAP (the keeper, 2026-11-08). The reminder after 15 days away has no row: it stays as it was
       // by default, asked once when an Ecash ID is in use (26o-remind.js, `remindMaybeAsk`).
       [faceRow, pinRow],
-      /* Whether an invoice goes on the air by itself. A switch, and the drawer stays open so it can be seen to move. */
+      /* Whether tap to pay is on: off, nothing goes on the air or listens by itself (26d-tap.js `tapAutoArms`), and only
+       * TAP pressed on an invoice or split screen puts that screen on the air. A switch, and the drawer stays open so it
+       * can be seen to move. */
       [Object.assign({ label: 'BLUETOOTH TAP', path: MENU_ICON.change,
         tap: () => {
           if (btHeld && !this.bluetoothYes()) return;
@@ -18586,7 +18589,9 @@ class Component extends DCLogic {
        * the code until a payer arrives — and then the same card becomes the
        * four digits, which is the next thing to look at.
        * The X lifts it and the QR is back, ready to be scanned instead. */
-      tapArmedShown: sc === 'confirm' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff,
+      // (and never over a radio that is off or refused: HOLD A PHONE HERE would be untrue, red team 2026-11-20, L-B)
+      tapArmedShown: sc === 'confirm' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff
+        && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0,
       /* What it is actually doing. It said HOLD A PHONE HERE whatever was
        * happening underneath, including when the radio had been refused and
        * the phone was not on the air at all (26d-tap.js). */
@@ -22557,8 +22562,11 @@ class Component extends DCLogic {
      * question. A receive screen that arms itself, a till's, a split's share, or SEND (reached some way other than
      * home's SEND, which asked first). Never on home, whose listening is nobody's choice: it waits, quietly, and the
      * first RECEIVE or SEND asks. */
+    /* And not with BLUETOOTH TAP off: off is tap to pay off everywhere, listening as well as screens arming themselves
+     * (the keeper, 2026-11-20). A payment already crossing is not this: it is off home by then, and held below. */
     const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
-      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
+      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till
+      && !!(this.tapAutoArms && this.tapAutoArms());
     /* Somebody else's card held to this phone opened SET AMOUNT (26f-flashcard.js `cardTapAct`): the card pays, and
      * needs no Bluetooth, so the question is held for as long as that receive lasts and not put over it. Home, or any
      * screen out of the receive, ends it once the receive has been reached (1: on its way, 2: in it). */
@@ -22903,8 +22911,10 @@ class Component extends DCLogic {
    * would put the same number back on the air and hand the next customer a
    * conversation the last payer's keys belong to (FoxyBridge+Tap.swift).
    * Here that is just: clear what the last payer left on screen, and ask. */
-  /* Whether the invoice screen arms itself. On unless the person turned it off (MENU > SETTINGS > BLUETOOTH TAP, the
-   * stored `foxy.tap.auto`); the press and the shake work either way. */
+  /* Whether tap to pay is on. On unless the person turned it off (MENU > SETTINGS > BLUETOOTH TAP, the stored
+   * `foxy.tap.auto`). Off, nothing goes on the air or listens by itself — not the invoice screens, not home or SEND,
+   * not a till (the keeper, 2026-11-20); TAP pressed on an invoice or split screen still puts that screen on the air,
+   * and leaves the switch as it is. The shake presses TAP either way. */
   tapAutoArms() {
     try { return FoxyStore.getItem('foxy.tap.auto') !== 'off'; } catch (e) { return true; }
   }
@@ -23028,20 +23038,16 @@ class Component extends DCLogic {
    * Bluetooth may start now.
    * - iOS never asked: the yes is written down, and iOS's own prompt comes once, as the radio starts.
    * - iOS allowed: never reached, as that is a yes already (`bluetoothRejected`).
-   * - iOS refused it, or restricts it (the launch facts, read with no prompt): iOS will not ask again, so nothing is
-   *   started and nothing written; BLUETOOTH NOT ALLOWED says where to turn it on, rather than a TAP HERE card over a
-   *   radio that never starts.
+   * - iOS refused it, or restricts it: the yes is written down and the radio is asked all the same, because the
+   *   launch facts are iOS's answer at launch and the person may have allowed it in Settings since. The phone reads it
+   *   as it is now; if it still refuses, it says `denied` and BLUETOOTH NOT ALLOWED comes up (`tapHeard`), and the
+   *   TAP HERE card is not left over a refused radio (24-render-receive-and-send.js `tapArmedShown`).
    * - The store refuses the write: the REJECT stands, nothing starts, and the store's own words say why (M2). */
   bluetoothYes() {
     if (!(this.bluetoothRejected && this.bluetoothRejected())) return true;
-    const L = window.__foxyLaunch;
-    if (L && (L.bluetooth === 'denied' || L.bluetooth === 'restricted')) {
-      console.log('[foxy] bluetooth: a yes after REJECT, but iOS says ' + L.bluetooth + '; Settings is the way');
-      this.bluetoothDeniedCard();
-      return false;
-    }
     const refused = this.bluetoothPressed();
     if (refused) { this.toast(refused, true); return false; }
+    this._btYesAt = Date.now();
     return true;
   }
 
@@ -23050,7 +23056,18 @@ class Component extends DCLogic {
      * says why. */
     if (['off', 'denied', 'unsupported'].indexOf(this.state.tapRecvStage) >= 0) {
       /* Refused once, iOS never asks again: the only way back is Foxy's own
-       * page in Settings, and the button takes them there. */
+       * page in Settings. The person may have been there since, and nothing
+       * on this side would know (the launch facts are as at launch), so the
+       * phone is asked again — it reads iOS's answer as it is now — and
+       * BLUETOOTH NOT ALLOWED, with the button that takes them there, comes
+       * only if it still refuses (`tapHeard`; red team 2026-11-20 round 2, L-C). */
+      if (this.state.tapRecvStage === 'denied' && this.tapOffering()) {
+        console.log('[foxy] tap: TAP pressed after iOS refused Bluetooth; asking the phone again');
+        this._btYesAt = Date.now();
+        this._tapOffer = null;
+        this.setState({ tapArmed: true, tapShownCode: '', tapCardOff: false, tapRecvStage: '' });
+        return;
+      }
       if (this.state.tapRecvStage === 'denied') {
         this.bluetoothDeniedCard();
         return;
@@ -23108,6 +23125,7 @@ class Component extends DCLogic {
       this.setState({ tapCardOff: false });
       return;
     }
+    this._btYesAt = Date.now();
     console.log('[foxy] tap: TAP pressed; going on the air'
       + (s.tapArmed ? ' again, with a new number and new keys' : ''));
     this._tapOffer = null;
@@ -23278,6 +23296,13 @@ class Component extends DCLogic {
   }
 
   tapHeard(ev) {
+    /* iOS refused Bluetooth just after the person said yes to it (TAP, or BLUETOOTH TAP switched on): BLUETOOTH NOT
+     * ALLOWED says where to turn it on. Asked of the phone, which reads iOS's answer as it is now, not as it was at
+     * launch, so a person back from allowing it in Settings is let through (red team 2026-11-20 round 2, L-C). */
+    if (ev.stage === 'denied' && this._btYesAt && Date.now() - this._btYesAt < 15000) {
+      this._btYesAt = 0;
+      if (this.bluetoothDeniedCard) this.bluetoothDeniedCard();
+    }
     /* How far a large payment has got across the link. Said by both radios
      * for anything that will take more than a moment, and shown where the
      * person is already looking: the payer's SENDING, and on the receiver a

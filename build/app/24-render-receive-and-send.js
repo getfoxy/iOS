@@ -203,7 +203,9 @@
        * the code until a payer arrives — and then the same card becomes the
        * four digits, which is the next thing to look at.
        * The X lifts it and the QR is back, ready to be scanned instead. */
-      tapArmedShown: sc === 'confirm' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff,
+      // (and never over a radio that is off or refused: HOLD A PHONE HERE would be untrue, red team 2026-11-20, L-B)
+      tapArmedShown: sc === 'confirm' && !!s.tapArmed && !s.tapShownCode && !s.tapCardOff
+        && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0,
       /* What it is actually doing. It said HOLD A PHONE HERE whatever was
        * happening underneath, including when the radio had been refused and
        * the phone was not on the air at all (26d-tap.js). */

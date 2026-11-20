@@ -701,7 +701,10 @@ function opening(o) {
   }
   // TAP pressed after REJECT, for each thing iOS can say (the owner, 2026-11-20)
   for (const ios of ['denied', 'restricted']) {
-    // iOS refused or restricts it: it will not ask again. BLUETOOTH NOT ALLOWED with OPEN SETTINGS, no card, no radio
+    // iOS refused or restricts it at launch. The press is the yes and the phone is asked, which reads iOS as it is now
+    // (round 2, L-C); still refused, it says `denied`: BLUETOOTH NOT ALLOWED with OPEN SETTINGS, and no TAP HERE card
+    // over the refused radio (L-B). The person allows it in Settings and comes back with no relaunch: TAP asks the
+    // phone again, and this time it is on the air.
     const W = await fresh(true, invoiceScreen, REJECT);
     payable(W);
     w.__foxyLaunch = { bluetooth: ios };
@@ -710,9 +713,18 @@ function opening(o) {
     A.blockedCard = (id, o) => { cards.push(id + ': ' + o.title + ' / ' + o.reason + ' / ' + o.retry); };
     A.tapArm();
     await settle();
+    ok(W.radio.indexOf('tapReceive') >= 0 && /^approved by pressing TAP/.test(btSaid()) && cards.length === 0,
+      'REJECT, iOS said ' + ios + ' at launch, TAP pressed: the yes is written and the phone is asked', W.radio.join(' ') + ' ' + btSaid());
+    A.tapHeard({ side: 'receive', stage: 'denied' });
+    await settle();
     ok(cards.join(' | ') === 'bluetoothDenied: BLUETOOTH NOT ALLOWED / Tap to pay needs Bluetooth, and Foxy was not allowed to use it. Turn it on for Foxy in Settings. / OPEN SETTINGS'
-      && !A.state.tapArmed && W.radio.length === 0 && /^rejected/.test(btSaid()),
-      'REJECT, iOS says ' + ios + ', TAP pressed: BLUETOOTH NOT ALLOWED with OPEN SETTINGS, and nothing started', cards.join(' | ') + ' ' + W.radio.join(' '));
+      && !V().tapArmedShown,
+      'the phone says iOS refuses: BLUETOOTH NOT ALLOWED with OPEN SETTINGS, and no HOLD A PHONE HERE', cards.join(' | ') + ' card=' + V().tapArmedShown);
+    const before = W.radio.length;
+    A.tapArm();
+    await settle();
+    ok(W.radio.length > before && cards.length === 1 && A.state.tapArmed === true && V().tapArmedShown === true,
+      'back from Settings, no relaunch: TAP asks the phone again, and with no refusal it is on the air', W.radio.join(' ') + ' cards=' + cards.length);
     A.blockedCard = keepCard;
     delete w.__foxyLaunch;
   }
@@ -768,7 +780,8 @@ function opening(o) {
     w.localStorage.removeItem('foxy.tap.auto');
   }
   {
-    // the switch after REJECT with iOS refusing Bluetooth: BLUETOOTH NOT ALLOWED, and it stays OFF
+    // the switch after REJECT with iOS refusing Bluetooth at launch: the yes goes through to the phone, and BLUETOOTH NOT
+    // ALLOWED comes only when the phone says iOS still refuses
     const W = await fresh(true, { open0: true }, REJECT);
     w.__foxyLaunch = { bluetooth: 'denied' };
     const cards = [];
@@ -778,11 +791,128 @@ function opening(o) {
     const row = () => V().menuItems.find((x) => x.label === 'BLUETOOTH TAP');
     row().tap();
     await settle();
-    ok(cards.join(' ') === 'bluetoothDenied' && row().swX === '0px' && W.radio.length === 0 && /^rejected/.test(btSaid()),
-      'REJECT, iOS refused, switch pressed: BLUETOOTH NOT ALLOWED, the switch stays OFF, nothing started', cards.join(' ') + ' ' + row().swX);
+    A.setState({ open0: false, screen: 'home', stack: [], flow: '' });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(row().swX === '18px' && W.radio.indexOf('tapPay') >= 0 && cards.length === 0 && /^approved by pressing TAP/.test(btSaid()),
+      'REJECT, iOS refused at launch, switch on: ON, the yes written, and the phone asked', row().swX + ' ' + W.radio.join(' '));
+    A.tapHeard({ side: 'pay', stage: 'denied' });
+    await settle();
+    ok(cards.join(' ') === 'bluetoothDenied', 'and the phone saying iOS refuses brings BLUETOOTH NOT ALLOWED', cards.join(' '));
     A.blockedCard = keepCard;
     delete w.__foxyLaunch;
+  }
+  // ---- BLUETOOTH TAP off is tap to pay off everywhere (the keeper, 2026-11-20; round 2, L-A) ----
+  {
+    const W = await fresh(true, { open0: true });
+    const stops = [];
+    W.tapPayStop = () => { stops.push('tapPayStop'); return Promise.resolve(); };
+    ok(W.radio.indexOf('tapPay') >= 0, 'switch on (APPROVE): home listens');
+    await openMenuSection(A, 'SETTINGS');
+    const row = () => V().menuItems.find((x) => x.label === 'BLUETOOTH TAP');
+    row().tap();
+    await settle();
     A.setState({ open0: false, screen: 'home', stack: [], flow: '' });
+    await settle();
+    const heard = W.radio.length;
+    for (let i = 0; i < 3; i++) { A.syncTap(); await settle(); }
+    ok(row().swX === '0px' && stops.length >= 1 && W.radio.length === heard, 'switched OFF: the listen on home stops, and none starts', 'stops=' + stops.length + ' ' + W.radio.join(' '));
+    V().goSend();
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(A.state.screen === 'sendHow' && W.radio.length === heard, 'SEND does not listen with it off', W.radio.join(' '));
+    A.setState({ screen: 'home', stack: [], flow: '' });
+    await settle();
+    V().goReceive();
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(A.state.screen === 'amount' && W.radio.length === heard, 'RECEIVE\'s SET AMOUNT is not on the air with it off', W.radio.join(' '));
+    payable(W);
+    A.setState(invoiceScreen);
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(!A.state.tapArmed && W.radio.length === heard, 'the invoice screen does not arm itself with it off', W.radio.join(' '));
+    A.tapArm();
+    await settle();
+    ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0 && w.localStorage.getItem('foxy.tap.auto') === 'off',
+      'TAP pressed there: that screen goes on the air, and the switch stays OFF', W.radio.join(' '));
+    A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(W.radio.filter((x) => x === 'tapPay').length === 1, 'and back on home it still does not listen', W.radio.join(' '));
+    w.localStorage.removeItem('foxy.tap.auto');
+    A.syncTap();
+    await settle();
+    ok(W.radio.filter((x) => x === 'tapPay').length === 2, 'switched on again: home listens', W.radio.join(' '));
+  }
+  {
+    // a till with the switch off: its SET AMOUNT (its home) is not on the air
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    const W = await fresh(true, { screen: 'amount', flow: 'receive', stack: [], till: { role: 'keeper', since: 0 } });
+    for (let i = 0; i < 3; i++) { A.syncTap(); await settle(); }
+    ok(W.radio.length === 0 && !A.state.tapArmed, 'a till with BLUETOOTH TAP off: its SET AMOUNT starts no Bluetooth', W.radio.join(' '));
+    A.setState({ till: null, screen: 'home', stack: [], flow: '' });
+    await settle();
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // REJECT, switched ON (the yes), then OFF again: home stops listening (round 2, Q1)
+    const W = await fresh(true, { open0: true }, REJECT);
+    const stops = [];
+    W.tapPayStop = () => { stops.push('tapPayStop'); return Promise.resolve(); };
+    await openMenuSection(A, 'SETTINGS');
+    const row = () => V().menuItems.find((x) => x.label === 'BLUETOOTH TAP');
+    row().tap();
+    await settle();
+    const on = W.radio.filter((x) => x === 'tapPay').length;
+    row().tap();
+    await settle();
+    A.setState({ open0: false, screen: 'home', stack: [], flow: '' });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(on === 1 && row().swX === '0px' && stops.length >= 1 && W.radio.filter((x) => x === 'tapPay').length === 1,
+      'REJECT, switched ON (home listens) then OFF: the listen stops, and none starts', row().swX + ' stops=' + stops.length + ' ' + W.radio.join(' '));
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // a tap being talked about when the switch goes off is left alone (the price talk, a payment crossing)
+    const W = await fresh(true);
+    const stops = [];
+    W.tapPayStop = () => { stops.push('tapPayStop'); return Promise.resolve(); };
+    A._tapTalking = true;
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    A.syncTap();
+    await settle();
+    ok(stops.length === 0, 'switched off while a tap is being talked about: its link is not let go', 'stops=' + stops.length);
+    A._tapTalking = false;
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // APPROVE, then iOS refuses (round 2, L-B): TAP pressed, the phone says denied: no HOLD A PHONE HERE over it
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    const W = await fresh(true, invoiceScreen);
+    payable(W);
+    const cards = [];
+    const keepCard = A.blockedCard;
+    A.blockedCard = (id) => { cards.push(id); };
+    A.tapArm();
+    await settle();
+    ok(V().tapArmedShown === true, 'TAP pressed: TAP HERE over the code');
+    A.tapHeard({ side: 'receive', stage: 'denied' });
+    await settle();
+    ok(!V().tapArmedShown && cards.join(' ') === 'bluetoothDenied', 'the phone says iOS refuses: the TAP HERE card goes, and BLUETOOTH NOT ALLOWED says why', 'card=' + V().tapArmedShown + ' ' + cards.join(' '));
+    A.setState({ tapRecvStage: 'off', tapCardOff: false, tapArmed: true });
+    await settle();
+    ok(!V().tapArmedShown, 'nor over a radio that is switched off');
+    A.blockedCard = keepCard;
+    w.localStorage.removeItem('foxy.tap.auto');
+    A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false, tapRecvStage: '' });
     await settle();
   }
   {

@@ -121,8 +121,9 @@ Three exceptions leave Foxy's Tor:
   together over Bluetooth Low Energy, encrypted between the two phones. It
   works between iPhones and Android phones running Foxy. A receiving phone
   advertises a random identifier made for that one payment while its invoice
-  screen is open, or only after you tap TAP TO PAY when BLUETOOTH TAP is off
-  in settings. A paying phone only listens.
+  screen is open, or only after you tap TAP when BLUETOOTH TAP is off in
+  settings. A paying phone only listens, from home and SEND. With BLUETOOTH TAP
+  off it does not listen at all, and nothing goes on the air unless you tap TAP.
 - **NFC.** Foxy talks to a Foxy Card over NFC while you hold the card to
   the iPhone, and iOS lets it talk only to the Foxy card applet. A Foxy Card's
   web address (getfoxy.io/card) opens Foxy; to allow that, iOS checks

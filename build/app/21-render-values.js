@@ -373,7 +373,9 @@
       // FACE ID, SET PIN, then BLUETOOTH TAP (the keeper, 2026-11-08). The reminder after 15 days away has no row: it stays as it was
       // by default, asked once when an Ecash ID is in use (26o-remind.js, `remindMaybeAsk`).
       [faceRow, pinRow],
-      /* Whether an invoice goes on the air by itself. A switch, and the drawer stays open so it can be seen to move. */
+      /* Whether tap to pay is on: off, nothing goes on the air or listens by itself (26d-tap.js `tapAutoArms`), and only
+       * TAP pressed on an invoice or split screen puts that screen on the air. A switch, and the drawer stays open so it
+       * can be seen to move. */
       [Object.assign({ label: 'BLUETOOTH TAP', path: MENU_ICON.change,
         tap: () => {
           if (btHeld && !this.bluetoothYes()) return;
