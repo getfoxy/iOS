@@ -1894,6 +1894,8 @@
         good = /^0[23]/.test(pub) && window.CashuTS.schnorrVerifyDigest(sig, new Uint8Array(digest), card.key) === true;
       } catch (e) { good = false; }
       if (!good) throw cardError('not-a-card', 'That card\u2019s PIN key is not signed by the card. The PIN was not sent.');
+      // (the PIN key as this tap heard it, held to the card's key just above: a set-up begins the owner's c with it, `cardOwnerCAhead`)
+      t.pinKey = { card: String(card.key), pub: pub, sig: sig };
       return { nonce: nonce, pub: pub };
     });
   }
@@ -2325,12 +2327,29 @@
   var cardClaimedWithC = /** @type {Object<string, boolean>} */ ({});
   /* GET_NONCE P1 = 1 (the PIN key and the card key's signature over it), native's envelope of s for it, and SET_OWNER P1 = 1. Resolves the
    * check (32 hex) the claim ends with. */
+  /* The owner's c made by native as soon as the set-up's tap has the card's PIN key (`cardSealKey`, at the first PIN), and not while the
+   * card waits for it just before the claim: native's envelope is made from the words, the card's key and the PIN key with its signature,
+   * and from nothing the card says after (2026-11-19, the speed study's item 8: about 190 ms of the card held). Used once, by
+   * `cardOwnerCSeal`, and only where the PIN key the card gives there is this one, signed the same; otherwise made again as before. A
+   * native refusal here is the seal's own refusal, asked once more as ever (`cardClaimSend`). Nothing is sent to the card for it. */
+  function cardOwnerCAhead(t, card) {
+    var k = t.pinKey;
+    if (!k || k.card !== String(card.key)) return;
+    var made = nativeJson('cardOwnerC', { key: card.key, pinKey: k.pub, pinSig: k.sig }, CARD_OWNER_C_MS);
+    // (a refusal is the seal's to hear, when it asks for this; until then it is not left unheard)
+    made.then(null, function () {});
+    t.ownerCAhead = { card: k.card, pub: k.pub, sig: k.sig, made: made };
+  }
   function cardOwnerCSeal(t, card, mark) {
     var lapOf = function (name) { try { if (typeof mark === 'function') mark(name); } catch (e) {} };
     return t.want(cardCommand(CARD_INS.nonce, 1, '', 113), 'its PIN key').then(function (d) {
       if (!cardHexOk(d, 113)) throw cardError('refused', 'The card did not give its PIN key.', { sw: '' });
       lapOf('its PIN key');
-      return nativeJson('cardOwnerC', { key: card.key, pinKey: d.substr(32, 66), pinSig: d.substr(98, 128) }, CARD_OWNER_C_MS);
+      var pinKey = d.substr(32, 66), pinSig = d.substr(98, 128);
+      var ahead = t.ownerCAhead;
+      t.ownerCAhead = null;
+      if (ahead && ahead.card === String(card.key) && ahead.pub === pinKey && ahead.sig === pinSig) return ahead.made;
+      return nativeJson('cardOwnerC', { key: card.key, pinKey: pinKey, pinSig: pinSig }, CARD_OWNER_C_MS);
     }).then(function (j) {
       lapOf('c made on the phone');
       var envelope = String((j && j.envelope) || '').toLowerCase(), check = String((j && j.check) || '').toLowerCase();
@@ -2518,6 +2537,8 @@
       // sealed to the card's own PIN key: a PIN is never sent in the clear; then the first set-up's clock (`cardFirstHeader`)
       return cardFirstPin(t, card, s.pin).then(function () {
         mark('pin');
+        // the owner's c begun on the phone now, with the PIN key just read, while the card goes on with the set-up (`cardOwnerCAhead`)
+        cardOwnerCAhead(t, card);
         return cardFirstHeader(t, s.tip);
       }).then(function () {
         mark('clock');

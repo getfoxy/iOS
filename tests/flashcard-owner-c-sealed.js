@@ -179,6 +179,55 @@ const restoredTakeBack = async (H, card) => {
     ok(row.ownerC === 1 && !row.noWordsC, '5  a card whose c the words give: its n is noted at the read, and it is not marked', JSON.stringify({ ownerC: row.ownerC, noWordsC: row.noWordsC }));
   }
 
+  /* ---- 6: native makes c as soon as the set-up's tap has the PIN key, not while the card waits for it (2026-11-19) ------------ */
+  {
+    const H = await funded({ feePpk: 0 }, 20000);
+    const card = newCard(H);
+    /* the card's commands and the phone's c asked, in one order: in the phone's own sheet, so that both cross the bridge as on a phone
+     * (a card handed to the page bare answers at once, and the phone's c waits its turn behind the page's store) */
+    const trace = [];
+    const mh = H.window.webkit.messageHandlers.foxy;
+    const post = mh.postMessage;
+    mh.postMessage = (m) => {
+      if (m && m.action === 'cardSend') trace.push(m.apdu.slice(0, 4) === '00a4' ? 'SELECT' : m.apdu.slice(2, 4) + '/' + parseInt(m.apdu.slice(4, 6), 16));
+      else if (m && m.action === 'cardOwnerC' && m.pinKey) trace.push('native c');
+      return post(m);
+    };
+    H.nfc = card;
+    const set = await H.W.cardSession('Hold the card', (link) => H.W.cardSetUp(link, { pin: '1234', recoverable: true })).then(() => 'set up', (e) => 'refused: ' + why(e));
+    mh.postMessage = post;
+    const c = await wordsC(H, card.key);
+    const at = (x) => trace.indexOf(x);
+    ok(set === 'set up' && card.state.owner && card.state.c === c, '6  a set-up claims the card with its c from the words', set);
+    ok(trace.filter((x) => x === 'native c').length === 1 && at('native c') > at('41/1') && at('native c') < at('32/0'),
+       '6  native is asked for c once, as soon as the PIN key was read, and before the record is written: not while the card waits at the claim', trace.join(' '));
+    // the commands the card sees, and their order, are the same: the PIN key read again just before the seal
+    const tail = trace.slice(at('33/0')).filter((x) => x !== 'native c').slice(0, 4);
+    ok(tail.join(' ') === '33/0 44/1 43/1 43/0', '6  and the card is asked what it always was: its PIN key, the seal, the claim', tail.join(' '));
+
+    // the PIN key the card gives at the seal is not the one native was given (here: its signature changed in the air): native is asked again
+    const H2 = await funded({ feePpk: 0 }, 20000);
+    const card2 = newCard(H2);
+    const send2 = card2.send.bind(card2);
+    let nonces = 0, bent = false;
+    card2.send = (apdu) => send2(apdu).then((r) => {
+      if (String(apdu).toLowerCase().slice(0, 8) !== 'b0440100') return r;
+      nonces += 1;
+      // the third: the seal’s own (after the first PIN’s and the PIN shown’s)
+      if (nonces !== 3 || bent) return r;
+      bent = true;
+      const at2 = r.length - 4 - 2;
+      return r.slice(0, at2) + ((parseInt(r.slice(at2, at2 + 2), 16) ^ 1).toString(16).padStart(2, '0')) + r.slice(-4);
+    });
+    let asked = 0;
+    const answer2 = H2.phone.answer.bind(H2.phone);
+    H2.phone.answer = (win, m) => { if (m && m.action === 'cardOwnerC' && m.pinKey) asked += 1; return answer2(win, m); };
+    const set2 = await H2.W.cardSetUp(card2, { pin: '1234', recoverable: true }).then(() => 'set up', (e) => 'refused: ' + why(e));
+    card2.send = send2; H2.phone.answer = answer2;
+    ok(bent && set2 === 'set up' && card2.state.c === await wordsC(H2, card2.key) && asked === 3,
+       '6  a PIN key at the seal that is not the one c was made for: native is asked again with it (and refuses a signature that is not the card’s), and the seal asked once more takes c', JSON.stringify({ set2, asked, nonces }));
+  }
+
   console.log('\n' + (failed ? failed + ' flashcard-owner-c-sealed check(s) failed' : 'all flashcard-owner-c-sealed checks pass'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
