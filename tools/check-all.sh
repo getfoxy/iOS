@@ -195,6 +195,7 @@ check "mint busy"      1 node tests/mint-busy.js
 check "backup logic"   1 node tests/backup-logic.js
 check "card logic"     1 node tests/cards-logic.js
 check "pin pad"        1 node tests/pin-pad.js
+check "secure foxy on any money" 1 node tests/secure-foxy-dollars.js
 check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
