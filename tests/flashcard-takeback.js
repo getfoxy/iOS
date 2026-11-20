@@ -231,6 +231,14 @@ function later(c, ms) {
     H.storage.setItem(CARDS, JSON.stringify(filed));
     ok(H.W.cardsList().filter((c) => c.key === far)[0].amount === 2000, 'and a card at another mint is on file with 2,000');
 
+    /* One answer of the mint's is not the end of a piece (tests/flashcard-takeback-word.js): the mint asked a quarter of an hour before,
+     * a piece it says is spent is said spent once and stays in the row's figure; the asking below, ten minutes or more after it,
+     * confirms it, and the row says the smaller figure from then. */
+    const pre = later(H, MONTH - 15 * 60 * 1000);
+    for (const k of H.W.cardsList().filter((c) => !c.takenBack && c.amount > 0 && c.key !== far).map((c) => c.key)) await H.W.cardsStillAtMint(k);
+    pre();
+    ok(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount === 2000, 'asked once, the mint’s “spent” is not believed yet: the row still says 2,000',
+       String(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount));
     const undo6 = later(H, MONTH);
     const a = appOn(H, { screen: 'home', stack: [] });
     a.price = 60000;
@@ -268,7 +276,7 @@ function later(c, ms) {
     await until('the asking to fail', () => asked(H, '/v1/checkstate') - checks1 === left1);
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
     ok(left1 === 1 && sub(name6) === '$ 0.59 when last seen' && restore(a).row(name6).ready && sub(name5) === 'Empty when last seen',
-       'with no answer from the mint the rows are left as they were', sub(name6) + ' / ' + sub(name5));
+       'with no answer from the mint the rows are left as they were', sub(name6) + ' / ' + sub(name5) + ' / ' + left1);
     ok((await H.W.cardsStillAtMint(c6.key)) === null, 'and the look answers nothing, never an error');
     H.deaf = false;
 

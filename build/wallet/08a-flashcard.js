@@ -9407,6 +9407,8 @@
       var x = row.pieces[n];
       if (!x) return;
       if (x.spent) { out.spent.push(n); return; }
+      // (a first word dated after now, the clock having gone back, counts from now: it is never confirmed by a clock moved)
+      if (Number(x.saidSpent) > at) x.saidSpent = at;
       if (ours || (Number(x.saidSpent) > 0 && at - Number(x.saidSpent) >= CARD_SPENT_CONFIRM_MS)) { x.spent = at; delete x.saidSpent; out.spent.push(n); return; }
       if (!(Number(x.saidSpent) > 0)) x.saidSpent = at;
       out.once.push(n);

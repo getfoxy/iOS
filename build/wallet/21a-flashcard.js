@@ -1055,7 +1055,10 @@
           cardFiledUnspent(cardKey, dueNonces.filter(function (n, i) { return states[i] === 'UNSPENT'; }));
           var said = cardFiledSpent(cardKey, dueNonces.filter(function (n, i) { return states[i] === 'SPENT'; }));
           due.forEach(function (pr, i) {
-            if (states[i] === 'SPENT' && said.once.indexOf(dueNonces[i]) >= 0) why.unsure += satsOf(pr.amount);
+            /* (a piece already off the card when this phone last read it, `gone`, is in no row's figure, and the mint saying it is spent is
+             * what was to be expected: it is asked about again all the same, `cardFiledSpent`, but not said, nor does it keep the row open) */
+            var off = !!(pieces[dueNonces[i]] && pieces[dueNonces[i]].gone);
+            if (states[i] === 'SPENT' && said.once.indexOf(dueNonces[i]) >= 0) { if (!off) why.unsure += satsOf(pr.amount); }
             else if (states[i] !== 'SPENT' && states[i] !== 'UNSPENT') why.pending += satsOf(pr.amount);
           });
           if (why.unsure) console.warn('[foxy] card: the mint says ' + cardSaid(why.unsure, rowUnit) + ' of a lost card is spent; not yet confirmed, and asked again later');
