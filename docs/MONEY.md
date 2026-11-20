@@ -1155,7 +1155,7 @@ loaded: with a route the payment takes the unlocked branch and is announced
 only once the mint has taken it; without one it is refused, since nothing here
 can tell it from a forgery. The same rule applies to a locked token scanned
 while offline (`receiveToken`). And ecash the mint refuses as never issued
-(NUT error 10003, `notIssued`) is dropped from the unclaimed list rather than
+(NUT error 10003, 10001 since the renumbering: `notIssued`) is dropped from the unclaimed list rather than
 retried and counted for ever.
 
 The receive is written to history **when it arrives** rather than when it is
@@ -2625,8 +2625,9 @@ value moves and these were once missing:
 
 1. **§2, the melt.** The kill window is down to two adjacent writes, but
    `PENDING` has never been seen on device, and the "definite refusal" test
-   (`mintRefused`) goes by flags, HTTP status and the mint's error codes, with
-   a few known wordings (used counters, bad signatures) as a fallback.
+   (`mintRefused`) goes by flags, HTTP status and the mint's error code as
+   `mintSaid` reads it in either NUT table, the words deciding the five numbers
+   that changed meaning (CASHU-CONFORMANCE.md, "Mint error codes").
 2. **§3, the out-token at rest.** Bearer money in localStorage, in three keys,
    and in `foxy.txmeta` and the audit trail after it is handed over, until the
    token screen sees it redeemed and `forgetClaimedToken()` drops it, or
