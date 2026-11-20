@@ -1,0 +1,14 @@
+{
+ "about": "The simulated card behind the card repository's 3.0 recording (merge-3.0 bbd283c, spec/vectors/transcript.json, copied unchanged as flashcard-transcript-30.json): its scalars under jCardSim, the same on every simulated card and secret to nobody. card: the card key; pin: the key a PIN is sealed to; c: the card secret c at install; install: the installation bytes. afterReset: the key and PIN key the first RESET_CARD that goes through gives the simulated card. cStandIn and handOverCStandIn: c values standing in after that reset and at the hand-over (the 3.0 simulator draws others, so answers that hang on c after the reset are not compared there).",
+ "card": "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+ "pin": "3141592653589793238462643383279502884197169399375105820974944592",
+ "c": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+ "install": "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+ "afterReset": {
+  "card": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+  "pin": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+  "cStandIn": "4ab21661c8dc65085f160d42b9ac43544f372a65c03fcc9b8bbc2667f7d14d27"
+ },
+ "handOverCStandIn": "149bc8d1dac9a51f624611d363bdc1eb7770c194d728bcb6b53da94b3bff744d",
+ "transcriptSha256": "786bdca3dcc99e3a81556b81a94fa59e0ee0f647e2325643d528f8b725965360"
+}

@@ -197,6 +197,7 @@ check "card logic"     1 node tests/cards-logic.js
 check "pin pad"        1 node tests/pin-pad.js
 check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
+check "flashcard model of software 3.0" 1 node tests/flashcard-model-30.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
 check "flashcard header floor" 1 node tests/flashcard-header-floor.js
 check "flashcard no pin" 1 node tests/flashcard-nopin.js
