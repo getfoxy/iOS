@@ -1208,6 +1208,8 @@
       if (cardHalfSetUp(card)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
       // nor a card that said it has no room for proofs (`cardNoRoomNote`), nor at a mint that gives none (`cardMintProves`)
       if (cardNoRoomOf(card.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      // nor a 3.0 card with no room for its paid list, which takes no piece (`cardNoPaidList`)
+      if (cardNoPaidList(card)) return Promise.reject(cardError('no-paid-list', CARD_NO_PAID_LIST_WORDS));
       if (!cardMintProves(w)) return Promise.reject(cardNoProofMint(mintOf(w)));
       /* The amount is cut like a cash drawer, to fill the gaps in what the card
        * holds (and has owed to it): the small rungs a few deep for paying small

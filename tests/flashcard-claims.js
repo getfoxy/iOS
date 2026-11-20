@@ -361,6 +361,24 @@ async function world(mintOpts, load) {
     }
   });
 
+  if (V === '3.0') await section('a 3.0 card refused the room for its paid list (D210): read and its owner’s withdrawal only', async () => {
+    const { H, R, card } = await world();
+    const before = card.balance();
+    // the card as one refused its paid list at set-up answers: byte 55 7F, and every load refused
+    card.state.paid = null;
+    card.tap();
+    const read = await H.W.cardLook(card, { mine: true }).then((c) => c, (e) => ({ refused: e && e.card }));
+    ok(!read.refused && read.info && read.info.noPaidList === true && read.balance === before, 'it is read, its money shown', JSON.stringify({ refused: read.refused, balance: read.balance }));
+    card.tap();
+    const paid = await pay(R.W, card, { sats: 128, pin: '1234' });
+    ok(paid.refused === 'no-paid-list' && card.balance() === before && (await bal(R)) === 0, 'it pays no till, and nothing is asked of it', JSON.stringify(paid));
+    const loaded = await binaryLoad(H, card, 64, { pin: '1234' }).then(() => 'loaded', (e) => e && e.card);
+    ok(loaded === 'no-paid-list' && card.balance() === before, 'nothing is loaded on it', String(loaded));
+    card.tap();
+    const off = await H.W.cardWithdraw(card, { sats: 128, pin: '1234' }).then((x) => x, (e) => ({ refused: e && e.card }));
+    ok(off.amount === 128 && card.balance() < before, 'its owner takes money off it', JSON.stringify({ off: off.amount || off.refused, card: card.balance() }));
+  });
+
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

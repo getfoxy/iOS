@@ -14051,7 +14051,11 @@
     var h = String(hex || '').toLowerCase();
     if (!cardHexOk(h, CARD_INFO_BYTES)) throw new Error('The card did not say what it is.');
     var b = function (i) { return parseInt(h.substr(i * 2, 2), 16); };
-    if (!cardProfilesOk(b(55), b(56))) throw cardError('not-a-card', 'That card is a kind this Foxy does not know.');
+    /* (3.0, D210: byte 55 bit 7 clear on a card whose record is set is a card refused the room for its paid list at its first set-up. It
+     * takes no piece (LOAD_PROOF 6A84), so nothing is loaded on it and it pays nobody here; read, and its owner's withdrawal, are safe,
+     * and are let through: `noPaidList`.) */
+    var noPaidList = b(0) === 3 && b(11) === 1 && (b(55) & 0x80) === 0 && cardProfilesOk(b(55) | 0x80, b(56));
+    if (!noPaidList && !cardProfilesOk(b(55), b(56))) throw cardError('not-a-card', 'That card is a kind this Foxy does not know.');
     var unitSaid = function (v) { return v === 0x80 ? 'record' : v === 0xa0 ? 'other' : ''; };
     return { version: b(0) + '.' + b(1), slots: b(2), unspent: b(3), spent: b(4), empty: b(5),
              pin: b(7) === 0 ? 'none' : b(7) === 1 ? 'set' : 'blocked', format: b(8), tries: b(9),
@@ -14102,7 +14106,7 @@
               * the holder's is the reader's to know, which sets `rateSaid` (`cardLook`'s owner's asking, `cardGuestRead`). */
              rate: cardU32(h, 44), rateSaid: false,
              book: { format: b(43), entries: b(48), unmarked: b(49), last: unitSaid(b(50)) },
-             profiles: [b(55), b(56)], loadsLeft: b(57) * 256 + b(58) };
+             profiles: [b(55), b(56)], loadsLeft: b(57) * 256 + b(58), noPaidList: noPaidList };
   }
 
   /* GET_INFO P1 = 4 is 59 bytes. Bytes 55 and 56 are the profiles a card keeps (spec/APDU.md, "Profiles of 2.3"). Foxy needs
@@ -18101,6 +18105,9 @@
     try { save(CARD_NO_ROOM, all); } catch (e) {}
   }
   var CARD_NO_ROOM_WORDS = 'This card has no room left to keep the mint\u2019s proofs, so it can\u2019t take more money.';
+  // (3.0, D210: a card with no room for its paid list, `info.noPaidList`: read and its owner's withdrawal only)
+  var CARD_NO_PAID_LIST_WORDS = 'This card has no room to keep its list of paid pieces, so it can\u2019t pay or take money. Its owner can still read it and take money off it.';
+  function cardNoPaidList(card) { return !!(card && card.info && card.info.noPaidList); }
   // a mint whose signatures carry no proof (NUT-12, `cardMintProves`): no card is loaded there
   function cardNoProofMint(mint) {
     return cardError('mint-no-proofs', hostOf(mint) + ' doesn\u2019t send the proof a card needs to check its money, so this card can\u2019t be loaded there.', { mint: canonicalMint(mint || '') });
@@ -24671,6 +24678,8 @@
       // what is true of any card at this phone's mint, said before its unit is looked at: another mint, no dollars here
       var no0 = cardUnusable(card, w, null, true);
       if (no0) throw no0;
+      // a 3.0 card with no room for its paid list pays nobody: its owner's own taking-off only (`cardNoPaidList`)
+      if (cardNoPaidList(card) && !o.lift) throw cardError('no-paid-list', CARD_NO_PAID_LIST_WORDS);
       /* A card of 1.23 pays from one unit (`cardPayUnit`): the holder chooses where both could pay, before any PIN, BEGIN or signature
        * (`choose-unit`, with the two balances and what is asked in each, for the screen's currency question). From here the card is that
        * unit (`cardInUnit`): its pieces and its balance are that unit's, and everything below is as for a card of one unit. */
@@ -25943,6 +25952,7 @@
       if (!c0.info.owner && !(c0.info.guests && c0.info.pinSet)) return Promise.reject(cardError('no-owner', 'This card has no owner, so it cannot be loaded.'));
       if (cardHalfSetUp(c0)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
       if (cardNoRoomOf(c0.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      if (cardNoPaidList(c0)) return Promise.reject(cardError('no-paid-list', CARD_NO_PAID_LIST_WORDS));
     }
     var dest;
     try { dest = newWallet(to, cu === 'sat' ? undefined : { unit: cu }); } catch (e1) { return Promise.reject(e1); }
@@ -52397,6 +52407,8 @@
       if (cardHalfSetUp(card)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
       // nor a card that said it has no room for proofs (`cardNoRoomNote`), nor at a mint that gives none (`cardMintProves`)
       if (cardNoRoomOf(card.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      // nor a 3.0 card with no room for its paid list, which takes no piece (`cardNoPaidList`)
+      if (cardNoPaidList(card)) return Promise.reject(cardError('no-paid-list', CARD_NO_PAID_LIST_WORDS));
       if (!cardMintProves(w)) return Promise.reject(cardNoProofMint(mintOf(w)));
       /* The amount is cut like a cash drawer, to fill the gaps in what the card
        * holds (and has owed to it): the small rungs a few deep for paying small
@@ -55583,4 +55595,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e85996b87fd9a2a20a3811cecb50b07f1f06cfa1de7a793071d8e8f75ab0d5d3';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '14897584116b1aa3284db8a6b4bf03d64df9fbdf2a11b4a01f3bcc759c2d9e67';
