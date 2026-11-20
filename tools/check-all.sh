@@ -264,6 +264,7 @@ check "flashcard offline" 1 node tests/flashcard-offline.js
 check "flashcard offline, screens" 1 node tests/flashcard-offline-ui.js
 check "flashcard in dollars" 1 node tests/flashcard-usd.js
 check "flashcard in dollars, screens" 1 node tests/flashcard-usd-ui.js
+check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard of two units (1.23)" 1 node tests/flashcard-units.js
 check "flashcard five seconds a tap" 1 node tests/flashcard-tap-time.js
 check "tap progress bar" 1 node tests/tap-progress.js
