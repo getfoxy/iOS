@@ -1109,6 +1109,31 @@ final class RouteToPageTests: XCTestCase {
         XCTAssertEqual(told(web), 1, "once")
     }
 
+    /// Review 2026-11-20 (c), Android 493f87b: the page going closes a card's box being looked in and the Ecash ID's
+    /// inboxes, as Foxy leaving the foreground does. Before, both stayed open for a page that was gone.
+    func testThePageGoingClosesACardsBoxAndTheEcashIdInbox() throws {
+        let bridge = FoxyBridge()
+        func inbox() throws -> NostrInbox {
+            let secret = [UInt8](repeating: 0x11, count: 32)
+            return try XCTUnwrap(NostrInbox(asks: [.init(secrets: [secret], since: Int(Date().timeIntervalSince1970) - 3600)],
+                                            label: "test", onPayment: { _ in }))
+        }
+        var mail: [String] = [], id: [Int] = [], copies: [Int] = []
+        bridge.cardMailInbox = try inbox()
+        bridge.cardMailAnswer = { mail.append($0) }
+        bridge.cashuIdInbox = try inbox()
+        bridge.cashuIdAnswer = { id.append($0) }
+        bridge.cashuIdCopies = try inbox()
+        bridge.cashuIdCopiesAnswer = { copies.append($0) }
+        bridge.pageGone()
+        XCTAssertNil(bridge.cardMailInbox, "the card's box is closed with the page")
+        XCTAssertNil(bridge.cashuIdInbox, "and the Ecash ID's inbox")
+        XCTAssertNil(bridge.cashuIdCopies, "and its copies' inbox")
+        XCTAssertEqual(mail, ["0"])
+        XCTAssertEqual(id, [0])
+        XCTAssertEqual(copies, [0])
+    }
+
     func testAPageWithNoWalletYetIsGivenItOnceItHasOne() {
         let web = page(withWallet: false)
         let bridge = FoxyBridge()

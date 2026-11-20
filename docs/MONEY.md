@@ -708,7 +708,7 @@ unit's pile under the same rules. How far the phone serves secrets:
   refuses. A `00` keyset's counter is its derivation index's (id mod 2³¹ − 1).
 - **Different words:** `opts.candidate` goes to the phone first (`seedAdopt`).
   It asks "Replace this wallet's seed?", and only on yes writes the words and
-  sets the old seed's counters aside (`foxy-counters.replaced.<time>.json`). A
+  sets the old seed's counters aside (`foxy-counters.replaced.<time>.<tag>.json`). A
   No ("Nothing was changed."), a cancelled Face ID or an unknown candidate
   rejects with nothing changed (before, the counters were
   replaced first). A candidate the phone calls "same" is this wallet's own
@@ -792,6 +792,44 @@ The restore screen already adopted late mints with `merge`; the wallet no longer
 depends on that. `tests/run.js` "MONEY §6 a mint adopted after new words keeps
 the replaced seed's proofs" failed before the fix. *Superseded:* "Open, from
 reading the code (not tested)", which described the drop above.
+
+**A replaced seed's proofs, after the session or a refusal** (fixed, review 2026-11-20 round 2, H1). `seedReplaced`
+lived in memory and was set only on success. A `seedAdopt` refused after the phone wrote the words ("the seed was
+replaced, but …", told "Those words were saved, but nothing was restored. Restore them again to finish.") left it unset,
+and the retry the message asks for answers "same": its overwrite dropped the replaced seed's proofs. So did a relaunch,
+then the same words restored again, and a page killed before the phone answered. Now the replaced seed's proofs are
+marked as imported (`foxy.cashu.imported`), which is what they are from then on: proofs only other words can rebuild.
+Before `seedAdopt` is asked, `foxy.seed.replacing` is written; adopted, or refused after the write, every proof held is
+marked and the flag removed; "same", or refused by the phone before its write, removes it with nothing marked; no answer
+leaves it, and the next restore (`adoptScan`, `adoptCandidate`) marks every proof held before anything is overwritten.
+Marking a proof of the seed still saved by mistake (a No the page never heard) keeps it on an overwrite and sets it aside
+when spent: never a loss. `seedReplaced` is also set on a refusal after the write. `tests/run.js` "H1: …" (four failed
+before the fix).
+
+**Any answer that may have saved the words** (fixed, review 2026-11-20 round 3, H1-bis). The page took every refusal
+without "the seed was replaced, but" as one from before the write, and its own timer ("timed out") as one too. Two
+real paths broke that: the keychain's write could report a problem after it had written ("it did not read back", "the
+keychain refused the write", "the seed did not persist", passed on as they were), and the page could stop waiting while
+the Replace alert was still up and the phone wrote later. The flag was removed, nothing was marked, the person was told
+"Those words were not saved", and the retry that followed answered "same" and its overwrite dropped the replaced seed's
+proofs. Now the default is inverted. Only these mark nothing and remove the flag: `{"adopted":false,"same":true}`; a
+request the store refused unsent; and a refusal word for word on the list `adoptBeforeWrite`
+(`tests/fixtures/native-rules.json`, `SeedActions.adoptRefusedBeforeWrite`, the page's `ADOPT_BEFORE_WRITE`): "bad
+request", "unknown candidate", "the seed could not be read", "Nothing was changed.", "Another change to the seed is
+still waiting. Nothing was changed.", "the counters could not be read", "the counters could not be saved", "too many
+keysets", plus the keychain's own "The keychain did not answer (…), so nothing was written.". Every other outcome
+(any other refusal, "timed out", "did not answer", an answer not understood, the page killed) marks every proof held at
+once and leaves the flag for the next restore to mark again. The person is told "Those words were saved, but nothing
+was restored. Restore them again to finish." when the phone says it wrote, and "Those words may have been saved, but
+nothing was restored. Restore them again to finish." otherwise; following either loses nothing. Native, for its part,
+reads the keychain again after a write that reported a problem: the new words there is a success; another seed there is
+the problem as it was (not written); nothing read is answered "the seed was replaced, but the keychain could not say so
+(…)". `tests/run.js` "H1-bis: …" (seven failed before the fix); the review's `h1-paths.js` S8, S8b, S9.
+
+*Not done (round 3, L-c):* a proof of the seed still saved, marked by mistake (a flag left by an answer that was in fact
+before the write), is not unmarked when that seed's own restore finds it again. Unmarking helps only a proof found
+unspent; the case that costs anything is one spent elsewhere later, which no scan finds, and which the next reconcile
+sets aside as spent (never deleted, never double counted). Left as is.
 
 ---
 

@@ -8,7 +8,9 @@
     "The split follows which module owns the value in code, not where the words appear: the Swift",
     "package builds Foxy/Keychain alone, so anything the Bridge owns is asserted on the simulator.",
     "Where the Swift names a symbol the test compares it; where the text is written inline, the",
-    "test asserts the literal is still in the file that `where` names."
+    "test asserts the literal is still in the file that `where` names.",
+    "`adoptBeforeWrite`: seedAdopt's refusals known to come before its keychain write, word for word; the page marks",
+    "nothing only for these (SeedActions.adoptRefusedBeforeWrite, NativeRulesTests; the page's ADOPT_BEFORE_WRITE, tests/run.js)."
   ],
   "rules": {
     "batch": 1000,
@@ -47,6 +49,16 @@
     "screenOpen": "a seed screen is already open",
     "again": "try again in a moment"
   },
+  "adoptBeforeWrite": [
+    "bad request",
+    "unknown candidate",
+    "the seed could not be read",
+    "Nothing was changed.",
+    "Another change to the seed is still waiting. Nothing was changed.",
+    "the counters could not be read",
+    "the counters could not be saved",
+    "too many keysets"
+  ],
   "where": {
     "rules.batch": "Foxy/Bridge/NativeSeedBridge.swift largestSecretsBatch — the most counters one request derives",
     "rules.window": "Foxy/Keychain/SeedCandidates.swift RestoreWindow.beyond — the saved seed restores to next + 1,000, and a candidate starts at most 1,000 past the furthest range served it",

@@ -186,8 +186,8 @@ or the seed.
 - **New words are made in Swift.** `seedStatus` answers whether a seed exists,
   through `SeedVault`'s read and unlock. `seedCreate` makes twelve words
   (Generation, above) and writes them with `SeedVault`'s rules, so a saved seed
-  is never replaced ("a seed already exists"). Counters found with no seed
-  beside them are set aside first: they belong to a seed that is gone, and a new
+  is never replaced ("a seed already exists"). Counters, a lock-key index or a
+  reach found with no seed beside them are set aside first: they belong to a seed that is gone, and a new
   seed's outputs must start at 0, where other wallets look.
 - **Words the page still holds move once** (`seedMigrate`). An install from
   before the keychain can still have the words in the page's storage
@@ -409,7 +409,7 @@ or the seed.
   lead someone to tap an alert, not to give their passcode). A No, a cancel or no answer is "Nothing was changed.". A phone with
   no passcode has nothing to ask, and there the alert's yes stands. Then it
   writes the words with `SeedVault`'s rules, sets the counters aside to
-  `foxy-counters.replaced.<unix time>.json`, and raises the new seed's counters
+  `foxy-counters.replaced.<unix time>.<tag>.json`, and raises the new seed's counters
   to where the typed words were served. The adopted words are kept until
   `seedCandidateForget`, the background or the page going, so scans still
   running with them can finish; the write drops every other candidate. With
@@ -429,6 +429,17 @@ or the seed.
   old seed's must not count on under the new one, where a restore from the new
   words, scanning from zero, would never reach the ecash made at them. Only
   counters that can be neither set aside nor deleted are a refusal.
+  The counter files name the seed they count for (`foxy-counters-seed.json`):
+  the old seed's name is checked before the write and the new seed's written
+  only after the set-aside, and every use of the saved seed with the files
+  checks the name first and sets another seed's files aside, so a kill at any
+  step of a change leaves the old seed with its counters or the new seed with
+  fresh ones. The record also holds the files as this build last left them, so
+  files an older build counted on after a downgrade are kept for the seed it
+  counted for; a seed that comes back takes back its own set-aside lock-key
+  index and counters; and the old reach is moved out of the way before the
+  write, so it can no longer refuse an adoption after the seed is replaced
+  (`SEED-ADOPT-ORDER.md`).
 - **A write whose read-back failed** (the phone locked just after Replace, say)
   is read again: if the keychain holds the new words it is a success, and the
   change finishes (the counters set aside, `adopted` or `created`). The kept

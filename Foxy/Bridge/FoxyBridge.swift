@@ -1285,6 +1285,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         SeedScreens.closeAll()
         // and nothing advertised or searched for on behalf of a page that is gone
         stopTap()
+        // and no Ecash ID inbox, and no card's box being looked in, for a page that is gone, as Foxy leaving the
+        // foreground closes them (closeInboxForBackground): the next page opens its own (`cashuIdListen`,
+        // `cardMailLook`), and a gone page's look and a reloaded page's no longer both hold a relay (review
+        // 2026-11-20 (c), Android 493f87b). A call still waiting is answered "0" to an id the next page never made.
+        closeCashuIdInbox()
+        closeCardMail()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()
     }
