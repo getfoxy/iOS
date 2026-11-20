@@ -916,7 +916,7 @@
   /* `counters`: { keysetId: next } the page's scans found, which the phone raises to (no further than it served the
    * words for each); without them an older phone raises each to what it served, less 1,000. */
   var ADOPT_COUNTERS_MOST = 256;      // NativeSeedBridge.mostImportedKeysets
-  function adoptCandidate(candidate, counters) {
+  function adoptCandidate(candidate, counters, reach) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
      * the adopted seed. A phone that cannot finish them adopts nothing. */
@@ -937,6 +937,12 @@
         Object.keys(bySlot).map(function (k) { return bySlot[k]; })
           .sort(function (a, b) { return b.n - a.n; }).slice(0, ADOPT_COUNTERS_MOST)
           .forEach(function (e) { ask.counters[e.id] = e.n; });
+        // and how far proved walks reached, for the phone's reach (review X1): only these
+        ask.reach = {};
+        Object.keys(reach || {}).forEach(function (id) {
+          var low = String(id).toLowerCase(), n = Number(reach[id]);
+          if (counterSlot(low) && Number.isSafeInteger(n) && n > 0 && Object.keys(ask.reach).length < ADOPT_COUNTERS_MOST) ask.reach[low] = n;
+        });
       }
       return nativeJson('seedAdopt', ask, PERSON_MS).then(function (j) {
         if (j.adopted === true) {

@@ -369,7 +369,8 @@ final class SeedActionsTests: XCTestCase {
         for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
             XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
         }
-        XCTAssertEqual(run(SeedActions.adopt(id, counters: [aliases[0]: 900], env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(run(SeedActions.adopt(id, counters: [aliases[0]: 900], reach: [aliases[0]: 20_000], env: env) { true }).text,
+                       #"{"adopted":false,"same":true}"#)
         XCTAssertEqual(try env.counters.next(aliases[0]), 900, "the counter is the page's, not the walk's end")
         XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 20_000, 100), candidate: nil), env: env)).error,
                      "the saved seed reads past the counter, as far as the words were read and 1000 more")
@@ -378,6 +379,30 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertNotNil(parsed(run(SeedActions.counterSnapshot(env)))["reach"] as? [String: Any])
         try env.counters.moveAside()
         XCTAssertEqual(env.counters.reach(aliases[0]), 0, "a seed change drops it")
+    }
+
+    // Review X1 (Q12): a walk served far by a mint's made-up answers, with nothing proved, raises no reach.
+    func testServedWithNothingProvedRaisesNoReach() throws {
+        let aliases = CounterRulesTests.aliases
+        let id = try env.candidates.add(saved)
+        for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
+            XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
+        }
+        XCTAssertEqual(run(SeedActions.adopt(id, counters: [aliases[0]: 900], env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(env.counters.reach(aliases[0]), 0)
+        XCTAssertEqual(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 15_000, 100), candidate: nil), env: env)).error,
+                       "outside the restore window")
+    }
+
+    // Review X2: a reach file that cannot be deleted at a seed change is emptied, never read for the new seed.
+    func testAReachFileThatCannotBeDeletedIsEmptied() throws {
+        let aliases = CounterRulesTests.aliases
+        env.counters.raiseReach([aliases[0]: 5_000])
+        XCTAssertEqual(env.counters.reach(aliases[0]), 5_000)
+        env.counters.removeFile = { _ in throw CocoaError(.fileWriteNoPermission) }
+        try env.counters.moveAside()
+        let again = CounterStore(directory: env.counters.directory)
+        XCTAssertEqual(again.reach(aliases[0]), 0, "the next launch reads no reach from the old seed")
     }
 
     func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {

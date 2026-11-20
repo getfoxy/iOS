@@ -2056,7 +2056,7 @@ if 'env.counters.importOnce(' not in action_body(acts32, 'countersImport'):
 # seed changes
 adopt32 = bridge_handler(both32, 'seedAdopt') or ''
 adoptfn32 = action_body(acts32, 'adopt')
-for need32 in ('beginSeedChange(id: id)', 'confirmSeedChangeAndWait(', 'Self.replaceSeedTitle', 'SeedActions.adopt(candidate, counters: counters, env: .live)'):
+for need32 in ('beginSeedChange(id: id)', 'confirmSeedChangeAndWait(', 'Self.replaceSeedTitle', 'SeedActions.adopt(candidate, counters: counters, reach: reach, env: .live)'):
     if need32 not in adopt32:
         problems32.append('seedAdopt no longer has ' + need32)
 # the counters go aside through the environment (CounterStore.moveAside, and a stand-in that fails in the tests)

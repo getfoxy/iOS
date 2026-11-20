@@ -711,13 +711,19 @@ enum SeedActions {
     /// `counters`, where the page sends them: the counters its scans proved, which
     /// are raised to instead, each no further than its keyset was served
     /// (RestoreWindow.adoptedCounters(_:proved:), review R6).
-    static func adopt(_ candidate: String, counters: [String: UInt64]? = nil, env: SeedEnvironment,
-                      confirmReplace: () -> Bool) -> SeedReply {
+    ///
+    /// `reach`, where the page sends it: how far its walks proved each keyset is the
+    /// mint's own. Only that raises the reach, each no further than its slot was
+    /// served: a mint's made-up answers pushed the served end to 20,000, and the
+    /// saved seed then handed out secrets that far (review X1).
+    static func adopt(_ candidate: String, counters: [String: UInt64]? = nil, reach: [String: UInt64]? = nil,
+                      env: SeedEnvironment, confirmReplace: () -> Bool) -> SeedReply {
         guard let words = env.candidates.phrase(candidate),
               let typed = try? env.candidates.seed(candidate) else {
             return .refuse("unknown candidate")
         }
         let ends = env.candidates.servedEnds(candidate)
+        let reachTo = RestoreWindow.adoptedCounters(ends, proved: reach ?? [:])
         let served = counters.map { RestoreWindow.adoptedCounters(ends, proved: $0) } ?? RestoreWindow.adoptedCounters(ends)
         switch env.savedSeed() {
         case .failed:
@@ -728,7 +734,7 @@ enum SeedActions {
             } catch {
                 return .refuse(problem(error))
             }
-            env.counters.raiseReach(ends)
+            env.counters.raiseReach(reachTo)
             return .answer(json(["adopted": false, "same": true]))
         case .found, .absent:
             break
@@ -767,7 +773,7 @@ enum SeedActions {
         } catch {
             return .refuse("the seed was replaced, but its counters could not be raised")
         }
-        env.counters.raiseReach(ends)
+        env.counters.raiseReach(reachTo)
         print(deleted
               ? "[foxy] seed: replaced by typed words; the old counters could not be set aside, so they were deleted, and the new ones raised to what was served"
               : "[foxy] seed: replaced by typed words; the old counters set aside, the new ones raised to what was served")

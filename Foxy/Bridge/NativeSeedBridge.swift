@@ -969,12 +969,20 @@ extension FoxyBridge {
             case .ok(let given): counters = given
             }
         }
+        // how far the page's walks proved each keyset is the mint's own: what the reach is raised to (review X1)
+        var reach: [String: UInt64]? = nil
+        if let given = body["reach"] {
+            switch Self.seedAdoptCountersCheck(["counters": given]) {
+            case .refuse(let why): return resolve(id: id, text: nil, error: why)
+            case .ok(let r): reach = r
+            }
+        }
         guard beginSeedChange(id: id) else { return }
         // On seedQueue for the whole change, alert and passcode included: no
         // counter is reserved against either seed between the yes and the
         // counters going aside.
         Self.seedQueue.async {
-            let reply = SeedActions.adopt(candidate, counters: counters, env: .live) {
+            let reply = SeedActions.adopt(candidate, counters: counters, reach: reach, env: .live) {
                 guard self.confirmSeedChangeAndWait(
                     title: Self.replaceSeedTitle, message: Self.noPasscodeNote(Self.replaceSeedMessage, "replaced"),
                     action: "Replace") else { return false }

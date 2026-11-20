@@ -389,7 +389,8 @@ function dearerAtA(c) {
   });
 
   await test('W2 (Q2 past the phone’s reach): money a restore from the words could not reach is found by RESTORE of the saved seed', async () => {
-    const c = page({ mints: { [A]: { fill: 7, dleq: false } } });
+    // a mint that proves its signatures (review X1: only proved walks raise the reach)
+    const c = page({ mints: { [A]: { fill: 7 } } });
     await c.W.connect(A, null, null, { remember: true });
     history(c, A, 0, 3000);
     const inv = await c.W.invoice(700, ''); await c.W.claim(inv.hash);
@@ -399,7 +400,22 @@ function dearerAtA(c) {
     if (rows[0].sats !== 3000) return 'the restore from the words found ' + rows[0].sats + ' of the 3,000 it can reach';
     const own = await d.W.scanSeed(null, [A]);
     if (own[0].sats !== 3700) return 'a RESTORE of the saved seed finds ' + own[0].sats + ' of 3,700';
-    if (await counterOf(d, d.mints[A].id) > 900) return 'the counter moved to ' + await counterOf(d, d.mints[A].id);
+    return null;
+  });
+
+  await test('X1 (Q12): a mint copying A’s keyset, proving nothing, raises no reach for A’s slot', async () => {
+    const X = 'https://x.test';
+    const c = page({ mints: { [A]: { fill: 7 }, [X]: { fill: 7, quoteFrom: 900000, dleq: false } } });
+    await fund(c, A, 100, 2);
+    const { d, cand } = await newPhone(c, [A, X], { candidateMax: 3000 });
+    madeUp(d, X, 1);
+    const rows = await d.W.scanSeed({ candidate: cand }, [X]);
+    d.rewrite = null;
+    await d.W.adoptScan(rows, { candidate: cand, overwrite: true });
+    noBooks(d, 'restored at a lying mint');
+    const reach = Object.fromEntries(d.phone.reach.get(d.phone.keychain.words) || new Map());
+    const slot = counterSlot(c.mints[A].id);
+    if (reach[slot]) return 'A’s slot was given a reach of ' + reach[slot];
     return null;
   });
 

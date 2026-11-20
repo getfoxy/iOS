@@ -2107,9 +2107,14 @@ function nativePhone(opts) {
       if (given && Object.entries(given).some(([id, n]) => !/^(00[0-9a-f]{14}|01[0-9a-f]{64})$/i.test(id) || !Number.isSafeInteger(n) || n < 0)) return no(SAYS.bad);
       const raise = () => {
         const b = book(words());
-        // CounterStore.raiseReach: every slot the words were served, to its end
+        // CounterStore.raiseReach: only how far the page's walks proved each keyset (m.reach), no further than served (review X1)
         const r = phone.reach.get(words()) || new Map();
-        for (const [slot, end] of cand.served) r.set(slot, Math.max(r.get(slot) || 0, end));
+        const proved = m.reach && typeof m.reach === 'object' ? m.reach : {};
+        for (const [id, n] of Object.entries(proved)) {
+          const slot = counterSlot(id), end = cand.served.get(slot) || 0;
+          const to = Math.min(Number(n) || 0, end);
+          if (to > 0) r.set(slot, Math.max(r.get(slot) || 0, to));
+        }
         phone.reach.set(words(), r);
         if (given) {
           for (const [id, n] of Object.entries(given)) {

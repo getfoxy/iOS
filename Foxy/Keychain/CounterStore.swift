@@ -180,10 +180,21 @@ final class CounterStore {
         return out
     }
 
-    /// Lock held. The reach is the seed's that is going.
+    /// How a file is deleted; FoxyTests make it fail.
+    var removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+
+    /// Lock held. The reach is the seed's that is going. A file that cannot be
+    /// deleted is written empty instead: left as it was, the next launch read the
+    /// old seed's reach for the new seed (review X2).
     private func dropReach() {
-        try? FileManager.default.removeItem(at: reachURL)
         reachStored = [:]
+        guard FileManager.default.fileExists(atPath: reachURL.path) else { return }
+        do {
+            try removeFile(reachURL)
+        } catch {
+            print("[foxy] counters: how far the old seed was read could not be deleted (\(error)); emptied instead")
+            try? write([:], to: reachURL)
+        }
     }
 
     /// The counter of this id's entry: another id with the same derivation

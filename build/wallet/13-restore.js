@@ -509,8 +509,18 @@
           counted[id] = Math.max(Number(counted[id]) || 0, n);
         });
       });
+      /* How far the walks proved each keyset is the mint's own (rows' `walkEnds`, kept only for proved walks): the only
+       * reach the phone raises, so a mint's made-up answers never widen what the saved seed hands out (review X1). */
+      var proven = /** @type {Object<string, number>} */ ({});
+      (rows || []).concat(seenRows).forEach(function (r) {
+        if (!r || r.state !== 'done' || !r.walkEnds) return;
+        Object.keys(r.walkEnds).forEach(function (id) {
+          var n = Number(r.walkEnds[id]) || 0;
+          if (n > 0 && keysetWalkedAt(id, r.url, homes)) proven[id] = Math.max(Number(proven[id]) || 0, n);
+        });
+      });
       if (o.candidate) {
-        return adoptCandidate(String(o.candidate), counted).then(function (replaced) {
+        return adoptCandidate(String(o.candidate), counted, proven).then(function (replaced) {
           newSeed = replaced;
           return adopt();
         });
