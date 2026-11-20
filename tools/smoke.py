@@ -1981,9 +1981,7 @@ if '.completeFileProtectionUntilFirstUserAuthentication' not in written32 or 'is
         or 'let temporary = directory.appendingPathComponent(' not in written32 \
         or not (0 <= written32.find('data.write(to: temporary') < written32.find('try Self.flush(temporary)')
                 < written32.find('try beforeRename(fingerprint)') < written32.find('rename(temporary.path, url.path)')) \
-        or 'if flushing { try Self.flush(temporary) }' not in written32 \
-        or not re.search(r'#if DEBUG\n(?:(?!#endif).)*var syncs = true(?:(?!#endif).)*#endif', counters32, re.S) \
-        or not re.search(r'var flushing: Bool \{\n\s*#if DEBUG\n\s*return syncs\n\s*#else\n\s*return true\n\s*#endif', counters32) \
+        or 'var syncs = true' not in counters32 \
         or not flush32 or 'fcntl(fd, F_FULLFSYNC)' not in flush32.group(1):
     problems32.append('the counter file is not written to a flushed temporary file and renamed, protected until first unlock and out of backups')
 # and neither changes in memory before its file has
@@ -2209,19 +2207,7 @@ for rel33 in (('Foxy', 'Bridge', 'NativeSeedBridge.swift'), ('Foxy', 'Bridge', '
               ('Foxy', 'Keychain', 'BIP39.swift'), ('Foxy', 'Keychain', 'NUT13.swift'), ('Foxy', 'Keychain', 'SeedStore.swift'),
               ('Foxy', 'Keychain', 'SeedActions.swift'), ('Foxy', 'Keychain', 'CounterRules.swift'),
               ('Foxy', 'Keychain', 'SeedMigrationWindow.swift')):
-    text33 = read32(*rel33)
-    if rel33[-1] == 'CounterStore.swift':
-        # the one exception (review of b21/seed-claim): the sweeps' two test hooks, `fileOp` and `syncs`, exist only in
-        # Debug, and Release reads them as "tell nothing" and "always flush"; nothing else of the store is under #if
-        for allowed33 in (
-                re.compile(r'\n    #if DEBUG\n(?:    ///[^\n]*\n)*    var fileOp: \(String\) -> Void = \{ _ in \}\n'
-                           r'(?:    ///[^\n]*\n)*    var syncs = true\n    #endif\n'),
-                re.compile(r'\n        #if DEBUG\n        fileOp\(op\)\n        #endif\n'),
-                re.compile(r'\n        #if DEBUG\n        return syncs\n        #else\n        return true\n        #endif\n')):
-            text33, n33 = allowed33.subn('\n', text33)
-            if n33 != 1:
-                problems33.append('CounterStore.swift: the Debug-only test hooks are not exactly as smoke allows them')
-    if re.search(r'^[ \t]*#if\b', text33, re.M):
+    if re.search(r'^[ \t]*#if\b', read32(*rel33), re.M):
         problems33.append(os.path.join(*rel33) + ' has code under #if; the seed must build the same in Release')
 debug33 = debug_regions(bridge32)
 table33 = bridge32.find('static let handlers: [String: Handler] = [')
@@ -2235,6 +2221,17 @@ if re.search(r'^\s*(excludes|EXCLUDED_SOURCE_FILE_NAMES|INCLUDED_SOURCE_FILE_NAM
     problems33.append('project.yml leaves sources out of a build')
 if not os.path.exists(os.path.join('Foxy', 'Keychain', 'bip39-english.txt')):
     problems33.append('the wordlist is not in Foxy/, which every build bundles')
+# CounterStore's test-only hooks (`fileOp`, `syncs`: the sweeps' kill points and their flush switch) are compiled into
+# every build, by the rule above; nothing outside FoxyTests and tools may set them (review of b21/seed-claim)
+for top33, dirs33, files33 in os.walk('.'):
+    dirs33[:] = [d for d in dirs33 if not (top33 == '.' and d in ('FoxyTests', 'tools', 'node_modules', 'Local', 'Vendor'))
+                 and not d.startswith('.') and d not in ('build', 'DerivedData')]
+    for name33 in files33:
+        if name33.endswith('.swift'):
+            path33 = os.path.join(top33, name33)
+            with open(path33, encoding='utf8', errors='replace') as f33:
+                if re.search(r'\.(fileOp|syncs)\s*=[^=]', f33.read()):
+                    problems33.append(path33 + ' sets CounterStore\'s test-only hooks (fileOp or syncs) outside FoxyTests')
 for key33 in ('"FoxySeedSelfTest"', '"FoxySeedScreenTest"'):
     at33 = host32.find(key33)
     if at33 < 0 or not any(a <= at33 < b for a, b in debug_regions(host32)):

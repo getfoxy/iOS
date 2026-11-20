@@ -225,30 +225,15 @@ final class CounterStore {
     lazy var emptyReach: () throws -> Void = { [unowned self] in try self.write([:], to: self.reachURL) }
     /// Told each step of `moveAside` as it is done; FoxyTests take the folder as a killed process leaves it there.
     var step: (String) -> Void = { _ in }
-    #if DEBUG
+    /* TEST-ONLY HOOKS: `fileOp` and `syncs` are set nowhere but FoxyTests (tools/smoke.py checks that no file outside
+     * FoxyTests and tools sets them); the app leaves them as they are here, telling nothing and always flushing. They
+     * are not behind #if DEBUG on purpose: smoke's rule is that no seed file has code under #if, so what ships is
+     * exactly what was tested (review of b21/seed-claim: internal, unreachable from the app or the bridge). */
     /// Told after each temporary file is written and after each rename of `write`; FoxyTests (SeedOrderSweepTests)
-    /// kill a process at every file operation. Debug builds only (FoxyTests and tools/nativetests build Debug).
+    /// kill a process at every file operation.
     var fileOp: (String) -> Void = { _ in }
     /// Whether `write` flushes to the disk; FoxyTests' sweeps, which write hundreds of thousands of files, turn it off.
-    /// Debug builds only: a release build always flushes.
     var syncs = true
-    #endif
-
-    /// Lock held. `fileOp`, in a Debug build.
-    private func told(_ op: String) {
-        #if DEBUG
-        fileOp(op)
-        #endif
-    }
-
-    /// Whether `write` flushes: always, except where a Debug build's test turned it off.
-    private var flushing: Bool {
-        #if DEBUG
-        return syncs
-        #else
-        return true
-        #endif
-    }
 
     /// Lock held. The reach is the seed's that is going. A file that cannot be
     /// deleted is written empty instead: left as it was, the next launch read the
@@ -1257,16 +1242,16 @@ final class CounterStore {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
             try data.write(to: temporary, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
-            if flushing { try Self.flush(temporary) }
-            told("tmpWritten:" + url.lastPathComponent)
+            if syncs { try Self.flush(temporary) }
+            fileOp("tmpWritten:" + url.lastPathComponent)
             if let beforeRename {
                 guard let fingerprint = try Self.fingerprint(temporary) else { throw Failure.unwritable }
                 try beforeRename(fingerprint)
             }
             guard rename(temporary.path, url.path) == 0 else { throw Failure.unwritable }
-            told("renamed:" + url.lastPathComponent)
+            fileOp("renamed:" + url.lastPathComponent)
             // the rename is the folder's change; losing it would bring the old file back
-            if flushing { try? Self.flush(directory) }
+            if syncs { try? Self.flush(directory) }
         } catch {
             try? fm.removeItem(at: temporary)
             throw error
