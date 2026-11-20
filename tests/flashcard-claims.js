@@ -437,19 +437,26 @@ async function world(mintOpts, load) {
        'marked, asked of the mint (unspent: never on the card), the mark let go, and the change written at the next tap', JSON.stringify({ marked, left, owed: owedOf(R.W, card), short }));
   });
 
-  if (V === '2.3') await section('2.3: change another phone wrote is let go on a fresh read that no longer lists it, and kept out of sight', async () => {
+  await section('change another phone wrote is not let go on the card’s word: it is found on the card by its r, or stays owed (decision 12 = A)', async () => {
     const { R, card } = await changeWorld();
-    // the card's change put on by another phone (the card itself, as the holder's phone would: every opening loaded)
+    // the till's row, copied to a second phone, which writes the change
     const H2 = await funded({ sharedMint: R.mint, words: 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above' }, 0);
-    // the till's row, copied to the second phone, which writes it
     H2.storage.setItem('foxy.flashcard.owed', R.storage.getItem('foxy.flashcard.owed'));
     card.tap();
     await H2.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
     const onIt = card.balance();
+    // a reader that says no opening waits and answers every LOAD_CHANGE 6A88: the card's word alone, ending nothing
     card.tap();
+    await R.W.cardWrite(relay(card, async (apdu) => (/^b019/.test(apdu) ? '009000' : /^b01a/.test(apdu) ? '009000' : undefined)), { pin: '1234' }).then(() => null, () => null);
+    const afterWord = owedOf(R.W, card);
+    // the real card, read whole by its owner's kind of read: the piece another phone wrote is proved on it by its r
+    card.tap();
+    const n0 = card.sent.length;
     await R.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
-    ok(H2.W.cardOwed().length === 0 && R.W.cardOwed().filter((r) => r.card === card.key).length === 0 && R.W.cardStuck().length === 0 && R.W.cardGone().length === 1 && card.balance() === onIt,
-       'the till owes nothing and shows nothing stuck; its row is kept, out of sight', JSON.stringify({ owed: R.W.cardOwed().length, gone: R.W.cardGone(), card: card.balance(), was: onIt }));
+    ok(H2.W.cardOwed().length === 0 && card.balance() === onIt && afterWord === 24 && R.W.cardStuck().length === 0,
+       'the card’s word that no opening waits leaves the change owed', JSON.stringify({ afterWord, owedNow: owedOf(R.W, card), card: card.balance(), was: onIt }));
+    ok(owedOf(R.W, card) === 0 && card.sent.slice(n0).some((a) => /^b01a/i.test(a)),
+       'and the real card’s next tap shows the piece another phone wrote on it, by its r: no longer owed', JSON.stringify({ owed: owedOf(R.W, card) }));
   });
 
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');

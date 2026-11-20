@@ -337,7 +337,8 @@ const CLAIMS = true;
 // and whether a signature asked of the card and never seen is asked for by its digest, "lost" never final (`cardAsksByDigest`): every card
 const BY_DIGEST = true;
 // and whether the card's own change stays owed whatever the card says of its opening (`cardKeepsChange`)
-const CHANGE_KEPT = CARD_V === '3.0';
+// (2.3 too since the owner's decision 12 = A, 2026-11-20: a card's own change stays owed whatever the card says, `cardKeepsChange`)
+const CHANGE_KEPT = true;
 
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));

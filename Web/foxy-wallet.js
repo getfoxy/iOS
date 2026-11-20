@@ -19247,22 +19247,23 @@
     } catch (e) { /* the mark is for the next tap; the change stays owed either way */ }
   }
 
-  /* (2.3) Change the card said is not owed (its opening gone, 6A88, or the piece on it already, 6A94), or that the openings it listed did not
-   * name: let go only after a GET_CHANGE read in this tap no longer lists its opening, and even then kept CARD_GONE_KEEP_MS, out of what is
-   * owed (`stuck`, `why` 'gone'), for the owner's phone to fetch from the mint by its blinded message (NUT-09) should the card's word have
-   * been a relay's. A card's word alone ends nothing. (Whether a 2.3 card's change is kept owed whatever the card says, as a 3.0 card's
-   * is, `cardKeepsChange`, is the owner's to decide: this is the rule that is safe either way.) */
-  var CARD_GONE_KEEP_MS = 30 * 24 * 3600 * 1000;
+  /* Change the card says is not owed (its opening gone, 6A88, or the piece on it already, 6A94), or whose opening the openings it lists do not
+   * name, stays owed, on a card of 2.3 as of 3.0 (the owner's decision 12 = A, 2026-11-20): a card's word ends nothing. A GET_CHANGE read in
+   * this tap that no longer lists the opening is used as a lead: the card's pieces of that size and date are proved one by one by their r
+   * (`cardChangeProve`), and one that rebuilds the blinded message owed is that change, on the card, which ends it. Otherwise it stays owed,
+   * asked again at the next tap, until a read shows it on the card or the mint shows it spent; its owner may give it up by hand
+   * (`cardGiveUp`). */
 
+  // the most places a tap looks through for change whose opening the card no longer lists
+  var CARD_CHANGE_LOOK = 12;
   function cardLoadChange(t, card, row, openings, landed, mend, writing) {
     var CT = window.CashuTS;
-    var date = Number(row.date) || 0, onIt = {}, pieces = [], stuck = [], refused = 0, mended = 0;
-    // outputs answered written (9000, or at an earlier tap), proved by the card's r below (`cardChangeProve`); 2.3's doubted words
-    var writ = [], doubted = [];
+    var date = Number(row.date) || 0, pieces = [], stuck = [], refused = 0, mended = 0;
+    /* outputs answered written (9000, or at an earlier tap), proved by the card's r below (`cardChangeProve`); outputs the card said are not
+     * owed (asked of a fresh GET_CHANGE below), and outputs whose opening is not listed (looked for among its pieces below) */
+    var writ = [], doubted = [], unlisted = [];
     var placeOfNonce = {};
     (card.pieces || []).forEach(function (x) { if (x && x.nonce && Number.isInteger(x.i)) placeOfNonce[x.nonce] = x.i; });
-    (card.pieces || []).forEach(function (x) { onIt[x.keyset + '|' + satsOf(x.amount) + '|' + (Number(x.date) || 0)] = true; });
-    var maybePaid = !!(card.info && Number(card.info.spent) > 0);
     var wide = function (hex) { return CT.pointFromHex(String(hex)).toHex(false); };
     var w = wallet;
     var atMint = !!w && !!card.record && canonicalMint(mintOf(w)) === canonicalMint(card.record.mint || '');
@@ -19297,7 +19298,6 @@
         });
         /* (3.0: the card's word that no opening waits for this change, or that it is gone or on the card already, ends nothing: anything
          * between the phone and the card can say it. The change stays owed, and the owner may give it up by hand, `cardGiveUp`.) */
-        var keep30 = cardKeepsChange(card);
         /* A piece the card answered as written at an earlier tap (`written`): done once the card proves it by its r (`cardChangeProve`),
          * at its place as it was answered, or as a read of the card lists its nonce. Never by the listing alone, which can be made up. */
         if (b.written) {
@@ -19305,12 +19305,8 @@
           writ.push({ b: b, nonce: String(b.written), date: Number(b.writtenDate != null ? b.writtenDate : date) || 0, place: wPlace, piece: null });
           return null;
         }
-        if (!hit) {
-          // (2.3: not listed by this tap's GET_CHANGE: let go, but kept out of what is owed for CARD_GONE_KEEP_MS, never dropped outright)
-          if (!keep30 && (onIt[short + '|' + amount + '|' + date] || maybePaid)) { stuck.push({ blind: b, why: 'gone' }); return null; }
-          stuck.push({ blind: b, why: keep30 ? 'unlisted' : 'opening' });
-          return null;
-        }
+        // not listed by this tap's GET_CHANGE: looked for on the card, below; owed until it is found there
+        if (!hit) { unlisted.push(b); return null; }
         // made for another amount, or in the other unit than the keyset the mint signed in: no answer of the mint's will ever fit it
         if (hit.amount !== amount) { stuck.push({ blind: b, why: 'signature' }); return null; }
         var to = (short && hit.keyset !== short) ? short : '';
@@ -19330,16 +19326,14 @@
         if (to) console.log('[foxy] card: an opening of ' + amount + ' named another keyset than the one the mint signed it in; it is moved there under the mint’s key, and its answer sent');
         else if (other) console.log('[foxy] card: an opening of ' + amount + ' was bound to a key that is not the mint’s; it is bound to the mint’s own key, and its answer sent');
         return show(hit, other ? real : String(hit.K).toLowerCase(), other, to).then(function (why0) {
-          // (2.3: a word that it is not owed is asked again of a fresh GET_CHANGE, below; 3.0: kept owed)
-          if (why0 === 'gone' && !keep30) { doubted.push(b); return null; }
-          if (why0 === 'gone') { stuck.push({ blind: b, why: 'unlisted' }); return null; }
+          // a word that it is not owed: asked again of a fresh GET_CHANGE, below, and owed until it is found on the card
+          if (why0 === 'gone') { doubted.push(b); return null; }
           if (why0) { stuck.push({ blind: b, why: why0 }); if (other && why0 === 'signature') refused += 1; return null; }
           // (P2 bit 1: the reader's word on keys per load, as LOAD_PROOF takes it; the card made this piece's secret itself)
           return t.ask(cardCommand(CARD_INS.loadChange, hit.number, data, 83, CARD_LOAD_KEYED)).then(function (r) {
             if (r.sw !== '9000') {
               var why = cardLoadChangeRefusal(r.sw);
-              if ((why === 'gone' || why === 'on-card') && !keep30) { doubted.push(b); return null; }
-              if (why === 'gone' || why === 'on-card') why = 'unlisted';
+              if (why === 'gone' || why === 'on-card') { doubted.push(b); return null; }
               stuck.push({ blind: b, why: why });
               if (other && why === 'signature') refused += 1;
               return null;
@@ -19369,12 +19363,12 @@
         });
       });
     }, Promise.resolve()).then(function () {
-      // (2.3) a word that the change is not owed: a fresh GET_CHANGE says whether its opening is still listed
+      // a word that the change is not owed: a fresh GET_CHANGE says whether its opening is still listed (owed, and tried again) or not (looked for)
       if (!doubted.length) return null;
       return cardOpenings(t).then(function (fresh) {
         var listed = {};
         (fresh || []).forEach(function (op) { if (op && op.B_) listed[String(op.B_).toLowerCase()] = true; });
-        doubted.forEach(function (b) { stuck.push({ blind: b, why: listed[String(b.B_).toLowerCase()] ? 'unlisted' : 'gone' }); });
+        doubted.forEach(function (b) { if (listed[String(b.B_).toLowerCase()]) stuck.push({ blind: b, why: 'unlisted' }); else unlisted.push(b); });
       });
     }).then(function () {
       if (!writ.length) return null;
@@ -19405,6 +19399,53 @@
             if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, place: xs.place, noProof: Date.now() });
           }
           stuck.push({ blind: x.b, why: 'unlisted' });
+        });
+      });
+    }).then(function () {
+      /* An opening not listed: its piece looked for among the card's pieces of its size and date that this read lists by nonce, each proved
+       * by its r. One that rebuilds the blinded message owed is that change, on the card (another phone wrote it): it is no longer owed. */
+      if (!unlisted.length) return null;
+      /* (the places of its size and date, by this tap's listing; where the listing was short, their nonces read whole, three to a command,
+       * CARD_CHANGE_LOOK of them at the most in a tap) */
+      var places = {}, at0 = [];
+      unlisted.forEach(function (b) {
+        (card.pieces || []).forEach(function (x) {
+          if (x && Number.isInteger(x.i) && satsOf(x.amount) === satsOf(b.amount) && (Number(x.date) || 0) === date && !places[x.i] && at0.length < CARD_CHANGE_LOOK) { places[x.i] = x; at0.push(x); }
+        });
+      });
+      var nonceAt = {}, read = Promise.resolve();
+      at0.forEach(function (x) { if (x.nonce) nonceAt[x.i] = String(x.nonce); });
+      var bare = at0.filter(function (x) { return !x.nonce; });
+      for (var k = 0; k < bare.length; k += 3) {
+        (function (some) {
+          read = read.then(function () {
+            return t.want(cardCommand(CARD_INS.pieces, 0, some.map(function (x) { return cardByte(x.i); }).join(''), 0, 2), 'to show the pieces its change may be');
+          }).then(function (d) {
+            if (!cardHexOk(d, some.length * CARD_SLOT_BYTES)) return;
+            some.forEach(function (x, j) {
+              var slot = cardSlotOf(d.substr(j * CARD_SLOT_BYTES * 2, CARD_SLOT_BYTES * 2));
+              if (slot.state === 'unspent' && slot.nonce) nonceAt[x.i] = slot.nonce;
+            });
+          });
+        })(bare.slice(k, k + 3));
+      }
+      return read.then(function () {
+        var cands = [];
+        unlisted.forEach(function (b) {
+          at0.forEach(function (x) { if (nonceAt[x.i] && satsOf(x.amount) === satsOf(b.amount)) cands.push({ b: b, nonce: nonceAt[x.i], date: date, place: x.i, piece: null }); });
+        });
+        return cands.length ? cardChangeProve(t, card, cands) : [];
+      }).then(function (res) {
+        unlisted.forEach(function (b) {
+          if (!res.some(function (r) { return r.b === b && r.ok === true; })) { stuck.push({ blind: b, why: 'unlisted' }); return; }
+          try {
+            mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) {
+              if (!r || r.id !== row.id || !Array.isArray(r.blind)) return r;
+              var keep = r.blind.filter(function (y) { return String(y.B_).toLowerCase() !== String(b.B_).toLowerCase(); });
+              return Object.assign({}, r, { blind: keep }, cardFig(cardRowUnit(r), keep.reduce(function (m, y) { return m + satsOf(y.amount); }, 0)));
+            }));
+          } catch (eU) {}
+          console.log('[foxy] card: change owed to it is on it already, proved by its r; no longer owed here');
         });
       });
     }).then(function () { return { pieces: pieces, stuck: stuck, refused: refused, mended: mended }; });
@@ -20336,9 +20377,6 @@
             // what could not be finished stays on file, marked, and is no longer owed: what is promised is what can be done
             var lost = prep.stuck.reduce(function (n, x) { return n + satsOf(x.blind.amount); }, 0);
             var worth = Math.max(0, cardRowAmt(row) - lost);
-            /* (2.3: change let go with its opening no longer listed, `gone`: kept out of sight for 30 days, and the payment's entry says
-             * it was given back, as it did when it was let go outright) */
-            var allGone = prep.stuck.length > 0 && prep.stuck.every(function (x) { return x.why === 'gone'; });
             if (prep.stuck.length) {
               if (prep.stuck.some(function (x) { return x.why === 'keys'; })) keysStuck = true;
               if (prep.stuck.some(function (x) { return x.why === 'key'; })) keyStuck = true;
@@ -20346,8 +20384,7 @@
               var kept = Object.assign({}, row, { blind: prep.stuck.map(function (x) { return Object.assign({}, x.blind, { why: x.why }); }), stuck: true,
                                                   why: prep.stuck[0].why, stuckAt: Date.now() }, cardFig(cardRowUnit(row), lost));
               mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) { return (r && r.id === row.id) ? kept : r; }));
-              if (allGone) console.log('[foxy] card: ' + cardSaid(lost, cardRowUnit(row)) + ' of its own change is not listed on it any more; let go here, and kept 30 days in case it is listed again');
-              else console.warn('[foxy] card: ' + cardSaid(lost, cardRowUnit(row)) + ' of the card’s own change cannot be finished (' + kept.why + '); kept, and not promised');
+              console.warn('[foxy] card: ' + cardSaid(lost, cardRowUnit(row)) + ' of the card’s own change cannot be finished (' + kept.why + '); kept, and not promised');
             } else {
               done.push(row.id);
               // off the list as each lands, so a card that leaves now owes only what is left
@@ -20361,7 +20398,7 @@
             if (row.kind === 'putback') back += worth;
             if (row.kind === 'change') change += worth;
             if (row.kind === 'refund') refund += worth;
-            if (prep.stuck.length && !allGone) return;
+            if (prep.stuck.length) return;
             // written: marked on the token's own note, so it is never taken for one that was not (`cardAdopt`). A payment put back has no note, nor has the card's own change
             if (row.kind !== 'putback' && !row.blind && !row.tapOnly) { try { FoxyWallet.tag(row.id, { carded: Date.now() }); } catch (x0) {} }
             // a payment's change out of this phone: its own entry says it is back on the card as well
@@ -20724,42 +20761,7 @@
   var CARD_FOR_HOLDER_WHY = { keys: true, key: true };
   function cardStuckSettle(link, card) {
     if (!card || !card.key || !card.info || !card.info.ownChange) return Promise.resolve(0);
-    return cardGoneSettle(link, card).then(function () { return cardHolderSettle(link, card); });
-  }
-
-  /* (2.3) Change let go on the card's word with its opening not listed (`why` 'gone', CARD_GONE_KEEP_MS): owed again where a read of the
-   * card's openings lists it after all (the word was a relay's), and let fall once kept that long. The openings are read only where the
-   * card says it owes change. Never rejects. */
-  function cardGoneSettle(link, card) {
-    var gone = function (r) {
-      return !!(r && r.card === card.key && r.stuck && Array.isArray(r.blind) && r.blind.length
-        && r.blind.every(function (b) { return cardStuckWhy(r, b && b.B_) === 'gone'; }));
-    };
-    if (!cardStore(CARD_OWED).some(gone)) return Promise.resolve(0);
-    var listed = card.info.changeOwed !== true ? Promise.resolve([]) : cardOpenings(cardTalk(link));
-    return listed.then(function (list) {
-      var still = {}, back = 0, fell = 0, now = Date.now();
-      list.forEach(function (op) { if (op && op.B_) still[String(op.B_).toLowerCase()] = true; });
-      var all = cardStore(CARD_OWED).map(function (r) {
-        if (!gone(r)) return r;
-        if (r.blind.some(function (b) { return still[String(b.B_).toLowerCase()]; })) {
-          back += 1;
-          var blind = r.blind.map(function (b) { var c = Object.assign({}, b); delete c.why; return c; });
-          var owed = Object.assign({}, r, { stuck: false, blind: blind }, cardFig(cardRowUnit(r), blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0)));
-          delete owed.why; delete owed.stuckAt;
-          return owed;
-        }
-        if (now - (Number(r.stuckAt) || now) > CARD_GONE_KEEP_MS) { fell += 1; return null; }
-        return r;
-      }).filter(function (r) { return r !== null; });
-      if (!back && !fell) return 0;
-      mustSave(CARD_OWED, all);
-      if (back) console.log('[foxy] card: change it said was not owed is still listed on it; owed again');
-      return back;
-    }).then(null, function (e) {
-      if (!(e && e.card === 'gone')) console.warn('[foxy] card: change it said was not owed could not be checked against it: ' + ((e && e.message) || e));
-      return 0;
-    });
+    return cardHolderSettle(link, card);
   }
 
   function cardHolderSettle(link, card) {
@@ -22087,9 +22089,10 @@
   /* Which rules hold for a card of 2.3 too (software 3.0 is held to all three): a lost signature asked for by its digest with "lost" never
    * final (`cardAsksByDigest`), a payment let go after SIGN only on the card's nothing-burned word with its pieces read unspent and its
    * claim kept (`cardKeepsClaims`), and the card's own change kept owed whatever the card says of its opening (`cardKeepsChange`). */
-  /* (`cardKeepsChange` is not turned on for 2.3: change written by another phone, which only the card can say went on, would stay owed on
-   * this phone for ever; the owner's to decide) */
-  var CARD_DIGEST_23 = true, CARD_CLAIMS_23 = true, CARD_CHANGE_23 = false;
+  /* (`cardKeepsChange` on for 2.3 too: the owner's decision 12 = A, 2026-11-20. Change written by another phone is found on the card by its r
+   * where this phone's read lists it, `cardLoadChange`; otherwise it stays owed here until its owner gives it up. `cardLoadChange` holds every
+   * card to this rule, and the switch says so here.) */
+  var CARD_DIGEST_23 = true, CARD_CLAIMS_23 = true, CARD_CHANGE_23 = true;
   function cardAsksByDigest(card) { return cardIs30(card) || CARD_DIGEST_23; }
   function cardKeepsClaims(card) { return cardIs30(card) || CARD_CLAIMS_23; }
   function cardKeepsChange(card) { return cardIs30(card) || CARD_CHANGE_23; }
@@ -53170,17 +53173,9 @@
      * being what the mint signed for each output (the blinded message, its signature and the key), which is what
      * a restore of the card's openings by the owner's phone (NUT-09) would be given. */
     cardStuck: function () {
-      return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck && r.why !== 'gone'; }).map(function (r) {
+      return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck; }).map(function (r) {
         return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)),
                              { forHash: r.forHash || '', why: r.why || '', blind: (r.blind || []).slice() });
-      });
-    },
-
-    /* (2.3) A card's own change let go on its word with its opening no longer listed (`why` 'gone'), kept out of what is owed and out of
-     * what is stuck for 30 days, and owed again should a read of the card list its opening after all (`cardGoneSettle`). */
-    cardGone: function () {
-      return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck && r.why === 'gone'; }).map(function (r) {
-        return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)), { forHash: r.forHash || '', at: Number(r.stuckAt) || 0 });
       });
     },
 
@@ -55917,4 +55912,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9599101940494c294aaf2e1df4ff3c2a255054be1968242b0b4d2fcf6551600c';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd7806fd68f0cab09f96bfd225d08906a03578944163277f76506bd641332f401';

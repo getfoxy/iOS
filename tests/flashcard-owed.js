@@ -167,11 +167,11 @@ function holdRestores(ctx) {
     card.tap();
     card.sent.length = 0;
     const late = await R.W.cardWrite(card, { pin: '1234' });
-    /* (CHANGE_KEPT, a 3.0 card: the card's word that no opening waits ends nothing, and the till cannot see the piece another phone wrote
-     * for its change: its row stays owed, for its owner to give up by hand) */
-    ok(late.left === (CHANGE_KEPT ? late.left : 0) && card.balance() === 1000 && writes(card) === 0 && R.W.cardOwed().length === (CHANGE_KEPT ? 1 : 0) && new Set(nonces(card)).size === nonces(card).length,
-       'the till’s own tap after that writes nothing: the card holds the pieces, none is on it twice, and the till’s row is ' + (CHANGE_KEPT ? 'still owed' : 'cleared'), 'card ' + card.balance());
-    ok(entry(R, made.id).changeState === (CHANGE_KEPT ? entry(R, made.id).changeState : 'given back') && (!CHANGE_KEPT || entry(R, made.id).changeState !== 'given back'), 'and its entry says ' + (CHANGE_KEPT ? 'not given back' : 'given back'), entry(R, made.id).changeState);
+    /* (the card's word that no opening waits ends nothing, on 2.3 as on 3.0: decision 12 = A. What ends the till's row is the read in its own
+     * tap that shows the pieces another phone wrote on the card, each proved by its r: review 2026-11-20) */
+    ok(late.left === 0 && card.balance() === 1000 && writes(card) === 0 && R.W.cardOwed().length === 0 && new Set(nonces(card)).size === nonces(card).length,
+       'the till’s own tap after that writes nothing: the card holds the pieces, none is on it twice, and the till’s row is cleared, the pieces proved on the card by their r', 'card ' + card.balance());
+    ok(entry(R, made.id).changeState === 'given back', 'and its entry says given back', entry(R, made.id).changeState);
     await settle();
   }
 
@@ -300,9 +300,8 @@ function holdRestores(ctx) {
     const taken = await L.R.W.cardWrite(L.card, { change: true });
     ok(taken.left === 0 && L.card.balance() === 1000 && pending(L.card).length === 0 && L.R.W.cardOwed().length === 0, 'the till taps the card for its change, and puts it on', 'card ' + L.card.balance());
     const stale = await read(L.H, L.card);
-    /* (2.3: let go on a fresh read of the card's openings that no longer lists them, and kept out of sight for 30 days, `cardGone`, in case
-     * that read was a relay's: review 2026-11-20, T3) */
-    ok((CHANGE_KEPT ? L.H.W.cardOwed().length === 1 : (stale.owes === undefined && L.H.W.cardOwed().length === 0 && owedRows(L.H).every((r) => r.stuck && r.why === 'gone') && L.H.W.cardGone().length === owedRows(L.H).length)) && L.H.W.cardStuck().length === 0 && L.card.balance() === 1000
+    /* (owed until a read shows the piece on the card by its r: the owner's read does, decision 12 = A) */
+    ok(L.H.W.cardOwed().length === 0 && L.H.W.cardStuck().length === 0 && L.card.balance() === 1000
        && new Set(nonces(L.card)).size === nonces(L.card).length && writes(L.card) === 0,
        'the owner’s read finds no openings and settles what it had fetched: nothing is left saying change is waiting, nothing is stuck, and nothing was written', 'card ' + L.card.balance());
     L.H.W._cardFetchWait = 15000;
