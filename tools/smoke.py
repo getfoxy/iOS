@@ -1993,7 +1993,7 @@ if 'static let fileName = "foxy-counters.json"' not in counters32 or '"foxy-coun
 if 'static let p2pkFileName = "foxy-p2pk.json"' not in counters32 or '"foxy-p2pk.replaced.\\(stamp).\\(tag).json"' not in counters32:
     problems32.append('the lock-key index file or its moved-aside name changed')
 # a new seed's lock keys start from zero, so the index goes aside with the counters
-aside32 = counters32.split('func moveAsideLocked()', 1)[-1].split('\n    }\n', 1)[0]
+aside32 = counters32.split('func moveAsideLocked(', 1)[-1].split('\n    }\n', 1)[0]
 if 'p2pkURL' not in aside32 or 'replacedP2PKURL' not in aside32:
     problems32.append('moveAside leaves the lock-key index behind when the seed changes')
 

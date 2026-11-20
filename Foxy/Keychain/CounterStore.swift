@@ -144,6 +144,9 @@ final class CounterStore {
     /// The seed last found to be the files' (`belongTo`), held weakly, and its tag: not derived again for it.
     private weak var seenSeed: NUT13.Seed?
     private var seenTag: String?
+    /// The tag whose set-aside numbers this process has brought back (and older builds' set-asides re-tagged) since the
+    /// last set-aside: nothing but this process changes the folder while it runs, so they are not looked for again.
+    private var settledTag: String?
 
     /// `directory` and `now` are for FoxyTests; the app uses `shared`.
     init(directory: URL, now: @escaping () -> Date = Date.init) {
@@ -305,15 +308,18 @@ final class CounterStore {
     /// Before the seed tagged `tag` is used with these files (docs/SEED-ADOPT-ORDER.md, "Using the files with a
     /// seed"):
     /// - no seed file: an older build's files, or none: this seed's;
-    /// - the same tag: this seed's; the record is brought up to the files as they are now;
-    /// - another tag, and the counter file or the lock-key index file is not as the record names it (there with
-    ///   another fingerprint, or there and not named): something other than this build counted since this build
-    ///   last left them. Only an older build does (a downgrade, then a seed change or ERASE and new wallet there,
-    ///   which never touch the seed file), and it counts for the seed it has, which is the seed saved now: this
-    ///   seed's. The reach goes: an older build knows none, so it can only be the seed named before;
-    /// - another tag and nothing changed, a record that names no files, or a seed file that is not a record:
-    ///   another seed's files: set aside (under that tag, or `unknownTag` where it cannot be vouched for), else
+    /// - the same tag: this seed's; what was set aside under the tag is brought back (a seed change cut off after its
+    ///   write, then the same seed again: review 2026-11-20 round 2, M2), and the record is brought up to the files;
+    /// - another tag, the counter file or the index file not as the record names it, and a seed change begun since
+    ///   the record (`movedSinceLocked`: a file it names, set aside; or an older build's set-aside stamped since), or a
+    ///   record that names no files: counted for the seed saved now after that change: this seed's. A file still as
+    ///   the record names it is the record's seed's and is set aside under its tag; the reach goes;
+    /// - another tag, changed, and no such sign: another seed's counted on in place (a seed change cut off between its
+    ///   write and its set-aside, then an older build counting on): set aside, the safe side (M1);
+    /// - another tag and nothing changed, a record of the first form, or a seed file that is not a record: another
+    ///   seed's files: set aside (under that tag where the record vouches for a file, `unknownTag` otherwise), else
     ///   deleted, else refused (`.unwritable`).
+    /// An older build's set-aside of a file exactly as the record names it is named for the record's seed first.
     /// Then the files are claimed for this seed (`claimLocked`). Throws `.unreadable` for a seed file, counter file
     /// or index file that is there and cannot be read now (before the first unlock): that passes by itself, and
     /// nothing is derived meanwhile.
@@ -325,30 +331,131 @@ final class CounterStore {
         guard Self.isTag(tag) else { throw Failure.unreadable }
         try locked {
             let stored = try loadSeedRecord()
-            if case .record(let named, _) = stored, named == tag {
+            if case .record(let named, _) = stored, named == tag, settledTag == tag {
                 try refreshRecordLocked(tag)
-                restoreParkedReachLocked(tag)
                 return
             }
-            var counted = false
-            if case .record(_, let files?) = stored { counted = try changedSinceLocked(files) }
-            if case .absent = stored {
-                // an older build's files, or none
-            } else if counted, case .record(let named, _) = stored {
-                print("[foxy] counters: counted since this build named them for another seed, as only an older build does; they are this seed's")
-                guard dropReach(parkedOf: named) else { throw Failure.unwritable }
-            } else {
-                print("[foxy] counters: counted for another seed; set aside before this seed uses them")
-                do {
-                    try moveAsideLocked()
-                } catch {
-                    guard discardLocked() else {
-                        print("[foxy] counters: another seed's could be neither set aside nor deleted; none is handed out")
-                        throw Failure.unwritable
-                    }
+            // an older build's set-asides of the files as the record names them, named for the record's seed (M1, L3)
+            retagOlderAsidesLocked()
+            if case .record(let named, _) = stored, named == tag {
+                // its own numbers set aside before, by a seed change cut off after its write, brought back (M2)
+                try bringBackLocked(tag)
+                try refreshRecordLocked(tag)
+                restoreParkedReachLocked(tag)
+                settledTag = tag
+                return
+            }
+            switch stored {
+            case .absent:
+                break   // an older build's files, or none
+            case .record(let named, let files?) where try changedSinceLocked(files):
+                if files.isEmpty || movedSinceLocked(files) {
+                    /* A seed change since this build named the files (this build's, cut off after its set-aside began,
+                     * or an older build's), then counting for the seed saved now: what changed is this seed's. A file
+                     * still exactly as the record names it was never moved or counted on: the record's seed's, set aside
+                     * under its tag (an older build's seed change cut off part way). */
+                    print("[foxy] counters: counted after a seed change since this build named them; they are this seed's")
+                    guard dropReach(parkedOf: named) else { throw Failure.unwritable }
+                    /* File by file: one the record names that did not itself move (no set-aside of its own since) was
+                     * never moved by that seed change, so whatever it holds was counted before it, for the record's
+                     * seed (an older build counted on, then its seed change was cut off part way). Set aside. */
+                    let current = try currentFilesLocked()
+                    let stays = Set(current.keys.filter { name in
+                        guard let was = files[name] else { return false }
+                        return current[name] == was || !movedSinceLocked(files, only: name)
+                    })
+                    if !stays.isEmpty { try setAsideOrDiscardLocked(only: stays) }
+                } else {
+                    /* Changed, with no sign of a seed change since the record: a seed change of this build cut off
+                     * between its write and its set-aside, then an older build counting on, for the new seed, from the
+                     * old seed's files (or that older build's own seed change cut off the same way). Set aside, the safe
+                     * side: a counter too high for its seed loses money, too low loses none (review 2026-11-20 round
+                     * 2, M1). */
+                    print("[foxy] counters: changed since this build named them for another seed, with no seed change since; set aside")
+                    try setAsideOrDiscardLocked(only: nil)
                 }
+            default:
+                print("[foxy] counters: counted for another seed; set aside before this seed uses them")
+                try setAsideOrDiscardLocked(only: nil)
             }
             try claimLocked(tag)
+        }
+    }
+
+    /// Lock held. Set aside (`only`: just these of the counter and index files), else deleted, else `.unwritable`.
+    private func setAsideOrDiscardLocked(only: Set<String>?) throws {
+        do {
+            try moveAsideLocked(only: only)
+        } catch {
+            guard discardLocked(only: only) else {
+                print("[foxy] counters: another seed's could be neither set aside nor deleted; none is handed out")
+                throw Failure.unwritable
+            }
+        }
+    }
+
+    // MARK: Seed changes since the record, and older builds' set-asides (review 2026-11-20 round 2, M1)
+
+    /// `foxy-counters.replaced.<digits>.json` or `foxy-p2pk.replaced.<digits>.json`: the name Build 26 and Build 27
+    /// set a seed's files aside under (no tag; so did the first form of this scheme). Returns the stamp, nil otherwise.
+    static func untaggedStamp(_ name: String, prefix: String) -> UInt64? {
+        let suffix = ".json"
+        guard name.hasPrefix(prefix), name.hasSuffix(suffix), name.count > prefix.count + suffix.count else { return nil }
+        let digits = name.dropFirst(prefix.count).dropLast(suffix.count)
+        guard digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return UInt64(digits)
+    }
+
+    /// Lock held. Every set-aside file here, any naming: (its name, the file it was: `fileName` or `p2pkFileName`).
+    private func asidesLocked() -> [(name: String, file: String)] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
+        return names.compactMap { name in
+            if name.hasPrefix("foxy-counters.replaced."), name.hasSuffix(".json") { return (name, Self.fileName) }
+            if name.hasPrefix("foxy-p2pk.replaced."), name.hasSuffix(".json") { return (name, Self.p2pkFileName) }
+            return nil
+        }
+    }
+
+    /// Lock held. Whether a seed change began after this build last wrote the record (`files` non-empty), by either of
+    /// two signs, both positive evidence:
+    /// - a file the record names, set aside (any naming): its fingerprint is the record's (a rename keeps the bytes and
+    ///   the time), and a file is set aside only after the record that names it was written;
+    /// - an older build's set-aside (untagged) stamped at or after the record file's modification time, in whole
+    ///   seconds: an older build counted on for the record's seed and then changed seeds, all after a downgrade.
+    /// Without either, nothing moved: files changed since are another seed's counted on in place (`belongTo`).
+    /// `only`: the signs for that one of the two files alone.
+    private func movedSinceLocked(_ files: [String: String], only: String? = nil) -> Bool {
+        var st = stat()
+        let recorded: UInt64? = lstat(seedURL.path, &st) == 0 ? UInt64(max(0, st.st_mtimespec.tv_sec)) : nil
+        for aside in asidesLocked() where only == nil || aside.file == only {
+            let prefix = aside.file == Self.fileName ? "foxy-counters.replaced." : "foxy-p2pk.replaced."
+            if let recorded, let stamp = Self.untaggedStamp(aside.name, prefix: prefix), stamp >= recorded { return true }
+            if let named = files[aside.file],
+               (try? Self.fingerprint(directory.appendingPathComponent(aside.name))) == named { return true }
+        }
+        return false
+    }
+
+    /// Lock held. An older build's set-aside (untagged) of a file exactly as the record names it is that file, and so
+    /// the record's seed's: renamed to carry the record's tag, so the seed's numbers come back when it does
+    /// (`bringBackLocked`). A rename that fails is passed over. Nothing for no record, a malformed one, or one that
+    /// names no files: those have no fingerprint to prove a file by, and their set-asides stay as they are (L3).
+    private func retagOlderAsidesLocked() {
+        guard case .record(let tag, let files?)? = try? loadSeedRecord(), Self.isTag(tag), !files.isEmpty else { return }
+        let fm = FileManager.default
+        for aside in asidesLocked() {
+            let prefix = aside.file == Self.fileName ? "foxy-counters.replaced." : "foxy-p2pk.replaced."
+            guard let stamp = Self.untaggedStamp(aside.name, prefix: prefix), let named = files[aside.file] else { continue }
+            let url = directory.appendingPathComponent(aside.name)
+            guard (try? Self.fingerprint(url)) == named else { continue }
+            let target = directory.appendingPathComponent("\(prefix)\(stamp).\(tag).json")
+            guard !fm.fileExists(atPath: target.path) else { continue }
+            do {
+                try moveFile(url, target)
+                print("[foxy] counters: \(aside.name), set aside by an older build, is the seed's the record names; named for it")
+            } catch {
+                print("[foxy] counters: \(aside.name) could not be named for its seed (\(error))")
+            }
         }
     }
 
@@ -371,10 +478,12 @@ final class CounterStore {
     /// `belongTo` takes as counted for the seed saved, which is this one.
     private func claimLocked(_ tag: String) throws {
         guard Self.isTag(tag) else { throw Failure.unwritable }
+        retagOlderAsidesLocked()
         try bringBackLocked(tag)
         step(Self.stepBroughtBack)
         try writeRecordLocked(tag, files: try currentFilesLocked())
         restoreParkedReachLocked(tag)
+        settledTag = tag
     }
 
     /// Lock held. The record of `tag` rewritten when the files are no longer as it names them: written by this
@@ -420,6 +529,23 @@ final class CounterStore {
         guard case .record(let tag, let files?)? = try? loadSeedRecord(),
               (try? changedSinceLocked(files)) == false else { return Self.unknownTag }
         return tag
+    }
+
+    /// Lock held. The tag each file is set aside under, file by file (review 2026-11-20 round 2, M1): the record's for a
+    /// file exactly as it names it; for a lock-key index it names otherwise, the record's too unless an older build
+    /// changed seeds since (it then descends from that seed's index, so it is that seed's or higher: never a key handed
+    /// out again); `unknownTag` otherwise (no record, a malformed one, one with no `files`).
+    private func asideTagsLocked() -> (counters: String, index: String) {
+        guard case .record(let tag, let files?)? = try? loadSeedRecord(),
+              let now = try? currentFilesLocked() else { return (Self.unknownTag, Self.unknownTag) }
+        let counters = now[Self.fileName] == files[Self.fileName] ? tag : Self.unknownTag
+        let index: String
+        if now[Self.p2pkFileName] == files[Self.p2pkFileName] {
+            index = tag
+        } else {
+            index = files[Self.p2pkFileName] == nil || movedSinceLocked(files, only: Self.p2pkFileName) ? Self.unknownTag : tag
+        }
+        return (counters, index)
     }
 
     /// A file as this build left it: `<SHA-256 of its bytes, 64 hex> <size> <mtime seconds>.<9-digit nanoseconds>`,
@@ -508,6 +634,10 @@ final class CounterStore {
                     print("[foxy] lock keys: \(name) could not be read; not brought back")
                     continue
                 }
+                guard n <= P2PK.largestNext - Self.bringBackMargin else {
+                    print("[foxy] lock keys: \(name) holds \(n), within \(Self.bringBackMargin) of the last index; not brought back")
+                    continue
+                }
                 index = max(index ?? 0, n)
             } else if Self.isSetAside(name, prefix: "foxy-counters.replaced.", tag: tag) {
                 guard let data = try? Data(contentsOf: url), let c = Self.parse(data) else {
@@ -532,8 +662,13 @@ final class CounterStore {
                 let before = c
                 for file in aside {
                     for (id, value) in file.sorted(by: { $0.key < $1.key }) {
-                        guard let version = NUT13.keysetVersion(id), let k = try? key(id, in: c) else { continue }
-                        c[k] = max(c[k] ?? 0, CounterRules.capped(value, version: version))
+                        guard let version = NUT13.keysetVersion(id) else { continue }
+                        guard value <= CounterRules.ceiling(version: version) - Self.bringBackMargin else {
+                            print("[foxy] counters: a set-aside counter of \(value) is within \(Self.bringBackMargin) of its keyset's last; not brought back")
+                            continue
+                        }
+                        guard let k = try? key(id, in: c) else { continue }
+                        c[k] = max(c[k] ?? 0, value)
                     }
                 }
                 if c != before {
@@ -545,6 +680,13 @@ final class CounterStore {
             }
         }
     }
+
+    /// How near the top a set-aside number may be and still be brought back (review 2026-11-20 round 2, L2): 2^20
+    /// below one past the last counter of its keyset's version (2^31 for `00`, 2^53 for `01`) or the last lock-key index
+    /// (2^31). A seed's own counters never get near; a number up there is a planted or broken file, and brought back it
+    /// stopped every reserve ("outside the keyset's counters") for good. Passed over, the counter stays where it is
+    /// (too low loses nothing: the mint refuses what it signed) and the seed keeps at least 2^20 counters and indices.
+    static let bringBackMargin: UInt64 = 1 << 20
 
     /// `<prefix><digits>.<tag>.json`.
     static func isSetAside(_ name: String, prefix: String, tag: String) -> Bool {
@@ -801,32 +943,39 @@ final class CounterStore {
         try locked { try moveAsideLocked() }
     }
 
-    /// Lock held.
+    /// Lock held. `only`: just these of the counter file and the index file (`belongTo`, a seed change since the
+    /// record: the files it left as the record names them); the reach is dropped only with both.
     @discardableResult
-    private func moveAsideLocked() throws -> URL? {
+    private func moveAsideLocked(only: Set<String>? = nil) throws -> URL? {
         let fm = FileManager.default
         /* The served window is this app session's, and the session is now
          * looking at a different seed. Cleared whatever the moves do. */
         p2pkServedEnd = 0
+        settledTag = nil
         // named before anything moves, while the files can still be compared with the record
         let tag = asideTagLocked()
-        guard dropReach(parkedOf: tag) else { throw Failure.unwritable }
-        step(Self.stepReachDropped)
-        let hasCounters = fm.fileExists(atPath: fileURL.path)
-        let hasIndex = fm.fileExists(atPath: p2pkURL.path)
+        let tags = asideTagsLocked()
+        if only == nil {
+            guard dropReach(parkedOf: tag) else { throw Failure.unwritable }
+            step(Self.stepReachDropped)
+        }
+        let hasCounters = only?.contains(Self.fileName) != false && fm.fileExists(atPath: fileURL.path)
+        let hasIndex = only?.contains(Self.p2pkFileName) != false && fm.fileExists(atPath: p2pkURL.path)
         guard hasCounters || hasIndex else {
-            counters = [:]
-            p2pkStored = 0
+            if only == nil {
+                counters = [:]
+                p2pkStored = 0
+            }
             return nil
         }
         var stamp = Int(now().timeIntervalSince1970)
-        while (hasCounters && fm.fileExists(atPath: Self.replacedURL(directory, stamp, tag).path))
-            || (hasIndex && fm.fileExists(atPath: Self.replacedP2PKURL(directory, stamp, tag).path)) {
+        while (hasCounters && fm.fileExists(atPath: Self.replacedURL(directory, stamp, tags.counters).path))
+            || (hasIndex && fm.fileExists(atPath: Self.replacedP2PKURL(directory, stamp, tags.index).path)) {
             stamp += 1
         }
         var moved: URL?
         if hasCounters {
-            let target = Self.replacedURL(directory, stamp, tag)
+            let target = Self.replacedURL(directory, stamp, tags.counters)
             do {
                 try moveFile(fileURL, target)
             } catch {
@@ -836,32 +985,54 @@ final class CounterStore {
             moved = target
             print("[foxy] counters: set aside as \(target.lastPathComponent)")
             step(Self.stepCountersMoved)
+            counters = [:]
+        } else if only == nil {
+            counters = [:]
         }
-        counters = [:]
         if hasIndex {
-            let target = Self.replacedP2PKURL(directory, stamp, tag)
+            let target = Self.replacedP2PKURL(directory, stamp, tags.index)
             do {
                 try moveFile(p2pkURL, target)
                 p2pkStored = 0
                 print("[foxy] lock keys: the index set aside as \(target.lastPathComponent)")
-                step(Self.stepIndexMoved)
             } catch {
-                /* Left where it is, and not a failure.
-                 *
-                 * The counters must start again from zero under a new seed or
-                 * a restore elsewhere finds gaps and gives up. The lock index
-                 * need not: the same index under a different seed derives a
-                 * different key, so carrying it forward reuses nothing. It
-                 * only wastes indices. Refusing the whole seed change over
-                 * that would be the tail wagging the dog. */
-                print("[foxy] lock keys: the index file could not be set aside (\(error));"
-                    + " it is kept and counts on, which reuses no key")
-                p2pkStored = nil
+                /* An index that will not move (review 2026-11-20 round 2, L1). Left to count on under the new seed,
+                 * the old seed found its own index gone when it came back and handed its lock keys out again. Its
+                 * value is copied aside under its tag, then the file deleted, else written back to 0: the new seed
+                 * starts fresh, as it would have. A copy that cannot be written, or a file that can be neither deleted
+                 * nor reset, fails the set-aside (`.unwritable`); the caller then deletes, else refuses. */
+                print("[foxy] lock keys: the index file could not be set aside (\(error)); copied, then reset")
+                try copyIndexLocked(to: target)
+                do {
+                    try removeFile(p2pkURL)
+                } catch {
+                    do {
+                        try write(["next": NSNumber(value: 0)], to: p2pkURL)
+                    } catch {
+                        print("[foxy] lock keys: the index file could be neither deleted nor reset (\(error))")
+                        p2pkStored = nil
+                        throw Failure.unwritable
+                    }
+                }
+                p2pkStored = 0
             }
-        } else {
+            step(Self.stepIndexMoved)
+        } else if only == nil {
             p2pkStored = 0
         }
         return moved
+    }
+
+    /// Lock held. The lock-key index's value written to `target` (a set-aside's name). Throws `.unreadable` for an index
+    /// that cannot be read, `.unwritable` for a copy that cannot be written.
+    private func copyIndexLocked(to target: URL) throws {
+        let value = try loadP2PK()
+        do {
+            try write(["next": NSNumber(value: value)], to: target)
+        } catch {
+            print("[foxy] lock keys: the index could not be copied aside (\(error))")
+            throw Failure.unwritable
+        }
     }
 
     /// The files deleted, when they could not be set aside, and the store
@@ -874,10 +1045,20 @@ final class CounterStore {
         locked { discardLocked() }
     }
 
-    /// Lock held.
-    private func discardLocked() -> Bool {
+    /// Lock held. `only`: just these of the two files, and the reach left.
+    private func discardLocked(only: Set<String>? = nil) -> Bool {
         let fm = FileManager.default
         let tag = asideTagLocked()
+        settledTag = nil
+        if let only {
+            for url in [fileURL, p2pkURL] where only.contains(url.lastPathComponent) && fm.fileExists(atPath: url.path) {
+                try? removeFile(url)
+            }
+            let gone = only.allSatisfy { !fm.fileExists(atPath: directory.appendingPathComponent($0).path) }
+            if only.contains(Self.fileName) { counters = nil }
+            if only.contains(Self.p2pkFileName) { p2pkStored = nil }
+            return gone
+        }
         for url in [fileURL, p2pkURL] where fm.fileExists(atPath: url.path) {
             do {
                 try removeFile(url)
