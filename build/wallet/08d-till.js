@@ -815,18 +815,62 @@
     return unknown ? { mint: mint, fresh: true } : null;
   }
 
-  /* Whether the mint turned a kept delivery down for good: a refusal it
-   * gave (a 4xx, a coded error, signatures that do not verify), and not a
-   * mint too busy for its own lock, which Nutshell says as a 400 and means
-   * "again in a moment". Anything else (no answer, a 5xx, no route) is
-   * worth another go. */
+  /* Whether the mint itself turned a delivery down: a refusal it gave (a 4xx in its own JSON, a coded error, signatures
+   * that do not verify), and not a mint too busy for its own lock, which Nutshell says as a 400 and means "again in a
+   * moment", nor a proxy's page (an HTML 403 or 408 is not the mint's word), nor "too many" or "too soon" (408, 425,
+   * 429). Anything else (no answer, a 5xx, no route) is worth another go.
+   *
+   * NOT AN ENDING (review 2026-11-20, M1). Every delivery this phone has checked by the mint's own keys is real ecash
+   * the payer can no longer take back, and one answer never drops it: a refusal is written on its row and counted
+   * (`refusedNote`), and only a row the mint has refused so over days is set aside (`tillSetAside`, `cidTakeIn` keeps
+   * one until a day before its locktime). What drops a delivery is the mint's NUT-07 saying every piece of it is spent
+   * (`spentAtMint`). */
   function tillMintSaidNo(e) {
     var why = String((e && e.message) || e || '');
     if (lockBusy(why) || /database lock|no route|connection|timed? ?out|did not answer|not answering|offline|\bTor\b/i.test(why)) return false;
+    var status = (e && typeof e === 'object') ? Number(e.status || (e.response && e.response.status)) || 0 : 0;
+    if (status === 408 || status === 425 || status === 429) return false;
+    if (status && !mintCodeOf(e) && !(e.body && typeof e.body === 'object')) return false;
     if (mintRefused(e)) return true;
     // a coded answer that is not final (pieces pending, a code in neither NUT table) is not one, whatever its words
     if (mintCodeOf(e)) return false;
     return /verif|invalid|signature|unknown keyset|witness|not allowed|unbalanced|outputs? .*(signed|already)/i.test(why);
+  }
+
+  /* Whether the mint says, by NUT-07, that every one of these pieces is spent: the one answer a delivery is dropped on as
+   * taken already. A refusal that says "spent" is a word to check (gonuts says "proof is pending" with the same 11001, a
+   * proxy may say anything); asked of a wallet at the pieces' mint. Resolves false where it cannot be asked. */
+  function spentAtMint(mint, unit, proofs) {
+    var w = null;
+    try { w = tillKeysAt(mint, unit); } catch (x) { w = null; }
+    if (!w || !proofs.length) return Promise.resolve(false);
+    return statesOf(w, proofs).then(function (states) {
+      return !!states && states.length === proofs.length && states.every(function (st) { return st === 'SPENT'; });
+    }, function () { return false; });
+  }
+
+  /* A delivery kept in the till's inbox that the mint refused (`tillMintSaidNo`): the refusal written on its row. Refused
+   * so over days (`refusedLongEnough`), its pieces are set aside where the person can see them, out of the balance
+   * (`setAsideKeep`, said by `_onSetAside`), its row goes and its pieces are marked seen, so a relay's copy of it is not
+   * asked about again; the sale's key stays, since the pieces kept apart are locked to it. Answers 'refused' when set
+   * aside, else 'kept'. */
+  function tillRefusedKeep(at, e, mint, unit, proofs) {
+    var rows = tillInboxRows();
+    var row = rows.filter(function (r) { return r.key === at; })[0];
+    if (!row) return 'kept';
+    var due = refusedNote(row, e);
+    save(K.tillInbox, rows);
+    if (!due) return 'kept';
+    var got = setAsideKeep(mint, unit, proofs);
+    if (!(got.added > 0) && got.left > 0) return 'kept';
+    tillSeenAdd(proofs);
+    tillInboxDrop(at);
+    console.warn('[foxy] till: a payment from a cashier the mint has refused ' + row.nv.n + ' times since '
+      + new Date(Number(row.nv.first) || Date.now()).toISOString() + ' is set aside, out of the balance, where it can be seen');
+    if (got.added > 0 && typeof FoxyWallet._onSetAside === 'function') {
+      try { FoxyWallet._onSetAside([{ host: hostOf(mint), mint: canonicalMint(String(mint || '')), unit: unitOf(unit) || 'sat', amount: got.added, left: got.left }]); } catch (x) {}
+    }
+    return 'refused';
   }
 
   /* One payment at a time: two deliveries of the same money read in the same
@@ -994,21 +1038,25 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
+      /* Never dropped on one answer (review 2026-11-20, M1): kept in the inbox, and taken on a later listen. */
+      var later = function () {
+        try { tillInboxKeep(id, j, text); } catch (eK) {}
+        console.warn('[foxy] till: a payment from a cashier could not be taken yet, kept to try again:', why);
+        // the mint could not verify it: its keysets read again for the next listen
+        var reread = notIssued(e) ? keysReadAgain(mint) : Promise.resolve(false);
+        return reread.then(function () { return tillMintSaidNo(e) ? tillRefusedKeep(at, e, mint, unit, proofs) : 'kept'; });
+      };
+      // spent, as the mint's NUT-07 says of every piece: taken already, and dropped
       if (takenAlready(e, /already|spent/i)) {
-        tillSeenAdd(proofs);
-        if (sale) tillSaleDrop(sale.pub);
-        key = at;
-        return refuse('the mint has it as spent already');
+        return spentAtMint(mint, unit, proofs).then(function (gone) {
+          if (!gone) return later();
+          tillSeenAdd(proofs);
+          if (sale) tillSaleDrop(sale.pub);
+          key = at;
+          return refuse('the mint has it as spent already');
+        });
       }
-      // turned down by the mint for good: dropped, not asked again on every listen
-      if (tillMintSaidNo(e)) {
-        key = at;
-        return refuse('the mint refused it (' + why.slice(0, 120) + ')');
-      }
-      // anything else is worth another go, on the next listen
-      try { tillInboxKeep(id, j, text); } catch (eK) {}
-      console.warn('[foxy] till: a payment from a cashier could not be taken yet, kept to try again:', why);
-      return 'kept';
+      return later();
     });
   }
 

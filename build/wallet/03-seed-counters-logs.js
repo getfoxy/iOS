@@ -2601,8 +2601,8 @@
    * reads the mark (`claimFailed`). */
   function mineIfTaken(e, list) {
     if (!e || typeof e !== 'object') return e;
-    var text = String(e.message || e.detail || '');
-    if (!/already spent|token already|already claimed/i.test(text) && Number(e.code) !== 11001) return e;
+    // spent as the mint's code says it (`mintSaid`: 11001, unless its words say pending), or in words with no code
+    if (!takenAlready(e, /already spent|token already|already claimed/i)) return e;
     var rec = takenBefore(list);
     if (!rec) return e;
     try { e.foxyMine = true; e.foxyTakenAt = rec.at; e.foxyTakenSats = rec.sats; } catch (x) {}

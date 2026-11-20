@@ -147,6 +147,34 @@ async function run() {
        JSON.stringify({ records: swaps(c).length, held: c.W.heldSats(), balance: await c.W.balanceSats(), whole }));
   }
 
+  // ---- a record written by a clock a day fast, with no pieces to ask about (review 2026-11-20, L3) ----
+  {
+    /* Its age is not known, and with nothing to ask NUT-07 about it was never dropped: held out of the balance for ever. Its
+     * age is counted from the asking that finds it in the future, and two minutes on it goes as any such record does. */
+    const c = page();
+    await c.W.connect(MINT, null, null, { remember: true });
+    await c.W.claim((await c.W.invoice(4096, '')).hash);
+    const whole = await c.W.balanceSats();
+    c.lose = 'before';
+    await c.W.tidyChange().then(() => null, () => null);
+    await settle();
+    const l0 = swaps(c);
+    l0.forEach((r) => { r.at = Math.floor(Date.now() / 1000) + 86400; r.tried = 0; r.lastTry = 0; delete r.inputs; });
+    c.storage.setItem('foxy.cashu.swaps', JSON.stringify(l0));
+    c.emptyRestore = true;
+    await c.W.recoverSwaps();
+    await settle();
+    const now = Math.floor(Date.now() / 1000);
+    ok(swaps(c).length === 1 && Number(swaps(c)[0].at) <= now + 1, 'a record from the future with no pieces is read as made now, not left for the clock',
+      JSON.stringify(swaps(c).map((r) => r.at - now)));
+    age(c, 200);
+    await c.W.recoverSwaps();
+    await settle();
+    ok(swaps(c).length === 0 && c.W.heldSats() === 0 && (await c.W.balanceSats()) === whole, 'and two minutes on it goes, and nothing is held for it',
+      JSON.stringify({ records: swaps(c).length, held: c.W.heldSats(), balance: await c.W.balanceSats(), whole }));
+    c.emptyRestore = false;
+  }
+
   // ---- asked again within seconds while held, not every ten minutes ---------
   {
     const { c } = await scenario('before');

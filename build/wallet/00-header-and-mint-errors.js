@@ -976,13 +976,13 @@
    * refused it, and nothing of it was done. */
   /** @type {Object<number, string>} */
   var MINT_CODE_KINDS = {
-    10000: 'refused', 10001: 'not-verified', 10002: 'signed', 10003: 'not-verified',
-    11000: 'refused', 11001: 'spent', 11006: 'limit', 11007: 'duplicate-inputs', 11008: 'signed', 11009: 'unit',
+    10000: 'refused', 10002: 'signed',
+    11000: 'refused', 11006: 'limit', 11007: 'duplicate-inputs', 11008: 'signed', 11009: 'unit',
     11010: 'unit', 11011: 'amountless', 11013: 'unit', 11014: 'limit', 11015: 'limit', 11016: 'refused', 11017: 'limit',
     12000: 'refused', 12001: 'keyset-unknown', 12002: 'keyset-inactive', 12003: 'keyset-expired',
     20000: 'lightning-failed', 20001: 'quote-not-paid', 20002: 'quote-issued', 20003: 'minting-disabled',
     20004: 'lightning-failed', 20005: 'quote-pending', 20006: 'invoice-paid', 20007: 'quote-expired', 20008: 'witness',
-    20009: 'witness', 30001: 'auth', 30002: 'auth', 31001: 'auth', 31002: 'auth', 31003: 'auth', 31004: 'auth',
+    30001: 'auth', 30002: 'auth', 31001: 'auth', 31002: 'auth', 31003: 'auth', 31004: 'auth',
     80001: 'auth', 80002: 'auth', 81001: 'auth', 81002: 'auth', 81003: 'auth', 81004: 'auth'
   };
   // the numbers that mean one thing in the old table and another in the new: [what the words may say, the safe reading]
@@ -1000,8 +1000,8 @@
     ['spent', /already spent/i],
     ['outputs-pending', /outputs? (are |is )?pending/i],
     ['pending', /\b(proofs?|tokens?|inputs?) (are |is )?pending\b/i],
-    ['signed', /outputs? (have )?already (been )?signed|blinded messages? (is |are )?already signed|duplicate outputs|duplicate key/i],
-    ['malformed', /secret too long|witness too long|no secret in proofs?/i],
+    ['signed', /outputs? (have )?already (been )?signed|blinded messages? (is |are )?already signed|duplicate outputs|duplicate key|unique constraint failed: promises\.b_/i],
+    ['malformed', /secret too long|witness too long|no secret|no proofs provided/i],
     ['not-verified', /proofs? could not be verified|token not verified|signatures do not match the keys/i],
     ['unbalanced', /not balanced|unbalanced|do not balance|inputs should equal outputs|inputs: \d+, outputs: \d+|insufficient funds|not enough inputs|input amounts( \(\d+\))? less than output/i],
     ['keyset-expired', /keyset (has )?expired|expired keyset/i],
@@ -1011,6 +1011,11 @@
     ['unit', /unit.{0,24}(not supported|unsupported)|unsupported unit|not (of )?(one|the same|same) unit|different units|multiple units|unit must match/i],
     ['limit', /outside (of )?(the )?limit|must be between|exceeds? (the )?(limit|max)|max(imum)? (inputs|outputs|batch)/i],
     ['duplicate-inputs', /duplicate inputs/i],
+    /* Nutshell's "melt quote is not unpaid: PAID" (or PENDING), and "mint quote is not unpaid" for an internal melt's
+     * target: said of a quote that is past unpaid, never of one not paid yet */
+    ['invoice-paid', /not unpaid:?\s*paid/i],
+    ['quote-pending', /not unpaid:?\s*pending/i],
+    ['refused', /not unpaid/i],
     ['quote-issued', /already issued/i],
     ['invoice-paid', /invoice (is )?already paid|quote is already paid|request already paid/i],
     ['quote-pending', /quote (is |already )?(paid or )?pending|payment pending/i],
@@ -1040,10 +1045,37 @@
     for (var i = 0; i < MINT_WORDS.length; i++) if (MINT_WORDS[i][1].test(text)) return MINT_WORDS[i][0];
     return '';
   }
+  /* The words of a mint that could not verify the proofs themselves: Nutshell's "proofs could not be verified", CDK's "Token
+   * not verified" and "Could not verify DLEQ proof", gonuts's "invalid proof", and "verification failed". Read only with
+   * 10001 or 10003 (`mintSaid`). Agrees in meaning with what the card reads as "the mint never signed it": "no secret" and
+   * "pending" are never this. */
+  function notVerifiedWords(e) {
+    var body = (e && typeof e === 'object' && e.body && typeof e.body === 'object') ? e.body : {};
+    var text = (e && typeof e === 'object')
+      ? [e.message, e.detail, body.detail, body.error].filter(function (t) { return typeof t === 'string'; }).join(' | ')
+      : String(e || '');
+    if (/no secret|pending/i.test(text)) return false;
+    return /could not be verified|token not verified|verification failed|could not verify|invalid proof|signatures do not match the keys/i.test(text);
+  }
   function mintSaid(e) {
     var code = mintCodeOf(e);
     var words = mintWordsKind(e);
     var kind;
+    /* Read by their words, never by the number alone (review 2026-11-20, H1, M2, L6):
+     *   10001 is "proofs could not be verified" in the NUT table now, and Nutshell 0.19 on also says "no secret in proofs"
+     *     with it (a request made wrong, not the proofs): not verified only in words that say so, malformed or pending in
+     *     theirs, and in any other words a plain refusal. 10003, which said the same before the renumbering, is not
+     *     verified unless its words say malformed or pending (gonuts: "no proofs provided").
+     *   11001 is "spent", but gonuts says "proof is pending" with it: pending in words of pending.
+     *   20009 was CDK's duplicate signature, is "pubkey required" in the NUT table now, and gonuts says "quote does not
+     *     exist" with it: never read as a witness by its number. */
+    if (code === 10001 || code === 10003) {
+      kind = (words === 'malformed' || words === 'pending') ? words
+        : notVerifiedWords(e) ? 'not-verified' : (code === 10003 ? 'not-verified' : 'refused');
+      return said(kind);
+    }
+    if (code === 11001) return said(words === 'pending' ? 'pending' : 'spent');
+    if (code === 20009) return said(words || 'refused');
     /* Nutshell's catch-alls (11000 above all, for a pending piece, a keyset, a quote's state, not balanced): its words say
      * which. Words this reading does not know ("Mint quote not found.", "secrets do not match criteria.") leave a plain
      * refusal: Nutshell raises its TransactionError from its checks and guards, before anything is done (any other
@@ -1053,9 +1085,12 @@
     else if (code && MINT_CODE_TWO_WAYS[code]) kind = MINT_CODE_TWO_WAYS[code][0].indexOf(words) >= 0 ? words : MINT_CODE_TWO_WAYS[code][1];
     else if (code) kind = words || 'unknown';
     else kind = words;
-    // said with a 5xx (CDK up to 0.14 for some refusals, a proxy for anything), it is a word to check, never final
-    var status = (e && typeof e === 'object') ? Number(e.status || (e.response && e.response.status)) || 0 : 0;
-    return { kind: kind, code: code, definite: !!kind && !MINT_NOT_FINAL[kind] && status < 500 };
+    return said(kind);
+    function said(k) {
+      // said with a 5xx (CDK up to 0.14 for some refusals, a proxy for anything), it is a word to check, never final
+      var status = (e && typeof e === 'object') ? Number(e.status || (e.response && e.response.status)) || 0 : 0;
+      return { kind: k, code: code, definite: !!k && !MINT_NOT_FINAL[k] && status < 500 };
+    }
   }
   function mintKind(e) { return mintSaid(e).kind; }
   /* "Spent" said by the mint, or, for an error with no mint code (this wallet's own words: "This till has taken that
@@ -1240,15 +1275,59 @@
       .test(String((e && (e.message || e.detail)) || e || ''));
   }
 
-  /* The mint saying these proofs are not its own: NUT error 10003 (old
-   * table) or 10001 (new), in Nutshell's words or CDK's ("Token not verified"),
-   * or this wallet's own DLEQ check saying the same before the mint was asked.
-   * Ecash refused for that is not money waiting to be swapped and never will
-   * be, so it does not stay on a list the balance counts (audit N1). */
+  /* The mint saying it could not verify these proofs: NUT error 10001 (new table) or 10003 (old), in words that say so
+   * (`mintSaid`: "no secret in proofs" with 10001 is a request made wrong, not this), or this wallet's own words for the
+   * same. ONE ANSWER, NEVER AN ENDING: a mint that rotated its keys, came back with half its database, or sits behind a
+   * proxy that mangled the request says it of its own money, and takes it an hour later (review 2026-11-20, H1). Every
+   * place that reads this keeps what it holds, marks it (`refusedNote`), reads the mint's keysets again for the next
+   * asking (`keysReadAgain`), and sets it aside where the person can see it only once it has been refused so over days
+   * (`refusedLongEnough`). Not on a 5xx (CDK 0.14 says "Token not verified" with 500 and 9999): not even that. */
   function notIssued(e) {
     var said = mintSaid(e);
-    // not on a 5xx (CDK 0.14 says "Token not verified" with 500 and 9999): a word to check, and ecash is not dropped on it
     return said.kind === 'not-verified' && said.definite;
+  }
+
+  /* How long a mint's refusal of something this phone holds for somebody is asked again before it is set aside: refused
+   * NOT_VERIFIED_ASKS times, the first at least NOT_VERIFIED_SPAN_MS before the last. Asked again at each walk that
+   * would ask it anyway (a connection, a listen, a settle), never on a clock of its own; set aside by each place's own
+   * means, where the person can see it, never deleted. */
+  var NOT_VERIFIED_ASKS = 4;
+  var NOT_VERIFIED_SPAN_MS = 3 * 24 * 60 * 60 * 1000;
+
+  /* One more refusal written on `rec` (any record this phone keeps: an unclaimed payment, a card's TAKEN row, a kept
+   * payment's record, a till's inbox row) as `nv`: { n, first, last, why }. The caller saves `rec`. Answers whether it
+   * has now been refused long enough to be set aside (`refusedLongEnough`). A first time written by a clock that ran
+   * fast is read as now. */
+  function refusedNote(rec, e) {
+    if (!rec || typeof rec !== 'object') return false;
+    var now = Date.now();
+    var nv = (rec.nv && typeof rec.nv === 'object') ? rec.nv : {};
+    var first = Number(nv.first) || 0;
+    if (!(first > 0) || first > now) first = now;
+    rec.nv = { n: (Number(nv.n) || 0) + 1, first: first, last: now,
+               why: String((e && typeof e === 'object' ? (e.message || e.detail) : e) || '').slice(0, 80) };
+    return refusedLongEnough(rec);
+  }
+  function refusedLongEnough(rec) {
+    var nv = rec && rec.nv;
+    if (!nv || typeof nv !== 'object') return false;
+    return (Number(nv.n) || 0) >= NOT_VERIFIED_ASKS && (Number(nv.last) || 0) - (Number(nv.first) || 0) >= NOT_VERIFIED_SPAN_MS;
+  }
+
+  /* The mint's keysets read again, for the next asking of something it would not verify: what this session remembers of
+   * them dropped (`forgetMintKeys`), and the wallet at that mint, if the phone is there, loaded from the mint itself.
+   * Resolves whether it was; never rejects. */
+  function keysReadAgain(mint) {
+    var at = String(mint || '').replace(/\/+$/, '');
+    try { if (at) forgetMintKeys(at); } catch (x) {}
+    var w = wallet;
+    var here = '';
+    try { here = w ? mintOf(w) : ''; } catch (x) { here = ''; }
+    if (!w || !at || canonicalMint(here) !== canonicalMint(at) || typeof w.loadMint !== 'function' || !routeOpen()) return Promise.resolve(false);
+    return Promise.resolve().then(function () { return w.loadMint(true); }).then(function () {
+      try { mintCacheSave(here, w); } catch (x) {}
+      return true;
+    }, function () { return false; });
   }
 
   var badSigTold = {};

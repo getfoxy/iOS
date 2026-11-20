@@ -33,7 +33,8 @@ const said = (code, detail, status, body) => {
 const ANSWERS = [
   // Nutshell 0.21 and later, and the NUT table now
   ['Nutshell new', 10001, 'proofs could not be verified', 'not-verified', true],
-  ['Nutshell new', 10001, 'no secret in proofs', 'not-verified', true],
+  // 10001 by its words (review 2026-11-20, H1): "no secret in proofs" is a request made wrong, never "not verified"
+  ['Nutshell new', 10001, 'no secret in proofs', 'malformed', true],
   ['Nutshell new', 11001, 'proofs already spent', 'spent', true],
   ['Nutshell new', 11002, 'proofs are pending', 'pending', false],
   ['Nutshell new', 11003, 'outputs already signed', 'signed', true],
@@ -81,6 +82,10 @@ const ANSWERS = [
   ['Nutshell old', 20001, 'quote not paid', 'quote-not-paid', true],
   // CDK 0.15 and later
   ['CDK new', 10001, 'Token not verified', 'not-verified', true],
+  ['CDK new', 10001, 'Could not verify DLEQ proof', 'not-verified', true],
+  ['NUT table new', 10001, 'Proof verification failed', 'not-verified', true],
+  ['no words that tell', 10001, 'error', 'refused', true],
+  ['no words that tell', 10001, 'proofs are pending', 'pending', false],
   ['CDK new', 11001, 'Token Already Spent', 'spent', true],
   ['CDK new', 11002, 'Token Pending', 'pending', false],
   ['CDK new', 11003, 'Blinded Message is already signed', 'signed', true],
@@ -108,6 +113,18 @@ const ANSWERS = [
   ['Nutshell old', 10000, "unit 'usd' not supported in any keyset.", 'unit', true],
   ['Nutshell old', 11000, 'input amounts less than output.', 'unbalanced', true],
   ['Nutshell new', 11000, 'input amounts (8) less than output amounts (9).', 'unbalanced', true],
+  // gonuts (review 2026-11-20, M2, L6): "proof is pending" with 11001, and 20009 for a quote that does not exist
+  ['gonuts', 11001, 'proof is pending', 'pending', false],
+  ['gonuts', 11001, 'proof already used', 'spent', true],
+  ['gonuts', 10003, 'invalid proof', 'not-verified', true],
+  ['gonuts', 10003, 'no proofs provided', 'malformed', true],
+  ['gonuts', 20009, 'quote does not exist', 'refused', true],
+  ['CDK old', 20009, 'Duplicate signature', 'refused', true],
+  // Nutshell's "not unpaid" (review 2026-11-20, L5): a quote past unpaid, never one not paid yet
+  ['Nutshell', 11000, 'melt quote is not unpaid: PAID', 'invoice-paid', true],
+  ['Nutshell', 11000, 'melt quote is not unpaid: PENDING', 'quote-pending', false],
+  ['Nutshell', 11000, 'mint quote is not unpaid', 'refused', true],
+  ['Nutshell main', 20006, 'melt quote is not unpaid: PAID', 'invoice-paid', true],
   // a number with no words that tell, read the safe way
   ['no words', 11002, 'error', 'pending', false],
   ['no words', 11003, 'error', 'signed', true],
@@ -152,6 +169,11 @@ const READINGS = [
   ['Nutshell old', 11004, 'no secret in proofs', { refused: true, tillNo: true }],
   ['Nutshell new', 11004, 'outputs are pending', { refused: true, signed: true, tillNo: true }],
   ['CDK new', 10001, 'Token not verified', { refused: true, notIssued: true, tillNo: true }],
+  ['Nutshell new', 10001, 'no secret in proofs', { refused: true, tillNo: true }],
+  ['CDK new', 10001, 'Could not verify DLEQ proof', { refused: true, notIssued: true, tillNo: true }],
+  ['gonuts', 11001, 'proof is pending', {}],
+  ['Nutshell', 11000, 'melt quote is not unpaid: PAID', { refused: true, paidOrPending: true, tillNo: true }],
+  ['Nutshell', 11000, 'mint quote is not unpaid', { refused: true, tillNo: true }],
   ['Nutshell new', 10001, 'proofs could not be verified', { refused: true, notIssued: true, tillNo: true }],
   ['Nutshell old', 10003, 'proofs could not be verified', { refused: true, notIssued: true, tillNo: true }],
   ['CDK new', 11001, 'Token Already Spent', { refused: true, spent: true, taken: true, tillNo: true }],
@@ -172,6 +194,19 @@ for (const [who, code, words, want, status] of READINGS) {
   const got = W._mintReadings(e);
   const wrong = Object.keys(got).filter((k) => got[k] !== !!want[k]);
   ok(!wrong.length, 'B: ' + who + ' ' + code + ' "' + words + '"', wrong.map((k) => k + ' ' + got[k]).join(', '));
+}
+/* Nutshell's code 0 on a 400 (review 2026-11-20, L4): any exception it did not name, read by its words alone. Built as the
+ * app's bridge builds it: code 0, status 400, the JSON as its body. */
+for (const [words, want] of [
+  ['failed to acquire database lock', {}],
+  ["'NoneType' object has no attribute 'amount'", {}],
+  ['UNIQUE constraint failed: promises.b_', { refused: true, signed: true, tillNo: true }],
+]) {
+  const e = new Error(words);
+  e.code = 0; e.status = 400; e.body = { code: 0, detail: words };
+  const got = W._mintReadings(e);
+  const wrong = Object.keys(got).filter((k) => got[k] !== !!want[k]);
+  ok(!wrong.length, 'B: Nutshell code 0 "' + words + '"', wrong.map((k) => k + ' ' + got[k]).join(', '));
 }
 // the wallet's own words, with no code: "already" is still this phone having taken it
 {

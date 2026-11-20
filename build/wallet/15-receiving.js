@@ -1080,7 +1080,17 @@
                     releaseHeld(r.id, true);
                     console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');
                   };
-                  if (!(r.inputs && r.inputs.length)) { if (!ahead) gone(); return; }
+                  if (!(r.inputs && r.inputs.length)) {
+                    if (!ahead) { gone(); return; }
+                    /* written by a clock that ran fast, with nothing to ask about: its age counted from now, so it goes
+                     * two minutes on as any such record does, and is not held for ever (review 2026-11-20, L3) */
+                    try {
+                      var fix = loadSwaps();
+                      fix.forEach(function (x) { if (x && x.id === r.id) x.at = nowS; });
+                      save(K.swaps, fix);
+                    } catch (xA) {}
+                    return;
+                  }
                   return uw.checkProofsStates(r.inputs).then(function (states) {
                     var unspent = states.length === r.inputs.length && states.every(function (st) {
                       return (st && (st.state || st.State)) === 'UNSPENT';

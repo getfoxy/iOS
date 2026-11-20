@@ -9647,7 +9647,8 @@
           // (the note of what was taken keeps its figure in the token's own unit)
           return cardChangeKept(row).then(function () { return got(e.foxyTakenSats); });
         }
-        var spent = !!(e && e.foxyMine) || /already spent|token already|already claimed|nothing to take/i.test(text) || Number(e && e.code) === 11001;
+        /* Spent as the mint's code says it (11001, unless its words say pending: gonuts), or in this phone's own words */
+        var spent = !!(e && e.foxyMine) || takenAlready(e, /already spent|token already|already claimed|nothing to take/i);
         /* An answer that was lost and then found by the wallet's own recovery
          * (`recoverSwaps`) has put the ecash in the pile and written the entry,
          * and the mint now calls the pieces spent, because they were: this
@@ -9726,9 +9727,40 @@
     try { tok = FoxyWallet.tokenInfo(row.token); } catch (x1) { tok = null; }
     var all = (tok && tok.proofs) || [];
     var strike = function () { mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (r) { return !(r && r.id === row.id); })); };
-    // pieces the mint never signed are worth nothing, and are not put back on a card
-    if (mintCodeOf(e) && mintKind(e) === 'not-verified') {
+    /* "Could not be verified" (10001, 10003 before): one answer, never the end of a payment the card has signed for
+     * (review 2026-11-20, H1). The row stays, marked (`refusedNote`), and is asked again at the next settle with the
+     * mint's keysets read again; it is `waiting`, as an answer not had is. Only a row the mint has refused so over days
+     * (`refusedLongEnough`) is let go as pieces the mint did not sign, and on its holder's phone they stay on the card's
+     * file first (`cardFileUsed`), for RESTORE LOST CARD: set aside, never thrown away. */
+    if (notIssued(e)) {
+      var due = false, nv = { n: 0, first: 0 };
+      try {
+        var rows = cardStore(CARD_TAKEN);
+        var mark = rows.filter(function (r) { return r && r.id === row.id; })[0];
+        if (mark) { due = refusedNote(mark, e); nv = mark.nv; mustSave(CARD_TAKEN, rows); }
+      } catch (xN) { due = false; }
+      if (!due) {
+        console.warn('[foxy] card: the mint could not verify the pieces of a payment the card signed for (' + String((e && (e.message || e.detail)) || e).slice(0, 80)
+          + '); kept, and asked again with its keysets read again');
+        return keysReadAgain((tok && tok.mint) || mintOf(w)).then(function () {
+          throw cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id });
+        });
+      }
+      var heldBy = !!(row.card && cardsOnFile()[row.card] && cardsOnFile()[row.card].refundKey);
+      if (heldBy) {
+        try {
+          var filedBad = { key: row.card, record: { refundKey: cardsOnFile()[row.card].refundKey } };
+          var partsBad = all.map(function (p) { var q = cardSecretParts(p.secret); return q ? { nonce: q.nonce, date: q.date, amount: satsOf(p.amount), keyset: cardShortId(p.id), C: p.C } : null; }).filter(Boolean);
+          if (partsBad.length) cardFileUsed(filedBad, partsBad);
+        } catch (xB) {
+          // not on the file: the row stays, and is asked again
+          console.warn('[foxy] card: pieces the mint will not verify could not be put on the card’s file:', (xB && xB.message) || xB);
+          return Promise.reject(cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id }));
+        }
+      }
       strike();
+      console.warn('[foxy] card: the mint has refused the pieces of a payment the card signed for as not verified ' + nv.n
+        + ' times since ' + new Date(nv.first || Date.now()).toISOString() + '; let go' + (heldBy ? ', and kept on the card’s file' : ''));
       return Promise.reject(cardError('bad-pieces', 'The card gave pieces the mint did not sign. Nothing was paid.', { id: row.id }));
     }
     var asked = (mine || !all.length) ? Promise.resolve(all.map(function () { return 'SPENT'; }))
@@ -10213,7 +10245,16 @@
      * braces: posted again, the same request is spent and found to be this phone's by `takenBefore` below; this only
      * spares that round trip.) */
     if (e && e.recovered) return Promise.resolve(ours(cardKeptAmt(rec)));
-    var spent = /already spent|nothing to take|token already|already claimed/i.test(why) || code === 11001 || notIssued(e) || !!(e && e.foxyMine);
+    /* Spent as the mint's code says it (11001, unless its words say pending: gonuts), or in this phone's own words. Never
+     * "could not be verified": that is one answer, and the payment is kept, marked, and asked again with the mint's
+     * keysets read again; it ends only once refused so over days (`refusedLongEnough`) and its date is near, as one
+     * the card's owner may take back (review 2026-11-20, H1). */
+    var spent = !!(e && e.foxyMine) || takenAlready(e, /already spent|nothing to take|token already|already claimed/i);
+    if (!spent && notIssued(e)) {
+      var due = refusedNote(rec, e);
+      if (due && first > 0 && now >= first - cardOwnMargin()) return Promise.resolve(cardKeptEnd(id, rec, 'unwound', 'not verified: ' + why));
+      return keysReadAgain(rec.mint).then(function () { return late(); });
+    }
     if (spent) {
       var mine = takenBefore((rec.request && rec.request.inputs) || []);
       if (mine) return Promise.resolve(ours(mine.sats || cardKeptAmt(rec)));

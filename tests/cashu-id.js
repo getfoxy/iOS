@@ -65,6 +65,9 @@ function page(words, opts) {
         said.asked.push({ url, body: String(m.body || '') });
         if (url.indexOf('down.test') >= 0 || /dead\d*\.test/.test(url)) return setTimeout(() => w.FoxyWallet._scanResult(m.id, null, 'did not answer'), 5);
         const at = url.indexOf('home.test') >= 0 ? mints.home : url.indexOf('plain.test') >= 0 ? mints.plain : mints.main;
+        // a test's own answer for this request, before the fake mint's (`ctx.fate`)
+        const f = ctx.fate ? ctx.fate(m) : null;
+        if (f) return reply(w, m.id, f);
         return reply(w, m.id, at.handle(m));
       }
       if (m.action === 'nostrSend') {
@@ -367,6 +370,33 @@ async function run() {
   const tagsBefore = A.said.tag;
   ok((await A.W._cashuIdArrived(relay[0].body)) === 'taken' && (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From Bob', 'a payer who is a contact and proves it: From Bob');
   ok(A.said.tag === tagsBefore + 1, 'the tag was worked out by the phone');
+
+  /* review 2026-11-20 (M1, M2): one answer that is not "spent by NUT-07" never drops a delivery or marks it taken: kept in the
+   * inbox, and taken on the next listen once the mint answers as itself */
+  {
+    const J = (code, detail) => '400\n' + JSON.stringify({ code, detail });
+    for (const [name, say] of [
+      ['CDK 10001 Token not verified', J(10001, 'Token not verified')],
+      ['a proxy’s HTML 403', '403\n<html>Attention Required</html>'],
+      ['gonuts 11001 proof is pending', J(11001, 'proof is pending')],
+      ['11001 Token already spent, while NUT-07 says unspent', J(11001, 'Token already spent')],
+    ]) {
+      relay = [];
+      await B.W.cashuIdPay(added.cid.id, 7);
+      const before = await balance(A);
+      let left = 1;
+      A.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && left-- > 0 ? say : null);
+      const body = relay[0].body;
+      const got = await A.W._cashuIdArrived(body);
+      A.fate = null;
+      ok(got === 'kept' && A.store('foxy.cid.inbox', []).length === 1 && (await balance(A)) === before,
+        'M1 ' + name + ': kept in the inbox, not dropped or marked taken', got + ', inbox ' + A.store('foxy.cid.inbox', []).length);
+      // read again (the inbox's own row, as `cidDrain` reads it on the next listen)
+      const again = await A.W._cashuIdArrived(body);
+      ok(again === 'taken' && A.store('foxy.cid.inbox', []).length === 0 && (await balance(A)) === before + 7, 'M1 ' + name + ': and taken when it is read again',
+        again + ', ' + String((await balance(A)) - before));
+    }
+  }
   // with no INBOX to list it under, a row keeps no payer's ID key; the memo is what names them
   const proved = logRows(A).filter((e) => e.dir === 'in')[0] || {};
   ok(!('cidPeer' in proved) && !('cidPeer' in inRow) && proved.cid === 'in', 'the row of a proved payer keeps no ID key, as the row of one that named nobody',

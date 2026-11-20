@@ -242,8 +242,13 @@ in late 2025, and the mints in the field send both tables:
   database error, an internal error, an unknown quote, a payment backend error
   and "Concurrent update detected". CDK up to 0.14 also sent 9999 for a bad
   signature, an unknown keyset and an inactive keyset, used 11012 for a pending
-  piece, and used 20009 for a duplicate P2PK signature. Every CDK sends 20008 for
-  any P2PK witness failure.
+  piece, and used 20009 for a duplicate P2PK signature. CDK 0.15 on sends 20008
+  for most P2PK witness failures; up to 0.14 they came as 9999 or 11000-range
+  codes with words, so a witness failure is read by its words where the code
+  does not say it.
+- **gonuts** (the Go mint): 11001 for a spent piece and also for a pending one
+  ("proof is pending"), 10003 for "invalid proof" and "no proofs provided",
+  20009 for "quote does not exist", and code 1 for a database error.
 - **HTTP status**: CDK 0.8 answers every refusal with 500, its words in `error`
   and `detail` often null; CDK 0.14 answers 500 for 9999 and Lightning errors
   and 400 for the rest; CDK 0.15 on and every Nutshell answer 400 (Nutshell's
@@ -276,11 +281,14 @@ The rules:
 1. **A number with one meaning in both tables** is read by its number.
 2. **Nutshell's catch-alls** (10000, 11000, 12000) are read by their words.
    With words this reading does not know ("Mint quote not found.", "secrets
-   do not match criteria."), they are `refused`, final on a 4xx as before:
-   Nutshell raises its TransactionError from its checks and guards, before
-   anything is done, and any other exception goes out as code 0. (The
-   reviewer's table calls these "unknown"; Foxy keeps them final, since a melt
-   refused with them would otherwise be shown as still going through.)
+   do not match criteria."), they are `refused`, final on a 4xx as before.
+   Nutshell raises most of these from its checks and guards, but not all of
+   them before anything is done: some come from inside an operation already
+   under way. Foxy keeps them final only for what it does on a refusal it was
+   already doing (a melt shown as refused, not as still going through); it
+   never ends something it holds for somebody on one of them (see "One answer
+   never ends an obligation" below). (The reviewer's table calls these
+   "unknown".)
 3. **The five numbers that changed meaning** (11002, 11003, 11004, 11005,
    11012) are read by their words, when the words name one of the number's
    two meanings. Otherwise the safe reading is taken:
@@ -298,16 +306,62 @@ The rules:
    answer was not definite is settled by asking the mint for the outputs it
    reserved, as for an answer lost on the way back.
 6. **No code at all**: the words alone, and the HTTP status. A plain 4xx is
-   still a refusal, as before.
-7. **A 5xx is never final**, whatever its code and words: they are read for
+   still a refusal, as before. **Nutshell's code 0** (any exception it did not
+   name, on a 400: "failed to acquire database lock", a database constraint,
+   a None) is read by its words alone and is never final on its status
+   (`mintRefused`); "UNIQUE constraint failed: promises.b_" is `signed`.
+7. **Read by their words, never by the number alone**: 10001 is `not-verified`
+   only in words that say so ("proofs could not be verified", "Token not
+   verified", "Could not verify DLEQ proof", "verification failed"); "no secret
+   in proofs" with it is `malformed`, words of pending are `pending`, any other
+   words a plain refusal. 10003 is `not-verified` unless its words say
+   malformed or pending. 11001 is `spent` unless its words say pending
+   (gonuts). 20009 is read by its words, else a plain refusal, never `witness`.
+   Nutshell's "is not unpaid: PAID" is `invoice-paid`, ": PENDING"
+   `quote-pending`, and "mint quote is not unpaid" a plain refusal: never
+   `quote-not-paid`.
+8. **A 5xx is never final**, whatever its code and words: they are read for
    what kind of answer it is, but nothing is dropped on it. The swap is treated
    as an answer lost on the way back, and the mint is asked: NUT-07 on the
    pieces that went in, NUT-09 on the outputs.
-8. **The words** are read from the message, `detail`, and `error` (CDK 0.8).
+9. **The words** are read from the message, `detail`, and `error` (CDK 0.8).
 
 `mintRefused`, `alreadySigned`, `notIssued`, `inputsSpent`, `keysetRefused`,
 `quoteNotPaidYet`, `mintSaysPaidOrPending` and `takenAlready` all read
-`mintSaid`. No other place in the wallet reads a mint's code.
+`mintSaid`, and so do a card's payment and its kept payment (`cardSwapTaken`,
+`cardKeptFailed`) and `mineIfTaken`, which read 11001 as `code === 11001`
+until 2026-11-20. What still reads a code itself: `mintRefused` for
+Nutshell's code 0, `cardKeptFailed`'s test of whether an answer is the mint's
+own at all (any code of 10000 and over), and `lockBusy` for Nutshell's busy
+database (by its words).
+
+**One answer never ends an obligation** (the owner's rule; review 2026-11-20,
+H1, M1). Nothing this phone holds for somebody is dropped, struck or ended on
+one mint answer other than "spent" confirmed:
+- **"Could not be verified"** (`notIssued`: 10001 or 10003 in words that say
+  so) keeps the row and marks it (`refusedNote`: how many times, since when),
+  and the mint's keysets are read again for the next asking
+  (`keysReadAgain`). It is asked again at the next walk that would ask it
+  anyway (a connection, a listen, a settle). Only a row refused so
+  `NOT_VERIFIED_ASKS` (4) times over at least `NOT_VERIFIED_SPAN_MS` (3 days)
+  is set aside where the person can see it: an unclaimed payment's pieces kept
+  apart, out of the balance (`setAsideKeep`, said by `_onSetAside` as a
+  restore's are), its entry marked failed and its lock key kept; a card's
+  TAKEN row let go as "bad pieces" after its pieces are put on its holder's
+  file of the card (RESTORE LOST CARD); a card's kept payment ended as
+  `unwound` only once its date is near as well, when the card's owner may take
+  it back. Before, one such answer dropped an unclaimed payment and its lock
+  key, struck a card's pieces without putting them back, and ended a card's
+  kept payment as spent (`tests/mint-answer-keeps.js`).
+- **The till's and the Ecash ID's inboxes** drop a delivery as taken only where
+  the mint's NUT-07 says every piece of it is spent (`spentAtMint`). Any other
+  answer (a proxy's page, outputs pending, already signed past the skip budget,
+  not verified, malformed, pending) keeps it, to be taken on a later listen. A
+  till delivery the mint itself refused (`tillMintSaidNo`) has the refusal
+  written on its row and is set aside after the same four refusals over three
+  days, its sale's key kept; the inbox holds 50 deliveries and 1 MB at most.
+  An Ecash ID delivery is kept until a day before its locktime, when its payer
+  may have it back (`tests/till-wallet.js`, `tests/cashu-id.js` "M1").
 
 **A lost swap is not settled by one answer.** A swap whose answer was lost,
 then a restore that answers, well formed, that nothing was signed at its
@@ -326,11 +380,11 @@ changed.
 | Code | Old table | New table | Where Foxy reads it | What Foxy does |
 |---|---|---|---|---|
 | 10000 | not allowed (Nutshell, catch-all; unit unsupported up to 0.20) | same | `mintSaid` (words) | by its words, else a refusal |
-| 10001 | — | proof verification failed (Nutshell also "no secret in proofs"; CDK "Token not verified") | `notIssued`: unclaimed rows (`20-helpers.js`), a card's kept payment and a card refusal (`08a-flashcard.js`) | ecash the mint never issued: dropped from the unclaimed list, not put back on a card |
+| 10001 | — | proof verification failed (Nutshell also "no secret in proofs"; CDK "Token not verified", "Could not verify DLEQ proof") | `mintSaid` (words); `notIssued`: unclaimed rows (`20-helpers.js`), a card's kept payment and a card refusal (`08a-flashcard.js`), the till and Ecash ID inboxes | in words of not verified: kept, marked, asked again with the keysets read again, set aside only after 4 refusals over 3 days. "no secret in proofs" is `malformed`, other words a refusal: nothing is dropped on either |
 | 10002 | outputs already signed | — | `alreadySigned` → `onceMoreIfSigned`, `restoreSwap`'s `lost` | counters moved on toward the restore's walk end, then by 10 / 50 / 100, and asked once more |
-| 10003 | proofs could not be verified | — | `notIssued` | as 10001 |
+| 10003 | proofs could not be verified (gonuts: "invalid proof", "no proofs provided") | — | `mintSaid` (words); `notIssued` | as 10001; "no proofs provided" is `malformed` |
 | 11000 | transaction error (Nutshell catch-all) | same | `mintSaid` (words) | by its words: "proofs are pending." is `pending`, "keyset id unknown." a keyset, "… are not balanced." `unbalanced`, "validation of input spending conditions failed." `witness`; other words a refusal |
-| 11001 | already spent | same | `inputsSpent`, `mineIfTaken`, `takenAlready` (till and Ecash ID inboxes, claims of request payments), a card's payment and its kept payment | the spent pieces leave the pile; a claim beaten by this phone's own is settled; a till delivery is refused as spent |
+| 11001 | already spent (gonuts also "proof is pending") | same | `mintSaid` (words); `inputsSpent`, `mineIfTaken`, `takenAlready` (till and Ecash ID inboxes, claims of request payments), a card's payment and its kept payment | in words of pending, `pending`: never final. Otherwise the spent pieces leave the pile; a claim beaten by this phone's own is settled; a till or Ecash ID delivery is dropped as spent only once NUT-07 says every piece is |
 | **11002 AMBIGUOUS** | not balanced (CDK up to 0.14; Nutshell never sent it) | proofs are pending | `mintRefused`; a card's kept payment (`cardKeptFailed`) | by its words; else `pending`: not a refusal, the kept payment kept, the till delivery tried again |
 | **11003 AMBIGUOUS** | secret too long (Nutshell up to 0.20) | outputs already signed | `alreadySigned` | "secret too long" is `malformed`: the refusal stands, no counters moved. Otherwise used counters, as 10002 |
 | **11004 AMBIGUOUS** | no secret in proofs (Nutshell up to 0.18); witness too long (0.19, 0.20) | outputs are pending | `alreadySigned` | "no secret in proofs" and "witness too long" are `malformed`. Otherwise used counters, as 10002 |
@@ -355,10 +409,10 @@ changed.
 | 20006 | invoice already paid | same (CDK: "Invoice already paid or pending" on used counters too) | `mintSaysPaidOrPending` (claims only) | while the quote still reads `PAID`, used counters |
 | 20007 | quote expired | same | the words, for the screen | — |
 | 20008 | witness missing or invalid | signature for mint request invalid (CDK: any P2PK failure) | cashu-ts retries a NUT-20 claim once with the legacy signature | — |
-| 20009 | duplicate signature (CDK up to 0.14) | pubkey required for mint quote | not read by code | — |
+| 20009 | duplicate signature (CDK up to 0.14); gonuts "quote does not exist" | pubkey required for mint quote | `mintSaid` (words) | by its words, else a refusal; never a witness |
 | 30001–31004 | clear and blind auth (Nutshell 0.17 to 0.20: 80001–81004) | same | not read by code | definite refusal |
 | 9999, 50000, 99999 | CDK: unknown or internal | same | `mintSaid` (words) | "Concurrent update detected" is `busy`; anything else `unknown`. Neither is final |
-| 0 | Nutshell's "failed to acquire database lock" | same | `lockBusy` (`22-screen-lock.js`) | the same swap asked twice more |
+| 0 | Nutshell: any exception it did not name ("failed to acquire database lock", a constraint, a None) | same | `lockBusy` (`22-screen-lock.js`); `mintRefused` (words) | the busy lock: the same swap asked twice more. Otherwise by its words, never final on its 400 |
 
 Places that read only words, and so read either table the same:
 - the app's cards and the send screen (`build/app/11-cards.js`,
@@ -373,9 +427,10 @@ The fake mint in the tests (`tests/harness.js`) answers in either table:
 `FOXY_MINT_CODES` (or `o.codes`) is `old` (as it always did), `nutshell-old`,
 `cdk-old`, `nutshell` or `cdk`, with each mint's own words. A piece held by a
 melt still routing is answered as that mint answers a pending piece in every
-setting but `old`. `tools/check-all.sh` runs the suites that meet refusals under
-the new numbering in both mints' words, and under Nutshell's old words
-(`check "mint codes …"`). `tests/mint-codes.js` holds every answer above,
+setting but `old`. `tools/check-all.sh` runs the suites that meet refusals
+(mint answers, counter refusal, held swap, till wallet, crossings, card
+offline) under the new numbering in both mints' words, and under Nutshell's
+and CDK's old words (`check "mint codes …"`). `tests/mint-codes.js` holds every answer above,
 read as it should be.
 
 ## Counters

@@ -1502,8 +1502,11 @@
               // a card's payment kept with no route is its record's to settle, whatever the mint said (08a-flashcard.js)
               if (one.cardKept) return cardKeptFailed(id, one, e, claimText);
               var why = String((e && e.message) || '');
-              // never issued by this mint is gone too: it was never there (notIssued)
-              var gone = /already spent|nothing to take/i.test(why) || notIssued(e);
+              /* Gone: the mint says it is spent (11001, unless its words say pending), or this phone's own words say so.
+               * Never "could not be verified": one answer, and the row and its lock key stay, marked, to be asked again,
+               * and set aside once refused so over days (`unclaimedNotVerified`, review 2026-11-20 H1). */
+              var gone = takenAlready(e, /already spent|nothing to take/i);
+              if (!gone && notIssued(e)) return unclaimedNotVerified(id, claimText, e);
               /* A row taken on trust while both phones were offline, and the
                * mint says the proofs are gone: the payer spent their copy back.
                *
@@ -2177,10 +2180,13 @@
              * in the wallet. Gone means
              * taken; the list is cleared in case the claim that took it could
              * not write. */
-            var gone = /already spent|nothing to take/i.test(String((e && e.message) || '')) || notIssued(e);
+            var gone = takenAlready(e, /already spent|nothing to take/i);
             // owed a swap into dollars: taken by this phone's other claim, or by nobody here (`convertGone`)
             if (gone && pu === 'sat' && convertGone(p.id, p.proofs, p.mint)) convertTell(p.id);
             if (gone) { dropUnclaimed(p.id); dropLockKey(p.id); return; }
+            /* "Could not be verified", after the payer was told it was paid: one answer. Kept, marked, asked again at the
+             * next walk with the mint's keysets read again (`unclaimedNotVerified`, review 2026-11-20 H1). */
+            if (notIssued(e)) return unclaimedNotVerified(p.id, null, e);
             console.warn('[foxy] a payment for a request is still unclaimed:', e && e.message);
           });
           return;
@@ -2209,7 +2215,16 @@
            * means gone; anything else is worth trying again on the next connect,
            * so it stays, and so does the key that opens it. */
           // and ecash the mint never issued is not waiting for anything either
-          if (spent || notIssued(e)) { dropUnclaimed(p.id); dropLockKey(p.id); }
+          /* "Could not be verified" is one answer (review 2026-11-20, H1): of ecash whose signatures this phone has
+           * checked against the mint's keys (NUT-12, `mintSigned`), never a reason to let the copy go. The row and its
+           * lock key stay, marked, for the next walk to ask again (`unclaimedNotVerified`), and the payer is told 409,
+           * UNCONFIRMED: it keeps its token, watches it, and is not told it is free to spend. Ecash with no proof of the
+           * mint's signature is what the mint says it is as far as this phone can tell: refused, 422, nothing kept and
+           * nothing counted, as a forgery must be (tests/offline-accept.js). Nobody was told it was paid. */
+          var proved = false;
+          try { proved = mintSigned(dw, p.proofs); } catch (xP) { proved = false; }
+          var unverified = !spent && notIssued(e) && proved;
+          if (spent) { dropUnclaimed(p.id); dropLockKey(p.id); }
           /* What the payer is told has to be what this phone then does.
            *
            * Plain ecash that could not be swapped in was answered 422 — "they
@@ -2233,16 +2248,17 @@
            * page and turns anything else into 422
            * (FoxyBridge+Delivery.swift `handleInboxAnswer`), so a 504 said
            * here arrived as the very refusal this is meant to stop. */
-          var unsure = !spent && !notIssued(e)
-            && loadSwaps().some(function (r) { return r && r.into === into; });
-          if (!spent && !notIssued(e) && !unsure) dropUnclaimed(p.id);
+          var unsure = unverified || (!spent
+            && loadSwaps().some(function (r) { return r && r.into === into; }));
+          if (unverified) unclaimedNotVerified(p.id, null, e);
+          if (!spent && !unsure) dropUnclaimed(p.id);
           /* And its record: gone is for `convertGone` to read, nothing taken
            * leaves nothing to swap, and unsure stays owed for the claim that
            * finds out. */
           if (pu === 'sat' && spent) { if (convertGone(p.id, p.proofs, p.mint)) convertTell(p.id); }
           else if (pu === 'sat' && !unsure) convertForget(p.id);
           // and the job it was for: open again when nothing was taken, gone when the ecash was
-          if (!unsure) carryGone(p.id, spent || notIssued(e));
+          if (!unsure) carryGone(p.id, spent);
           /* Said here, not only sent. This is the one refusal that reached the
            * payer without a word in this phone's own diary — so a payment that
            * failed looked, from the log, exactly like one that worked, and the

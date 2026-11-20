@@ -39,6 +39,10 @@
      * 500 with 9999 for a bad signature or a keyset it does not know; a proxy's 5xx may follow a mint that did the work.
      * The mint is asked afterwards (NUT-07 on the inputs, NUT-09 on the outputs: `answerLost`). */
     if (status >= 500) return false;
+    /* Nutshell's code 0: any exception it did not name ("failed to acquire database lock", a constraint, a None), on a
+     * 400. Read by its words alone, never final on its status (review 2026-11-20, L4). */
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (e.code === 0 || (body && body.code === 0)) { var zero = mintWordsKind(e); return !!zero && !MINT_NOT_FINAL[zero]; }
     // cashu-ts's own MintOperationError carries the mint's NUT error code
     if (mintCodeOf(e)) return mintSaid(e).definite;
     if (status >= 400 && status < 500) return true;

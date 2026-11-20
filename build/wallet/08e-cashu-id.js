@@ -982,13 +982,23 @@
           return { taken: true, r: r, name: name };
         }, function (e) {
           var why = String((e && e.message) || e);
+          /* Never dropped on one answer (review 2026-11-20, M1): only the mint's NUT-07 saying every piece is spent drops
+           * it. Any other refusal keeps it (`later`), for the next listen, until a day before its locktime, when its
+           * payer may have it back (`cidInboxRows`, `cidOfferRows`); one the mint could not verify is asked again with
+           * the mint's keysets read again. */
+          var later = function () {
+            var reread = notIssued(e) ? keysReadAgain(mint) : Promise.resolve(false);
+            return reread.then(function () { return { later: 'it can be taken (' + why.slice(0, 80) + ')' }; });
+          };
           if (takenAlready(e, /already|spent/i)) {
-            cidSeenAdd(proofs);
-            cidOfferDrop(at);
-            return { why: 'the mint has it as spent already', drop: true };
+            return spentAtMint(mint, unit, proofs).then(/** @returns {any} */ function (gone) {
+              if (!gone) return later();
+              cidSeenAdd(proofs);
+              cidOfferDrop(at);
+              return { why: 'the mint has it as spent already', drop: true };
+            });
           }
-          if (tillMintSaidNo(e)) { cidOfferDrop(at); return { why: 'the mint refused it (' + why.slice(0, 120) + ')', drop: true }; }
-          return { later: 'it can be taken (' + why.slice(0, 80) + ')' };
+          return later();
         });
       });
     }, function (e) {
@@ -1532,8 +1542,13 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
-      if (takenAlready(e, /already|spent/i)) { cidSeenAdd(proofs); return refuse('the mint has it as spent already'); }
-      return refuse('it was not taken (' + why.slice(0, 120) + ')');
+      // marked taken (never asked again) only where the mint's NUT-07 says every piece is spent (`spentAtMint`)
+      if (!takenAlready(e, /already|spent/i)) return refuse('it was not taken (' + why.slice(0, 120) + ')');
+      return spentAtMint(mint, unit, proofs).then(function (gone) {
+        if (!gone) return refuse('it was not taken (' + why.slice(0, 120) + ')');
+        cidSeenAdd(proofs);
+        return refuse('the mint has it as spent already');
+      });
     }).then(function (st) { held(); return st; }, function (e) { held(); throw e; });
   }
 
@@ -1627,8 +1642,14 @@
           return 'taken';
         }, function (e) {
           var why = String((e && e.message) || e);
-          if (takenAlready(e, /already|spent/i)) { cidSeenAdd(proofs); delete cidBareWaiting[key]; return refuse('the mint has it as spent already'); }
-          return refuse('it was not taken (' + why.slice(0, 120) + ')');
+          // marked taken (never asked again) only where the mint's NUT-07 says every piece is spent (`spentAtMint`)
+          if (!takenAlready(e, /already|spent/i)) return refuse('it was not taken (' + why.slice(0, 120) + ')');
+          return spentAtMint(mint, unit, proofs).then(function (gone) {
+            if (!gone) return refuse('it was not taken (' + why.slice(0, 120) + ')');
+            cidSeenAdd(proofs);
+            delete cidBareWaiting[key];
+            return refuse('the mint has it as spent already');
+          });
         });
       });
     }, function (e) {
