@@ -200,6 +200,7 @@ check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
 check "flashcard header floor" 1 node tests/flashcard-header-floor.js
 check "flashcard no pin" 1 node tests/flashcard-nopin.js
+check "flashcard the PIN tap is the short one" 1 node tests/flashcard-pin-tap.js
 check "flashcard reset" 1 node tests/flashcard-reset.js
 check "spent pieces on a card" 1 node tests/card-spent-on-card.js
 check "card notices in its history" 1 node tests/card-notice.js

@@ -10797,6 +10797,7 @@
        * off the card, never less than the price and the mint's fee): said now, before the card is asked for anything, so the
        * sheet can end and the PIN be asked of the person. The card's own word at its signature is the truth; this only spares
        * a tap that would be refused. */
+      var pinFirst = null;
       if (!pin && card.info.pinSet && picked && picked.length) {
         var leastNet = o.all ? sumProofs(picked) : want + fee;
         /* (2.3: the card's allowance counts the pieces whole, its own change with them, so its side is asked with their sum; this phone's
@@ -10806,9 +10807,19 @@
           // (an allowance set and this payment over what is left of it: the card would answer 6A9E, LIMIT REACHED; not where only this
           // phone's NO PIN AMOUNT asks for the PIN, `cardOverNoPinTx`)
           var reached = !!(card.info.noPinOwn && card.noPin && card.noPin.set && card.info.pin !== 'blocked' && cardNeedsPinAllow(card, wholeSum));
-          throw cardError('pin-needed', reached ? 'Limit reached, enter PIN.' : 'Card needs PIN entered.',
+          pinFirst = cardError('pin-needed', reached ? 'Limit reached, enter PIN.' : 'Card needs PIN entered.',
                           { early: true, need: wholeSum, set: !!(card.noPin && card.noPin.set), left: card.noPin ? card.noPin.left : 0, blocked: card.info.pin === 'blocked', limitReached: reached,
                             sheetText: CARD_PIN_SHEET, cardUnit: cu });
+          /* The PIN's own tap is the shorter one (2026-11-19, the speed study's item 4): a payment online, from a till or out of this phone,
+           * does in this tap, before it says the PIN is wanted, the work that needs no PIN: the pieces chosen made whole (`cardFill`, with
+           * the keys of their date learnt where this phone does not know them, SPEND_ALL_BEGIN P1 = 3) and held to the mint's keys
+           * (`cardPayProve`), exactly as the PIN's tap would. Nothing of it is kept but what any tap keeps: the keys of a date, for this
+           * session, by the card's key (`cardKeysLearn`), which the PIN tap's own BEGIN holds the secrets to before anything is signed; and
+           * each piece proved, by everything its proof is of, its point and secret as read (`cardProvedNote`). The PIN's tap reads the card
+           * and the pieces chosen whole again, so a piece that is not the one proved here is read and proved again there. With no route, a
+           * card's every piece is proved afresh at the tap that pays (`cardOfflineProve`), and its owner's own taking-off asks its own
+           * questions of the PIN: those say the PIN is wanted at once, as before. */
+          if (offline || o.all || o.lift) throw pinFirst;
         }
       }
       // chosen from the brief listing: the pieces themselves are asked for now, before the PIN; with no route, proved after
@@ -10821,7 +10832,11 @@
         return cardPayProve(t, card, picked, w, provedSlots, provedGood).then(function (r) {
           var none = (r.none || []).concat(r.unread || []);
           if ((r.unread || []).length) unprovedLate = true;
-          if (!r.bad.length && !r.away.length && !none.length) return undefined;
+          // every piece chosen proved: the PIN, where it is wanted and was not given, is asked for now (`pinFirst`, above)
+          if (!r.bad.length && !r.away.length && !none.length) {
+            if (pinFirst) throw pinFirst;
+            return undefined;
+          }
           if (r.bad.length) asideNow(r.bad);
           if (r.away.length) {
             awayNow(r.away);
