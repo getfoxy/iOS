@@ -49,7 +49,7 @@ const WORDS = {
 /* A first launch's gate over the wallet (tests/gate-kit.js), told what the phone says at load, with the Terms and
  * Privacy texts loaded before the screen is built, as the app's loader does. */
 function opening(o) {
-  const t = boot({ launch: o.launch, store: o.store });
+  const t = boot({ launch: o.launch, store: o.store, betaPhone: o.betaPhone });
   const w = t.w;
   if (o.legal !== false) {
     const s = w.document.createElement('script');
@@ -71,7 +71,7 @@ function opening(o) {
 (async () => {
   // ---- 1, 3, 4: a beta build's first launch ----
   {
-    const t = opening({ launch: { beta: true, betaSeen: false, bluetooth: 'notDetermined' } });
+    const t = opening({ launch: { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, betaPhone: {} });
     await sleep(60);
     ok(!!t.warn() && t.titleOf() === WORDS.title, 'a first launch: the opening screen, titled "' + WORDS.title + '"', t.titleOf());
     ok(/text-transform:uppercase/.test(t.warn().innerHTML) && t.w.document.getElementById('ftg-warn-go').textContent === 'Proceed',
@@ -105,7 +105,7 @@ function opening(o) {
     await sleep(500);
     ok(!t.warn(), 'the opening screen goes');
     ok(t.seenTold() === 1, 'a beta build: PROCEED tells the phone the notice was seen, once', String(t.seenTold()));
-    ok(!!t.w.localStorage.getItem('foxy.warned') && !!t.w.localStorage.getItem('foxy.beta.told'), 'and it is written down');
+    ok(!!t.w.localStorage.getItem('foxy.warned') && !!t.w.localStorage.getItem('foxy.beta.told'), 'and, the phone having answered it is seen, it is written down');
     ok(!t.w.document.getElementById('ftg-bt'), 'no Bluetooth question after it');
     ok(t.radio().length === 0, 'and nothing that starts Bluetooth is asked of the phone', t.radio().join(' '));
     ok(t.G.bluetoothAnswered() === false && t.G.visible() === true, 'the question is still to be asked (the launch screen is up)');
@@ -113,12 +113,56 @@ function opening(o) {
   }
   // the wallet not loaded yet when PROCEED is pressed: straight to the phone
   {
-    const t = opening({ launch: { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, noWalletBeta: true });
+    const t = opening({ launch: { beta: true, betaSeen: false, bluetooth: 'notDetermined' }, betaPhone: {} });
+    const keep = t.w.FoxyWallet.betaReports;
+    delete t.w.FoxyWallet.betaReports;
     await sleep(40);
     t.click('ftg-warn-go');
     await sleep(80);
     ok(t.seenTold() === 1, 'with no wallet to ask, PROCEED posts the same word straight to the phone', JSON.stringify(t.sent.filter((m) => m.action === 'betaReports')));
+    ok(!t.w.localStorage.getItem('foxy.beta.told'), 'with no answer to that post, nothing is written down yet');
+    t.w.FoxyWallet.betaReports = keep;
+    await sleep(700);
+    const asked = t.sent.filter((m) => m.action === 'betaReports').map((m) => m.op);
+    ok(JSON.stringify(asked) === '["seen","state"]' && !!t.w.localStorage.getItem('foxy.beta.told'),
+      'once the wallet is there, the phone is asked, says the notice is seen, and only then is it written down', JSON.stringify(asked));
     t.G.holdVerify(false);
+  }
+
+  // A "seen" that fails (red team 2026-11-20, A-2): nothing written down, no unhandled error, and the notice again next launch
+  {
+    const lost = [];
+    const onLost = (e) => { lost.push(String(e && e.message || e)); };
+    process.on('unhandledRejection', onLost);
+    for (const [what, how] of [
+      ['the wallet\'s ask rejects', (t) => { t.w.FoxyWallet.betaReports = () => Promise.reject(new Error('betaReports did not answer.')); }],
+      ['the wallet\'s ask throws', (t) => { t.w.FoxyWallet.betaReports = () => { throw new Error('no'); }; }],
+      ['the phone answers with an error', () => {}],
+      ['the phone answers but not seen', null],
+    ]) {
+      const phone = how === null ? {} : { refuse: true };
+      const t = opening({ launch: { beta: true, betaSeen: false }, betaPhone: phone });
+      if (how) how(t);
+      if (how === null) t.w.FoxyWallet.betaReports = () => Promise.resolve({ beta: true, on: true, seen: false });
+      await sleep(40);
+      t.click('ftg-warn-go');
+      await sleep(120);
+      const store = { 'foxy.warned': t.w.localStorage.getItem('foxy.warned') };
+      const told = t.w.localStorage.getItem('foxy.beta.told');
+      if (told) store['foxy.beta.told'] = told;
+      t.G.holdVerify(false);
+      ok(!!store['foxy.warned'] && !told, what + ': PROCEED goes on, and nothing says the notice was told', String(told));
+      const t2 = opening({ launch: { beta: true, betaSeen: false }, store, betaPhone: {} });
+      await sleep(40);
+      ok(!!t2.warn() && t2.paras()[1] === WORDS.reports, what + ': the next launch shows the notice again');
+      t2.click('ftg-warn-go');
+      await sleep(120);
+      ok(t2.seenTold() === 1 && !!t2.w.localStorage.getItem('foxy.beta.told'), what + ': and this time the phone hears it, and it is written down');
+      t2.G.holdVerify(false);
+    }
+    await sleep(30);
+    process.removeListener('unhandledRejection', onLost);
+    ok(lost.length === 0, 'no "seen" that failed is left as an unhandled error', JSON.stringify(lost));
   }
 
   // ---- 1 and 3: not a beta build ----
@@ -353,6 +397,20 @@ function opening(o) {
     ok(went === 1 && A.bluetoothAnswered() === false, 'no gate to ask with: the way on goes on, and Bluetooth stays off');
     delete w.webkit; delete w.__foxyLaunch;
     w.FoxyGate = keep;
+  }
+  {
+    // SHARE BETA REPORTS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)
+    await fresh(true, { open0: true });
+    const row = (label) => V().menuItems.find((x) => x.label === label);
+    A._beta = { beta: true, on: true, seen: false, count: 0, addressed: false, envelope: '', waiting: [] };
+    await openMenuSection(A, 'SETTINGS');
+    ok(row('SHARE BETA REPORTS') && row('SHARE BETA REPORTS').swX === '0px' && !row('BETA REPORTS'),
+      'a beta whose notice the phone never heard of: SHARE BETA REPORTS reads off, and no BETA REPORTS row', row('SHARE BETA REPORTS') && row('SHARE BETA REPORTS').swX);
+    A._beta = Object.assign({}, A._beta, { seen: true });
+    A.setState({ menuTick: (A.state.menuTick || 0) + 1 });
+    await settle();
+    ok(row('SHARE BETA REPORTS').swX === '18px' && !!row('BETA REPORTS'), 'seen and on: it reads on, with BETA REPORTS under it');
+    A._beta = null;
   }
   {
     // TERMS and PRIVACY POLICY, in SETTINGS

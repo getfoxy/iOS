@@ -17121,9 +17121,11 @@ class Component extends DCLogic {
       ],
       /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
        * waiting while it is on. A build from the App Store has neither row. */
+      /* On only once the phone holds the notice as seen: before that it keeps and sends nothing, whatever its switch
+       * says, so the row reads off (pressing it is agreeing, and turns them on). */
       (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE BETA REPORTS', path: MENU_ICON.logs,
-        tap: () => this.betaToggle() }, sw(!!this._beta.on))] : [],
-      (this._beta && this._beta.beta && this._beta.on)
+        tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
+      (this._beta && this._beta.beta && this.betaSharing())
         ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
       /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
       [
@@ -42235,9 +42237,15 @@ class Component extends DCLogic {
     });
   }
 
+  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
+   * arrived keeps and sends nothing (BetaReports.swift), so its switch is not shown on. */
+  betaSharing() {
+    return !!(this._beta && this._beta.on && this._beta.seen);
+  }
+
   // SHARE BETA REPORTS, in SETTINGS: off at once, and everything waiting with it
   betaToggle() {
-    const on = !!(this._beta && this._beta.on);
+    const on = this.betaSharing();
     if (on) this.betaSet('off', 'Beta reports are off. Everything waiting was deleted.');
     else this.betaSet('on', 'Beta reports are on.');
   }

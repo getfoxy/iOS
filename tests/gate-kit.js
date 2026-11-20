@@ -57,6 +57,18 @@ function boot(opts = {}) {
       case 'price': return setTimeout(() => ((native.tor === 'up' || native.unprotected) && native.priceOk !== false)
         ? w.FoxyWallet._scanResult(m.id, '77000', null)
         : w.FoxyWallet._scanResult(m.id, null, 'no price source answered'), native.priceDelay || 5);
+      /* `betaPhone`: a beta build's BetaReports (BetaReportsApp.swift `pageState`), its switch and whether the notice
+       * is seen; `refuse` answers every ask with an error, as a lost or failed "seen" would come back. Without it the
+       * action is unknown, as on a phone that has none. */
+      case 'betaReports': {
+        const b = opts.betaPhone;
+        if (!b) return reply(m, null, 'Unknown action: ' + m.action);
+        if (b.refuse) return reply(m, null, 'betaReports failed');
+        if (m.op === 'seen' || m.op === 'on') b.seen = true;
+        if (m.op === 'on') b.on = true;
+        if (m.op === 'off') b.on = false;
+        return reply(m, () => JSON.stringify({ beta: true, on: b.on !== false, seen: !!b.seen, count: 0, addressed: false, envelope: '', waiting: [] }), null);
+      }
       default: return reply(m, null, 'Unknown action: ' + m.action);
     }
   } } } };

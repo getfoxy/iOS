@@ -32,9 +32,15 @@
     });
   }
 
+  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
+   * arrived keeps and sends nothing (BetaReports.swift), so its switch is not shown on. */
+  betaSharing() {
+    return !!(this._beta && this._beta.on && this._beta.seen);
+  }
+
   // SHARE BETA REPORTS, in SETTINGS: off at once, and everything waiting with it
   betaToggle() {
-    const on = !!(this._beta && this._beta.on);
+    const on = this.betaSharing();
     if (on) this.betaSet('off', 'Beta reports are off. Everything waiting was deleted.');
     else this.betaSet('on', 'Beta reports are on.');
   }

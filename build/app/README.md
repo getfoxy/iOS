@@ -27,7 +27,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `18-lifecycle-and-chart.js` | 1064 | `componentDidMount`, `componentWillUnmount`, `rangeCfg`, `seriesFresh`, `chartRows`, `showKeptLine`, `loadSeries`, `showSeries`, `reducedMotion`, `buildChart`, `chartCurve`, `chartFillPath`, `chartBetween`, `chartPaths`, `chartDraw`, `chartMorph`, `chartMorphFrame`, `chartMorphEnd`, `openFeed`, `closeFeed`, `syncSnow`, `markerStayGone`, `markerStayPut`, `markerGone`, `riderTrack`, `riderRetrack`, `riderCarried`, `riderClock`, `riderLines`, `riderLine`, `riderFade`, `riderAir`, `riderImpact`, `riderLinesOff`, `riderCovered`, `riderWhenSeen`, `riderShow`, `sledLayout`, `sledFrame`, `markerRoll` |
 | `19-update-keypad-balance.js` | 703 | `noteScreen`, `endReceiveAtHome`, `warmRoad`, `componentDidUpdate`, `syncMenuScroll`, `press`, `toggleUnit`, `centsOfSats`, `group`, `balNow`, `settleAnimate`, `openNote`, `autoFocus`, `runBalanceAnim`, `display`, `boltField`, `satCoinEl`, `step`, `fitStack`, `satsStack`, `syncAccent`, `syncStatusBar` |
 | `20-split-values.js` | 393 | `spEven`, `spSharesArr`, `spSlots`, `spPaidArr`, `spNextUnpaid`, `spInitials`, `splitVals`, `goSendScanFromSplit` |
-| `21-render-values.js` | 698 | `renderVals`, `renderValsBase`, `renderFieldLog`, `renderContext` |
+| `21-render-values.js` | 700 | `renderVals`, `renderValsBase`, `renderFieldLog`, `renderContext` |
 | `22-render-shell-and-dialogs.js` | 55 | `renderShell`, `renderNote` |
 | `23-render-home-and-amount.js` | 857 | `renderHome`, `renderHomeTwo`, `bluetoothAskThen`, `goReceiveAmount`, `goHistoryIn`, `swapStart`, `keypadLocked`, `usdKeypad`, `keypadStale`, `keypadWallet`, `torBannerVals`, `shieldVals`, `shieldWatch`, `renderAmount` |
 | `24-render-receive-and-send.js` | 1297 | `renderReceive`, `renderPaid`, `renderPaidRest`, `paidBulkVals`, `paidBulkTotal`, `paidBulkRows`, `paidBulkWhen`, `renderPaidBase`, `paidDismiss`, `paidDismissingNow`, `renderSend`, `renderSent`, `sendBehindOther`, `renderSentBase`, `renderToken`, `renderTokenBase`, `priceSpec`, `priceAnswer`, `crossSpec`, `crossAnswer`, `peerRateRow`, `requestSpec` |
@@ -57,7 +57,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26t-shop-left.js` | 35 | `shopLeftMaybe`, `shopLeftCard` |
 | `26u-header-warm.js` | 24 | `headerWarmOn`, `syncHeaderWarm` |
 | `26u-my-cards.js` | 280 | `fcTileRenewSecs`, `fcDayShort`, `cardButton`, `myCardsUnreadable`, `goMyCards`, `myCardWhen`, `myCardWarn`, `myCardsOrder`, `myCardBalance`, `myCardTile`, `myCardsVals`, `cardTagKeys`, `myCardsAdd`, `myCardOpen`, `myCardFc`, `fcLiveFirst`, `fcFromList`, `fcBackToList`, `myCardsRemovable`, `myCardsRemove` |
-| `26v-beta.js` | 81 | `betaNoticeMaybe`, `betaKeep`, `betaSet`, `betaToggle`, `goBetaReports`, `betaLoad`, `betaShow`, `betaNote`, `betaDeleteAsk` |
+| `26v-beta.js` | 87 | `betaNoticeMaybe`, `betaKeep`, `betaSet`, `betaSharing`, `betaToggle`, `goBetaReports`, `betaLoad`, `betaShow`, `betaNote`, `betaDeleteAsk` |
 | `26v-card-delivery.js` | 127 | `fcDropCan`, `fcDropDeposit`, `fcDropChoice`, `fcDropSend`, `fcDropLine`, `fcPickupOffer`, `fcPriceAll`, `fcPickupRun` |
 | `26v-card-tap-log.js` | 72 | `fcTapLogBegin`, `fcTapLogEvent`, `fcTapLogStep`, `fcTapLogProgress`, `fcTapLogEnd` |
 | `26v-legal.js` | 14 | `legalShow` |

@@ -1901,14 +1901,35 @@
   /* PROCEED on a beta build: the phone is told the notice was seen, which is
    * what lets it keep and send reports (`BetaReports.markSeen`). Through the
    * wallet when it is loaded, so its own view of the switch is current; posted
-   * straight to the phone when the wallet is not loaded yet. */
+   * straight to the phone when the wallet is not loaded yet, and asked again
+   * through the wallet once it is, since no answer comes back to that post.
+   *
+   * `foxy.beta.told` is written only once the phone has answered that the
+   * notice is seen: a "seen" lost on the way (no answer, an error) leaves the
+   * notice due, and it is shown again at the next launch. */
+  function betaConfirmed(answer) {
+    try {
+      Promise.resolve(answer).then(function (v) {
+        if (v && v.seen === true) { try { FoxyStore.setItem(BETA_TOLD, String(Date.now())); } catch (x) {} }
+      }).catch(function () {});
+    } catch (x) {}
+  }
+  function betaAsk(w, op) {
+    try { betaConfirmed(w.betaReports(op)); } catch (x) {}
+  }
   function betaSeen() {
-    try { FoxyStore.setItem(BETA_TOLD, String(Date.now())); } catch (x) {}
     var w = window.FoxyWallet;
-    if (w && typeof w.betaReports === 'function') { w.betaReports('seen'); return; }
+    if (w && typeof w.betaReports === 'function') { betaAsk(w, 'seen'); return; }
     var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
     if (!mh) return;
-    try { FoxyStore.post({ id: 'beta-' + Date.now(), action: 'betaReports', op: 'seen' }); } catch (x) {}
+    try { FoxyStore.post({ id: 'beta-' + Date.now(), action: 'betaReports', op: 'seen' }); } catch (x) { return; }
+    // a minute at most for the wallet to load, then the phone's own word at the next launch decides
+    var tries = 0;
+    var wait = setInterval(function () {
+      var later = window.FoxyWallet;
+      if (later && typeof later.betaReports === 'function') { clearInterval(wait); betaAsk(later, 'state'); }
+      else if (++tries >= 120) clearInterval(wait);
+    }, 500);
   }
   var WARNING_CSS =
     '@keyframes ftg-triDraw{from{stroke-dashoffset:101}to{stroke-dashoffset:0}}' +
