@@ -22168,11 +22168,21 @@ class Component extends DCLogic {
   /* REJECT, written down (foxy-tor-gate.js, `bluetoothRejected`), and no TAP pressed since. It holds (the keeper,
    * 2026-11-20): nothing starts Bluetooth by itself after it, on this launch or a later one — not the receive screen
    * arming itself, not home or SEND listening for a phone to pay, not a till, not a retry — until the person presses
-   * TAP (`tapArm`), which writes itself down in its place. With no gate loaded, the same rule read here. */
+   * TAP (`tapArm`), which writes itself down in its place — or iOS shows Bluetooth allowed, given after it. With no
+   * gate loaded, the same rule read here. */
   bluetoothRejected() {
     const G = window.FoxyGate;
     if (G && G.bluetoothRejected) return !!G.bluetoothRejected();
-    try { return String(FoxyStore.getItem('foxy.bt.asked') || '').indexOf('rejected') === 0; } catch (e) { return false; }
+    let said = '';
+    try { said = String(FoxyStore.getItem('foxy.bt.asked') || ''); } catch (e) {}
+    if (said.indexOf('rejected') !== 0) return false;
+    // iOS showing Bluetooth allowed (the launch facts, read with no prompt) is the later yes, unless this REJECT was
+    // given over it (foxy-tor-gate.js `bluetoothRejected`)
+    const L = window.__foxyLaunch;
+    if (!(L && L.bluetooth === 'allowed') || /; iOS said allowed$/.test(said)) return true;
+    try { FoxyStore.setItem('foxy.bt.asked', 'approved: iOS shows Bluetooth allowed'); } catch (e) {}
+    console.log('[foxy] bluetooth: an earlier REJECT, and iOS shows Bluetooth allowed since; taken as a yes');
+    return false;
   }
 
   /* The one gate every Bluetooth start in the app goes through (`syncTap`): the question answered, and not by REJECT.

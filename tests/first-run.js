@@ -24,7 +24,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   7  REJECT holds (the keeper, 2026-11-20; red team 2026-11-20, C-2): after REJECT nothing starts Bluetooth by itself —
  *      not RECEIVE's screens, not home or SEND listening, not a till, not a retry clock, not a shake, not after a
  *      relaunch — until the person presses TAP, which starts it and stands as their yes from then on; the wallet holds
- *      the same line under `tapReceive` and `tapPay`; APPROVE is as it was
+ *      the same line under `tapReceive` and `tapPay`; APPROVE is as it was. iOS showing Bluetooth allowed after an
+ *      earlier REJECT is a yes; a REJECT given over iOS's allow (a debug launch showing the question again) holds
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -287,8 +288,9 @@ function opening(o) {
     ok(t.radio().indexOf('tapReceiveStart') >= 0, 'and now the wallet asks the phone to start', r5);
     ok(!!G.bluetoothPressed && G.bluetoothPressed() === false, 'a press with no REJECT standing writes nothing');
   }
-  // 7: REJECT on an earlier launch, read on this one: nothing asked, and the wallet starts nothing, whatever iOS says
-  for (const [what, ios] of [['iOS never asked', 'notDetermined'], ['iOS allowed it since', 'allowed']]) {
+  // 7: REJECT on an earlier launch, read on this one: nothing asked, and the wallet starts nothing, while iOS has not
+  // allowed Bluetooth
+  for (const [what, ios] of [['iOS never asked', 'notDetermined'], ['iOS refused it since', 'denied'], ['iOS restricts it', 'restricted']]) {
     const t = opening({ launch: { beta: false, bluetooth: ios },
       store: { 'foxy.warned': '1', 'foxy.bt.asked': 'rejected; iOS asks when Bluetooth is first needed' } });
     t.G.holdVerify(false);
@@ -300,6 +302,34 @@ function opening(o) {
     ok(asked === false && went === 1 && !!t.G.bluetoothRejected && t.G.bluetoothRejected() === true && !t.w.document.getElementById('ftg-bt')
       && r1 === 'Bluetooth stays off until you press TAP.' && r2 === r1 && t.radio().length === 0,
       'relaunched after REJECT (' + what + '): not asked again, and the wallet starts no Bluetooth', r1 + ' | ' + r2 + ' | ' + t.radio().join(' '));
+  }
+  // 7: an earlier REJECT, and iOS shows Bluetooth allowed since (the keeper, 2026-11-20): the allow is the later yes,
+  // written over the REJECT once
+  for (const [what, said] of [['an older build\'s REJECT', 'rejected; iOS asks when Bluetooth is first needed'],
+    ['a REJECT given while iOS had not been asked', 'rejected; iOS asks when TAP is pressed; iOS said notDetermined']]) {
+    const t = opening({ launch: { beta: false, bluetooth: 'allowed' }, store: { 'foxy.warned': '1', 'foxy.bt.asked': said } });
+    t.G.holdVerify(false);
+    await sleep(20);
+    const r1 = await Promise.race([t.W.tapReceive('').then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    ok(!!t.G.bluetoothRejected && t.G.bluetoothRejected() === false && t.radio().indexOf('tapReceiveStart') >= 0
+      && t.w.localStorage.getItem('foxy.bt.asked') === 'approved: iOS shows Bluetooth allowed',
+      what + ', then iOS allowed: a yes, written down as one, and the wallet starts', r1 + ' | ' + t.w.localStorage.getItem('foxy.bt.asked'));
+  }
+  {
+    // REJECT given with iOS already allowed (the question shown again on a debug launch): the later word, and it holds
+    const t = opening({ launch: { beta: false, bluetooth: 'allowed' }, store: { 'foxy.warned': '1' } });
+    t.G.holdVerify(false);
+    await sleep(20);
+    ok(t.G.askBluetooth(() => {}) === false && !t.w.document.getElementById('ftg-bt'), 'iOS already allowed: the question is not put');
+    t.w.FOXY_SHOW_WARNING = true;
+    ok(t.G.askBluetooth(() => {}) === true && !!t.w.document.getElementById('ftg-bt'), 'except on a debug launch that shows it again');
+    t.click('ftg-bt-no');
+    await sleep(450);
+    const said = t.w.localStorage.getItem('foxy.bt.asked') || '';
+    const r1 = await Promise.race([t.W.tapReceive('').then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    ok(/^rejected; iOS asks when TAP is pressed; iOS said allowed$/.test(said) && !!t.G.bluetoothRejected && t.G.bluetoothRejected() === true
+      && r1 === 'Bluetooth stays off until you press TAP.' && t.radio().length === 0,
+      'REJECT there records what iOS said, and holds over it', said + ' | ' + r1);
   }
   {
     // APPROVE is not REJECT: nothing held
@@ -644,6 +674,20 @@ function opening(o) {
     ok(!!A.bluetoothRejected && A.bluetoothRejected() === true && A.bluetoothMayStart() === false, 'no gate, REJECT written down: Bluetooth may not start');
     w.localStorage.setItem('foxy.bt.asked', APPROVE);
     ok(!!A.bluetoothRejected && A.bluetoothRejected() === false && A.bluetoothMayStart() === true, 'no gate, APPROVE written down: it may');
+    // an older REJECT, and iOS shows Bluetooth allowed: a yes, and home listens as after APPROVE
+    const W = await fresh(true, null, 'rejected; iOS asks when Bluetooth is first needed');
+    w.FoxyGate = undefined;
+    w.__foxyLaunch = { bluetooth: 'allowed' };
+    A.syncTap();
+    await settle();
+    ok(W.radio.indexOf('tapPay') >= 0 && btSaid() === 'approved: iOS shows Bluetooth allowed',
+      'no gate, an older REJECT and iOS allowed since: home listens, and the yes is written down', W.radio.join(' ') + ' | ' + btSaid());
+    const W2 = await fresh(true, null, 'rejected; iOS asks when TAP is pressed; iOS said allowed');
+    w.FoxyGate = undefined;
+    A.syncTap();
+    await settle();
+    ok(W2.radio.length === 0 && /^rejected/.test(btSaid()), 'no gate, a REJECT given over iOS\'s allow: it holds', W2.radio.join(' '));
+    delete w.__foxyLaunch;
     w.localStorage.removeItem('foxy.bt.asked');
     w.FoxyGate = keep;
   }
