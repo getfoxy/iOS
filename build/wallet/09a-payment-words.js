@@ -87,9 +87,14 @@
     /* Marked as having none (`receivedCodeMarks`): a keeper's till row from a cashier that did not say how its sale was paid,
      * whose pieces may be minted from a Lightning invoice the payer knows by its payment hash. None, never another. */
     if (r.noCode === true) return '';
+    /* One leg of this phone's own money moving between mints (`payLeg`): its invoice is this phone's own, and its words
+     * would name a payment nobody else holds. None, on its card and on its detail (round-2 review N2). */
+    if (r.leg === true) return '';
     var meta = m && typeof m === 'object' ? m : {};
     var hex64 = /^[0-9a-f]{64}$/;
     var pay = typeof r.payHash === 'string' ? r.payHash.trim().toLowerCase() : '';
+    // (a till keeper's row: the payment hash its cashier said the sale was paid by, `saleHash`, for the code alone)
+    if (!/^[0-9a-f]{64}$/.test(pay) && typeof r.saleHash === 'string') pay = r.saleHash.trim().toLowerCase();
     if (!hex64.test(pay) && typeof r.bolt11 === 'string' && r.bolt11) pay = invoicePaymentHash(r.bolt11);
     if (!hex64.test(pay) && typeof r.preimage === 'string' && hex64.test(r.preimage.trim().toLowerCase())) {
       try { pay = hexOf(sha256(Array.prototype.slice.call(bytesOfHex(r.preimage.trim().toLowerCase())))); } catch (e) { pay = ''; }
@@ -138,7 +143,7 @@
   }
 
   /* What a receive's entry keeps for its QUICK CODE (`receiveToken`), from the pieces taken and what the caller says of them:
-   *   { payHash }  a till keeper's row of a sale the cashier says was paid by Lightning (`opts.payHash`): the pieces were
+   *   { saleHash } a till keeper's row of a sale the cashier says was paid by Lightning (`opts.payHash`): the pieces were
    *                minted for the cashier's invoice, and the payer and the cashier both know the sale by its payment hash
    *   { noCode }   a caller that says the pieces are not the payer's (`opts.noCode`): a cashier that did not say how its
    *                sale was paid; no code rather than one the payer does not have
@@ -147,7 +152,9 @@
   function receivedCodeMarks(proofs, opts) {
     var o = opts && typeof opts === 'object' ? opts : {};
     var pay = typeof o.payHash === 'string' ? o.payHash.trim().toLowerCase() : '';
-    if (/^[0-9a-f]{64}$/.test(pay)) return { payHash: pay };
+    /* Kept as `saleHash`, never as the row's `payHash`: it is the cashier's word, which this phone cannot check, so it names the
+     * sale for its QUICK CODE and is never shown as the payment's PAYMENT HASH (round-2 review N1) */
+    if (/^[0-9a-f]{64}$/.test(pay)) return { saleHash: pay };
     if (o.noCode === true) return { noCode: true };
     var f = piecesFingerprint(proofs);
     return f ? { fp: f } : {};

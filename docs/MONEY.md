@@ -2671,15 +2671,16 @@ are fixed: a shop's server and the Android app make the same words, and
   to the keeper: the invoice's payment hash (`payHash`) for a sale paid by
   Lightning, whose pieces the cashier's mint made for the keeper and the payer
   never held, or `codeOf: 'pieces'` for the payer's own pieces sent on as they
-  came. The keeper's row takes that code. A body from an older cashier says
+  came. The keeper's row takes that code: the payment hash is kept as
+  `saleHash`, the cashier's word, never as the row's own PAYMENT HASH. A body from an older cashier says
   neither, and the keeper's row has no code (`noCode`) rather than one nobody
   else has. Both fields are read by name and ignored by an older keeper; the
   till's duplicate and replay checks are by the pieces' secrets and are not
   touched by them.
 - **This phone's own money moving** (a TRANSFER, a payment brought home, a
   crossing, PAY FROM, a card loaded at another mint) pays its own invoice: its
-  entry is marked `leg`, and HISTORY names it as it always did ("Sent"), never
-  by its code.
+  entry is marked `leg`, has no code, and HISTORY names it as it always did
+  ("Sent").
 - **Nothing is keyed on a code.** There are 524,288 of them, so two payments in
   one history share one often (about one history in five of 500 entries holds a
   pair). A code is for two people who already know which payment they mean; no

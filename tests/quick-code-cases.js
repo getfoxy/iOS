@@ -66,8 +66,17 @@ async function f1() {
   const codes = [P.code(one.p), C.code(one.c), K.code(one.k)];
   ok(L.THREE.test(codes[0]) && codes[0] === codes[1] && codes[1] === codes[2], 'the payer, the cashier and the keeper show the same three words',
      JSON.stringify(codes));
-  ok(!one.k.fp && one.k.payHash === body.payHash, 'the keeper’s row keeps the payment hash, and no fingerprint of pieces the payer never held',
-     JSON.stringify({ fp: one.k.fp, payHash: !!one.k.payHash }));
+  ok(!one.k.fp && one.k.saleHash === body.payHash, 'the keeper’s row keeps the payment hash its cashier said, and no fingerprint of pieces the payer never held',
+     JSON.stringify({ fp: one.k.fp, saleHash: !!one.k.saleHash }));
+  /* The cashier's word, which the keeper cannot check: it names the sale for the code and is never the row's PAYMENT HASH
+   * (the detail's row reads `payHash`, 16-history-lists.js) (round-2 review N1) */
+  ok(one.k.payHash === undefined, 'and never as the row’s own payment hash: the detail shows no PAYMENT HASH taken from a cashier’s body',
+     JSON.stringify(one.k.payHash));
+  // a cashier that says another hash: the keeper's words are what the cashier said (named, never proved)
+  const lie = await sale(25, (b) => JSON.stringify(Object.assign(JSON.parse(b), { payHash: 'ab'.repeat(32) })));
+  ok(lie.took[0] === 'taken' && K.code(lie.k) === K.W.paymentWordsOf('ln:' + 'ab'.repeat(32)) && lie.k.payHash === undefined,
+     'a dishonest cashier chooses the keeper’s words, and that is all: no PAYMENT HASH row, the money as it came',
+     JSON.stringify({ took: lie.took, code: K.code(lie.k) }));
 
   // the same body again, with another payment hash written in: seen already by its pieces, and nothing changes
   const forged = JSON.stringify(Object.assign({}, body, { payHash: crypto.randomBytes(32).toString('hex') }));
@@ -208,6 +217,8 @@ async function f4() {
      'and the row it landed as at home shows them too, where the person looks', JSON.stringify(home && { memo: home.memo, code: R.code(home) }));
   const payerLegs = P.rows().filter((e) => e.leg);
   ok(payerLegs.length === 0, 'no payment the person made is marked as a leg', JSON.stringify(payerLegs.map((e) => e.hash)));
+  // a leg has no code at all, on its card or its detail: its invoice is this phone's own (round-2 review N2)
+  ok(legs.length === 1 && R.code(legs[0]) === '', 'the leg has no QUICK CODE: none on its detail either', JSON.stringify(legs[0] && R.code(legs[0])));
 }
 
 // ==== F5, F6, F7: the note, the fingerprint, the vectors =====================================================================
