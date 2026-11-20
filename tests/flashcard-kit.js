@@ -334,6 +334,8 @@ const history = (c) => JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]');
 const CARD_V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3';
 const CARD_V_HEX = CARD_V === '3.0' ? '0300' : '0203';
 const CLAIMS = CARD_V === '3.0';
+// and whether a signature asked of the card and never seen is asked for by its digest, "lost" never final (`cardAsksByDigest`): every card
+const BY_DIGEST = true;
 // and whether the card's own change stays owed whatever the card says of its opening (`cardKeepsChange`)
 const CHANGE_KEPT = CARD_V === '3.0';
 
@@ -341,4 +343,4 @@ const CHANGE_KEPT = CARD_V === '3.0';
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
 module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
-                    EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT };
+                    EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT, BY_DIGEST };

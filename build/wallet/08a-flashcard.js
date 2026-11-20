@@ -8177,7 +8177,7 @@
   /* Which rules hold for a card of 2.3 too (software 3.0 is held to all three): a lost signature asked for by its digest with "lost" never
    * final (`cardAsksByDigest`), a payment let go after SIGN only on the card's nothing-burned word with its pieces read unspent and its
    * claim kept (`cardKeepsClaims`), and the card's own change kept owed whatever the card says of its opening (`cardKeepsChange`). */
-  var CARD_DIGEST_23 = false, CARD_CLAIMS_23 = false, CARD_CHANGE_23 = false;
+  var CARD_DIGEST_23 = true, CARD_CLAIMS_23 = false, CARD_CHANGE_23 = false;
   function cardAsksByDigest(card) { return cardIs30(card) || CARD_DIGEST_23; }
   function cardKeepsClaims(card) { return cardIs30(card) || CARD_CLAIMS_23; }
   function cardKeepsChange(card) { return cardIs30(card) || CARD_CHANGE_23; }

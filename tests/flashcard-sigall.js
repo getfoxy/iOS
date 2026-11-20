@@ -14,7 +14,7 @@
  * whether each phone's entries account for what it holds.
  */
 const crypto = require('crypto');
-const { funded, binaryLoad, why, history, settle, MINT, OTHER_WORDS, PHONE_WORDS, CARD_V, CLAIMS, CHANGE_KEPT } = require('./flashcard-kit');
+const { funded, binaryLoad, why, history, settle, MINT, OTHER_WORDS, PHONE_WORDS, CARD_V, CLAIMS, CHANGE_KEPT, BY_DIGEST } = require('./flashcard-kit');
 // (a first load cut eight deep and written in one tap, as before 2026-11-06: this suite's drawers are such a load's; flashcard-tap-time.js holds the defaults)
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
@@ -314,8 +314,8 @@ async function world(feePpk, sats, make) {
     const then = await L.R.W.cardPay(L.card, { sats: 700, pin: '1234' });
     // what it waits is by what its pieces came to, which may be over the price where no exact set is left
     const signedFor = before - L.card.balance();
-    // (CLAIMS: the payment cut short is asked for once by its digest, SPEND_ALL_AGAIN P1 = 1, before the card is begun again)
-    ok(then.sats === 700 && signedFor >= 700 && count(L.card, '24') === 1 + waitsOf(signedFor, 400) && count(L.card, '25') === (CLAIMS ? 1 : 0) && swaps(L.R).length === 0,
+    // (BY_DIGEST: the payment cut short is asked for once by its digest, SPEND_ALL_AGAIN P1 = 1, before the card is begun again)
+    ok(then.sats === 700 && signedFor >= 700 && count(L.card, '24') === 1 + waitsOf(signedFor, 400) && count(L.card, '25') === (BY_DIGEST ? 1 : 0) && swaps(L.R).length === 0,
        'and tapped again it is seen to have signed nothing (its pieces are still on it), waits the whole of it again, and pays', signedFor + ' sats of pieces, ' + count(L.card, '24') + ' SIGN');
     if (then.change && then.change.sats) { L.card.tap(); await L.R.W.cardWrite(L.card, { pin: '1234' }).catch(() => null); }
     // longer than anybody holds a card: not begun, and what can be taken is said
@@ -406,7 +406,7 @@ async function world(feePpk, sats, make) {
     A.card.tap();
     A.card.sent.length = 0;
     const again = await A.R.W.cardPay(A.card, { sats: 300, pin: '1234' });
-    ok(again.sats === 300 && (await bal(A.R)) === 300 && A.card.balance() === 1700 && count(A.card, '25') === (CLAIMS ? 1 : 0) && swaps(A.R).length === 0,
+    ok(again.sats === 300 && (await bal(A.R)) === 300 && A.card.balance() === 1700 && count(A.card, '25') === (BY_DIGEST ? 1 : 0) && swaps(A.R).length === 0,
        'and the next tap pays, with nothing left of the first asking', (await bal(A.R)) + ', card ' + A.card.balance());
 
     // (b) as it signs: the pieces are burned and nobody heard the signature
@@ -450,11 +450,11 @@ async function world(feePpk, sats, make) {
     A.card.tap();
     const rb = await bal(A.R);
     const late = await A.R.W.cardPay(A.card, { sats: 64, pin: '1234' });
-    /* (CLAIMS: the lost signature is asked for by its own digest, SPEND_ALL_AGAIN P1 = 1, which the card keeps beside its receipt whatever
+    /* (BY_DIGEST: the lost signature is asked for by its own digest, SPEND_ALL_AGAIN P1 = 1, which the card keeps beside its receipt whatever
      * it signed since: the payment is made with it, and the card is out the 64 once. Without, the card's last signature is another till's,
      * the asking is forgotten, and the card pays the 64 a second time.) */
-    ok(late.sats === 64 && (await bal(A.R)) === rb + 64 && A.card.balance() === afterLost - 32 - (CLAIMS ? 0 : 64) && swaps(A.R).length === 0,
-       CLAIMS ? 'a card that has signed for another till since gives the lost signature by its digest: the payment is made with it, the card out the 64 once'
+    ok(late.sats === 64 && (await bal(A.R)) === rb + 64 && A.card.balance() === afterLost - 32 - (BY_DIGEST ? 0 : 64) && swaps(A.R).length === 0,
+       BY_DIGEST ? 'a card that has signed for another till since gives the lost signature by its digest: the payment is made with it, the card out the 64 once'
               : 'a card that has signed for another till since cannot give the lost signature again: the payment is made afresh, and the asking is forgotten',
        (await bal(A.R)) - rb + ' paid, card ' + A.card.balance());
     await settle();

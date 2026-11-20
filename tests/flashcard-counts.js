@@ -5,7 +5,9 @@
  *     node tests/flashcard-counts.js            (prints and checks both)
  *
  * The 2.3 lists are pinned (COUNTS_23): they are what the app sent at d65ee147, before 3.0, counted with this file against that
- * build's Web/foxy-wallet.js (FOXY_WALLET_JS). A change to them is a change to every card in the field, and is made here on purpose.
+ * build's Web/foxy-wallet.js (FOXY_WALLET_JS). A change to them is a change to every card in the field, and is made here on purpose:
+ * the one since is a lost signature asked for by its digest (SPEND_ALL_AGAIN P1 = 1, not 0), the same count of commands. */
+/*
  * Telling a 3.0 card from a 2.3 one costs no command: the answer to SELECT, which every tap sends first, says which. */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 
@@ -63,8 +65,10 @@ const COUNTS_23 = require('./fixtures/flashcard-counts-23.json');
   ok(no43(three['set-up']) === no43(two['set-up']) && (three['set-up'].match(/\b43\b/g) || []).length === 2 && (two['set-up'].match(/\b43\b/g) || []).length === 5,
      '3.0, set-up: the same commands, the claim held for one asking after SET_OWNER P1 = 1 (D221) where 2.3 holds four', three['set-up']);
   // (a payment whose answer was lost: asked for again by its digest, SPEND_ALL_AGAIN P1 = 1, on a card held to the claim rules)
-  ok(/\b25\.0100\b/.test(three['pay 64 again: the signature had again']) && !/\b25\.0000\b/.test(three['pay 64 again: the signature had again']),
-     '3.0, a lost answer: the signature asked for again by its digest, never as the card’s last', three['pay 64 again: the signature had again']);
+  for (const [v, l] of [['2.3', two], ['3.0', three]]) {
+    ok(/\b25\.0100\b/.test(l['pay 64 again: the signature had again']) && !/\b25\.0000\b/.test(l['pay 64 again: the signature had again']),
+       v + ', a lost answer: the signature asked for again by its digest, never as the card’s last', l['pay 64 again: the signature had again']);
+  }
   for (const name of ['read', 'pay 1024 exactly, with the PIN', 'pay 500 with the card’s own change', 'the change written at the next tap']) {
     ok(three[name] === two[name], '3.0, ' + name + ': the same commands as 2.3', '2.3: ' + two[name] + '\n3.0: ' + three[name]);
   }
