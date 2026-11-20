@@ -9389,15 +9389,40 @@
   /* Pieces on file the mint has said are spent, or that this phone's take-back has swapped in: kept, stamped `spent`, and left out
    * of what a screen says the card holds (`cardsList`), so that figure only ever goes down by the mint's word or by money that came
    * back. Spent is for good. A read of the card that still shows one writes it down afresh (`cardRemember`), and it is asked about
-   * again. */
-  function cardFiledSpent(cardKey, nonces) {
+   * again.
+   *
+   * One answer of the mint's is not the end of a piece (a flaky proxy, a mint's bad hour): a piece the mint says is spent is first
+   * `saidSpent` (with when), still counted and still asked about, and is stamped `spent` only when the mint says so again at an
+   * asking CARD_SPENT_CONFIRM_MS or more after the first. `ours`: pieces this phone's own take-back swapped in, spent at once.
+   * Answers { spent, once }: the nonces now spent, and those said spent once and not yet confirmed. */
+  var CARD_SPENT_CONFIRM_MS = 10 * 60 * 1000;
+  function cardFiledSpent(cardKey, nonces, ours) {
+    var out = { spent: /** @type {string[]} */ ([]), once: /** @type {string[]} */ ([]) };
+    if (!nonces.length) return out;
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    if (!row || !row.pieces || typeof row.pieces !== 'object') return out;
+    var at = Date.now();
+    nonces.forEach(function (n) {
+      var x = row.pieces[n];
+      if (!x) return;
+      if (x.spent) { out.spent.push(n); return; }
+      if (ours || (Number(x.saidSpent) > 0 && at - Number(x.saidSpent) >= CARD_SPENT_CONFIRM_MS)) { x.spent = at; delete x.saidSpent; out.spent.push(n); return; }
+      if (!(Number(x.saidSpent) > 0)) x.saidSpent = at;
+      out.once.push(n);
+    });
+    save(CARDS, all);
+    return out;
+  }
+  /* Pieces on file the mint has just said are unspent: a "spent" it said of one before was not so, and is forgotten. */
+  function cardFiledUnspent(cardKey, nonces) {
     if (!nonces.length) return;
     var all = cardsOnFile();
     var row = all[cardKey];
     if (!row || !row.pieces || typeof row.pieces !== 'object') return;
-    var at = Date.now();
-    nonces.forEach(function (n) { if (row.pieces[n] && !row.pieces[n].spent) row.pieces[n].spent = at; });
-    save(CARDS, all);
+    var changed = false;
+    nonces.forEach(function (n) { var x = row.pieces[n]; if (x && !x.spent && x.saidSpent) { delete x.saidSpent; changed = true; } });
+    if (changed) save(CARDS, all);
   }
 
   /* ---- pieces on a card the mint has seen spent -------------------------------------------------------------------------------
@@ -9633,6 +9658,20 @@
         return cardChangeKept(row).then(function () { return got(r && (r.amount != null ? r.amount : r.sats)); });
       }, function (e) {
         var text = String((e && e.message) || '');
+        /* A take-back (`row.lost`, this phone's own key) the mint says is spent, whose outputs it has not given back (swapGuard's
+         * `lost`, `foxyUnrestored`): this phone's swap may well be what spent it, so it is not "spent". The row is kept, marked, and
+         * said; the swap's record is asked again at later settles (`recoverSwaps`), which finishes the row when the outputs come
+         * back (`cardTakenFound`). */
+        if (e && e.foxyUnrestored && row.lost) {
+          var amt = Math.max(0, (Number(row.worth) || 0) - (Number(row.cardChange) || 0));
+          try {
+            mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).map(function (x) {
+              return (x && x.id === row.id) ? Object.assign({}, x, { unrestored: x.unrestored || Date.now() }) : x;
+            }));
+          } catch (xU) { console.warn('[foxy] card: a take-back spent and not restored could not be marked so:', (xU && xU.message) || xU); }
+          console.warn('[foxy] card: the mint says a take-back of ' + cardSaid(amt, u) + ' is spent, and has not given it back yet; kept, and asked again later');
+          return Promise.reject(cardError('unrestored', CARD_UNRESTORED, { owed: amt, id: row.id, unit: u }));
+        }
         /* "Spent, and by this phone" means two different things. Asked
          * again about a row that was already written down, it is the answer
          * that was lost, found: the payment was made. On the first asking,
@@ -9678,8 +9717,32 @@
         var status = Number((e && (e.status || (e.response && e.response.status))) || 0);
         var busy = status === 408 || status === 425 || status === 429;      // asked too often, or too soon: not a "no" to the pieces
         if (spent || (mintRefused(e) && !(e && e.recovered) && !busy)) return cardRefusal(row, e, !!(e && e.foxyMine));
-        throw cardError('waiting', 'The card has signed and the mint has not answered yet. ' + text, { id: row.id });
+        // (the mint's or the transport's own words go to the log, never to what a screen says)
+        console.warn('[foxy] card: no answer from the mint for a signed row yet: ' + text.slice(0, 120));
+        throw cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: row.id });
       });
+  }
+
+  /* A take-back (`lost`: this phone's own key, never a card's payment, which owes the card its change and is settled by `cardSettle`)
+   * found by the wallet's recovery (`_recoverSwapsOnce`, which has written the money into the pile and its entry), whether its answer
+   * was lost or the mint said it was spent before it gave its outputs back (`unrestored`, `cardSwapTaken`): the row is struck, the
+   * entry named as the take-back's, and its pieces stamped off the card's row as taken back by this phone. A take-back killed after
+   * its swap was sent and before its row was struck was posted again at every settle, and refused here as a token locked to
+   * another key, for good. Nothing for any other row. */
+  function cardTakenFound(id) {
+    var row = cardStore(CARD_TAKEN).filter(function (x) { return x && x.id === id; })[0];
+    if (!row || !(row.unrestored || row.lost)) return;
+    mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === id); }));
+    if (row.card) cardSpentSaidToken(row.card, row.token);
+    try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x1) {}
+    try { amendTx(row.id, cardRowMarks(row, { memo: row.memo || 'card' })); } catch (x2) {}
+    if (row.lost && row.card) {
+      var tok = null;
+      try { tok = FoxyWallet.tokenInfo(row.token); } catch (x3) { tok = null; }
+      var nonces = ((tok && tok.proofs) || []).map(function (p) { var q = cardSecretParts(p.secret); return q ? String(q.nonce) : ''; }).filter(Boolean);
+      cardFiledSpent(row.card, nonces, true);
+    }
+    console.log('[foxy] card: a take-back the mint had said was spent is back after all');
   }
 
   /* What a taken row's entry is marked with: the card it names, and `lost` for the take-back of a lost card (RESTORE LOST CARD,
@@ -9719,6 +9782,8 @@
    * A mint that cannot be asked, or says some are pending, has not said: the row
    * is kept and this is `waiting`, as a lost answer is. */
   var CARD_BACK_LATER = 'The mint didn’t let you take this money back just now. Nothing is lost. Foxy will try again, or you can tap RESTORE LOST CARD.';
+  // a take-back the mint says is spent and whose money it has not given back yet (`cardSwapTaken`, `unrestored`)
+  var CARD_UNRESTORED = 'The mint says this money was already taken back, but it hasn’t given it to this phone yet. Foxy keeps asking.';
   function cardRefusal(row, e, mine) {
     var w;
     try { w = need(); } catch (x) { return Promise.reject(cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: row.id })); }

@@ -1274,7 +1274,7 @@
        * after its date, and there is nothing to tap for) */
       'putback': () => e.noPutBack ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
         reason: 'The mint refused it, and the card had already signed for it, so ' + this.fcSats(e.owed, u) + ' can\u2019t go back onto the card. '
-          + (e.holder ? 'It comes back to this phone after its date, with TAKE IT BACK.' : 'It comes back to the card\u2019s owner after its date.'),
+          + (e.holder ? 'It comes back to this phone after its date, with RESTORE LOST CARD.' : 'It comes back to the card\u2019s owner after its date.'),
         chip: e.limited ? 'The card\u2019s daily limit stays used for it.' : '', shut: { label: 'OK' } })
         : (e.putBackDone > 0) ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
         reason: 'The mint refused it. ' + this.fcSats(e.putBackDone, u) + ' is back on the card.',
@@ -5998,7 +5998,11 @@
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
       const u = this.fcUnitOf(r);
+      // what this RESTORE did not take back and is not known to be spent (the wallet's `unsure`, `pending`, `unknown`, `noKey`, `unrestored`)
+      const open = this.fcBackOpen(r, u);
       if (!(this.fcAmt(r) > 0)) {
+        // NOTHING WAS LEFT only when every piece is confirmed spent or taken back
+        if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: open }); return; }
         this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: 'Everything this phone put on that card has been spent.' });
         return;
       }
@@ -6016,6 +6020,7 @@
       }));
       this.haptic && this.haptic('success');
       if (r.later > 0) this.toast(this.fcSats(r.later, u) + ' more can be taken back from the card later.');
+      if (open) this.toast(open);
     }, (e) => {
       this.hideStage('cardBack');
       if ((e && e.card) === 'other-mint') {
@@ -6025,6 +6030,20 @@
       }
       this.fcFailed(e, { again: () => this.fcTakeBack(key) });
     });
+  }
+
+  /* What a RESTORE LOST CARD did not take back and is not known to be spent, in words, or '' for nothing (21a-flashcard.js
+   * `cardTakeBack`): what the mint has said is spent only once, what it says is being spent, what this phone cannot unlock, and what
+   * the mint says this very take-back spent and has not given back yet. Each in the card's unit. */
+  fcBackOpen(r, u) {
+    if (!r) return '';
+    const n = (k) => Math.max(0, Math.round(Number(r[k]) || 0));
+    const out = [];
+    if (n('unrestored') > 0) out.push('The mint says ' + this.fcSats(n('unrestored'), u) + ' of it was already taken back, but it hasn\u2019t given it to this phone yet. Foxy keeps asking.');
+    if (n('unsure') > 0) out.push('The mint says ' + this.fcSats(n('unsure'), u) + ' of it was spent. Foxy checks again to be sure: tap RESTORE LOST CARD again in 10 minutes.');
+    if (n('pending') > 0) out.push('The mint says ' + this.fcSats(n('pending'), u) + ' of it is being spent right now. Tap RESTORE LOST CARD again later.');
+    if (n('unknown') + n('noKey') > 0) out.push('This phone can\u2019t unlock ' + this.fcSats(n('unknown') + n('noKey'), u) + ' of it.');
+    return out.join(' ');
   }
 
   /* The designs a card's face can be drawn in, each by a code of three
@@ -6941,7 +6960,10 @@
     const atMint = this._fcAtMint || {};
     const rows = list.map((r) => {
       const mint = r.takenBack ? null : atMint[r.key];
-      const shown = mint ? Math.min(this.fcAmt(mint), this.fcAmt(r)) : this.fcAmt(r);
+      /* (what the mint has said is spent only once, and what this phone could not ask about, stay in the figure: one answer of the
+       * mint's never empties a row, `cardsStillAtMint`) */
+      const notSure = mint ? Math.max(0, Number(mint.unsure) || 0) + Math.max(0, Number(mint.unknown) || 0) : 0;
+      const shown = mint ? Math.min(this.fcAmt(mint) + notSure, this.fcAmt(r)) : this.fcAmt(r);
       /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
        * after its date, `sentAt`, whether or not the card's own pieces are) */
       const sent = Math.max(0, Math.round(Number(r.sent) || 0));
@@ -6953,7 +6975,7 @@
       const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
       const locked = !cardDue && !sentDue && opens > now;
       const ready = !locked && (cardDue || sentDue) && had > 0;
-      const when = mint ? ' at the mint' : ' when last seen';
+      const when = mint && !(notSure > 0) ? ' at the mint' : ' when last seen';
       const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,

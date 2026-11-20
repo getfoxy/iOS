@@ -1403,7 +1403,8 @@
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
       return liveUnheld(w, found).then(/** @returns {*} */ function (live) {
-        if (!live.length) return { signed: found.length, live: live, take: null };
+        // (`found`: what is signed at its counters, for a recovery that asks whether it is already in the pile)
+        if (!live.length) return { signed: found.length, live: live, take: null, found: found };
         return swapExpectation(w, rec).then(function (want) {
           var take = matchExpected(rows, live, want);
           if (take) {
@@ -2015,6 +2016,20 @@
     }, function () { return 0; });
   }
 
+  /* Did the mint answer a swap "already spent"? Every form the true table of mint refusals has for it
+   * (Local/reports/redteam-2026-11-20/libraries-round4/errcodes/TABLE.md): 11001 in the old numbering and the new, at HTTP 400
+   * (Nutshell, CDK 0.15 on) or 500 (CDK before 0.15 answers every refusal so), its words in `detail` ("Token already spent.",
+   * "proofs already spent") or, CDK 0.8, in `error` ("Token Already Spent") with `detail` null.
+   * TO BE REPLACED by the mint-codes classifier (branch b21/mint-codes) once that is merged: kept to this one question. */
+  function spentSaid(e) {
+    if (!e || typeof e !== 'object') return false;
+    var code = Number(e.code || (e.response && e.response.code) || (e.body && e.body.code));
+    if (code === 11001) return true;
+    var words = [e.message, e.detail, e.error, e.response && e.response.detail, e.response && e.response.error]
+      .filter(function (x) { return typeof x === 'string'; }).join(' ');
+    return /already spent/i.test(words);
+  }
+
   /* Did the mint refuse because some of the ecash sent was already spent? */
   function inputsSpent(e) {
     if (!e) return false;
@@ -2446,7 +2461,26 @@
        * other swap's are before it tries again (`onceMoreIfSigned`), so
        * that the next payment set out here is not refused the same way. */
       if (fixed && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
-      if (!(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      /* "Already spent", in any of its forms (`spentSaid`), to a swap whose outputs are this phone's from its seed: the inputs are
+       * spent, and this very swap may be what spent them (its request delivered twice, its first answer lost; one answer of the
+       * mint's is never the end of it). Not an ending until the mint has been asked for these outputs (NUT-09): they restore, and
+       * the money is this phone's; they do not, and a swap whose outputs a signature binds (`fixed`: a card's, or this phone's own
+       * key's in a take-back) keeps its record, marked spent and not restored (`unrestored`), and is asked again at later settles
+       * (`_recoverSwapsOnce`); any other is let go, as before, once asked. A locked send's outputs are no seed's, and are not asked. */
+      var spentOurs = !locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id) && !!(rec.outputs && rec.outputs.length);
+      if (!spentOurs && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      var notRestored = function () {
+        if (fixed) {
+          rec.unrestored = rec.unrestored || Math.floor(Date.now() / 1000);
+          try { writeSwap(rec, true); }
+          catch (xW) { console.error('[foxy] ' + label + ': its record could not be marked spent and not restored (' + ((xW && xW.message) || xW) + ')'); }
+          console.warn('[foxy] ' + label + ': the mint says its inputs are spent and has not given its outputs back; the record is kept and asked again later');
+          try { e.foxyUnrestored = true; } catch (xE) {}
+          throw e;
+        }
+        dropSwap(rec.id);
+        throw e;
+      };
       var w2 = onCircuit(w);
       console.warn('[foxy] ' + label + ': no answer from the mint (' + String((e && e.message) || e).slice(0, 60) +
         '); asking for the outputs it reserved, on another circuit');
@@ -2466,6 +2500,8 @@
             // signed, and none of it unspent and unheld: nothing there to add, ever.
             // Unspent but not what this swap made: the record stays, nothing is added.
             if (got.signed && !got.live.length) { dropSwap(rec.id); releaseHeld(rec.id, false); }
+            // "already spent", and nothing at its counters: kept where its outputs are bound, else let go (`notRestored`)
+            else if (spentOurs && !got.signed) return notRestored();
             else if (!got.signed) holdInputs(rec, e);
             throw e;
           }
@@ -2473,6 +2509,8 @@
         }, function (x) {
           if (x && (x.recovered || x.parked)) throw x;
           letGoNow();
+          // "already spent" and the mint not asked for the outputs: a bound swap's record is kept as spent and not restored
+          if (spentOurs && fixed && swapKept(rec.id)) return notRestored();
           // the mint could not be asked (offline): the inputs wait with the record
           if (swapKept(rec.id)) holdInputs(rec, e);
           throw e;
