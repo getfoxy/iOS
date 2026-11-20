@@ -212,7 +212,7 @@ final class SeedAdoptOrderTests: XCTestCase {
     }
 
     func testAWipeCutOffAtAnyStepLeavesOneSeedWithItsOwnCounters() throws {
-        for at in [SeedActions.stepDeleted, CounterStore.stepReachDropped, CounterStore.stepCountersMoved,
+        for at in [SeedActions.stepSettled, SeedActions.stepDeleted, CounterStore.stepReachDropped, CounterStore.stepCountersMoved,
                    CounterStore.stepIndexMoved, SeedActions.stepWritten, SeedActions.stepMarked] {
             try oldSeedInUse()
             let p = process(killAt: at)
@@ -620,6 +620,24 @@ final class SeedAdoptOrderTests: XCTestCase {
         XCTAssertEqual(reserveStart(process()), 5_001, "settled")
     }
 
+    /// M2 (ii): a write whose record did not follow it, then a normal ERASE: settled first, so the set-aside names the
+    /// seed, and the seed restored later takes its counters back.
+    func testAnEraseAfterAStaleRecordSetsTheFilesAsideUnderTheSeedsTag() throws {
+        try oldSeedInUse()
+        let url = process().counters.seedURL
+        let before = try Data(contentsOf: url)
+        _ = try process().counters.raise([a: 6_000])
+        try before.write(to: url)                                         // a kill lost the record's follow
+        XCTAssertEqual(SeedActions.wipe(process().env).text, #"{"created":true,"wiped":true}"#)
+        let a = try tag(saved)
+        XCTAssertTrue(names().contains { $0.hasPrefix("foxy-counters.replaced.") && $0.hasSuffix(".\(a).json") }, "\(names())")
+        XCTAssertFalse(names().contains { $0.hasSuffix(".unknown.json") }, "\(names())")
+        let q = process()
+        let back = try q.candidates.add(saved)
+        XCTAssertEqual(SeedActions.adopt(back, env: q.env) { true }.text, #"{"adopted":true}"#)
+        XCTAssertEqual(reserveStart(process()), 6_000)
+    }
+
     /// L1: a lock-key index that will not move at A→B: its value copied aside under A, the file deleted, B fresh; A
     /// back takes its index back. Where it can be neither moved nor deleted, it is written back to 0.
     func testAnIndexThatWillNotMoveIsCopiedAsideAndTheNewSeedStartsFresh() throws {
@@ -670,6 +688,31 @@ final class SeedAdoptOrderTests: XCTestCase {
         XCTAssertEqual(SeedActions.adopt(try s.candidates.add(typedOther), env: s.env) { true }.text, #"{"adopted":true}"#)
         XCTAssertEqual(SeedActions.adopt(try s.candidates.add(saved), env: s.env) { true }.text, #"{"adopted":true}"#)
         XCTAssertEqual(reserveStart(process()), (UInt64(1) << 31) - CounterStore.bringBackMargin)
+    }
+
+    /// L4: words moved in with no seed saved (seedMigrate) set the leftovers aside before the write, so the words
+    /// written never count on from them: here files no record names (an older build's, left by its cut ERASE), which
+    /// the first use would otherwise take for the words; and files the record names, set aside under its tag.
+    func testAMigrationSetsTheLeftoversAsideBeforeItsWrite() throws {
+        try oldSeedInUse()
+        try FileManager.default.removeItem(at: process().counters.seedURL)
+        keychain = nil                                                    // an ERASE cut off after its delete
+        var m = process()
+        m.env.migrationWindowOpen = { true }
+        XCTAssertEqual(SeedActions.migrate(typedOther, env: m.env) { true }.text, #"{"migrated":true}"#)
+        m = process()
+        XCTAssertEqual(reserveStart(m), 0, "no record: the leftovers are not taken for the migrated words")
+        XCTAssertEqual(lockStart(m), 0)
+        try oldSeedInUse()
+        keychain = nil
+        var p = process()
+        p.env.migrationWindowOpen = { true }
+        XCTAssertEqual(SeedActions.migrate(typedOther, env: p.env) { true }.text, #"{"migrated":true}"#)
+        XCTAssertTrue(savedSeedIs(typedOther))
+        p = process()
+        XCTAssertEqual(reserveStart(p), 0)
+        XCTAssertEqual(lockStart(p), 0)
+        XCTAssertTrue(names().contains { $0.hasSuffix(".\(try! tag(saved)).json") }, "\(names())")
     }
 
     func testTheTagIsNoSecretAndIsTheStoresTag() throws {

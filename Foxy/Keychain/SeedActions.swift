@@ -123,6 +123,8 @@ enum SeedActions {
     static let stepRaised = "raised"
     static let stepReached = "reached"
     static let stepDeleted = "deleted"
+    /// seedWipe: the files settled for the saved seed, before the delete.
+    static let stepSettled = "settled"
 
     // MARK: Replies
 
@@ -366,6 +368,16 @@ enum SeedActions {
     static func migrate(_ phrase: String, env: SeedEnvironment, confirmWrite: () -> Bool) -> SeedReply {
         let outcome = decideMigration(phrase, windowOpen: env.migrationWindowOpen(), saved: env.savedSeed()) { words in
             guard confirmWrite() else { return "Nothing was changed." }
+            /* No seed is saved (only then is anything written): files here are a seed's that is gone (an ERASE cut off
+             * after its delete), set aside before the write as seedCreate does, so the words written never count on
+             * from them. Their own seed takes them back when it returns (review 2026-11-20 round 2, L4). */
+            if env.counters.holdsAnything() {
+                do {
+                    try env.counters.moveAside()
+                } catch {
+                    return problem(error)
+                }
+            }
             return env.write(words, false, nil, { false })
         }
         if outcome == .migrated { print("[foxy] seed migrate: the page's old words are now the saved seed") }
@@ -944,6 +956,19 @@ enum SeedActions {
     }
 
     static func wipe(_ env: SeedEnvironment) -> SeedReply {
+        /* The files settled for the saved seed first, as seedAdopt does before its write (review 2026-11-20 round 2,
+         * M2): a write whose record did not follow it (cut off between the two) left them named `unknown` by the
+         * set-aside below, and the seed, restored later, never had them back. No seed to settle for (none saved, or
+         * one that cannot be read or is refused) is not a refusal: an ERASE must still work then, and the set-aside
+         * names what it cannot vouch for `unknown`, which loses no money. */
+        do {
+            try settleCounters(env)
+        } catch let refusal as Refusal {
+            print("[foxy] seed: wiping; the counters not settled first (\(refusal.message))")
+        } catch {
+            return .refuse(problem(error))
+        }
+        env.step(stepSettled)
         // the seed items and note, the kept seed and the candidates
         guard env.delete() else { return .refuse("the seed could not be deleted") }
         env.step(stepDeleted)
