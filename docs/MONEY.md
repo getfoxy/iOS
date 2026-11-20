@@ -2638,6 +2638,52 @@ raises them.
   address in its details, the memo), and a payment to be swapped into the other
   unit says THEN DOLLARS or THEN BITCOIN under its amount.
 
+## 21. A payment's QUICK CODE — `paymentWords`
+
+No money moves here either. Every payment gets three words, a feeling, a color
+and an animal, made from something both sides of it already hold
+(`build/wallet/09a-payment-words.js`): SHA-256 of `foxy-words/1` and
+`ln:` + the payment hash, `ecash:` + the fingerprint of the payer's pieces
+(`piecesFingerprint`), or `chain:` + the transaction id. The lists and the rule
+are fixed: a shop's server and the Android app make the same words, and
+`tests/fixtures/quick-code-vectors.json` is what all three test against.
+
+- **The fingerprint is floating-point JavaScript.** `piecesFingerprint` folds
+  the sorted secrets with two products that can pass 2^53, so each is rounded
+  to a double before `>>> 0` takes it mod 2^32. A port with an exact or
+  `Math.imul` 32-bit multiply gives other fingerprints, and other words, for
+  almost every set of pieces. A native port must reproduce the double
+  arithmetic bit for bit; the vectors file's three `pieces` catch an integer
+  port (it gives `19mgjoi0d80bns`, `1cl986a1lt0re8` and `1ft2zg30rp9tbl` where
+  the right answers are `0mct8zw1c1u4g0`, `0eyob0o1050dmo` and
+  `0n0ltmo1r4hiio`; `fingerprintIntegerPort` in the file).
+- **An entry keeps what its code is made from, once.** A receive keeps the
+  fingerprint of the pieces it took (`fp`), a token sent keeps it on the entry
+  and its note (given by the caller that made the token, never read again from
+  its text), and nothing writes over it: an entry finished later with fewer
+  pieces (a payment taken offline, part handed on, the rest claimed) keeps the
+  payer's (`amendTx`, `tag`). A receive killed with its swap at the mint keeps
+  the fingerprint on the swap's record, and the entry a relaunch writes has it
+  (`swapGuard`, `recoverSwaps`). No pieces, no fingerprint: '' and no code.
+- **A till.** A cashier says how each sale was paid when it sends the money on
+  to the keeper: the invoice's payment hash (`payHash`) for a sale paid by
+  Lightning, whose pieces the cashier's mint made for the keeper and the payer
+  never held, or `codeOf: 'pieces'` for the payer's own pieces sent on as they
+  came. The keeper's row takes that code. A body from an older cashier says
+  neither, and the keeper's row has no code (`noCode`) rather than one nobody
+  else has. Both fields are read by name and ignored by an older keeper; the
+  till's duplicate and replay checks are by the pieces' secrets and are not
+  touched by them.
+- **This phone's own money moving** (a TRANSFER, a payment brought home, a
+  crossing, PAY FROM, a card loaded at another mint) pays its own invoice: its
+  entry is marked `leg`, and HISTORY names it as it always did ("Sent"), never
+  by its code.
+- **Nothing is keyed on a code.** There are 524,288 of them, so two payments in
+  one history share one often (about one history in five of 500 entries holds a
+  pair). A code is for two people who already know which payment they mean; no
+  lookup, match, refund or settlement reads one. It names a payment and never
+  proves one: a payer can choose its pieces to make any code.
+
 ## Paths that move proofs and have no section above
 
 Named here rather than left out, because MONEY.md claims to enumerate where

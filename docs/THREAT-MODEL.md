@@ -1279,6 +1279,20 @@ would have guarded the wrong door. That ordering was deliberate.
 
 **The recording blur is not yet tested on a real phone.**
 
+### HISTORY's QUICK CODE
+
+HISTORY shows each payment's QUICK CODE. Anyone who knows its payment hash,
+transaction id or pieces (the mint, the payee's Lightning node, a shop) can
+work it out, so a screenshot of HISTORY identifies those payments to them. A
+QUICK CODE identifies a payment; it does not prove one: a payer can choose its
+pieces to make any code.
+
+Nothing in Foxy is keyed on a QUICK CODE. There are 524,288 codes, so two
+payments share one often (about one history in five of 500 entries holds a
+pair): a code names a payment between two people who already know which one
+they mean, and is never used to find, match or settle one (docs/MONEY.md
+section 21).
+
 ## 8. Cryptography
 
 Most of the protocol work is done by **cashu-ts**, an established library.
