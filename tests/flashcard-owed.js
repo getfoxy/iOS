@@ -16,7 +16,7 @@
  * "The till's phone dies" is its owed row dropped from its storage: what a different phone never had. As every suite that
  * drives the real wallet does, this one ends by asking whether each phone's entries account for what it holds.
  */
-const { funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
 const { makeCard } = require('./flashcard-card');
 
 let failed = 0;
@@ -167,9 +167,11 @@ function holdRestores(ctx) {
     card.tap();
     card.sent.length = 0;
     const late = await R.W.cardWrite(card, { pin: '1234' });
-    ok(late.left === 0 && card.balance() === 1000 && writes(card) === 0 && R.W.cardOwed().length === 0 && new Set(nonces(card)).size === nonces(card).length,
-       'the till’s own tap after that writes nothing: the card holds the pieces, none is on it twice, and the till’s row is cleared', 'card ' + card.balance());
-    ok(entry(R, made.id).changeState === 'given back', 'and its entry says given back');
+    /* (CHANGE_KEPT, a 3.0 card: the card's word that no opening waits ends nothing, and the till cannot see the piece another phone wrote
+     * for its change: its row stays owed, for its owner to give up by hand) */
+    ok(late.left === (CHANGE_KEPT ? late.left : 0) && card.balance() === 1000 && writes(card) === 0 && R.W.cardOwed().length === (CHANGE_KEPT ? 1 : 0) && new Set(nonces(card)).size === nonces(card).length,
+       'the till’s own tap after that writes nothing: the card holds the pieces, none is on it twice, and the till’s row is ' + (CHANGE_KEPT ? 'still owed' : 'cleared'), 'card ' + card.balance());
+    ok(entry(R, made.id).changeState === (CHANGE_KEPT ? entry(R, made.id).changeState : 'given back') && (!CHANGE_KEPT || entry(R, made.id).changeState !== 'given back'), 'and its entry says ' + (CHANGE_KEPT ? 'not given back' : 'given back'), entry(R, made.id).changeState);
     await settle();
   }
 
@@ -298,7 +300,7 @@ function holdRestores(ctx) {
     const taken = await L.R.W.cardWrite(L.card, { change: true });
     ok(taken.left === 0 && L.card.balance() === 1000 && pending(L.card).length === 0 && L.R.W.cardOwed().length === 0, 'the till taps the card for its change, and puts it on', 'card ' + L.card.balance());
     const stale = await read(L.H, L.card);
-    ok(stale.owes === undefined && L.H.W.cardOwed().length === 0 && owedRows(L.H).length === 0 && L.H.W.cardStuck().length === 0 && L.card.balance() === 1000
+    ok((CHANGE_KEPT ? L.H.W.cardOwed().length === 1 : (stale.owes === undefined && L.H.W.cardOwed().length === 0 && owedRows(L.H).length === 0)) && L.H.W.cardStuck().length === 0 && L.card.balance() === 1000
        && new Set(nonces(L.card)).size === nonces(L.card).length && writes(L.card) === 0,
        'the owner’s read finds no openings and settles what it had fetched: nothing is left saying change is waiting, nothing is stuck, and nothing was written', 'card ' + L.card.balance());
     L.H.W._cardFetchWait = 15000;

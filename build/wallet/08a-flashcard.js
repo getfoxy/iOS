@@ -8177,6 +8177,8 @@
   /* Which rules hold for a card of 2.3 too (software 3.0 is held to all three): a lost signature asked for by its digest with "lost" never
    * final (`cardAsksByDigest`), a payment let go after SIGN only on the card's nothing-burned word with its pieces read unspent and its
    * claim kept (`cardKeepsClaims`), and the card's own change kept owed whatever the card says of its opening (`cardKeepsChange`). */
+  /* (`cardKeepsChange` is not turned on for 2.3: change written by another phone, which only the card can say went on, would stay owed on
+   * this phone for ever; the owner's to decide) */
   var CARD_DIGEST_23 = true, CARD_CLAIMS_23 = true, CARD_CHANGE_23 = false;
   function cardAsksByDigest(card) { return cardIs30(card) || CARD_DIGEST_23; }
   function cardKeepsClaims(card) { return cardIs30(card) || CARD_CLAIMS_23; }

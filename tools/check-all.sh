@@ -200,6 +200,8 @@ check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard model of software 3.0" 1 node tests/flashcard-model-30.js
 check "flashcard vectors of software 3.0" 1 node tests/flashcard-vectors-30.js
 check "flashcard commands per tap, 2.3 as before 3.0" 1 node tests/flashcard-counts.js
+check "flashcard: a payment the card may have signed is kept" 1 node tests/flashcard-claims.js
+check "flashcard: only the mint and this phone end an obligation" 1 node tests/flashcard-claims-mint.js
 check "flashcard 3.0: a payment the card may have signed is kept" 1 env FOXY_CARD_VERSION=3.0 node tests/flashcard-claims.js
 check "flashcard 3.0: only the mint and this phone end an obligation" 1 env FOXY_CARD_VERSION=3.0 node tests/flashcard-claims-mint.js
 check "flashcard suites on a 3.0 card" 1 node tests/flashcard-30-runs.js
