@@ -160,3 +160,12 @@
   function payLeg(opts) {
     return !!(opts && (opts.leg === true || opts.what === 'transfer'));
   }
+
+  /* A payment taken at the payer's mint and brought home (`carryHome`): the row its landing wrote at home (`toHash`, the
+   * far mint's quote) is given the fingerprint the payment's own row keeps (`fromHash`), so it shows the payer's words
+   * where the person looks, at home. Nothing where the payment's row kept none. */
+  function carryCodeHome(fromHash, toHash) {
+    if (!fromHash || !toHash) return;
+    var src = (load(K.log, []) || []).filter(function (e) { return e && e.hash === fromHash; })[0];
+    if (src && typeof src.fp === 'string' && /^[0-9a-z]{14}$/.test(src.fp)) amendTx(toHash, { fp: src.fp });
+  }

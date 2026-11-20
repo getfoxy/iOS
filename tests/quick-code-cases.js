@@ -203,6 +203,9 @@ async function f4() {
      JSON.stringify(legs.map((e) => ({ memo: e.memo, leg: e.leg }))));
   const kept = R.rows().find((e) => e.dir === 'in' && e.cid === 'in' && e.fp);
   ok(!!kept && R.code(kept) === P.code(P.rows().find((e) => e.cid === 'out')), 'the payment itself still shows the payer’s words');
+  const home = R.rows().find((e) => e.dir === 'in' && e.cid === 'in' && e.mint === HOME);
+  ok(!!home && R.code(home) === P.code(P.rows().find((e) => e.cid === 'out')) && L.THREE.test(R.code(home)),
+     'and the row it landed as at home shows them too, where the person looks', JSON.stringify(home && { memo: home.memo, code: R.code(home) }));
   const payerLegs = P.rows().filter((e) => e.leg);
   ok(payerLegs.length === 0, 'no payment the person made is marked as a leg', JSON.stringify(payerLegs.map((e) => e.hash)));
 }

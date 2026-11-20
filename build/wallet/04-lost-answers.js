@@ -556,6 +556,8 @@
         finally { walkCalling = was; }
       }).then(function (done) {
         dropCarryJob(id);
+        // the row at home is the same payment: its QUICK CODE is the one the payment's own row keeps (09a-payment-words.js)
+        try { carryCodeHome(job.hash, pl.mintQuote.quote); } catch (xC) {}
         // a payment to this phone's Ecash ID at a mint it does not use: its row at home says so, with the fee (08e-cashu-id.js)
         if (job.cid) { try { cidCameHome(job, pl.mintQuote.quote, Number(done && done.sats) || lands, done); } catch (x) {} }
         return { state: 'home', sats: Number(done && done.sats) || lands, done: done, job: job, quote: pl.mintQuote.quote };

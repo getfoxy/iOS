@@ -2664,7 +2664,9 @@ are fixed: a shop's server and the Android app make the same words, and
   pieces (a payment taken offline, part handed on, the rest claimed) keeps the
   payer's (`amendTx`, `tag`). A receive killed with its swap at the mint keeps
   the fingerprint on the swap's record, and the entry a relaunch writes has it
-  (`swapGuard`, `recoverSwaps`). No pieces, no fingerprint: '' and no code.
+  (`swapGuard`, `recoverSwaps`). A payment taken at the payer's mint and
+  brought home gives its fingerprint to the row it lands as at home
+  (`carryCodeHome`). No pieces, no fingerprint: '' and no code.
 - **A till.** A cashier says how each sale was paid when it sends the money on
   to the keeper: the invoice's payment hash (`payHash`) for a sale paid by
   Lightning, whose pieces the cashier's mint made for the keeper and the payer
