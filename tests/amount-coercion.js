@@ -16,7 +16,11 @@
  * harness's mint) runs with `Amount`'s numeric and default coercion recorded,
  * through: a top-up, a Lightning payment (quote, melt, change), a token made
  * and received, and FoxyWallet.formatAmount given an Amount. Every coercion
- * recorded is a failure, with the first page frames that made it. */
+ * recorded is a failure, with the first page frames that made it.
+ *
+ * And cashu-ts 4.13.1's own refusal for funds, which names figures with no unit
+ * (cents in a dollar wallet): FoxyWallet.reason says it in Foxy's words for a
+ * short balance instead of passing it to the screen. */
 process.env.TZ = 'UTC';
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 
@@ -119,6 +123,27 @@ const clean = (c, name) => {
   ok(!!(made2 && typeof made2.token === 'string'), 'a token made for an Amount of 21', JSON.stringify(made2 && made2.amount));
   clean(c, 'a token made for an Amount');
 
+  /* cashu-ts 4.13.1's own refusal for funds names unitless figures ("5 available, 5 required plus up to 1 input fee",
+   * cents in a dollar wallet). It is said in Foxy's words for a short balance, with none of its figures. */
+  const SHORT = 'Your balance isn\'t enough to cover the payment and its fee.';
+  let refused = null;
+  if (sender) {
+    const pile = JSON.parse(c.storage.getItem('foxy.cashu.proofs.' + MINT) || '[]');
+    const held = pile.reduce((n, p) => n + Number(p.amount), 0);
+    refused = await sender.send(held + 5, pile, { includeFees: true }).then(() => null, (e) => e);
+  }
+  ok(!!refused && /^Not enough funds available to send: \d+ available, \d+ required/.test(refused.message),
+    'cashu-ts refuses a send it cannot cover in its own words', refused && refused.message);
+  const warn = c.window.console.warn;
+  c.window.console.warn = function () {};
+  const said = refused ? c.W.reason(refused) : '';
+  const saidSwap = c.W.reason(new Error('Not enough funds available for swap'));
+  const saidCents = c.W.reason(new Error('Not enough funds available to send: 5 available, 5 required plus up to 1 input fee'));
+  c.window.console.warn = warn;
+  ok(said === SHORT, 'and the screen says Foxy’s sentence for a short balance', said);
+  ok(saidSwap === SHORT && saidCents === SHORT && !/\d/.test(saidCents), 'for a swap too, and never cashu-ts’s figures', saidSwap + ' | ' + saidCents);
+  ok(c.W.reason(new Error('Not enough ecash. That needs 991 sats including this mint’s fee')) === 'Not enough ecash. That needs 991 sats including this mint’s fee',
+    'Foxy’s own sentences with figures are left as they are');
 
   // received on another phone at the same mint
   const b = page(c.mint(), 'legal winner thank year wave sausage worth useful legal winner thank yellow');

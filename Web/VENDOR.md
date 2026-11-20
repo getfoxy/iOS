@@ -278,7 +278,10 @@ The rest, each safe for Foxy:
   `verifyMintSignatures`, which deprecates `hasValidDleq` ahead of v5. Foxy
   still calls `hasValidDleq`, which 4.13.1 keeps unchanged.
 - The "not enough funds" error now names the amount, the balance and the
-  input fee (#1259). Foxy's screens match "not enough", which still holds.
+  input fee (#1259), as bare numbers: in a dollar wallet they are cents. So
+  `FoxyWallet.reason` no longer passes it to the screen; it says Foxy's own
+  sentence for a short balance instead, without the figures
+  (`tests/amount-coercion.js` gets the real refusal from cashu-ts).
 
 One Foxy change came with it: `formatAmount` read its argument with `Number()`,
 and the melt's log line passed it the quote's `Amount`, the coercion cashu-ts
