@@ -312,10 +312,13 @@ const flows = [];
     sign(false, 'H: a limit written under a yes to none', 0, 900, 50, R);
     sign(true, 'no limit, as the yes named it', 0, 0, 50, R);
     g.end();
-    // I: "no owner" from a card that took its owner here (SET_OWNER answered 9000) signs nothing unasked
+    /* I: "no owner" signs nothing unasked, in the tap the card took its owner or later (red team 2026-11-19: a phone restored from the
+     * words has no list of the cards it set up, so its own card relayed saying "no owner" was signed any limit). A card of 2.3 takes its
+     * set-up's numbers under its PIN (SET_LIMIT_PIN) before the claim; nothing the owner key signs is needed for them. */
     const unowned = () => { const b = Buffer.alloc(59); b[0] = 2; b[1] = 3; b[6] = 0xff; g.saw('b001040000', b.toString('hex') + '9000'); };
     g.begin(); sawKey(); unowned(); g.saw('b043000041' + '04' + '55'.repeat(64), '9000');
-    sign(true, 'the set-up\u2019s own limits, in the tap the card took its owner', 0, 500, 100);
+    sign(false, 'I: the set-up\u2019s limits, in the tap the card took its owner: the card\u2019s "no owner" is not taken', 0, 500, 100);
+    sign(false, 'I: nor any limit at all with a rate of 1', 0, 4294967295, 4294967295, 1);
     g.end();
     g.begin(); sawKey(); unowned();
     sign(false, 'I: the same card later, saying it has no owner', 0, 4294967295, 4294967295);

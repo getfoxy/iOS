@@ -870,7 +870,8 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2)), seen: seen), "only a rate's own form")
         var setUp = CardOwner.Seen()
         setUp.unowned = true
-        XCTAssertTrue(CardOwner.signsUnasked(request(.setLimit, u32(0) + u32(500) + u32(100)), seen: setUp), "a card being set up")
+        XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(0) + u32(500) + u32(100)), seen: setUp),
+                       "a card that says it has no owner is not taken at its word: its first numbers go on under its PIN")
         let mint = Array("https://mint.example.com".utf8)
         var record: [UInt8] = [0x00]
         record += [0x02] + [UInt8](repeating: 0x44, count: 32)
@@ -1004,6 +1005,8 @@ final class NUT13Tests: XCTestCase {
         let alone = try q(["label": "set-limit", "lift": true, "card": card])
         XCTAssertFalse(alone.askOwner)
         XCTAssertTrue(alone.message.contains("lifted for this withdrawal") && alone.message.contains("put back"), alone.message)
+        XCTAssertEqual(alone.message.components(separatedBy: "lifted").count, 2, "the lift alone is said once: \(alone.message)")
+        XCTAssertFalse(alone.message.contains(CardOwner.liftWords), alone.message)
         let reset = try q(["label": "reset", "value": "", "lift": true])
         XCTAssertTrue(reset.askOwner && reset.message.hasSuffix(CardOwner.liftWords), reset.message)
         XCTAssertFalse(try q(["label": "reset", "value": ""]).message.contains(CardOwner.liftWords))
@@ -1302,8 +1305,8 @@ final class NUT13Tests: XCTestCase {
         XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: cents, pegs: [peg]), "a dollar card's never move")
         seen.window = nil
         seen.unit = 0x01
-        XCTAssertTrue(CardOwner.signsUnasked(request(u32(9) + u32(9) + u32(9) + [7] + u32(0xFFFF_FFFF)), seen: { var s = CardOwner.Seen(); s.unowned = true; return s }()),
-                      "a card being set up here is given its first limits and rate")
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(9) + u32(9) + u32(9) + [7] + u32(0xFFFF_FFFF)), seen: { var s = CardOwner.Seen(); s.unowned = true; return s }()),
+                       "a card that says it has no owner is given no limits or rate with nobody asked")
         // read from the card's own answer, to its owner's grant
         var info = [UInt8](repeating: 0, count: 51)
         info.replaceSubrange(44..<48, with: u32(1000))
@@ -1842,16 +1845,20 @@ final class NUT13Tests: XCTestCase {
         XCTAssertEqual(P2PK.lastScanned, 20_000, "the page's walk stops here too (07-request-delivery.js LOCK_SCAN_TO)")
     }
 
-    /// "No owner" is taken only from a card whose key this phone has never seen take an owner: a key it has, saying it has
-    /// none, signs nothing unasked. A card that really is new still sets up with its first limits.
-    func testNoOwnerIsTakenOnlyFromAKeyNeverSetUp() {
+    /// "No owner" signs nothing unasked, from any key: a phone restored from the words has no list of the cards it set up, so a relay
+    /// of its own card saying it has no owner would otherwise be signed any limit (red team 2026-11-19). A new card's first numbers
+    /// go on under its PIN (SET_LIMIT_PIN) before the claim.
+    func testNoOwnerIsNeverTakenAtItsWord() {
         let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
         let request = CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
                                             value: u32(0) + u32(0xFFFF_FFFF) + u32(0xFFFF_FFFF))
         var fresh = CardOwner.Seen()
         fresh.unowned = true
         fresh.key = key
-        XCTAssertTrue(CardOwner.signsUnasked(request, seen: fresh), "a card never set up, being set up")
+        XCTAssertFalse(CardOwner.signsUnasked(request, seen: fresh), "a key this phone has no note of (a phone restored from the words), saying it has none")
+        let any = CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16),
+                                        value: u32(0) + u32(0xFFFF_FFFF) + u32(0xFFFF_FFFF) + [7] + u32(1))
+        XCTAssertFalse(CardOwner.signsUnasked(any, seen: fresh), "nor any limit and a rate of 1 in the form of 2.3")
         var known = fresh
         known.setUpBefore = true
         XCTAssertFalse(CardOwner.signsUnasked(request, seen: known), "a key that took an owner before, saying it has none")

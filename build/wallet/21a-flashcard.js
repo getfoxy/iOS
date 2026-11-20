@@ -359,8 +359,9 @@
         // taken up again: a card with a PIN and no record (anyone's to take up), or one this phone began to set up for its holder
         var again = card.info.pinSet && empty && (!card.info.hasRecord || cardHolderNoted(card.key));
         if (card.info.pinSet && !again) throw cardError('has-pin', 'This card already has a PIN. Money goes on it with that PIN.');
-        // a card with a PIN keeps it: the set-up taken up again is under the PIN it has, and a blocked one cannot be
-        if (again && card.info.pin === 'blocked') throw cardRefused('6983');
+        /* a card with a PIN keeps it: the set-up taken up again is under the PIN it has, and a blocked one cannot be, but for a factory
+         * card's (no holder's record), which is forgotten and replaced in the reset (`cardFactoryPin`) */
+        if (again && card.info.pin === 'blocked' && !(card.record && card.record.factory)) throw cardRefused('6983');
         design = String((card.record && card.record.design) || o.design || '');
         /* (2.3: a card's record and numbers are written in its first set-up alone, the one its first PIN begins. A set-up taken up again
          * is finished after a reset by the PIN it has, typed again, held for and anchored at the newest block this phone holds
@@ -702,6 +703,8 @@
         // the card is another card now: its key, and the proof of it, are asked for again in this tap
         if (link && link.one) { delete link.one.key; link.one.proved = null; }
         cardForget(card.key, !!o.abandon);
+        // and it comes off MY CARDS (`cardResetOff`)
+        cardResetOff(card.key);
         console.log('[foxy] card: a card is reset; this phone has forgotten what it kept for its old key');
         return { reset: true, key: card.key };
       });
@@ -725,7 +728,8 @@
       var late = function (e) { if (e && typeof e === 'object' && withdrew > 0) { e.withdrew = withdrew; e.unit = unit; e.hash = hash; if (also) e.also = also; } throw e; };
       return cardResetLook(link, t, Object.assign({}, o, { money: true }), pin).then(function (card) {
         if (!(card.info.unspent > 0)) return null;
-        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+        // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
+        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
@@ -1196,6 +1200,11 @@
       /* (From software 1.22 a card with a PIN and no owner is a holder's with no phone, and is loaded under that PIN: its
        * numbers are the holder's, set with the PIN.) */
       if (!card.info.owner && !(card.info.guests && card.info.pinSet)) return Promise.reject(cardError('no-owner', 'This card has no owner, so it cannot be loaded.'));
+      // nor a set-up stopped before its claim: a refund key in its record and no owner (`cardHalfSetUp`)
+      if (cardHalfSetUp(card)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
+      // nor a card that said it has no room for proofs (`cardNoRoomNote`), nor at a mint that gives none (`cardMintProves`)
+      if (cardNoRoomOf(card.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      if (!cardMintProves(w)) return Promise.reject(cardNoProofMint(mintOf(w)));
       /* The amount is cut like a cash drawer, to fill the gaps in what the card
        * holds (and has owed to it): the small rungs a few deep for paying small
        * amounts offline with exact change, the big value in a handful of large
@@ -1667,7 +1676,7 @@
      *   2. the PIN, and the card signs for the pieces chosen. From here the
      *      card has marked them spent;
      *   3. the signed pieces are written down (TAKEN), and the card is let go
-     *      (its sheet ends, "Done."): its part is over. Foxy's
+     *      (its sheet ends, "Done. See the screen."): its part is over. Foxy's
      *      own screen goes on saying it is checking with the mint;
      *   4. the pieces are swapped at the mint by the ordinary receive, with no
      *      question first (the swap refuses spent pieces itself), which is where
@@ -2116,7 +2125,7 @@
           if (link.released) return Promise.resolve();
           link.released = true;
           sheetDown();
-          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || 'Done.') }, 5000).then(function () {}, function () {});
+          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || CARD_TICK_LINE) }, 5000).then(function () {}, function () {});
         },
         /* The card left part way through: the sheet stays up and looks for it
          * again (`cardAgain`). Resolves when a card is there. Rejects
@@ -2164,7 +2173,7 @@
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
           /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
           var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
-          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || 'Done.') }, 5000).then(function () { return r; }, function () { return r; });
+          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
           if (link.released) throw e;

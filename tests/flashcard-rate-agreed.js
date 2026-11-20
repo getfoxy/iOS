@@ -98,7 +98,7 @@ async function dollarCard(sats) {
     // on the card's screen: an amber note, which asks the phone's own question for the rate alone, then reads the card with that rate
     const a = appOn(H, { screen: 'flashcard' });
     a.fcShow(c);
-    const note = vals(a).fcNotes.filter((n) => n.text === 'This card\u2019s Bitcoin price is out of date. Press here, then tap it.')[0];
+    const note = vals(a).fcNotes.filter((n) => n.text === 'This card\u2019s Bitcoin price is out of date. Press here, then tap your card.')[0];
     ok(!!note, '4  the card\u2019s screen says its Bitcoin price is out of date', vals(a).fcNotes.map((n) => n.text).join(' | '));
     const did = [];
     a.fcApprove = (op) => { did.push(op); return Promise.resolve(true); };

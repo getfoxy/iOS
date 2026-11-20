@@ -14,7 +14,7 @@
  *
  * The card is the model (tests/flashcard-card.js); the phone is the harness's native model.
  */
-const { funded, page, newCard, PHONE_WORDS } = require('./flashcard-kit');
+const { funded, page, newCard, PHONE_WORDS, OTHER_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
 
 let failed = 0;
@@ -86,6 +86,14 @@ const restoredTakeBack = async (H, card) => {
     ok(!card.state.owner && claims.length === 0, '2  and the card was not claimed: no owner, no claim sent', String(claims.length));
     const c0 = await wordsC(H, card.key);
     ok(card.state.c !== c0, '2  (the card still holds the c it drew)');
+    /* nothing goes onto it meanwhile, from another phone with its PIN either: its record names this phone's refund key and it has no owner,
+     * and what went on would be locked to keys from the c it drew (red team 2026-11-19, main-night F3) */
+    const R = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    await R.W.claim((await R.W.invoice(5000, '')).hash);
+    card.tap();
+    const add = await R.W.cardAdd(card, { sats: 2000, pin: '1234' }).then((r) => 'loaded ' + r.amount, (e) => 'refused: ' + why(e));
+    ok(add === 'refused: no-record' && card.balance() === 0 && R.W.cardOwed().length === 0,
+       '2  another phone with its PIN is refused a load before any money is made for it', add);
     // the next try: the set-up cut short, finished after a reset by its PIN, and claimed with its c
     card.tap();
     card.sent.length = 0;

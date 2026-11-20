@@ -253,6 +253,7 @@ check "flashcard fewer" 1 node tests/flashcard-fewer.js
 check "flashcard refill" 1 node tests/flashcard-refill.js
 check "flashcard release" 1 node tests/flashcard-release.js
 check "flashcard proofs" 1 node tests/flashcard-proofs.js
+check "flashcard own loads" 1 node tests/flashcard-own-loads.js
 check "flashcard offline" 1 node tests/flashcard-offline.js
 check "flashcard offline, screens" 1 node tests/flashcard-offline-ui.js
 check "flashcard in dollars" 1 node tests/flashcard-usd.js

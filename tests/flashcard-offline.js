@@ -492,8 +492,10 @@ const booksGood = (name, ...pages) => {
        'a card that kept no proofs cannot prove its money offline: refused, nothing signed', none.error && none.error.message);
     online(W10c.R);
     W10c.card.tap();
-    const paidC = await W10c.R.W.cardPay(W10c.card, { sats: 592, pin: '1234' });
-    ok(paidC.sats === 592, 'and online it pays', String(paidC.sats));
+    // (online too: a piece this phone cannot check is never named, the keeper's rule of 2026-11-13; red team 2026-11-19)
+    const paidC = await W10c.R.W.cardPay(W10c.card, { sats: 592, pin: '1234' }).then((r) => r, (e) => e);
+    ok(paidC.card === 'unproved' && paying(W10c.card) === 0 && count(W10c.card, '24') === 0 && W10c.card.balance() === 2000,
+       'and online it is refused "try again" too: none of its pieces is named, nothing signed', String(paidC.card));
     booksGood('the books add up', W10c.R, W10b.R);
   }
 

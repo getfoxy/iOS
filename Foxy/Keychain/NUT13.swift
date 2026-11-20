@@ -671,8 +671,8 @@ enum CardOwner {
         var key: [UInt8]?
         /// A record signed in this tap against a move kept for this card: the move is done with when the card answers 9000 to it.
         var moveSigned: [UInt8]?
-        /// The card's key, when it gave it in this tap, was one this phone had already seen take an owner: such a card is not
-        /// set up again under the same key, so its saying it has no owner is not taken.
+        /// The card's key, when it gave it in this tap, was one this phone had already seen take an owner. Nothing signs on a card's
+        /// "no owner" any more (`signsUnasked`), whatever this says: a phone restored from the words has no such list.
         var setUpBefore = false
         /// The rate the card holds as this tap knows it, sats per dollar, 0 for none: the one it said (card software 1.23, said to its
         /// owner's grant alone), or the one signed after it in this tap (`seen(after:)`). What is asked next is held within half and
@@ -1023,8 +1023,8 @@ enum CardOwner {
     static let mostSetUp = 512
 
     /// The card keys seen taking an owner, with `key` last, `mostSetUp` at the most. None is ever pushed out: a key out of the list could
-    /// say it has no owner and be set up again with any limit (`signsUnasked`), so once the list is full a new key is not kept (and the
-    /// set-up that needs it signs nothing) until a reset this phone signed frees a place.
+    /// say it has no owner and have its set-up's numbers kept as agreed again (`pegsAtSetUp`; nothing is signed on "no owner",
+    /// `signsUnasked`), so once the list is full a new key is not kept until a reset this phone signed frees a place.
     static func keepSetUp(_ kept: [[UInt8]], _ key: [UInt8]) -> [[UInt8]] {
         if kept.contains(key) { return kept.filter { $0 != key } + [key] }
         guard kept.count < mostSetUp else { return kept }
@@ -1129,16 +1129,17 @@ enum CardOwner {
     ///    not given its first this way;
     ///  - REFRESH, for the card held, which said in this tap that it has an owner: a
     ///    block header is the time and moves nothing the keeper chose;
-    ///  - a limit written in the tap that sets a card up, the card having said in it
-    ///    that it had no owner, and its key being one this phone has never seen take
-    ///    an owner (`setUpBefore`): the keeper is setting it up, with its first limits;
     ///  - a record at the card's own mint and unit, said in this tap: only the key
     ///    its money goes back to changes, and that is checked to be this phone's
     ///    (a card claimed, or its backup moved to this phone's key).
     static func signsUnasked(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
         switch request.label {
         case .setLimit:
-            if seen.unowned && !seen.setUpBefore { return true }
+            /* Never because the card said in this tap that it has no owner: that is its own answer, which nothing proves, and a phone
+             * restored from the words has no list of the cards it set up (CardsSetUp is this device's alone), so a relay of its own card
+             * saying "no owner" was signed any limit at all. A card of 2.3 takes its first numbers under its PIN at its set-up
+             * (SET_LIMIT_PIN, before the claim), and a limit the owner key signs is only ever for a card that has an owner: held to the
+             * same rules as every other. */
             guard rateOf(request.value) != nil, rateHeld(request, seen: seen, pegs: pegs), settingsKept(request, seen: seen) else { return false }
             return repegged(request, seen: seen, pegs: pegs)
         case .refresh:
@@ -1191,6 +1192,8 @@ enum CardOwner {
     static func question(for approval: Approval) -> Question? {
         guard let asked = ownQuestion(for: approval) else { return nil }
         guard approval.lift == true else { return asked }
+        // the lift alone says the lift itself, once (red team 2026-11-19: it was said twice)
+        if Label(rawValue: approval.label) == .setLimit && approval.figures == nil { return asked }
         // the lift, said in the same alert: what it is for, and that it is put back
         return Question(title: asked.title, message: asked.message + " " + liftWords,
                         yes: asked.yes, askOwner: asked.askOwner, reason: asked.reason)

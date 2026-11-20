@@ -114,17 +114,16 @@ const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter adv
     ok(owedOf(T, card).length === 0 && card.balance() === had - 200 && taughtOf(card).indexOf(KS) >= 0, '4  its change goes on under the PIN, and that tap teaches the keyset again', String(card.balance()));
   }
 
-  /* ---- 5: a mint that does not prove its signatures: no change is asked of the card there ------------------------------------- */
+  /* ---- 5: a mint that does not prove its signatures: no card is loaded there, so it asks no card for change either ------------------ */
   {
     const N = await funded({ feePpk: 0, dleq: false, mint: 'https://n.test' }, 6000);
-    const T2 = await funded({ feePpk: 0, dleq: false, sharedMint: N.mint, words: THIRD, mint: 'https://n.test' }, 0);
     const c5 = newCard(N);
     await N.W.cardSetUp(c5, { pin: '5555', recoverable: true });
-    await binaryLoad(N, c5, 1024, { pin: '5555' });
     c5.tap();
-    c5.sent.length = 0;
-    const paid = await T2.W.cardPay(c5, { sats: 300, pin: '5555' }).then((x) => x, (e) => ({ error: (e && e.card) || e.message }));
-    ok(paid.sats === 300 && sentLike(c5, 'b026').length === 0, '5  at a mint that gives no proof (NUT-12), the till asks the card for no change of its own', JSON.stringify(paid.error || paid.sats));
+    const r = await N.W.cardPrepare(await N.W.cardLook(c5, { mine: true, short: true }), 1024).then((x) => x, (e) => ({ error: (e && e.card) || e.message }));
+    // (since 2026-11-19 a mint that gives no proof (NUT-12) loads no card, the keeper's choice "refuse proofless")
+    ok(r.error === 'mint-no-proofs' && c5.state.slots.every((x) => x.status === 0),
+       '5  at a mint that gives no proof (NUT-12), no card is loaded, so no card is asked for change there', JSON.stringify(r.error));
   }
 
   /* ---- 6: change kept for a keyset the card was not taught, at a tap with no PIN: `keys`, and on at a tap with the PIN ---------- */
