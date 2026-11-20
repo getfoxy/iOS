@@ -165,6 +165,12 @@
     reserves: 'foxy.cashu.reserves',      // what each mint held back as a routing reserve last time
     meltShort: 'foxy.cashu.melt.short',   // mints that once kept part of a melt's change: paid only the need there
     mintCache: 'foxy.cashu.mint.cache',   // each mint's keysets and info, so a phone with no route can still hold a wallet
+    keysetHomes: 'foxy.cashu.keyset.homes', // each counter slot's first mint, so a walk elsewhere skips it (`noteKeysetHome`)
+    walkEnds: 'foxy.cashu.walk.ends',     // where a restore's walk at a mint really ended, for its first "already signed" (`walkEndJump`)
+    /* Pieces a restore found with no proof from a mint that says it proves its signatures (NUT-12): kept here, out of the
+     * balance, never swapped by Foxy on its own, for the person to act on later (`setAsideKeep`, 13-restore.js). Money,
+     * perhaps: an honest mint's older signatures, made before it kept proofs. */
+    unprovedAside: 'foxy.cashu.unproved.aside',
     rate: 'foxy.price.last',              // the last bitcoin price this phone was told, and when
     line: 'foxy.price.line',              // the last price line the chart drew, and when: so a launch with no route has one to draw
     /* Two balances at one mint (sat and usd). What the person said they want
@@ -1038,6 +1044,8 @@
    * SKIP_BUDGET keeps it there across every attempt in a session, not only
    * within one. */
   var COUNTER_SKIPS = [10, 50, 100];
+  // the most steps toward a restore's walk end one request takes (`walkEndJump`, 900 each)
+  var WALK_END_STEPS = 30;
 
   /* The mint refusing the keyset a request's outputs were set out on: NUT error 12001 (not known) or 12002 (inactive),
    * cashu-ts's StaleKeysetError for either, or the words a mint gives them. A mint that rotated its keys answers this to
@@ -1054,6 +1062,7 @@
   /** @param {(function(): *)=} quotePaid */
   function onceMoreIfSigned(w, label, run, quotePaid) {
     var tries = 0;
+    var jumps = 0;
     var keysetsRead = false;
     function attempt() {
       return run().catch(function (e) {
@@ -1078,7 +1087,21 @@
             ? Promise.resolve().then(quotePaid).then(function (paid) { return !!paid; }, function () { return false; })
             : Promise.resolve(false);
         return used.then(function (yes) {
-          if (!yes || tries >= COUNTER_SKIPS.length) throw e;
+          if (!yes) throw e;
+          /* First, a step toward where a restore's walk at this mint really ended, one step a refusal while the mint keeps
+           * refusing (review T2, W2), and no more than WALK_END_STEPS of them for one request. */
+          if (jumps < WALK_END_STEPS) {
+            jumps++;
+            return walkEndJump(w).then(function (moved) {
+              if (moved) return attempt();
+              jumps = WALK_END_STEPS;
+              return skipOn();
+            });
+          }
+          return skipOn();
+        });
+        function skipOn() {
+          if (tries >= COUNTER_SKIPS.length) throw e;
           var by = COUNTER_SKIPS[tries++];
           console.warn('[foxy] ' + label + ': the mint has seen these outputs before (' +
             String((e && e.message) || e).slice(0, 60) + '); moving the counters on by ' + by + ' and trying again');
@@ -1086,7 +1109,7 @@
             if (!moved) throw e;
             return attempt();
           });
-        });
+        }
       });
     }
     return attempt();

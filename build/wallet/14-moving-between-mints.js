@@ -110,6 +110,8 @@
                   feeSats: balance - amount,
                   mintQuote: mq,
                   meltQuote: xq,
+                  // when the melt quote was given: `moveRun` hands it to `pay`, which melts it while it stands
+                  quotedAt: Date.now(),
                 };
               }
               if (pass >= 3) throw new Error('The fee kept changing. Try again in a moment.');
@@ -201,6 +203,8 @@
                       reserve: reserve,
                       margin: MARGIN,
                       mintQuote: mq, meltQuote: xq,
+                      // when the melt quote was given: `moveRun` hands it to `pay`, which melts it while it stands
+                      quotedAt: Date.now(),
                     };
                   }
                   if (pass >= 3) throw new Error('The fee kept changing. Try again in a moment.');
@@ -635,14 +639,19 @@
        * plan was quoted at, which is where the phone is now. */
       /* A transfer from dollars (`plan.unit`) melts the dollar pile, and always with the quote its confirmation showed:
        * reused while it stands, and asked again only to be refused if the price moved against it (`pay`'s `shownMost`). */
+      /* And so does every move in sats: a TRANSFER, the change moved off a mint, a removal's move, a card's WITHDRAW TO,
+       * a payment brought home. Handed no quote, `pay` asked the source mint again and took whatever fee reserve it named
+       * (confirmed 2,010, 7,000 left the mint: red team 2026-11-19 NEW-2). With the plan's own quote it melts that one
+       * while it stands, and a quote asked again that names more than the plan's amount and reserve is refused before
+       * anything moves (`pay`'s `shownMost`, as SEND has it). */
       var planUnit = unitOf(plan.unit) || 'sat';
-      var keptQuote = ((opts && opts.quoted) || planUnit !== 'sat') && plan.meltQuote && plan.mintQuote && plan.from
+      var keptQuote = plan.meltQuote && plan.mintQuote && plan.from
                        && canonicalMint(plan.from) === canonicalMint(mintUrl || '')
         ? { quote: plan.meltQuote, bolt11: plan.mintQuote.request, unit: planUnit, mint: plan.from, at: Number(plan.quotedAt) || 0 }
         : null;
       var payBegan = Date.now();
       var meltMs = 0;
-      var payHow = /** @type {any} */ (keptQuote ? { quote: keptQuote } : undefined);
+      var payHow = /** @type {any} */ (keptQuote ? { quote: keptQuote, what: 'transfer' } : { what: 'transfer' });
       if (planUnit !== 'sat') payHow = Object.assign({}, payHow || {}, { unit: planUnit });
       var moved = FoxyWallet.pay(plan.mintQuote.request, stage, payHow).then(null, function (e) {
         /* It did not go. If nothing is being held for it, nothing is on its

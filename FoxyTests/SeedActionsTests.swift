@@ -338,6 +338,84 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(try env.counters.next(v01), 240)
     }
 
+    // Review R6 (2026-11-19): a walk served to 20,000 by a mint answering made-up signatures raised the counter to 19,000.
+    // With the page's proved counters, only those are raised to, and each no further than its slot was served.
+    func testAdoptedCountersFromThePageAreHeldToWhatWasServed() {
+        let aliases = CounterRulesTests.aliases
+        XCTAssertEqual(RestoreWindow.adoptedCounters([aliases[0]: 20_000, v01: 250], proved: [aliases[1]: 37]),
+                       [aliases[1].lowercased(): 37], "a slot served to 20,000 is raised to what was proved, by its other id too")
+        XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [v01: 900]), [v01: 250], "never past what was served")
+        XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [v00: 40]), [:], "nothing for a keyset never served")
+        XCTAssertEqual(RestoreWindow.adoptedCounters([v01: 250], proved: [:]), [:], "and none where nothing was proved")
+    }
+
+    // Review N8: more ids than the counter file holds keysets are merged by slot and capped, never refused.
+    func testThePagesCountersAreMergedBySlotAndCapped() {
+        let aliases = CounterRulesTests.aliases
+        XCTAssertEqual(RestoreWindow.countersBySlot([aliases[0]: 5, aliases[1]: 9, v01: 3], most: 256),
+                       [aliases[1].lowercased(): 9, v01: 3], "one per slot, the highest")
+        var many: [String: UInt64] = [:]
+        for i in 0..<300 { many["01" + String(format: "%064x", i)] = UInt64(i + 1) }
+        let capped = RestoreWindow.countersBySlot(many, most: 256)
+        XCTAssertEqual(capped.count, 256)
+        XCTAssertEqual(capped.values.min(), 45, "the 256 highest are kept")
+    }
+
+    // Review W2: the saved seed may be restored as far as typed words were read when they were adopted, without the
+    // counter moving there; a new seed drops it.
+    func testTheSavedSeedIsRestoredAsFarAsAdoptedWordsWereRead() throws {
+        let aliases = CounterRulesTests.aliases
+        let id = try env.candidates.add(saved)
+        for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
+            XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
+        }
+        XCTAssertEqual(run(SeedActions.adopt(id, counters: [aliases[0]: 900], reach: [aliases[0]: 20_000], env: env) { true }).text,
+                       #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(try env.counters.next(aliases[0]), 900, "the counter is the page's, not the walk's end")
+        XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 20_000, 100), candidate: nil), env: env)).error,
+                     "the saved seed reads past the counter, as far as the words were read and 1000 more")
+        XCTAssertEqual(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 21_000, 100), candidate: nil), env: env)).error,
+                       "outside the restore window")
+        XCTAssertNotNil(parsed(run(SeedActions.counterSnapshot(env)))["reach"] as? [String: Any])
+        try env.counters.moveAside()
+        XCTAssertEqual(env.counters.reach(aliases[0]), 0, "a seed change drops it")
+    }
+
+    // Review X1 (Q12): a walk served far by a mint's made-up answers, with nothing proved, raises no reach.
+    func testServedWithNothingProvedRaisesNoReach() throws {
+        let aliases = CounterRulesTests.aliases
+        let id = try env.candidates.add(saved)
+        for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
+            XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
+        }
+        XCTAssertEqual(run(SeedActions.adopt(id, counters: [aliases[0]: 900], env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(env.counters.reach(aliases[0]), 0)
+        XCTAssertEqual(run(SeedActions.restoreSecrets(.init(range: range(aliases[1], 15_000, 100), candidate: nil), env: env)).error,
+                       "outside the restore window")
+    }
+
+    // Review X2: a reach file that cannot be deleted at a seed change is emptied, never read for the new seed.
+    func testAReachFileThatCannotBeDeletedIsEmptied() throws {
+        let aliases = CounterRulesTests.aliases
+        env.counters.raiseReach([aliases[0]: 5_000])
+        XCTAssertEqual(env.counters.reach(aliases[0]), 5_000)
+        env.counters.removeFile = { _ in throw CocoaError(.fileWriteNoPermission) }
+        try env.counters.moveAside()
+        let again = CounterStore(directory: env.counters.directory)
+        XCTAssertEqual(again.reach(aliases[0]), 0, "the next launch reads no reach from the old seed")
+    }
+
+    func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {
+        let aliases = CounterRulesTests.aliases
+        let id = try env.candidates.add(saved)
+        for start in stride(from: UInt64(0), to: 20_000, by: 1_000) {
+            XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(aliases[0], start, 1_000), candidate: id), env: env)).error)
+        }
+        let reply = run(SeedActions.adopt(id, counters: [aliases[0]: 37], env: env) { XCTFail("the saved words need no yes"); return true })
+        XCTAssertEqual(reply.text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(try env.counters.next(aliases[0]), 37, "not 19,000")
+    }
+
     func testReplacingTheSeedSetsCountersAsideThenRaisesThemAndKeepsTheCandidate() throws {
         run(SeedActions.counterReserve(range(v00, 0, 7_000), env: env))
         let id = try env.candidates.add(typedOther)

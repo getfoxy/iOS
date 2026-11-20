@@ -97,7 +97,8 @@ function unitCashu(opts) {
       log.built.push({ unit: this.unit, opts: this.opts });
       const self = this;
       const map = {};
-      keysets.forEach((k) => { map[k.id] = Object.assign({ hasKeys: false }, k); });
+      // with keys, so a restored piece's proof (below) is checked against them, as cashu-ts's are
+      keysets.forEach((k) => { map[k.id] = Object.assign({ hasKeys: true }, k); });
       this.keyChain = {
         keysets: map,
         cache: { keysets },
@@ -128,7 +129,8 @@ function unitCashu(opts) {
       log.restored.push({ unit: this.unit, id, start });
       const want = (o.restore && o.restore[id] || {})[start];
       if (want === 'fail') return Promise.reject(new Error('mint did not answer'));
-      const proofs = (want || []).map((a) => minted(a, id));
+      // each with the mint's proof (NUT-12), as a mint sends it: only proved signatures move a counter (13-restore.js)
+      const proofs = (want || []).map((a) => Object.assign(minted(a, id), { dleq: { e: 'stub', s: 'stub', r: 'stub' } }));
       return Promise.resolve(proofs.length
         ? { proofs, lastCounterWithSignature: start + proofs.length - 1 }
         : { proofs: [] });
@@ -162,6 +164,8 @@ function unitCashu(opts) {
       };
     },
     getEncodedToken: (x) => tok(x.proofs, x.unit, x.mint),
+    // a stand-in's proof checks when it is the stand-in's own
+    hasValidDleq: (p) => !!(p && p.dleq && p.dleq.e === 'stub'),
   };
   return { cashu, log, spent };
 }

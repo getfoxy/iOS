@@ -2417,13 +2417,21 @@ class Component extends DCLogic {
         if (W.onMintTrouble) {
           W.onMintTrouble((t) => {
             if (t.badSignatures) { this.badSignatureCard(t.mint, t.where); return; }
-            if (t.keysetsUnseen) {
+            /* A mint marking this wallet: keys shown to it alone; or every keyset shown to all, and a different one
+             * marked active (or at another fee) for this wallet; or more than one active for one currency, so each
+             * wallet can be handed its own (red team 2026-11-12, hostile mint M4). Words through the FOXY voice. */
+            if (t.keysetsUnseen || t.keysetsDiffer || t.keysetsMany) {
+              const privacy = 'This is about privacy. The mint may be able to tell which payments are yours. '
+                + 'Your money is safe. Think about moving your balance to another mint.';
               this.blockedCard('mintTrouble', {
                 tone: 'warn',
-                title: 'THIS MINT MAY BE MARKING THIS WALLET',
-                reason: t.mint + ' gave this wallet signing keys it does not show to anyone else. '
-                  + 'Ecash signed with them could be recognised wherever it is spent. '
-                  + 'Your ecash is kept. Consider moving your balance to another mint.',
+                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE TRACKING THIS WALLET',
+                reason: (t.keysetsUnseen
+                  ? t.mint + ' gave this wallet keys it doesn\u2019t show anyone else. '
+                  : t.keysetsDiffer
+                    ? t.mint + ' told this wallet to use keys, or a fee, that it doesn\u2019t give anyone else. '
+                    : t.mint + ' uses more than one set of keys for the same currency, so it can give each wallet its own. ')
+                  + privacy,
               });
               return;
             }
@@ -2433,6 +2441,21 @@ class Component extends DCLogic {
               reason: t.mint + ' issued ' + t.invalid + ' proof' + (t.invalid === 1 ? '' : 's')
                 + ' whose signature does not match the keys it publishes. The ecash is kept, '
                 + 'but a mint doing this may be marking this wallet. Consider moving your balance to another mint.',
+            });
+          });
+        }
+        /* A restore kept pieces aside, out of the balance: their mint says it proves its money and sent no proof with
+         * them (13-restore.js adoptScan, review R1). One line each, with what they come to. Words through the FOXY voice. */
+        if (W.onSetAside) {
+          W.onSetAside((list) => {
+            (list || []).forEach((a) => {
+              /* A figure past what anyone keeps at one mint is not shown: a mint that makes them up can name any (review N9). */
+              const large = a.unit === 'sat' ? a.amount >= 1000000 : a.amount >= 100000;
+              const amount = large ? 'a large amount'
+                : a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
+              /* And where some did not fit (the record's caps, 03-seed-counters-logs.js `setAsideKeep`): where the rest is (review T4). */
+              const more = a.left > 0 ? ' There was more than Foxy could keep. The rest is still at ' + a.host + ', and a later restore can find it again.' : '';
+              this.toast('Foxy found ' + amount + ' at ' + a.host + ' that it can\u2019t check yet. It\u2019s kept apart and isn\u2019t in your balance.' + more, true);
             });
           });
         }
@@ -3172,7 +3195,7 @@ class Component extends DCLogic {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
-      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length)) {
+      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length || this.rowAside(row))) {
         /* Merged, not overwritten. The words were adopted a moment ago, so
          * the pile at this mint may still hold proofs from the seed they
          * replaced. An overwrite with no words counted those as rebuildable
@@ -3252,7 +3275,8 @@ class Component extends DCLogic {
     if (!row || this.state.rsBusy2) return;
     // the candidate of words typed on the phone, which the phone adopts first
     const candidate = this.state.rsCandidate || null;
-    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0));
+    // pieces set aside count as found: adopted, they are kept aside (review N3)
+    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0 || this.rowAside(r)));
     const keep = found.length ? found : [row];
 
     // landing on the chosen mint is a switch like any other
@@ -6940,6 +6964,13 @@ class Component extends DCLogic {
     return Object.keys(u).sort().filter(k => u[k] && u[k].amount > 0).map(k => ({ unit: k, amount: u[k].amount }));
   }
 
+  /* A scan row holds pieces set aside (no proof from a mint that says it proves its signatures), in any unit: found, and
+   * kept aside when the row is adopted, though none of it is balance (review N3). */
+  rowAside(row) {
+    const a = (row && row.aside) || {};
+    return Object.keys(a).some(k => Array.isArray(a[k]) && a[k].length > 0);
+  }
+
   /* A scan row's findings in every unit: '1,200 sats + $1.23'. */
   rowAmounts(row) {
     return (row && row.sats > 0 ? [this.group(row.sats) + ' sats'] : [])
@@ -7212,7 +7243,7 @@ class Component extends DCLogic {
     W.scanSeed(null, [url]).then(rows => {
       this._sweeping = null;
       const row = (rows || [])[0];
-      if (!row || row.state !== 'done' || !(row.sats > 0 || this.rowUnits(row).length > 0)) return;
+      if (!row || row.state !== 'done' || !(row.sats > 0 || this.rowUnits(row).length > 0 || this.rowAside(row))) return;
       // adoptScan waits its turn in the proof lock, so the balance is read and
       // the find announced only once the proofs are actually filed
       return Promise.resolve(W.adoptScan([row], { merge: true })).then((res) => {
@@ -20998,6 +21029,15 @@ class Component extends DCLogic {
       if (this.state.mrMint && this.mrMoved) this.mrMoved();
     }).catch(e => {
       if (fox) this.foxEnd('trMove', false); else this.hideMelt();
+      /* The mint's fee (or its price, for dollars) moved past the one confirmed: nothing left (`pay`, e.repriced). The
+       * confirmation asks again and shows the new figure to be confirmed, as SEND does (03-send.js). */
+      if (e && e.repriced) {
+        this.setState({ trBusy: false, trPlan: null, trFee: null, trErr: '' });
+        this.toast(W.reason(e), true);
+        if (this.state.screen === 'trConfirm') this.quoteTransfer();
+        if (this.homeAgain) this.homeAgain();
+        return;
+      }
       this.setState({ trBusy: false, trErr: W.reason(e) });
       this.toast(W.reason(e), true);
       // not left on the mint it was leaving, or the one it was quoted at

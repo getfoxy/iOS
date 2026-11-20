@@ -97,13 +97,21 @@
         if (W.onMintTrouble) {
           W.onMintTrouble((t) => {
             if (t.badSignatures) { this.badSignatureCard(t.mint, t.where); return; }
-            if (t.keysetsUnseen) {
+            /* A mint marking this wallet: keys shown to it alone; or every keyset shown to all, and a different one
+             * marked active (or at another fee) for this wallet; or more than one active for one currency, so each
+             * wallet can be handed its own (red team 2026-11-12, hostile mint M4). Words through the FOXY voice. */
+            if (t.keysetsUnseen || t.keysetsDiffer || t.keysetsMany) {
+              const privacy = 'This is about privacy. The mint may be able to tell which payments are yours. '
+                + 'Your money is safe. Think about moving your balance to another mint.';
               this.blockedCard('mintTrouble', {
                 tone: 'warn',
-                title: 'THIS MINT MAY BE MARKING THIS WALLET',
-                reason: t.mint + ' gave this wallet signing keys it does not show to anyone else. '
-                  + 'Ecash signed with them could be recognised wherever it is spent. '
-                  + 'Your ecash is kept. Consider moving your balance to another mint.',
+                title: t.keysetsMany && !t.keysetsUnseen && !t.keysetsDiffer ? 'THIS MINT COULD TELL WALLETS APART' : 'THIS MINT MAY BE TRACKING THIS WALLET',
+                reason: (t.keysetsUnseen
+                  ? t.mint + ' gave this wallet keys it doesn\u2019t show anyone else. '
+                  : t.keysetsDiffer
+                    ? t.mint + ' told this wallet to use keys, or a fee, that it doesn\u2019t give anyone else. '
+                    : t.mint + ' uses more than one set of keys for the same currency, so it can give each wallet its own. ')
+                  + privacy,
               });
               return;
             }
@@ -113,6 +121,21 @@
               reason: t.mint + ' issued ' + t.invalid + ' proof' + (t.invalid === 1 ? '' : 's')
                 + ' whose signature does not match the keys it publishes. The ecash is kept, '
                 + 'but a mint doing this may be marking this wallet. Consider moving your balance to another mint.',
+            });
+          });
+        }
+        /* A restore kept pieces aside, out of the balance: their mint says it proves its money and sent no proof with
+         * them (13-restore.js adoptScan, review R1). One line each, with what they come to. Words through the FOXY voice. */
+        if (W.onSetAside) {
+          W.onSetAside((list) => {
+            (list || []).forEach((a) => {
+              /* A figure past what anyone keeps at one mint is not shown: a mint that makes them up can name any (review N9). */
+              const large = a.unit === 'sat' ? a.amount >= 1000000 : a.amount >= 100000;
+              const amount = large ? 'a large amount'
+                : a.unit === 'sat' ? this.group(a.amount) + ' sats' : (W.formatAmount ? W.formatAmount(a.amount, a.unit) : a.amount + ' ' + a.unit);
+              /* And where some did not fit (the record's caps, 03-seed-counters-logs.js `setAsideKeep`): where the rest is (review T4). */
+              const more = a.left > 0 ? ' There was more than Foxy could keep. The rest is still at ' + a.host + ', and a later restore can find it again.' : '';
+              this.toast('Foxy found ' + amount + ' at ' + a.host + ' that it can\u2019t check yet. It\u2019s kept apart and isn\u2019t in your balance.' + more, true);
             });
           });
         }
@@ -852,7 +875,7 @@
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
-      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length)) {
+      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length || this.rowAside(row))) {
         /* Merged, not overwritten. The words were adopted a moment ago, so
          * the pile at this mint may still hold proofs from the seed they
          * replaced. An overwrite with no words counted those as rebuildable
@@ -932,7 +955,8 @@
     if (!row || this.state.rsBusy2) return;
     // the candidate of words typed on the phone, which the phone adopts first
     const candidate = this.state.rsCandidate || null;
-    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0));
+    // pieces set aside count as found: adopted, they are kept aside (review N3)
+    const found = (this.state.rsRows || []).filter(r => r.state === 'done' && (r.sats > 0 || this.rowUnits(r).length > 0 || this.rowAside(r)));
     const keep = found.length ? found : [row];
 
     // landing on the chosen mint is a switch like any other

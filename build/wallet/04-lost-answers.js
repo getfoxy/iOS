@@ -510,6 +510,9 @@
   }
 
   /* One walk home, and what became of it (the states: `carryHome`). */
+  // how many times a way home may come back dearer than its plan before the mint is taken to have said no (`carryGo`)
+  var CARRY_REPRICED_MOST = 3;
+
   function carryGo(job, plan, onStage, o) {
     var id = job.id;
     var short = function (q) {
@@ -573,6 +576,17 @@
         job.state = 'paid';
         delete job.quote; delete job.invoice;
         putCarryJob(job);
+        /* The source mint's fee went up past the plan's (`pay`'s e.repriced): nothing left, and nobody said no. A fresh
+         * way home is asked, once; it is not counted as a refusal, two of which send the payment back. */
+        /* Three times at most (`CARRY_REPRICED_MOST`): a mint that names a dearer fee on every try is then answered as
+         * one that said no (review N7), so a job does not ask it again for ever. */
+        if (e && e.repriced) {
+          job.repriced = (Number(job.repriced) || 0) + 1; putCarryJob(job);
+          if (job.repriced <= CARRY_REPRICED_MOST) {
+            if (!again) return quoted(true);
+            return { state: 'retry', why: why, job: job };
+          }
+        }
         if (e && e.definite) {
           // the mint tried and said no: once more with a fresh way home, and the second no is for good
           job.refusals = (Number(job.refusals) || 0) + 1; putCarryJob(job);

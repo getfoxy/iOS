@@ -572,6 +572,8 @@ function fakeMint(w, opts) {
       // a cap on inputs/outputs per request (NUT-06 max_array_length), when a test wants one
       // what the mint says it runs (NUT-06), when a test needs it to be a named implementation
       const info = { name: 'fake mint', pubkey: pubs['1'], version: o.version || 'fake/1', nuts: nuts };
+      // o.urls: the mint's own addresses (NUT-06), as a mint that moved says where it was
+      if (Array.isArray(o.urls)) info.urls = o.urls.slice();
       // a mint that does not hand back a melt's change (NUT-08), when a test wants one
       if (o.noNut8) delete nuts[8];
       if (o.maxArray > 0) info.max_array_length = o.maxArray;
@@ -1572,6 +1574,7 @@ function nativePhone(opts) {
     window: o.window || R.window,
     candidateMax: o.candidateMax || R.candidateCap,
     counters: new Map(),        // words -> Map(keysetId -> next): each seed's counter file
+    reach: new Map(),           // words -> Map(slot -> end): how far typed words were read when adopted (foxy-reach.json)
     locks: new Map(),           // words -> next: each seed's foxy-p2pk.json
     lockServed: 0,              // the end of the furthest p2pkPubkeys range this app session
     cardSecrets: new Map(),     // card key -> [{ c, refundKey }], the newest last: the keychain's card secrets (CardSecrets.swift)
@@ -1663,6 +1666,7 @@ function nativePhone(opts) {
   const moveAside = (w) => {
     const b = phone.counters.get(w);
     if (b && b.size) phone.aside.push({ words: w, counters: Object.fromEntries(b), locks: phone.locks.get(w) || 0 });
+    phone.reach.delete(w);       // CounterStore.dropReach: the reach is the seed's that is going
     phone.counters.delete(w);
     phone.locks.delete(w);
     phone.lockServed = 0;
@@ -1831,7 +1835,7 @@ function nativePhone(opts) {
     },
     // handleCounterSnapshot: no seed read
     counterSnapshot() {
-      return ok({ counters: snapshot() });
+      return ok({ counters: snapshot(), reach: Object.fromEntries(phone.reach.get(words()) || new Map()) });
     },
     /* handleRestoreSecrets, RestoreWindow: the saved seed up to next + 1000 (and
      * what it served raises how far counterAdvance may go); a candidate from 0,
@@ -1848,7 +1852,9 @@ function nativePhone(opts) {
         cand.served.set(slot, Math.max(served, m.start + m.count));
         return secrets(cand.words, m, m.start, m.count);
       }
-      if (m.start + m.count > nextIn(book(words()), m.keysetId) + phone.window) return no(SAYS.window);
+      // as far as the counter, or as far as typed words were read when adopted (CounterStore.reach)
+      const reach = (phone.reach.get(words()) || new Map()).get(slot) || 0;
+      if (m.start + m.count > Math.max(nextIn(book(words()), m.keysetId), reach) + phone.window) return no(SAYS.window);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('restoreSecrets', 'read')) return no(SAYS.unreadable);
       phone.served.set(slot, Math.max(phone.served.get(slot) || 0, m.start + m.count));
@@ -2137,8 +2143,29 @@ function nativePhone(opts) {
       if (typeof m.candidate !== 'string' || !m.candidate) return no(SAYS.bad);
       const cand = phone.candidates.get(m.candidate);
       if (!cand) return no(SAYS.unknown);
+      /* The page's counters, when it sends them (`counters`, its proved finds): each raised to at most what the words
+       * were served for its slot, and no slot it does not name (RestoreWindow.adoptedCounters, review R6). */
+      const given = m.counters && typeof m.counters === 'object' ? m.counters : null;
+      if (given && Object.entries(given).some(([id, n]) => !/^(00[0-9a-f]{14}|01[0-9a-f]{64})$/i.test(id) || !Number.isSafeInteger(n) || n < 0)) return no(SAYS.bad);
       const raise = () => {
         const b = book(words());
+        // CounterStore.raiseReach: only how far the page's walks proved each keyset (m.reach), no further than served (review X1)
+        const r = phone.reach.get(words()) || new Map();
+        const proved = m.reach && typeof m.reach === 'object' ? m.reach : {};
+        for (const [id, n] of Object.entries(proved)) {
+          const slot = counterSlot(id), end = cand.served.get(slot) || 0;
+          const to = Math.min(Number(n) || 0, end);
+          if (to > 0) r.set(slot, Math.max(r.get(slot) || 0, to));
+        }
+        phone.reach.set(words(), r);
+        if (given) {
+          for (const [id, n] of Object.entries(given)) {
+            const end = cand.served.get(counterSlot(id)) || 0;
+            const to = Math.min(n, end);
+            if (to > nextIn(b, id)) store(b, id, to);
+          }
+          return;
+        }
         for (const [slot, end] of cand.served) {
           // served is kept by slot; the counter file by the first id stored for it
           const id = cand.ids && cand.ids.get(slot);
@@ -2159,6 +2186,7 @@ function nativePhone(opts) {
       moveAside(words());
       keychain.words = cand.words;
       phone.counters.delete(cand.words);
+      phone.reach.delete(cand.words);
       phone.locks.delete(cand.words);
       for (const id of [...phone.candidates.keys()]) if (id !== m.candidate) phone.candidates.delete(id);
       closeWindow();

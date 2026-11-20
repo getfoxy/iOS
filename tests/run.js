@@ -734,8 +734,15 @@ const eq = (got, want, what) =>
     const Base = cashu.Wallet;
     const calls = [];
     const failedOnce = new Set();
+    /* Each piece with the mint's proof (NUT-12), checked against keys the stand-in holds: only proved signatures move
+     * a counter (13-restore.js, red team 2026-11-12 hostile mint M1). */
+    cashu.hasValidDleq = (p) => !!(p && p.dleq && p.dleq.e === 'stub');
     cashu.Wallet = class extends Base {
-      constructor(u, o) { super(u, o); this._keyChain = { getKeysets: () => [{ id: '00b4cd27d8861a44' }] }; }
+      constructor(u, o) {
+        super(u, o);
+        this._keyChain = { getKeysets: () => [{ id: '00b4cd27d8861a44' }] };
+        this.keyChain = { getKeyset: (id) => ({ id, hasKeys: true }) };
+      }
       restore(start, count, cfg) {
         calls.push(start);
         const want = rows[start];
@@ -745,7 +752,7 @@ const eq = (got, want, what) =>
           return Promise.reject(new Error('mint did not answer'));
         }
         const n = typeof want === 'number' ? want : (want === 'failOnce' ? 1 : 0);
-        const proofs = Array.from({ length: n }, () => proof(8));
+        const proofs = Array.from({ length: n }, () => Object.assign(proof(8), { dleq: { e: 'stub', s: 'stub', r: 'stub' } }));
         return Promise.resolve(n ? { proofs, lastCounterWithSignature: start + n - 1 } : { proofs: [] });
       }
     };
@@ -5548,6 +5555,7 @@ const eq = (got, want, what) =>
       const { router, mints, want } = await threeMints({ farAtC: true });
       const B = nsPage({ words: NS_WORDS, mint: router });
       B.W.RESTORE_RETRY_MS = 1;
+      B.W._scanAtOnce = 1;   // one mint after another, so the words are adopted while the others are still walked
       await B.W.seedReady();
       B.phone.hooks.enter = () => NS_OTHER;
       const candidate = await B.W.enterSeedNative();
@@ -5590,6 +5598,7 @@ const eq = (got, want, what) =>
       const { router, want } = await threeMints();
       const B = nsPage({ words: NS_WORDS, mint: router });
       B.W.RESTORE_RETRY_MS = 1;
+      B.W._scanAtOnce = 1;   // one mint after another, so the words are adopted while the others are still walked
       await B.W.seedReady();
       B.phone.hooks.enter = () => NS_OTHER;
       const candidate = await B.W.enterSeedNative();

@@ -239,6 +239,22 @@ extension FoxyBridge {
         return .ok(out)
     }
 
+    /// seedAdopt's {counters: {id: n}}: every id a 00 or 01 hex keyset id and every
+    /// value a safe integer, or it is refused; then one per slot and the 256
+    /// highest, so more ids than that never refuse the adoption (review N8).
+    static let mostAdoptCountersRead = 4096
+    static func seedAdoptCountersCheck(_ body: [String: Any]) -> NativeCheck<[String: UInt64]> {
+        guard let given = body["counters"] as? [String: Any], given.count <= mostAdoptCountersRead else {
+            return .refuse("bad request")
+        }
+        var out: [String: UInt64] = [:]
+        for (id, value) in given {
+            guard let k = keyset(id), let n = counterValue(value) else { return .refuse("bad request") }
+            out[k.id] = max(out[k.id] ?? 0, n)
+        }
+        return .ok(RestoreWindow.countersBySlot(out, most: mostImportedKeysets))
+    }
+
     /// seedAdopt and seedCandidateForget {candidate}.
     static func candidateCheck(_ body: [String: Any]) -> NativeCheck<String> {
         guard let candidate = body["candidate"] as? String, !candidate.isEmpty, candidate.utf8.count <= 64 else {
@@ -962,12 +978,28 @@ extension FoxyBridge {
         guard SeedCandidates.shared.contains(candidate) else {
             return resolve(id: id, text: nil, error: "unknown candidate")
         }
+        // the counters the page's scans proved, where it sends them: what the phone raises to (review R6)
+        var counters: [String: UInt64]? = nil
+        if body["counters"] != nil {
+            switch Self.seedAdoptCountersCheck(body) {
+            case .refuse(let why): return resolve(id: id, text: nil, error: why)
+            case .ok(let given): counters = given
+            }
+        }
+        // how far the page's walks proved each keyset is the mint's own: what the reach is raised to (review X1)
+        var reach: [String: UInt64]? = nil
+        if let given = body["reach"] {
+            switch Self.seedAdoptCountersCheck(["counters": given]) {
+            case .refuse(let why): return resolve(id: id, text: nil, error: why)
+            case .ok(let r): reach = r
+            }
+        }
         guard beginSeedChange(id: id) else { return }
         // On seedQueue for the whole change, alert and passcode included: no
         // counter is reserved against either seed between the yes and the
         // counters going aside.
         Self.seedQueue.async {
-            let reply = SeedActions.adopt(candidate, env: .live) {
+            let reply = SeedActions.adopt(candidate, counters: counters, reach: reach, env: .live) {
                 guard self.confirmSeedChangeAndWait(
                     title: Self.replaceSeedTitle, message: Self.noPasscodeNote(Self.replaceSeedMessage, "replaced"),
                     action: "Replace") else { return false }

@@ -313,10 +313,14 @@ enum SeedActions {
         }
     }
 
-    /// counterSnapshot {} → {"counters": {...}}.
+    /// counterSnapshot {} → {"counters": {...}, "reach": {slot: end}}: the reach is
+    /// how far a restore from typed words read each slot (CounterStore.reach).
     static func counterSnapshot(_ env: SeedEnvironment) -> SeedReply {
         do {
-            return .answer(countersReply(try env.counters.snapshot()))
+            let counters = try env.counters.snapshot()
+            let reach = env.counters.reachAll()
+            return .answer(json(["counters": counters.mapValues { NSNumber(value: $0) },
+                                 "reach": reach.mapValues { NSNumber(value: $0) }]))
         } catch {
             return .refuse(problem(error))
         }
@@ -382,7 +386,8 @@ enum SeedActions {
             if let candidate = request.candidate {
                 seed = try env.candidates.serve(candidate, keysetId: range.keysetId, start: range.start, count: range.count)
             } else {
-                let next = try env.counters.next(range.keysetId)
+                // as far as the counter, or as far as an adopted restore already read (CounterStore.reach)
+                let next = max(try env.counters.next(range.keysetId), env.counters.reach(range.keysetId))
                 guard RestoreWindow.savedSeedAllowed(start: range.start, count: range.count, next: next) else {
                     throw Refusal(message: "outside the restore window")
                 }
@@ -702,12 +707,24 @@ enum SeedActions {
     /// multi-unit test). A script that walked the words further than
     /// the scan still holds no more than the 300 counters past the raised one. The
     /// candidate is kept: scans still running with it can finish (M6).
-    static func adopt(_ candidate: String, env: SeedEnvironment, confirmReplace: () -> Bool) -> SeedReply {
+    ///
+    /// `counters`, where the page sends them: the counters its scans proved, which
+    /// are raised to instead, each no further than its keyset was served
+    /// (RestoreWindow.adoptedCounters(_:proved:), review R6).
+    ///
+    /// `reach`, where the page sends it: how far its walks proved each keyset is the
+    /// mint's own. Only that raises the reach, each no further than its slot was
+    /// served: a mint's made-up answers pushed the served end to 20,000, and the
+    /// saved seed then handed out secrets that far (review X1).
+    static func adopt(_ candidate: String, counters: [String: UInt64]? = nil, reach: [String: UInt64]? = nil,
+                      env: SeedEnvironment, confirmReplace: () -> Bool) -> SeedReply {
         guard let words = env.candidates.phrase(candidate),
               let typed = try? env.candidates.seed(candidate) else {
             return .refuse("unknown candidate")
         }
-        let served = RestoreWindow.adoptedCounters(env.candidates.servedEnds(candidate))
+        let ends = env.candidates.servedEnds(candidate)
+        let reachTo = RestoreWindow.adoptedCounters(ends, proved: reach ?? [:])
+        let served = counters.map { RestoreWindow.adoptedCounters(ends, proved: $0) } ?? RestoreWindow.adoptedCounters(ends)
         switch env.savedSeed() {
         case .failed:
             return .refuse("the seed could not be read")
@@ -717,6 +734,7 @@ enum SeedActions {
             } catch {
                 return .refuse(problem(error))
             }
+            env.counters.raiseReach(reachTo)
             return .answer(json(["adopted": false, "same": true]))
         case .found, .absent:
             break
@@ -755,6 +773,7 @@ enum SeedActions {
         } catch {
             return .refuse("the seed was replaced, but its counters could not be raised")
         }
+        env.counters.raiseReach(reachTo)
         print(deleted
               ? "[foxy] seed: replaced by typed words; the old counters could not be set aside, so they were deleted, and the new ones raised to what was served"
               : "[foxy] seed: replaced by typed words; the old counters set aside, the new ones raised to what was served")
