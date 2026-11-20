@@ -195,6 +195,7 @@ check "mint busy"      1 node tests/mint-busy.js
 check "backup logic"   1 node tests/backup-logic.js
 check "card logic"     1 node tests/cards-logic.js
 check "pin pad"        1 node tests/pin-pad.js
+check "secure foxy on any money" 1 node tests/secure-foxy-dollars.js
 check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
@@ -263,6 +264,7 @@ check "flashcard offline" 1 node tests/flashcard-offline.js
 check "flashcard offline, screens" 1 node tests/flashcard-offline-ui.js
 check "flashcard in dollars" 1 node tests/flashcard-usd.js
 check "flashcard in dollars, screens" 1 node tests/flashcard-usd-ui.js
+check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard of two units (1.23)" 1 node tests/flashcard-units.js
 check "flashcard five seconds a tap" 1 node tests/flashcard-tap-time.js
 check "tap progress bar" 1 node tests/tap-progress.js

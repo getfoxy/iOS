@@ -45,12 +45,37 @@
     const W = window.FoxyWallet;
     if (!W || !W.bridged || !W.bridged()) return false;
     try { if (FoxyStore.getItem(this.SECURE_ASKED)) return false; } catch (e) { return false; }
-    // the figure the screen is showing, which is an object of both units
-    return (this.balNow().sats || 0) > 0;
+    /* A protection chosen already (Face ID or none, in the menu or at a till's SET A LOCK FIRST; or a Foxy PIN set): the question has
+     * been answered, so it is never put, and it is written down as asked. */
+    let chosen = false;
+    try { chosen = (W.secureChoice && W.secureChoice() !== '') || !!(W.pinIsSet && W.pinIsSet()); } catch (e) { chosen = false; }
+    if (chosen) { this.secureCardShown(); return false; }
+    const held = this.secureHeld();
+    return held.sats || held.cents;
+  }
+
+  /* What the wallet holds, by kind: bitcoin (`sats`) and, at a mint with dollars, dollars (`cents`). Any money counts, so a
+   * person whose first payment is in dollars is asked too. The figure the screen is showing (`balNow`, which may be part way
+   * through its count-up) or the balance it is counting to, whichever is more. */
+  secureHeld() {
+    const b = /** @type {any} */ (this.balNow() || {});
+    const s = this.state || {};
+    return {
+      sats: Math.max(Number(b.sats) || 0, Number(s.balSats) || 0) > 0,
+      cents: Math.max(Number(b.cents) || 0, Number(s.balUsdCents) || 0) > 0,
+    };
   }
 
   secureCardShown() {
     try { FoxyStore.setItem(this.SECURE_ASKED, String(Date.now())); } catch (e) {}
+  }
+
+  // SECURE FOXY's first line, naming what arrived
+  secureReason() {
+    const held = this.secureHeld();
+    if (held.cents && !held.sats) return 'You have dollars in Foxy now. What should stand in front of them?';
+    if (held.cents && held.sats) return 'You have money in Foxy now. What should stand in front of it?';
+    return 'You have bitcoin in Foxy now. What should stand in front of it?';
   }
 
   /* Never over a till: whoever holds the phone there may be the cashier, and SET A FOXY PIN would make the lock theirs. Not
@@ -64,7 +89,7 @@
     this.blockedCard('secureFoxy', {
       tone: 'ask',
       title: 'SECURE FOXY',
-      reason: 'You have bitcoin in Foxy now. What should stand in front of it?',
+      reason: this.secureReason(),
       chip: 'Face ID also guards your twelve words. With no protection, nothing does.',
       retry: 'USE FACE ID',
       go: () => this.chooseProtection('device'),

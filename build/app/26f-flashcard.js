@@ -1142,9 +1142,11 @@
       /* A card asked for the other kind of money than it holds, said before any PIN or signature. A dollar card at a till
        * taking bitcoin; a bitcoin card at a till taking dollars (`satsNo` says why it was not asked for its sats); and either,
        * loaded from the other balance, in the wallet's own words. */
+      // (`noPrice`: no Bitcoin price to turn dollars typed into sats, which a dollar card never needs: it is told to type dollars)
       'wrong-unit': () => (u === 'usd'
         ? { tone: 'warn', title: 'THIS CARD HOLDS DOLLARS',
-            reason: opt.paying ? 'This card holds dollars here, not bitcoin. Ask for dollars, and it pays.' : said, chip: 'Nothing was taken.' }
+            reason: opt.paying ? 'This card holds dollars here, not bitcoin. Ask for dollars, and it pays.' : (e && e.noPrice) ? 'This card holds dollars. Type the amount in dollars.' : said,
+            chip: 'Nothing was taken.' }
         : opt.cross ? { tone: 'warn', title: 'THIS CARD HOLDS BITCOIN',
             reason: 'This is not the dollar card that was tapped first. It holds bitcoin: press CARD again, and it pays the bitcoin asked.', chip: 'Nothing was taken.' }
         : opt.dollarAsk ? Object.assign({ tone: 'warn' }, satsNo())
@@ -6387,7 +6389,8 @@
      * as they are (a new currency on it is its holder's to start, and a phone that is not its owner would be refused). */
     const cu = W.cardUnits ? W.cardUnits(card) : null;
     if (cu && (unit === 'usd' || unit === 'sat') && cu.some((x) => x.unit === unit)) return W.cardPrepare(card, sats, { unit });
-    const holdsUsd = !!(card.record && card.record.unit === 'usd');
+    // (a card this phone holds as dollars, by its record or by what its owner set it up here to hold, is loaded with the dollars typed)
+    const holdsUsd = !!(card.record && card.record.unit === 'usd') || !!(W && W.cardHold && W.cardHold(card) === 'usd');
     if (unit === 'usd' && !holdsUsd && alt) {
       /* a bitcoin card, typed in dollars: its sats, from this phone's bitcoin, checked as the keypad checks them. Worked out again here
        * from the cents typed (`sats`) at this phone's own price (`fcRatePrice`, none older than a day), not at the price of NEXT, which
@@ -6397,6 +6400,9 @@
       if (!(alt.sats > 0)) {
         const np = /** @type {any} */ (new Error('This phone has no Bitcoin price to load the card at. Type the amount in sats.'));
         np.card = 'wrong-unit';
+        // (the card's unit, which the screen's words are chosen by, `fcFailed`: this is a bitcoin card)
+        np.cardUnit = 'sat';
+        np.noPrice = true;
         throw np;
       }
       if (alt.sats > alt.have) {
@@ -6482,7 +6488,7 @@
       } else if (unit === 'usd') {
         amount = alt ? Math.round(Number(alt.sats) || 0) : 0;
         if (!(amount > 0)) {
-          this.fcFailed({ card: 'wrong-unit', message: 'This phone has no Bitcoin price to load the card at. Type the amount in sats.' });
+          this.fcFailed({ card: 'wrong-unit', cardUnit: 'sat', noPrice: true, message: 'This phone has no Bitcoin price to load the card at. Type the amount in sats.' });
           return;
         }
       } else amount = sats;

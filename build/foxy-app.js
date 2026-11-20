@@ -7938,12 +7938,37 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (!W || !W.bridged || !W.bridged()) return false;
     try { if (FoxyStore.getItem(this.SECURE_ASKED)) return false; } catch (e) { return false; }
-    // the figure the screen is showing, which is an object of both units
-    return (this.balNow().sats || 0) > 0;
+    /* A protection chosen already (Face ID or none, in the menu or at a till's SET A LOCK FIRST; or a Foxy PIN set): the question has
+     * been answered, so it is never put, and it is written down as asked. */
+    let chosen = false;
+    try { chosen = (W.secureChoice && W.secureChoice() !== '') || !!(W.pinIsSet && W.pinIsSet()); } catch (e) { chosen = false; }
+    if (chosen) { this.secureCardShown(); return false; }
+    const held = this.secureHeld();
+    return held.sats || held.cents;
+  }
+
+  /* What the wallet holds, by kind: bitcoin (`sats`) and, at a mint with dollars, dollars (`cents`). Any money counts, so a
+   * person whose first payment is in dollars is asked too. The figure the screen is showing (`balNow`, which may be part way
+   * through its count-up) or the balance it is counting to, whichever is more. */
+  secureHeld() {
+    const b = /** @type {any} */ (this.balNow() || {});
+    const s = this.state || {};
+    return {
+      sats: Math.max(Number(b.sats) || 0, Number(s.balSats) || 0) > 0,
+      cents: Math.max(Number(b.cents) || 0, Number(s.balUsdCents) || 0) > 0,
+    };
   }
 
   secureCardShown() {
     try { FoxyStore.setItem(this.SECURE_ASKED, String(Date.now())); } catch (e) {}
+  }
+
+  // SECURE FOXY's first line, naming what arrived
+  secureReason() {
+    const held = this.secureHeld();
+    if (held.cents && !held.sats) return 'You have dollars in Foxy now. What should stand in front of them?';
+    if (held.cents && held.sats) return 'You have money in Foxy now. What should stand in front of it?';
+    return 'You have bitcoin in Foxy now. What should stand in front of it?';
   }
 
   /* Never over a till: whoever holds the phone there may be the cashier, and SET A FOXY PIN would make the lock theirs. Not
@@ -7957,7 +7982,7 @@ class Component extends DCLogic {
     this.blockedCard('secureFoxy', {
       tone: 'ask',
       title: 'SECURE FOXY',
-      reason: 'You have bitcoin in Foxy now. What should stand in front of it?',
+      reason: this.secureReason(),
       chip: 'Face ID also guards your twelve words. With no protection, nothing does.',
       retry: 'USE FACE ID',
       go: () => this.chooseProtection('device'),
@@ -27436,9 +27461,11 @@ class Component extends DCLogic {
       /* A card asked for the other kind of money than it holds, said before any PIN or signature. A dollar card at a till
        * taking bitcoin; a bitcoin card at a till taking dollars (`satsNo` says why it was not asked for its sats); and either,
        * loaded from the other balance, in the wallet's own words. */
+      // (`noPrice`: no Bitcoin price to turn dollars typed into sats, which a dollar card never needs: it is told to type dollars)
       'wrong-unit': () => (u === 'usd'
         ? { tone: 'warn', title: 'THIS CARD HOLDS DOLLARS',
-            reason: opt.paying ? 'This card holds dollars here, not bitcoin. Ask for dollars, and it pays.' : said, chip: 'Nothing was taken.' }
+            reason: opt.paying ? 'This card holds dollars here, not bitcoin. Ask for dollars, and it pays.' : (e && e.noPrice) ? 'This card holds dollars. Type the amount in dollars.' : said,
+            chip: 'Nothing was taken.' }
         : opt.cross ? { tone: 'warn', title: 'THIS CARD HOLDS BITCOIN',
             reason: 'This is not the dollar card that was tapped first. It holds bitcoin: press CARD again, and it pays the bitcoin asked.', chip: 'Nothing was taken.' }
         : opt.dollarAsk ? Object.assign({ tone: 'warn' }, satsNo())
@@ -32681,7 +32708,8 @@ class Component extends DCLogic {
      * as they are (a new currency on it is its holder's to start, and a phone that is not its owner would be refused). */
     const cu = W.cardUnits ? W.cardUnits(card) : null;
     if (cu && (unit === 'usd' || unit === 'sat') && cu.some((x) => x.unit === unit)) return W.cardPrepare(card, sats, { unit });
-    const holdsUsd = !!(card.record && card.record.unit === 'usd');
+    // (a card this phone holds as dollars, by its record or by what its owner set it up here to hold, is loaded with the dollars typed)
+    const holdsUsd = !!(card.record && card.record.unit === 'usd') || !!(W && W.cardHold && W.cardHold(card) === 'usd');
     if (unit === 'usd' && !holdsUsd && alt) {
       /* a bitcoin card, typed in dollars: its sats, from this phone's bitcoin, checked as the keypad checks them. Worked out again here
        * from the cents typed (`sats`) at this phone's own price (`fcRatePrice`, none older than a day), not at the price of NEXT, which
@@ -32691,6 +32719,9 @@ class Component extends DCLogic {
       if (!(alt.sats > 0)) {
         const np = /** @type {any} */ (new Error('This phone has no Bitcoin price to load the card at. Type the amount in sats.'));
         np.card = 'wrong-unit';
+        // (the card's unit, which the screen's words are chosen by, `fcFailed`: this is a bitcoin card)
+        np.cardUnit = 'sat';
+        np.noPrice = true;
         throw np;
       }
       if (alt.sats > alt.have) {
@@ -32776,7 +32807,7 @@ class Component extends DCLogic {
       } else if (unit === 'usd') {
         amount = alt ? Math.round(Number(alt.sats) || 0) : 0;
         if (!(amount > 0)) {
-          this.fcFailed({ card: 'wrong-unit', message: 'This phone has no Bitcoin price to load the card at. Type the amount in sats.' });
+          this.fcFailed({ card: 'wrong-unit', cardUnit: 'sat', noPrice: true, message: 'This phone has no Bitcoin price to load the card at. Type the amount in sats.' });
           return;
         }
       } else amount = sats;
