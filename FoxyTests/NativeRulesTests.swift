@@ -54,6 +54,14 @@ final class NativeRulesTests: XCTestCase {
         XCTAssertEqual(where_.keys.sorted(), all, "every value names the Swift it mirrors")
     }
 
+    /// seedAdopt's refusals before its keychain write, which the page alone takes as nothing replaced (review
+    /// 2026-11-20 round 3, H1-bis): the table's list is the Swift's, in order.
+    func testTheRefusalsBeforeTheAdoptWriteAreTheTables() throws {
+        let listed = try XCTUnwrap(Self.table["adoptBeforeWrite"] as? [String], "adoptBeforeWrite is missing")
+        XCTAssertEqual(listed, SeedActions.adoptRefusedBeforeWrite)
+        XCTAssertFalse(listed.contains { $0.hasPrefix("the seed was replaced, but") })
+    }
+
     // MARK: Numbers the Keychain owns
 
     func testHowFarARestoreReaches() throws {

@@ -885,6 +885,14 @@ enum SeedActions {
         }
         if let written {
             env.counters.unparkReach()
+            /* The keychain, read again after a problem, would not say what it holds (SeedVault.unknownOutcome): taken as
+             * written, so the page keeps what it holds as the old seed's (review 2026-11-20 round 3, H1-bis). The
+             * counter files stay named for the seed saved before: whichever seed is there at its next use sets them
+             * aside or takes them back by the record. */
+            if written.hasPrefix(SeedVault.unknownOutcome) {
+                print("[foxy] seed: typed words may have been written; the keychain would not say")
+                return .refuse(replacedUnchecked + " (" + written.dropFirst(SeedVault.unknownOutcome.count) + ")")
+            }
             return .refuse(written)
         }
         env.step(stepWritten)
@@ -929,6 +937,22 @@ enum SeedActions {
               : "[foxy] seed: replaced by typed words; the old counters set aside, the new ones raised to what was served")
         return .answer(json(["adopted": true]))
     }
+
+    /// seedAdopt's answer when the keychain would not say whether the words were written: the prefix every refusal
+    /// after the write has ("the seed was replaced, but"), so a page that knows only that keeps what it holds.
+    static let replacedUnchecked = "the seed was replaced, but the keychain could not say so"
+
+    /// seedAdopt's refusals that come before its keychain write, word for word (tests/fixtures/native-rules.json
+    /// `adoptBeforeWrite`; the page's ADOPT_BEFORE_WRITE). The page takes only these, "same", and the keychain's own
+    /// "The keychain did not answer (…), so nothing was written." as nothing replaced; every refusal after the write
+    /// begins "the seed was replaced, but", and any other answer is taken as maybe written (review 2026-11-20 round 3,
+    /// H1-bis). A refusal added before the write goes here too, or the page marks every proof for it, which is safe.
+    static let adoptRefusedBeforeWrite = [
+        "bad request", "unknown candidate", "the seed could not be read", "Nothing was changed.",
+        "Another change to the seed is still waiting. Nothing was changed.",
+        CounterStore.Failure.unreadable.message, CounterStore.Failure.unwritable.message,
+        CounterStore.Failure.tooManyKeysets.message,
+    ]
 
     /// seedCandidateForget {candidate} → {"forgotten": true}, known or not.
     static func candidateForget(_ candidate: String, env: SeedEnvironment) -> SeedReply {

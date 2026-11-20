@@ -917,12 +917,21 @@ enum SeedVault {
         return nil
     }
 
+    /// Begins a write's problem when the keychain, read again, would not say what it holds (it failed, or found no seed
+    /// at all): the words may be there. seedAdopt answers such a problem as a write that happened
+    /// (SeedActions.replacedUnchecked); the page marks every proof it holds (review 2026-11-20 round 3, H1-bis).
+    static let unknownOutcome = "the keychain could not say whether the words were written: "
+
     /// A write's answer: its problem, unless reading the keychain again finds the
-    /// words it was writing. `readBack` runs only after a problem.
+    /// words it was writing. `readBack` runs only after a problem. Another seed found there: not written, the problem
+    /// as it is. Nothing read (a failure, or no seed): not known, the problem after `unknownOutcome`.
     static func writeOutcome(problem: String?, words: String, readBack: () -> Answer) -> String? {
         guard let problem else { return nil }
-        if case .found(let now) = readBack(), now == words { return nil }
-        return problem
+        switch readBack() {
+        case .found(let now) where now == words: return nil
+        case .found: return problem
+        case .absent, .failed: return unknownOutcome + problem
+        }
     }
 
     /// The seed items deleted, and true only when no seed is left there: each

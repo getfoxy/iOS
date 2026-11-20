@@ -246,9 +246,10 @@ final class SeedVaultTests: XCTestCase {
         XCTAssertNil(SeedVault.writeOutcome(problem: "it did not read back", words: words) { reads += 1; return .found(words) })
         XCTAssertEqual(reads, 1)
         XCTAssertEqual(SeedVault.writeOutcome(problem: "it did not read back", words: words) { .found(other) }, "it did not read back")
+        // the keychain would not say what it holds: the words may be there (review 2026-11-20 round 3, H1-bis)
         XCTAssertEqual(SeedVault.writeOutcome(problem: "the keychain refused the write", words: words) { .failed("the phone is locked") },
-                       "the keychain refused the write")
-        XCTAssertEqual(SeedVault.writeOutcome(problem: "x", words: words) { .absent }, "x")
+                       SeedVault.unknownOutcome + "the keychain refused the write")
+        XCTAssertEqual(SeedVault.writeOutcome(problem: "x", words: words) { .absent }, SeedVault.unknownOutcome + "x")
     }
 
     /// L5: a wipe goes on only when every seed item answers "not found" after its delete.

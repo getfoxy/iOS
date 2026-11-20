@@ -33,6 +33,13 @@ final class SeedAdoptOrderTests: XCTestCase {
     /// Where the run was cut off, and the keychain then.
     private var killedAt: String?
     private var keychainAtKill: String?
+    /// The seed's tag as StoreSeedTag.current knows it without a prompt; nil: not known.
+    private var tagKnown: String?
+    /// A problem the keychain's write reports after it has written (SeedVault.write's read-back), nil for none.
+    private var writeProblem: String?
+    /// Reads of the saved seed (each a Face ID or passcode prompt on the phone), and how many came before a delete.
+    private var seedReads = 0
+    private var seedReadsAtDelete: Int?
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("seed-adopt-order-" + UUID().uuidString)
@@ -77,6 +84,7 @@ final class SeedAdoptOrderTests: XCTestCase {
         let words = wordlist
         var env = SeedEnvironment(
             savedSeed: { [unowned self] in
+                self.seedReads += 1
                 guard let words = self.keychain else { return .absent }
                 guard let seed = try? NUT13.seed(mnemonic: words) else { return .failed }
                 return .found(seed)
@@ -88,9 +96,10 @@ final class SeedAdoptOrderTests: XCTestCase {
                 }
                 self.keychain = words
                 candidates.forgetAll(except: keep)
-                return nil
+                return self.writeProblem
             },
             delete: { [unowned self] in
+                if self.seedReadsAtDelete == nil { self.seedReadsAtDelete = self.seedReads }
                 self.keychain = nil
                 return true
             },
@@ -102,6 +111,7 @@ final class SeedAdoptOrderTests: XCTestCase {
             closeMigrationWindow: { _ in },
             defaults: defaults)
         env.step = take
+        env.currentTag = { [unowned self] in self.tagKnown }
         p.env = env
         return p
     }
@@ -713,6 +723,58 @@ final class SeedAdoptOrderTests: XCTestCase {
         XCTAssertEqual(reserveStart(p), 0)
         XCTAssertEqual(lockStart(p), 0)
         XCTAssertTrue(names().contains { $0.hasSuffix(".\(try! tag(saved)).json") }, "\(names())")
+    }
+
+    // MARK: Round 3 (review 2026-11-20)
+
+    /// H1-bis: a write that reported a problem with the keychain unable to say what it holds is answered as a write
+    /// ("the seed was replaced, but"), never as a refusal before it; the refusals before the write are the list the
+    /// page knows, word for word.
+    func testAWriteTheKeychainCannotVouchForIsAnsweredAsReplaced() throws {
+        try oldSeedInUse()
+        writeProblem = SeedVault.unknownOutcome + "it did not read back"
+        let p = process()
+        let c = try p.candidates.add(typedOther)
+        let reply = SeedActions.adopt(c, env: p.env) { true }
+        writeProblem = nil
+        XCTAssertEqual(reply.error, "the seed was replaced, but the keychain could not say so (it did not read back)")
+        XCTAssertTrue(reply.error?.hasPrefix("the seed was replaced, but") == true)
+        XCTAssertFalse(SeedActions.adoptRefusedBeforeWrite.contains(reply.error ?? ""))
+        // the old seed's files are still named for it: the new seed's first use sets them aside, the old one's are kept
+        XCTAssertTrue(savedSeedIs(typedOther))
+        XCTAssertEqual(reserveStart(process()), 0)
+        // a problem with another seed read back there is passed on as it is (not written)
+        try oldSeedInUse()
+        writeProblem = "the keychain refused the write"
+        let q = process()
+        let c2 = try q.candidates.add(typedOther)
+        XCTAssertEqual(SeedActions.adopt(c2, env: q.env) { true }.error, "the keychain refused the write")
+        writeProblem = nil
+    }
+
+    func testEveryRefusalBeforeTheWriteIsOnThePagesList() throws {
+        try oldSeedInUse()
+        var p = process()
+        let before = SeedActions.adoptRefusedBeforeWrite
+        XCTAssertTrue(before.contains(SeedActions.adopt("nobody", env: p.env) { true }.error ?? "-"), "unknown candidate")
+        var c = try p.candidates.add(typedOther)
+        XCTAssertTrue(before.contains(SeedActions.adopt(c, env: p.env) { false }.error ?? "-"), "the person's No")
+        p = process()
+        c = try p.candidates.add(typedOther)
+        p.env.savedSeed = { .failed }
+        XCTAssertTrue(before.contains(SeedActions.adopt(c, env: p.env) { true }.error ?? "-"), "the seed not read")
+        // a counter file that cannot be read stops the settle before the write
+        p = process()
+        c = try p.candidates.add(typedOther)
+        let store = process().counters
+        let stale = try Data(contentsOf: store.seedURL)
+        _ = try process().counters.raise([a: 6_000])
+        try stale.write(to: store.seedURL)
+        XCTAssertEqual(chmod(store.fileURL.path, 0), 0)
+        let unreadable = SeedActions.adopt(c, env: p.env) { true }.error ?? "-"
+        _ = chmod(store.fileURL.path, 0o644)
+        XCTAssertTrue(before.contains(unreadable), unreadable)
+        XCTAssertTrue(savedSeedIs(saved), "nothing written")
     }
 
     func testTheTagIsNoSecretAndIsTheStoresTag() throws {
