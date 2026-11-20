@@ -898,10 +898,11 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSaw(Data([0xB0, 0x43, 0x00, 0x00, 0x41] + [0x04] + [UInt8](repeating: 0x55, count: 64)), Data([0x90, 0x00]))
     }
 
-    /// "No owner" is taken only from a card whose key this phone has never seen take an owner. A card set up here (its limits
-    /// signed in the set-up tap, before or after SET_OWNER) is kept as one that has; a card that later gives that key and says it
-    /// has no owner gets nothing signed unasked. A card this phone has never seen still sets up.
-    func testNoOwnerIsTakenOnlyFromACardNeverSetUpHere() throws {
+    /// "No owner" signs nothing unasked, from any card (1a7de815, b19/cardapp, red team 2026-11-19): a phone restored from the words
+    /// has no list of the cards it set up, so a relay of its own card saying it has none was signed any limit. A card of 2.3 takes
+    /// its first numbers under its PIN (SET_LIMIT_PIN) before the claim. A card that takes its owner here (SET_OWNER answered 9000)
+    /// is still noted as set up, and one that cannot be noted signs nothing.
+    func testNoOwnerSignsNothingAndATakenOwnerIsNoted() throws {
         try withKeychain { keychain in
             let bridge = FoxyBridge()
             let wide = limit(0, 0xFFFF_FFFF, 0xFFFF_FFFF)
@@ -911,7 +912,7 @@ final class CardApprovalTests: XCTestCase {
             sawUnowned(bridge)
             sawOwnerTaken(bridge)
             sawKey(bridge)
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 500, 100)), "the set-up's own limits")
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500, 100)), "a set-up's limits are not signed on the card's word that it has no owner")
             bridge.cardSessionEnded()
             XCTAssertTrue(CardsSetUp.has(key))
             // later, something gives that card's key and says it has no owner
@@ -920,16 +921,16 @@ final class CardApprovalTests: XCTestCase {
             sawUnowned(bridge)
             XCTAssertFalse(bridge.cardOwnerAllows(wide), "a card that took an owner here is not set up again under its key")
             bridge.cardSessionEnded()
-            // a newer card's set-up, limits signed while it has no owner and before SET_OWNER: kept from the signature
+            // a card never seen here, saying it has no owner, before SET_OWNER: nothing signed, so nothing noted
             let other = [UInt8]((try? NUT13.bytes(hex: "03" + String(repeating: "11", count: 32))) ?? [])
             let first = CardOwner.SignRequest(key: other, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: [0, 0, 1, 0])
             bridge.cardSessionBegan()
             sawKey(bridge, other)
             sawUnowned(bridge)
-            XCTAssertTrue(bridge.cardOwnerAllows(first), "a card never seen here, being set up")
-            XCTAssertTrue(bridge.cardOwnerAllows(first), "and again in the same tap")
+            XCTAssertFalse(bridge.cardOwnerAllows(first), "a card never seen here, saying it has no owner")
+            XCTAssertFalse(bridge.cardOwnerAllows(first), "nor again in the same tap")
             bridge.cardSessionEnded()
-            XCTAssertTrue(CardsSetUp.has(other))
+            XCTAssertFalse(CardsSetUp.has(other), "a card no owner took here is not noted as set up")
             bridge.cardSessionBegan()
             sawKey(bridge, other)
             sawUnowned(bridge)

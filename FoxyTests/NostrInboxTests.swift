@@ -446,10 +446,13 @@ final class NostrInboxTests: XCTestCase {
             }
             inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 1)
         }
+        /* A first page all in one second is asked past that second at once (85017621, Drop Off review round 5, G): asked again `until`
+         * it, the same page would come back, as a relay can be asked no finer than a second. It was asked `until` 5000 before. */
         sameSecond(5000, 1)
-        XCTAssertTrue(asks.last?.contains("\"until\":5000,") == true, asks.last ?? "")
-        sameSecond(5000, 2)
         XCTAssertTrue(asks.last?.contains("\"until\":4999,") == true, asks.last ?? "")
+        // and a page all in the second it was asked until moves past that one too
+        sameSecond(4999, 2)
+        XCTAssertTrue(asks.last?.contains("\"until\":4998,") == true, asks.last ?? "")
     }
 
     // MARK: the inbox, fed what a relay would send
