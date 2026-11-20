@@ -73,7 +73,8 @@ console.log('\n2. the note is what the card says');
   ok('on one line, cut with an ellipsis, so the card is no taller', !!row && /white-space:nowrap/.test(row[1]) && /text-overflow:ellipsis/.test(row[1]) && /overflow:hidden/.test(row[1]), row ? row[1] : 'row not found');
   ok('and the title shares its line with the amount only, so a note runs as far as the amount', /\{\{ t\.name \}\}<\/div><div style="flex:none;[^"]*">\{\{ t\.amtText \}\}<\/div><\/div>/.test(markup));
   ok('the balance line, the widest thing on the card, is beside the time and not beside the title', /\{\{ t\.line3 \}\}<\/div><div style="flex:none;[^"]*">\{\{ t\.balText \}\}/.test(markup));
-  ok('the detail screen still names who it was to', /txParty: tx\.party \|\| tx\.name/.test(app));
+  // (through legacyName since 6d4eb71b: a name stored before the rename, "a Cashu ID", is shown in today's words)
+  ok('the detail screen still names who it was to', /txParty: this\.legacyName\(tx\.party \|\| tx\.name \|\| '—'\)/.test(app));
 }
 
 console.log('\n3. a note added or changed from the detail screen');
