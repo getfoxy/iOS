@@ -17,6 +17,8 @@
  *   a piece put in the place of a proved one between the taps (the same keyset, amount and date, another point): read, proved,
  *     failed, put aside and never named; the holder's good pieces are not burned;
  *   with no route, and a holder's own taking-off: the PIN is said to be wanted at once, nothing more asked, as before.
+ *   keys of a date learnt wrong (a relay's BEGIN P1 = 3 answer, a certified card reset and loaded again under the same date): the
+ *     pieces of that date all fail, and the card is asked for that date's keys once more in that tap, never again;
  *
  * The card is the model (tests/flashcard-card.js); the mint is the test mint.
  */
@@ -205,6 +207,76 @@ async function tap(c, card, o) {
     await settle();
     ok(again && again.sats === 100 && !log2.done().some((l) => /commands this sheet/.test(l)), 'in a shipped build no line is written, and the payment is as ever');
     await settle();
+  }
+
+  /* ---- 7: keys of a date learnt wrong (a relay's BEGIN P1 = 3 answer, a card reset under the same date) are asked again once ---- */
+  {
+    // a relay that changes t in every BEGIN P1 = 3 answer it carries (t + 1: keys the card never had)
+    const relay = (card) => {
+      const send0 = card.send.bind(card);
+      const hit = { n: 0 };
+      card.send = async (apdu) => {
+        const r = await send0(apdu);
+        if (!/^b02203/i.test(apdu) || !/9000$/.test(r) || r.length !== 69 * 2 + 4) return r;
+        hit.n += 1;
+        const t = BigInt('0x' + r.substr(8, 64)) + 1n;
+        return r.substr(0, 8) + t.toString(16).padStart(64, '0') + r.substr(72);
+      };
+      hit.off = () => { card.send = send0; return hit.n; };
+      return hit;
+    };
+    const burned = (card) => card.state.slots.filter((x) => x.status === 2).length;
+    {
+      const { R, card } = await world(THIRD);
+      const hit = relay(card);
+      const first = await tap(R, card, { sats: 300 });
+      hit.off();
+      ok(hit.n >= 1 && first.got.refused !== undefined && burned(card) === 0, 'a relay changes the keys the card says in the no-PIN tap: nothing is paid or burned', String(first.got.refused));
+      const second = await tap(R, card, { sats: 300, pin: '1234' });
+      ok(second.got.sats === 300 && !second.got.fake && card.balance() === 1700,
+         'the PIN’s tap over a clean link pays from the holder’s good pieces, none of them put aside', JSON.stringify({ paid: second.got.sats, fake: second.got.fake, refused: second.got.refused }));
+      ok(second.sent.filter((x) => x === KEY_PROBE).length === 1,
+         'it asks the card for that date’s keys once more (one SPEND_ALL_BEGIN P1 = 3), and only because its pieces failed under the keys learnt', second.sent.join(' '));
+      const third = await tap(R, card, { sats: 300, pin: '1234' });
+      ok(third.got.sats === 300 && !third.got.fake && third.sent.filter((x) => x === KEY_PROBE).length === 0,
+         'and the keys asked again are kept: the next tap at that till pays and asks for none', JSON.stringify({ paid: third.got.sats, refused: third.got.refused }) + ' ' + third.sent.join(' '));
+      await settle();
+    }
+    {
+      // the relay in the PIN's tap too: asked again once, still wrong, refused as before, never a loop and nothing burned
+      const { R, card } = await world(THIRD);
+      const hit = relay(card);
+      await tap(R, card, { sats: 300 });
+      const second = await tap(R, card, { sats: 300, pin: '1234' });
+      hit.off();
+      ok(second.got.refused === 'not-enough' && burned(card) === 0 && second.sent.filter((x) => x === KEY_PROBE).length === 1
+         && second.sent.filter((x) => x === BEGIN).length === 0 && !second.sent.some((x) => /^(23|24|26)\//.test(x)),
+         'keys still wrong when asked again: the pieces are put aside as before, with one more SPEND_ALL_BEGIN P1 = 3 and no payment begun', JSON.stringify({ refused: second.got.refused }) + ' ' + second.sent.join(' '));
+      await settle();
+    }
+    {
+      // a certified card (its key kept at a reset) reset, set up and loaded again between the taps, under the same date
+      const { H, R, card } = await world(THIRD);
+      card.state.cert = { data: '', sealed: true, length: 0 };
+      const dates0 = H.storage.getItem('foxy.flashcard.dates') || '{}';
+      const date0 = card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(154, 8), 16))[0];
+      const first = await tap(R, card, { sats: 300 });
+      ok(first.got.refused === 'pin-needed', 'a till’s first tap: the PIN is wanted', String(first.got.refused));
+      card.tap();
+      await H.W.cardWithdraw(card, { pin: '1234' });
+      card.tap();
+      await H.W.cardReset(card, { pin: '1234' });
+      card.tap();
+      await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+      H.storage.setItem('foxy.flashcard.dates', dates0);
+      card.tap();
+      await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+      const date1 = card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(154, 8), 16))[0];
+      const second = await tap(R, card, { sats: 300, pin: '1234' });
+      ok(date0 === date1 && second.got.sats === 300 && !second.got.fake && second.sent.filter((x) => x === KEY_PROBE).length === 1,
+         'the card reset and loaded again under the same date: the till’s PIN tap asks that date’s keys again once, and pays', JSON.stringify({ same: date0 === date1, paid: second.got.sats, fake: second.got.fake, refused: second.got.refused }));
+      await settle();
+    }
   }
 
   console.log(failed ? '\n' + failed + ' flashcard-pin-tap check(s) failed' : '\nall flashcard-pin-tap checks pass');
