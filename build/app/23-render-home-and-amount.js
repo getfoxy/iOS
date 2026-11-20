@@ -11,14 +11,16 @@
       // clSend() whether only one of them was left, to skip the screen and go
       // straight to the scanner; the fork's hide-* props that could take the
       // others away are gone, so all four are always there (finding 19).
-      goSend: () => this.setState(p => ({
+      /* SEND, the first time, asks Foxy's Bluetooth question first (26d-tap.js `bluetoothAsk`): its screen listens for a
+       * phone to pay by tap. Whatever the answer, SEND opens. */
+      goSend: () => this.bluetoothAskThen(() => this.setState(p => ({
         screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send',
         amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
         // home's SEND pays from this phone, never from a card (26f-flashcard.js, `fcOutMode`)
         note: '', noteDraft: '', sendFrom: '',
         // which balance pays is asked again (`syncWalletAsk`)
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
-      })),
+      }))),
       // home's SCAN: straight to the scanner, which is how a payment request,
       // an invoice or a token gets in
       goScan: () => this.setState(p => ({
@@ -28,7 +30,8 @@
         // which balance pays is asked again (`syncWalletAsk`)
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
       })),
-      goReceive: () => this.goReceiveAmount(),
+      // RECEIVE, the first time, asks Foxy's Bluetooth question first, and then receives whatever the answer
+      goReceive: () => this.bluetoothAskThen(() => this.goReceiveAmount()),
       bkBadge: this.BK_BADGE,
       bkAskAgain: (e) => { e.stopPropagation(); this.setState({ bkAsk: true }); },
       goRecovery: () => this.setState(p => ({ screen: 'bkStart', stack: p.stack.concat([p.screen]) })),
@@ -281,6 +284,11 @@
   /* History, opened on one balance's tab (a tap on its pill), at the connected mint. */
   /* Home's RECEIVE: SET AMOUNT for a receive. Also where someone else's card held to this phone opens (26f-flashcard.js,
    * `cardTapAct`): the person paying is in front of this one. */
+  /* Foxy's Bluetooth question before `then`, where the app has it (26d-tap.js); `then` at once where it does not. */
+  bluetoothAskThen(then) {
+    if (this.bluetoothAsk) this.bluetoothAsk(then); else then();
+  }
+
   goReceiveAmount() {
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'receive',

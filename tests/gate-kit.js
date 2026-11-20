@@ -72,6 +72,9 @@ function boot(opts = {}) {
         d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate());
     }
   } catch (e) {}
+  // what the phone says at load (FoxyWebView.swift, `launchFacts`), and what is on file, before any script runs
+  if (opts.launch !== undefined) w.__foxyLaunch = opts.launch;
+  for (const [k, v] of Object.entries(opts.store || {})) w.localStorage.setItem(k, v);
   for (const f of ['foxy-tor-gate.js', 'foxy-wallet.js']) {
     const s = w.document.createElement('script');
     s.textContent = fs.readFileSync(path.join(ROOT, 'Web', f), 'utf8');

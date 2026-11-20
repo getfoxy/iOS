@@ -743,6 +743,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
       'TOOLS', 'POINT OF SALE', 'SPLIT A BILL',
       'SETTINGS', 'FACE ID LOCK', 'SET PIN', 'BLUETOOTH TAP', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD', 'TEST LOGS',
+      // the texts the opening screen asks the person to agree to (26v-legal.js)
+      'TERMS', 'PRIVACY POLICY',
       'OFFLINE LIMITS', 'PER PERSON', 'TOTAL'];
     const full = (o) => {
       const W = stubWallet();
@@ -807,7 +809,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const noCaps = full({ verified: true });
       noCaps.tillCaps = () => null;
       await fresh(noCaps, { open0: true, balSats: 50000 });
-      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 1] === 'TEST LOGS', 'no caps: no OFFLINE LIMITS section', labels().join(', '));
+      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 1] === 'PRIVACY POLICY', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
       await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
     }
     // the rows the keeper renamed, doing what they did

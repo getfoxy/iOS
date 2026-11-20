@@ -182,7 +182,7 @@ learn from each operation.
 | Permission | Why |
 |---|---|
 | Camera | Scanning QR codes, asked the first time you scan |
-| Bluetooth | Tap to pay, asked the first time an invoice screen opens or you tap TAP TO PAY |
+| Bluetooth | Tap to pay. Foxy asks first, the first time you tap RECEIVE or SEND, or anything else that uses tap to pay; iOS asks after you tap APPROVE, or when tap to pay first starts if you tapped REJECT. Nothing starts Bluetooth before Foxy has asked |
 | Face ID | FACE ID LOCK and the seed's protection, asked the first time Foxy uses Face ID |
 | Notifications | "Payment sent" and "Payment received", asked the first time one is due; and a reminder after 15 days away with an Ecash ID in use, on when notifications are already allowed, otherwise asked once; made on the phone, sent by nobody |
 | NFC tag reading | The Foxy Card, limited to the Foxy card applet |
@@ -195,7 +195,10 @@ iPhone17,1), which every phone of that model shares.
 ## The getfoxy.io website
 
 getfoxy.io is a separate website run by Island Bitcoin. The app sends it
-nothing. A Foxy Card held to a phone without Foxy opens getfoxy.io/flashcard
+nothing. The Terms and Privacy pages that the first screen asks you to agree
+to are kept inside the app, word for word as on getfoxy.io/terms and
+getfoxy.io/privacy, and MENU, SETTINGS shows them again. Reading them reaches
+no network and opens no browser. A Foxy Card held to a phone without Foxy opens getfoxy.io/flashcard
 in the browser. Like any website, its server receives your IP address and
 browser type with the request. It keeps no visitor log and uses no analytics.
 Its pages load their fonts from Google Fonts, so your browser also contacts
@@ -243,9 +246,13 @@ over an open connection, even after CONTINUE UNPROTECTED. The request carries
 no cookies, no user agent and nothing that names the phone, and its body is
 padded to one of two fixed sizes. An onion service sees no IP address.
 
-Your choice. At the first launch past the lock, a notice says what is sent,
-with OK and TURN OFF. Nothing is kept before it has been shown. MENU, SETTINGS,
-SHARE BETA REPORTS turns it on and off. Off deletes everything waiting, and the
+Your choice. On a beta build, the screen the first launch opens on says that
+Foxy sends a little data about what worked and what didn't, and that it never
+includes your money, your keys or who you paid. Nothing is kept or sent before
+you have tapped PROCEED on that screen. A beta build that was set up before this
+screen said so shows it once more. An App Store build's screen says nothing
+about reports, because it sends none. MENU, SETTINGS,
+SHARE BETA REPORTS turns them on and off, from the first launch on. Off deletes everything waiting, and the
 week's tag, at once. BETA REPORTS shows what is waiting, word for word, with
 DELETE. Waiting reports sit in their own file on the iPhone, excluded from
 backups, at most 500 steps, oldest deleted first.

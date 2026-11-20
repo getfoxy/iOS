@@ -10,8 +10,13 @@ must accept. The collector is built and running: the app's address for it (`Beta
 - **Beta builds only.** A TestFlight or Xcode install (its receipt is `sandboxReceipt`). An App Store install
   (`receipt`), or a binary built with the `FOXY_APP_STORE` compilation condition, keeps nothing, deletes anything an
   earlier beta kept, sends nothing and shows no switch.
-- **Told first.** At the first launch past the lock, a notice says what is sent and how to turn it off (OK, or
-  TURN OFF). Nothing is kept before it has been shown.
+- **Told first.** On a beta build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
+  that Foxy sends a little data about what worked and what didn't, and never your money, your keys or who you paid.
+  Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `BetaReports.markSeen`); before that nothing
+  is kept and nothing is sent. The phone tells the page at load whether this is a beta build and whether the notice was
+  seen (`window.__foxyLaunch`), so an App Store build's screen says nothing about reports and sends no `seen`, and a
+  beta that passed the screen on an earlier build without the notice is shown it once more. The switch works from the
+  first launch on; turning it on or off also counts as seen.
 - **One switch.** MENU, SETTINGS, SHARE BETA REPORTS. Off deletes everything waiting and the week's tag at once.
   BETA REPORTS shows what is waiting, word for word, with DELETE.
 - **A fixed list.** Every field and every value is on the lists below or is a number the app rounds or bands. One

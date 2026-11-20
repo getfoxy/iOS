@@ -2,6 +2,7 @@ import SwiftUI
 import WebKit
 import Network
 import CryptoKit
+import CoreBluetooth
 
 /// Hosts the Foxy web app and wires the camera bridge to it.
 ///
@@ -184,6 +185,17 @@ final class WebHostController: UIViewController {
         let hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: Locale.current) ?? ""
         config.userContentController.addUserScript(WKUserScript(
             source: "window.__foxyClock24 = " + (hour.contains("a") ? "false" : "true") + ";",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true))
+
+        // What the opening screen has to know before the wallet exists (foxy-tor-gate.js, `showWarning`,
+        // `askBluetooth`): whether this is a beta build, which alone may say anything about beta reports; whether
+        // their notice was seen; and whether iOS has already had its Bluetooth question answered. That last is
+        // CBManager.authorization, a class property: reading it asks nothing and starts no Bluetooth. Three
+        // fixed words and two booleans, read once, at launch.
+        config.userContentController.addUserScript(WKUserScript(
+            source: Self.launchFacts(beta: BetaReports.shared.state.beta, betaSeen: BetaReports.shared.state.seen,
+                                     bluetooth: CBManager.authorization),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true))
 
@@ -776,6 +788,19 @@ final class WebHostController: UIViewController {
             tap.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 28),
             tap.centerXAnchor.constraint(equalTo: view.centerXAnchor),
         ])
+    }
+
+    /// `window.__foxyLaunch`: the facts the opening screen needs before the wallet loads (see where it is added).
+    static func launchFacts(beta: Bool, betaSeen: Bool, bluetooth: CBManagerAuthorization) -> String {
+        let said: String
+        switch bluetooth {
+        case .allowedAlways: said = "allowed"
+        case .denied: said = "denied"
+        case .restricted: said = "restricted"
+        case .notDetermined: said = "notDetermined"
+        @unknown default: said = "unknown"
+        }
+        return "window.__foxyLaunch = {beta: \(beta), betaSeen: \(beta && betaSeen), bluetooth: '\(said)'};"
     }
 
     /// Removes the page's WebRTC constructors and locks them so a later script

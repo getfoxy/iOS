@@ -11,8 +11,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   2  every call in the page's sources names a step, an outcome and a code on the phone's lists, gives only those
  *      fields, and passes when its step began; the address the phone sends to is empty; the shipped mints agree
  *   3  docs/BETA-REPORTS.md, the server's contract, lists exactly the phone's steps, codes and other lists
- *   4  the page: off a beta build no notice and no rows; a beta not yet told gets the notice (OK and TURN OFF); SETTINGS
- *      has the switch and BETA REPORTS; off says so; the screen shows every waiting step word for word and DELETE asks
+ *   4  the page: off a beta build no rows; no card of its own for a beta not yet told (the opening screen is the notice,
+ *      tests/first-run.js) and the app never marks it seen; SETTINGS has the switch, which works before the notice was
+ *      seen, and BETA REPORTS; off says so; the screen shows every waiting step word for word and DELETE asks
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -252,40 +253,39 @@ const SHIPPED = (() => {
     await fresh(W);
     A.betaNoticeMaybe();
     await settle();
-    ok(card() === '', 'off a beta build: no notice', card());
+    ok(card() === '', 'off a beta build: no card', card());
     await fresh(W, { open0: true }); A._betaAsked = false; A.betaNoticeMaybe(); await settle();
     await openMenuSection(A, 'SETTINGS');
     ok(labels().indexOf('SHARE BETA REPORTS') < 0 && labels().indexOf('BETA REPORTS') < 0, 'and no rows in SETTINGS', labels().join(', '));
     ok(W.ops.every((op) => op === 'state'), 'and nothing is set on the phone', W.ops.join(' '));
   }
   {
-    // a beta never told: the notice, once
+    /* A beta never told: no card any more. The notice is the opening screen's middle paragraph (foxy-tor-gate.js,
+     * `showWarning`; tests/first-run.js), and only its PROCEED tells the phone it was seen. The app asks the state for
+     * its menu and never marks the notice seen itself, so nothing is kept or sent on the app's word. */
     const W = stub({ seen: false });
     await fresh(W);
     A.betaNoticeMaybe();
     await settle();
-    ok(/BETA REPORTS/.test(card()) && card().indexOf(A.BETA_NOTICE) >= 0, 'a beta not yet told: the notice', card());
-    // (the notice of build 28, PRIVACY.md's "Beta builds": what is never sent, what is, and how it travels)
-    ok(/Never an amount, an address, a key, a name or anything you type\./.test(card()) && /over Tor/.test(card())
-      && /It does send the build, your iOS version, your phone’s model and your network type\./.test(card()),
-      'it says what is never sent, what is, and that it goes over Tor');
-    ok(/OK/.test(card()) && /TURN OFF/.test(card()), 'OK and TURN OFF');
-    press(A._blockedEl, 'OK');
-    await settle();
-    ok(W.ops.indexOf('seen') >= 0 && W.ops.indexOf('off') < 0, 'OK tells the phone it was seen', W.ops.join(' '));
-    A._betaAsked = false;
-    A.betaNoticeMaybe();
-    await settle();
-    ok(card() === '', 'and it is not shown again', card());
+    ok(card() === '', 'a beta not yet told: no card of its own (the opening screen is the notice)', card());
+    ok(W.ops.length === 1 && W.ops[0] === 'state', 'and the app tells the phone nothing: it only asks', W.ops.join(' '));
+    ok(A.BETA_NOTICE === undefined && typeof A.betaNoticeCard !== 'function', 'the card and its words are gone from the app');
+    ok(A._beta && A._beta.beta === true && A._beta.seen === false, 'the menu has the phone\'s answer', JSON.stringify(A._beta));
   }
   {
-    const W = stub({ seen: false });
-    await fresh(W);
+    /* The switch is there and works on a first run, before the notice has been seen (a beta build, not yet told): off
+     * says so and deletes what is waiting, as it always did. */
+    const W = stub({ seen: false, on: true });
+    await fresh(W, { open0: true });
     A.betaNoticeMaybe();
     await settle();
-    press(A._blockedEl, 'TURN OFF');
+    await openMenuSection(A, 'SETTINGS');
+    const row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
+    ok(!!row && row.hasSwitch, 'SHARE BETA REPORTS is in SETTINGS on a first run, before the notice was seen');
+    row.tap();
     await settle();
-    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /Beta reports are off/.test(t)), 'TURN OFF turns it off', W.ops.join(' '));
+    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /^Beta reports are off\./.test(t)), 'and turning it off works there',
+      W.ops.join(' ') + ' | ' + toasts.join('|'));
   }
   {
     // SETTINGS: the switch, and the screen

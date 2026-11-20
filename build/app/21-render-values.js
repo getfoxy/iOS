@@ -388,7 +388,12 @@
       (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE BETA REPORTS', path: MENU_ICON.logs,
         tap: () => this.betaToggle() }, sw(!!this._beta.on))] : [],
       (this._beta && this._beta.beta && this._beta.on)
-        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : []);
+        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
+      [
+        { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
+        { label: 'PRIVACY POLICY', path: MENU_ICON.logs, tap: shut(() => this.legalShow('privacy')) },
+      ]);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],
       section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),

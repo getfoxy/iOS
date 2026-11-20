@@ -146,6 +146,8 @@ async function run() {
       return quietly(Object.assign(lift(['syncTap() {', 'tapPaidChecking() {']), {
         state: { screen: 'home', flow: 'send', sendPhase: 'settled', reqBusy: false },
         setState() {}, tapOffering: () => null, haptic() {}, tapBuzz() {}, hideTapNearby() {}, syncConnectRecv() {},
+        // Foxy's Bluetooth question answered: this phone listens (26d-tap.js, `bluetoothAnswered`)
+        bluetoothAnswered: () => true,
         tapAutoArms: () => true, changeStillDue: () => false, offlineNow: () => false,
         railRequest: () => '', railRequestPending: () => false, showConnecting() {}, hideConnecting() {},
         tapStartPay() { starts.push(Date.now()); },

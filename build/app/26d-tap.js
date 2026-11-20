@@ -141,6 +141,35 @@
     return null;
   }
 
+  /* Has the person answered Foxy's Bluetooth question (foxy-tor-gate.js, `askBluetooth`)? Nothing here starts Bluetooth
+   * until they have: not the receive screen going on the air, not home and SEND listening for a phone to pay. So
+   * iOS's own question never comes before Foxy's (the keeper, 2026-11-19). Answered on an older build counts, and so
+   * does iOS's own answer given before Foxy asked anything (the gate reads both). With no gate loaded, the same rule
+   * read here. */
+  bluetoothAnswered() {
+    const G = window.FoxyGate;
+    if (G && G.bluetoothAnswered) return !!G.bluetoothAnswered();
+    try { if (FoxyStore.getItem('foxy.bt.asked')) return true; } catch (e) {}
+    const L = window.__foxyLaunch;
+    if (L && typeof L.bluetooth === 'string') return ['allowed', 'denied', 'restricted'].indexOf(L.bluetooth) >= 0;
+    return !(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+  }
+
+  /* Foxy's Bluetooth question, if it has not been answered, and then `then` (at once, if it had). The first RECEIVE
+   * and the first SEND ask it before their screen (23-render-home-and-amount.js); `syncTap` asks it on any other
+   * screen that would start Bluetooth first. Whatever the answer, the person goes on where they were going: APPROVE
+   * has had iOS's question answered by then, and after REJECT iOS asks when Bluetooth first starts, as it always did.
+   * With no gate to ask it, nothing is asked and Bluetooth stays off. */
+  bluetoothAsk(then) {
+    if (this.bluetoothAnswered()) { if (then) then(); return; }
+    const G = window.FoxyGate;
+    if (G && G.askBluetooth) {
+      G.askBluetooth(() => { if (then) then(); if (this.syncTap) this.syncTap(); });
+      return;
+    }
+    if (then) then();
+  }
+
   syncTap() {
     const W = window.FoxyWallet;
     if (!W || !W.tapReceive) return;
@@ -148,6 +177,8 @@
     // the CONNECT TO PAY card follows the screen as well as the payer
     if (this.syncConnectRecv) this.syncConnectRecv();
     const asking = this.tapOffering();
+    // Bluetooth starts only once Foxy's question has been answered (`bluetoothAnswered`)
+    const btOk = !this.bluetoothAnswered || this.bluetoothAnswered();
     /* Being able to go on the air, and choosing to.
      *
      * `tapOffering` says this screen has something a payer could pay. It used
@@ -162,7 +193,8 @@
      * condition. Nothing broadcasts until somebody presses TAP, and it comes
      * off the air again the moment the screen goes or a payer is found. */
     const armed = !!(asking && s.tapArmed);
-    const advertise = armed;
+    // and never before Foxy's Bluetooth question is answered
+    const advertise = armed && btOk;
     const inv = (asking && asking.inv) || '';
     /* Both ways of being paid go over the air, and the payer picks.
      *
@@ -455,7 +487,19 @@
      *
      * Not while a code is up, not while a payer is connecting, not with the
      * radio off, and not when the person has turned it off in the menu. */
-    if (this.tapAutoArms() && asking && !s.tapArmed && !s.tapShownCode && !this._tapPaused
+    /* Not answered yet, on a screen that would start Bluetooth now: asked here, the screen staying as it is under the
+     * question. A receive screen that arms itself, a till's, a split's share, or SEND (reached some way other than
+     * home's SEND, which asked first). Never on home, whose listening is nobody's choice: it waits, quietly, and the
+     * first RECEIVE or SEND asks. */
+    const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
+      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
+    if (!btOk && !gateUp && !this._tapTalking
+        && ((asking && this.tapAutoArms() && !this._tapPaused) || (wouldListen && s.screen !== 'home'))) {
+      console.log('[foxy] tap: Bluetooth is wanted on ' + s.screen + ' and Foxy has not asked yet; asking');
+      this.bluetoothAsk();
+      return;
+    }
+    if (btOk && this.tapAutoArms() && asking && !s.tapArmed && !s.tapShownCode && !this._tapPaused
         && s.tapRecvStage !== 'connecting' && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0
         && !gateUp && !this._tapTalking && !this._tapPaidHere && !(this.tapPaidChecking && this.tapPaidChecking())) {
       console.log('[foxy] tap: armed by the screen');
@@ -468,8 +512,7 @@
      * phone's own pile, and that is not what the person is doing. */
     /* Nor in the till (26m-till.js): listening is this phone ready to PAY a merchant who presses TAP, and a till never pays.
      * Its own receives arm on the receive screen, as anywhere (above). */
-    const listening = (s.screen === 'home' || s.screen === 'sendHow')
-      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
+    const listening = wouldListen && btOk;
     /* And the marks are cleared only when there is no tap to protect.
      *
      * `_tapKeep` is what stops `syncTap` searching again under a live link —
@@ -917,6 +960,8 @@
       return;
     }
     if (!this.tapOffering()) { this.toast('This cannot be paid by tap.', true); return; }
+    // TAP before Foxy's Bluetooth question was answered: the question, then the press
+    if (this.bluetoothAnswered && !this.bluetoothAnswered()) { this.bluetoothAsk(() => this.tapArm()); return; }
     const s = this.state;
     /* Pressed while the card is up, it is the card's X.
      *

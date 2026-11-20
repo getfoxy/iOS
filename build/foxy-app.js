@@ -2387,6 +2387,8 @@ class Component extends DCLogic {
       .then(() => load('foxy-receive-progress.js').catch(() => {}))
       // and the one for a token from a mint you do not use (FoxyMoving)
       .then(() => load('foxy-move-progress.js').catch(() => {}))
+      // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
+      .then(() => load('foxy-legal.js').catch(() => {}))
       .then(() => load('foxy-tor-gate.js').catch(() => {}))
       .then(() => load('foxy-wallet.js'))
       /* The seed comes in here, and nowhere earlier.
@@ -17122,7 +17124,12 @@ class Component extends DCLogic {
       (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE BETA REPORTS', path: MENU_ICON.logs,
         tap: () => this.betaToggle() }, sw(!!this._beta.on))] : [],
       (this._beta && this._beta.beta && this._beta.on)
-        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : []);
+        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
+      [
+        { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
+        { label: 'PRIVACY POLICY', path: MENU_ICON.logs, tap: shut(() => this.legalShow('privacy')) },
+      ]);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],
       section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),
@@ -17493,14 +17500,16 @@ class Component extends DCLogic {
       // clSend() whether only one of them was left, to skip the screen and go
       // straight to the scanner; the fork's hide-* props that could take the
       // others away are gone, so all four are always there (finding 19).
-      goSend: () => this.setState(p => ({
+      /* SEND, the first time, asks Foxy's Bluetooth question first (26d-tap.js `bluetoothAsk`): its screen listens for a
+       * phone to pay by tap. Whatever the answer, SEND opens. */
+      goSend: () => this.bluetoothAskThen(() => this.setState(p => ({
         screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send',
         amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
         // home's SEND pays from this phone, never from a card (26f-flashcard.js, `fcOutMode`)
         note: '', noteDraft: '', sendFrom: '',
         // which balance pays is asked again (`syncWalletAsk`)
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
-      })),
+      }))),
       // home's SCAN: straight to the scanner, which is how a payment request,
       // an invoice or a token gets in
       goScan: () => this.setState(p => ({
@@ -17510,7 +17519,8 @@ class Component extends DCLogic {
         // which balance pays is asked again (`syncWalletAsk`)
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
       })),
-      goReceive: () => this.goReceiveAmount(),
+      // RECEIVE, the first time, asks Foxy's Bluetooth question first, and then receives whatever the answer
+      goReceive: () => this.bluetoothAskThen(() => this.goReceiveAmount()),
       bkBadge: this.BK_BADGE,
       bkAskAgain: (e) => { e.stopPropagation(); this.setState({ bkAsk: true }); },
       goRecovery: () => this.setState(p => ({ screen: 'bkStart', stack: p.stack.concat([p.screen]) })),
@@ -17763,6 +17773,11 @@ class Component extends DCLogic {
   /* History, opened on one balance's tab (a tap on its pill), at the connected mint. */
   /* Home's RECEIVE: SET AMOUNT for a receive. Also where someone else's card held to this phone opens (26f-flashcard.js,
    * `cardTapAct`): the person paying is in front of this one. */
+  /* Foxy's Bluetooth question before `then`, where the app has it (26d-tap.js); `then` at once where it does not. */
+  bluetoothAskThen(then) {
+    if (this.bluetoothAsk) this.bluetoothAsk(then); else then();
+  }
+
   goReceiveAmount() {
     this.setState(p => ({
       screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'receive',
@@ -22107,6 +22122,35 @@ class Component extends DCLogic {
     return null;
   }
 
+  /* Has the person answered Foxy's Bluetooth question (foxy-tor-gate.js, `askBluetooth`)? Nothing here starts Bluetooth
+   * until they have: not the receive screen going on the air, not home and SEND listening for a phone to pay. So
+   * iOS's own question never comes before Foxy's (the keeper, 2026-11-19). Answered on an older build counts, and so
+   * does iOS's own answer given before Foxy asked anything (the gate reads both). With no gate loaded, the same rule
+   * read here. */
+  bluetoothAnswered() {
+    const G = window.FoxyGate;
+    if (G && G.bluetoothAnswered) return !!G.bluetoothAnswered();
+    try { if (FoxyStore.getItem('foxy.bt.asked')) return true; } catch (e) {}
+    const L = window.__foxyLaunch;
+    if (L && typeof L.bluetooth === 'string') return ['allowed', 'denied', 'restricted'].indexOf(L.bluetooth) >= 0;
+    return !(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+  }
+
+  /* Foxy's Bluetooth question, if it has not been answered, and then `then` (at once, if it had). The first RECEIVE
+   * and the first SEND ask it before their screen (23-render-home-and-amount.js); `syncTap` asks it on any other
+   * screen that would start Bluetooth first. Whatever the answer, the person goes on where they were going: APPROVE
+   * has had iOS's question answered by then, and after REJECT iOS asks when Bluetooth first starts, as it always did.
+   * With no gate to ask it, nothing is asked and Bluetooth stays off. */
+  bluetoothAsk(then) {
+    if (this.bluetoothAnswered()) { if (then) then(); return; }
+    const G = window.FoxyGate;
+    if (G && G.askBluetooth) {
+      G.askBluetooth(() => { if (then) then(); if (this.syncTap) this.syncTap(); });
+      return;
+    }
+    if (then) then();
+  }
+
   syncTap() {
     const W = window.FoxyWallet;
     if (!W || !W.tapReceive) return;
@@ -22114,6 +22158,8 @@ class Component extends DCLogic {
     // the CONNECT TO PAY card follows the screen as well as the payer
     if (this.syncConnectRecv) this.syncConnectRecv();
     const asking = this.tapOffering();
+    // Bluetooth starts only once Foxy's question has been answered (`bluetoothAnswered`)
+    const btOk = !this.bluetoothAnswered || this.bluetoothAnswered();
     /* Being able to go on the air, and choosing to.
      *
      * `tapOffering` says this screen has something a payer could pay. It used
@@ -22128,7 +22174,8 @@ class Component extends DCLogic {
      * condition. Nothing broadcasts until somebody presses TAP, and it comes
      * off the air again the moment the screen goes or a payer is found. */
     const armed = !!(asking && s.tapArmed);
-    const advertise = armed;
+    // and never before Foxy's Bluetooth question is answered
+    const advertise = armed && btOk;
     const inv = (asking && asking.inv) || '';
     /* Both ways of being paid go over the air, and the payer picks.
      *
@@ -22421,7 +22468,19 @@ class Component extends DCLogic {
      *
      * Not while a code is up, not while a payer is connecting, not with the
      * radio off, and not when the person has turned it off in the menu. */
-    if (this.tapAutoArms() && asking && !s.tapArmed && !s.tapShownCode && !this._tapPaused
+    /* Not answered yet, on a screen that would start Bluetooth now: asked here, the screen staying as it is under the
+     * question. A receive screen that arms itself, a till's, a split's share, or SEND (reached some way other than
+     * home's SEND, which asked first). Never on home, whose listening is nobody's choice: it waits, quietly, and the
+     * first RECEIVE or SEND asks. */
+    const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
+      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
+    if (!btOk && !gateUp && !this._tapTalking
+        && ((asking && this.tapAutoArms() && !this._tapPaused) || (wouldListen && s.screen !== 'home'))) {
+      console.log('[foxy] tap: Bluetooth is wanted on ' + s.screen + ' and Foxy has not asked yet; asking');
+      this.bluetoothAsk();
+      return;
+    }
+    if (btOk && this.tapAutoArms() && asking && !s.tapArmed && !s.tapShownCode && !this._tapPaused
         && s.tapRecvStage !== 'connecting' && ['off', 'denied', 'unsupported'].indexOf(s.tapRecvStage) < 0
         && !gateUp && !this._tapTalking && !this._tapPaidHere && !(this.tapPaidChecking && this.tapPaidChecking())) {
       console.log('[foxy] tap: armed by the screen');
@@ -22434,8 +22493,7 @@ class Component extends DCLogic {
      * phone's own pile, and that is not what the person is doing. */
     /* Nor in the till (26m-till.js): listening is this phone ready to PAY a merchant who presses TAP, and a till never pays.
      * Its own receives arm on the receive screen, as anywhere (above). */
-    const listening = (s.screen === 'home' || s.screen === 'sendHow')
-      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till;
+    const listening = wouldListen && btOk;
     /* And the marks are cleared only when there is no tap to protect.
      *
      * `_tapKeep` is what stops `syncTap` searching again under a live link —
@@ -22883,6 +22941,8 @@ class Component extends DCLogic {
       return;
     }
     if (!this.tapOffering()) { this.toast('This cannot be paid by tap.', true); return; }
+    // TAP before Foxy's Bluetooth question was answered: the question, then the press
+    if (this.bluetoothAnswered && !this.bluetoothAnswered()) { this.bluetoothAsk(() => this.tapArm()); return; }
     const s = this.state;
     /* Pressed while the card is up, it is the card's X.
      *
@@ -42144,33 +42204,19 @@ class Component extends DCLogic {
   /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
    *
    * Only in a beta build (TestFlight, or Xcode): the phone says which, and a build from the App Store shows none of this.
-   * Told once, at the first launch past the lock (`betaNoticeMaybe`), before anything is kept: OK keeps it on, TURN OFF
-   * turns it off. In SETTINGS, SHARE BETA REPORTS is the switch (off deletes everything waiting at once) and BETA REPORTS
-   * opens the LOGS screen on what is waiting, every word of it, with DELETE. */
+   * Told on the opening screen of the first launch (foxy-tor-gate.js, `showWarning`), whose middle paragraph says what
+   * is sent; its PROCEED is what tells the phone the notice was seen, and before that the phone keeps and sends nothing.
+   * There is no card of its own any more (the keeper, 2026-11-19). In SETTINGS, SHARE BETA REPORTS is the switch (off
+   * deletes everything waiting at once) and BETA REPORTS opens the LOGS screen on what is waiting, every word of it, with
+   * DELETE. */
 
-  BETA_NOTICE = 'While Foxy is in testing, it sends us how long its steps take and whether they worked, so we can fix '
-    + 'what’s slow or broken. Never an amount, an address, a key, a name or anything you type. It does send the build, '
-    + 'your iOS version, your phone’s model and your network type. Reports go over Tor, 1 to 6 hours late, with a tag '
-    + 'that changes every week. We delete them after 90 days and keep only totals. See what’s waiting, or turn this '
-    + 'off, in MENU under SETTINGS.';
-
-  /* Once a launch, past the lock: the phone's answer for the menu, and the notice if it has never been shown. */
+  /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
+   * opening screen's PROCEED, and the switch, do that. */
   betaNoticeMaybe() {
     const W = window.FoxyWallet;
     if (!W || !W.betaReports || this._betaAsked) return;
     this._betaAsked = true;
-    Promise.resolve(W.betaReports('state')).then((v) => {
-      this.betaKeep(v);
-      if (v && v.beta && !v.seen) this.betaNoticeCard();
-    }).catch(() => {});
-  }
-
-  betaNoticeCard() {
-    this.blockedCard('betaNotice', {
-      tone: 'ask', title: 'BETA REPORTS', reason: this.BETA_NOTICE,
-      retry: 'OK', go: () => this.betaSet('seen'),
-      shut: { label: 'TURN OFF', tap: () => this.betaSet('off', 'Beta reports are off.') },
-    });
+    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
   }
 
   betaKeep(v) {
@@ -42434,6 +42480,20 @@ class Component extends DCLogic {
       line += '; lost ' + g.lost;
       console.log(line);
     } catch (x) { /* a log line is never worth a tap */ }
+  }
+  /* ---- TERMS and PRIVACY POLICY, in SETTINGS (Web/foxy-legal.js) ------------------------------------------------
+   *
+   * The texts the opening screen asks the person to agree to (foxy-tor-gate.js, `showWarning`), to be read again
+   * later. Kept in the app, so they open with no connection and send nothing anywhere. The screen is foxy-legal.js's
+   * own, drawn over home; the back button closes it. Apple's paste control over home's PASTE is asked again when it
+   * opens and closes (`syncPreview` looks at what is on top of the button). */
+  legalShow(which) {
+    const L = window.FoxyLegal;
+    if (!L || !L.show || !L.show(which, () => { if (this.syncPreview) this.syncPreview(); })) {
+      this.toast('That page is not in this build.', true);
+      return;
+    }
+    if (this.syncPreview) this.syncPreview();
   }
 
   /* ---- Drop Off IDs (the wallet's 08k-card-dropoff.js) ------------------------------------------------------------------------
