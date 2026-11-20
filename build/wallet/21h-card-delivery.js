@@ -1,0 +1,68 @@
+
+    /* ---- money sent to a Cashu Card 2.3 for pickup (08j-card-delivery.js) ----
+     *
+     * The owner's side: `cardDropSend(cardKey, amount, { unit })` makes the pieces at the card's mint, locked to the card's keys for
+     * a date fourteen days on, files them and posts them to the card's box; `cardDropSummary(cardKey)` is what is waiting, came
+     * back, or was picked up; `cardDropRows()` every send. `cardDropOwnerLook()` looks for pickup proofs, `cardDropTakeBack()` takes
+     * back what was not picked up a day after its date (both also run at every connect).
+     *
+     * A reader's side: `cardPickupLook(cardKey)` looks in the boxes of a card whose inbox a tap read and checks what it finds
+     * ({ amount, unit, drops }); `cardPickup(link, { pin, card })` puts it on in a tap with the PIN. `_cardMail(body)` is the phone's
+     * hand-over of a message heard in a look (FoxyBridge+CardMail.swift). Hooks for the app: `_onCardWaiting({ card, amount, unit })`
+     * after a look found money for a card read here, `_onCardPicked({ card, sat, usd })` when a pickup proof moved a send on. */
+    // whether any of it is on in this build (`CARD_DELIVERY`): the app offers none of it where it is not; the suites turn it on
+    cardDeliveryOn: function () { return cardDelivery(); },
+    // (turned on or off only by the suites: page code in a shipped build reads it and cannot set it)
+    _cardDelivery: function (on) { return cdTests() ? cardDelivery(on) : cardDelivery(); },
+    cardDropSend: function (cardKey, amount, opts) { return cdSend(cardKey, amount, opts); },
+    cardDropSummary: function (cardKey) { return cdSummary(cardKey); },
+    cardDropRows: function () { return cdRows().map(function (r) { return Object.assign({}, r, { token: undefined }); }); },
+    cardDropOwnerLook: function () { return cdOwnerLook(); },
+    cardDropTakeBack: function () { return cdTakeBack(); },
+    cardDropPost: function () { return cdPostAll(); },
+    cardPickupLook: function (cardKey) { return cdPickupLook(cardKey); },
+    cardPickupFound: function (cardKey) {
+      var f = cdFound[cardKey];
+      var drops = (f && f.drops) || [];
+      // (each unit on its own: `also` the other's)
+      return Object.assign(cdByUnit(drops), { drops: drops.length });
+    },
+    cardPickup: function (link, opts) { return cdPickup(link, opts); },
+    // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
+    cardInboxRead: function (cardKey) { var s = cdInboxSeen[cardKey]; return !!(s && Object.keys(s.names).length); },
+    _cardMail: function (body) { cdMail(body); },
+    _cardDropCopy: function (j) { return cdCopyOne(j); },
+    // (tests: the box keys and the inbox name as this page works them out, for a second implementation to hold them to)
+    _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
+    _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
+    _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
+    // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)
+    _cardOwnerKey: function (cardKey) { return cdTests() ? cdOwnerKey(cardKey) : Promise.resolve(''); },
+    _cardProofMs: undefined,
+    // (tests: what a connect does for sends and Drop Off IDs, `cdOnConnect`, and how a reader's figures are cut by unit, `cdByUnit`)
+    _cardDropOnConnect: function () { return cdTests() ? cdOnConnect() : Promise.resolve(null); },
+    _cardDropByUnit: function (drops) { return cdTests() ? cdByUnit(drops) : null; },
+
+    /* ---- Drop Off IDs (08k-card-dropoff.js) ----
+     *
+     * The owner's side: `dropOffShare(cardKey, name, label)` gives the person a code ({ code, name, j }; a ninth is refused, `full`);
+     * `dropOffList(cardKey)` the people with one; `dropOffDelete(cardKey, id)` ends one. The person's side: `dropIdRead(text)` reads a
+     * code ({ tag, label, state }), `dropIdKeep(text, name)` saves it, `dropIds()` lists what is saved, `dropIdRefresh(tag)` reads the
+     * newest renewal from the relays, `dropIdSend(tag, amount)` drops off money for the card ({ amount, unit, sent }). */
+    dropOffShare: function (cardKey, name, label) { return doShare(cardKey, name, label); },
+    dropOffList: function (cardKey) { return doList(cardKey); },
+    dropOffDelete: function (cardKey, id) { return doDelete(cardKey, id); },
+    dropOffRenew: function () { return doRenewAll(); },
+    dropIdRead: function (text) { var r = doRead(text); return { tag: r.tag, label: r.label, state: r.batch.state }; },
+    dropIdKeep: function (text, name) { return doKeep(text, name); },
+    dropIds: function () { return doIds().map(function (r) { return { tag: r.tag, name: r.name, label: r.label, state: r.batch.state, unit: unitOf(r.batch.unit) || 'sat' }; }); },
+    dropIdRefresh: function (tag) { return doRefresh(tag); },
+    dropIdSend: function (tag, amount) { return doSend(tag, amount); },
+    dropSentPost: function () { return doSentPostAll(); },
+    // the list's copy to the recovery key, where due (also at every connect), and a copy read back after a restore (Cashu ID's inbox)
+    dropOffCopy: function () { return doCopyGrants(); },
+    _dropOffCopyRead: function (j) { return doGrantsCopyOne(j); },
+    // (tests: a code's batch as it was signed, to be held to the card's own keys)
+    _dropIdBatch: function (text) { return cdTests() ? doRead(text).batch : null; },
+    // (tests: a person's own mark on a message for their box, from their code's g, `doMark`)
+    _dropOffMark: function (gHex, m) { return cdTests() ? doMark(m, gHex) : null; },

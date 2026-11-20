@@ -39,6 +39,7 @@ const CARD = read('Foxy/Bridge/FoxyBridge+Flashcard.swift');
 const TILL = read('Foxy/Bridge/FoxyBridge+Till.swift');
 const CASHUID = read('Foxy/Bridge/FoxyBridge+CashuID.swift');
 const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
+const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
 /* The tokens the table may use, and the Swift each one means. A token with no
@@ -76,6 +77,8 @@ const TOKENS = {
   'ecash id window': /Self\.cashuIdSince\(/,
   // and which days' drop-box keys it asks for: whole days from 33 back to tomorrow, 34 at most (`cashuIdDays`)
   'ecash id days': /Self\.cashuIdDays\(/,
+  // a card's boxes (FoxyBridge+CardMail.swift): at most four REQs of at most 48 keys of 64 hex each, reaching back no more than 24 days
+  'card box': /Self\.cardMailAsks\(/,
   // the screen kept lit: the flag is the only thing this action touches
   'screen only': /isIdleTimerDisabled = on/,
   // tap to pay over Bluetooth (FoxyBridge+Tap.swift)
@@ -126,7 +129,7 @@ for (const m of BRIDGE.matchAll(/"([A-Za-z][A-Za-z0-9]*)": FoxyBridge\.([A-Za-z]
 
 /* A Swift function body, by brace matching from its declaration. */
 function body(name) {
-  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE]) {
+  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL]) {
     const at = source.search(new RegExp('\\n {4}(?:private )?(?:static )?func ' + name + '\\('));
     if (at < 0) continue;
     let depth = 0;

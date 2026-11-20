@@ -14,9 +14,8 @@
    * A card another phone owns now (`handed`) stays at the end of the list, greyed, and can be taken off once nothing of this phone's
    * money is tied to it (`myCardsRemove`).
    *
-   * REMOTE DELIVERY is not built. Where it will go: a tile's line for money waiting for pickup (`myCardTile`), the "from a pickup"
-   * source of the "as of" line (`myCardWhen`), the note on the card's screen for money waiting (`myCardFc`'s notes in `renderFlashcard`)
-   * and SHARE DROP OFF ID in the card screen's menu. */
+   * Money sent to a card for pickup (26v-card-delivery.js): a tile's accent line for what waits (`myCardTile`), the "from a pickup"
+   * source of the "as of" line (`myCardWhen`), and the note on the card's screen (`renderFlashcard`). */
 
   // how near its date a tile says RENEW BY: the last three of a fourteen day hold, scaled with a shortened one (as `fcRenewSecs`)
   FC_TILE_RENEW_DAYS = 3;
@@ -58,11 +57,10 @@
     this.goSwitchMint({ myCards: true, fc: null, fcFrom: '', fcRoll: null, open0: false });
   }
 
-  /* When a card was last read, in the tile's grey line and under the card's balance. REMOTE DELIVERY (not built): a record from a
-   * pickup says "from a pickup" here, and "when it picked up $20.00" on the card's screen. */
+  /* When a card was last read, in the tile's grey line and under the card's balance; a record a pickup proof moved on says so. */
   myCardWhen(rec) {
     const ago = this.agoWords(Math.max(0, Date.now() - (Number(rec && rec.at) || 0)));
-    return 'As of ' + ago + ', at this phone';
+    return 'As of ' + ago + (rec && rec.src === 'pickup' ? ', from a pickup' : ', at this phone');
   }
 
   /* What needs the person on a card, by the first that is true: { rank, text, ink }, `ink` red, amber or grey; null for none. A card
@@ -116,14 +114,19 @@
     const bal = rec ? this.myCardBalance(rec) : null;
     const name = String(this.fcName(r.key));
     const design = this.fcDesignOf({ design: r.design });
+    const drop0 = (this.fcDropLine && !(rec && rec.handed)) ? this.fcDropLine(r.key) : { amount: '', by: '' };
+    /* (none waiting, but money whose pickup closed with nothing seen on the card: "₿ 1,500 NOT PICKED UP", "BACK AFTER 2 DEC", or with no
+     * date once it can be taken back) */
+    const drop = drop0.amount ? drop0 : drop0.dueAmount ? { amount: drop0.dueAmount, by: drop0.dueBy, notPicked: true } : drop0;
     return {
       name, host: rec ? this.myCardWhen(rec) : 'Not seen since this phone was restored',
       big: name.toUpperCase(),
       lineBal: !!bal, lineWait: false,
-      // REMOTE DELIVERY (not built): `lineFee`, the accent line "$20.00 TO PICK UP" with "BY 20 NOV", is drawn here
-      lineFee: false,
+      // money sent for pickup and waiting: the accent line "$20.00 TO PICK UP" with "BY 20 NOV" (26v-card-delivery.js)
+      lineFee: !!drop.amount,
       balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
-      wait: '', fee: '', feeNote: '', feeNoteShown: false,
+      wait: '', fee: drop.amount ? drop.amount + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
+      feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
       down: false, downText: '',

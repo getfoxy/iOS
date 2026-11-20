@@ -886,9 +886,19 @@
           sats += satsOf(x.amount);
           if (x.date) { first = first ? Math.min(first, x.date) : x.date; last = Math.max(last, x.date); }
         });
+        /* (money sent to it for pickup that this phone never saw on it and has not taken back, in the card's unit: `sent`, and when the
+         * first of it comes back, `sentAt`, a day after its date; 08j-card-delivery.js) */
+        var sent = 0, sentAt = 0;
+        cdRows().forEach(function (r) {
+          if (r.card !== key || !cdBackable(r) || (r.unit === 'usd' ? 'usd' : 'sat') !== unit) return;
+          sent += satsOf(r.amount) || 0;
+          var at = Number(r.D) + cardTakeBackAfter();
+          sentAt = sentAt ? Math.min(sentAt, at) : at;
+        });
         return { key: key, mint: row.mint || '', at: row.at || 0, seen: row.seen || 0, unit: unit, amount: sats, sats: unit === 'sat' ? sats : 0,
                  // `first` the soonest of its pieces' dates, when the first of it can be taken back (`due` from then)
-                 date: last, first: first, due: !!first && first <= now, takenBack: row.takenBack || 0 };
+                 date: last, first: first, due: !!first && first <= now, takenBack: row.takenBack || 0,
+                 sent: sent, sentAt: sentAt, sentDue: sent > 0 && sentAt <= now };
       }).sort(function (a, b) { return (b.seen || b.at) - (a.seen || a.at); });
     },
 
@@ -954,6 +964,10 @@
      * dates is taken back twice, each part on its own date: marked taken back after the first, the rest could not be asked for.
      * Rejects with `card`: unknown, other-mint, no-route, too-soon. */
     cardTakeBack: function (cardKey) {
+      // (its sends for pickup never seen on it come back first: 08j-card-delivery.js `cdCardTakeBack`)
+      return cdCardTakeBack(cardKey, function () { return FoxyWallet._cardTakeBackPieces(cardKey); });
+    },
+    _cardTakeBackPieces: function (cardKey) {
       var row = cardsOnFile()[cardKey];
       if (!row || !row.refundKey || !(row.refundIndex >= 0)) return Promise.reject(cardError('unknown', 'This phone cannot take that card back: it did not set it up.'));
       var w;
@@ -1348,6 +1362,10 @@
                  left: wrote.left.length, why: wrote.why || '', taught: wrote.taught || 0, words: wrote.words || '' });
         // (a card of 1.23 written in both units in the tap: the other, apart)
         if (wrote.also) out.also = wrote.also;
+        // the nonces this write put on the card, in order (a pickup proof names them: 08j-card-delivery.js `cdProve`)
+        out.landed = (wrote.pieces || []).map(function (p) { return p && p.nonce; }).filter(Boolean);
+        // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)
+        out.done = (wrote.done || []).slice();
         return out;
       });
     },

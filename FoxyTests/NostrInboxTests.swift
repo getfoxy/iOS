@@ -394,6 +394,42 @@ final class NostrInboxTests: XCTestCase {
                        "[\"REQ\",\"s\",{\"kinds\":[1059],\"#p\":[\"\(String(repeating: "01", count: 32))\"],\"since\":5,\"until\":9,\"limit\":3}]")
     }
 
+    /// A full page with older wraps before it and no page left to ask for says the answer was cut short
+    /// (`cutShort`, which a card box's look answers as " cut": FoxyBridge+CardMail.swift); a page that is not full does not.
+    func testAFullLastPageSaysTheAnswerWasCutShort() throws {
+        let secret = try NostrCrypto.newKey()
+        let since = 1_700_000_000
+        let inbox = try XCTUnwrap(NostrInbox(secret: secret, since: since, label: "test", pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.sendAsk = { _, _ in }
+        let sub = inbox.subscription
+        func page(from top: Int, count: Int) {
+            for k in 0..<count {
+                let fake = "{\"id\":\"\(String(format: "%064x", top - k))\",\"pubkey\":\"\(String(repeating: "a", count: 64))\",\"created_at\":\(top - k),"
+                    + "\"kind\":1059,\"tags\":[],\"content\":\"x\",\"sig\":\"\(String(repeating: "b", count: 128))\"}"
+                inbox.took("[\"EVENT\",\"\(sub)\",\(fake)]", relay: 1)
+            }
+        }
+        page(from: since + 5499, count: 500)
+        inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 1)
+        XCTAssertFalse(inbox.cutShort, "a full first page asks for the next: nothing is cut yet")
+        page(from: since + 4999, count: 500)
+        inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 1)
+        // (a cut counts only from a relay that answered every REQ to its end: this inbox opened none, so the cut is held by its place)
+        XCTAssertFalse(inbox.cutShort, "a relay not counted cuts nothing")
+        let two = try XCTUnwrap(NostrInbox(secret: secret, since: since, label: "two", pages: 2, onPayment: { _ in }))
+        defer { two.close() }
+        two.sendAsk = { _, _ in }
+        let sub2 = two.subscription
+        for k in 0..<10 {
+            let fake = "{\"id\":\"\(String(format: "%064x", k + 1))\",\"pubkey\":\"\(String(repeating: "a", count: 64))\",\"created_at\":\(since + 10 + k),"
+                + "\"kind\":1059,\"tags\":[],\"content\":\"x\",\"sig\":\"\(String(repeating: "b", count: 128))\"}"
+            two.took("[\"EVENT\",\"\(sub2)\",\(fake)]", relay: 0)
+        }
+        two.took("[\"EOSE\",\"\(sub2)\"]", relay: 0)
+        XCTAssertFalse(two.cutShort, "a page that is not full is the whole answer")
+    }
+
     /// A page whose wraps all sit in one second is asked for past that second, or the same page would come back for ever.
     func testAPageInOneSecondMovesOn() throws {
         let secret = try NostrCrypto.newKey()

@@ -11344,6 +11344,8 @@ class Component extends DCLogic {
      * Outside it, a cashier code asks whether to work the keeper's till (`tillJoinAsk`). */
     if (this.state.till && this.tillAccept) return this.tillAccept(t, kind);
     if (kind === 'till') return this.tillJoinAsk ? this.tillJoinAsk(t) : false;
+    // a Drop Off ID another Foxy's card owner shared: saved under a name, then SEND TO (26w-card-dropoff.js)
+    if (/^foxydrop1[A-Za-z0-9_-]+$/.test(t) && this.dropIdPasted) return this.dropIdPasted(t);
     // another Foxy's Ecash ID: NAME THIS CONTACT? (26o-cashu-id.js)
     if (kind === 'cashuid') return this.cidAddAsk ? this.cidAddAsk(t) : false;
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): a card pays Lightning, an invoice or an address,
@@ -12559,6 +12561,9 @@ class Component extends DCLogic {
     W._onCashuIdArriving = (v) => { if (this.cidArrivingSaid) this.cidArrivingSaid(v); };
     // one at a mint this phone does not use, waiting for its receiver's answer (26o-cashu-id.js)
     W._onCashuIdOffer = (v) => { if (this.loadHistory) this.loadHistory(); if (this.cidOfferCard) this.cidOfferCard(v); };
+    // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
+    W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
+    W._onCardPicked = () => { this.setState({}); };
     // payments sent straight to this phone's requests, over Tor (12-receive.js)
     if (!this._requestPaidHooked && W.onRequestPaid) {
       this._requestPaidHooked = true;
@@ -18087,6 +18092,7 @@ class Component extends DCLogic {
         : s.flow === 'deposit' ? 'How much do you want to deposit?'
         : s.flow === 'cardAdd' ? 'How much to deposit?'
         : s.flow === 'cardSend' ? 'How much to put on the card?'
+        : s.flow === 'cardDropTo' ? 'How much to send?'
         : s.flow === 'cardWd' ? 'How much to withdraw?'
         : s.flow === 'cardLimit' ? (this.fcLimitQuestion ? this.fcLimitQuestion() : 'What would you like the daily limit to be?')
         // a card's set-up (26j-card-wheel.js): LIMITS' own questions for the three
@@ -27078,6 +27084,13 @@ class Component extends DCLogic {
     if (String(flow) === 'cardAdd' && this._fcAddFirst) return 'sat';
     if (/^card(Add|Wd)$/.test(String(flow))) return this.fcUnit();
     if (flow === 'cardSend') return (this.twoUnitsOn && this.twoUnitsOn() && this.walletNow && this.walletNow('send') === 'usd') ? 'usd' : 'sat';
+    // (a drop-off for a card through a Drop Off ID: in the card's own unit, 26w-card-dropoff.js)
+    if (flow === 'cardDropTo') {
+      const W = /** @type {any} */ (window).FoxyWallet;
+      const to = this._dropTo;
+      const row = (to && W && W.dropIds) ? W.dropIds().filter((x) => x.tag === to.tag)[0] : null;
+      return row && row.unit === 'usd' ? 'usd' : 'sat';
+    }
     return 'sat';
   }
 
@@ -27110,6 +27123,8 @@ class Component extends DCLogic {
     const flow = String(this.state.flow);
     // the set-up's amounts carry on the set-up (26j-card-wheel.js), with no card on show to check them against
     if (/^cardSu(NoPinTx|NoPin|Tap)$/.test(flow)) { this.fcSuAmountNext(); return; }
+    // a drop-off through a Drop Off ID has no card on show (26w-card-dropoff.js)
+    if (flow === 'cardDropTo') { this.dropToNext(); return; }
     const fc = this.state.fc;
     // in the unit it is typed in: sats for a bitcoin card, whatever the screen showed; cents, exactly, for a dollar card
     const unit = this.fcTypedUnit();
@@ -27143,6 +27158,9 @@ class Component extends DCLogic {
       return;
     }
     if (!(sats > 0)) { this.toast('Type an amount first.', true); return; }
+    /* DEPOSIT on a card's screen as last seen (from MY CARDS), at the phone that owns it: TAP CARD NOW or SEND FOR PICKUP where the
+     * sheet would come up (26v-card-delivery.js, `fcDropChoice`) */
+    if (flow === 'cardAdd' && fc && fc.asOf && this.fcDropCan && this.fcDropCan(fc)) { this.fcDropChoice(sats, unit); return; }
     // NO PIN AMOUNT from CARD LIMITS: held, and on to 24HR LIMIT (26j-card-wheel.js, `fcLimitTxNext`), the dollars kept as a limit's are
     if (flow === 'cardLimitTx') { this.fcLimitTxNext(sats, unit === 'usd' ? 0 : this.state.unit === 'USD' ? Number(this.state.amount) || 0 : 0); return; }
     /* In sats, whatever the screen was typed in. The line under the figure
@@ -33059,16 +33077,24 @@ class Component extends DCLogic {
     const rows = list.map((r) => {
       const mint = r.takenBack ? null : atMint[r.key];
       const shown = mint ? Math.min(this.fcAmt(mint), this.fcAmt(r)) : this.fcAmt(r);
-      const had = r.takenBack ? 0 : shown;
-      const opens = Number(r.first || r.date) || 0;
-      const locked = !r.takenBack && !r.due && opens > now;
-      const ready = !locked && !r.takenBack && !!r.due && had > 0;
+      /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
+       * after its date, `sentAt`, whether or not the card's own pieces are) */
+      const sent = Math.max(0, Math.round(Number(r.sent) || 0));
+      const sentAt = sent > 0 ? Number(r.sentAt) || 0 : 0;
+      const had = (r.takenBack ? 0 : shown) + sent;
+      const cardOpens = r.takenBack ? 0 : Number(r.first || r.date) || 0;
+      const cardDue = !r.takenBack && !!r.due && shown > 0;
+      const sentDue = sent > 0 && !!r.sentDue;
+      const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
+      const locked = !cardDue && !sentDue && opens > now;
+      const ready = !locked && (cardDue || sentDue) && had > 0;
       const when = mint ? ' at the mint' : ' when last seen';
+      const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,
         name: this.fcName(r.key).toUpperCase(),
-        sub: r.takenBack ? 'Restored to this phone'
-          : shown > 0 ? this.fcPrice(shown, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
+        sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
+          : shownAll > 0 ? this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -33827,9 +33853,16 @@ class Component extends DCLogic {
       notes.push({ text: 'This card must be renewed by ' + this.fcDay(fc.first) + '. Press here, then tap it.', tap: live(() => this.fcRenew()) });
     }
     /* A card's screen as last seen whose money is past its date: what the card can do is renewed by a tap, and what cannot be is taken
-     * back from RESTORE LOST CARD. (REMOTE DELIVERY, not built: the note for money waiting for pickup goes here too.) */
+     * back from RESTORE LOST CARD. */
     if (on && asOf && !handed && past && this.fcAnyMoney(fc)) {
       notes.push({ text: 'Its date has passed. Tap it to renew it, or take its money back from RESTORE LOST CARD.', tap: live(() => this.fcRenew()) });
+    }
+    // money this phone sent the card for pickup, waiting, or come back unpicked (26v-card-delivery.js, `fcDropLine`)
+    if (on && fc && fc.key && fc.ownedHere === true && this.fcDropLine) {
+      const drop = this.fcDropLine(fc.key);
+      if (drop.waiting) notes.push({ text: drop.waiting + '. It goes on at the card\u2019s next tap with its PIN.', tap: () => {} });
+      if (drop.due) notes.push({ text: drop.due + '.', tap: drop.dueNow ? () => this.fcRestoreLost() : () => {} });
+      if (drop.back) notes.push({ text: drop.back + '.', tap: () => {} });
     }
     /* Its owner's read found today's price more than 10% from the one its owner last agreed to, or a card with no price, or a price
      * the phone would not write with nobody asked (the wallet's `cardVisitLimits`): nothing was moved, and the phone's own question for
@@ -33891,7 +33924,7 @@ class Component extends DCLogic {
     const swapEarly = swappable && !!fc.bal && !(fc.bal.usd > 0) && !(fc.bal.sat > 0);
     // (a card this phone set up or claimed: the wallet's `cardKnownHere`)
     const renamable = !!(fc && fc.key && W && typeof W.cardKnownHere === 'function' && W.cardKnownHere(fc.key));
-    // (REMOTE DELIVERY, not built: SHARE DROP OFF ID is a row of this menu, after RENAME CARD, and is drawn here when it is built)
+    // (SHARE DROP OFF ID and the people who have one are rows of this menu after RENAME CARD, for the card's owner: 26w-card-dropoff.js)
     const menu = !(fc && fc.hasRecord) ? [] : [
       Object.assign({ label: 'HISTORY', sub: '', tap: shut(() => this.fcHistory()),
         path: 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z' }, alert.row),
@@ -33899,7 +33932,7 @@ class Component extends DCLogic {
       // RENAME CARD: its name on this phone (26j-card-wheel.js `fcRename`), for a card this phone set up or claimed
       { label: 'RENAME CARD', sub: '', tap: shut(() => this.fcRename()),
         path: 'M4 20h4.2L19.4 8.8a2 2 0 0 0 0-2.8l-1.4-1.4a2 2 0 0 0-2.8 0L4 15.8V20ZM13.8 6l4.2 4.2' },
-    ]).concat(!usable ? [] : [
+    ]).concat(!(this.fcDropShareCan && this.fcDropShareCan(fc)) ? [] : this.fcDropMenuRows(fc, shut)).concat(!usable ? [] : [
       { label: 'LIMITS', sub: noPinSub, tap: shut(live(() => this.fcSetLimit())),
         path: 'M4.6 16.8a8.2 8.2 0 1 1 14.8 0M12 13.6l3.7-4.4M12 14.6a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z' },
       { label: 'CHANGE PIN', sub: '', tap: shut(live(() => this.fcChangePin())),
@@ -34039,8 +34072,8 @@ class Component extends DCLogic {
       fcUsable: usable,
       fcTap: () => this.fcRead(),
       // DEPOSIT: money onto the card, on SET AMOUNT ("How much to deposit?")
-      // (on a card's screen as last seen DEPOSIT reads the card first: sending money for a pickup is not built, 26u-my-cards.js)
-      fcAdd: live(() => this.fcAdd()),
+      // (on a card's screen as last seen at the phone that owns it, DEPOSIT goes to the amount with no tap: 26v-card-delivery.js)
+      fcAdd: (asOf && this.fcDropCan && this.fcDropCan(fc)) ? () => this.fcDropDeposit() : live(() => this.fcAdd()),
       // WITHDRAW: money off the card into this phone, straight to SET AMOUNT ("How much to withdraw?", with ALL OF IT under NEXT)
       fcSend: live(() => this.fcWithdraw()),
       fcWithdraw: live(() => this.fcWithdraw()),
@@ -34051,9 +34084,9 @@ class Component extends DCLogic {
       fcBackGlyph: !!on && this.fcFromList(),
       fcHomeGlyph: !(on && this.fcFromList()),
       /* A card's screen as last seen says so, under its balance, in the grey line a card's other states have; pressing it reads the card
-       * (REMOTE DELIVERY, not built: "As of 5 hours ago, when it picked up $20.00." is this line for a record from a pickup) */
+       * ("As of 5 hours ago, from a pickup." for a record a pickup proof moved on: `myCardWhen`) */
       fcAsOfShown: asOf,
-      fcAsOfLine: asOf ? this.myCardWhen({ at: fc.asOf.at }) + '. Press here, then tap it.' : '',
+      fcAsOfLine: asOf ? this.myCardWhen({ at: fc.asOf.at, src: fc.asOf.src }) + '. Press here, then tap it.' : '',
       fcAsOfTap: () => this.fcRead(false),
       // a card another phone owns now: said in the same grey, with REMOVE FROM MY CARDS once nothing of this phone's is tied to it
       fcHanded: handed,
@@ -41763,9 +41796,8 @@ class Component extends DCLogic {
    * A card another phone owns now (`handed`) stays at the end of the list, greyed, and can be taken off once nothing of this phone's
    * money is tied to it (`myCardsRemove`).
    *
-   * REMOTE DELIVERY is not built. Where it will go: a tile's line for money waiting for pickup (`myCardTile`), the "from a pickup"
-   * source of the "as of" line (`myCardWhen`), the note on the card's screen for money waiting (`myCardFc`'s notes in `renderFlashcard`)
-   * and SHARE DROP OFF ID in the card screen's menu. */
+   * Money sent to a card for pickup (26v-card-delivery.js): a tile's accent line for what waits (`myCardTile`), the "from a pickup"
+   * source of the "as of" line (`myCardWhen`), and the note on the card's screen (`renderFlashcard`). */
 
   // how near its date a tile says RENEW BY: the last three of a fourteen day hold, scaled with a shortened one (as `fcRenewSecs`)
   FC_TILE_RENEW_DAYS = 3;
@@ -41807,11 +41839,10 @@ class Component extends DCLogic {
     this.goSwitchMint({ myCards: true, fc: null, fcFrom: '', fcRoll: null, open0: false });
   }
 
-  /* When a card was last read, in the tile's grey line and under the card's balance. REMOTE DELIVERY (not built): a record from a
-   * pickup says "from a pickup" here, and "when it picked up $20.00" on the card's screen. */
+  /* When a card was last read, in the tile's grey line and under the card's balance; a record a pickup proof moved on says so. */
   myCardWhen(rec) {
     const ago = this.agoWords(Math.max(0, Date.now() - (Number(rec && rec.at) || 0)));
-    return 'As of ' + ago + ', at this phone';
+    return 'As of ' + ago + (rec && rec.src === 'pickup' ? ', from a pickup' : ', at this phone');
   }
 
   /* What needs the person on a card, by the first that is true: { rank, text, ink }, `ink` red, amber or grey; null for none. A card
@@ -41865,14 +41896,19 @@ class Component extends DCLogic {
     const bal = rec ? this.myCardBalance(rec) : null;
     const name = String(this.fcName(r.key));
     const design = this.fcDesignOf({ design: r.design });
+    const drop0 = (this.fcDropLine && !(rec && rec.handed)) ? this.fcDropLine(r.key) : { amount: '', by: '' };
+    /* (none waiting, but money whose pickup closed with nothing seen on the card: "₿ 1,500 NOT PICKED UP", "BACK AFTER 2 DEC", or with no
+     * date once it can be taken back) */
+    const drop = drop0.amount ? drop0 : drop0.dueAmount ? { amount: drop0.dueAmount, by: drop0.dueBy, notPicked: true } : drop0;
     return {
       name, host: rec ? this.myCardWhen(rec) : 'Not seen since this phone was restored',
       big: name.toUpperCase(),
       lineBal: !!bal, lineWait: false,
-      // REMOTE DELIVERY (not built): `lineFee`, the accent line "$20.00 TO PICK UP" with "BY 20 NOV", is drawn here
-      lineFee: false,
+      // money sent for pickup and waiting: the accent line "$20.00 TO PICK UP" with "BY 20 NOV" (26v-card-delivery.js)
+      lineFee: !!drop.amount,
       balSym: !!bal && bal.sym, balMain: bal ? bal.main : '', balAbout: bal ? bal.about : '', balAboutShown: !!(bal && bal.about),
-      wait: '', fee: '', feeNote: '', feeNoteShown: false,
+      wait: '', fee: drop.amount ? drop.amount + (drop.notPicked ? ' NOT PICKED UP' : ' TO PICK UP') : '',
+      feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
       down: false, downText: '',
@@ -42118,6 +42154,133 @@ class Component extends DCLogic {
       shut: { label: 'KEEP THEM' },
     });
   }
+
+  /* ---- money sent to a card for pickup (the wallet's 08j-card-delivery.js) --------------------------------------------------
+   *
+   * The send screens are still to be designed; until then the function sits behind the placement chosen for it (card screen > DEPOSIT >
+   * SET AMOUNT > where the iOS tap sheet would come up, a screen with TAP CARD NOW or SEND FOR PICKUP), built from the tap family's own
+   * screen (`fcFamilyScreen`) and buttons. It is offered on a card's screen as last seen from MY CARDS (the card is not in hand), for
+   * the phone that owns the card. A live card's DEPOSIT is as it always was, and on this phone the card's next tap with its PIN puts
+   * what was sent on in the same write (the wallet's `cdOwnerTapRows`).
+   *
+   * On any other phone a read of a card with an owner looks in its boxes once the card is let go; money found is offered with the
+   * tap family's screen, PUT IT ON (`fcPickupOffer`), and goes on in a tap with the card's PIN (`fcPickupRun`). MY CARDS' tile and the
+   * card's screen say what waits (`fcDropLine`), and the "as of" line says when a pickup proof moved it (`myCardWhen`). */
+
+  /* whether this phone can send the card on show money for pickup: the card's owner, a card not handed on, not locked or blocked; and
+   * only where the wallet's switch for it is on (`cardDeliveryOn`, off as Foxy ships: DEPOSIT is then as it always was) */
+  fcDropCan(fc) {
+    const W = this.fcW ? this.fcW() : null;
+    return !!(fc && fc.key && fc.ownedHere === true && !fc.handed && !fc.locked && fc.pin !== 'blocked' && W && typeof W.cardDropSend === 'function'
+      && typeof W.cardDeliveryOn === 'function' && W.cardDeliveryOn() === true);
+  }
+
+  /* DEPOSIT on a card's screen as last seen: SET AMOUNT in the card's own currency (its record's; one set up here for one currency, that
+   * one), with no card read; NEXT then asks how (`fcDropChoice`). */
+  fcDropDeposit() {
+    const fc = this.state.fc;
+    if (!this.fcDropCan(fc)) return;
+    this._fcFlowUnit = fc.only || (fc.unit === 'usd' ? 'usd' : 'sat');
+    this._fcAddFirst = false;
+    this.fcAmount('cardAdd');
+  }
+
+  /* DEPOSIT's NEXT on a card's screen as last seen: where the sheet would come up, TAP CARD NOW (the card read first, then the load as
+   * ever) or SEND FOR PICKUP. `sats` is the figure in `unit` (cents for dollars). */
+  fcDropChoice(sats, unit) {
+    const fc = this.state.fc;
+    const have = unit === 'usd' ? Math.max(0, Math.round(Number(this.state.balUsdCents) || 0)) : Math.floor(this.balNow().sats || 0);
+    if (sats > have) { this.toast('You have ' + this.fcBoth(have, unit) + '.', true); return; }
+    this.fcFamilyScreen('cardDrop', {
+      screen: '1a', title: 'DEPOSIT', amount: this.fcPrice(sats, unit),
+      words: 'Tap the card now, or send it for pickup. It goes on at the card’s next tap with its PIN, at any Foxy, within 7 days.',
+      chip: { icon: 'lock', text: 'Only this card can take it. If it isn’t picked up, it comes back to you.' },
+      solid: { label: 'TAP CARD NOW', go: () => { this.fcLeaveAmount(); this.fcLiveFirst(() => this.fcAddPin(sats)); } },
+      plain: { label: 'SEND FOR PICKUP', go: () => this.fcDropSend(fc && fc.key, sats, unit) },
+    });
+  }
+
+  fcDropSend(key, sats, unit) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !key) return;
+    W.cardDropSend(key, sats, { unit }).then((r) => {
+      this.fcLeaveAmount();
+      this.toast(this.fcBoth(r.amount, r.unit) + ' sent for pickup. It goes on at the card’s next tap with its PIN.');
+      if (this.haptic) this.haptic('success');
+      this.setState({});
+    }, (e) => {
+      const kind = String((e && e.card) || '');
+      const words = kind === 'too-many' && e.most > 0
+        ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
+        : String((e && e.message) || 'That did not work. Nothing was sent.');
+      this.blockedCard('fc-drop', { tone: 'warn', title: 'NOT SENT', reason: words, shut: { label: 'OK' } });
+    });
+  }
+
+  /* The line for money waiting for pickup on a card: "$20.00 waiting for pickup until 20 Nov", or '' for none; and money that came
+   * back in the last week: "$5.00 wasn't picked up and came back to you". */
+  fcDropLine(key) {
+    const W = this.fcW ? this.fcW() : null;
+    const none = { waiting: '', back: '', by: '', due: '', dueAmount: '', dueBy: '', dueNow: false };
+    if (!W || !W.cardDropSummary || !key) return none;
+    let s = null;
+    try { s = W.cardDropSummary(key); } catch (e) { s = null; }
+    if (!s) return none;
+    const say = (v) => [].concat(v.usd > 0 ? [this.fcPrice(v.usd, 'usd')] : [], v.sat > 0 ? [this.fcPrice(v.sat, 'sat')] : []).join(' and ');
+    const w = say(s.waiting), b = say(s.back);
+    /* (money whose pickup has closed with nothing seen on the card here: it still shows until it comes back, a day after its date, and
+     * from then RESTORE LOST CARD takes it back as well as the next connect does) */
+    const d = s.due ? say(s.due) : '';
+    const dueNow = !!d && Number(s.dueAt) > 0 && Number(s.dueAt) <= Math.floor(Date.now() / 1000);
+    return {
+      waiting: w ? w + ' waiting for pickup until ' + this.fcDayShort(s.closes) : '',
+      by: w ? this.fcDayShort(s.closes) : '',
+      amount: w,
+      back: b ? b + ' wasn’t picked up and came back to you' : '',
+      due: !d ? '' : dueNow ? d + ' wasn’t picked up. Take it back from RESTORE LOST CARD'
+        : d + ' wasn’t picked up. It comes back to you after ' + this.fcDayShort(s.dueAt),
+      dueAmount: d, dueBy: d && !dueNow ? this.fcDayShort(s.dueAt) : '', dueNow,
+    };
+  }
+
+  /* A reader's look found money for the card it just read (the wallet's `_onCardWaiting`): offered with the tap family's screen, as
+   * TAP AGAIN is. Never at a till over a sale's own screens, and never while another card flow is going. */
+  fcPickupOffer(ev) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !(W && W.cardDeliveryOn && W.cardDeliveryOn() === true)) return;
+    const unit = ev.unit === 'usd' ? 'usd' : 'sat';
+    this.fcFamilyScreen('cardDrop', {
+      screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
+      words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
+      chip: { icon: 'lock', text: 'Only this card can take it.' },
+      solid: { label: 'PUT IT ON', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also) },
+      plain: { label: 'LATER', go: () => {} },
+    });
+  }
+
+  // what is waiting or went on, each unit on its own (the wallet never sums sats and cents into one figure): "$1.00 and $0.40 (₿500)"
+  fcPriceAll(amount, unit, also) {
+    return [this.fcPrice(amount, unit)].concat((also || []).filter((x) => x && x.amount > 0).map((x) => this.fcBoth(x.amount, x.unit))).join(' and ');
+  }
+
+  fcPickupRun(key, amount, unit, also) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardPickup) return;
+    this.fcAskPin({ subtitle: 'To put ' + this.fcPriceAll(amount, unit, also) + ' on the card.', cta: 'NEXT' }, (pin) => {
+      this.fcTap({ flow: 'load', amount: this.fcPriceAll(amount, unit, also), warm: true }, (link) => W.cardPickup(link, { pin, card: key })).then((r) => {
+        if (r && r.amount > 0) {
+          const two = (r.also || []).some((x) => x && x.amount > 0);
+          this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
+          if (this.haptic) this.haptic('success');
+        } else if (r && r.already) {
+          this.toast('That was on the card already.', true);
+        } else {
+          // (the card would not take it: money that is not this card's. Nothing went on)
+          this.toast('That money can’t go on this card. Nothing was put on it.', true);
+        }
+      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit, also) }));
+    });
+  }
   /* ---- one line for each card tap, for the log ---------------------------------------------------------------------------
    *
    * The card's own lines say what each step did; none of them says how the tap went as a whole, and a person's question is
@@ -42189,6 +42352,132 @@ class Component extends DCLogic {
       line += '; lost ' + g.lost;
       console.log(line);
     } catch (x) { /* a log line is never worth a tap */ }
+  }
+
+  /* ---- Drop Off IDs (the wallet's 08k-card-dropoff.js) ------------------------------------------------------------------------
+   *
+   * The card's owner: SHARE DROP OFF ID in the card's menu says what it is for, asks the person's name on the app's own card with a
+   * field (as NAME THIS CONTACT? does), and shows the code on MY CASHU ID's screen with SHARE (`stageScreen`; no QR: the code holds four
+   * weeks of keys and is too long for one). Each person with a code is a row of the menu under it, which deletes it after a yes.
+   *
+   * The person: home's PASTE (or a scan) recognises a code (`acceptTarget`), saves it under a name, and offers SEND TO <name>, which
+   * is SET AMOUNT and then the drop-off. They see only that it was sent. The send screens are still to be designed: these are built
+   * from the app's existing cards and screens only. */
+
+  // whether this phone can share a Drop Off ID for the card on show: its owner, a card not handed on, with a record
+  fcDropShareCan(fc) {
+    const W = this.fcW ? this.fcW() : null;
+    // (only where the wallet's switch for it is on, `cardDeliveryOn`: off as Foxy ships, so the menu has no such rows)
+    return !!(fc && fc.key && fc.hasRecord && fc.ownedHere === true && !fc.handed && W && typeof W.dropOffShare === 'function'
+      && typeof W.cardDeliveryOn === 'function' && W.cardDeliveryOn() === true);
+  }
+
+  // the card menu's rows: SHARE DROP OFF ID, then one row for each person with a code
+  fcDropMenuRows(fc, shut) {
+    const W = this.fcW ? this.fcW() : null;
+    let people = [];
+    try { people = (W && W.dropOffList) ? W.dropOffList(fc.key) : []; } catch (e) { people = []; }
+    const path = 'M12 3.5v11m0 0-4-4m4 4 4-4M5 19.5h14';
+    return [{ label: 'SHARE DROP OFF ID', sub: people.length ? people.length + ' of 8 shared' : '', tap: shut(() => this.fcDropShareAsk()), path }]
+      .concat(people.map((p) => ({
+        label: String(p.name).toUpperCase(), indent: '18px',
+        sub: p.state === 'deleted' ? 'Deleted · its box is free on ' + this.fcDayShort(p.freesAt) : 'Can drop off money · press to delete',
+        tap: shut(() => (p.state === 'deleted' ? null : this.fcDropDeleteAsk(fc.key, p))), path: 'M6 7h12M9 7V5h6v2M8 7l1 12h6l1-12',
+      })));
+  }
+
+  fcDropShareAsk() {
+    const fc = this.state.fc;
+    if (!this.fcDropShareCan(fc)) return;
+    this.blockedCard('fc-dropoff', {
+      tone: 'ask', title: 'SHARE DROP OFF ID',
+      reason: 'Lets one person send money to this card from their own Foxy, and nothing more. It goes on at the card’s next tap with its PIN. If it isn’t picked up, it comes back to you.\nWho is it for?',
+      field: { value: '', placeholder: 'Their name', max: 40 },
+      retry: 'NEXT', go: (name) => this.fcDropShareGo(fc.key, name),
+      shut: { label: 'CANCEL' },
+    });
+  }
+
+  fcDropShareGo(key, name) {
+    const W = this.fcW ? this.fcW() : null;
+    const who = String(name || '').trim();
+    if (!who) { this.toast('Type their name first.', true); this.fcDropShareAsk(); return; }
+    W.dropOffShare(key, who, this.fcNameKept(key)).then((r) => {
+      this.stageScreen('dropOff', {
+        art: '', title: 'DROP OFF ID', qr: '',
+        body: 'For ' + r.name + '. Share it with them: they paste it into Foxy to send money to this card. Keep it between the two of you: whoever has it can send money to the card.',
+        above: 'SHARE',
+        aboveGo: () => { if (!W.share || !W.share(String(r.code))) this.toast('Sharing is not available here.', true); },
+        button: 'DONE',
+      });
+    }, (e) => {
+      this.blockedCard('fc-dropoff', { tone: 'warn', title: 'NOT SHARED', reason: String((e && e.message) || 'That did not work.'), shut: { label: 'OK' } });
+    });
+  }
+
+  fcDropDeleteAsk(key, p) {
+    const W = this.fcW ? this.fcW() : null;
+    this.blockedCard('fc-dropoff', {
+      tone: 'warn', title: 'DELETE ' + String(p.name).toUpperCase() + '?',
+      reason: 'They can’t send money to this card after their Foxy hears of it, and in four weeks at the most. Money already waiting still goes on the card or comes back to you.',
+      retry: 'DELETE', go: () => { W.dropOffDelete(key, p.id).then(() => { this.toast(p.name + '’s Drop Off ID is deleted.'); this.setState({}); }); },
+      shut: { label: 'CANCEL' },
+    });
+  }
+
+  /* ---- the person who was given one ---- */
+
+  // a pasted or scanned code (`acceptTarget`): saved under a name, then SEND TO <name>
+  dropIdPasted(text) {
+    const W = window.FoxyWallet;
+    // (switched off, `cardDeliveryOn`: a pasted code is not recognised, as before Drop Off IDs)
+    if (!W || !W.dropIdRead || !(W.cardDeliveryOn && W.cardDeliveryOn() === true)) return false;
+    let r = null;
+    try { r = W.dropIdRead(text); } catch (e) {
+      this.blockedCard('dropBad', { tone: 'warn', title: 'THAT WON’T WORK', reason: String((e && e.message) || 'That is not a Drop Off ID.'), chip: 'Ask them to share it again.' });
+      return true;
+    }
+    const saved = (W.dropIds ? W.dropIds() : []).filter((x) => x.tag === r.tag)[0];
+    if (saved) { try { W.dropIdKeep(text, saved.name); } catch (e) {} this.dropIdOffer(saved.tag, saved.name); return true; }
+    this.blockedCard('dropName', {
+      tone: 'ask', title: 'DROP OFF ID',
+      reason: 'Lets you send money to ' + (r.label ? r.label + '’s' : 'their') + ' card. Give it a name to find it again.',
+      field: { value: r.label || '', placeholder: 'Name', max: 40 },
+      retry: 'SAVE', go: (name) => {
+        let k = null;
+        try { k = W.dropIdKeep(text, String(name || '').trim() || r.label); } catch (e) { this.toast(String((e && e.message) || 'That did not work.'), true); return; }
+        this.dropIdOffer(k.tag, k.name);
+      },
+      shut: { label: 'CANCEL' },
+    });
+    return true;
+  }
+
+  dropIdOffer(tag, name) {
+    this.blockedCard('dropSend', {
+      tone: 'ask', title: 'SEND TO ' + String(name || '').toUpperCase(),
+      reason: 'It waits for the card’s next tap with its PIN. If it isn’t picked up within about a week, it goes to the card’s owner, not back to you.',
+      retry: 'SEND MONEY', go: () => { this._dropTo = { tag, name }; this.fcAmount('cardDropTo'); },
+      shut: { label: 'LATER' },
+    });
+  }
+
+  // NEXT on SET AMOUNT for a drop-off: the newest renewal read first, then the drop-off; "Sent" is all that is said
+  dropToNext() {
+    const W = window.FoxyWallet;
+    const to = this._dropTo;
+    const sats = this.fcTyped();
+    if (!to || !W || !W.dropIdSend) { this.back(); return; }
+    if (!(sats > 0)) { this.toast('Type an amount first.', true); return; }
+    Promise.resolve(W.dropIdRefresh ? W.dropIdRefresh(to.tag).catch(() => null) : null).then(() => W.dropIdSend(to.tag, sats)).then((r) => {
+      this._dropTo = null;
+      this.fcLeaveAmount();
+      this.toast(this.fcBoth(r.amount, r.unit) + ' sent to ' + to.name + '.');
+      if (this.haptic) this.haptic('success');
+      if (this.refreshBalance) this.refreshBalance();
+    }, (e) => {
+      this.blockedCard('dropSend', { tone: 'warn', title: 'NOT SENT', reason: String((e && e.message) || 'That did not work. Nothing was sent.'), shut: { label: 'OK' } });
+    });
   }
 
   /* switchMint: the mint list. */
