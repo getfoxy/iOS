@@ -396,6 +396,10 @@ final class CounterStore {
 
     // MARK: Seed changes since the record, and older builds' set-asides (review 2026-11-20 round 2, M1)
 
+    /// How far past this clock an older build's set-aside stamp may be and still count as a seed change since the record
+    /// (`movedSinceLocked`): a day.
+    static let futureSlack: UInt64 = 86_400
+
     /// `foxy-counters.replaced.<digits>.json` or `foxy-p2pk.replaced.<digits>.json`: the name Build 26 and Build 27
     /// set a seed's files aside under (no tag; so did the first form of this scheme). Returns the stamp, nil otherwise.
     static func untaggedStamp(_ name: String, prefix: String) -> UInt64? {
@@ -424,12 +428,19 @@ final class CounterStore {
     ///   seconds: an older build counted on for the record's seed and then changed seeds, all after a downgrade.
     /// Without either, nothing moved: files changed since are another seed's counted on in place (`belongTo`).
     /// `only`: the signs for that one of the two files alone.
+    ///
+    /// A stamp more than a day past this clock (`futureSlack`) is no sign: a clock set wrong when an older build set
+    /// the files aside, or a stamp from before a record written later with the clock put right, would read as "since"
+    /// for every record to come. Passed over, the files go the safe side, set aside (review 2026-11-20 round 3, L-d).
     private func movedSinceLocked(_ files: [String: String], only: String? = nil) -> Bool {
         var st = stat()
         let recorded: UInt64? = lstat(seedURL.path, &st) == 0 ? UInt64(max(0, st.st_mtimespec.tv_sec)) : nil
+        let latest = UInt64(max(0, now().timeIntervalSince1970)) + Self.futureSlack
         for aside in asidesLocked() where only == nil || aside.file == only {
             let prefix = aside.file == Self.fileName ? "foxy-counters.replaced." : "foxy-p2pk.replaced."
-            if let recorded, let stamp = Self.untaggedStamp(aside.name, prefix: prefix), stamp >= recorded { return true }
+            if let recorded, let stamp = Self.untaggedStamp(aside.name, prefix: prefix), stamp >= recorded, stamp <= latest {
+                return true
+            }
             if let named = files[aside.file],
                (try? Self.fingerprint(directory.appendingPathComponent(aside.name))) == named { return true }
         }

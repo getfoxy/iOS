@@ -822,6 +822,22 @@ final class SeedAdoptOrderTests: XCTestCase {
         XCTAssertTrue(savedSeedIs(saved), "nothing written")
     }
 
+    /// L-d: an older build's set-aside stamped more than a day past the clock is no sign of a seed change since the
+    /// record: the files are set aside (the safe side), not taken for the seed saved now. Within a day, it is a sign.
+    func testAnOlderBuildsStampFarInTheFutureIsNoSignOfASeedChange() throws {
+        for (ahead, taken) in [(0, true), (CounterStore.futureSlack - 60, true), (2 * CounterStore.futureSlack, false)] {
+            try oldSeedInUse()
+            // the older build counts on for the saved seed (the files no longer as the record names them), then changes seed
+            try olderBuild { old in
+                _ = try old.raise([a: 6_000])
+                try olderBuildSetsAside(old, stamp: Int(Date().timeIntervalSince1970) + Int(ahead))
+            }
+            keychain = typedOther
+            try olderBuild { old in XCTAssertEqual(try old.reserve(a, version: 0, count: 300), 0) }
+            XCTAssertEqual(reserveStart(process()), taken ? 300 : 0, "stamp \(ahead) s ahead")
+        }
+    }
+
     func testTheTagIsNoSecretAndIsTheStoresTag() throws {
         let seed = try NUT13.seed(mnemonic: saved)
         let tag = try XCTUnwrap(StoreSeedTag.tag(seed))
