@@ -429,6 +429,7 @@ function opening(o) {
     gate.answered = answered; gate.asks = 0; gate.pending = null;
     w.localStorage.removeItem('foxy.bt.asked');
     if (said) w.localStorage.setItem('foxy.bt.asked', said);
+    A._btYesAt = 0;
     A._tapPaying = null; A._tapOffer = null; A._tapGot = false; A._tapQuietUntil = 0; A._tapPaused = false;
     A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, balUsdCents: null, livePrice: 80000,
       satUsd: 80000 / 1e8, screen: 'home', stack: [], open0: false, till: null, history: [], tapArmed: false }, state || {}));
@@ -914,6 +915,60 @@ function opening(o) {
     w.localStorage.removeItem('foxy.tap.auto');
     A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false, tapRecvStage: '' });
     await settle();
+  }
+  {
+    // round 3, R3: iOS refusing, TAP pressed twice on one screen. The stand-in phone is the real one's shape: a receiver
+    // reports iOS's answer once, when it is built; one already armed says nothing on a second start
+    // (FoxyBridge+Tap.swift `handleTapReceiveStart`, TapLink.swift `arm`); a stop retires it. Each listen is a new payer
+    // and reports afresh (`handleTapPayStart` ends the last one first).
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    const W = await fresh(true, invoiceScreen);
+    payable(W);
+    let rx = false;
+    W.tapReceive = (offer, early) => {
+      W.radio.push('tapReceive' + (early ? ' (early)' : ''));
+      if (!rx) { rx = true; setTimeout(() => A.tapHeard({ side: 'receive', stage: 'denied' }), 5); }
+      return Promise.resolve('ok');
+    };
+    W.tapReceiveStop = () => { W.radio.push('tapReceiveStop'); rx = false; return Promise.resolve(); };
+    const cards = [];
+    const keepCard = A.blockedCard;
+    A.blockedCard = (id) => { cards.push(id); };
+    A.tapArm();
+    await settle();
+    ok(cards.length === 1 && !V().tapArmedShown, 'iOS refuses, TAP: BLUETOOTH NOT ALLOWED, no TAP HERE', cards.join(' ') + ' card=' + V().tapArmedShown);
+    A.tapArm();
+    await settle();
+    await settle();
+    ok(cards.length === 2 && !V().tapArmedShown && W.radio.indexOf('tapReceiveStop') >= 0,
+      'TAP again on the same screen: a fresh receiver, iOS read again, BLUETOOTH NOT ALLOWED again, and still no TAP HERE',
+      'cards=' + cards.length + ' card=' + V().tapArmedShown + ' ' + W.radio.join(' '));
+    A.blockedCard = keepCard;
+    A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false, tapRecvStage: '' });
+    await settle();
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // the pay side: iOS refusing, BLUETOOTH TAP switched off and on again: a new listen, read afresh, and the card
+    const W = await fresh(true, { open0: true });
+    W.tapPay = () => { W.radio.push('tapPay'); setTimeout(() => A.tapHeard({ side: 'pay', stage: 'denied' }), 5); return new Promise(() => {}); };
+    W.tapPayStop = () => { W.radio.push('tapPayStop'); return Promise.resolve(); };
+    const cards = [];
+    const keepCard = A.blockedCard;
+    A.blockedCard = (id) => { cards.push(id); };
+    await openMenuSection(A, 'SETTINGS');
+    const row = () => V().menuItems.find((x) => x.label === 'BLUETOOTH TAP');
+    row().tap();
+    await settle();
+    row().tap();
+    await settle();
+    A.setState({ open0: false, screen: 'home', stack: [], flow: '' });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(row().swX === '18px' && cards.join(' ') === 'bluetoothDenied' && W.radio.filter((x) => x === 'tapPay').length >= 1,
+      'APPROVE, iOS refuses, switched off and on: a new listen, and BLUETOOTH NOT ALLOWED', cards.join(' ') + ' ' + W.radio.join(' '));
+    A.blockedCard = keepCard;
   }
   {
     // APPROVE is as it was: the first RECEIVE goes on the air, and home listens, with no press

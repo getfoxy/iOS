@@ -17143,6 +17143,8 @@ class Component extends DCLogic {
       [Object.assign({ label: 'BLUETOOTH TAP', path: MENU_ICON.change,
         tap: () => {
           if (btHeld && !this.bluetoothYes()) return;
+          // switched on is the person's yes: iOS refusing it brings BLUETOOTH NOT ALLOWED (26d-tap.js `tapHeard`)
+          if (btHeld || !tapAuto) this._btYesAt = Date.now();
           this.tapAutoSet(btHeld ? true : !tapAuto);
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
@@ -23064,6 +23066,10 @@ class Component extends DCLogic {
       if (this.state.tapRecvStage === 'denied' && this.tapOffering()) {
         console.log('[foxy] tap: TAP pressed after iOS refused Bluetooth; asking the phone again');
         this._btYesAt = Date.now();
+        /* With a fresh receiver: the refused one is still armed on the native side, and arming it again says nothing,
+         * so iOS's answer would never be read afresh and TAP HERE would wait over a radio that is off (round 3, R3). */
+        const W = window.FoxyWallet;
+        if (W && W.tapReceiveStop) W.tapReceiveStop();
         this._tapOffer = null;
         this.setState({ tapArmed: true, tapShownCode: '', tapCardOff: false, tapRecvStage: '' });
         return;

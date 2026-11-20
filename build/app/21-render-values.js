@@ -379,6 +379,8 @@
       [Object.assign({ label: 'BLUETOOTH TAP', path: MENU_ICON.change,
         tap: () => {
           if (btHeld && !this.bluetoothYes()) return;
+          // switched on is the person's yes: iOS refusing it brings BLUETOOTH NOT ALLOWED (26d-tap.js `tapHeard`)
+          if (btHeld || !tapAuto) this._btYesAt = Date.now();
           this.tapAutoSet(btHeld ? true : !tapAuto);
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
