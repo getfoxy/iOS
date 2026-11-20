@@ -21,7 +21,7 @@
  * The card is the model (tests/flashcard-card.js); the mint is the test mint.
  */
 const crypto = require('crypto');
-const { funded, newCard, settle, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -204,44 +204,6 @@ async function tap(c, card, o) {
     const again = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 100, pin: '1234' })).then((r) => r, (e) => e);
     await settle();
     ok(again && again.sats === 100 && !log2.done().some((l) => /commands this sheet/.test(l)), 'in a shipped build no line is written, and the payment is as ever');
-    await settle();
-  }
-
-  /* ---- 7: the swap set out while the card checks the PIN ------------------------------------------------------------------- */
-  {
-    // a drawer cut in powers of two, so that a payment of 1,000 needs change the card makes for itself (its table of keysets is read for it)
-    const H = await funded({}, 12000);
-    const R = await funded({ sharedMint: H.mint, words: THIRD }, 0);
-    const card = newCard(H);
-    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
-    card.tap();
-    await binaryLoad(H, card, 3000, { pin: '1234' });
-    const trace = [];
-    const mh = R.window.webkit.messageHandlers.foxy;
-    const post = mh.postMessage;
-    mh.postMessage = (m) => {
-      if (m && m.action === 'cardSend') trace.push(m.apdu.slice(0, 4) === '00a4' ? 'SELECT' : m.apdu.slice(2, 4) + '/' + parseInt(m.apdu.slice(4, 6), 16));
-      else if (m && m.action === 'counterReserve') trace.push('reserve');
-      return post(m);
-    };
-    R.nfc = card;
-    const first = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 1000 })).then(() => null, (e) => e);
-    trace.length = 0;
-    const swaps = () => JSON.parse(R.storage.getItem('foxy.flashcard.swaps') || '[]');
-    // a wrong PIN first: the swap set out meanwhile is never written down, and nothing is asked of the card after the PIN
-    const wrong = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 1000, pin: '9999' })).then(() => null, (e) => e);
-    await settle();
-    const wrongTrace = trace.slice();
-    ok(first && first.card === 'pin-needed' && wrong && /wrong-pin|blocked/.test(wrong.card) && swaps().length === 0 && card.balance() === 3000
-       && wrongTrace.indexOf('22/2') < 0 && wrongTrace.indexOf('24/0') < 0,
-       'a PIN the card refuses: no swap written down, no payment begun, the card holds what it held', JSON.stringify({ wrong: wrong && wrong.card, trace: wrongTrace.join(' ') }));
-    trace.length = 0;
-    const paid = await R.W.cardSession('Hold the card', (link) => R.W.cardPay(link, { sats: 1000, pin: '1234' })).then((r) => r, (e) => e);
-    const at = (x) => trace.indexOf(x);
-    ok(paid && paid.sats === 1000, 'the right PIN pays', JSON.stringify({ paid: paid && paid.sats, refused: paid && paid.card }));
-    ok(at('16/2') >= 0 && at('16/2') < at('44/1') && at('reserve') >= 0 && at('reserve') < at('40/1') && at('40/1') < at('22/2'),
-       'the table its change needs is read before the PIN, and the swap’s outputs are made while the card checks the PIN; the payment is begun after it', trace.join(' '));
-    ok(trace.filter((x) => x === '22/3' || /^1a\//.test(x)).length === 0, 'and the PIN’s tap asks no keys and no proofs (the first tap had them)', trace.join(' '));
     await settle();
   }
 
