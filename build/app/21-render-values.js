@@ -262,7 +262,11 @@
     // (a section is shut unless tapped open: `menuShut[key] === false`)
     const shutMap = this.state.menuShut || {};
     const shutNow = new Proxy(shutMap, { get: (o, k) => o[k] !== false });
-    const tapAuto = this.tapAutoArms();
+    /* BLUETOOTH TAP reads OFF while a REJECT on Foxy's Bluetooth question stands, whatever `foxy.tap.auto` says: nothing
+     * goes on the air by itself then (26d-tap.js `bluetoothRejected`). Switching it on is the person's yes, as TAP is
+     * (`bluetoothYes`), and is the one way a payer, who has no TAP, can give it (red team 2026-11-20, M1). */
+    const btHeld = !!(this.bluetoothRejected && this.bluetoothRejected());
+    const tapAuto = this.tapAutoArms() && !btHeld;
     const faceOn = !!(W22 && W22.secureChoice && W22.secureChoice() === 'device');
     const inSection = (m) => Object.assign({ indent: '10px' }, m);
     const sw = (on) => ({ hasSwitch: true, swBg: on ? 'var(--acc)' : 'rgba(var(--ink-rgb),.22)', swX: on ? '18px' : '0px' });
@@ -371,7 +375,11 @@
       [faceRow, pinRow],
       /* Whether an invoice goes on the air by itself. A switch, and the drawer stays open so it can be seen to move. */
       [Object.assign({ label: 'BLUETOOTH TAP', path: MENU_ICON.change,
-        tap: () => { this.tapAutoSet(!tapAuto); this.setState({ menuTick: (this.state.menuTick || 0) + 1 }); } }, sw(tapAuto))],
+        tap: () => {
+          if (btHeld && !this.bluetoothYes()) return;
+          this.tapAutoSet(btHeld ? true : !tapAuto);
+          this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+        } }, sw(tapAuto))],
       [
         { label: 'BACKUP', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)) },
         /* The phone's own screens, straight over home: no Foxy screen before RESTORE A WALLET or after YOUR SEED PHRASE. */

@@ -744,6 +744,48 @@ function opening(o) {
     w.FoxyGate = keep;
   }
   {
+    // a payer has no TAP (red team 2026-11-20, M1): SETTINGS > BLUETOOTH TAP reads OFF while REJECT stands, and switching
+    // it on is the yes; home then listens (where iOS asks its own question, if it never has)
+    const W = await fresh(true, { open0: true }, REJECT);
+    await openMenuSection(A, 'SETTINGS');
+    const row = () => V().menuItems.find((x) => x.label === 'BLUETOOTH TAP');
+    ok(row() && row().swX === '0px' && W.radio.length === 0, 'after REJECT, BLUETOOTH TAP reads OFF', row() && row().swX);
+    row().tap();
+    await settle();
+    ok(row().swX === '18px' && /^approved by pressing TAP/.test(btSaid()), 'switched on: ON, and the yes is written down', row().swX + ' ' + btSaid());
+    A.setState({ open0: false, screen: 'home', stack: [], flow: '' });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(W.radio.indexOf('tapPay') >= 0, 'and home listens for a phone to pay', W.radio.join(' '));
+    // with no REJECT the switch is what it was: ON, and switched off it is off
+    await fresh(true, { open0: true });
+    await openMenuSection(A, 'SETTINGS');
+    ok(row().swX === '18px', 'with no REJECT it reads ON as before');
+    row().tap();
+    await settle();
+    ok(row().swX === '0px' && w.localStorage.getItem('foxy.tap.auto') === 'off', 'and switches off as before');
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // the switch after REJECT with iOS refusing Bluetooth: BLUETOOTH NOT ALLOWED, and it stays OFF
+    const W = await fresh(true, { open0: true }, REJECT);
+    w.__foxyLaunch = { bluetooth: 'denied' };
+    const cards = [];
+    const keepCard = A.blockedCard;
+    A.blockedCard = (id) => { cards.push(id); };
+    await openMenuSection(A, 'SETTINGS');
+    const row = () => V().menuItems.find((x) => x.label === 'BLUETOOTH TAP');
+    row().tap();
+    await settle();
+    ok(cards.join(' ') === 'bluetoothDenied' && row().swX === '0px' && W.radio.length === 0 && /^rejected/.test(btSaid()),
+      'REJECT, iOS refused, switch pressed: BLUETOOTH NOT ALLOWED, the switch stays OFF, nothing started', cards.join(' ') + ' ' + row().swX);
+    A.blockedCard = keepCard;
+    delete w.__foxyLaunch;
+    A.setState({ open0: false, screen: 'home', stack: [], flow: '' });
+    await settle();
+  }
+  {
     // APPROVE is as it was: the first RECEIVE goes on the air, and home listens, with no press
     const W = await fresh(false);
     V().goReceive();
