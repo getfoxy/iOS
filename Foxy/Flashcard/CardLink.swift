@@ -15,7 +15,8 @@ import UIKit
  * it is carried (CardGate).
  *
  * What is carried is not kept and not logged. One of the commands is the
- * card's PIN.
+ * card's PIN. (A test build times each command, and keeps its instruction,
+ * first parameter, status word and time, never its data: CardTimes.swift.)
  *
  * `CardReader` is the link the bridge builds: NFC on a phone, and in the
  * simulator, which has no NFC, a stand-in that reaches a card running on the
@@ -118,15 +119,22 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         session.restartPolling()
     }
 
+    /// A test build's measure of each command (CardTimes): told on the main queue, before `done`, with the command, the answer (nil
+    /// where the card left) and the seconds the tag took, timed on the queue iOS answers on. nil in a shipped build: nothing is timed.
+    var timed: ((Data, Data?, Double) -> Void)?
+
     /// One command, and the card's answer with its two status bytes on the end.
     func send(_ apdu: Data, done: @escaping (Data?, CardLinkError?) -> Void) {
         guard let card, session != nil, let command = NFCISO7816APDU(data: apdu) else {
             done(nil, .lost)
             return
         }
+        let began = timed == nil ? 0 : DispatchTime.now().uptimeNanoseconds
         card.sendCommand(apdu: command) { [weak self] data, sw1, sw2, error in
+            let took = began == 0 ? 0 : Double(DispatchTime.now().uptimeNanoseconds &- began) / 1e9
             DispatchQueue.main.async {
                 if error != nil {
+                    self?.timed?(apdu, nil, took)
                     self?.onProgress?("lost", CardLinkError.lost.words)
                     done(nil, .lost)
                     return
@@ -134,6 +142,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
                 var answer = data
                 answer.append(sw1)
                 answer.append(sw2)
+                self?.timed?(apdu, answer, took)
                 done(answer, nil)
             }
         }
@@ -404,15 +413,22 @@ final class SimCardLink {
         conn.send(content: Data((line + "\n").utf8), completion: .contentProcessed { _ in })
     }
 
+    /// As the phone's link has it (CardTimes): the card on the Mac's time for each command, in a test build.
+    var timed: ((Data, Data?, Double) -> Void)?
+
     func send(_ apdu: Data, done: @escaping (Data?, CardLinkError?) -> Void) {
         guard conn != nil, !ended else { done(nil, .lost); return }
+        let began = timed == nil ? 0 : DispatchTime.now().uptimeNanoseconds
         ask("apdu " + CardGate.hex(apdu)) { [weak self] answer in
+            let took = began == 0 ? 0 : Double(DispatchTime.now().uptimeNanoseconds &- began) / 1e9
             guard let answer, let bytes = CardGate.bytes(hex: answer), bytes.count >= 2 else {
+                self?.timed?(apdu, nil, took)
                 // a dropped connection has said so already
                 if let self, !self.ended { self.onProgress?("lost", CardLinkError.lost.words) }
                 done(nil, .lost)
                 return
             }
+            self?.timed?(apdu, bytes, took)
             done(bytes, nil)
         }
     }

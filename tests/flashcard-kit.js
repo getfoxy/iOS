@@ -47,6 +47,13 @@ function page(o) {
   let mint3 = null;
   let ctx = null;
   const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+  // a command and its answer as CardTimes notes them: [ins, p1, sw, ms, kind], never the data (`ctx.timesOn`)
+  const timeOf = (apdu, r) => {
+    if (!ctx.timesOn || !ctx.timesList) return;
+    const a = String(apdu).toLowerCase(), sw = r ? String(r).slice(-4).toLowerCase() : '';
+    const kind = sw === '6a98' ? 'hold' : (a.slice(2, 4) === '24' && sw === '9000' && String(r).length === 8) ? 'not-yet' : 'work';
+    ctx.timesList.push([a.slice(0, 4) === '00a4' ? 0xa4 : parseInt(a.slice(2, 4), 16), parseInt(a.slice(4, 6), 16), sw, ctx.timesMs ? ctx.timesMs(kind, a) : 10, kind]);
+  };
   /* What the phone's link reports to the page as a tap goes on (Foxy/Flashcard/CardLink.swift: connected, say, lost, end),
    * in order with the replies (`ctx.events` is every one, for a test to read). */
   const report = (w, stage, text) => {
@@ -100,15 +107,25 @@ function page(o) {
         if (!ctx.nfc) return reply(w, m.id, null, ctx.beginWhy || 'the session was cancelled');
         // the keeper's yeses given since the last session are for this one (`phone.gate`, harness.js `cardGate`)
         if (phone.gate) phone.gate.begin();
+        // a test build's time for each command of the session (Foxy/Flashcard/CardTimes.swift), where the suite asks for it (`ctx.timesOn`)
+        ctx.timesList = []; ctx.timesLooks = 0;
         ctx.nfc.tap();
         report(w, 'connected', 'Reading the card');
         return reply(w, m.id, 'ok');
+      }
+      /* The phone's list of the session's commands, as CardTimes.json gives it, once (FoxyBridge+Flashcard.swift, handleCardTimes): `off`
+       * unless the suite made this a test build (`ctx.timesOn`). Each command is said to have taken `ctx.timesMs(kind)` ms. */
+      if (m.action === 'cardTimes') {
+        if (!ctx.timesOn) return reply(w, m.id, null, 'off');
+        const out = JSON.stringify({ looks: ctx.timesLooks || 0, c: ctx.timesList || [] });
+        ctx.timesList = []; ctx.timesLooks = 0;
+        return reply(w, m.id, out);
       }
       if (m.action === 'cardSend') {
         // the sheet has ended: the phone has no session to carry a command (Foxy/Bridge/FoxyBridge+Flashcard.swift)
         if (ctx.ended) { ctx.refusedAfterEnd += 1; return reply(w, m.id, null, 'the tag was lost'); }
         if (!ctx.nfc || ctx.nfc === 'off') return reply(w, m.id, null, 'no card');
-        return ctx.nfc.send(m.apdu).then((r) => { if (phone.gate) phone.gate.saw(m.apdu, r); reply(w, m.id, r); }, () => { report(w, 'lost', 'The card was lost.'); reply(w, m.id, null, 'the tag was lost'); });
+        return ctx.nfc.send(m.apdu).then((r) => { timeOf(m.apdu, r); if (phone.gate) phone.gate.saw(m.apdu, r); reply(w, m.id, r); }, () => { timeOf(m.apdu, null); report(w, 'lost', 'The card was lost.'); reply(w, m.id, null, 'the tag was lost'); });
       }
       /* Several commands sent back to back (FoxyBridge+Flashcard.swift, handleCardSendMany): the answers joined by commas, stopping
        * after the first that is not 9000, and `lost` last where the card left part way. `ctx.noMany`: a phone with no such step.
@@ -124,6 +141,7 @@ function page(o) {
         const step = (i) => {
           if (i >= list.length) return reply(w, m.id, out.join(','));
           return ctx.nfc.send(list[i]).then((r) => {
+            timeOf(list[i], r);
             out.push(r);
             if (!/9000$/i.test(r)) return reply(w, m.id, out.join(','));
             return step(i + 1);
@@ -142,6 +160,7 @@ function page(o) {
         if (ctx.ended) return reply(w, m.id, null, 'the session was cancelled');
         if (!ctx.nfc || ctx.nfc === 'off') { ctx.ended = true; if (phone.gate) phone.gate.end(); return reply(w, m.id, null, 'the session was cancelled'); }
         if (phone.gate) phone.gate.again();
+        ctx.timesLooks = (ctx.timesLooks || 0) + 1;
         ctx.nfc.tap();
         report(w, 'connected', 'Reading the card');
         return reply(w, m.id, 'ok');

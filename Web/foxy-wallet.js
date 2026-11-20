@@ -13787,6 +13787,20 @@
     return { key: said.key, refund: said.refund };
   }
 
+  /* The keys of a date learnt from a card's answer to SPEND_ALL_BEGIN (source 'begin'), let go of, for the card to be asked for them again
+   * (`cardProveAgain`): a relay that changed that answer, or a card reset and loaded again under the same date, would otherwise leave
+   * keys under which none of its pieces of that date prove for the rest of the session. Returns what was let go of, for the caller to put
+   * back where the card does not answer; null where nothing learnt from a BEGIN is held for the date (keys said under the PIN or the
+   * grant, and this phone's own secret, are never let go of here). */
+  function cardKeysUnlearn(cardKey, date) {
+    var d = (Number(date) || 0) >>> 0;
+    var mine = cardKeysLearnt[cardKey];
+    var had = mine ? mine[d] : null;
+    if (!had || had.source !== 'begin') return null;
+    delete mine[d];
+    return had;
+  }
+
   /* A card whose c is drawn again (its reset, a new owner): what was learnt of its keys is let go, and the secrets this phone holds
    * for it are kept (a take-back after a date needs the c its pieces were made under) but not used for new keys until the card's
    * new c is read (`cardSecretTake`). */
@@ -15256,6 +15270,74 @@
     };
   }
 
+  /* ---- a test build's time for each command of a sheet (2026-11-19) ----------------------------------------------------------
+   *
+   * Where the seconds of a tap went, on a phone: the speed study timed the card on a reader, and could only guess what the phone's own
+   * field does to it. Each command the sheet carries is timed here, from the page's asking to its answer (`cardTimesTrip`, a count and a
+   * sum, nothing of the command), and by the phone at the tag (Foxy/Flashcard/CardTimes.swift: the instruction, P1, the status word, the
+   * tag's time and whether the answer was work, a "not yet" or a "keep holding"; never any data). When the sheet ends the phone is asked
+   * for its list once (`cardTimes`), and one line is written: the card's time split into its work and the wait its holder chose, and the
+   * time spent crossing between the page and the phone. A shipped build answers `off` and nothing is written. */
+  var CARD_INS_NAMES = { a4: 'SELECT', '01': 'GET_INFO', '10': 'GET_PUBKEY', '11': 'GET_BALANCE', '13': 'GET_PROOF', '14': 'GET_SLOTS', '15': 'AUTH',
+    '16': 'GET_CARD', '17': 'GET_PIECES', '18': 'GET_LOG', '19': 'GET_CHANGE', '1a': 'GET_DLEQ', '1c': 'CERT_READ', '1d': 'GROUP_KEYS', '1e': 'INBOX',
+    '22': 'BEGIN', '23': 'OUTPUTS', '24': 'SIGN', '25': 'SIGN_AGAIN', '26': 'CHANGE', '27': 'LOAD_CHANGE', '30': 'LOAD_PROOF', '31': 'CLEAR',
+    '32': 'SET_CARD', '33': 'SET_LIMIT', '34': 'SET_LIMIT_OWNER', '36': 'SET_HEADER', '37': 'TELL_TIME', '38': 'KEYSET_KEYS', '40': 'VERIFY_PIN',
+    '41': 'SET_PIN', '42': 'CHANGE_PIN', '43': 'SET_OWNER', '44': 'GET_NONCE', '45': 'ALLOW_LOAD', '51': 'RESET_CARD', '53': 'REFRESH' };
+  function cardNowMs() {
+    try { if (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') return performance.now(); } catch (e) {}
+    return Date.now();
+  }
+  // one trip to the phone carrying `n` commands: its time added to the sheet's, answered or not
+  function cardTimesTrip(timed, n, trip) {
+    var at = cardNowMs();
+    var add = function () { if (timed) { timed.n += n; timed.trips += 1; timed.ms += cardNowMs() - at; } };
+    return trip.then(function (r) { add(); return r; }, function (e) { add(); throw e; });
+  }
+  /* The line, from the page's sum (`timed`) and the phone's list (CardTimes.json: { looks, c: [[ins, p1, sw, ms, kind]] }). Answers '' for
+   * a list that is not one. Exported for its test. */
+  function cardTimesLine(timed, j) {
+    var rows = (j && Array.isArray(j.c)) ? j.c.filter(function (r) { return Array.isArray(r) && r.length >= 5 && Number(r[3]) >= 0; }) : null;
+    if (!rows || !rows.length) return '';
+    var r0 = function (x) { return Math.round(Number(x) || 0); };
+    var name = function (r) { var ins = ('0' + (Number(r[0]) & 255).toString(16)).slice(-2); return (CARD_INS_NAMES[ins] || ins) + '/' + (Number(r[1]) & 255); };
+    var card = 0, work = 0, workN = 0, wait = 0, notYet = 0, hold = 0, gone = 0, by = {}, order = [], waits = {}, wOrder = [];
+    rows.forEach(function (r) {
+      var ms = Number(r[3]) || 0, k = String(r[4]), n = name(r);
+      card += ms;
+      if (!r[2]) gone += 1;
+      if (k === 'not-yet' || k === 'hold') {
+        wait += ms;
+        if (k === 'not-yet') notYet += 1; else hold += 1;
+        if (!waits[n]) { waits[n] = { c: 0, ms: 0 }; wOrder.push(n); }
+        waits[n].c += 1; waits[n].ms += ms;
+        return;
+      }
+      work += ms; workN += 1;
+      if (!by[n]) { by[n] = { c: 0, ms: 0 }; order.push(n); }
+      by[n].c += 1; by[n].ms += ms;
+    });
+    var page = Number(timed && timed.ms) || 0, pageN = Number(timed && timed.n) || 0, trips = Number(timed && timed.trips) || 0;
+    var cross = Math.max(0, page - card);
+    return '[foxy] card: commands this sheet: ' + rows.length + (pageN !== rows.length ? ' (' + pageN + ' asked by the page)' : '') + ', ' + r0(page) + ' ms at the page, '
+      + r0(card) + ' ms at the card (work ' + r0(work) + ' ms in ' + workN + ', chosen wait ' + r0(wait) + ' ms in ' + notYet + ' not yet and ' + hold + ' keep holding'
+      + (gone ? ', ' + gone + ' unanswered' : '') + '), ' + r0(cross) + ' ms crossing (' + (trips ? r0(cross / trips) : 0) + ' ms a trip, ' + trips + ' trips)'
+      + (Number(j.looks) > 0 ? '; looked again ' + r0(j.looks) : '')
+      + '; work by command: ' + order.map(function (n) { return n + ' ' + by[n].c + 'x ' + r0(by[n].ms); }).join(', ')
+      + (wOrder.length ? '; waits: ' + wOrder.map(function (n) { return n + ' ' + waits[n].c + 'x ' + r0(waits[n].ms); }).join(', ') : '');
+  }
+  // once a sheet: the phone's list asked for, and the line written where it gives one (a test build); never waited for, never fails anything
+  function cardTimesSay(timed) {
+    if (!timed || timed.said || !(timed.n > 0)) return;
+    timed.said = true;
+    try {
+      bridgeAsk('cardTimes', {}, 3000).then(function (text) {
+        var line = '';
+        try { line = cardTimesLine(timed, JSON.parse(String(text || ''))); } catch (e) { line = ''; }
+        if (line) console.log(line);
+      }, function () {});
+    } catch (e) { /* a log line is never worth a tap */ }
+  }
+
   /* A PIN as the card takes it: its digits, as text. Four to eight. */
   function cardPinHex(pin) {
     var text = String(pin === undefined || pin === null ? '' : pin);
@@ -15470,6 +15552,8 @@
         good = /^0[23]/.test(pub) && window.CashuTS.schnorrVerifyDigest(sig, new Uint8Array(digest), card.key) === true;
       } catch (e) { good = false; }
       if (!good) throw cardError('not-a-card', 'That card\u2019s PIN key is not signed by the card. The PIN was not sent.');
+      // (the PIN key as this tap heard it, held to the card's key just above: a set-up begins the owner's c with it, `cardOwnerCAhead`)
+      t.pinKey = { card: String(card.key), pub: pub, sig: sig };
       return { nonce: nonce, pub: pub };
     });
   }
@@ -15901,12 +15985,29 @@
   var cardClaimedWithC = /** @type {Object<string, boolean>} */ ({});
   /* GET_NONCE P1 = 1 (the PIN key and the card key's signature over it), native's envelope of s for it, and SET_OWNER P1 = 1. Resolves the
    * check (32 hex) the claim ends with. */
+  /* The owner's c made by native as soon as the set-up's tap has the card's PIN key (`cardSealKey`, at the first PIN), and not while the
+   * card waits for it just before the claim: native's envelope is made from the words, the card's key and the PIN key with its signature,
+   * and from nothing the card says after (2026-11-19, the speed study's item 8: about 190 ms of the card held). Used once, by
+   * `cardOwnerCSeal`, and only where the PIN key the card gives there is this one, signed the same; otherwise made again as before. A
+   * native refusal here is the seal's own refusal, asked once more as ever (`cardClaimSend`). Nothing is sent to the card for it. */
+  function cardOwnerCAhead(t, card) {
+    var k = t.pinKey;
+    if (!k || k.card !== String(card.key)) return;
+    var made = nativeJson('cardOwnerC', { key: card.key, pinKey: k.pub, pinSig: k.sig }, CARD_OWNER_C_MS);
+    // (a refusal is the seal's to hear, when it asks for this; until then it is not left unheard)
+    made.then(null, function () {});
+    t.ownerCAhead = { card: k.card, pub: k.pub, sig: k.sig, made: made };
+  }
   function cardOwnerCSeal(t, card, mark) {
     var lapOf = function (name) { try { if (typeof mark === 'function') mark(name); } catch (e) {} };
     return t.want(cardCommand(CARD_INS.nonce, 1, '', 113), 'its PIN key').then(function (d) {
       if (!cardHexOk(d, 113)) throw cardError('refused', 'The card did not give its PIN key.', { sw: '' });
       lapOf('its PIN key');
-      return nativeJson('cardOwnerC', { key: card.key, pinKey: d.substr(32, 66), pinSig: d.substr(98, 128) }, CARD_OWNER_C_MS);
+      var pinKey = d.substr(32, 66), pinSig = d.substr(98, 128);
+      var ahead = t.ownerCAhead;
+      t.ownerCAhead = null;
+      if (ahead && ahead.card === String(card.key) && ahead.pub === pinKey && ahead.sig === pinSig) return ahead.made;
+      return nativeJson('cardOwnerC', { key: card.key, pinKey: pinKey, pinSig: pinSig }, CARD_OWNER_C_MS);
     }).then(function (j) {
       lapOf('c made on the phone');
       var envelope = String((j && j.envelope) || '').toLowerCase(), check = String((j && j.check) || '').toLowerCase();
@@ -16094,6 +16195,8 @@
       // sealed to the card's own PIN key: a PIN is never sent in the clear; then the first set-up's clock (`cardFirstHeader`)
       return cardFirstPin(t, card, s.pin).then(function () {
         mark('pin');
+        // the owner's c begun on the phone now, with the PIN key just read, while the card goes on with the set-up (`cardOwnerCAhead`)
+        cardOwnerCAhead(t, card);
         return cardFirstHeader(t, s.tip);
       }).then(function () {
         mark('clock');
@@ -17132,6 +17235,61 @@
         + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
       return { bad: bad, away: away, none: unproved, unread: unread };
     });
+  }
+
+  /* After `cardPayProve` (its answer `r`): the pieces of a date that all failed their proofs, under keys of that date learnt from a card's
+   * BEGIN (`cardKeysUnlearn`), with no piece of the date proved in this tap or before (`proved`), have the card asked for that date's
+   * keys again, once a date in a tap (`asked`, the tap's own), one SPEND_ALL_BEGIN P1 = 3 (`cardBeginKeys`). Each piece is then held to
+   * the proof already read for it under the secret the keys said now give; one that proves is taken out of `r.bad` and noted as proved
+   * (`cardProvedNote`), and one that does not stays in it, as before. Nothing is ever taken without its proof holding. A card that does
+   * not answer has the keys it said before put back. Resolves `r`; rejects only for a card that leaves or keys that are not this
+   * phone's secret's (`keys-changed`), as `cardKeysFor` does. */
+  function cardProveAgain(t, card, w, r, proved, asked) {
+    var CT = window.CashuTS;
+    if (!r || !r.bad || !r.bad.length || !card || !card.key) return Promise.resolve(r);
+    var good = {};
+    (card.pieces || []).forEach(function (x) { if (x && proved[String(x.i)]) good[(Number(x.date) || 0) >>> 0] = true; });
+    var by = /** @type {Object<string, any[]>} */ ({});
+    r.bad.forEach(function (p) {
+      var d = (Number(p.date) || 0) >>> 0;
+      if (good[d] || asked[d] || !p.dleqRead || !cardDleqOf(p.dleqRead)) return;
+      var seen = (cardKeysLearnt[card.key] || {})[d];
+      if (!seen || seen.source !== 'begin') return;
+      (by[d] = by[d] || []).push(p);
+    });
+    return Object.keys(by).reduce(function (chain, ds) {
+      return chain.then(function () {
+        var d = Number(ds);
+        asked[d] = true;
+        var was = cardKeysUnlearn(card.key, d);
+        return cardBeginKeys(t, card, [by[ds][0].slot], d).then(function () {
+          var fixed = [];
+          by[ds].forEach(function (p) {
+            var parts = cardSecretParts(p.secret);
+            var secret = '';
+            try { secret = parts ? cardSecretOf(card, parts.nonce, d) : ''; } catch (e) { secret = ''; }
+            if (!secret || secret === p.secret) return;
+            var ks = keysetFor(w, String(p.id));
+            var yes = false;
+            try { yes = !!ks && !!CT && CT.hasValidDleq({ id: String(p.id), amount: satsOf(p.amount), C: String(p.C), secret: secret, dleq: cardDleqOf(p.dleqRead) }, ks, { require: true }) === true; }
+            catch (e) { yes = false; }
+            if (!yes) return;
+            p.secret = secret;
+            delete p.dleqRead;
+            cardProvedNote(p);
+            proved[String(p.slot)] = true;
+            fixed.push(p);
+          });
+          r.bad = r.bad.filter(function (p) { return fixed.indexOf(p) < 0; });
+          console.log('[foxy] card: every piece of one date failed under the keys it said for that date earlier; asked for them again: '
+            + fixed.length + ' of ' + by[ds].length + ' proven now');
+        }, function (e) {
+          if (e && (e.card === 'gone' || e.card === 'keys-changed')) throw e;
+          if (was) (cardKeysLearnt[card.key] = cardKeysLearnt[card.key] || {})[d] = was;
+          console.log('[foxy] card: it did not give the keys of one of its dates again in this tap (' + ((e && e.sw) || (e && e.card) || 'no answer') + ')');
+        });
+      });
+    }, Promise.resolve()).then(function () { return r; });
   }
 
   /* The keys of keysets this wallet has not loaded, asked for before a card's pieces are named (`cardPayProve`): within
@@ -23925,6 +24083,8 @@
      * (`unprovedRefusal`). `unprovedLate`: some proof could not be read in this tap, which another tap may read. */
     var unprovedN = 0, unprovedSum = 0, unprovedKept = /** @type {any[]} */ ([]), unprovedLate = false;
     var provedGood = /** @type {Object<string, boolean>} */ ({});
+    // the dates whose keys the card was asked for again in this tap, after all their pieces failed (`cardProveAgain`): once a date
+    var keysAgain = /** @type {Object<string, boolean>} */ ({});
     var unprovedNow = function (list) {
       var named = /** @type {Object<string, boolean>} */ ({});
       list.forEach(function (p) { named[String(p.slot)] = true; });
@@ -24373,6 +24533,7 @@
        * off the card, never less than the price and the mint's fee): said now, before the card is asked for anything, so the
        * sheet can end and the PIN be asked of the person. The card's own word at its signature is the truth; this only spares
        * a tap that would be refused. */
+      var pinFirst = null;
       if (!pin && card.info.pinSet && picked && picked.length) {
         var leastNet = o.all ? sumProofs(picked) : want + fee;
         /* (2.3: the card's allowance counts the pieces whole, its own change with them, so its side is asked with their sum; this phone's
@@ -24382,9 +24543,27 @@
           // (an allowance set and this payment over what is left of it: the card would answer 6A9E, LIMIT REACHED; not where only this
           // phone's NO PIN AMOUNT asks for the PIN, `cardOverNoPinTx`)
           var reached = !!(card.info.noPinOwn && card.noPin && card.noPin.set && card.info.pin !== 'blocked' && cardNeedsPinAllow(card, wholeSum));
-          throw cardError('pin-needed', reached ? 'Limit reached, enter PIN.' : 'Card needs PIN entered.',
+          pinFirst = cardError('pin-needed', reached ? 'Limit reached, enter PIN.' : 'Card needs PIN entered.',
                           { early: true, need: wholeSum, set: !!(card.noPin && card.noPin.set), left: card.noPin ? card.noPin.left : 0, blocked: card.info.pin === 'blocked', limitReached: reached,
                             sheetText: CARD_PIN_SHEET, cardUnit: cu });
+          /* The PIN's own tap is the shorter one (2026-11-19, the speed study's item 4): a payment online, from a till or out of this phone,
+           * does in this tap, before it says the PIN is wanted, the work that needs no PIN: the pieces chosen made whole (`cardFill`, with
+           * the keys of their date learnt where this phone does not know them, SPEND_ALL_BEGIN P1 = 3) and held to the mint's keys
+           * (`cardPayProve`), exactly as the PIN's tap would. Nothing of it is kept but what any tap keeps: the keys of a date, for this
+           * session, by the card's key (`cardKeysLearn`), which the PIN tap's own BEGIN holds the secrets to before anything is signed; and
+           * each piece proved, by everything its proof is of, its point and secret as read (`cardProvedNote`). The PIN's tap reads the card
+           * and the pieces chosen whole again, so a piece that is not the one proved here is read and proved again there. With no route, a
+           * card's every piece is proved afresh at the tap that pays (`cardOfflineProve`), and its owner's own taking-off asks its own
+           * questions of the PIN: those say the PIN is wanted at once, as before. */
+          /* And where this wallet does not have the mint's keys for a keyset among the pieces chosen: said at once too, before the card or
+           * the mint is waited on, and the keys asked for while the PIN is typed (`cardPayKeys`, not waited for), for the PIN's tap. */
+          var keysAway = (!offline && card.info && card.info.proofs) ? (picked || []).map(function (p) { return String(p.id); })
+            .filter(function (id, k, all) { return all.indexOf(id) === k && !keysetFor(w, id); }) : [];
+          if (keysAway.length) {
+            console.log('[foxy] card: the mint\u2019s keys for ' + keysAway.length + ' keyset(s) of its pieces are not here; the PIN is asked for now, and the keys while it is typed');
+            cardPayKeys(w, keysAway);
+          }
+          if (offline || o.all || o.lift || keysAway.length) throw pinFirst;
         }
       }
       // chosen from the brief listing: the pieces themselves are asked for now, before the PIN; with no route, proved after
@@ -24395,9 +24574,16 @@
         /* Online: the pieces chosen held to the mint's keys before the PIN. One that fails is put aside and the set chosen again
          * from what is left, which pays if it covers the payment and is refused as any card that holds too little is if not. */
         return cardPayProve(t, card, picked, w, provedSlots, provedGood).then(function (r) {
+          // (a date whose pieces all failed under keys learnt from a BEGIN: asked again once in this tap, `cardProveAgain`)
+          return cardProveAgain(t, card, w, r, provedGood, keysAgain);
+        }).then(function (r) {
           var none = (r.none || []).concat(r.unread || []);
           if ((r.unread || []).length) unprovedLate = true;
-          if (!r.bad.length && !r.away.length && !none.length) return undefined;
+          // every piece chosen proved: the PIN, where it is wanted and was not given, is asked for now (`pinFirst`, above)
+          if (!r.bad.length && !r.away.length && !none.length) {
+            if (pinFirst) throw pinFirst;
+            return undefined;
+          }
           if (r.bad.length) asideNow(r.bad);
           if (r.away.length) {
             awayNow(r.away);
@@ -50449,6 +50635,8 @@
     cardKeysToLock: function (cardKey, date, refundKey) { var k = cardKeysToLock(cardKey, date, refundKey); return k ? { key: k.key, refund: k.refund } : null; },
     cardDateFor: function (card) { return cardDateFor(card); },
     cardParse: { info: cardInfoOf, record: cardRecordOf, slot: cardSlotOf, page: cardPageOf, short: cardShortOf, seal: cardSeal, pinBlock: cardPinBlock,
+                 // a test build's line of a sheet's commands, from the page's sum and the phone's list (`cardTimesLine`)
+                 times: cardTimesLine,
                  // a slot as a proof under the keys given (the pure form: the secret as `cardSecret` writes it)
                  proof: function (slot, cardKey, refundKey, id, format) { return { id: id || slot.keyset, amount: slot.amount, C: slot.C, secret: cardSecret(slot.nonce, cardKey, slot.date, refundKey, format) }; },
                  piece: cardPieceBytes, shortId: cardShortId, day: cardDayOf,
@@ -52526,10 +52714,12 @@
         released: false,
         // what is true of the card for as long as this sheet is up, and no longer (08a-flashcard.js, `cardProvedHere`)
         one: {},
+        // the page's own time for the sheet's commands, for a test build's line of them (`cardTimesSay`): counts and times only
+        timed: { n: 0, ms: 0, trips: 0, said: false },
         send: function (apdu) {
           // once let go, nothing more is asked of the card; the sheet is gone
           if (link.released) return Promise.reject(new Error('the card was let go'));
-          return bridgeAsk('cardSend', { apdu: String(apdu) }, 15000);
+          return cardTimesTrip(link.timed, 1, bridgeAsk('cardSend', { apdu: String(apdu) }, 15000));
         },
         /* Several commands sent back to back by the phone (`cardSendMany`, FoxyBridge+Flashcard.swift): the answers in order, the
          * last the first that was not 9000, and `lost` where the card left part way. One trip to the phone and back for all of
@@ -52539,7 +52729,7 @@
           if (link.released) return Promise.reject(new Error('the card was let go'));
           if (link.noMany) return Promise.reject(Object.assign(new Error('unsupported'), { unsupported: true }));
           var list = (apdus || []).map(String);
-          return bridgeAsk('cardSendMany', { apdus: list }, 15000 + 2000 * list.length).then(function (text) {
+          return cardTimesTrip(link.timed, list.length, bridgeAsk('cardSendMany', { apdus: list }, 15000 + 2000 * list.length)).then(function (text) {
             var parts = String(text || '').split(',').filter(function (x) { return x !== ''; });
             var lost = parts.length > 0 && parts[parts.length - 1] === 'lost';
             return { answers: lost ? parts.slice(0, -1) : parts, lost: lost };
@@ -52563,7 +52753,7 @@
           if (link.released) return Promise.resolve();
           link.released = true;
           sheetDown();
-          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || CARD_TICK_LINE) }, 5000).then(function () {}, function () {});
+          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); }, function () {});
         },
         /* The card left part way through: the sheet stays up and looks for it
          * again (`cardAgain`). Resolves when a card is there. Rejects
@@ -52597,7 +52787,7 @@
        * words of the outcomes the screen explains are the app's own where it has them (`FoxyWallet.cardEndWords`). */
       var ended = function (e) {
         var end = cardEndOf(e);
-        return bridgeAsk('cardEnd', end, 5000).then(function () { throw e; }, function () { throw e; });
+        return bridgeAsk('cardEnd', end, 5000).then(function () { cardTimesSay(link.timed); throw e; }, function () { throw e; });
       };
       var tries = 0;
       /* The error that said what was kept (a payment held, a withdrawal taken
@@ -52611,7 +52801,7 @@
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
           /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
           var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
-          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { return r; }, function () { return r; });
+          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
           if (link.released) throw e;
@@ -54826,4 +55016,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bebaf4d8523ef7c39e552e6b8f2d5c64b291719e7362e51f5162db41efbc9aac';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '22ac91077bf688fa12ace5153dcfcfd21719133695071a61ba6c9de7f3d8054e';

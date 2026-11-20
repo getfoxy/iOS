@@ -238,8 +238,15 @@ async function world(o) {
     card.tap();
     card.sent.length = 0;
     const early = await R.W.cardPay(card, { sats: 100 }).then(() => null, (e) => e);
-    ok(early && early.card === 'pin-needed' && early.early === true && early.set === false && count(card, '22') === 0 && count(card, '24') === 0 && count(card, '40') === 0,
-       'a payment with no PIN is stopped by the read: pin-needed, early, before the card is asked to begin one', early && (early.card + ' ' + card.sent.map((a) => a.slice(2, 4)).join(' ')));
+    /* (2026-11-19: before it says so, the tap does the work that needs no PIN, the pieces chosen made whole with the keys of their date
+     * (SPEND_ALL_BEGIN P1 = 3, which begins nothing that is signed) and their mint's proofs read; never the PIN, an output or a signature) */
+    ok(early && early.card === 'pin-needed' && early.early === true && early.set === false && card.sent.filter((a) => a.slice(0, 6) === 'b02202').length === 0
+       && count(card, '23') === 0 && count(card, '24') === 0 && count(card, '40') === 0 && count(card, '44') === 0,
+       'a payment with no PIN is stopped before the card is asked to begin one: pin-needed, early, with no PIN, output or signature asked', early && (early.card + ' ' + card.sent.map((a) => a.slice(2, 4)).join(' ')));
+    // (and its key probe, SPEND_ALL_BEGIN P1 = 3, is never followed in that tap by OUTPUTS, SIGN_ALL, AGAIN or CHANGE: it begins nothing that is signed)
+    const probeAt = card.sent.findIndex((a) => a.slice(0, 6) === 'b02203');
+    ok(probeAt >= 0 && !card.sent.slice(probeAt + 1).some((a) => /^b0(23|24|25|26)/.test(a)),
+       'its key probe (SPEND_ALL_BEGIN P1 = 3) is followed by no output, signature, second signature or change asked', card.sent.map((a) => a.slice(2, 4)).join(' '));
     ok(swaps(R).length === 0 && taken(R).length === 0 && card.balance() === 2000 && (await bal(R)) === 0, 'with nothing pending anywhere');
     // at a till, in a sheet: it ends saying the PIN is wanted, as a sheet's note and not as an error
     R.nfc = card;

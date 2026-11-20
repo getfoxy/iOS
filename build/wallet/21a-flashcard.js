@@ -11,6 +11,8 @@
     cardKeysToLock: function (cardKey, date, refundKey) { var k = cardKeysToLock(cardKey, date, refundKey); return k ? { key: k.key, refund: k.refund } : null; },
     cardDateFor: function (card) { return cardDateFor(card); },
     cardParse: { info: cardInfoOf, record: cardRecordOf, slot: cardSlotOf, page: cardPageOf, short: cardShortOf, seal: cardSeal, pinBlock: cardPinBlock,
+                 // a test build's line of a sheet's commands, from the page's sum and the phone's list (`cardTimesLine`)
+                 times: cardTimesLine,
                  // a slot as a proof under the keys given (the pure form: the secret as `cardSecret` writes it)
                  proof: function (slot, cardKey, refundKey, id, format) { return { id: id || slot.keyset, amount: slot.amount, C: slot.C, secret: cardSecret(slot.nonce, cardKey, slot.date, refundKey, format) }; },
                  piece: cardPieceBytes, shortId: cardShortId, day: cardDayOf,
@@ -2088,10 +2090,12 @@
         released: false,
         // what is true of the card for as long as this sheet is up, and no longer (08a-flashcard.js, `cardProvedHere`)
         one: {},
+        // the page's own time for the sheet's commands, for a test build's line of them (`cardTimesSay`): counts and times only
+        timed: { n: 0, ms: 0, trips: 0, said: false },
         send: function (apdu) {
           // once let go, nothing more is asked of the card; the sheet is gone
           if (link.released) return Promise.reject(new Error('the card was let go'));
-          return bridgeAsk('cardSend', { apdu: String(apdu) }, 15000);
+          return cardTimesTrip(link.timed, 1, bridgeAsk('cardSend', { apdu: String(apdu) }, 15000));
         },
         /* Several commands sent back to back by the phone (`cardSendMany`, FoxyBridge+Flashcard.swift): the answers in order, the
          * last the first that was not 9000, and `lost` where the card left part way. One trip to the phone and back for all of
@@ -2101,7 +2105,7 @@
           if (link.released) return Promise.reject(new Error('the card was let go'));
           if (link.noMany) return Promise.reject(Object.assign(new Error('unsupported'), { unsupported: true }));
           var list = (apdus || []).map(String);
-          return bridgeAsk('cardSendMany', { apdus: list }, 15000 + 2000 * list.length).then(function (text) {
+          return cardTimesTrip(link.timed, list.length, bridgeAsk('cardSendMany', { apdus: list }, 15000 + 2000 * list.length)).then(function (text) {
             var parts = String(text || '').split(',').filter(function (x) { return x !== ''; });
             var lost = parts.length > 0 && parts[parts.length - 1] === 'lost';
             return { answers: lost ? parts.slice(0, -1) : parts, lost: lost };
@@ -2125,7 +2129,7 @@
           if (link.released) return Promise.resolve();
           link.released = true;
           sheetDown();
-          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || CARD_TICK_LINE) }, 5000).then(function () {}, function () {});
+          return bridgeAsk('cardEnd', { outcome: 'released', text: String(line || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); }, function () {});
         },
         /* The card left part way through: the sheet stays up and looks for it
          * again (`cardAgain`). Resolves when a card is there. Rejects
@@ -2159,7 +2163,7 @@
        * words of the outcomes the screen explains are the app's own where it has them (`FoxyWallet.cardEndWords`). */
       var ended = function (e) {
         var end = cardEndOf(e);
-        return bridgeAsk('cardEnd', end, 5000).then(function () { throw e; }, function () { throw e; });
+        return bridgeAsk('cardEnd', end, 5000).then(function () { cardTimesSay(link.timed); throw e; }, function () { throw e; });
       };
       var tries = 0;
       /* The error that said what was kept (a payment held, a withdrawal taken
@@ -2173,7 +2177,7 @@
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
           /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
           var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
-          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { return r; }, function () { return r; });
+          return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
           if (link.released) throw e;

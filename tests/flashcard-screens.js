@@ -361,8 +361,11 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
      && R.sheet.indexOf('error: Enter the card’s PIN on the screen.') >= 0 && !R.sheet.some((x) => /^end:/.test(x)),
      'a card with a PIN and no no PIN limit ends that tap with the "!" asking for the PIN (not the tick), and the pad comes up on a button that says TAP AGAIN',
      pad(till).cta + ' | ' + R.sheet.slice(-1)[0]);
-  ok(!c.sent.some((a) => /^b040/.test(a)) && !c.sent.some((a) => /^b02[24]/.test(a)) && (await R.W.balanceSats()) === 0,
+  // (a key probe, SPEND_ALL_BEGIN P1 = 3, is the no-PIN work that tap does before it asks for the PIN: nothing begun to be signed)
+  ok(!c.sent.some((a) => /^b040/.test(a)) && !c.sent.some((a) => /^b0(2202|23|24)/.test(a)) && (await R.W.balanceSats()) === 0,
      'nothing was signed or taken, and no PIN was sent');
+  ok(c.sent.some((a) => /^b02203/.test(a)) && !c.sent.slice(c.sent.findIndex((a) => /^b02203/.test(a)) + 1).some((a) => /^b0(23|24|25|26)/.test(a)),
+     'its key probe (SPEND_ALL_BEGIN P1 = 3) is followed by no output, signature, second signature or change asked', c.sent.map((a) => a.slice(2, 4)).join(' '));
   ok(behind(R) && behind(R).look === 'pin' && behind(R).title === 'ENTER PIN' && behind(R).scheme === '1a' && !behind(R).loop && !behind(R).cancel,
      'the screen behind the pad stays up, as ENTER PIN on the light blue (1a), with no arrow and no CANCEL', JSON.stringify(behind(R)));
   pad(till).back();
