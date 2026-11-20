@@ -7946,7 +7946,7 @@ class Component extends DCLogic {
    * person whose first payment is in dollars is asked too. The figure the screen is showing (`balNow`, which may be part way
    * through its count-up) or the balance it is counting to, whichever is more. */
   secureHeld() {
-    const b = this.balNow() || {};
+    const b = /** @type {any} */ (this.balNow() || {});
     const s = this.state || {};
     return {
       sats: Math.max(Number(b.sats) || 0, Number(s.balSats) || 0) > 0,
