@@ -209,11 +209,13 @@ The new tag is written only after the old files are gone, never before the new s
 - `seedCreate` (also the end of `seedWipe`): anything left set aside → write the seed → claim for `tag(new)`, tried
   twice. Not refused if both fail: the seed is saved, and "not made" would be untrue; the files are set aside and
   empty, and every counter action settles them first.
-- `seedWipe`: settle the files for the saved seed (`settleCounters`: `belongTo(currentTag)`, else the seed read, as a
-  counter action does; M2) → delete the seed → set the files aside → `seedCreate`. A settle refused for the seed itself
-  (none saved, unreadable, refused) is logged and the ERASE goes on (the set-aside then names what the record cannot
-  vouch for `unknown`); a settle refused by the counters ("could not be read/saved") refuses the ERASE with nothing
-  changed. Before, a write whose record had not followed it was set aside as `unknown` and never brought back.
+- `seedWipe`: settle the files for the saved seed (`belongTo(currentTag)`, M2) → delete the seed → set the files aside
+  → `seedCreate`. Only with the tag known without a prompt (`StoreSeedTag.current`): the seed is never read for it, so
+  an ERASE asks Face ID or the passcode once (round 3, L-b); not known, the settle is skipped. A settle that fails for
+  any reason (a record that cannot be written, a full disk, a file that cannot be read) is logged and the ERASE goes on
+  (round 3, L-a): the set-aside then names what the record cannot vouch for `unknown`, which loses no money. Before M2,
+  a write whose record had not followed it was set aside as `unknown` and never brought back; it still is when the tag
+  is not known or the settle fails.
 - `seedMigrate`, when it writes (no seed saved, its window open, the person's yes): anything left (`holdsAnything`) set
   aside first, as `seedCreate` does (L4; refused with the counters' own answer on failure), then the write. It writes no
   tag: the first use claims the files for those words.
@@ -328,7 +330,9 @@ triples of this build's and Build 27's events, each cut at every file operation)
 - A reach file that is newer than the record is not a change (the reach is not fingerprinted): an older build knows
   no reach, and this build writes the reach only for the seed the record names.
 - The stamp rule reads the wall clock (the set-aside's stamp) against the file system's time (the record's): a clock
-  set back between the two hides an older build's seed change, which then sets aside (the safe side).
+  set back between the two hides an older build's seed change, which then sets aside (the safe side). A stamp more than a
+  day past this phone's clock is no sign at all (round 3, L-d): a clock set wrong once would otherwise read as "since"
+  for every record after it; such files set aside too.
 - 64 bits of tag: two seeds of one phone share a tag with probability 2^-64.
 - Cost: every write of the counters or the index writes the record too (a second flushed write); the first counter
   action of a process lists the folder and reads the set-asides once (re-tag, bring-back), and a seed change hashes the
@@ -366,14 +370,32 @@ triples of this build's and Build 27's events, each cut at every file operation)
    same name already there is deleted first; then rename, else write the copy and delete-or-empty the reach, else
    refuse. Put back (`putBack`): a parked reach is moved back only when no reach is here; a reach here is newer, and the
    parked one is deleted.
-9. **Settle first.** `counterSnapshot`, both peeks, `counterAdvance`, `countersImport` and `seedWipe` settle first
-   (`belongTo` with the tag known without a prompt, else the seed read; "no seed" without one: refused for the counter
-   actions, logged and passed for `seedWipe`). `seedMigrate` sets leftovers aside before its write.
+9. **Settle first.** `counterSnapshot`, both peeks, `counterAdvance` and `countersImport` settle first (`belongTo`
+   with the tag known without a prompt, else the seed read; "no seed" without one: refused). `seedWipe` settles only
+   with the tag known without a prompt, and any failure there is logged and passed (round 3, L-a, L-b). `seedMigrate` sets leftovers aside before its write.
 10. **Retries.** `seedCreate`'s claim is tried twice and never refuses after the write; `seedAdopt`'s claim once and
     refuses "the seed was replaced, but its counters could not be raised".
-11. **The page**: a `seedAdopt` refusal beginning "the seed was replaced, but" is told "Those words were saved, but
-    nothing was restored. Restore them again to finish. (…)", the old seed's secrets are dropped as on success, and the
-    old seed's proofs are marked imported, with `foxy.seed.replacing` written before the question (MONEY.md §6).
+11. **The page** (MONEY.md §6; round 3, H1-bis). `foxy.seed.replacing` is written before `seedAdopt` is asked (a write
+    that fails asks nothing). Then, exactly:
+    - `{"adopted":true}`: every proof held marked imported, then the flag removed; the old seed's secrets dropped.
+    - `{"adopted":false,"same":true}`: the flag removed, nothing marked.
+    - a request the store refused unsent, or a refusal equal, word for word, to one on `adoptBeforeWrite`
+      (`tests/fixtures/native-rules.json`) or matching `^The keychain did not answer \([^)]*\), so nothing was
+      written\.$`: the flag removed, nothing marked, told "Those words were not saved, so nothing was restored. (…)".
+    - everything else (any other refusal text, the page's own "timed out", "… did not answer.", an answer not
+      understood, an exception, a kill): every proof held marked imported at once, and the flag kept for the next restore
+      to mark again before anything is overwritten; the old seed's secrets dropped; the retry keeps every pile this
+      session. A refusal beginning "the seed was replaced, but" and not "the seed was replaced, but the keychain could
+      not say so" is told "Those words were saved, but nothing was restored. Restore them again to finish. (…)", and
+      the flag goes once the marking has landed; any other is told "Those words may have been saved, but nothing was
+      restored. Restore them again to finish. (…)".
+    Native: after a keychain write that reports a problem, read the keychain again: the new words there is success;
+    another seed there is the problem as it is; nothing read (a failure, or no seed) answers "the seed was replaced, but
+    the keychain could not say so (<problem>)". Every refusal after the write begins "the seed was replaced, but"; a
+    refusal added before the write goes on `adoptBeforeWrite`, or the page marks every proof for it (safe).
+    `seedWipe` settles only with the tag known without a prompt (never reads the seed for it), and never refuses over a
+    settle that fails: logged, and the ERASE goes on (round 3, L-a, L-b). An older build's untagged set-aside stamped
+    more than a day (86,400 s) past the clock is no "moved since" sign (round 3, L-d).
 12. **Tests**: the same cases as `SeedAdoptOrderTests` (older build played with the seed file out of the way and its
     set-asides stamped with the clock; A→B→A at every step; malformed and unreadable seed files; round 2's cases) and
     `SeedActionsTests` (settling; the parked reach).
