@@ -708,7 +708,7 @@ unit's pile under the same rules. How far the phone serves secrets:
   refuses. A `00` keyset's counter is its derivation index's (id mod 2³¹ − 1).
 - **Different words:** `opts.candidate` goes to the phone first (`seedAdopt`).
   It asks "Replace this wallet's seed?", and only on yes writes the words and
-  sets the old seed's counters aside (`foxy-counters.replaced.<time>.json`). A
+  sets the old seed's counters aside (`foxy-counters.replaced.<time>.<tag>.json`). A
   No ("Nothing was changed."), a cancelled Face ID or an unknown candidate
   rejects with nothing changed (before, the counters were
   replaced first). A candidate the phone calls "same" is this wallet's own

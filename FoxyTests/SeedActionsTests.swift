@@ -420,26 +420,120 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(CounterStore(directory: env.counters.directory).reach(aliases[0]), 5_000, "it is still there")
     }
 
-    func testAnAdoptionWhoseOldReachCannotGoIsRefused() throws {
+    // Review 2026-11-20 F: the reach is moved out of the way after the yes and before the write. One that cannot
+    // move refuses the adoption with nothing changed; before, the refusal came after the seed was already replaced.
+    func testAnAdoptionWhoseOldReachCannotMoveIsRefusedWithNothingChanged() throws {
         let aliases = CounterRulesTests.aliases
         run(SeedActions.counterReserve(range(v00, 0, 7), env: env))
         env.counters.raiseReach([aliases[0]: 5_000])
         let id = try env.candidates.add(typedOther)
         XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(v01, 0, 1_420), candidate: id), env: env)).error)
+        let reach = env.counters.reachURL
         env.counters.removeFile = { _ in throw CocoaError(.fileWriteNoPermission) }
         env.counters.emptyReach = { throw CocoaError(.fileWriteNoPermission) }
-        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).error,
-                       "the seed was replaced, but its old counters could be neither set aside nor deleted")
+        env.counters.moveFile = { from, to in
+            if from == reach { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.moveItem(at: from, to: to)
+        }
+        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).error, "the counters could not be saved")
+        XCTAssertEqual(vault.words, saved, "the seed was not replaced")
+        XCTAssertEqual(vault.writes, [], "nothing was written")
+        let fresh = CounterStore(directory: env.counters.directory)
+        XCTAssertEqual(try fresh.next(v00), 7, "the old seed keeps its counters")
+        XCTAssertEqual(fresh.reach(aliases[0]), 5_000, "and its reach")
+        XCTAssertEqual(try fresh.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: saved)), "and the files still name it")
+    }
+
+    /// A reach that can be neither deleted nor emptied, but moves: the adoption goes through, and the new seed has
+    /// none of the old seed's reach.
+    func testAnAdoptionWhoseOldReachCanBeNeitherDeletedNorEmptiedGoesThroughWithoutIt() throws {
+        let aliases = CounterRulesTests.aliases
+        run(SeedActions.counterReserve(range(v00, 0, 7), env: env))
+        env.counters.raiseReach([aliases[0]: 5_000])
+        let id = try env.candidates.add(typedOther)
+        XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(v01, 0, 1_420), candidate: id), env: env)).error)
+        let reach = env.counters.reachURL
+        env.counters.removeFile = { url in
+            if url == reach { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.removeItem(at: url)
+        }
+        env.counters.emptyReach = { throw CocoaError(.fileWriteNoPermission) }
+        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).text, #"{"adopted":true}"#)
         XCTAssertEqual(vault.words, typedOther)
-        XCTAssertNotEqual(try env.counters.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: typedOther)),
-                          "the files are not named for the new seed")
-        // the next use of the new seed tries again, and refuses while the reach still cannot go
-        XCTAssertEqual(run(SeedActions.counterReserve(range(v00, 0, 1), env: env)).error, "the counters could not be saved")
-        let store: CounterStore = env.counters
-        store.emptyReach = { [unowned store] in try Data("{}".utf8).write(to: store.reachURL) }
-        XCTAssertNil(run(SeedActions.counterReserve(range(v00, 0, 1), env: env)).error)
-        XCTAssertEqual(env.counters.reach(aliases[0]), 0, "the old seed's reach never reached the new seed")
-        XCTAssertEqual(try env.counters.next(v00), 1, "and its counters start from zero")
+        let fresh = CounterStore(directory: env.counters.directory)
+        XCTAssertEqual(fresh.reach(aliases[0]), 0, "the old seed's reach never reached the new seed")
+        XCTAssertEqual(try fresh.next(v00), 0, "and its counters start from zero")
+        XCTAssertEqual(try fresh.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: typedOther)))
+        let left = try FileManager.default.contentsOfDirectory(atPath: env.counters.directory.path)
+        XCTAssertFalse(left.contains { $0.hasPrefix("foxy-reach") }, "the parked reach went with the old seed: \(left)")
+    }
+
+    /// A replace declined, or a write refused after the yes: the reach moved out of the way is back.
+    func testAReplaceThatDoesNotHappenPutsTheReachBack() throws {
+        let aliases = CounterRulesTests.aliases
+        run(SeedActions.counterReserve(range(v00, 0, 7), env: env))
+        env.counters.raiseReach([aliases[0]: 5_000])
+        let id = try env.candidates.add(typedOther)
+        XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(v01, 0, 1_420), candidate: id), env: env)).error)
+        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { false }).error, "Nothing was changed.")
+        XCTAssertEqual(CounterStore(directory: env.counters.directory).reach(aliases[0]), 5_000, "declined")
+        vault.writeProblem = "the keychain refused the write"
+        XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).error, "the keychain refused the write")
+        XCTAssertEqual(vault.words, saved)
+        let fresh = CounterStore(directory: env.counters.directory)
+        XCTAssertEqual(fresh.reach(aliases[0]), 5_000, "refused after the yes")
+        XCTAssertEqual(try fresh.next(v00), 7)
+    }
+
+    // MARK: Counter actions that derive nothing (review 2026-11-20 F1)
+
+    /// The saved seed's files left named for another seed (a seed change cut off after its write): what a reserve
+    /// would set aside next. Here the old seed counted 5,000 and five lock keys.
+    private func filesOfTheSeedBefore() throws {
+        run(SeedActions.counterReserve(range(v00, 0, 1), env: env))
+        _ = try env.counters.raise([v00: 5_000])
+        run(SeedActions.p2pkReserve(count: 5, env: env))
+        vault.words = typedOther
+        let c = env.counters
+        env.counters = CounterStore(directory: c.directory)               // a new process
+    }
+
+    func testASnapshotAndAPeekAnswerForTheSavedSeedNotTheOneBefore() throws {
+        try filesOfTheSeedBefore()
+        XCTAssertEqual(parsed(run(SeedActions.counterSnapshot(env)))["counters"] as? [String: Int], [:])
+        XCTAssertEqual(parsed(run(SeedActions.counterReserve(range(v00, 0, 0), env: env)))["start"] as? Int, 0)
+        XCTAssertEqual(parsed(run(SeedActions.p2pkReserve(count: 0, env: env)))["start"] as? Int, 0)
+        XCTAssertEqual(try env.counters.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: typedOther)))
+    }
+
+    func testAnAdvanceIsNotLostToTheSetAsideThatFollowsIt() throws {
+        try filesOfTheSeedBefore()
+        XCTAssertEqual(parsed(run(SeedActions.counterAdvance(.init(keysetId: v00, next: 50), env: env)))["next"] as? Int, 50)
+        XCTAssertEqual(parsed(run(SeedActions.counterReserve(range(v00, 0, 1), env: env)))["start"] as? Int, 50,
+                       "the next reserve starts where the advance put it, not at 0")
+    }
+
+    func testAnImportIsNotLostToTheSetAsideThatFollowsIt() throws {
+        try filesOfTheSeedBefore()
+        XCTAssertNil(run(SeedActions.countersImport([v00: 70], env: env)).error)
+        XCTAssertEqual(parsed(run(SeedActions.counterReserve(range(v00, 0, 1), env: env)))["start"] as? Int, 70)
+    }
+
+    /// With the seed's tag known without a prompt (StoreSeedTag.current), settling reads no seed; without it, the
+    /// seed is read as a reserve reads it.
+    func testSettlingReadsTheSeedOnlyWhenItsTagIsNotKnown() throws {
+        try filesOfTheSeedBefore()
+        env.currentTag = { [typedOther] in StoreSeedTag.tag(try! NUT13.seed(mnemonic: typedOther)) }
+        let before = vault.reads
+        XCTAssertEqual(parsed(run(SeedActions.counterSnapshot(env)))["counters"] as? [String: Int], [:])
+        run(SeedActions.counterAdvance(.init(keysetId: v00, next: 20), env: env))
+        XCTAssertEqual(vault.reads, before, "the seed was not asked for")
+        env.currentTag = { nil }
+        run(SeedActions.counterSnapshot(env))
+        XCTAssertEqual(vault.reads, before + 1)
+        // and with no seed at all, nothing is answered for one
+        vault.words = nil
+        XCTAssertEqual(run(SeedActions.counterSnapshot(env)).error, "no seed")
     }
 
     func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {

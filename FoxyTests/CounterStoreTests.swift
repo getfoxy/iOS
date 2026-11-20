@@ -358,20 +358,21 @@ final class CounterStoreTests: XCTestCase {
 
     // MARK: Moved aside
 
+    /// Named `unknown`: no record vouches for whose they were (SEED-ADOPT-ORDER.md), so nothing ever brings them back.
     func testMovedAsideOnReplaceOrWipeAndStartsEmpty() throws {
         let when = Date(timeIntervalSince1970: 1_800_000_123)
         let s = store(now: when)
         XCTAssertNil(try s.moveAside(), "no file, nothing to move")
         _ = try s.reserve(v00, version: 0, count: 9)
         let aside = try XCTUnwrap(try s.moveAside())
-        XCTAssertEqual(aside.lastPathComponent, "foxy-counters.replaced.1800000123.json")
+        XCTAssertEqual(aside.lastPathComponent, "foxy-counters.replaced.1800000123.unknown.json")
         XCTAssertEqual(CounterStore.parse(try Data(contentsOf: aside)), [v00: 9], "kept as it was")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("foxy-counters.json").path))
         XCTAssertEqual(try s.snapshot(), [:])
         XCTAssertEqual(try s.reserve(v00, version: 0, count: 1), 0, "the new seed's counters start at zero")
         // a second change in the same second does not overwrite the first
         let again = try XCTUnwrap(try s.moveAside())
-        XCTAssertEqual(again.lastPathComponent, "foxy-counters.replaced.1800000124.json")
+        XCTAssertEqual(again.lastPathComponent, "foxy-counters.replaced.1800000124.unknown.json")
         XCTAssertEqual(CounterStore.parse(try Data(contentsOf: aside)), [v00: 9])
         XCTAssertEqual(try store().snapshot(), [:], "a fresh store finds no counters either")
     }
@@ -385,8 +386,8 @@ final class CounterStoreTests: XCTestCase {
         _ = try s.reserve(v00, version: 0, count: 3)
         _ = try s.p2pkReserve(count: 6)
         let aside = try XCTUnwrap(try s.moveAside())
-        XCTAssertEqual(aside.lastPathComponent, "foxy-counters.replaced.1800000500.json")
-        let index = folder.appendingPathComponent("foxy-p2pk.replaced.1800000500.json")
+        XCTAssertEqual(aside.lastPathComponent, "foxy-counters.replaced.1800000500.unknown.json")
+        let index = folder.appendingPathComponent("foxy-p2pk.replaced.1800000500.unknown.json")
         XCTAssertEqual(CounterStore.parseP2PK(try Data(contentsOf: index)), 6, "kept as it was, under the same stamp")
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("foxy-p2pk.json").path))
         XCTAssertEqual(try s.p2pkNext(), 0, "the new seed's lock keys start at zero")
@@ -399,7 +400,7 @@ final class CounterStoreTests: XCTestCase {
         _ = try s.p2pkReserve(count: 2)
         XCTAssertNil(try s.moveAside(), "there was no counter file to return")
         XCTAssertEqual(CounterStore.parseP2PK(
-            try Data(contentsOf: folder.appendingPathComponent("foxy-p2pk.replaced.1800000600.json"))), 2)
+            try Data(contentsOf: folder.appendingPathComponent("foxy-p2pk.replaced.1800000600.unknown.json"))), 2)
         XCTAssertEqual(try s.p2pkNext(), 0)
     }
 

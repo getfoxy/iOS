@@ -1064,8 +1064,11 @@ live24 = live24.group(1) if live24 else ''
 if 'SeedVault.write(words, replace: replace, keepCandidate: keep, confirmReplace: confirm)' not in live24 \
         or 'savedSeed: { SeedVault.seedForSecrets() }' not in live24 or 'delete: { SeedVault.delete() }' not in live24:
     problems24.append("the seed actions' live environment does not read, write and delete through SeedVault")
+# the counter actions that read no seed settle the files with the tag known without a prompt (review 2026-11-20 F1)
+if 'currentTag: { StoreSeedTag.current() })' not in actions24:
+    problems24.append("the seed actions' live environment does not give the seed's tag known without a prompt")
 # with no passcode, go ahead on the alert and warn
-if 'passcodeSet: { SeedVault.passcodeSet })' not in actions24:
+if 'passcodeSet: { SeedVault.passcodeSet }' not in actions24.split('static let live = SeedEnvironment(', 1)[-1].split('\n}\n', 1)[0]:
     problems24.append("the seed actions' live environment no longer tells the page when the phone has no passcode")
 for action24, fn24, writes24 in (('seedCreate', 'create', 'env.write(words, false, nil'),
                                  ('seedMigrate', 'migrate', 'env.write(words, false, nil'),
@@ -1373,7 +1376,8 @@ if not owner29 or 'evaluatePolicy(.deviceOwnerAuthentication' not in owner29.gro
 if 'static let replaceSeedMessage = "Only replace it with words you wrote down yourself. Whoever gave you these words can take everything this wallet receives."' not in bridge29:
     problems29.append('the Replace alert no longer warns that whoever gave the words can take what the wallet receives')
 adopt29 = action_body(actions29, 'adopt')
-if 'declined = !yes' not in adopt29 or 'if declined { return .refuse("Nothing was changed.") }' not in adopt29:
+declined29 = adopt29.split('if declined {', 1)[-1].split('\n        }\n', 1)[0] if 'if declined {' in adopt29 else ''
+if 'declined = !yes' not in adopt29 or 'return .refuse("Nothing was changed.")' not in declined29:
     problems29.append('a cancelled Replace, Face ID or passcode no longer answers "Nothing was changed."')
 if 'SeedMigrationWindow.noteLaunch()' not in host29.split('private func load()', 1)[-1][:400]:
     problems29.append('the seedMigrate window is not decided before the page first loads')
@@ -1965,8 +1969,8 @@ generate32 = re.search(r'static func generate\(wordlist: \[String\]\) throws -> 
 if not generate32 or 'SecRandomCopyBytes(kSecRandomDefault' not in generate32.group(1) or 'repeating: 0, count: 16' not in generate32.group(1):
     problems32.append('a new seed is no longer 128 bits from SecRandomCopyBytes')
 # the counter file, and the lock-key index beside it: both through one writer
-save32 = re.search(r'private func save\(_ c: \[String: UInt64\]\) throws \{(.*?)\n    \}\n', counters32, re.S)
-savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{(.*?)\n    \}\n', counters32, re.S)
+save32 = re.search(r'private func save\(_ c: \[String: UInt64\], follow: Bool = true\) throws \{(.*?)\n    \}\n', counters32, re.S)
+savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64, follow: Bool = true\) throws \{(.*?)\n    \}\n', counters32, re.S)
 atomic32 = re.search(r'private func write\(_ object: \[String: Any\], to url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 flush32 = re.search(r'static func flush\(_ url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 saved32 = save32.group(1) if save32 else ''
@@ -1984,9 +1988,9 @@ if not (0 <= saved32.find('try write(') < saved32.find('counters = c')):
     problems32.append('the counters change in memory before the file has')
 if not (0 <= savedp32.find('try write(') < savedp32.find('p2pkStored = next')):
     problems32.append('the lock-key index changes in memory before its file has')
-if 'static let fileName = "foxy-counters.json"' not in counters32 or '"foxy-counters.replaced.\\(stamp).json"' not in counters32:
+if 'static let fileName = "foxy-counters.json"' not in counters32 or '"foxy-counters.replaced.\\(stamp).\\(tag).json"' not in counters32:
     problems32.append('the counter file or its moved-aside name changed')
-if 'static let p2pkFileName = "foxy-p2pk.json"' not in counters32 or '"foxy-p2pk.replaced.\\(stamp).json"' not in counters32:
+if 'static let p2pkFileName = "foxy-p2pk.json"' not in counters32 or '"foxy-p2pk.replaced.\\(stamp).\\(tag).json"' not in counters32:
     problems32.append('the lock-key index file or its moved-aside name changed')
 # a new seed's lock keys start from zero, so the index goes aside with the counters
 aside32 = counters32.split('func moveAsideLocked()', 1)[-1].split('\n    }\n', 1)[0]
@@ -2093,6 +2097,20 @@ if not (0 <= adoptfn32.find('env.counters.belongTo(saved)') < adoptfn32.find('en
 create30 = action_body(acts32, 'create')
 if not (0 <= create30.find('env.counters.holdsAnything()') < create30.find('env.write(') < create30.find('markSeed(env, words: words)')):
     problems32.append('seedCreate names the files before the seed is written, or leaves a lock-key index or reach behind')
+# review 2026-11-20 F1: the counter actions that derive nothing settle the files for the saved seed first
+for action32, use32 in (('countersImport', 'env.counters.importOnce('), ('counterSnapshot', 'env.counters.snapshot()'),
+                        ('counterAdvance', 'env.counters.advance('), ('counterReserve', 'count: 0)'),
+                        ('p2pkReserve', 'env.counters.p2pkReserve(count: 0)')):
+    body32 = action_body(acts32, action32)
+    if not (0 <= body32.find('try settleCounters(env)') < body32.find(use32)):
+        problems32.append(action32 + ' reads or moves the counter files before they are the saved seed\'s')
+# A1: every write of the counters or the index is followed by the record, except a bring-back's
+if counters32.count('if follow { followRecordLocked() }') != 2 or counters32.count('follow: false)') != 2:
+    problems32.append('a write of the counters or the lock-key index is not followed by the record of whose they are')
+# F: the reach is out of the way after the yes and before the write; a write that does not happen puts it back
+if 'return yes && park()' not in adoptfn32 or adoptfn32.count('env.counters.unparkReach()') != 2 \
+        or not (0 <= adoptfn32.find('return yes && park()') < adoptfn32.find('env.setCountersAside(env.counters)')):
+    problems32.append('seedAdopt can still be refused by the old reach after the seed is replaced')
 if 'static let seedFileName = "foxy-counters-seed.json"' not in counters32:
     problems32.append('the counter files\' seed file changed its name')
 # review M2: typed words raise the counters to where they were served, the saved seed's own words too

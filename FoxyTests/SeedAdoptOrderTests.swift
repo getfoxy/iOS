@@ -179,9 +179,10 @@ final class SeedAdoptOrderTests: XCTestCase {
     }
 
     private let adoptSteps = [
-        SeedActions.stepSeedChecked, SeedActions.stepWritten,
+        SeedActions.stepSeedChecked, CounterStore.stepReachParked, SeedActions.stepWritten,
         CounterStore.stepReachDropped, CounterStore.stepCountersMoved, CounterStore.stepIndexMoved,
-        SeedActions.stepSetAside, SeedActions.stepMarked, SeedActions.stepRaised, SeedActions.stepReached,
+        SeedActions.stepSetAside, CounterStore.stepBroughtBack, SeedActions.stepMarked, SeedActions.stepRaised,
+        SeedActions.stepReached,
     ]
 
     func testAnAdoptionCutOffAtAnyStepLeavesOneSeedWithItsOwnCounters() throws {
@@ -255,20 +256,221 @@ final class SeedAdoptOrderTests: XCTestCase {
         let q = process()
         XCTAssertEqual(reserveStart(q), 77)
         XCTAssertEqual(try q.counters.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: saved)))
-        let text = try String(contentsOf: q.counters.seedURL, encoding: .utf8)
-        XCTAssertEqual(text, #"{"seed":""# + (try q.counters.seedTag() ?? "") + #""}"#, "exactly {\"seed\":\"<tag>\"}")
+        // exactly {"seed": "<tag>", "files": {name: fingerprint}}, naming the files as they are now
+        let tag = try XCTUnwrap(try q.counters.seedTag())
+        let record = CounterStore.parseSeedRecord(try Data(contentsOf: q.counters.seedURL))
+        XCTAssertEqual(record, .record(tag: tag, files: [
+            CounterStore.fileName: try XCTUnwrap(try CounterStore.fingerprint(q.counters.fileURL)),
+        ]))
+        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: q.counters.seedURL)) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["seed", "files"])
     }
 
-    func testASeedFileThatCannotBeReadStopsEveryCounterAsAnUnreadableCounterFileDoes() throws {
+    /// Review 2026-11-20 C: a seed file that is there and is not a record (cut short, empty, upper-case, too long, a
+    /// number) is another seed's: the files are set aside as `unknown` and the saved seed starts afresh. It used to
+    /// refuse every counter and lock key for good, and neither adopting nor erasing got out.
+    func testASeedFileThatIsNotARecordIsTakenAsAnotherSeedsAndSetAside() throws {
+        let tag = try XCTUnwrap(StoreSeedTag.tag(try NUT13.seed(mnemonic: saved)))
+        for bad in ["", #"{"seed":5}"#, "not json", #"{"seed":"\#(tag.uppercased())"}"#, #"{"seed":"\#(tag)\#(tag)"}"#,
+                    #"{"seed":"0123"}"#, #"{"seed":"\#(tag)","files":7}"#, #"{"seed":"\#(tag)","files":{"x.json":"1"}}"#,
+                    String(#"{"seed":"\#(tag)"}"#.prefix(14))] {
+            try oldSeedInUse()
+            try Data(bad.utf8).write(to: process().counters.seedURL)
+            let q = process()
+            XCTAssertEqual(try q.counters.seedTag(), CounterStore.unknownTag, bad)
+            XCTAssertEqual(reserveStart(q), 0, "\(bad): the saved seed starts afresh")
+            XCTAssertEqual(lockStart(q), 0, bad)
+            XCTAssertEqual(q.counters.reach(a), 0, bad)
+            XCTAssertEqual(try q.counters.seedTag(), tag, "\(bad): the files now name the saved seed")
+            let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            XCTAssertTrue(left.contains { $0.hasPrefix("foxy-counters.replaced.") && $0.hasSuffix(".unknown.json") }, "\(bad): \(left)")
+            XCTAssertTrue(left.contains { $0.hasPrefix("foxy-p2pk.replaced.") && $0.hasSuffix(".unknown.json") }, "\(bad): \(left)")
+            XCTAssertEqual(reserveStart(process()), 1, "\(bad): settled")
+        }
+    }
+
+    /// A seed file there that cannot be read now (before the first unlock: here, no permission) refuses while it
+    /// cannot be read, moves nothing, and is read again as soon as it can be, in the same process.
+    func testASeedFileThatCannotBeReadNowRefusesOnlyWhileItCannotBe() throws {
         try oldSeedInUse()
         let url = process().counters.seedURL
-        for bad in [#"{"seed":5}"#, "not json", #"{"seed":"ABCDEF0123456789"}"#, #"{"seed":"0123"}"#] {
-            try Data(bad.utf8).write(to: url)
-            let q = process()
-            XCTAssertEqual(SeedActions.counterReserve(range(a, 0, 1), env: q.env).error, "the counters could not be read", bad)
-            XCTAssertEqual(SeedActions.p2pkReserve(count: 1, env: q.env).error, "the counters could not be read", bad)
-            XCTAssertEqual(try q.counters.next(a), 5_000, "nothing moved")
+        XCTAssertEqual(chmod(url.path, 0), 0)
+        defer { chmod(url.path, 0o644) }
+        let q = process()
+        XCTAssertEqual(SeedActions.counterReserve(range(a, 0, 1), env: q.env).error, "the counters could not be read")
+        XCTAssertEqual(SeedActions.p2pkReserve(count: 1, env: q.env).error, "the counters could not be read")
+        XCTAssertEqual(SeedActions.counterSnapshot(q.env).error, "the counters could not be read")
+        XCTAssertEqual(chmod(url.path, 0o644), 0)
+        XCTAssertEqual(reserveStart(q), 5_000, "readable again: the same seed's own counters")
+        XCTAssertEqual(lockStart(q), 10)
+        XCTAssertEqual(q.counters.reach(a), 20_000)
+        XCTAssertEqual(reserveStart(process()), 5_001)
+    }
+
+    // MARK: An older build's seed change (review 2026-11-20 A1)
+
+    /// An older build at work in the folder (Build 26 or 27 after a downgrade, which TestFlight allows): it knows no
+    /// seed file and never touches it. Played here by a store run with the seed file out of the way, put back after.
+    private func olderBuild(_ body: (CounterStore) throws -> Void) throws {
+        let url = process().counters.seedURL
+        let away = root.appendingPathComponent("seed-file-away")
+        try FileManager.default.moveItem(at: url, to: away)
+        try body(CounterStore(directory: folder))
+        try FileManager.default.moveItem(at: away, to: url)
+    }
+
+    /// An older build's own set-aside: untagged names, the reach deleted (it knows none).
+    private func olderBuildSetsAside(_ store: CounterStore) throws {
+        let fm = FileManager.default
+        for (from, to) in [(store.fileURL, "foxy-counters.replaced.1700000000.json"), (store.p2pkURL, "foxy-p2pk.replaced.1700000000.json")]
+            where fm.fileExists(atPath: from.path) {
+            try fm.moveItem(at: from, to: folder.appendingPathComponent(to))
         }
+        try? fm.removeItem(at: store.reachURL)
+    }
+
+    func testAnOlderBuildsSeedChangeIsTakenForTheSeedSavedNow() throws {
+        try oldSeedInUse()
+        // the older build: words adopted, raised to what its walk proved, then counted on for weeks
+        keychain = typedOther
+        try olderBuild { old in
+            try olderBuildSetsAside(old)
+            _ = try old.raise([a: 900])
+            XCTAssertEqual(try old.reserve(a, version: 0, count: 1_100), 900)
+            for _ in 0..<7 { _ = try old.p2pkReserve(count: 1) }
+        }
+        let q = process()
+        XCTAssertEqual(reserveStart(q), 2_000, "the seed saved now counts on from where the older build left it")
+        XCTAssertEqual(lockStart(q), 7, "and hands out none of its lock keys again")
+        XCTAssertEqual(q.counters.reach(a), 0, "no reach of the seed before")
+        XCTAssertEqual(try q.counters.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: typedOther)))
+        XCTAssertEqual(reserveStart(process()), 2_001, "settled")
+    }
+
+    func testAnOlderBuildsEraseAndNewWalletIsTakenForTheNewWallet() throws {
+        try oldSeedInUse()
+        keychain = nil
+        try olderBuild { old in try olderBuildSetsAside(old) }
+        keychain = made
+        try olderBuild { old in
+            XCTAssertEqual(try old.reserve(a, version: 0, count: 300), 0)
+            for _ in 0..<4 { _ = try old.p2pkReserve(count: 1) }
+        }
+        let q = process()
+        XCTAssertEqual(reserveStart(q), 300)
+        XCTAssertEqual(lockStart(q), 4)
+    }
+
+    /// The older build changed the seed and counted nothing for it: nothing to take; the new seed starts at 0.
+    func testAnOlderBuildsSeedChangeWithNothingCountedStartsAfresh() throws {
+        try oldSeedInUse()
+        keychain = typedOther
+        try olderBuild { old in try olderBuildSetsAside(old) }
+        let q = process()
+        XCTAssertEqual(reserveStart(q), 0)
+        XCTAssertEqual(lockStart(q), 0)
+    }
+
+    /// The same bytes written again by an older build still read as written: the time is part of the fingerprint.
+    func testAnOlderBuildsWriteOfTheSameBytesStillReadsAsChanged() throws {
+        try oldSeedInUse()
+        let q0 = process()
+        let counterBytes = try Data(contentsOf: q0.counters.fileURL)
+        keychain = typedOther
+        try olderBuild { old in
+            try olderBuildSetsAside(old)
+            Thread.sleep(forTimeInterval: 0.01)
+            try counterBytes.write(to: old.fileURL, options: .atomic)    // B happened to reach A's 5,000
+        }
+        XCTAssertEqual(reserveStart(process()), 5_000, "B's own 5,000, taken")
+    }
+
+    /// A record that did not follow this build's last write (a kill between the two) is brought up to date before a
+    /// seed is replaced, so that write is never taken for an older build's after a seed change cut off.
+    func testAStaleRecordIsBroughtUpToDateBeforeTheSeedIsReplaced() throws {
+        try oldSeedInUse()
+        let url = process().counters.seedURL
+        let before = try Data(contentsOf: url)
+        _ = try process().counters.raise([a: 6_000])                     // the record follows...
+        try before.write(to: url)                                         // ...and a kill had lost that
+        let p = process(killAt: SeedActions.stepWritten)
+        let c = try p.candidates.add(typedOther)
+        XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: c), env: p.env).error)
+        XCTAssertEqual(SeedActions.adopt(c, counters: [a: 900], env: p.env) { true }.text, #"{"adopted":true}"#)
+        try restart(SeedActions.stepWritten)
+        let q = process()
+        XCTAssertTrue(savedSeedIs(typedOther))
+        XCTAssertEqual(reserveStart(q), 0, "the old seed's 6,000 set aside, not taken")
+        XCTAssertEqual(lockStart(q), 0)
+    }
+
+    /// Words adopted with no seed saved (an ERASE cut off after its delete): what was left is set aside before the
+    /// write, as seedCreate does, so a cut after the write takes none of it, even beside a record left behind.
+    func testAdoptingWithNoSeedSavedSetsTheLeftoversAsideBeforeTheWrite() throws {
+        try oldSeedInUse()
+        let url = process().counters.seedURL
+        let before = try Data(contentsOf: url)
+        _ = try process().counters.raise([a: 6_000])
+        try before.write(to: url)                                         // the record left behind by a kill
+        keychain = nil
+        let p = process(killAt: SeedActions.stepWritten)
+        let c = try p.candidates.add(typedOther)
+        XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: c), env: p.env).error)
+        XCTAssertEqual(SeedActions.adopt(c, counters: [a: 900], env: p.env) { true }.text, #"{"adopted":true}"#)
+        try restart(SeedActions.stepWritten)
+        let q = process()
+        XCTAssertTrue(savedSeedIs(typedOther))
+        XCTAssertEqual(reserveStart(q), 0)
+        XCTAssertEqual(lockStart(q), 0)
+        XCTAssertEqual(q.counters.reach(a), 0)
+    }
+
+    // MARK: A seed that comes back (review 2026-11-20 A3)
+
+    /// A, then B, then A again: A's lock-key index and counters come back from A's own set-aside files, never lower,
+    /// and never B's; cut off at any step of the return, the next process agrees.
+    func testASeedThatComesBackTakesBackItsOwnIndexAndCountersAtAnyStep() throws {
+        for at in [nil] + adoptSteps {
+            try oldSeedInUse()
+            let p = process()
+            let b = try p.candidates.add(typedOther)
+            XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: b), env: p.env).error)
+            XCTAssertEqual(SeedActions.adopt(b, counters: [a: 900], reach: [a: 950], env: p.env) { true }.text, #"{"adopted":true}"#)
+            XCTAssertEqual(lockStart(p), 0, "B takes none of A's index")
+            for _ in 0..<20 { _ = lockStart(p) }                          // B's index to 21, past A's 10
+            XCTAssertEqual(reserveStart(p), 900)
+            let q = process(killAt: at)
+            let back = try q.candidates.add(saved)
+            XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: back), env: q.env).error)
+            // the page proved less than A had counted: the walk found its last signature lower
+            XCTAssertEqual(SeedActions.adopt(back, counters: [a: 300], env: q.env) { true }.text, #"{"adopted":true}"#)
+            if let at { try restart(at) }
+            let label = at ?? "through"
+            let r = process()
+            if savedSeedIs(typedOther) {
+                XCTAssertEqual(reserveStart(r), 901, "\(label): B keeps its own")
+                XCTAssertEqual(lockStart(r), 21, label)
+            } else {
+                XCTAssertTrue(savedSeedIs(saved), label)
+                XCTAssertEqual(reserveStart(r), 5_000, "\(label): A's own counter back, not the page's 300 nor B's")
+                XCTAssertEqual(lockStart(r), 10, "\(label): A's own index back, not 0 and not B's 21")
+            }
+            XCTAssertEqual(try process().counters.p2pkNext(), try r.counters.p2pkNext(), "\(label): settled")
+        }
+    }
+
+    /// Set aside as `unknown` (no record vouched for them), files are never brought back to any seed.
+    func testFilesSetAsideAsUnknownAreNeverBroughtBack() throws {
+        try oldSeedInUse()
+        try Data("not json".utf8).write(to: process().counters.seedURL)
+        let q = process()
+        XCTAssertEqual(lockStart(q), 0)
+        XCTAssertEqual(reserveStart(q), 0)
+        // the same seed adopted again: still nothing of the unknown files
+        let back = try q.candidates.add(saved)
+        XCTAssertNil(SeedActions.restoreSecrets(.init(range: range(a, 0, 1_000), candidate: back), env: q.env).error)
+        XCTAssertEqual(SeedActions.adopt(back, env: q.env) { true }.text, #"{"adopted":false,"same":true}"#)
+        XCTAssertEqual(lockStart(process()), 1)
     }
 
     func testFilesOfAnotherSeedThatCanBeNeitherSetAsideNorDeletedStopEveryCounter() throws {

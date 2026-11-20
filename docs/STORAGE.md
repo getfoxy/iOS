@@ -623,10 +623,11 @@ invoices at once, as a connect does (`tests/store-leftovers.js`).
 | the install marker | `Application Support/foxy.install` | **included**, on purpose | `completeUntilFirstUserAuthentication` (it holds no secret) |
 | Tor's state | `Application Support/tor` | excluded | directory mode 0700 |
 | the NUT-13 counters: per keyset the next counter, `{keysetId: next}`, one entry per derivation path (a `00` keyset's under the first id stored for its index), 256 keysets at most | `Application Support/foxy-counters.json` | excluded, set again after every write | `completeUntilFirstUserAuthentication` |
-| the counters of a seed replaced or wiped, kept for manual recovery; nothing reads them | `Application Support/foxy-counters.replaced.<unix time>.json` | excluded | as above |
+| the counters of a seed replaced or wiped, kept for manual recovery, named with that seed's tag (or `unknown`); read only to bring them back when the same seed comes back (`SEED-ADOPT-ORDER.md`) | `Application Support/foxy-counters.replaced.<unix time>.<tag>.json` (older builds: no tag) | excluded | as above |
 | the next index a payment request's lock key is derived at (NUT-13's P2PK path, `{"next": n}`) | `Application Support/foxy-p2pk.json` | excluded, set again after every write | `completeUntilFirstUserAuthentication` |
-| the same, for a seed replaced or wiped; nothing reads it | `Application Support/foxy-p2pk.replaced.<unix time>.json` | excluded | as above |
-| which seed the counter, lock-key and reach files count for, `{"seed": "<tag>"}` (the seed's tag, a hash of one public key; `SEED-ADOPT-ORDER.md`) | `Application Support/foxy-counters-seed.json` | excluded, set again after every write | `completeUntilFirstUserAuthentication` |
+| the same, for a seed replaced or wiped, named as the counters are; brought back the same way | `Application Support/foxy-p2pk.replaced.<unix time>.<tag>.json` (older builds: no tag) | excluded | as above |
+| which seed the counter, lock-key and reach files count for, and the counter and lock-key files as this build last left them, `{"files": {name: fingerprint}, "seed": "<tag>"}` (the seed's tag, a hash of one public key; a fingerprint is a hash, a size and a time; `SEED-ADOPT-ORDER.md`) | `Application Support/foxy-counters-seed.json` | excluded, set again after every write | `completeUntilFirstUserAuthentication` |
+| how far the old seed was read, moved out of the way while a seed is replaced, put back if it is not | `Application Support/foxy-reach.parked.<tag>.json` | excluded | as above |
 | the staged page and scripts | `Library/Caches/web/` | — | code only, no wallet data |
 | the last run's diary: the lines a bug report rests on, redacted, saved as it goes and read back and deleted at the next launch (`FieldLog`) | `Library/Caches/foxy-lastrun.log` | excluded | `completeUnlessOpen` |
 | last Tor transport that worked, and how long a bridge is remembered (`foxy.tor.transport`, `.since`) | `UserDefaults` | — | — |
@@ -659,8 +660,9 @@ seed actions). A file that cannot be read stops every reservation rather than
 starting again from zero. It is not secret, and the seed restores it as it
 restores `foxy.counter.v1`. The counters belong to the seed in use: when that
 seed is replaced, deleted or wiped, the file is renamed to
-`foxy-counters.replaced.<unix time>.json` and the next reservation starts from
-an empty file. A new seed made where counters exist with no seed also sets them
+`foxy-counters.replaced.<unix time>.<tag>.json` (the seed's tag, or `unknown`)
+and the next reservation starts from an empty file, or from the highest of that
+seed's own set-aside counters when the same seed comes back. A new seed made where counters exist with no seed also sets them
 aside.
 
 **`foxy-p2pk.json`**. `{"next": n}`: the next
@@ -670,14 +672,17 @@ flushed, renamed, before the keys it records are answered — and set aside unde
 the same stamp as the counters when the seed changes, because under a new seed
 every index gives a different key.
 
-**`foxy-counters-seed.json`**. `{"seed": "<tag>"}`: the tag of the seed the
-counter, lock-key and reach files count for (`StoreSeedTag.tag`, 16 hex
-characters of a hash of one public key; no secret). Every use of the saved seed
-with those files checks it first and sets another seed's files aside before
-anything is derived, and a seed change writes it only after the old files are
-gone, so a kill between a seed's write and the set-aside never counts the new
-seed on from the old seed's counters (`SEED-ADOPT-ORDER.md`). Written the same
-way as the counters; never deleted.
+**`foxy-counters-seed.json`**. `{"files": {…}, "seed": "<tag>"}`: the tag of
+the seed the counter, lock-key and reach files count for (`StoreSeedTag.tag`,
+16 hex characters of a hash of one public key; no secret), and the counter and
+lock-key files as this build last left them (a SHA-256 of the bytes, the size
+and the modification time each), rewritten after every write of either. Every
+counter action checks it first and sets another seed's files aside before
+anything is derived; files changed since the record were counted by an older
+build for the seed saved now and are kept for it; a seed change writes the new
+tag only after the old files are gone, so a kill between a seed's write and the
+set-aside never counts the new seed on from the old seed's counters
+(`SEED-ADOPT-ORDER.md`). Written the same way as the counters; never deleted.
 
 It is a **file of its own and not an entry in `foxy-counters.json`**, and that
 is deliberate: `CounterStore.parse` refuses the whole counter file when a key is

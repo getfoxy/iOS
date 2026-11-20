@@ -409,7 +409,7 @@ or the seed.
   lead someone to tap an alert, not to give their passcode). A No, a cancel or no answer is "Nothing was changed.". A phone with
   no passcode has nothing to ask, and there the alert's yes stands. Then it
   writes the words with `SeedVault`'s rules, sets the counters aside to
-  `foxy-counters.replaced.<unix time>.json`, and raises the new seed's counters
+  `foxy-counters.replaced.<unix time>.<tag>.json`, and raises the new seed's counters
   to where the typed words were served. The adopted words are kept until
   `seedCandidateForget`, the background or the page going, so scans still
   running with them can finish; the write drops every other candidate. With
@@ -434,7 +434,12 @@ or the seed.
   only after the set-aside, and every use of the saved seed with the files
   checks the name first and sets another seed's files aside, so a kill at any
   step of a change leaves the old seed with its counters or the new seed with
-  fresh ones (`SEED-ADOPT-ORDER.md`).
+  fresh ones. The record also holds the files as this build last left them, so
+  files an older build counted on after a downgrade are kept for the seed it
+  counted for; a seed that comes back takes back its own set-aside lock-key
+  index and counters; and the old reach is moved out of the way before the
+  write, so it can no longer refuse an adoption after the seed is replaced
+  (`SEED-ADOPT-ORDER.md`).
 - **A write whose read-back failed** (the phone locked just after Replace, say)
   is read again: if the keychain holds the new words it is a success, and the
   change finishes (the counters set aside, `adopted` or `created`). The kept
