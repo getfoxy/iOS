@@ -1319,7 +1319,7 @@
        * exactly as it always was. */
       var w;
       try { w = needLocal(); } catch (e) { return Promise.reject(e); }
-      var want = Math.round(Number(sats));
+      var want = Math.round(satsOf(sats));   // `satsOf`: an `Amount` passed in is read without the coercion cashu-ts v5 refuses
       if (!(want > 0)) return Promise.reject(new Error('Ask for an amount above zero.'));
       var at = mintOf(w);
       /* The pile, the fee and what is held, as one sum (`sendCover`): the

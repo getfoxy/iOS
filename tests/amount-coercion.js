@@ -102,10 +102,23 @@ const clean = (c, name) => {
   ok(/paid 1,000 sats, reserved /.test(line), 'and its log line reads the quote’s Amount as 1,000 sats', line);
   clean(c, 'a Lightning payment');
 
+  // the wallet the send is made on, kept to ask cashu-ts for its own refusal below
+  const proto = c.window.CashuTS.Wallet.prototype;
+  const realFees = proto.getFeesForProofs;
+  let sender = null;
+  proto.getFeesForProofs = function () { if (this.foxySeeded) sender = this; return realFees.apply(this, arguments); };
   const made = await c.W.sendToken(300, { unit: 'sat' });
+  proto.getFeesForProofs = realFees;
   const token = made && made.token;
   ok(typeof token === 'string' && /^cashuB/.test(token), 'a token was made', String(token).slice(0, 20));
   clean(c, 'a token made');
+
+  /* An amount handed to sendToken as an `Amount` is read by `satsOf`, not `Number` (19-bill-split.js): it used to go
+   * through Math.round(Number(sats)), the coercion cashu-ts v5 refuses. */
+  const made2 = await c.W.sendToken(A.from(21), { unit: 'sat' });
+  ok(!!(made2 && typeof made2.token === 'string'), 'a token made for an Amount of 21', JSON.stringify(made2 && made2.amount));
+  clean(c, 'a token made for an Amount');
+
 
   // received on another phone at the same mint
   const b = page(c.mint(), 'legal winner thank year wave sausage worth useful legal winner thank yellow');
