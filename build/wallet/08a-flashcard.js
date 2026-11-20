@@ -8726,21 +8726,9 @@
    * swap holds the sizes of the card's change before the card is asked for
    * anything, and each blinded message as the card answers it: the signature is
    * over every one, and must never exist without the row having them. */
-  function cardSignGroup(t, card, w, group, progress, note, other, plain) {
-    var slotOf = {};
-    group.forEach(function (p) { slotOf[p.secret] = p.slot; });
-    // how long each part took, for one line of the log: times and counts and nothing else
-    var began = Date.now(), last = began, took = [], waited = false;
-    var mark = function (name) { var now = Date.now(); took.push(name + ' ' + (now - last)); last = now; };
-    var wantN = Math.round(Number(note && note.want) || 0);
-    var split = (note && note.own && !plain && !note.all && wantN > 0)
-      ? function (back) { return cardOwnChangeCut(w, card, group, back); } : null;
-    var exact = !!(note && note.exact && !note.all && wantN > 0);
-    /* (`note.burn`: pieces the mint has spent, signed for over an output nobody holds and never sent, `cardBurnPlan`; nothing about it is
-     * written down, since there is nothing to swap and nothing to ask the card for again) */
-    var burn = !!(note && note.burn);
-    /* Every piece's secret under the card's keys for its date (2.3), and all of one date: a piece chosen with none yet is made whole first
-     * (`cardFill`), and a set that is not so is never put to the card. */
+  /* The date every piece of a group is of, where each piece's secret is under the card's keys for its date (2.3) and all are of one date;
+   * -1 where not: such a set is never put to the card. */
+  function cardGroupDate(card, group) {
     var date0 = -1;
     var keyedOk = group.every(function (p) {
       var parts = cardSecretParts(p && p.secret);
@@ -8748,16 +8736,46 @@
       if (date0 < 0) date0 = parts.date || 0;
       return (parts.date || 0) === date0;
     });
-    if (!keyedOk) return Promise.reject(cardError('refused', 'The card\u2019s keys for those pieces are not known here, so nothing was asked of it.', { sw: '' }));
+    return keyedOk ? date0 : -1;
+  }
+
+  /* A group's swap set out (`cardSwapPlan`, or `cardBurnPlan` for pieces let go): { table, plan }. `table` is the card's part, settled
+   * once the card has said its table of keysets where its own change needs it and it was not read in this tap (`cardChangeKeyset`);
+   * `plan` is the phone's, the swap's outputs made from this phone's seed, which needs nothing more the card says. */
+  function cardPlanStart(t, card, w, group, note, plain) {
+    var wantN = Math.round(Number(note && note.want) || 0);
+    var split = (note && note.own && !plain && !note.all && wantN > 0)
+      ? function (back) { return cardOwnChangeCut(w, card, group, back); } : null;
+    var exact = !!(note && note.exact && !note.all && wantN > 0);
+    var burn = !!(note && note.burn);
     /* (where the card is to make change, its pieces being worth more than the price, and its table was not read in this tap: read first,
      * for the keysets it was taught, before anything is begun, `cardChangeKeyset`) */
-    var tableFirst = (split && !Array.isArray(card.keysets) && sumProofs(group) > wantN) ? t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d) {
+    var table = (split && !Array.isArray(card.keysets) && sumProofs(group) > wantN) ? t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d) {
       card.keysets = cardTableOf(d).list;
     }, function (e) { if (e && e.card === 'gone') throw e; }) : Promise.resolve();
-    return tableFirst.then(function () {
+    var plan = table.then(function () {
       return burn ? cardBurnPlan(group)
                   : cardSwapPlan(w, group, split ? { want: wantN, split: split, exact: exact } : (exact ? { want: wantN, exact: true } : undefined));
-    }).then(function (plan) {
+    });
+    return { table: table, plan: plan };
+  }
+
+  /* `ready`: the plan begun before the PIN was shown (`cardSignAll`), for this group as it was given; null to set it out here. */
+  function cardSignGroup(t, card, w, group, progress, note, other, plain, ready) {
+    var slotOf = {};
+    group.forEach(function (p) { slotOf[p.secret] = p.slot; });
+    // how long each part took, for one line of the log: times and counts and nothing else
+    var began = Date.now(), last = began, took = [], waited = false;
+    var mark = function (name) { var now = Date.now(); took.push(name + ' ' + (now - last)); last = now; };
+    var wantN = Math.round(Number(note && note.want) || 0);
+    /* (`note.burn`: pieces the mint has spent, signed for over an output nobody holds and never sent, `cardBurnPlan`; nothing about it is
+     * written down, since there is nothing to swap and nothing to ask the card for again) */
+    var burn = !!(note && note.burn);
+    /* Every piece's secret under the card's keys for its date (2.3), and all of one date: a piece chosen with none yet is made whole first
+     * (`cardFill`), and a set that is not so is never put to the card. */
+    var date0 = cardGroupDate(card, group);
+    if (date0 < 0) return Promise.reject(cardError('refused', 'The card\u2019s keys for those pieces are not known here, so nothing was asked of it.', { sw: '' }));
+    return (ready || cardPlanStart(t, card, w, group, note, plain)).plan.then(function (plan) {
       mark('set out');
       var slots = plan.inputs.map(function (p) { return slotOf[p.secret]; });
       var first0 = cardSecretParts(plan.inputs[0].secret);
@@ -8977,12 +8995,23 @@
   function cardSignAll(t, card, w, groups, pinHex, lift, progress, keep, note, other, burn) {
     var rows = [], signedAll = [], burned = [];
     var spentGroups = Array.isArray(burn) ? burn : [];
-    return cardUnderPin(t, card, pinHex, lift, function () {
+    /* A payment of one signature under its PIN: its swap set out by the phone while the card checks the PIN (2026-11-19, the speed study's
+     * item 10), where before the phone began it once the card had taken the PIN. The table of keysets its own change needs is asked of the
+     * card first (`cardPlanStart`), before its PIN key and the PIN rather than after them: a read that needs no PIN, and the card's answer
+     * to it is the same either side of the PIN. The outputs are made from this phone's seed and need nothing the card says after. Nothing is
+     * written down for them until the card has taken the PIN (`cardSignGroup`, `cardSwapWrite`); a PIN the card refuses leaves the
+     * counters they took unused, as a swap that is never sent always has. Not for a taking-off under a lifted limit, nor a whole card. */
+    var ready = (pinHex && !lift && groups.length === 1 && !spentGroups.length && cardGroupDate(card, groups[0]) >= 0)
+      ? cardPlanStart(t, card, w, groups[0], note) : null;
+    // (a plan that fails is said where it is used, after the PIN as ever, and is not left unheard before it)
+    if (ready) ready.plan.then(null, function () {});
+    return (ready ? ready.table : Promise.resolve()).then(function () {
+      return cardUnderPin(t, card, pinHex, lift, function () {
       var walk = Promise.resolve();
-      groups.forEach(function (group) {
+      groups.forEach(function (group, k) {
         walk = walk.then(function () {
           // `other`: a cheaper set for a payment of one signature, should the card make this one wait
-          return cardSignGroup(t, card, w, group, progress, note, groups.length === 1 && !spentGroups.length ? other : null).then(function (got) {
+          return cardSignGroup(t, card, w, group, progress, note, groups.length === 1 && !spentGroups.length ? other : null, undefined, k === 0 ? ready : null).then(function (got) {
             rows.push(keep(got.signed, got.plan));
             signedAll = signedAll.concat(got.signed);
             cardSwapSettled(got.plan.id);
@@ -8998,6 +9027,7 @@
         });
       });
       return walk.then(function () { return { rows: rows, signed: signedAll, burned: burned }; });
+      });
     }).then(null, function (e) {
       try { e.rows = rows; e.signedAll = signedAll; e.burned = burned; } catch (x) {}
       throw e;
