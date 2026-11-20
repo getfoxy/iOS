@@ -57,8 +57,8 @@ const ANSWERS = [
   ['Nutshell new', 20007, 'quote is expired', 'quote-expired', true],
   ['Nutshell new', 20008, 'Signature for mint request invalid', 'witness', true],
   ['Nutshell new', 11000, 'validation of input spending conditions failed.', 'witness', true],
-  ['Nutshell new', 11000, 'Mint quote not found.', 'unknown', false],
-  ['Nutshell new', 10000, 'Mint has reached maximum balance.', 'unknown', false],
+  ['Nutshell new', 11000, 'Mint quote not found.', 'refused', true],
+  ['Nutshell new', 10000, 'Mint has reached maximum balance.', 'refused', true],
   // Nutshell 0.19 and 0.20: the new numbers, with two old ones still on 11003 and 11004
   ['Nutshell 0.19', 11003, 'secret too long', 'malformed', true],
   ['Nutshell 0.20', 11004, 'witness too long', 'malformed', true],

@@ -1045,9 +1045,10 @@
     var words = mintWordsKind(e);
     var kind;
     /* Nutshell's catch-alls (11000 above all, for a pending piece, a keyset, a quote's state, not balanced): its words say
-     * which, and words this reading does not know leave it unknown, never final ("Mint quote not found.", "secrets do not
-     * match criteria.") */
-    if (code && MINT_CODE_GENERIC[code]) kind = words || 'unknown';
+     * which. Words this reading does not know ("Mint quote not found.", "secrets do not match criteria.") leave a plain
+     * refusal: Nutshell raises its TransactionError from its checks and guards, before anything is done (any other
+     * exception goes out as code 0), so it is final as it always was here, on a 4xx. */
+    if (code && MINT_CODE_GENERIC[code]) kind = words || MINT_CODE_KINDS[code];
     else if (code && MINT_CODE_KINDS[code]) kind = MINT_CODE_KINDS[code];
     else if (code && MINT_CODE_TWO_WAYS[code]) kind = MINT_CODE_TWO_WAYS[code][0].indexOf(words) >= 0 ? words : MINT_CODE_TWO_WAYS[code][1];
     else if (code) kind = words || 'unknown';

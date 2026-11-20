@@ -276,7 +276,11 @@ The rules:
 1. **A number with one meaning in both tables** is read by its number.
 2. **Nutshell's catch-alls** (10000, 11000, 12000) are read by their words.
    With words this reading does not know ("Mint quote not found.", "secrets
-   do not match criteria."), they are `unknown`: never final.
+   do not match criteria."), they are `refused`, final on a 4xx as before:
+   Nutshell raises its TransactionError from its checks and guards, before
+   anything is done, and any other exception goes out as code 0. (The
+   reviewer's table calls these "unknown"; Foxy keeps them final, since a melt
+   refused with them would otherwise be shown as still going through.)
 3. **The five numbers that changed meaning** (11002, 11003, 11004, 11005,
    11012) are read by their words, when the words name one of the number's
    two meanings. Otherwise the safe reading is taken:
@@ -321,11 +325,11 @@ changed.
 
 | Code | Old table | New table | Where Foxy reads it | What Foxy does |
 |---|---|---|---|---|
-| 10000 | not allowed (Nutshell, catch-all; unit unsupported up to 0.20) | same | `mintSaid` (words) | by its words, else unknown (not final) |
+| 10000 | not allowed (Nutshell, catch-all; unit unsupported up to 0.20) | same | `mintSaid` (words) | by its words, else a refusal |
 | 10001 | — | proof verification failed (Nutshell also "no secret in proofs"; CDK "Token not verified") | `notIssued`: unclaimed rows (`20-helpers.js`), a card's kept payment and a card refusal (`08a-flashcard.js`) | ecash the mint never issued: dropped from the unclaimed list, not put back on a card |
 | 10002 | outputs already signed | — | `alreadySigned` → `onceMoreIfSigned`, `restoreSwap`'s `lost` | counters moved on toward the restore's walk end, then by 10 / 50 / 100, and asked once more |
 | 10003 | proofs could not be verified | — | `notIssued` | as 10001 |
-| 11000 | transaction error (Nutshell catch-all) | same | `mintSaid` (words) | by its words: "proofs are pending." is `pending`, "keyset id unknown." a keyset, "… are not balanced." `unbalanced`, "validation of input spending conditions failed." `witness`; other words unknown (not final) |
+| 11000 | transaction error (Nutshell catch-all) | same | `mintSaid` (words) | by its words: "proofs are pending." is `pending`, "keyset id unknown." a keyset, "… are not balanced." `unbalanced`, "validation of input spending conditions failed." `witness`; other words a refusal |
 | 11001 | already spent | same | `inputsSpent`, `mineIfTaken`, `takenAlready` (till and Ecash ID inboxes, claims of request payments), a card's payment and its kept payment | the spent pieces leave the pile; a claim beaten by this phone's own is settled; a till delivery is refused as spent |
 | **11002 AMBIGUOUS** | not balanced (CDK up to 0.14; Nutshell never sent it) | proofs are pending | `mintRefused`; a card's kept payment (`cardKeptFailed`) | by its words; else `pending`: not a refusal, the kept payment kept, the till delivery tried again |
 | **11003 AMBIGUOUS** | secret too long (Nutshell up to 0.20) | outputs already signed | `alreadySigned` | "secret too long" is `malformed`: the refusal stands, no counters moved. Otherwise used counters, as 10002 |
