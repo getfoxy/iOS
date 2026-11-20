@@ -333,7 +333,7 @@ const history = (c) => JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]');
  * its claim, asked for by digest at the card's later taps). For the few checks that are of one software's own words. */
 const CARD_V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3';
 const CARD_V_HEX = CARD_V === '3.0' ? '0300' : '0203';
-const CLAIMS = CARD_V === '3.0';
+const CLAIMS = true;
 // and whether a signature asked of the card and never seen is asked for by its digest, "lost" never final (`cardAsksByDigest`): every card
 const BY_DIGEST = true;
 // and whether the card's own change stays owed whatever the card says of its opening (`cardKeepsChange`)
