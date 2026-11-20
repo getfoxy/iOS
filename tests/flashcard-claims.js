@@ -322,6 +322,23 @@ async function world(mintOpts, load) {
     ok(other.sats === 128 && R.W.cardAskedOpen() === 1, 'four months old, the claim is kept when another payment’s row is written', JSON.stringify({ other, open: R.W.cardAskedOpen() }));
   });
 
+  await section('every payment of the card held here is let go in one tap', async () => {
+    const { R, card } = await world();
+    const before = card.balance();
+    card.loseSignature(1);
+    await pay(R.W, card, { sats: 1024, pin: '1234' });
+    // its next tap has that signature again (held for 1024), and pays 512 with its answer lost too
+    card.tap(); card.loseSignature(1);
+    await pay(R.W, card, { sats: 512, pin: '1234' });
+    // and a tap for another sale again: the 512's signature had again too, and two payments are held, neither for this amount
+    card.tap();
+    const third = await pay(R.W, card, { sats: 128, pin: '1234' });
+    const owed = R.W.cardOwed().filter((r) => r.card === card.key).reduce((n, r) => n + (r.sats || 0), 0);
+    ok(third.sats === 128 && R.W.cardHeldPayment(card.key) === null && R.W.cardAskedOpen() === 0 && (await bal(R)) === 128
+       && card.balance() + owed + 128 === before,
+       'the 128 is paid, and both held payments go back to the card in that tap', JSON.stringify({ third: third.sats || third.refused, held: R.W.cardHeldPayment(card.key), owed, r: await bal(R), letGo: third.x && third.x.letGo }));
+  });
+
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

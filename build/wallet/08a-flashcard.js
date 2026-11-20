@@ -10870,7 +10870,7 @@
     // a card that makes a payment's change itself (software 1.12): it is asked to, for a payment made online (`cardOwnChangeCut`)
     var ownChange = false;
     // a payment of this card's held from a tap cut short (`cardHeld`), and one held for another amount, let go after this one
-    var held = null, heldProofs = [], heldWorth = 0, letGoAfter = null, tornSats = 0;
+    var held = null, heldProofs = [], heldWorth = 0, letGoAfter = /** @type {any[]} */ ([]), tornSats = 0;
     /* Online, the pieces about to be named held to the mint's keys first (`cardPayProve`): the places proved in this tap, and those that
      * failed, which are put aside (`asideNow`): never named, and not counted in what the card can pay. */
     var provedSlots = /** @type {Object<string, boolean>} */ ({}), asideN = 0, asideSum = 0, asideKept = /** @type {any[]} */ ([]);
@@ -11137,11 +11137,15 @@
       /* The same payment, taken up again: what the card signed for it before
        * it left counts, and only the rest is signed now. Held for another
        * amount, or too long ago, it is let go once this payment is done. */
+      /* Every payment of this card held here is looked at, not the first alone: two signatures had again in one tap are two held
+       * rows, and one let go a tap leaves the other held for good. The one for this amount, fresh, is taken up; all the others are
+       * let go once this payment is done. */
       if (!o.lift && !o.all) {
-        held = cardHeld(card.key);
-        if (held && !(cardHeldFresh(held) && Number(held.resume.want) === want)) { letGoAfter = held; held = null; }
+        var heldAll = cardStore(CARD_TAKEN).filter(function (r) { return r && r.resume && r.card === card.key; });
+        held = heldAll.filter(function (r) { return cardHeldFresh(r) && Number(r.resume.want) === want; })[0] || null;
+        letGoAfter = heldAll.filter(function (r) { return r !== held; });
         heldProofs = held ? cardHeldProofs(held) : [];
-        if (held && !heldProofs.length) { letGoAfter = held; held = null; }
+        if (held && !heldProofs.length) { letGoAfter.push(held); held = null; }
         heldWorth = sumProofs(heldProofs);
       }
       var heldFee = heldProofs.length ? swapFeeFor(w, heldProofs) : 0;
@@ -11149,7 +11153,7 @@
       var rest = held ? want + heldFee - heldWorth : want;
       /* One signature is for the pieces it was given and no others: a payment
        * held from such a card is whole, or it is not this payment. */
-      if (held && all4 && rest > 0) { letGoAfter = held; held = null; heldProofs = []; heldWorth = 0; heldFee = 0; rest = want; }
+      if (held && all4 && rest > 0) { letGoAfter.push(held); held = null; heldProofs = []; heldWorth = 0; heldFee = 0; rest = want; }
       if (held) console.log('[foxy] card: taking up a payment it left part way through: ' + heldWorth + ' of ' + want + ' sats signed, the rest now');
       /* With no route, a payment the card left part way through is taken up only where what it signed was proved here
        * before it was asked to (`proved`, on the row it was asked by). One begun while this phone was online was never
@@ -11508,7 +11512,7 @@
        * does: it is let go now, and the person is told so, and the rest is
        * done with Foxy's own screen saying so (`cardLetGo`). */
       // whether anything is coming back to the card in this sheet: its change, or a payment held for another amount
-      var changeComing = row.over > 0 || row.cardChange > 0 || !!letGoAfter;
+      var changeComing = row.over > 0 || row.cardChange > 0 || letGoAfter.length > 0;
       try { console.log('[foxy] card: ' + cardPaidLine(card, cu, want, signed, (Number(row.over) || 0) + (Number(row.cardChange) || 0), !!o.all)); } catch (eL) {}
       return cardLetGo(link, o, changeComing).then(function () {
         released = !o.hold;
@@ -11627,7 +11631,7 @@
     }).then(function (got) {
       if (got && got.burnOnly) return got.burnOnly;
       // held for another amount: let go now this payment is done (offline, at the next settling)
-      if (offline) { if (letGoAfter) cardHeldRelease(letGoAfter, null); return got; }
+      if (offline) { letGoAfter.forEach(function (r) { cardHeldRelease(r, null); }); return got; }
       // in the card's unit: `amount`, and `sats` for a bitcoin card only (0 for a dollar card: no cents under that name)
       result = /** @type {any} */ ({ unit: cu, amount: want, sats: cu === 'sat' ? want : 0, hash: row.id, change: null, torn: tornSats });
       // (pieces put aside, in the card's unit: never named, never money here; the card's screen says it as a read that found them does)
@@ -11678,9 +11682,17 @@
             result.change = said(total, { written: false });
           });
         }).then(function () {
-          if (!letGoAfter) return null;
+          if (!letGoAfter.length) return null;
           // made into pieces for the card and owed to it, so the same second tap that takes the change puts it back
-          return cardHeldRelease(letGoAfter, w).then(function (back) { result.letGo = back; });
+          // each in turn, and said as one: what all of them come to, made only where every one was
+          return letGoAfter.reduce(function (chain, r) {
+            return chain.then(function (sum) {
+              return cardHeldRelease(r, w).then(function (back) {
+                if (!sum) return back;
+                return Object.assign({}, sum, { amount: (Number(sum.amount) || 0) + (Number(back.amount) || 0), sats: (Number(sum.sats) || 0) + (Number(back.sats) || 0), made: !!(sum.made && back.made) });
+              });
+            });
+          }, Promise.resolve(/** @type {any} */ (null))).then(function (back) { result.letGo = back; });
         }).then(function () {
           // a sheet kept for the change says nothing of being done: what comes next (the change, or the end) says it
           if (!o.keepSheet) on('done');
