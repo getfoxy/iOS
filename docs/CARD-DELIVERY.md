@@ -22,7 +22,7 @@ refund key"). This file says how Foxy divides the card's weekly inbox name into 
 - At most 16 pieces a send (one tap), no piece above the card's day's limit.
 - Not picked up: a day after D the owner's phone takes it back with `r + u`. The sender never gets it back; it is the owner's.
 - A copy of each send goes to the seed's recovery key 1 to 30 minutes after a relay takes it. A phone restored from the words reads
-  it back with Cashu ID's copies, believes it only where the words give its refund key and the card secret its pieces are locked
+  it back with the Ecash ID's copies, believes it only where the words give its refund key and the card secret its pieces are locked
   under, and takes the money back after its date if the card never picks it up.
 
 ## The boxes

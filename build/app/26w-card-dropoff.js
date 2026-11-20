@@ -2,7 +2,7 @@
   /* ---- Drop Off IDs (the wallet's 08k-card-dropoff.js) ------------------------------------------------------------------------
    *
    * The card's owner: SHARE DROP OFF ID in the card's menu says what it is for, asks the person's name on the app's own card with a
-   * field (as NAME THIS CONTACT? does), and shows the code on MY CASHU ID's screen with SHARE (`stageScreen`; no QR: the code holds four
+   * field (as NAME THIS CONTACT? does), and shows the code on MY ECASH ID's screen with SHARE (`stageScreen`; no QR: the code holds four
    * weeks of keys and is too long for one). Each person with a code is a row of the menu under it, which deletes it after a yes.
    *
    * The person: home's PASTE (or a scan) recognises a code (`acceptTarget`), saves it under a name, and offers SEND TO <name>, which

@@ -40,7 +40,7 @@ extension FoxyBridge {
         /// through to `since`. One REQ of every code shared one limit: a busy shop's catch-up, or one stranger posting
         /// 500 wraps to one code's key (it is in that code's QR), pushed every other code's payments out of the
         /// answer (review 2 of b19/till, R2). Five REQs of eight at most, each read back eight pages (4,000 wraps), as
-        /// the Foxy ID's inbox is: a flood hides only its own REQ's codes, and only past 4,000.
+        /// the Ecash ID's inbox is: a flood hides only its own REQ's codes, and only past 4,000.
         static let perAsk = 8
         static let pages = 8
         /// The most wraps one relay sends the till's inbox in one open, every REQ together (`NostrInbox.eventBudget`):

@@ -143,7 +143,7 @@
   }
 
   /* ---- the list's copy to the recovery key -----------------------------------------------------------------------------------------
-   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`, as Cashu ID's outbox), the whole list for that card,
+   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`, as the Ecash ID's outbox), the whole list for that card,
    * deleted rows and all, goes to this seed's recovery key: { v, type: 'foxy-dropoff-grants', card, refundKey, index, ownerC, at,
    * grants: [{ id, j, gen, name, state, seq, lastWeek, deletedAt, at }] }. A phone restored from the words reads it back
    * (`doGrantsCopyOne`): every grant comes back as it was, a deleted one deleted, and a new code takes a generation above all of them. */
@@ -183,7 +183,7 @@
     }).then(function () { return sent; }, function () { return sent; });
   }
 
-  /* A copy of a card's list read back after a restore (Cashu ID's recovery inbox, `cidCopyOne`): believed only where this seed's words
+  /* A copy of a card's list read back after a restore (the Ecash ID's recovery inbox, `cidCopyOne`): believed only where this seed's words
    * give its refund key at its index, and only the grants whose tag the card secret worked out again from the words gives for their box
    * and generation. Each comes back as the copy has it, or stays as this phone has it where this phone's is newer (a higher `seq`; on
    * the same, deleted stands). An active one comes back held (`held`): not renewed until a look at this phone's own batches for it has

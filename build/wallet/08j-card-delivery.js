@@ -484,7 +484,7 @@
     }).then(function () { return sent; }, function () { return sent; });
   }
 
-  /* A copy read back after a restore (Cashu ID's recovery inbox, `cidCopyOne`): believed only where this seed's words give the
+  /* A copy read back after a restore (the Ecash ID's recovery inbox, `cidCopyOne`): believed only where this seed's words give the
    * refund key at its index and, worked out again from the words (`cardOwnerCDerive`), the card secret whose keys every piece is
    * locked to. Then the card's row on file is rebuilt where it is missing and the outbox row put back, so that the money is taken
    * back after its date if the card never picks it up. Resolves 'rebuilt', 'seen' or 'refused'. */

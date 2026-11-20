@@ -11,7 +11,7 @@ import Foundation
 /// secret: they are not the phone's, are not kept here, and are wiped once the
 /// inbox is made. `cardMailLook {asks}` opens one inbox at one relay picked at
 /// random, in REQs of `NostrInbox.askKeys` keys padded with keys made for the
-/// one REQ (the Foxy ID's way of asking), hands each message to the page as
+/// one REQ (the Ecash ID's way of asking), hands each message to the page as
 /// `FoxyWallet._cardMail(body)`, and closes once that relay has answered every
 /// REQ to its end, answering 1; 0 where no relay would. `relays` (1 to 3) asks
 /// that many relays in turn, each to its end, and answers how many did. Where a
