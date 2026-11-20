@@ -385,10 +385,17 @@
       ],
       /* Beta reports, in a beta build only (26v-beta.js): the switch, which stays open to be seen to move, and what is
        * waiting while it is on. A build from the App Store has neither row. */
+      /* On only once the phone holds the notice as seen: before that it keeps and sends nothing, whatever its switch
+       * says, so the row reads off (pressing it is agreeing, and turns them on). */
       (this._beta && this._beta.beta) ? [Object.assign({ label: 'SHARE BETA REPORTS', path: MENU_ICON.logs,
-        tap: () => this.betaToggle() }, sw(!!this._beta.on))] : [],
-      (this._beta && this._beta.beta && this._beta.on)
-        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : []);
+        tap: () => this.betaToggle() }, sw(this.betaSharing()))] : [],
+      (this._beta && this._beta.beta && this.betaSharing())
+        ? [{ label: 'BETA REPORTS', path: MENU_ICON.logs, tap: shut(() => this.goBetaReports()) }] : [],
+      /* The texts the opening screen asks the person to agree to, kept in the app (26v-legal.js, Web/foxy-legal.js). */
+      [
+        { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
+        { label: 'PRIVACY POLICY', path: MENU_ICON.logs, tap: shut(() => this.legalShow('privacy')) },
+      ]);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],
       section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),

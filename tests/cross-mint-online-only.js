@@ -300,6 +300,8 @@ async function run() {
         state: { screen: 'confirm', flow: 'receive', tapArmed: true, tapShownCode: '4242', tapRecvStage: 'linked' },
         setState() {}, tapOffering: () => ({ inv: INV, req: 'creqA-mine', waiting: false }),
         offlineNow: () => false, changeStillDue: () => false,
+        // Foxy's Bluetooth question answered: this receiver is on the air (26d-tap.js, `bluetoothAnswered`)
+        bluetoothAnswered: () => true,
         _tapOffer: had, _tapTalking: talking, _tapInvTold: '',
       }));
     };

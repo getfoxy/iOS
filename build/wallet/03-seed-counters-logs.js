@@ -1155,6 +1155,16 @@
     });
   }
 
+  /* Foxy's Bluetooth question (foxy-tor-gate.js, `askBluetooth`) answered. The app asks it before anything starts
+   * Bluetooth (26d-tap.js, `bluetoothAnswered`); this is the second line, under `tapReceive` and `tapPay`, so nothing
+   * that calls them can put iOS's own question up first. With no gate loaded there is nothing to ask with, and the
+   * app's own line holds. */
+  var BT_NOT_ASKED = 'Foxy has not asked about Bluetooth yet.';
+  function bluetoothAnswered() {
+    var G = window.FoxyGate;
+    return !(G && typeof G.bluetoothAnswered === 'function') || !!G.bluetoothAnswered();
+  }
+
   /* Every cashu-ts Wallet, built one way: through the native side.
    *
    * The Mint gets customRequest, so every mint call goes over the bridge and

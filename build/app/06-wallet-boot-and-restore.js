@@ -67,6 +67,8 @@
       .then(() => load('foxy-receive-progress.js').catch(() => {}))
       // and the one for a token from a mint you do not use (FoxyMoving)
       .then(() => load('foxy-move-progress.js').catch(() => {}))
+      // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
+      .then(() => load('foxy-legal.js').catch(() => {}))
       .then(() => load('foxy-tor-gate.js').catch(() => {}))
       .then(() => load('foxy-wallet.js'))
       /* The seed comes in here, and nowhere earlier.

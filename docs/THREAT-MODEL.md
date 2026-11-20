@@ -64,7 +64,7 @@ The bridge exposes exactly these actions:
 - the till's lock: the keeper opens the till, closes it and shows its cashier codes behind the lock the phone already has (Face ID where FACE ID LOCK is on, else the PIN). A lock is set there (SET A LOCK FIRST, CREATE PIN or USE FACE ID) only in front of opening it, and that lock answers SECURE FOXY, which never comes up over a till; a new PIN asks the lock already on first (the PIN, or the face where FACE ID LOCK is on), wherever it is chosen; a SECURE FOXY already waiting behind another card when the till opens is dropped, never shown over it. While a till is up whoever holds the phone may be the cashier, so a till that has lost its lock is closed, and its codes shown, only past the phone's own passcode or face (`biometric`, the passcode allowed), never a PIN made on the spot; a phone with neither cannot close it from the page, and a keeper's till does not come back after Foxy is closed
 - the till (point of sale): a Nostr key made per cashier code and kept in the Keychain, and the inboxes that listen on those keys for the cashier's deliveries: `tillKeyMake`, `tillKeyDrop`, `tillInboxOpen`, `tillInboxClose`. One code per cashier, never handed out twice. A code's lock key is one of the seed's (`p2pkReserve`), but each request or invoice a cashier makes is locked to that key moved by a nonce of its own (MONEY.md §19), so a payer's copy of what it paid one till with is refused at any other request or till; the keeper adds the move to the key `p2pkKey` hands the page, in the page, as for any lock. A delivery's tip is passed on as it says, but never beyond what arrived, and a tip is passed on only from a sale the keeper's own history took in; the keeper's row shows the sale and the tip as two figures, which is how a whole-sale tip is caught: after the fact, once it has been passed on, not before. Old codes (version 1) on tills still on the old build keep the old replay open until they end; a keeper makes new codes after updating. What stays trusted: how much of a sale its cashier says was tip (the keeper sees it on the row); the cashier's phone says PAID on its own check of the ecash (locked to the request's key, signed by the mint, unspent at that moment); a code anybody has seen still lets them send the keeper ecash, which costs them real money
 - the Ecash ID (ECASH-ID.md): its public keys from the seed and the ID key's signature binding them, signatures by a payment's one-time key (never the key), the payer's name proved, the base of this phone's own throwaway keys for what it pays, the inbox on its delivery key, and the inbox on its recovery key that reads this phone's own copies back after a restore, and the ID key's own signature for a payment made to it unblinded, only on its receiver's TAKE IT ANYWAY: `cashuIdPublic`, `cashuIdSign`, `cashuIdTag`, `cashuIdEphemeral`, `cashuIdSignUnblinded`, `cashuIdInboxOpen`, `cashuIdInboxClose`, `cashuIdCopiesOpen`
-- tap to pay, an invoice or a payment request handed over Bluetooth: `tapReceiveStart`, `tapReceiveStop`, `tapPayStart`, `tapPayStop`, `tapSend`, `tapChange`, and `bluetoothAsk`, the first install's Bluetooth question, `tapChangeKept`, `tapAsking`, `tapChangeDue`, `tapQuote`, `tapTerms`
+- tap to pay, an invoice or a payment request handed over Bluetooth: `tapReceiveStart`, `tapReceiveStop`, `tapPayStart`, `tapPayStop`, `tapSend`, `tapChange`, and `bluetoothAsk`, Foxy's Bluetooth question, asked the first time Bluetooth is wanted, `tapChangeKept`, `tapAsking`, `tapChangeDue`, `tapQuote`, `tapTerms`
 - `awake`, which holds the screen lit while a screen is being looked at rather than touched
 - `shakeStart`, `shakeStop`: whether a shake of the phone presses TAP, armed only on the receive screen (TAP-TO-PAY.md)
 - a card that holds ecash, held to the phone: `cardBegin`, `cardSend`, `cardSendMany`, `cardSay`, `cardAgain`, `cardEnd`
@@ -166,7 +166,7 @@ answer for a third of them.
 | `tapReceiveStop` | — | stops advertising and removes the service |
 | `tapPayStart` | tap payer | connects only to a Foxy whose signal is strong enough to mean the two phones are touching (the `nearDbm` cut-off in `TapProtocol.swift`, -33 dBm), accepts only a BOLT11 invoice, and answers it with the four-digit code both phones show; the page pays nothing until the person has seen that code and tapped SEND |
 | `tapPayStop` | — | stops searching or connecting |
-| `bluetoothAsk` | — | puts iOS's Bluetooth question on screen by making a central manager and answers allowed, denied, off, unsupported or unknown, and the screen moves on whichever it is (iOS asks once per install); scans for nothing, advertises nothing, and lets the manager go once answered. Asked by the first-install screen after the warning (`foxy-tor-gate.js`) |
+| `bluetoothAsk` | — | puts iOS's Bluetooth question on screen by making a central manager and answers allowed, denied, off, unsupported or unknown, and the screen moves on whichever it is (iOS asks once per install); scans for nothing, advertises nothing, and lets the manager go once answered. Asked by APPROVE on Foxy's Bluetooth question (`foxy-tor-gate.js`, `askBluetooth`), which comes the first time the person taps RECEIVE or SEND or anything else would start Bluetooth; until it is answered the page starts no Bluetooth (`26d-tap.js`, `bluetoothAnswered`; the wallet's `tapReceive` and `tapPay` refuse too) |
 | `tapSend` | one link | the payment, written to the receiver over the link this tap already holds, at most 64 KB; refused when that link is gone, and the page then falls back to the request's own transport. The proofs are bearer money either way — anyone in range who could take them off this link could take them off the QR code the screen showed a moment earlier |
 | `tapChange` | one link | change back to the payer over the link the payment came in on, when they paid more than they were asked for because no route meant no swap and their pieces could not make the amount exactly. A token, so it goes in its own action rather than through `inboxAnswer`, which is shared with the onion path and clamps to a status and 300 characters. Sealed to the session and padded to one flat size, unlike a payment: a change token's length tracks the number of pieces and so roughly the amount, and a bucketed size would say on a link chosen because it says nothing. Refused when the link has gone, so the page learns rather than believing change went out. |
 | `tapChangeKept` | one link | the payer's page saying it has written the change down, which becomes M8. The receiver holds the link open until it comes and will not be retired by NEXT PAYER meanwhile: change is money leaving, and bytes arriving says nothing about money kept — the same reason M6 is the page's word and not the radio's. A refusal is sent too, because the other phone is waiting and "we could not keep it" is something it can act on where silence is only a timeout. |
@@ -1581,6 +1581,27 @@ Superseded from the earlier list:
   see the screen. The gate that would close it against an active device is
   ultra wideband ranging, specified in `UWB-TAP.md` and not built; nothing at
   the Bluetooth layer closes it.
+- **Foxy's Bluetooth question is kept by the page, not the phone.** Until the
+  question is answered, the app starts no Bluetooth and the wallet's `tapReceive`
+  and `tapPay` refuse (§1, `bluetoothAsk`), but the native side does not check:
+  a script running in the page can post `tapReceiveStart` or `tapPayStart`
+  straight to the bridge, and iOS's own Bluetooth question then comes first. The
+  answer lives in the page's store (`foxy.bt.asked`), which the native side
+  cannot read, and REJECT on it tells the phone nothing (iOS asks when
+  Bluetooth first starts), so a native refusal would have to be taught both
+  before it could refuse safely. Nothing is paid or lost by it: the question is
+  about who asks first, not about money.
+- **Any script in the page can say a beta's notice was seen, and turn reports
+  on.** `betaReports` with `seen` or `on` is checked natively only for being a
+  beta build (`BetaReports.markSeen`, `setOn`), not for the opening screen's
+  PROCEED having been pressed, so a script in the page can start beta reports
+  without the person having seen what they carry. What a report can carry is
+  fixed natively, field by field (§1, `betaStep`), whoever turned them on; an App
+  Store build keeps and sends nothing whatever the page says. The opening
+  screen writes down that the notice was told only once the phone has answered
+  that it is seen, so a "seen" lost on the way shows the notice again at the
+  next launch, and SETTINGS reads SHARE BETA REPORTS as off until the phone
+  holds it seen.
 
 ## 10. Out of scope
 

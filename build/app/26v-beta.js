@@ -1,33 +1,19 @@
   /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
    *
    * Only in a beta build (TestFlight, or Xcode): the phone says which, and a build from the App Store shows none of this.
-   * Told once, at the first launch past the lock (`betaNoticeMaybe`), before anything is kept: OK keeps it on, TURN OFF
-   * turns it off. In SETTINGS, SHARE BETA REPORTS is the switch (off deletes everything waiting at once) and BETA REPORTS
-   * opens the LOGS screen on what is waiting, every word of it, with DELETE. */
+   * Told on the opening screen of the first launch (foxy-tor-gate.js, `showWarning`), whose middle paragraph says what
+   * is sent; its PROCEED is what tells the phone the notice was seen, and before that the phone keeps and sends nothing.
+   * There is no card of its own any more (the keeper, 2026-11-19). In SETTINGS, SHARE BETA REPORTS is the switch (off
+   * deletes everything waiting at once) and BETA REPORTS opens the LOGS screen on what is waiting, every word of it, with
+   * DELETE. */
 
-  BETA_NOTICE = 'While Foxy is in testing, it sends us how long its steps take and whether they worked, so we can fix '
-    + 'what’s slow or broken. Never an amount, an address, a key, a name or anything you type. It does send the build, '
-    + 'your iOS version, your phone’s model and your network type. Reports go over Tor, 1 to 6 hours late, with a tag '
-    + 'that changes every week. We delete them after 90 days and keep only totals. See what’s waiting, or turn this '
-    + 'off, in MENU under SETTINGS.';
-
-  /* Once a launch, past the lock: the phone's answer for the menu, and the notice if it has never been shown. */
+  /* Once a launch, past the lock: the phone's answer, for the menu's rows. It never marks the notice seen: only the
+   * opening screen's PROCEED, and the switch, do that. */
   betaNoticeMaybe() {
     const W = window.FoxyWallet;
     if (!W || !W.betaReports || this._betaAsked) return;
     this._betaAsked = true;
-    Promise.resolve(W.betaReports('state')).then((v) => {
-      this.betaKeep(v);
-      if (v && v.beta && !v.seen) this.betaNoticeCard();
-    }).catch(() => {});
-  }
-
-  betaNoticeCard() {
-    this.blockedCard('betaNotice', {
-      tone: 'ask', title: 'BETA REPORTS', reason: this.BETA_NOTICE,
-      retry: 'OK', go: () => this.betaSet('seen'),
-      shut: { label: 'TURN OFF', tap: () => this.betaSet('off', 'Beta reports are off.') },
-    });
+    Promise.resolve(W.betaReports('state')).then((v) => this.betaKeep(v)).catch(() => {});
   }
 
   betaKeep(v) {
@@ -46,9 +32,15 @@
     });
   }
 
+  /* Whether beta reports are being kept and sent: the switch on, and the notice seen. A phone whose "seen" never
+   * arrived keeps and sends nothing (BetaReports.swift), so its switch is not shown on. */
+  betaSharing() {
+    return !!(this._beta && this._beta.on && this._beta.seen);
+  }
+
   // SHARE BETA REPORTS, in SETTINGS: off at once, and everything waiting with it
   betaToggle() {
-    const on = !!(this._beta && this._beta.on);
+    const on = this.betaSharing();
     if (on) this.betaSet('off', 'Beta reports are off. Everything waiting was deleted.');
     else this.betaSet('on', 'Beta reports are on.');
   }

@@ -89,6 +89,7 @@
      * Cashu payment request, or both, as the JSON TapProtocol.isPayload
      * describes. Two Foxys on one mint use the request. */
     tapReceive: function (payload, early) {
+      if (!bluetoothAnswered()) return Promise.reject(new Error(BT_NOT_ASKED));
       // `early`: on the air from the amount screen, with nothing to pay yet —
       // a payer warms its link but shows no CONNECT TO PAY card until NEXT
       return bridgeAsk('tapReceiveStart', { payload: String(payload || ''), early: !!early }, 5000);
@@ -114,6 +115,7 @@
     },
 
     tapPay: function () {
+      if (!bluetoothAnswered()) return Promise.reject(new Error(BT_NOT_ASKED));
       return bridgeAsk('tapPayStart', {}, 30 * 60 * 1000).then(function (text) {
         var got = null;
         try { got = JSON.parse(String(text)); } catch (e) {}

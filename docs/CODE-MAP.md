@@ -12,6 +12,7 @@ Web/                what ships into the app bundle
   foxy-wallet.js    the ecash wallet: keys, proofs, mint calls, storage — GENERATED from build/wallet/
   foxy-store.js     the page's store: every read, write and bridge message goes through it (STORAGE.md)
   foxy-tor-gate.js  the screens shown while Tor connects, or cannot
+  foxy-legal.js     the Terms and Privacy texts, kept in the app, and their screen (tools/legal-from-site.py writes the texts)
   foxy-send-progress.js foxy-receive-progress.js foxy-move-progress.js   the animation overlays
   cashu-ts.js bip39.js qrcode.js   vendored libraries — see Web/VENDOR.md
 build/              the source of index.html and foxy-wallet.js — see build/README.md

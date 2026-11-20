@@ -265,6 +265,8 @@ function offerOf(c, a, text, o) {
     offlineNow: () => !!c.deaf, changeStillDue: () => false, priceAgo: () => '',
     walletNow: () => 'usd', twoUnitsOn: () => true, walletChoiceNow: () => a.walletChoiceNow(),
     _tapOffer: null, _tapTalking: false,
+    // Foxy's Bluetooth question answered: this receiver is on the air (26d-tap.js, `bluetoothAnswered`)
+    bluetoothAnswered: () => true,
   }));
   s.syncTap();
   return said.length ? said[said.length - 1] : '';
