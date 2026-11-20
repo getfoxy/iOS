@@ -3256,7 +3256,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const hist = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '16-history-lists.js'), 'utf8');
     const lift = (sig) => { const from = hist.indexOf('\n  ' + sig) + 1; return hist.slice(from, hist.indexOf('\n  }\n', from) + 4); };
     const memos = hist.slice(hist.indexOf('  CARD_MEMOS = '), hist.indexOf('\n  // best guess at who'));
-    const Hist = new Function('window', 'return class {\n' + memos + '\n' + lift('txCardName(t) {') + '\n' + lift('txWho(t) {') + '\n};')(H.window);
+    // (with the app's legacyName, which txWho reads a memo through and which asks the page's wallet, 26o-cashu-id.js)
+    const cid = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26o-cashu-id.js'), 'utf8');
+    const named = cid.slice(cid.indexOf('\n  legacyName(text) {') + 1, cid.indexOf('\n  }\n', cid.indexOf('\n  legacyName(text) {') + 1) + 4);
+    const Hist = new Function('window', 'return class {\n' + memos + '\n' + lift('txCardName(t) {') + '\n' + lift('txWho(t) {') + '\n' + named + '\n};')(H.window);
     const h = new Hist();
     ok(h.txWho({ memo: 'to card', card: stranger, dir: 'out' }) === 'To card' && h.txWho({ memo: 'card', card: stranger, dir: 'in' }) === 'From a card',
        'a card with no name keeps its row’s words');

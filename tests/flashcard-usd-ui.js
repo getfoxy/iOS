@@ -79,6 +79,8 @@ const LIFTS = [
                            'topUpFeeSats(mint) {', 'recoveringSats(mint) {', 'txTotalOut(t) {', 'txTotalUnit(t) {', 'txWhen(t) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
                            'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txCardName(t) {']],
   ['26-render-history-and-contacts.js', ['renderHistory(c) {', 'renderTxDetail(c) {', 'histRowTwo(']],
+  // a stored name or memo as shown, which txWho and renderTxDetail read through, as the app does: it asks the page's wallet
+  ['26o-cashu-id.js', ['legacyName(text) {']],
   ['12-receive.js', ['announcePayment(ev) {']],
   ['15-paid-wake-keyboard.js', ['nextPaidScreen() {', 'queuedEv(next) {', 'queueLater() {', 'paidDismissed() {']],
   ['26i-swap.js', ['convertOnReturn(due) {']],

@@ -44,6 +44,8 @@ const HISTORY_SIGS = ['loadHistory() {', 'histAudit(src) {', 'histAuditUsd(src) 
                       'topUpFeeSats(mint) {', 'recoveringSats(mint) {', 'txTotalOut(t) {', 'txTotalUnit(t) {', 'txWhen(t) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
                       'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txCardName(t) {'];
 const RENDER_SIGS = ['renderHistory(c) {', 'renderTxDetail(c) {', 'histRowTwo('];
+// a stored name or memo as shown (26o-cashu-id.js), which txWho and renderTxDetail read through, as the app does: it asks the page's wallet
+const NAME_SIGS = ['legacyName(text) {'];
 const QUEUE = [[appFile('12-receive.js'), 'announcePayment(ev) {'], [appFile('15-paid-wake-keyboard.js'), 'nextPaidScreen() {'],
                [appFile('15-paid-wake-keyboard.js'), 'queueLater() {'], [appFile('15-paid-wake-keyboard.js'), 'queuedEv(next) {'], [appFile('15-paid-wake-keyboard.js'), 'paidDismissed() {']];
 /* The amber and red of the HISTORY ring, out of renderVals (21-render-values.js): from the wallet it reads to the colours it
@@ -62,7 +64,8 @@ function till(ctx, start) {
   const a = appOn(ctx, Object.assign({ screen: 'confirm' }, start || {}), { split: true });
   const hist = new Function('window', 'document', 'return {' + HISTORY_SIGS.map((s) => lift(appFile('16-history-lists.js'), s)).join(',\n') + '}')(
     ctx.window, ctx.window.document);
-  const view = new Function('window', 'document', 'CTA_INK', 'return {' + RENDER_SIGS.map((s) => lift(appFile('26-render-history-and-contacts.js'), s)).join(',\n') + '}')(
+  const view = new Function('window', 'document', 'CTA_INK', 'return {' + RENDER_SIGS.map((s) => lift(appFile('26-render-history-and-contacts.js'), s))
+    .concat(NAME_SIGS.map((s) => lift(appFile('26o-cashu-id.js'), s))).join(',\n') + '}')(
     ctx.window, ctx.window.document, () => '#fff');
   const queue = new Function('window', 'document', 'CONFIRM_SCREENS', 'return {' + QUEUE.map(([src, s]) => lift(src, s)).join(',\n') + '}')(
     { FoxyWallet: { notify: () => {} } }, { visibilityState: 'visible' }, []);
