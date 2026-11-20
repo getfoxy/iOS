@@ -9,15 +9,18 @@
  *   3  nothing in the file can reach the network or leave the app: no fetch, no request, no window.open, no location
  *   4  the screen: each text opens over everything, scrolls inside itself, says every block, and BACK closes it and
  *      says so; opening one closes the other
- *   5  where the site pages are on this Mac (FOXY_SITE_PAGES, or Local/demo-video/site-pages), the texts still match
- *      them (tools/legal-from-site.py --check); skipped where they are not
- *   6  a name that is not a text (`constructor`, `__proto__`, `toString`) opens nothing and throws nothing
+ *   5  the texts match the site's pages kept in the repository (tools/legal-source, tools/legal-from-site.py --check),
+ *      every run; and also the pages on this Mac where there are some (FOXY_SITE_PAGES, or Local/demo-video/site-pages)
+ *   6  words inside <main> in a tag the reader does not handle (a div, a span, em) make --check fail, rather than be
+ *      dropped from the app's text without a word
+ *   7  a name that is not a text (`constructor`, `__proto__`, `toString`) opens nothing and throws nothing
  *
- * To change the texts: `python3 tools/legal-from-site.py <site-pages>` (the folder with terms/index.html and
- * privacy/index.html), then run this. */
+ * To change the texts: change tools/legal-source/terms/index.html or privacy/index.html as the site has them, then
+ * `python3 tools/legal-from-site.py tools/legal-source`, then run this. */
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 
@@ -93,21 +96,61 @@ w.document.getElementById('foxy-legal-back').dispatchEvent(new w.MouseEvent('cli
 ok(!w.document.getElementById('foxy-legal') && !L.visible(), 'BACK closes it');
 ok(L.show('nothing') === false && !L.visible(), 'a name it does not have opens nothing');
 
-// ---- 5: the website's pages, where this Mac has them ----
+// ---- 5: the website's pages: the copies kept in the repository, every run; and this Mac's, where it has them ----
+const check = (folder) => {
+  try { return { good: true, said: execFileSync('python3', [path.join(ROOT, 'tools', 'legal-from-site.py'), folder, '--check'], { encoding: 'utf8', stdio: 'pipe' }) }; }
+  catch (e) { return { good: false, said: String(e.stdout || '') + String(e.stderr || '') || e.message }; }
+};
+const kept = path.join(ROOT, 'tools', 'legal-source');
+ok(fs.existsSync(path.join(kept, 'terms', 'index.html')) && fs.existsSync(path.join(kept, 'privacy', 'index.html')),
+  'the site\'s Terms and Privacy pages are kept in the repository (tools/legal-source)');
+{
+  const r = check(kept);
+  ok(r.good, 'the texts match the pages kept in the repository', r.said.trim());
+}
 const site = process.env.FOXY_SITE_PAGES || path.join(ROOT, '..', '..', '..', 'Local', 'demo-video', 'site-pages');
 const siteToo = fs.existsSync(path.join(site, 'terms', 'index.html')) ? site
   : fs.existsSync(path.join(ROOT, 'Local', 'demo-video', 'site-pages', 'terms', 'index.html')) ? path.join(ROOT, 'Local', 'demo-video', 'site-pages') : '';
 if (siteToo) {
-  let said = '';
-  let good = true;
-  try { said = execFileSync('python3', [path.join(ROOT, 'tools', 'legal-from-site.py'), siteToo, '--check'], { encoding: 'utf8' }); }
-  catch (e) { good = false; said = String(e.stdout || e.message); }
-  ok(good, 'the texts match the site pages in ' + siteToo, said.trim());
+  const r = check(siteToo);
+  ok(r.good, 'and the site pages on this Mac, in ' + siteToo, r.said.trim());
 } else {
-  console.log('skip  the site pages are not on this Mac (FOXY_SITE_PAGES): not compared');
+  console.log('skip  no site pages on this Mac besides the kept ones (FOXY_SITE_PAGES): not compared');
 }
 
-// ---- 6: names that are not texts ----
+// ---- 6: words the reader would drop ----
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-legal-'));
+  try {
+    for (const name of ['terms', 'privacy']) {
+      fs.mkdirSync(path.join(tmp, name));
+      fs.copyFileSync(path.join(kept, name, 'index.html'), path.join(tmp, name, 'index.html'));
+    }
+    ok(check(tmp).good, 'a copy of the kept pages passes as they are');
+    const page = path.join(tmp, 'terms', 'index.html');
+    const was = fs.readFileSync(page, 'utf8');
+    for (const [what, put] of [
+      ['a div between blocks', '<div>You give up every right you have.</div>'],
+      ['words loose in <main>', 'You give up every right you have.'],
+      ['a span inside a paragraph', '<p>Read this: <span>you give up every right you have.</span></p>'],
+      ['em inside a list item', '<ul><li><em>You give up every right you have.</em></li></ul>'],
+      ['a table', '<table><tr><td>You give up every right you have.</td></tr></table>'],
+    ]) {
+      fs.writeFileSync(page, was.replace('<h2>8. Contact</h2>', put + '\n<h2>8. Contact</h2>'));
+      const r = check(tmp);
+      ok(!r.good && /does not take in/.test(r.said) && /give up every right/i.test(r.said),
+        '--check fails on ' + what + ', and names the words', r.said.trim().split('\n').slice(0, 2).join(' / '));
+    }
+    fs.writeFileSync(page, was);
+  } finally {
+    for (const name of ['terms', 'privacy']) {
+      try { fs.unlinkSync(path.join(tmp, name, 'index.html')); fs.rmdirSync(path.join(tmp, name)); } catch (e) {}
+    }
+    try { fs.rmdirSync(tmp); } catch (e) {}
+  }
+}
+
+// ---- 7: names that are not texts ----
 for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
   let said;
   try { said = L.show(name); } catch (e) { said = 'threw ' + e.message; }

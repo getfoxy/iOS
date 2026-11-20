@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """legal-from-site.py: the website's Terms and Privacy pages, as the plain content Foxy shows inside the app.
 
-    python3 tools/legal-from-site.py <site-pages>          # rewrite the texts in Web/foxy-legal.js
-    python3 tools/legal-from-site.py <site-pages> --check  # say whether Web/foxy-legal.js still matches the pages
+    python3 tools/legal-from-site.py tools/legal-source          # rewrite the texts in Web/foxy-legal.js
+    python3 tools/legal-from-site.py tools/legal-source --check  # say whether Web/foxy-legal.js still matches the pages
 
 <site-pages> is the folder that holds terms/index.html and privacy/index.html, the pages served at
-getfoxy.io/terms and getfoxy.io/privacy. Only what is inside <main> is read: headings, paragraphs and lists, with
+getfoxy.io/terms and getfoxy.io/privacy. The copies kept in this repository, tools/legal-source, are the source:
+change them with the site, then run this. Only what is inside <main> is read: headings, paragraphs and lists, with
 bold kept and every link turned into plain text (the app opens nothing outside itself). A link whose words are not
 its own address keeps the address after it in brackets, so nothing the page pointed at is lost. Each text ends with
 one line naming where the latest version is.
+
+Words inside <main> that this reader would drop or lose the shape of (in a tag it does not handle, such as a div,
+a span, em or a table, or loose between blocks) stop it, with or without --check: the app's text would otherwise
+quietly say less than the page.
 
 The texts go between the two BEGIN/END marks in Web/foxy-legal.js and nothing else in that file is touched. The
 standard library only; no network.
@@ -24,6 +29,10 @@ TARGET = os.path.join(ROOT, 'Web', 'foxy-legal.js')
 BEGIN = '/* BEGIN TEXTS (tools/legal-from-site.py writes this part) */'
 END = '/* END TEXTS */'
 PAGES = ('terms', 'privacy')
+# the tags inside <main> this reader knows what to do with; words in any other stop it
+HANDLED = {'main', 'h1', 'h2', 'h3', 'p', 'li', 'ul', 'ol', 'b', 'strong', 'a', 'br'}
+# tags that never close, so are never open around words
+VOID = {'br', 'img', 'hr', 'wbr', 'input', 'meta', 'link', 'source', 'area', 'col', 'embed', 'track'}
 
 
 class Blocks(HTMLParser):
@@ -38,6 +47,8 @@ class Blocks(HTMLParser):
         self.bold = 0
         self.href = None
         self.link_text = ''
+        self.open = []          # the tags open inside <main>, innermost last
+        self.unread = []        # words inside <main> this reader would drop: (tag, words)
 
     def handle_starttag(self, tag, attrs):
         if tag == 'main':
@@ -45,6 +56,8 @@ class Blocks(HTMLParser):
             return
         if not self.inside:
             return
+        if tag not in VOID:
+            self.open.append(tag)
         if tag in ('h1', 'h2', 'h3', 'p', 'li'):
             self.kind = {'h3': 'h2'}.get(tag, tag)
             self.runs = []
@@ -62,6 +75,9 @@ class Blocks(HTMLParser):
             return
         if not self.inside:
             return
+        if tag in self.open:
+            while self.open and self.open.pop() != tag:
+                pass
         if tag in ('b', 'strong'):
             self.bold -= 1
         elif tag == 'a' and self.href is not None:
@@ -78,7 +94,13 @@ class Blocks(HTMLParser):
             self.kind = None
 
     def handle_data(self, data):
-        if not self.inside or not self.kind:
+        if not self.inside:
+            return
+        if data.strip():
+            strange = [t for t in self.open if t not in HANDLED]
+            if strange or not self.kind:
+                self.unread.append((strange[-1] if strange else 'no block', data.strip()[:60]))
+        if not self.kind:
             return
         if self.href is not None:
             self.link_text += data
@@ -121,6 +143,10 @@ def read(folder, name):
     with open(os.path.join(folder, name, 'index.html'), encoding='utf8') as f:
         p = Blocks()
         p.feed(f.read())
+    if p.unread:
+        sys.exit('FAIL  %s/%s/index.html has words inside <main> this reader does not take in:\n' % (folder, name)
+                 + '\n'.join('      <%s> %s' % u for u in p.unread)
+                 + '\n      teach tools/legal-from-site.py the tag, or change the page')
     if not p.blocks:
         sys.exit('no <main> content in %s/%s/index.html' % (folder, name))
     p.blocks.append(['end', 'The latest version is at getfoxy.io/' + name])

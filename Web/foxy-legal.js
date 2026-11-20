@@ -4,9 +4,10 @@
  * before Tor is up: the opening screen (foxy-tor-gate.js, `showWarning`) asks the person to agree to them, and that
  * screen comes first. Nothing here reaches the network or opens a browser. A link on the website is plain text here.
  *
- * The texts between the BEGIN and END marks are written by `python3 tools/legal-from-site.py <site-pages>` from the
- * website's own pages, and `--check` says whether they still match. Edit the pages, then run it; do not edit the texts
- * by hand. tests/legal-texts.js holds what each must contain.
+ * The texts between the BEGIN and END marks are written by `python3 tools/legal-from-site.py tools/legal-source` from
+ * the website's own pages, kept in this repository (tools/legal-source), and `--check` says whether they still match.
+ * Edit the pages, then run it; do not edit the texts by hand. tests/legal-texts.js holds what each must contain, and
+ * compares them with those pages every run.
  *
  * One screen for both, drawn over whatever is up (the opening screen, or home from the menu), in the app's own screen
  * style: the round back button and the title, then the text scrolling under them. */
