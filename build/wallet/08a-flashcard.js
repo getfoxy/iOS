@@ -3284,9 +3284,11 @@
   }
 
   /* One answer to GET_DLEQ, for `n` places (one or two): for each, in order, `{ e, s, r }` as hex, or null where the card gave
-   * none (`00`). An answer that is not whole, or has anything after the last proof, is no proof for any of them. */
+   * none (`00`). An answer that is not whole, or has anything after the last proof, is no proof for any of them.
+   * @return {Array<{e: string, s: string, r: string}|null> & {whole: boolean}} */
   function cardDleqParse(hex, n) {
-    var h = String(hex || ''), at = 0, list = [], whole = true;
+    var h = String(hex || ''), at = 0, whole = true;
+    var list = /** @type {Array<{e: string, s: string, r: string}|null> & {whole: boolean}} */ (/** @type {any} */ ([]));
     for (var k = 0; k < n; k++) {
       var tag = h.substr(at, 2);
       if (tag === '00') { list.push(null); at += 2; continue; }
@@ -3300,7 +3302,7 @@
     }
     /* (`whole` on the list: whether the card's answer read through, so that a piece it said `00` for, no proof kept, is told from one whose
      * answer could not be read at all, `cardPayProve`) */
-    if (!whole || at !== h.length) { var none = Array.from({ length: n }, function () { return null; }); none.whole = false; return none; }
+    if (!whole || at !== h.length) { var none = /** @type {Array<{e: string, s: string, r: string}|null> & {whole: boolean}} */ (/** @type {any} */ (Array.from({ length: n }, function () { return null; }))); none.whole = false; return none; }
     list.whole = true;
     return list;
   }
