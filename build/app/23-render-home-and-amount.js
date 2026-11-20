@@ -111,7 +111,8 @@
       showLimitsCta: !!s.priceCollapsed,
       homeTxs: [].map(t => ({
         name: s.hidden ? '••••••••' : t.name,
-        initial: s.hidden ? '•' : t.name.slice(0, 1).toUpperCase(),
+        // (`t.name` is the name its HISTORY card gives it already, `loadHistory`)
+        initial: s.hidden ? '•' : String(t.name || '').slice(0, 1).toUpperCase(),
         time: s.hidden ? '•••••' : t.time,
         tileBg: s.hidden ? 'rgba(var(--ink-rgb),.16)' : (t.dir === 'in' ? 'var(--acc)' : 'rgba(var(--ink-rgb),.16)'),
         stroke: s.hidden ? 'rgba(var(--ink-rgb),.14)' : (t.dir === 'in' ? 'rgba(var(--acc-rgb),.7)' : 'rgba(229,72,77,.7)'),

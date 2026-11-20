@@ -705,7 +705,12 @@
           }
           console.log('[foxy] on chain: handed over', plan.sats, 'sats, fee', paidFee, '\u2014', state);
           return Object.assign({ sats: plan.sats, feeSats: paidFee, state: state, quote: plan.id,
-            outpoint: (out && out.outpoint) || '' },
+            /* The transaction the mint broadcast (`txid:vout`): cashu-ts 4.13 answers a melt as { quote, change, outputData },
+             * the outpoint on the quote, and `out.outpoint` was always empty. A payout the mint answered PAID at once is
+             * followed by nobody after this (`onchainSending` leaves PAID out), so its transaction id and its QUICK CODE came
+             * from nowhere (review B6). */
+            outpoint: (out && typeof out.outpoint === 'string' && out.outpoint)
+              || (out && out.quote && typeof out.quote.outpoint === 'string' && out.quote.outpoint) || '' },
             // what of a card's payment came back, held for the card: the caller owes it to the card (`cardOutBack`)
             heldId ? { card: (cardHold && cardHold.card) || '', cardChange: change.length ? { id: changeId, sats: sumProofs(change) } : null } : {});
         }, function (e) {

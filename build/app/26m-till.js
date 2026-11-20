@@ -1000,8 +1000,9 @@
           };
         }
         return {
-          name: (t.note && String(t.note).trim()) || t.name || 'Received',
-          initial: String(t.name || 'R').slice(0, 1).toUpperCase(),
+          // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
+          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
+          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting ? amber : ok,
           stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',

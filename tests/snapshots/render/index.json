@@ -1206,13 +1206,13 @@
  },
  "history, every kind of entry": {
   "file": "104-history-every-kind-of-entry.html",
-  "markup": "aec347962dffa1650ab79680e0d5a4359565e6619ffd1c511af2198a6bd4970a",
-  "vals": "56a6e481bd521937d5f8216a1ce77be0d9e0c445ec4d56c49ce0e56e3daa1634"
+  "markup": "27d0825cbc42a0b6efcd7c19c5827e04b4c0989139520a353f86f3dfd6289c99",
+  "vals": "f275fca853c5e4958293a4c7287bd109b5df5083b7f6845488bf66bd337961bb"
  },
  "history, done, pending and failed": {
   "file": "203-history-done-pending-and-failed.html",
-  "markup": "b525bac4077433c6419b2df30bc919983a549192a04dd4dfe80e49859245d15a",
-  "vals": "6a4cb37c6ed618411fae10525ca27378892e771cc166ccc5afad8718c9e4d5b9"
+  "markup": "389083f1579b10241576054cceb2bbba59e42b234e9b3a024ecd3ff89496bf3c",
+  "vals": "95f689277926bf75012c5434ec2b619bd6c7b810deb294f0e02e1b01229686f5"
  },
  "history, a sent token not yet redeemed": {
   "file": "206-history-a-sent-token-not-yet-redeemed.html",
@@ -1231,13 +1231,13 @@
  },
  "history, an Ecash ID payment waiting at another mint": {
   "file": "759-history-an-ecash-id-payment-waiting-at-another-mint.html",
-  "markup": "fe9de847ee96d829ad27fe9307800c1624c981fd967f494f2d3f5cfd13f5fdac",
-  "vals": "e8c77065ef2f8e58ac32056b0152c92576be1cf32f655d55bd61d9a565c9f6d2"
+  "markup": "fd2afc34b194d1572b467a07db4a49bde6cee6c18ad2f6659f4f1102057e04d4",
+  "vals": "887313d0a6b44f0d6f02e5f01d5dd281c5bee531c73da1107344cbc946977c22"
  },
  "history, a card payment taken offline, waiting for the mint": {
   "file": "458-history-a-card-payment-taken-offline-waiting-for-the-mint.html",
-  "markup": "734cb68207fd6f2437409620e01e2913e2db83becaede8544f7164e27d777244",
-  "vals": "f391f33df6c98bc7e17c5cfd05a172ebc67703f72a9325f7b48554b01ce01c24"
+  "markup": "8e9fcc80698ec1b583a3468bd94d8f5cc41534f296989c41c145144c5a05f102",
+  "vals": "df9442cf188402725dd1241e7f894d52332624d412b589c70e9d5e8de1377756"
  },
  "txDetail, a card payment taken offline, waiting for the mint": {
   "file": "459-txdetail-a-card-payment-taken-offline-waiting-for-the-mint.html",
@@ -1696,8 +1696,8 @@
  },
  "two balances: history, BITCOIN": {
   "file": "408-two-balances-history-bitcoin.html",
-  "markup": "06759390bc70b1f85e710eefabbb41f8730fe4748e902b370d506f632ee9205a",
-  "vals": "8faab768e8ea5f6e200fbcd78ddb9adaf7cb45738d1a8f27fc46067c3eda45a2"
+  "markup": "d4d89df6638abe214105c9b9e4494e7acbb92e94b5d63f1881a68c9cb73dcf54",
+  "vals": "07d5e38ef12e07d326b89f6fe88445939e65e37f451661d544f4380f99702e6d"
  },
  "two balances: a swap in detail": {
   "file": "409-two-balances-a-swap-in-detail.html",
@@ -1896,8 +1896,8 @@
  },
  "two balances: history, BITCOIN, sats swapped into dollars and still to be": {
   "file": "450-two-balances-history-bitcoin-sats-swapped-into-dollars-and-still-to-be.html",
-  "markup": "f1a1a312c0db7b027ab09b3c85d064d5a1dc5bf12d1ba42177d6c1ce754c1b63",
-  "vals": "96ff772f9f4534c624c3f20f4881bfe87c8147e950154819383628fabed3f1a2"
+  "markup": "9c6a4e7097295a668cfeafe44f16fa3d5b4e85935af6a54c98ee27746b3a054b",
+  "vals": "e6ef0881b1008186056939179095bbbb914f15406cbb7c5a4a4c0d86a681f3de"
  },
  "two balances: a payment swapped into dollars, in detail": {
   "file": "451-two-balances-a-payment-swapped-into-dollars-in-detail.html",
@@ -1911,8 +1911,8 @@
  },
  "two balances: history, BITCOIN, sats in the pile to be swapped and sats spent first": {
   "file": "453-two-balances-history-bitcoin-sats-in-the-pile-to-be-swapped-and-sats-spent-first.html",
-  "markup": "283f0d8f054e05d6acfb93bd759f44a57c1cd301656a2e5b0ba0948312b3ea4d",
-  "vals": "08f25144f40e45b77c3858947ababec4f214b1c323ff6b6c8bdef482f6b73efb"
+  "markup": "0fd4c9908251120b45b2f399c82dd704f1bc936cfd04810d7f36381a78328835",
+  "vals": "e7ce7359fc3abdc5a2b43cedad746f11061b36fe8a6b38d1add25aad151871c0"
  },
  "two balances: a payment in the pile to be swapped into dollars, in detail": {
   "file": "454-two-balances-a-payment-in-the-pile-to-be-swapped-into-dollars-in-detail.html",
@@ -3001,13 +3001,13 @@
  },
  "history, another mint shown, its books adding up at the end": {
   "file": "716-history-another-mint-shown-its-books-adding-up-at-the-end.html",
-  "markup": "49ec7ed956493eedffc0e2143064837de9318a9f4480cb514df7b57deee4c482",
-  "vals": "07b8168e8fb05e97746f648a179a32484134e3e2016951435199edaa3a30f8d1"
+  "markup": "69741cc2f8435789273c0c5ffdfa85b10fc694bca7d578edbd1a55b5961bb864",
+  "vals": "c05c634ee6c1dacfbe500f3a81a7f1b249c65f126a6e273ba5e73d92ede5a362"
  },
  "history, another mint shown, its books off, at the top": {
   "file": "717-history-another-mint-shown-its-books-off-at-the-top.html",
-  "markup": "e49d7aaf829a9647e7e13100f67ee4b4b19e78a477650cf6a363e2471b12e9af",
-  "vals": "eec7078ee4ea04848f1fd8ed166c7b5927b790e4355e8503c55597eaca535fa9"
+  "markup": "c0bddd2735f66ad01a1f407ce17b79c1320f828bd6d3e2bb7c92f4fb152dc486",
+  "vals": "ca6c78aac4d64fde2a636ca4ae92ed7a090b44304fddd3947c707aa0618ca10c"
  },
  "switchMint, WHICH MINT’S HISTORY?, another mint shown": {
   "file": "718-switchmint-which-mint-s-history-another-mint-shown.html",

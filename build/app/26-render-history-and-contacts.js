@@ -167,7 +167,8 @@
         /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
          * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
         name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
-        initial: (ofCard ? cardName(t) : t.name).slice(0, 1).toUpperCase(),
+        // its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js, 26m-till.js)
+        initial: (ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */

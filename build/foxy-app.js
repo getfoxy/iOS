@@ -13737,6 +13737,10 @@ class Component extends DCLogic {
    * wallet says of what happened (reclaimed, refused, offline, till, swap, merge…) are kept. */
   txWhoPlain(t, meta) {
     if (!t || t.lost) return false;
+    /* One leg of this phone's own money moving between mints (a TRANSFER, a payment brought home, a crossing, PAY FROM: the
+     * wallet's `leg`): its invoice is this phone's own, so its code names no payment anybody else holds. It keeps its own
+     * word ("Sent"). */
+    if (t.leg) return false;
     const m = meta || {};
     if (m.bank) return false;
     /* An Ecash ID's payment names its contact on the entry ("To Bob", "From Alice"): the contact's name wins, so the title
@@ -14138,7 +14142,8 @@ class Component extends DCLogic {
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
         txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({
-          name: t.name, dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
+          // the name its HISTORY card shows (26-render-history-and-contacts.js): the note, its QUICK CODE in place of a fallback, or the name
+          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by
           hash: t.hash, memo: t.memo,
         })),
@@ -17660,7 +17665,8 @@ class Component extends DCLogic {
       showLimitsCta: !!s.priceCollapsed,
       homeTxs: [].map(t => ({
         name: s.hidden ? '••••••••' : t.name,
-        initial: s.hidden ? '•' : t.name.slice(0, 1).toUpperCase(),
+        // (`t.name` is the name its HISTORY card gives it already, `loadHistory`)
+        initial: s.hidden ? '•' : String(t.name || '').slice(0, 1).toUpperCase(),
         time: s.hidden ? '•••••' : t.time,
         tileBg: s.hidden ? 'rgba(var(--ink-rgb),.16)' : (t.dir === 'in' ? 'var(--acc)' : 'rgba(var(--ink-rgb),.16)'),
         stroke: s.hidden ? 'rgba(var(--ink-rgb),.14)' : (t.dir === 'in' ? 'rgba(var(--acc-rgb),.7)' : 'rgba(229,72,77,.7)'),
@@ -20255,7 +20261,8 @@ class Component extends DCLogic {
         /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
          * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
         name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
-        initial: (ofCard ? cardName(t) : t.name).slice(0, 1).toUpperCase(),
+        // its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js, 26m-till.js)
+        initial: (ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */
@@ -28205,7 +28212,8 @@ class Component extends DCLogic {
       if (q && q.quote && q.quote.quote) this.txIsNew(String(q.quote.quote));
       const need = (q && W.payNeed) ? W.payNeed(q.amount, q.feeReserve, { unit: 'sat' }) : null;
       if (need && !need.ok) { const e = /** @type {any} */ (new Error(noFee)); e.plain = noFee; throw e; }
-      return W.pay(usd.bolt11, () => {}, q ? { unit: 'sat', quote: q } : { unit: 'sat' });
+      // this phone's own invoice, paid from its own bitcoin: one leg of its own money (`leg`), never a QUICK CODE on the card
+      return W.pay(usd.bolt11, () => {}, q ? { unit: 'sat', quote: q, leg: true } : { unit: 'sat', leg: true });
     }).then((paid) => {
       if (paid && paid.hash) this.txIsNew(String(paid.hash));
       if (paid && paid.pending) { waiting(); return; }
@@ -39436,8 +39444,9 @@ class Component extends DCLogic {
           };
         }
         return {
-          name: (t.note && String(t.note).trim()) || t.name || 'Received',
-          initial: String(t.name || 'R').slice(0, 1).toUpperCase(),
+          // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
+          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
+          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting ? amber : ok,
           stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',

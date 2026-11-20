@@ -1717,18 +1717,19 @@
       var hash = (typeof rec.hash === 'string' && rec.hash) ? rec.hash : 'token-' + String(rec.id).replace(/^send-/, '');
       // on its note first, as every token this phone makes (`keepSentToken`), then the last-token slot
       noteLastToken();
-      FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true }, true);
+      // (with the fingerprint of its pieces: its QUICK CODE, as the receiver's entry keeps it)
+      FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) }, true);
       // in the send's own unit: a dollar payment rebuilt is a dollar entry, in cents
       mustSave(K.outtok, unit === 'sat'
         ? { token: token, sats: sats, unit: unit, mint: at, hash: hash, at: Date.now(), swapped: true }
         : { token: token, sats: 0, unit: unit, amount: sats, mint: at, hash: hash, at: Date.now(), swapped: true });
       logTx(unitRow(unit, { dir: 'out', sats: sats, grossSats: sats, changeSats: 0, changeState: '', feeSats: fee,
-              settled: true, state: 'success', memo: 'ecash', hash: hash, mint: canonicalMint(at) }), hash);
+              settled: true, state: 'success', memo: 'ecash', hash: hash, mint: canonicalMint(at), fp: piecesFingerprint(send) || undefined }), hash);
       logAudit(unit === 'sat' ? { hash: hash, sats: sats, feeSats: fee, kind: 'token',
                                   inputs: (rec.inputs || []).slice(), outputs: (change || []).map(scrub) }
         : { hash: hash, sats: 0, feeSats: 0, unit: unit, amount: sats, kind: 'token',
             inputs: (rec.inputs || []).slice(), outputs: (change || []).map(scrub) });
-      try { FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true }); } catch (e2) {}
+      try { FoxyWallet.tag(hash, { to: 'ecash', token: token, interrupted: true, fp: piecesFingerprint(send) }); } catch (e2) {}
       console.log('[foxy] a locked payment of ' + (unit === 'sat' ? sats + ' sats' : moneyWords(sats, unit)) + ' that was being made when Foxy closed is rebuilt;'
         + ' it is on its own entry, to be handed over');
     }
@@ -2138,6 +2139,8 @@
     if (meta && meta.expect != null && isFinite(Number(meta.expect))) rec.expect = Math.round(Number(meta.expect));
     // the history entry this swap finishes (a request's `req-…`), so a restore amends it rather than adding one
     if (meta && typeof meta.into === 'string' && meta.into) rec.into = meta.into;
+    // a receive's QUICK CODE fingerprint (`piecesFingerprint` of the pieces taken): the entry a restore writes keeps it
+    if (meta && typeof meta.fp === 'string' && /^[0-9a-z]{14}$/.test(meta.fp)) rec.fp = meta.fp;
     /* What a locked send was for: a payment, or change that is the rest of
      * one (`forHash`). If the app dies with the swap at the mint, this is all
      * that is left to say which history entry the rebuilt token belongs on

@@ -1108,11 +1108,13 @@
                  * gone below, and it would say it waits for the mint for good. */
                 var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
                 if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
-                else logTx(unit === 'sat'
+                else logTx(Object.assign(unit === 'sat'
                   ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
                       memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: into || hashPre + Date.now() }
                   : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
-                      state: 'success', memo: 'ecash', hash: into || hashPre + Date.now() }, into || undefined);
+                      state: 'success', memo: 'ecash', hash: into || hashPre + Date.now() },
+                  // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
+                  r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), into || undefined);
                 if (/^req-/.test(into)) {
                   try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
                 }
@@ -1417,6 +1419,8 @@
                   preimage: preimageOf(q) || undefined,
                   // where it was made, which is not always where the phone is now
                   mint: here,
+                  // one leg of this phone's own money moving between mints, as pay's own entry says it (`payLeg`)
+                  leg: entry.leg === true || undefined,
                 })));
                 dropMelt(entry.quote);
                 if (entry.cardOut) FoxyWallet.cardOutDone(entry.cardOut);

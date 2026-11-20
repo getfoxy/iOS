@@ -515,12 +515,16 @@
           // the string is the money now: written down before anything else, with the swap's record still standing (`keepSentToken`)
           var handed = {};
           (split.handedOn || []).forEach(function (p) { if (p && p.secret) handed[p.secret] = true; });
+          // the fingerprint of the pieces sent: its QUICK CODE, on its note and its entry (09a-payment-words.js)
+          var sendFp = piecesFingerprint(split.send);
           keepSentToken({ token: token, sats: 0, unit: u, amount: sent, mint: at,
                           hash: hash, at: Date.now(), swapped: split.swapped },
                         { split: split, at: at, w: w, unit: u, lockTo: lockTo, fee: tokFee,
                           back: (split.send || []).filter(function (p) { return !(p && handed[p.secret]); }),
-                          note: isChange ? { to: 'change', change: true, token: token, unit: u }
-                            : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true } : { to: 'ecash', token: token, unit: u } });
+                          // (with the fingerprint of its pieces, its QUICK CODE's: `tag` reads no token's text for it)
+                          note: isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
+                            : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
+                            : { to: 'ecash', token: token, unit: u, fp: sendFp } });
           try {
             // the locked pieces in it struck off, all of them, now that the token is written down
             if (split.handedOn && split.handedOn.length) {
@@ -544,13 +548,13 @@
                                  swapOutSats: costOff.swapOutSats, settled: true, state: 'success',
                                  memo: 'ecash', hash: hash, mint: at,
                                  // the pieces' fingerprint, as the receiver's entry keeps it: its QUICK CODE (09a-payment-words.js)
-                                 fp: piecesFingerprint(split.send) }));
+                                 fp: sendFp }));
             }
             logAudit({ hash: hash, sats: 0, feeSats: 0, unit: u, amount: sent, kind: 'token',
                        inputs: (split.send || []).map(scrub), outputs: (split.keep || []).map(scrub) });
-            FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u }
-              : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true }
-              : { to: 'ecash', token: token, unit: u });
+            FoxyWallet.tag(hash, isChange ? { to: 'change', change: true, token: token, unit: u, fp: sendFp }
+              : o.inflight ? { to: 'ecash', token: token, unit: u, inflight: true, fp: sendFp }
+              : { to: 'ecash', token: token, unit: u, fp: sendFp });
             return { token: token, unit: u, amount: sent, sats: 0, mint: at, hash: hash,
                      swapped: split.swapped, lockedTo: lockTo || '', fee: tokFee, over: over, asked: want, dust: dust,
                      changeAsked: !!(changeNoteKey && over > 0) };

@@ -300,6 +300,10 @@
     ]
   },
   "fingerprint": "How \"ecash:\" inputs are made from the pieces paid (piecesFingerprint, build/wallet/03-seed-counters-logs.js): their secrets sorted, joined by \"|\", then two running hashes over its UTF-16 code units c, in JavaScript numbers: h1 = ToUint32((ToInt32(h1) xor c) * 16777619) from 0x811c9dc5, and h2 = ToUint32((h2 + c) * 2654435761) from 0x01000193. Each product is rounded to an IEEE-754 double (it can pass 2^53, so this is NOT a 32-bit integer multiply: an exact or Math.imul product gives other fingerprints) and then reduced mod 2^32 as JavaScript >>> 0 does. Each is written in base 36 in small letters, padded with zeros to 7 characters, h1 first. The three `pieces` pin it.",
+  "fingerprintIntegerPort": {
+    "about": "The arithmetic is floating-point JavaScript, and a native port (Kotlin, Swift, Go, a shop's server) must reproduce it bit for bit: each product is a double, rounded, before it is reduced mod 2^32. A port that multiplies as exact or wrapping 32-bit integers (Math.imul, Kotlin Int, Swift &*, Go uint32) gives these fingerprints for the three `pieces`, in their order, and fails on all three; the right ones are each set's `fingerprint`. 9,998 of 10,000 random sets of pieces differ the same way.",
+    "integerFingerprints": ["19mgjoi0d80bns", "1cl986a1lt0re8", "1ft2zg30rp9tbl"]
+  },
   "pieces": [
     {
       "secrets": [

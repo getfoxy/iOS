@@ -309,14 +309,15 @@
     tag: function (hash, meta, must) {
       if (!hash) return;
       var all = load('foxy.txmeta', {});
+      var hadFp = all[hash] && typeof all[hash].fp === 'string' ? all[hash].fp : '';
       all[hash] = Object.assign({}, all[hash] || {}, meta || {});
-      /* A token's note keeps the fingerprint of its pieces (`piecesFingerprint`): the payment's QUICK CODE reads it after the
-       * token's text is let go (`trimKeptTokens`, `forgetClaimedToken`), 09a-payment-words.js. Kept from the first token
-       * the note names, which is the payment's own. Nothing that spends. */
-      if (meta && typeof meta.token === 'string' && meta.token && !all[hash].fp) {
-        var tokFp = fpOfText(meta.token);
-        if (tokFp) all[hash].fp = tokFp;
-      }
+      /* A token's note keeps the fingerprint of its pieces (`fp`, `piecesFingerprint`): the payment's QUICK CODE reads it
+       * after the token's text is let go (`trimKeptTokens`, `forgetClaimedToken`), 09a-payment-words.js. Given by the
+       * caller that made the token from its pieces, never worked out here from the token's text: that read the whole token
+       * again on every send (825 ms at 10,000 pieces, review p12), and a note given another token later (change made for
+       * a payment taken) is not the payment's pieces. The first one kept stays. Nothing that spends. */
+      if (hadFp) all[hash].fp = hadFp;
+      else if (!(typeof all[hash].fp === 'string' && /^[0-9a-z]{14}$/.test(all[hash].fp))) delete all[hash].fp;
       trimKeptTokens(all);
       var keys = Object.keys(all);
       if (keys.length > 300) {

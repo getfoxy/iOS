@@ -19,6 +19,14 @@
    *
    * An entry made before entries kept what the code is made from has none, and shows none: never a made-up code.
    *
+   * The fingerprint (`piecesFingerprint`, 03-seed-counters-logs.js) is floating-point JavaScript: its products are doubles,
+   * rounded, before `>>> 0`. A native port must reproduce that bit for bit; one that multiplies as 32-bit integers gives
+   * other words for nearly every payment (the vectors file's `fingerprintIntegerPort` catches it).
+   *
+   * A code NAMES a payment and never proves one: a payer can choose its pieces to make any code it likes, and 524,288
+   * codes means two payments in one history share one often (about one history in five of 500 entries). Nothing is ever
+   * keyed on a code: no lookup, match, refund or settlement reads one (tests/quick-code-cases.js pins it).
+   *
    * Shown on the payment's detail (QUICK CODE) and as the HISTORY card's title where the person gave the payment nothing
    * of their own (16-history-lists.js). Worked out on this phone each time it is shown, from what the entry holds: never
    * kept, never sent anywhere, never written to the log. */
@@ -76,6 +84,9 @@
    * a Lightning entry first (a payment from a card names its invoice), then on chain, then ecash. */
   function wordsInputOf(r, m) {
     if (!r || typeof r !== 'object') return '';
+    /* Marked as having none (`receivedCodeMarks`): a keeper's till row from a cashier that did not say how its sale was paid,
+     * whose pieces may be minted from a Lightning invoice the payer knows by its payment hash. None, never another. */
+    if (r.noCode === true) return '';
     var meta = m && typeof m === 'object' ? m : {};
     var hex64 = /^[0-9a-f]{64}$/;
     var pay = typeof r.payHash === 'string' ? r.payHash.trim().toLowerCase() : '';
@@ -124,4 +135,28 @@
     fpTextMemo[s] = f;
     fpTextMemoSize += 1;
     return f;
+  }
+
+  /* What a receive's entry keeps for its QUICK CODE (`receiveToken`), from the pieces taken and what the caller says of them:
+   *   { payHash }  a till keeper's row of a sale the cashier says was paid by Lightning (`opts.payHash`): the pieces were
+   *                minted for the cashier's invoice, and the payer and the cashier both know the sale by its payment hash
+   *   { noCode }   a caller that says the pieces are not the payer's (`opts.noCode`): a cashier that did not say how its
+   *                sale was paid; no code rather than one the payer does not have
+   *   { fp }       every other receive: the fingerprint of the pieces taken, which the payer's entry keeps too
+   *   {}           pieces with no secret to fingerprint */
+  function receivedCodeMarks(proofs, opts) {
+    var o = opts && typeof opts === 'object' ? opts : {};
+    var pay = typeof o.payHash === 'string' ? o.payHash.trim().toLowerCase() : '';
+    if (/^[0-9a-f]{64}$/.test(pay)) return { payHash: pay };
+    if (o.noCode === true) return { noCode: true };
+    var f = piecesFingerprint(proofs);
+    return f ? { fp: f } : {};
+  }
+
+  /* Whether a payment out is one leg of this phone's own money moving between mints (`pay`'s `opts`): a move (`what:
+   * 'transfer'`, 14-moving-between-mints.js `moveRun`: TRANSFER, a payment brought home, a crossing, PAY FROM, a card's
+   * WITHDRAW TO), or a caller that says so (`leg`: a card loaded at another mint, a dollar card's own invoice paid from
+   * this phone's bitcoin). Its entry is marked `leg`, and the HISTORY card keeps its own word for it, never a QUICK CODE. */
+  function payLeg(opts) {
+    return !!(opts && (opts.leg === true || opts.what === 'transfer'));
   }

@@ -559,6 +559,8 @@ async function partE(real) {
     ['a Lightning receive from before payment hashes were kept', r('c-old-ln', 'in', 12, {}), {}, 'Received', 'Received'],
     ['reclaimed ecash', r('reclaim-1', 'in', 10, { memo: 'reclaimed', fp: F2 }), {}, 'reclaimed', 'reclaimed'],
     ['a swap between balances', r('c-swap', 'out', 9, { memo: 'swap', bolt11: invoiceWith(sha(rnd())) }), {}, 'swap', 'swap'],
+    // its invoice is this phone's own (a TRANSFER, a payment brought home, a crossing, PAY FROM: the wallet's `leg`)
+    ['one leg of this phone’s own money moving between mints', r('c-leg', 'out', 8, { bolt11: invoiceWith(sha(rnd())), leg: true }), {}, 'Sent', 'Sent'],
   ];
   const txs = cases.map((c, i) => Object.assign({}, c[1], { at: NOW - 60 - i * 30 }));
   const tags = {};
@@ -594,6 +596,18 @@ async function partE(real) {
   });
   const text = (w.document.getElementById('dc-root') || w.document.body).textContent;
   ok(text.indexOf(code('ln:' + H1)) >= 0 && text.indexOf(code('ecash:' + F1)) >= 0, 'drawn on the cards');
+  // one name for a payment wherever it is listed: the card's initial, home's recent list, a till's session (review F9)
+  const badInitial = rows.filter((x) => x.initial !== String(x.name || '').slice(0, 1).toUpperCase()).map((x) => x.name + '/' + x.initial);
+  ok(rows.length > 0 && badInitial.length === 0, 'each card’s initial is the first letter of the name it shows', JSON.stringify(badInitial));
+  const recent = A.state.txs || [];
+  ok(recent.length > 0 && recent.every((x) => x.name === titleOf(x.hash)), 'home’s recent list names each payment as its HISTORY card does',
+     JSON.stringify(recent.map((x) => [x.name, titleOf(x.hash)])));
+  A.tillRole = () => 'keeper';
+  const tv = A.tillHistory({ s: Object.assign({}, A.state, { till: { since: 0 } }), sc: 'history' });
+  const tillRows = [].concat(...((tv && tv.historyGroups) || []).map((g) => g.items || []));
+  const ins = txs.filter((t) => t.dir === 'in').map((t) => titleOf(t.hash));
+  ok(tillRows.length === ins.length && tillRows.every((x, i) => x.name === ins[i] && x.initial === String(ins[i]).slice(0, 1).toUpperCase()),
+     'a till’s session list names each payment in as HISTORY does, initial and all', JSON.stringify(tillRows.map((x, i) => [x.name, x.initial, ins[i]])));
 
   // the detail: QUICK CODE, near the payment's own references, copied on a tap
   const copied = [];

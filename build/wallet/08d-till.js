@@ -968,7 +968,12 @@
     }
     var at = tillInboxKey(id, j);
     var away = canonicalMint(mintUrl || '') !== mint;
-    return FoxyWallet.receiveToken(token, { till: true, memo: 'till', away: away }).then(function (r) {
+    /* Its QUICK CODE (09a-payment-words.js), as the payer and the cashier show it: a sale paid by Lightning by the invoice's
+     * payment hash (`payHash`), one paid with the payer's own pieces by their fingerprint (`codeOf`), and a body that says
+     * neither (a cashier before this) none: its pieces may be minted for an invoice, and their fingerprint is nobody's code. */
+    var codeHow = (typeof j.payHash === 'string' && /^[0-9a-f]{64}$/.test(j.payHash)) ? { payHash: j.payHash }
+      : j.codeOf === 'pieces' ? {} : { noCode: true };
+    return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away }, codeHow)).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
       tillInboxDrop(at);
@@ -1336,6 +1341,10 @@
     if (row.tip > 0) row.base = Math.max(0, row.amount - row.tip);
     // the nonce the sale's key was moved by (`tillSaleKey`), which the keeper needs to spend it
     if (typeof o.nonce === 'string' && TILL_NONCE.test(o.nonce)) row.nonce = o.nonce;
+    /* How the sale was paid, for the keeper's QUICK CODE (09a-payment-words.js): a Lightning invoice's payment hash
+     * (`payHash`), the payer and this phone know the sale by; or the payer's own pieces, sent on as they came (`ecash`). */
+    if (typeof o.payHash === 'string' && /^[0-9a-f]{64}$/.test(o.payHash)) row.payHash = o.payHash;
+    else if (o.ecash === true) row.ecash = true;
     /* Paid in the other unit than its sale's: the sale's unit, what it was counted as there, and the price it was
      * counted at, said to the keeper for the books. The money itself stays in its own unit. */
     if (o.across && Number(o.across.rate) > 0) {
@@ -1448,6 +1457,11 @@
           if (typeof r.nonce === 'string' && TILL_NONCE.test(r.nonce)) sends.n = r.nonce;
           // and, for the keeper's books, a payment that is no sale, or the sale's unit it was counted toward and at what price
           if (r.notSale) sends.notSale = true;
+          /* and how it was paid, for the keeper's QUICK CODE: the invoice's payment hash, or `codeOf: 'pieces'` for the
+           * payer's own pieces. A keeper that reads neither (a body from a cashier before this) shows no code. Fields an
+           * older keeper does not read are passed over by it (`tillArriveOne` reads each field by name). */
+          if (typeof r.payHash === 'string' && /^[0-9a-f]{64}$/.test(r.payHash)) sends.payHash = r.payHash;
+          else if (r.ecash === true) sends.codeOf = 'pieces';
           if (Number(r.rate) > 0 && (r.forUnit === 'usd' || r.forUnit === 'sat')) { sends.forUnit = r.forUnit; sends.value = Math.floor(Number(r.value) || 0); sends.rate = Number(r.rate); }
           var body = JSON.stringify(sends);
           return deliverOverNostr(r.to, body).then(function () {
@@ -1731,7 +1745,9 @@
         // the tip in what came, at the price it was counted at (none on one that is no sale)
         var tipIn = !sale ? 0 : across ? tillAtRate(Number(open.tillTip) || 0, su, pu, across.rate) : Number(open.tillTip) || 0;
         tillOutboxAdd({ proofs: p.proofs, mint: p.mint, unit: pu, amount: kept, to: open.tillTo, passId: open.tillPass,
-                        exp: open.tillExp, hash: hash, tip: tipIn, nonce: open.tillNonce, across: sale ? across : null, notSale: !sale });
+                        exp: open.tillExp, hash: hash, tip: tipIn, nonce: open.tillNonce, across: sale ? across : null, notSale: !sale,
+                        // the payer's own pieces, sent on as they came: the keeper's QUICK CODE is theirs
+                        ecash: true });
       } catch (e) {
         console.error('[foxy] till: a payment could not be written down; refusing it:', (e && e.message) || e);
         return no(422, 'This phone could not write the payment down, so it was not taken. Try again.');
@@ -1818,7 +1834,8 @@
       already = tillOutboxHolds(fresh);
       if (!already) {
         tillOutboxAdd({ proofs: fresh, mint: at, unit: unit, amount: got, to: entry.tillTo, passId: entry.tillPass,
-                        exp: entry.tillExp, hash: quoteId, tip: Number(entry.tillTip) || 0, nonce: entry.tillNonce });
+                        exp: entry.tillExp, hash: quoteId, tip: Number(entry.tillTip) || 0, nonce: entry.tillNonce,
+                        payHash: entry.payHash });
       }
     } finally { free(); }
     drop();
@@ -2055,7 +2072,9 @@
       var tip = whole && !extra ? (across ? tillAtRate(asked.tip, across.unit, unit, across.rate) : asked.tip) : 0;
       try {
         tillOutboxAdd({ proofs: proofs, mint: at, unit: unit, amount: kept, to: saleTo, passId: pass.id, exp: pass.exp, hash: hash,
-                        nonce: asked.nonce, tip: tip, across: whole && !extra ? across : null, notSale: !whole || extra });
+                        nonce: asked.nonce, tip: tip, across: whole && !extra ? across : null, notSale: !whole || extra,
+                        // the payer's own pieces, sent on as they came: the keeper's QUICK CODE is theirs
+                        ecash: true });
       } finally { free(); }
       // paid: the request it was for is closed, and its key's later tokens are extra money
       if (extra) {
