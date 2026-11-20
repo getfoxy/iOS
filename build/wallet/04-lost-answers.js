@@ -1403,7 +1403,8 @@
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
       return liveUnheld(w, found).then(/** @returns {*} */ function (live) {
-        if (!live.length) return { signed: found.length, live: live, take: null };
+        // (what the ranges hold, and the ranges: a receive found filed here already is matched against them, `recoverSwaps`)
+        if (!live.length) return { signed: found.length, live: live, take: null, found: found, rows: rows };
         return swapExpectation(w, rec).then(function (want) {
           var take = matchExpected(rows, live, want);
           if (take) {
@@ -2138,6 +2139,9 @@
     if (meta && meta.expect != null && isFinite(Number(meta.expect))) rec.expect = Math.round(Number(meta.expect));
     // the history entry this swap finishes (a request's `req-…`), so a restore amends it rather than adding one
     if (meta && typeof meta.into === 'string' && meta.into) rec.into = meta.into;
+    /* A receive's own entry, named before the swap (19-bill-split.js `entryHash`): a recovery that finds the swap filed and no
+     * entry for it writes the entry under this name, once (`recoverSwaps`). */
+    if (meta && typeof meta.entry === 'string' && meta.entry) rec.entry = meta.entry;
     /* What a locked send was for: a payment, or change that is the rest of
      * one (`forHash`). If the app dies with the swap at the mint, this is all
      * that is left to say which history entry the rebuilt token belongs on

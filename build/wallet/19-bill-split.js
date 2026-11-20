@@ -904,6 +904,10 @@
        * refuses a token that is not in its wallet's unit — and filed in that
        * unit's pile at the mint, never the sat pile. */
       var intoMint, intoWallet, guard;
+      /* The entry this receive writes, named before its swap and kept on the swap's record (`entry`): a kill after the pieces are
+       * in the pile and before the entry is written leaves the record, and the recovery writes the entry under this name from it,
+       * once (`recoverSwaps`, 15-receiving.js). Unnamed, a payment landed in the pile with no entry for good. */
+      var entryHash = into || ('token-' + Date.now());
       return ready.then(function (keptAlready) {
         // kept with no route: there is nothing to swap and nothing to ask
         if (keptAlready && keptAlready.kept) return keptAlready;
@@ -976,7 +980,7 @@
           /* The card's own change (software 1.12) is in that swap too, as outputs this phone has no part in: the amount the record
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
-          guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined,
+          guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined, entry: entryHash,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
             fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined });
@@ -1033,7 +1037,8 @@
         addProofs(toPile, intoMint, intoWallet, unit);
         // a payment that was arriving is in the pile now, and counted there alone (`arrivingLand`)
         if (/^req-/.test(into)) arrivingLand(into.slice(4));
-        guard.done();
+        /* The swap's record is let go only once the entry is written (below, `guard.done` after `logTx`): pieces in the pile and
+         * no entry is a payment nobody can see, and with the record still there the next launch writes the entry from it. */
         // remembered, so the same ecash offered again is said to be this phone's (`mineIfTaken`)
         try { noteTaken(tok.proofs, got); } catch (eT) {}
         if (unit !== 'sat') {
@@ -1066,7 +1071,7 @@
             settled: true,
             state: 'success',
             memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
-            hash: into || 'token-' + Date.now(),
+            hash: entryHash,
           });
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
@@ -1089,6 +1094,7 @@
           // taken from a cashier at this phone's till (`opts.till`, 08d-till.js)
           if (opts && opts.till) { entryU.till = true; entryU.who = 'cashier'; }
           logTx(entryU, into);
+          guard.done();
           console.log('[foxy] took', formatAmount(got, unit), 'of', unitName(unit), 'ecash at', hostOf(tok.mint),
                       tok.amount !== got + toCardU ? '(' + formatAmount(tok.amount - got - toCardU, unit) + ' to the mint fee)' : '',
                       toCardU ? '(' + formatAmount(toCardU, unit) + ' went to the card’s own change)' : '');
@@ -1129,7 +1135,7 @@
           settled: true,
           state: 'success',
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
-          hash: into || 'token-' + Date.now(),
+          hash: entryHash,
         };
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
@@ -1163,6 +1169,7 @@
         // taken from a cashier at this phone's till (`opts.till`, 08d-till.js)
         if (opts && opts.till) { /** @type {any} */ (entry).till = true; /** @type {any} */ (entry).who = 'cashier'; }
         logTx(entry, into);
+        guard.done();
         console.log('[foxy] took', got, 'sats of ecash at', hostOf(tok.mint),
                     tok.amount !== got + toCard ? '(' + (tok.amount - got - toCard) + ' to the mint fee)' : '',
                     toCard ? '(' + toCard + ' went to the card\u2019s own change)' : '');
@@ -1966,15 +1973,16 @@
         var now = proofs(at).filter(function (p) { return p.secret !== gone; })
           .concat(split.send || [], split.keep || []);
         setProofs(now, at, w);
-        guard.done();
-        console.log('[foxy] small change: a', plan.input.amount, 'sat piece into',
-          (split.send || []).concat(split.keep || []).length, 'pieces');
         /* The fee this swap cost is written down, per mint. It is the one
          * fee no history row carries, and at a mint that charges one the
          * audit drifted a sat or two behind the balance with every top-up
-         * (at macadamia). The audit counts it. */
+         * (at macadamia). The audit counts it. Before the swap's record goes: a kill between the two left the pieces filed,
+         * the record let go and the fee written nowhere. */
         var topFee = Math.max(0, satsOf(plan.input.amount) - satsOf(plan.amount));
         if (topFee > 0) chargeTopUpFee(at, topFee);
+        guard.done();
+        console.log('[foxy] small change: a', plan.input.amount, 'sat piece into',
+          (split.send || []).concat(split.keep || []).length, 'pieces');
         // whether what is still short is only the larger tiers, which can wait for a quiet phone
         var left = shortOf(now);
         return { split: satsOf(plan.input.amount),

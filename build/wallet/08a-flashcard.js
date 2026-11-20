@@ -9840,7 +9840,102 @@
     }
   }
 
+  /* Asked again (`again`), a row whose swap this phone made already: its record still open is asked about first (`cardSwapAsk`, which
+   * writes the entry from it), and then an entry under the row's own name with every piece of the row SPENT at the mint is the payment,
+   * made by this phone's own swap. That is the only thing that writes an entry under that name (`receiveToken`, `recoverSwaps`). A
+   * relaunch after the swap was filed, or after the card's swap row was let go, found the row's pieces locked to a key this phone had
+   * no swap row for, and the row said `waiting` for good while the money was in the pile. Resolves what `cardSwapTaken` would, or null
+   * to go on as before (no entry, a piece not spent, or a mint that does not answer). */
+  function cardSwapMadeHere(row) {
+    return (cardSwapOpen(row.id) ? cardSwapAsk(row.id) : Promise.resolve()).then(function () {
+      if (cardSwapOpen(row.id) || !FoxyWallet.txSeen(row.id)) return null;
+      var w = null;
+      try { w = need(); } catch (x) { return null; }
+      var all = [];
+      try { all = ((FoxyWallet.tokenInfo(row.token) || {}).proofs) || []; } catch (x1) { all = []; }
+      if (!all.length) return null;
+      return statesOf(onCircuit(w, 'card:' + String(row.card).slice(-16)), all).then(function (states) {
+        if (!states || states.length !== all.length || !states.every(function (st) { return st === 'SPENT'; })) return null;
+        try { amendTx(row.id, cardRowMarks(row, Object.assign({ memo: row.memo || 'card' }, cardUntoldMark(row, true)))); } catch (x3) {}
+        mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === row.id); }));
+        if (row.card) cardSpentSaidToken(row.card, row.token);
+        try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x2) {}
+        console.log('[foxy] card: a payment whose swap this phone made before Foxy closed is settled as made');
+        var u = cardRowUnit(row);
+        var n = Math.max(0, Math.round((Number(row.worth) || 0) - (Number(row.cardChange) || 0)));
+        return cardChangeKept(row).then(function () { return { unit: u, amount: n, sats: u === 'sat' ? n : 0 }; });
+      }, function () { return null; });
+    });
+  }
+
+  /* A till's payment by card is `untold` on its entry, with when the card signed, from the moment the entry names the card until the
+   * till is told it is paid (the tap's answer, `cardTake`, which clears the mark as its last write). Foxy closed in between (the card has
+   * paid, and the till never said PAID), the same card asked for the same amount here soon after is answered with this payment and not
+   * charged again (`cardPaidBefore`). Found made by a later asking (`again`), it is marked only where the page asking is not the one that
+   * made the tap (`pg`): that one's screen was told `waiting`, and hears of the payment from the settling. */
+  var CARD_UNTOLD_MS = 30 * 60 * 1000;
+  var CARD_PAGE = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  function cardUntoldMark(row, again) {
+    if (!row || row.refund || row.send || row.all || row.lost || row.partial || (again && row.pg === CARD_PAGE)) return {};
+    return { untold: true, untoldAt: Number(row.at) || Date.now() };
+  }
+  function cardUntold(row) {
+    var m = cardUntoldMark(row, true);
+    if (!m.untold) return;
+    try { amendTx(row.id, m); } catch (x) { /* a mark for the next tap; the payment stands */ }
+  }
+
+  /* Before a till's card is charged: a payment of this card for the same amount that is already made here and was never answered at
+   * the till is that answer, and the card is not charged again. First its rows still open at this mint for that amount are asked about
+   * (`cardSwapTaken` again): one found made is the answer; one the mint has not said of yet is `waiting`, and nothing is charged while it
+   * may be this sale paid. Then an entry marked `untold` (`cardUntold`) for this card and amount, not older than CARD_UNTOLD_MS, is the
+   * answer, once. Asks nothing of the card; an honest card with nothing open asks nothing of the mint either. */
+  function cardPaidBefore(card, want, cu, o, memo, offline) {
+    if (offline || memo !== 'card' || o.lift || o.all || o.holdFor || !(want > 0) || !card || !card.key) return Promise.resolve(null);
+    var here = '';
+    try { here = canonicalMint(mintOf(need())); } catch (x) { here = ''; }
+    var open = cardStore(CARD_TAKEN).filter(function (r) {
+      if (!r || r.card !== card.key || r.resume || r.refund || r.send || r.all || r.lost) return false;
+      if (cardRowUnit(r) !== cu || cardRowAmt(r) !== want) return false;
+      var at = cardRowMint(r);
+      return !(here && at && at !== here);
+    });
+    var answer = function (hash) {
+      var r = /** @type {any} */ ({ unit: cu, amount: want, sats: cu === 'sat' ? want : 0, hash: hash, change: null, torn: 0, already: true });
+      console.log('[foxy] card: this payment was made already, before Foxy closed; it is not charged again');
+      return r;
+    };
+    return open.reduce(function (chain, r) {
+      return chain.then(function (done) {
+        if (done) return done;
+        return cardSwapTaken(r, true).then(function () {
+          try { amendTx(r.id, { untold: false }); } catch (x) {}
+          return answer(r.id);
+        }, function (e) {
+          if (e && e.card === 'waiting') throw cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: r.id });
+          return null;
+        });
+      });
+    }, Promise.resolve(null)).then(function (done) {
+      if (done) return done;
+      var now = Date.now();
+      var e0 = load(K.log, []).filter(function (e) {
+        if (!e || e.untold !== true || e.card !== card.key || e.dir !== 'in') return false;
+        if (!(now - (Number(e.untoldAt) || 0) < CARD_UNTOLD_MS)) return false;
+        var n = (unitOf(e.unit) || 'sat') === 'sat' ? Number(e.sats) : Number(e.amount);
+        return (unitOf(e.unit) || 'sat') === cu && n === want;
+      })[0];
+      if (!e0) return null;
+      try { amendTx(e0.hash, { untold: false }); } catch (x2) {}
+      return answer(e0.hash);
+    });
+  }
+
   function cardSwapTaken(row, again) {
+    if (again) return cardSwapMadeHere(row).then(function (made) { return made || cardSwapTakenOnce(row, again); });
+    return cardSwapTakenOnce(row, again);
+  }
+  function cardSwapTakenOnce(row, again) {
     var holdAs = (row.send && !again) ? { id: 'cardout-' + row.id, card: row.card, forHash: row.id, token: row.token, tillKeeps: !!row.tillKeeps } : undefined;
     /* What stays, what goes back and what came, under the names of the row's own unit (`receiveToken`): a dollar card's are
      * `keptAmount`, `changeAmount` and `grossAmount`, in cents. */
@@ -9863,6 +9958,10 @@
     var got = function (n) { var v = Math.max(0, Math.round(Number(n) || 0)); return { unit: u, amount: v, sats: u === 'sat' ? v : 0 }; };
     return FoxyWallet.receiveToken(row.token, told)
       .then(function (r) {
+        /* The entry is marked first (the card it names, and for a till's payment `untold` until the till is told, `cardUntold`), and
+         * the row let go after it: a kill between the two leaves the row, which the next settling finds made (`cardSwapMadeHere`). */
+        // and names the card, as a load's entry does: the card's own history is read from that (26f-flashcard.js)
+        try { amendTx(row.id, cardRowMarks(row, cardUntoldMark(row, again))); } catch (x1) {}
         mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === row.id); }));
         // the mint took the card's pieces: they are spent, and the places they were in may be freed (`cardFreeSpent`)
         if (row.card) cardSpentSaidToken(row.card, row.token);
@@ -9870,8 +9969,6 @@
         /* (a payment held for this phone's own invoice, `row.tillKeeps`, is a payment to this phone like any other: the screen
          * that asked for it keeps it quiet, and announces the sats it buys) */
         try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x) {}
-        // and names the card, as a load's entry does: the card's own history is read from that (26f-flashcard.js)
-        try { amendTx(row.id, cardRowMarks(row, {})); } catch (x1) {}
         return cardChangeKept(row).then(function () { return got(r && (r.amount != null ? r.amount : r.sats)); });
       }, function (e) {
         var text = String((e && e.message) || '');
@@ -9884,6 +9981,7 @@
          * taken as a found answer both times, a copied card tapped after the
          * real one was shown as paid (tests/flashcard-money.js). */
         if (e && e.foxyMine && again) {
+          cardUntold(row);
           mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === row.id); }));
           if (row.card) cardSpentSaidToken(row.card, row.token);
           // (the note of what was taken keeps its figure in the token's own unit)
@@ -9895,10 +9993,10 @@
          * and the mint now calls the pieces spent, because they were: this
          * phone's own swap spent them. That is the payment, made. */
         if (again && spent && !(e && e.foxyMine) && FoxyWallet.txSeen(row.id)) {
+          try { amendTx(row.id, cardRowMarks(row, Object.assign({ memo: row.memo || 'card' }, cardUntoldMark(row, true)))); } catch (x3) {}
           mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === row.id); }));
           if (row.card) cardSpentSaidToken(row.card, row.token);
           try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x2) {}
-          try { amendTx(row.id, cardRowMarks(row, { memo: row.memo || 'card' })); } catch (x3) {}
           // what this phone has of it: the card's own change (1.12) was never in its pile
           return cardChangeKept(row).then(function () { return got((Number(row.worth) || 0) - (Number(row.cardChange) || 0)); });
         }
@@ -9910,9 +10008,9 @@
         if (again && spent && !(e && e.foxyMine) && cardSwapOpen(row.id)) {
           return cardSwapAsk(row.id).then(function () {
             if (!FoxyWallet.txSeen(row.id)) throw cardError('waiting', 'The card has signed and the mint has not said what became of its swap yet.', { id: row.id });
+            try { amendTx(row.id, cardRowMarks(row, Object.assign({ memo: row.memo || 'card' }, cardUntoldMark(row, true)))); } catch (x5) {}
             mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === row.id); }));
             try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x4) {}
-            try { amendTx(row.id, cardRowMarks(row, { memo: row.memo || 'card' })); } catch (x5) {}
             return cardChangeKept(row).then(function () { return got((Number(row.worth) || 0) - (Number(row.cardChange) || 0)); });
           });
         }
@@ -10908,7 +11006,12 @@
        * way through always was: this tap finishes it if it is for the same
        * amount, and it goes back to the card if it is not (`cardHeld`). The
        * holder's own taking-off is theirs already, and is swapped with this one. */
-      return cardAskedBack(t, card, pin).then(function (found) {
+      /* This sale paid already, before Foxy closed, and never answered here: answered now, and the card not charged again
+       * (`cardPaidBefore`). Before anything is asked of the card. */
+      return cardPaidBefore(card, want, cu, o, memo, offline).then(function (before) {
+        if (before) { var paid = /** @type {any} */ (new Error('paid already')); paid.cardAlready = before; throw paid; }
+        return cardAskedBack(t, card, pin);
+      }).then(function (found) {
         found.forEach(function (f) {
           var a = f.spec.asked, id = 'card-' + f.spec.id;
           var sum = sumProofs(f.signed);
@@ -11304,7 +11407,7 @@
                      // what was signed for, which is the cheaper set where the card would have waited for the other
                      // `over`: what this phone makes of the change after the swap; `cardChange`: what the card made of it itself (1.12)
                      worth: plan.net, over: o.all ? 0 : plan.net - want - plan.cardChange, cardChange: o.all ? 0 : plan.cardChange,
-                     all: !!o.all, card: card.key, memo: memo, at: Date.now(), limited: !!(card.day && card.day.limited) },
+                     all: !!o.all, card: card.key, memo: memo, at: Date.now(), limited: !!(card.day && card.day.limited), pg: CARD_PAGE },
                      // what is kept, in the card's unit, under that unit's names
                      cardFig(cu, o.all ? plan.net : want));
         // paying out of this phone: what the swap gives is held for the payment (`cardSwapTaken`), and a late answer goes back to the card (`cardSettle`)
@@ -11355,7 +11458,7 @@
         var spec0 = cardSwapFor(signed);
         var cc0 = (spec0 && spec0.change && Array.isArray(spec0.change.outs)) ? spec0.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
         row = Object.assign({ id: 'card-' + piecesFingerprint(signed), token: token, worth: worth - fee, over: Math.max(0, worth - fee - want - cc0), cardChange: cc0,
-                all: !!o.all, card: card.key, memo: memo, at: Date.now(), limited: !!(card.day && card.day.limited),
+                all: !!o.all, card: card.key, memo: memo, at: Date.now(), limited: !!(card.day && card.day.limited), pg: CARD_PAGE,
                 // paying out of this phone (`o.holdFor`): what the swap gives is held for the payment (`cardSwapTaken`)
                 send: !!o.holdFor }, (o.holdFor && o.holdKeep) ? { tillKeeps: true } : {}, cardFig(cu, want));
         // written down before the card is let go: from here this row is the only copy of the right to spend the pieces (and the held one is part of it)
@@ -11546,9 +11649,13 @@
         }).then(function () {
           // a sheet kept for the change says nothing of being done: what comes next (the change, or the end) says it
           if (!o.keepSheet) on('done');
+          // told: the last write of the tap (`cardUntoldMark`)
+          if (memo === 'card' && !o.all && !o.lift) { try { if (load(K.log, []).some(function (e) { return e && e.hash === row.id && e.untold === true; })) amendTx(row.id, { untold: false }); } catch (eU) {} }
           return result;
         });
     }).then(null, function (e) {
+      // this sale, paid before Foxy closed (`cardPaidBefore`): its answer, and nothing was asked of the card
+      if (e && e.cardAlready) { if (!o.keepSheet) on('done'); return e.cardAlready; }
       // the pieces let go of before the card left, where it left among them: they are off it, and the money that came off is said as ever
       if (e && typeof e === 'object' && Array.isArray(e.burned) && e.burned.length && own) {
         cardSpentHere(card.key, e.burned.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; }));

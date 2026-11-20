@@ -23,6 +23,7 @@ const RUN = [
   'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-own-loads',
   'flashcard-offline', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
   'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'hostile-mint',
+  'flashcard-kill',
 ];
 const NOT_RUN = {
   'flashcard-model': 'replays the 2.3 recording byte for byte; 3.0 has its own replay (flashcard-model-30)',
@@ -31,7 +32,6 @@ const NOT_RUN = {
   'flashcard-vectors': 'the 2.3 vectors; the 3.0 ones are flashcard-vectors-30',
   'flashcard-applet': 'runs the 2.3 applet beside the model where a JDK and the card repository are at hand',
   'card-delivery-off': 'holds a read to what Build 27’s own wallet sent, and Build 27 reads no 3.0 card',
-  'flashcard-kill': 'half an hour on its own (a payment cut at each of its writes): run it by hand, FOXY_CARD_VERSION=3.0 node tests/flashcard-kill.js',
 };
 
 const only = process.argv.slice(2);

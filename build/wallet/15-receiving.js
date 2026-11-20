@@ -967,6 +967,45 @@
        * about how often the question is put, and the person waiting on a screen
        * is the one with somewhere to be. */
       var RETRY_EVERY = 600;
+      /* The entry a receive's record is for: a request's or a card's (`into`), or its own name (`entry`), else none known. */
+      var entryName = function (r) {
+        return (typeof r.into === 'string' && r.into) ? r.into : (typeof r.entry === 'string' && r.entry) ? r.entry : '';
+      };
+      /* Whether that entry is still to be written: named, and no settled entry of that name in the history (a request's entry
+       * is there from the moment it arrived, unsettled; a card's kept payment is settled by its own record, `cardKeptSettled`). */
+      var entryOwed = function (r) {
+        var name = entryName(r);
+        if (!name) return false;
+        var keptId0 = /^req-card-/.test(name) ? name.slice(4) : '';
+        if (keptId0 && (cardKeptRow(keptId0) || (unclaimed()[keptId0] || {}).cardKept)) return true;
+        return !load(K.log, []).some(function (e) { return e && e.hash === name && e.settled === true; });
+      };
+      /* The entry the swap was for, when the record names one: a
+       * request's payment already has its row from the moment it
+       * arrived, and a restore wrote a second — the same sats twice,
+       * and the audit off by that much once the pieces held on trust
+       * were found spent (force-quit mid swap).
+       * Amended instead, and the trust copy let go now: the mint has
+       * taken it. */
+      var swapEntry = function (r, amount, unit) {
+        var hashPre = r.kind === 'reclaim' ? 'reclaim-' : 'token-';
+        var fee = r.amount ? Math.max(0, satsOf(r.amount) - amount) : 0;
+        var into = typeof r.into === 'string' ? r.into : '';
+        var name = entryName(r) || (hashPre + Date.now());
+        /* A card's payment kept with no route (08a-flashcard.js): its entry is right as it stands, and only its
+         * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
+         * gone below, and it would say it waits for the mint for good. */
+        var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
+        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
+        else logTx(unit === 'sat'
+          ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
+              memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name }
+          : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
+              state: 'success', memo: 'ecash', hash: name }, entryName(r) || undefined);
+        if (/^req-/.test(into)) {
+          try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
+        }
+      };
       var mine = loadSwaps().filter(function (r) {
         if (canonicalMint(r.mint) !== here) return false;
         var tried = Number(r.tried) || 0;
@@ -1076,6 +1115,24 @@
            * its row and the record's drop not reached), or the mint refused it and what is signed there is somebody
            * else's, spent. Only its inputs can tell which, and the mint is asked about them (`mergeByInputs`). */
           if (r.kind === 'merge') return mergeByInputs(uw, r, true).then(function () {});
+          /* A receive whose outputs are held here already: filed, and the app closed before its entry was written (the
+           * record goes after the entry, 19-bill-split.js). The entry is written now from what is filed, when what is filed
+           * is what the swap made, and only where no settled entry of that name is there yet. */
+          if ((r.kind === 'receive' || r.kind === 'reclaim') && entryOwed(r)) {
+            return swapExpectation(uw, r).then(function (want) {
+              var heldNow = {};
+              everyHeldProof().forEach(function (p) { if (p && p.secret) heldNow[p.secret] = true; });
+              var filed = (got.found || []).filter(function (p) { return p && heldNow[p.secret]; });
+              var mine = filed.length ? matchExpected(got.rows || [{ proofs: filed }], filed, want) : null;
+              if (mine) {
+                swapEntry(r, sumProofs(mine), unit);
+                console.log('[foxy] lost ' + r.kind + ' swap: filed before the app closed and its entry not written; written now');
+              } else if (filed.length) {
+                console.warn('[foxy] lost ' + r.kind + ' swap: filed, with no entry, and what is filed is not what the record says it made; no entry written');
+              }
+              if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
+            });
+          }
           if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
           return;
         }
@@ -1088,35 +1145,14 @@
               fileFound(r, got.take, uw, here);
               // what the mint made: the whole remembered answer when part of it was filed already
               var amount = sumProofs(got.whole || got.take);
+              /* The entry first, and the record after it: a kill between the two leaves the record, which finds its outputs
+               * filed next time and writes no second entry (`entryOwed`). The record let go first, a kill there left the
+               * money in the pile and no entry for it. */
+              if (r.kind === 'receive' || r.kind === 'reclaim') swapEntry(r, amount, unit);
               // a merge's fee on its row before its record goes (`mergeRow`), so a kill between them writes it next time; a row the store refused keeps the record
               if (r.kind !== 'merge' || mergeRow(r, satsOf(r.amount) - amount)) dropSwap(r.id);
               releaseHeld(r.id, false);
               out.push({ kind: r.kind, unit: unit, amount: amount });
-              if (r.kind === 'receive' || r.kind === 'reclaim') {
-                /* The entry the swap was for, when the record names one: a
-                 * request's payment already has its row from the moment it
-                 * arrived, and a restore wrote a second — the same sats twice,
-                 * and the audit off by that much once the pieces held on trust
-                 * were found spent (force-quit mid swap).
-                 * Amended instead, and the trust copy let go now: the mint has
-                 * taken it. */
-                var hashPre = r.kind === 'reclaim' ? 'reclaim-' : 'token-';
-                var fee = r.amount ? Math.max(0, satsOf(r.amount) - amount) : 0;
-                var into = typeof r.into === 'string' ? r.into : '';
-                /* A card's payment kept with no route (08a-flashcard.js): its entry is right as it stands, and only its
-                 * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
-                 * gone below, and it would say it waits for the mint for good. */
-                var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
-                if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
-                else logTx(unit === 'sat'
-                  ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
-                      memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: into || hashPre + Date.now() }
-                  : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
-                      state: 'success', memo: 'ecash', hash: into || hashPre + Date.now() }, into || undefined);
-                if (/^req-/.test(into)) {
-                  try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
-                }
-              }
               var prune = (r.kind === 'send' || r.kind === 'split' || r.kind === 'merge') ? (r.inputs || []) : [];
               // filed from an earlier answer: whether any of it was spent since (the same words on another phone)
               if (cached && !part) prune = prune.concat(got.take);
