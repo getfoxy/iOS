@@ -10979,7 +10979,15 @@
            * and the pieces chosen whole again, so a piece that is not the one proved here is read and proved again there. With no route, a
            * card's every piece is proved afresh at the tap that pays (`cardOfflineProve`), and its owner's own taking-off asks its own
            * questions of the PIN: those say the PIN is wanted at once, as before. */
-          if (offline || o.all || o.lift) throw pinFirst;
+          /* And where this wallet does not have the mint's keys for a keyset among the pieces chosen: said at once too, before the card or
+           * the mint is waited on, and the keys asked for while the PIN is typed (`cardPayKeys`, not waited for), for the PIN's tap. */
+          var keysAway = (!offline && card.info && card.info.proofs) ? (picked || []).map(function (p) { return String(p.id); })
+            .filter(function (id, k, all) { return all.indexOf(id) === k && !keysetFor(w, id); }) : [];
+          if (keysAway.length) {
+            console.log('[foxy] card: the mint\u2019s keys for ' + keysAway.length + ' keyset(s) of its pieces are not here; the PIN is asked for now, and the keys while it is typed');
+            cardPayKeys(w, keysAway);
+          }
+          if (offline || o.all || o.lift || keysAway.length) throw pinFirst;
         }
       }
       // chosen from the brief listing: the pieces themselves are asked for now, before the PIN; with no route, proved after

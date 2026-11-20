@@ -19,6 +19,7 @@
  *   with no route, and a holder's own taking-off: the PIN is said to be wanted at once, nothing more asked, as before.
  *   keys of a date learnt wrong (a relay's BEGIN P1 = 3 answer, a certified card reset and loaded again under the same date): the
  *     pieces of that date all fail, and the card is asked for that date's keys once more in that tap, never again;
+ *   the mint's keys for the pieces not had: the no-PIN tap says the PIN is wanted at once, and the keys are asked for meanwhile.
  *
  * The card is the model (tests/flashcard-card.js); the mint is the test mint.
  */
@@ -277,6 +278,48 @@ async function tap(c, card, o) {
          'the card reset and loaded again under the same date: the till’s PIN tap asks that date’s keys again once, and pays', JSON.stringify({ same: date0 === date1, paid: second.got.sats, fake: second.got.fake, refused: second.got.refused }));
       await settle();
     }
+  }
+
+  /* ---- 8: the mint's keys for the pieces not had: the no-PIN tap says the PIN is wanted at once, and asks the mint meanwhile ---- */
+  {
+    const { H, R, card } = await world(THIRD);
+    const id = H.mint.keysetId();
+    const CT = R.window.CashuTS;
+    let P = null;
+    Object.keys(CT).forEach((k) => { const f = CT[k]; if (typeof f === 'function' && f.prototype && Object.getOwnPropertyDescriptor(f.prototype, 'keyChain')) P = f.prototype; });
+    const chain = Object.getOwnPropertyDescriptor(P, 'keyChain');
+    const ensure = P.ensureOperableKeysets;
+    let has = false, release = null;
+    const asked = { n: 0 };
+    const came = new Promise((res) => { release = () => { has = true; res(); }; });
+    Object.defineProperty(P, 'keyChain', { configurable: true, get() {
+      const real = this._keyChain;
+      if (has || !real) return real;
+      return new Proxy(real, { get: (t, k) => k === 'getKeyset'
+        ? (kid) => { const ks = t.getKeyset(kid); return (ks && kid === id) ? new Proxy(ks, { get: (kt, kk) => (kk === 'hasKeys' ? false : kt[kk]) }) : ks; }
+        : (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
+    } });
+    // the mint's answer comes only once the person has typed the PIN (here: when the test says so)
+    P.ensureOperableKeysets = function (ids) {
+      if ((ids || []).indexOf(id) < 0 || has) return ensure.apply(this, arguments);
+      asked.n += 1;
+      return came;
+    };
+    try {
+      const began = Date.now();
+      const first = await tap(R, card, { sats: 300 });
+      const took = Date.now() - began;
+      ok(first.got.refused === 'pin-needed' && first.got.error.early === true && took < 1500,
+         'with the mint’s keys for its pieces not had, the no-PIN tap says the PIN is wanted at once, not after waiting on the mint', JSON.stringify({ refused: first.got.refused, ms: took }));
+      ok(first.sent.filter((x) => x === KEY_PROBE).length === 0 && DLEQ(card) === 0 && first.sent.filter((x) => x === '17/0:2').length === 0,
+         'and asks the card nothing more than the read, as before the two-tap work', first.sent.join(' '));
+      ok(asked.n >= 1, 'while the mint is asked for the keys, for the PIN’s tap', String(asked.n));
+      release();
+      await settle();
+      const second = await tap(R, card, { sats: 300, pin: '1234' });
+      ok(second.got.sats === 300 && card.balance() === 1700, 'the keys came while the PIN was typed: the PIN’s tap pays', JSON.stringify({ paid: second.got.sats, refused: second.got.refused }));
+    } finally { Object.defineProperty(P, 'keyChain', chain); P.ensureOperableKeysets = ensure; }
+    await settle();
   }
 
   console.log(failed ? '\n' + failed + ' flashcard-pin-tap check(s) failed' : '\nall flashcard-pin-tap checks pass');
