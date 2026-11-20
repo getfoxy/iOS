@@ -282,7 +282,7 @@ Current design:
      that has never kept part of such change (`meltChangeTrusted`). Never
      more over than the need itself. And only when every sum the mint can
      owe back fits the blanks that go with the melt (`meltChangeFits`):
-     cashu-ts 4.11.0 sends max(ceil(log2(inputs − amount)), 1) of them, so a
+     cashu-ts 4.13.1 sends max(ceil(log2(inputs − amount)), 1) of them, so a
      sum fits when it has no more set bits than there are blanks and no bit
      above the keyset's largest piece.
    - What such a melt owed back is the inputs less the invoice less their

@@ -3117,6 +3117,13 @@
       if (/failed to fetch|networkerror|load failed/i.test(m)) {
         return 'Could not reach the mint. Check the address and your connection.';
       }
+      /* cashu-ts's own refusal ("Not enough funds available to send: 5 available, 5 required plus up to 1 input
+       * fee", and "... for swap"): its figures carry no unit, and in a dollar wallet they are cents, so they are not
+       * shown. Foxy's own sentence for a short balance (`notEnoughWords`), without figures it cannot vouch for. */
+      if (/not enough funds/i.test(m)) {
+        console.warn('[foxy] cashu-ts refused for funds:', m);
+        return 'Your balance isn\'t enough to cover the payment and its fee.';
+      }
       if (/not enough ecash|insufficient|balance/i.test(m)) return m;
       if (/route|no path/i.test(m)) return "The mint couldn't find a path to that wallet.";
       if (/bolt ?11 from backend|could not fetch bolt/i.test(m)) {

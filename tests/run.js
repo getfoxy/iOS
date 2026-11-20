@@ -4115,7 +4115,7 @@ const eq = (got, want, what) =>
       const creq = W.paymentRequest(2100);
       if (!/^creqA/.test(creq)) return 'made: ' + creq.slice(0, 20);
       const d = P.window.CashuTS.decodePaymentRequest(creq);
-      /* `.toString()`, not `Number(...)`: cashu-ts 4.11.0 backs an amount with
+      /* `.toString()`, not `Number(...)`: cashu-ts 4.x backs an amount with
        * `Amount`, and coercing one numerically is deprecated and throws in v5.
        * The wallet routes every one of these through `satsOf`; a test that
        * still coerced would be the thing that breaks on the next bump. */

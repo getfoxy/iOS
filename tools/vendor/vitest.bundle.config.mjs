@@ -1,7 +1,7 @@
 // vitest.bundle.config.mjs — run cashu-ts's own node unit tests against Foxy's
 // shipped Web/cashu-ts.js instead of cashu-ts's TypeScript source.
 //
-// Copied into a checkout of cashu-ts v4.11.0 by test-cashu-ts-bundle.sh; it
+// Copied into a checkout of cashu-ts v4.13.1 by test-cashu-ts-bundle.sh; it
 // imports vitest from that checkout, so it does not run from here.
 //
 // How: after vitest strips a test file's types, every runtime import that

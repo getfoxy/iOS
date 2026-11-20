@@ -919,7 +919,7 @@
   /* Can the mint hand back, in the melt's blank outputs, every sum it may
    * owe for these inputs?
    *
-   * The blanks are cashu-ts's (4.11.0, `prepareMelt`, the count
+   * The blanks are cashu-ts's (4.13.1, `prepareMelt`, the count
    * `legacyChangeCount` mirrors and docs/MONEY.md §2 records):
    * max(ceil(log2(over)), 1) of them, `over` being the inputs less the
    * quote's amount. Each blank carries one piece of the mint's choosing:

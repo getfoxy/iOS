@@ -345,6 +345,10 @@ check "dollar taps, two pages" 1 node tests/usd-tap-screens.js
 check "seed on the phone, screens" 1 node tests/native-seed-app.js
 check "NUT-13 vectors" 1 node tests/nut13-vectors.js
 check "spec vectors"   1 node tests/nut-vectors.js
+# no wallet path coerces a cashu-ts Amount to a number (it throws in cashu-ts v5)
+check "amount coercion" 1 node tests/amount-coercion.js
+# cashu-ts's send() only on a wallet built on the seed (4.13.1 changed its path for one built with none)
+check "seeded send"    1 node tests/seeded-send.js
 check "fuzz"           1 node tests/fuzz-parsers.js
 check "bank account"   1 node tests/bank-account.js
 check "chosen offline"  1 node tests/chosen-offline.js

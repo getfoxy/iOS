@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-cashu-ts-bundle.sh — run cashu-ts v4.11.0's own node unit tests, first
+# test-cashu-ts-bundle.sh — run cashu-ts v4.13.1's own node unit tests, first
 # against its TypeScript source (the control), then against Foxy's shipped
 # Web/cashu-ts.js.
 #
@@ -18,8 +18,8 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test-cashu-ts.XXXXXX")" && pwd -P)"
 if [ "${KEEP:-0}" = "1" ]; then echo "work directory kept: $WORK"; else trap 'rm -rf "$WORK"' EXIT; fi
 
-echo "==> clone cashu-ts v4.11.0 and npm ci (its own lockfile)"
-git clone -q --depth 1 --branch v4.11.0 https://github.com/cashubtc/cashu-ts.git "$WORK/cashu-ts" 2>/dev/null || exit 1
+echo "==> clone cashu-ts v4.13.1 and npm ci (its own lockfile)"
+git clone -q --depth 1 --branch v4.13.1 https://github.com/cashubtc/cashu-ts.git "$WORK/cashu-ts" 2>/dev/null || exit 1
 cd "$WORK/cashu-ts"
 echo "        commit $(git rev-parse HEAD)"
 CI=true npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 || { echo "npm ci failed"; exit 1; }

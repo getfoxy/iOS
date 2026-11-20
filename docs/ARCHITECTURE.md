@@ -12,7 +12,7 @@ Details are in `THREAT-MODEL.md` (the layers and the bridge), `STORAGE.md`
     │   Web page (one WKWebView, loaded from a local file)                         │
     │     screens            build/app, build/markup.html                          │
     │     wallet             build/wallet  → Web/foxy-wallet.js                    │
-    │     cashu-ts 4.11.0    unmodified, bundled as Web/cashu-ts.js                │
+    │     cashu-ts 4.13.1    unmodified, bundled as Web/cashu-ts.js                │
     │     proofs, history    localStorage                                          │
     │                                                                              │
     │        │  66 named actions, nothing else                                     │

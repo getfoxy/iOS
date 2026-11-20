@@ -2851,7 +2851,7 @@ else:
 
 # ---- 40c. an amount from cashu-ts is never coerced numerically ---------------
 #
-# cashu-ts 4.11.0 backs amounts with `Amount`, a BigInt wrapper whose
+# cashu-ts 4.x backs amounts with `Amount`, a BigInt wrapper whose
 # `Symbol.toPrimitive` warns "implicit numeric coercion is deprecated" and
 # **throws in cashu-ts v5**. The warning turned up once per payment.
 # Fifty sites in the wallet were coercing one.

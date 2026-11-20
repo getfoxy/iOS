@@ -14,6 +14,7 @@ Offline, none of which needs the network:
   that the BIP-39 English wordlist is unchanged, word for word
   the fonts, images and icons that ship, and the files only tests use
   (tools/acorn, tests/reference/dc-runtime.js), each by size and SHA-256
+  that the docs and comments that say which cashu-ts ships name the pinned one
 
 What each network mode proves is in AUDIT.md's table and Web/VENDOR.md:
 
@@ -46,8 +47,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(HERE, 'Web')
 
 EXPECTED = {
-    'cashu-ts.js': (270256,
-                    '34c1bdabdbb6440ce8d9b18291b95ac8515ec54737d8e17a12e0d43451553d2e',
+    'cashu-ts.js': (283143,
+                    '7cf2cda444e573d6a7a0fe96a3606e38310009fd1ce7684d9fe0a17ebaa441be',
                     'var CashuTS='),
     'bip39.js': (30942,
                  '6a32952398760a90536a33a836e533273251ec3ef334de8bb2ec0c1993a4dc92',
@@ -176,7 +177,7 @@ if os.path.exists(bip):
 # pins exactly those inputs, and the bundle's license footer names only the
 # packages it is supposed to contain. The rebuild itself is opt-in: --network.
 CASHU_LOCK = {
-    '@cashu/cashu-ts': ('4.11.0', 'sha512-euNst5ZZCCAYDpIs9qXm0CElJYgvUargsODu+WvlI7SiRCVjTEPOIoeSsdBuEfj30qYfyufBopEDipVzS0d22Q=='),
+    '@cashu/cashu-ts': ('4.13.1', 'sha512-D8i6yKd8ZUszq0dh8BFnLQKfKcNKcqLxLQADZuh3io/huyp/+XfrNoJUzLQQw5n6RRV9IAKNBk/HUAdJmUYMbg=='),
     '@noble/curves':   ('2.4.0',  'sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew=='),
     '@noble/hashes':   ('2.4.0',  'sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=='),
     '@scure/base':     ('2.4.0',  'sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg=='),
@@ -330,6 +331,42 @@ if os.path.exists(idx):
     if extra:
         print('NOTE %d embedded script(s) not on the list: %s'
               % (len(extra), ', '.join(k[:8] for k in extra)))
+
+# The docs and comments that say which cashu-ts ships name the one that is pinned
+# (tools/vendor/package.json). After the 4.13.1 update, nine of them still said
+# 4.11.0. A note about an earlier version ("as 4.11.0 did", "4.11.0 measured")
+# is history and is not read: only the phrasings that describe the bundle are.
+import json as _json
+_pinned = _json.load(open(os.path.join(HERE, 'tools', 'vendor', 'package.json')))['dependencies']['@cashu/cashu-ts']
+_NAMES_SHIPPED = [
+    r'@cashu/cashu-ts@(\d+\.\d+\.\d+)',
+    r'cashu-ts (\d+\.\d+\.\d+)\s+unmodified',
+    r'\*\*cashu-ts\*\* is (\d+\.\d+\.\d+)',
+    r'cashu-ts (\d+\.\d+\.\d+) (?:bundles|sends|backs)',
+    r"cashu-ts's \((\d+\.\d+\.\d+),",
+    r"cashu-ts (\d+\.\d+\.\d+)'s",
+    r'cashu-ts (\d+\.\d+\.\d+), as \d',
+]
+_stale = []
+_where = [os.path.join(HERE, 'Web', 'VENDOR.md'), os.path.join(HERE, 'tools', 'rebuild-vendor.sh')]
+for _folder, _ext in (('docs', '.md'), (os.path.join('build', 'wallet'), '.js'), (os.path.join('build', 'app'), '.js'),
+                      (os.path.join('tests', 'fixtures'), '.json')):
+    _d = os.path.join(HERE, _folder)
+    _where += [os.path.join(_d, n) for n in sorted(os.listdir(_d)) if n.endswith(_ext)] if os.path.isdir(_d) else []
+for _p in _where:
+    if not os.path.isfile(_p):
+        continue
+    for _i, _line in enumerate(open(_p, encoding='utf8', errors='replace'), 1):
+        for _rx in _NAMES_SHIPPED:
+            for _m in re.finditer(_rx, _line):
+                if _m.group(1) != _pinned:
+                    _stale.append('%s:%d names cashu-ts %s' % (os.path.relpath(_p, HERE), _i, _m.group(1)))
+if _stale:
+    for _s in _stale:
+        print('FAIL %s as what ships; %s is pinned (tools/vendor/package.json)' % (_s, _pinned))
+    fail += len(_stale)
+else:
+    print('ok   cashu-ts named %s wherever the docs say what ships' % _pinned)
 
 print()
 print('%d problem(s)' % fail if fail else 'all vendored libraries verified')

@@ -89,7 +89,7 @@ Each row says which mode of which command proves what. "Offline" runs in every
 | `Web/foxy-wallet.js` | `build/wallet/*.js`, joined in name order | Offline: `join-sources.py --check`, the file (and `build/wallet/README.md`) is exactly its parts; `verify-shipped.sh`, the same from a clean export of the commit |
 | `build/foxy-app.js` (packed into the page) | `build/app/*.js`, joined in name order | Offline: the same two, with `build/app/README.md` |
 | `Web/index.html` | `build/foxy-app.js`, `build/markup.html`, `build/foxy-render.js`, `build/shell/` (the head with the loader and page policy, and the manifest's files: fonts, icons, React), by `tools/pack-index.py` | Offline: smoke check 1 packs into a temporary folder and compares with the tree; `verify-shipped.sh` regenerates it from a clean export of the commit and pins the shell |
-| `Web/cashu-ts.js` | esbuild 0.25.0 over `@cashu/cashu-ts@4.11.0` and four @noble/@scure packages, pinned in `tools/vendor/package-lock.json` | Offline: size, hash, the lockfile's six pins, the licence footer. `--network` (`verify-cashu-ts.sh`): the pins against npm, and the bundle rebuilt byte for byte from npm's tarballs. `--deep` (`--from-source`): also every file esbuild read, rebuilt from its git tag |
+| `Web/cashu-ts.js` | esbuild 0.25.0 over `@cashu/cashu-ts@4.13.1` and four @noble/@scure packages, pinned in `tools/vendor/package-lock.json` | Offline: size, hash, the lockfile's six pins, the licence footer. `--network` (`verify-cashu-ts.sh`): the pins against npm, and the bundle rebuilt byte for byte from npm's tarballs. `--deep` (`--from-source`): also every file esbuild read, rebuilt from its git tag |
 | `Web/bip39.js` | esbuild 0.25.0 over `@scure/bip39@2.4.0` and `@noble/hashes@2.4.0`, pinned in `tools/vendor/bip39/package-lock.json` | Offline: hash, the wordlist word for word, the three pins. `--network` (`verify-bip39.sh`): the bundle rebuilt from npm's tarballs. `--deep` (`--from-source`): every bundled file from its git tag |
 | `Web/qrcode.js` | `qrcode-generator@2.0.4` `dist/qrcode.js`, unmodified | Offline: hash. `--network` and `--deep` alike (`verify-qrcode.sh`; upstream commits the file, so nothing is rebuilt): byte for byte the npm file and the file at tag `js2.0.4` |
 | React, ReactDOM (in the page's manifest) | `react@18.3.1`, `react-dom@18.3.1` UMD production files, unmodified | Offline: decoded from the page against pinned hashes (`verify-vendor.py`, `verify-shipped.sh`). `--network` (`verify-react.sh`): byte for byte the npm files. `--deep` (`--rebuild`), and `react.yml`, weekly and on demand: React's release build of its SSH-signed tag `v18.3.1`, byte for byte |
@@ -357,11 +357,11 @@ Two things worth knowing about that "when":
 - **The app-switcher cover and the refusal of third-party keyboards** are in the
   code and guarded by smoke check 17c, but neither was observed on the simulator.
 - **Sending other units** than sats is not built: they are restored, received and shown, but every send path is sats only (`TODO-LATER.md`).
-- **cashu-ts** is 4.11.0, the current stable release (5.0 is in release
+- **cashu-ts** is 4.13.1, a release on the v4 line (5.0 is in release
   candidates). The shipped bundle rebuilds
   byte for byte from its git tag and pinned dependencies, and cashu-ts's own
-  unit suite passes 2,524/2,524 at that tag; run against the shipped bundle
-  itself, 2,444 pass and the rest fail on test-harness mixing, not bundle
+  unit suite passes 2,713/2,713 at that tag; run against the shipped bundle
+  itself, 2,604 pass and the rest fail on test-harness mixing, not bundle
   behaviour (`tools/vendor/README.md`). Upstream correctness is upstream's.
 - **Tor is built here, but the toolchain is trusted.** `tools/build-tor.sh`
   builds Tor and its libraries from signed, commit-pinned tags, and a rebuild
