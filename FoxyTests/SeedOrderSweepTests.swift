@@ -17,12 +17,15 @@ import XCTest
 /// Events named "old…" play an older build (Build 26 and 27, after a downgrade TestFlight allows) at the file level:
 /// no record, untagged set-aside names stamped with the clock, the counter and index files written by a temporary file
 /// renamed, the keychain written before the set-aside. Every "old" event and every kill can happen on a phone; the rule
-/// is CROSS and BRICK never, and REUSE only after an older build's event (an older build cannot be made to follow the
-/// record, and the scheme errs to "too low" wherever it cannot tell).
+/// is BRICK never, REUSE and a lock-key CROSS only after an older build's event (an older build cannot be made to
+/// follow the record, and the scheme errs to "too low" wherever it cannot tell), and a counter CROSS never, except the
+/// older build's own hole: two older-build events, one cut right after its keychain write, and none of this build's
+/// from the first of them on (`judge`).
 ///
 /// The saved seed's tag is known without a prompt (StoreSeedTag.current), as the app knows it.
 ///
-/// The traced sequence and the four-event sample (3,000 sequences, FOXY_SEED_SWEEP_FOUR to change it) run every time;
+/// The traced sequence and the four-event sample (3,000 sequences, FOXY_SEED_SWEEP_FOUR to change it, and its random
+/// seed in hex, FOXY_SEED_SWEEP_SEED) run every time;
 /// the full pairs and the triples from a stale record (about fifteen minutes on a Mac) with FOXY_SEED_SWEEP=1:
 ///
 ///     FOXY_SEED_SWEEP=1 swift test --package-path tools/nativetests --filter SeedOrderSweepTests
@@ -443,11 +446,27 @@ final class SeedOrderSweepTests: XCTestCase {
         let brick = violations.filter { $0.hasPrefix("BRICK") }
         let reuse = violations.filter { $0.hasPrefix("REUSE") }
         let unexplained = (reuse + crossLock).filter { !path($0).contains("old") }
+        /* The older build's own hole (review of 1da57312): two older-build events, one of them cut right after its
+         * keychain write, and no event of this build from the first of them on, can leave a seed's files beside another
+         * seed with no sign this build can read, and the older build would count on from them itself. (android-2 M2's
+         * traced sequence has this build's event between its two older ones, and stays a failure.) About 1 or 2 in 5,000 four-event sequences, the same before and after
+         * android-2 M2's fix; the fixed sample happens to hold none. Any other counter CROSS fails. */
+        func oldOwnHole(_ v: String) -> Bool {
+            let events = path(v).components(separatedBy: " > ").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "] ")) }
+            guard let first = events.firstIndex(where: { $0.hasPrefix("old") }) else { return false }
+            let older = events[first...]
+            // this build ran nothing from the older build's first event on: the files are the older build's doing
+            return older.allSatisfy { $0.hasPrefix("old") } && older.count >= 2
+                && older.contains { $0.hasSuffix("!old:keychainWritten") }
+        }
+        let olderHole = crossCounter.filter(oldOwnHole)
+        let crossOurs = crossCounter.filter { !oldOwnHole($0) }
         print("[sweep] \(label): \(states) end states; CROSS counter \(crossCounter.count), CROSS lock \(crossLock.count), "
               + "BRICK \(brick.count), REUSE \(reuse.count) (counter \(reuse.filter { $0.hasPrefix("REUSE counter") }.count)), "
               + "with no older build's event before \(unexplained.count)")
-        for v in crossLock { print("[sweep] \(label) " + v) }
-        XCTAssertEqual(crossCounter, [], "\(label): a seed counted on from another seed's numbers", file: file, line: line)
+        for v in crossLock + olderHole { print("[sweep] \(label) " + v) }
+        if !olderHole.isEmpty { print("[sweep] \(label): \(olderHole.count) counter CROSS of the older build's own hole") }
+        XCTAssertEqual(crossOurs, [], "\(label): a seed counted on from another seed's numbers", file: file, line: line)
         XCTAssertEqual(brick, [], "\(label): a seed saved and no counter handed out", file: file, line: line)
         XCTAssertEqual(unexplained, [], "\(label): REUSE or a lock-key CROSS that no older build's event explains", file: file, line: line)
     }
@@ -519,7 +538,8 @@ final class SeedOrderSweepTests: XCTestCase {
     func testFourEventSample() throws {
         let samples = Int(ProcessInfo.processInfo.environment["FOXY_SEED_SWEEP_FOUR"] ?? "") ?? 3_000
         let s0 = start()
-        var rng = SplitMix(seed: 0x5eed_2026_1120)
+        let seed = ProcessInfo.processInfo.environment["FOXY_SEED_SWEEP_SEED"].flatMap { UInt64($0, radix: 16) } ?? 0x5eed_2026_1120
+        var rng = SplitMix(seed: seed)
         let evs = events
         for _ in 0..<samples {
             var s = s0

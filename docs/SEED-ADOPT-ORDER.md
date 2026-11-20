@@ -381,7 +381,20 @@ gives the same answers, but every write now leaves a different record.
    matching record is not rewritten and keeps its time); then the rename. A record that cannot be written refuses the
    write ("the counters could not be saved"; the temporary file deleted, the file as it was). Nothing is written ahead
    when there is no record or a malformed one. There is no write without it any more: the bring-back's exception is
-   gone (point 7). Check that the backup or no-backup handling after the rename does not change the file's modification
+   gone (point 7). The other branches, exactly (`CounterStore.precedeRecordLocked` and `write`):
+   - the **other** file there and unreadable now (its fingerprint cannot be made): the write is refused, as one whose
+     record cannot be written;
+   - the temporary file's own fingerprint cannot be made (it cannot be read back, or is gone): the write is refused,
+     nothing renamed;
+   - the record itself unreadable now: the write-ahead is **skipped**, as for no record (the record is read with
+     `try?`), and the file is written. Not reached in practice: every write comes after `belongTo` in the same queue,
+     which read the record (and refuses while it cannot be read), and the record is kept in memory after that read;
+   - "only if it differs" compares with the record as **kept in memory** (`seedRecordStored`), not re-read from the
+     disk; a record write that fails clears it to nil, so the next write-ahead reads the file again and writes.
+   One write has no record ahead of it: the index reset to `{"next":0}` in the set-aside (point 6), when the index will neither
+   move nor be deleted. Safe: the record still names the index as it was, so the reset reads as changed; 0 is too high
+   for no seed, so whichever seed it is claimed for counts its lock keys from 0 (the seed that set it aside has its
+   value in the copy just written), and set aside under a tag it brings back nothing. Check that the backup or no-backup handling after the rename does not change the file's modification
    time (on iOS the exclusion is an extended attribute; a test checks the record names the file as it lands).
 3. **`belongTo(T)`** is the table under "Using the files with a seed", in that order, with "changed", "moved since"
    (both signs; "for one file" looks only at that file's set-asides) and "re-tag" as defined there. The record's time
@@ -436,7 +449,16 @@ gives the same answers, but every write now leaves a different record.
     its third event cut at every operation and its fourth whole or cut after its keychain write; the four-event sample
     (3,000 sequences of the 18 events, SplitMix64 seed `0x5eed_2026_1120`, each event cut nowhere one time in three,
     else at a random observed operation); with `FOXY_SEED_SWEEP=1`, every pair and the triples from a write cut between
-    its record and its rename. Each ends with two fresh processes reserving a counter and a lock key. Pass: no counter
-    CROSS, no BRICK, and every REUSE and lock-key CROSS after an older build's event. The observed operations are every
+    its record and its rename. Each ends with two fresh processes reserving a counter and a lock key. Pass: no BRICK;
+    every REUSE and lock-key CROSS after an older build's event; and no counter CROSS except the older build's own hole
+    (below). The saved seed's tag is known without a prompt, as the app knows it. **The older build's own hole**: about 1
+    or 2 in 5,000 four-event sequences (review of 1da57312, other random seeds; the same count before and after M2's
+    fix) end in a counter CROSS whose path holds two older-build events, one cut right after its keychain write, and no event
+    of this build from the first of them on (seen: `oldWipe27 > oldAdoptBack > oldRes@2 > oldAdopt@1`, `res@4 >
+    oldAdoptTie@1 > oldRes > oldAdoptBack@1`, each last cut after its keychain write): an
+    older build's seed change cut off before its set-aside leaves one seed's files beside another seed with no sign on
+    the disk, and the older build would count on from them itself. The test reports those apart and fails on any other
+    counter CROSS (android-2 M2's traced sequence, with this build's event between its older ones, stays a failure);
+    the fixed sample of 3,000 holds none; random seeds 1 and 2 at 5,000 each held 2 and 3, all of this shape. The observed operations are every
     temporary file written, every rename (record included), move and delete, every step, and the keychain's write and
     delete; an iOS kill keeps a copy of the folder at that operation.
