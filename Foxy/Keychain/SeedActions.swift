@@ -837,7 +837,8 @@ enum SeedActions {
             /* The files named for the seed saved now, and the record brought up to them as they are, before it is
              * replaced: cut off after the write, the next use of the new seed finds them another seed's, unchanged
              * since, and sets them aside (docs/SEED-ADOPT-ORDER.md). An older build's files, named by nothing, would
-             * otherwise be taken as the new seed's, and so would a write whose record had not followed it. */
+             * otherwise be taken as the new seed's, and so would the file a write cut off between its record and its
+             * rename left. */
             do {
                 try env.counters.belongTo(saved)
             } catch {
@@ -981,8 +982,8 @@ enum SeedActions {
 
     static func wipe(_ env: SeedEnvironment) -> SeedReply {
         /* The files settled for the saved seed first, as seedAdopt does before its write (review 2026-11-20 round 2,
-         * M2): a write whose record did not follow it (cut off between the two) left them named `unknown` by the
-         * set-aside below, and the seed, restored later, never had them back.
+         * M2): a record not as the files are (a write cut off between its record and its rename, or an older build's
+         * write) left them named `unknown` by the set-aside below, and the seed, restored later, never had them back.
          *
          * Only with the seed's tag known without a prompt (StoreSeedTag.current): an ERASE asks Face ID or the passcode
          * once, and reading the seed here would ask again (round 3, L-b). And never a refusal (round 3, L-a): a tag not

@@ -53,7 +53,8 @@ import CryptoKit
 /// which seed the counter, lock-key and reach files count for, as the seed's
 /// tag (StoreSeedTag.tag: 16 hex characters of a hash of a public key, no
 /// secret), and the counter and lock-key files as this build last left them
-/// (`fingerprint`), rewritten after every write of either. Every counter action
+/// (`fingerprint`), written again ahead of every write of either, naming it as it
+/// will land (`precedeRecordLocked`). Every counter action
 /// first calls `belongTo`, which sets another seed's files aside before
 /// anything is derived, so a seed change cut off between the seed's write and
 /// the set-aside never counts the new seed on from the old seed's counters;
@@ -105,7 +106,7 @@ final class CounterStore {
     static let stepIndexMoved = "indexMoved"
     /// seedAdopt's reach moved out of the way before the write (`parkReach`).
     static let stepReachParked = "reachParked"
-    /// A seed's own set-aside numbers brought back, before the record names it (`claimLocked`).
+    /// A seed's own set-aside numbers brought back, after the record names the seed (`claimLocked`).
     static let stepBroughtBack = "broughtBack"
 
     /// UserDefaults: countersImport has answered on this install. It goes with
@@ -224,6 +225,15 @@ final class CounterStore {
     lazy var emptyReach: () throws -> Void = { [unowned self] in try self.write([:], to: self.reachURL) }
     /// Told each step of `moveAside` as it is done; FoxyTests take the folder as a killed process leaves it there.
     var step: (String) -> Void = { _ in }
+    /* TEST-ONLY HOOKS: `fileOp` and `syncs` are set nowhere but FoxyTests (tools/smoke.py checks that no file outside
+     * FoxyTests and tools sets them); the app leaves them as they are here, telling nothing and always flushing. They
+     * are not behind #if DEBUG on purpose: smoke's rule is that no seed file has code under #if, so what ships is
+     * exactly what was tested (review of b21/seed-claim: internal, unreachable from the app or the bridge). */
+    /// Told after each temporary file is written and after each rename of `write`; FoxyTests (SeedOrderSweepTests)
+    /// kill a process at every file operation.
+    var fileOp: (String) -> Void = { _ in }
+    /// Whether `write` flushes to the disk; FoxyTests' sweeps, which write hundreds of thousands of files, turn it off.
+    var syncs = true
 
     /// Lock held. The reach is the seed's that is going. A file that cannot be
     /// deleted is written empty instead: left as it was, the next launch read the
@@ -483,41 +493,45 @@ final class CounterStore {
         }
     }
 
-    /// Lock held. Whatever was set aside under `tag` brought back (`bringBackLocked`), then the record naming `tag`
-    /// with the files as they are now, then a reach parked under `tag` put back. The bring-back is written before
-    /// the record on purpose: a kill between the two leaves files the record does not name, which the next
-    /// `belongTo` takes as counted for the seed saved, which is this one.
+    /// Lock held. The record naming `tag` with the files as they are now, then whatever was set aside under `tag`
+    /// brought back (`bringBackLocked`), each write named by the record before it lands as every write is, then a
+    /// reach parked under `tag` put back. The record comes first (review 2026-11-20 android-2, M2): brought back
+    /// before it, a kill between the two left this seed's numbers under a record of the last seed, naming files
+    /// since set aside, and an older build's seed change cut off after that had them taken for its seed.
     private func claimLocked(_ tag: String) throws {
         guard Self.isTag(tag) else { throw Failure.unwritable }
         retagOlderAsidesLocked()
+        try writeRecordLocked(tag, files: try currentFilesLocked())
         try bringBackLocked(tag)
         step(Self.stepBroughtBack)
-        try writeRecordLocked(tag, files: try currentFilesLocked())
         restoreParkedReachLocked(tag)
         settledTag = tag
     }
 
-    /// Lock held. The record of `tag` rewritten when the files are no longer as it names them: written by this
-    /// build for this seed (a write whose record did not follow: a kill between the two, or a refused record) or by
-    /// an older build counting on for this same seed.
+    /// Lock held. The record of `tag` rewritten when the files are no longer as it names them: a write of this build
+    /// cut off between its record and its rename (the record names a file that never landed), or an older build
+    /// counting on for this same seed.
     private func refreshRecordLocked(_ tag: String) throws {
         let files = try currentFilesLocked()
         if case .record(let named, let recorded)? = seedRecordStored, named == tag, recorded == files { return }
         try writeRecordLocked(tag, files: files)
     }
 
-    /// Lock held. After this build wrote the counter file or the index file for the seed the record names, the
-    /// record follows, so this build's own write is never taken for an older build's. Not after a bring-back,
-    /// whose files are the next seed's while the record still names the last one. A failure is logged: the next
-    /// `belongTo` brings the record up to date, and seedAdopt's `belongTo` of the old seed does before any seed is
-    /// written.
-    private func followRecordLocked() {
+    /// Lock held. Before this build's write of the counter file or the index file (`name`) lands, the record names
+    /// it: the same tag, the other file as it is now, and this one by `fingerprint`, its temporary file's, which the
+    /// rename keeps (review 2026-11-20 android-2, M2). So every file this build leaves is one the record names, and a
+    /// file the record does not name is an older build's (or a hand-made one): never this build's own write, for the
+    /// record's seed, taken for another seed after a seed change cut off (an older build's, after a downgrade). A kill
+    /// between the two leaves the record naming a file that never landed beside the file before it: a record just
+    /// written, naming nothing that was ever set aside. Nothing for no record or a malformed one (as before: nothing
+    /// for them to follow). A record that cannot be written refuses the write (`.unwritable`); the file stays as it
+    /// was.
+    private func precedeRecordLocked(_ name: String, _ fingerprint: String) throws {
         guard case .record(let tag, _)? = try? loadSeedRecord() else { return }
-        do {
-            try refreshRecordLocked(tag)
-        } catch {
-            print("[foxy] counters: the record of whose they are did not follow a write (\(error)); the next use brings it up to date")
-        }
+        var files = try currentFilesLocked()
+        files[name] = fingerprint
+        if case .record(let named, let recorded)? = seedRecordStored, named == tag, recorded == files { return }
+        try writeRecordLocked(tag, files: files)
     }
 
     /// Lock held. Whether the counter file or the index file is there and is not as `recorded` names it.
@@ -661,7 +675,7 @@ final class CounterStore {
         if let index {
             if let here = try? loadP2PK() {
                 if index > here {
-                    try saveP2PK(index, follow: false)
+                    try saveP2PK(index)
                     print("[foxy] lock keys: this seed was here before; its index brought back to \(index)")
                 }
             } else {
@@ -683,7 +697,7 @@ final class CounterStore {
                     }
                 }
                 if c != before {
-                    try save(c, follow: false)
+                    try save(c)
                     print("[foxy] counters: this seed was here before; its counters brought back where higher")
                 }
             } else {
@@ -1017,6 +1031,9 @@ final class CounterStore {
                 do {
                     try removeFile(p2pkURL)
                 } catch {
+                    /* Written with no record ahead of it: the record still names this seed's index as it was, so the
+                     * reset reads as changed. Safe: 0 is too high for no seed, so whichever seed it is claimed for or
+                     * set aside under counts from 0 or brings back nothing, and the copy just written holds the value. */
                     do {
                         try write(["next": NSNumber(value: 0)], to: p2pkURL)
                     } catch {
@@ -1149,16 +1166,16 @@ final class CounterStore {
     }
 
     /// Lock held. Memory changes only once the file has. The record of whose
-    /// they are follows (`followRecordLocked`), except for a bring-back.
-    private func save(_ c: [String: UInt64], follow: Bool = true) throws {
+    /// they are names the new file before it lands (`precedeRecordLocked`).
+    private func save(_ c: [String: UInt64]) throws {
         do {
-            try write(c.mapValues { NSNumber(value: $0) } as [String: Any], to: fileURL)
+            try write(c.mapValues { NSNumber(value: $0) } as [String: Any], to: fileURL,
+                      beforeRename: { try self.precedeRecordLocked(Self.fileName, $0) })
         } catch {
             print("[foxy] counters: not saved (\(error)); no counter is handed out")
             throw Failure.unwritable
         }
         counters = c
-        if follow { followRecordLocked() }
     }
 
     /// Lock held. The lock-key index, read once and kept.
@@ -1182,15 +1199,15 @@ final class CounterStore {
     }
 
     /// Lock held.
-    private func saveP2PK(_ next: UInt64, follow: Bool = true) throws {
+    private func saveP2PK(_ next: UInt64) throws {
         do {
-            try write(["next": NSNumber(value: next)], to: p2pkURL)
+            try write(["next": NSNumber(value: next)], to: p2pkURL,
+                      beforeRename: { try self.precedeRecordLocked(Self.p2pkFileName, $0) })
         } catch {
             print("[foxy] lock keys: the index was not saved (\(error)); no lock key is handed out")
             throw Failure.unwritable
         }
         p2pkStored = next
-        if follow { followRecordLocked() }
     }
 
     /// `{"next": n}`, or nil when `next` is missing or is not a whole number an
@@ -1214,17 +1231,27 @@ final class CounterStore {
     /// F_FULLFSYNC, renamed over the file, and the folder flushed so the rename
     /// is on the disk too. Then excluded from backups again, because the renamed
     /// file is a new file and would not keep the old one's exclusion.
-    private func write(_ object: [String: Any], to url: URL) throws {
+    ///
+    /// `beforeRename`, given the temporary file's fingerprint, runs between the flush and the rename: the counter and
+    /// index files' record is written there (`precedeRecordLocked`), so the file is named before it lands. A rename
+    /// keeps the bytes and the time, so the file renamed has that fingerprint. If it throws, nothing is renamed.
+    private func write(_ object: [String: Any], to url: URL, beforeRename: ((String) throws -> Void)? = nil) throws {
         let fm = FileManager.default
         let temporary = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
             try data.write(to: temporary, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
-            try Self.flush(temporary)
+            if syncs { try Self.flush(temporary) }
+            fileOp("tmpWritten:" + url.lastPathComponent)
+            if let beforeRename {
+                guard let fingerprint = try Self.fingerprint(temporary) else { throw Failure.unwritable }
+                try beforeRename(fingerprint)
+            }
             guard rename(temporary.path, url.path) == 0 else { throw Failure.unwritable }
+            fileOp("renamed:" + url.lastPathComponent)
             // the rename is the folder's change; losing it would bring the old file back
-            try? Self.flush(directory)
+            if syncs { try? Self.flush(directory) }
         } catch {
             try? fm.removeItem(at: temporary)
             throw error

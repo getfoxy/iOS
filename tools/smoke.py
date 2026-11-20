@@ -1969,9 +1969,9 @@ generate32 = re.search(r'static func generate\(wordlist: \[String\]\) throws -> 
 if not generate32 or 'SecRandomCopyBytes(kSecRandomDefault' not in generate32.group(1) or 'repeating: 0, count: 16' not in generate32.group(1):
     problems32.append('a new seed is no longer 128 bits from SecRandomCopyBytes')
 # the counter file, and the lock-key index beside it: both through one writer
-save32 = re.search(r'private func save\(_ c: \[String: UInt64\], follow: Bool = true\) throws \{(.*?)\n    \}\n', counters32, re.S)
-savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64, follow: Bool = true\) throws \{(.*?)\n    \}\n', counters32, re.S)
-atomic32 = re.search(r'private func write\(_ object: \[String: Any\], to url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
+save32 = re.search(r'private func save\(_ c: \[String: UInt64\]\) throws \{(.*?)\n    \}\n', counters32, re.S)
+savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{(.*?)\n    \}\n', counters32, re.S)
+atomic32 = re.search(r'private func write\(_ object: \[String: Any\], to url: URL, beforeRename: \(\(String\) throws -> Void\)\? = nil\) throws \{(.*?)\n    \}\n', counters32, re.S)
 flush32 = re.search(r'static func flush\(_ url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 saved32 = save32.group(1) if save32 else ''
 savedp32 = savedP32.group(1) if savedP32 else ''
@@ -1980,7 +1980,8 @@ written32 = atomic32.group(1) if atomic32 else ''
 if '.completeFileProtectionUntilFirstUserAuthentication' not in written32 or 'isExcludedFromBackup = true' not in written32 \
         or 'let temporary = directory.appendingPathComponent(' not in written32 \
         or not (0 <= written32.find('data.write(to: temporary') < written32.find('try Self.flush(temporary)')
-                < written32.find('rename(temporary.path, url.path)')) \
+                < written32.find('try beforeRename(fingerprint)') < written32.find('rename(temporary.path, url.path)')) \
+        or 'var syncs = true' not in counters32 \
         or not flush32 or 'fcntl(fd, F_FULLFSYNC)' not in flush32.group(1):
     problems32.append('the counter file is not written to a flushed temporary file and renamed, protected until first unlock and out of backups')
 # and neither changes in memory before its file has
@@ -2104,9 +2105,13 @@ for action32, use32 in (('countersImport', 'env.counters.importOnce('), ('counte
     body32 = action_body(acts32, action32)
     if not (0 <= body32.find('try settleCounters(env)') < body32.find(use32)):
         problems32.append(action32 + ' reads or moves the counter files before they are the saved seed\'s')
-# A1: every write of the counters or the index is followed by the record, except a bring-back's
-if counters32.count('if follow { followRecordLocked() }') != 2 or counters32.count('follow: false)') != 2:
-    problems32.append('a write of the counters or the lock-key index is not followed by the record of whose they are')
+# A1, android-2 M2: every write of the counters or the index, a bring-back's too, is named by the record before its
+# rename, and a claim writes its record before it brings anything back
+claim32 = counters32.split('private func claimLocked(', 1)[-1].split('\n    }\n', 1)[0]
+if counters32.count('beforeRename: { try self.precedeRecordLocked(') != 2 or 'followRecordLocked' in counters32 \
+        or 'follow: false' in counters32 \
+        or not (0 <= claim32.find('try writeRecordLocked(tag') < claim32.find('try bringBackLocked(tag)')):
+    problems32.append('a write of the counters or the lock-key index is not named by the record of whose they are before it lands')
 # F: the reach is out of the way after the yes and before the write; a write that does not happen puts it back
 if 'return yes && park()' not in adoptfn32 or adoptfn32.count('env.counters.unparkReach()') != 2 \
         or not (0 <= adoptfn32.find('return yes && park()') < adoptfn32.find('env.setCountersAside(env.counters)')):
@@ -2216,6 +2221,17 @@ if re.search(r'^\s*(excludes|EXCLUDED_SOURCE_FILE_NAMES|INCLUDED_SOURCE_FILE_NAM
     problems33.append('project.yml leaves sources out of a build')
 if not os.path.exists(os.path.join('Foxy', 'Keychain', 'bip39-english.txt')):
     problems33.append('the wordlist is not in Foxy/, which every build bundles')
+# CounterStore's test-only hooks (`fileOp`, `syncs`: the sweeps' kill points and their flush switch) are compiled into
+# every build, by the rule above; nothing outside FoxyTests and tools may set them (review of b21/seed-claim)
+for top33, dirs33, files33 in os.walk('.'):
+    dirs33[:] = [d for d in dirs33 if not (top33 == '.' and d in ('FoxyTests', 'tools', 'node_modules', 'Local', 'Vendor'))
+                 and not d.startswith('.') and d not in ('build', 'DerivedData')]
+    for name33 in files33:
+        if name33.endswith('.swift'):
+            path33 = os.path.join(top33, name33)
+            with open(path33, encoding='utf8', errors='replace') as f33:
+                if re.search(r'\.(fileOp|syncs)\s*=[^=]', f33.read()):
+                    problems33.append(path33 + ' sets CounterStore\'s test-only hooks (fileOp or syncs) outside FoxyTests')
 for key33 in ('"FoxySeedSelfTest"', '"FoxySeedScreenTest"'):
     at33 = host32.find(key33)
     if at33 < 0 or not any(a <= at33 < b for a, b in debug_regions(host32)):
