@@ -982,15 +982,20 @@ enum SeedActions {
     static func wipe(_ env: SeedEnvironment) -> SeedReply {
         /* The files settled for the saved seed first, as seedAdopt does before its write (review 2026-11-20 round 2,
          * M2): a write whose record did not follow it (cut off between the two) left them named `unknown` by the
-         * set-aside below, and the seed, restored later, never had them back. No seed to settle for (none saved, or
-         * one that cannot be read or is refused) is not a refusal: an ERASE must still work then, and the set-aside
-         * names what it cannot vouch for `unknown`, which loses no money. */
-        do {
-            try settleCounters(env)
-        } catch let refusal as Refusal {
-            print("[foxy] seed: wiping; the counters not settled first (\(refusal.message))")
-        } catch {
-            return .refuse(problem(error))
+         * set-aside below, and the seed, restored later, never had them back.
+         *
+         * Only with the seed's tag known without a prompt (StoreSeedTag.current): an ERASE asks Face ID or the passcode
+         * once, and reading the seed here would ask again (round 3, L-b). And never a refusal (round 3, L-a): a tag not
+         * known, a record that cannot be written, a file that cannot be read, a full disk: logged, and the ERASE goes
+         * on. The set-aside then names what it cannot vouch for `unknown`, which loses no money. */
+        if let tag = env.currentTag(), CounterStore.isTag(tag) {
+            do {
+                try env.counters.belongTo(tag: tag)
+            } catch {
+                print("[foxy] seed: wiping; the counters not settled first (\(problem(error)))")
+            }
+        } else {
+            print("[foxy] seed: wiping; the counters not settled first (the seed's tag is not known without asking)")
         }
         env.step(stepSettled)
         // the seed items and note, the kept seed and the candidates

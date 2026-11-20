@@ -638,7 +638,9 @@ final class SeedAdoptOrderTests: XCTestCase {
         let before = try Data(contentsOf: url)
         _ = try process().counters.raise([a: 6_000])
         try before.write(to: url)                                         // a kill lost the record's follow
+        tagKnown = try tag(saved)                                         // StoreSeedTag.current, no prompt
         XCTAssertEqual(SeedActions.wipe(process().env).text, #"{"created":true,"wiped":true}"#)
+        tagKnown = nil
         let a = try tag(saved)
         XCTAssertTrue(names().contains { $0.hasPrefix("foxy-counters.replaced.") && $0.hasSuffix(".\(a).json") }, "\(names())")
         XCTAssertFalse(names().contains { $0.hasSuffix(".unknown.json") }, "\(names())")
@@ -725,7 +727,50 @@ final class SeedAdoptOrderTests: XCTestCase {
         XCTAssertTrue(names().contains { $0.hasSuffix(".\(try! tag(saved)).json") }, "\(names())")
     }
 
-    // MARK: Round 3 (review 2026-11-20)
+    // MARK: Round 3 (review 2026-11-20): ERASE is never refused over counters, and asks for nothing more
+
+    /// L-a: the settle before ERASE fails (the record cannot be written, as on a full disk; a counter file that cannot
+    /// be read): logged, and the ERASE goes on; what it cannot vouch for is set aside as `unknown`.
+    func testAnEraseIsNeverRefusedOverTheCounters() throws {
+        for how in ["record unwritable", "counter file unreadable"] {
+            try oldSeedInUse()
+            let store = process().counters
+            let before = try Data(contentsOf: store.seedURL)
+            _ = try process().counters.raise([a: 6_000])
+            try before.write(to: store.seedURL)                           // a stale record: the settle must write it
+            let locked = how == "record unwritable" ? store.seedURL : store.fileURL
+            if how == "record unwritable" {
+                XCTAssertEqual(chflags(locked.path, UInt32(UF_IMMUTABLE)), 0)
+            } else {
+                XCTAssertEqual(chmod(locked.path, 0), 0)
+            }
+            tagKnown = try tag(saved)
+            let reply = SeedActions.wipe(process().env)
+            tagKnown = nil
+            _ = chflags(locked.path, 0)
+            _ = chmod(locked.path, 0o644)
+            XCTAssertEqual(reply.text, #"{"created":true,"wiped":true}"#, "\(how): \(reply.error ?? "")")
+            XCTAssertTrue(savedSeedIs(made), how)
+            XCTAssertEqual(reserveStart(process()), 0, "\(how): the new seed counts from nothing")
+        }
+    }
+
+    /// L-b: the settle uses the tag known without a prompt; not known, it is skipped and the seed is not read for it.
+    func testAnEraseReadsNoSeedToSettleTheCounters() throws {
+        try oldSeedInUse()
+        seedReads = 0
+        seedReadsAtDelete = nil
+        tagKnown = nil
+        XCTAssertEqual(SeedActions.wipe(process().env).text, #"{"created":true,"wiped":true}"#)
+        XCTAssertEqual(seedReadsAtDelete, 0, "no seed read before the delete")
+        try oldSeedInUse()
+        seedReads = 0
+        seedReadsAtDelete = nil
+        tagKnown = try tag(saved)
+        XCTAssertEqual(SeedActions.wipe(process().env).text, #"{"created":true,"wiped":true}"#)
+        tagKnown = nil
+        XCTAssertEqual(seedReadsAtDelete, 0, "settled by the tag, with no seed read")
+    }
 
     /// H1-bis: a write that reported a problem with the keychain unable to say what it holds is answered as a write
     /// ("the seed was replaced, but"), never as a refusal before it; the refusals before the write are the list the
