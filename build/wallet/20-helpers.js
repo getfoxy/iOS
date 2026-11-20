@@ -310,6 +310,13 @@
       if (!hash) return;
       var all = load('foxy.txmeta', {});
       all[hash] = Object.assign({}, all[hash] || {}, meta || {});
+      /* A token's note keeps the fingerprint of its pieces (`piecesFingerprint`): the payment's QUICK CODE reads it after the
+       * token's text is let go (`trimKeptTokens`, `forgetClaimedToken`), 09a-payment-words.js. Kept from the first token
+       * the note names, which is the payment's own. Nothing that spends. */
+      if (meta && typeof meta.token === 'string' && meta.token && !all[hash].fp) {
+        var tokFp = fpOfText(meta.token);
+        if (tokFp) all[hash].fp = tokFp;
+      }
       trimKeptTokens(all);
       var keys = Object.keys(all);
       if (keys.length > 300) {
@@ -661,6 +668,17 @@
     invoiceSigner: function (bolt11) { return invoicePayee(bolt11); },
     /* The invoice's payment hash, or ''. */
     invoiceHash: function (bolt11) { return invoicePaymentHash(bolt11); },
+
+    /* A payment's QUICK CODE (09a-payment-words.js), from its entry and the note kept with it; '' where neither holds what
+     * it is made from. Worked out here, never kept, never sent, never logged. */
+    paymentWords: function (entry, meta) {
+      try { return wordsOf(wordsInputOf(entry, meta || (entry && entry.hash ? (load('foxy.txmeta', {}) || {})[entry.hash] : null))); } catch (e) { return ''; }
+    },
+    /* The three lists, in their fixed order, and the code one input makes: for the tests that pin them. */
+    paymentWordLists: function () {
+      return { feelings: WORDS_FEELINGS.slice(), colors: WORDS_COLORS.slice(), animals: WORDS_ANIMALS.slice() };
+    },
+    paymentWordsOf: function (input) { try { return wordsOf(input); } catch (e) { return ''; } },
 
     /* Was this invoice made by the mint this wallet pays from? True only when
      * its signing node is that mint's known node (05-paying-this-mint.js). */
@@ -2122,6 +2140,8 @@
             trusted: true, memo: 'ecash, offline', hash: into,
             // the mint the request named and the payment is at (`readPayment`), wherever the phone is by now
             mint: p.mint,
+            // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: piecesFingerprint(p.proofs),
           }));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept, trusted: true });
           return;
@@ -2164,6 +2184,8 @@
             memo: 'ecash', hash: into,
             // the mint the request named and the payment is at (`readPayment`), wherever the phone is by now
             mint: p.mint,
+            // the fingerprint of the pieces paid, which the payer's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().catch(function (e) {

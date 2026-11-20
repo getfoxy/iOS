@@ -789,6 +789,8 @@
               logTx(unitRow(unit, {
                 dir: 'in', sats: tok.amount, feeSats: 0, settled: false, state: 'pending',
                 trusted: true, memo: 'ecash, offline', hash: 'req-' + fp,
+                // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
+                fp: FoxyWallet.piecesFingerprint(tok.proofs),
               }));
               console.log('[foxy] offline: ' + said(tok.amount) + ' of plain ecash taken on trust,'
                 + ' to be swapped in when there is a route');
@@ -875,6 +877,8 @@
         logTx(unitRow(unit, {
           dir: 'in', sats: tok.amount, feeSats: 0, settled: true, state: 'success',
           memo: 'ecash', hash: 'req-' + id,
+          // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
+          fp: FoxyWallet.piecesFingerprint(tok.proofs),
         }));
         console.log('[foxy] offline: ' + said(tok.amount) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
@@ -1067,6 +1071,8 @@
             state: 'success',
             memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
             hash: into || 'token-' + Date.now(),
+            // the fingerprint of the pieces taken, which the payer's entry keeps too: the payment's QUICK CODE (09a-payment-words.js)
+            fp: piecesFingerprint(tok.proofs),
           });
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
@@ -1130,6 +1136,8 @@
           state: 'success',
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
           hash: into || 'token-' + Date.now(),
+          // the fingerprint of the pieces taken, which the payer's entry keeps too: the payment's QUICK CODE (09a-payment-words.js)
+          fp: piecesFingerprint(tok.proofs),
         };
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
@@ -1812,6 +1820,8 @@
             memo: 'ecash',
             hash: hash,
             mint: at,
+            // the fingerprint of the pieces in the token, which the receiver's entry keeps too: its QUICK CODE (09a-payment-words.js)
+            fp: piecesFingerprint(split.send),
           });
           logAudit({
             hash: hash,

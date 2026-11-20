@@ -13729,6 +13729,32 @@ class Component extends DCLogic {
     return t.dir === 'in' ? 'Received' : 'Sent';
   }
 
+  /* Whether the name a row would show (`txWho`, or the note's `to`) is only the wallet's fallback: nothing a person chose
+   * or was told. Then the HISTORY card shows the payment's QUICK CODE in its place, where it has one (26-render-history-
+   * and-contacts.js). Those are: "Received" and "Sent" (no memo), the bare word "ecash" (a token sent, or one taken with
+   * no memo of its own), "on chain" (a deposit), and a Lightning invoice's own text (paid by pasting it). A note, a
+   * contact's or a card's name, an address, a memo that came with the payment, an Ecash ID's payment, and every word the
+   * wallet says of what happened (reclaimed, refused, offline, till, swap, merge…) are kept. */
+  txWhoPlain(t, meta) {
+    if (!t || t.lost) return false;
+    const m = meta || {};
+    if (m.bank) return false;
+    /* An Ecash ID's payment names its contact on the entry ("To Bob", "From Alice"): the contact's name wins, so the title
+     * stays as it is, even where a payer's card says "ecash" from its note (`to`). */
+    if (t.cid) return false;
+    if (m.to) {
+      const to = String(m.to).trim();
+      if (to === 'ecash' || to === 'on chain') return true;
+      // an invoice: the wallet reads its payment hash from it (`invoiceHash`)
+      const W = window.FoxyWallet;
+      return !!(W && typeof W.invoiceHash === 'function' && W.invoiceHash(to));
+    }
+    const hay = (t.memo || '') + ' ' + JSON.stringify(t.extra || {});
+    if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(hay)) return false;
+    const memo = String(t.memo || '').trim();
+    return !memo || memo === 'Foxy' || memo === 'ecash';
+  }
+
   loadHistory() {
     const W = window.FoxyWallet;
     if (!W || !W.connected) return;
@@ -13794,6 +13820,11 @@ class Component extends DCLogic {
           ? 'To ' + this.bankName(meta.bank) : (meta.to || this.txWho(t));
         buckets[key].push({
           name: who,
+          /* The payment's QUICK CODE (the wallet's `paymentWords`): three words the other side's Foxy shows for the same
+           * payment, worked out now from what the entry kept, '' where it kept nothing to make one from. Shown on the
+           * detail, and on the card in place of `who` where that is only the fallback (`txWhoPlain`). */
+          quick: (W.paymentWords && W.paymentWords(t, meta)) || '',
+          whoPlain: this.txWhoPlain(t, meta),
           /* The detail screen gets the whole address where there is one.
            *
            * `who` is elided to seventeen characters for the tile, which is all
@@ -20221,7 +20252,9 @@ class Component extends DCLogic {
          * "ecash" or the first characters of an invoice. One line, as wide
          * as the card allows, cut with an ellipsis; the card is no taller for
          * it. */
-        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || t.name),
+        /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
+         * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
+        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
         initial: (ofCard ? cardName(t) : t.name).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
@@ -20443,6 +20476,14 @@ class Component extends DCLogic {
         : (tx.convert === 'kept' && tx.convertWhy === 'small') ? 'Too little after the fee'
         : (tx.convert === 'kept' && tx.convertWhy === 'spent') ? 'Spent first'
         : tx.convert === 'kept' ? 'Kept as bitcoin' : '',
+      /* The payment's QUICK CODE: three words the other side's Foxy shows for this same payment (09a-payment-words.js), for
+       * naming it over the phone or against a shop's order. Only where the entry kept what it is made from; tap to copy. */
+      txQuick: tx.quick || '',
+      txHasQuick: !!tx.quick,
+      txCopyQuick: () => {
+        if (!tx.quick) return;
+        this.toast(this.copyText(tx.quick) ? 'Quick code copied' : 'Could not copy');
+      },
       txPaymentId: tx.hash || '',
       txHasPaymentId: !!tx.hash,
       /* The one identifier on this screen an explorer can find.

@@ -542,7 +542,9 @@
                                  changeSats: over > 0 ? over : undefined, changeState: over > 0 ? 'owed' : '',
                                  dustSats: dust || undefined, feeSats: tokFee, swapInSats: costOff.swapInSats,
                                  swapOutSats: costOff.swapOutSats, settled: true, state: 'success',
-                                 memo: 'ecash', hash: hash, mint: at }));
+                                 memo: 'ecash', hash: hash, mint: at,
+                                 // the pieces' fingerprint, as the receiver's entry keeps it: its QUICK CODE (09a-payment-words.js)
+                                 fp: piecesFingerprint(split.send) }));
             }
             logAudit({ hash: hash, sats: 0, feeSats: 0, unit: u, amount: sent, kind: 'token',
                        inputs: (split.send || []).map(scrub), outputs: (split.keep || []).map(scrub) });
