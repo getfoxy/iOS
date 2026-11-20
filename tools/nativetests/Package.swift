@@ -128,6 +128,7 @@ let package = Package(
                 "SeedVaultTests.swift",
                 "SeedActionsTests.swift",
                 "SeedAdoptOrderTests.swift",
+                "SeedOrderSweepTests.swift",
                 "MoneyVectorsTests.swift",
                 "CardAddressTests.swift",
                 "CardTapDeliveryTests.swift",

@@ -5,7 +5,10 @@ scheme down (getfoxy-android `docs/SEED-ADOPT-ORDER.md`, commit 968c019). The re
 findings A1, A3, C, F, F1) added the record of the files, the tagged set-aside names, the bring-back and the parked
 reach below; its second round (2026-11-20, M1, M2, L1 to L4) the rule for when files changed since the record are taken,
 the re-tagging of older builds' set-asides, the bring-back for the same seed, the settle before ERASE and the bounds.
-This file is exact: Android ports it as written (what it must change is at the end).
+Android's catch-up review 2 (2026-11-20, M2) found a counter crossing in four events that pairs and triples never reach;
+since then the record is written ahead of every write of the files, and a claim writes its record before it brings
+anything back (below, "The record goes ahead of every write"). This file is exact: Android ports it as written (what it
+must change is at the end).
 
 ## The hole
 
@@ -59,12 +62,22 @@ not used: on some file systems it is cut to milliseconds), seconds as a decimal 
 **The record's own time.** The record file's modification time, whole seconds (the same `lstat`), is read for one rule:
 an older build's set-aside stamped at or after it (below).
 
-**The record follows every write.** After this build writes the counter file or the index file, it writes the record
-again with the same tag and the new fingerprints (`CounterStore.followRecordLocked`), except after a bring-back (below),
-whose files are the next seed's while the record still names the last one. The record is rewritten only when it
-differs from `{"files": <the two files now>, "seed": <its tag>}`; one that matches is left (and keeps its time). A failure
-there is logged; the record is brought up to date at the next use of the seed, and always before a seed is replaced
-(`seedAdopt`'s `belongTo(old)` before the write; `seedWipe`'s settle before the delete).
+**The record goes ahead of every write** (android-2 M2). Every write of the counter file or the index file is a temporary
+file, flushed, then renamed over the file. Between the flush and the rename, this build writes the record with the same
+tag, the other file as it is now, and this file by the **temporary file's** fingerprint
+(`CounterStore.precedeRecordLocked`): the rename keeps the bytes and the time, so that is the file's fingerprint once it
+lands (the backup exclusion set after the rename is an extended attribute and leaves the time alone). The record is
+rewritten only when it differs from that; one that matches is left (and keeps its time). Nothing is written ahead when
+there is no record or a malformed one (as before, nothing for them to name). A record that cannot be written refuses the
+write ("the counters could not be saved"), and the file stays as it was.
+
+So every counter or index file this build leaves is one the record names, with one exception: a kill between the
+record and the rename leaves the file before it beside a record **just written**, naming a fingerprint that never
+landed and that no set-aside has. Before this rule the record followed the write; a kill between the two left this
+build's file under a record of an older time, and where a seed change had set aside the files that record named (this
+build's own, or an older build's re-tagged), "changed and moved since" took this build's file for whatever seed was
+saved next: android-2 M2's `adopt@7 > oldAdopt > res (cut before the record) > oldAdopt@1`, B counting on from A's
+brought-back 5,000.
 
 **Reading the record** (`CounterStore.loadSeedRecord`, `parseSeedRecord`):
 
@@ -91,7 +104,9 @@ derived, read or moved:
 `belongTo(T)` (`CounterStore.belongTo(tag:)`). Words used below:
 
 - **changed**: the counter file or the index file is there and the record's `files` does not name it with the same
-  fingerprint (there and not named, or named otherwise). A file that is gone is not a change.
+  fingerprint (there and not named, or named otherwise). A file that is gone is not a change. Since the record goes
+  ahead of every write, a changed file is an older build's (or a hand-made one), or the file before a write of this
+  build cut off between its record and its rename, beside a record just written that names nothing set aside.
 - **moved since** (`movedSinceLocked`), for a record with `files`: a seed change began after this build last wrote the
   record. Positive evidence only, either of: (1) a set-aside file of any naming (untagged, tagged, `unknown`) whose
   fingerprint is one the record names: a file is set aside only after a record that names it was written, and a rename
@@ -126,11 +141,12 @@ A reach that can be neither deleted nor emptied refuses a set-aside or a drop ("
 review Y3); nothing is derived meanwhile.
 
 **Claiming for T** (`CounterStore.claimLocked`, also `markSeed`): (0) re-tag under the record's tag, while the record
-still names its files; (1) bring back what was set aside under T (below), written without the record following; (2)
-write the record `{"files": <the two files as they are now>, "seed": T}`; (3) put back a reach parked under T. A failed
-write refuses ("the counters could not be saved"). The bring-back is written
-before the record on purpose: a kill between them leaves files the record does not name, which the next `belongTo`
-takes as changed, and so as the saved seed's, which they are.
+still names its files; (1) write the record `{"files": <the two files as they are now>, "seed": T}`; (2) bring back what
+was set aside under T (below), each write with the record ahead of it as every write; (3) put back a reach parked under
+T. A failed write refuses ("the counters could not be saved"). The record comes before the bring-back (android-2 M2):
+before, the bring-back was written first, and a kill between the two left T's numbers under the last seed's record,
+which an older build's seed change cut off after it handed to the seed it saved. Now a kill anywhere in the claim leaves
+the record naming T with files it names (or T's own write cut before its rename), and T's next use brings back again.
 
 Where a check of a window was made before the seed was read (restoreSecrets' restore window, p2pkKey's lock-key
 window), it is made again after `belongTo`. counterReserveAt's "already issued" and "too far ahead" are made again by
@@ -236,7 +252,8 @@ A kill at any step leaves the files on the disk as the step left them. Seed chan
 | the seed write (`written`) | B | A, files unchanged | another seed's: set aside under A, fresh |
 | reach dropped / counters moved / index moved | B | A, files unchanged or gone | the rest set aside under A, fresh |
 | set aside (`setAside`) | B | A, files gone | nothing to set aside; B's own set-aside brought back, else fresh |
-| brought back (`broughtBack`) | B | A, files written for B | changed, and moved since (A's files are set aside with A's fingerprints): claimed for B, which they are |
+| B's record written, then a bring-back write cut before its rename | B | B, naming the write | same tag: B's set-asides brought back again; the record brought up to the files |
+| brought back (`broughtBack`) | B | B, naming the brought-back files | same tag: B's own |
 | B claimed (`marked`) | B | B | B's own, as brought back |
 | counters raised (`raised`) | B | B | B's proved counters (or higher, brought back), no reach |
 | reach raised (`reached`) | B | B | B's proved counters and reach |
@@ -253,8 +270,10 @@ A write and its record (any reserve, advance, import or raise):
 
 | cut off between | saved seed | record | next use |
 | --- | --- | --- | --- |
-| the counter (or index) write and its record | A | A, behind | same tag: the record brought up to date; nothing set aside |
-| the same, then a seed change | – | – | `seedAdopt`'s `belongTo(A)` and `seedWipe`'s settle bring the record up to date first, so the rows above hold |
+| the temporary file and the record | A | A, as the files are | same tag: nothing changed (the temporary file is left, read by nothing) |
+| the record and the rename | A | A, naming a file that never landed | same tag: the record brought up to the files; nothing set aside |
+| the same, then a seed change of this build | – | – | `seedAdopt`'s `belongTo(A)` and `seedWipe`'s settle bring the record up to date first, so the rows above hold |
+| the same, then an older build's seed change cut off after its keychain write | B | A, just written, naming a file that never landed | changed, not moved since (the record names nothing set aside, and an older build's set-aside stamped since it needs the clock set back or the same second): set aside, B fresh; A's counters there go aside as `unknown` (A restored later restarts them lower: the mint refuses what it signed), its index under A |
 
 An older build (Build 26, 27: no seed file, set-aside names with no tag, no reach), after a downgrade, then this build
 again:
@@ -276,7 +295,7 @@ That is "changed, not moved since": set aside, never claimed (round 2, R2-1). B 
 An older build that counts on **for the same seed** never reaches this rule: the record's tag matches, and the files
 are refreshed into the record.
 
-`FoxyTests/SeedAdoptOrderTests.swift` cuts adopt off at each of its 11 steps, wipe at each of its 7 and create at
+`FoxyTests/SeedOrderSweepTests.swift` runs the sequences (point 12 at the end). `FoxyTests/SeedAdoptOrderTests.swift` cuts adopt off at each of its 11 steps, wipe at each of its 7 and create at
 both of its, A→B→A at each step of the return, and plays the older build (its store run with the seed file out of the
 way), then starts a fresh process and asks for a counter range, a lock key and the restore window; round 2's cases
 (R2-1, R2-2, the older build's own hole, an old untagged set-aside from before the record, re-tagging, the ERASE after a
@@ -316,12 +335,13 @@ triples of this build's and Build 27's events, each cut at every file operation)
 - **An older build that counted for a seed and then changed seeds** leaves set-asides that no longer match the record:
   they stay untagged, and that seed, restored here later, restarts at 0 (as above). Only set-asides of files exactly
   as this build left them are re-tagged.
-- **A write whose record did not follow it** (cut off between the two), then a downgrade and an older build's seed
-  change: the older build's set-asides hold files the record does not name, so they are not re-tagged, and that seed,
-  restored here later, restarts its counters and lock keys at 0 (no money lost; keys may repeat). The record is brought
-  up to date at this build's next use; the older build ran first.
+- **A write cut off between its record and its rename**, then a downgrade and an older build's seed change: the file
+  left is the one before the write, which the record no longer names, so its set-aside by the older build is not
+  re-tagged, and that seed, restored here later, restarts its counters at 0 (no money lost); its index, where the
+  older build's seed change was itself cut off, goes aside under the seed's tag. The record is brought up to date at
+  this build's next use; the older build ran first.
 - **A record that names no files** (`{}`) is taken as evidence by itself when files appear: only an older build makes
-  them. If that older build was cut off inside its own seed change after counting for the record's seed, the new seed
+  them (this build's writes are named by the record before they land). If that older build was cut off inside its own seed change after counting for the record's seed, the new seed
   counts on from them, as the older build itself did.
 - **A malformed record** (L3) names nothing by fingerprint, so nothing proves which seed its files were: they are set
   aside as `unknown` and never brought back. The saved seed restarts at 0: no money lost (counters too low), lock keys
@@ -340,17 +360,29 @@ triples of this build's and Build 27's events, each cut at every file operation)
 
 ## What Android must change to match
 
+Since android-2 (M2): points 2 and 7 below, and the new tests of point 12. `CounterStore.kt`: the write (a hook between
+the temporary file's flush and its rename), `save` and the index's save (the record written ahead, the `follow`
+argument gone), `followRecordLocked` replaced by `precedeRecordLocked`, `claimLocked` (record, then bring-back), and
+the bring-back's two writes (no `follow = false`). The record's format, the reading table, `belongTo`'s table, the
+set-aside names and the tags are unchanged; no fixture or vector file changed. The differential (android-2
+`probes/main.swift` and `DiffRunnerTest.kt`) must be run again against this Swift: a folder with a record from before
+gives the same answers, but every write now leaves a different record.
+
 1. **The record.** `foxy-counters-seed.json` is `{"files":{…},"seed":"<tag>"}`, keys sorted, `files` naming
    `foxy-counters.json` and `foxy-p2pk.json` when there (`{}` when neither is), by fingerprint `<sha256 hex> <size>
    <mtime s>.<ns 9 digits>`. The time is `Os.lstat(path)`: `st_mtime` for seconds and `st_mtim`'s nanoseconds (API 27+;
    not `File.lastModified` nor `Files.getLastModifiedTime`, which some file systems cut to milliseconds); one function
    for writing and comparing. The reading table above, with `malformed` instead of a refusal, and a refusal only for a
    file that cannot be read now.
-2. **When the record follows, and when not.** Every write of the counters or the index for the seed the record names
-   (reserve, reserve-at, advance, import, raise, the index's reserve) rewrites the record with the same tag and the
-   files as they are, but only if that differs from what it holds (a matching record is not rewritten and keeps its
-   time). Bring-back writes do not follow (their files are the next seed's while the record still names the last).
-   Nothing follows when there is no record or a malformed one.
+2. **The record goes ahead of every write** (android-2 M2). Every write of the counters or the index (reserve,
+   reserve-at, advance, import, raise, the index's reserve, and the bring-back's) is: the temporary file written and
+   flushed; the record written with the same tag, the other file as it is now and this file by the temporary file's
+   fingerprint (`Os.lstat` of the temporary file; the rename keeps it), only if that differs from what it holds (a
+   matching record is not rewritten and keeps its time); then the rename. A record that cannot be written refuses the
+   write ("the counters could not be saved"; the temporary file deleted, the file as it was). Nothing is written ahead
+   when there is no record or a malformed one. There is no write without it any more: the bring-back's exception is
+   gone (point 7). Check that the backup or no-backup handling after the rename does not change the file's modification
+   time (on iOS the exclusion is an extended attribute; a test checks the record names the file as it lands).
 3. **`belongTo(T)`** is the table under "Using the files with a seed", in that order, with "changed", "moved since"
    (both signs; "for one file" looks only at that file's set-asides) and "re-tag" as defined there. The record's time
    for the stamp rule is `Os.lstat(record).st_mtime`, whole seconds, compared `stamp >= seconds`.
@@ -363,9 +395,11 @@ triples of this build's and Build 27's events, each cut at every file operation)
    `System.currentTimeMillis() / 1000`, raised by one while either name (with its own tag) is taken.
 6. **An index that will not move**: copy its value to its set-aside name, then delete, else write `{"next":0}`; a copy
    that cannot be written, or neither delete nor reset, fails the set-aside (then delete, else refuse).
-7. **Claim** = re-tag (record's tag, record's fingerprints) → bring back (index max, counters max per derivation path,
-   from same-tag set-asides only, within the bounds) → record → put back a reach parked under T. `markSeed` is a claim.
-   The bring-back also runs at the first `belongTo(T)` of a process where the record already names T.
+7. **Claim** = re-tag (record's tag, record's fingerprints) → record `{"files": <the files now>, "seed": T}` → bring
+   back (index max, counters max per derivation path, from same-tag set-asides only, within the bounds), each write with
+   the record ahead of it (point 2) → put back a reach parked under T. `markSeed` is a claim. The bring-back also runs at
+   the first `belongTo(T)` of a process where the record already names T. The step `broughtBack` now comes after the
+   record.
 8. **The reach.** `parkReach` (seedAdopt, after the yes, before the write): no reach, nothing; a parked file of the
    same name already there is deleted first; then rename, else write the copy and delete-or-empty the reach, else
    refuse. Put back (`putBack`): a parked reach is moved back only when no reach is here; a reach here is newer, and the
@@ -398,4 +432,11 @@ triples of this build's and Build 27's events, each cut at every file operation)
     more than a day (86,400 s) past the clock is no "moved since" sign (round 3, L-d).
 12. **Tests**: the same cases as `SeedAdoptOrderTests` (older build played with the seed file out of the way and its
     set-asides stamped with the clock; A→B→A at every step; malformed and unreadable seed files; round 2's cases) and
-    `SeedActionsTests` (settling; the parked reach).
+    `SeedActionsTests` (settling; the parked reach); and `SeedOrderSweepTests`: the traced sequence of android-2 M2 with
+    its third event cut at every operation and its fourth whole or cut after its keychain write; the four-event sample
+    (3,000 sequences of the 18 events, SplitMix64 seed `0x5eed_2026_1120`, each event cut nowhere one time in three,
+    else at a random observed operation); with `FOXY_SEED_SWEEP=1`, every pair and the triples from a write cut between
+    its record and its rename. Each ends with two fresh processes reserving a counter and a lock key. Pass: no counter
+    CROSS, no BRICK, and every REUSE and lock-key CROSS after an older build's event. The observed operations are every
+    temporary file written, every rename (record included), move and delete, every step, and the keychain's write and
+    delete; an iOS kill keeps a copy of the folder at that operation.

@@ -677,7 +677,9 @@ every index gives a different key.
 the seed the counter, lock-key and reach files count for (`StoreSeedTag.tag`,
 16 hex characters of a hash of one public key; no secret), and the counter and
 lock-key files as this build last left them (a SHA-256 of the bytes, the size
-and the modification time each), rewritten after every write of either. Every
+and the modification time each), written again ahead of every write of either,
+naming the file as it will land (its temporary file's fingerprint, which the
+rename keeps), so every file this build leaves is one the record names. Every
 counter action checks it first and sets another seed's files aside before
 anything is derived; files changed since the record were counted by an older
 build for the seed saved now and are kept for it; a seed change writes the new
