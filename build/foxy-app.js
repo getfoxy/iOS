@@ -22165,10 +22165,38 @@ class Component extends DCLogic {
     return !(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
   }
 
+  /* REJECT, written down (foxy-tor-gate.js, `bluetoothRejected`), and no TAP pressed since. It holds (the keeper,
+   * 2026-11-20): nothing starts Bluetooth by itself after it, on this launch or a later one — not the receive screen
+   * arming itself, not home or SEND listening for a phone to pay, not a till, not a retry — until the person presses
+   * TAP (`tapArm`), which writes itself down in its place. With no gate loaded, the same rule read here. */
+  bluetoothRejected() {
+    const G = window.FoxyGate;
+    if (G && G.bluetoothRejected) return !!G.bluetoothRejected();
+    try { return String(FoxyStore.getItem('foxy.bt.asked') || '').indexOf('rejected') === 0; } catch (e) { return false; }
+  }
+
+  /* The one gate every Bluetooth start in the app goes through (`syncTap`): the question answered, and not by REJECT.
+   * The wallet holds the same line under `tapReceive` and `tapPay` (21-native-bridges.js). */
+  bluetoothMayStart() {
+    return this.bluetoothAnswered() && !this.bluetoothRejected();
+  }
+
+  /* TAP pressed after REJECT: the person's own yes, written down over the REJECT, and Foxy goes on as after APPROVE.
+   * iOS's own question comes as the radio starts, as it did after REJECT before. */
+  bluetoothPressed() {
+    if (!this.bluetoothRejected()) return;
+    const G = window.FoxyGate;
+    if (G && G.bluetoothPressed) G.bluetoothPressed();
+    else {
+      try { FoxyStore.setItem('foxy.bt.asked', 'approved by pressing TAP after a reject'); } catch (e) {}
+      console.log('[foxy] bluetooth: TAP pressed after REJECT; taken as a yes');
+    }
+  }
+
   /* Foxy's Bluetooth question, if it has not been answered, and then `then` (at once, if it had). The first RECEIVE
    * and the first SEND ask it before their screen (23-render-home-and-amount.js); `syncTap` asks it on any other
    * screen that would start Bluetooth first. Whatever the answer, the person goes on where they were going: APPROVE
-   * has had iOS's question answered by then, and after REJECT iOS asks when Bluetooth first starts, as it always did.
+   * has had iOS's question answered by then, and after REJECT nothing starts until TAP (`bluetoothRejected`).
    * With no gate to ask it, nothing is asked and Bluetooth stays off. */
   bluetoothAsk(then) {
     if (this.bluetoothAnswered()) { if (then) then(); return; }
@@ -22187,8 +22215,9 @@ class Component extends DCLogic {
     // the CONNECT TO PAY card follows the screen as well as the payer
     if (this.syncConnectRecv) this.syncConnectRecv();
     const asking = this.tapOffering();
-    // Bluetooth starts only once Foxy's question has been answered (`bluetoothAnswered`)
-    const btOk = !this.bluetoothAnswered || this.bluetoothAnswered();
+    // Bluetooth starts only once Foxy's question has been answered (`bluetoothAnswered`), and not by REJECT until TAP
+    const btAsked = !this.bluetoothAnswered || this.bluetoothAnswered();
+    const btOk = btAsked && !(this.bluetoothRejected && this.bluetoothRejected());
     /* Being able to go on the air, and choosing to.
      *
      * `tapOffering` says this screen has something a payer could pay. It used
@@ -22510,7 +22539,7 @@ class Component extends DCLogic {
     if (this._cardRecv === 1 && inReceive) this._cardRecv = 2;
     else if (this._cardRecv === 2 && !inReceive) this._cardRecv = 0;
     /* Nor over the PIN lock (10-pin.js): it is asked once the lock is gone, where the person is. */
-    if (!btOk && !gateUp && !this._tapTalking && !this._pinLocked && !this._cardRecv
+    if (!btAsked && !gateUp && !this._tapTalking && !this._pinLocked && !this._cardRecv
         && ((asking && this.tapAutoArms() && !this._tapPaused) || (wouldListen && s.screen !== 'home'))) {
       console.log('[foxy] tap: Bluetooth is wanted on ' + s.screen + ' and Foxy has not asked yet; asking');
       this.bluetoothAsk();
@@ -22977,8 +23006,14 @@ class Component extends DCLogic {
       return;
     }
     if (!this.tapOffering()) { this.toast('This cannot be paid by tap.', true); return; }
-    // TAP before Foxy's Bluetooth question was answered: the question, then the press
-    if (this.bluetoothAnswered && !this.bluetoothAnswered()) { this.bluetoothAsk(() => this.tapArm()); return; }
+    /* TAP before Foxy's Bluetooth question was answered: the question, then the press — after APPROVE. REJECT is the
+     * later word, and the press waits for the next one. */
+    if (this.bluetoothAnswered && !this.bluetoothAnswered()) {
+      this.bluetoothAsk(() => { if (!(this.bluetoothRejected && this.bluetoothRejected())) this.tapArm(); });
+      return;
+    }
+    /* TAP pressed after REJECT: the person's yes, and it stands from then on (`bluetoothPressed`). */
+    if (this.bluetoothRejected && this.bluetoothRejected()) this.bluetoothPressed();
     const s = this.state;
     /* Pressed while the card is up, it is the card's X.
      *
@@ -23227,6 +23262,11 @@ class Component extends DCLogic {
       if (!onScreen || s.tapArmed || s.tapShownCode || s.tapRecvStage === 'connecting') {
         console.log('[foxy] tap: shake ignored \u2014 '
           + (!onScreen ? 'not on a receive screen with an offer' : 'already on the air'));
+        return;
+      }
+      /* After REJECT only the button itself starts Bluetooth: a shake is not somebody choosing it. */
+      if (this.bluetoothRejected && this.bluetoothRejected()) {
+        console.log('[foxy] tap: shake ignored \u2014 Bluetooth was rejected; TAP turns it on');
         return;
       }
       console.log('[foxy] tap: shaken; pressing TAP');

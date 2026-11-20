@@ -21,6 +21,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   6  the app (build/foxy-app.js): home starts no Bluetooth before the answer and asks nothing; the first RECEIVE and
  *      the first SEND ask, and go on whichever the answer; any other screen that would start Bluetooth asks there; TAP
  *      asks first; answered on an older build, or by iOS, nothing is asked; TERMS and PRIVACY POLICY in SETTINGS
+ *   7  REJECT holds (the keeper, 2026-11-20; red team 2026-11-20, C-2): after REJECT nothing starts Bluetooth by itself —
+ *      not RECEIVE's screens, not home or SEND listening, not a till, not a retry clock, not a shake, not after a
+ *      relaunch — until the person presses TAP, which starts it and stands as their yes from then on; the wallet holds
+ *      the same line under `tapReceive` and `tapPay`; APPROVE is as it was
  *
  * Run `python3 tools/pack-index.py` first: this reads build/foxy-app.js and Web/foxy-wallet.js. */
 process.env.TZ = 'UTC';
@@ -270,8 +274,40 @@ function opening(o) {
     ok(t.radio().length === 0, 'REJECT asks iOS nothing');
     ok(G.bluetoothAnswered() === true && G.askBluetooth(() => { went += 1; }) === false && went === 2 && !t.w.document.getElementById('ftg-bt'),
       'answered: never asked again, and the way on is at once');
+    // 7: REJECT holds in the wallet too, until TAP is pressed
+    ok(!!G.bluetoothRejected && G.bluetoothRejected() === true, 'REJECT is read back as REJECT');
     const r3 = await Promise.race([t.W.tapReceive('').then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
-    ok(t.radio().indexOf('tapReceiveStart') >= 0, 'and now the wallet asks the phone to start', r3);
+    const r4 = await Promise.race([t.W.tapPay().then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    ok(r3 === 'Bluetooth stays off until you press TAP.' && r4 === r3 && t.radio().length === 0,
+      'after REJECT the wallet refuses tapReceive and tapPay, and asks the phone nothing', r3 + ' | ' + r4 + ' | ' + t.radio().join(' '));
+    ok(!!G.bluetoothPressed && G.bluetoothPressed() === true && G.bluetoothRejected() === false && G.bluetoothAnswered() === true
+      && /^approved by pressing TAP/.test(t.w.localStorage.getItem('foxy.bt.asked') || ''),
+      'TAP pressed: written down over the REJECT', t.w.localStorage.getItem('foxy.bt.asked'));
+    const r5 = await Promise.race([t.W.tapReceive('').then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    ok(t.radio().indexOf('tapReceiveStart') >= 0, 'and now the wallet asks the phone to start', r5);
+    ok(!!G.bluetoothPressed && G.bluetoothPressed() === false, 'a press with no REJECT standing writes nothing');
+  }
+  // 7: REJECT on an earlier launch, read on this one: nothing asked, and the wallet starts nothing, whatever iOS says
+  for (const [what, ios] of [['iOS never asked', 'notDetermined'], ['iOS allowed it since', 'allowed']]) {
+    const t = opening({ launch: { beta: false, bluetooth: ios },
+      store: { 'foxy.warned': '1', 'foxy.bt.asked': 'rejected; iOS asks when Bluetooth is first needed' } });
+    t.G.holdVerify(false);
+    await sleep(20);
+    let went = 0;
+    const asked = t.G.askBluetooth(() => { went += 1; });
+    const r1 = await Promise.race([t.W.tapReceive('').then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    const r2 = await Promise.race([t.W.tapPay().then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    ok(asked === false && went === 1 && !!t.G.bluetoothRejected && t.G.bluetoothRejected() === true && !t.w.document.getElementById('ftg-bt')
+      && r1 === 'Bluetooth stays off until you press TAP.' && r2 === r1 && t.radio().length === 0,
+      'relaunched after REJECT (' + what + '): not asked again, and the wallet starts no Bluetooth', r1 + ' | ' + r2 + ' | ' + t.radio().join(' '));
+  }
+  {
+    // APPROVE is not REJECT: nothing held
+    const t = opening({ launch: { beta: false, bluetooth: 'allowed' }, store: { 'foxy.warned': '1', 'foxy.bt.asked': 'approved, iOS said allowed' } });
+    t.G.holdVerify(false);
+    await sleep(20);
+    const r1 = await Promise.race([t.W.tapReceive('').then(() => 'started', (e) => e.message), sleep(100).then(() => 'waiting')]);
+    ok(!!t.G.bluetoothRejected && t.G.bluetoothRejected() === false && t.radio().indexOf('tapReceiveStart') >= 0, 'after APPROVE the wallet starts as before', r1);
   }
   {
     const t = opening({ launch: { beta: false, bluetooth: 'notDetermined' }, store: { 'foxy.warned': '1' } });
@@ -313,16 +349,27 @@ function opening(o) {
   const V = () => A.renderVals();
   const settle = async () => { for (let i = 0; i < 8; i++) await sleep(15); };
   // the gate, standing in: whether the question is answered, and the question itself
+  // (REJECT and the press after it are written down where the real gate writes them, `foxy.bt.asked`)
   const gate = { answered: false, asks: 0, pending: null };
+  const btSaid = () => String(w.localStorage.getItem('foxy.bt.asked') || '');
   w.FoxyGate = {
     visible: () => !!gate.pending,
     bluetoothAnswered: () => gate.answered,
+    bluetoothRejected: () => /^rejected/.test(btSaid()),
+    bluetoothPressed: () => { if (!/^rejected/.test(btSaid())) return false; w.localStorage.setItem('foxy.bt.asked', 'approved by pressing TAP after a reject'); return true; },
     askBluetooth: (then) => { gate.asks += 1; gate.pending = then; return true; },
   };
-  const answer = async () => { gate.answered = true; const go = gate.pending; gate.pending = null; if (go) go('rejected'); await settle(); };
+  const APPROVE = 'approved, iOS said allowed';
+  const REJECT = 'rejected; iOS asks when Bluetooth is first needed';
+  const answer = async (why) => {
+    why = why || APPROVE;
+    gate.answered = true;
+    w.localStorage.setItem('foxy.bt.asked', why);
+    const go = gate.pending; gate.pending = null; if (go) go(why); await settle();
+  };
   const shown = [];
   w.FoxyLegal = { show: (which, done) => { shown.push(which); if (done) done(); return true; } };
-  const fresh = async (answered, state) => {
+  const fresh = async (answered, state, said) => {
     const W = stubWallet();
     W.radio = [];
     W.tapReceive = (offer, early) => { W.radio.push('tapReceive' + (early ? ' (early)' : '')); return Promise.resolve('ok'); };
@@ -332,6 +379,8 @@ function opening(o) {
     W.classify = () => 'unknown';
     w.FoxyWallet = W;
     gate.answered = answered; gate.asks = 0; gate.pending = null;
+    w.localStorage.removeItem('foxy.bt.asked');
+    if (said) w.localStorage.setItem('foxy.bt.asked', said);
     A._tapPaying = null; A._tapOffer = null; A._tapGot = false; A._tapQuietUntil = 0; A._tapPaused = false;
     A.setState(Object.assign({}, initial, { walletLive: true, balSats: 50000, balUsdCents: null, livePrice: 80000,
       satUsd: 80000 / 1e8, screen: 'home', stack: [], open0: false, till: null, history: [], tapArmed: false }, state || {}));
@@ -348,7 +397,7 @@ function opening(o) {
     await settle();
     ok(gate.asks === 1 && A.state.screen === 'home' && W.radio.length === 0, 'the first RECEIVE asks first, and starts nothing yet', A.state.screen);
     await answer();
-    ok(A.state.screen === 'amount' && A.state.flow === 'receive', 'answered (either way): on into the receive', A.state.screen + ' ' + A.state.flow);
+    ok(A.state.screen === 'amount' && A.state.flow === 'receive', 'APPROVE: on into the receive', A.state.screen + ' ' + A.state.flow);
     await settle();
     ok(W.radio.indexOf('tapReceive (early)') >= 0, 'and only now does the receive screen go on the air', W.radio.join(' '));
   }
@@ -457,6 +506,146 @@ function opening(o) {
     await settle();
     ok(gate.asks === 1, 'unlocked: asked there');
     await answer();
+  }
+  // ---- 7: REJECT holds (the keeper, 2026-11-20; red team 2026-11-20, C-2) ----
+  const invoiceScreen = { screen: 'confirm', flow: 'receive', stack: ['home', 'amount'], invoice: 'lnbc10n1foxytest',
+    recvRail: 'LIGHTNING', network: 'LIGHTNING', recvAmount: 1000 };
+  const payable = (W) => { W.classify = (t) => (/^lnbc/.test(String(t)) ? 'invoice' : 'unknown'); W.amountOf = () => 1000; };
+  {
+    // REJECT at the first RECEIVE: on into SET AMOUNT, with Bluetooth off, and still off after the retry clocks
+    const W = await fresh(false);
+    V().goReceive();
+    await settle();
+    await answer(REJECT);
+    await settle();
+    for (let i = 0; i < 3; i++) { A.syncTap(); await settle(); }
+    ok(A.state.screen === 'amount' && A.state.flow === 'receive' && W.radio.length === 0 && !A.state.tapArmed,
+      'REJECT at the first RECEIVE: on into SET AMOUNT, and Bluetooth is not started', A.state.screen + ' ' + W.radio.join(' '));
+    await sleep(1600);
+    A.syncTap();
+    await settle();
+    ok(W.radio.length === 0 && gate.asks === 1, 'nor by any clock after, and the question is not put again', W.radio.join(' ') + ' asks=' + gate.asks);
+    // on to the invoice screen, which arms itself after APPROVE: not after REJECT
+    payable(W);
+    A.setState(invoiceScreen);
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(W.radio.length === 0 && !A.state.tapArmed && !!A.tapOffering(), 'the invoice screen does not arm itself after REJECT', W.radio.join(' '));
+    // a shake is not a press
+    A.tapHeard({ side: 'receive', stage: 'shake' });
+    await settle();
+    ok(W.radio.length === 0 && !A.state.tapArmed && /^rejected/.test(btSaid()), 'a shake starts nothing after REJECT', W.radio.join(' '));
+    // the person presses TAP: Bluetooth starts, and the press is their yes from then on
+    V().tapArm();
+    await settle();
+    ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0 && gate.asks === 1,
+      'REJECT, then TAP pressed: on the air, with no question put again', W.radio.join(' ') + ' asks=' + gate.asks);
+    ok(/^approved by pressing TAP/.test(btSaid()), 'and the press is written down over the REJECT', btSaid());
+    A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(W.radio.indexOf('tapPay') >= 0, 'home listens from then on, as after APPROVE', W.radio.join(' '));
+  }
+  {
+    // REJECT at the first SEND: SEND opens, and neither it nor home listens
+    const W = await fresh(false);
+    V().goSend();
+    await settle();
+    await answer(REJECT);
+    await settle();
+    ok(A.state.screen === 'sendHow' && W.radio.length === 0, 'REJECT at the first SEND: SEND opens, and does not listen', A.state.screen + ' ' + W.radio.join(' '));
+    A.setState({ screen: 'home', stack: [], flow: '' });
+    await settle();
+    for (let i = 0; i < 3; i++) { A.syncTap(); await settle(); }
+    ok(W.radio.length === 0 && gate.asks === 1, 'nor does home, and nothing asks again', W.radio.join(' '));
+  }
+  {
+    // REJECT on an earlier launch: this launch reads it (the gate says answered, and REJECT), and holds it everywhere
+    const W = await fresh(true, null, REJECT);
+    A.syncTap();
+    await settle();
+    ok(W.radio.length === 0 && gate.asks === 0, 'relaunched after REJECT: home does not listen, and nothing is asked', W.radio.join(' '));
+    V().goReceive();
+    await settle();
+    for (let i = 0; i < 3; i++) { A.syncTap(); await settle(); }
+    ok(A.state.screen === 'amount' && gate.asks === 0 && W.radio.length === 0,
+      'relaunched after REJECT: RECEIVE opens straight in, and starts no Bluetooth', A.state.screen + ' ' + W.radio.join(' '));
+    A.setState({ screen: 'home', stack: [], flow: '' });
+    await settle();
+    V().goSend();
+    await settle();
+    ok(A.state.screen === 'sendHow' && W.radio.length === 0, 'and SEND opens and does not listen', A.state.screen + ' ' + W.radio.join(' '));
+    // back from the background: the page wakes and updates; still nothing
+    A.setState({ screen: 'home', stack: [], flow: '' });
+    w.document.dispatchEvent(new w.Event('visibilitychange'));
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(W.radio.length === 0, 'and back in front, still nothing', W.radio.join(' '));
+  }
+  {
+    // the till's SET AMOUNT, its home, after REJECT: does not arm itself
+    const W = await fresh(true, { screen: 'amount', flow: 'receive', stack: [], till: { role: 'keeper', since: 0 } }, REJECT);
+    for (let i = 0; i < 3; i++) { A.syncTap(); await settle(); }
+    ok(W.radio.length === 0 && !A.state.tapArmed, 'a till after REJECT: its SET AMOUNT starts no Bluetooth', W.radio.join(' '));
+    A.setState({ till: null, screen: 'home', stack: [], flow: '' });
+    await settle();
+  }
+  {
+    // with BLUETOOTH TAP off as well, REJECT then TAP: on the air
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    const W = await fresh(true, invoiceScreen, REJECT);
+    payable(W);
+    A.syncTap();
+    await settle();
+    ok(W.radio.length === 0, 'BLUETOOTH TAP off, after REJECT: nothing by itself');
+    A.tapArm();
+    await settle();
+    ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0, 'and TAP starts it', W.radio.join(' '));
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // TAP pressed before the question was answered, then REJECT: REJECT is the later word, and the next TAP starts it
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    const W = await fresh(false, invoiceScreen);
+    payable(W);
+    A.tapArm();
+    await settle();
+    ok(gate.asks === 1 && W.radio.length === 0, 'TAP before the answer: the question first');
+    await answer(REJECT);
+    await settle();
+    ok(!A.state.tapArmed && W.radio.length === 0, 'REJECT on it: the press is not carried out', W.radio.join(' '));
+    A.tapArm();
+    await settle();
+    ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0 && gate.asks === 1, 'the next TAP starts it, with no question', W.radio.join(' '));
+    w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // APPROVE is as it was: the first RECEIVE goes on the air, and home listens, with no press
+    const W = await fresh(false);
+    V().goReceive();
+    await settle();
+    await answer(APPROVE);
+    await settle();
+    ok(W.radio.indexOf('tapReceive (early)') >= 0, 'APPROVE: the receive screen goes on the air by itself, as before', W.radio.join(' '));
+    A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false });
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(W.radio.indexOf('tapPay') >= 0, 'and home listens', W.radio.join(' '));
+  }
+  {
+    // the app's own line, with no gate loaded: REJECT read from the store
+    const keep = w.FoxyGate;
+    w.FoxyGate = undefined;
+    w.localStorage.setItem('foxy.bt.asked', REJECT);
+    ok(!!A.bluetoothRejected && A.bluetoothRejected() === true && A.bluetoothMayStart() === false, 'no gate, REJECT written down: Bluetooth may not start');
+    w.localStorage.setItem('foxy.bt.asked', APPROVE);
+    ok(!!A.bluetoothRejected && A.bluetoothRejected() === false && A.bluetoothMayStart() === true, 'no gate, APPROVE written down: it may');
+    w.localStorage.removeItem('foxy.bt.asked');
+    w.FoxyGate = keep;
   }
   {
     // SHARE BETA REPORTS reads ON only once the phone holds the notice as seen (red team 2026-11-20, A-2)

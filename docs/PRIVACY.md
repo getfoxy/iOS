@@ -182,7 +182,7 @@ learn from each operation.
 | Permission | Why |
 |---|---|
 | Camera | Scanning QR codes, asked the first time you scan |
-| Bluetooth | Tap to pay. Foxy asks first, the first time you tap RECEIVE or SEND, or anything else that uses tap to pay; iOS asks after you tap APPROVE, or when tap to pay first starts if you tapped REJECT. Nothing starts Bluetooth before Foxy has asked |
+| Bluetooth | Tap to pay. Foxy asks first, the first time you tap RECEIVE or SEND, or anything else that uses tap to pay; iOS asks after you tap APPROVE. If you tapped REJECT, Bluetooth stays off until you tap TAP yourself, and iOS asks then. Nothing starts Bluetooth before Foxy has asked |
 | Face ID | FACE ID LOCK and the seed's protection, asked the first time Foxy uses Face ID |
 | Notifications | "Payment sent" and "Payment received", asked the first time one is due; and a reminder after 15 days away with an Ecash ID in use, on when notifications are already allowed, otherwise asked once; made on the phone, sent by nobody |
 | NFC tag reading | The Foxy Card, limited to the Foxy card applet |

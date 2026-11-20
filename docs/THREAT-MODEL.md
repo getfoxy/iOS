@@ -1589,9 +1589,9 @@ Superseded from the earlier list:
   a script running in the page can post `tapReceiveStart` or `tapPayStart`
   straight to the bridge, and iOS's own Bluetooth question then comes first. The
   answer lives in the page's store (`foxy.bt.asked`), which the native side
-  cannot read, and REJECT on it tells the phone nothing (iOS asks when
-  Bluetooth first starts), so a native refusal would have to be taught both
-  before it could refuse safely. Nothing is paid or lost by it: the question is
+  cannot read, and REJECT on it tells the phone nothing (after REJECT the page
+  starts nothing until TAP is pressed, and iOS asks then), so a native refusal
+  would have to be taught both before it could refuse safely. Nothing is paid or lost by it: the question is
   about who asks first, not about money.
 - **Any script in the page can say a beta's notice was seen, and turn reports
   on.** `betaReports` with `seen` or `on` is checked natively only for being a

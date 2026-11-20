@@ -1857,6 +1857,11 @@
      * says whether it has been; `askBluetooth(then)` puts it up if not and runs `then` once it is answered (or at
      * once, if it was), and says whether it asked. */
     bluetoothAnswered: function () { return bluetoothAnswered(); },
+    /* REJECT holds (the keeper, 2026-11-20): `bluetoothRejected` says the answer written down is REJECT, and nothing
+     * starts Bluetooth by itself until the person presses TAP; `bluetoothPressed` writes that press down in its
+     * place, and from then on Foxy is as after APPROVE (26d-tap.js, `bluetoothMayStart`). */
+    bluetoothRejected: function () { return bluetoothRejected(); },
+    bluetoothPressed: function () { return bluetoothPressed(); },
     askBluetooth: function (then) { return askBluetooth(then); },
     bluetoothAsking: function () { return !!bluetooth; },
     hide: function () { takeDown(true, 'the app asked'); },
@@ -2086,7 +2091,9 @@
    * kept the screen on a refusal at first, but iOS asks its question once
    * per install and never again, so a second APPROVE did nothing and the
    * person was stuck. REJECT moves on without
-   * asking, and iOS asks its question later, when Bluetooth is first needed.
+   * asking, and holds: nothing starts Bluetooth by itself after it, on this
+   * launch or any later one, until the person presses TAP, which iOS's own
+   * question then follows (the keeper, 2026-11-20; `bluetoothRejected`).
    * Written down when either button is pressed, and then `then` runs: the
    * screen the person was on the way to.
    *
@@ -2103,6 +2110,20 @@
     if (typeof said === 'string') return said === 'allowed' || said === 'denied' || said === 'restricted';
     // no phone said (a browser, a test page): there is no Bluetooth here to start, and nothing to ask first
     return !(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+  }
+  /* REJECT, written down by this question on any build: Bluetooth stays off until the person presses TAP, on every
+   * launch after, whatever iOS says (the keeper, 2026-11-20). */
+  function bluetoothRejected() {
+    var said = '';
+    try { said = String(FoxyStore.getItem(BT_ASKED) || ''); } catch (e) {}
+    return said.indexOf('rejected') === 0;
+  }
+  /* TAP pressed after REJECT: the press is the person's own yes, and is written down over the REJECT. */
+  function bluetoothPressed() {
+    if (!bluetoothRejected()) return false;
+    try { FoxyStore.setItem(BT_ASKED, 'approved by pressing TAP after a reject'); } catch (e) { return false; }
+    console.log('[foxy] bluetooth: TAP pressed after REJECT; taken as a yes');
+    return true;
   }
   function askBluetooth(then) {
     // (a debug launch that asked to see the first-launch screens again sees it once more, once)

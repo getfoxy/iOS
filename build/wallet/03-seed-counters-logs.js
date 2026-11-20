@@ -1267,9 +1267,16 @@
    * that calls them can put iOS's own question up first. With no gate loaded there is nothing to ask with, and the
    * app's own line holds. */
   var BT_NOT_ASKED = 'Foxy has not asked about Bluetooth yet.';
+  /* And not after REJECT, until the person presses TAP (the keeper, 2026-11-20): the press writes itself down in the
+   * REJECT's place (26d-tap.js `tapArm`, foxy-tor-gate.js `bluetoothPressed`) before anything here is asked. */
+  var BT_REJECTED = 'Bluetooth stays off until you press TAP.';
   function bluetoothAnswered() {
     var G = window.FoxyGate;
     return !(G && typeof G.bluetoothAnswered === 'function') || !!G.bluetoothAnswered();
+  }
+  function bluetoothRejected() {
+    var G = window.FoxyGate;
+    return !!(G && typeof G.bluetoothRejected === 'function' && G.bluetoothRejected());
   }
 
   /* Every cashu-ts Wallet, built one way: through the native side.
