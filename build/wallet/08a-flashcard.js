@@ -10208,7 +10208,8 @@
           try { amendTx(r.id, { untold: false }); } catch (x) {}
           return answer(r.id);
         }, function (e) {
-          if (e && e.card === 'waiting') throw cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: r.id });
+          // not settled either way (the mint silent, or with no keyset to sign it on now): that sale may be this one, paid
+          if (e && (e.card === 'waiting' || e.card === 'no-keyset')) throw cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: r.id });
           return null;
         });
       });
