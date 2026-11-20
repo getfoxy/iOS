@@ -19423,11 +19423,14 @@
     var blind = [];
     for (var i = 0; i < ch.outs.length; i++) {
       var o = ch.outs[i], s = sigs[String(o.B_).toLowerCase()];
-      var K = ks && ks.keys ? String(ks.keys[String(o.amount)] || '') : '';
+      /* in the keyset the mint signed in, which is not the one the card was told where the mint retired that one since (`cardSwapFixed`):
+       * the card's opening is moved there as it is bound to that keyset's key (`cardLoadChange`) */
+      var ksS = (s && s.id && String(s.id) !== String(spec.keyset)) ? (keysetFor(w, s.id) || null) : ks;
+      var K = ksS && ksS.keys ? String(ksS.keys[String(o.amount)] || '') : '';
       if (!s || !K || satsOf(s.amount) !== satsOf(o.amount)) return null;
       // (a mint that signs a card's change with no proof: the card can never put it on, and no card is asked to make change there again)
       if (ownSwap && !(s.dleq && s.dleq.e && s.dleq.s)) cardNoProofNote(ch.mint || mintOf(w));
-      blind.push({ amount: satsOf(o.amount), id: String(spec.keyset), B_: String(o.B_).toLowerCase(), C_: String(s.C_).toLowerCase(), dleq: s.dleq || undefined, K: K });
+      blind.push({ amount: satsOf(o.amount), id: String((s && s.id) || spec.keyset), B_: String(o.B_).toLowerCase(), C_: String(s.C_).toLowerCase(), dleq: s.dleq || undefined, K: K });
     }
     /* Its figure in the unit of the keyset the card made it in: cents for a dollar card's change. Asked of the mint's list,
      * then of the keyset itself, the swap's row (CARD_SWAPS rows say their unit) and the wallet that has the keyset; never
@@ -22340,7 +22343,11 @@
       ? fetchSecrets(spec.keyset, Number(spec.counter), amounts.length, w.foxyCandidate || null)
       : Promise.resolve();
     return ready.then(function () {
-      return w.createOutputData(total, w.getOutputKeyset(spec.keyset), { type: 'deterministic', counter: Number(spec.counter), denominations: amounts });
+      /* (a keyset the mint has retired since: the library gives no output keyset for it, and its outputs are made from the keyset as it is
+       * held, the same secrets and blinding factors, to be posted again on the keyset active now, `cardSwapFixed`) */
+      var ks = null;
+      try { ks = w.getOutputKeyset(spec.keyset); } catch (e) { ks = keysetFor(w, spec.keyset); if (!ks) throw e; }
+      return w.createOutputData(total, ks, { type: 'deterministic', counter: Number(spec.counter), denominations: amounts });
     });
   }
 
@@ -22381,11 +22388,58 @@
    * `superseded()`: the swap was found at the mint while this request was still out, and finished from there (`swapGuard`).
    * An answer that comes after that writes nothing: the card's change is had from the mint by the payment's entry
    * (`cardChangeOwe`), and a row written now could be owed to the card a second time, long after the first was written back. */
+  /* The keyset the mint has retired since the card signed (NUT error 12001 or 12002, or this phone's own library refusing to set the swap out on a
+   * keyset no longer active): the card's SIG_ALL signature is over the outputs' amounts and blinded messages and not their keyset (NUT-11),
+   * so the same signed swap is posted again with the same amounts and blinded messages under the unit's active keyset, read from the mint
+   * now; the mint signs them there, and they are unblinded and their proofs checked with that keyset's keys. Only where no keyset of the
+   * unit is active, or the active one has no key for an amount, is it not to be had: `no-keyset`, said, the row kept and tried again
+   * at the next settling. */
+  var CARD_NO_KEYSET_WORDS = 'The mint has stopped signing with the keys this card payment was signed for, and has no others for it now. It is kept, and Foxy tries it again later.';
   function cardSwapFixed(w, text, spec, superseded) {
+    return cardSwapFixedOn(w, text, spec, superseded, String(spec.keyset)).then(null, function (e) {
+      if (!keysetRefused(e) && !/keyset/i.test(String((e && e.message) || ''))) throw e;
+      if (e && e.cardNoKeyset) throw e;
+      return cardActiveKeyset(w, spec).then(function (id) {
+        if (!id) throw cardError('no-keyset', CARD_NO_KEYSET_WORDS, { id: 'card-' + spec.id });
+        console.warn('[foxy] card: the mint retired the keyset its payment was set out on; the same signed swap is posted on the keyset active now');
+        return cardSwapFixedOn(w, text, spec, superseded, id);
+      });
+    });
+  }
+
+  /* The unit's keyset active at the mint now, read from it (what this session remembers of its keys dropped first), with a key for every
+   * amount the swap names; '' where there is none. */
+  function cardActiveKeyset(w, spec) {
+    var at = '';
+    try { at = mintOf(w); forgetMintKeys(at); } catch (x) { at = ''; }
+    return Promise.resolve().then(function () { return typeof w.loadMint === 'function' ? w.loadMint(true) : null; }).then(function () {
+      try { if (at) mintCacheSave(at, w); } catch (x0) {}
+      var unit = keysetUnit(at, String(spec.keyset), w) || (w && w.unit) || 'sat';
+      var sets = [];
+      try { sets = (w.keyChain && w.keyChain.getKeysets) ? w.keyChain.getKeysets() : []; } catch (x1) { sets = []; }
+      var amounts = (spec.amounts || []).map(function (a) { return String(Math.round(Number(a))); })
+        .concat(((spec.change && spec.change.outs) || []).map(function (o) { return String(Math.round(Number(o.amount))); }));
+      var good = sets.filter(function (k) {
+        var active = k && (k.isActive !== undefined ? !!k.isActive : k.active !== false);
+        if (!active || String(k.id) === String(spec.keyset) || String(k.unit || '').toLowerCase() !== unit) return false;
+        var ks = keysetFor(w, k.id);
+        return !!(ks && ks.keys) && amounts.every(function (a) { return !!ks.keys[a]; });
+      })[0];
+      return good ? String(good.id) : '';
+    }, function () { return ''; });
+  }
+
+  function cardSwapFixedOn(w, text, spec, superseded, ksId) {
     var caught = {}, marks = [];
+    var moved = ksId !== String(spec.keyset);
     return cardOutputsAt(w, spec).then(function (outputs) {
-      var stands = spec.change && Array.isArray(spec.change.outs) && spec.change.outs.length ? cardStandIns(spec, caught, marks) : [];
-      return w.prepareSwapToReceive(text, { keysetId: spec.keyset }, { type: 'custom', data: outputs.concat(stands) });
+      var CT = window.CashuTS;
+      // the same amounts and blinded messages, named on the keyset the mint signs in now (its secret and blinding factor are the same)
+      if (moved) outputs = outputs.map(function (o) { return new CT.OutputData({ amount: o.blindedMessage.amount, B_: o.blindedMessage.B_, id: ksId }, o.blindingFactor, o.secret); });
+      var stands = spec.change && Array.isArray(spec.change.outs) && spec.change.outs.length ? cardStandIns(moved ? Object.assign({}, spec, { keyset: ksId }) : spec, caught, marks) : [];
+      /* (an answer lost is found by the swap's record as any is, by its counters: the mint answers a restore by the blinded messages, with
+       * the keyset it signed in, and the library unblinds each in that keyset, `recoverSwaps`) */
+      return w.prepareSwapToReceive(text, { keysetId: ksId }, { type: 'custom', data: outputs.concat(stands) });
     }).then(function (pre) {
       if (cardAllDigest(pre.inputs, cardOutsOf(pre.keepOutputs)) !== spec.digest) {
         throw cardNotSent('This payment’s swap could not be set out as the card signed for it, so it was not sent.');
@@ -23904,6 +23958,8 @@
         return cardChangeKept(row).then(function () { return got(r && (r.amount != null ? r.amount : r.sats)); });
       }, function (e) {
         var text = String((e && e.message) || '');
+        // no keyset of the unit active at the mint now (`cardSwapFixed`): said, and the row kept for the next settling
+        if (e && e.card === 'no-keyset') throw e;
         /* "Spent, and by this phone" means two different things. Asked
          * again about a row that was already written down, it is the answer
          * that was lost, found: the payment was made. On the first asking,
@@ -23949,7 +24005,7 @@
         // a restored answer is not a refusal: the mint did the swap, and the ecash is back in the pile
         var status = Number((e && (e.status || (e.response && e.response.status))) || 0);
         var busy = status === 408 || status === 425 || status === 429;      // asked too often, or too soon: not a "no" to the pieces
-        if (spent || (mintRefused(e) && !(e && e.recovered) && !busy)) return cardRefusal(row, e, !!(e && e.foxyMine));
+        if (spent || (mintRefused(e) && !(e && e.recovered) && !busy)) return cardRefusal(row, e, !!(e && e.foxyMine), again);
         throw cardError('waiting', 'The card has signed and the mint has not answered yet. ' + text, { id: row.id });
       });
   }
@@ -23991,7 +24047,31 @@
    * A mint that cannot be asked, or says some are pending, has not said: the row
    * is kept and this is `waiting`, as a lost answer is. */
   var CARD_BACK_LATER = 'The mint didn’t let you take this money back just now. Nothing is lost. Foxy will try again, or you can tap RESTORE LOST CARD.';
-  function cardRefusal(row, e, mine) {
+  /* At a settling (`again`), a card-signed swap's pieces every one SPENT at the mint: the card's one signature is over this payment's own
+   * outputs, so a swap that spent them is this payment's, made somewhere. Its outputs are asked for by their blinded messages first; signed,
+   * the swap is filed here as a lost answer is (a record of it written for `recoverSwaps`, `cardSwapMadeHere`), and the payment is made.
+   * Not signed, it is not closed on that answer: kept, said as spent and not found (`spent-unrestored`), and asked again only every
+   * CARD_SPENT_EVERY; closed as spent after CARD_SPENT_ASKS such answers over CARD_SPENT_SPAN at least. */
+  var CARD_SPENT_EVERY = 60 * 60 * 1000, CARD_SPENT_ASKS = 5, CARD_SPENT_SPAN = 3 * 24 * 3600 * 1000;
+  var CARD_SPENT_UNFOUND_WORDS = 'The mint says this card’s money was spent, and the payment it signed is not found at the mint. It is kept, and Foxy asks again later.';
+  function cardSpentOurs(row, all, w) {
+    var spec = cardSwapFor(all);
+    if (!spec || !Array.isArray(spec.amounts) || !spec.amounts.length) return Promise.resolve(null);
+    return cardOutputsAt(w, spec).then(function (outs) {
+      var list = outs.map(function (o) { return { amount: satsOf(o.blindedMessage.amount), B_: String(o.blindedMessage.B_).toLowerCase(), id: String(spec.keyset) }; });
+      return cardRestoreSigs(w, list, 'the mint’s word on a card payment’s outputs').then(function (sigs) {
+        if (!list.every(function (o) { return !!sigs[o.B_]; })) return null;
+        // signed: this payment's swap, made with its answer lost here; filed by the recovery as any lost answer is
+        writeSwap({ id: 'receive-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8), kind: 'receive', mint: mintOf(w), unit: cardRowUnit(row),
+                    at: Math.floor(Date.now() / 1000), amount: spec.amounts.reduce(function (n, a) { return n + Math.round(Number(a)); }, 0),
+                    expect: spec.amounts.reduce(function (n, a) { return n + Math.round(Number(a)); }, 0),
+                    outputs: [{ keysetId: String(spec.keyset), start: Number(spec.counter), count: spec.amounts.length }], into: row.id });
+        return cardSwapMadeHere(row);
+      });
+    }).then(null, function () { return null; });
+  }
+
+  function cardRefusal(row, e, mine, again) {
     var w;
     try { w = need(); } catch (x) { return Promise.reject(cardError('waiting', 'The card has signed and the mint has not answered yet.', { id: row.id })); }
     var tok = null;
@@ -24011,6 +24091,20 @@
       // what the mint said is spent, kept for the write that frees the places those pieces were in (`cardFreeSpent`)
       if (row.card) cardSpentSaidNote(row.card, all.filter(function (p, i) { return states[i] === 'SPENT'; }).map(function (p) { return lookupOf(p); }).filter(Boolean));
       var good = all.filter(function (p, i) { return states[i] === 'UNSPENT'; });
+      var sigAll = !mine && !!again && all.length > 0 && !!(cardSecretParts(all[0].secret) || {}).all;
+      if (!good.length && sigAll) {
+        return cardSpentOurs(row, all, w).then(function (made) {
+          if (made) return made;
+          var now = Date.now(), n = (Number(row.spentAsks) || 0) + 1, first = Number(row.spentFirst) || now;
+          if (n >= CARD_SPENT_ASKS && now - first >= CARD_SPENT_SPAN) {
+            strike();
+            throw cardError('spent', 'The mint says this card’s money was already spent.');
+          }
+          mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).map(function (r) { return (r && r.id === row.id) ? Object.assign({}, r, { spentAsks: n, spentFirst: first, spentLast: now }) : r; }));
+          console.warn('[foxy] card: the mint says a card payment’s pieces are spent and its outputs are not signed; kept (' + n + ' such answer(s))');
+          throw cardError('spent-unrestored', CARD_SPENT_UNFOUND_WORDS, { id: row.id });
+        });
+      }
       if (!good.length) {
         strike();
         throw cardError('spent', 'The mint says this card’s money was already spent.');
@@ -24511,8 +24605,11 @@
      * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer ends a payment by its words. The
      * library says a mint's 12001 and 12002 as a stale keyset. */
     var mintSaid = !(e && e.noCounters) && (code >= 10000 || mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-    if (code === 12001 || code === 12002 || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
-      return Promise.resolve(cardKeptEnd(id, rec, 'retired', why));
+    /* The keyset its outputs were set out on refused (12001, 12002), or no keyset of its unit active to post it on again (`no-keyset`): the
+     * card's signature is over the outputs' amounts and blinded messages, not their keyset, and the swap is posted again on the keyset
+     * active then (`cardSwapFixed`). Never over on that: kept, said as late, and tried again at the next connection. */
+    if ((e && e.card === 'no-keyset') || code === 12001 || code === 12002 || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
+      return Promise.resolve(late());
     }
     if (mintSaid && /signature|witness|locktime/i.test(why)) {
       return Promise.resolve(cardKeptEnd(id, rec, (first > 0 && now >= first - cardOwnMargin()) ? 'unwound' : 'retired', 'signature: ' + why, 'signature'));
@@ -53415,6 +53512,11 @@
             try { wl = need(); } catch (x0) { wl = null; }
             return cardHeldRelease(row, wl).then(function (r) { out.push({ id: row.id, state: 'released', unit: r.unit, amount: 0, sats: 0, owed: r.amount, refund: true, made: r.made }); });
           }
+          /* Its pieces spent at the mint and its outputs not signed (`spent-unrestored`): asked again only now and then (`cardRefusal`). */
+          if (Number(row.spentLast) > 0 && Date.now() - Number(row.spentLast) < CARD_SPENT_EVERY) {
+            out.push({ id: row.id, state: 'spent-unrestored', sats: 0, owed: 0, limited: false, why: CARD_SPENT_UNFOUND_WORDS });
+            return null;
+          }
           /* Found paid: what it owes the card back (its over-payment, or all of a
            * refund) is made now, as the tap would have made it, and waits for the
            * card's next tap. Missing, a receiver whose answer was lost kept it. */
@@ -53436,8 +53538,9 @@
           },
             function (e) {
               var kind = e && e.card;
-              out.push({ id: row.id, state: kind === 'spent' ? 'spent' : kind === 'bad-pieces' ? 'bad' : kind === 'putback' ? 'putback' : 'waiting', sats: 0,
-                         owed: (e && e.owed) || 0, limited: !!(e && e.limited) });
+              /* (`no-keyset`: the mint has no keyset of the unit active to sign the card's swap on, `cardSwapFixed`; said, and the row kept) */
+              out.push({ id: row.id, state: kind === 'spent' ? 'spent' : kind === 'bad-pieces' ? 'bad' : kind === 'putback' ? 'putback' : kind === 'no-keyset' ? 'no-keyset' : kind === 'spent-unrestored' ? 'spent-unrestored' : 'waiting', sats: 0,
+                         owed: (e && e.owed) || 0, limited: !!(e && e.limited), why: (kind === 'no-keyset' || kind === 'spent-unrestored') ? String(e.message || '') : undefined });
             });
         });
       }, Promise.resolve()).then(function () { return out; });
@@ -55801,4 +55904,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '88f8cbda2217fe8a12e20013badd75d12ed978b96aac9ba8cee39585017b2cff';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8d383eac0dab23a84bb8fc4d349ac788813cd0e7ea7eb7f5e00a28ebf3f9942b';

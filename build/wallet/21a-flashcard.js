@@ -2018,6 +2018,11 @@
             try { wl = need(); } catch (x0) { wl = null; }
             return cardHeldRelease(row, wl).then(function (r) { out.push({ id: row.id, state: 'released', unit: r.unit, amount: 0, sats: 0, owed: r.amount, refund: true, made: r.made }); });
           }
+          /* Its pieces spent at the mint and its outputs not signed (`spent-unrestored`): asked again only now and then (`cardRefusal`). */
+          if (Number(row.spentLast) > 0 && Date.now() - Number(row.spentLast) < CARD_SPENT_EVERY) {
+            out.push({ id: row.id, state: 'spent-unrestored', sats: 0, owed: 0, limited: false, why: CARD_SPENT_UNFOUND_WORDS });
+            return null;
+          }
           /* Found paid: what it owes the card back (its over-payment, or all of a
            * refund) is made now, as the tap would have made it, and waits for the
            * card's next tap. Missing, a receiver whose answer was lost kept it. */
@@ -2039,8 +2044,9 @@
           },
             function (e) {
               var kind = e && e.card;
-              out.push({ id: row.id, state: kind === 'spent' ? 'spent' : kind === 'bad-pieces' ? 'bad' : kind === 'putback' ? 'putback' : 'waiting', sats: 0,
-                         owed: (e && e.owed) || 0, limited: !!(e && e.limited) });
+              /* (`no-keyset`: the mint has no keyset of the unit active to sign the card's swap on, `cardSwapFixed`; said, and the row kept) */
+              out.push({ id: row.id, state: kind === 'spent' ? 'spent' : kind === 'bad-pieces' ? 'bad' : kind === 'putback' ? 'putback' : kind === 'no-keyset' ? 'no-keyset' : kind === 'spent-unrestored' ? 'spent-unrestored' : 'waiting', sats: 0,
+                         owed: (e && e.owed) || 0, limited: !!(e && e.limited), why: (kind === 'no-keyset' || kind === 'spent-unrestored') ? String(e.message || '') : undefined });
             });
         });
       }, Promise.resolve()).then(function () { return out; });
