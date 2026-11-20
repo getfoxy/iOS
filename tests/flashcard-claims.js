@@ -339,6 +339,28 @@ async function world(mintOpts, load) {
        'the 128 is paid, and both held payments go back to the card in that tap', JSON.stringify({ third: third.sats || third.refused, held: R.W.cardHeldPayment(card.key), owed, r: await bal(R), letGo: third.x && third.x.letGo }));
   });
 
+  if (V === '3.0') await section('a payment the phone will not ask of the card in its shape (D224) is begun again with the change made here', async () => {
+    // the page with the bound on a payment's outputs lowered to one, so that any payment with the card's own change is of that shape
+    const fs = require('fs'), os = require('os'), path = require('path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+    const tight = src.replace('CARD_RECORD_IN_MOST = 32, CARD_RECORD_OUT_MOST = 16', 'CARD_RECORD_IN_MOST = 32, CARD_RECORD_OUT_MOST = 1');
+    const file = path.join(os.tmpdir(), 'foxy-wallet-d224-' + process.pid + '.js');
+    fs.writeFileSync(file, tight);
+    const had = process.env.FOXY_WALLET_JS;
+    process.env.FOXY_WALLET_JS = file;
+    try {
+      const { R, card } = await world();
+      const before = card.balance();
+      const paid = await pay(R.W, card, { sats: 1000, pin: '1234' });
+      const owed = R.W.cardOwed().filter((r) => r.card === card.key).reduce((n, r) => n + (r.sats || 0), 0);
+      ok(tight !== src && paid.sats === 1000 && (await bal(R)) === 1000 && card.balance() + owed === before - 1000 && card.sent.filter((a) => /^b026/i.test(a)).length === 0,
+         'paid once, its change made here and owed to the card, and the card asked to make none', JSON.stringify({ paid: paid.sats || paid.refused, owed, card: card.balance() }));
+    } finally {
+      if (had === undefined) delete process.env.FOXY_WALLET_JS; else process.env.FOXY_WALLET_JS = had;
+      try { fs.unlinkSync(file); } catch (e) {}
+    }
+  });
+
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -9045,10 +9045,12 @@
       }
       /* (3.0, the card program's D224: a payment that makes the card's own change is refused 6AA0 at SIGN where it names more than 32
        * pieces or more than 16 outputs, the card's change among them. Such a shape is not asked for: the payment is begun again with
-       * the change made here, as for a card with no opening free, before anything is written or sent.) */
+       * the change made here, as for a card with no opening free, before anything is written or sent. Refused on the road the card's own
+       * refusals take (`failed`, below), which begins it again; thrown here, ahead of that road, it ended the payment.) */
       if (cardIs30(card) && plan.change && plan.change.length
           && (plan.inputs.length > CARD_RECORD_IN_MOST || plan.outputs.length + plan.change.length > CARD_RECORD_OUT_MOST)) {
-        var shapeNo = /** @type {any} */ (new Error('the card makes no change in a payment of this shape (6aa0)')); shapeNo.cardNoOpening = true; shapeNo.sw = '6aa0'; throw shapeNo;
+        var shapeNo = /** @type {any} */ (new Error('the card makes no change in a payment of this shape (6aa0)')); shapeNo.cardNoOpening = true; shapeNo.sw = '6aa0';
+        return Promise.reject(shapeNo).then(null, function (e) { return failed(e); });
       }
       /* Written down before the card is asked. From SIGN on, what the card did
        * is not known until it answers, and this row is what its next tap is
