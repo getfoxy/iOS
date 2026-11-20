@@ -13787,6 +13787,20 @@
     return { key: said.key, refund: said.refund };
   }
 
+  /* The keys of a date learnt from a card's answer to SPEND_ALL_BEGIN (source 'begin'), let go of, for the card to be asked for them again
+   * (`cardProveAgain`): a relay that changed that answer, or a card reset and loaded again under the same date, would otherwise leave
+   * keys under which none of its pieces of that date prove for the rest of the session. Returns what was let go of, for the caller to put
+   * back where the card does not answer; null where nothing learnt from a BEGIN is held for the date (keys said under the PIN or the
+   * grant, and this phone's own secret, are never let go of here). */
+  function cardKeysUnlearn(cardKey, date) {
+    var d = (Number(date) || 0) >>> 0;
+    var mine = cardKeysLearnt[cardKey];
+    var had = mine ? mine[d] : null;
+    if (!had || had.source !== 'begin') return null;
+    delete mine[d];
+    return had;
+  }
+
   /* A card whose c is drawn again (its reset, a new owner): what was learnt of its keys is let go, and the secrets this phone holds
    * for it are kept (a take-back after a date needs the c its pieces were made under) but not used for new keys until the card's
    * new c is read (`cardSecretTake`). */
@@ -17221,6 +17235,61 @@
         + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
       return { bad: bad, away: away, none: unproved, unread: unread };
     });
+  }
+
+  /* After `cardPayProve` (its answer `r`): the pieces of a date that all failed their proofs, under keys of that date learnt from a card's
+   * BEGIN (`cardKeysUnlearn`), with no piece of the date proved in this tap or before (`proved`), have the card asked for that date's
+   * keys again, once a date in a tap (`asked`, the tap's own), one SPEND_ALL_BEGIN P1 = 3 (`cardBeginKeys`). Each piece is then held to
+   * the proof already read for it under the secret the keys said now give; one that proves is taken out of `r.bad` and noted as proved
+   * (`cardProvedNote`), and one that does not stays in it, as before. Nothing is ever taken without its proof holding. A card that does
+   * not answer has the keys it said before put back. Resolves `r`; rejects only for a card that leaves or keys that are not this
+   * phone's secret's (`keys-changed`), as `cardKeysFor` does. */
+  function cardProveAgain(t, card, w, r, proved, asked) {
+    var CT = window.CashuTS;
+    if (!r || !r.bad || !r.bad.length || !card || !card.key) return Promise.resolve(r);
+    var good = {};
+    (card.pieces || []).forEach(function (x) { if (x && proved[String(x.i)]) good[(Number(x.date) || 0) >>> 0] = true; });
+    var by = /** @type {Object<string, any[]>} */ ({});
+    r.bad.forEach(function (p) {
+      var d = (Number(p.date) || 0) >>> 0;
+      if (good[d] || asked[d] || !p.dleqRead || !cardDleqOf(p.dleqRead)) return;
+      var seen = (cardKeysLearnt[card.key] || {})[d];
+      if (!seen || seen.source !== 'begin') return;
+      (by[d] = by[d] || []).push(p);
+    });
+    return Object.keys(by).reduce(function (chain, ds) {
+      return chain.then(function () {
+        var d = Number(ds);
+        asked[d] = true;
+        var was = cardKeysUnlearn(card.key, d);
+        return cardBeginKeys(t, card, [by[ds][0].slot], d).then(function () {
+          var fixed = [];
+          by[ds].forEach(function (p) {
+            var parts = cardSecretParts(p.secret);
+            var secret = '';
+            try { secret = parts ? cardSecretOf(card, parts.nonce, d) : ''; } catch (e) { secret = ''; }
+            if (!secret || secret === p.secret) return;
+            var ks = keysetFor(w, String(p.id));
+            var yes = false;
+            try { yes = !!ks && !!CT && CT.hasValidDleq({ id: String(p.id), amount: satsOf(p.amount), C: String(p.C), secret: secret, dleq: cardDleqOf(p.dleqRead) }, ks, { require: true }) === true; }
+            catch (e) { yes = false; }
+            if (!yes) return;
+            p.secret = secret;
+            delete p.dleqRead;
+            cardProvedNote(p);
+            proved[String(p.slot)] = true;
+            fixed.push(p);
+          });
+          r.bad = r.bad.filter(function (p) { return fixed.indexOf(p) < 0; });
+          console.log('[foxy] card: every piece of one date failed under the keys it said for that date earlier; asked for them again: '
+            + fixed.length + ' of ' + by[ds].length + ' proven now');
+        }, function (e) {
+          if (e && (e.card === 'gone' || e.card === 'keys-changed')) throw e;
+          if (was) (cardKeysLearnt[card.key] = cardKeysLearnt[card.key] || {})[d] = was;
+          console.log('[foxy] card: it did not give the keys of one of its dates again in this tap (' + ((e && e.sw) || (e && e.card) || 'no answer') + ')');
+        });
+      });
+    }, Promise.resolve()).then(function () { return r; });
   }
 
   /* The keys of keysets this wallet has not loaded, asked for before a card's pieces are named (`cardPayProve`): within
@@ -24014,6 +24083,8 @@
      * (`unprovedRefusal`). `unprovedLate`: some proof could not be read in this tap, which another tap may read. */
     var unprovedN = 0, unprovedSum = 0, unprovedKept = /** @type {any[]} */ ([]), unprovedLate = false;
     var provedGood = /** @type {Object<string, boolean>} */ ({});
+    // the dates whose keys the card was asked for again in this tap, after all their pieces failed (`cardProveAgain`): once a date
+    var keysAgain = /** @type {Object<string, boolean>} */ ({});
     var unprovedNow = function (list) {
       var named = /** @type {Object<string, boolean>} */ ({});
       list.forEach(function (p) { named[String(p.slot)] = true; });
@@ -24484,7 +24555,15 @@
            * and the pieces chosen whole again, so a piece that is not the one proved here is read and proved again there. With no route, a
            * card's every piece is proved afresh at the tap that pays (`cardOfflineProve`), and its owner's own taking-off asks its own
            * questions of the PIN: those say the PIN is wanted at once, as before. */
-          if (offline || o.all || o.lift) throw pinFirst;
+          /* And where this wallet does not have the mint's keys for a keyset among the pieces chosen: said at once too, before the card or
+           * the mint is waited on, and the keys asked for while the PIN is typed (`cardPayKeys`, not waited for), for the PIN's tap. */
+          var keysAway = (!offline && card.info && card.info.proofs) ? (picked || []).map(function (p) { return String(p.id); })
+            .filter(function (id, k, all) { return all.indexOf(id) === k && !keysetFor(w, id); }) : [];
+          if (keysAway.length) {
+            console.log('[foxy] card: the mint\u2019s keys for ' + keysAway.length + ' keyset(s) of its pieces are not here; the PIN is asked for now, and the keys while it is typed');
+            cardPayKeys(w, keysAway);
+          }
+          if (offline || o.all || o.lift || keysAway.length) throw pinFirst;
         }
       }
       // chosen from the brief listing: the pieces themselves are asked for now, before the PIN; with no route, proved after
@@ -24495,6 +24574,9 @@
         /* Online: the pieces chosen held to the mint's keys before the PIN. One that fails is put aside and the set chosen again
          * from what is left, which pays if it covers the payment and is refused as any card that holds too little is if not. */
         return cardPayProve(t, card, picked, w, provedSlots, provedGood).then(function (r) {
+          // (a date whose pieces all failed under keys learnt from a BEGIN: asked again once in this tap, `cardProveAgain`)
+          return cardProveAgain(t, card, w, r, provedGood, keysAgain);
+        }).then(function (r) {
           var none = (r.none || []).concat(r.unread || []);
           if ((r.unread || []).length) unprovedLate = true;
           // every piece chosen proved: the PIN, where it is wanted and was not given, is asked for now (`pinFirst`, above)
@@ -54934,4 +55016,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '4b81b4a77002f3f52f180417e2e4ac10d1bd3177e28d98ccd4b7d5795251c159';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '22ac91077bf688fa12ace5153dcfcfd21719133695071a61ba6c9de7f3d8054e';
