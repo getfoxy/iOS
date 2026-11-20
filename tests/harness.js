@@ -152,6 +152,7 @@ function loadReal(opts) {
     s.textContent = fs.readFileSync(path.join(ROOT, 'Web', f), 'utf8');
     w.document.body.appendChild(s);
   }
+  guardSeededSend(w);
   if (o.before) o.before(w);
   // the suites' own switches (`_cashuIdLockS` and the like) are read only on a page that says it is a test's, as it loads
   if (!o.release) w.__foxyTestHooks = true;
@@ -175,6 +176,39 @@ function loadReal(opts) {
   const ctx = { W, window: w, storage: w.localStorage };
   watchBooks(ctx);
   return ctx;
+}
+
+/* ---- send() only on a seeded wallet -------------------------------------
+ *
+ * cashu-ts's send() takes its offline exact-match path for a wallet with
+ * random outputs (built with no seed), and 4.13.1 changed that path (locked
+ * inputs swapped, DLEQs kept by sendOffline). Every send Foxy makes is on a
+ * wallet built on the seed, which `newWallet` marks `foxySeeded`; the wallets
+ * built with no seed never send (tests/seeded-send.js reads the source for it).
+ * On every page loadReal makes, a send() or sendOffline() on any other wallet
+ * is refused and written down here, and the suite fails as it ends. */
+const unseededSends = [];
+function guardSeededSend(w) {
+  const proto = w.CashuTS && w.CashuTS.Wallet && w.CashuTS.Wallet.prototype;
+  if (!proto) return;
+  ['send', 'sendOffline'].forEach((name) => {
+    const real = proto[name];
+    if (typeof real !== 'function') return;
+    proto[name] = function () {
+      if (this && this.foxySeeded === true) return real.apply(this, arguments);
+      const at = String(new Error().stack || '').split('\n').slice(2, 6).map((l) => l.trim()).join(' < ');
+      unseededSends.push(name + '() at ' + at);
+      return Promise.reject(new Error('cashu-ts ' + name + '() on a wallet built with no seed (tests/harness.js, "send() only on a seeded wallet")'));
+    };
+  });
+  if (unseededSends.watched) return;
+  unseededSends.watched = true;
+  process.on('exit', () => {
+    if (!unseededSends.length) return;
+    unseededSends.forEach((l) => console.log('FAIL  cashu-ts ' + l + ' — on a wallet built with no seed'));
+    console.log(unseededSends.length + ' send(s) on a wallet built with no seed (tests/harness.js, "send() only on a seeded wallet")');
+    process.exitCode = 1;
+  });
 }
 
 /* ---- the books ---------------------------------------------------------
@@ -2254,7 +2288,7 @@ async function openAllMenuSections(A, ms) {
   for (const l of A.renderVals().menuItems.filter((m) => m.section).map((m) => m.label)) await openMenuSection(A, l, ms);
 }
 
-module.exports = { openMenuSection, openAllMenuSections, cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
+module.exports = { openMenuSection, openAllMenuSections, cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, unseededSends, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
                    p2pkParent, p2pkAt, cardOwnerScalar, p256Public, p256Sign, p256Verify, CARD_LABELS,
                    cashuIdKeys, cashuIdOneTime, cashuIdBlind, cashuIdTag, cashuIdPayBase, cashuIdPieceKey, cashuIdBindDigest,
                    p2bkTweak, sharedX, schnorrSign, cashuIdDropTweak, cashuIdAnyTweak, cashuIdDropKey, cashuIdAnyKey, cashuIdMovedSecret,

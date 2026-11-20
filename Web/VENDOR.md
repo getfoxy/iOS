@@ -243,12 +243,21 @@ Two change what `send()` does, and neither reaches a Foxy send:
   match of them as they are (#1404), and **`sendOffline()` keeps each proof's
   DLEQ** where it used to strip it unless asked (#1387). Both are on the
   offline exact-match path, which `send()` takes only for a wallet whose
-  default outputs are random. Every wallet Foxy builds is deterministic (the
-  placeholder seed, `newWallet`), so its `send()` always swapped and still
-  does; Foxy never calls `sendOffline()`. Tap and offline payments do not use
+  default outputs are random. Not every wallet Foxy builds is seeded: the
+  till's mint and keys (`08d-till.js`), a move between mints
+  (`14-moving-between-mints.js`), a card's quotes at another mint
+  (`08a-flashcard.js`) and a fee quote (`16b-two-balances.js`) use wallets
+  built with no seed and random outputs. None of them sends. Every `send()` Foxy makes is on the connected wallet or its
+  dollar twin, both built on the placeholder seed (`newWallet` marks them
+  `foxySeeded`), so it always swapped and still does; Foxy never calls
+  `sendOffline()`. `tests/seeded-send.js` holds this: it reads the wallet's
+  source for a `send()` on a wallet built with no seed and for any
+  `sendOffline()`, and lists every `send()` so a new one is looked at; and
+  every test page (`loadReal`) refuses `send()` and `sendOffline()` on a
+  wallet not marked `foxySeeded`. Tap and offline payments do not use
   `send()` at all: they pick pieces themselves, sign locked ones locally
   (`forwardLocked`) and encode with `getEncodedToken`, which did not change.
-  Checked by running the same calls on both bundles: a deterministic wallet's
+  Checked by running the same calls on both bundles: a seeded wallet's
   `send()` makes the same one swap with the same inputs and outputs, the
   token it makes carries the same DLEQs, `getFeesForProofs` answers the same
   at 0 and 100 ppk, and `selectProofsToSend` is the same code.
