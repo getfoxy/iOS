@@ -21,6 +21,7 @@ security claim with the test that proves it, and the vocabulary — then
 - [THREAT-MODEL.md](THREAT-MODEL.md): what Foxy defends against and what it does not.
 - [MONEY.md](MONEY.md): every path where value moves, and what a kill at each step costs.
 - [SEED-HANDLING.md](SEED-HANDLING.md): the seed, the counters and restore.
+- [SEED-ADOPT-ORDER.md](SEED-ADOPT-ORDER.md): the order of a seed change, and the file that names whose counters these are.
 - [STORAGE.md](STORAGE.md): every stored key and file, backups, reinstall and wipe.
 - [MINT-PRIVACY.md](MINT-PRIVACY.md): what a mint can link, and what Foxy does about each case.
 - [NETWORK-TEST.md](NETWORK-TEST.md): how to watch what leaves the phone, and where each call originates.

@@ -186,8 +186,8 @@ or the seed.
 - **New words are made in Swift.** `seedStatus` answers whether a seed exists,
   through `SeedVault`'s read and unlock. `seedCreate` makes twelve words
   (Generation, above) and writes them with `SeedVault`'s rules, so a saved seed
-  is never replaced ("a seed already exists"). Counters found with no seed
-  beside them are set aside first: they belong to a seed that is gone, and a new
+  is never replaced ("a seed already exists"). Counters, a lock-key index or a
+  reach found with no seed beside them are set aside first: they belong to a seed that is gone, and a new
   seed's outputs must start at 0, where other wallets look.
 - **Words the page still holds move once** (`seedMigrate`). An install from
   before the keychain can still have the words in the page's storage
@@ -429,6 +429,12 @@ or the seed.
   old seed's must not count on under the new one, where a restore from the new
   words, scanning from zero, would never reach the ecash made at them. Only
   counters that can be neither set aside nor deleted are a refusal.
+  The counter files name the seed they count for (`foxy-counters-seed.json`):
+  the old seed's name is checked before the write and the new seed's written
+  only after the set-aside, and every use of the saved seed with the files
+  checks the name first and sets another seed's files aside, so a kill at any
+  step of a change leaves the old seed with its counters or the new seed with
+  fresh ones (`SEED-ADOPT-ORDER.md`).
 - **A write whose read-back failed** (the phone locked just after Replace, say)
   is read again: if the keychain holds the new words it is a success, and the
   change finishes (the counters set aside, `adopted` or `created`). The kept

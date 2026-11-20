@@ -430,8 +430,16 @@ final class SeedActionsTests: XCTestCase {
         env.counters.emptyReach = { throw CocoaError(.fileWriteNoPermission) }
         XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).error,
                        "the seed was replaced, but its old counters could be neither set aside nor deleted")
-        XCTAssertEqual(vault.words, typedOther, "the words are the new seed's; the old counters and reach are not counted on")
-        XCTAssertEqual(CounterStore(directory: env.counters.directory).reach(aliases[0]), 5_000, "and are still there, refused")
+        XCTAssertEqual(vault.words, typedOther)
+        XCTAssertNotEqual(try env.counters.seedTag(), StoreSeedTag.tag(try NUT13.seed(mnemonic: typedOther)),
+                          "the files are not named for the new seed")
+        // the next use of the new seed tries again, and refuses while the reach still cannot go
+        XCTAssertEqual(run(SeedActions.counterReserve(range(v00, 0, 1), env: env)).error, "the counters could not be saved")
+        let store: CounterStore = env.counters
+        store.emptyReach = { [unowned store] in try Data("{}".utf8).write(to: store.reachURL) }
+        XCTAssertNil(run(SeedActions.counterReserve(range(v00, 0, 1), env: env)).error)
+        XCTAssertEqual(env.counters.reach(aliases[0]), 0, "the old seed's reach never reached the new seed")
+        XCTAssertEqual(try env.counters.next(v00), 1, "and its counters start from zero")
     }
 
     func testAdoptingWithThePagesCountersRaisesOnlyThose() throws {

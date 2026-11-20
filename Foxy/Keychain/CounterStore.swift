@@ -45,6 +45,15 @@ import Foundation
 /// `"p2pk"` key there, refuse the file, and hand out no counter at all — the
 /// wallet would stop making outputs. A file it has never heard of it simply does
 /// not open.
+///
+/// **A third, `foxy-counters-seed.json`, `{"seed": "<tag>"}`**: which seed the
+/// counter, lock-key and reach files count for, as the seed's tag
+/// (StoreSeedTag.tag: 16 hex characters of a hash of a public key, no secret).
+/// Every action that reads the saved seed and uses those files with it first
+/// calls `belongTo`, which sets another seed's files aside before anything is
+/// derived, so a seed change cut off between the seed's write and the set-aside
+/// never counts the new seed on from the old seed's counters
+/// (docs/SEED-ADOPT-ORDER.md). It is never deleted.
 final class CounterStore {
     enum Failure: Error, Equatable {
         /// The file is there and could not be read, or is not a counter list.
@@ -81,6 +90,13 @@ final class CounterStore {
     static let p2pkFileName = "foxy-p2pk.json"
     /// Per slot, how far typed words were read when they were adopted (`raiseReach`).
     static let reachFileName = "foxy-reach.json"
+    /// The tag of the seed the three files count for (docs/SEED-ADOPT-ORDER.md).
+    static let seedFileName = "foxy-counters-seed.json"
+
+    /// The steps of `moveAside`, for the tests that cut a seed change off at each (SeedAdoptOrderTests).
+    static let stepReachDropped = "reachDropped"
+    static let stepCountersMoved = "countersMoved"
+    static let stepIndexMoved = "indexMoved"
 
     /// UserDefaults: countersImport has answered on this install. It goes with
     /// the app on an uninstall, as the counter file does.
@@ -96,6 +112,7 @@ final class CounterStore {
     var fileURL: URL { directory.appendingPathComponent(Self.fileName) }
     var p2pkURL: URL { directory.appendingPathComponent(Self.p2pkFileName) }
     var reachURL: URL { directory.appendingPathComponent(Self.reachFileName) }
+    var seedURL: URL { directory.appendingPathComponent(Self.seedFileName) }
 
     private let now: () -> Date
     private let lock = NSLock()
@@ -112,6 +129,11 @@ final class CounterStore {
     private var p2pkServedEnd: UInt64 = 0
     /// `foxy-reach.json` as last read or written; nil until first read.
     private var reachStored: [String: UInt64]?
+    /// `foxy-counters-seed.json` as last read or written: "" for no file; nil until first read.
+    private var seedTagStored: String?
+    /// The seed last found to be the files' (`belongTo`), held weakly, and its tag: not derived again for it.
+    private weak var seenSeed: NUT13.Seed?
+    private var seenTag: String?
 
     /// `directory` and `now` are for FoxyTests; the app uses `shared`.
     init(directory: URL, now: @escaping () -> Date = Date.init) {
@@ -156,7 +178,7 @@ final class CounterStore {
             }
             guard r != before else { return }
             do {
-                try write(r.mapValues { NSNumber(value: $0) }, to: reachURL)
+                try write(r.mapValues { NSNumber(value: $0) } as [String: Any], to: reachURL)
                 reachStored = r
             } catch {
                 print("[foxy] counters: how far the restore read was not saved (\(error))")
@@ -183,8 +205,12 @@ final class CounterStore {
 
     /// How a file is deleted (`dropReach`, `discard`); FoxyTests make it fail.
     var removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+    /// How a file is set aside (`moveAside`); FoxyTests make it fail.
+    var moveFile: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
     /// How the reach is written empty when it cannot be deleted (`dropReach`); FoxyTests make it fail.
     lazy var emptyReach: () throws -> Void = { [unowned self] in try self.write([:], to: self.reachURL) }
+    /// Told each step of `moveAside` as it is done; FoxyTests take the folder as a killed process leaves it there.
+    var step: (String) -> Void = { _ in }
 
     /// Lock held. The reach is the seed's that is going. A file that cannot be
     /// deleted is written empty instead: left as it was, the next launch read the
@@ -209,6 +235,110 @@ final class CounterStore {
             reachStored = nil
             return false
         }
+    }
+
+    // MARK: Whose counters these are (docs/SEED-ADOPT-ORDER.md)
+
+    /// The tag of the seed the files count for, or nil when no file names one. Throws `.unreadable`.
+    func seedTag() throws -> String? {
+        try locked {
+            let t = try loadSeedTag()
+            return t.isEmpty ? nil : t
+        }
+    }
+
+    /// The files now count for the seed tagged `tag`, written whole. Throws `.unwritable`. Called after a seed
+    /// change has set the old files aside, never before: a kill between the two must leave the old seed's tag
+    /// beside the old seed's files.
+    func markSeed(_ tag: String) throws {
+        try locked { try writeSeedTag(tag) }
+    }
+
+    /// Before `seed` is used with these files: where they count for another seed (a seed change cut off between its
+    /// write and the set-aside, or an older build's change), they are set aside first, or deleted where they cannot
+    /// be (`discard`), and named for this seed; where no file names a seed (an older build's files), they are this
+    /// seed's and are named so. Throws `.unreadable` for a seed file that cannot be read and `.unwritable` when
+    /// another seed's files can be neither set aside nor deleted, or the name cannot be written: nothing is derived
+    /// then.
+    func belongTo(_ seed: NUT13.Seed) throws {
+        let known: String? = locked { seenSeed === seed ? seenTag : nil }
+        guard let tag = known ?? StoreSeedTag.tag(seed) else { throw Failure.unreadable }
+        try belongTo(tag: tag)
+        locked {
+            seenSeed = seed
+            seenTag = tag
+        }
+    }
+
+    func belongTo(tag: String) throws {
+        try locked {
+            let stored = try loadSeedTag()
+            if stored == tag { return }
+            if !stored.isEmpty {
+                print("[foxy] counters: counted for another seed; set aside before this seed uses them")
+                do {
+                    try moveAsideLocked()
+                } catch {
+                    guard discardLocked() else {
+                        print("[foxy] counters: another seed's could be neither set aside nor deleted; none is handed out")
+                        throw Failure.unwritable
+                    }
+                }
+            }
+            try writeSeedTag(tag)
+        }
+    }
+
+    /// Whether any file of the seed's is here with anything in it: counters (or a counter file that cannot be
+    /// read), a lock-key index, a reach.
+    func holdsAnything() -> Bool {
+        locked {
+            if FileManager.default.fileExists(atPath: p2pkURL.path) || !loadReach().isEmpty { return true }
+            do {
+                return !(try load()).isEmpty
+            } catch {
+                return true
+            }
+        }
+    }
+
+    /// Lock held. "" for no file.
+    private func loadSeedTag() throws -> String {
+        if let seedTagStored { return seedTagStored }
+        guard FileManager.default.fileExists(atPath: seedURL.path) else {
+            seedTagStored = ""
+            return ""
+        }
+        guard let data = try? Data(contentsOf: seedURL), let tag = Self.parseSeedTag(data) else {
+            print("[foxy] counters: whose they are could not be read; no counter is handed out")
+            throw Failure.unreadable
+        }
+        seedTagStored = tag
+        return tag
+    }
+
+    /// `{"seed": "<16 lowercase hex>"}`, or nil.
+    static func parseSeedTag(_ data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = object["seed"] as? String, isTag(tag) else { return nil }
+        return tag
+    }
+
+    static func isTag(_ tag: String) -> Bool {
+        tag.utf8.count == 16 && tag.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// Lock held.
+    private func writeSeedTag(_ tag: String) throws {
+        guard Self.isTag(tag) else { throw Failure.unwritable }
+        do {
+            try write(["seed": tag], to: seedURL)
+        } catch {
+            seedTagStored = nil
+            print("[foxy] counters: whose they are was not saved (\(error)); no counter is handed out")
+            throw Failure.unwritable
+        }
+        seedTagStored = tag
     }
 
     /// The counter of this id's entry: another id with the same derivation
@@ -382,61 +512,68 @@ final class CounterStore {
     /// follows (review 2026-11-20 Y3).
     @discardableResult
     func moveAside() throws -> URL? {
-        try locked {
-            let fm = FileManager.default
-            /* The served window is this app session's, and the session is now
-             * looking at a different seed. Cleared whatever the moves do. */
-            p2pkServedEnd = 0
-            guard dropReach() else { throw Failure.unwritable }
-            let hasCounters = fm.fileExists(atPath: fileURL.path)
-            let hasIndex = fm.fileExists(atPath: p2pkURL.path)
-            guard hasCounters || hasIndex else {
-                counters = [:]
-                p2pkStored = 0
-                return nil
-            }
-            var stamp = Int(now().timeIntervalSince1970)
-            while (hasCounters && fm.fileExists(atPath: Self.replacedURL(directory, stamp).path))
-                || (hasIndex && fm.fileExists(atPath: Self.replacedP2PKURL(directory, stamp).path)) {
-                stamp += 1
-            }
-            var moved: URL?
-            if hasCounters {
-                let target = Self.replacedURL(directory, stamp)
-                do {
-                    try fm.moveItem(at: fileURL, to: target)
-                } catch {
-                    print("[foxy] counters: could not be set aside: \(error)")
-                    throw Failure.unwritable
-                }
-                moved = target
-                print("[foxy] counters: set aside as \(target.lastPathComponent)")
-            }
+        try locked { try moveAsideLocked() }
+    }
+
+    /// Lock held.
+    @discardableResult
+    private func moveAsideLocked() throws -> URL? {
+        let fm = FileManager.default
+        /* The served window is this app session's, and the session is now
+         * looking at a different seed. Cleared whatever the moves do. */
+        p2pkServedEnd = 0
+        guard dropReach() else { throw Failure.unwritable }
+        step(Self.stepReachDropped)
+        let hasCounters = fm.fileExists(atPath: fileURL.path)
+        let hasIndex = fm.fileExists(atPath: p2pkURL.path)
+        guard hasCounters || hasIndex else {
             counters = [:]
-            if hasIndex {
-                let target = Self.replacedP2PKURL(directory, stamp)
-                do {
-                    try fm.moveItem(at: p2pkURL, to: target)
-                    p2pkStored = 0
-                    print("[foxy] lock keys: the index set aside as \(target.lastPathComponent)")
-                } catch {
-                    /* Left where it is, and not a failure.
-                     *
-                     * The counters must start again from zero under a new seed or
-                     * a restore elsewhere finds gaps and gives up. The lock index
-                     * need not: the same index under a different seed derives a
-                     * different key, so carrying it forward reuses nothing. It
-                     * only wastes indices. Refusing the whole seed change over
-                     * that would be the tail wagging the dog. */
-                    print("[foxy] lock keys: the index file could not be set aside (\(error));"
-                        + " it is kept and counts on, which reuses no key")
-                    p2pkStored = nil
-                }
-            } else {
-                p2pkStored = 0
-            }
-            return moved
+            p2pkStored = 0
+            return nil
         }
+        var stamp = Int(now().timeIntervalSince1970)
+        while (hasCounters && fm.fileExists(atPath: Self.replacedURL(directory, stamp).path))
+            || (hasIndex && fm.fileExists(atPath: Self.replacedP2PKURL(directory, stamp).path)) {
+            stamp += 1
+        }
+        var moved: URL?
+        if hasCounters {
+            let target = Self.replacedURL(directory, stamp)
+            do {
+                try moveFile(fileURL, target)
+            } catch {
+                print("[foxy] counters: could not be set aside: \(error)")
+                throw Failure.unwritable
+            }
+            moved = target
+            print("[foxy] counters: set aside as \(target.lastPathComponent)")
+            step(Self.stepCountersMoved)
+        }
+        counters = [:]
+        if hasIndex {
+            let target = Self.replacedP2PKURL(directory, stamp)
+            do {
+                try moveFile(p2pkURL, target)
+                p2pkStored = 0
+                print("[foxy] lock keys: the index set aside as \(target.lastPathComponent)")
+                step(Self.stepIndexMoved)
+            } catch {
+                /* Left where it is, and not a failure.
+                 *
+                 * The counters must start again from zero under a new seed or
+                 * a restore elsewhere finds gaps and gives up. The lock index
+                 * need not: the same index under a different seed derives a
+                 * different key, so carrying it forward reuses nothing. It
+                 * only wastes indices. Refusing the whole seed change over
+                 * that would be the tail wagging the dog. */
+                print("[foxy] lock keys: the index file could not be set aside (\(error));"
+                    + " it is kept and counts on, which reuses no key")
+                p2pkStored = nil
+            }
+        } else {
+            p2pkStored = 0
+        }
+        return moved
     }
 
     /// The files deleted, when they could not be set aside, and the store
@@ -446,22 +583,25 @@ final class CounterStore {
     /// past where any restore from the new words looks; gone, a restore scans
     /// from zero and finds it.
     func discard() -> Bool {
-        locked {
-            let fm = FileManager.default
-            for url in [fileURL, p2pkURL] where fm.fileExists(atPath: url.path) {
-                do {
-                    try removeFile(url)
-                } catch {
-                    print("[foxy] \(url.lastPathComponent): could not be deleted either: \(error)")
-                }
+        locked { discardLocked() }
+    }
+
+    /// Lock held.
+    private func discardLocked() -> Bool {
+        let fm = FileManager.default
+        for url in [fileURL, p2pkURL] where fm.fileExists(atPath: url.path) {
+            do {
+                try removeFile(url)
+            } catch {
+                print("[foxy] \(url.lastPathComponent): could not be deleted either: \(error)")
             }
-            p2pkServedEnd = 0
-            let reachGone = dropReach()
-            let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
-            counters = gone ? [:] : nil
-            p2pkStored = gone ? 0 : nil
-            return gone && reachGone
         }
+        p2pkServedEnd = 0
+        let reachGone = dropReach()
+        let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
+        counters = gone ? [:] : nil
+        p2pkStored = gone ? 0 : nil
+        return gone && reachGone
     }
 
     static func replacedURL(_ directory: URL, _ stamp: Int) -> URL {
@@ -528,7 +668,7 @@ final class CounterStore {
     /// Lock held. Memory changes only once the file has.
     private func save(_ c: [String: UInt64]) throws {
         do {
-            try write(c.mapValues { NSNumber(value: $0) }, to: fileURL)
+            try write(c.mapValues { NSNumber(value: $0) } as [String: Any], to: fileURL)
         } catch {
             print("[foxy] counters: not saved (\(error)); no counter is handed out")
             throw Failure.unwritable
@@ -588,7 +728,7 @@ final class CounterStore {
     /// F_FULLFSYNC, renamed over the file, and the folder flushed so the rename
     /// is on the disk too. Then excluded from backups again, because the renamed
     /// file is a new file and would not keep the old one's exclusion.
-    private func write(_ object: [String: NSNumber], to url: URL) throws {
+    private func write(_ object: [String: Any], to url: URL) throws {
         let fm = FileManager.default
         let temporary = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
         do {

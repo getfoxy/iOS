@@ -35,6 +35,9 @@ struct SeedEnvironment {
     /// CounterStore.moveAside, for a seed that has just been replaced. FoxyTests
     /// stands in one that fails, which is the case `adopt` must survive.
     var setCountersAside: (_ store: CounterStore) throws -> Void = { try $0.moveAside() }
+    /// Told each step of a seed change as it is done (SeedActions.step…); FoxyTests take the phone as a killed
+    /// process leaves it there (SeedAdoptOrderTests).
+    var step: (String) -> Void = { _ in }
 
     /* The native store keeps a fingerprint of the seed it was made under (StoreSeedTag, Foxy/WebStore/StoreLaunch.swift):
      * told here of a seed read for something else (never read for this alone, so never a prompt of its own), and of
@@ -105,6 +108,16 @@ enum SeedActions {
         let message: String
     }
 
+    /// The steps of a seed change (`SeedEnvironment.step`), for the tests that cut one off at each
+    /// (SeedAdoptOrderTests; the same names as Android's SeedActions.STEP_…).
+    static let stepSeedChecked = "seedChecked"
+    static let stepWritten = "written"
+    static let stepSetAside = "setAside"
+    static let stepMarked = "marked"
+    static let stepRaised = "raised"
+    static let stepReached = "reached"
+    static let stepDeleted = "deleted"
+
     // MARK: Replies
 
     /// A JSON object as text, keys sorted.
@@ -162,6 +175,28 @@ enum SeedActions {
         }
     }
 
+    /// The saved seed, for a use of the counter, lock-key or reach files with it: those files are made the seed's
+    /// first (CounterStore.belongTo), so files another seed's change left behind are never counted on for this one
+    /// (docs/SEED-ADOPT-ORDER.md).
+    static func seedForCounters(_ env: SeedEnvironment) throws -> NUT13.Seed {
+        let seed = try readSavedSeed(env)
+        try env.counters.belongTo(seed)
+        return seed
+    }
+
+    /// The files now count for `words`' seed (CounterStore.markSeed); false when that could not be written.
+    @discardableResult
+    private static func markSeed(_ env: SeedEnvironment, words: String) -> Bool {
+        guard let seed = try? NUT13.seed(mnemonic: words), let tag = StoreSeedTag.tag(seed) else { return false }
+        do {
+            try env.counters.markSeed(tag)
+            return true
+        } catch {
+            print("[foxy] seed: whose counters these are was not written (\(problem(error))); the first use of the seed sets them right")
+            return false
+        }
+    }
+
     // MARK: Seed status and creation
 
     /// seedStatus { quiet } → {"exists": true|false}.
@@ -214,9 +249,10 @@ enum SeedActions {
         case .absent: break
         }
         guard let wordlist = env.wordlist() else { return .refuse("the wordlist could not be checked") }
-        // Counters with no seed beside them belong to a seed that is gone. The
-        // new seed starts from zero, where another wallet's restore looks.
-        if (try? env.counters.snapshot())?.isEmpty != true {
+        // Counters, a lock-key index or a reach with no seed beside them belong
+        // to a seed that is gone. The new seed starts from zero, where another
+        // wallet's restore looks.
+        if env.counters.holdsAnything() {
             do {
                 try env.counters.moveAside()
             } catch {
@@ -230,6 +266,10 @@ enum SeedActions {
             return .refuse("the seed could not be made")
         }
         if let problem = env.write(words, false, nil, { false }) { return .refuse(problem) }
+        env.step(stepWritten)
+        // a failure here is mended at the seed's first use: the files are empty, and are set aside again or named then
+        markSeed(env, words: words)
+        env.step(stepMarked)
         SeedEnvironment.seedChanged?(try? NUT13.seed(mnemonic: words))
         print("[foxy] seed: made on the phone and saved")
         env.closeMigrationWindow("a seed was made on the phone")
@@ -345,7 +385,7 @@ enum SeedActions {
                 return .answer(NUT13.reply(keysetId: request.keysetId, start: next, pairs: []))
             }
             // the seed before the counters: without one, none are used up
-            let seed = try readSavedSeed(env)
+            let seed = try seedForCounters(env)
             let start = try env.counters.reserve(request.keysetId, version: request.version, count: request.count)
             let pairs = try NUT13.derive(seed: seed, keysetId: request.keysetId, start: start, count: request.count)
             return .answer(NUT13.reply(keysetId: request.keysetId, start: start, pairs: pairs))
@@ -364,7 +404,8 @@ enum SeedActions {
             guard CounterRules.reserveAt(current: current, start: request.start) == .allowed else {
                 throw CounterStore.Failure.tooFarAhead
             }
-            let seed = try readSavedSeed(env)
+            // the files the seed's first; reserve(at:) checks "already issued" and "too far ahead" again against them
+            let seed = try seedForCounters(env)
             try env.counters.reserve(request.keysetId, version: request.version, at: request.start, count: request.count)
             let pairs = try NUT13.derive(seed: seed, keysetId: request.keysetId, start: request.start, count: request.count)
             return .answer(NUT13.reply(keysetId: request.keysetId, start: request.start, pairs: pairs))
@@ -387,11 +428,15 @@ enum SeedActions {
                 seed = try env.candidates.serve(candidate, keysetId: range.keysetId, start: range.start, count: range.count)
             } else {
                 // as far as the counter, or as far as an adopted restore already read (CounterStore.reach)
-                let next = max(try env.counters.next(range.keysetId), env.counters.reach(range.keysetId))
-                guard RestoreWindow.savedSeedAllowed(start: range.start, count: range.count, next: next) else {
-                    throw Refusal(message: "outside the restore window")
+                func inside() throws -> Bool {
+                    let next = max(try env.counters.next(range.keysetId), env.counters.reach(range.keysetId))
+                    return RestoreWindow.savedSeedAllowed(start: range.start, count: range.count, next: next)
                 }
-                seed = try readSavedSeed(env)
+                guard try inside() else { throw Refusal(message: "outside the restore window") }
+                let saved = try seedForCounters(env)
+                // and again once the files are the seed's: another seed's counters and reach widen nothing
+                guard try inside() else { throw Refusal(message: "outside the restore window") }
+                seed = saved
             }
             let pairs = try NUT13.derive(seed: seed, keysetId: range.keysetId, start: range.start, count: range.count)
             env.counters.noteServed(range.keysetId, end: range.start + UInt64(range.count))
@@ -417,7 +462,7 @@ enum SeedActions {
                 return .answer(P2PK.pubkeysReply(start: next, next: next, pubkeys: []))
             }
             // the seed before the index: without one, no index is used up
-            let seed = try readSavedSeed(env)
+            let seed = try seedForCounters(env)
             let start = try env.counters.p2pkReserve(count: count)
             let keys = try P2PK.publicKeys(seed: seed, start: start, count: count)
             return .answer(P2PK.pubkeysReply(start: start, next: start + UInt64(count), pubkeys: keys))
@@ -442,7 +487,7 @@ enum SeedActions {
     /// unreadable, it is told as 0.
     static func p2pkPubkeys(_ range: P2PKRange, env: SeedEnvironment) -> SeedReply {
         do {
-            let seed = try readSavedSeed(env)
+            let seed = try seedForCounters(env)
             let keys = try P2PK.publicKeys(seed: seed, start: range.start, count: range.count)
             let next = (try? env.counters.p2pkNext()) ?? 0
             env.counters.noteP2PKServed(end: range.start + UInt64(range.count))
@@ -475,14 +520,15 @@ enum SeedActions {
              *
              * `index` past the last normal child is refused either way:
              * `keyAllowed` says no, and `P2PK.derive` would throw `.badIndex`. */
-            let served = env.counters.highestP2PKServed()
-            if !P2PK.keyAllowed(index: index, next: 0, served: served) {
-                let next = try env.counters.p2pkNext()
-                guard P2PK.keyAllowed(index: index, next: next, served: served) else {
-                    throw Refusal(message: "outside the lock-key window")
-                }
+            func inside() throws -> Bool {
+                let served = env.counters.highestP2PKServed()
+                if P2PK.keyAllowed(index: index, next: 0, served: served) { return true }
+                return P2PK.keyAllowed(index: index, next: try env.counters.p2pkNext(), served: served)
             }
-            let seed = try readSavedSeed(env)
+            guard try inside() else { throw Refusal(message: "outside the lock-key window") }
+            let seed = try seedForCounters(env)
+            // and again once the index is the seed's
+            guard try inside() else { throw Refusal(message: "outside the lock-key window") }
             var pair = try P2PK.key(seed: seed, index: index)
             defer { pair.wipe() }
             return .answer(P2PK.keyReply(pair))
@@ -730,15 +776,26 @@ enum SeedActions {
             return .refuse("the seed could not be read")
         case .found(let saved) where saved.sameBytes(as: typed):
             do {
+                try env.counters.belongTo(saved)
                 _ = try env.counters.raise(served)
             } catch {
                 return .refuse(problem(error))
             }
             env.counters.raiseReach(reachTo)
             return .answer(json(["adopted": false, "same": true]))
-        case .found, .absent:
+        case .found(let saved):
+            /* The files named for the seed saved now, before it is replaced: cut off after the write, the next use
+             * of the new seed finds them another seed's and sets them aside (docs/SEED-ADOPT-ORDER.md). An older
+             * build's files, named by nothing, would otherwise be taken as the new seed's. */
+            do {
+                try env.counters.belongTo(saved)
+            } catch {
+                return .refuse(problem(error))
+            }
+        case .absent:
             break
         }
+        env.step(stepSeedChecked)
         // SeedVault.write asks only when a different seed is saved, and a page
         // script can ask for this, not answer it.
         var declined = false
@@ -749,6 +806,7 @@ enum SeedActions {
         }
         if declined { return .refuse("Nothing was changed.") }
         if let written { return .refuse(written) }
+        env.step(stepWritten)
         SeedEnvironment.seedChanged?(typed)
         env.closeMigrationWindow("typed words were adopted")
         /* The old seed's counters must not count on under the new one. Set aside
@@ -768,12 +826,23 @@ enum SeedActions {
             }
             deleted = true
         }
+        env.step(stepSetAside)
+        // only now named for the new seed: from here the files count for it
+        do {
+            guard let tag = StoreSeedTag.tag(typed) else { throw CounterStore.Failure.unwritable }
+            try env.counters.markSeed(tag)
+        } catch {
+            return .refuse("the seed was replaced, but its counters could not be raised")
+        }
+        env.step(stepMarked)
         do {
             _ = try env.counters.raise(served)
         } catch {
             return .refuse("the seed was replaced, but its counters could not be raised")
         }
+        env.step(stepRaised)
         env.counters.raiseReach(reachTo)
+        env.step(stepReached)
         print(deleted
               ? "[foxy] seed: replaced by typed words; the old counters could not be set aside, so they were deleted, and the new ones raised to what was served"
               : "[foxy] seed: replaced by typed words; the old counters set aside, the new ones raised to what was served")
@@ -808,6 +877,7 @@ enum SeedActions {
     static func wipe(_ env: SeedEnvironment) -> SeedReply {
         // the seed items and note, the kept seed and the candidates
         guard env.delete() else { return .refuse("the seed could not be deleted") }
+        env.step(stepDeleted)
         SeedEnvironment.seedChanged?(nil)
         env.candidates.forgetAll()
         do {

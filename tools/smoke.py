@@ -1732,7 +1732,8 @@ for action31 in ('counterReserve', 'counterReserveAt', 'restoreSecrets'):
     if 'nativeSecretsEnabled' in body31 or 'notEnabled' in body31:
         problems31.append(action31 + ' is behind a switch again; it answers in every build')
     fn31 = action_body(actions31, action31)
-    if 'onSeedQueue(id: id) { SeedActions.' + action31 + '(request, env: $0) }' not in body31 or 'readSavedSeed(env)' not in fn31:
+    # seedForCounters is readSavedSeed and then CounterStore.belongTo (docs/SEED-ADOPT-ORDER.md)
+    if 'onSeedQueue(id: id) { SeedActions.' + action31 + '(request, env: $0) }' not in body31 or 'seedForCounters(env)' not in fn31:
         problems31.append(action31 + ' does not read the seed through SeedVault off the main queue')
     if re.search(r'\bwords\b|mnemonic|phrase', body31 + fn31):
         problems31.append(action31 + ' handles the words itself')
@@ -1966,7 +1967,7 @@ if not generate32 or 'SecRandomCopyBytes(kSecRandomDefault' not in generate32.gr
 # the counter file, and the lock-key index beside it: both through one writer
 save32 = re.search(r'private func save\(_ c: \[String: UInt64\]\) throws \{(.*?)\n    \}\n', counters32, re.S)
 savedP32 = re.search(r'private func saveP2PK\(_ next: UInt64\) throws \{(.*?)\n    \}\n', counters32, re.S)
-atomic32 = re.search(r'private func write\(_ object: \[String: NSNumber\], to url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
+atomic32 = re.search(r'private func write\(_ object: \[String: Any\], to url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 flush32 = re.search(r'static func flush\(_ url: URL\) throws \{(.*?)\n    \}\n', counters32, re.S)
 saved32 = save32.group(1) if save32 else ''
 savedp32 = savedP32.group(1) if savedP32 else ''
@@ -1988,7 +1989,7 @@ if 'static let fileName = "foxy-counters.json"' not in counters32 or '"foxy-coun
 if 'static let p2pkFileName = "foxy-p2pk.json"' not in counters32 or '"foxy-p2pk.replaced.\\(stamp).json"' not in counters32:
     problems32.append('the lock-key index file or its moved-aside name changed')
 # a new seed's lock keys start from zero, so the index goes aside with the counters
-aside32 = counters32.split('func moveAside()', 1)[-1].split('\n    }\n', 1)[0]
+aside32 = counters32.split('func moveAsideLocked()', 1)[-1].split('\n    }\n', 1)[0]
 if 'p2pkURL' not in aside32 or 'replacedP2PKURL' not in aside32:
     problems32.append('moveAside leaves the lock-key index behind when the seed changes')
 
@@ -2016,7 +2017,7 @@ if not (0 <= derive32.find('NUT13.wipe(&child.chain)') < derive32.find('return P
 if 'chain' in p2pk32.split('static func keyReply(', 1)[-1].split('\n    }\n', 1)[0]:
     problems32.append('p2pkKey answers with a chain code')
 key32 = action_body(acts32, 'p2pkKey')
-if not (0 <= key32.find('P2PK.keyAllowed(') < key32.find('readSavedSeed(env)')):
+if not (0 <= key32.find('P2PK.keyAllowed(') < key32.find('seedForCounters(env)')):
     problems32.append('p2pkKey asks for the seed before refusing an index outside the window')
 if 'RestoreWindow.beyond' not in p2pk32:
     problems32.append('the lock-key window is no longer the restore window\'s own 1000')
@@ -2040,7 +2041,7 @@ at32 = counters32.split('func reserve(_ keysetId: String, version: UInt8, at sta
 if 'CounterRules.reserveAt(current: current, start: start) == .allowed' not in at32:
     problems32.append('counterReserveAt is not capped at 100 past the counter')
 reserveat32 = action_body(acts32, 'counterReserveAt')
-if not (0 <= reserveat32.find('CounterRules.reserveAt(') < reserveat32.find('readSavedSeed(env)')):
+if not (0 <= reserveat32.find('CounterRules.reserveAt(') < reserveat32.find('seedForCounters(env)')):
     problems32.append('counterReserveAt asks for the seed before refusing a start too far ahead')
 for need32 in ('static let reach: UInt64 = 100', 'static let mostKeysets = 256', 'version == 0 ? 1 << 31 : 1 << 53',
                'guard next <= ceiling(version: version) else { return .tooFarAhead }',
@@ -2075,6 +2076,25 @@ if not (0 <= adoptfn32.find('env.write(') < adoptfn32.find('env.setCountersAside
 # a set-aside that fails after the replace deletes them instead: the old seed's counters never count on under the new one
 if not (0 <= adoptfn32.find('env.setCountersAside(env.counters)') < adoptfn32.find('env.counters.discard()') < adoptfn32.rfind('env.counters.raise(served)')):
     problems32.append('a replace whose counters cannot be set aside leaves them counting on under the new seed')
+# review 2026-11-20 (a), docs/SEED-ADOPT-ORDER.md: the files name the seed they count for; every use of the saved seed
+# with them goes through belongTo first, the old seed's name is checked before the write, and the new seed is named only
+# after the old files are set aside (a kill between the write and the set-aside then leaves another seed's files, which the
+# next use sets aside)
+for30 = action_body(acts32, 'seedForCounters')
+if not (0 <= for30.find('readSavedSeed(env)') < for30.find('env.counters.belongTo(seed)')):
+    problems32.append('seedForCounters does not make the files the seed\'s before they are used with it')
+for action30 in ('counterReserve', 'counterReserveAt', 'restoreSecrets', 'p2pkReserve', 'p2pkPubkeys', 'p2pkKey'):
+    if 'readSavedSeed(env)' in action_body(acts32, action30):
+        problems32.append(action30 + ' uses the counter files with a seed it has not made them belong to')
+if not (0 <= adoptfn32.find('env.counters.belongTo(saved)') < adoptfn32.find('env.write(')
+        < adoptfn32.find('env.setCountersAside(env.counters)') < adoptfn32.find('env.counters.markSeed(')
+        < adoptfn32.rfind('env.counters.raise(served)')):
+    problems32.append('seedAdopt names the files for the new seed before the old ones are set aside')
+create30 = action_body(acts32, 'create')
+if not (0 <= create30.find('env.counters.holdsAnything()') < create30.find('env.write(') < create30.find('markSeed(env, words: words)')):
+    problems32.append('seedCreate names the files before the seed is written, or leaves a lock-key index or reach behind')
+if 'static let seedFileName = "foxy-counters-seed.json"' not in counters32:
+    problems32.append('the counter files\' seed file changed its name')
 # review M2: typed words raise the counters to where they were served, the saved seed's own words too
 same32 = adoptfn32.split('where saved.sameBytes(as: typed):', 1)[-1].split('case .found, .absent:', 1)[0]
 if 'env.counters.raise(served)' not in same32 or adoptfn32.count('env.counters.raise(served)') != 2 \
