@@ -273,19 +273,26 @@ const SHIPPED = (() => {
     ok(A._beta && A._beta.beta === true && A._beta.seen === false, 'the menu has the phone\'s answer', JSON.stringify(A._beta));
   }
   {
-    /* The switch is there and works on a first run, before the notice has been seen (a beta build, not yet told): off
-     * says so and deletes what is waiting, as it always did. */
+    /* The switch is there and works on a first run, before the notice has been seen (a beta build, not yet told). It
+     * reads off there whatever the phone's switch says, since nothing is kept or sent before the notice is seen (red team
+     * 2026-11-20, A-2); pressing it turns reports on, which counts as seen, and pressing it again turns them off, says so
+     * and deletes what is waiting, as it always did. */
     const W = stub({ seen: false, on: true });
     await fresh(W, { open0: true });
     A.betaNoticeMaybe();
     await settle();
     await openMenuSection(A, 'SETTINGS');
-    const row = V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
-    ok(!!row && row.hasSwitch, 'SHARE BETA REPORTS is in SETTINGS on a first run, before the notice was seen');
-    row.tap();
+    const row = () => V().menuItems.find((x) => x.label === 'SHARE BETA REPORTS');
+    ok(!!row() && row().hasSwitch, 'SHARE BETA REPORTS is in SETTINGS on a first run, before the notice was seen');
+    ok(row().swX === '0px' && labels().indexOf('BETA REPORTS') < 0, 'and it reads off there, with no BETA REPORTS row', row().swX);
+    row().tap();
     await settle();
-    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /^Beta reports are off\./.test(t)), 'and turning it off works there',
-      W.ops.join(' ') + ' | ' + toasts.join('|'));
+    ok(W.ops.indexOf('on') >= 0 && toasts.some((t) => /^Beta reports are on\./.test(t)) && row().swX === '18px',
+      'pressing it turns them on (seen from then on)', W.ops.join(' ') + ' | ' + toasts.join('|'));
+    row().tap();
+    await settle();
+    ok(W.ops.indexOf('off') >= 0 && toasts.some((t) => /^Beta reports are off\./.test(t)) && row().swX === '0px',
+      'and turning it off works there', W.ops.join(' ') + ' | ' + toasts.join('|'));
   }
   {
     // SETTINGS: the switch, and the screen
