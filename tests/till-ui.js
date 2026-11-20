@@ -154,13 +154,14 @@ function stubWallet(o) {
     pinIsSet: () => !!opt.pin,
     faceLock: () => !!opt.face,
     screenLocked: () => !!opt.pin || !!opt.face,
-    secureChoice: () => (opt.face ? 'device' : 'none'),
+    // as the wallet's own (22-screen-lock.js): '' until somebody has answered, 'device' or 'none' after
+    secureChoice: () => (opt.face ? 'device' : (opt.choice || '')),
     biometric(reason, passcode) { calls.biometric.push([reason, passcode]); return Promise.resolve(opt.faceSays); },
     pinAttempt: (pin) => ({ ok: !!opt.pin && pin === opt.pin, waitMs: 0 }),
     pinCheck: (pin) => !!opt.pin && pin === opt.pin,
     // the set-up flows SET PIN and FACE ID LOCK (10-pin.js `pinSetup`, `chooseProtection`)
     pinSet(pin) { calls.pinSets = (calls.pinSets || []).concat([String(pin)]); opt.pin = String(pin); },
-    setSeedProtection(mode) { calls.protects = (calls.protects || []).concat([mode]); if (mode === 'device') opt.face = true; return Promise.resolve(); },
+    setSeedProtection(mode) { calls.protects = (calls.protects || []).concat([mode]); opt.choice = mode; if (mode === 'device') opt.face = true; return Promise.resolve(); },
     reason: (e) => String((e && e.message) || e),
     unitName: (u) => String(u).toUpperCase(),
     balances: () => [{ unit: 'sat', amount: 50000, mint: MINT }],
@@ -564,9 +565,21 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     try { w.localStorage.removeItem('foxy.secure.asked'); } catch (e) {}
     A.setState({ balSats: 2100 }); A.balNow = () => ({ sats: 2100 });
     A.offerSecureFoxy(); await settle();
-    ok(/SECURE FOXY/.test(card()), variant + ': once the till is closed SECURE FOXY may come, as it was never shown', card().slice(0, 30));
+    /* The owner's rule (56cb2add): a protection already chosen is the answer to SECURE FOXY. The PIN or Face ID set at SET A LOCK
+     * FIRST is that answer, so once the till is closed SECURE FOXY does not come either, and it is written down as asked. */
+    let askedAfter = null;
+    try { askedAfter = w.localStorage.getItem('foxy.secure.asked'); } catch (e) {}
+    ok(!/SECURE FOXY/.test(card()) && !!askedAfter, variant + ': once the till is closed SECURE FOXY does not come: the lock set at the opening answered it',
+      card().slice(0, 30));
     if (variant === 'pin') {
-      // SECURE FOXY's SET A FOXY PIN with a PIN already set: the PIN already set is asked first, and a wrong one changes nothing
+      /* SECURE FOXY's SET A FOXY PIN with a PIN already set (a card drawn before the PIN was set, then pressed): the PIN already set
+       * is asked first, and a wrong one changes nothing. The card is drawn with the PIN hidden from it, as for somebody never asked. */
+      const pinNow = W.opt.pin;
+      W.opt.pin = '';
+      try { w.localStorage.removeItem('foxy.secure.asked'); } catch (e) {}
+      A.offerSecureFoxy(); await settle();
+      W.opt.pin = pinNow;
+      ok(/SECURE FOXY/.test(card()), 'pin: SECURE FOXY drawn while no PIN was set', card().slice(0, 30));
       press(A._blockedEl, 'SET A FOXY PIN'); await settle(); await settle();
       ok(pinUp() && /ENTER YOUR PIN/.test(A._pinEl.textContent) && /To change your PIN\./.test(A._pinEl.textContent),
         'SET A FOXY PIN with a PIN set: ENTER YOUR PIN first', pinUp() ? A._pinEl.textContent.slice(0, 50) : card().slice(0, 50));
