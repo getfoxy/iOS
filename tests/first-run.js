@@ -288,6 +288,24 @@ function opening(o) {
     ok(t.radio().indexOf('tapReceiveStart') >= 0, 'and now the wallet asks the phone to start', r5);
     ok(!!G.bluetoothPressed && G.bluetoothPressed() === false, 'a press with no REJECT standing writes nothing');
   }
+  {
+    // 7 (red team 2026-11-20, L2): APPROVE, then REJECT before iOS's own alert answers: iOS was asked, and its answer
+    // is the one kept
+    const t = opening({ launch: { beta: false, bluetooth: 'notDetermined' }, store: { 'foxy.warned': '1' } });
+    t.G.holdVerify(false);
+    await sleep(30);
+    let went = '';
+    t.G.askBluetooth((why) => { went = String(why); });
+    t.click('ftg-bt-go');
+    await sleep(5);
+    t.click('ftg-bt-no');
+    await sleep(20);
+    ok(went === '' && !!t.w.document.getElementById('ftg-bt'), 'REJECT while iOS is being asked: ignored, the question waits for iOS');
+    if (t.w.__foxyBluetoothAnswer) t.w.__foxyBluetoothAnswer('allowed');
+    await sleep(450);
+    ok(/^approved, iOS said allowed/.test(t.w.localStorage.getItem('foxy.bt.asked') || '') && t.G.bluetoothRejected() === false,
+      'and iOS\'s answer is what is written down', t.w.localStorage.getItem('foxy.bt.asked'));
+  }
   // 7: REJECT on an earlier launch, read on this one: nothing asked, and the wallet starts nothing, while iOS has not
   // allowed Bluetooth
   for (const [what, ios] of [['iOS never asked', 'notDetermined'], ['iOS refused it since', 'denied'], ['iOS restricts it', 'restricted']]) {
@@ -651,6 +669,79 @@ function opening(o) {
     await settle();
     ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0 && gate.asks === 1, 'the next TAP starts it, with no question', W.radio.join(' '));
     w.localStorage.removeItem('foxy.tap.auto');
+  }
+  {
+    // the store refuses the yes (red team 2026-11-20, M2): the REJECT stands, nothing is armed, and the store says why
+    const W = await fresh(true, invoiceScreen, REJECT);
+    payable(W);
+    const toasts = [];
+    const keepToast = A.toast, keepPressed = w.FoxyGate.bluetoothPressed;
+    A.toast = (m) => { toasts.push(String(m)); };
+    w.FoxyGate.bluetoothPressed = () => { throw new Error('The store is full.'); };
+    A.tapArm();
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(!A.state.tapArmed && !V().tapArmedShown && W.radio.length === 0 && /^rejected/.test(btSaid()) && toasts.join(' | ') === 'The store is full.',
+      'TAP after REJECT with the store full: no TAP HERE card, no radio, and the store\'s words', toasts.join(' | ') + ' armed=' + A.state.tapArmed);
+    A.toast = keepToast; w.FoxyGate.bluetoothPressed = keepPressed;
+  }
+  {
+    // one gate (red team 2026-11-20, L3): syncTap asks bluetoothMayStart and nothing else
+    const keep = A.bluetoothMayStart;
+    A.bluetoothMayStart = () => false;
+    const W = await fresh(true);
+    A.syncTap();
+    await settle();
+    const off = W.radio.length === 0;
+    A.bluetoothMayStart = keep;
+    A.syncTap();
+    await settle();
+    ok(off && W.radio.indexOf('tapPay') >= 0, 'syncTap starts Bluetooth only on bluetoothMayStart', W.radio.join(' '));
+  }
+  // TAP pressed after REJECT, for each thing iOS can say (the owner, 2026-11-20)
+  for (const ios of ['denied', 'restricted']) {
+    // iOS refused or restricts it: it will not ask again. BLUETOOTH NOT ALLOWED with OPEN SETTINGS, no card, no radio
+    const W = await fresh(true, invoiceScreen, REJECT);
+    payable(W);
+    w.__foxyLaunch = { bluetooth: ios };
+    const cards = [];
+    const keepCard = A.blockedCard;
+    A.blockedCard = (id, o) => { cards.push(id + ': ' + o.title + ' / ' + o.reason + ' / ' + o.retry); };
+    A.tapArm();
+    await settle();
+    ok(cards.join(' | ') === 'bluetoothDenied: BLUETOOTH NOT ALLOWED / Tap to pay needs Bluetooth, and Foxy was not allowed to use it. Turn it on for Foxy in Settings. / OPEN SETTINGS'
+      && !A.state.tapArmed && W.radio.length === 0 && /^rejected/.test(btSaid()),
+      'REJECT, iOS says ' + ios + ', TAP pressed: BLUETOOTH NOT ALLOWED with OPEN SETTINGS, and nothing started', cards.join(' | ') + ' ' + W.radio.join(' '));
+    A.blockedCard = keepCard;
+    delete w.__foxyLaunch;
+  }
+  {
+    // iOS never asked: the press is the yes and the radio starts (iOS's own prompt, once, is the phone's: not seen here)
+    const W = await fresh(true, invoiceScreen, REJECT);
+    payable(W);
+    w.__foxyLaunch = { bluetooth: 'notDetermined' };
+    A.tapArm();
+    await settle();
+    ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0 && /^approved by pressing TAP/.test(btSaid()),
+      'REJECT, iOS never asked, TAP pressed: on the air (where iOS asks its own question)', W.radio.join(' '));
+    delete w.__foxyLaunch;
+  }
+  {
+    // iOS allowed: a yes already, so the invoice screen arms itself with no press, and nothing is asked
+    const keep = w.FoxyGate;
+    const W = await fresh(true, null, REJECT);
+    w.FoxyGate = undefined;
+    w.__foxyLaunch = { bluetooth: 'allowed' };
+    payable(W);
+    A.setState(invoiceScreen);
+    await settle();
+    A.syncTap();
+    await settle();
+    ok(A.state.tapArmed === true && W.radio.indexOf('tapReceive') >= 0 && gate.asks === 0,
+      'an older REJECT, iOS allowed: the invoice screen arms itself, nothing asked', W.radio.join(' '));
+    delete w.__foxyLaunch;
+    w.FoxyGate = keep;
   }
   {
     // APPROVE is as it was: the first RECEIVE goes on the air, and home listens, with no press

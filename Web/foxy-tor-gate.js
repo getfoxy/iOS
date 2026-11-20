@@ -2133,10 +2133,12 @@
     console.log('[foxy] bluetooth: an earlier REJECT, and iOS shows Bluetooth allowed since; taken as a yes');
     return false;
   }
-  /* TAP pressed after REJECT: the press is the person's own yes, and is written down over the REJECT. */
+  /* TAP pressed after REJECT: the press is the person's own yes, and is written down over the REJECT. True when it
+   * was, false with no REJECT standing; a store that refuses the write throws its own error, and the REJECT stands
+   * (26d-tap.js `tapArm` then arms nothing). */
   function bluetoothPressed() {
     if (!bluetoothRejected()) return false;
-    try { FoxyStore.setItem(BT_ASKED, 'approved by pressing TAP after a reject'); } catch (e) { return false; }
+    FoxyStore.setItem(BT_ASKED, 'approved by pressing TAP after a reject');
     console.log('[foxy] bluetooth: TAP pressed after REJECT; taken as a yes');
     return true;
   }
@@ -2252,6 +2254,9 @@
     });
     // (what iOS said when it was pressed goes with it: `bluetoothRejected`)
     var reject = once(function () {
+      /* Not while iOS is being asked: APPROVE was pressed first, and iOS's own answer is the one to keep
+       * (red team 2026-11-20, L2). */
+      if (asking) { console.log('[foxy] bluetooth screen: REJECT ignored, iOS is being asked'); return; }
       leave('rejected; iOS asks when TAP is pressed; iOS said ' + String(launchFacts().bluetooth || 'nothing'));
     });
     go.addEventListener('touchend', approve, { passive: false });
