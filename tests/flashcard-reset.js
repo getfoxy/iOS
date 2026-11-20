@@ -15,7 +15,7 @@
  * three, then ten for the first limit's worth over and four for each after (7).
  */
 const crypto = require('crypto');
-const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -69,7 +69,7 @@ async function world(o) {
   /* ---- 1: the card's own rules, as the model has them (the bytes) ------------------------------------------------------------ */
   {
     const fresh = newCard(P);
-    ok((await fresh.send(SEL)) === '02039000', 'a card says 2.3 when chosen');
+    ok((await fresh.send(SEL)) === CARD_V_HEX + '9000', 'a card says ' + CARD_V + ' when chosen');
 
     const make = async () => {
       const c = newCard(P);
@@ -148,7 +148,7 @@ async function world(o) {
     ok(c.key !== oldKey && /^0[23][0-9a-f]{64}$/.test(c.key), 'a fresh key', oldKey.slice(0, 10) + ' -> ' + c.key.slice(0, 10));
     ok((await c.send('b010000000')) === c.key + '9000', 'GET_PUBKEY says the new key');
     const info = await c.send('b001040000');
-    const want = '02' + '03' + '80' + '00' + '00' + '80' + 'ff' + '00' + '04' + '03' + '00' + '00'          // version, places, none unspent or spent, 128 empty, caps, no PIN, format 4, three tries, not locked, no record
+    const want = CARD_V_HEX + '80' + '00' + '00' + '80' + 'ff' + '00' + '04' + '03' + '00' + '00'          // version, places, none unspent or spent, 128 empty, caps, no PIN, format 4, three tries, not locked, no record
       + '00000000' + '00' + NOW.toString(16).padStart(8, '0') + '00000000' + '00000000' + '00'                // no limit, no owner, the clock kept, no window, nothing spent, no change owed
       + '00000000' + '00000000' + '00000000' + '00' + '00'                                                     // no payment limit, no allowance, none of it spent, the tag on, no keyset table (its record was given by hand, not by SET_CARD)
       + '00000000' + '00' + '00' + '00' + '00000000' + 'ff03' + '0000' + '9000';                              // no rate, no entries, no last unit, no no-PIN window, the profiles, no loads left said
@@ -235,7 +235,7 @@ async function world(o) {
     ok(after.key !== oldKey && after.info.owner === false && after.info.pin === 'none' && after.info.hasRecord === false && after.info.setUp === false && after.info.tries === 3
        && after.info.limit === 0 && after.info.tapLimit === 0 && after.info.noPin.limit === 0 && after.record.mint === '' && after.record.refundKey === '' && after.balance === 0,
        'read again, it is a card out of its packet with another key', JSON.stringify([after.info.owner, after.info.pin, after.info.hasRecord, after.info.tries]));
-    ok(after.info.now === NOW && after.info.version === '2.3', 'with its clock and its software', after.info.now + ' ' + after.info.version);
+    ok(after.info.now === NOW && after.info.version === CARD_V, 'with its clock and its software', after.info.now + ' ' + after.info.version);
     ok(after.info.headerBits === 'c07b0817' && card.state.hardest === 0x17087bc0 && after.record.headerHash === '' && card.state.headerHash === '00'.repeat(32),
        'and the hardest header’s bits kept; the last header’s hash goes', after.info.headerBits);
     ok((await why(H.W.cardReset(card))) === 'no-owner', 'it cannot be reset again: nobody owns it');

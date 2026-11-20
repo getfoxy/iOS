@@ -20,7 +20,9 @@
                  // (1.23: GET_CARD P1 = 2, the table of keysets; GET_BALANCE P1 = 1, each unit's pieces and sum)
                  table: cardTableOf, balances: cardBalancesOf,
                  // a figure of a payment as the card's limits count it, in its own unit, and back (the other unit turned at the rate)
-                 ceil: cardCeil, ceilBack: cardCeilBack },
+                 ceil: cardCeil, ceilBack: cardCeilBack,
+                 // the software a card says at SELECT ('known', 'old', '' for no card: 2.3 and later of major 02, any 3.x)
+                 software: cardSoftwareKnown },
     /* The clock of a card of software 1.15 and on is the newest Bitcoin block header it has been shown, and this phone keeps
      * the newest it can get, from two block explorers over Tor (08b-block-headers.js). A tap uses what is kept and never
      * waits for the fetch. `headerKept` is { hex, time, hash, bits, at } or null; `headerRefresh` fetches if what is kept is

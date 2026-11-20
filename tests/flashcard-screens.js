@@ -15,7 +15,7 @@
  * 20-split-values.js, are added with `appOn(ctx, start, { split: true })`).
  *
  * The render snapshots pin how these look. This pins what they do. */
-const { funded, newCard, binaryLoad, history, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, history, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -2571,7 +2571,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await settle();
       ok(keyed.balance() === 800 && owner.state.paidAmount === 300 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1, 'the right PIN writes it, in one sheet', String(keyed.balance()) + ' | ' + H2.sheet.join(' / '));
       const lastRead = H2.W.cardLastRead();
-      ok(!!lastRead && lastRead.key === keyed.key && lastRead.info.pinFirst === true && lastRead.info.version === '2.3',
+      ok(!!lastRead && lastRead.key === keyed.key && lastRead.info.pinFirst === true && lastRead.info.version === CARD_V,
          'the wallet keeps the last card read in any flow, its key and what it said (`cardLastRead`)', JSON.stringify(lastRead && [lastRead.key === keyed.key, lastRead.info.version]));
       owner.setState({ screen: 'home', stack: [] }); if (owner.paidDismissed) owner.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
       // offline, it says why

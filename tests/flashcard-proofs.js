@@ -30,7 +30,7 @@
  * is the test mint. A made-up piece is loaded the way a modified wallet would, with the card's PIN and a command of its own.
  */
 const crypto = require('crypto');
-const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { appOn, until, vals, card: shown } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -147,14 +147,14 @@ async function forge(ctx, card, o) {
     const card = newCard(H);
     await card.send(SELECT);
     const info = H.W.cardParse.info((await card.send('b001040039')).slice(0, -4));
-    ok(info.version === '2.3' && info.proofs === true, 'the wallet reads a card of 2.3 as one that keeps proofs', info.version);
+    ok(info.version === CARD_V && info.proofs === true, 'the wallet reads a card of ' + CARD_V + ' as one that keeps proofs', info.version);
     // the read's line in the log says the card's software, so a log can answer which card was in hand
     {
       const c = newCard(H);
       const log = logging(H);
       await readAs(H, c);
       const lines = log.done().filter((l) => /card: read in \d+ ms/.test(l));
-      ok(lines.length >= 1 && lines.every((l) => l.endsWith('software 2.3)') || l.indexOf('software 2.3, design') > 0), 'the read’s own line names the card’s software, 2.3', lines.join(' | '));
+      ok(lines.length >= 1 && lines.every((l) => l.endsWith('software ' + CARD_V + ')') || l.indexOf('software ' + CARD_V + ', design') > 0), 'the read’s own line names the card’s software, ' + CARD_V, lines.join(' | '));
     }
 
     await H.W.cardSetUp(card, { pin: '1234', recoverable: true });

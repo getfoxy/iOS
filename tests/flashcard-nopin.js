@@ -15,7 +15,7 @@
  * `pin-needed` it rejects with (before the card is asked, or at its 6A94 or 6A9E with nothing left pending), the allowance and its
  * dollars, the log's flag, this phone's own NO PIN AMOUNT, and the words the app says.
  */
-const { funded, newCard, why, settle, binaryLoad, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, why, settle, binaryLoad, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX, CLAIMS } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -110,7 +110,7 @@ async function world(o) {
     const P = await funded({}, 0);
     const c = newCard(P);
     const read = async (apdu) => { const r = await c.send(apdu); return { sw: r.slice(-4), data: r.slice(0, -4) }; };
-    ok((await c.send(SEL)) === '02039000', 'a card says 2.3 when chosen');
+    ok((await c.send(SEL)) === CARD_V_HEX + '9000', 'a card says ' + CARD_V + ' when chosen');
     const fresh = await read(INFO);
     ok(fresh.sw === '9000' && fresh.data.length === 118 && fresh.data.substr(68, 16) === '0000000000000000' && fresh.data.substr(102, 8) === '00000000' && fresh.data.substr(14, 2) === '00',
        'GET_INFO P1 = 4 is 59 bytes; on a new card there is no PIN (byte 7), and bytes 34 to 41 and 51 to 54 are nothing', fresh.data.slice(0, 20) + ' ... ' + fresh.data.slice(60));
@@ -347,7 +347,8 @@ async function world(o) {
     // (begun once to check the pieces' proofs with its t, and again for the signature: any command between gives a payment up)
     ok(count(card, '22') === 2 && count(card, '24') === 1 && count(card, '40') === 0, 'the card was begun and asked to sign once, and shown no PIN', card.sent.map((a) => a.slice(2, 4)).join(' '));
     ok(card.state.all === null && card.balance() === 2000 && card.state.slots.every((x) => x.status !== 2), 'it signed nothing and gave the payment up: nothing burned, nothing pending on the card', String(card.balance()));
-    ok(swaps(R).length === 0 && taken(R).length === 0 && R.W.cardAskedOpen() === 0 && R.W.cardOwed().length === 0 && (await bal(R)) === 0, 'and nothing is pending on the till: no row asked for, none taken, none owed');
+    // (a card held to the claim rules, CLAIMS: the payment let go keeps its claim, to be asked for by its digest at the card's next taps)
+    ok(swaps(R).length === (CLAIMS ? 1 : 0) && taken(R).length === 0 && R.W.cardAskedOpen() === (CLAIMS ? 1 : 0) && R.W.cardOwed().length === 0 && (await bal(R)) === 0, 'and nothing is pending on the till: no row asked for' + (CLAIMS ? ' but the claim kept' : '') + ', none taken, none owed');
     ok(card.state.log.refused === logBefore[0] + 1 && card.state.log.tampers === logBefore[1] && card.state.noPinSpent === 0,
        'the card writes it in its log as a refusal over a limit, not a tamper, and counts it against nothing', JSON.stringify([card.state.log.refused, card.state.log.tampers, card.state.noPinSpent]));
     // again, with the PIN: the same payment goes

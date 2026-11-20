@@ -20,6 +20,8 @@
 const crypto = require('crypto');
 const { loadReal } = require('./harness');
 const { makeCard } = require('./flashcard-card');
+// the software of the run's cards (FOXY_CARD_VERSION, tests/flashcard-30-runs.js), and what they answer when chosen
+const CARD_V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3', CARD_V_HEX = CARD_V === '3.0' ? '0300' : '0203';
 const { caseKit } = require('./flashcard-card-cases');
 
 let failed = 0;
@@ -184,13 +186,13 @@ const waitsOf = (net, one, made) => Math.max(0, over(net, one) - Math.floor(2 * 
   /* ---- 2: which card it is -------------------------------------------------------------------------------------- */
   {
     const c = await newCard([100]);
-    ok((await c.send(SELECT)) === '02039000', 'SELECT says 2.3');
+    ok((await c.send(SELECT)) === CARD_V_HEX + '9000', 'SELECT says ' + CARD_V);
     await c.send('b0400000' + lc(PIN));
     const info = W.cardParse.info(dat(await c.send('b001040000')));
-    ok(info.version === '2.3' && info.ownChange && info.shaped && info.costed && info.headers, 'and the wallet reads it as 2.3: its own change, the wait shaped and costed, a clock of block headers',
+    ok(info.version === CARD_V && info.ownChange && info.shaped && info.costed && info.headers, 'and the wallet reads it as 2.3: its own change, the wait shaped and costed, a clock of block headers',
        JSON.stringify([info.version, info.ownChange, info.shaped, info.costed, info.headers]));
     ok(sw(await listing(c)) === '9000' && openings(await listing(c)).n === 0, 'GET_CHANGE lists nothing on a card that has made no change');
-    ok((await c.copy().send(SELECT)) === '02039000', 'and a copy of a card is the same card');
+    ok((await c.copy().send(SELECT)) === CARD_V_HEX + '9000', 'and a copy of a card is the same card');
   }
 
   /* ---- 3: a payment with change: one signature over the pieces, the terminal's output and the card's own ------- */

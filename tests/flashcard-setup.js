@@ -73,18 +73,27 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   {
     // the same card, saying another version when it is chosen (the first two bytes of its answer); nothing else is changed
     const says = (major, minor) => {
-      const real = newCard(P);
+      // (a card of 2.3 underneath, whatever the run's cards are: what is tried is the phone's reading of the choosing)
+      const real = newCard(P, undefined, { version: '2.3' });
       const v = ('0' + major.toString(16)).slice(-2) + ('0' + minor.toString(16)).slice(-2);
       const sent = [];
       return { sent, send: (a) => { sent.push(a); return real.send(a).then((r) => (a.slice(0, 8) === '00a40400' && r.slice(-4) === '9000' ? v + '9000' : r)); } };
     };
     // 02 00 to 02 02: a card that needs an update; another major, or none, is no card; either way nothing more is asked of it
+    // (major 03 is software 3.0, read at any minor: the card program's D205)
     for (const [major, minor, name, kind] of [[2, 0, '2.0', 'needs-update'], [2, 1, '2.1', 'needs-update'], [2, 2, '2.2', 'needs-update'],
-                                             [1, 0x19, '1.25', 'not-a-card'], [3, 1, '3.1', 'not-a-card'], [0, 3, '0.3', 'not-a-card']]) {
+                                             [1, 0x19, '1.25', 'not-a-card'], [4, 0, '4.0', 'not-a-card'], [0, 3, '0.3', 'not-a-card']]) {
       const c = says(major, minor);
       const e = await W.cardLook(c).then(() => null, (x) => x);
       ok(!!e && e.card === kind && c.sent.length === 1,
          'a card that says it is software ' + name + ' is refused (' + kind + ') with nothing more asked of it', e ? e.card + ' ' + e.message + ' ' + c.sent.length : 'read');
+    }
+    // a card that says 3.1 when chosen and 2.3 in its GET_INFO is no card: the two are one software, and nothing is asked after GET_INFO
+    {
+      const c = says(3, 1);
+      const e = await W.cardLook(c).then(() => null, (x) => x);
+      ok(!!e && e.card === 'not-a-card' && c.sent.length === 2 && c.sent[1].slice(0, 8) === 'b0010400',
+         'a card that says 3.1 when chosen and 2.3 when asked what it is is refused (not-a-card) after GET_INFO', e ? e.card + ' ' + c.sent.length : 'read');
     }
     // 02 03 and any later minor: read, its limits asked with P1 = 4
     for (const [minor, name] of [[0x03, '2.3'], [0x04, '2.4'], [0xe1, '2 with 0xE1'], [0xff, '2 with 0xFF']]) {

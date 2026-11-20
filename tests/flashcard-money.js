@@ -9,7 +9,7 @@
  * asking whether each phone's entries account for what it holds
  * (tests/harness.js, the books).
  */
-const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, CHEAP, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, CHEAP, MINT, OTHER_WORDS, CLAIMS } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -479,7 +479,8 @@ let L0 = null;
     // the signature comes back as one that is not the card's: the card is still there, and the limit is up
     const flaky = { send: (a) => L.card.send(a).then((r) => (a.slice(0, 4) === 'b024' && ++nth === 1 ? '00'.repeat(64) + '9000' : r)) };
     const broke = await L.H.W.cardWithdraw(flaky, { pin: '1234' }).then(() => null, (e) => e);
-    ok(broke && nth >= 1 && limit(L.card) === 600, 'a withdrawal that fails after the limit was lifted puts it back: the card is not left with none', JSON.stringify({ err: broke && broke.card, limit: limit(L.card) }));
+    // (a card held to the claim rules, CLAIMS: the signature that does not hold is asked for again by its digest at once, and the withdrawal is made)
+    ok((CLAIMS ? broke === null : !!broke) && nth >= 1 && limit(L.card) === 600, (CLAIMS ? 'a withdrawal whose signature came back bent is had by its digest at once' : 'a withdrawal that fails after the limit was lifted') + ' and puts the limit back: the card is not left with none', JSON.stringify({ err: broke && broke.card, limit: limit(L.card) }));
 
     // and with the card taken away before it can be: the next tap of this phone puts it back
     L.card.tap();
