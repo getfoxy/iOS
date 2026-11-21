@@ -664,17 +664,17 @@
     });
   }
 
-  /* A mint's refusal to issue for a quote it has not been paid for yet, or
-   * whose payment is still going through: NUT-04's 20001 ("quote not paid")
-   * and 20005 ("quote is pending"), or their words from a mint that sends no
-   * code. "Invoice already paid or pending" (CDK's 20006 on used counters,
-   * `mintSaysPaidOrPending`) is not one of them. */
+  /* A mint's refusal to issue for a quote it has not been paid for yet:
+   * NUT-04's 20001 ("quote not paid"), or its words from a mint that sends
+   * another code or none (`mintSaid`). Not 20005, "Mint quote already pending":
+   * another claim of the same quote is under way at the mint, and claiming it
+   * again alongside would race it, so that one is left to the sweep
+   * (tests/swap-run.js 14), whether the mint says it with its code (Nutshell
+   * 0.21 on) or in words only (11000 before). "Invoice already paid or
+   * pending" (CDK's 20006 on used counters, `mintSaysPaidOrPending`) is not
+   * one of them either. */
   function quoteNotPaidYet(e) {
-    var code = Number(e && (e.code || (e.response && e.response.code)));
-    if (code === 20001 || code === 20005) return true;
-    var m = String((e && (e.message || e.detail)) || e || '');
-    if (/already paid/i.test(m)) return false;
-    return /\bnot (yet )?paid\b|\bunpaid\b|not been paid|quote (is )?pending/i.test(m);
+    return mintKind(e) === 'quote-not-paid';
   }
 
   /* ---- money paid in the other unit: foxy.cashu.convert ----

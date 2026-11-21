@@ -22,15 +22,30 @@
    * has signed before, or signatures that do not verify (which Foxy never
    * accepts, so there is nothing to recover). Anything else — no answer, a
    * timeout, a 5xx from a proxy that may have passed the request on — leaves
-   * open that the mint did the work. */
+   * open that the mint did the work.
+   *
+   * A coded answer is read by `mintSaid`, whatever its status: the pieces
+   * pending (new 11002, CDK's old 11012, Nutshell's old 11000 "proofs are
+   * pending"), a quote pending, a busy database, or a code in neither NUT table
+   * (CDK's 50000) is not a refusal anything may be dropped, ended or given back
+   * on. Before, any 400 or any code of 10000 and over was, and the new 11002
+   * ("proofs are pending") ended a card's kept payment as "not balanced". */
   function mintRefused(e) {
     if (!e) return false;
     if (e.definite) return true;
     if (alreadySigned(e) || badSignatures(e)) return true;
     var status = Number(e.status || (e.response && e.response.status)) || 0;
-    if (status >= 400 && status < 500) return true;
+    /* A 5xx is never a refusal, whatever code it carries. CDK up to 0.8 answered every refusal 500, and 0.14 answers
+     * 500 with 9999 for a bad signature or a keyset it does not know; a proxy's 5xx may follow a mint that did the work.
+     * The mint is asked afterwards (NUT-07 on the inputs, NUT-09 on the outputs: `answerLost`). */
+    if (status >= 500) return false;
+    /* Nutshell's code 0: any exception it did not name ("failed to acquire database lock", a constraint, a None), on a
+     * 400. Read by its words alone, never final on its status (review 2026-11-20, L4). */
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (e.code === 0 || (body && body.code === 0)) { var zero = mintWordsKind(e); return !!zero && !MINT_NOT_FINAL[zero]; }
     // cashu-ts's own MintOperationError carries the mint's NUT error code
-    if (!status && typeof e.code === 'number' && e.code >= 10000) return true;
+    if (mintCodeOf(e)) return mintSaid(e).definite;
+    if (status >= 400 && status < 500) return true;
     return false;
   }
 
@@ -2020,9 +2035,7 @@
 
   /* Did the mint refuse because some of the ecash sent was already spent? */
   function inputsSpent(e) {
-    if (!e) return false;
-    if (Number(e.code) === 11001) return true;
-    return /already spent/i.test(String(e.message || '') + ' ' + String(e.detail || ''));
+    return !!e && mintKind(e) === 'spent';
   }
 
   /* A payment refused because some of its ecash was already spent: which of

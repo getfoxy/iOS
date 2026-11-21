@@ -263,13 +263,22 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     if (again.change && again.change.sats > 0 && !again.change.written) await tap(R, card, (link) => R.W.cardWrite(link, { change: true }));
     ok(again.sats === 600 && (await bal(R)) === rb + 600 && card.balance() === left - 600 && R.W.cardOwed().length === 0, 'and then pays the 600 with the pieces it still holds', JSON.stringify({ bal: (await bal(R)) - rb, card: card.balance(), was: left }));
 
-    // pieces the mint never signed are not put back: nothing to put
+    /* pieces the mint says it could not verify: one answer never ends the payment (review 2026-11-20, H1). The row waits,
+     * marked, and is asked again; only once the mint has refused it so over days is it let go as pieces the mint did not
+     * sign, and nothing is put back on the card for it */
     const rb2 = await bal(R);
     R.fate = (m) => (/\/v1\/swap$/.test(String(m.url || '')) ? JSONERR(10003, 'Proof could not be verified.') : null);
     const bad = await tap(R, card, (link) => R.W.cardPay(link, { sats: 100, pin: '1234' })).then(() => null, (e) => e);
+    ok(bad && bad.card === 'waiting' && R.W.cardTaken().length === 1 && R.W.cardOwed().length === 0 && (await bal(R)) === rb2,
+       'pieces the mint says once it could not verify wait, their row kept', bad && bad.card);
+    for (let i = 0; i < 3; i++) await R.W.cardSettle();
+    const badRows = JSON.parse(R.storage.getItem('foxy.flashcard.taken') || '[]');
+    badRows.forEach((r) => { if (r.nv) r.nv.first = Date.now() - 4 * 24 * 60 * 60 * 1000; });
+    R.storage.setItem('foxy.flashcard.taken', JSON.stringify(badRows));
+    const badOut = await R.W.cardSettle();
     R.fate = null;
-    ok(bad && bad.card === 'bad-pieces' && R.W.cardOwed().length === 0 && R.W.cardTaken().length === 0 && (await bal(R)) === rb2,
-       'pieces the mint says it never signed are not put back on a card', bad && bad.card);
+    ok(badOut.some((x) => x.state === 'bad') && R.W.cardOwed().length === 0 && R.W.cardTaken().length === 0 && (await bal(R)) === rb2,
+       'refused so over days, they are let go as pieces the mint did not sign, and are not put back on a card', JSON.stringify(badOut));
     // a mint too busy to answer is not a refusal of the pieces: the row waits
     R.fate = (m) => (/\/v1\/swap$/.test(String(m.url || '')) ? '429\n' + JSON.stringify({ detail: 'slow down' }) : null);
     // a price one piece of the card makes exactly

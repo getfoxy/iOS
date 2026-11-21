@@ -9647,7 +9647,8 @@
           // (the note of what was taken keeps its figure in the token's own unit)
           return cardChangeKept(row).then(function () { return got(e.foxyTakenSats); });
         }
-        var spent = !!(e && e.foxyMine) || /already spent|token already|already claimed|nothing to take/i.test(text) || Number(e && e.code) === 11001;
+        /* Spent as the mint's code says it (11001, unless its words say pending: gonuts), or in this phone's own words */
+        var spent = !!(e && e.foxyMine) || takenAlready(e, /already spent|token already|already claimed|nothing to take/i);
         /* An answer that was lost and then found by the wallet's own recovery
          * (`recoverSwaps`) has put the ecash in the pile and written the entry,
          * and the mint now calls the pieces spent, because they were: this
@@ -9726,9 +9727,40 @@
     try { tok = FoxyWallet.tokenInfo(row.token); } catch (x1) { tok = null; }
     var all = (tok && tok.proofs) || [];
     var strike = function () { mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (r) { return !(r && r.id === row.id); })); };
-    // pieces the mint never signed are worth nothing, and are not put back on a card
-    if (Number(e && e.code) === 10003) {
+    /* "Could not be verified" (10001, 10003 before): one answer, never the end of a payment the card has signed for
+     * (review 2026-11-20, H1). The row stays, marked (`refusedNote`), and is asked again at the next settle with the
+     * mint's keysets read again; it is `waiting`, as an answer not had is. Only a row the mint has refused so over days
+     * (`refusedLongEnough`) is let go as pieces the mint did not sign, and on its holder's phone they stay on the card's
+     * file first (`cardFileUsed`), for RESTORE LOST CARD: set aside, never thrown away. */
+    if (notIssued(e)) {
+      var due = false, nv = { n: 0, first: 0 };
+      try {
+        var rows = cardStore(CARD_TAKEN);
+        var mark = rows.filter(function (r) { return r && r.id === row.id; })[0];
+        if (mark) { due = refusedNote(mark, e); nv = mark.nv; mustSave(CARD_TAKEN, rows); }
+      } catch (xN) { due = false; }
+      if (!due) {
+        console.warn('[foxy] card: the mint could not verify the pieces of a payment the card signed for (' + String((e && (e.message || e.detail)) || e).slice(0, 80)
+          + '); kept, and asked again with its keysets read again');
+        return keysReadAgain((tok && tok.mint) || mintOf(w)).then(function () {
+          throw cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id });
+        });
+      }
+      var heldBy = !!(row.card && cardsOnFile()[row.card] && cardsOnFile()[row.card].refundKey);
+      if (heldBy) {
+        try {
+          var filedBad = { key: row.card, record: { refundKey: cardsOnFile()[row.card].refundKey } };
+          var partsBad = all.map(function (p) { var q = cardSecretParts(p.secret); return q ? { nonce: q.nonce, date: q.date, amount: satsOf(p.amount), keyset: cardShortId(p.id), C: p.C } : null; }).filter(Boolean);
+          if (partsBad.length) cardFileUsed(filedBad, partsBad);
+        } catch (xB) {
+          // not on the file: the row stays, and is asked again
+          console.warn('[foxy] card: pieces the mint will not verify could not be put on the card’s file:', (xB && xB.message) || xB);
+          return Promise.reject(cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id }));
+        }
+      }
       strike();
+      console.warn('[foxy] card: the mint has refused the pieces of a payment the card signed for as not verified ' + nv.n
+        + ' times since ' + new Date(nv.first || Date.now()).toISOString() + '; let go' + (heldBy ? ', and kept on the card’s file' : ''));
       return Promise.reject(cardError('bad-pieces', 'The card gave pieces the mint did not sign. Nothing was paid.', { id: row.id }));
     }
     var asked = (mine || !all.length) ? Promise.resolve(all.map(function () { return 'SPENT'; }))
@@ -10213,7 +10245,16 @@
      * braces: posted again, the same request is spent and found to be this phone's by `takenBefore` below; this only
      * spares that round trip.) */
     if (e && e.recovered) return Promise.resolve(ours(cardKeptAmt(rec)));
-    var spent = /already spent|nothing to take|token already|already claimed/i.test(why) || code === 11001 || notIssued(e) || !!(e && e.foxyMine);
+    /* Spent as the mint's code says it (11001, unless its words say pending: gonuts), or in this phone's own words. Never
+     * "could not be verified": that is one answer, and the payment is kept, marked, and asked again with the mint's
+     * keysets read again; it ends only once refused so over days (`refusedLongEnough`) and its date is near, as one
+     * the card's owner may take back (review 2026-11-20, H1). */
+    var spent = !!(e && e.foxyMine) || takenAlready(e, /already spent|nothing to take|token already|already claimed/i);
+    if (!spent && notIssued(e)) {
+      var due = refusedNote(rec, e);
+      if (due && first > 0 && now >= first - cardOwnMargin()) return Promise.resolve(cardKeptEnd(id, rec, 'unwound', 'not verified: ' + why));
+      return keysReadAgain(rec.mint).then(function () { return late(); });
+    }
     if (spent) {
       var mine = takenBefore((rec.request && rec.request.inputs) || []);
       if (mine) return Promise.resolve(ours(mine.sats || cardKeptAmt(rec)));
@@ -10236,26 +10277,43 @@
         });
     }
     /* The mint's own answer, and not this phone's library failing to set the swap out (`noCounters`), whose words can
-     * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer ends a payment by its words. The
-     * library says a mint's 12001 and 12002 as a stale keyset. */
+     * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer is read by its words. The library
+     * says a mint's 12001 and 12002 as a stale keyset.
+     *
+     * ONE ANSWER NEVER ENDS IT (review 2026-11-20, after H1). What the mint says is marked on the record (`refusedNote`),
+     * its keysets are read again (`keysReadAgain`), and the payment stays `kept`, asked again at the next walk:
+     *   - the mint refusing the outputs' keyset (12001, 12002, 12003, a stale keyset, or Nutshell's words for them);
+     *   - the mint refusing the card's signature (words of signature, witness or locktime);
+     *   - the mint saying the swap does not add up (`unbalanced`);
+     * each ends it (as `retired`, or `unwound` for the signature, as before) only once refused so over days
+     * (`refusedLongEnough`) AND its date is near, when the card's owner may take the pieces back anyway. Any other
+     * refusal never ends it.
+     * What this phone works out itself stays final at once: with the mint's keys just read from the mint (never a wallet
+     * built from storage, `fromCache`), the outputs' keyset is gone from them or the fee on the pieces is not the one the
+     * swap was set out with (`cardKeptChanged`). A request whose pieces and outputs are both fixed by the card's
+     * signature can then never be taken, by any mint answer; that is arithmetic on the mint's published keys, not a
+     * word of its refusal. */
     var mintSaid = !(e && e.noCounters) && (code >= 10000 || mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-    if (code === 12001 || code === 12002 || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
-      return Promise.resolve(cardKeptEnd(id, rec, 'retired', why));
-    }
-    if (mintSaid && /signature|witness|locktime/i.test(why)) {
-      return Promise.resolve(cardKeptEnd(id, rec, (first > 0 && now >= first - cardOwnMargin()) ? 'unwound' : 'retired', 'signature: ' + why, 'signature'));
-    }
-    /* The mint's fee or keys changed since the tap. Not decided by a wallet built from storage, whose keys may be old: the
-     * real connect says. Seen either by this wallet's own keys (the swap could not be set out as signed, or the fee on the
-     * pieces is not what it was), or by the mint refusing the swap as not adding up, which a request whose pieces and
-     * outputs are both fixed by a signature never will again (NUT error 11002). */
-    var cached = false;
-    try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
-    var unbalanced = code === 11002 || /do not balance|not balanced|unbalanced/i.test(why);
-    if (!cached && (unbalanced || (((e && e.noCounters) || mintRefused(e)) && cardKeptChanged(rec, wallet)))) {
-      return Promise.resolve(cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why));
-    }
-    return Promise.resolve(late());
+    var keysetSaid = (mintCodeOf(e) && /^keyset-/.test(mintKind(e))) || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))));
+    var sigSaid = !keysetSaid && mintSaid && /signature|witness|locktime/i.test(why);
+    var unbalanced = !keysetSaid && !sigSaid && (mintCodeOf(e) ? mintKind(e) === 'unbalanced' : /do not balance|not balanced|unbalanced/i.test(why));
+    var refusedHere = keysetSaid || sigSaid || unbalanced || (!!(e && e.noCounters)) || mintRefused(e);
+    if (!refusedHere) return Promise.resolve(late());
+    var due = (keysetSaid || sigSaid || unbalanced) ? refusedNote(rec, e) : false;
+    var near = first > 0 && now >= first - cardOwnMargin();
+    // (keys read again only for the mint's own answer: a library that could not set the swap out is decided on the keys it has)
+    var reread = (e && e.noCounters) ? Promise.resolve(false) : keysReadAgain(rec.mint);
+    return reread.then(function () {
+      var cached = false;
+      try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
+      if (!cached && cardKeptChanged(rec, wallet)) return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
+      if (due && near) {
+        if (keysetSaid) return cardKeptEnd(id, rec, 'retired', why);
+        if (sigSaid) return cardKeptEnd(id, rec, 'unwound', 'signature: ' + why, 'signature');
+        return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
+      }
+      return late();
+    });
   }
 
   /* A kept payment that is over without being settled: the record says how,
@@ -11956,7 +12014,7 @@
       return Promise.resolve().then(function () { return unitWalletOn(need(), cu); }).then(function (uw) {
         return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw });
       }).catch(function (e) {
-        var notYet = /not paid|unpaid|not been paid/i.test(String((e && e.message) || e));
+        var notYet = quoteNotPaidYet(e);
         if (!notYet || left <= 0) throw e;
         return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return claimPatiently(left - 1); });
       });

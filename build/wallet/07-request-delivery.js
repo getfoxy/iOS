@@ -534,6 +534,45 @@
     }
   }
 
+  /* A payment waiting here that its mint said it could not verify (`notIssued`): ONE ANSWER, never the end of it (review
+   * 2026-11-20, H1). Its row stays, and its lock key; the refusal is written on the row (`refusedNote`) and the mint's
+   * keysets are read again for the next asking, which is the next walk (`claimUnclaimed`). Refused so over days
+   * (`refusedLongEnough`), its pieces are set aside where the person can see them, out of the balance (`setAsideKeep`,
+   * said by `_onSetAside` as a restore's are), and only then does the row go; its lock key stays, since the pieces kept
+   * apart are locked to it. Where they cannot be kept apart (the store is full), the row stays, marked as not holding
+   * the seed (`strandUnclaimed`). Resolves null; never rejects. */
+  function unclaimedNotVerified(id, text, e) {
+    var all = unclaimed();
+    var row = all[id];
+    if (!row) return Promise.resolve(null);
+    var due = refusedNote(row, e);
+    if (!save(UNCLAIMED, all)) console.warn('[foxy] a payment the mint could not verify could not be marked; it is asked again all the same');
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(text || row.token); } catch (x) { info = null; }
+    var mint = (info && info.mint) || unclaimedMint(row);
+    if (!due || !info || !Array.isArray(info.proofs) || !info.proofs.length) {
+      console.warn('[foxy] the mint could not verify a payment waiting here (' + String((e && (e.message || e.detail)) || e).slice(0, 80)
+        + '); kept, refused ' + row.nv.n + ' time(s), and asked again with its keysets read again');
+      return keysReadAgain(mint).then(function () { return null; });
+    }
+    var u = unitOf(info.unit) || recordUnit(row);
+    var got = setAsideKeep(mint, u, info.proofs);
+    if (!(got.added > 0) && got.left > 0) {
+      strandUnclaimed(id);
+      console.warn('[foxy] a payment its mint has refused as not verified for days could not be kept apart; it stays where it is');
+      return Promise.resolve(null);
+    }
+    dropUnclaimed(id);
+    // its entry: not money in the balance any more (the books, and the history card's audit), and said as not landed
+    try { amendTx('req-' + id, { state: 'failed', settled: false, setAside: true }); } catch (x) {}
+    console.warn('[foxy] a payment its mint has refused as not verified ' + row.nv.n + ' times since '
+      + new Date(Number(row.nv.first) || Date.now()).toISOString() + ' is set aside, out of the balance, where it can be seen');
+    if (got.added > 0 && typeof FoxyWallet._onSetAside === 'function') {
+      try { FoxyWallet._onSetAside([{ host: hostOf(mint), mint: canonicalMint(String(mint || '')), unit: u, amount: got.added, left: got.left }]); } catch (x) {}
+    }
+    return Promise.resolve(null);
+  }
+
   /* Whether a payment is still waiting on this wallet. `unclaimedSats` counts a
    * stranded one — it is on the books either way, and the person can see it —
    * but `settling()` does not hold the seed for it. */

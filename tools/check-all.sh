@@ -183,6 +183,20 @@ check "carry cards"    1 node tests/carry-cards.js
 check "offline hostile" 1 node tests/offline-hostile.js
 check "counter refusal" 1 node tests/counter-refusal.js
 check "mint answers"   1 node tests/mint-answers.js
+# A mint's refusal read the same in either NUT error table (CASHU-CONFORMANCE.md "Mint error codes"): every answer a
+# released mint gives, then the suites that meet refusals (used counters, a swap lost and found, a refused payment, a
+# till's delivery) with the fake mint answering as Nutshell and CDK do since the renumbering, and as Nutshell did before it
+check "mint codes"     1 node tests/mint-codes.js
+# and one mint answer never ends what this phone holds for somebody (review 2026-11-20, H1, M1, M2)
+check "mint answer keeps" 1 node tests/mint-answer-keeps.js
+for codes in nutshell cdk nutshell-old cdk-old; do
+  check "mint codes $codes: mint answers"    1 env FOXY_MINT_CODES=$codes node tests/mint-answers.js
+  check "mint codes $codes: counter refusal" 1 env FOXY_MINT_CODES=$codes node tests/counter-refusal.js
+  check "mint codes $codes: held swap"       1 env FOXY_MINT_CODES=$codes node tests/held-swap.js
+  check "mint codes $codes: till wallet"     1 env FOXY_MINT_CODES=$codes node tests/till-wallet.js
+  check "mint codes $codes: crossings"       1 env FOXY_MINT_CODES=$codes node tests/crossings.js
+  check "mint codes $codes: card offline"    1 env FOXY_MINT_CODES=$codes node tests/flashcard-offline.js
+done
 check "hostile quote"  1 node tests/hostile-quote.js
 check "hostile mint"   1 node tests/hostile-mint.js
 check "till caps"      1 node tests/till-caps.js

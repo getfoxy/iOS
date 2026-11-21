@@ -244,7 +244,8 @@ ok(/var owed = Math\.max\(0, paid - asked - \(Number\(p\.inFee\) \|\| 0\)\);\n  
 {
   const help = read('build/wallet/20-helpers.js');
   const recv = read('build/wallet/15-receiving.js');
-  ok(/var unsure = !spent && !notIssued\(e\)\n\s+&& loadSwaps\(\)\.some\(function \(r\) \{ return r && r\.into === into; \}\);\n\s+if \(!spent && !notIssued\(e\) && !unsure\) dropUnclaimed\(p\.id\);/.test(help)
+  // (and a "not verified" of ecash this phone has proved the mint signed is kept as unsure: review 2026-11-20 H1, tests/mint-answer-keeps.js A5)
+  ok(/var unsure = unverified \|\| \(!spent\n\s+&& loadSwaps\(\)\.some\(function \(r\) \{ return r && r\.into === into; \}\)\);\n\s+if \(unverified\) unclaimedNotVerified\(p\.id, null, e\);\n\s+if \(!spent && !unsure\) dropUnclaimed\(p\.id\);/.test(help)
      && /var code = \(spent \|\| unsure\) \? 409 : 422;/.test(help)
      && /let status = \[200, 409, 422\]\.contains\(asked\) \? asked : 422/.test(read('Foxy/Bridge/FoxyBridge+Delivery.swift'))
      && /if \(!\(code > 0\) \|\| code === 409 \|\| code === 504\) return 'unconfirmed';/.test(read('build/wallet/21-native-bridges.js')),

@@ -41,6 +41,10 @@ function page() {
           if (how === 'after') mint.handle(m);
           return reply(w, m.id, null, 'The network connection was lost.');
         }
+        // a mint whose restore answers, well formed, that it signed nothing (`emptyRestore`), whatever it did sign
+        if (ctx.emptyRestore && /\/v1\/restore$/.test(String(m.url || m.path || ''))) {
+          return reply(w, m.id, '200\n{"outputs":[],"signatures":[]}');
+        }
         // the mint cannot be asked what it reserved: the record and the hold stay
         if (ctx.blockRestore && /\/v1\/(restore|checkstate)$/.test(String(m.url || m.path || ''))) {
           return reply(w, m.id, null, 'The network connection was lost.');
@@ -113,6 +117,64 @@ async function run() {
     ok((await c.W.balanceSats()) === whole, 'and the balance is whole again, in the new pieces', String(await c.W.balanceSats()) + ' of ' + whole);
   }
 
+  // ---- the mint did it, the answer was lost, and its restore says, well formed, that it signed nothing ----
+  {
+    /* One answer is not the mint's word on a swap. An empty restore two minutes on used to drop the record and put the
+     * held piece back in the pile, while the mint had taken it: a spent piece counted, and the swap's new pieces known to
+     * no record (only a restore from the words would find them). The pieces that went in are asked about (NUT-07): all
+     * unspent, the swap was never made; any taken, the record and the hold stay, and the next asking finds the outputs. */
+    const c = page();
+    await c.W.connect(MINT, null, null, { remember: true });
+    await c.W.claim((await c.W.invoice(4096, '')).hash);
+    const whole = await c.W.balanceSats();
+    c.lose = 'after';
+    c.emptyRestore = true;
+    await c.W.tidyChange().then(() => null, () => null);
+    await settle();
+    const held = c.W.heldSats();
+    age(c, 200);
+    await c.W.recoverSwaps();
+    await settle();
+    ok(swaps(c).length === 1 && c.W.heldSats() === held && held > 0 && (await c.W.balanceSats()) === whole - held,
+       'an empty restore two minutes on, the pieces that went in spent: the record and the hold stay, nothing counted twice',
+       JSON.stringify({ records: swaps(c).length, held: c.W.heldSats(), was: held, balance: await c.W.balanceSats(), whole }));
+    c.emptyRestore = false;
+    age(c, 300);
+    await c.W.recoverSwaps();
+    await settle();
+    ok(swaps(c).length === 0 && c.W.heldSats() === 0 && (await c.W.balanceSats()) === whole,
+       'and once the restore answers with what the mint made, it is filed and the balance is whole',
+       JSON.stringify({ records: swaps(c).length, held: c.W.heldSats(), balance: await c.W.balanceSats(), whole }));
+  }
+
+  // ---- a record written by a clock a day fast, with no pieces to ask about (review 2026-11-20, L3) ----
+  {
+    /* Its age is not known, and with nothing to ask NUT-07 about it was never dropped: held out of the balance for ever. Its
+     * age is counted from the asking that finds it in the future, and two minutes on it goes as any such record does. */
+    const c = page();
+    await c.W.connect(MINT, null, null, { remember: true });
+    await c.W.claim((await c.W.invoice(4096, '')).hash);
+    const whole = await c.W.balanceSats();
+    c.lose = 'before';
+    await c.W.tidyChange().then(() => null, () => null);
+    await settle();
+    const l0 = swaps(c);
+    l0.forEach((r) => { r.at = Math.floor(Date.now() / 1000) + 86400; r.tried = 0; r.lastTry = 0; delete r.inputs; });
+    c.storage.setItem('foxy.cashu.swaps', JSON.stringify(l0));
+    c.emptyRestore = true;
+    await c.W.recoverSwaps();
+    await settle();
+    const now = Math.floor(Date.now() / 1000);
+    ok(swaps(c).length === 1 && Number(swaps(c)[0].at) <= now + 1, 'a record from the future with no pieces is read as made now, not left for the clock',
+      JSON.stringify(swaps(c).map((r) => r.at - now)));
+    age(c, 200);
+    await c.W.recoverSwaps();
+    await settle();
+    ok(swaps(c).length === 0 && c.W.heldSats() === 0 && (await c.W.balanceSats()) === whole, 'and two minutes on it goes, and nothing is held for it',
+      JSON.stringify({ records: swaps(c).length, held: c.W.heldSats(), balance: await c.W.balanceSats(), whole }));
+    c.emptyRestore = false;
+  }
+
   // ---- asked again within seconds while held, not every ten minutes ---------
   {
     const { c } = await scenario('before');
@@ -130,6 +192,17 @@ async function run() {
     await c.W.recoverSwaps();
     await settle();
     ok(Number(swaps(c)[0].tried) === 6, 'but not one second later', String(swaps(c)[0].tried));
+    /* A clock that ran a day fast when the last try was written down, and has been put right since: the try is in the
+     * future. Read as "not yet", the record was not asked about again until the clock caught up, a day with its pieces
+     * held out of the balance. A try written down after now is read as long ago. */
+    l.forEach((r) => { r.tried = 6; r.lastTry = Math.floor(Date.now() / 1000) + 86400; r.at = Math.floor(Date.now() / 1000) + 86400; });
+    c.storage.setItem('foxy.cashu.swaps', JSON.stringify(l));
+    await c.W.recoverSwaps();
+    await settle();
+    const fast = swaps(c);
+    ok(fast.length === 0 || Number(fast[0].tried) === 7,
+       'a try written down by a clock a day fast, since put right, does not stop the next asking', JSON.stringify(fast.map((r) => ({ tried: r.tried, lastTry: r.lastTry }))));
+    ok(c.W.heldSats() === 0, 'and a swap the mint never made, its pieces unspent, gives them back then and not a day later', String(c.W.heldSats()));
   }
 
   // ---- a piece left spendable as the Tor window closed, then the mint had taken it ----

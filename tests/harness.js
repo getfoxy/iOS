@@ -472,7 +472,81 @@ function fakeMint(w, opts) {
   const quoteId = () => (++n).toString(16).padStart(32, '0');
   const now = () => Math.floor(Date.now() / 1000);
   const ok = (j) => '200\n' + JSON.stringify(j);
-  const no = (code, detail) => '400\n' + JSON.stringify({ code, detail });
+  /* The mint's error codes and words, as one of the mints in the field says them (o.codes, or FOXY_MINT_CODES in the
+   * environment, which tools/check-all.sh sets to run the refusal suites under each):
+   *   'old'           as this fake mint always said them (the default): the NUT table before its renumbering, words of its own;
+   *   'nutshell-old'  Nutshell up to 0.18.2: 10002 / 10003, and not balanced, a pending piece and an inactive keyset as
+   *                   11000 with words, unit unsupported as 10000;
+   *   'cdk-old'       CDK 0.14: 10002, 11002 not balanced, 11005 unit, 11012 a pending piece, and 9999 with HTTP 500 for
+   *                   a bad signature and an inactive keyset;
+   *   'nutshell'      Nutshell 0.21 and later (the NUT table now): 10001 / 11002 pending / 11003 signed / 11013 unit /
+   *                   12002, and not balanced as 11000 with words, in Nutshell's words;
+   *   'cdk'           CDK 0.15 and later: the same numbers, in CDK's words.
+   * Each refusal below is written as it always was (the old number and words); `no` says it in the mint's own. */
+  const codes = String(o.codes || process.env.FOXY_MINT_CODES || 'old');
+  const MINT_SAYS = {
+    signed: { 'nutshell-old': [10002, 'outputs have already been signed before.'], 'cdk-old': [10002, 'Blinded Message is already signed'],
+              nutshell: [11003, 'outputs already signed'], cdk: [11003, 'Blinded Message is already signed'] },
+    // CDK up to 0.14 sends a bad signature, an unknown keyset and an inactive one as 9999, with HTTP 500 (the third figure)
+    forged: { 'nutshell-old': [10003, 'proofs could not be verified'], 'cdk-old': [9999, 'Token not verified', 500],
+              nutshell: [10001, 'proofs could not be verified'], cdk: [10001, 'Token not verified'] },
+    spent: { 'nutshell-old': [11001, 'Token already spent.'], 'cdk-old': [11001, 'Token Already Spent'],
+             nutshell: [11001, 'proofs already spent'], cdk: [11001, 'Token Already Spent'] },
+    pending: { 'nutshell-old': [11000, 'proofs are pending.'], 'cdk-old': [11012, 'Token Pending'],
+               nutshell: [11002, 'proofs are pending'], cdk: [11002, 'Token Pending'] },
+    // Nutshell never raises its not-balanced class: every version says it as 11000 with these words
+    unbalanced: { 'nutshell-old': [11000, (d, n) => 'inputs (' + n.in + ') - fees (' + n.fee + ') vs outputs (' + n.out + ') are not balanced.'],
+                  'cdk-old': [11002, (d, n) => 'Inputs: ' + n.in + ', Outputs: ' + n.out + ', expected_fee: ' + n.fee + '. Transaction inputs should equal outputs less fee'],
+                  nutshell: [11000, (d, n) => 'inputs (' + n.in + ') - fees (' + n.fee + ') vs outputs (' + n.out + ') are not balanced.'],
+                  cdk: [11005, (d, n) => 'Inputs: ' + n.in + ', Outputs: ' + n.out + ', expected_fee: ' + n.fee + '. Transaction inputs should equal outputs less fee'] },
+    unit: { 'nutshell-old': [10000, "unit 'sat' not supported in any keyset."], 'cdk-old': [11005, 'Unit unsupported'], nutshell: [11013, 'Unit in request is not supported'], cdk: [11013, 'Unit unsupported'] },
+    sameUnit: { 'nutshell-old': [11010, 'Inputs and outputs not of same unit'], 'cdk-old': [11010, 'Input unit must match output'],
+                nutshell: [11010, 'Inputs and outputs not of same unit'], cdk: [11010, 'Input unit must match output'] },
+    amountless: { 'nutshell-old': [11005, (d) => d], 'cdk-old': [11005, 'Unit unsupported'],
+                  nutshell: [11011, 'Amountless invoice is not supported'], cdk: [11011, 'Amount Less Invoice is not allowed'] },
+    inactive: { 'nutshell-old': [11000, 'keyset id inactive.'], 'cdk-old': [9999, 'Inactive Keyset', 500],
+                nutshell: [12002, 'keyset is inactive, cannot sign messages'], cdk: [12002, 'Inactive Keyset'] },
+    notPaid: { 'nutshell-old': [20001, 'quote not paid'], 'cdk-old': [20001, 'Quote not paid'], nutshell: [20001, 'quote not paid'], cdk: [20001, 'Quote not paid'] },
+    issued: { 'nutshell-old': [11000, 'Mint quote already issued.'], 'cdk-old': [20002, 'Quote already issued'],
+              nutshell: [20002, 'quote already issued'], cdk: [20002, 'Quote already issued'] },
+    quotePending: { 'nutshell-old': [11000, 'Melt quote already paid or pending.'], 'cdk-old': [20005, 'Quote pending'],
+                    nutshell: [20005, 'quote is pending'], cdk: [20005, 'Quote pending'] },
+    invoicePaid: { 'nutshell-old': [11000, 'Melt quote already paid or pending.'], 'cdk-old': [20006, 'Invoice already paid.'],
+                   nutshell: [20006, 'invoice already paid'], cdk: [20006, 'Invoice already paid.'] },
+    duplicate: { 'nutshell-old': [11007, 'Duplicate inputs provided'], 'cdk-old': [11007, 'Duplicate Inputs'],
+                 nutshell: [11007, 'Duplicate inputs provided'], cdk: [11007, 'Duplicate Inputs'] },
+  };
+  // which of these an old number and its words were
+  const kindOf = (code, detail) => {
+    const d = String(detail || '');
+    if (code === 10002) return 'signed';
+    if (code === 10003) return 'forged';
+    if (code === 11001) return 'spent';
+    if (code === 11002) return 'unbalanced';
+    if (code === 11005) return /amountless/.test(d) ? 'amountless' : /one unit|unit of the quote|does not match the quote/.test(d) ? 'sameUnit' : 'unit';
+    if (code === 11007) return 'duplicate';
+    if (code === 12002) return 'inactive';
+    if (code === 20001) return 'notPaid';
+    if (code === 20002) return 'issued';
+    if (code === 20005) return /PAID/.test(d) ? 'invoicePaid' : 'quotePending';
+    return '';
+  };
+  // n: the figures a mint's words for "not balanced" carry ({ in, out, fee })
+  const no = (code, detail, n) => {
+    const said = MINT_SAYS[kindOf(code, detail)];
+    const as = said && said[codes];
+    let status = 400;
+    if (as) {
+      code = as[0];
+      detail = typeof as[1] === 'function' ? as[1](detail, n || { in: 0, out: 0, fee: 0 }) : as[1];
+      status = as[2] || 400;
+    }
+    return status + '\n' + JSON.stringify({ code, detail });
+  };
+  // pieces held by a melt still routing: a mint that tells them apart says so (`MINT_SAYS.pending`), the fake mint of old said spent
+  const heldPending = (inputs) => codes !== 'old' && (inputs || []).some((pr) =>
+    Object.keys(pendingOf).some((q) => (pendingOf[q].proofs || []).some((h) => h && pr && h.secret === pr.secret)));
+  const pendingNo = () => { const as = MINT_SAYS.pending[codes]; return '400\n' + JSON.stringify({ code: as[0], detail: as[1] }); };
   const sum = (list) => (list || []).reduce((a, x) => a + Number(x.amount), 0);
   const yOf = (secret) => C.hashToCurve(new w.Uint8Array(Buffer.from(String(secret), 'utf8'))).toHex(true);
   const unsigned = (outs) => (outs || []).every((x) => !signed.has(x.B_));
@@ -759,11 +833,14 @@ function fakeMint(w, opts) {
       const ppkOf = (pr) => (o.usdFeePpk !== undefined && unitOfKeyset(pr && pr.id) === 'usd'
         ? Number(o.usdFeePpk) || 0 : Number(o.feePpk) || 0);
       const swapFee = Math.ceil((body.inputs || []).reduce((n, pr) => n + ppkOf(pr), 0) / 1000);
-      if (sum(body.inputs) - swapFee !== sum(body.outputs)) return no(11002, 'inputs and outputs do not balance');
+      if (sum(body.inputs) - swapFee !== sum(body.outputs)) {
+        return no(11002, 'inputs and outputs do not balance', { in: sum(body.inputs), out: sum(body.outputs), fee: swapFee });
+      }
       if (!unsigned(body.outputs)) return no(10002, 'Blinded Message is already signed.');
       if (counterfeit(body.inputs)) return no(10003, 'Proof could not be verified.');
       const badLock = unauthorised(body.inputs, body.outputs);
       if (badLock) return no(11000, badLock);
+      if (heldPending(body.inputs)) return pendingNo();
       if (!spend(body.inputs)) return no(11001, 'Token already spent.');
       record(body.outputs);
       return ok({ signatures: sign(body.outputs) });
@@ -800,13 +877,16 @@ function fakeMint(w, opts) {
       const meltPpkOf = (pr) => (o.usdFeePpk !== undefined && unitOfKeyset(pr && pr.id) === 'usd' ? Number(o.usdFeePpk) || 0 : Number(o.feePpk) || 0);
       const meltFee = o.meltInputFee ? Math.ceil((body.inputs || []).reduce((n, pr) => n + meltPpkOf(pr), 0) / 1000) : 0;
       const paidIn = sum(body.inputs) - meltFee;
-      if (paidIn < q.amount + q.fee_reserve) return no(11002, 'not enough inputs for the quote');
+      if (paidIn < q.amount + q.fee_reserve) {
+        return no(11002, 'not enough inputs for the quote', { in: sum(body.inputs), out: q.amount + q.fee_reserve, fee: meltFee });
+      }
       // pieces and change in the quote's unit (Nutshell: "inputs have different units")
       if (hasUsd && [...unitsOfAll(body.inputs)].some((u) => u !== (q.unit || 'sat'))) return no(11005, 'inputs are not in the unit of the quote');
       if (hasUsd && (body.outputs || []).some((x) => (unitOfKeyset(x.id) || 'sat') !== (q.unit || 'sat'))) return no(11005, 'change outputs are not in the unit of the quote');
       if (!unsigned(body.outputs)) return no(10002, 'Blinded Message is already signed.');
       if (counterfeit(body.inputs)) return no(10003, 'Proof could not be verified.');
       if (o.meltRefuse) return no(20000, 'the payment could not be routed');
+      if (heldPending(body.inputs)) return pendingNo();
       if (!spend(body.inputs)) return no(11001, 'Token already spent.');
       record(body.outputs);
       if (o.meltPending) {

@@ -41,6 +41,8 @@ const ok = (good, name, detail) => {
 };
 
 const mints = {};
+// the sale whose delivery was set aside (review 2026-11-20 M1): its key stays
+let asideSale = '';
 let relay = [];          // what went over Nostr: { target, body }
 let relayDown = false;   // nostrSend refuses while true
 
@@ -57,6 +59,9 @@ function page(words) {
         const extra = /^x\d+\.test$/.test(host) ? (mints[host] || (mints[host] = fakeMint(w, { p2pk: true, fill: 13 + Number(host.slice(1, -5)), quoteFrom: 90000 }))) : null;
         const mint = extra || (url.indexOf('home.test') >= 0 ? mints.home : url.indexOf('usd.test') >= 0 ? mints.usd : mints.main);
         said.mintCalls.push(url);
+        // a test's own answer for this request, before the fake mint's (`ctx.fate`)
+        const f = ctx.fate ? ctx.fate(m) : null;
+        if (f) return reply(w, m.id, f);
         return reply(w, m.id, mint.handle(m));
       }
       // the code's id is the message's own, as FoxyBridge+Till.swift reads it, and the answer goes to it
@@ -506,10 +511,19 @@ async function run() {
   await wait(50);
   ok(K.store('foxy.till.inbox', []).length === 0 && (await K.W.balanceSats()) === kTook + 6, 'and what was kept is taken at the code’s mint', String((await K.W.balanceSats()) - kTook));
 
-  // the mint turns one down: a refusal is dropped, a busy mint is tried again
+  /* the mint turns one down: one answer never drops a delivery (review 2026-11-20, M1): kept, and taken on a later listen;
+   * a busy mint is tried again */
+  const nvS = saleOf(pass);
+  const nvTok = await P.W.sendToken(8, { unit: 'sat', lockTo: nvS.key });
+  const nvBody = bodyFor('till:' + pass.id + ':10', proofsOf(P, nvTok.token), { n: nvS.n });
   mints.main.lockRefuse(1, 'Proof could not be verified');
-  ok((await K.W._tillArrived(pass.id, late2Body)) === 'refused' && K.store('foxy.till.inbox', []).length === 0,
-    'a delivery the mint refuses as unverified is dropped, not kept to swap again');
+  ok((await K.W._tillArrived(pass.id, nvBody)) === 'kept' && K.store('foxy.till.inbox', []).length === 1,
+    'a delivery the mint refuses once as unverified is kept, to be asked again', String(K.store('foxy.till.inbox', []).length));
+  ok((K.store('foxy.till.inbox', [])[0].nv || {}).n === 1, 'with the refusal written on its row', JSON.stringify(K.store('foxy.till.inbox', [])[0].nv));
+  await K.W.tillListen();
+  await wait(50);
+  ok(K.store('foxy.till.inbox', []).length === 0 && K.store('foxy.till.seen', []).indexOf(JSON.parse(nvBody).proofs[0].secret) >= 0,
+    'and taken on the next listen');
   mints.main.lockRefuse(3);
   const busy = await K.W._tillArrived(pass.id, late2Body);
   ok(busy === 'kept' || busy === 'taken', 'one a busy mint turns away is kept to try again', busy);
@@ -517,6 +531,65 @@ async function run() {
   if (busy === 'kept') { await K.W.tillListen(); await wait(50); }
   ok(K.store('foxy.till.inbox', []).length === 0 && K.store('foxy.till.seen', []).indexOf(JSON.parse(late2Body).proofs[0].secret) >= 0,
     'and is taken once the mint answers');
+
+  /* ---- review 2026-11-20 (M1, M2): an answer that is not "spent by NUT-07" never drops a delivery ------------------------
+   * What a till did with a cashier's delivery its mint answered with a proxy's page, outputs pending or already signed past
+   * the skip budget, one "not verified", "no secret in proofs", or gonuts's "proof is pending" (11001): dropped as refused,
+   * or marked seen and never taken. Each is kept now, and taken on the next listen once the mint answers as itself. */
+  {
+    const J = (code, detail) => '400\n' + JSON.stringify({ code, detail });
+    const cases = [
+      ['a proxy’s HTML 403', '403\n<html>Attention Required</html>', 1],
+      ['a proxy’s HTML 408', '408\n<html>Request Timeout</html>', 1],
+      ['CDK 11004 outputs pending, every try', J(11004, 'Outputs are pending'), 999],
+      ['Nutshell 11003 outputs already signed, every try', J(11003, 'outputs already signed'), 999],
+      ['CDK 10001 Token not verified, once', J(10001, 'Token not verified'), 1],
+      ['Nutshell 10001 no secret in proofs, once', J(10001, 'no secret in proofs'), 1],
+      ['gonuts 11001 proof is pending, once', J(11001, 'proof is pending'), 1],
+      ['11001 Token already spent, while NUT-07 says unspent', J(11001, 'Token already spent'), 1],
+    ];
+    for (const [name, say, times] of cases) {
+      const s1 = saleOf(pass);
+      const t1 = await P.W.sendToken(5, { unit: 'sat', lockTo: s1.key });
+      const b1 = bodyFor('till:' + pass.id + ':m' + crypto.randomBytes(3).toString('hex'), proofsOf(P, t1.token), { n: s1.n });
+      const before = await K.W.balanceSats();
+      let left = times;
+      K.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && left-- > 0 ? say : null);
+      const got = await K.W._tillArrived(pass.id, b1);
+      K.fate = null;
+      const kept = K.store('foxy.till.inbox', []).length;
+      const seenNot = K.store('foxy.till.seen', []).indexOf(JSON.parse(b1).proofs[0].secret) < 0;
+      ok(got === 'kept' && kept === 1 && seenNot, 'M1 ' + name + ': kept in the inbox, not marked taken', got + ', inbox ' + kept + ', seen ' + !seenNot);
+      await K.W.tillListen(); await wait(50);
+      ok(K.store('foxy.till.inbox', []).length === 0 && (await K.W.balanceSats()) === before + 5, 'M1 ' + name + ': and taken on the next listen',
+        String((await K.W.balanceSats()) - before));
+    }
+    // spent, and the mint's NUT-07 says so: dropped as taken already
+    const s2 = saleOf(pass);
+    const t2 = await P.W.sendToken(5, { unit: 'sat', lockTo: s2.key });
+    const p2 = proofsOf(P, t2.token);
+    ok((await K.W._tillArrived(pass.id, bodyFor('till:' + pass.id + ':s1', p2, { n: s2.n }))) === 'taken', 'M1: a delivery taken');
+    K.storage.setItem('foxy.till.seen', JSON.stringify(K.store('foxy.till.seen', []).filter((x) => p2.every((pr) => pr.secret !== x))));
+    ok((await K.W._tillArrived(pass.id, bodyFor('till:' + pass.id + ':s2', p2, { n: s2.n }))) === 'refused' && K.store('foxy.till.inbox', []).length === 0
+      && K.store('foxy.till.seen', []).indexOf(p2[0].secret) >= 0, 'M1: the same pieces again, spent by NUT-07 as well as by the swap’s answer, are dropped as taken already');
+    // refused so over days: set aside, out of the balance, and marked seen
+    const s3 = saleOf(pass);
+    const t3 = await P.W.sendToken(9, { unit: 'sat', lockTo: s3.key });
+    const b3 = bodyFor('till:' + pass.id + ':a1', proofsOf(P, t3.token), { n: s3.n });
+    K.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? J(10001, 'Token not verified') : null);
+    ok((await K.W._tillArrived(pass.id, b3)) === 'kept', 'M1: refused, and kept');
+    const rows3 = K.store('foxy.till.inbox', []);
+    rows3[0].nv = { n: 3, first: Date.now() - 4 * 86400000, last: Date.now() - 86400000 };
+    K.storage.setItem('foxy.till.inbox', JSON.stringify(rows3));
+    const aside0 = K.W.unprovedAside().reduce((n, a) => n + a.amount, 0);
+    await K.W.tillListen(); await wait(50);
+    K.fate = null;
+    const aside1 = K.W.unprovedAside().reduce((n, a) => n + a.amount, 0);
+    ok(K.store('foxy.till.inbox', []).length === 0 && aside1 - aside0 === 9 && K.store('foxy.till.seen', []).indexOf(JSON.parse(b3).proofs[0].secret) >= 0,
+      'M1: refused the fourth time over three days, it is set aside where it can be seen, and not asked again', String(aside1 - aside0));
+    asideSale = String(s3.key).slice(-64);
+    ok(Object.keys(K.store('foxy.till.sales', {})).some((k) => k.slice(-64) === asideSale), 'M1: and its sale’s key is kept: the pieces set aside are locked to it');
+  }
 
   /* ---- the cashier leaves; the outbox stays ------------------------------- */
   relayDown = true;
@@ -1907,7 +1980,8 @@ async function run() {
   ok(gotFl.length === 2 && gotFl.every((x) => x === 'taken') && K.W.balanceAt(MINT) === kF0 + 61, 'and the keeper spends both: their key found by its x', JSON.stringify([gotFl, K.W.balanceAt(MINT) - kF0]));
   // (the late 20 delivered too, so every note is spent)
   for (const b of relay.filter((x) => x.target === passA.to).map((x) => x.body)) await K.W._tillArrived(passA.id, b);
-  ok(Object.keys(K.store('foxy.till.sales', {})).length === 0, 'each sale’s note goes once its swap lands', JSON.stringify(Object.keys(K.store('foxy.till.sales', {}))));
+  // (all but the one set aside above, whose pieces are locked to its key: review 2026-11-20 M1)
+  ok(Object.keys(K.store('foxy.till.sales', {})).filter((k) => k.slice(-64) !== asideSale).length === 0, 'each sale’s note goes once its swap lands', JSON.stringify(Object.keys(K.store('foxy.till.sales', {}))));
 
   /* ---- a token short of its request: taken (locked to the keeper, a refusal would strand it), but it closes nothing, and
    * short ones never add up: one payment pays a sale ---- */

@@ -257,7 +257,7 @@
         FoxyWallet.claim(quoteId, away ? { w: away } : undefined).then(function (got) {
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
-          if (onWord && /not paid|unpaid|not been paid/i.test(String((e && e.message) || e))) {
+          if (onWord && quoteNotPaidYet(e)) {
             console.log('[foxy] watch: claimed on the payer’s word, and the mint has not marked the invoice paid yet; asking it');
             done = false;
             relist();
@@ -980,8 +980,12 @@
          * write that files them (`keepOut`): out of the balance the same, and with room again settled as soon. */
         /* And one that owes the store a write (`owedToStore`): that write is tried first, with nothing asked of the mint,
          * so with room again it lands within seconds, its row with it, and never twice. */
-        if (heldHas(r.id) || keptOutHas(r.id) || owedToStore(r.id)) return nowS - (Number(r.lastTry) || 0) >= 3;
-        return nowS - (Number(r.lastTry) || 0) >= RETRY_EVERY;
+        /* A try written down after now was written by a clock that ran fast and has been put right since: long ago, not
+         * "not yet", or the record waited for the clock to catch up (a day fast, a day with its pieces held). */
+        var since = nowS - (Number(r.lastTry) || 0);
+        if (since < 0) since = Infinity;
+        if (heldHas(r.id) || keptOutHas(r.id) || owedToStore(r.id)) return since >= 3;
+        return since >= RETRY_EVERY;
       });
       if (!mine.length) return Promise.resolve([]);
       var out = [];
@@ -1048,6 +1052,10 @@
                  * left holds nothing (`holdUnanswered`), and is asked about
                  * the same way, so its record goes as soon. */
                 var age = nowS - (Number(r.at) || 0);
+                /* made by a clock that ran fast: its age is not known, so it is asked about the way an old one is, on the
+                 * pieces that went in (below), and never dropped on its age alone */
+                var ahead = age < 0;
+                if (ahead) age = 121;
                 var stopped = r.kind === 'merge' && r.leaving === false;
                 if (age > 20 && age <= 120 && (heldHas(r.id) || stopped) && r.inputs && r.inputs.length) {
                   return uw.checkProofsStates(r.inputs).then(function (states) {
@@ -1060,10 +1068,36 @@
                     console.log('[foxy] a ' + r.kind + ' swap that never answered was never made, and its pieces are unspent: back in the balance after ' + age + 's');
                   });
                 }
-                if (nowS - (Number(r.at) || 0) > 120) {
-                  dropSwap(r.id);
-                  releaseHeld(r.id, true);
-                  console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');
+                if (age > 120) {
+                  /* Not on the restore's word alone. A restore that answers, well formed, that nothing was signed at
+                   * these counters is one answer, and a mint that made the swap and answers its restore wrongly (late,
+                   * broken, or lying) had the record dropped and the piece it took put back in the pile: a spent piece
+                   * counted, and the swap's new pieces known to no record. The pieces that went in say it (NUT-07): all
+                   * unspent, it was never made; any spent or pending, or no answer, the record and the hold stay and
+                   * the next asking tries the restore again. A record with no inputs to ask about goes as before. */
+                  var gone = function () {
+                    dropSwap(r.id);
+                    releaseHeld(r.id, true);
+                    console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');
+                  };
+                  if (!(r.inputs && r.inputs.length)) {
+                    if (!ahead) { gone(); return; }
+                    /* written by a clock that ran fast, with nothing to ask about: its age counted from now, so it goes
+                     * two minutes on as any such record does, and is not held for ever (review 2026-11-20, L3) */
+                    try {
+                      var fix = loadSwaps();
+                      fix.forEach(function (x) { if (x && x.id === r.id) x.at = nowS; });
+                      save(K.swaps, fix);
+                    } catch (xA) {}
+                    return;
+                  }
+                  return uw.checkProofsStates(r.inputs).then(function (states) {
+                    var unspent = states.length === r.inputs.length && states.every(function (st) {
+                      return (st && (st.state || st.State)) === 'UNSPENT';
+                    });
+                    if (unspent) { gone(); return; }
+                    console.warn('[foxy] a ' + r.kind + ' swap\u2019s restore found nothing, but the mint has taken its pieces: the record is kept and asked about again');
+                  }, function () {});
                 }
                 return;
               }

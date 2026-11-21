@@ -116,6 +116,19 @@ function detailOf(a, hash) {
 const offline = (c) => c.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
 const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
 // pages' clocks and this one's (the screens' parts read the time here), moved by `ms`, and put back by the function it answers
+/* A kept payment ends on the mint's refusal of its keyset or its signature only once the mint has refused it so over days AND its
+ * date is near (review 2026-11-20, after H1): asked once as the clock is, the refusals of three days written on its record, and
+ * asked again an hour past its date. */
+async function refusedSoLong(H, R, id) {
+  await R.W.claimUnclaimed(); await settle();
+  const one = R.W.cardKept(id) || {};
+  const all = JSON.parse(R.storage.getItem('foxy.flashcard.kept') || '[]');
+  all.forEach((r) => { if (r.id === id) r.nv = { n: 3, first: Date.now() - 4 * 86400000, last: Date.now() - 86400000 }; });
+  R.storage.setItem('foxy.flashcard.kept', JSON.stringify(all));
+  const undo = later([H, R], (Number(one.dates && one.dates.first) || 0) * 1000 + HOUR - Date.now());
+  try { await R.W.claimUnclaimed(); await settle(); } finally { undo(); }
+  return one;
+}
 function later(pages, ms) {
   const reals = pages.map((c) => c.window.Date.now.bind(c.window.Date));
   const here = Date.now;
@@ -243,8 +256,7 @@ async function keptPay(R, k, sats) {
     const date = got.date;
     R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
     online(R);
-    await R.W.claimUnclaimed();
-    await settle();
+    await refusedSoLong(H, R, got.hash.slice(4));
     R.fate = null;
     const c = card(t);
     ok(c && c.title === 'CARD PAYMENT NOT SETTLED' && c.reason === 'The mint changed its keys or its fee after a card paid you 592 sats while you were offline, and it will not take the card’s signature now. It is not in your balance. The money goes back to the card’s owner after ' + t.fcDay(date) + '.',
@@ -308,12 +320,12 @@ async function keptPay(R, k, sats) {
     const got = await keptPay(R, k, 592);
     R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":11010,"detail":"Witness signature is not valid: locktime has passed"}' : null);
     online(R);
-    await R.W.claimUnclaimed();
-    await settle();
+    await refusedSoLong(H, R, got.hash.slice(4));
     R.fate = null;
     const c = card(t);
     ok(c && c.title === 'CARD PAYMENT NOT SETTLED'
-       && c.reason === 'The mint would not take the card’s signature for the 592 sats it paid you while you were offline, so this phone cannot settle it. It is not in your balance. The money goes back to the card’s owner after ' + t.fcDay(got.date) + '.',
+       && c.reason === 'The mint would not take the card’s signature for the 592 sats it paid you while you were offline, so this phone cannot settle it. It is not in your balance. The money goes back to the card’s owner.',
+       // (said once refused so over days and past its date: the words for a date gone by, review 2026-11-20)
        'the mint refused the card’s signature: CARD PAYMENT NOT SETTLED, in the words for that', c && c.reason);
     if (c) c.press(c.has('CLOSE') ? 'CLOSE' : c.has('OK') ? 'OK' : 'DONE');
     const au = await auditOf(t);

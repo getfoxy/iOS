@@ -1,3 +1,12 @@
+    // how a mint's refusal is read (`mintSaid`, 00-header-and-mint-errors.js), for the tests
+    _mintSaid: function (e) { return mintSaid(e); },
+    // and what each reading of it that acts on money makes of it
+    _mintReadings: function (e) {
+      return { refused: mintRefused(e), signed: alreadySigned(e), notIssued: notIssued(e), spent: inputsSpent(e),
+               keyset: keysetRefused(e), notPaidYet: quoteNotPaidYet(e), paidOrPending: mintSaysPaidOrPending(e),
+               taken: takenAlready(e, /already|spent/i), tillNo: tillMintSaidNo(e) };
+    },
+
     /* ---- where traffic goes ------------------------------------------- */
 
     /* Every change, from the native side; and the answer to the calls below. */
