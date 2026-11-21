@@ -1234,9 +1234,14 @@
   "markup": "fd2afc34b194d1572b467a07db4a49bde6cee6c18ad2f6659f4f1102057e04d4",
   "vals": "887313d0a6b44f0d6f02e5f01d5dd281c5bee531c73da1107344cbc946977c22"
  },
+ "history, one Ecash ID's payments": {
+  "file": "766-history-one-ecash-id-s-payments.html",
+  "markup": "902d1244f0cd2a5d9bbe4423b3c235a9299481f97731dc321cbb1c4fda8154b1",
+  "vals": "2d7960968eeba451ec1e380fb61664428a7e541be2a91c26bcf5e302ea186144"
+ },
  "history, a card payment taken offline, waiting for the mint": {
   "file": "458-history-a-card-payment-taken-offline-waiting-for-the-mint.html",
-  "markup": "8e9fcc80698ec1b583a3468bd94d8f5cc41534f296989c41c145144c5a05f102",
+  "markup": "205c36d482e1d33fb46f783e54b4183ac3050164dec415204b3d2de48197e5b7",
   "vals": "df9442cf188402725dd1241e7f894d52332624d412b589c70e9d5e8de1377756"
  },
  "txDetail, a card payment taken offline, waiting for the mint": {
@@ -2322,6 +2327,41 @@
  "stage: MY ECASH ID": {
   "file": "762-stage-my-ecash-id.html",
   "markup": "912cde5743b63c80afcfedf297b89cfa5809f0b6dc7376848bf7fc8fc6e415d4",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "stage: MY ECASH ID, a fresh one": {
+  "file": "767-stage-my-ecash-id-a-fresh-one.html",
+  "markup": "4d4b9a90aa5e4a3eede9d7616ed1ab832044087de67082625c2521fa4d28a5bb",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "stage: MY ECASH ID, the first one": {
+  "file": "768-stage-my-ecash-id-the-first-one.html",
+  "markup": "2999cc7a36895dad18ba33ee7a5f05c5c17c3d5449a021321af61f9d36c90e9e",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "stage: MY ECASH ID, a named one": {
+  "file": "769-stage-my-ecash-id-a-named-one.html",
+  "markup": "43eb521681f1fb7da41e2e1b0d22b92a66ed00793f8f94831fd91caeda44cd0d",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "stage: MY ECASH ID, one shown again with no name": {
+  "file": "770-stage-my-ecash-id-one-shown-again-with-no-name.html",
+  "markup": "83d9725eb7416df57e97539a346e116dac9bfda4de4f1806a17aff9632b5c1b3",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "card: NAME THIS ID?": {
+  "file": "771-card-name-this-id.html",
+  "markup": "7c4b557db690d2611a8698aae2b8a7792866122772a6cb7dfafdb9f03bb18ac5",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "card: NAME THIS ID, what a name is for": {
+  "file": "772-card-name-this-id-what-a-name-is-for.html",
+  "markup": "1215895b6659fb2e02d2cef0d544999d4c14ffefb5bd043f93e48808c70b5125",
+  "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
+ },
+ "card: MY IDS": {
+  "file": "773-card-my-ids.html",
+  "markup": "ed27d2342ce06b9d05d8fd9950da79d48f6f93b8c9f70809a4453ed6e498cd06",
   "vals": "ba7d0fc964b4362dcae51c0fccc4db53340d7eb5e616d11bd1dcc685860fe825"
  },
  "card: NAME THIS CONTACT?": {
