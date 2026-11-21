@@ -13459,7 +13459,7 @@ class Component extends DCLogic {
   /* The same name as it is written, for a HISTORY card's line ("10:42 · Minibits"): one name for a mint on the card, in the
    * filter's MINTS and in the mint list. */
   histMintPlain(url) {
-    const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const strip = (u) => this.histCanon(u).replace(/^https?:\/\//, '');
     if (!strip(url)) return '';
     const m = (this.allMints ? this.allMints() : []).find(x => strip(x.url) === strip(url));
     return String((m && m.name) || (this.mintNameOf ? this.mintNameOf(url) : strip(url)) || '');
@@ -13495,8 +13495,46 @@ class Component extends DCLogic {
   /// The mint a row is at: its own, or the connected mint for a row from before rows named one.
   histMintKey(t) {
     const W = window.FoxyWallet;
-    const strip = (u) => String(u || '').replace(/\/+$/, '');
-    return strip(t && t.mint) || strip(W && W.mintUrl);
+    return this.histCanon(t && t.mint) || this.histCanon(W && W.mintUrl);
+  }
+
+  /* One mint's one name, however it was written ("https://MINT.example:443/"): the wallet's own `canonicalMint`, so a
+   * mint written two ways is one book and one button. Where the wallet has none (a test's stand-in), the same rule here. */
+  histCanon(u) {
+    const W = window.FoxyWallet;
+    try { if (W && W.canonicalMint) return String(W.canonicalMint(u) || ''); } catch (e) { /* the rule below */ }
+    const v = String(u || '').trim();
+    const m = /^(https?):\/\/([^/?#]+)(.*)$/i.exec(v);
+    if (!m) return v.replace(/\/+$/, '');
+    const scheme = m[1].toLowerCase();
+    const host = m[2].toLowerCase().replace(scheme === 'https' ? /:443$/ : /:80$/, '').replace(/\.+(?=(:\d+)?$)/, '');
+    return scheme + '://' + host + (m[3] || '').replace(/\/+$/, '');
+  }
+
+  /* Every mint HISTORY knows of: those its rows are at, in the order they first come, then those holding money with no row
+   * (the wallet's `balances`). The filter's MINTS and the books are of these. */
+  histMintsKnown(rowsAll) {
+    const W = window.FoxyWallet;
+    const out = [];
+    const add = (m) => { const k = this.histCanon(m); if (k && out.indexOf(k) < 0) out.push(k); };
+    (rowsAll || []).forEach((g) => g.items.forEach((t) => add(this.histMintKey(t))));
+    try { (W && W.balances ? W.balances() : []).forEach((b) => { if (b && Number(b.amount) > 0) add(b.mint); }); } catch (e) { /* none */ }
+    return out;
+  }
+
+  /* Each mint's name for HISTORY, as the mint list says it (`histMintPlain`); two mints of one name are told apart by their
+   * host after it ("Minibits (mint.minibits.cash)"). */
+  histMintLabels(mints) {
+    const plain = new Map();
+    (mints || []).forEach((m) => plain.set(m, (this.histMintPlain ? this.histMintPlain(m) : '') || m));
+    const count = {};
+    plain.forEach((n) => { const k = n.toLowerCase(); count[k] = (count[k] || 0) + 1; });
+    const out = new Map();
+    plain.forEach((n, m) => {
+      const host = String(m).replace(/^https?:\/\//, '');
+      out.set(m, count[n.toLowerCase()] > 1 && host.toLowerCase() !== n.toLowerCase() ? n + ' (' + host + ')' : n);
+    });
+    return out;
   }
 
   /* The network a payment moved on: 'chain', 'ln' or 'cashu'. On chain by its entry; Lightning where it names an invoice,
@@ -13522,10 +13560,9 @@ class Component extends DCLogic {
   histManyMints() {
     const W = window.FoxyWallet;
     if (!W) return false;
-    const strip = (u) => String(u || '').replace(/\/+$/, '');
     const seen = new Set();
-    try { (W.mints ? W.mints() : []).forEach((m) => seen.add(strip(m))); } catch (e) {}
-    try { (W.balances ? W.balances() : []).forEach((b) => b && seen.add(strip(b.mint))); } catch (e) {}
+    try { (W.mints ? W.mints() : []).forEach((m) => seen.add(this.histCanon(m))); } catch (e) {}
+    try { (W.balances ? W.balances() : []).forEach((b) => b && seen.add(this.histCanon(b.mint))); } catch (e) {}
     let n = 0;
     seen.forEach((m) => {
       if (!m) return;
@@ -13543,7 +13580,11 @@ class Component extends DCLogic {
     const list = (v) => (Array.isArray(v) ? v.slice() : []);
     let from = this.histDayOf(s.histFrom), to = this.histDayOf(s.histTo);
     if (from && to && from > to) { const x = from; from = to; to = x; }
-    return { mintsOff: list(s.histOffMints), curOff: list(s.histOffCur), netOff: list(s.histOffNet),
+    /* A mint left out that HISTORY no longer knows of (no row, no money) has no button to turn it back on: it is no part of
+     * the filter, so the filter's count and its strip say only what can be undone. */
+    const known = this.histMintsKnown(this.histRowsAll(s));
+    const mintsOff = list(s.histOffMints).map((m) => this.histCanon(m)).filter((m, i, a) => known.indexOf(m) >= 0 && a.indexOf(m) === i);
+    return { mintsOff: mintsOff, curOff: list(s.histOffCur), netOff: list(s.histOffNet),
              from: from, to: to, kind: s.histFilter || 'all' };
   }
 
@@ -13646,7 +13687,9 @@ class Component extends DCLogic {
     if (hits.length === 1 && kind !== 'id' && kind !== 'words') {
       const rows = [].concat(...this.histRowsAll().map((g) => g.items));
       const one = rows.filter((x) => x && x.hash === hits[0])[0];
-      if (one) this.openTx(one);
+      /* Its detail, opened as a tap opens it but without `receiptCheck`, which asks the mint about a locked payment's pieces:
+       * a search asks no mint and no network (red team 2026-11-20 P1). A tap on its card afterwards is the person's own. */
+      if (one) this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: one }));
     }
   }
 
@@ -13667,14 +13710,24 @@ class Component extends DCLogic {
   histBooks(rowsAll, st) {
     const s = st || this.state || {};
     const W = window.FoxyWallet;
-    const strip = (u) => String(u || '').replace(/\/+$/, '');
-    const here = strip(W && W.mintUrl);
+    const here = this.histCanon(W && W.mintUrl);
     const byMint = new Map();
     (rowsAll || []).forEach((g) => g.items.forEach((t) => {
       const m = this.histMintKey(t);
       if (!byMint.has(m)) byMint.set(m, []);
       byMint.get(m).push(t);
     }));
+    /* And every mint and currency holding money, rows or none: a balance no row explains is what the books are for, never
+     * a book left out (red team 2026-11-20 M1). */
+    const held = {};
+    try {
+      (W && W.balances ? W.balances() : []).forEach((b) => {
+        if (!b || !(Number(b.amount) > 0)) return;
+        const m = this.histCanon(b.mint) || here;
+        held[m + '|' + (b.unit === 'usd' ? 'usd' : 'sat')] = true;
+        if (!byMint.has(m)) byMint.set(m, []);
+      });
+    } catch (e) { /* the rows' books alone */ }
     const books = [];
     byMint.forEach((items, m) => {
       const isHere = !m || m === here;
@@ -13687,7 +13740,7 @@ class Component extends DCLogic {
       const src = { mint: m, history: [{ label: '', items: items }], balSats: bal('sat'), balUsdCents: bal('usd'), two: two };
       ['sat', 'usd'].forEach((u) => {
         const has = items.some((t) => (t.unit === 'usd' ? 'usd' : 'sat') === u);
-        if (!has) return;
+        if (!has && !held[m + '|' + u] && !(src[u === 'usd' ? 'balUsdCents' : 'balSats'] > 0)) return;
         books.push({ mint: m, unit: u, two: two, A: this.histAuditIn(u, src), count: items.filter((t) => (t.unit === 'usd' ? 'usd' : 'sat') === u).length });
       });
     });
@@ -16049,6 +16102,12 @@ class Component extends DCLogic {
       // landing on a token's own screen: ask the mint about it at once
       if (this.state.screen === 'tokenOut') this.tokenWatchNow();
       if (this.state.screen === 'home') this.endReceiveAtHome();
+      /* HISTORY's search left by any way but into a payment it found: what was typed or pasted is forgotten, as closing the box
+       * forgets it (16-history-lists.js `histSearchClose`; red team 2026-11-20 P2). */
+      if (this.state.screen !== 'history' && this.state.screen !== 'txDetail'
+          && (this.state.histSearch || this.state.histFindText || this.state.histFind)) {
+        this.setState({ histSearch: false, histFindText: '', histFind: null });
+      }
       // a RECEIVED left by any way: its row and its bulk list go with it (15-paid-wake-keyboard.js, `paidJoinable`)
       if (prevState.screen === 'paid' && (this.state.paidRow || this.state.paidBulk)) {
         this._paidOpenAt = 0;
@@ -20420,49 +20479,60 @@ class Component extends DCLogic {
       });
       b.A.flagged.forEach((v, t) => flagged.set(t, v));
     });
-    if (allMode) {
-      // what the card says: the books of the mints and currencies the filter shows, and only over a list that is all of them
-      const scope = books.filter((b) => F.mintsOff.indexOf(b.mint) < 0 && F.curOff.indexOf(b.unit) < 0 && b.count > 0);
-      const plain = !looking && F.kind === 'all' && !F.netOff.length && !F.from && !F.to;
-      const said = scope.map((b) => ({ b: b, w: this.histBookWords(b.A, b.unit, b.mint, true, s) }));
-      auditTitle = ''; auditBody = ''; auditAction = false; showChange = false; auditShow = null;
-      if (plain && said.length === 1) {
-        auditTitle = said[0].w.title; auditBody = said[0].w.body; auditAction = said[0].w.action; showChange = said[0].w.showChange;
-        auditShow = said[0].b.A.toShow;
-      } else if (plain && said.length > 1) {
-        /* Several books: those with something wrong or to do, each named by its mint (and its currency, where its mint has
-         * two books here), and one line for the rest. */
-        const perMint = {};
-        said.forEach((x) => { perMint[x.b.mint] = (perMint[x.b.mint] || 0) + 1; });
-        const mints = Object.keys(perMint).length;
-        const label = (b) => {
-          const name = mints > 1 ? 'At ' + (this.mintNameOf ? this.mintNameOf(b.mint) : b.mint) : '';
-          const unit = perMint[b.mint] > 1 ? (b.unit === 'usd' ? 'dollars' : 'bitcoin') : '';
-          return (name && unit ? name + ', in ' + unit : name || (unit ? 'In ' + unit : '')) + ': ';
-        };
-        const bad = said.filter((x) => x.w.title === 'DOES NOT ADD UP' || x.w.action);
-        if (bad.length) {
-          auditTitle = bad.some((x) => x.w.title === 'DOES NOT ADD UP') ? 'DOES NOT ADD UP' : bad[0].w.title;
-          auditBody = bad.map((x) => label(x.b) + x.w.body).join(' ');
-          const act = bad.filter((x) => x.w.action)[0];
-          if (act) { auditAction = true; showChange = act.w.showChange; auditShow = act.b.A.toShow; }
-        } else if (said.some((x) => x.w.title === 'LAST 500 PAYMENTS')) {
-          auditTitle = 'LAST 500 PAYMENTS';
-          auditBody = 'Only the latest five hundred are kept, so the balance cannot be checked back to the start.';
-        } else if (said.every((x) => !!x.w.title)) {
-          auditTitle = 'ADDS UP';
-          auditBody = ['Every balance is accounted for by the payments above.']
-            .concat(said.filter((x) => x.w.extra).map((x) => label(x.b) + x.w.extra)).join(' ');
-        }
-      }
-    }
-    const histManyMints = allMode && !!this.histManyMints && this.histManyMints();
-    // each mint's name, as the mint list says it (`histMintPlain`), worked out once a render rather than once a card
-    const mintNames = new Map();
+    /* Every mint HISTORY knows of, rows or money (`histMintsKnown`), and each one's name, told apart where two share one
+     * (`histMintLabels`): the card's line, the filter's MINTS and the books say the same name. */
+    const mintsKnown = allMode && this.histMintsKnown ? this.histMintsKnown(rowsAll) : [];
+    const mintNames = allMode && this.histMintLabels ? this.histMintLabels(mintsKnown) : new Map();
     const mintLabel = (m) => {
       if (!mintNames.has(m)) mintNames.set(m, this.histMintPlain ? this.histMintPlain(m) : String(m));
       return mintNames.get(m);
     };
+    if (allMode) {
+      /* What the card says, of every book: each mint and currency that has rows or holds money (`histBooks`). A book that does
+       * not add up, or asks for something to be done, is always said, whatever the filter leaves out: a filter never hides
+       * money no payment explains (red team 2026-11-20 M1, M2). Otherwise the books the filter's MINTS and CURRENCY show, and
+       * only those ("Every balance shown"); under KIND, NETWORK or a date, whose rows are not a whole book, none. */
+      const plain = !looking && F.kind === 'all' && !F.netOff.length && !F.from && !F.to;
+      const narrowed = !!(F.mintsOff.length || F.curOff.length);
+      const said = books.map((b) => ({ b: b, w: this.histBookWords(b.A, b.unit, b.mint, true, s) }));
+      const bad = said.filter((x) => x.w.title === 'DOES NOT ADD UP' || x.w.action);
+      // the books the filter's MINTS and CURRENCY show; the others are said only when something is wrong in them
+      const shownBooks = said.filter((x) => F.mintsOff.indexOf(x.b.mint) < 0 && F.curOff.indexOf(x.b.unit) < 0);
+      auditTitle = ''; auditBody = ''; auditAction = false; showChange = false; auditShow = null;
+      const perMint = {};
+      said.forEach((x) => { perMint[x.b.mint] = (perMint[x.b.mint] || 0) + 1; });
+      const mints = Object.keys(perMint).length;
+      // each book named by its mint while there are several, and by its currency where its mint has two books
+      const label = (b) => {
+        const name = mints > 1 ? 'At ' + mintLabel(b.mint) : '';
+        const unit = perMint[b.mint] > 1 ? (b.unit === 'usd' ? 'dollars' : 'bitcoin') : '';
+        return (name && unit ? name + ', in ' + unit : name || (unit ? 'In ' + unit : '')) + ': ';
+      };
+      if (bad.length === 1 && said.length === 1) {
+        auditTitle = bad[0].w.title; auditBody = bad[0].w.body; auditAction = bad[0].w.action; showChange = bad[0].w.showChange;
+        auditShow = bad[0].b.A.toShow;
+      } else if (bad.length) {
+        auditTitle = bad.some((x) => x.w.title === 'DOES NOT ADD UP') ? 'DOES NOT ADD UP' : bad[0].w.title;
+        auditBody = bad.map((x) => label(x.b) + x.w.body).join(' ');
+        const act = bad.filter((x) => x.w.action)[0];
+        if (act) { auditAction = true; showChange = act.w.showChange; auditShow = act.b.A.toShow; }
+      } else if (plain && shownBooks.length === 1) {
+        // one book shown (one mint, or one picked by the filter): its words, as they always read
+        auditTitle = shownBooks[0].w.title; auditBody = shownBooks[0].w.body; auditAction = shownBooks[0].w.action;
+        showChange = shownBooks[0].w.showChange; auditShow = shownBooks[0].b.A.toShow;
+      } else if (plain && shownBooks.length > 1) {
+        if (shownBooks.some((x) => x.w.title === 'LAST 500 PAYMENTS')) {
+          auditTitle = 'LAST 500 PAYMENTS';
+          auditBody = 'Only the latest five hundred are kept, so the balance cannot be checked back to the start.';
+        } else if (shownBooks.every((x) => !!x.w.title)) {
+          auditTitle = 'ADDS UP';
+          // under a filter, only what it shows is claimed
+          auditBody = [narrowed ? 'Every balance shown is accounted for by the payments above.' : 'Every balance is accounted for by the payments above.']
+            .concat(shownBooks.filter((x) => x.w.extra).map((x) => label(x.b) + x.w.extra)).join(' ');
+        }
+      }
+    }
+    const histManyMints = allMode && !!this.histManyMints && this.histManyMints();
     /* One card's list is the card's own account, read from this phone's
      * entries, so each is turned round: money this phone was paid by the card
      * left the card, and money this phone put on it came in. Named for what it
@@ -20652,7 +20722,7 @@ class Component extends DCLogic {
       historyGroups: histGroups,
       histNotes: notes,
       histTabsShown: two,
-      ...((allMode && this.histFindVals) ? this.histFindVals(allMode, looking, histGroups, F, rowsAll, s) : this.HIST_FIND_NONE),
+      ...((allMode && this.histFindVals) ? this.histFindVals(allMode, looking, histGroups, F, rowsAll, s, mintsKnown, mintLabel) : this.HIST_FIND_NONE),
       histTabs: two ? ['usd', 'sat'].map(u => Object.assign(tabLook(u), {
         label: this.unitWord(u), sym: u === 'usd' ? '$' : '\u20bf',
         tap: () => this.setState({ histUnit: u }),
@@ -20661,16 +20731,16 @@ class Component extends DCLogic {
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
       historyEmpty: histGroups.length === 0 && notes.length === 0 && !(allMode && s.histSearch),
-      histAuditShown: !!auditTitle && hf === 'all' && !ofCard && !looking,
+      histAuditShown: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect
        * or to hand over), in their warning look with the figure; after the last row otherwise, quiet. Per mint and per tab,
        * as the books are. */
-      histAuditTop: !!auditTitle && hf === 'all' && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
-      histAuditEnd: !!auditTitle && hf === 'all' && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditTop: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && (auditTitle === 'DOES NOT ADD UP' || auditAction),
+      histAuditEnd: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking && !(auditTitle === 'DOES NOT ADD UP' || auditAction),
       histAuditTitle: auditTitle,
       histAuditBody: auditBody,
-      histAuditAction: auditAction && !!auditTitle && hf === 'all' && !ofCard && !looking,
+      histAuditAction: auditAction && !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       histAuditCta: showChange ? 'SHOW QR CODE' : 'SCAN CHANGE',
       histAuditGo: () => (showChange && auditShow ? this.openTx(auditShow)
         : this.setState(p => ({ screen: 'sendScan', stack: p.stack.concat([p.screen]), flow: 'send' }))),
@@ -20680,14 +20750,14 @@ class Component extends DCLogic {
   }
 
   // a card's own list has no FILTER and no SEARCH: nothing of either is drawn
-  HIST_FIND_NONE = { histFabs: false, histFilterOpen: false, histFilterBadge: false, histFilterCount: '', histActiveShown: false,
+  HIST_FIND_NONE = { histFabs: false, histFilterOpen: false, histFilterBadge: false, histFilterCount: '', histFilterAria: 'Filter', histActiveShown: false,
     histSearchOpen: false, histFindCountShown: false, histFindLineShown: false, histFMintsShown: false, histFCurShown: false,
     histFMints: [], histFKinds: [], histFCur: [], histFNets: [], histFindText: '', histFindCount: '', histFindLine: '',
     histFindHasText: false, histFindNoText: false };
 
   /* HISTORY's FILTER and SEARCH, for the template: the two buttons over the list, the filter's panel and its parts, the
    * line that says a filter is on, and the search's box and what it found. `allMode` is HISTORY (not a card's own list). */
-  histFindVals(allMode, looking, histGroups, F, rowsAll, st) {
+  histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {
     const s = st || this.state || {};
     const W = window.FoxyWallet;
     const none = () => {};
@@ -20697,8 +20767,8 @@ class Component extends DCLogic {
       bg: on ? 'var(--acc)' : 'transparent', fg: on ? CTA_INK(s) : 'rgba(var(--ink-rgb),.55)',
       edge: on ? 'transparent' : 'rgba(var(--ink-rgb),.18)' });
     // the mints in the list, in the order they first come
-    const mints = [];
-    rowsAll.forEach((g) => g.items.forEach((t) => { const m = this.histMintKey(t); if (m && mints.indexOf(m) < 0) mints.push(m); }));
+    // every mint HISTORY knows of, rows or money (`histMintsKnown`), so a mint left out always has its button to come back
+    const mints = Array.isArray(known) ? known.slice() : this.histMintsKnown(rowsAll);
     const anyUsd = rowsAll.some((g) => g.items.some((t) => t.unit === 'usd'))
       || mints.some((m) => { try { return !!(W && W.twoUnits && W.twoUnits(m)); } catch (e) { return false; } });
     const nets = [['cashu', 'CASHU'], ['ln', 'LIGHTNING'], ['chain', 'ON CHAIN']];
@@ -20712,12 +20782,14 @@ class Component extends DCLogic {
       histFilterGo: allMode ? () => this.setState({ histFilterOpen: true }) : none,
       histFilterCount: count > 0 ? String(count) : '',
       histFilterBadge: count > 0,
+      // what a screen reader says of the button: its count with it
+      histFilterAria: count > 0 ? 'Filter, ' + count + ' on' : 'Filter',
       // the filter's panel, over the list
       histFilterOpen: allMode && !!s.histFilterOpen,
       histFilterDone: () => this.setState({ histFilterOpen: false }),
       histFilterClear: () => this.histFilterClear(),
       histFMintsShown: mints.length > 1,
-      histFMints: mints.map((m) => pill(this.histMintName ? this.histMintName(m) : m, F.mintsOff.indexOf(m) < 0,
+      histFMints: mints.map((m) => pill(String(labelOf ? labelOf(m) : (this.histMintPlain ? this.histMintPlain(m) : m)).toUpperCase(), F.mintsOff.indexOf(m) < 0,
         () => this.histFilterFlip('mints', m, mints))),
       histFKinds: [pill('RECEIVED', F.kind !== 'out', () => this.histKindFlip('in')), pill('SENT', F.kind !== 'in', () => this.histKindFlip('out'))],
       histFCurShown: anyUsd,

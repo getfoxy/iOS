@@ -321,11 +321,13 @@ const names = (v) => [].concat(...(v.historyGroups || []).map((g) => g.items.map
     ok(v.histAuditTitle === 'DOES NOT ADD UP' && v.histAuditTop && !v.histAuditEnd && /\$ ?1\.00 less/.test(v.histAuditBody), 'DOLLARS does not add up: at the top, with $1.00', v.histAuditBody);
     A.setState({ histOffCur: ['usd'] });
     await settle();
-    ok(V().histAuditEnd && !V().histAuditTop, 'and BITCOIN still at the end');
+    /* BITCOIN shown, its own book adding up; but the dollar book that does not is said whatever the filter leaves out (red team
+     * 2026-11-20 M2): at the top, by its currency */
+    ok(V().histAuditTop && /in dollars: .*\$ ?1\.00 less/.test(V().histAuditBody), 'and with BITCOIN shown, the dollars that do not add up are still said, at the top', V().histAuditBody);
     A.setState({ histOffCur: [] });
     await settle();
     v = V();
-    ok(v.histAuditTitle === 'DOES NOT ADD UP' && /^In dollars: /.test(v.histAuditBody), 'both currencies of one mint: the one off, by its currency', v.histAuditBody);
+    ok(v.histAuditTitle === 'DOES NOT ADD UP' && /^At Forge, in dollars: /.test(v.histAuditBody), 'both currencies of one mint: the one off, by its mint and currency', v.histAuditBody);
     W.bal[FORGE].usd = 1033;
     A.setState({ balUsdCents: 1033 });
   }

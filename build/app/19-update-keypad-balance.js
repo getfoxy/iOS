@@ -111,6 +111,12 @@
       // landing on a token's own screen: ask the mint about it at once
       if (this.state.screen === 'tokenOut') this.tokenWatchNow();
       if (this.state.screen === 'home') this.endReceiveAtHome();
+      /* HISTORY's search left by any way but into a payment it found: what was typed or pasted is forgotten, as closing the box
+       * forgets it (16-history-lists.js `histSearchClose`; red team 2026-11-20 P2). */
+      if (this.state.screen !== 'history' && this.state.screen !== 'txDetail'
+          && (this.state.histSearch || this.state.histFindText || this.state.histFind)) {
+        this.setState({ histSearch: false, histFindText: '', histFind: null });
+      }
       // a RECEIVED left by any way: its row and its bulk list go with it (15-paid-wake-keyboard.js, `paidJoinable`)
       if (prevState.screen === 'paid' && (this.state.paidRow || this.state.paidBulk)) {
         this._paidOpenAt = 0;

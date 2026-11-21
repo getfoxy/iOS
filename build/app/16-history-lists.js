@@ -198,7 +198,7 @@
   /* The same name as it is written, for a HISTORY card's line ("10:42 · Minibits"): one name for a mint on the card, in the
    * filter's MINTS and in the mint list. */
   histMintPlain(url) {
-    const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const strip = (u) => this.histCanon(u).replace(/^https?:\/\//, '');
     if (!strip(url)) return '';
     const m = (this.allMints ? this.allMints() : []).find(x => strip(x.url) === strip(url));
     return String((m && m.name) || (this.mintNameOf ? this.mintNameOf(url) : strip(url)) || '');
@@ -234,8 +234,46 @@
   /// The mint a row is at: its own, or the connected mint for a row from before rows named one.
   histMintKey(t) {
     const W = window.FoxyWallet;
-    const strip = (u) => String(u || '').replace(/\/+$/, '');
-    return strip(t && t.mint) || strip(W && W.mintUrl);
+    return this.histCanon(t && t.mint) || this.histCanon(W && W.mintUrl);
+  }
+
+  /* One mint's one name, however it was written ("https://MINT.example:443/"): the wallet's own `canonicalMint`, so a
+   * mint written two ways is one book and one button. Where the wallet has none (a test's stand-in), the same rule here. */
+  histCanon(u) {
+    const W = window.FoxyWallet;
+    try { if (W && W.canonicalMint) return String(W.canonicalMint(u) || ''); } catch (e) { /* the rule below */ }
+    const v = String(u || '').trim();
+    const m = /^(https?):\/\/([^/?#]+)(.*)$/i.exec(v);
+    if (!m) return v.replace(/\/+$/, '');
+    const scheme = m[1].toLowerCase();
+    const host = m[2].toLowerCase().replace(scheme === 'https' ? /:443$/ : /:80$/, '').replace(/\.+(?=(:\d+)?$)/, '');
+    return scheme + '://' + host + (m[3] || '').replace(/\/+$/, '');
+  }
+
+  /* Every mint HISTORY knows of: those its rows are at, in the order they first come, then those holding money with no row
+   * (the wallet's `balances`). The filter's MINTS and the books are of these. */
+  histMintsKnown(rowsAll) {
+    const W = window.FoxyWallet;
+    const out = [];
+    const add = (m) => { const k = this.histCanon(m); if (k && out.indexOf(k) < 0) out.push(k); };
+    (rowsAll || []).forEach((g) => g.items.forEach((t) => add(this.histMintKey(t))));
+    try { (W && W.balances ? W.balances() : []).forEach((b) => { if (b && Number(b.amount) > 0) add(b.mint); }); } catch (e) { /* none */ }
+    return out;
+  }
+
+  /* Each mint's name for HISTORY, as the mint list says it (`histMintPlain`); two mints of one name are told apart by their
+   * host after it ("Minibits (mint.minibits.cash)"). */
+  histMintLabels(mints) {
+    const plain = new Map();
+    (mints || []).forEach((m) => plain.set(m, (this.histMintPlain ? this.histMintPlain(m) : '') || m));
+    const count = {};
+    plain.forEach((n) => { const k = n.toLowerCase(); count[k] = (count[k] || 0) + 1; });
+    const out = new Map();
+    plain.forEach((n, m) => {
+      const host = String(m).replace(/^https?:\/\//, '');
+      out.set(m, count[n.toLowerCase()] > 1 && host.toLowerCase() !== n.toLowerCase() ? n + ' (' + host + ')' : n);
+    });
+    return out;
   }
 
   /* The network a payment moved on: 'chain', 'ln' or 'cashu'. On chain by its entry; Lightning where it names an invoice,
@@ -261,10 +299,9 @@
   histManyMints() {
     const W = window.FoxyWallet;
     if (!W) return false;
-    const strip = (u) => String(u || '').replace(/\/+$/, '');
     const seen = new Set();
-    try { (W.mints ? W.mints() : []).forEach((m) => seen.add(strip(m))); } catch (e) {}
-    try { (W.balances ? W.balances() : []).forEach((b) => b && seen.add(strip(b.mint))); } catch (e) {}
+    try { (W.mints ? W.mints() : []).forEach((m) => seen.add(this.histCanon(m))); } catch (e) {}
+    try { (W.balances ? W.balances() : []).forEach((b) => b && seen.add(this.histCanon(b.mint))); } catch (e) {}
     let n = 0;
     seen.forEach((m) => {
       if (!m) return;
@@ -282,7 +319,11 @@
     const list = (v) => (Array.isArray(v) ? v.slice() : []);
     let from = this.histDayOf(s.histFrom), to = this.histDayOf(s.histTo);
     if (from && to && from > to) { const x = from; from = to; to = x; }
-    return { mintsOff: list(s.histOffMints), curOff: list(s.histOffCur), netOff: list(s.histOffNet),
+    /* A mint left out that HISTORY no longer knows of (no row, no money) has no button to turn it back on: it is no part of
+     * the filter, so the filter's count and its strip say only what can be undone. */
+    const known = this.histMintsKnown(this.histRowsAll(s));
+    const mintsOff = list(s.histOffMints).map((m) => this.histCanon(m)).filter((m, i, a) => known.indexOf(m) >= 0 && a.indexOf(m) === i);
+    return { mintsOff: mintsOff, curOff: list(s.histOffCur), netOff: list(s.histOffNet),
              from: from, to: to, kind: s.histFilter || 'all' };
   }
 
@@ -385,7 +426,9 @@
     if (hits.length === 1 && kind !== 'id' && kind !== 'words') {
       const rows = [].concat(...this.histRowsAll().map((g) => g.items));
       const one = rows.filter((x) => x && x.hash === hits[0])[0];
-      if (one) this.openTx(one);
+      /* Its detail, opened as a tap opens it but without `receiptCheck`, which asks the mint about a locked payment's pieces:
+       * a search asks no mint and no network (red team 2026-11-20 P1). A tap on its card afterwards is the person's own. */
+      if (one) this.setState(p => ({ screen: 'txDetail', stack: p.stack.concat([p.screen]), tx: one }));
     }
   }
 
@@ -406,14 +449,24 @@
   histBooks(rowsAll, st) {
     const s = st || this.state || {};
     const W = window.FoxyWallet;
-    const strip = (u) => String(u || '').replace(/\/+$/, '');
-    const here = strip(W && W.mintUrl);
+    const here = this.histCanon(W && W.mintUrl);
     const byMint = new Map();
     (rowsAll || []).forEach((g) => g.items.forEach((t) => {
       const m = this.histMintKey(t);
       if (!byMint.has(m)) byMint.set(m, []);
       byMint.get(m).push(t);
     }));
+    /* And every mint and currency holding money, rows or none: a balance no row explains is what the books are for, never
+     * a book left out (red team 2026-11-20 M1). */
+    const held = {};
+    try {
+      (W && W.balances ? W.balances() : []).forEach((b) => {
+        if (!b || !(Number(b.amount) > 0)) return;
+        const m = this.histCanon(b.mint) || here;
+        held[m + '|' + (b.unit === 'usd' ? 'usd' : 'sat')] = true;
+        if (!byMint.has(m)) byMint.set(m, []);
+      });
+    } catch (e) { /* the rows' books alone */ }
     const books = [];
     byMint.forEach((items, m) => {
       const isHere = !m || m === here;
@@ -426,7 +479,7 @@
       const src = { mint: m, history: [{ label: '', items: items }], balSats: bal('sat'), balUsdCents: bal('usd'), two: two };
       ['sat', 'usd'].forEach((u) => {
         const has = items.some((t) => (t.unit === 'usd' ? 'usd' : 'sat') === u);
-        if (!has) return;
+        if (!has && !held[m + '|' + u] && !(src[u === 'usd' ? 'balUsdCents' : 'balSats'] > 0)) return;
         books.push({ mint: m, unit: u, two: two, A: this.histAuditIn(u, src), count: items.filter((t) => (t.unit === 'usd' ? 'usd' : 'sat') === u).length });
       });
     });

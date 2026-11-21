@@ -25,6 +25,8 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      B6 the books across mints, and one mint's books as they were
  *      B7 a card's own history as it was
  *      B8 a payment's detail names its own mint
+ *      B10 the red team's findings of 2026-11-20: books for every balance, under any filter; one mint written two ways;
+ *          two mints of one name; a receipt opened with no mint asked; the search forgotten on leaving; a gone mint filtered
  *   C  thousands of entries: the lookup and the list timed at 500 and 5,000 */
 process.env.TZ = 'UTC';
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -607,7 +609,7 @@ async function partB() {
     let v = V();
     ok(v.histSearchOpen === true && v.histFabs === false, 'SEARCH opens the box at the top, and the buttons step aside');
     const box = w.document.querySelector('input[aria-label="Search history"]');
-    ok(!!box && /receipt/i.test(box.getAttribute('placeholder') || ''), 'a box that says a receipt can be pasted into it', box ? box.getAttribute('placeholder') : 'none');
+    ok(!!box && box.getAttribute('placeholder') === 'Paste a receipt or type a quick code', 'a box that says a receipt can be pasted into it, or a quick code typed', box ? box.getAttribute('placeholder') : 'none');
     ok(!!w.document.querySelector('[aria-label="Paste"]') && !w.document.querySelector('[data-foxy-paste="1"][aria-label="Paste"]'),
        'and PASTE beside it, which reads the clipboard through the phone as PASTE A CASHU ID does');
     W.clipText = '  inv-forge  ';
@@ -697,8 +699,8 @@ async function partB() {
     V().histFilterDone();
     await settle();
     v = V();
-    ok(v.histAuditShown === true && /^Your balance is \$ ?4\.65\. The payments below account for/.test(v.histAuditBody),
-       'one mint picked: its books as they always read', v.histAuditBody);
+    ok(v.histAuditShown === true && v.histAuditTop === true && /^At Minibits: Your balance is \$ ?4\.65\. The payments below account for/.test(v.histAuditBody),
+       'one mint picked: the book that does not add up is still said, by its mint', v.histAuditBody);
     V().histFilterClear();
     W.bal[MB].sat = 6149;
     A.setState({ histFilter: 'all' });
@@ -733,6 +735,145 @@ async function partB() {
     ok(V().txHasQuick === false, 'a payment with no QUICK CODE has no such line');
     A.back();
     await settle();
+  }
+
+
+  console.log('\nB10. the red team’s findings of 2026-11-20 (M1, M2, M3, P1, P2, P7)');
+  {
+    // M1: a mint holding money with no row at all, and a currency with money and no row in it: neither is left out of the books
+    {
+      const b = await boot({ bal: { [FORGE]: { sat: 25066, usd: 1033 }, [MB]: { sat: 6149, usd: 0 }, [MAC]: { sat: 5000, usd: 0 } } });
+      const v = b.V();
+      ok(v.histAuditTitle === 'DOES NOT ADD UP' && v.histAuditTop === true && /At Macadamia[^:]*: Your balance is/.test(v.histAuditBody) && !/Every balance/.test(v.histAuditBody),
+         'M1 5,000 sat at a mint with no row: DOES NOT ADD UP, naming it, never "Every balance"', v.histAuditTitle + ' | ' + v.histAuditBody);
+      b.w.close();
+    }
+    {
+      const txs = [
+        row('f-in-1', FORGE, 'in', 20000, NOW - 600, { memo: 'Forge rent', payHash: rnd() }),
+        row('m-in-1', MB, 'in', 6000, NOW - 1200, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
+        row('m-in-2', MB, 'in', 149, NOW - 3 * DAY, { memo: 'Minibits tip', bolt11: INV_SEEN }),
+        row('f-in-2', FORGE, 'in', 5066, NOW - 40 * DAY, { memo: 'Forge lunch', fp: 'cccccccccccccc' }),
+      ];
+      const b = await boot({ txs });
+      const v = b.V();
+      ok(v.histAuditTitle === 'DOES NOT ADD UP' && /in dollars: Your balance is \$ ?10\.33/.test(v.histAuditBody),
+         'M1 $10.33 at Forge and no dollar row: its dollar book says it', v.histAuditTitle + ' | ' + v.histAuditBody);
+      b.w.close();
+    }
+    // M2: a filter never hides a book that does not add up, and never says "Every balance" of what it left out
+    {
+      const b = await boot({ bal: { [FORGE]: { sat: 25066, usd: 9999 }, [MB]: { sat: 6149, usd: 0 }, [MAC]: { sat: 0, usd: 0 } } });
+      b.A.setState({ histOffCur: ['usd'] });
+      await settle();
+      let v = b.V();
+      ok(v.histAuditTitle === 'DOES NOT ADD UP' && v.histAuditTop === true && /dollars/.test(v.histAuditBody) && !/Every balance/.test(v.histAuditBody),
+         'M2 dollars filtered out while Forge’s dollars are off: still DOES NOT ADD UP, at the top', v.histAuditTitle + ' | ' + v.histAuditBody);
+      b.A.setState({ histOffCur: [], histOffMints: [FORGE] });
+      await settle();
+      v = b.V();
+      ok(v.histAuditTitle === 'DOES NOT ADD UP' && /At Forge/.test(v.histAuditBody), 'M2 and with Forge itself filtered out', v.histAuditBody);
+      b.A.setState({ histOffMints: [] });
+      b.W.bal[FORGE].usd = 1033;
+      b.A.setState({ histOffCur: ['usd'], balUsdCents: 1033 });
+      await settle();
+      v = b.V();
+      ok(v.histAuditTitle === 'ADDS UP' && /^Every balance shown is accounted for by the payments above\./.test(v.histAuditBody),
+         'M2 everything adds up with dollars filtered out: the claim is only of the balances shown', v.histAuditTitle + ' | ' + v.histAuditBody);
+      b.A.setState({ histFilter: 'in' });
+      await settle();
+      ok(!b.V().histAuditShown, 'M2 under RECEIVED, whose rows are no whole book, nothing is claimed');
+      b.A.setState({ histFilter: 'all' });
+      b.A.setState({ histOffCur: [] });
+      await settle();
+      ok(b.V().histAuditTitle === 'ADDS UP', 'M2 the filter cleared: ADDS UP again');
+      b.w.close();
+    }
+    // M3: one mint written two ways is one mint
+    {
+      const txs = [
+        row('f-in-1', FORGE, 'in', 20000, NOW - 600, { memo: 'Forge rent', payHash: rnd() }),
+        row('f-usd-1', FORGE, 'in', 0, NOW - 1800, { unit: 'usd', amount: 1033, memo: 'Forge dollars', fp: 'bbbbbbbbbbbbbb' }),
+        row('m-in-1', MB, 'in', 6000, NOW - 1200, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
+        row('m-in-2', 'https://MINT.minibits.cash:443/Bitcoin/', 'in', 149, NOW - 3 * DAY, { memo: 'Minibits tip', bolt11: INV_SEEN }),
+        row('f-in-2', FORGE, 'in', 5066, NOW - 40 * DAY, { memo: 'Forge lunch', fp: 'cccccccccccccc' }),
+      ];
+      const b = await boot({ txs });
+      const v = b.V();
+      const books = b.A.histBooks(b.A.histRowsAll());
+      ok(books.filter((x) => x.unit === 'sat' && /minibits/i.test(x.mint)).length === 1 && v.histAuditTitle === 'ADDS UP',
+         'M3 a mint written in capitals, with :443 and a slash, is one book that adds up', books.map((x) => x.mint + '/' + x.unit).join(', ') + ' | ' + v.histAuditTitle);
+      eq(v.histFMints.map((c) => c.label), ['FORGE', 'MINIBITS'], 'M3 and one button for it (Macadamia, no row and no money, has none)');
+      const real = page({ mintToo: false });
+      const ins = ['https://MINT.minibits.cash:443/Bitcoin/', 'HTTPS://Forge.FlashApp.me/', 'http://a.test:80', 'https://a.test.:8443/x'];
+      eq(ins.map((u) => (b.A.histCanon ? b.A.histCanon(u) : '')), ins.map((u) => real.W.canonicalMint(u)), 'M3 the page’s own rule is the wallet’s canonicalMint');
+      real.window.close();
+      b.w.close();
+    }
+    // two mints of one name: told apart by their host
+    {
+      const A1 = 'https://a.test', B1 = 'https://b.test';
+      const b = await boot({ bal: { [FORGE]: { sat: 0, usd: 0 }, [A1]: { sat: 100, usd: 0 }, [B1]: { sat: 7, usd: 0 } },
+        txs: [row('a1', A1, 'in', 100, NOW - 600, { memo: 'from a' }), row('b1', B1, 'in', 5, NOW - 900, { memo: 'from b' })] });
+      b.A.mintKnownName = () => 'Twin';
+      b.A.forceUpdate();
+      await settle();
+      const v = b.V();
+      eq(v.histFMints.map((c) => c.label), ['TWIN (A.TEST)', 'TWIN (B.TEST)'], 'two mints named Twin: each button says its host');
+      ok(/At Twin \(b\.test\): /.test(v.histAuditBody) && rowsOf(v).some((t) => / · Twin \(a\.test\)$/.test(t.metaTime)),
+         'and so do the books and the cards', v.histAuditBody + ' | ' + rowsOf(v).map((t) => t.metaTime).join());
+      b.w.close();
+    }
+    // P1: a receipt found by SEARCH opens its payment without asking the mint
+    {
+      const txs = [
+        row('o1', FORGE, 'out', 500, NOW - 600, { memo: 'paid', payHash: rnd() }),
+        row('f-in-1', FORGE, 'in', 25566, NOW - 900, { memo: 'Forge rent', payHash: rnd() }),
+      ];
+      const b = await boot({ txs, finds: { 'abc-receipt': { kind: 'hex', hits: [{ hash: 'o1', mint: FORGE, dir: 'out' }], taken: null } },
+                            bal: { [FORGE]: { sat: 25066, usd: 0 } } });
+      let asked = 0;
+      b.W.auditTrail = (h) => (h === 'o1' ? [{ hash: 'o1', lockedTo: '02ab', inputs: [{ secret: 's', amount: 512 }] }] : []);
+      b.W.lockedReceipt = () => { asked += 1; return Promise.resolve(null); };
+      b.A.offlineNow = () => false;
+      b.V().histSearchGo();
+      await settle();
+      b.A.histFindSet('abc-receipt');
+      await settle();
+      ok(b.A.state.screen === 'txDetail' && b.A.state.tx.hash === 'o1' && asked === 0, 'P1 a receipt pasted opens its payment and asks no mint', b.A.state.screen + ' asked ' + asked);
+      b.A.back();
+      await settle();
+      rowsOf(b.V())[0].open();
+      await settle();
+      ok(asked === 1, 'P1 a tap on its card afterwards checks it with the mint, as a tap always has');
+      // P2: HISTORY left by the stack forgets the search
+      b.A.back();
+      await settle();
+      ok(b.A.state.screen === 'history' && b.A.state.histFindText === 'abc-receipt', '(back on HISTORY the search is still there)');
+      b.A.back();
+      await settle();
+      ok(b.A.state.screen !== 'history' && b.A.state.histSearch === false && b.A.state.histFindText === '' && b.A.state.histFind === null,
+         'P2 HISTORY left: what was pasted is forgotten', JSON.stringify([b.A.state.screen, b.A.state.histFindText]));
+      b.w.close();
+    }
+    // P7: a mint filtered out that HISTORY no longer knows of is no part of the filter
+    {
+      const b = await boot({});
+      b.A.setState({ histOffMints: ['https://gone.test'] });
+      await settle();
+      let v = b.V();
+      ok(v.histFilterCount === '' && v.histActiveShown === false && v.histFilterAria === 'Filter', 'P7 a mint gone from the list: no count, no strip', v.histFilterCount);
+      b.A.setState({ histOffMints: [MAC] });   // no row and no money at Macadamia
+      await settle();
+      v = b.V();
+      ok(v.histFilterCount === '', 'P7 nor a mint with no row and no money');
+      b.A.setState({ histOffMints: [MB] });
+      await settle();
+      v = b.V();
+      ok(v.histFilterCount === '1' && v.histFilterAria === 'Filter, 1 on' && v.histFMints.some((c) => c.label === 'MINIBITS' && c.on === false),
+         'a mint the list knows: counted, said to a screen reader, and its button there to turn it back on', v.histFilterAria);
+      b.w.close();
+    }
   }
 
   console.log('\nB9. one mint only');

@@ -946,12 +946,13 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(satRows[0].amtSub, '$ 10.00', 'the swap’s other leg, in dollars');
     eq(satRows.map((r) => r.balText), ['BAL ₿ 50,000', 'BAL ₿ 37,770', 'BAL ₿ 39,770'], 'the running balance in sats');
     eq(v.histAuditTitle, 'ADDS UP', 'the bitcoin books add up on theirs');
-    // a dollar row off by a cent says so on its own tab only
+    // a dollar row off by a cent says so on DOLLARS, and on BITCOIN too: a filter never hides a book that does not add up (M2)
     A.setState({ balUsdCents: 4206, histOffCur: ['sat'] });
     await settle();
     eq(V().histAuditTitle, 'DOES NOT ADD UP', 'a cent unaccounted for: DOES NOT ADD UP on DOLLARS');
     A.setState({ histOffCur: ['usd'] });
-    eq(V().histAuditTitle, 'ADDS UP', 'and BITCOIN still adds up');
+    ok(V().histAuditTitle === 'DOES NOT ADD UP' && V().histAuditTop && /^In dollars: /.test(V().histAuditBody),
+       'and on BITCOIN the dollars’ cent is still said, at the top, by its currency', V().histAuditBody);
     A.setState({ histOffCur: [] });
     eq([V().histAuditTitle, /^In dollars: /.test(V().histAuditBody)], ['DOES NOT ADD UP', true], 'both shown: the dollars off, said by their currency');
     // the swap's detail
