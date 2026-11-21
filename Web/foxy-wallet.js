@@ -36815,7 +36815,9 @@
    *
    * A code NAMES a payment and never proves one: a payer can choose its pieces to make any code it likes, and 524,288
    * codes means two payments in one history share one often (about one history in five of 500 entries). Nothing is ever
-   * keyed on a code: no lookup, match, refund or settlement reads one (tests/quick-code-cases.js pins it).
+   * keyed on a code: no lookup, match, refund or settlement reads one (tests/quick-code-cases.js pins it). The one search by
+   * a code is the person's own, in HISTORY's SEARCH (`wordsAsked`, 20-helpers.js `findPayment`): it lists every payment
+   * whose code it is, for the person to tell apart by amount and date, and opens, settles or changes none of them.
    *
    * Shown on the payment's detail (QUICK CODE) and as the HISTORY card's title where the person gave the payment nothing
    * of their own (16-history-lists.js). Worked out on this phone each time it is shown, from what the entry holds: never
@@ -36868,6 +36870,25 @@
     wordsMemo[s] = w;
     wordsMemoSize += 1;
     return w;
+  }
+
+  /* The QUICK CODE a search names (HISTORY's SEARCH, `findPayment`), in any case and with or without spaces between its
+   * words ("Cheerful Teal Otter", "cheerfultealotter"), as one run of small letters with no spaces; or '' when the text is
+   * not a feeling, a color and an animal from the lists. Only for the person's own search: a code names a payment and
+   * proves none, so whatever it finds is shown to the person, never acted on. */
+  function wordsAsked(text) {
+    var run = String(text || '').toLowerCase().replace(/\s+/g, '');
+    if (!run || run.length > 60 || !/^[a-z]+$/.test(run)) return '';
+    for (var i = 0; i < WORDS_FEELINGS.length; i++) {
+      var f = WORDS_FEELINGS[i];
+      if (run.indexOf(f) !== 0) continue;
+      for (var j = 0; j < WORDS_COLORS.length; j++) {
+        var c = WORDS_COLORS[j];
+        if (run.indexOf(c, f.length) !== f.length) continue;
+        if (WORDS_ANIMALS.indexOf(run.slice(f.length + c.length)) >= 0) return run;
+      }
+    }
+    return '';
   }
 
   /* What an entry's code is made from, read from the entry and its note (`m`), or '' where this phone kept none of it:
@@ -48101,6 +48122,124 @@
     },
     paymentWordsOf: function (input) { try { return wordsOf(input); } catch (e) { return ''; } },
 
+    /* The payments in this phone's history that a receipt names (HISTORY's search, 16-history-lists.js `histFindSet`).
+     *
+     * A receipt is what one side of a payment can hand the other: a payment's three words, a Lightning invoice, its payment
+     * hash, its preimage (the proof of payment), a Cashu token, an on-chain transaction id, or a payment's own id. Each is
+     * held against what this phone kept of every payment, at every mint:
+     *   three words   the name each entry's words make (`paymentWords`), in any case and with any spaces
+     *   an invoice    by its payment hash: a receive's `payHash`, a payment's invoice (`bolt11`), a preimage that hashes to it
+     *   64 hex digits as a payment hash, as a preimage (hashed, or kept as it is on a payment), or as a transaction id
+     *   a token       by its pieces: the fingerprint a receive keeps (`fp`) or names its entry by (a till's, a scanned one),
+     *                 a token this phone made and still keeps the text or fingerprint of, and the public value of each
+     *                 piece a payment kept (`ys`, the audit trail); ecash taken before entries kept a fingerprint is told
+     *                 by `taken`, the record of ecash this phone swapped in
+     *   anything else as a payment's own id, exactly
+     * { kind, hits: [{ hash, mint, dir }], taken: { at, sats } | null }, newest first. `kind` is 'empty', 'words', 'invoice',
+     * 'hex', 'token' or 'id'.
+     *
+     * Read from this phone's own records and nothing else: no mint, no relay and no network is asked, and nothing is
+     * written. The text is not kept and not logged. */
+    findPayment: function (text) {
+      var raw = String(text == null ? '' : text).trim();
+      var out = /** @type {any} */ ({ kind: 'empty', hits: [], taken: null });
+      if (!raw) return out;
+      var rows = load(K.log, []);
+      if (!Array.isArray(rows)) rows = [];
+      var tags = load('foxy.txmeta', {}) || {};
+      var seen = {};
+      var hit = function (r) {
+        if (!r || typeof r.hash !== 'string' || !r.hash || seen[r.hash]) return;
+        seen[r.hash] = true;
+        out.hits.push({ hash: r.hash, mint: String(r.mint || '').replace(/\/+$/, ''), dir: r.dir === 'in' ? 'in' : 'out' });
+      };
+      var lc = function (v) { return typeof v === 'string' ? v.trim().toLowerCase() : ''; };
+      var hashed = function (hex) {
+        try { return /^[0-9a-f]{64}$/.test(hex) ? hexOf(sha256(Array.prototype.slice.call(bytesOfHex(hex)))) : ''; } catch (e) { return ''; }
+      };
+      var billHash = function (r) { return (r && typeof r.bolt11 === 'string' && r.bolt11) ? invoicePaymentHash(r.bolt11) : ''; };
+      var named = wordsAsked(raw);
+      if (named) {
+        out.kind = 'words';
+        // every payment whose QUICK CODE it is: codes collide, so all of them, for the person to tell apart
+        rows.forEach(function (r) {
+          var w = '';
+          try { w = wordsOf(wordsInputOf(r, r && tags[r.hash])); } catch (e) { w = ''; }
+          if (w && w.replace(/ /g, '') === named) hit(r);
+        });
+        return out;
+      }
+      var plain = raw.replace(/^lightning:/i, '');
+      var kind = FoxyWallet.classify(raw);
+      if (kind === 'invoice') {
+        out.kind = 'invoice';
+        var ph = invoicePaymentHash(plain);
+        rows.forEach(function (r) {
+          if (!r) return;
+          if (lc(r.bolt11) && lc(r.bolt11) === plain.toLowerCase()) { hit(r); return; }
+          if (!ph) return;
+          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph)) hit(r);
+        });
+        return out;
+      }
+      var hex = plain.toLowerCase().replace(/:\d+$/, '');
+      if (/^[0-9a-f]{64}$/.test(hex)) {
+        out.kind = 'hex';
+        var ofHex = hashed(hex);
+        rows.forEach(function (r) {
+          if (!r) return;
+          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage);
+          var m = tags[r.hash] || {};
+          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex))
+              || (pre && (pre === hex || hashed(pre) === hex)) || lc(m.txid).replace(/:\d+$/, '') === hex || lc(r.hash) === hex) hit(r);
+        });
+        return out;
+      }
+      if (kind === 'token') {
+        out.kind = 'token';
+        // read from the text alone, as the wallet's own notes are: no wallet and no mint is asked (`piecesOfText`)
+        var proofs = piecesOfText(raw);
+        if (!proofs.length) return out;
+        var f = piecesFingerprint(proofs);
+        var secrets = {};
+        proofs.forEach(function (p) { if (p && typeof p.secret === 'string') secrets[p.secret] = true; });
+        var ys = {};
+        proofs.forEach(function (p) { var y = lookupOf(p); if (y) ys[y] = true; });
+        var shares = function (list) {
+          return (Array.isArray(list) ? list : []).some(function (p) { return !!(p && typeof p.secret === 'string' && secrets[p.secret]); });
+        };
+        var byHash = {};
+        rows.forEach(function (r) { if (r && typeof r.hash === 'string' && !byHash[r.hash]) byHash[r.hash] = r; });
+        rows.forEach(function (r) {
+          if (!r || typeof r.hash !== 'string') return;
+          var m = tags[r.hash] || {};
+          if (r.fp === f || m.fp === f || (r.hash.length > f.length && r.hash.slice(-f.length) === f)) { hit(r); return; }
+          var held = [m.token, m.kept, m.changeToken].filter(function (x) { return typeof x === 'string' && x; });
+          for (var i = 0; i < held.length; i++) {
+            if (shares(piecesOfText(held[i]))) { hit(r); return; }
+          }
+        });
+        var trail = load(K.audit, []);
+        (Array.isArray(trail) ? trail : []).forEach(function (a) {
+          if (!a || !byHash[a.hash]) return;
+          var listed = (Array.isArray(a.ys) ? a.ys : []).some(function (y) { return !!ys[String(y || '').toLowerCase()]; });
+          if (listed || shares(a.inputs)) hit(byHash[a.hash]);
+        });
+        if (!out.hits.length) {
+          var was = takenBefore(proofs);
+          if (was) out.taken = { at: Number(was.at) || 0, sats: Math.max(0, Math.round(Number(was.sats) || 0)) };
+        }
+        // newest first, as the log is: hits from the trail came after the rows' own
+        var order = {};
+        rows.forEach(function (r, i) { if (r && typeof r.hash === 'string' && order[r.hash] === undefined) order[r.hash] = i; });
+        out.hits.sort(function (a, b) { return order[a.hash] - order[b.hash]; });
+        return out;
+      }
+      out.kind = 'id';
+      rows.forEach(function (r) { if (r && r.hash === raw) hit(r); });
+      return out;
+    },
+
     /* Was this invoice made by the mint this wallet pays from? True only when
      * its signing node is that mint's known node (05-paying-this-mint.js). */
     invoiceFromThisMint: function (bolt11) {
@@ -55465,4 +55604,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '678b26a949c2ef5038d59f076f4049a80562e3301bacffdd8acd9fce66fb9b3b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ef12782e67b278c32be65394e7f5d703406e72eaa569c32ab728ab16bcd7cb75';

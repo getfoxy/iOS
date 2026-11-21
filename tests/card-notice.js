@@ -269,7 +269,7 @@ const hist = (v) => v.fcMenuItems.filter((m) => m.label === 'HISTORY')[0] || {};
       for (; i < appText.length; i++) { if (appText[i] === '{') depth++; else if (appText[i] === '}') { depth--; if (depth === 0) break; } }
       return appText.slice(at + 3, i + 1);
     };
-    const a = new Function('return {' + method('renderHistory(c) {') + '}')();
+    const a = new Function('return {' + ['renderHistory(c) {', 'histBookWords(A, tab, atMint, any, st) {'].map(method).join(',\n') + '}')();
     const saved = { CTA_INK: global.CTA_INK, window: global.window };
     global.CTA_INK = () => '#fff';
     global.window = { FoxyWallet: {} };

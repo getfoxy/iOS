@@ -905,7 +905,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     if (A.hideStage) A.hideStage('needScan');
   }
 
-  // ---- 11. history: DOLLARS / BITCOIN ---------------------------------------------------------
+  // ---- 11. history: DOLLARS / BITCOIN, as the filter's currency part (the keeper, 2026-11-12) ----------------------------
   {
     const W = twoWallet({ choice: { hold: 'both' } });
     await fresh(W);
@@ -918,32 +918,42 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       row({ name: 'Opening', dir: 'in', unit: 'usd', amount: 4005, feeAmount: 0, sats: 0, hash: 'h5' }),
       row({ name: 'Opening', dir: 'in', unit: '', sats: 39770, hash: 'h6' }),
     ];
-    A.setState({ screen: 'history', stack: ['home'], history: [{ label: 'TODAY', items }], historyComplete: true, histUnit: 'usd' });
+    A.setState({ screen: 'history', stack: ['home'], history: [{ label: 'TODAY', items }], historyComplete: true, histOffCur: [] });
     await settle();
     let v = V();
-    ok(v.histTabsShown && v.histTabs.map((u) => u.label).join() === 'DOLLARS,BITCOIN', 'a tab at the foot: DOLLARS / BITCOIN');
-    ok(v.histTabs[0].ink === '#10161B' && v.histTabs[1].bg === 'transparent', 'the active side in its colour (frost)');
+    ok(!v.histTabsShown && v.historyGroups[0].items.length === 6 && v.histFCurShown && v.histFCur.map((c) => c.label).join() === 'DOLLARS,BITCOIN',
+       'no tabs: both currencies in one list, and the filter offers DOLLARS and BITCOIN');
+    eq(v.historyGroups[0].items.map((r) => r.initial).join(''), '$\u20bf$\u20bf$\u20bf', 'each row’s tile says its currency');
+    A.goHistoryIn('usd');
+    await settle();
+    v = V();
+    ok(A.state.screen === 'history' && v.histFCur.map((c) => c.on).join() === 'true,false' && v.histFilterCount === '1',
+       'opened from the dollar balance: DOLLARS picked, and the filter says it is on', JSON.stringify(v.histFCur.map((c) => c.on)));
     const usdRows = v.historyGroups[0].items;
     eq(usdRows.map((r) => r.amtText), ['- $ 10.00', '+ $ 12.00', '+ $ 40.05'], 'DOLLARS: the dollar rows only, in dollars');
     eq(usdRows[0].amtSub, '₿ 12,230', 'a swap row has the other leg under it');
     eq(usdRows[0].name, 'Swap', 'named Swap');
     eq(usdRows.map((r) => r.balText), ['BAL $ 42.05', 'BAL $ 52.05', 'BAL $ 40.05'], 'the running balance in dollars');
     eq([v.histAuditTitle, v.histAuditBody], ['ADDS UP', 'Every cent of your $ 42.05 is accounted for by the payments above.'], 'the dollars add up on their own tab');
-    v.histTabs[1].tap();
+    v.histFCur[1].tap();
+    v = V();
+    v.histFCur[0].tap();
     await settle();
     v = V();
-    ok(v.histTabs[1].ink === '#fff' && /foxy-fur/.test(v.histTabs[1].bg), 'BITCOIN active, in fur');
+    ok(v.histFCur.map((c) => c.on).join() === 'false,true', 'BITCOIN picked, DOLLARS not');
     const satRows = v.historyGroups[0].items;
     eq(satRows.map((r) => r.amtText), ['+ ₿ 12,230', '- ₿ 2,000', '+ ₿ 39,770'], 'BITCOIN: the bitcoin rows, sats big');
     eq(satRows[0].amtSub, '$ 10.00', 'the swap’s other leg, in dollars');
     eq(satRows.map((r) => r.balText), ['BAL ₿ 50,000', 'BAL ₿ 37,770', 'BAL ₿ 39,770'], 'the running balance in sats');
     eq(v.histAuditTitle, 'ADDS UP', 'the bitcoin books add up on theirs');
     // a dollar row off by a cent says so on its own tab only
-    A.setState({ balUsdCents: 4206, histUnit: 'usd' });
+    A.setState({ balUsdCents: 4206, histOffCur: ['sat'] });
     await settle();
     eq(V().histAuditTitle, 'DOES NOT ADD UP', 'a cent unaccounted for: DOES NOT ADD UP on DOLLARS');
-    A.setState({ histUnit: 'sat' });
+    A.setState({ histOffCur: ['usd'] });
     eq(V().histAuditTitle, 'ADDS UP', 'and BITCOIN still adds up');
+    A.setState({ histOffCur: [] });
+    eq([V().histAuditTitle, /^In dollars: /.test(V().histAuditBody)], ['DOES NOT ADD UP', true], 'both shown: the dollars off, said by their currency');
     // the swap's detail
     A.setState({ balUsdCents: 4205, screen: 'txDetail', tx: Object.assign({ mint: MINT }, items[0]) });
     await settle();
@@ -1031,9 +1041,9 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await settle(); await settle();
     eq(A.state.screen, 'sendConfirm', 'holding Bitcoin: a send goes straight to CONFIRM PAYMENT');
     eq(V().cfWalletWord, 'BITCOIN', 'and its WALLET button reads BITCOIN');
-    // the history tab opens on the pill that is there
-    A.setState({ screen: 'history', stack: ['home'], histUnit: '' }); await settle();
-    eq(V().histTabs.map((t) => t.ink === 'rgba(var(--ink-rgb),.55)'), [true, false], 'history opens on BITCOIN, the one pill held');
+    // history has no tabs: it opens on everything, and the currency is a part of its filter
+    A.setState({ screen: 'history', stack: ['home'], histUnit: '', histOffCur: [] }); await settle();
+    eq([V().histTabsShown, V().histFilterCount], [false, ''], 'history opens on every currency, with no tabs');
   }
   {
     // Both: two pills, and every receive and send asks

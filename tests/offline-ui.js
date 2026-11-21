@@ -269,9 +269,9 @@ check('and it turns at all',
 check('the row says AT RISK rather than Pending',
   /t\.failed \? 'Failed' : t\.atRisk \? 'AT RISK/.test(app));
 check('in the colour of something wrong, not of something slow',
-  /metaColor: \(t\.failed \|\| t\.atRisk \|\| A\.flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
+  /metaColor: \(t\.failed \|\| t\.atRisk \|\| (A\.)?flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
 check('and the tile matches it',
-  /tileBg: \(t\.failed \|\| t\.atRisk \|\| A\.flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
+  /tileBg: \(t\.failed \|\| t\.atRisk \|\| (A\.)?flagged\.has\(t\)\) \? 'var\(--bad\)'/.test(app));
 check('a row is at risk only while it is still waiting',
   /atRisk: !!t\.trusted && !t\.settled && t\.state !== 'failed'/.test(app),
   'the claim settles the same entry, and settled money is ordinary money');

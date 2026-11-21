@@ -193,11 +193,15 @@
   }
 
   /* A mint's name as the mint list names it (27-render-mints-restore-backup.js), in capitals: HISTORY's title. */
-  histMintName(url) {
+  histMintName(url) { return this.histMintPlain(url).toUpperCase(); }
+
+  /* The same name as it is written, for a HISTORY card's line ("10:42 · Minibits"): one name for a mint on the card, in the
+   * filter's MINTS and in the mint list. */
+  histMintPlain(url) {
     const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
     if (!strip(url)) return '';
     const m = (this.allMints ? this.allMints() : []).find(x => strip(x.url) === strip(url));
-    return String((m && m.name) || (this.mintNameOf ? this.mintNameOf(url) : strip(url)) || '').toUpperCase();
+    return String((m && m.name) || (this.mintNameOf ? this.mintNameOf(url) : strip(url)) || '');
   }
 
   // the chevron by HISTORY's title: the mint list, to show another mint's history (`histPick`, 27-render-mints-restore-backup.js)
@@ -212,6 +216,221 @@
       histMint: at, histUnit: '', histPick: false,
       screen: (p.stack || []).length ? p.stack[p.stack.length - 1] : 'history', stack: (p.stack || []).slice(0, -1),
     }), () => { if (this.loadHistory) this.loadHistory(); });
+  }
+
+  /* ---- HISTORY across every mint: the list, its filter and its search ----
+   *
+   * The keeper's words of 2026-11-12: one list of every mint's activity, newest first; each card with its currency and,
+   * while money is held at more than one mint, the mint's name; a FILTER button (mints, kind, currency, a date range, the
+   * network) and a SEARCH button (a receipt pasted, a payment's three words, a note, an address). */
+
+  /// Every mint's rows, grouped by day, as HISTORY shows them; the connected mint's where no list of every mint goes with them.
+  histRowsAll(st) {
+    const s = st || this.state || {};
+    if (s.fresh) return [];
+    return (s.histAll && s.histAllFor === s.history) ? s.histAll : (s.history || []);
+  }
+
+  /// The mint a row is at: its own, or the connected mint for a row from before rows named one.
+  histMintKey(t) {
+    const W = window.FoxyWallet;
+    const strip = (u) => String(u || '').replace(/\/+$/, '');
+    return strip(t && t.mint) || strip(W && W.mintUrl);
+  }
+
+  /* The network a payment moved on: 'chain', 'ln' or 'cashu'. On chain by its entry; Lightning where it names an invoice,
+   * its payment hash or its preimage, a move between mints or a swap between balances; Cashu where it was ecash (a token,
+   * a tap, a till, a Foxy Card, a Cashu ID, a bill's share, change). Anything else is Lightning, as the detail's NETWORK
+   * line has always read it. `t` is an entry or a row of the list; `meta` its note. */
+  histNetOf(t, meta) {
+    if (!t) return 'ln';
+    if (t.net === 'chain' || t.net === 'ln' || t.net === 'cashu') return t.net;
+    const m = meta || {};
+    const h = String(t.hash || '');
+    if (/^onchain-/.test(h) || t.network === 'ON-CHAIN' || m.to === 'on chain' || !!t.txid) return 'chain';
+    if (t.bolt11 || t.payHash || t.preimage || t.memo === 'mint switch' || t.kind === 'swap') return 'ln';
+    if (t.fp || m.fp || m.token || m.kept || t.token || t.kept || m.to === 'ecash' || m.to === 'card' || t.till || t.cid
+        || t.card || t.fromCard || t.memo === 'ecash' || t.memo === 'reclaimed' || t.memo === 'merge' || t.memo === 'opening'
+        || /^(token-|req-|tap-|reclaim-|till-|card|cid|scan-|merge|split)/.test(h)) return 'cashu';
+    return 'ln';
+  }
+
+  /* Whether the wallet holds money at more than one mint now: a balance above zero, in either currency, as the wallet reads
+   * it (the pile, money arriving and ecash kept to swap in). The cards name their mint only then (the keeper, 2026-11-12:
+   * "if the user carries a balance at only one mint, you don't need to show the mint name"). */
+  histManyMints() {
+    const W = window.FoxyWallet;
+    if (!W) return false;
+    const strip = (u) => String(u || '').replace(/\/+$/, '');
+    const seen = new Set();
+    try { (W.mints ? W.mints() : []).forEach((m) => seen.add(strip(m))); } catch (e) {}
+    try { (W.balances ? W.balances() : []).forEach((b) => b && seen.add(strip(b.mint))); } catch (e) {}
+    let n = 0;
+    seen.forEach((m) => {
+      if (!m) return;
+      let held = 0;
+      try { held = W.balanceOf ? (Number(W.balanceOf('sat', m)) || 0) + (Number(W.balanceOf('usd', m)) || 0) : 0; } catch (e) { held = 0; }
+      if (held > 0) n += 1;
+    });
+    return n > 1;
+  }
+
+  /* The filter as it stands: what each part leaves out. Empty is everything; the kind is `histFilter`, the same state the
+   * ALL, RECEIVED and SENT row above the list sets. */
+  histFilterNow(st) {
+    const s = st || this.state || {};
+    const list = (v) => (Array.isArray(v) ? v.slice() : []);
+    let from = this.histDayOf(s.histFrom), to = this.histDayOf(s.histTo);
+    if (from && to && from > to) { const x = from; from = to; to = x; }
+    return { mintsOff: list(s.histOffMints), curOff: list(s.histOffCur), netOff: list(s.histOffNet),
+             from: from, to: to, kind: s.histFilter || 'all' };
+  }
+
+  /// How many parts of the filter are on: what FILTER's button says.
+  histFilterCount(st) {
+    const F = this.histFilterNow(st);
+    return (F.kind !== 'all' ? 1 : 0) + (F.mintsOff.length ? 1 : 0) + (F.curOff.length ? 1 : 0) + (F.netOff.length ? 1 : 0) + (F.from || F.to ? 1 : 0);
+  }
+
+  /* A day as the date picker gives it, `YYYY-MM-DD`, or ('') when it is not one: empty, malformed, or a day that does not
+   * exist (the 30th of February). */
+  histDayOf(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
+    if (!m) return '';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? m[0] : '';
+  }
+
+  /// The day a moment falls on, in the phone's own time: `YYYY-MM-DD`.
+  histDayKey(ms) {
+    const d = new Date(ms);
+    const p = (n) => (n < 10 ? '0' : '') + n;
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  /* Whether a row's day is from FROM to TO, both days counted whole, in the phone's own time. Either may be empty: no start,
+   * no end; both empty is any day. A FROM after the TO is read the other way round, as the filter reads it. */
+  histInRange(t, from, to) {
+    let a = this.histDayOf(from), b = this.histDayOf(to);
+    if (!a && !b) return true;
+    if (a && b && a > b) { const x = a; a = b; b = x; }
+    const day = this.histDayKey(Number(t && t.atMs) || this.txWhen(t || {}).getTime());
+    return (!a || day >= a) && (!b || day <= b);
+  }
+
+  /* FROM or TO picked (`which` is 'from' or 'to'; an empty value takes the day away). When FROM lands after TO the two change
+   * places and the panel says so: the person most likely meant the span between them, and an empty list would say nothing. */
+  histDateSet(which, value) {
+    const key = which === 'to' ? 'histTo' : 'histFrom';
+    const other = which === 'to' ? 'histFrom' : 'histTo';
+    let mine = this.histDayOf(value), theirs = this.histDayOf(this.state[other]);
+    let note = '';
+    if (mine && theirs) {
+      const from = which === 'to' ? theirs : mine, to = which === 'to' ? mine : theirs;
+      if (from > to) { mine = which === 'to' ? from : to; theirs = which === 'to' ? to : from; note = 'FROM came after TO, so the two dates changed places.'; }
+    }
+    this.setState({ [key]: mine, [other]: theirs, histDateNote: note });
+  }
+
+  /* One choice of the filter turned on or off. A part keeps one choice at least: an empty list is never a choice. `options`
+   * is every choice the part shows. */
+  histFilterFlip(part, value, options) {
+    const key = { mints: 'histOffMints', cur: 'histOffCur', net: 'histOffNet' }[part];
+    if (!key) return;
+    const off = Array.isArray(this.state[key]) ? this.state[key].slice() : [];
+    const at = off.indexOf(value);
+    if (at >= 0) off.splice(at, 1);
+    else {
+      const onNow = (options || []).filter((o) => off.indexOf(o) < 0).length;
+      if (onNow <= 1) return;
+      off.push(value);
+    }
+    this.setState({ [key]: off });
+  }
+
+  /// RECEIVED or SENT turned on or off: the kind, which keeps one of the two on.
+  histKindFlip(dir) {
+    const hf = this.state.histFilter || 'all';
+    const inOn = hf !== 'out', outOn = hf !== 'in';
+    if (dir === 'in') { if (inOn && !outOn) return; this.setState({ histFilter: inOn ? 'out' : 'all' }); return; }
+    if (outOn && !inOn) return;
+    this.setState({ histFilter: outOn ? 'in' : 'all' });
+  }
+
+  /// CLEAR: every part of the filter back to everything.
+  histFilterClear() {
+    this.setState({ histOffMints: [], histOffCur: [], histOffNet: [], histFrom: '', histTo: '', histDateNote: '', histFilter: 'all' });
+  }
+
+  /* SEARCH: the box at the top of HISTORY. What is typed or pasted is held in memory while the box is open and nowhere
+   * else: it is not written to the store and not logged, and closing the box forgets it. */
+  histSearchOpen() { this.setState({ histSearch: true, histFindText: '', histFind: null, histFilterOpen: false }); }
+  histSearchClose() { this.setState({ histSearch: false, histFindText: '', histFind: null }); }
+
+  /* The box's text changed. A receipt is looked up by the wallet (`findPayment`), on this phone alone: no mint and no
+   * network is asked. One payment found by a receipt opens its detail; several are listed; none is said. Words that are no
+   * receipt find a note or an address in the list itself (`renderHistory`). A QUICK CODE is looked up the same way. */
+  histFindSet(text) {
+    const t = String(text == null ? '' : text);
+    if (!t.trim()) { this.setState({ histFindText: t, histFind: null }); return; }
+    const W = window.FoxyWallet;
+    let r = null;
+    try { r = (W && W.findPayment) ? W.findPayment(t) : null; } catch (e) { r = null; }
+    const kind = (r && r.kind) || 'id';
+    const hits = ((r && r.hits) || []).map((h) => String(h && h.hash || '')).filter(Boolean);
+    const taken = r && r.taken && Number(r.taken.at) > 0 ? { at: Number(r.taken.at), sats: Number(r.taken.sats) || 0 } : null;
+    this.setState({ histFindText: t, histFind: { kind: kind, hashes: hits, taken: taken } });
+    /* (A QUICK CODE is listed, never opened: it names a payment and proves none, and two payments can share one, so the
+     * person tells it from its amount and date: 09a-payment-words.js.) */
+    if (hits.length === 1 && kind !== 'id' && kind !== 'words') {
+      const rows = [].concat(...this.histRowsAll().map((g) => g.items));
+      const one = rows.filter((x) => x && x.hash === hits[0])[0];
+      if (one) this.openTx(one);
+    }
+  }
+
+  /// PASTE beside the box: the clipboard, read through the phone (iOS asks its paste question there), into the box.
+  histFindPaste() {
+    const W = window.FoxyWallet;
+    if (!W || !W.clipboard) return;
+    Promise.resolve(W.clipboard()).then((text) => {
+      const t = String(text || '').trim();
+      if (!t) { this.toast('Nothing on the clipboard.', true); return; }
+      this.histFindSet(t);
+    }).catch(() => this.toast('Could not read the clipboard.', true));
+  }
+
+  /* The books of every mint in HISTORY's list: one for each mint and currency it has rows in, each worked out as that mint's
+   * books always were (`histAuditIn`, with the mint's own rows and balances). The connected mint's balances are the ones
+   * on screen; another mint's are read at it. */
+  histBooks(rowsAll, st) {
+    const s = st || this.state || {};
+    const W = window.FoxyWallet;
+    const strip = (u) => String(u || '').replace(/\/+$/, '');
+    const here = strip(W && W.mintUrl);
+    const byMint = new Map();
+    (rowsAll || []).forEach((g) => g.items.forEach((t) => {
+      const m = this.histMintKey(t);
+      if (!byMint.has(m)) byMint.set(m, []);
+      byMint.get(m).push(t);
+    }));
+    const books = [];
+    byMint.forEach((items, m) => {
+      const isHere = !m || m === here;
+      const bal = (u) => {
+        if (isHere) return Math.max(0, Math.round(Number(u === 'usd' ? s.balUsdCents : s.balSats) || 0));
+        try { return Math.max(0, Math.round(Number(W && W.balanceOf && W.balanceOf(u, m)) || 0)); } catch (e) { return 0; }
+      };
+      let two = false;
+      try { two = !!(W && W.twoUnits && W.twoUnits(m || undefined)); } catch (e) { two = false; }
+      const src = { mint: m, history: [{ label: '', items: items }], balSats: bal('sat'), balUsdCents: bal('usd'), two: two };
+      ['sat', 'usd'].forEach((u) => {
+        const has = items.some((t) => (t.unit === 'usd' ? 'usd' : 'sat') === u);
+        if (!has) return;
+        books.push({ mint: m, unit: u, two: two, A: this.histAuditIn(u, src), count: items.filter((t) => (t.unit === 'usd' ? 'usd' : 'sat') === u).length });
+      });
+    });
+    return books;
   }
 
   histAudit(src) {
@@ -685,6 +904,8 @@
           preimage: t.preimage || '',
           // and on a receive, the payment hash of the invoice this phone made
           payHash: t.payHash || '',
+          // the network it moved on, for HISTORY's filter (`histNetOf`)
+          net: this.histNetOf(t, meta),
           /* Sats paid for dollars asked for: the dollars asked (cents), the
            * payer's price and how old it was, and how the swap into dollars
            * went (20-helpers.js, `termsFields`; 16b-two-balances.js,
@@ -716,6 +937,10 @@
       });
       into(list, buckets, true);
       if (otherAt) into(otherList, otherBuckets, false);
+      /* HISTORY shows every mint's rows in one list, newest first (the keeper, 2026-11-12: "HISTORY shows all activity across
+       * ALL mints"). The connected mint's list stays `history`, which home, its books and the arrivals go on reading. */
+      const allBuckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
+      into(all, allBuckets, false);
 
       // a bill still being collected sits at the top, above settled payments.
       // Reconcile first: these transactions are exactly what tells us a share
@@ -750,6 +975,7 @@
           split: true,
           token: '',
         });
+        allBuckets.TODAY.unshift(buckets.TODAY[0]);
       }
 
       /* Payments to this phone’s Ecash ID at a mint it does not use, waiting for an answer (26o-cashu-id.js): listed
@@ -758,6 +984,7 @@
         const d = new Date(t.atMs || Date.now());
         const key = d.toDateString() === now.toDateString() ? 'TODAY' : d.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
         buckets[key].unshift(t);
+        allBuckets[key].unshift(t);
       });
 
       const grouped = (b) => ['TODAY', 'YESTERDAY', 'EARLIER']
@@ -880,6 +1107,10 @@
       this.setState({
         book: W.book(),
         history: history,
+        /* Every mint's, for HISTORY, and the connected mint's list it was read with: a `history` set from anywhere else
+         * (a test, a card's list) is shown as it is, never beside an older list of every mint (`histRowsAll`). */
+        histAll: grouped(allBuckets),
+        histAllFor: history,
         // another mint's, while HISTORY shows it (`histShown`)
         histOther: otherAt ? { mint: otherAt, history: grouped(otherBuckets) } : null,
         // five hundred is the most kept; fewer means this is every entry there is

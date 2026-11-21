@@ -596,9 +596,11 @@ async function partE(real) {
   });
   const text = (w.document.getElementById('dc-root') || w.document.body).textContent;
   ok(text.indexOf(code('ln:' + H1)) >= 0 && text.indexOf(code('ecash:' + F1)) >= 0, 'drawn on the cards');
-  // one name for a payment wherever it is listed: the card's initial, home's recent list, a till's session (review F9)
-  const badInitial = rows.filter((x) => x.initial !== String(x.name || '').slice(0, 1).toUpperCase()).map((x) => x.name + '/' + x.initial);
-  ok(rows.length > 0 && badInitial.length === 0, 'each card’s initial is the first letter of the name it shows', JSON.stringify(badInitial));
+  /* One name for a payment wherever it is listed: home's recent list, a till's session (review F9). HISTORY's round tile says
+   * the payment's currency, not a letter of its name ($ or \u20bf: tests/history-find.js B2), so no letter there can disagree. */
+  const badInitial = rows.filter((x) => x.initial !== (byHash[(txs[rows.indexOf(x)] || {}).hash] && byHash[txs[rows.indexOf(x)].hash].unit === 'usd' ? '$' : '\u20bf'))
+    .map((x) => x.name + '/' + x.initial);
+  ok(rows.length > 0 && badInitial.length === 0, 'each HISTORY card’s tile says its currency, never a letter of another name', JSON.stringify(badInitial));
   const recent = A.state.txs || [];
   ok(recent.length > 0 && recent.every((x) => x.name === titleOf(x.hash)), 'home’s recent list names each payment as its HISTORY card does',
      JSON.stringify(recent.map((x) => [x.name, titleOf(x.hash)])));

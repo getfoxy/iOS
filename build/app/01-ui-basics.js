@@ -152,8 +152,12 @@ class Component extends DCLogic {
     this._toastT = setTimeout(() => this.setState({ toastMsg: '', toastAmber: false }), 2000);
   }
 
-  // (HISTORY opens at the connected mint's, whichever it showed last: `histShown`, 16-history-lists.js)
-  go(s) { this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) }, s === 'history' ? { histMint: '' } : {})); }
+  /* (HISTORY opens with no search and its filter's panel shut; the filter itself stays as it was left, as ALL, RECEIVED and
+   * SENT always have: 16-history-lists.js) */
+  go(s) {
+    this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) },
+      s === 'history' ? { histMint: '', histSearch: false, histFindText: '', histFind: null, histFilterOpen: false } : {}));
+  }
 
   /* The mint list, opened to switch mints.
    *

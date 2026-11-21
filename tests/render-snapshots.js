@@ -233,6 +233,25 @@ function cashuIdViews() {
   return v;
 }
 
+/* HISTORY across every mint (16-history-lists.js): the mint's name on each card while money is held at two mints, the FILTER
+ * and SEARCH buttons, a filter on, the filter's panel, a search that found two (a QUICK CODE's two
+ * payments) and one that found none, and the empty box. Last, so that the views before keep their numbers. */
+function histFindViews() {
+  const v = [];
+  const add = (label, view) => v.push([label, view]);
+  const two = { wallet: { balanceOf: (u, m) => (u === 'usd' ? 0 : String(m || '').replace(/\/+$/, '') === OTHER ? 2100 : 250000), twoUnits: () => false,
+    mints: () => [MINT, OTHER] } };
+  const rows = [{ label: 'TODAY', items: [Object.assign({}, TX_IN, { mint: OTHER }), Object.assign({}, TX_OUT, { mint: MINT })] }];
+  add('history, every mint: names on the cards, a filter on', at('history', { history: rows, histOffNet: ['chain'], stack: ['home'] }, two));
+  add('history, the filter panel', at('history', { history: rows, histFilterOpen: true, histFrom: '2026-10-01', histTo: '2026-10-31', stack: ['home'] }, two));
+  add('history, a search that found two', at('history', { history: rows, histSearch: true, histFindText: 'brave amber otter',
+    histFind: { kind: 'words', hashes: ['hash-audit', 'hash-out'], taken: null }, stack: ['home'] }, two));
+  add('history, a search that found none', at('history', { history: rows, histSearch: true, histFindText: '00ff',
+    histFind: { kind: 'hex', hashes: [], taken: null }, stack: ['home'] }, two));
+  add('history, the search box, empty', at('history', { history: rows, histSearch: true, histFindText: '', stack: ['home'] }, two));
+  return v;
+}
+
 /* Removing a mint from the list (26s-mint-remove.js): SWITCH MINT in edit mode, a bin on each tile and the tick at the top
  * right; the removal's TO WHICH MINT?; TRANSFER's confirmation for all of it with the removal's words; and HISTORY's mint list
  * with a removed mint, greyed, REMOVED. Last, so that the views before keep their numbers. */
@@ -1552,7 +1571,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

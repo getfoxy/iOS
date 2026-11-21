@@ -430,17 +430,17 @@ function wire(Rw, Pw, R) {
     const pills = R.V().homePillRows || [];
     ok(pills.length === 2 && pills[0].sym === '$' && pills[0].big === '5.00' && pills[1].big === '0', 'home: $ 5.00 on the dollar pill, nothing on bitcoin',
       JSON.stringify(pills.map((p) => [p.sym, p.big])));
-    // the history's DOLLARS tab
-    R.A.setState({ screen: 'history', stack: ['home'], histUnit: 'usd' }); await settle(); R.A.loadHistory(); await settle();
+    // the history's dollars (the filter's currency part)
+    R.A.setState({ screen: 'history', stack: ['home'], histUnit: 'usd', histOffCur: ['sat'] }); await settle(); R.A.loadHistory(); await settle();
     const rows = ((R.V().historyGroups || [])[0] || { items: [] }).items;
     eq(rows.map((r) => r.amtText), ['+ $ 5.00'], 'history, DOLLARS: + $ 5.00');
     eq([R.A.histAuditUsd().whole, R.A.histAuditUsd().off], [true, 0], 'and the dollar books add up with the dollars kept offline');
     // the ledger per unit: the dollars kept are not on the BITCOIN tab, and the bitcoin books are untouched
-    R.A.setState({ histUnit: 'sat' }); await settle(); R.A.loadHistory(); await settle();
+    R.A.setState({ histUnit: 'sat', histOffCur: ['usd'] }); await settle(); R.A.loadHistory(); await settle();
     const satRows = ((R.V().historyGroups || [])[0] || { items: [] }).items;
     ok(!satRows.some((r) => /\$ 5\.00|500/.test(String(r.amtText))), 'history, BITCOIN: no row for the dollars kept', JSON.stringify(satRows.map((r) => r.amtText)));
     eq(R.A.histAudit().off, 0, 'and the bitcoin books add up, with no cents in them');
-    R.A.setState({ histUnit: 'usd' }); await settle();
+    R.A.setState({ histUnit: 'usd', histOffCur: [] }); await settle();
 
     // ---- 2. the sweep, once the receiver has a connection ----------------------------------
     console.log('2. the receiver back online: the sweep');
