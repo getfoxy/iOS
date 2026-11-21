@@ -9,7 +9,9 @@
  * the one since is a lost signature asked for by its digest (SPEND_ALL_AGAIN P1 = 1, not 0), the same count of commands; and one more
  * command where the card's own change is written (GET_DLEQ, one for every two pieces of it, after its LOAD_CHANGEs): the change owed ends
  * only on the card's r rebuilding the blinded message it made (review 2026-11-20 item 3: a reader that answered LOAD_CHANGE 9000 with a
- * piece made up ended the change, and the holder was short by it). */
+ * piece made up ended the change, and the holder was short by it). And the set-up's read after it (2026-11-21, `cardSetUpAfter`): its
+ * grant, GET_INFO once, its record and its secret, 7 commands where the whole read was 15 (SELECT, what it is, the time, its key, its
+ * proof, its record, its table, the grant, its keys, its secret, what it is again and its log). */
 /*
  * Telling a 3.0 card from a 2.3 one costs no command: the answer to SELECT, which every tap sends first, says which. */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');

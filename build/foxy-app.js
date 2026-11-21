@@ -33771,60 +33771,107 @@ class Component extends DCLogic {
    *
    * SEND > FOXY CARD to a card that has no PIN and no owner: the card's holder may have no phone, and this one sets the card up
    * for them, with the set-up's own steps (26j-card-wheel.js): the holder types their PIN twice here, and chooses the two numbers.
-   * The card holds what is being sent. Then one tap: the PIN, the record with no key of this phone's in it (a cash card: its
-   * money cannot be got back if it is lost), the numbers, and the money, under the holder's PIN. This phone does not become its
-   * owner, and never says it is: read again, the card is somebody else's here as on any phone (VIEW AS GUEST, TIE OWNERSHIP TO
-   * THIS PHONE). */
+   * The card holds what is being sent. This phone does not become its owner, and never says it is: read again, the card is somebody
+   * else's here as on any phone (VIEW AS GUEST, TIE OWNERSHIP TO THIS PHONE). A record with no key of this phone's in it: a cash
+   * card, whose money cannot be got back if it is lost.
+   *
+   * Three taps, and the card is never held while the mint is asked (the keeper's rule of 2026-11-21):
+   *   1  SEND's own read, which proves the card genuine (`fcSendRun`), and ends on WELCOME TO YOUR FOXY CARD;
+   *   2  the set-up alone (`fcSendSetUpRun`): the PIN, the clock, the record, the numbers, the card's keys for its pieces and its
+   *      mint's keys taught, under the PIN, with the first tap's proof taken for the same card (`only`);
+   *   -  with no card held, the mint makes the pieces for the card, locked to the keys it gave in tap 2 (`fcSendSetUpLoad`);
+   *   3  the first deposit: the pieces, under the holder's PIN.
+   * A person who leaves after tap 2 leaves a card set up with nothing on it. Where the mint had made the pieces by then, they are
+   * owed to the card, kept on this phone and written at its next tap with the holder's PIN, as any load cut short is
+   * (`fcStillWaiting`). (A screen of its own between taps 2 and 3, the tap animations of b24/tap-animations, goes in
+   * `fcSendSetUpBetween`.) */
   fcSendSetUp(sats, unit, alt, info) {
+    // (the card read at SEND's first tap: the set-up's tap is held to it, and takes that tap's proof for it)
+    const only = (info && info.key) ? String(info.key) : '';
     this.fcSetUpSteps({ other: true, unit: unit === 'usd' ? 'usd' : 'sat', info: info || null, keepPin: !!(info && info.keepPin),
-                        run: (c) => this.fcSendSetUpRun(sats, unit, alt, c) });
+                        run: (c) => this.fcSendSetUpRun(sats, unit, alt, c, only) });
   }
 
-  fcSendSetUpRun(sats, unit, alt, typed) {
+  fcSendSetUpRun(sats, unit, alt, typed, only) {
     const W = this.fcW();
     if (!W || (this.fcSuStale && this.fcSuStale(typed))) return;
     // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written: 26j-card-wheel.js `fcSuAtPrice`)
     const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
-    if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed), cancelled: () => this.fcSuReturn() }); return; }
-    let made = null;
-    // whether the set-up itself was finished in this tap: a tap cut after it is a send with the holder's PIN, one cut before it the set-up again
-    let setUp = false;
-    this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit), warm: true }, (link, on) => {
+    if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
+    // tap 2: the set-up alone, nothing asked of the mint while the card is held
+    this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
       on('writing');
       // (the dollars each number was chosen in, and the price: a card of software 1.23 keeps them in cents with its rate)
       return W.cardSetUpFor(link, { pin: c.pin, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
-                                    tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) })
-        .then((card) => { setUp = true; this._fcSuLast = null; this.fcNameSettle(card && card.key); on('mint'); return this.fcSendPrepare(card, sats, unit, alt); })
-        .then((m) => {
-          made = m;
-          if (m && m.hash) this.txIsNew(m.hash);
-          on('writing');
-          return W.cardWrite(link, { pin: c.pin });
-        });
+                                    tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
+                                    only: only || undefined });
+    }).then((card) => {
+      this._fcSuLast = null;
+      this.fcNameSettle(card && card.key);
+      this.fcSendSetUpLoad(card, sats, unit, alt, c.pin);
+    }, (e) => {
+      /* Cut short before the set-up was finished: the set-up again with the same PIN and the same two numbers (`cardSetUpFor` takes up a
+       * set-up cut after the PIN or after the record), its entries kept as the keeper's own set-up keeps them (`fcSuKeepCard`). A wrong
+       * PIN (a card that keeps one): the pad once more, the numbers kept. */
+      this.fcFailed(e, { setUp: true, cancelled: () => this.fcSuReturn(), again: () => this.fcSendSetUpRun(sats, unit, alt, c, only),
+                         pinAgain: () => this.fcSuPinAgain(c, (c2) => this.fcSendSetUpRun(sats, unit, alt, c2, only)) });
+    });
+  }
+
+  /* Between the set-up's tap and the first deposit's, with no card held: the pieces made at the mint for the card just set up (`card`, as
+   * the set-up's tap left it), locked to the keys it gave in that tap; then the deposit's tap, under the holder's PIN, held to the same
+   * card (`only`). The mint not reached: the card is set up with nothing on it, and TRY AGAIN makes the pieces again. */
+  fcSendSetUpLoad(card, sats, unit, alt, pin) {
+    const W = this.fcW();
+    if (!W || !card) return;
+    let made = null;
+    this.fcSendSetUpBetween(card, sats, unit);
+    Promise.resolve().then(() => this.fcSendPrepare(card, sats, unit, alt)).then((m) => {
+      made = m;
+      if (this.hideMelt) this.hideMelt();
+      // said by this flow, so not announced as a payment sent (16-history-lists.js)
+      if (m && m.hash) this.txIsNew(m.hash);
+      // tap 3: the first deposit, its pieces alone
+      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on, progress) => {
+        on('writing');
+        return W.cardWrite(link, { pin, progress, only: card.key });
+      });
     }).then((r) => {
       this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
       this.toast('The card is set up for the person who holds it.');
       this.fcWrote(r, { rounded: Number(made && made.rounded) || 0 });
     }, (e) => {
+      if (this.hideMelt) this.hideMelt();
+      this.refreshBalance();
+      this.loadHistory();
       if (made) {
-        this.refreshBalance();
-        this.loadHistory();
+        // the pieces exist and are owed to that card: they go on at its next tap, with the holder's PIN
         if (e && (e.card === 'cancelled' || e.card === 'gone')) {
           this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
           this.fcStillWaiting({});
           return;
         }
-        this.fcFailed(e, { again: () => this.fcWriteRun(c.pin, {}), pinAgain: () => this.fcWriteAsk({ pin: true }) });
+        this.fcFailed(e, { again: () => this.fcWriteRun(pin, {}), pinAgain: () => this.fcWriteAsk({ pin: true }) });
         return;
       }
-      /* Set up, the next try is the send with the holder's PIN. Cut short before that, it is the set-up again with the same PIN and
-       * the same two numbers (`cardSetUpFor` takes up a set-up cut after the PIN or after the record): the holder's numbers are not
-       * dropped by a send that never writes them. A wrong PIN (a card that keeps one): the pad once more, the numbers kept. */
-      /* (cut short before the set-up was written: its entries kept, as the keeper's own set-up keeps them, `fcSuKeepCard`) */
-      this.fcFailed(e, Object.assign({ again: () => (setUp ? this.fcSendRun(sats, c.pin, unit, alt) : this.fcSendSetUpRun(sats, unit, alt, c)),
-                         pinAgain: () => (setUp ? this.fcSendAsk(sats, unit, alt) : this.fcSuPinAgain(c, (c2) => this.fcSendSetUpRun(sats, unit, alt, c2))) },
-                         setUp ? {} : { setUp: true, cancelled: () => this.fcSuReturn() }));
+      // set up, nothing made: the pieces made again, with no card held, and then the deposit's tap
+      const again = () => this.fcSendSetUpLoad(card, sats, unit, alt, pin);
+      if (e && e.card) { this.fcFailed(e, { again }); return; }
+      // (the mint not reached, or its own refusal: said with TRY AGAIN, which the card's own failures have and this one would not)
+      this.haptic && this.haptic('error');
+      this.blockedCard('fc-setup-unloaded', {
+        tone: 'warn', title: 'NOT ON THE CARD',
+        reason: String((e && e.message) || 'That did not work.').trim().replace(/\.?$/, '.') + ' The card is set up, with nothing on it yet.',
+        retry: 'TRY AGAIN', go: again, shut: { label: 'LATER' },
+      });
     });
+  }
+
+  /* What the screen says between the set-up's tap and the first deposit's, while the mint makes the pieces (no card held). The place for
+   * the tap animations' own screen (b24/tap-animations): the card set up, and TAP AGAIN once the pieces are made. */
+  fcSendSetUpBetween(card, sats, unit) {
+    void card;
+    if (this.showMelt) this.showMelt('Getting ' + this.fcBoth(sats, unit) + ' ready for the card…', 0);
   }
 
   /* ---- a card with no owner, on any Foxy (software 1.22) ----------------------------------------------------------
@@ -37161,16 +37208,20 @@ class Component extends DCLogic {
     return Number(v[0]) > 1 || (Number(v[0]) === 1 && Number(v[1]) >= 25);
   }
 
-  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 2.3 waits by a floor: every
-   * payment answers "not yet" three times before it signs, about 3 s from the card being found, and over the limit `over` more
-   * askings for the first limit's worth past it and `more` for each after (a wait is about 0.65 s on a card):
-   * 3 + 0.65 × (over + more × (n − 2)), the floor said even within the limit. A card before it signs a payment within its limit at
-   * once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
-  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3 };
+  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 2.3 signs a payment within its limit
+   * at its first asking (D205: the floor of "not yet" answers is the card's own word, `info.waitFloor`, none now), so it holds the card for
+   * the tap's own work alone, about 1.5 s (the read, the pieces' proofs, the PIN, the outputs and the signing: the wallet's
+   * CARD_PAY_OWN_MS); over the limit `over` more askings for the first limit's worth past it and `more` for each after (about 0.65 s
+   * each): 1.5 + 0.65 × (floor + over + more × (n − 2)), counted down to whole seconds and never under one. (It said a floor of three
+   * askings, 3 s, even within the limit, after the card had stopped waiting it: a payment of about 1.5 s was said to take 3.) A card
+   * before 1.25 signs a payment within its limit at once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
+  FC_HOLD = { base: 1.5, wait: 0.65, eachBefore: 3 };
   fcHoldSecs(n) {
     const k = Math.max(1, Math.round(Number(n) || 0));
     const H = this.FC_HOLD;
-    if (this.fcCard125()) return Math.round(H.floor + (k > 1 ? H.wait * (this.fcWaitOver() + this.fcWaitMore() * (k - 2)) : 0));
+    const c = this._fcCard;
+    const floor = Math.max(0, Number(c && c.info && c.info.waitFloor) || 0);
+    if (this.fcCard125()) return Math.max(1, Math.floor(H.base + H.wait * (floor + (k > 1 ? this.fcWaitOver() + this.fcWaitMore() * (k - 2) : 0))));
     return H.eachBefore * (k - 1);
   }
 
@@ -37911,7 +37962,7 @@ class Component extends DCLogic {
     const fc = (!sendWelcome && s.fc) || null;
     const w = sendWelcome ? (s.fcWelcome || {}) : null;
     const line = w ? ((w.info && w.info.keepPin) ? 'Its set-up was cut short. The person who holds it finishes it here.'
-      : 'Set it up for the person who holds it. The money goes on in the same tap.')
+      : 'Set it up for the person who holds it. Then tap it once more to put the money on.')
       : (fc && fc.pin === 'set' && !fc.hasRecord) ? 'Its set-up was cut short. Finish it to put money on it.' : '';
     const fs = sc === 'fcSpeed' ? (s.fcSpeed || null) : null;
     const r = fs ? Number(fs.r) || 0 : 0;

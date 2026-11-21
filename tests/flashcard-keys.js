@@ -186,7 +186,8 @@ const OTHER_C = '5a'.repeat(32);
   /* ---- 9: a card pulled as its secret is read ---------------------------------------------------------------------------------- */
   {
     const c3 = newCard(H);
-    c3.leaveBefore('16', 4);
+    // (the third GET_CARD of the set-up's tap: its record read first, its record after the claim, then its secret, P1 = 3)
+    c3.leaveBefore('16', 3);
     const r = await why(H.W.cardSetUp(c3, { pin: '1111', recoverable: true }));
     ok(!(H.phone.cardSecrets.get(c3.key) || []).length, '9  a card that leaves as its secret is asked for leaves the phone without it', r);
     c3.tap();

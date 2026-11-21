@@ -61,8 +61,8 @@
  },
  "screen fcWelcome": {
   "file": "556-screen-fcwelcome.html",
-  "markup": "ad7c8f32952dc7a27cae2192804e9e908401c74ae5921418c88bf1d62202b95b",
-  "vals": "3c95e92406ea662190729b75b504de99107580c7ce1ac066f7fe33f8939b798d"
+  "markup": "53cde3dc0a43a61ac77cbb881b92a7dbcf8a6085a159b595ea29ae6cd6d8be97",
+  "vals": "9aee6950894b5491d72494a5e760d6b9a00c071805668dc8a1db886e4a67128d"
  },
  "screen fieldLog": {
   "file": "211-screen-fieldlog.html",
@@ -306,8 +306,8 @@
  },
  "fcLimitConfirm, a limit on one tap, to be confirmed, with no tap said": {
   "file": "507-fclimitconfirm-a-limit-on-one-tap-to-be-confirmed-with-no-tap-said.html",
-  "markup": "e52ffab40933f856131565cce7d208e0161e135f5ebe75f1093e138b782905d3",
-  "vals": "aedf599524dea2e8fc1e43a76175c81652c8c6201d1932bfb6d47099d7ee5eab"
+  "markup": "ec3fa79b6a4ec0795947d140a7add3b6007218e7a90c357f5dd3f1067043e9b9",
+  "vals": "4da395eca951f9ad4f8e57d58e1c439dc0f7a4e480fa4218284dd5c996f2b6e6"
  },
  "fcLimitConfirm, no limit, to be confirmed": {
   "file": "254-fclimitconfirm-no-limit-to-be-confirmed.html",
@@ -316,8 +316,8 @@
  },
  "fcLimitConfirm, a per tap limit, to be confirmed": {
   "file": "310-fclimitconfirm-a-per-tap-limit-to-be-confirmed.html",
-  "markup": "fc6a5da55adc83d8f5515c8b5fbe6aad8dbace31467265ebbd1f621082e34034",
-  "vals": "2d3577af265ce5eb9e1916026be31a19686f4404aef8106c0e0b0de2c6223095"
+  "markup": "e9db2c0e0a550a2e10afe73b7f7299e87e9f0f81dafa79154cbec7215f49ace8",
+  "vals": "ba0309ec38ec5b9c7bb1440a45d37ed997f1c35c5ae9cc31292e55f239704a81"
  },
  "amount, a card’s limit for paying without its PIN, with NO LIMIT under NEXT": {
   "file": "333-amount-a-card-s-limit-for-paying-without-its-pin-with-no-limit-under-next.html",
@@ -336,13 +336,13 @@
  },
  "amount, the set-up’s max per tap, its seconds under the figure, SKIP under NEXT": {
   "file": "569-amount-the-set-up-s-max-per-tap-its-seconds-under-the-figure-skip-under-next.html",
-  "markup": "013ef3da1f1f71b9734a54a8ff0037d00dbefeaa3908c4d5455fba2b8e0b69e4",
-  "vals": "443e3d31ae31e6ca5f221940827a7116f6bf2884438084047eae6782a90221c3"
+  "markup": "383c35334ff69a38302e7669dbd1223295e32afa6fe7b64dd111923bf84f84a5",
+  "vals": "a798c53cd64894b9d9efb004c8b917e2555f31a02dc86062142051a400302744"
  },
  "amount, the set-up’s max per tap on a dollar card": {
   "file": "543-amount-the-set-up-s-max-per-tap-on-a-dollar-card.html",
-  "markup": "f167ab17f74bc4282d54b211a43862cb007ce13fcc9c885bff9517b23cac8f50",
-  "vals": "50bc9e22b81df9070252a5f9def775fa287d8bb5952d0626f062ec4e86ee182f"
+  "markup": "45fe0bbaa8e194388539c56f60a63c92ff379a9a8ee5ed066f497744cd1b9c64",
+  "vals": "9dc3989898520a99a18c3cc7c4ce4cb511addfd2f3cfe55d522f00100fca8ae4"
  },
  "flashcard, a new card: WELCOME TO YOUR FOXY CARD": {
   "file": "683-flashcard-a-new-card-welcome-to-your-foxy-card.html",
@@ -356,8 +356,8 @@
  },
  "fcWelcome, a new card met by SEND > FOXY CARD": {
   "file": "757-fcwelcome-a-new-card-met-by-send-foxy-card.html",
-  "markup": "ad7c8f32952dc7a27cae2192804e9e908401c74ae5921418c88bf1d62202b95b",
-  "vals": "2266624b7836a501685051ded241e9b412cfcd773c73ddbe128bed93a7d30db0"
+  "markup": "53cde3dc0a43a61ac77cbb881b92a7dbcf8a6085a159b595ea29ae6cd6d8be97",
+  "vals": "8893f511267d65d1e25ee327926ad7b46b3b4946f7486532912f0789e37c0ff6"
  },
  "fcName, NAME CARD in the set-up, empty, SKIP under NEXT": {
   "file": "579-fcname-name-card-in-the-set-up-empty-skip-under-next.html",
@@ -406,8 +406,8 @@
  },
  "fcLimitConfirm, a per second limit, to be confirmed": {
   "file": "565-fclimitconfirm-a-per-second-limit-to-be-confirmed.html",
-  "markup": "6e27b42468038a6016bad06d4d3b030165b66e5bcb1a1e29e9fcfea342982d90",
-  "vals": "79a41b88763095cf8488c5348e41cad1fc071a79e8b479e92fe512a603c691f6"
+  "markup": "dbaa78888837544ac1bdf04e552e0c82bc09387eb5061ffe013c65f1ec5bb10c",
+  "vals": "49f8e19bf3a6201a7663ee40f6cac837ed2dbb7c34214787c5e16d89af03df70"
  },
  "fcLimitConfirm, a per second limit removed": {
   "file": "566-fclimitconfirm-a-per-second-limit-removed.html",
@@ -1936,8 +1936,8 @@
  },
  "fcLimitConfirm, a dollar card’s limit on one tap": {
   "file": "519-fclimitconfirm-a-dollar-card-s-limit-on-one-tap.html",
-  "markup": "4840ad91c7b5e00292903d2c97eef3622a3cddd15ef9ce3a2c615cdaf6355734",
-  "vals": "bcf173c9a7bcb4bece6247bcd06b596e618c2e83dd4137d75aa0aad0e8908cf8"
+  "markup": "b45be93c0b663937e4b3fefd41253c14c2596cb5ba5090e449391e922ffc8a92",
+  "vals": "2338879587048b24ecf1ea788d9e7e55bc2f7ebe3f4b75197870744793fb5488"
  },
  "CURRENCY, setting up a card": {
   "file": "477-currency-setting-up-a-card.html",
@@ -2586,7 +2586,7 @@
  },
  "card: how tap limit works, played out": {
   "file": "332-card-how-tap-limit-works-played-out.html",
-  "markup": "841a783d63d2bab17e3d8d692d4f49441ccd586615b9aceffbda8bb6c6693d70",
+  "markup": "fbce4937cd05ae17ae9c7f8e042c7c073fb5fb40a020d3dbdc1fd89990bc8047",
   "vals": "9d75c798b8becdb7e213b4d44e25561adea5db47b9b751b7c17bffbddd280fe3"
  },
  "card: how tap limit works, for a card before 1.17, played out": {

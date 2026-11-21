@@ -16670,6 +16670,8 @@
     }).then(function (refund) {
       if (s.recoverable) mark('refund key');
       if (s.recoverable && !refund) throw cardError('no-key', 'This phone could not make the key that would bring a lost card\u2019s money back. Try again in a moment.');
+      // (what this tap writes, for the read after it, `cardSetUpAfter`: the refund key and, below, the keysets taught)
+      if (s.out) s.out.refund = String(refund || '').toLowerCase();
       var record = cardRecordHex(refund, s.mint, s.design, s.unit);
       // sealed to the card's own PIN key: a PIN is never sent in the clear; then the first set-up's clock (`cardFirstHeader`)
       return cardFirstPin(t, card, s.pin).then(function () {
@@ -16705,7 +16707,7 @@
            * (`cardTeachAtSetUp`), about 1.06 s that the first load no longer spends. The other currency of a card of both is taught at its
            * first deposit, where its first piece enters it in its own unit (a version 00 ID names no unit, and KEYSET_KEYS files a keyset
            * it does not hold under the record's). A card set up before this, with nothing taught, is taught at its first deposit too. */
-          return cardTeachAtSetUp(t, s.mint, s.unit).then(function (n) { mark('keys'); return n; });
+          return cardTeachAtSetUp(t, s.mint, s.unit, s.out).then(function (n) { mark('keys'); return n; });
         }).then(function (n) {
           said();
           // for the beta reports: the time and the outcome, nothing of the card (08j-beta.js)
@@ -16727,8 +16729,11 @@
    * 6A88 (no entry for a keyset until a piece is on it): nothing is counted taught, and its first load teaches as it always did. Never
    * fails a set-up, not even for a card that leaves as it is taught: the claim is done by then, the card only marks a keyset taught at the
    * end of its teaching, and what was not taught is taught at its first deposit (`cardTeachKeys`). Resolves how many were taught. */
-  function cardTeachAtSetUp(t, mint, unit) {
+  /* (`into`, where given: its `keysets` are the card's table as this teaching leaves it, the keysets taught with their keys, for a read
+   * after the set-up that does not ask the card for its table again, `cardSetUpAfter`; none where nothing could be taught here) */
+  function cardTeachAtSetUp(t, mint, unit, into) {
     var w = wallet;
+    if (into) into.keysets = [];
     if (!w || !t.pinShown || canonicalMint(mintOf(w)) !== canonicalMint(mint || '')) return Promise.resolve(0);
     var u = unit === 'usd' ? 'usd' : 'sat';
     var at = mintOf(w), sets = keysetsOf(at, w);
@@ -16739,12 +16744,166 @@
     if (!list.length) return Promise.resolve(0);
     // a card just set up holds no keyset yet: its table, as this tap knows it, has none taught
     var fresh = { record: { mint: mint, unit: u }, keysets: list, pinGiven: true };
+    var kept = function () { if (into) into.keysets = fresh.keysets.filter(function (x) { return x && x.keys; }).map(function (x) { return Object.assign({}, x); }); };
     return cardTeachKeys(t, fresh, []).then(function (n) {
+      kept();
       if (n < list.length) console.log('[foxy] card: its mint’s keys were not all taught at its set-up (' + n + ' of ' + list.length + '); its first deposit teaches the rest');
       return n;
     }, function (e) {
       console.warn('[foxy] card: it left as its set-up taught its mint’s keys; it is set up, and its first deposit teaches them (' + ((e && (e.card || e.message)) || e) + ')');
+      // (what the card's table holds is not known now: the read after asks it)
+      if (into) into.keysets = null;
       return 0;
+    });
+  }
+
+  /* The owner's set-up's read after it, in the same tap (the keeper's rule of 2026-11-21: a card is held only as long as its own work
+   * needs). The whole read (`cardLook`'s `mine`) asked the card again for what this tap had just written or just read: chosen again, what
+   * it is, its record, its table of keysets, its pieces, its grant, its keys, its secret, what it is once more, and its log, about 680 ms
+   * on an iPhone 17 against a J3R180. What this tap knows already is taken from it, and the card is asked only for what it alone can say:
+   *   the grant (ALLOW_LOAD)           whether it takes this phone as its owner, which the claim's answer said: asked, since what follows
+   *                                    is said to the owner alone;
+   *   what it is (GET_INFO, once)      under the grant: its state, its balance (none), its limits and its rate as it took them, its clock;
+   *   its record (GET_CARD)            the one proof read back that SET_CARD landed as written (mint, currency, refund key, design), with
+   *                                    what only the card knows of it (its hardest header, the no-PIN window's switch);
+   *   its secret (cardSecretCheck)     its keys for the date 0 and its c, sealed, held to this phone's words and kept: what every load of
+   *                                    the card is locked with and what brings a lost card's money back. Never left out.
+   * Not asked again: SELECT, its key and its proof (this tap's), its table (just taught, `out.keysets`), its pieces (none: GET_INFO says
+   * so), and its log (a new card's; the owner's next read takes its counts as it always does). The limits re-pegged at an owner's visit
+   * are worked out here as at any visit (nothing moves: they were written at this price), and REFRESH only where the card says it has
+   * rolled its day. Anything the card says that is not what was written (another owner, something on it, another record) is the whole
+   * read instead, as before. Resolves the card as `cardLook` gives it. */
+  function cardSetUpAfter(link, t, before, s) {
+    var key = before.key;
+    var began = Date.now(), last = began, took = /** @type {Array<string>} */ ([]);
+    var mark = function (name) { var now = Date.now(); took.push(name + ' ' + (now - last)); last = now; };
+    var card = /** @type {any} */ ({ proved: !!before.proved, key: key });
+    var whole = function (why) {
+      console.log('[foxy] card: the read after its set-up is the whole read (' + why + ')');
+      return cardLook(link, { mine: true });
+    };
+    return cardGrant(t, key).then(function (yes) {
+      if (!yes) return whole('it did not take this phone as its owner');
+      mark('grant');
+      return t.want(cardCommand(CARD_INS.info, cardInfoP1(), '', 0), 'to say what it is').then(function (d) {
+        card.info = cardInfoOf(d);
+        mark('what it is');
+        return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
+      }).then(function (d) {
+        card.record = cardRecordOf(d);
+        mark('record');
+        var i = card.info, r = card.record;
+        // what this tap wrote, as the card says it now: this phone's owner, a PIN, the record as written, nothing on it or owed to it
+        var asWritten = !!i.owner && !!i.pinSet && !!i.hasRecord && !i.locked && !(i.unspent > 0) && !i.changeOwed && !!r.set
+          && canonicalMint(r.mint || '') === canonicalMint(s.mint || '') && r.unit === (s.unit === 'usd' ? 'usd' : 'sat')
+          && r.refundKey === String((s.out && s.out.refund) || '') && cardMajor(card) === cardMajor(before)
+          && (i.format === CARD_FORMAT_ALL || i.format === CARD_FORMAT_UNITS) && i.format === before.info.format;
+        if (!asWritten) return whole('it does not say what was written');
+        return cardSetUpAfterOf(t, card, before, s, mark).then(function (c) {
+          try { console.log('[foxy] card: read after its set-up in ' + (Date.now() - began) + ' ms (' + took.join(', ') + ')'); } catch (e) {}
+          return c;
+        });
+      });
+    });
+  }
+  // the card as `cardLook` gives it, from what this tap wrote and what the card said after it (`cardSetUpAfter`)
+  function cardSetUpAfterOf(t, card, before, s, mark) {
+    var i = card.info;
+    i.recordSet = !!i.hasRecord;
+    i.headerBits = card.record.headerBits; i.headerHash = card.record.headerHash;
+    card.design = card.record.design || '';
+    // (what its table holds: as the teaching in this tap left it, `cardTeachAtSetUp`; asked where that is not known)
+    var table = (s.out && Array.isArray(s.out.keysets) && i.format !== CARD_FORMAT_UNITS) ? Promise.resolve(s.out.keysets)
+      : t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d2) {
+        var tb = cardTableOf(d2);
+        if (i.format === CARD_FORMAT_UNITS) card.table = tb;
+        return tb.list;
+      });
+    return table.then(function (list) {
+      card.keysets = list;
+      return cardSecretsLoad(card.key);
+    }).then(function () {
+      // nothing on it (GET_INFO said so): its places list nothing, and nothing is asked for that (`cardSlotsRead`)
+      card.bare = false;
+      return cardSlotsRead(t, card.info, false);
+    }).then(function (slots) {
+      card.slots = slots;
+      cardPlacesNote(t, card.key, slots);
+      card.pieces = slots.filter(function (x) { return x.state === 'unspent'; });
+      cdNoteOnCard(card);
+      cardSortUnits(card);
+      card.balance = card.pieces.reduce(function (n, x) { return n + x.amount; }, 0);
+      if (card.units) card.balance = card.units[card.record.unit === 'usd' ? 'usd' : 'sat'].balance;
+      // said under the grant: the limit on one payment, and the rate (as `cardLook`'s owner's asking marks them)
+      i.tapSaid = true;
+      if (i.units && i.book) i.rateSaid = true;
+      card.day = cardDayOf(i);
+      card.tap = cardTapOf(i);
+      card.noPin = cardNoPinOf(i);
+      var newest = headerKept();
+      card.clockAhead = (i.headers && newest && i.now > Number(newest.time) + HEADER_SKEW) ? i.now - Number(newest.time) : 0;
+      card.mine = true;
+      if (load(CARD_TIED, 0) !== 1) save(CARD_TIED, 1);
+      lastCardRead = { key: card.key, info: card.info, at: Date.now() };
+      // its keys and its secret, held to this phone's words and kept (`cardSecretCheck`): never left out
+      return cardSecretCheck(t, card);
+    }).then(function () {
+      if (mark) mark('secret');
+      // the owner's visit, as at every read of its own (`cardVisitLimits`: nothing moves at the price it was set up at)
+      return cardVisitLimits(t, card, s.price).then(function () {
+        return (Number(card.record.rolls) > 0) ? cardRefresh(t, card) : card;
+      }, function (e) {
+        if (e && e.card === 'gone') throw e;
+        return card;
+      });
+    }).then(function () { return card; });
+  }
+
+  /* A holder's card just set up in this tap (`cardSetUpFor`), as `cardLook`'s short read would give it, with no second read from SELECT:
+   * what the tap read before it wrote (its key, proved or taken from the first tap's proof, and its software), what it wrote (the record:
+   * this phone's mint, the currency, the design, no refund key, no daily limit, the no-PIN window off; the keysets taught, `out.keysets`),
+   * and one GET_INFO for the card's own word on its state: no owner, a PIN, a record, nothing on it or owed to it, its places, its
+   * clock. A card that says anything else is read again whole, as before. Resolves the card. */
+  /* (A card that leaves before it answers that GET_INFO had answered every write of the set-up: it is set up, and is taken as the tap
+   * wrote it, its state as it was read with the PIN, the record and the set-up added. The deposit's own tap reads it again before
+   * anything is written.) */
+  function cardHolderAfter(link, t, before, s) {
+    var asked = t.want(cardCommand(CARD_INS.info, cardInfoP1(), '', 0), 'to say what it is').then(null, function (e) {
+      if (!(e && e.card === 'gone')) throw e;
+      console.log('[foxy] card: it left before it said its state after its set-up for its holder; it is taken as the set-up wrote it');
+      return null;
+    });
+    return asked.then(function (d) {
+      var info = d ? cardInfoOf(d) : Object.assign({}, before.info, { pinSet: true, hasRecord: true, setUp: true, pin: 'set' });
+      var asWritten = !info.owner && !!info.pinSet && !!info.hasRecord && !!info.setUp && !info.locked && !(info.unspent > 0) && !info.changeOwed
+        && info.format === before.info.format && cardMajor({ info: info }) === cardMajor(before);
+      if (!asWritten) {
+        console.log('[foxy] card: the read after its set-up for its holder is the whole read (it does not say what was written)');
+        return cardLook(link, { short: true });
+      }
+      var card = /** @type {any} */ (Object.assign({}, before));
+      info.recordSet = true;
+      info.headerBits = before.info.headerBits || ''; info.headerHash = before.info.headerHash || '';
+      card.info = info;
+      var rec = Object.assign({}, before.record || {}, { set: true, unit: s.unit === 'usd' ? 'usd' : 'sat', limit: 0, refundKey: '', mint: s.mint,
+                                                         design: /^[A-Z0-9]{3}$/.test(String(s.design || '')) ? String(s.design) : '', designKnown: true,
+                                                         budget: CARD_BUDGET_DEFAULT, windowOff: CARD_WINDOW_OFF === 1, noPinStart: 0 });
+      delete rec.factory;
+      card.record = rec;
+      card.design = rec.design;
+      if (s.out && Array.isArray(s.out.keysets)) card.keysets = s.out.keysets;
+      card.slots = (before.slots || []).slice();
+      card.pieces = card.slots.filter(function (x) { return x.state === 'unspent'; });
+      delete card.units;
+      cardSortUnits(card);
+      card.balance = 0;
+      card.day = cardDayOf(info);
+      card.tap = cardTapOf(info);
+      card.noPin = cardNoPinOf(info);
+      var newest = headerKept();
+      card.clockAhead = (info.headers && newest && info.now > Number(newest.time) + HEADER_SKEW) ? info.now - Number(newest.time) : 0;
+      lastCardRead = { key: card.key, info: card.info, at: Date.now() };
+      return card;
     });
   }
 
@@ -17405,6 +17564,25 @@
         // and the card's own log, which the owner's grant opens
         return cardLogRead(t, c);
       }).then(function (c) { mark('log'); return said(c); });
+    });
+  }
+
+  /* What every read the app is given ends with (`FoxyWallet.cardLook`, and the set-up's read after it, `cardSetUpAfter`): change kept for
+   * the card's holder let go, what is on a card this phone can take back written down, its design, a set-up begun for its holder, and
+   * ecash made for it and lost track of found again. Resolves the card. */
+  function cardLookTail(link, card) {
+    // change this phone kept for the card's holder, on the card now: let go (`cardStuckSettle`)
+    return cardStuckSettle(link, card).then(function () {
+      // a card this phone can take back: what is on it now is written down for the day it is lost
+      var mine = cardsOnFile()[card.key];
+      if (mine && mine.refundKey && mine.refundKey === card.record.refundKey) cardRemember(card, card.pieces, true);
+      // the design it is drawn in: the card's own word where it has one, else what this phone wrote down for it at set-up
+      if (!card.design) card.design = cardDesignNoted(card.key);
+      // a set-up this phone began for the card's holder and did not finish (`cardSetUpFor`): the next send takes it up again
+      card.forHolder = !card.info.owner && cardHolderNoted(card.key);
+      // anything this phone made for this card and lost track of is found again here (`cardAdopt`)
+      try { cardAdopt(card); } catch (e) { console.warn('[foxy] card: looking for ecash made for this card failed:', (e && e.message) || e); }
+      return card;
     });
   }
 
@@ -53192,21 +53370,7 @@
     cardLook: function (link, opts) {
       return cardLook(link, opts).then(function (card) {
         return (opts && opts.change) ? cardOwnerFinish(link, opts, card) : card;
-      }).then(function (card) {
-        // change this phone kept for the card's holder, on the card now: let go (`cardStuckSettle`)
-        return cardStuckSettle(link, card).then(function () { return card; });
-      }).then(function (card) {
-        // a card this phone can take back: what is on it now is written down for the day it is lost
-        var mine = cardsOnFile()[card.key];
-        if (mine && mine.refundKey && mine.refundKey === card.record.refundKey) cardRemember(card, card.pieces, true);
-        // the design it is drawn in: the card's own word where it has one, else what this phone wrote down for it at set-up
-        if (!card.design) card.design = cardDesignNoted(card.key);
-        // a set-up this phone began for the card's holder and did not finish (`cardSetUpFor`): the next send takes it up again
-        card.forHolder = !card.info.owner && cardHolderNoted(card.key);
-        // anything this phone made for this card and lost track of is found again here (`cardAdopt`)
-        try { cardAdopt(card); } catch (e) { console.warn('[foxy] card: looking for ecash made for this card failed:', (e && e.message) || e); }
-        return card;
-      });
+      }).then(function (card) { return cardLookTail(link, card); });
     },
 
     /* A new card made this phone's: a PIN, the record that says which mint its
@@ -53267,6 +53431,8 @@
        * with no such proof asks the card here, as before. */
       var setUpAuth = !!o.only && cardProvedLately(o.only);
       var finishing = false;
+      // what the set-up writes, for the read after it (`cardSetUpAfter`)
+      var out = {};
       return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c) {
         card = c;
         // (proved at the first scan: said for this sheet too, so that the read after the set-up asks no proof either, `cardProvedHere`)
@@ -53313,7 +53479,7 @@
       }).then(function () {
         if (finishing) return null;
         return cardFirstSetUp(t, card, { pin: pin, mint: mint, unit: unit, hold: hold, design: design, recoverable: recoverable, tip: tip,
-                                         tapLimit: tapLimit, noPin: noPinLimit, price: o.price, onHold: o.onHold });
+                                         tapLimit: tapLimit, noPin: noPinLimit, price: o.price, onHold: o.onHold, out: out });
       }).then(function () {
         // the dollars a bitcoin card's figures were chosen in, so that its sats follow the price
         if (limits && unit === 'sat') {
@@ -53326,7 +53492,10 @@
         cardDesignNote(card.key, design);
         // what its owner chose it to hold (a set-up with nothing chosen takes off what an earlier one left)
         cardHoldNote(card.key, hold);
-        return FoxyWallet.cardLook(link, { mine: true });
+        /* The read after it: from what this tap wrote, and the card asked only what it alone can say (`cardSetUpAfter`: its grant, GET_INFO,
+         * its record and its secret). A set-up cut short and finished here is read whole, as before. */
+        if (finishing) return FoxyWallet.cardLook(link, { mine: true });
+        return cardSetUpAfter(link, t, card, { mint: mint, unit: unit, price: o.price, out: out }).then(function (c) { return cardLookTail(link, c); });
       });
     },
 
@@ -53370,8 +53539,15 @@
       var card, design = '';
       // the newest block this phone holds, the card's clock from its first set-up (none where this phone holds no fresh one)
       var tip = cardFreshHeader();
-      return cardLook(link, { short: true }).then(function (c) {
+      /* `o.only`: the key of the card read at the send's first tap, which proved it is genuine (AUTH): this tap takes that proof for the
+       * same card, within `cardProvedLately`, as the owner's set-up does (`cardSetUp`), instead of asking again; another card is refused
+       * (`wrong-card`) before anything is written to it. The PIN goes only to the PIN key the card's own key signed (`cardSealKey`). */
+      var proved = !!o.only && cardProvedLately(o.only);
+      var out = {};
+      return cardLook(link, { short: true, noAuth: proved }).then(function (c) {
         card = c;
+        if (proved && card.key === o.only) { card.proved = true; cardProvedHere(link, card.key); }
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
         if (card.info.locked) throw cardRefused('6986');
         if (card.info.owner) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can set it up again.');
         var empty = !(card.info.unspent > 0) && !card.info.changeOwed;
@@ -53391,6 +53567,7 @@
         });
       }).then(function () {
         var record = cardRecordHex('', mint, design, unit);
+        out.record = record;
         cardHolderNote(card.key, true);
         // sealed where the card takes it so; then the first set-up's clock (`cardFirstHeader`, the card program's "At set-up")
         return cardFirstPin(t, card, pin).then(function () {
@@ -53405,17 +53582,24 @@
         }).then(function () {
           /* and its keys for the date 0, under the PIN just given (2.3, keys per load: a card with no refund key takes undated pieces
            * alone), so that the money this phone sends it next is locked to them (`cardPrepare`) */
-          return cardGroupKeys(t, card, 0).then(null, function (e) {
+          return cardGroupKeys(t, card, 0).then(function () { out.keys = true; }, function (e) {
             if (e && e.card === 'gone') throw e;
             console.log('[foxy] card: it did not give its keys at its set-up; they are asked for at the next send');
           });
+        }).then(function () {
+          /* and, under the same PIN, the mint's keysets of its currency, as the owner's set-up teaches them (`cardTeachAtSetUp`): the first
+           * deposit's tap is then its pieces alone. Never fails the set-up: what is not taught here is taught at that deposit. */
+          return cardTeachAtSetUp(t, mint, unit, out);
         });
       }).then(function () {
         console.log('[foxy] card: a new card is set up for its holder at ' + hostOf(mint) + ' in ' + balanceWord(unit) + ', as cash, with no owner'
           + (tapLimit > 0 ? ', a limit on one payment' : '') + (noPinLimit > 0 ? ', a no-PIN allowance' : ''));
         cardHolderNote(card.key, false);
         cardDesignNote(card.key, design);
-        return cardLook(link, { short: true });
+        /* The card as it is now: what this tap wrote and read, and the card's own word on its state (one GET_INFO, under the PIN given),
+         * not a second read from SELECT (`cardHolderAfter`). The money is made after this tap, with no card held, and goes on in a tap of
+         * its own (26f-flashcard.js `fcSendSetUpLoad`). */
+        return cardHolderAfter(link, t, card, { mint: mint, unit: unit, design: design, out: out });
       });
     },
 
@@ -54511,11 +54695,19 @@
        * the payer's own, the card checks the mint's proof of each piece as it takes it, and a pretend card gains nothing, since the
        * openings stay on the real card and its change is asked of the mint again at its next tap. */
       if (o.change && !o.owner && !pin) how.noAuth = true;
+      /* `o.only`, with the PIN: the key of the card this flow read and set up a moment ago (a holder's card's first deposit, 26f-flashcard.js
+       * `fcSendSetUpLoad`), proved genuine then (`cardProvedLately`): not asked to prove it again, most of a second, and any other card is
+       * refused (`wrong-card`) before anything is written. The PIN is sealed to the PIN key that card's own key signs (`cardSealKey`): a card
+       * that only says the key cannot take the PIN, and so nothing is written to it. */
+      var onlyProved = !!o.only && !!pin && cardProvedLately(o.only);
+      if (onlyProved) how.noAuth = true;
       var before = null;
       // (a link that is not a sheet of the phone's, a card held to a reader in a suite, is timed from this write's own read)
       if (link && !link.one) { try { link.firstAnswerAt = 0; } catch (e0) {} }
       return cardLook(link, how).then(function (card) {
         before = card;
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card that was set up. Nothing was put on it.');
+        if (onlyProved) { card.proved = true; cardProvedHere(link, card.key); }
         if (card.info.pin === 'blocked') throw cardRefused('6983');
         if (!o.owner && !o.change && !pin && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         if (asOwner && !card.info.owner) throw cardRefused('6a90');
@@ -57643,4 +57835,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1a6f6cd49dc51cd7229c4e500d1c735aaf0cc564bc1ae65e1dae9240d16d2bda';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e29cd51facb4fbd947148e97b1fa9e2f5f59a1f10dc8097f899f217b9599fabc';

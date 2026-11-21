@@ -402,8 +402,8 @@ function amt(a) {
     s = amt(holder);
     ok(s && s.flow === 'cardSuTap' && s.unit === 'USD' && s.amount === '' && s.line === '' && holder.state.stack.slice(-1)[0] === 'fcSpeed',
        'the figure opens SET AMOUNT for another rate, empty, with no line before a figure', JSON.stringify(s));
-    ok(amt(holder).type('10.00').line === 'It will take 15 seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits waits on a card of 2.3: the floor, then the wait past the limit', amt(holder).line);
-    ok(amt(holder).type('20.00').line === 'It will take 15 seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
+    ok(amt(holder).type('10.00').line === 'It will take 13 seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits holds a card of 2.3: the tap\u2019s own work, then the wait past the limit', amt(holder).line);
+    ok(amt(holder).type('20.00').line === 'It will take 13 seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
     amt(holder).back();
     sp = speed(holder);
     ok(!amt(holder) && sp && sp.mode === 'su' && sp.chosen === '$5' && holder.state.stack.slice(-1)[0] === 'flashcard' && holder.state.flow !== 'cardSuTap',
@@ -520,9 +520,9 @@ function amt(a) {
     ok(amt(a).unit === 'USD' && amt(a).cardUnit === 'sat', 'a bitcoin card’s SET AMOUNT opens in dollars, for sats', JSON.stringify(amt(a)));
     amt(a).type('2000', 'SATS').next();
     speed(a).other();
-    ok(amt(a).flow === 'cardSuTap' && amt(a).type('10000', 'SATS').line === 'It will take 15 seconds to pay ₿ 40,000.', 'another rate, swapped to sats: the seconds line is in sats', amt(a).line);
-    ok(amt(a).type('20000', 'SATS').line === 'It will take 15 seconds to pay ₿ 80,000.', 'and follows the figure in sats', amt(a).line);
-    ok(amt(a).type('10.00', 'USD').line === 'It will take 15 seconds to pay $40.00.', 'swapped back, the line is in dollars', amt(a).line);
+    ok(amt(a).flow === 'cardSuTap' && amt(a).type('10000', 'SATS').line === 'It will take 13 seconds to pay ₿ 40,000.', 'another rate, swapped to sats: the seconds line is in sats', amt(a).line);
+    ok(amt(a).type('20000', 'SATS').line === 'It will take 13 seconds to pay ₿ 80,000.', 'and follows the figure in sats', amt(a).line);
+    ok(amt(a).type('10.00', 'USD').line === 'It will take 13 seconds to pay $40.00.', 'swapped back, the line is in dollars', amt(a).line);
     amt(a).type('50000', 'SATS').next();
     ok(chose && chose.noPin === 2000 && chose.noPinUsd === 0 && chose.tapLimit === 50000 && chose.tapUsd === 0 && a.state.screen === 'flashcard',
        'what the card is sent is one second of the sats typed a second, and no dollars are kept for figures typed in sats', JSON.stringify(chose));
@@ -546,7 +546,7 @@ function amt(a) {
     amt(a).type('2.00').next();
     ok(speed(a) && speed(a).chosen === '$10', 'its rate on MAX PER SECOND, in dollars, at $10 a second');
     speed(a).other();
-    ok(amt(a).type('10.00').line === 'It will take 15 seconds to pay $40.00.', 'another rate too, its seconds line in dollars', amt(a).line);
+    ok(amt(a).type('10.00').line === 'It will take 13 seconds to pay $40.00.', 'another rate too, its seconds line in dollars', amt(a).line);
     amt(a).next();
     ok(chose && chose.noPin === 200 && chose.tapLimit === 1000 && chose.noPinUsd === 0 && chose.tapUsd === 0, 'and the card is sent cents, one second of the rate', JSON.stringify(chose));
     chose = null;
@@ -632,7 +632,7 @@ function amt(a) {
     keyIn(payer, 1500);
     await until('the welcome', () => !!welcome(payer));
     ok(payer.state.screen === 'fcWelcome' && welcome(payer).buttons === 'SET UP CARD,CANCEL' && !pad(payer)
-       && welcome(payer).line === 'Set it up for the person who holds it. The money goes on in the same tap.',
+       && welcome(payer).line === 'Set it up for the person who holds it. Then tap it once more to put the money on.',
        'a new card held to the phone lands on WELCOME TO YOUR FOXY CARD, a screen of its own over SEND’s keypad, saying whose it will be', JSON.stringify(welcome(payer)));
     welcome(payer).press('CANCEL');
     ok(!welcome(payer) && payer.state.screen === 'amount' && payer.state.flow === 'cardSend' && payer.state.amount === '1500', 'CANCEL is SEND’s keypad again, as it was');

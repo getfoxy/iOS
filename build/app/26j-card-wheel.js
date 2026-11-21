@@ -304,16 +304,20 @@
     return Number(v[0]) > 1 || (Number(v[0]) === 1 && Number(v[1]) >= 25);
   }
 
-  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 2.3 waits by a floor: every
-   * payment answers "not yet" three times before it signs, about 3 s from the card being found, and over the limit `over` more
-   * askings for the first limit's worth past it and `more` for each after (a wait is about 0.65 s on a card):
-   * 3 + 0.65 × (over + more × (n − 2)), the floor said even within the limit. A card before it signs a payment within its limit at
-   * once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
-  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3 };
+  /* How long a payment of `n` limits' worth holds the card, in whole seconds, by the card's software. 2.3 signs a payment within its limit
+   * at its first asking (D205: the floor of "not yet" answers is the card's own word, `info.waitFloor`, none now), so it holds the card for
+   * the tap's own work alone, about 1.5 s (the read, the pieces' proofs, the PIN, the outputs and the signing: the wallet's
+   * CARD_PAY_OWN_MS); over the limit `over` more askings for the first limit's worth past it and `more` for each after (about 0.65 s
+   * each): 1.5 + 0.65 × (floor + over + more × (n − 2)), counted down to whole seconds and never under one. (It said a floor of three
+   * askings, 3 s, even within the limit, after the card had stopped waiting it: a payment of about 1.5 s was said to take 3.) A card
+   * before 1.25 signs a payment within its limit at once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
+  FC_HOLD = { base: 1.5, wait: 0.65, eachBefore: 3 };
   fcHoldSecs(n) {
     const k = Math.max(1, Math.round(Number(n) || 0));
     const H = this.FC_HOLD;
-    if (this.fcCard125()) return Math.round(H.floor + (k > 1 ? H.wait * (this.fcWaitOver() + this.fcWaitMore() * (k - 2)) : 0));
+    const c = this._fcCard;
+    const floor = Math.max(0, Number(c && c.info && c.info.waitFloor) || 0);
+    if (this.fcCard125()) return Math.max(1, Math.floor(H.base + H.wait * (floor + (k > 1 ? this.fcWaitOver() + this.fcWaitMore() * (k - 2) : 0))));
     return H.eachBefore * (k - 1);
   }
 
@@ -1054,7 +1058,7 @@
     const fc = (!sendWelcome && s.fc) || null;
     const w = sendWelcome ? (s.fcWelcome || {}) : null;
     const line = w ? ((w.info && w.info.keepPin) ? 'Its set-up was cut short. The person who holds it finishes it here.'
-      : 'Set it up for the person who holds it. The money goes on in the same tap.')
+      : 'Set it up for the person who holds it. Then tap it once more to put the money on.')
       : (fc && fc.pin === 'set' && !fc.hasRecord) ? 'Its set-up was cut short. Finish it to put money on it.' : '';
     const fs = sc === 'fcSpeed' ? (s.fcSpeed || null) : null;
     const r = fs ? Number(fs.r) || 0 : 0;
