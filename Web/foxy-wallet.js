@@ -24102,26 +24102,43 @@
         });
     }
     /* The mint's own answer, and not this phone's library failing to set the swap out (`noCounters`), whose words can
-     * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer ends a payment by its words. The
-     * library says a mint's 12001 and 12002 as a stale keyset. */
+     * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer is read by its words. The library
+     * says a mint's 12001 and 12002 as a stale keyset.
+     *
+     * ONE ANSWER NEVER ENDS IT (review 2026-11-20, after H1). What the mint says is marked on the record (`refusedNote`),
+     * its keysets are read again (`keysReadAgain`), and the payment stays `kept`, asked again at the next walk:
+     *   - the mint refusing the outputs' keyset (12001, 12002, 12003, a stale keyset, or Nutshell's words for them);
+     *   - the mint refusing the card's signature (words of signature, witness or locktime);
+     *   - the mint saying the swap does not add up (`unbalanced`);
+     * each ends it (as `retired`, or `unwound` for the signature, as before) only once refused so over days
+     * (`refusedLongEnough`) AND its date is near, when the card's owner may take the pieces back anyway. Any other
+     * refusal never ends it.
+     * What this phone works out itself stays final at once: with the mint's keys just read from the mint (never a wallet
+     * built from storage, `fromCache`), the outputs' keyset is gone from them or the fee on the pieces is not the one the
+     * swap was set out with (`cardKeptChanged`). A request whose pieces and outputs are both fixed by the card's
+     * signature can then never be taken, by any mint answer; that is arithmetic on the mint's published keys, not a
+     * word of its refusal. */
     var mintSaid = !(e && e.noCounters) && (code >= 10000 || mintRefused(e) || !!(e && e.name === 'StaleKeysetError'));
-    if ((mintCodeOf(e) && /^keyset-/.test(mintKind(e))) || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))))) {
-      return Promise.resolve(cardKeptEnd(id, rec, 'retired', why));
-    }
-    if (mintSaid && /signature|witness|locktime/i.test(why)) {
-      return Promise.resolve(cardKeptEnd(id, rec, (first > 0 && now >= first - cardOwnMargin()) ? 'unwound' : 'retired', 'signature: ' + why, 'signature'));
-    }
-    /* The mint's fee or keys changed since the tap. Not decided by a wallet built from storage, whose keys may be old: the
-     * real connect says. Seen either by this wallet's own keys (the swap could not be set out as signed, or the fee on the
-     * pieces is not what it was), or by the mint refusing the swap as not adding up, which a request whose pieces and
-     * outputs are both fixed by a signature never will again (NUT error 11002). */
-    var cached = false;
-    try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
-    var unbalanced = mintCodeOf(e) ? mintKind(e) === 'unbalanced' : /do not balance|not balanced|unbalanced/i.test(why);
-    if (!cached && (unbalanced || (((e && e.noCounters) || mintRefused(e)) && cardKeptChanged(rec, wallet)))) {
-      return Promise.resolve(cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why));
-    }
-    return Promise.resolve(late());
+    var keysetSaid = (mintCodeOf(e) && /^keyset-/.test(mintKind(e))) || (mintSaid && (/stale keyset/i.test(why) || (/keyset/i.test(why) && /inactive|unknown|not found/i.test(why))));
+    var sigSaid = !keysetSaid && mintSaid && /signature|witness|locktime/i.test(why);
+    var unbalanced = !keysetSaid && !sigSaid && (mintCodeOf(e) ? mintKind(e) === 'unbalanced' : /do not balance|not balanced|unbalanced/i.test(why));
+    var refusedHere = keysetSaid || sigSaid || unbalanced || (!!(e && e.noCounters)) || mintRefused(e);
+    if (!refusedHere) return Promise.resolve(late());
+    var due = (keysetSaid || sigSaid || unbalanced) ? refusedNote(rec, e) : false;
+    var near = first > 0 && now >= first - cardOwnMargin();
+    // (keys read again only for the mint's own answer: a library that could not set the swap out is decided on the keys it has)
+    var reread = (e && e.noCounters) ? Promise.resolve(false) : keysReadAgain(rec.mint);
+    return reread.then(function () {
+      var cached = false;
+      try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
+      if (!cached && cardKeptChanged(rec, wallet)) return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
+      if (due && near) {
+        if (keysetSaid) return cardKeptEnd(id, rec, 'retired', why);
+        if (sigSaid) return cardKeptEnd(id, rec, 'unwound', 'signature: ' + why, 'signature');
+        return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
+      }
+      return late();
+    });
   }
 
   /* A kept payment that is over without being settled: the record says how,
@@ -55443,4 +55460,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8fcd60927965def148d0b1b05ff697a4e5cac6ac592364f6ef55a02431993c1e';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '35b08c623d62bcaacc4ccd9d4bdde50240730e6ffd9f9ff47c39ec434023e1e8';

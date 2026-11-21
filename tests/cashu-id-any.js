@@ -43,6 +43,9 @@ function page(words) {
       if (m.action === 'mintRequest') {
         const url = String(m.url || '');
         const at = url.indexOf('plain.test') >= 0 ? mints.plain : mints.main;
+        // a test's own answer for this request, before the fake mint's (`ctx.fate`)
+        const f = ctx.fate ? ctx.fate(m) : null;
+        if (f) return reply(w, m.id, f);
         return reply(w, m.id, at.handle(m));
       }
       if (m.action === 'nostrSend') { relay.push({ target: m.target, body: m.body }); return reply(w, m.id, '3'); }
@@ -274,6 +277,36 @@ async function run() {
   const asked = A.phone.answer(A.window, { action: 'cashuIdSignUnblinded', id: 'x', secrets: [blinded[0].secret] });
   const ans = await Promise.resolve(asked);
   ok(!ans[0] && /not locked to this Ecash ID/.test(String(ans[1])), 'the phone’s unblinded action signs nothing locked to a blinded key', JSON.stringify(ans));
+  /* review 2026-11-20 (M1, M2): a "spent" or "pending" answer marks a delivery taken only once NUT-07 says every piece is
+   * spent: not marked, the relay's copy read again is taken */
+  const J = (code, detail) => '400\n' + JSON.stringify({ code, detail });
+  const oneSwap = (c, say) => { let left = 1; c.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && left-- > 0 ? say : null); };
+  for (const [name, say] of [['11001 Token already spent, while NUT-07 says unspent', J(11001, 'Token already spent')], ['gonuts 11001 proof is pending', J(11001, 'proof is pending')]]) {
+    const payM = await B.W.sendToken(6, { unit: 'sat', lockTo: r1.pub });
+    const bodyM = payload(r1.id, MINT, 'sat', proofsOf(B, payM.token));
+    const was = await balance(A);
+    oneSwap(A, say);
+    const first = await A.W._cashuIdArrived(bodyM);
+    A.fate = null;
+    const again = await A.W._cashuIdArrived(bodyM);
+    ok(first === 'refused' && again === 'taken' && (await balance(A)) === was + 6, 'M1 pool ' + name + ': not marked taken, and the copy read again is taken',
+      JSON.stringify([first, again, (await balance(A)) - was]));
+  }
+  // review 2026-11-20 (M1): TAKE IT ANYWAY answered "spent" while NUT-07 says unspent is not marked taken: asked again, taken
+  {
+    const bareM = await B.W.sendToken(11, { unit: 'sat', lockTo: mine.id });
+    const envM = JSON.stringify({ v: 2, type: 'foxy-cashu-id', token: bareM.token });
+    unblinded = [];
+    ok((await A.W._cashuIdArrived(envM)) === 'unblinded' && unblinded.length === 1, 'M1 bare: asked');
+    const was = await balance(A);
+    let left = 1;
+    A.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && left-- > 0 ? '400\n' + JSON.stringify({ code: 11001, detail: 'Token already spent' }) : null);
+    const t1 = await A.W.cashuIdUnblinded(unblinded[0].key, true);
+    A.fate = null;
+    const t2 = await A.W.cashuIdUnblinded(unblinded[0].key, true);
+    ok(t1.state !== 'taken' && t2.state === 'taken' && (await balance(A)) === was + 11, 'M1 bare: "spent" while NUT-07 says unspent is not marked taken, and TAKE IT ANYWAY again takes it',
+      JSON.stringify([t1, t2, (await balance(A)) - was]));
+  }
   void keysA;
 }
 

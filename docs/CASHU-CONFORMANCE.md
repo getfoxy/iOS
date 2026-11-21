@@ -353,6 +353,16 @@ one mint answer other than "spent" confirmed:
   it back. Before, one such answer dropped an unclaimed payment and its lock
   key, struck a card's pieces without putting them back, and ended a card's
   kept payment as spent (`tests/mint-answer-keeps.js`).
+- **A card's kept payment refused for its keyset, its signature or its sums**
+  (12001–12003 and Nutshell's words for them; words of signature, witness or
+  locktime; `unbalanced`) is kept the same way: marked, the mint's keysets read
+  again, asked again at the next walk, and ended (`retired`; `unwound` for the
+  signature) only once refused so over days AND its date is near, when the
+  card's owner may take the pieces back anyway. What this phone works out
+  itself from the mint's keys just read from the mint (never from storage) stays
+  final at once: the outputs' keyset gone from them, or the fee on the pieces
+  not the one the swap was set out with (`cardKeptChanged`). A request fixed by
+  the card's signature can never be taken then, whatever the mint answers.
 - **The till's and the Ecash ID's inboxes** drop a delivery as taken only where
   the mint's NUT-07 says every piece of it is spent (`spentAtMint`). Any other
   answer (a proxy's page, outputs pending, already signed past the skip budget,
@@ -388,7 +398,7 @@ changed.
 | **11002 AMBIGUOUS** | not balanced (CDK up to 0.14; Nutshell never sent it) | proofs are pending | `mintRefused`; a card's kept payment (`cardKeptFailed`) | by its words; else `pending`: not a refusal, the kept payment kept, the till delivery tried again |
 | **11003 AMBIGUOUS** | secret too long (Nutshell up to 0.20) | outputs already signed | `alreadySigned` | "secret too long" is `malformed`: the refusal stands, no counters moved. Otherwise used counters, as 10002 |
 | **11004 AMBIGUOUS** | no secret in proofs (Nutshell up to 0.18); witness too long (0.19, 0.20) | outputs are pending | `alreadySigned` | "no secret in proofs" and "witness too long" are `malformed`. Otherwise used counters, as 10002 |
-| **11005 AMBIGUOUS** | unit not supported (CDK up to 0.14); mixed units (Nutshell 0.16) | not balanced (CDK 0.15 on; Nutshell never sends it) | a card's kept payment: `unbalanced` ends it as the mint's keys or fee changed | by its words (Nutshell's "are not balanced.", CDK's "Inputs: …, Outputs: …"); else `refused` |
+| **11005 AMBIGUOUS** | unit not supported (CDK up to 0.14); mixed units (Nutshell 0.16) | not balanced (CDK 0.15 on; Nutshell never sends it) | a card's kept payment: `unbalanced` is marked and kept, and ends it only after 4 refusals over 3 days with its date near, or at once where the fresh keys show the fee changed | by its words (Nutshell's "are not balanced.", CDK's "Inputs: …, Outputs: …"); else `refused` |
 | 11006 | amount outside the limit | same | not read by code; the words reach the screen | — |
 | 11007 | duplicate inputs | same | not read by code | — |
 | 11008 | duplicate outputs | same | `alreadySigned` | used counters (CDK refuses outputs it has stored with it) |
@@ -397,7 +407,7 @@ changed.
 | **11012 AMBIGUOUS** | proofs pending (CDK up to 0.14, "Token Pending") | amount does not equal the invoice | `mintRefused` | by its words; else `pending` |
 | 11013 | — | unit not supported | not read by code | — |
 | 11014, 11015, 11017 | — | max inputs, outputs, batch | not read by code | — |
-| 12001 | keyset not known | same | `keysetRefused` → `onceMoreIfSigned`; a card's kept payment | the mint's keysets read again and the request set out once more; a kept card payment ended as retired |
+| 12001 | keyset not known | same | `keysetRefused` → `onceMoreIfSigned`; a card's kept payment | the mint's keysets read again and the request set out once more; a kept card payment marked and kept, retired only after 4 refusals over 3 days with its date near, or at once where the fresh keys no longer hold its keyset |
 | 12002 | keyset inactive | same | as 12001 | as 12001 |
 | 12003 | — | keyset expired | as 12001 (cashu-ts also says 12000–12999 as `StaleKeysetError`) | as 12001 |
 | 20000 | Lightning error (Nutshell, CDK up to 0.14) | — | not read by code; a melt asks its quote's state | — |

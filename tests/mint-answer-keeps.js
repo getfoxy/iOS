@@ -266,12 +266,113 @@ async function partC() {
       JSON.stringify(out));
     R.fate = null;
   }
+  // C3: on the card's holder's own phone, the pieces let go after the bound are on its file of the card first (RESTORE LOST CARD)
+  {
+    const { H, card } = await cardWorld();
+    H.fate = (m) => (isSwap(m) ? JSONERR(10001, 'Token not verified') : null);
+    const got = await tap(H, card, (link) => H.W.cardPay(link, { sats: 100, pin: '1234' })).then((r) => r, (e) => e);
+    if (!(got && got.card === 'waiting')) {
+      ok(false, 'C3: the holder’s phone takes a payment from its own card, and it waits', JSON.stringify({ card: got && got.card, message: got && got.message }));
+    } else {
+      const signed = card.state.slots.filter((x) => x.status === 2).map((x) => x.data.substr(24, 64));
+      const rows = read(H, 'foxy.flashcard.taken', []);
+      rows.forEach((r) => { r.nv = { n: 3, first: Date.now() - 4 * DAY, last: Date.now() - DAY }; });
+      H.storage.setItem('foxy.flashcard.taken', JSON.stringify(rows));
+      const out = await H.W.cardSettle();
+      const filed = (H.W.cardsKnown()[card.key] || {}).pieces || {};
+      ok(out.some((x) => x.state === 'bad') && H.W.cardTaken().length === 0 && signed.length > 0 && signed.every((n) => !!filed[n]),
+        'C3: on the holder’s phone, the pieces let go after the bound are kept on its file of the card first',
+        JSON.stringify({ out, filed: signed.filter((n) => !!filed[n]).length + '/' + signed.length }));
+    }
+    H.fate = null;
+  }
 }
 
+/* D: a card's payment kept with no route, refused for its keyset, its signature, or as not adding up (review 2026-11-20,
+ * after H1). One answer keeps it, marked, with the mint's keysets read again; it ends only once refused so over days AND
+ * its date is near. A fee or keyset this phone works out from the mint's keys, just read, to have changed stays final. */
+const KEPT_ANSWERS = [
+  ['a keyset inactive (12002)', JSONERR(12002, 'keyset inactive'), 'retired'],
+  ['a keyset unknown (Nutshell 11000)', JSONERR(11000, 'keyset id unknown.'), 'retired'],
+  ['the signature refused (Nutshell 11000)', JSONERR(11000, 'signature for P2PK does not verify'), 'unwound'],
+  ['the witness refused (11010)', JSONERR(11010, 'Witness signature is not valid: locktime has passed'), 'unwound'],
+  ['not balanced (CDK 11005)', JSONERR(11005, 'Inputs: 8, Outputs: 9, expected_fee: 0. Transaction inputs should equal outputs less fee'), 'retired'],
+];
+async function keptOne(say) {
+  const { H, R, card } = await cardWorld();
+  const heard = [];
+  R.W.onCardKeptLost((x) => heard.push(x));
+  cardOffline(R);
+  card.tap();
+  const got = await R.W.cardPay(card, { sats: 592, pin: '1234', offline: true }).then((r) => r, (e) => ({ refused: e && e.message }));
+  return { H, R, card, heard, got, id: got && got.hash ? got.hash.slice(4) : '' };
+}
+async function partD() {
+  for (const [who, said, ends] of KEPT_ANSWERS) {
+    // D1: one answer, then the mint as itself
+    {
+      const { R, heard, id } = await keptOne();
+      if (!id) { ok(false, 'D1 ' + who + ': the card paid with no route'); continue; }
+      let n = 0;
+      R.fate = (m) => (isSwap(m) && n++ === 0 ? said : null);
+      cardOnline(R);
+      await R.W.claimUnclaimed();
+      await kitSettle();
+      const k1 = R.W.cardKept(id) || {};
+      ok(k1.state === 'kept' && k1.nv && k1.nv.n === 1 && (await R.W.balanceSats()) === 592 && heard.length === 0,
+        'D1 ' + who + ': one answer leaves it kept, marked, counted, and nobody told',
+        JSON.stringify({ state: k1.state, nv: k1.nv, balance: await R.W.balanceSats(), told: heard.length }));
+      for (let i = 0; i < 2; i++) { await R.W.claimUnclaimed(); await kitSettle(); }
+      ok((R.W.cardKept(id) || {}).state === 'settled' && (await R.W.balanceSats()) === 592, 'D1 ' + who + ': and a later try settles it',
+        JSON.stringify({ state: (R.W.cardKept(id) || {}).state }));
+      R.fate = null;
+    }
+    // D2: refused so over days, its date still far: kept; its date near too: over, as before
+    {
+      const { R, heard, id } = await keptOne();
+      if (!id) continue;
+      R.fate = (m) => (isSwap(m) ? said : null);
+      cardOnline(R);
+      const age = () => {
+        const all = read(R, 'foxy.flashcard.kept', []);
+        all.forEach((r) => { if (r.id === id) r.nv = { n: 3, first: Date.now() - 4 * DAY, last: Date.now() - DAY }; });
+        R.storage.setItem('foxy.flashcard.kept', JSON.stringify(all));
+      };
+      await R.W.claimUnclaimed(); await kitSettle();
+      age();
+      await R.W.claimUnclaimed(); await kitSettle();
+      ok((R.W.cardKept(id) || {}).state === 'kept' && heard.length === 0, 'D2 ' + who + ': refused so over days, its date far: still kept',
+        JSON.stringify({ state: (R.W.cardKept(id) || {}).state }));
+      // its date near: the clock moved to just past it
+      const date = (R.W.cardKept(id) || {}).dates.first;
+      const real = R.window.Date.now.bind(R.window.Date);
+      R.window.Date.now = () => Math.max(real(), date * 1000 + 3600 * 1000);
+      age();
+      await R.W.claimUnclaimed(); await kitSettle();
+      R.window.Date.now = real;
+      ok((R.W.cardKept(id) || {}).state === ends && heard.length === 1, 'D2 ' + who + ': refused so over days and its date near: ' + ends,
+        JSON.stringify({ state: (R.W.cardKept(id) || {}).state, told: heard.length }));
+      R.fate = null;
+    }
+  }
+  // D3: the fee changed, worked out by this phone from the mint's keys just read: final at once, as before
+  {
+    const { H, R, heard, id } = await keptOne();
+    H.mint.feeIs(500);
+    cardOnline(R);
+    await R.W.claimUnclaimed(); await kitSettle();
+    ok((R.W.cardKept(id) || {}).state === 'retired' && heard.length === 1, 'D3: a fee this phone sees changed in the mint’s own keys retires it at once',
+      JSON.stringify({ state: (R.W.cardKept(id) || {}).state, why: (R.W.cardKept(id) || {}).why }));
+    H.mint.feeIs(0);
+  }
+}
+
+const only = process.env.KEEPS_ONLY || '';
 (async () => {
-  await partA();
-  await partB();
-  await partC();
+  if (!only || only === 'D') await partD();
+  if (!only || only === 'A') await partA();
+  if (!only || only === 'B') await partB();
+  if (!only || only === 'C') await partC();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

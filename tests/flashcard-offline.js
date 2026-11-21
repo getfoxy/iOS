@@ -69,6 +69,19 @@ function later(c, ms) {
   c.window.Date.now = () => real() + ms;
   return () => { c.window.Date.now = real; };
 }
+/* A kept payment ends on the mint's refusal of its keyset, its signature, or its sums only once the mint has refused it so over
+ * days AND its date is near (review 2026-11-20, after H1): `run` once with the clock as it is (the payment stays kept), the
+ * refusals of three days written on its record, and `run` again with the clock an hour past its date. */
+async function refusedSoLong(R, id, run) {
+  await run();
+  const one = (R.W.cardKept(id) || {});
+  const all = JSON.parse(R.storage.getItem('foxy.flashcard.kept') || '[]');
+  all.forEach((r) => { if (r.id === id) r.nv = { n: 3, first: Date.now() - 4 * 86400000, last: Date.now() - 86400000 }; });
+  R.storage.setItem('foxy.flashcard.kept', JSON.stringify(all));
+  const undo = later(R, (Number(one.dates && one.dates.first) || 0) * 1000 + HOUR - Date.now());
+  try { await run(); } finally { undo(); }
+  return one;
+}
 /* The books while a payment waits: what the entries say less what the page holds has moved since the page was made by
  * exactly what waits in the unclaimed store, which the balance counts and the pile does not yet hold. Once nothing waits,
  * this is the harness's own rule (`booksWrong`). */
@@ -275,8 +288,8 @@ const booksGood = (name, ...pages) => {
     const id = got.hash.slice(4);
     R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
     online(R);
-    await R.W.claimUnclaimed();
-    await settle();
+    const first = await refusedSoLong(R, id, async () => { await R.W.claimUnclaimed(); await settle(); });
+    ok(first.state === 'kept' && first.nv && first.nv.n === 1, 'the mint refusing the keyset once: kept, marked (review 2026-11-20)', JSON.stringify({ s: first.state, nv: first.nv }));
     R.fate = null;
     const rec = R.W.cardKept(id), e = entryOf(R, got.hash);
     ok(rec.state === 'retired' && rec.endedAt > 0 && e.state === 'failed' && e.settled === false && e.cardKept === 'retired' && !unclaimedRows(R)[id] && swaps(R).length === 0,
@@ -755,18 +768,27 @@ const booksGood = (name, ...pages) => {
     const heard = listen(R);
     const got = await payOffline(R, card, 592);
     const id = got.hash.slice(4);
-    const undo = when === 'after its date' ? later(R, got.date * 1000 + HOUR - Date.now()) : () => {};
     R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":11010,"detail":"Witness signature is not valid: locktime has passed"}' : null);
     online(R);
-    await R.W.claimUnclaimed();
-    await settle();
+    if (when === 'before its date') {
+      // refused so over days, its date still far: kept (review 2026-11-20)
+      await R.W.claimUnclaimed(); await settle();
+      const all = JSON.parse(R.storage.getItem('foxy.flashcard.kept') || '[]');
+      all.forEach((r) => { if (r.id === id) r.nv = { n: 3, first: Date.now() - 4 * 86400000, last: Date.now() - 86400000 }; });
+      R.storage.setItem('foxy.flashcard.kept', JSON.stringify(all));
+      await R.W.claimUnclaimed(); await settle();
+      R.fate = null;
+      ok(R.W.cardKept(id).state === 'kept' && heard.length === 0 && (await bal(R)) === 592,
+         'before its date, the signature refused even over days: kept, counted, and nobody told', JSON.stringify({ s: R.W.cardKept(id).state, heard }));
+      continue;
+    }
+    await refusedSoLong(R, id, async () => { await R.W.claimUnclaimed(); await settle(); });
     R.fate = null;
-    undo();
-    const want = when === 'after its date' ? 'unwound' : 'retired';
+    const want = 'unwound';
     const e = entryOf(R, got.hash);
     ok(R.W.cardKept(id).state === want && e.state === 'failed' && e.cardKept === want && e.cardWhy === 'signature' && heard.length === 1 && heard[0].cause === want && heard[0].why === 'signature'
        && card.balance() === 2000 - 592 && (await bal(R)) === 0,
-       when + ', the signature refused: ' + want + ', said as the signature, and the card’s owner took nothing', JSON.stringify(heard));
+       when + ', the signature refused over days: ' + want + ', said as the signature, and the card’s owner took nothing', JSON.stringify(heard));
     booksGood('the books add up', R);
   }
 
@@ -784,8 +806,7 @@ const booksGood = (name, ...pages) => {
     ok(rows()[0].paid === true && rows()[0].card === got.hash, 'a share paid by the card with no route is ticked at the tap, its entry received', JSON.stringify(rows()[0]));
     R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
     online(R);
-    await R.W.claimUnclaimed();
-    await settle();
+    await refusedSoLong(R, got.hash.slice(4), async () => { await R.W.claimUnclaimed(); await settle(); });
     R.fate = null;
     await R.W.splitReconcile().catch(() => {});
     ok(rows()[0].paid === false && !rows()[0].card && rows()[1].paid === false && heard.length === 1 && JSON.stringify(heard[0].shares) === '[0]',
@@ -827,8 +848,8 @@ const booksGood = (name, ...pages) => {
         R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
       }
       online(R);
-      await R.W.claimUnclaimed();
-      await settle();
+      if (how === 'another page posted it') { await R.W.claimUnclaimed(); await settle(); }
+      else await refusedSoLong(R, id, async () => { await R.W.claimUnclaimed(); await settle(); });
       R.fate = null;
       const c = convertRecs().filter((r) => r.id === id)[0] || {};
       if (how === 'another page posted it') {
