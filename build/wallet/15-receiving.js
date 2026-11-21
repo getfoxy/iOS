@@ -1048,6 +1048,8 @@
                 /* Spent at the mint by its word, and nothing at its counters yet (`unrestored`): kept, and asked again in its turn.
                  * One answer, or two, of a mint's is never what ends a swap whose outputs a signature binds. */
                 if (r.unrestored) {
+                  // (NUT-09 answered, with nothing at its outputs: what a lost card's RESTORE counts, `askSwapsInto`)
+                  noteSwapEmpty(r.id, nowS);
                   /* A card payment's (not a lost card's take-back, which only two refused RESTOREs a day apart end, 21a-flashcard.js):
                    * after CARD_UNRESTORED_DAYS with nothing at its counters and its pieces spent, not this phone's. Let go, said in
                    * the log, and its row with it (`cardUnrestoredEnded`): the record was kept for ever, at every till a copy paid. */

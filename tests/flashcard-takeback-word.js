@@ -218,10 +218,121 @@ async function finderFirst() {
   const row3 = rowOf(a, card.key);
   back();
   H.fate = null;
-  ok(/^NOTHING WAS LEFT ON IT: The mint says .* of it was spent, and not by this phone\.$/.test(said3) && row3 && !row3.ready && /^Empty/.test(row3.sub),
-     'a RESTORE a day later posts the same swap again, refused again: spent, not by this phone, and only now the row is Empty', said3 + ' | ' + JSON.stringify(row3 && [row3.sub, row3.ready]));
-  ok(stored(H, TAKEN, []).length === 0 && !stored(H, SWAPS, []).length && (await H.W.balanceSats()) === b0, 'and nothing is left waiting',
-     stored(H, TAKEN, []).length + ' rows, ' + stored(H, SWAPS, []).length + ' records ' + JSON.stringify(stored(H, TAKEN, []).map((x) => [x.id, x.worth, !!x.unrestored])) + JSON.stringify(stored(H, SWAPS, []).map((x) => [x.into, !!x.unrestored])));
+  const f3 = filed(H, card.key);
+  ok(/^NOTHING WAS LEFT ON IT: The mint says .* of it was spent, and not by this phone\.$/.test(said3) && row3 && row3.ready && /^Empty/.test(row3.sub),
+     'a RESTORE a day later asks NUT-09 again and has nothing: spent, not by this phone; the row reads Empty and keeps its press', said3 + ' | ' + JSON.stringify(row3 && [row3.sub, row3.ready]));
+  ok(stored(H, TAKEN, []).length === 1 && stored(H, TAKEN, [])[0].givenUp > 0 && stored(H, SWAPS, []).length === 1 && (await H.W.balanceSats()) === b0
+     && Object.values(f3).every((x) => x.givenUp && !x.spent),
+     'and the row, its record and the pieces are kept as given up, never spent on file, for every later RESTORE to ask again',
+     JSON.stringify([stored(H, TAKEN, []).length, stored(H, SWAPS, []).length, Object.values(f3).filter((x) => x.spent).length]));
+}
+
+/* ---- the review of 8d3f1fef (Local/reports/redteam-2026-11-20/takeback/r2) ---- */
+// the mint did the take-back, said 11001, and NUT-09 has nothing for a day (probe p1, MODE=empty): one figure, and the money back later
+async function didThenEmpty() {
+  const H = await funded({}, 60000); quiet(H);
+  const card = await loaded(H, 300);
+  const b0 = await H.W.balanceSats();
+  let dup = 0, empty = true;
+  H.fate = (m) => {
+    if (isSwap(m) && dup++ === 0) { H.mint.handle(m); return SPENT_SAID['400']; }
+    if (isRestore(m) && empty) return '200\n{"outputs":[],"signatures":[],"promises":[]}';
+    return null;
+  };
+  let back = later(H, MONTH);
+  const r1 = await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  back = later(H, MONTH + 25 * 3600 * 1000);
+  const r2 = await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  const f = filed(H, card.key);
+  ok(r1.unrestored === 300 && (r2.unrestored || 0) + (r2.spentElsewhere || 0) === 300 && !Object.values(f).some((x) => x.spent),
+     'a second RESTORE a day on counts the 300 once (it said 600), and nothing is stamped spent on the card’s file while its row is kept',
+     JSON.stringify([r1.unrestored, r2.unrestored, r2.spentElsewhere, Object.values(f).filter((x) => x.spent).length]));
+  empty = false;
+  const a = app(H);
+  back = later(H, MONTH + 3 * 86400000);
+  const row = rowOf(a, card.key);
+  const said = await pressed(a, H, card.key);
+  back();
+  H.fate = null;
+  ok(row && row.ready && /^RESTORED 300/.test(said) && (await H.W.balanceSats()) - b0 === 300 && stored(H, TAKEN, []).length === 0,
+     'given up, the row still has its press, and once NUT-09 answers the 300 come back', said + ' ' + JSON.stringify(row && [row.sub, row.ready]));
+}
+
+// NUT-09 does not answer (probe p1, MODE=down): an unreachable NUT-09 counts toward nothing
+async function restoreDown() {
+  const H = await funded({}, 60000); quiet(H);
+  const card = await loaded(H, 300);
+  const b0 = await H.W.balanceSats();
+  let dup = 0, down = true;
+  H.fate = (m) => {
+    if (isSwap(m) && dup++ === 0) { H.mint.handle(m); return SPENT_SAID['400']; }
+    if (isRestore(m) && down) return '500\n{"detail":"internal error"}';
+    return null;
+  };
+  const rs = [];
+  for (const at of [MONTH, MONTH + 25 * 3600 * 1000, MONTH + 50 * 3600 * 1000]) {
+    const back = later(H, at); rs.push(await res(H.W.cardTakeBack(card.key))); await settle(); back();
+  }
+  ok(rs[0].unrestored === 300 && rs[1].noAnswer === 300 && rs[2].noAnswer === 300 && !rs.some((r) => r.spentElsewhere) && !stored(H, TAKEN, [])[0].givenUp,
+     'NUT-09 unreachable at the refusal and a day and two days on: "the mint did not answer", never given up',
+     JSON.stringify(rs.map((r) => [r.unrestored, r.noAnswer, r.spentElsewhere])));
+  down = false;
+  const back = later(H, MONTH + 3 * 86400000);
+  const r = await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  H.fate = null;
+  ok(r.amount === 300 && (await H.W.balanceSats()) - b0 === 300, 'and once it answers, the 300 are back', JSON.stringify(r));
+}
+
+// a mint that lies 11001 (the swap never made, probe p2), and a phone's clock set 25 h on between two presses seconds apart
+async function liedSwap(tag, wrongForADay) {
+  const H = await funded({}, 60000); quiet(H);
+  const card = await loaded(H, 300);
+  const b0 = await H.W.balanceSats();
+  let lying = true;
+  H.fate = (m) => {
+    if (!lying) return null;
+    if (isSwap(m)) return SPENT_SAID['400'];
+    if (wrongForADay && isCheck(m)) return lie(m);
+    return null;
+  };
+  let back = later(H, MONTH);
+  await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  back = later(H, MONTH + 25 * 3600 * 1000);
+  const r2 = await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  lying = false;
+  const a = app(H);
+  back = later(H, MONTH + 2 * 86400000);
+  const row = rowOf(a, card.key);
+  const said = await pressed(a, H, card.key);
+  back();
+  H.fate = null;
+  ok(row && row.ready && /^RESTORED 300/.test(said) && (await H.W.balanceSats()) - b0 === 300,
+     tag + ': the mint honest again, the row still has its press and the 300 come back', JSON.stringify([r2.unrestored, r2.spentElsewhere]) + ' ' + said + ' ' + JSON.stringify(row && [row.sub, row.ready]));
+}
+
+// a take-back whose pieces are not on the card's file (a drop-off's): one RESTORE never counts two refusals seconds apart
+async function notOnFile() {
+  const H = await funded({}, 60000); quiet(H);
+  const card = await loaded(H, 300);
+  H.fate = (m) => {
+    if (isSwap(m)) return SPENT_SAID['400'];
+    if (isCheck(m)) return lie(m);
+    if (isRestore(m)) return '200\n{"outputs":[],"signatures":[],"promises":[]}';
+    return null;
+  };
+  let back = later(H, MONTH);
+  await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  // the row's pieces taken off the card's file, as a drop-off's never were on it
+  const all = stored(H, CARDS, {});
+  const row = stored(H, TAKEN, [])[0];
+  all[card.key].pieces = {};
+  H.storage.setItem(CARDS, JSON.stringify(all));
+  back = later(H, MONTH + 2 * MIN);
+  const r2 = await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  H.fate = null;
+  const kept = stored(H, TAKEN, []).filter((x) => x.id === (row && row.id))[0];
+  ok(kept && !kept.givenUp && !(r2.spentElsewhere > 0), 'pieces not on the card’s file: a second RESTORE minutes later gives nothing up', JSON.stringify([r2.card || '', r2.unrestored, r2.spentElsewhere, kept && kept.givenUp]));
+  noBooks(H, 'pieces taken off the file by the test');
 }
 
 /* ---- every other swap through `lost()`: "already spent" is never the end before NUT-09 (probe t4, also on main) ---- */
@@ -504,12 +615,17 @@ async function killedAt(n, mode) {
     console.log(JSON.stringify(await killedAt(Number(n), mode || 'plain')));
     process.exit(0);
   }
-  if (process.env.FOXY_ONLY) { await ({ oneLie, finderFirst, otherKinds, storeCut, restoreFinds, spentNotRestored, lookLie, noKeyGroup, keysUnknown, rawText,
+  if (process.env.FOXY_ONLY) { await ({ oneLie, finderFirst, didThenEmpty, restoreDown, notOnFile, lied: () => liedSwap('lied', false), wrong: () => liedSwap('wrong', true), otherKinds, storeCut, restoreFinds, spentNotRestored, lookLie, noKeyGroup, keysUnknown, rawText,
     tillDid: () => tillUnrestored('did'), tillElsewhere: () => tillUnrestored('elsewhere') })[process.env.FOXY_ONLY](); console.log(failed ? 'FAILED' : 'passed'); process.exit(failed ? 1 : 0); }
   for (const mode of Object.keys(SPENT_SAID)) await tookThenSpent(mode);
   await spentNotRestored();
   await oneLie();
   await finderFirst();
+  await didThenEmpty();
+  await restoreDown();
+  await liedSwap('a mint that lies "already spent"', false);
+  await liedSwap('a mint wrong for a day, NUT-07 too', true);
+  await notOnFile();
   await otherKinds();
   await storeCut();
   await tillUnrestored('did');

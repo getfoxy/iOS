@@ -888,7 +888,7 @@
         Object.keys(pieces).forEach(function (n) {
           var x = pieces[n];
           // off the card when this phone last read it, kept on file only for the taking back; or spent, as the mint has said (`cardsStillAtMint`)
-          if (!x || x.gone || x.spent) return;
+          if (!x || x.gone || x.spent || x.givenUp) return;
           sats += satsOf(x.amount);
           if (x.date) { first = first ? Math.min(first, x.date) : x.date; last = Math.max(last, x.date); }
         });
@@ -904,7 +904,10 @@
         return { key: key, mint: row.mint || '', at: row.at || 0, seen: row.seen || 0, unit: unit, amount: sats, sats: unit === 'sat' ? sats : 0,
                  // `first` the soonest of its pieces' dates, when the first of it can be taken back (`due` from then)
                  date: last, first: first, due: !!first && first <= now, takenBack: row.takenBack || 0,
-                 sent: sent, sentAt: sentAt, sentDue: sent > 0 && sentAt <= now };
+                 sent: sent, sentAt: sentAt, sentDue: sent > 0 && sentAt <= now,
+                 /* a take-back the mint refused as already spent, kept and asked again at every RESTORE, given up or not (`unrestored`
+                  * rows): the row keeps its press for it, whatever its figure says */
+                 checkAgain: cardStore(CARD_TAKEN).some(function (t) { return t && t.unrestored && t.lost && t.card === key; }) };
       }).sort(function (a, b) { return (b.seen || b.at) - (a.seen || a.at); });
     },
 
@@ -1016,37 +1019,56 @@
       var totals = /** @type {Object<string, number>} */ ({}), firstId = '', taken = /** @type {string[]} */ ([]);
       var CT = window.CashuTS;
       /* The take-backs of this card the mint refused as already spent before it gave their outputs back (`unrestored` rows,
-       * 08a-flashcard.js `cardSwapTaken`). One last refused a day or more ago is posted again now, the same swap: taken, or refused
-       * again, which is the second refusal that gives its pieces up (`cardFiledRefused`), its row and records let go. The others
-       * wait, and their pieces are not asked about here. */
+       * 08a-flashcard.js `cardSwapTaken`). The same swap is never sent again: the mint has its answer to it already ("already spent",
+       * or "already signed" where it was made), and a swap with new outputs could prove nothing about this one. Asked instead, at
+       * every RESTORE (two small reads, nothing spent): NUT-09 for that swap's own outputs (`askSwapsInto`: found, the money is back), and NUT-07 for its pieces (one UNSPENT,
+       * and that swap was never made, since a swap spends all its pieces or none: its row and record go and the pieces are taken
+       * back afresh below). NUT-09 answering nothing again, a day or more after the refusal, gives the pieces up (`refusedAt`,
+       * `cardFiledGivenUp`): said as spent, not by this phone; the row and the record stay, and every RESTORE after asks again. A
+       * NUT-09 that does not answer counts toward nothing (`noAnswer`). */
       var again = cardStore(CARD_TAKEN).filter(function (t) { return t && t.unrestored && t.lost && t.card === cardKey && t.token; });
-      var repost = function () {
+      var checkAgain = function () {
         return again.reduce(function (chain, t) {
           return chain.then(function () {
             var nonces = cardRowNonces(t);
             // (what it is worth: a take-back's row says nothing kept, `cardFig(u, 0)`, and its worth is the pieces')
             var amt = Math.max(0, (Number(t.worth) || 0) - (Number(t.cardChange) || 0)), tu = cardRowUnit(t);
-            if (Date.now() - cardFiledRefusedAt(cardKey, nonces) < CARD_REFUSED_APART) { why.unrestored += amt; return null; }
-            console.log('[foxy] card: a take-back the mint refused as already spent a day or more ago is posted again');
-            return cardSwapTaken(t, true, true).then(function (got) {
-              totals[tu] = (totals[tu] || 0) + ((got && got.amount) || 0);
-              taken = taken.concat(nonces);
-              firstId = firstId || t.id;
-            }, function (e) {
-              if (!(e && e.card === 'unrestored')) { why.unrestored += amt; return; }
-              cardFiledRefused(cardKey, nonces);
-              var onFile = (cardsOnFile()[cardKey] || {}).pieces || {};
-              if (nonces.length && nonces.every(function (n) { return !onFile[n] || !!onFile[n].spent; })) {
-                dropSwapsInto(t.id);
-                mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === t.id); }));
-                why.spentElsewhere += amt;
-                console.warn('[foxy] card: a take-back of ' + cardSaid(amt, tu) + ' refused as already spent twice, a day apart, with nothing given back: spent, not by this phone');
-              } else why.unrestored += amt;
+            var times = (Array.isArray(t.refusedAt) ? t.refusedAt : []).map(Number).filter(function (x) { return x > 0; });
+            console.log('[foxy] card: a take-back the mint refused as already spent is asked about again');
+            return askSwapsInto(t.id).then(function (asked) {
+              if (asked.found) {
+                // (the recovery filed it, wrote its entry and finished the row: `cardTakenFound`)
+                totals[tu] = (totals[tu] || 0) + amt;
+                firstId = firstId || t.id;
+                return null;
+              }
+              var tok = null;
+              try { tok = FoxyWallet.tokenInfo(t.token); } catch (xT) { tok = null; }
+              var ins = (tok && tok.proofs) || [];
+              return statesOf(onCircuit(w, 'card:' + cardKey.slice(-16)), ins).then(null, function () { return null; }).then(function (states) {
+                if (states && states.length === ins.length && states.some(function (st) { return st === 'UNSPENT'; })) {
+                  dropSwapsInto(t.id);
+                  mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === t.id); }));
+                  cardFiledUnspent(cardKey, nonces);
+                  console.log('[foxy] card: the mint holds a refused take-back’s pieces unspent: that swap was never made, and they are taken back afresh');
+                  return null;
+                }
+                if (!asked.answered) { why.noAnswer += amt; return null; }
+                var now = times.concat([Date.now()]).slice(-4);
+                var give = !!t.givenUp || Date.now() - Math.min.apply(null, now) >= CARD_REFUSED_APART;
+                cardTakenNote(t.id, give ? { refusedAt: now, givenUp: t.givenUp || Date.now() } : { refusedAt: now });
+                if (give) {
+                  cardFiledGivenUp(cardKey, nonces);
+                  why.spentElsewhere += amt;
+                  if (!t.givenUp) console.warn('[foxy] card: a take-back of ' + cardSaid(amt, tu) + ' refused as already spent, with nothing at its outputs a day apart: given up as spent, not by this phone; asked again at every RESTORE');
+                } else why.unrestored += amt;
+                return null;
+              });
             });
           });
         }, Promise.resolve());
       };
-      return cardSecretsLoad(cardKey).then(null, function () { return null; }).then(repost).then(function () {
+      return cardSecretsLoad(cardKey).then(null, function () { return null; }).then(checkAgain).then(function () {
         // (the file as the posting again has left it: pieces it gave up are spent there now)
         var fresh = cardsOnFile()[cardKey];
         if (fresh && fresh.pieces && typeof fresh.pieces === 'object') pieces = fresh.pieces;
@@ -1059,7 +1081,7 @@
         Object.keys(pieces).forEach(function (nonce) {
           var x = pieces[nonce];
           if (!x || !x.date || x.spent) return;
-          if (inFlight[nonce]) return;
+          if (inFlight[nonce] || x.givenUp) return;
           if (taken.indexOf(nonce) >= 0) return;
           if (x.date + after > now) {
             if (!x.gone) { later += satsOf(x.amount); soonest = soonest ? Math.min(soonest, x.date) : x.date; }
@@ -1089,7 +1111,8 @@
         /* (not "Restored to this phone" where nothing came back and what was there was given up as spent by somebody else: that row
          * reads Empty) */
         var cameBack = Object.keys(totals).some(function (u) { return totals[u] > 0; });
-        if (all[cardKey] && !(later > 0) && !(open > 0) && (cameBack || !(why.spentElsewhere > 0))) { all[cardKey].takenBack = Date.now(); save(CARDS, all); }
+        var kept = cardStore(CARD_TAKEN).some(function (t) { return t && t.unrestored && t.card === cardKey; });
+        if (all[cardKey] && !(later > 0) && !(open > 0) && !kept && (cameBack || !(why.spentElsewhere > 0))) { all[cardKey].takenBack = Date.now(); save(CARDS, all); }
         Object.keys(totals).forEach(function (u) {
           if (totals[u] > 0) console.log('[foxy] card: ' + cardSaid(totals[u], u) + ' taken back from a card with this phone\u2019s own key');
         });
@@ -1129,7 +1152,7 @@
              * (`cardSwapTaken`, `recoverSwaps`). Anything else ends this RESTORE, as ever. */
             var swapIn = function (back, list) {
               return cardSwapTaken(back).then(function (got) { totals[back.u] += (got && got.amount) || 0; taken = taken.concat(noncesOf(list)); }, function (e) {
-                if (e && e.card === 'unrestored') { cardFiledRefused(cardKey, noncesOf(list)); why.unrestored += Number(e.owed) || 0; return; }
+                if (e && e.card === 'unrestored') { why.unrestored += Number(e.owed) || 0; return; }
                 throw e;
               });
             };

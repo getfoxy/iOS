@@ -6978,7 +6978,8 @@
       const sentDue = sent > 0 && !!r.sentDue;
       const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
       const locked = !cardDue && !sentDue && opens > now;
-      const ready = !locked && (cardDue || sentDue) && had > 0;
+      // (and a card with a take-back the mint refused as already spent, which every RESTORE asks about again: its press stays, Empty or not)
+      const ready = (!locked && (cardDue || sentDue) && had > 0) || (!!r.checkAgain && !r.takenBack);
       const when = mint && !(notSure > 0) ? ' at the mint' : ' when last seen';
       const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {

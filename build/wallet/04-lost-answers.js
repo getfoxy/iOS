@@ -1299,6 +1299,26 @@
     return (r && r.kind === 'reclaim' ? 'reclaim-' : 'token-') + String((r && r.id) || Date.now());
   }
 
+  /* The records of one entry's swap (`into`) asked about now, whatever their turn (`recoverSwaps`). Resolves whether NUT-09 answered
+   * for one of them (`emptyAt`, written by the recovery when it answered with nothing at the outputs) or the swap was found (its entry
+   * written): { found, answered }. */
+  function askSwapsInto(into) {
+    var startS = Math.floor(Date.now() / 1000);
+    var l = loadSwaps(), any = false;
+    l.forEach(function (r) { if (r.into === into) { r.tried = 0; r.lastTry = 0; any = true; } });
+    if (!any) return Promise.resolve({ found: txSeen(into), answered: false });
+    save(K.swaps, l);
+    return FoxyWallet.recoverSwaps().then(null, function () { return null; }).then(function () {
+      return { found: txSeen(into), answered: loadSwaps().some(function (r) { return r.into === into && Number(r.emptyAt) >= startS; }) };
+    });
+  }
+  // a record's mark that NUT-09 answered with nothing at its outputs, written in place
+  function noteSwapEmpty(id, whenS) {
+    var l = loadSwaps(), touched = false;
+    l.forEach(function (r) { if (r.id === id) { r.emptyAt = whenS; touched = true; } });
+    if (touched) save(K.swaps, l);
+  }
+
   // the records the mint said were spent before they gave their outputs back, asked about now, whatever their turn
   function unrestoredAgain() {
     var l = loadSwaps(), any = false;
@@ -2550,8 +2570,9 @@
         }, function (x) {
           if (x && (x.recovered || x.parked)) throw x;
           letGoNow();
-          // "already spent" and the mint not asked for the outputs: a bound swap's record is kept as spent and not restored
-          if (spentOurs && fixed && swapKept(rec.id)) return notRestored();
+          /* "already spent" and the mint not asked for the outputs: a bound swap's record is kept as spent and not restored, and
+           * marked as not asked (`foxyNotAsked`): a NUT-09 that could not be reached is no answer, and counts toward nothing */
+          if (spentOurs && fixed && swapKept(rec.id)) { try { e.foxyNotAsked = true; } catch (xN) {} return notRestored(); }
           // the mint could not be asked (offline): the inputs wait with the record
           if (swapKept(rec.id)) holdInputs(rec, e);
           throw e;
