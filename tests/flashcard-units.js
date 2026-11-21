@@ -402,7 +402,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const seen = await H.W.cardLook(card, { mine: true, price: PRICE });
     const usdCounts = {};
     seen.units.usd.pieces.forEach((x) => { usdCounts[x.amount] = (usdCounts[x.amount] || 0) + 1; });
-    ok([1, 2, 4, 8, 16, 32].every((d) => usdCounts[d] >= 5) && usdCounts[64] >= 4, 'the dollars, the card’s second unit: its small sizes stocked to five, as far as $6.00 goes', JSON.stringify(usdCounts));
+    // (the keeper's rule, 2026-11-21: a top-up fills the whole sets first, here the dollars' first set of 1 … 256 cents, then the small stock)
+    ok([1, 2, 4, 8, 16, 32, 64, 128, 256].every((d) => usdCounts[d] >= 1) && usdCounts[1] >= 2 && seen.units.usd.balance === 600, 'the dollars, the card’s second unit: one whole set of 1 to 256 cents first, then the small sizes stocked with the rest of $6.00', JSON.stringify(usdCounts));
     const satCounts = {};
     seen.units.sat.pieces.forEach((x) => { satCounts[x.amount] = (satCounts[x.amount] || 0) + 1; });
     ok(satCounts[1] === 8, 'the first unit’s eight-deep drawer is not cut down', JSON.stringify(satCounts));

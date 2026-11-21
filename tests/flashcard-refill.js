@@ -69,26 +69,28 @@ function rng(seed) {
       cases += 1;
       const g = pick(list, want);
       const gs = g ? sum(g.map((p) => p.amount)) : -1;
-      if (fewest[want] <= most) {
+      /* (the keeper's rule, 2026-11-21: an exact set wherever one of 32 pieces or fewer pays, which of them chosen to keep the card's whole
+       * sets, flashcard-sets.js; past 32, a set with change of 32 or fewer where one pays, else the exact set) */
+      if (fewest[want] <= 32) {
         shortHad += 1;
-        if (gs !== want || g.length !== fewest[want]) { missed += 1; if (missed < 4) console.log('  missed', JSON.stringify({ want, fewest: fewest[want], got: g && g.map((p) => p.amount) })); }
+        if (gs !== want || g.length > 32) { missed += 1; if (missed < 4) console.log('  missed', JSON.stringify({ want, fewest: fewest[want], got: g && g.map((p) => p.amount) })); }
       } else {
         longHad += 1;
         // past twenty: a set with change, of fewer pieces than the fewest exact set (`cardChangePick` chooses which), or that exact set
-        const good = g && ((gs === want && g.length === fewest[want]) || (gs > want && g.length < fewest[want]));
+        const good = g && ((gs === want && g.length === fewest[want]) || (gs > want && g.length <= 32));
         if (good && gs > want) changed += 1;
         if (!good) { missed += 1; if (missed < 4) console.log('  missed long', JSON.stringify({ want, fewest: fewest[want], got: g && g.map((p) => p.amount) })); }
       }
     }
-    ok(cases > 30 && shortHad > 10 && longHad > 5 && missed === 0, 'over random drawers of thirty-three pieces or more: an exact set of twenty or fewer whenever there is one, the fewest such pieces; past twenty, the fewest exact set or a set with change of fewer pieces', cases + ' cases (' + shortHad + ' within twenty, ' + longHad + ' past it, ' + changed + ' of those with change), ' + missed + ' missed');
+    ok(cases > 30 && shortHad > 10 && longHad >= 3 && missed === 0, 'over random drawers of thirty-three pieces or more: an exact set of 32 or fewer whenever there is one; past 32, a set with change of 32 or fewer, else the fewest exact set', cases + ' cases (' + shortHad + ' within 32, ' + longHad + ' past it, ' + changed + ' of those with change), ' + missed + ' missed');
   }
 
   /* ---- 2: where none does, the change is the fewest pieces ---------------------------------------------------------------------- */
   {
-    // 128 alone brings back 28 (three pieces); 128 and 4 bring back 32 (one)
+    // 128 alone brings back 28 (three pieces); 128 and 4 bring back 32 (one): the least change stands (the keeper's rule, 2026-11-21)
     const got = pick([128, 4], 100);
-    ok(got && got.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128+4',
-       'a payment whose least change is three pieces takes the set whose change is one piece, where one is a little over', got && got.map((p) => p.amount).join('+'));
+    ok(got && got.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128',
+       'a payment is paid with the set that leaves the least change, not one that overpays more for fewer pieces of change', got && got.map((p) => p.amount).join('+'));
     // a change of as many pieces is not worth over-paying for: 128 brings back 28 (three pieces), and 128 with 16 brings back 44 (three too)
     const same = pick([128, 16], 100);
     ok(same && sum(same.map((p) => p.amount)) === 128, 'a set that brings back as many pieces of change is not taken for over-paying more', same && same.map((p) => p.amount).join('+'));

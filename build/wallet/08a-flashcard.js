@@ -4636,13 +4636,17 @@
    * the signing and the change is not the card's and is not counted. What is left is how many pieces one tap writes: a load
    * (CARD_TAP_LOAD), and change (CARD_TAP_CHANGE).
    *
-   * So a card's drawer is not written in one go. Its first load is one binary set of the amount (CARD_FIRST_DEPTH of each
-   * size, 1 to 1,024, and what is left in powers of two: $25.00 is sixteen pieces), which pays one price exactly offline,
-   * whatever it is, and any number online. Every later tap that writes (a top-up, or a payment whose change comes back)
-   * deepens it with what it writes, at most what fits the five seconds, the smallest sizes still short first, a whole set
-   * at a time (`cardDeepLadder`), so that a second exact payment is there as early as can be; three or four such taps fill
-   * the drawer's whole plan (CARD_DEEP of each). */
+   * So a card's drawer is not written in one go. Its first load is whole sets (since 2026-11-21, `cardFirstSets`: a dollar card
+   * three or four of 1 to 256 cents, a bitcoin card three of 1 to 2,048 sats, and the rest in as few powers of two as it can be:
+   * $25.00 is forty pieces), each set one more price paid exactly offline, whatever it is, and any number online. Every later
+   * tap that writes (a top-up, or a payment whose change comes back) fills the sets back first (`cardSetFill`) and then deepens
+   * the drawer with what it writes, at most what fits the five seconds, the smallest sizes still short first, a whole set
+   * at a time (`cardDeepLadder`), toward the drawer's whole plan (CARD_DEEP of each). */
   var CARD_TAP_MS = 5000;
+  /* The keeper's rule (2026-11-21): a change tap (a tap that writes change, LOAD_CHANGE, and the refills cut into it) holds the card four
+   * seconds at the most, not five. Loads keep the five; the first load keeps its own long tap (CARD_FIRST_LOAD_PIECES). What does not fit
+   * goes on at the next tap. */
+  var CARD_CHANGE_TAP_MS = 4000;
   /* Measured on a card (the timing study: 203 to 233 ms a piece without the mint's proof kept, 231 to 257 with it, an empty drawer to a full one),
    * and on a phone's own 21-piece load, 205 to 215 ms a piece with its proof once the teaching was taken out: the NFC's own time is in them. */
   var CARD_PIECE_MS = 205;
@@ -4667,7 +4671,7 @@
   var CARD_HOLD_ASKING_MS = 650;
   var CARD_HOLD_ASKINGS = { claim: 4, history: 7, reset: 24 };
   function cardTapLoad() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs()) / cardProvedMs()); }
-  var CARD_TAP_CHANGE = Math.floor((CARD_TAP_MS - CARD_PAY_OWN_MS) / CARD_PIECE_MS);
+  var CARD_TAP_CHANGE = Math.floor((CARD_CHANGE_TAP_MS - CARD_PAY_OWN_MS) / CARD_PIECE_MS);
   /* and a write with the PIN that also teaches the card its mint's keys (`cardTeachKeys`): CARD_TEACH_MS for each keyset taught, one of
    * 64 keys, thirteen commands and the card's own hashing of them. 800 ms is an estimate: it has not been measured on a card yet. A load
    * or a change tap that will teach keeps that much of its five seconds for each keyset it will teach (`cardTapCap`), a card of both
@@ -4676,7 +4680,7 @@
   function cardTapLoadTeaching() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs() - CARD_TEACH_MS) / cardProvedMs()); }
   /* A card's first load is one long tap, whatever the five seconds say: up to this many pieces in it (`cardRoomFor`), measured on a card at
    * about 7.8 seconds for 45 with the keys already taught, which they are again: the set-up teaches the card's own currency's keys (a card set
-   * up before that, or the other currency of a card of both, is taught at its first deposit, about 1.06 s more then). The rest is cut as a lean first load is (one binary set, below), and what
+   * up before that, or the other currency of a card of both, is taught at its first deposit, about 1.06 s more then). The rest is cut in whole sets (`cardFirstSets`), and what
    * a stocked drawer would add stays for the top-ups after it, which keep the five seconds. If the card is lifted part way, what went on
    * stays on and the rest stays owed to the next tap. */
   var CARD_FIRST_LOAD_PIECES = 45;
@@ -4690,7 +4694,8 @@
    * paced by (a card of an older file runs past it and the bar waits near its end). */
   var CARD_BAR_PIECE_MS = 157, CARD_BAR_TEACH_MS = 1160, CARD_BAR_READ_MS = 780, CARD_BAR_AFTER_MS = 190;
   var CARD_BAR_SETUP_MS = 8160;
-  // how many of each size a card's first load is: one binary set
+  /* how many of each size a card's first load is where it is not cut in whole sets (a mint that charges for each piece, a load too small
+   * for one whole set): one binary set */
   var CARD_FIRST_DEPTH = 1;
   /* For a phone test, a debug build launched with `-FoxyFirstDepth N` (Foxy/FoxyWebView.swift) cuts first loads N deep for that
    * run: read once, and only where the page is a debug build's. 0: not given, and CARD_FIRST_DEPTH stands. */
@@ -4709,6 +4714,110 @@
     return (kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs()) + Math.max(0, Math.floor(Number(pieces) || 0)) * (kind === 'change' ? CARD_PIECE_MS : cardProvedMs());
   }
 
+  /* ---- a first load in whole sets (the keeper's decision, 2026-11-21) ------------------------------------------------------------
+   * Exact payments only, never any give-or-take. A set is one piece of each size from 1 up to CARD_SET_TOP: on a dollar card 1, 2, 4 … 256
+   * cents (nine pieces, $5.11), which pays any price up to $5.11 exactly; on a bitcoin card 1, 2, 4 … 2,048 sats (twelve pieces, 4,095
+   * sats). Each whole set on the card is one more such price paid exactly offline, one after another, whatever the prices are (a payment
+   * takes the fewest pieces that make its price, `cardExactPick`, which from whole sets is at most one of each size).
+   *
+   * A card's first load is CARD_FIRST_SETS whole sets (a dollar card three below $20.44 and four from $20.44, a bitcoin card three), as
+   * many as the money makes where it makes fewer, and the rest of the money in as few powers of two as it can be (`cardSizesCut`). Never
+   * more than the first load's pieces (CARD_FIRST_LOAD_PIECES, and the card's free places, `cardRoomFor`): where the sets and the rest are
+   * more, the last whole set goes back into the rest, and so on. A load too small for one whole set, or one the mint's keys cannot cut
+   * this way, is cut as before (`cardStockCut`). The top-ups and change after it fill the sets first (`cardSetFill`), back to the same
+   * counts, and then the drawer's deeper plan (CARD_DEEP). */
+  var CARD_SET_TOP = { usd: 256, sat: 2048 };
+  var CARD_FIRST_SETS = { usd: 4, sat: 3 };
+  // a dollar card's first load below this many cents (four whole sets, $20.44) is three sets
+  var CARD_FIRST_SETS_USD_FROM = 2044, CARD_FIRST_SETS_USD_LOW = 3;
+  function cardSetUnit(unit) { return unit === 'usd' ? 'usd' : 'sat'; }
+  // what one whole set comes to: 511 cents, 4,095 sats
+  function cardSetSum(unit) { return CARD_SET_TOP[cardSetUnit(unit)] * 2 - 1; }
+  // how many whole sets a first load of `amount` aims for, before the money and the pieces are counted
+  function cardFirstSetsFor(unit, amount) {
+    var u = cardSetUnit(unit);
+    if (u === 'usd' && Math.floor(Number(amount) || 0) < CARD_FIRST_SETS_USD_FROM) return CARD_FIRST_SETS_USD_LOW;
+    return CARD_FIRST_SETS[u];
+  }
+  /* The sizes a keyset makes (its keys' amounts), for a plan that must not need a size the mint does not have. Null where not known:
+   * then every power of two up to the mint's largest. */
+  function cardSizesOf(w) {
+    try {
+      var ks = keysetFor(w, String((w && w.keysetId) || ''));
+      var amounts = Object.keys((ks && ks.keys) || {}).map(Number).filter(function (n) { return n > 0 && isFinite(n); });
+      return amounts.length ? amounts : null;
+    } catch (e) { return null; }
+  }
+  /* `amount` in as few pieces as it can be, each a power of two no larger than `top` (0: no limit) and one the mint makes (`sizes`, null:
+   * all of them), the largest first. Null where those sizes cannot make it (a mint with no 1). */
+  function cardSizesCut(amount, top, sizes) {
+    var n = Math.max(0, Math.floor(Number(amount) || 0));
+    var have = null;
+    if (Array.isArray(sizes)) { have = {}; sizes.forEach(function (s) { have[Math.floor(Number(s) || 0)] = true; }); }
+    var d = 1;
+    while (d * 2 <= n && (!top || d * 2 <= top)) d *= 2;
+    var out = [];
+    for (var rest = n; d >= 1 && rest > 0; d /= 2) {
+      if (have && !have[d]) continue;
+      while (rest >= d) { out.push(d); rest -= d; }
+    }
+    return rest === 0 || n === 0 ? out : null;
+  }
+  /* One whole set in `unit`: each size from 1 to CARD_SET_TOP, a size the mint does not make (or above `top`) made of the smaller ones it
+   * does, so that the set still pays every price up to its sum exactly. Null where it cannot be. */
+  function cardOneSet(unit, top, sizes) {
+    var out = [];
+    for (var d = 1; d <= CARD_SET_TOP[cardSetUnit(unit)]; d *= 2) {
+      var part = cardSizesCut(d, top, sizes);
+      if (!part) return null;
+      out = out.concat(part);
+    }
+    return cardReach(out) === cardSetSum(unit) ? out : null;
+  }
+  /* A card's first load of `sats` (in `unit`) in whole sets, in no more than `most` pieces, no piece above `top`: { sats, extra: 0,
+   * denominations, sets }, or null where not one whole set goes on (the caller cuts it as before). */
+  function cardFirstSets(unit, sats, most, top, sizes) {
+    var n = Math.max(0, Math.floor(Number(sats) || 0));
+    var cap = Math.max(1, Math.floor(Number(most) || CARD_FIRST_LOAD_PIECES));
+    var t = Math.max(0, Math.floor(Number(top) || 0));
+    var one = cardOneSet(unit, t, sizes);
+    if (!one) return null;
+    var sum = cardSetSum(unit);
+    for (var k = Math.min(cardFirstSetsFor(unit, n), Math.floor(n / sum)); k >= 1; k--) {
+      var rest = cardSizesCut(n - k * sum, t, sizes);
+      if (!rest || k * one.length + rest.length > cap) continue;
+      var all = [];
+      for (var i = 0; i < k; i++) all = all.concat(one);
+      all = all.concat(rest).sort(function (a, b) { return b - a; });
+      return { sats: n, extra: 0, denominations: all, sets: k };
+    }
+    return null;
+  }
+  /* The pieces of `sats` that bring a card holding `have` (amounts) back to its whole sets (CARD_FIRST_SETS in `unit`, never deeper than
+   * `depth`, the drawer's plan): every size from 1 up one deeper, the smallest first, before any is two deeper, as far as the money goes
+   * and leaves room in `most` pieces for the rest in powers of two. The pieces only; what is left of the money is the caller's. */
+  function cardSetFill(unit, sats, most, top, have, depth) {
+    var u = cardSetUnit(unit);
+    var count = Math.min(CARD_FIRST_SETS[u], Math.max(0, Math.floor(Number(depth) || CARD_FIRST_SETS[u])));
+    var t = Math.max(0, Math.floor(Number(top) || 0));
+    var cap = Math.max(1, Math.floor(Number(most) || 1));
+    var held = {};
+    (Array.isArray(have) ? have : []).forEach(function (a) { var v = Math.floor(Number(a) || 0); if (v > 0) held[v] = (held[v] || 0) + 1; });
+    var out = [], rest = Math.max(0, Math.floor(Number(sats) || 0)), added = {};
+    level: for (var L = 1; L <= count; L++) {
+      for (var d = 1; d <= CARD_SET_TOP[u] && (!t || d <= t); d *= 2) {
+        if ((held[d] || 0) + (added[d] || 0) >= L) continue;
+        if (rest < d || out.length + 1 + (cardSizesCut(rest - d, t, null) || []).length > cap) break level;
+        out.push(d);
+        added[d] = (added[d] || 0) + 1;
+        rest -= d;
+      }
+    }
+    return out;
+  }
+  // the sizes a first load is cut in, set by `cardLoadCut` for the length of its cut (null: not a first load cut in sets)
+  var cardFirstPlan = null;
+
   /* ---- the small pieces kept stocked -------------------------------------------------------------------------------------------
    * A payment is exact where any set of the card's pieces makes its price, and that needs a few of each small size on the card. So
    * every top-up (a load) first brings each small size that the card holds fewer than CARD_SMALL_STOCK of up to that many, the smallest
@@ -4717,7 +4826,7 @@
    *
    * "Small" is a size worth up to about a dollar in the card's own money: 1 to 64 on a dollar card (cents), and on a bitcoin card the
    * largest power of two a dollar is worth at the card's rate, or at most CARD_SMALL_TOP_SATS where no rate is known. A card's first
-   * load is one binary set and is not cut this way (it is kept short, `cardFirstDepthNow`); the top-ups after it are. */
+   * load is whole sets and is not cut this way (`cardFirstSets`); the top-ups after it are, after the whole sets are filled back. */
   var CARD_SMALL_STOCK = 8;
   // a first load is stocked less deep: it is one long tap already, and the top-ups after it deepen the stock to CARD_SMALL_STOCK
   var CARD_SMALL_STOCK_FIRST = 5;
@@ -4760,7 +4869,21 @@
    * (a first load) is stocked too, within the pieces it has (the first load's 45), and its rest is cut so that every price up to
    * the whole stays exact, counting the stock. */
   var cardFirstUnstocked = false;
-  function cardStockCut(small, sats, most, biggest, have, depth, exact) {
+  /* `unit` ('usd' or 'sat', where given): a first load cut in `cardLoadCut` is in whole sets (`cardFirstSets`), and a top-up fills the
+   * whole sets back first (`cardSetFill`), then the small stock and the deep drawer. */
+  function cardStockCut(small, sats, most, biggest, have, depth, exact, unit) {
+    if (exact && cardFirstPlan && !cardFirstUnstocked) {
+      var sets = cardFirstSets(cardFirstPlan.unit, sats, most, biggest, cardFirstPlan.sizes);
+      if (sets) return sets;
+    }
+    var fill = (!exact && unit) ? cardSetFill(unit, sats, most, biggest, have, depth) : [];
+    if (fill.length) {
+      var fsum = fill.reduce(function (a, b) { return a + b; }, 0);
+      var fleft = Math.max(0, Math.floor(Number(sats) || 0)) - fsum;
+      var fmore = fleft > 0 ? cardStockCut(small, fleft, Math.max(1, Math.floor(Number(most) || 1) - fill.length), biggest, (Array.isArray(have) ? have : []).concat(fill), depth, false)
+                            : { sats: 0, extra: 0, denominations: [] };
+      return { sats: fsum + fmore.sats, extra: fmore.extra, denominations: fill.concat(fmore.denominations).sort(function (a, b) { return b - a; }) };
+    }
     var first = (exact && cardFirstUnstocked) ? [] : cardStockFirst(small, sats, most, biggest, have, exact ? CARD_SMALL_STOCK_FIRST : CARD_SMALL_STOCK);
     if (!first.length) return cardDeepLadder(sats, most, biggest, have, depth, true, exact);
     var sum = first.reduce(function (a, b) { return a + b; }, 0);
@@ -4911,7 +5034,7 @@
   function cardCutFor(card, sats, most, biggest, have, depth, exact) {
     if (!cardIsDeep(card)) return cardLadder(sats, most, biggest, have);
     var unit = (card && (card.viewUnit || (card.record && card.record.unit))) === 'usd' ? 'usd' : 'sat';
-    return cardStockCut(cardSmallTop(card, unit), sats, most, biggest, have, depth || cardDepthFor(card), exact);
+    return cardStockCut(cardSmallTop(card, unit), sats, most, biggest, have, depth || cardDepthFor(card), exact, unit);
   }
 
   /* Whether a card is cut deep: it has the places for it (`wide`), and it
@@ -4968,7 +5091,7 @@
       var over = cardLadder(n - under, most, top, null, true);
       var left = most - over.denominations.length;
       if (over.extra > 0 || left < 1) continue;
-      var small = under > 0 ? cardCutFor(card, under, left, cap, have, depth) : { sats: 0, extra: 0, denominations: [] };
+      var small = under > 0 ? cardCutFor(card, under, left, cap, have, depth, exact) : { sats: 0, extra: 0, denominations: [] };
       if (!fits(small, left)) continue;
       return { sats: n, extra: 0, above: n - under,
                denominations: over.denominations.concat(small.denominations).sort(function (a, b) { return b - a; }) };
@@ -5018,7 +5141,7 @@
     var hold = Math.max(4, Number(keep) || 0);
     var room = (Number(info.empty) || 0) + (Number(info.spent) || 0) + ((signed && signed.length) || 0) - hold;
     // a card cut deep: a load (it is a load that keeps places back) may be most of the card; change is kept short
-    /* (and no more than five seconds of the card's time a tap, CARD_TAP_LOAD and CARD_TAP_CHANGE: what is more waits for the next) */
+    /* (and no more than five seconds of the card's time a load's tap and four a change tap, CARD_TAP_LOAD and CARD_TAP_CHANGE: what is more waits for the next) */
     // (`_cardTapUncapped`: for the suites whose subject is a drawer written in one tap, as before 2026-11-06)
     var timed = !FoxyWallet._cardTapUncapped;
     // (a write into keysets the card has not been taught: its tap teaches them too, `cardTeachKeys`, and writes that much less, `cardTapCap`)
@@ -5054,11 +5177,16 @@
     if (first) { try { var probe = []; for (var q = 0; q < CARD_FIRST_LOAD_PIECES; q++) probe.push({ id: w.keysetId, amount: 1 }); charges = swapFeeFor(w, probe) > 0; } catch (eF) { charges = false; } }
     // (`_cardFirstDepth`: for the suites whose subject is a drawer cut deep as a first load, which is not stocked)
     cardFirstUnstocked = charges || Number(FoxyWallet._cardFirstDepth) > 0;
+    /* (2026-11-21: a first load is cut in whole sets, `cardFirstSets`, in the keyset's own sizes; not where a debug build's launch argument
+     * asks for a first load N deep, nor at a mint that charges, which keeps the lean cut above) */
+    cardFirstDepthNow();
+    cardFirstPlan = (first && !cardFirstUnstocked && !cardFirstDepthRun)
+      ? { unit: (card.viewUnit || (card.record && card.record.unit)) === 'usd' ? 'usd' : 'sat', sizes: cardSizesOf(w) } : null;
     var ladder;
     try {
       ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM, first), cardLimitCap(card, biggest), biggest, have,
                             first ? Math.min(firstDepth, cardDepthFor(card)) : 0, first);
-    } finally { cardFirstUnstocked = false; }
+    } finally { cardFirstUnstocked = false; cardFirstPlan = null; }
     var room = card.info.empty + card.info.spent;
     return { ladder: ladder, room: room, full: ladder.denominations.length + 4 > room };
   }
@@ -5073,7 +5201,11 @@
     var top = cardMaxPiece(w);
     // no card read (a lost answer found later): its drawer is not known, so the plain powers of two
     if (!card) return cardLadder(sats, 64, top, null, true).denominations;
-    return cardChangeFor(sats, cardRoomFor(card, except), top, cardHeldAmounts(card, except), cardIsDeep(card), cardDepthFor(card), true);
+    return cardChangeFor(sats, cardRoomFor(card, except), top, cardHeldAmounts(card, except), cardIsDeep(card), cardDepthFor(card), true, cardUnitOfCut(card));
+  }
+  // a card's unit as its drawer is cut ('usd' or 'sat'), for the whole sets its change fills first
+  function cardUnitOfCut(card) {
+    return (card && (card.viewUnit || (card.record && card.record.unit))) === 'usd' ? 'usd' : 'sat';
   }
 
   /* The same cut from its parts: `sats` of change in no more than `room` pieces
@@ -5081,7 +5213,17 @@
    * would give back (`cardPick`), so the choosing and the making are one rule. */
   /* `sets`: change this phone makes and writes (`cardChangeCut`), deepened a whole set at a time where the plan is more than the
    * tap writes; the card's own change (`cardOwnChangeCut`) is cut as it was. */
-  function cardChangeFor(sats, room, top, held, wide, depth, sets) {
+  /* `unit` (with `sets`, a deep card): the whole sets are filled back first (`cardSetFill`), then the deep drawer as before. */
+  function cardChangeFor(sats, room, top, held, wide, depth, sets, unit) {
+    var fill = (wide && sets && unit) ? cardSetFill(unit, sats, room, top, held, depth) : [];
+    if (fill.length) {
+      var fsum = fill.reduce(function (a, b) { return a + b; }, 0);
+      var more = sats - fsum > 0 ? cardDeepLadder(sats - fsum, Math.max(1, Math.floor(Number(room) || 1) - fill.length), top, (held || []).concat(fill), depth, sets)
+                                 : { sats: 0, extra: 0, denominations: [] };
+      if (!(more.extra > 0) && fill.length + more.denominations.length <= Math.max(1, Math.floor(Number(room) || 1))) {
+        return fill.concat(more.denominations).sort(function (a, b) { return b - a; });
+      }
+    }
     var cut = wide ? cardDeepLadder(sats, room, top, held, depth, sets) : cardLadder(sats, room, top, held);
     return (cut.extra > 0 ? cardLadder(sats, 64, top, null, true) : cut).denominations;
   }
@@ -5438,7 +5580,7 @@
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
   function cardTapCap(card, kind) {
     var own = kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs();
-    return Math.max(1, Math.floor((CARD_TAP_MS - own - cardTeachCount(card) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs())));
+    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs())));
   }
 
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
@@ -8074,7 +8216,7 @@
       var back = changeFor(w, total - fee - want);
       var room = card ? cardRoomFor(card, picked) : CARD_LOAD_PIECES;
       // (as `cardChangeCut` will cut it: one rule)
-      var after = back > 0 ? rest.concat(cardChangeFor(back, room, top, rest, cardIsDeep(card), cardDepthFor(card), true)) : rest;
+      var after = back > 0 ? rest.concat(cardChangeFor(back, room, top, rest, cardIsDeep(card), cardDepthFor(card), true, card ? cardUnitOfCut(card) : '')) : rest;
       var sum = 0;
       after.forEach(function (a) { sum += a; });
       return cardReach(after) === sum;
@@ -8293,7 +8435,9 @@
    * covers it), and only then fewer: with pieces that are powers of two the
    * least there is to pay is among the first two, so a card of 128 pieces in
    * a dozen sizes is answered at once. Fewer pieces breaks a tie. */
-  function cardPickUnder(w, pool, want, cap) {
+  /* `many` (optional): no set of more pieces than that. */
+  function cardPickUnder(w, pool, want, cap, many) {
+    var piecesMost = Number(many) > 0 ? Math.floor(Number(many)) : Infinity;
     var list = (pool || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
     if (!list.length || !(want > 0)) return null;
     var bySize = {};
@@ -8310,7 +8454,7 @@
     var steps = 0;
     var picked = [];
     var walk = function (i, sum) {
-      if (steps++ > 40000 || sum > cap) return;
+      if (steps++ > 40000 || sum > cap || picked.length > piecesMost) return;
       if (picked.length) {
         var fee = swapFeeFor(w, picked);
         if (isFinite(fee) && sum >= want + fee) {
@@ -8965,90 +9109,152 @@
    * card's one signature, and change costs a second tap or a slow pick-up at the next one. A Cashu Card 2.3 signs up to 128 places in
    * one payment (its pieces are burned outside the chip's transaction), and its settlement record holds 32 inputs: twenty is under both. */
   var CARD_EXACT_MOST = 20;
-  // the steps the search for one payment's exact set may take, and as many again its search for change (`cardChangePick`), so that a deep drawer is answered at once
+  // the steps the search for one payment's exact set may take, and as many again its search for change (`cardLeastChange`) and for the set that keeps the whole sets (`cardExactKeep`), so that a deep drawer is answered at once
   var CARD_PICK_STEPS = 200000;
 
   /* The pieces a card that signs once for any number and makes its own change pays `want` with (`groups`: its pieces by date, the
-   * earliest first, one date to a payment):
-   *   1  an exact set (the price and the mint's fee on those very pieces) of CARD_EXACT_MOST pieces or fewer, whatever else there is;
-   *   2  with no route (`exactOnly`), an exact set of any size up to what one signature takes, or nothing;
-   *   3  otherwise a set with change (`cardChangePick`) of up to CARD_ALL_EASY pieces, where it is fewer pieces than the fewest
-   *      exact set; then that exact set; then a set with change of up to CARD_ALL_WIDE.
-   * The same on every road: a till, a SEND from the card, the owner's own phone, the fee a confirmation shows. */
+   * earliest first, one date to a payment). The keeper's rule (2026-11-21), on every road (a till, a SEND from the card, the owner's
+   * own phone, the fee a confirmation shows):
+   *   1  an exact set (the price and the mint's fee on those very pieces) wherever there is one: one tap, no change;
+   *   2  otherwise the set that leaves the least change (`cardLeastChange`); with no route (`exactOnly`), an exact set or nothing;
+   *   3  of the sets with that same change (none for an exact one), the one that keeps the most of the card's whole sets
+   *      (`cardExactKeep`: CARD_FIRST_SETS of 1 to CARD_SET_TOP in its unit), then the fewest pieces, then the most of the sets' pieces.
+   * A set of CARD_ALL_EASY pieces or fewer first (a settlement record holds 32 inputs), exact and then with change; only where none that
+   * few pays, up to CARD_ALL_WIDE. Each search is bounded by CARD_PICK_STEPS. */
   function cardPickShaped(w, groups, want, upper, card, exactOnly) {
-    var i, exacts = [], looked = { left: CARD_PICK_STEPS };
-    for (i = 0; i < groups.length; i++) {
-      var e = /** @type {any} */ (cardExactPick(w, groups[i], want, upper, looked));
-      exacts.push(e && e.length && e.length <= CARD_ALL_WIDE ? e : null);
-      if (exacts[i] && exacts[i].length <= CARD_EXACT_MOST) return exacts[i];
-    }
-    var longer = exacts.filter(function (x) { return !!x; })[0] || null;
-    if (exactOnly) return longer;
-    var budget = { left: CARD_PICK_STEPS };
-    var change = function (many) {
-      for (var j = 0; j < groups.length; j++) {
-        var c = cardChangePick(w, groups[j], want, upper, card, many, budget);
-        if (c) return c;
+    var i, looked = { left: CARD_PICK_STEPS }, kept = { left: CARD_PICK_STEPS }, budget = { left: CARD_PICK_STEPS };
+    var plan = cardKeepPlan(w, card, groups);
+    var tiers = [CARD_ALL_EASY, CARD_ALL_WIDE];
+    for (var t = 0; t < tiers.length; t++) {
+      var many = tiers[t];
+      for (i = 0; i < groups.length; i++) {
+        var e = /** @type {any} */ (cardExactPick(w, groups[i], want, upper, looked));
+        if (e && e.length && e.length <= many) return cardExactKeep(w, groups[i], want, 0, upper, many, plan, kept) || e;
       }
-      return null;
-    };
-    var easy = change(CARD_ALL_EASY);
-    if (easy && (!longer || easy.length < longer.length)) return easy;
-    return longer || change(CARD_ALL_WIDE);
+      if (exactOnly) continue;
+      var best = null, at = -1;
+      for (i = 0; i < groups.length; i++) {
+        var c = cardLeastChange(w, groups[i], want, upper, many, budget);
+        if (c && (!best || c.change < best.change)) { best = c; at = i; }
+      }
+      if (best) return cardExactKeep(w, groups[at], want, best.change, upper, many, plan, kept) || best.set;
+    }
+    return null;
   }
 
-  /* The set of `pool` that pays `want` and the mint's fee on it with change, of `many` pieces at the most, or null. Of the sets that
-   * overpay no more than a little over the least (an eighth of the price, CARD_TIDY_MIN at the least, CARD_REFILL_MOST at the most),
-   * the one whose change is the fewest pieces: ONE (a power of two) wherever there is one. Each piece of change is about half a
-   * second of the card's own work while it is held (CARD_CHANGE_PIECES; more than it makes go on at a second tap), and each piece
-   * in about 30 ms, so of those the fewest
-   * pieces in, and then the least change. Each change is asked of `cardExactPick` as a price that much higher (the fewest pieces
-   * that come to it and the fee on them): the changes of one power of two first, then of two, and so on, up to the count of pieces
-   * the best set so far brings back, with CARD_CHANGE_TRIES changes asked about at the most, under one `budget` of steps. */
-  var CARD_CHANGE_TRIES = 160;
-  function cardChangePick(w, pool, want, bound, card, many, budget) {
+  /* The whole sets a payment is weighed by keeping: the card's unit's set (1 to CARD_SET_TOP, no size above the mint's largest) and how
+   * many of each the plan keeps (CARD_FIRST_SETS), with how many of each size the card holds now (all its dates' pieces). */
+  function cardKeepPlan(w, card, groups) {
+    var u = cardUnitOfCut(card);
+    var top = Math.min(CARD_SET_TOP[u], cardMaxPiece(w) || CARD_SET_TOP[u]);
+    var held = {};
+    (groups || []).forEach(function (g) { (g || []).forEach(function (p) { var a = satsOf(p && p.amount); if (a > 0) held[a] = (held[a] || 0) + 1; }); });
+    var sizes = [];
+    for (var d = 1; d <= top; d *= 2) sizes.push(d);
+    return { sizes: sizes, count: CARD_FIRST_SETS[u], held: held };
+  }
+
+  /* The least change any set of `pool` of `many` pieces or fewer leaves for `want` (none of it exact): { set, change }, or null where no
+   * such set pays. The cheapest set of that few pieces (`cardPickUnder`, whose search finds the least with powers of two); where its
+   * search finds none, each change above the cheapest of any size in turn (CARD_CHANGE_TRIES at the most), the fewest pieces that make the price that much higher. */
+  function cardLeastChange(w, pool, want, bound, many, budget) {
     var most = bound === null || bound === undefined ? 281474976710655 : bound;
-    // (a sat over at the least: an exact set is `cardPickShaped`'s to weigh, and is not taken here as one with change)
-    var cheap = /** @type {any} */ (cardPickUnder(w, pool, want + 1, most));
-    if (!cheap || !cheap.length || cheap.length > many) cheap = cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null);
-    if (!cheap || !cheap.length || cheap.length > many) return null;
+    var cheap = /** @type {any} */ (cardPickUnder(w, pool, want + 1, most, many));
+    if (!cheap || !cheap.length) cheap = /** @type {any} */ (cardPickUnder(w, pool, want + 1, most));
+    if (!cheap || !cheap.length) return null;
     var least = cardOverOf(w, cheap, want);
-    var top = cardMaxPiece(w);
-    var slack = Math.min(CARD_REFILL_MOST, Math.max(CARD_TIDY_MIN, Math.floor(want / 8)));
-    // (more pieces of change than the card makes itself, `cardChangeRoom`, are all one second tap: counted as one more than it makes)
-    var rank = function (set) { var c = cardOverOf(w, set, want); return [Math.min(cardPlainPieces(c, top), cardChangeRoom(w, card, set) + 1), set.length, c]; };
-    var best = cheap, bestRank = rank(cheap);
-    var consider = function (set) {
-      if (!set || !set.length || set.length > many) return;
-      var r = rank(set);
-      if (!(r[2] > 0) || r[2] > least + slack) return;
-      for (var k = 0; k < r.length; k++) {
-        if (r[k] !== bestRank[k]) {
-          if (r[k] < bestRank[k]) { best = set; bestRank = r; }
+    /* (the cheapest set is the least the pieces come to; at a mint that charges for each piece, a set of more pieces may come to more and
+     * leave less change, by no more than the fee on all of them: those changes are asked first, the least first) */
+    var feeAll = swapFeeFor(w, pool);
+    if (isFinite(feeAll) && feeAll > 0) {
+      for (var lo = Math.max(1, least - feeAll); lo < least; lo++) {
+        var under = /** @type {any} */ (cardExactPick(w, pool, want + lo, bound, budget));
+        if (under && under.length && under.length <= many && cardOverOf(w, under, want) === lo) return { set: under, change: lo };
+        if (budget && budget.left <= 0) break;
+      }
+    }
+    if (cheap.length <= many && least > 0) return { set: cheap, change: least };
+    for (var c = Math.max(1, least), tried = 0; tried < CARD_CHANGE_TRIES; c++, tried++) {
+      if (bound !== null && bound !== undefined && want + c > bound) break;
+      var set = /** @type {any} */ (cardExactPick(w, pool, want + c, bound, budget));
+      if (set && set.length && set.length <= many && cardOverOf(w, set, want) === c) return { set: set, change: c };
+      if (budget && budget.left <= 0) break;
+    }
+    var few = /** @type {any} */ (cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null));
+    return (few && few.length && few.length <= many && cardOverOf(w, few, want) > 0) ? { set: few, change: cardOverOf(w, few, want) } : null;
+  }
+
+  /* Of the sets of `pool` that pay `want` with exactly `change` left over (0: exact), the mint's fee on each set counted, in `many` pieces
+   * or fewer: the one that leaves the most whole sets on the card (`plan`, `cardKeepPlan`), then the fewest pieces (each is a little of the
+   * card's signing), then the most of the sets' pieces left (each size counted up to the plan's count). A search by size, largest first, under `budget`; null where it finds none. */
+  function cardExactKeep(w, pool, want, change, bound, many, plan, budget) {
+    var list = (pool || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
+    var price = want + Math.max(0, Math.floor(Number(change) || 0));
+    if (!list.length || !(want > 0)) return null;
+    var bySize = {};
+    list.forEach(function (p) { var a = satsOf(p.amount); (bySize[a] = bySize[a] || []).push(p); });
+    var sizes = Object.keys(bySize).map(Number).sort(function (a, b) { return b - a; });
+    var left = sizes.map(function (a, i) { var n = 0; for (var j = i; j < sizes.length; j++) n += sizes[j] * bySize[sizes[j]].length; return n; });
+    var count = plan ? plan.count : 0, held = plan ? plan.held : {};
+    var inSet = {};
+    (plan ? plan.sizes : []).forEach(function (d) { inSet[d] = true; });
+    var keepOf = function (d, used) { return Math.min(count, (held[d] || 0) - used); };
+    // what the sizes not yet walked keep if none of them is used: the fewest whole sets of them, and their sets' pieces
+    var restWhole = [], restPieces = [];
+    for (var r = sizes.length; r >= 0; r--) {
+      var wv = Infinity, pv = 0;
+      if (r < sizes.length) { wv = restWhole[r + 1]; pv = restPieces[r + 1]; if (inSet[sizes[r]]) { wv = Math.min(wv, keepOf(sizes[r], 0)); pv += keepOf(sizes[r], 0); } }
+      restWhole[r] = wv; restPieces[r] = pv;
+    }
+    // a size of the set that the pool has none of (the card holds none, or another date's): it keeps what it keeps whatever is picked
+    var absent = Infinity;
+    (plan ? plan.sizes : []).forEach(function (d) { if (!bySize[d]) absent = Math.min(absent, keepOf(d, 0)); });
+    var absentPieces = 0;
+    (plan ? plan.sizes : []).forEach(function (d) { if (!bySize[d]) absentPieces += keepOf(d, 0); });
+    var feeMost = swapFeeFor(w, list);
+    if (!isFinite(feeMost) || feeMost < 0) feeMost = 0;
+    var best = null, bestKey = null;
+    var better = function (key) {
+      if (!bestKey) return true;
+      for (var k = 0; k < key.length; k++) if (key[k] !== bestKey[k]) return key[k] > bestKey[k];
+      return false;
+    };
+    for (var fee = 0; fee <= feeMost; fee++) {
+      var target = price + fee;
+      if (bound !== null && bound !== undefined && target > bound) break;
+      if (target > left[0] || (budget && budget.left <= 0)) break;
+      var picked = [];
+      var walk = function (i, rem, whole, pieces) {
+        if (budget && budget.left-- <= 0) return;
+        if (rem === 0) {
+          var wh = Math.min(whole, restWhole[i], absent), pc = pieces + restPieces[i] + absentPieces;
+          var key = [wh === Infinity ? 0 : wh, -picked.length, pc];
+          if (picked.length && better(key) && swapFeeFor(w, picked) === fee) { best = picked.slice(); bestKey = key; }
           return;
         }
-      }
-    };
-    consider(cardFewestCover(w, pool, want + 1, bound === undefined ? null : bound, null));
-    /* the changes in the window by how many powers of two each is, from as far below the least-overpaying set's change as the fee
-     * on more pieces can make it (that set is the least the pieces come to, and a set of more pieces may bring back less) */
-    var below = swapFeeFor(w, pool);
-    var byBits = [];
-    for (var c = Math.max(1, least - ((isFinite(below) && below > 0) ? below : 0)); c <= least + slack; c++) {
-      var bits = 0;
-      for (var x = c; x > 0; x = Math.floor(x / 2)) bits += x % 2;
-      (byBits[bits] = byBits[bits] || []).push(c);
-    }
-    var tried = 0;
-    for (var n = 1; n < byBits.length && n <= bestRank[0] && tried < CARD_CHANGE_TRIES; n++) {
-      var these = byBits[n] || [];
-      for (var i = 0; i < these.length && tried < CARD_CHANGE_TRIES; i++) {
-        tried += 1;
-        consider(cardExactPick(w, pool, want + these[i], bound, budget));
-      }
+        if (i >= sizes.length || left[i] < rem) return;
+        // no better than the best found, whatever is picked from here on
+        if (bestKey) {
+          var upW = Math.min(whole, restWhole[i], absent), upP = pieces + restPieces[i] + absentPieces;
+          if (upW === Infinity) upW = 0;
+          if (upW < bestKey[0] || (upW === bestKey[0] && (picked.length + 1 > -bestKey[1] || (picked.length + 1 === -bestKey[1] && upP <= bestKey[2])))) return;
+        }
+        var a = sizes[i], group = bySize[a];
+        for (var c = Math.min(group.length, Math.floor(rem / a)); c >= 0; c--) {
+          if (picked.length + c > many) continue;
+          for (var k = 0; k < c; k++) picked.push(group[k]);
+          walk(i + 1, rem - c * a, inSet[a] ? Math.min(whole, keepOf(a, c)) : whole, pieces + (inSet[a] ? keepOf(a, c) : 0));
+          for (var k2 = 0; k2 < c; k2++) picked.pop();
+        }
+      };
+      walk(0, target, Infinity, 0);
     }
     return best;
   }
+
+  // how many changes `cardLeastChange` asks about at the most, each as a price that much higher
+  var CARD_CHANGE_TRIES = 160;
+
 
   /* The set of this `pool` that brings back the least change from `from` to `to`
    * (sats) that the card makes whole in `room` pieces at the most, cut plainly

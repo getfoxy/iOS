@@ -238,7 +238,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
       const rand2 = rng(20261009);
       const bits = (n) => n.toString(2).split('').filter((c) => c === '1').length;
       const shapedCard = { info: { shaped: true, ownChange: true, wide: true, many: true, empty: 100, spent: 0, slots: 128 } };
-      let cases2 = 0, coverBad = 0, rankBad = 0, oneHad = 0, oneBad = 0, fewerIn = 0;
+      let cases2 = 0, coverBad = 0, rankBad = 0, oneHad = 0, oneBad = 0, fewerIn = 0, leastBad = 0;
       for (let n = 0; n < 600; n++) {
         const ppk = [0, 0, 100, 250, 1000][Math.floor(rand2() * 5)];
         const fee = feeOf(ppk);
@@ -271,14 +271,16 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
         let best = null;
         sets.forEach((s) => { if (s.over > least + slack) return; const r = rank(s.over, s.count); if (!best || less(r, best)) best = r; });
         const mine = rank(gotOver, got.length);
+        if (gotOver !== least) { leastBad += 1; if (leastBad < 4) console.log('  not the least change', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, got: got.map((p) => p.amount) })); }
         if (best[0] === 1) { oneHad += 1; if (mine[0] !== 1) oneBad += 1; }
         if (mine.join() !== best.join()) { rankBad += 1; if (rankBad < 4) console.log('  missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, best, got: got.map((p) => p.amount), mine })); }
         // (and how often the fewest pieces in decided it among changes of as many pieces)
         if (sets.some((s) => s.over <= least + slack && Math.min(bits(s.over), 5) === best[0] && s.count > best[1])) fewerIn += 1;
       }
       ok(coverBad === 0 && cases2 > 200, 'a card is paid with a set that covers the price and the fee, over ' + cases2 + ' random drawers with no exact set', coverBad + ' did not');
-      ok(oneHad > 50 && oneBad === 0, 'where a set in the window brings back ONE piece of change, a set that does is taken', oneHad + ' had one, ' + oneBad + ' missed');
-      ok(rankBad === 0 && fewerIn > 30, 'and always the fewest pieces of change, then the fewest pieces in, then the least change, as every subset says', rankBad + ' missed; the pieces in decided ' + fewerIn);
+      /* (the keeper's rule, 2026-11-21: with no exact set, the least change of all, whatever pieces it comes back in; the sets kept on a tie
+       * are flashcard-sets.js's to hold. The window's ranking above, which this replaced, is said for comparison.) */
+      ok(leastBad === 0 && cases2 > 200, 'the least change of all, as every subset says (' + cases2 + ' drawers; the earlier ranking by pieces of change would have taken another ' + rankBad + ' times)', leastBad + ' missed');
     }
 
     // one price both ways: online a tap signs two pieces and takes change; offline, with no change to be had, it pays exactly
@@ -535,8 +537,8 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
 
   /* ---- 4b: what a payment signs, on a card cut that way ---------------------------------- */
   {
-    // (first loads: one binary set of the amount, and the rest in powers of two)
-    for (const [load, pieces] of [[2000, 43], [11000, 45]]) {
+    // (first loads: 2,000 sats is too little for a whole set and is stocked as before; 11,000 is two whole sets of 1 … 2,048 and the rest, 2,810, in eight)
+    for (const [load, pieces] of [[2000, 43], [11000, 32]]) {
       const P = await funded({ feePpk: 0 }, load + 200);
       const Rv = await funded({ sharedMint: P.mint, words: OTHER_WORDS }, 0);
       const c = newCard(P);
@@ -575,7 +577,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     c.tap();
     const writes = [], reports = [];
     await P.W.cardAdd(c, { sats: 11165, pin: '1234' });
-    ok(amounts(c).length === 45 && c.balance() === 11165, '11,165 sats on a card is 45 pieces: the small sizes stocked within the 45 of a first load', amounts(c).join('+'));
+    ok(amounts(c).length === 33 && c.balance() === 11165, '11,165 sats on a card is 33 pieces: two whole sets of 1 … 2,048 and the rest (2,975) in nine', amounts(c).join('+'));
     // the same, with a screen listening
     const c3 = newCard(P);
     await P.W.cardSetUp(c3, { pin: '1234' });
