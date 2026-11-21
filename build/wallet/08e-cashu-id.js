@@ -2418,30 +2418,52 @@
       st.copyTries = 0;
     }
     save(CID_IDS, st);
+    cidCopyLaterDone();
   }
 
   /* A clock's moment that passed while Foxy was away or offline is not kept the moment Foxy comes back or the route does: that
    * is when every ID is listened to, and a copy to the one recovery key a fraction of a second after each day's listen
-   * would tie the listen, and every ID in it, to that key (review of 2026-11-20). It goes a random three to thirty minutes
-   * later, if Foxy is still open and online; put away first, the moment is still due and the next return draws again. */
+   * would tie the listen, and every ID in it, to that key (review of 2026-11-20). It goes once Foxy has been open and online
+   * a random three to thirty minutes in all since the moment passed: only time open counts, and what is left is kept across
+   * put-aways and launches (`foxy.cid.copylate`), so a person whose visits are always short still has the copies go, a few
+   * visits later, at a moment inside one that no listen marks. Every way a passed moment is met goes through here
+   * (`cidCatchUp`, `cidOnRoute`, `cidCopyArm`), never straight to `cidCopyAll`. */
   var CID_COPY_BACK_MIN_MS = 3 * 60 * 1000;
   var CID_COPY_BACK_MAX_MS = 30 * 60 * 1000;
+  var CID_COPY_LATE = 'foxy.cid.copylate';
   var cidCopyLateTimer = null;
+  var cidCopyLateFrom = 0;
+  var cidCopyLateLeft = 0;
+  function cidCopyLateDraw() {
+    if (CID_TESTS && Number(FoxyWallet._cashuIdBackMs) > 0) return Number(FoxyWallet._cashuIdBackMs);
+    var r = window.CashuTS.createRandomSecretKey();
+    return CID_COPY_BACK_MIN_MS + ((r[0] << 16) | (r[1] << 8) | r[2]) % (CID_COPY_BACK_MAX_MS - CID_COPY_BACK_MIN_MS + 1);
+  }
   function cidCopyLater() {
     if (cidCopyLateTimer) return;
-    var wait = CID_COPY_BACK_MIN_MS;
-    if (CID_TESTS && Number(FoxyWallet._cashuIdBackMs) > 0) wait = Number(FoxyWallet._cashuIdBackMs);
-    else {
-      var r = window.CashuTS.createRandomSecretKey();
-      wait += ((r[0] << 16) | (r[1] << 8) | r[2]) % (CID_COPY_BACK_MAX_MS - CID_COPY_BACK_MIN_MS + 1);
-    }
+    var kept = Number((load(CID_COPY_LATE, {}) || {}).left) || 0;
+    var left = kept > 0 ? kept : cidCopyLateDraw();
+    if (!(kept > 0)) save(CID_COPY_LATE, { left: left });
+    cidCopyLateLeft = left;
+    cidCopyLateFrom = Date.now();
     cidCopyLateTimer = setTimeout(function () {
       cidCopyLateTimer = null;
+      save(CID_COPY_LATE, { left: 0 });
       cidCopyAll().then(null, function () {});
-    }, wait);
+    }, left);
   }
+  // put away or offline: the time open so far counts, and the rest waits for the next return
   function cidCopyLaterStop() {
+    if (!cidCopyLateTimer) return;
+    clearTimeout(cidCopyLateTimer);
+    cidCopyLateTimer = null;
+    var left = Math.max(1, cidCopyLateLeft - (Date.now() - cidCopyLateFrom));
+    save(CID_COPY_LATE, { left: left });
+  }
+  // a copy gone (or a fresh moment set): nothing late is waiting any more
+  function cidCopyLaterDone() {
     if (cidCopyLateTimer) { clearTimeout(cidCopyLateTimer); cidCopyLateTimer = null; }
+    try { if (Number((load(CID_COPY_LATE, {}) || {}).left) > 0) save(CID_COPY_LATE, { left: 0 }); } catch (e) {}
   }
 
   function cidCopyDelay() {
@@ -2567,15 +2589,23 @@
       return all;
     }, /** @type {number[]} */ ([])));
     var clockAt = cidClockAt();
-    // one already due while the route is down waits for the route's return too
-    if (clockAt && (clockAt > Date.now() || routeOpen())) next.push(clockAt);
+    var armedAt = Date.now();
+    /* A moment still to come is this timer's; one already passed (met at a return, after a delivery or a look ahead) goes
+     * the late way (`cidCopyLater`), never a second after whatever armed this, which was the listen's moment too. One
+     * passed while the route is down waits for the route's return (`cidOnRoute`). */
+    if (clockAt && clockAt > armedAt) next.push(clockAt);
+    else if (clockAt && routeOpen()) cidCopyLater();
     next = next.sort(function (a, b) { return a - b; })[0];
     if (!next) return;
     cidCopyTimer = setTimeout(function () {
       cidCopyTimer = null;
       var now = Date.now();
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, now); })) cidAheadAll().then(null, function () {});
-      cidCopyAll().then(null, function () {});
+      // the moment came while Foxy was open: it goes now; one that had passed already when this was armed, the late way
+      if (cidClockDue(now)) {
+        if (cidClockAt() > armedAt) cidCopyAll().then(null, function () {});
+        else cidCopyLater();
+      } else cidCopyArm();
     }, Math.max(1000, next - Date.now()));
   }
 

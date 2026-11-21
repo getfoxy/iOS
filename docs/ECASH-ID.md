@@ -726,12 +726,15 @@ days, and no two days of one ID's listens share a key. What is left, plainly:
   relay sees the same name each time one goes. They go on one clock, a random
   moment of each UTC day, never when a visit, a name or a payment happens. A
   moment that passed while Foxy was away does not go when Foxy or its route
-  comes back, which is when every ID is listened to: it goes a random three to
-  thirty minutes later, if Foxy is still open, and otherwise at a later return
-  (`cidCopyLater`). Sent the moment Foxy came back, it went about a quarter of a
+  comes back, which is when every ID is listened to, nor a second after a
+  payment that waited goes: it goes once Foxy has been open and online a random
+  three to thirty minutes in all since then, only time open counting and what
+  is left kept across put-aways (`cidCopyLater`, `foxy.cid.copylate`), so it
+  goes even for someone whose visits are always short, at a moment inside a
+  visit that no listen marks. Sent the moment Foxy came back, it went about a quarter of a
   second after the listen, and tied each day's listen, every ID in it, to that
   one key. What is left: a relay that sees a wrap to the recovery key knows a
-  Foxy was open within the last half hour, as it knows from any listen.
+  Foxy is open, as it knows from any listen.
 - **A card's drop-offs** (money sent to a Foxy Card for pickup, and Drop Off
   lists, CARD-DELIVERY.md) are copied to the same recovery key, but not on this
   clock: each goes one to thirty minutes after the drop-off or the change, and a

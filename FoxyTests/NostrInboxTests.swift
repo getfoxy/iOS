@@ -907,6 +907,27 @@ final class NostrInboxTests: XCTestCase {
         XCTAssertEqual(made.count, 2)
     }
 
+    /// A REQ whose keys cannot be made when it goes (a secret that is not a key: never one of the seed's) goes as filler
+    /// alone, and its end hears nobody: no `onAskEnded` for it, and the listen does not say every REQ was asked.
+    func testAREQWhoseKeysCannotBeMadeHearsNobody() throws {
+        var wanted = (0..<20).map { _ in NostrInbox.Wanted(secrets: [try! NostrCrypto.newKey()], since: 1_700_000_000, whose: [3]) }
+        wanted[18] = NostrInbox.Wanted(secrets: [[UInt8](repeating: 0, count: 32)], since: 1_700_000_000, whose: [7])
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", mostOpen: NostrInbox.mostOpenAsks, onPayment: { _ in }))
+        defer { inbox.close() }
+        var ended: [Int] = []
+        inbox.onAskEnded = { ended.append($0) }
+        var made: [StandIn] = []
+        inbox.connect = { url, _ in let s = StandIn(url, refuses: false); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        for i in 0..<20 { inbox.took("[\"EOSE\",\"\(inbox.asks[i].subscription)\"]", relay: 0); drain() }
+        XCTAssertEqual(try parts(of: made[0].sent.last { $0.contains(inbox.asks[18].subscription) && $0.hasPrefix("[\"REQ\"") }!).keys.count,
+                       NostrInbox.askKeys, "sent all the same, as filler")
+        XCTAssertFalse(ended.contains(18), "its end was taken for its ID heard")
+        XCTAssertEqual(ended.count, 19)
+        XCTAssertFalse(inbox.everyAskAsked)
+    }
+
     /// A stand-in whose read can be made to fail, as a socket that dies does.
     final class DyingStandIn: NostrRelaySocket {
         let url: URL

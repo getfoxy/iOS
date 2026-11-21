@@ -350,6 +350,11 @@ final class NostrInbox {
 
     /// The REQs not built yet, by their place in `asks`, with their secrets (copied; wiped once built, or at `close`).
     private var unbuilt: [Int: Wanted] = [:]
+    /// REQs that went as filler alone because their keys could not be made: their ends hear nobody.
+    private var unasked = Set<Int>()
+    /// Whether every REQ went with its own keys: false once one went as filler alone (`unasked`), so a listen that ended is
+    /// not taken for every ID in it heard (FoxyBridge+CashuID.swift answers the page 0, and the page asks those days again).
+    var everyAskAsked: Bool { unasked.isEmpty }
     private var stablePads = false
 
     /// One REQ's keys from its secrets: the real ones' public halves, in order, then filler to `askKeys` (`stablePad`, or
@@ -406,7 +411,11 @@ final class NostrInbox {
         let b = Self.build(one, stablePads: stablePads)
             ?? Self.build(Wanted(secrets: [], since: one.since, until: one.until), stablePads: false)
         if let b {
-            if b.held.isEmpty && !one.secrets.isEmpty { print("[foxy] \(label): a REQ's keys could not be made; sent as filler") }
+            if b.held.isEmpty && !one.secrets.isEmpty {
+                // its keys were not asked: its end is no end for the IDs it was to carry (`onAskEnded` is not called)
+                unasked.insert(index)
+                print("[foxy] \(label): a REQ's keys could not be made; sent as filler, its IDs not heard")
+            }
             for (k, v) in b.held { secrets[k] = v }
             for (k, v) in b.byKey { whose[k] = v }
             asks[index].pubkeys = b.keys
@@ -756,7 +765,7 @@ final class NostrInbox {
             if oneRelay, answer != nil { armDeadline(relay) }
             guard more == nil else { return }
             guard finished[relay, default: []].insert(index).inserted else { return }
-            if oneRelay { onAskEnded?(index) }
+            if oneRelay, !unasked.contains(index) { onAskEnded?(index) }
             sendNextAsk(after: index, relay: relay)
             guard finished[relay]?.count == asks.count else { return }
             if oneRelay {

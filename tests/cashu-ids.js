@@ -1206,6 +1206,41 @@ async function run() {
     await P.W.cashuIdHush();
     await wait(900);
     ok(lists() === 0, '21: put away before its moment, it does not go', String(lists()));
+    // a payment waiting to go at the return: it goes, and the copy still does not go with it (nor a second after it)
+    P.W._cashuIdBackMs = 0;
+    P.storage.removeItem('foxy.cid.copylate');
+    await P.W.claim((await P.W.invoice(300, '')).hash);
+    const R1 = page(B39.generateMnemonic(B39.wordlist, 128));
+    const r1 = await R1.W.cashuIdMine();
+    await P.W.cashuIdAdd(r1.text, 'Rex');
+    relayDown = true;
+    try { await P.W.cashuIdPay(r1.text, 5); } catch (e) {}
+    relayDown = false;
+    overdue();
+    relay = [];
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(50);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(4000);
+    const paid = relay.filter((x) => x.target !== rec && /"type":"foxy-cashu-id"/.test(x.body)).length;
+    const left = Number((P.store('foxy.cid.copylate', {}) || {}).left) || 0;
+    ok(paid >= 1 && lists() === 0 && left >= 3 * 60 * 1000, '21: a payment that waited goes at the return, and the copy waits three minutes or more after it',
+      JSON.stringify([paid, lists(), left]));
+    await P.W.cashuIdHush();
+    // short visits: only time open counts, and what is left is kept, so the copy goes a few visits on
+    P.storage.removeItem('foxy.cid.copylate');
+    P.W._cashuIdBackMs = 1500;
+    overdue();
+    relay = [];
+    const goneAt = [];
+    for (let v = 0; v < 5 && !goneAt.length; v++) {
+      P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+      await wait(30);
+      P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+      for (let t = 0; t < 12; t++) { await wait(50); if (lists() && !goneAt.length) goneAt.push(v); }
+      await P.W.cashuIdHush();
+    }
+    ok(goneAt.length === 1 && goneAt[0] >= 2, '21: with visits of 0.6 s and 1.5 s to wait, the copy goes in the third visit, not never', JSON.stringify(goneAt));
     P.W._cashuIdBackMs = 0;
   }
 

@@ -250,7 +250,11 @@ extension FoxyBridge {
             print("[foxy] ecash id inbox: " + (ok ? "every REQ answered; listening" : "not listening: no relay answered every REQ"))
             let waiting = self.cashuIdAnswer
             self.cashuIdAnswer = nil
-            waiting?(ok ? 1 : 0)
+            /* A REQ that went as filler alone (its keys could not be made) heard nobody: answered 0, so the page does not mark
+             * every ID of the listen heard and asks their days again; the IDs whose REQs all went are marked as they ended
+             * (`_cashuIdHeard`), and the inbox listens on. */
+            if ok, !inbox.everyAskAsked { print("[foxy] ecash id inbox: a REQ went without its keys; the page asks again") }
+            waiting?(ok && inbox.everyAskAsked ? 1 : 0)
         }
         guard let lasting else { return }
         /* Not in the same REQ, nor on the same circuit, nor at the same moment:
