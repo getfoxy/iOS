@@ -40690,14 +40690,16 @@ class Component extends DCLogic {
 
   /* One ID's HISTORY: only the receives that came to it, from every mint (`histCid`, read by `renderHistory` and filled by
    * `loadHistory` from the rows `cashuIdRowIndex` gives that index). Its name at the top, ALL PAYMENTS back to the whole
-   * list, and a row above the payments that shows its code again (`cidShowKept`). */
+   * list, and a row above the payments that shows its code again (`cidShowKept`). The whole list's SEARCH and open FILTER
+   * are closed on the way in and out, as `go('history')` closes them; its saved kind filter is kept (the ID's list sets its
+   * own, `cidHistoryVals`). */
   cidIdHistory(index) {
     const k = Number(index);
     if (!(Number.isInteger(k) && k >= 0)) return;
     if (this.hideStage) this.hideStage('cashuId');
     this.setState((p) => (p.screen === 'history'
-      ? { histCid: k, histCidRows: null, histFilter: 'all' }
-      : { screen: 'history', stack: p.stack.concat([p.screen]), histMint: '', histCard: '', histCid: k, histCidRows: null, histFilter: 'all' }));
+      ? { histCid: k, histCidRows: null, histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }
+      : { screen: 'history', stack: p.stack.concat([p.screen]), histMint: '', histCard: '', histCid: k, histCidRows: null, histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }));
     this.loadHistory();
   }
 
@@ -40752,7 +40754,7 @@ class Component extends DCLogic {
       histAuditBody: (n ? this.cidTotalText(got) + ' in all, at every mint. ' : '') + 'Only what came to this Ecash ID is listed here.',
       histAuditAction: true,
       histAuditCta: 'ALL PAYMENTS',
-      histAuditGo: () => { this.setState({ histCid: null, histCidRows: null }); this.loadHistory(); },
+      histAuditGo: () => { this.setState({ histCid: null, histCidRows: null, histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }); this.loadHistory(); },
       histAuditInk: 'var(--ok-ink)',
       histAuditEdge: 'rgba(var(--ink-rgb),.12)',
     });
