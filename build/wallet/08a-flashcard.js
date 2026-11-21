@@ -9792,9 +9792,18 @@
     try { FoxyWallet.tag(row.id, { to: (row.memo === 'from card' || row.refund || (row.send && !row.tillKeeps)) ? 'card' : 'card payment' }); } catch (x1) {}
     try { amendTx(row.id, cardRowMarks(row, { memo: row.memo || 'card' })); } catch (x2) {}
     if (!row.lost) return;
-    if (row.card) cardFiledSpent(row.card, cardRowNonces(row), true);
+    var mine = cardRowNonces(row);
+    if (row.card) cardFiledSpent(row.card, mine, true);
     if (row.card) cardSpentSaidToken(row.card, row.token);
     mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === id); }));
+    /* (and any other take-back of the same pieces still kept: an older one the mint called unspent, `superseded`, never made; or a
+     * newer one the mint refused because this one had spent them. Either way these pieces came back by this one) */
+    cardStore(CARD_TAKEN).filter(function (t) {
+      return t && t.lost && t.id !== id && t.card === row.card && cardRowNonces(t).some(function (n) { return mine.indexOf(n) >= 0; });
+    }).forEach(function (t) {
+      dropSwapsInto(t.id);
+      mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === t.id); }));
+    });
     console.log('[foxy] card: a take-back whose answer was lost, or that the mint said was spent, is back');
   }
 
