@@ -27766,7 +27766,7 @@ class Component extends DCLogic {
        * after its date, and there is nothing to tap for) */
       'putback': () => e.noPutBack ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
         reason: 'The mint refused it, and the card had already signed for it, so ' + this.fcSats(e.owed, u) + ' can\u2019t go back onto the card. '
-          + (e.holder ? 'It comes back to this phone after its date, with TAKE IT BACK.' : 'It comes back to the card\u2019s owner after its date.'),
+          + (e.holder ? 'It comes back to this phone after its date, with RESTORE LOST CARD.' : 'It comes back to the card\u2019s owner after its date.'),
         chip: e.limited ? 'The card\u2019s daily limit stays used for it.' : '', shut: { label: 'OK' } })
         : (e.putBackDone > 0) ? ({ tone: 'warn', title: opt.paying ? 'PAYMENT FAILED' : 'NOT TAKEN OFF',
         reason: 'The mint refused it. ' + this.fcSats(e.putBackDone, u) + ' is back on the card.',
@@ -32491,8 +32491,15 @@ class Component extends DCLogic {
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
       const u = this.fcUnitOf(r);
+      // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `unknown`, `noKey`)
+      const open = this.fcBackOpen(r, u);
+      // and what it has given up as spent by somebody else (`spentElsewhere`: refused as already spent twice, a day apart)
+      const gone = Math.max(0, Math.round(Number(r && r.spentElsewhere) || 0));
+      const goneSaid = gone > 0 ? 'The mint says ' + this.fcSats(gone, u) + ' of it was spent, and not by this phone.' : '';
       if (!(this.fcAmt(r) > 0)) {
-        this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: 'Everything this phone put on that card has been spent.' });
+        // NOTHING WAS LEFT only when every piece is taken back or given up as spent by somebody else
+        if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: (goneSaid ? goneSaid + ' ' : '') + open }); return; }
+        this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: goneSaid || 'Everything this phone put on that card has been spent.' });
         return;
       }
       /* Back in this phone: the app's own success screen, RESTORED, with its flash, as money that arrives ends (12-receive.js; the
@@ -32509,6 +32516,7 @@ class Component extends DCLogic {
       }));
       this.haptic && this.haptic('success');
       if (r.later > 0) this.toast(this.fcSats(r.later, u) + ' more can be taken back from the card later.');
+      if (open || goneSaid) this.toast([goneSaid, open].filter(Boolean).join(' '));
     }, (e) => {
       this.hideStage('cardBack');
       if ((e && e.card) === 'other-mint') {
@@ -32518,6 +32526,21 @@ class Component extends DCLogic {
       }
       this.fcFailed(e, { again: () => this.fcTakeBack(key) });
     });
+  }
+
+  /* What a RESTORE LOST CARD did not take back and is not known to be spent, in words, or '' for nothing (21a-flashcard.js
+   * `cardTakeBack`): what the mint refused as already spent and has not given back (if this phone's own swap spent it, the wallet's
+   * recovery brings it here), what it says is being spent, what it did not answer for, and what this phone cannot unlock. Each in the
+   * card's unit. */
+  fcBackOpen(r, u) {
+    if (!r) return '';
+    const n = (k) => Math.max(0, Math.round(Number(r[k]) || 0));
+    const out = [];
+    if (n('unrestored') > 0) out.push('The mint says ' + this.fcSats(n('unrestored'), u) + ' of it was already spent. If this phone spent it, it comes back here.');
+    if (n('pending') > 0) out.push('The mint says ' + this.fcSats(n('pending'), u) + ' of it is being spent right now. Tap RESTORE LOST CARD again later.');
+    if (n('noAnswer') > 0) out.push('The mint did not answer for ' + this.fcSats(n('noAnswer'), u) + ' of it. Tap RESTORE LOST CARD again later.');
+    if (n('unknown') + n('noKey') > 0) out.push('This phone can\u2019t unlock ' + this.fcSats(n('unknown') + n('noKey'), u) + ' of it.');
+    return out.join(' ');
   }
 
   /* The designs a card's face can be drawn in, each by a code of three
@@ -33434,7 +33457,10 @@ class Component extends DCLogic {
     const atMint = this._fcAtMint || {};
     const rows = list.map((r) => {
       const mint = r.takenBack ? null : atMint[r.key];
-      const shown = mint ? Math.min(this.fcAmt(mint), this.fcAmt(r)) : this.fcAmt(r);
+      /* (what the mint has said is spent only once, and what this phone could not ask about, stay in the figure: one answer of the
+       * mint's never empties a row, `cardsStillAtMint`) */
+      const notSure = mint ? Math.max(0, Number(mint.unsure) || 0) + Math.max(0, Number(mint.unknown) || 0) : 0;
+      const shown = mint ? Math.min(this.fcAmt(mint) + notSure, this.fcAmt(r)) : this.fcAmt(r);
       /* (money sent to the card for pickup that this phone never saw on it, the wallet's `sent`: still this phone's to take back, a day
        * after its date, `sentAt`, whether or not the card's own pieces are) */
       const sent = Math.max(0, Math.round(Number(r.sent) || 0));
@@ -33445,8 +33471,9 @@ class Component extends DCLogic {
       const sentDue = sent > 0 && !!r.sentDue;
       const opens = [cardOpens, sentAt].filter((x) => x > 0).reduce((a, b) => (a ? Math.min(a, b) : b), 0);
       const locked = !cardDue && !sentDue && opens > now;
-      const ready = !locked && (cardDue || sentDue) && had > 0;
-      const when = mint ? ' at the mint' : ' when last seen';
+      // (and a card with a take-back the mint refused as already spent, which every RESTORE asks about again: its press stays, Empty or not)
+      const ready = (!locked && (cardDue || sentDue) && had > 0) || (!!r.checkAgain && !r.takenBack);
+      const when = mint && !(notSure > 0) ? ' at the mint' : ' when last seen';
       const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,

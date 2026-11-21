@@ -2842,12 +2842,14 @@ const eq = (got, want, what) =>
     return eq(await ctx.W.balanceSats(), 8, 'balance');
   });
 
-  await test('a swap the mint refuses leaves no record and restores nothing', async () => {
+  /* "Already spent" may be this very swap delivered twice, its first answer lost: its own outputs are asked for once (NUT-09) before
+   * anything is let go (tests/flashcard-takeback-word.js). Nothing there, and the record goes. */
+  await test('a swap the mint refuses as already spent asks once for its own outputs, then leaves no record and restores nothing', async () => {
     const { ctx, mint, read } = await lostCtx({ lose: ['refuse'], next: 20 });
     try { await ctx.W.receiveToken(tok([proof(8)])); } catch (e) { /* expected */ }
     if (read('foxy.cashu.swaps', '[]').length) return 'a record was kept: ' + ctx.storage.getItem('foxy.cashu.swaps');
     await ctx.W.recoverSwaps();
-    if (mint.restores.length) return 'restored ' + JSON.stringify(mint.restores);
+    if (JSON.stringify(mint.restores.map((x) => [x[0], x[1]])) !== '[[20,1]]') return 'restored ' + JSON.stringify(mint.restores);
     return eq(await ctx.W.balanceSats(), 0, 'balance');
   });
 

@@ -208,7 +208,8 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     ok(R.trace.filter((x) => x === 'end' || x === 'error' || x === 'mint /v1/swap').join(' ') === 'end mint /v1/swap' && R.sheet[R.sheet.length - 1] === 'end: Done. See the screen.',
        'the sheet had ended before the swap, and says nothing more now', R.trace.join(', '));
     ok(steps.join(' ') === 'reading signing checking', 'the screen was on checking with the mint', steps.join(' '));
-    ok(asked(R, '/v1/swap') === 1 && asked(R, '/v1/checkstate') === 1, 'one swap, and then, with the card gone, the mint is asked which pieces are still good', R.circuits.map((x) => x.path.replace('/v1/', '')).join(', '));
+    /* (and, first, once for the swap's own outputs: "already spent" may be this very swap delivered twice, tests/flashcard-takeback-word.js) */
+    ok(asked(R, '/v1/swap') === 1 && asked(R, '/v1/restore') === 1 && asked(R, '/v1/checkstate') === 1, 'one swap, and then, with the card gone, the mint is asked for its outputs and which pieces are still good', R.circuits.map((x) => x.path.replace('/v1/', '')).join(', '));
     ok((await bal(R)) === rb && R.W.cardTaken().length === 0, 'nothing was paid, and nothing is left in the card store');
     /* (2.3: the card keeps every nonce it signed for on its paid list and never takes one back, so the 88 that are still good cannot
      * go back on it. Nothing is owed to it; they are its holder's, on the file of the card on the phone that loaded them, for the

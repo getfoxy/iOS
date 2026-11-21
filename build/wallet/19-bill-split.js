@@ -985,7 +985,8 @@
             fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
-            fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined });
+            fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined,
+            spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */
@@ -1039,7 +1040,10 @@
         addProofs(toPile, intoMint, intoWallet, unit);
         // a payment that was arriving is in the pile now, and counted there alone (`arrivingLand`)
         if (/^req-/.test(into)) arrivingLand(into.slice(4));
-        guard.done();
+        /* The swap's record is let go only once the entry is written (`guard.done()` after each `logTx` below): killed between
+         * the pile and the entry, the record is still there, and the recovery that finds its outputs in the pile writes the entry a
+         * lost card's take-back needs (15-receiving.js). Let go first, a take-back killed there had its money in the pile on no
+         * entry, and its row was posted again at every settle and refused for good. */
         // remembered, so the same ecash offered again is said to be this phone's (`mineIfTaken`)
         try { noteTaken(tok.proofs, got); } catch (eT) {}
         if (unit !== 'sat') {
@@ -1097,6 +1101,7 @@
           // taken from a cashier at this phone's till (`opts.till`, 08d-till.js)
           if (opts && opts.till) { entryU.till = true; entryU.who = 'cashier'; }
           logTx(entryU, into);
+          guard.done();
           console.log('[foxy] took', formatAmount(got, unit), 'of', unitName(unit), 'ecash at', hostOf(tok.mint),
                       tok.amount !== got + toCardU ? '(' + formatAmount(tok.amount - got - toCardU, unit) + ' to the mint fee)' : '',
                       toCardU ? '(' + formatAmount(toCardU, unit) + ' went to the card’s own change)' : '');
@@ -1173,6 +1178,7 @@
         // taken from a cashier at this phone's till (`opts.till`, 08d-till.js)
         if (opts && opts.till) { /** @type {any} */ (entry).till = true; /** @type {any} */ (entry).who = 'cashier'; }
         logTx(entry, into);
+        guard.done();
         console.log('[foxy] took', got, 'sats of ecash at', hostOf(tok.mint),
                     tok.amount !== got + toCard ? '(' + (tok.amount - got - toCard) + ' to the mint fee)' : '',
                     toCard ? '(' + toCard + ' went to the card\u2019s own change)' : '');

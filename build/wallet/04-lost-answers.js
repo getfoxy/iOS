@@ -134,7 +134,10 @@
         try { call = Promise.resolve(run()); } catch (e) { done(); return Promise.reject(e); }
         return call.then(function (res) { done(); return res; }, function (e) {
           done();
-          if (mine.length && mintRefused(e)) {
+          /* Not on "already spent" (`spentSaid`): the request may have been delivered twice and done the first time, and its
+           * outputs are the only road to that money. They stay on the record for the mint to be asked about them (NUT-09, `lost`),
+           * and come off when it has answered. */
+          if (mine.length && mintRefused(e) && !spentSaid(e)) {
             list = list.filter(function (r) { return mine.indexOf(r) < 0; });
             try { put(true); } catch (x) { console.warn('[foxy] a refused request\u2019s counters could not be taken off its record:', x && x.message); }
           }
@@ -1062,9 +1065,21 @@
     var l = loadSwaps().filter(function (x) { return x.id !== rec.id; });
     var worth = (rec.outputs && rec.outputs.length) || (rec.locked && rec.locked.length);
     if (worth) l.push(rec);
-    if (before) mustSave(K.swaps, l.slice(-50), true);
-    else if (rec.locked && rec.locked.length) mustSave(K.swaps, l.slice(-50));
-    else save(K.swaps, l.slice(-50));
+    l = swapsCut(l);
+    if (before) mustSave(K.swaps, l, true);
+    else if (rec.locked && rec.locked.length) mustSave(K.swaps, l);
+    else save(K.swaps, l);
+  }
+  /* The store keeps the newest SWAPS_KEPT records, and never cuts one that is the only road to money: a locked send's (its outputs
+   * no seed rebuilds), one the mint said was spent before it gave its outputs back (`unrestored`), or a lost card's take-back
+   * (`cardback-`). Fifty refused till payments pushed a take-back's record out, and its money with it. */
+  var SWAPS_KEPT = 50;
+  function swapsCut(l) {
+    var always = function (x) { return !!(x && ((x.locked && x.locked.length) || x.unrestored || /^cardback-/.test(String(x.into || '')))); };
+    var others = l.filter(function (x) { return !always(x); });
+    var drop = {};
+    others.slice(0, Math.max(0, others.length - SWAPS_KEPT)).forEach(function (x) { drop[x.id] = true; });
+    return l.filter(function (x) { return !drop[x.id]; });
   }
 
   /* When each of these was last asked about, so the sweep can space itself out.
@@ -1293,6 +1308,49 @@
     if (left.length !== l.length) save(K.swaps, left);
   }
 
+  /* The entry a receive's or a reclaim's swap is written under when the recovery finds it: the entry it names (`into`), else one
+   * named after the record itself, so that the recovery that finds it twice (killed between the entry and the record's drop) sees
+   * the entry and writes no second one. */
+  function swapEntryHash(r) {
+    if (r && typeof r.into === 'string' && r.into) return r.into;
+    return (r && r.kind === 'reclaim' ? 'reclaim-' : 'token-') + String((r && r.id) || Date.now());
+  }
+
+  /* The records of one entry's swap (`into`) asked about now, whatever their turn (`recoverSwaps`). Resolves whether NUT-09 answered
+   * for one of them (`emptyAt`, written by the recovery when it answered with nothing at the outputs) or the swap was found (its entry
+   * written): { found, answered }. */
+  function askSwapsInto(into) {
+    var startS = Math.floor(Date.now() / 1000);
+    var l = loadSwaps(), any = false;
+    l.forEach(function (r) { if (r.into === into) { r.tried = 0; r.lastTry = 0; any = true; } });
+    if (!any) return Promise.resolve({ found: txSeen(into), answered: false });
+    save(K.swaps, l);
+    return FoxyWallet.recoverSwaps().then(null, function () { return null; }).then(function () {
+      return { found: txSeen(into), answered: loadSwaps().some(function (r) { return r.into === into && Number(r.emptyAt) >= startS; }) };
+    });
+  }
+  // a record's mark that NUT-09 answered with nothing at its outputs, written in place
+  function noteSwapEmpty(id, whenS) {
+    var l = loadSwaps(), touched = false;
+    l.forEach(function (r) { if (r.id === id) { r.emptyAt = whenS; touched = true; } });
+    if (touched) save(K.swaps, l);
+  }
+
+  // the records the mint said were spent before they gave their outputs back, asked about now, whatever their turn
+  function unrestoredAgain() {
+    var l = loadSwaps(), any = false;
+    l.forEach(function (r) { if (r.unrestored) { r.tried = 0; r.lastTry = 0; any = true; } });
+    if (!any) return Promise.resolve();
+    save(K.swaps, l);
+    return FoxyWallet.recoverSwaps().then(function () {}, function () {});
+  }
+
+  // every record of a swap for one entry (`into`): a card's row whose swap is over one way or the other
+  function dropSwapsInto(into) {
+    if (!into) return;
+    loadSwaps().filter(function (x) { return x.into === into; }).forEach(function (x) { dropSwap(x.id); });
+  }
+
   function swapKept(id) {
     return loadSwaps().some(function (x) { return x.id === id; });
   }
@@ -1420,7 +1478,8 @@
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
       return liveUnheld(w, found).then(/** @returns {*} */ function (live) {
-        if (!live.length) return { signed: found.length, live: live, take: null };
+        // (`found`: what is signed at its counters, for a recovery that asks whether it is already in the pile)
+        if (!live.length) return { signed: found.length, live: live, take: null, found: found };
         return swapExpectation(w, rec).then(function (want) {
           var take = matchExpected(rows, live, want);
           if (take) {
@@ -2033,6 +2092,20 @@
     }, function () { return 0; });
   }
 
+  /* Did the mint answer a swap "already spent"? Every form the true table of mint refusals has for it
+   * (Local/reports/redteam-2026-11-20/libraries-round4/errcodes/TABLE.md): 11001 in the old numbering and the new, at HTTP 400
+   * (Nutshell, CDK 0.15 on) or 500 (CDK before 0.15 answers every refusal so), its words in `detail` ("Token already spent.",
+   * "proofs already spent") or, CDK 0.8, in `error` ("Token Already Spent") with `detail` null.
+   * TO BE REPLACED by the mint-codes classifier (branch b21/mint-codes) once that is merged: kept to this one question. */
+  function spentSaid(e) {
+    if (!e || typeof e !== 'object') return false;
+    var code = Number(e.code || (e.response && e.response.code) || (e.body && e.body.code));
+    if (code === 11001) return true;
+    var words = [e.message, e.detail, e.error, e.response && e.response.detail, e.response && e.response.error]
+      .filter(function (x) { return typeof x === 'string'; }).join(' ');
+    return /already spent/i.test(words);
+  }
+
   /* Did the mint refuse because some of the ecash sent was already spent? */
   function inputsSpent(e) {
     return !!e && mintKind(e) === 'spent';
@@ -2170,6 +2243,9 @@
       });
     };
     if (meta && Array.isArray(meta.inputs)) rec.inputs = keep(meta.inputs);
+    /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
+     * spent when such a swap's record has found nothing for long (15-receiving.js). Nothing that can be spent. */
+    if (meta && Array.isArray(meta.spends)) rec.spends = meta.spends.filter(function (x) { return typeof x === 'string'; }).slice(0, 200);
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record
      * as well knows the send finished (`swapFinished`), and adds nothing. */
@@ -2464,7 +2540,26 @@
        * other swap's are before it tries again (`onceMoreIfSigned`), so
        * that the next payment set out here is not refused the same way. */
       if (fixed && alreadySigned(e)) { try { skipSignedCounters(w, COUNTER_SKIPS[1]).then(null, function () {}); } catch (x0) {} }
-      if (!(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      /* "Already spent", in any of its forms (`spentSaid`), to a swap whose outputs are this phone's from its seed: the inputs are
+       * spent, and this very swap may be what spent them (its request delivered twice, its first answer lost; one answer of the
+       * mint's is never the end of it). Not an ending until the mint has been asked for these outputs (NUT-09): they restore, and
+       * the money is this phone's; they do not, and a swap whose outputs a signature binds (`fixed`: a card's, or this phone's own
+       * key's in a take-back) keeps its record, marked spent and not restored (`unrestored`), and is asked again at later settles
+       * (`_recoverSwapsOnce`); any other is let go, as before, once asked. A locked send's outputs are no seed's, and are not asked. */
+      var spentOurs = !locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id) && !!(rec.outputs && rec.outputs.length);
+      if (!spentOurs && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      var notRestored = function () {
+        if (fixed) {
+          rec.unrestored = rec.unrestored || Math.floor(Date.now() / 1000);
+          try { writeSwap(rec, true); }
+          catch (xW) { console.error('[foxy] ' + label + ': its record could not be marked spent and not restored (' + ((xW && xW.message) || xW) + ')'); }
+          console.warn('[foxy] ' + label + ': the mint says its inputs are spent and has not given its outputs back; the record is kept and asked again later');
+          try { e.foxyUnrestored = true; } catch (xE) {}
+          throw e;
+        }
+        dropSwap(rec.id);
+        throw e;
+      };
       var w2 = onCircuit(w);
       console.warn('[foxy] ' + label + ': no answer from the mint (' + String((e && e.message) || e).slice(0, 60) +
         '); asking for the outputs it reserved, on another circuit');
@@ -2484,6 +2579,8 @@
             // signed, and none of it unspent and unheld: nothing there to add, ever.
             // Unspent but not what this swap made: the record stays, nothing is added.
             if (got.signed && !got.live.length) { dropSwap(rec.id); releaseHeld(rec.id, false); }
+            // "already spent", and nothing at its counters: kept where its outputs are bound, else let go (`notRestored`)
+            else if (spentOurs && !got.signed) return notRestored();
             else if (!got.signed) holdInputs(rec, e);
             throw e;
           }
@@ -2491,6 +2588,9 @@
         }, function (x) {
           if (x && (x.recovered || x.parked)) throw x;
           letGoNow();
+          /* "already spent" and the mint not asked for the outputs: a bound swap's record is kept as spent and not restored, and
+           * marked as not asked (`foxyNotAsked`): a NUT-09 that could not be reached is no answer, and counts toward nothing */
+          if (spentOurs && fixed && swapKept(rec.id)) { try { e.foxyNotAsked = true; } catch (xN) {} return notRestored(); }
           // the mint could not be asked (offline): the inputs wait with the record
           if (swapKept(rec.id)) holdInputs(rec, e);
           throw e;

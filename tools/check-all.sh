@@ -258,6 +258,7 @@ check "flashcard one signature" 1 node tests/flashcard-sigall.js
 check "flashcard stale lift" 1 node tests/flashcard-stale-lift.js
 check "flashcard under the keeper's yes" 1 node tests/flashcard-gate.js
 check "flashcard take back" 1 node tests/flashcard-takeback.js
+check "flashcard take back, the mint's word" 1 node tests/flashcard-takeback-word.js
 check "flashcard screens" 1 node tests/flashcard-screens.js
 check "card headers"    1 node tests/card-headers.js
 check "card spin"       1 node tests/card-spin.js
