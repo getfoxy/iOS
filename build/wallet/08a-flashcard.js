@@ -10323,6 +10323,10 @@
     var open = cardStore(CARD_TAKEN).filter(function (r) {
       if (!r || r.card !== card.key || r.resume || r.refund || r.send || r.all || r.lost) return false;
       if (cardRowUnit(r) !== cu || cardRowAmt(r) !== want) return false;
+      /* (a payment the mint called spent and has not given back, its swap's record kept, `unrestored`: that record is asked in its own
+       * turn and finishes it (`recoverSwaps`, `cardSettle`), and its swap is never posted again while it is kept. It is not this sale's
+       * answer and does not hold this sale up, as one spent and not found does not: review of b84eb130, M1) */
+      if (r.unrestored && cardSwapOpen(r.id)) return false;
       var at = cardRowMint(r);
       return !(here && at && at !== here);
     });

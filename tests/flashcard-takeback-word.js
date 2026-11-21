@@ -524,6 +524,42 @@ async function tillUnrestored(mode) {
   R.fate = null;
 }
 
+/* ---- the same card tapped again for the same amount while a payment of it waits unrestored (review of b84eb130, M1) ----
+ * A till's card payment the mint called spent and has not given back (a copy of the card spent it first, or the restore says nothing
+ * yet): its row is `unrestored` and its swap's record kept. The card tapped again at that till for the same amount is charged for this
+ * sale; the waiting row is neither the answer nor posted again (`cardPaidBefore`), and no second record of it is written. */
+async function tillUnrestoredTapsAgain() {
+  const H = await funded({}, 60000); quiet(H);
+  const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0); quiet(R);
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true }); card.tap();
+  await H.W.cardAdd(card, { sats: 2000, pin: '1234' }); card.tap();
+  let dup = 0;
+  // the first swap made at the mint and "already spent" heard; NUT-09 says nothing of its outputs, for good
+  R.fate = (m) => {
+    if (isSwap(m) && dup++ === 0) { R.mint.handle(m); return SPENT_SAID['400']; }
+    if (isRestore(m)) return '200\n{"outputs":[],"signatures":[],"promises":[]}';
+    return null;
+  };
+  card.tap();
+  const r = await res(R.W.cardPay(card, { sats: 300, pin: '1234' })); await settle();
+  const row = stored(R, TAKEN, [])[0] || {};
+  ok(r && r.card === 'waiting' && row.unrestored, 'M1: a card payment the mint called spent and has not given back waits, unrestored', JSON.stringify(r && [r.card, !!row.unrestored]));
+  const recsOf = () => stored(R, SWAPS, []).filter((x) => x.into === row.id).length;
+  const outs = [];
+  for (let i = 0; i < 3; i++) {
+    const b = later(R, (i + 1) * 5 * MIN), bh = later(H, (i + 1) * 5 * MIN);
+    card.tap();
+    outs.push(await res(R.W.cardPay(card, { sats: 300, pin: '1234' }))); await settle();
+    b(); bh();
+  }
+  ok(outs.every((o) => o && !o.card && o.sats === 300 && !o.already), 'M1: the card tapped again three times for the same amount pays each sale, never refused as waiting',
+     JSON.stringify(outs.map((o) => o && (o.card ? o.card + ': ' + o.message : [o.sats, !!o.already]))));
+  ok((await R.W.balanceSats()) === 900 && recsOf() === 1 && stored(R, TAKEN, []).filter((x) => x.id === row.id).length === 1,
+     'M1: 900 in, the waiting payment still kept once, and one record of its swap, not one more a tap', JSON.stringify([await R.W.balanceSats(), recsOf()]));
+  R.fate = null;
+}
+
 /* ---- a restore from the words that finds an unrestored take-back's money writes its entry (probe t2 SCAN) ---- */
 async function restoreFinds() {
   const H = await funded({}, 60000); if (!process.env.LOUD) quiet(H);
@@ -744,7 +780,7 @@ async function killedAt(n, mode) {
     pendNut: () => pendingEndsNothing('400\n{"code":11002,"detail":"proofs are pending"}'), pendingAtPress2, unspentEmpty: () => unspentLie('empty'), unspentDown: () => unspentLie('down'),
     killGiveup: async () => { for (let n = 1; n < 60; n++) { const r = await pressKilledAt(n, 'giveup'); if (r.over) break; console.log(JSON.stringify(r)); } },
     killRetake: async () => { for (let n = 1; n < 60; n++) { const r = await pressKilledAt(n, 'retake'); if (r.over) break; console.log(JSON.stringify(r)); } }, lied: () => liedSwap('lied', false), wrong: () => liedSwap('wrong', true), otherKinds, storeCut, restoreFinds, spentNotRestored, lookLie, noKeyGroup, keysUnknown, rawText,
-    tillDid: () => tillUnrestored('did'), tillElsewhere: () => tillUnrestored('elsewhere') })[process.env.FOXY_ONLY](); console.log(failed ? 'FAILED' : 'passed'); process.exit(failed ? 1 : 0); }
+    tillDid: () => tillUnrestored('did'), tillElsewhere: () => tillUnrestored('elsewhere'), tillAgain: tillUnrestoredTapsAgain })[process.env.FOXY_ONLY](); console.log(failed ? 'FAILED' : 'passed'); process.exit(failed ? 1 : 0); }
   for (const mode of Object.keys(SPENT_SAID)) await tookThenSpent(mode);
   await spentNotRestored();
   await oneLie();
@@ -770,6 +806,7 @@ async function killedAt(n, mode) {
   await storeCut();
   await tillUnrestored('did');
   await tillUnrestored('elsewhere');
+  await tillUnrestoredTapsAgain();
   await restoreFinds();
   {
     const bad = [];
