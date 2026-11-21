@@ -1058,9 +1058,9 @@
                   /* A card payment's (not a lost card's take-back, which only two refused RESTOREs a day apart end, 21a-flashcard.js):
                    * after CARD_UNRESTORED_DAYS with nothing at its counters and its pieces spent, not this phone's. Let go, said in
                    * the log, and its row with it (`cardUnrestoredEnded`): the record was kept for ever, at every till a copy paid. */
-                  var gone = nowS - (Number(r.unrestored) || nowS);
+                  var unrestoredFor = nowS - (Number(r.unrestored) || nowS);
                   var back = /^cardback-/.test(String(r.into || ''));
-                  if (!back && gone >= CARD_UNRESTORED_DAYS * 86400) {
+                  if (!back && unrestoredFor >= CARD_UNRESTORED_DAYS * 86400) {
                     var ask = Array.isArray(r.spends) && r.spends.length
                       ? Promise.resolve(uw.checkProofsStates(r.spends.map(function (x) { return { secret: x }; }))).then(function (states) {
                         return (states || []).length === r.spends.length && states.every(function (st) { return String((st && (st.state || st.State)) || '').toUpperCase() === 'SPENT'; });
