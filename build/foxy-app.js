@@ -32317,12 +32317,15 @@ class Component extends DCLogic {
       this.forceUpdate();
       // in the card's own unit: a dollar card's cents are back in this phone's dollars
       const u = this.fcUnitOf(r);
-      // what this RESTORE did not take back and is not known to be spent (the wallet's `unsure`, `pending`, `unknown`, `noKey`, `unrestored`)
+      // what this RESTORE did not take back and is not known to be spent (the wallet's `unrestored`, `pending`, `noAnswer`, `unknown`, `noKey`)
       const open = this.fcBackOpen(r, u);
+      // and what it has given up as spent by somebody else (`spentElsewhere`: refused as already spent twice, a day apart)
+      const gone = Math.max(0, Math.round(Number(r && r.spentElsewhere) || 0));
+      const goneSaid = gone > 0 ? 'The mint says ' + this.fcSats(gone, u) + ' of it was spent, and not by this phone.' : '';
       if (!(this.fcAmt(r) > 0)) {
-        // NOTHING WAS LEFT only when every piece is confirmed spent or taken back
-        if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: open }); return; }
-        this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: 'Everything this phone put on that card has been spent.' });
+        // NOTHING WAS LEFT only when every piece is taken back or given up as spent by somebody else
+        if (open) { this.blockedCard('fc-back', { tone: 'warn', title: 'NOT RESTORED YET', reason: (goneSaid ? goneSaid + ' ' : '') + open }); return; }
+        this.blockedCard('fc-back', { tone: 'warn', title: 'NOTHING WAS LEFT ON IT', reason: goneSaid || 'Everything this phone put on that card has been spent.' });
         return;
       }
       /* Back in this phone: the app's own success screen, RESTORED, with its flash, as money that arrives ends (12-receive.js; the
@@ -32339,7 +32342,7 @@ class Component extends DCLogic {
       }));
       this.haptic && this.haptic('success');
       if (r.later > 0) this.toast(this.fcSats(r.later, u) + ' more can be taken back from the card later.');
-      if (open) this.toast(open);
+      if (open || goneSaid) this.toast([goneSaid, open].filter(Boolean).join(' '));
     }, (e) => {
       this.hideStage('cardBack');
       if ((e && e.card) === 'other-mint') {
@@ -32352,15 +32355,16 @@ class Component extends DCLogic {
   }
 
   /* What a RESTORE LOST CARD did not take back and is not known to be spent, in words, or '' for nothing (21a-flashcard.js
-   * `cardTakeBack`): what the mint has said is spent only once, what it says is being spent, what this phone cannot unlock, and what
-   * the mint says this very take-back spent and has not given back yet. Each in the card's unit. */
+   * `cardTakeBack`): what the mint refused as already spent and has not given back (if this phone's own swap spent it, the wallet's
+   * recovery brings it here), what it says is being spent, what it did not answer for, and what this phone cannot unlock. Each in the
+   * card's unit. */
   fcBackOpen(r, u) {
     if (!r) return '';
     const n = (k) => Math.max(0, Math.round(Number(r[k]) || 0));
     const out = [];
-    if (n('unrestored') > 0) out.push('The mint says ' + this.fcSats(n('unrestored'), u) + ' of it was already taken back, but it hasn\u2019t given it to this phone yet. Foxy keeps asking.');
-    if (n('unsure') > 0) out.push('The mint says ' + this.fcSats(n('unsure'), u) + ' of it was spent. Foxy checks again to be sure: tap RESTORE LOST CARD again in 10 minutes.');
+    if (n('unrestored') > 0) out.push('The mint says ' + this.fcSats(n('unrestored'), u) + ' of it was already spent. If this phone spent it, it comes back here.');
     if (n('pending') > 0) out.push('The mint says ' + this.fcSats(n('pending'), u) + ' of it is being spent right now. Tap RESTORE LOST CARD again later.');
+    if (n('noAnswer') > 0) out.push('The mint did not answer for ' + this.fcSats(n('noAnswer'), u) + ' of it. Tap RESTORE LOST CARD again later.');
     if (n('unknown') + n('noKey') > 0) out.push('This phone can\u2019t unlock ' + this.fcSats(n('unknown') + n('noKey'), u) + ' of it.');
     return out.join(' ');
   }

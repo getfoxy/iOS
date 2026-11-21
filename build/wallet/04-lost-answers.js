@@ -119,7 +119,10 @@
         try { call = Promise.resolve(run()); } catch (e) { done(); return Promise.reject(e); }
         return call.then(function (res) { done(); return res; }, function (e) {
           done();
-          if (mine.length && mintRefused(e)) {
+          /* Not on "already spent" (`spentSaid`): the request may have been delivered twice and done the first time, and its
+           * outputs are the only road to that money. They stay on the record for the mint to be asked about them (NUT-09, `lost`),
+           * and come off when it has answered. */
+          if (mine.length && mintRefused(e) && !spentSaid(e)) {
             list = list.filter(function (r) { return mine.indexOf(r) < 0; });
             try { put(true); } catch (x) { console.warn('[foxy] a refused request\u2019s counters could not be taken off its record:', x && x.message); }
           }
@@ -1045,9 +1048,21 @@
     var l = loadSwaps().filter(function (x) { return x.id !== rec.id; });
     var worth = (rec.outputs && rec.outputs.length) || (rec.locked && rec.locked.length);
     if (worth) l.push(rec);
-    if (before) mustSave(K.swaps, l.slice(-50), true);
-    else if (rec.locked && rec.locked.length) mustSave(K.swaps, l.slice(-50));
-    else save(K.swaps, l.slice(-50));
+    l = swapsCut(l);
+    if (before) mustSave(K.swaps, l, true);
+    else if (rec.locked && rec.locked.length) mustSave(K.swaps, l);
+    else save(K.swaps, l);
+  }
+  /* The store keeps the newest SWAPS_KEPT records, and never cuts one that is the only road to money: a locked send's (its outputs
+   * no seed rebuilds), one the mint said was spent before it gave its outputs back (`unrestored`), or a lost card's take-back
+   * (`cardback-`). Fifty refused till payments pushed a take-back's record out, and its money with it. */
+  var SWAPS_KEPT = 50;
+  function swapsCut(l) {
+    var always = function (x) { return !!(x && ((x.locked && x.locked.length) || x.unrestored || /^cardback-/.test(String(x.into || '')))); };
+    var others = l.filter(function (x) { return !always(x); });
+    var drop = {};
+    others.slice(0, Math.max(0, others.length - SWAPS_KEPT)).forEach(function (x) { drop[x.id] = true; });
+    return l.filter(function (x) { return !drop[x.id]; });
   }
 
   /* When each of these was last asked about, so the sweep can space itself out.
@@ -1274,6 +1289,29 @@
     var l = loadSwaps();
     var left = l.filter(function (x) { return x.id !== id; });
     if (left.length !== l.length) save(K.swaps, left);
+  }
+
+  /* The entry a receive's or a reclaim's swap is written under when the recovery finds it: the entry it names (`into`), else one
+   * named after the record itself, so that the recovery that finds it twice (killed between the entry and the record's drop) sees
+   * the entry and writes no second one. */
+  function swapEntryHash(r) {
+    if (r && typeof r.into === 'string' && r.into) return r.into;
+    return (r && r.kind === 'reclaim' ? 'reclaim-' : 'token-') + String((r && r.id) || Date.now());
+  }
+
+  // the records the mint said were spent before they gave their outputs back, asked about now, whatever their turn
+  function unrestoredAgain() {
+    var l = loadSwaps(), any = false;
+    l.forEach(function (r) { if (r.unrestored) { r.tried = 0; r.lastTry = 0; any = true; } });
+    if (!any) return Promise.resolve();
+    save(K.swaps, l);
+    return FoxyWallet.recoverSwaps().then(function () {}, function () {});
+  }
+
+  // every record of a swap for one entry (`into`): a card's row whose swap is over one way or the other
+  function dropSwapsInto(into) {
+    if (!into) return;
+    loadSwaps().filter(function (x) { return x.into === into; }).forEach(function (x) { dropSwap(x.id); });
   }
 
   function swapKept(id) {
@@ -2167,6 +2205,9 @@
       });
     };
     if (meta && Array.isArray(meta.inputs)) rec.inputs = keep(meta.inputs);
+    /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
+     * spent when such a swap's record has found nothing for long (15-receiving.js). Nothing that can be spent. */
+    if (meta && Array.isArray(meta.spends)) rec.spends = meta.spends.filter(function (x) { return typeof x === 'string'; }).slice(0, 200);
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record
      * as well knows the send finished (`swapFinished`), and adds nothing. */

@@ -80,7 +80,9 @@ function later(c, ms) {
   /* marked as a lost card's take-back (`lost`): that card cannot be read, so its own list cannot be opened, and home's history
    * keeps this row (26-render-history-and-contacts.js; the list itself is pinned in history-notes §6) */
   ok(entry.card === card.key && entry.lost === true, 'and the entry names the card and is marked the take-back of a lost card', JSON.stringify([entry.card === card.key, entry.lost]));
-  ok(H.W.cardTaken().length === 0, 'and nothing left waiting');
+  /* (the 1,024 the card paid with at the other phone: the mint says it is spent, which is never acted on, so it was sent to be taken
+   * back too, refused, and is kept as spent and not restored until a RESTORE a day later is refused again: tests/flashcard-takeback-word.js) */
+  ok(H.W.cardTaken().length === 1 && back.unrestored === 1024, 'and nothing left waiting but the 1,024 the mint refused as already spent', JSON.stringify([H.W.cardTaken().length, back.unrestored]));
   const again = await H.W.cardTakeBack(card.key);
   ok(again.sats === 0 && (await bal(H)) === hBefore + 976, 'taken back a second time, there is nothing more', String(again.sats));
 
@@ -89,7 +91,9 @@ function later(c, ms) {
   card.tap();
   const rBefore = await bal(R);
   const stale = await R.W.cardPay(card, { sats: 500, pin: '1234' }).then(() => null, (e) => e);
-  ok(stale && stale.card === 'spent' && (await bal(R)) === rBefore, 'found again, the card cannot spend what was taken back: the mint says it is spent', stale && stale.message);
+  /* (the till is told the mint has not said what became of it: this phone's own swap could be what spent it, and only a fortnight
+   * of nothing at its counters with its pieces spent lets it go, tests/flashcard-takeback-word.js) */
+  ok(stale && (stale.card === 'spent' || stale.card === 'waiting') && (await bal(R)) === rBefore, 'found again, the card cannot spend what was taken back: nothing is paid', stale && stale.message);
 
   /* ---- a phone that has read the card since knows its change too ---------- */
   {
@@ -231,13 +235,12 @@ function later(c, ms) {
     H.storage.setItem(CARDS, JSON.stringify(filed));
     ok(H.W.cardsList().filter((c) => c.key === far)[0].amount === 2000, 'and a card at another mint is on file with 2,000');
 
-    /* One answer of the mint's is not the end of a piece (tests/flashcard-takeback-word.js): the mint asked a quarter of an hour before,
-     * a piece it says is spent is said spent once and stays in the row's figure; the asking below, ten minutes or more after it,
-     * confirms it, and the row says the smaller figure from then. */
+    /* What the mint SAYS of a lost card's pieces is shown and never acted on (tests/flashcard-takeback-word.js): asked at any number of
+     * looks, a piece it says is spent stays in the row's figure and the row keeps its press; only a refused take-back counts. */
     const pre = later(H, MONTH - 15 * 60 * 1000);
     for (const k of H.W.cardsList().filter((c) => !c.takenBack && c.amount > 0 && c.key !== far).map((c) => c.key)) await H.W.cardsStillAtMint(k);
     pre();
-    ok(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount === 2000, 'asked once, the mint’s “spent” is not believed yet: the row still says 2,000',
+    ok(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount === 2000, 'asked, the mint’s “spent” is noted and not believed: the row still says 2,000',
        String(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount));
     const undo6 = later(H, MONTH);
     const a = appOn(H, { screen: 'home', stack: [] });
@@ -249,34 +252,31 @@ function later(c, ms) {
     a.fcRestoreLost();
     ok(sub(name6) === '$ 1.20 when last seen' && restore(a).row(name6).ready && sub(farName) === '$ 1.20 when last seen',
        'opened, a ready card’s row says what this phone last knew on it, as before', sub(name6));
-    await until('the mint’s word on the card', () => sub(name6) !== '$ 1.20 when last seen');
     await until('every card at this mint to be asked about', () => asked(H, '/v1/checkstate') - checks0 === atThisMint);
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
-    ok(sub(name6) === '$ 0.59 at the mint' && restore(a).row(name6).ready && restore(a).row(name6).top === 'Ready',
-       'the mint answers: the row says the 976 still at the mint, dollars first, and is still ready', sub(name6));
+    ok(sub(name6) === '$ 1.20 when last seen' && restore(a).row(name6).ready && restore(a).row(name6).top === 'Ready',
+       'the mint says 1,024 of it is spent: noted, not believed; the row still says what this phone knew, and is still ready', sub(name6));
     ok(asked(H, '/v1/checkstate') - checks0 === atThisMint && atThisMint >= 2,
        'one request for each card at this mint with pieces on file, and none more', (asked(H, '/v1/checkstate') - checks0) + ' of ' + atThisMint);
     ok(sub(farName) === '$ 1.20 when last seen', 'a card at another mint is not asked, and its row is as it was', sub(farName));
-    ok(sub(name5) === 'Empty at the mint' && restore(a).row(name5).top === 'Nothing' && !restore(a).row(name5).ready,
-       'a card whose pieces were all taken back elsewhere: Empty at the mint, Nothing / To Restore, no press', sub(name5));
+    ok(/when last seen$/.test(sub(name5)) && restore(a).row(name5).ready,
+       'a card whose pieces were all taken back elsewhere keeps its press: the mint’s word alone gives nothing up', sub(name5));
     ok(asked(H, '/v1/swap') === swaps0 && (await bal(H)) === bal0 && !H.W.cardsList().filter((c) => c.key === c6.key)[0].takenBack,
        'nothing is swapped, spent or taken back by the asking');
-    ok(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount === 976, 'and the card’s row on file now says the 976 the mint holds',
+    ok(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount === 2000, 'and the card’s row on file still says 2,000',
        String(H.W.cardsList().filter((c) => c.key === c6.key)[0].amount));
     ok((await H.W.cardsStillAtMint(far)) === null && asked(H, '/v1/checkstate') - checks0 === atThisMint,
        'asked by itself, the card at another mint answers nothing and sends nothing');
 
-    // the next opening, and the mint does not answer: the stored answer has trimmed the figure, and the row stays as it is
+    // the next opening, and the mint does not answer: the rows stay as they are
     H.deaf = true;
     const checks1 = asked(H, '/v1/checkstate');
-    // (the card taken back elsewhere has nothing left to ask about now: its pieces are on file as spent)
     const left1 = H.W.cardsList().filter((c) => !c.takenBack && c.amount > 0 && c.key !== far).length;
     a.fcRestoreLost();
-    ok(sub(name6) === '$ 0.59 when last seen', 'opened again, the row says the smaller figure at once, as when last seen', sub(name6));
     await until('the asking to fail', () => asked(H, '/v1/checkstate') - checks1 === left1);
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
-    ok(left1 === 1 && sub(name6) === '$ 0.59 when last seen' && restore(a).row(name6).ready && sub(name5) === 'Empty when last seen',
-       'with no answer from the mint the rows are left as they were', sub(name6) + ' / ' + sub(name5) + ' / ' + left1);
+    ok(left1 === atThisMint && sub(name6) === '$ 1.20 when last seen' && restore(a).row(name6).ready,
+       'with no answer from the mint the rows are left as they were', sub(name6) + ' / ' + left1);
     ok((await H.W.cardsStillAtMint(c6.key)) === null, 'and the look answers nothing, never an error');
     H.deaf = false;
 
@@ -285,17 +285,18 @@ function later(c, ms) {
     const checks2 = asked(H, '/v1/checkstate');
     a.fcRestoreLost();
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
-    ok(asked(H, '/v1/checkstate') === checks2 && sub(name6) === '$ 0.59 when last seen', 'offline, the mint is not asked and the row reads as when last seen', sub(name6));
+    ok(asked(H, '/v1/checkstate') === checks2 && sub(name6) === '$ 1.20 when last seen', 'offline, the mint is not asked and the row reads as when last seen', sub(name6));
     a.offline = false;
 
-    // a third opening, answered, and the ready row pressed: what the row said is what comes back
+    /* pressed: what the mint holds comes back (976), and the 1,024 it says is spent is sent all the same and refused; it is said as
+     * already spent, coming back here if this phone spent it, and the row keeps its press */
     a.fcRestoreLost();
-    await until('the mint’s word again', () => sub(name6) === '$ 0.59 at the mint');
     const swaps1 = asked(H, '/v1/swap');
     restore(a).press(name6);
     await until('the money to be back', () => a.state.screen === 'paid');
     ok(a.state.paidAmount === 976 && (await bal(H)) === bal0 + 976 && asked(H, '/v1/swap') > swaps1,
-       'pressed, the 976 the row said comes back', String(a.state.paidAmount));
+       'pressed, the 976 the mint holds comes back', String(a.state.paidAmount));
+    ok(a.toasts.some((t) => /already spent\. If this phone spent it, it comes back here\./.test(t)), 'and the 1,024 refused is said, not given up', a.toasts.join(' | '));
     undo6();
     // (the card at another mint goes, so that nothing after this reads it)
     const tidy = JSON.parse(H.storage.getItem(CARDS));

@@ -623,7 +623,14 @@
           });
         });
         // the phone's counters move before any pile is written
-        return nativeAdvanceAll(c).then(writePiles);
+        /* A take-back or a card payment the mint said was spent before it gave its outputs back (`unrestored`) whose money this
+         * restore has just put in the pile: its record asked about now (`unrestoredAgain`), which finds the outputs held and writes
+         * the entry the money is on, and finishes the card's row. Without it the money was in the balance on no entry. */
+        /* (after this call, not in it: it holds the proofs' lock, which the recovery waits for) */
+        return nativeAdvanceAll(c).then(writePiles).then(function (done) {
+          setTimeout(function () { unrestoredAgain(); }, 0);
+          return done;
+        });
 
         function writePiles() {
           (rows || []).forEach(function (r) {
