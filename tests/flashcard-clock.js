@@ -23,7 +23,7 @@
  *
  * The headers named TIP, OLD and GENESIS are real, and public: this checks their hashes with a sha256 of its own. */
 const crypto = require('crypto');
-const { page, funded, newCard, why, settle, tipIs, mineHeader, hashOfHeader, sha256d, CHEAP, EXPLORERS, MINT2, history } = require('./flashcard-kit');
+const { page, funded, newCard, why, settle, tipIs, mineHeader, hashOfHeader, sha256d, CHEAP, EXPLORERS, MINT2, history, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
 const { makeCard } = require('./flashcard-card');
 const { appOn, until, card: uiCard, vals } = require('./flashcard-ui-kit');
 
@@ -138,9 +138,9 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
   /* ---- 1: the card: three real headers at the real floor -------------------------------------------------------------- */
   {
     const c = mk();
-    ok((await read(c, SEL)).data === '0203', 'a card says 2.3 when chosen');
+    ok((await read(c, SEL)).data === CARD_V_HEX, 'a card says ' + CARD_V + ' when chosen');
     const fresh = await infoOf(c);
-    ok(fresh.version === '2.3' && fresh.headers === true && fresh.now === 0 && fresh.headerTime === 0 && fresh.windowStart === 0 && fresh.format === 4,
+    ok(fresh.version === CARD_V && fresh.headers === true && fresh.now === 0 && fresh.headerTime === 0 && fresh.windowStart === 0 && fresh.format === 4,
        'and reads as a card whose clock is block headers, at no time yet', JSON.stringify({ v: fresh.version, now: fresh.now }));
     const blank = await recordOf(c);
     ok(blank.headerBits === '' && blank.headerHash === '', 'its record names no header yet', JSON.stringify([blank.headerBits, blank.headerHash]));

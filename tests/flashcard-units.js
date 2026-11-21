@@ -54,7 +54,7 @@
  * Every page ends with its books per unit off by 0. */
 const fs = require('fs');
 const path = require('path');
-const { funded, page, newCard, settle, why, OTHER_WORDS, MINT, MINT2 } = require('./flashcard-kit');
+const { funded, page, newCard, settle, why, OTHER_WORDS, MINT, MINT2, CARD_V_HEX } = require('./flashcard-kit');
 // (a first load cut eight deep and written in one tap, as before 2026-11-06: this suite's drawers are such a load's; flashcard-tap-time.js holds the defaults)
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
@@ -112,7 +112,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const c = await funded({ units: ['sat', 'usd'] }, 0);
     const card = makeCard({ window: c.window });
     const ask = (a) => card.send(a);
-    ok((await ask('00a404000bf04341534855434152440100')) === '02039000', 'SELECT answers 02 03');
+    ok((await ask('00a404000bf04341534855434152440100')) === CARD_V_HEX + '9000', 'SELECT answers ' + CARD_V_HEX);
     const info3 = await ask('b001030000');
     ok(sw(info3) === '9000' && info3.length === 51 * 2 + 4 && info3.substr(16, 2) === '04' && info3.substr(86, 2) === '00',
        'GET_INFO P1 = 3: 51 bytes, format 4, no book before the first SET_CARD', info3);

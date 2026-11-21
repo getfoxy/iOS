@@ -89,12 +89,21 @@ function standIn(CT, chosen, authLabel) {
     ok(!!e && e.card === 'needs-update' && c.sent.length === 1,
        'a card that answers ' + name + ' needs an update: refused with nothing more asked of it', e ? e.card + ' ' + e.message + ' ' + c.sent.length : 'read');
   }
-  for (const [answer, name] of [['9000', '9000 with no version'], ['0103' + '9000', '01 03'], ['0003' + '9000', '00 03'], ['0300' + '9000', '03 00'],
+  for (const [answer, name] of [['9000', '9000 with no version'], ['0103' + '9000', '01 03'], ['0003' + '9000', '00 03'], ['0400' + '9000', '04 00'],
                                 ['020300' + '9000', 'three bytes'], ['02' + '9000', 'one byte'], ['6d00', '6D00'], ['6999', '6999']]) {
     const c = standIn(CT, answer);
     const e = await why(W.cardLook(c));
     ok(!!e && e.card === 'not-a-card' && c.sent.length === 1,
        'a card that answers ' + name + ' is not a card: refused with nothing more asked of it', e ? e.card + ' ' + e.message + ' ' + c.sent.length : 'read');
+  }
+
+  // 03 00 is software 3.0 (any minor of major 03): read; a stand-in that says 03 00 when chosen and 2.3 in its GET_INFO is one software
+  // saying two, and is refused once GET_INFO has said so
+  {
+    const c = standIn(CT, '0300' + '9000');
+    const e = await why(W.cardLook(c));
+    ok(!!e && e.card === 'not-a-card' && c.sent.length === 2 && c.sent[1].slice(0, 8) === 'b0010400',
+       'a card that answers 03 00 is read as 3.0, and one whose GET_INFO then says 2.3 is not a card', e ? e.card + ' ' + c.sent.length : 'read');
   }
 
   /* ---- AUTH: the card's proof that it holds its key ------------------------ */

@@ -289,11 +289,14 @@ async function partC() {
 }
 
 /* D: a card's payment kept with no route, refused for its keyset, its signature, or as not adding up (review 2026-11-20,
- * after H1). One answer keeps it, marked, with the mint's keysets read again; it ends only once refused so over days AND
- * its date is near. A fee or keyset this phone works out from the mint's keys, just read, to have changed stays final. */
+ * after H1). One answer keeps it, marked, with the mint's keysets read again; for its signature or its sums it ends only once
+ * refused so over days AND its date is near, and for its keyset never (posted again on the keyset active). A fee this phone
+ * works out from the mint's keys, just read, to have changed stays final. */
 const KEPT_ANSWERS = [
-  ['a keyset inactive (12002)', JSONERR(12002, 'keyset inactive'), 'retired'],
-  ['a keyset unknown (Nutshell 11000)', JSONERR(11000, 'keyset id unknown.'), 'retired'],
+  /* (a refusal for the keyset is never an ending, card 3.0 review 2026-11-20 T2: the card's signature does not bind the outputs' keyset,
+   * and the same signed swap is posted on the keyset active at the next connection) */
+  ['a keyset inactive (12002)', JSONERR(12002, 'keyset inactive'), 'kept'],
+  ['a keyset unknown (Nutshell 11000)', JSONERR(11000, 'keyset id unknown.'), 'kept'],
   ['the signature refused (Nutshell 11000)', JSONERR(11000, 'signature for P2PK does not verify'), 'unwound'],
   ['the witness refused (11010)', JSONERR(11010, 'Witness signature is not valid: locktime has passed'), 'unwound'],
   ['not balanced (CDK 11005)', JSONERR(11005, 'Inputs: 8, Outputs: 9, expected_fee: 0. Transaction inputs should equal outputs less fee'), 'retired'],
@@ -350,8 +353,10 @@ async function partD() {
       age();
       await R.W.claimUnclaimed(); await kitSettle();
       R.window.Date.now = real;
-      ok((R.W.cardKept(id) || {}).state === ends && heard.length === 1, 'D2 ' + who + ': refused so over days and its date near: ' + ends,
-        JSON.stringify({ state: (R.W.cardKept(id) || {}).state, told: heard.length }));
+      // (kept: told only that it is late; ended: told once, why)
+      const toldRight = ends === 'kept' ? heard.every((x) => x.cause === 'late') : heard.length === 1;
+      ok((R.W.cardKept(id) || {}).state === ends && toldRight, 'D2 ' + who + ': refused so over days and its date near: ' + ends,
+        JSON.stringify({ state: (R.W.cardKept(id) || {}).state, told: heard.map((x) => x.cause) }));
       R.fate = null;
     }
   }

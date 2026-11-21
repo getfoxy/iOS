@@ -20,7 +20,9 @@
                  // (1.23: GET_CARD P1 = 2, the table of keysets; GET_BALANCE P1 = 1, each unit's pieces and sum)
                  table: cardTableOf, balances: cardBalancesOf,
                  // a figure of a payment as the card's limits count it, in its own unit, and back (the other unit turned at the rate)
-                 ceil: cardCeil, ceilBack: cardCeilBack },
+                 ceil: cardCeil, ceilBack: cardCeilBack,
+                 // the software a card says at SELECT ('known', 'old', '' for no card: 2.3 and later of major 02, any 3.x)
+                 software: cardSoftwareKnown },
     /* The clock of a card of software 1.15 and on is the newest Bitcoin block header it has been shown, and this phone keeps
      * the newest it can get, from two block explorers over Tor (08b-block-headers.js). A tap uses what is kept and never
      * waits for the fetch. `headerKept` is { hex, time, hash, bits, at } or null; `headerRefresh` fetches if what is kept is
@@ -550,6 +552,32 @@
         return cardOpenings(t);
       }).then(function (list) {
         op = list.filter(function (x) { return x.number === n; })[0];
+        /* Change this phone owes the card whose opening the card does not list (another phone may have written it, and its holder spent it,
+         * or the card's word is a reader's): given up here, by its owner's choice, with the PIN given in this tap (decision 12 = A: only
+         * its owner ends it). Nothing is sent to the card; the payment's entry says it was given up. */
+        var listedB = list.some(function (x) { return String(x.B_ || '').toLowerCase() === named; });
+        var owedHere = cardStore(CARD_OWED).filter(function (row) { return row && row.card === card.key && Array.isArray(row.blind) && row.blind.some(function (b) { return b && String(b.B_).toLowerCase() === named; }); })[0];
+        /* (The PIN is checked by VERIFY_PIN alone, whose 9000 a reader between the phone and the card can make up: neither card program answers
+         * anything after VERIFY that proves it was the real card that took the PIN, AUTH proving the card's key and not the PIN. So this is
+         * bookkeeping only: the change given up is this phone's record of it, and should a reader have lied, the opening is still on the card,
+         * and its holder's phone can still have its signatures from the mint by its blinded messages and put it on.) */
+        if (!listedB && owedHere) {
+          if (!pin) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
+          var verified = (card.info.owner && !(card.info.locked)) ? cardVerify(t, card, pin) : Promise.resolve();
+          return verified.then(function () {
+            var out = owedHere.blind.filter(function (b) { return String(b.B_).toLowerCase() === named; })[0];
+            var rows = cardStore(CARD_OWED).map(function (row) {
+              if (!(row && row.id === owedHere.id)) return row;
+              var keep = row.blind.filter(function (b) { return !(b && String(b.B_).toLowerCase() === named); });
+              return keep.length ? Object.assign({}, row, { blind: keep }, cardFig(cardRowUnit(row), keep.reduce(function (m, b) { return m + satsOf(b.amount); }, 0))) : null;
+            }).filter(function (row) { return row !== null; });
+            mustSave(CARD_OWED, rows);
+            if (owedHere.forHash) { try { amendTx(owedHere.forHash, { changeState: 'given up' }); } catch (x) {} }
+            console.log('[foxy] card: change owed to it that it does not list, ' + satsOf(out.amount) + ', is given up by its owner');
+            op = { number: n, amount: satsOf(out.amount), B_: named, here: true };
+            return { sw: 'here' };
+          });
+        }
         // the opening the screen showed, and not one that has taken its number since
         if (!op || String(op.B_ || '').toLowerCase() !== named || (o.amount !== undefined && o.amount !== op.amount)) throw cardError('nothing-owed', 'That change is not owed to the card any more.');
         if (!card.info.owner) return t.ask(cardCommand(CARD_INS.reset, 1, cardByte(n), undefined, n));
@@ -558,6 +586,8 @@
           return t.ask(cardCommand(CARD_INS.reset, 1, data, undefined, n));
         });
       }).then(function (r) {
+        // (given up on this phone alone: the card was asked nothing)
+        if (r.sw === 'here') return cardLook(link, card.info.owner ? { mine: true, short: true } : { short: true }).then(null, function () { return card; });
         if (r.sw === '6b00') throw cannot();
         if (r.sw === '6a88') throw cardError('nothing-owed', 'That change is not owed to the card any more.');
         if (r.sw === '6a94') throw cardError('on-card', 'That change is on the card already.');
@@ -1365,6 +1395,8 @@
       if (cardHalfSetUp(card)) return Promise.reject(cardError('no-record', 'Set this card up first.'));
       // nor a card that said it has no room for proofs (`cardNoRoomNote`), nor at a mint that gives none (`cardMintProves`)
       if (cardNoRoomOf(card.key)) return Promise.reject(cardError('no-proof-room', CARD_NO_ROOM_WORDS));
+      // nor a 3.0 card with no room for its paid list, which takes no piece (`cardNoPaidList`)
+      if (cardNoPaidList(card)) return Promise.reject(cardError('no-paid-list', CARD_NO_PAID_LIST_WORDS));
       if (!cardMintProves(w)) return Promise.reject(cardNoProofMint(mintOf(w)));
       /* The amount is cut like a cash drawer, to fill the gaps in what the card
        * holds (and has owed to it): the small rungs a few deep for paying small
@@ -1817,6 +1849,28 @@
     /* The card's own change that could not be finished and is kept: [{ id, card, sats, forHash, why, blind }], `blind`
      * being what the mint signed for each output (the blinded message, its signature and the key), which is what
      * a restore of the card's openings by the owner's phone (NUT-09) would be given. */
+    /* The card's own change this phone owes it whose opening the card, as `card` was read, does not list: where the read says the card owes no
+     * change, every such output; where it lists its openings (`card.owes.openings`), those of this phone's that are not among them;
+     * otherwise none (nothing read says). Each { B_, amount, unit, unlisted: true }: its owner may give it up (`cardGiveUp`, with the PIN). */
+    cardOwedUnlisted: function (card) {
+      if (!card || !card.key || !card.info) return [];
+      var listed = null;
+      if (card.info.changeOwed === false) listed = {};
+      else if (card.owes && Array.isArray(card.owes.openings)) {
+        listed = {};
+        card.owes.openings.forEach(function (x) { if (x && x.B_) listed[String(x.B_).toLowerCase()] = true; });
+      }
+      if (!listed) return [];
+      var out = [];
+      cardStore(CARD_OWED).forEach(function (r) {
+        if (!(r && r.card === card.key && !r.stuck && Array.isArray(r.blind))) return;
+        r.blind.forEach(function (b) {
+          if (b && b.B_ && !listed[String(b.B_).toLowerCase()]) out.push({ B_: String(b.B_).toLowerCase(), amount: satsOf(b.amount), unit: cardRowUnit(r), unlisted: true });
+        });
+      });
+      return out;
+    },
+
     cardStuck: function () {
       return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck; }).map(function (r) {
         return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)),
@@ -2180,6 +2234,11 @@
             out.push(Object.assign({ id: row.id, state: 'waiting', unrestored: true }, cardGot(cardRowUnit(row), 0), { owed: cardRowAmt(row) }));
             return null;
           }
+          /* Its pieces spent at the mint and its outputs not signed (`spent-unrestored`): asked again only now and then (`cardRefusal`). */
+          if (Number(row.spentLast) > 0 && Date.now() - Number(row.spentLast) < CARD_SPENT_EVERY) {
+            out.push({ id: row.id, state: 'spent-unrestored', sats: 0, owed: 0, limited: false, why: CARD_SPENT_UNFOUND_WORDS });
+            return null;
+          }
           /* Found paid: what it owes the card back (its over-payment, or all of a
            * refund) is made now, as the tap would have made it, and waits for the
            * card's next tap. Missing, a receiver whose answer was lost kept it. */
@@ -2201,8 +2260,9 @@
           },
             function (e) {
               var kind = e && e.card;
-              out.push({ id: row.id, state: kind === 'spent' ? 'spent' : kind === 'bad-pieces' ? 'bad' : kind === 'putback' ? 'putback' : 'waiting', sats: 0,
-                         owed: (e && e.owed) || 0, limited: !!(e && e.limited) });
+              /* (`no-keyset`: the mint has no keyset of the unit active to sign the card's swap on, `cardSwapFixed`; said, and the row kept) */
+              out.push({ id: row.id, state: kind === 'spent' ? 'spent' : kind === 'bad-pieces' ? 'bad' : kind === 'putback' ? 'putback' : kind === 'no-keyset' ? 'no-keyset' : kind === 'spent-unrestored' ? 'spent-unrestored' : 'waiting', sats: 0,
+                         owed: (e && e.owed) || 0, limited: !!(e && e.limited), why: (kind === 'no-keyset' || kind === 'spent-unrestored') ? String(e.message || '') : undefined });
             });
         });
       }, Promise.resolve()).then(function () { return out; });

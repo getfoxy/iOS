@@ -212,6 +212,17 @@ check "pin pad"        1 node tests/pin-pad.js
 check "secure foxy on any money" 1 node tests/secure-foxy-dollars.js
 check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
+check "flashcard model of software 3.0" 1 node tests/flashcard-model-30.js
+check "flashcard vectors of software 3.0" 1 node tests/flashcard-vectors-30.js
+check "flashcard commands per tap, 2.3 as before 3.0" 1 node tests/flashcard-counts.js
+check "flashcard: a payment the card may have signed is kept" 1 node tests/flashcard-claims.js
+check "flashcard: only the mint and this phone end an obligation" 1 node tests/flashcard-claims-mint.js
+check "flashcard 3.0: a payment the card may have signed is kept" 1 env FOXY_CARD_VERSION=3.0 node tests/flashcard-claims.js
+check "flashcard 3.0: only the mint and this phone end an obligation" 1 env FOXY_CARD_VERSION=3.0 node tests/flashcard-claims-mint.js
+# a card payment cut at every write the till makes, and Foxy launched again on what was saved (about two minutes; 3.0 in the next line's runs)
+check "flashcard: a payment cut at any write is paid once, with its entry" 1 node tests/flashcard-kill.js
+check "flashcard: change the card no longer lists is given up by its owner, with the PIN" 1 node tests/flashcard-giveup-unlisted.js
+check "flashcard suites on a 3.0 card" 1 node tests/flashcard-30-runs.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
 check "flashcard header floor" 1 node tests/flashcard-header-floor.js
 check "flashcard no pin" 1 node tests/flashcard-nopin.js

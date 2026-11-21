@@ -450,6 +450,8 @@ function fakeMint(w, opts) {
    * (or `words`), before anything is looked at; the one after is answered as
    * ever. `lockRefused()` is how many were refused that way. */
   let lockLeft = 0, lockWords = '', lockSaid = 0;
+  // `refuseSwaps(count, status, detail)`: the next swaps answered with that HTTP status and nothing done (a 429 from a busy mint, say)
+  let refuseLeft = 0, refuseStatus = 429, refuseWords = '';
   const quotes = {}, melts = {}, spent = new Set(), signed = new Map();
   const posted = [], change = [], spentSecrets = [];
   const witnesses = {};
@@ -687,6 +689,8 @@ function fakeMint(w, opts) {
       if (Array.isArray(o.urls)) info.urls = o.urls.slice();
       // a mint that does not hand back a melt's change (NUT-08), when a test wants one
       if (o.noNut8) delete nuts[8];
+      // o.noNut9: a mint that does not say it gives its signatures again by their blinded messages (NUT-09)
+      if (o.noNut9) delete nuts[9];
       if (o.maxArray > 0) info.max_array_length = o.maxArray;
       return ok(info);
     }
@@ -813,6 +817,10 @@ function fakeMint(w, opts) {
       const seen = new Set();
       return (inputs || []).some((pr) => { const k = String(pr && pr.secret); if (seen.has(k)) return true; seen.add(k); return false; });
     };
+    if (p === '/v1/swap' && refuseLeft > 0) {
+      refuseLeft -= 1;
+      return String(refuseStatus) + '\n' + JSON.stringify({ detail: refuseWords || 'Too many requests', code: 0 });
+    }
     if (p === '/v1/swap' && lockLeft > 0) {
       lockLeft -= 1;
       lockSaid += 1;
@@ -1013,6 +1021,7 @@ function fakeMint(w, opts) {
     // the next answer to 'mint' or 'melt' is lost after the mint has acted on it
     dropAnswerOf: (what) => { dropNext = what; },
     // the next n swaps refused as a mint too busy to take its database lock (or with `words`)
+    refuseSwaps: (count, status, words) => { refuseLeft = Math.max(0, Math.round(Number(count) || 0)); refuseStatus = Number(status) || 429; refuseWords = String(words || ''); },
     lockRefuse: (count, words) => { lockLeft = Math.max(0, Math.round(Number(count) || 0)); lockWords = String(words || ''); },
     lockRefused: () => lockSaid,
     // the input fee it charges from now on, in ppk (and says it charges, at /v1/keysets): a mint that changes its fee
@@ -1809,7 +1818,9 @@ function nativePhone(opts) {
     phone.generate = () => B.generateMnemonic(B.wordlist, 128);
     phone.validate = (x) => B.validateMnemonic(x, B.wordlist);
     phone.derive = w.CashuTS.deriveSecretAndBlindingFactor;
-    // (and the context the seed is handed to it in: `inRealm`)
+    /* (and the context the seed is handed to it in: `inRealm`). A seed made where an earlier page ran (a page relaunched on the
+     * same phone, tests/flashcard-kill.js) is a Uint8Array of a realm the new page's cashu-ts does not take as one, and the
+     * relaunched page hung on its first derivation: `inRealm` copies it into this page's realm. */
     phone.realm = w;
   };
   phone.background = () => { phone.candidates.clear(); };

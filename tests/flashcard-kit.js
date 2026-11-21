@@ -328,8 +328,20 @@ async function binaryLoad(ctx, card, sats, o) {
 
 const settle = async () => { for (let i = 0; i < 400; i++) await new Promise((r) => setTimeout(r, 0)); };
 const history = (c) => JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]');
+/* The software of the run's cards (tests/flashcard-card.js: FOXY_CARD_VERSION=3.0 makes every card 3.0, tests/flashcard-30-runs.js), what
+ * they answer when chosen, and whether the run's cards are held to the claim rules (`cardKeepsClaims`: a payment let go after SIGN keeps
+ * its claim, asked for by digest at the card's later taps). For the few checks that are of one software's own words. */
+const CARD_V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3';
+const CARD_V_HEX = CARD_V === '3.0' ? '0300' : '0203';
+const CLAIMS = true;
+// and whether a signature asked of the card and never seen is asked for by its digest, "lost" never final (`cardAsksByDigest`): every card
+const BY_DIGEST = true;
+// and whether the card's own change stays owed whatever the card says of its opening (`cardKeepsChange`)
+// (2.3 too since the owner's decision 12 = A, 2026-11-20: a card's own change stays owed whatever the card says, `cardKeepsChange`)
+const CHANGE_KEPT = true;
+
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
 module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
-                    EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits };
+                    EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT, BY_DIGEST };

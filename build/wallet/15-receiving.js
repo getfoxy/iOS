@@ -967,6 +967,50 @@
        * about how often the question is put, and the person waiting on a screen
        * is the one with somewhere to be. */
       var RETRY_EVERY = 600;
+      /* The entry a receive's record is for (`swapEntryHash`, 04-lost-answers.js): a request's or a card's (`into`), or its own name
+       * (`entry`, named before the swap, 19-bill-split.js `entryHash`), or for a record written before either, one named after the
+       * record itself. */
+      /* Whether that entry is still to be written: no settled entry of that name in the history (a request's entry is there from the
+       * moment it arrived, unsettled; a card's kept payment is settled by its own record, `cardKeptSettled`). */
+      var entryOwed = function (r) {
+        var name = swapEntryHash(r);
+        if (!name) return false;
+        var keptId0 = /^req-card-/.test(name) ? name.slice(4) : '';
+        if (keptId0 && (cardKeptRow(keptId0) || (unclaimed()[keptId0] || {}).cardKept)) return true;
+        return !load(K.log, []).some(function (e) { return e && e.hash === name && e.settled === true; });
+      };
+      /* The entry the swap was for, when the record names one: a
+       * request's payment already has its row from the moment it
+       * arrived, and a restore wrote a second — the same sats twice,
+       * and the audit off by that much once the pieces held on trust
+       * were found spent (force-quit mid swap).
+       * Amended instead, and the trust copy let go now: the mint has
+       * taken it. */
+      var swapEntry = function (r, amount, unit) {
+        var fee = r.amount ? Math.max(0, satsOf(r.amount) - amount) : 0;
+        var into = typeof r.into === 'string' ? r.into : '';
+        var name = swapEntryHash(r);
+        /* A card's payment kept with no route (08a-flashcard.js): its entry is right as it stands, and only its
+         * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
+         * gone below, and it would say it waits for the mint for good. */
+        var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
+        if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
+        else logTx(Object.assign(unit === 'sat'
+          ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
+              memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name }
+          : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
+              state: 'success', memo: 'ecash', hash: name },
+          // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
+          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), name);
+        if (/^req-/.test(into)) {
+          try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
+        }
+      };
+      // a card's row this swap was for (08a-flashcard.js `cardTakenFound`): its entry named, a take-back finished
+      var cardRowFound = function (r) {
+        var into = typeof r.into === 'string' ? r.into : '';
+        if (into) { try { cardTakenFound(into); } catch (xT) { console.warn('[foxy] card: a swap found later could not finish its row:', (xT && xT.message) || xT); } }
+      };
       var mine = loadSwaps().filter(function (r) {
         if (canonicalMint(r.mint) !== here) return false;
         var tried = Number(r.tried) || 0;
@@ -1145,25 +1189,28 @@
            * else's, spent. Only its inputs can tell which, and the mint is asked about them (`mergeByInputs`). */
           if (r.kind === 'merge') return mergeByInputs(uw, r, true).then(function () {});
           /* A receive whose outputs are in the pile already, with no entry: killed after its swap filed them and before its entry
-           * was written (a lost card's take-back, a card payment, a token). The entry is written now, under the hash the record
-           * names (`swapEntryHash`), for what of them is held, and a card's row this was for is finished (08a-flashcard.js
-           * `cardTakenFound`). It was left to be posted again for good, and the money stood in the balance on no entry. */
-          var entryId = (r.kind === 'receive' || r.kind === 'reclaim') ? swapEntryHash(r) : '';
-          var keptHere = /^req-card-/.test(entryId);
-          if (entryId && !keptHere && !txSeen(entryId) && Array.isArray(got.found)) {
-            var heldNow = {};
-            everyHeldProof().forEach(function (p) { if (p && p.secret) heldNow[p.secret] = true; });
-            var inPile = sumProofs(got.found.filter(function (p) { return p && heldNow[p.secret]; }));
-            if (inPile > 0) {
-              var feeB = r.amount ? Math.max(0, satsOf(r.amount) - inPile) : 0;
-              logTx(unit === 'sat'
-                ? { dir: 'in', sats: inPile, feeSats: feeB, settled: true, state: 'success', mint: here, memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: entryId }
-                : { dir: 'in', unit: unit, amount: inPile, feeAmount: feeB, sats: 0, feeSats: 0, settled: true, mint: here, state: 'success', memo: 'ecash', hash: entryId }, entryId);
-              console.log('[foxy] a ' + r.kind + ' swap was in the pile with no entry; its entry is written now');
-            }
+           * was written (a lost card's take-back, a card payment, a token; the record goes after the entry, 19-bill-split.js). The
+           * entry is written now, under the name the record gives it (`swapEntryHash`), from what is filed, when what is filed is what
+           * the swap made (`matchExpected`), and only where no settled entry of that name is there yet (`entryOwed`). And a card's row
+           * this was for is finished (08a-flashcard.js `cardTakenFound`), its entry written now or before. Left alone, it was posted
+           * again for good, and the money stood in the balance on no entry. */
+          if ((r.kind === 'receive' || r.kind === 'reclaim') && entryOwed(r) && Array.isArray(got.found)) {
+            return swapExpectation(uw, r).then(function (want) {
+              var heldNow = {};
+              everyHeldProof().forEach(function (p) { if (p && p.secret) heldNow[p.secret] = true; });
+              var filed = (got.found || []).filter(function (p) { return p && heldNow[p.secret]; });
+              var mine = filed.length ? matchExpected(got.rows || [{ proofs: filed }], filed, want) : null;
+              if (mine) {
+                swapEntry(r, sumProofs(mine), unit);
+                console.log('[foxy] lost ' + r.kind + ' swap: filed before the app closed and its entry not written; written now');
+              } else if (filed.length) {
+                console.warn('[foxy] lost ' + r.kind + ' swap: filed, with no entry, and what is filed is not what the record says it made; no entry written');
+              }
+              cardRowFound(r);
+              if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
+            });
           }
-          var backId = entryId && typeof r.into === 'string' && r.into === entryId ? entryId : '';
-          if (backId) { try { cardTakenFound(backId); } catch (xB) { console.warn('[foxy] card: a swap found later could not finish its row:', (xB && xB.message) || xB); } }
+          if (r.kind === 'receive' || r.kind === 'reclaim') cardRowFound(r);
           if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
           return;
         }
@@ -1178,35 +1225,10 @@
               var amount = sumProofs(got.whole || got.take);
               out.push({ kind: r.kind, unit: unit, amount: amount });
               /* The entry first, then the record let go: killed between the two, the record finds its outputs in the pile and its
-               * entry written, and goes (the branch above). The other way round, the money stood in the pile on no entry. */
+               * entry written, and goes (the branch above, `entryOwed`). The other way round, the money stood in the pile on no entry. */
               if (r.kind === 'receive' || r.kind === 'reclaim') {
-                /* The entry the swap was for, when the record names one: a
-                 * request's payment already has its row from the moment it
-                 * arrived, and a restore wrote a second — the same sats twice,
-                 * and the audit off by that much once the pieces held on trust
-                 * were found spent (force-quit mid swap).
-                 * Amended instead, and the trust copy let go now: the mint has
-                 * taken it. */
-                var fee = r.amount ? Math.max(0, satsOf(r.amount) - amount) : 0;
-                var into = typeof r.into === 'string' ? r.into : '';
-                var hashOf = swapEntryHash(r);
-                /* A card's payment kept with no route (08a-flashcard.js): its entry is right as it stands, and only its
-                 * record and the entry's word for it change, to settled. Its walk would never come to it now, with its row
-                 * gone below, and it would say it waits for the mint for good. */
-                var keptId = /^req-card-/.test(into) ? into.slice(4) : '';
-                if (keptId && (cardKeptRow(keptId) || (unclaimed()[keptId] || {}).cardKept)) cardKeptSettled(keptId, amount);
-                else logTx(Object.assign(unit === 'sat'
-                  ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
-                      memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: hashOf }
-                  : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
-                      state: 'success', memo: 'ecash', hash: hashOf },
-                  // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
-                  r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), into || undefined);
-                if (/^req-/.test(into)) {
-                  try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
-                }
-                // a card's row this swap was for (08a-flashcard.js `cardTakenFound`): its entry named, a take-back finished
-                if (into) { try { cardTakenFound(into); } catch (xT) { console.warn('[foxy] card: a swap found later could not finish its row:', (xT && xT.message) || xT); } }
+                swapEntry(r, amount, unit);
+                cardRowFound(r);
               }
               // a merge's fee on its row before its record goes (`mergeRow`), so a kill between them writes it next time; a row the store refused keeps the record
               if (r.kind !== 'merge' || mergeRow(r, satsOf(r.amount) - amount)) dropSwap(r.id);

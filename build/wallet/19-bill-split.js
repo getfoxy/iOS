@@ -908,6 +908,10 @@
        * refuses a token that is not in its wallet's unit — and filed in that
        * unit's pile at the mint, never the sat pile. */
       var intoMint, intoWallet, guard;
+      /* The entry this receive writes, named before its swap and kept on the swap's record (`entry`): a kill after the pieces are
+       * in the pile and before the entry is written leaves the record, and the recovery writes the entry under this name from it,
+       * once (`recoverSwaps`, 15-receiving.js). Unnamed, a payment landed in the pile with no entry for good. */
+      var entryHash = into || ('token-' + Date.now());
       return ready.then(function (keptAlready) {
         // kept with no route: there is nothing to swap and nothing to ask
         if (keptAlready && keptAlready.kept) return keptAlready;
@@ -980,7 +984,7 @@
           /* The card's own change (software 1.12) is in that swap too, as outputs this phone has no part in: the amount the record
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
-          guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined,
+          guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined, entry: entryHash,
             // its QUICK CODE's fingerprint, for the entry a relaunch writes if the app dies with the swap at the mint (`recoverSwaps`)
             fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
@@ -1076,7 +1080,7 @@
             settled: true,
             state: 'success',
             memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
-            hash: into || 'token-' + Date.now(),
+            hash: entryHash,
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
@@ -1142,7 +1146,7 @@
           settled: true,
           state: 'success',
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
-          hash: into || 'token-' + Date.now(),
+          hash: entryHash,
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
@@ -1988,15 +1992,16 @@
         var now = proofs(at).filter(function (p) { return p.secret !== gone; })
           .concat(split.send || [], split.keep || []);
         setProofs(now, at, w);
-        guard.done();
-        console.log('[foxy] small change: a', plan.input.amount, 'sat piece into',
-          (split.send || []).concat(split.keep || []).length, 'pieces');
         /* The fee this swap cost is written down, per mint. It is the one
          * fee no history row carries, and at a mint that charges one the
          * audit drifted a sat or two behind the balance with every top-up
-         * (at macadamia). The audit counts it. */
+         * (at macadamia). The audit counts it. Before the swap's record goes: a kill between the two left the pieces filed,
+         * the record let go and the fee written nowhere. */
         var topFee = Math.max(0, satsOf(plan.input.amount) - satsOf(plan.amount));
         if (topFee > 0) chargeTopUpFee(at, topFee);
+        guard.done();
+        console.log('[foxy] small change: a', plan.input.amount, 'sat piece into',
+          (split.send || []).concat(split.keep || []).length, 'pieces');
         // whether what is still short is only the larger tiers, which can wait for a quiet phone
         var left = shortOf(now);
         return { split: satsOf(plan.input.amount),

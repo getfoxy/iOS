@@ -1,0 +1,52 @@
+'use strict';
+/* flashcard-30-runs.js: the card suites again, every card in them a card of software 3.0.
+ *
+ *     node tests/flashcard-30-runs.js              (each suite in turn, one at a time)
+ *     node tests/flashcard-30-runs.js card-cancel  (those named)
+ *
+ * Each suite in RUN is run as it is, with FOXY_CARD_VERSION=3.0: tests/flashcard-card.js then makes every card of the run a 3.0
+ * card (where a test names no version), and the suite must pass as it does for 2.3. A suite whose behaviour 3.0 does not have, or
+ * whose checks are of 2.3's own bytes, is in NOT_RUN with the reason. A failure prints the suite's last lines. */
+const { spawnSync } = require('child_process');
+const path = require('path');
+
+const RUN = [
+  'flashcard-claims', 'flashcard-claims-mint', 'flashcard-counts', 'flashcard-clock', 'flashcard-header-floor', 'flashcard-nopin', 'flashcard-pin-tap', 'flashcard-reset',
+  'card-spent-on-card', 'card-notice', 'flashcard-change', 'flashcard-change-tap', 'flashcard-owed', 'flashcard-setup', 'flashcard-holder',
+  'card-delivery', 'card-dropoff', 'card-dropoff-away', 'card-delivery-ui', 'card-delivery-flood',
+  'card-dropoff-unanswered', 'card-delivery-stranger', 'card-dropoff-bounds', 'card-dropoff-redteam', 'card-log-lines', 'card-setup',
+  'flashcard-mend', 'flashcard-owner-vectors', 'flashcard-keys', 'flashcard-teach', 'flashcard-setup-teach', 'flashcard-change-moved',
+  'flashcard-visit-claim', 'flashcard-owner-c-sealed', 'flashcard-rate-agreed', 'flashcard-rate-ten', 'flashcard-change-tap-loads',
+  'flashcard-cert', 'flashcard-money', 'flashcard-sigall', 'flashcard-stale-lift', 'flashcard-gate', 'flashcard-takeback',
+  'flashcard-screens', 'card-headers', 'card-spin', 'card-cancel', 'flashcard-send', 'flashcard-onchain', 'flashcard-usd-receive',
+  'flashcard-long-ids', 'flashcard-switch', 'flashcard-transfer', 'flashcard-claim-money', 'flashcard-cross-mint-pay',
+  'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-own-loads',
+  'flashcard-offline', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
+  'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'hostile-mint',
+  'flashcard-kill', 'flashcard-giveup-unlisted',
+];
+const NOT_RUN = {
+  'flashcard-model': 'replays the 2.3 recording byte for byte; 3.0 has its own replay (flashcard-model-30)',
+  'flashcard-select': 'pins the 2.3 answer to SELECT; the 3.0 choosing is in flashcard-model-30 and flashcard-vectors-30',
+  'flashcard-read23': 'reads 2.3 bytes written by hand; the 3.0 layouts are read in flashcard-vectors-30',
+  'flashcard-vectors': 'the 2.3 vectors; the 3.0 ones are flashcard-vectors-30',
+  'flashcard-applet': 'runs the 2.3 applet beside the model where a JDK and the card repository are at hand',
+  'card-delivery-off': 'holds a read to what Build 27’s own wallet sent, and Build 27 reads no 3.0 card',
+};
+
+const only = process.argv.slice(2);
+const list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
+let bad = 0;
+const began = Date.now();
+for (const name of list) {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: '3.0' }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const secs = Math.round((Date.now() - t0) / 1000);
+  if (r.status === 0) { console.log('ok    ' + name + ' on a 3.0 card (' + secs + ' s)'); continue; }
+  bad += 1;
+  const lines = String(r.stdout || '').split('\n').filter((l) => /^FAIL|Error|failed/.test(l)).slice(0, 12);
+  console.log('FAIL  ' + name + ' on a 3.0 card (exit ' + r.status + ', ' + secs + ' s)\n      ' + lines.join('\n      ') + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
+}
+Object.keys(NOT_RUN).forEach((n) => { if (!only.length) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
+console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a 3.0 card') + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
+process.exit(bad ? 1 : 0);

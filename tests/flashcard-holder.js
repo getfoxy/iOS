@@ -23,7 +23,7 @@
  * first with the screen's swap to sats, the card sent cents or sats as before. No card in this suite makes change: every payment here
  * is of exact pieces (the change a card makes for itself, mended or given up, is tests/flashcard-mend.js). */
 const crypto = require('crypto');
-const { funded, newCard, why, OTHER_WORDS, MINT } = require('./flashcard-kit');
+const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
 const { appOn, until, pad, card, vals, settle, keyIn, welcome, limits, speed, named, restore } = require('./flashcard-ui-kit');
 // the card's limit as its face had it, which its HISTORY says now (26f-flashcard.js, `fcLimitWords`, `fcHistNotes`)
 const limitOf = (a) => a.fcLimitWords(a.state.fc);
@@ -73,10 +73,10 @@ function amt(a) {
   {
     const c = card4(H);
     const sel = async (x) => { x.tap(); return x.send(SELECT); };
-    ok((await sel(c)) === '02039000', 'SELECT answers 02 03');
+    ok((await sel(c)) === CARD_V_HEX + '9000', 'SELECT answers ' + CARD_V_HEX.slice(0, 2) + ' ' + CARD_V_HEX.slice(2));
     c.tap();
     const seen = await H.W.cardLook(c);
-    ok(seen.info.version === '2.3' && seen.info.pinFirst && seen.info.guests, 'and the phone reads it: a PIN first, and a card a holder with no phone can have', seen.info.version);
+    ok(seen.info.version === CARD_V && seen.info.pinFirst && seen.info.guests, 'and the phone reads it: a PIN first, and a card a holder with no phone can have', seen.info.version);
 
     // no PIN: 6A97 to a load, CLEAR_SPENT, a payment and a claim (a card is given its PIN before anything)
     await sel(c);
@@ -104,7 +104,9 @@ function amt(a) {
     await c.send('b001010000');
     const again = [];
     for (let i = 0; i < 4; i++) again.push(await claim());
-    ok(firstThree.every((x) => x === '6a98') && again.slice(0, 3).every((x) => x === '6a98') && again[3] === '9000' && c.state.owner === key,
+    // (3.0, the card program's D221: a claim right after the first set-up's record, in its own time in the field, is one asking)
+    if (CARD_V === '3.0') ok(firstThree[0] === '9000' && c.state.owner === key, 'the claim right after the set-up’s record claims at its first asking (3.0, D221)', firstThree.join());
+    else ok(firstThree.every((x) => x === '6a98') && again.slice(0, 3).every((x) => x === '6a98') && again[3] === '9000' && c.state.owner === key,
        'the claim: three askings answer 6A98, keep holding, and the fourth claims (about 3 s); a GET_INFO between begins the count again', again.join());
     ok(sw(await c.send('b0220000' + '01' + '00')) === '6985', 'and no payment follows a claim in its own tap: 6985');
     await sel(c);
@@ -183,7 +185,7 @@ function amt(a) {
     ok(made.info.owner && made.mine === true && c.state.tapLimit === 2000 && c.state.noPinLimit === 400 && c.state.record.limit === 0,
        'set up with its two numbers: its owner is this phone, its limit on one payment 2,000 and its no-PIN allowance 400, and no daily limit');
     const claims = c.sent.filter((a) => /^b0430000/.test(a)).length;
-    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && claims === 4 && held.length === 4,
+    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && claims === (CARD_V === '3.0' ? 1 : 4) && held.length === (CARD_V === '3.0' ? 1 : 4),
        'in the order PIN, PIN shown, record, SET_LIMIT’s PIN form, then four askings of the claim, each told to the screen', tail.join());
     ok(H.W.cardPaceUsd(c.key) === 1.2 && H.W.cardNoPinUsd(c.key) === 0.25, 'and the dollars they were chosen in are kept, so the sats follow the price');
     const none = card4(H);
@@ -417,7 +419,7 @@ function amt(a) {
        'one tap wrote the PIN, the amount without it and the limit on one payment in sats at the price (MAX PER SECOND come back to at its $10 default: $10), and no daily limit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(3 / 60000 * 1e8), unit: 'sat', usd: 3 }) && c.state.noPinLimit !== Math.round(3 / 60000 * 1e8) && c.state.tapLimit !== Math.round(3 / 60000 * 1e8),
        'and NO PIN AMOUNT, $3.00 for one payment, is kept on this phone and not on the card, which has no such figure', JSON.stringify(H.W.cardNoPinTx(c.key)));
-    ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= 4 && holder.toasts.indexOf('The card is set up.') >= 0,
+    ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= (CARD_V === '3.0' ? 1 : 4) && holder.toasts.indexOf('The card is set up.') >= 0,
        'the sheet said Keep holding at every asking of the claim, and the screen said it is set up', String(H.sheet.filter((x) => x === 'say: Keep holding.').length));
     v = vals(holder);
     ok(v.fcUsable && !v.fcGuest && limitOf(holder) === 'PER SECOND LIMIT $10' && v.fcLimitLine === undefined && !welcome(holder) && v.fcNoPinShown === undefined && /^No PIN up to \$5\.00 · \$[\d,.]+ left$/.test(limitsSub(v)) && v.fcDayShown === undefined,

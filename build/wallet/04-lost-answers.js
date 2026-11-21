@@ -1308,11 +1308,13 @@
     if (left.length !== l.length) save(K.swaps, left);
   }
 
-  /* The entry a receive's or a reclaim's swap is written under when the recovery finds it: the entry it names (`into`), else one
-   * named after the record itself, so that the recovery that finds it twice (killed between the entry and the record's drop) sees
-   * the entry and writes no second one. */
+  /* The entry a receive's or a reclaim's swap is written under when the recovery finds it: the entry it is for (`into`: a request's
+   * or a card's row), else the entry's own name, named before the swap and written by the receive under it (`entry`, 19-bill-split.js
+   * `entryHash`), else, for a record written before either was kept, one named after the record itself, so that the recovery that
+   * finds it twice (killed between the entry and the record's drop) sees the entry and writes no second one. */
   function swapEntryHash(r) {
     if (r && typeof r.into === 'string' && r.into) return r.into;
+    if (r && typeof r.entry === 'string' && r.entry) return r.entry;
     return (r && r.kind === 'reclaim' ? 'reclaim-' : 'token-') + String((r && r.id) || Date.now());
   }
 
@@ -1478,8 +1480,9 @@
       rows.forEach(function (r) { found = found.concat(r.proofs); });
       if (!found.length) return { signed: 0, live: [], take: null };
       return liveUnheld(w, found).then(/** @returns {*} */ function (live) {
-        // (`found`: what is signed at its counters, for a recovery that asks whether it is already in the pile)
-        if (!live.length) return { signed: found.length, live: live, take: null, found: found };
+        /* (`found`: what is signed at its counters, for a recovery that asks whether it is already in the pile; and the ranges,
+         * `rows`: a receive found filed here already is matched against them, `recoverSwaps`) */
+        if (!live.length) return { signed: found.length, live: live, take: null, found: found, rows: rows };
         return swapExpectation(w, rec).then(function (want) {
           var take = matchExpected(rows, live, want);
           if (take) {
@@ -2222,6 +2225,9 @@
     if (meta && typeof meta.into === 'string' && meta.into) rec.into = meta.into;
     // a receive's QUICK CODE fingerprint (`piecesFingerprint` of the pieces taken): the entry a restore writes keeps it
     if (meta && typeof meta.fp === 'string' && /^[0-9a-z]{14}$/.test(meta.fp)) rec.fp = meta.fp;
+    /* A receive's own entry, named before the swap (19-bill-split.js `entryHash`): a recovery that finds the swap filed and no
+     * entry for it writes the entry under this name, once (`recoverSwaps`). */
+    if (meta && typeof meta.entry === 'string' && meta.entry) rec.entry = meta.entry;
     /* What a locked send was for: a payment, or change that is the rest of
      * one (`forHash`). If the app dies with the swap at the mint, this is all
      * that is left to say which history entry the rebuilt token belongs on

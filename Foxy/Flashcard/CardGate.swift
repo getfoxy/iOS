@@ -19,16 +19,22 @@ enum CardGate {
     /// tag, so it is chosen by this whole name and by nothing shorter.
     static let applet = Data([0xF0, 0x43, 0x41, 0x53, 0x48, 0x55, 0x43, 0x41, 0x52, 0x44, 0x01])
 
-    /// The least minor a card may say on being chosen: 02 03, the first that
-    /// finishes its own change. A later minor adds to the commands and takes
-    /// none away, so any is read.
+    /// The least minor a card of major 02 may say on being chosen: 02 03, the
+    /// first that finishes its own change. A later minor adds to the commands
+    /// and takes none away, so any is read.
     static let leastMinor: UInt8 = 0x03
+
+    /// Software 3.0 (the card program's D205): major 03, and a reader takes
+    /// every minor of it. Its instructions are 2.3's: no command is added that
+    /// this app sends, and none is taken away.
+    static let majorThree: UInt8 = 0x03
 
     /// The applet's class byte.
     static let appletClass: UInt8 = 0xB0
 
-    /// The instructions a phone uses with a card of 2.3, and no others the
-    /// applet has: thirty-six. tests/flashcard-model.js holds this list to the
+    /// The instructions a phone uses with a card of 2.3 or 3.0 (the same
+    /// thirty-six: 3.0 changed answers, not instructions), and no others the
+    /// applet has. tests/flashcard-model.js holds this list to the
     /// page's own (`CARD_INS`, build/wallet/08a-flashcard.js), both ways: an
     /// instruction the page sends and the phone does not carry is a card that
     /// cannot be used.
@@ -131,12 +137,14 @@ enum CardGate {
     }
 
     /// Whether the card's answer to the choosing says it is a card this phone
-    /// speaks to: two bytes, 02 and a minor of `leastMinor` or more, then 9000.
-    /// A card of 02 00 to 02 02, the card's opener (9000 with no version) and
-    /// anything else is not chosen, and is carried nothing but the choosing.
+    /// speaks to: two bytes, 02 and a minor of `leastMinor` or more, or 03 and
+    /// any minor, then 9000. A card of 02 00 to 02 02, the card's opener (9000
+    /// with no version) and anything else is not chosen, and is carried
+    /// nothing but the choosing.
     static func chosen(_ answer: Data) -> Bool {
         let b = [UInt8](answer)
-        return b.count == 4 && b[0] == 0x02 && b[1] >= leastMinor && b[2] == 0x90 && b[3] == 0x00
+        guard b.count == 4, b[2] == 0x90, b[3] == 0x00 else { return false }
+        return (b[0] == 0x02 && b[1] >= leastMinor) || b[0] == majorThree
     }
 
     /// Whether to carry it now. Until the applet has answered that it was

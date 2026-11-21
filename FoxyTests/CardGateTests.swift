@@ -132,11 +132,12 @@ final class CardGateTests: XCTestCase {
         XCTAssertTrue(CardGate.allows(verify, selected: true))
         XCTAssertTrue(CardGate.allows(bytes(select), selected: true), "choosing again is how a session starts over")
         XCTAssertFalse(CardGate.allows(bytes("00b2010c00"), selected: true), "reading a payment card's record, even after ours was chosen")
-        // chosen: a card of 02 03 or later, whatever the minor; not one of 02 00 to 02 02, the card's opener, nor anything else
-        for answer in ["02039000", "02049000", "02df9000", "02e09000", "02ff9000"] {
+        // chosen: a card of 02 03 or later, whatever the minor, or of 03 and any minor (3.0); not one of 02 00 to 02 02, the card's
+        // opener, nor anything else
+        for answer in ["02039000", "02049000", "02df9000", "02e09000", "02ff9000", "03009000", "03039000", "03ff9000"] {
             XCTAssertTrue(CardGate.chosen(bytes(answer)), "\(answer) is a card this phone speaks to")
         }
-        for answer in ["02009000", "02019000", "02029000", "9000", "01199000", "03039000", "00039000", "0203", "020390", "0203009000",
+        for answer in ["02009000", "02019000", "02029000", "9000", "01199000", "04009000", "00039000", "0203", "020390", "0203009000",
                        "02036a82", "6a82", "6d00", "0203900000"] {
             XCTAssertFalse(CardGate.chosen(bytes(answer)), "\(answer) is not")
         }

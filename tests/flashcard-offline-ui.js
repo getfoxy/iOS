@@ -249,12 +249,12 @@ async function keptPay(R, k, sats) {
   }
 
   /* ---- 3: the three ways a kept payment fails, said ----------------------------------------------------------------- */
-  // retired: the mint's keyset is gone between the tap and the connection
+  // retired: the mint's fee changed between the tap and the connection (a keyset retired is posted again on the active one, T2)
   {
     const { H, R, k, t } = await world();
     const got = await keptPay(R, k, 592);
     const date = got.date;
-    R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null);
+    R.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"code":11002,"detail":"Transaction is not balanced"}' : null);
     online(R);
     await refusedSoLong(H, R, got.hash.slice(4));
     R.fate = null;

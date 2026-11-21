@@ -14,7 +14,7 @@
  * day of its date is not paid with, and is taken back only a day after it, by the network's newest block. The card is the model
  * (tests/flashcard-card.js), every owner's signature held to the keeper's yes as the phone holds it (harness.js `cardGate`).
  */
-const { funded, newCard, page, why, mineHeader, CHEAP, PHONE_WORDS } = require('./flashcard-kit');
+const { funded, newCard, page, why, mineHeader, CHEAP, PHONE_WORDS, CARD_V } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -57,7 +57,8 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     const stage = sentLike(card, 'b0430100');
     ok(stage.length === 1 && stage[0].slice(8, 10) === '71', '1  SET_OWNER P1 = 1 gives the card its owner’s c, sealed (113 bytes)', stage.map((a) => a.slice(0, 10)).join(' '));
     const claims = sentLike(card, 'b0430000');
-    ok(claims.length === 4 && claims.every((a) => a.slice(8, 10) === 'a1'), '1  the claim is the key, the anchor and the check (161 bytes), asked four times',
+    // (a 3.0 card claims at the first asking right after its set-up's record, D221)
+    ok(claims.length === (CARD_V === '3.0' ? 1 : 4) && claims.every((a) => a.slice(8, 10) === 'a1'), '1  the claim is the key, the anchor and the check (161 bytes), asked ' + (CARD_V === '3.0' ? 'once (D221)' : 'four times'),
        claims.length + ' ' + (claims[0] || '').slice(8, 10));
     ok(card.state.cTaken === 1 && !!card.state.owner, '1  the card took the owner’s c, its first (n = 1)', String(card.state.cTaken));
     ok(card.state.now === tip, '1  and its clock is the anchor', String(card.state.now - tip));
@@ -219,7 +220,7 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     ok(c8.state.now === tip && !!c8.state.owner && c8.state.cTaken === 1, '8  the card is set up with its clock at the newest block', String(c8.state.now - tip));
     ok(c8.key === keyBefore && !!H8.W.cardsKnown()[c8.key], '8  with the key it had, on file here', c8.key.slice(0, 10));
     const claims = sentLike(c8, 'b0430000');
-    ok(claims.length === 4 && claims.every((a) => a.slice(8, 10) === 'a1'), '8  and the claim carries the same block as its anchor', claims.length + ' ' + (claims[0] || '').slice(8, 10));
+    ok(claims.length === (CARD_V === '3.0' ? 1 : 4) && claims.every((a) => a.slice(8, 10) === 'a1'), '8  and the claim carries the same block as its anchor', claims.length + ' ' + (claims[0] || '').slice(8, 10));
 
     // a day's window and a day of loads begun at the far clock begin again at the anchor
     const c8b = newCard(H8, undefined, { floorBits: CHEAP });
