@@ -94,7 +94,7 @@ function page(words) {
       }
       if (m.action === 'nostrSend') {
         if (relayDown) return reply(w, m.id, null, 'no relay answered');
-        relay.push({ target: m.target, body: m.body });
+        relay.push({ target: m.target, body: m.body, at: Date.now() });
         return reply(w, m.id, '3');
       }
       if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, ids: m.ids }); return reply(w, m.id, said.answer || '1'); }
@@ -1186,6 +1186,7 @@ async function run() {
     const lists = () => relay.filter((x) => x.target === rec && /foxy-cashu-ids/.test(x.body)).length;
     const overdue = () => { const st = P.store('foxy.cid.ids', {}); st.copyAt = Date.now() - 5000; P.put('foxy.cid.ids', st); };
     P.W._cashuIdBackMs = 400;
+    P.W._cashuIdBackFloorMs = 50;
     overdue();
     relay = [];
     P.said.open.length = 0;
@@ -1268,19 +1269,50 @@ async function run() {
     ok(lists() === 0 && leftAway >= 4000, '21: ten minutes away with the wait running: none of it counts, and nothing goes at the return',
       JSON.stringify([lists(), leftAway]));
     await P.W.cashuIdHush();
-    // a sliver left over: a minute at least
-    P.put('foxy.cid.copylate', { left: 0 });
-    P.W._cashuIdBackMs = 5000;
+    // a wait used up all but a sliver: at a return it still waits twenty seconds into the visit (the real gap)
+    P.put('foxy.cid.copylate', { on: true, left: 10 });
     overdue();
+    relay = [];
     P.W._privacy({ tor: 'down', progress: 0, everUp: true });
     await wait(30);
     P.W._privacy({ tor: 'up', progress: 100, everUp: true });
-    await wait(100);
-    D.now = () => realNow.call(D) + 4900;
+    await wait(2000);
+    ok(lists() === 0, '21: a sliver left: nothing goes in the first two seconds of the visit (it waits twenty)', String(lists()));
     await P.W.cashuIdHush();
-    D.now = realNow;
-    const sliver = Number((P.store('foxy.cid.copylate', {}) || {}).left) || 0;
-    ok(sliver >= 60000, '21: a wait put away with a sliver left keeps a minute at least', String(sliver));
+    // visits of 350 ms against a 1,500 ms wait and a 200 ms gap (thirty-second visits, scaled down): the foreground time
+    // adds up, the copy goes in the fifth visit, and never in the first 200 ms of one
+    // which visit a list copy left in, and how far into it (by when the page handed it to the phone)
+    const visits = async (n, visitMs) => {
+      const starts = [];
+      for (let v = 0; v < n && !lists(); v++) {
+        P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+        await wait(20);
+        starts.push(Date.now());
+        P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+        await wait(visitMs);
+        await P.W.cashuIdHush();
+      }
+      await wait(400);
+      const sent = relay.find((x) => x.target === rec && /foxy-cashu-ids/.test(x.body));
+      if (!sent) return [];
+      let v = starts.length - 1;
+      while (v > 0 && starts[v] > sent.at) v -= 1;
+      return [[v, sent.at - starts[v]]];
+    };
+    P.storage.removeItem('foxy.cid.copylate');
+    P.W._cashuIdBackMs = 1500;
+    P.W._cashuIdBackFloorMs = 200;
+    overdue();
+    relay = [];
+    const fifth = await visits(8, 350);
+    ok(fifth.length === 1 && fifth[0][0] === 4 && fifth[0][1] >= 190, '21: visits of 350 ms add up: the copy goes in the fifth, 200 ms into it or later', JSON.stringify(fifth));
+    // every visit shorter than the gap: never
+    P.put('foxy.cid.copylate', { on: true, left: 0 });
+    overdue();
+    relay = [];
+    const none = await visits(6, 120);
+    ok(none.length === 0, '21: visits all shorter than the gap never send it (none goes inside the gap)', JSON.stringify(none));
+    P.W._cashuIdBackFloorMs = 0;
     // the page hidden stops the wait before iOS suspends it: background time never counts
     P.put('foxy.cid.copylate', { left: 0 });
     P.W._cashuIdBackMs = 400;

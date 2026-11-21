@@ -32316,13 +32316,16 @@
 
   /* A clock's moment that passed while Foxy was away or offline is not kept the moment Foxy comes back or the route does: that
    * is when every ID is listened to, and a copy to the one recovery key a fraction of a second after each day's listen
-   * would tie the listen, and every ID in it, to that key (review of 2026-11-20). It goes once Foxy has been open and online
-   * a random three to thirty minutes in all since the moment passed: only time open counts, and what is left is kept across
-   * put-aways and launches (`foxy.cid.copylate`), so a person whose visits are always short still has the copies go, a few
-   * visits later, at a moment inside one that no listen marks. Every way a passed moment is met goes through here
-   * (`cidCatchUp`, `cidOnRoute`, `cidCopyArm`), never straight to `cidCopyAll`. */
+   * would tie the listen, and every ID in it, to that key (review of 2026-11-20). The rule, one line: it goes once Foxy has
+   * been in the foreground a random three to thirty minutes in all since the moment passed (drawn once, only foreground
+   * time counted, the rest kept across put-aways and launches in `foxy.cid.copylate`), and never sooner than twenty
+   * seconds into a visit (`CID_COPY_LATE_GAP_MS`, from the return that started the wait running). So a person whose visits
+   * last twenty seconds or more always has the copies go, a few visits on; visits all shorter than that never send them.
+   * Every way a passed moment is met goes through here (`cidCatchUp`, `cidOnRoute`, `cidCopyArm`), never straight to
+   * `cidCopyAll`. */
   var CID_COPY_BACK_MIN_MS = 3 * 60 * 1000;
   var CID_COPY_BACK_MAX_MS = 30 * 60 * 1000;
+  var CID_COPY_LATE_GAP_MS = 20 * 1000;
   var CID_COPY_LATE = 'foxy.cid.copylate';
   var cidCopyLateTimer = null;
   var cidCopyLateFrom = 0;
@@ -32332,32 +32335,40 @@
     var r = window.CashuTS.createRandomSecretKey();
     return CID_COPY_BACK_MIN_MS + ((r[0] << 16) | (r[1] << 8) | r[2]) % (CID_COPY_BACK_MAX_MS - CID_COPY_BACK_MIN_MS + 1);
   }
+  function cidCopyLateGap() {
+    return CID_TESTS && Number(FoxyWallet._cashuIdBackFloorMs) > 0 ? Number(FoxyWallet._cashuIdBackFloorMs) : CID_COPY_LATE_GAP_MS;
+  }
+  // what is kept: { on, left } (`on` while a wait is under way, `left` the foreground time it still needs, 0 once used up)
+  function cidCopyLateKept() {
+    var k = load(CID_COPY_LATE, {}) || {};
+    // (written before `on` was kept: a positive `left` is a wait under way)
+    var on = k.on === true || (k.on === undefined && Number(k.left) > 0);
+    return { on: on, left: on ? Math.max(0, Number(k.left) || 0) : 0 };
+  }
   function cidCopyLater() {
     if (cidCopyLateTimer) return;
-    var kept = Number((load(CID_COPY_LATE, {}) || {}).left) || 0;
-    var left = kept > 0 ? kept : cidCopyLateDraw();
-    if (!(kept > 0)) save(CID_COPY_LATE, { left: left });
+    var kept = cidCopyLateKept();
+    var left = kept.on ? kept.left : cidCopyLateDraw();
+    if (!kept.on) save(CID_COPY_LATE, { on: true, left: left });
     cidCopyLateLeft = left;
     cidCopyLateFrom = Date.now();
     cidCopyLateTimer = setTimeout(function () {
       cidCopyLateTimer = null;
-      save(CID_COPY_LATE, { left: 0 });
+      save(CID_COPY_LATE, { on: false, left: 0 });
       cidCopyAll().then(null, function () {});
-    }, left);
+    }, Math.max(left, cidCopyLateGap()));
   }
-  /* Put away or offline: the time open so far counts, and the rest waits for the next return. `awayMs`: time in the
+  /* Put away or offline: the foreground time so far counts, and the rest waits for the next return. `awayMs`: time in the
    * background inside that span, which never counts (the native side's measure at `_resumed`, when nothing stopped the
-   * wait as Foxy left: no route change heard, or one heard only after the return). What is left is never under a minute
-   * (`CID_COPY_LATE_FLOOR_MS`), so a sliver left over cannot send the copy right at a return, when every ID is listened
-   * to (review of 2026-11-20, round 3). */
-  var CID_COPY_LATE_FLOOR_MS = 60 * 1000;
+   * wait as Foxy left: no route change heard, or one heard only after the return). What is left is stored as it is, down
+   * to nothing: the twenty seconds are counted at each return (`cidCopyLater`), not added to what is left (review of
+   * 2026-11-20, rounds 3 and 4). */
   function cidCopyLaterStop(awayMs) {
     if (!cidCopyLateTimer) return;
     clearTimeout(cidCopyLateTimer);
     cidCopyLateTimer = null;
     var open = Math.max(0, Date.now() - cidCopyLateFrom - Math.max(0, Number(awayMs) || 0));
-    var floor = CID_TESTS && Number(FoxyWallet._cashuIdBackFloorMs) > 0 ? Number(FoxyWallet._cashuIdBackFloorMs) : CID_COPY_LATE_FLOOR_MS;
-    save(CID_COPY_LATE, { left: Math.max(floor, cidCopyLateLeft - open) });
+    save(CID_COPY_LATE, { on: true, left: Math.max(0, cidCopyLateLeft - open) });
   }
   /* The page hidden (put away, the phone locked): the wait stops here, before iOS suspends its timers, so time in the
    * background is never counted as time open. */
@@ -32370,7 +32381,7 @@
   // a copy gone (or a fresh moment set): nothing late is waiting any more
   function cidCopyLaterDone() {
     if (cidCopyLateTimer) { clearTimeout(cidCopyLateTimer); cidCopyLateTimer = null; }
-    try { if (Number((load(CID_COPY_LATE, {}) || {}).left) > 0) save(CID_COPY_LATE, { left: 0 }); } catch (e) {}
+    try { if (cidCopyLateKept().on) save(CID_COPY_LATE, { on: false, left: 0 }); } catch (e) {}
   }
 
   function cidCopyDelay() {
@@ -56128,4 +56139,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f0170429239c269d564b20b8e3da56d189775303795263b43f3afd8e4b642c5a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '801d4c6ee9207c431b763f22f025663dd8c42e004046af757b2c2bebb86be334';
