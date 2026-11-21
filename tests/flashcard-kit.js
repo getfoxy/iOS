@@ -197,6 +197,7 @@ function page(o) {
   // a first load cut as before 2026-11-06 (eight deep), for a suite whose subject is such a drawer (`deepFirstLoads`)
   if (firstDepth) ctx.W._cardFirstDepth = firstDepth;
   if (tapUncapped) ctx.W._cardTapUncapped = true;
+  if (mintInTap) ctx.W._cardFetchWait = 15000;
   // money sent to a card for pickup and Drop Off IDs, for the suites whose subject they are (`cardDeliveryOn`)
   if (deliveryOn && ctx.W._cardDelivery) ctx.W._cardDelivery(true);
   /* A load's tap is costed as it was before 2026-11-14 (1.8 s of its own and 110 ms a piece), so that the suites whose subject is a drawer cut
@@ -240,6 +241,11 @@ const uncappedTaps = () => { tapUncapped = true; };
  *                      (08j-card-delivery.js `CARD_DELIVERY`, off as Foxy ships): the suites whose subject they are. */
 let deliveryOn = false;
 const cardDeliveryOn = () => { deliveryOn = true; };
+/* `mintInTap()`  every page made from here on waits for the mint's word on a card's change in the tap, up to 15 s, as before
+ *                 2026-11-21 (the keeper: the card is never held for the network, CARD_FETCH_WAIT 0): the suites whose subject is
+ *                 what is written once the mint's answer is in hand. tests/flashcard-pickup.js holds the default. */
+let mintInTap = false;
+const inTapMint = () => { mintInTap = true; };
 
 async function funded(o, sats) {
   const c = page(o);
@@ -343,5 +349,5 @@ const CHANGE_KEPT = true;
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
-module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
+module.exports = { inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
                     EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT, BY_DIGEST };

@@ -16,7 +16,9 @@
  * "The till's phone dies" is its owed row dropped from its storage: what a different phone never had. As every suite that
  * drives the real wallet does, this one ends by asking whether each phone's entries account for what it holds.
  */
-const { funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
+const { inTapMint, funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
+// (what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
+inTapMint();
 const { makeCard } = require('./flashcard-card');
 
 let failed = 0;

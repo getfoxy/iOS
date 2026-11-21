@@ -150,10 +150,11 @@
     else if (step === 'writing' || step === 'resetting') {
       // (with no piece to count, each asking of a held tap)
       t.holds = (t.holds || 0) + 1;
-      // (the card's own count of askings for this tap, `holdAskings` in the tap budget: a claim 4, a history 5, a reset by the PIN 20; a count past it
+      // (the card's own count of askings for this tap, `holdAskings` in the tap budget, by the card's software where it has been read: a claim 4,
+      // a history 7, a reset by the PIN 24; from 3.1 a history 3 and a reset 7 (the card program's D229); a count past it
       // goes on slowly, and the bar is never whole before the card has answered)
       const W = this.fcW && this.fcW();
-      const asks = (W && W.cardTapBudget && W.cardTapBudget().holdAskings) || {};
+      const asks = (W && W.cardTapBudget && W.cardTapBudget(this._fcCard && this._fcCard.info).holdAskings) || {};
       const flow = String((this._fcTapO && this._fcTapO.flow) || '');
       const want = Number(flow === 'reset' ? asks.reset : flow === 'read' ? asks.history : flow === 'setup' ? asks.claim : 0) || 0;
       if (want > 0) this.fcTapBar(0.1 + 0.85 * (t.holds / (Math.max(t.holds, want) + 1)));

@@ -24,7 +24,9 @@
  *   the screens         the owner's card screen: NEEDS THE CARD’S PIN and FINISH THIS CHANGE where the mint's answer is here,
  *                       GIVE UP THIS CHANGE only where an opening is stuck, and both run through the tap. */
 const crypto = require('crypto');
-const { funded, newCard, binaryLoad, why, OTHER_WORDS, settle } = require('./flashcard-kit');
+const { inTapMint, funded, newCard, binaryLoad, why, OTHER_WORDS, settle } = require('./flashcard-kit');
+// (what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
+inTapMint();
 const { appOn, until, pad, card: cardUi, vals } = require('./flashcard-ui-kit');
 
 let failed = 0;

@@ -325,8 +325,9 @@ async function world(feePpk, sats, make) {
     L.card.sent.length = 0;
     const onBefore = L.card.balance();
     const long = await L.R.W.cardPay(L.card, { sats: 600, pin: '1234' }).then(() => null, (x) => x);
+    // (asked through CARD_WAIT_POLLS, 100 since 2026-11-21: 54 cut a 40 s wait off at 26 s on the fastest chip, 08a-flashcard.js)
     // (CLAIMS: given up in the wait with its pieces read unspent, the payment's claim is kept, to be asked for by its digest)
-    ok(long && long.card === 'tap-limit' && long.paced === true && long.hidden === true && count(L.card, '24') === 55 && L.card.balance() === onBefore
+    ok(long && long.card === 'tap-limit' && long.paced === true && long.hidden === true && count(L.card, '24') === 101 && L.card.balance() === onBefore
        && swaps(L.R).length === (CLAIMS ? 1 : 0) && L.R.W.cardTaken().length === 0,
        'a payment the card makes wait longer than a tap lasts is given up, with nothing signed and nothing kept, and said as that', long && long.message);
     // the holder's own phone lifts the limit to take money off, and puts it back

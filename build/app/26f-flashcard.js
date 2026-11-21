@@ -2139,7 +2139,12 @@
                  /* (this receive's unit, picked by the person for it, 12-receive.js `recvPicked`: what is paid in it stays in it, and a
                   * payment kept offline is not swapped into the unit the phone holds) */
                  const picked = !send && !xm && !!(this.recvPicked && this.recvPicked(usd ? 'usd' : 'sat'));
-                 return W.cardPay(link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                 /* The pickup order (the keeper, 2026-11-21): where this phone holds change the mint signed for a card (`fetched`), the tap writes
+                  * all of it first and then pays (`cardPickupPay`): the owner's one tap, and a till's second tap after it fetched a card's
+                  * waiting change with the card gone (`fcPickupShort`). Otherwise the payment alone. */
+                 const pickupFirst = !offline && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
+                 this._fcPickupNext = false;
+                 return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -2222,6 +2227,12 @@
          * looking at its home screen between a payment and its change. */
         // (the PIN typed for the payment goes with it, so that what the card cannot take with no PIN goes on at that tap and nobody is asked for it twice)
         if (receiving) this.fcReceiveNow(owe, paid, { unit, paidPin: pin });
+        /* Change an earlier payment left owed to the card, read in this tap and asked of the mint with the card gone (`r.pickup`): where this
+         * payment has change of its own, its change tap writes that too (what the mint has answered by then); where it has none, a short
+         * ADDING CHANGE tap of its own, once the mint has answered. */
+        if (r && r.pickup && typeof r.pickup.then === 'function') {
+          r.pickup.then((p) => { if (p && p.amount > 0 && !receiving && this.fcOwedAfterPaying()) this.fcReceiveNow(p.amount, 0, { unit: p.unit === 'usd' ? 'usd' : undefined }); }, () => {});
+        }
         // not made: this phone tries again when it connects, and says so
         if (ch && ch.unmade && owe > 0) this.fcChangeLater(owe, paid, unit);
         /* A payment of this card's held for another amount was let go as this
@@ -2276,11 +2287,40 @@
         }
         // taken up, and the card could not make the rest: what it signed goes back, and why is said
         if (e && e.card === 'not-enough' && e.still > 0) { this.fcShortHeld(e, this.fcAskIn(this.fcUnitOf(e), sats, usd, terms, send)); return; }
+        /* Not enough on the card, and change an earlier payment left is owed to it (`e.waiting`): fetched now, with the card gone, and paid at
+         * a second tap that writes it first (`fcPickupShort`). */
+        if (e && e.card === 'not-enough' && e.waiting && !offline) {
+          this.fcPickupShort(e, () => { this._fcPickupNext = true; this.fcPayRun(sats, pin, offline, false, share, send, usd, terms); });
+          return;
+        }
         // that tap read no card, or the card left before signing anything more: the hold stands, said with TAP CARD
         if (resuming && e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcHeldCard(sats, pin, offline, share, send, usd, terms, e.cardUnit, e.key); return; }
         this._fcFrom = null;
         this.fcFailed(e, opt);
       });
+  }
+
+  /* A till payment the card's balance is short of, where change an earlier payment left is owed to the card (the pickup order, the keeper
+   * 2026-11-21): PICKING UP CHANGE while the phone asks the mint for it, no card held; then the card is asked for again, and that tap writes
+   * all of the change first and pays (`again`). Change the mint has not signed (the phone that owes it has not posted its swap) is refused in
+   * words that say so. */
+  FC_PICKUP_WORDS = 'Picking up your waiting change.';
+  fcPickupShort(e, again) {
+    const W = this.fcW();
+    const u = this.fcUnitOf(e);
+    this.blockedCard('fc-pickup', { tone: 'warn', title: 'PICKING UP CHANGE', reason: this.FC_PICKUP_WORDS, chip: 'You can take the card away.' });
+    const done = (p) => {
+      const got = Math.round(Number(p && p.amount) || 0) + Math.round(Number(e.waiting && e.waiting.here) || 0);
+      if (got > 0) { again(); return; }
+      const still = Math.round(Number(p && p.unmadeAmount) || Number(e.waiting && e.waiting.amount) || 0);
+      this.blockedCard('fc-pickup', { tone: 'warn', title: 'NOT ENOUGH ON THE CARD', reason: this.fcPickupLater(still, u), shut: { label: 'OK' } });
+    };
+    if (!W || !W.cardPickupFetch) { done(null); return; }
+    W.cardPickupFetch(e.waiting).then(done, () => done(null));
+  }
+  // the refusal's words where the waiting change cannot be had yet
+  fcPickupLater(amount, unit) {
+    return 'Not enough on this card. ' + this.fcPrice(amount, unit) + ' of change is still waiting from an earlier payment. It can be added once that payment\u2019s phone is back online.';
   }
 
   /* Which currency pays, from a card of software 1.23 that holds both (the wallet's `choose-unit`, with each currency's balance and what is
@@ -3754,6 +3794,8 @@
     // (and never another phone's price, or one too old to trust, for a card's rate: `fcRatePrice`)
     const price = (this.state.fc && this.state.fc.unit === 'usd' && !this.state.fc.v123) ? 0 : (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0);
     // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
+    // the mint asked now about change an earlier read saw, so that the tap has the answer in hand and is not held for it
+    if (W.cardChangeAhead) W.cardChangeAhead();
     this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done. See the screen.';
@@ -3957,6 +3999,7 @@
   fcMendRun(pin) {
     const W = this.fcW();
     if (!W) return;
+    if (W.cardChangeAhead) W.cardChangeAhead();
     this.fcTap({ flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress }); })
       .then((r) => {
         this.fcShow(r.card);
@@ -6871,6 +6914,7 @@
     const W = this.fcW();
     if (!W) return;
     // (`on`: the sheet says what the card is held for when its change is looked into in the same tap)
+    if (W.cardChangeAhead) W.cardChangeAhead();
     this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, { pin, onHold: () => on('writing'), on }))
       .then((card) => {
         this.fcShow(card);

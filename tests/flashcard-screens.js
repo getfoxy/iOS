@@ -15,7 +15,9 @@
  * 20-split-values.js, are added with `appOn(ctx, start, { split: true })`).
  *
  * The render snapshots pin how these look. This pins what they do. */
-const { funded, newCard, binaryLoad, history, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
+const { inTapMint, funded, newCard, binaryLoad, history, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
+// (the change screens show what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
+inTapMint();
 
 let failed = 0;
 const ok = (good, name, detail) => {

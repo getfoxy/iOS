@@ -17,7 +17,10 @@
    *   SPEND PER SECOND   "Do you want to limit how much the card pays each second?" YES or NO; YES opens MAX PER SECOND
    *                      (`fcSpeedOpen`): six figures a second to choose from, and the figure itself to type another on SET AMOUNT
    *
-   * The card holds one limit on a payment, L, which it pays at once, and waits about a second for each further L (software 1.25:
+   * The card holds one limit on a payment, L, which it pays at once, and waits about a second for each further L (software 3.1, the card
+   * program's D228: two askings, about 0.95 s on a J3R180, for each limit's worth past the first and no larger first step, so with the payment's
+   * own signature, about 1.1 s, as the first second, L = R × 1 s: $10 a second is a limit of $10, $20 about 2 s, $30 about 3 s; on the fastest
+   * chip the card can be drained about 5% faster than R, which the keeper accepted on 2026-11-21; 2.3 and 3.0 wait ten askings and then four, about 4.7 s and then 1.9 s. Software 1.25 had a rule like it, on a floor:
    * every payment waits a floor of three askings, about 2.4 s into the tap, then two more, about 1.2 s, for each limit's worth after
    * the first; it has no clock, it counts the phone's askings). So a rate of R a second is L = R (FC_SPEED_SECS, one), and a card's limit is said as L a
    * second wherever it is shown (`fcSpeedText`): $5 a second is a limit of $5. A card before 1.25 waits about three seconds a limit,
@@ -309,10 +312,15 @@
    * askings for the first limit's worth past it and `more` for each after (a wait is about 0.65 s on a card):
    * 3 + 0.65 × (over + more × (n − 2)), the floor said even within the limit. A card before it signs a payment within its limit at
    * once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
-  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3 };
+  /* Software 3.1 (the card program's D228, the keeper's "make the per second limit true"): a payment within the limit is signed at its
+   * first asking, about 1.1 s held, and each limit's worth past the first is `waitMore` askings (two, about 0.95 s on a J3R180 on a reader,
+   * about a second over a phone's NFC): 1.1 + 0.5 × more × (n − 1), so $20 at $10 a second is about 2 s, $30 about 3 s and $50 about 5 s. */
+  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3, signed31: 1.1, wait31: 0.5 };
   fcHoldSecs(n) {
     const k = Math.max(1, Math.round(Number(n) || 0));
     const H = this.FC_HOLD;
+    const c = this._fcCard;
+    if (c && c.info && c.info.waitHalf) return Math.round(H.signed31 + H.wait31 * this.fcWaitMore() * (k - 1));
     if (this.fcCard125()) return Math.round(H.floor + (k > 1 ? H.wait * (this.fcWaitOver() + this.fcWaitMore() * (k - 2)) : 0));
     return H.eachBefore * (k - 1);
   }

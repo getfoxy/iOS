@@ -61,7 +61,7 @@
     /* The verdict on a card's certificate (`cardCertVerdict`), for the suites; the switch it runs behind (`CARD_CERT_CHECK`). */
     cardCertVerdict: function (containerHex, cardKey, applet, issuers) { return cardCertVerdict(containerHex, cardKey, applet, issuers); },
     cardCertOn: function () { return CARD_CERT_CHECK; },
-    cardWaitSigns: function (limit, leaves, made, second, costed, over, more, floor) { return cardWaitSigns(limit, leaves, made, second, costed, over, more, floor); },
+    cardWaitSigns: function (limit, leaves, made, second, costed, over, more, floor, shape) { return cardWaitSigns(limit, leaves, made, second, costed, over, more, floor, shape); },
     cardExactPick: function (w, have, want, cap) { return cardExactPick(w, have, want, cap); },
     /* The pieces a card that signs once for a payment is paid with (`least`: one that waits, which a till takes for every card of its kind). */
     cardPickAll: function (w, have, want, cap, card, tapCap, exactOnly, least) { return cardPickAll(w, have, want, cap, card, tapCap, exactOnly, least); },
@@ -73,13 +73,13 @@
     cardDeepLadder: function (sats, most, biggest, have, depth, sets, exact) { return cardDeepLadder(sats, most, biggest, have, depth, sets, exact); },
     /* The five seconds a tap (08a-flashcard.js, "five seconds a tap"): how many pieces a load and a payment's change write at
      * most, the first load's depth, and the time a tap of `pieces` holds the card for by that budget. */
-    cardTapBudget: function () {
+    cardTapBudget: function (info) {
       return { tapMs: CARD_TAP_MS, pieceMs: CARD_PIECE_MS, provedPieceMs: cardProvedMs(), loadOwnMs: cardLoadOwnMs(), payOwnMs: CARD_PAY_OWN_MS,
                load: cardTapLoad(), firstLoad: CARD_FIRST_LOAD_PIECES, change: CARD_TAP_CHANGE, firstDepth: CARD_FIRST_DEPTH, deep: CARD_DEEP, deepTop: CARD_DEEP_TOP,
                // (2.3: a load in a tap that also teaches the card its mint's keys, `cardTeachKeys`)
                teachMs: CARD_TEACH_MS, loadTeaching: cardTapLoadTeaching(),
                // (the held taps: the askings the card wants and how long one takes)
-               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, CARD_HOLD_ASKINGS),
+               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, (info && info.holds) || CARD_HOLD_ASKINGS),
                // (what the bar of a long tap is paced by, measured on a phone: 08a-flashcard.js CARD_BAR_*)
                bar: { pieceMs: CARD_BAR_PIECE_MS, teachMs: CARD_BAR_TEACH_MS, readMs: CARD_BAR_READ_MS, afterMs: CARD_BAR_AFTER_MS, setupMs: CARD_BAR_SETUP_MS } };
     },
@@ -381,7 +381,7 @@
         return cardFirstPin(t, card, pin).then(function () {
           return cardFirstHeader(t, tip);
         }).then(function () {
-          return cardVerify(t, card, pin);
+          return cardFirstPinGiven(t, card, pin);
         }).then(function () {
           return t.want(cardCommand(CARD_INS.setCard, 0, record), 'its record');
         }).then(function () {
@@ -1829,6 +1829,9 @@
 
     // how long an owner's tap waits for the mint's word on the change a card is owed, in milliseconds; the suites set it short
     _cardFetchWait: CARD_FETCH_WAIT,
+    /* The mint asked, before a tap, about the change an earlier read of a card (`key`, or every card) saw and had no answer for: the next
+     * tap then has the answer in hand, and the card is never held waiting on the network (`cardChangeAhead`). Never touches a card. */
+    cardChangeAhead: function (key) { return cardChangeAhead(key); },
 
     /* What is waiting to be written onto cards: [{ id, card, sats, kind, mint, out, payment }]. Not what cannot be: a card's
      * own change (1.12) that its card no longer has the means to finish (`cardStuck`) is kept, and not promised. `out`: it
@@ -1930,7 +1933,33 @@
      * `no-dollars-here`, and with no route, one this phone holds no dollar keys for is `offline-no-keys`. Every figure of
      * the result is in the card's unit: `unit`, `amount`, and `sats` the same for a bitcoin card and 0 for a dollar card
      * (`change`, `heldAmount` likewise); every refusal once the card is read has `cardUnit`. */
-    cardPay: function (link, opts) { return cardTake(link, opts || {}, 'card'); },
+    cardPay: function (link, opts) {
+      /* (a payment refused for want of money where an earlier payment's change is owed to the card: its openings on the error, `waiting`,
+       * `cardTakeShort`) */
+      return cardTake(link, opts || {}, 'card').then(null, function (e) { return cardTakeShort(link, e); });
+    },
+    /* The pickup order (the keeper, 2026-11-21). `cardPickupFetch(waiting)`: the mint asked, with the card gone, for the change `waiting`
+     * names (a payment's `pickup`, or a refusal's `waiting`); resolves { unit, amount, count, unmade, unmadeAmount }. `cardPickupPay(link,
+     * opts)`: one tap that writes ALL the change this phone holds for the card first (LOAD_CHANGE, no PIN; not held to the change tap's
+     * seconds), then pays as `cardPay` does; resolves the payment with `picked` (what went on first). `cardInHand(key)`: what this phone
+     * holds for a card, written at its next tap. The mint is never asked with the card held. */
+    cardPickupFetch: function (waiting) { return cardPickupFetch(waiting); },
+    cardInHand: function (key) { return cardInHand(String(key || '')); },
+    cardPickupPay: function (link, opts) {
+      var o = opts || {};
+      var self = this;
+      var picked = null;
+      // (the change tap's write, whole: `_cardTapUncapped` for this write alone, so nothing waiting is left for later)
+      var was = FoxyWallet._cardTapUncapped;
+      FoxyWallet._cardTapUncapped = true;
+      var first = self.cardWrite(link, { change: true, progress: o.progress }).then(function (r) { picked = r; }, function (e) {
+        // nothing owed to the card after all (6982: it says it owes nothing), or nothing this phone holds: the payment goes on
+        if (e && e.card === 'gone') throw e;
+      });
+      return first.then(function () { FoxyWallet._cardTapUncapped = was; }, function (e) { FoxyWallet._cardTapUncapped = was; throw e; }).then(function () {
+        return self.cardPay(link, o);
+      }).then(function (r) { if (r && picked) r.picked = picked; return r; });
+    },
     // paying out of this phone from a card: what it costs, the way back, the ones left behind, and a payment done with its hold
     // (`unit`: the card's, whose keyset's fee it is; sats when not named)
     cardOutTotal: function (amount, reserve, unit) { return cardOutTotal(amount, reserve, unit); },
@@ -2159,7 +2188,7 @@
     /* `over` (the sixth): the card's `info.waitOver`, the signatures for the first limit's worth over (7 to software 1.16, 10 from 1.17);
      * without it the answer is by the older rule. `more` and `floor` (the seventh and eighth): `info.waitMore` and `info.waitFloor`, the
      * card's every-payment floor (2.3). */
-    cardWait: function (limit, sats, made, second, costed, over, more, floor) { return cardWaitSeconds(cardWaitSigns(limit, sats, made, second, costed, over, more, floor)); },
+    cardWait: function (limit, sats, made, second, costed, over, more, floor, shape) { return cardWaitSeconds(cardWaitSigns(limit, sats, made, second, costed, over, more, floor, shape)); },
     /* The receipts this phone has read from its own card: [{ n, time, sats, hash, out }], oldest first (08a-flashcard.js). */
     /* The hashes of what the card signed to let go of pieces the mint had spent (`cardLetGoNote`): its receipts with these hashes moved no money. */
     cardSpentLetGo: function (key) { return cardLetGoOf(String(key || '')); },

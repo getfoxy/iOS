@@ -15,7 +15,9 @@
  * three, then ten for the first limit's worth over and four for each after (7).
  */
 const crypto = require('crypto');
-const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
+const { inTapMint, funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
+// (what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
+inTapMint();
 
 let failed = 0;
 const ok = (good, name, detail) => {

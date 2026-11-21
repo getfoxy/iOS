@@ -29121,7 +29121,12 @@ class Component extends DCLogic {
                  /* (this receive's unit, picked by the person for it, 12-receive.js `recvPicked`: what is paid in it stays in it, and a
                   * payment kept offline is not swapped into the unit the phone holds) */
                  const picked = !send && !xm && !!(this.recvPicked && this.recvPicked(usd ? 'usd' : 'sat'));
-                 return W.cardPay(link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                 /* The pickup order (the keeper, 2026-11-21): where this phone holds change the mint signed for a card (`fetched`), the tap writes
+                  * all of it first and then pays (`cardPickupPay`): the owner's one tap, and a till's second tap after it fetched a card's
+                  * waiting change with the card gone (`fcPickupShort`). Otherwise the payment alone. */
+                 const pickupFirst = !offline && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
+                 this._fcPickupNext = false;
+                 return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -29204,6 +29209,12 @@ class Component extends DCLogic {
          * looking at its home screen between a payment and its change. */
         // (the PIN typed for the payment goes with it, so that what the card cannot take with no PIN goes on at that tap and nobody is asked for it twice)
         if (receiving) this.fcReceiveNow(owe, paid, { unit, paidPin: pin });
+        /* Change an earlier payment left owed to the card, read in this tap and asked of the mint with the card gone (`r.pickup`): where this
+         * payment has change of its own, its change tap writes that too (what the mint has answered by then); where it has none, a short
+         * ADDING CHANGE tap of its own, once the mint has answered. */
+        if (r && r.pickup && typeof r.pickup.then === 'function') {
+          r.pickup.then((p) => { if (p && p.amount > 0 && !receiving && this.fcOwedAfterPaying()) this.fcReceiveNow(p.amount, 0, { unit: p.unit === 'usd' ? 'usd' : undefined }); }, () => {});
+        }
         // not made: this phone tries again when it connects, and says so
         if (ch && ch.unmade && owe > 0) this.fcChangeLater(owe, paid, unit);
         /* A payment of this card's held for another amount was let go as this
@@ -29258,11 +29269,40 @@ class Component extends DCLogic {
         }
         // taken up, and the card could not make the rest: what it signed goes back, and why is said
         if (e && e.card === 'not-enough' && e.still > 0) { this.fcShortHeld(e, this.fcAskIn(this.fcUnitOf(e), sats, usd, terms, send)); return; }
+        /* Not enough on the card, and change an earlier payment left is owed to it (`e.waiting`): fetched now, with the card gone, and paid at
+         * a second tap that writes it first (`fcPickupShort`). */
+        if (e && e.card === 'not-enough' && e.waiting && !offline) {
+          this.fcPickupShort(e, () => { this._fcPickupNext = true; this.fcPayRun(sats, pin, offline, false, share, send, usd, terms); });
+          return;
+        }
         // that tap read no card, or the card left before signing anything more: the hold stands, said with TAP CARD
         if (resuming && e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcHeldCard(sats, pin, offline, share, send, usd, terms, e.cardUnit, e.key); return; }
         this._fcFrom = null;
         this.fcFailed(e, opt);
       });
+  }
+
+  /* A till payment the card's balance is short of, where change an earlier payment left is owed to the card (the pickup order, the keeper
+   * 2026-11-21): PICKING UP CHANGE while the phone asks the mint for it, no card held; then the card is asked for again, and that tap writes
+   * all of the change first and pays (`again`). Change the mint has not signed (the phone that owes it has not posted its swap) is refused in
+   * words that say so. */
+  FC_PICKUP_WORDS = 'Picking up your waiting change.';
+  fcPickupShort(e, again) {
+    const W = this.fcW();
+    const u = this.fcUnitOf(e);
+    this.blockedCard('fc-pickup', { tone: 'warn', title: 'PICKING UP CHANGE', reason: this.FC_PICKUP_WORDS, chip: 'You can take the card away.' });
+    const done = (p) => {
+      const got = Math.round(Number(p && p.amount) || 0) + Math.round(Number(e.waiting && e.waiting.here) || 0);
+      if (got > 0) { again(); return; }
+      const still = Math.round(Number(p && p.unmadeAmount) || Number(e.waiting && e.waiting.amount) || 0);
+      this.blockedCard('fc-pickup', { tone: 'warn', title: 'NOT ENOUGH ON THE CARD', reason: this.fcPickupLater(still, u), shut: { label: 'OK' } });
+    };
+    if (!W || !W.cardPickupFetch) { done(null); return; }
+    W.cardPickupFetch(e.waiting).then(done, () => done(null));
+  }
+  // the refusal's words where the waiting change cannot be had yet
+  fcPickupLater(amount, unit) {
+    return 'Not enough on this card. ' + this.fcPrice(amount, unit) + ' of change is still waiting from an earlier payment. It can be added once that payment\u2019s phone is back online.';
   }
 
   /* Which currency pays, from a card of software 1.23 that holds both (the wallet's `choose-unit`, with each currency's balance and what is
@@ -30736,6 +30776,8 @@ class Component extends DCLogic {
     // (and never another phone's price, or one too old to trust, for a card's rate: `fcRatePrice`)
     const price = (this.state.fc && this.state.fc.unit === 'usd' && !this.state.fc.v123) ? 0 : (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0);
     // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
+    // the mint asked now about change an earlier read saw, so that the tap has the answer in hand and is not held for it
+    if (W.cardChangeAhead) W.cardChangeAhead();
     this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done. See the screen.';
@@ -30939,6 +30981,7 @@ class Component extends DCLogic {
   fcMendRun(pin) {
     const W = this.fcW();
     if (!W) return;
+    if (W.cardChangeAhead) W.cardChangeAhead();
     this.fcTap({ flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress }); })
       .then((r) => {
         this.fcShow(r.card);
@@ -33853,6 +33896,7 @@ class Component extends DCLogic {
     const W = this.fcW();
     if (!W) return;
     // (`on`: the sheet says what the card is held for when its change is looked into in the same tap)
+    if (W.cardChangeAhead) W.cardChangeAhead();
     this.fcTap({ flow: 'read' }, (link, on) => W.cardGuestLook(link, { pin, onHold: () => on('writing'), on }))
       .then((card) => {
         this.fcShow(card);
@@ -35323,10 +35367,11 @@ class Component extends DCLogic {
     else if (step === 'writing' || step === 'resetting') {
       // (with no piece to count, each asking of a held tap)
       t.holds = (t.holds || 0) + 1;
-      // (the card's own count of askings for this tap, `holdAskings` in the tap budget: a claim 4, a history 5, a reset by the PIN 20; a count past it
+      // (the card's own count of askings for this tap, `holdAskings` in the tap budget, by the card's software where it has been read: a claim 4,
+      // a history 7, a reset by the PIN 24; from 3.1 a history 3 and a reset 7 (the card program's D229); a count past it
       // goes on slowly, and the bar is never whole before the card has answered)
       const W = this.fcW && this.fcW();
-      const asks = (W && W.cardTapBudget && W.cardTapBudget().holdAskings) || {};
+      const asks = (W && W.cardTapBudget && W.cardTapBudget(this._fcCard && this._fcCard.info).holdAskings) || {};
       const flow = String((this._fcTapO && this._fcTapO.flow) || '');
       const want = Number(flow === 'reset' ? asks.reset : flow === 'read' ? asks.history : flow === 'setup' ? asks.claim : 0) || 0;
       if (want > 0) this.fcTapBar(0.1 + 0.85 * (t.holds / (Math.max(t.holds, want) + 1)));
@@ -36874,7 +36919,10 @@ class Component extends DCLogic {
    *   SPEND PER SECOND   "Do you want to limit how much the card pays each second?" YES or NO; YES opens MAX PER SECOND
    *                      (`fcSpeedOpen`): six figures a second to choose from, and the figure itself to type another on SET AMOUNT
    *
-   * The card holds one limit on a payment, L, which it pays at once, and waits about a second for each further L (software 1.25:
+   * The card holds one limit on a payment, L, which it pays at once, and waits about a second for each further L (software 3.1, the card
+   * program's D228: two askings, about 0.95 s on a J3R180, for each limit's worth past the first and no larger first step, so with the payment's
+   * own signature, about 1.1 s, as the first second, L = R × 1 s: $10 a second is a limit of $10, $20 about 2 s, $30 about 3 s; on the fastest
+   * chip the card can be drained about 5% faster than R, which the keeper accepted on 2026-11-21; 2.3 and 3.0 wait ten askings and then four, about 4.7 s and then 1.9 s. Software 1.25 had a rule like it, on a floor:
    * every payment waits a floor of three askings, about 2.4 s into the tap, then two more, about 1.2 s, for each limit's worth after
    * the first; it has no clock, it counts the phone's askings). So a rate of R a second is L = R (FC_SPEED_SECS, one), and a card's limit is said as L a
    * second wherever it is shown (`fcSpeedText`): $5 a second is a limit of $5. A card before 1.25 waits about three seconds a limit,
@@ -37166,10 +37214,15 @@ class Component extends DCLogic {
    * askings for the first limit's worth past it and `more` for each after (a wait is about 0.65 s on a card):
    * 3 + 0.65 × (over + more × (n − 2)), the floor said even within the limit. A card before it signs a payment within its limit at
    * once and waits about three seconds for each limit's worth after: 3 × (n − 1). */
-  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3 };
+  /* Software 3.1 (the card program's D228, the keeper's "make the per second limit true"): a payment within the limit is signed at its
+   * first asking, about 1.1 s held, and each limit's worth past the first is `waitMore` askings (two, about 0.95 s on a J3R180 on a reader,
+   * about a second over a phone's NFC): 1.1 + 0.5 × more × (n − 1), so $20 at $10 a second is about 2 s, $30 about 3 s and $50 about 5 s. */
+  FC_HOLD = { floor: 3, wait: 0.65, eachBefore: 3, signed31: 1.1, wait31: 0.5 };
   fcHoldSecs(n) {
     const k = Math.max(1, Math.round(Number(n) || 0));
     const H = this.FC_HOLD;
+    const c = this._fcCard;
+    if (c && c.info && c.info.waitHalf) return Math.round(H.signed31 + H.wait31 * this.fcWaitMore() * (k - 1));
     if (this.fcCard125()) return Math.round(H.floor + (k > 1 ? H.wait * (this.fcWaitOver() + this.fcWaitMore() * (k - 2)) : 0));
     return H.eachBefore * (k - 1);
   }
@@ -42720,6 +42773,9 @@ class Component extends DCLogic {
     this._fcCard = null;
     clearInterval(this._fcRollT);
     this.goSwitchMint({ myCards: true, fc: null, fcFrom: '', fcRoll: null, open0: false });
+    // the mint asked now about change an earlier read saw on a card, so that the card's next tap writes it with nothing held for the mint
+    const W = this.fcW && this.fcW();
+    if (W && W.cardChangeAhead) W.cardChangeAhead();
   }
 
   /* When a card was last read, in the tile's grey line and under the card's balance; a record a pickup proof moved on says so. */
@@ -42730,6 +42786,7 @@ class Component extends DCLogic {
 
   /* What needs the person on a card, by the first that is true: { rank, text, ink }, `ink` red, amber or grey; null for none. A card
    * with no record, or with no money on it, has no date to warn of. */
+  FC_CHANGE_WAITING_TILE = 'Change waiting for your card. Tap it to add.';
   myCardWarn(row, now) {
     const rec = row.seen;
     if (!rec) return null;
@@ -42742,6 +42799,9 @@ class Component extends DCLogic {
     if (rec.locked) return { rank: 4, text: 'Locked', ink: '#F7931A' };
     // its c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): said on its screen too (`fcNoWordsC`)
     if (row.noWordsC) return { rank: 4, text: this.FC_NO_WORDS_C_TILE, ink: '#F7931A' };
+    // change the mint has signed for the card and this phone holds: written at the card's next tap (the pickup order, 2026-11-21)
+    const W = this.fcW && this.fcW();
+    if (W && W.cardInHand && W.cardInHand(row.key) > 0) return { rank: 4, text: this.FC_CHANGE_WAITING_TILE, ink: '#F7931A' };
     return null;
   }
 
