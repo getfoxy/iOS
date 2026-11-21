@@ -464,7 +464,9 @@
   }
 
   /* The copy of each row to this seed's recovery key, once its moment has come: what a phone restored from the words needs to take
-   * the money back if the card never picks it up (`cdCopyOne`). */
+   * the money back if the card never picks it up (`cdCopyOne`). Its moment is one to thirty minutes after a relay took the
+   * drop-off (`cidCopyDelay`), not the Ecash ID's daily clock (08e-cashu-id.js `cidClockAt`): a relay can tie the drop-off to the
+   * recovery key by time (ECASH-ID.md, What the relays see). */
   function cdCopyAll() {
     var now = Date.now();
     /* (a drop-off filed here from a Drop Off ID is copied too, checked or not yet: after a restore it is how the money comes back if the

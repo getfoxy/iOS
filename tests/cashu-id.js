@@ -76,7 +76,7 @@ function page(words, opts) {
         return reply(w, m.id, '3');
       }
       // (w and dl are the store's stamps on a gated message: Web/foxy-store.js)
-      if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, since: m.since, fields: Object.keys(m).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl').sort().join(',') }); return reply(w, m.id, said.answer || '1'); }
+      if (m.action === 'cashuIdInboxOpen') { said.open.push({ days: m.days, any: m.any, ids: m.ids, since: m.since, fields: Object.keys(m).filter((k) => k !== 'w' && k !== 'wg' && k !== 'dl').sort().join(',') }); return reply(w, m.id, said.answer || '1'); }
       if (m.action === 'cashuIdCopiesOpen') { said.copies.push(m.since); return reply(w, m.id, '1'); }
       if (m.action === 'cashuIdInboxClose') { said.close += 1; return reply(w, m.id, 'ok'); }
       if (m.action === 'cashuIdSign') said.sign += 1;
@@ -318,22 +318,23 @@ async function run() {
   ok(r1.state === 'out' && r1.sentAt > 0 && r1.E === msg1.E && r1.name === 'Alice' && !('e' in r1) && JSON.stringify(r1).indexOf(base) < 0,
     'the outbox row: out, sent, with E and no throwaway key or base', JSON.stringify(Object.keys(r1)));
   ok((logRow(B, paid.hash) || {}).memo === 'To Alice', 'the payer’s history row says To Alice');
-  /* the recovery copy: due one to thirty minutes after the relay took the payment, never with it */
-  ok(r1.copyAt - r1.sentAt >= 60000 && r1.copyAt - r1.sentAt <= 30 * 60000 && !r1.copiedAt && relay.length === 1,
-    'R1: the copy to the recovery key is due one to thirty minutes after a relay took the payment, and not sent with it', String(r1.copyAt - r1.sentAt));
+  /* the recovery copy: at the phone's clock, a moment of the next UTC day, never with the payment */
+  const clockB = () => Number(B.store('foxy.cid.ids', {}).copyAt) || 0;
+  const dayB = Math.floor(Date.now() / (DAY * 1000));
+  const atB = clockB();
+  ok(r1.copyAt > 0 && !r1.copiedAt && relay.length === 1 && atB >= (dayB + 1) * DAY * 1000 && atB < (dayB + 2) * DAY * 1000,
+    'R1: the copy to the recovery key waits for the phone\'s clock, a moment of the next UTC day, and is not sent with the payment', String(atB - Date.now()));
   {
     const keepRelay = relay.slice();
-    const delays = [];
-    for (let i = 0; i < 40; i++) {
+    const seen = [];
+    for (let i = 0; i < 5; i++) {
       const rows = B.store('foxy.cid.outbox', []);
       rows.forEach((r) => { if (r.id === paid.row) { delete r.copyAt; delete r.sentAt; } });
       B.put('foxy.cid.outbox', rows);
       await B.W.cashuIdDeliver();
-      const r = B.store('foxy.cid.outbox', []).find((x) => x.id === paid.row) || {};
-      delays.push(r.copyAt - r.sentAt);
+      seen.push(clockB());
     }
-    ok(delays.every((d) => d >= 60000 && d <= 30 * 60000) && new Set(delays.map((d) => Math.floor(d / 1000))).size > 30,
-      'R1: and at a random second of that half hour each time', JSON.stringify(delays.slice(0, 4)));
+    ok(seen.every((x) => x === atB), 'R1: and a payment a relay takes moves that moment not at all', JSON.stringify(seen.map((x) => x - atB)));
     relay = keepRelay;
   }
   ok(B.phone.said.every((x) => x.text.indexOf(keysB.d.toString(16)) < 0 && x.text.indexOf(keysB.pay.toString(16)) < 0), 'no answer from the phone holds the ID key or the paying key');
@@ -361,10 +362,24 @@ async function run() {
   /* H1/M6: named only when proved */
   await A.W.cashuIdAdd(bId.text, 'Bob');
   await B.W.cashuIdShown();
+  // the payer's ID is in use, but the keeper named none of its IDs for Alice: the payment names no ID at all
+  relay = [];
+  await B.W.cashuIdPay(added.cid.id, 5);
+  const m2none = JSON.parse(relay[0].body);
+  ok(!('from' in m2none) && !('tag' in m2none) && /^0[23][0-9a-f]{64}$/.test(m2none.E),
+    'ID in use, none named for this contact: the payment names no ID, no from and no tag', JSON.stringify(Object.keys(m2none)));
+  const outNone = B.store('foxy.cid.outbox', []).slice(-1)[0] || {};
+  ok(!outNone.from && !outNone.tag, 'and its outbox row keeps none, so no resend names one', JSON.stringify([outNone.from, outNone.tag]));
+  const tagsNone = A.said.tag;
+  ok((await A.W._cashuIdArrived(relay[0].body)) === 'taken' && (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo === 'From an Ecash ID'
+    && A.said.tag === tagsNone, 'the receiver takes it: From an Ecash ID, with nothing to work out', (logRows(A).filter((e) => e.dir === 'in')[0] || {}).memo);
+  // the keeper names B's ID 0 for Alice, as Alice is named in B's contacts (no case): from then on paid as it
+  await B.W.cashuIdNext();
+  ok(B.W.cashuIdName(0, 'alice') === 'alice', 'B names its first ID for Alice');
   relay = [];
   await B.W.cashuIdPay(added.cid.id, 50);
   const m2 = JSON.parse(relay[0].body);
-  ok(m2.from === bId.id && m2.tag === cashuIdTag(keysB.d, V.id, m2.E), 'M6: once its ID is in use, the payer names itself with the proving tag');
+  ok(m2.from === bId.id && m2.tag === cashuIdTag(keysB.d, V.id, m2.E), 'an ID named for the contact, in use: the payer names itself as it, with the proving tag');
   // a payment carries no index: nothing a server could be asked about
   ok(!('i' in m2), 'a proved payment to a contact carries no index', JSON.stringify({ i: m2.i }));
   const tagsBefore = A.said.tag;
@@ -418,6 +433,8 @@ async function run() {
   await D.W.claim((await D.W.invoice(500, '')).hash);
   await D.W.cashuIdAdd(mine.text, 'victim');
   await D.W.cashuIdShown();
+  await D.W.cashuIdNext();
+  D.W.cashuIdName(0, 'victim');
   relay = [];
   await D.W.cashuIdPay(mine.text, 7);
   const spoof = envelope(relay[0].body, { from: bId.id });
@@ -525,7 +542,8 @@ async function run() {
     const o = A.said.open[A.said.open.length - 1] || {};
     const today = utcDay();
     ok(A.said.open.length === A2opens + 1 && Array.isArray(o.days) && o.days.length === 33 && o.days[0] === today && o.days[32] === today - 32
-      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id',
+      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids'
+      && JSON.stringify(o.ids) === JSON.stringify([[0, today - 32]]),
       'M2 + DROP: once shown, a phone that never listened asks the keys of every day of the window (thirty to collect, two of NIP-59 backdating), and never the delivery key itself',
       JSON.stringify(o).slice(0, 200));
   }
@@ -589,7 +607,8 @@ async function run() {
     ok(JSON.stringify(away.days) === JSON.stringify([utcDay(back), utcDay(back) - 1, utcDay(back) - 2, utcDay(back) - 3, utcDay(back) - 4])
       && away.days.every((x) => !byDay.has(x)),
       'DROP: back after four days away, the days missed and today are asked, none of them asked before', JSON.stringify(away.days));
-    ok(!('legacy' in away) && JSON.stringify(Object.keys(away).sort()) === JSON.stringify(['any', 'days', 'today']),
+    ok(!('legacy' in away) && JSON.stringify(Object.keys(away).sort()) === JSON.stringify(['any', 'classes', 'days', 'ids', 'known', 'pairs', 'today'])
+      && away.ids.every((x) => Array.isArray(x) && x.length === 2 && Number.isInteger(x[0]) && Number.isInteger(x[1])),
       'DROP (H1): a plan has no way to ask for the delivery key itself', JSON.stringify(Object.keys(away)));
     // ANY WALLET requests: every listen in the first day, once a day in the first month, once a week after, gone after a year
     {
@@ -637,6 +656,9 @@ async function run() {
   await C.W.claim((await C.W.invoice(800, '')).hash);
   await C.W.cashuIdAdd(mine.text, 'Alice');
   await C.W.cashuIdShown();
+  // Carol names her first ID for Alice, so what she pays Alice names it
+  await C.W.cashuIdNext();
+  C.W.cashuIdName(0, 'Alice');
   await A.W.cashuIdAdd(cId.text, 'Carol');
   ok(A.store('foxy.cashu.mint', '') === MINT || A.W.mintUrl === MINT, 'the receiver’s default mint is m.test, and it has never used home.test');
   relay = [];
@@ -776,12 +798,15 @@ async function run() {
   ok(relay.length === 0, 'and nothing collected is sent again');
 
   /* ---- the refund key: refused before the locktime, and the money back after ---- */
+  // a payment that names no ID: its receiver cannot send it back, and it comes back by the refund key alone
+  B.W.cashuIdName(0, 'Bob at home');
   B.W._cashuIdLockS = 8;
   relay = [];
   const bMid = await balance(B);
   const early = await B.W.cashuIdPay(mine.text, 40);
   const earlyAt = Date.now();
   ok((await balance(B)) === bMid - 40, 'a payment with a locktime eight seconds out');
+  ok(!('from' in JSON.parse(relay[0].body)), 'it names no ID: none is named for Alice now');
   ok((await B.W.cashuIdWatch()).back === 0, 'before the locktime the watch takes nothing back');
   const rowE = B.store('foxy.cid.outbox', []).find((r) => r.id === early.row) || {};
   const pE = proofsOf(B, rowE.token);
@@ -805,6 +830,7 @@ async function run() {
   ok((B.store('foxy.cid.outbox', []).find((r) => r.id === early.row) || {}).state === 'back', 'its row says back');
   ok((logRows(B).filter((e) => e.dir === 'in')[0] || {}).memo === 'Came back: an Ecash ID did not collect it', 'and the history: a row stored with the old placeholder "a Foxy ID" says Came back: an Ecash ID did not collect it');
   ok((await B.W.cashuIdWatch()).back === 0, 'once');
+  B.W.cashuIdName(0, 'Alice');
 
   /* M3: a payment no relay ever took comes back after its locktime too (attack.js P4) */
   B.W._cashuIdLockS = 2;
@@ -839,7 +865,8 @@ async function run() {
   /* ---- M5 and the restore: the same words, a new phone ------------------------- */
   {
     relay = [];
-    B.W._cashuIdLockS = 2;
+    // long enough that its copy is still due when the clock is brought to its moment below, on a busy machine too
+    B.W._cashuIdLockS = 10;
     const lost = await B.W.cashuIdPay(mine.text, 33);
     B.W._cashuIdLockS = 0;
     const lrow = B.store('foxy.cid.outbox', []).find((r) => r.id === lost.row) || {};
@@ -860,12 +887,13 @@ async function run() {
     // the copy of `lost`: its moment brought forward, and sent to B's own recovery key
     const toRecovery = B.W._cashuIdNprofile(keysB.recovery);
     relay = [];
-    const rowsL = B.store('foxy.cid.outbox', []);
-    rowsL.forEach((r) => { if (r.id === lost.row) r.copyAt = Date.now() - 1; });
-    B.put('foxy.cid.outbox', rowsL);
+    const clockDue = (P) => { const st = P.store('foxy.cid.ids', {}); st.copyAt = Date.now() - 1; P.put('foxy.cid.ids', st); };
+    clockDue(B);
     await B.W.cashuIdCopies();
-    const copyMsg = relay.find((x) => x.target === toRecovery);
-    ok(!!copyMsg && relay.length === 1, 'R2: the copy goes to the payer’s recovery key (m/129373\'/20\'/3\'/0\'/0\'), once', relay.map((x) => x.target.slice(0, 20)).join(','));
+    const tokenOf = (x) => { try { return JSON.parse(x.body).token; } catch (e) { return ''; } };
+    const copyMsg = relay.find((x) => x.target === toRecovery && tokenOf(x) === lrow.token);
+    ok(!!copyMsg && relay.every((x) => x.target === toRecovery) && relay.filter((x) => tokenOf(x) === lrow.token).length === 1,
+      'R2: the copy goes to the payer’s recovery key (m/129373\'/20\'/3\'/0\'/0\'), once', relay.map((x) => x.target.slice(0, 20)).join(','));
     ok(toRecovery !== B.W._cashuIdNprofile(V.nostr) && toRecovery !== B.W._cashuIdNprofile(keysB.nostr) && keysB.recovery !== keysB.nostr,
       'R2: not the contact’s delivery key, nor the payer’s own');
     const copy = JSON.parse(copyMsg.body);
@@ -882,25 +910,25 @@ async function run() {
     // a copy sent only once a relay took the payment
     {
       relayDown = true;
-      B.W._cashuIdCopyMs = 150;
       const waitRelay = await B.W.cashuIdPay(mine.text, 3);
       await wait(400);
       const r0 = B.store('foxy.cid.outbox', []).find((r) => r.id === waitRelay.row) || {};
       ok(!r0.sentAt && !r0.copyAt && !r0.copiedAt && relay.length === 0, 'R1: no relay took the payment: no copy is due or sent');
       relayDown = false;
       relay = [];
+      // the clock's next moment a little ahead, so the copy goes in this test
+      { const st = B.store('foxy.cid.ids', {}); st.copyAt = Date.now() + 300; B.put('foxy.cid.ids', st); }
       // a retry already running from while the relay was down may be the one that sends it: wait for the send
       await B.W.cashuIdDeliver();
       await until(() => relay.length >= 1, 3000);
       ok(relay.length >= 1 && relay[0].target !== toRecovery && relay.filter((x) => x.target === toRecovery).length <= relay.length - 1,
         'R1: the payment goes first, alone', relay.map((x) => (x.target === toRecovery ? 'copy' : 'payment')).join(','));
-      ok(await until(() => relay.some((x) => x.target === toRecovery), 3000), 'R1: and its copy after its delay');
+      ok(await until(() => relay.some((x) => x.target === toRecovery), 3000), 'R1: and its copy at the clock\'s moment');
       // the relay stub sees the copy a moment before the wallet marks the row (copiedAt is written once the
       // delivery's promise settles); read the row only once it is marked, or copiedAt is still undefined here
       await until(() => (B.store('foxy.cid.outbox', []).find((r) => r.id === waitRelay.row) || {}).copiedAt, 1000);
       const r1c = B.store('foxy.cid.outbox', []).find((r) => r.id === waitRelay.row) || {};
       ok(r1c.copiedAt - r1c.sentAt >= 150, 'R1: not in the same moment as the payment', String(r1c.copiedAt - r1c.sentAt));
-      B.W._cashuIdCopyMs = 0;
       await A.W._cashuIdArrived(relay.find((x) => x.target !== toRecovery).body);
     }
 
@@ -944,12 +972,10 @@ async function run() {
     await D.W.cashuIdPay(mine.text, 4);
     const dRow = D.store('foxy.cid.outbox', []).slice(-1)[0];
     D.W._cashuIdLockS = 0;
-    const dRows = D.store('foxy.cid.outbox', []);
-    dRows.forEach((r) => { if (r.id === dRow.id) r.copyAt = Date.now() - 1; });
-    D.put('foxy.cid.outbox', dRows);
+    clockDue(D);
     relay = [];
     await D.W.cashuIdCopies();
-    const dCopy = relay[0] && relay[0].body;
+    const dCopy = (relay.find((x) => tokenOf(x) === dRow.token) || {}).body;
     ok(!!dCopy && JSON.parse(dCopy).type === 'foxy-cashu-id-copy', 'D’s own copy, to D’s recovery key');
     F.push(await B3.W._cashuIdCopy(dCopy));
     ok(F.every((x) => x === 'refused') && B3.W.cashuIdOutbox().length === 0, 'R5: forged copies (another key, index, locktime or contact, bad shape, another seed’s) are dropped', F.join(','));

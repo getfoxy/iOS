@@ -6100,7 +6100,7 @@
   fcHistory() {
     const fc = this.state.fc;
     if (!fc || !fc.key) return;
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCard: fc.key, histFilter: 'all' }));
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCard: fc.key, histFilter: 'all', histCid: null }));
     this.loadHistory();
   }
 

@@ -305,7 +305,7 @@
   /* History, opened from one balance's pill: that currency's rows, by the filter's currency part, which says it is on and
    * clears as any part does (16-history-lists.js). */
   goHistoryIn(unit) {
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '',
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '', histCid: null,
       histOffCur: (this.twoUnitsOn && this.twoUnitsOn()) ? [unit === 'usd' ? 'sat' : 'usd'] : (p.histOffCur || []), histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }));
   }
 

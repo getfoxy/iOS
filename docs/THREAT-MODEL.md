@@ -157,7 +157,7 @@ answer for a third of them.
 | `cashuIdSignUnblinded` | seed queue | NUT-11 Schnorr signatures by the ID key d itself over 1 to 100 P2PK secrets whose `data` is the ID as it is (its x, either parity), not asking for SIG_ALL: a payment a payer locked to the ID without blinding it, for the one delivery its receiver answered TAKE IT ANYWAY on the card PAID TO YOUR ID KEY; the shape of every secret is checked before the seed is read, one locked anywhere else (a blinded key among them) signs nothing, every signing is logged, and the key is never answered. The page asks first and nothing else calls it; LEAVE IT is the card's default |
 | `cashuIdTag` | seed queue | SHA-256("foxy-cashu-id-from-v1" ‖ x(d·peer) ‖ E) for two points the page names: the tag by which a payer proves its ID to a receiver, the same on both sides; nothing private is answered |
 | `cashuIdEphemeral` | seed queue | HMAC-SHA256 keyed by the paying key `m/129373'/20'/2'/0'/0'` over "foxy-cashu-id-e-v1" ‖ the receiver's ID ‖ an index (below 2^32) ‖ a locktime: the base one payment's throwaway keys are made from (`to` names the ID, `id` being the request's own); the paying key is never answered |
-| `cashuIdInboxOpen` | seed queue + ecash id days | listens for NIP-17 gift wraps (kind 1059), over Tor, at one relay picked at random (the next on a failure or a CLOSED), on the sixteen keys of each UTC day the page names (`cashuIdDays`: whole days from 32 back to today, today when none is), always in eleven REQs of exactly 48 keys covering the window three days each, the days not asked filled with keys made for the REQ, each REQ from two days (NIP-59's backdating) before its oldest day, answering "1" only once the relay has ended every REQ (EOSE); and a random 3 to 30 s later, in REQs of 48 of their own at every relay, on the keys of the ANY WALLET ids in `any` (8 hex each, 960 at most), from thirty-two days back, handing the ids back to the page (`_cashuIdAnyHeard`) once every relay opened has ended those REQs or failed, one having ended them; a relay that sends a NOTICE before ending the day keys' REQs, or leaves 30 s (from the first REQ having gone) without ending the next or sending a wrap, is let go for the next; never on the delivery key itself; page by page (500 a page, eight at most, each up to the oldest wrap of the last, `until`), closing the one before first; the delivery key is read on the seed queue and the day keys' secrets worked out there and handed to the inboxes, never to the page; each wrap is opened once, with the key its `p` tag names, and handed to the page as `_cashuIdArrived(body)` |
+| `cashuIdInboxOpen` | seed queue + ecash id ids | listens for NIP-17 gift wraps (kind 1059), over Tor, at one relay picked at random (the next on a failure or a CLOSED), on the sixteen keys of each UTC day of each ID the page names (`ids`, [index, oldest day], the IDs that can wait first, 6,144 index-days at most; with none, ID 0 on `cashuIdDays`: whole days from 32 back to today, today when none is), in the REQs `CashuID.listenAsks` packs (one ID alone: always eleven REQs of exactly 48 keys covering the window three days each; several: each three-day group a power of two of them), at most sixteen open at once, each that ends closed for the next while any wait, handing back each ID whose REQs have all ended (`_cashuIdHeard`), the days not asked filled with keys made for the REQ, each REQ from two days (NIP-59's backdating) before its oldest day, answering "1" only once the relay has ended every REQ (EOSE); and a random 3 to 30 s later, in REQs of 48 of their own at every relay, on the keys of the ANY WALLET ids in `any` (8 hex each, 960 at most), from thirty-two days back, handing the ids back to the page (`_cashuIdAnyHeard`) once every relay opened has ended those REQs or failed, one having ended them; a relay that sends a NOTICE before ending the day keys' REQs, or leaves 30 s (from the first REQ having gone) without ending the next or sending a wrap, is let go for the next; never on the delivery key itself; page by page (500 a page, eight at most, each up to the oldest wrap of the last, `until`), closing the one before first; the delivery key is read on the seed queue and the day keys' secrets worked out there and handed to the inboxes, never to the page; each wrap is opened once, with the key its `p` tag names, and handed to the page as `_cashuIdArrived(body, index)`, with the index of the ID whose key opened it |
 | `cashuIdInboxClose` | — | closes every inbox of the ID's, the delivery key's and the recovery key's; the keys are the seed's and nothing is thrown away |
 | `cashuIdCopiesOpen` | seed queue + ecash id window | the same, on the recovery key `m/129373'/20'/3'/0'/0'`: NIP-17 gift wraps addressed to it, from the same window, each opened once and handed to the page as `_cashuIdCopy(body)`; the page asks only after its words were restored, and believes a copy only where this seed made its every E (ECASH-ID.md, Restoring); the key's private half never reaches the page |
 | `cardMailLook` | card box | looks once in a Cashu Card's boxes (money its owner sent it for pickup, and the pickup proofs readers leave): NIP-17 gift wraps addressed to the keys whose secrets the page names, worked out by the page from the card's weekly inbox name (CARD-DELIVERY.md), at one relay picked at random, in at most four REQs of at most 48 keys each padded with keys made for the REQ, reaching back no more than 24 days; each wrap opened once and handed to the page as `_cardMail(body)`, the look closed once the relay has ended every REQ (EOSE), answering "1", or "0" where no relay would; the secrets are not the seed's, are not kept, and are wiped once the inbox is made; a second look closes the first, and leaving the foreground closes it |
@@ -1380,7 +1380,8 @@ and blinded refund key again. What each party learns:
   the way home is quoted before anything is signed, so a fake mint ends with
   nothing taken. What waits is listed, at most ten, and nothing is signed for
   it until it is answered. A payer is named only by a tag
-  (`cashuIdTag`) that only it and the receiver can make. The ID string carries
+  (`cashuIdTag`) that only it and the receiver can make, and only where it
+  names an ID at all (Several IDs, below). The ID string carries
   the ID key's signature over its delivery key, so the address a contact is paid
   at cannot be swapped. The phone listens only once the ID is in use (shown, or
   its words restored).
@@ -1412,16 +1413,42 @@ token, marks it sent only once a relay has taken it, sends it again daily
 until the mint says it is spent, and takes it back with the refund key after
 the locktime, whether or not a relay ever took it. Once a relay has taken it, a
 copy of the row goes to the payer's own recovery key (`m/129373'/20'/3'/0'/0'`,
-not the delivery key, in no string), one to thirty minutes later at a random
-moment, so a relay cannot pair the copy with the payment by time; it learns
-that the recovery key received a wrap, and reads none. A restore from the
+not the delivery key, in no string), at the next moment of the phone's clock:
+one moment of each UTC day, picked at random, that no payment, visit or name
+sets or moves, with the list copy every day whether or not anything changed. So
+a relay cannot pair a copy with a payment by time, nor a payer of two IDs tie
+them by a wrap to the one recovery key after each; it learns that the recovery
+key received wraps once a day, and reads none. A page asleep at the moment
+sends at its next catch-up, so the day's wraps come at an open of the app, not
+at a payment. A restore from the
 words reads the copies back for a week and rebuilds the outbox, believing a
 copy only where every piece's E is one this seed's paying key gives and its
 refund key is this seed's: the recovery key's public half is on every wrap a
 relay holds, and a copy anyone else makes is dropped. A payment whose copy had
-not gone (no relay took it, or it was made in the last half hour) is still
-recoverable only from the phone that sent it. Not built: rotating the ID, more than one, and
-delivery over the onion (an ID names no onion address: Foxy's onion addresses
+not gone (no relay took it, or it was made since the clock's last moment) is
+still recoverable only from the phone that sent it; its contact can still
+collect it. **Several IDs**: MY ECASH ID
+shows a new ID from the same words at every visit (index k at
+`m/129373'/20'/0'/0'/k'` and `…/1'/0'/k'`, index 0 the one ID of every build
+before), each with its own ID key and delivery key, so two IDs share nothing a
+holder of both can compare. Every due ID is asked in one listen on one circuit:
+a relay that holds two of them, or a payer of both who watches when payments
+are collected, can tie them to one phone by timing, and a listen's size says
+roughly how many keys it asks. The list of names and the count go to the
+recovery key as a copy believed only with a tag the words alone make. A
+payment to a contact names the payer only as the ID the keeper named with that
+contact's name, and otherwise names no ID at all (no `from`, no tag): the
+receiver reads it as from an Ecash ID, cannot send it back, and contacts who
+compare notes find no ID of the payer's in common. A payment sent back names
+the ID it came to, which its payer already holds. A payment received never
+decides which ID is named, so paying an ID tells a contact nothing about whose
+it is. MY IDS
+(every ID made, when, its name, what it received, from the HISTORY rows each
+receive names its ID on) is read on the phone and asks nothing of anyone, and
+opens only past the phone's lock where one is set (Face ID or the PIN), so a
+phone taken from its owner while open does not show who paid which ID; with no
+lock set it opens at once, as the rest of the wallet does. Not
+built: delivery over the onion (an ID names no onion address: Foxy's onion addresses
 are per request and end with Foxy's visit). The ID is not a NUT-18 request,
 because NUT-18 cannot ask a payer to blind (`ECASH-ID.md`).
 

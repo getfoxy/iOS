@@ -260,12 +260,22 @@ async function run() {
   unblinded = [];
   ok((await A.W._cashuIdArrived(payload('', MINT, 'sat', proofsOf(B, bare3.token)))) === 'unblinded' && unblinded.length === 1, 'the ID’s x with the other parity: asked as well');
   ok((await A.W.cashuIdUnblinded(unblinded[0].key, true)).state === 'taken' && (await balance(A)) === b0 + 19, 'and taken on TAKE IT ANYWAY');
+  ok(lastIn(A).cid === 'bare' && lastIn(A).cidIx === 0, 'its HISTORY row names the ID it came to: ID 0', JSON.stringify({ cid: lastIn(A).cid, ix: lastIn(A).cidIx }));
+  // paid to another of this phone's IDs as it is: taken by that ID's key, and filed under that ID (MY IDS, its own HISTORY)
+  const id3 = await A.W.cashuIdMine(3);
+  const bareIx = await B.W.sendToken(6, { unit: 'sat', lockTo: id3.id });
+  unblinded = [];
+  ok((await A.W._cashuIdArrived(JSON.stringify({ v: 2, type: 'foxy-cashu-id', token: bareIx.token }), 3)) === 'unblinded' && unblinded.length === 1,
+    'paid to ID 3\'s key as it is: asked as well');
+  ok((await A.W.cashuIdUnblinded(unblinded[0].key, true)).state === 'taken' && lastIn(A).cidIx === 3 && (A.W.cashuIdReceived()[3] || []).length === 1
+    && (await balance(A)) === b0 + 25, 'and taken, filed under ID 3', JSON.stringify(lastIn(A).cidIx));
   // a blinded payment never asks
+  const bareSaid = A.said.bare;
   await B.W.cashuIdAdd(mine.text, 'Alice');
   relay = [];
   await B.W.cashuIdPay(mine.text, 10);
   unblinded = [];
-  ok((await A.W._cashuIdArrived(relay[0].body)) === 'taken' && unblinded.length === 0 && A.said.bare === 2, 'a blinded payment is taken with no card and no ID-key signature');
+  ok((await A.W._cashuIdArrived(relay[0].body)) === 'taken' && unblinded.length === 0 && A.said.bare === bareSaid, 'a blinded payment is taken with no card and no ID-key signature');
   // mixed: one piece bare, the others blinded
   const bare4 = await B.W.sendToken(3, { unit: 'sat', lockTo: mine.id });
   relay = [];

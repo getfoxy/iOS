@@ -470,7 +470,7 @@
           // in the till, its SET AMOUNT for the next customer (26m-till.js, `homeState`)
           toCard || !this.state.till ? {} : this.homeState()));
         // (after the screen it interrupted is put back, above)
-        if (history) setTimeout(() => this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]) })), 0);
+        if (history) setTimeout(() => this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCid: null })), 0);
       } finally {
         // (after the screens above are set: an arrival from now on is raised over where DISMISS went; and whatever failed above)
         setTimeout(() => { this._paidDismissing = 0; }, 0);

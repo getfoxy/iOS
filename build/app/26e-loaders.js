@@ -168,20 +168,25 @@
       u.addEventListener('click', () => { if (typeof o.aboveGo === 'function') o.aboveGo(); });
       wrap.appendChild(u);
     }
-    /* Two buttons side by side above the main one, neither ending the screen (`o.pair`, [{ label, go }, { label, go }]).
-     * No screen uses it now; it stays for one that wants two buttons above the main one. */
-    if (Array.isArray(o.pair) && o.pair.length) {
+    /* Buttons side by side above the main one, neither ending the screen: `o.pair`, one row ([{ label, go }, …]), or
+     * `o.pairs`, rows of them (MY ECASH ID's NAME THIS ID and its ?, then SHARE and CHECK NOW). `round`: the same button as
+     * a circle the height of the others, for a ? beside the button it explains (`aria`, what a reader hears). */
+    const rowsOf = Array.isArray(o.pairs) ? o.pairs : (Array.isArray(o.pair) && o.pair.length ? [o.pair] : []);
+    rowsOf.filter((r) => Array.isArray(r) && r.length).forEach((pair) => {
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:12px;margin-bottom:12px';
-      o.pair.forEach((p) => {
+      pair.forEach((p) => {
         const u = document.createElement('div');
-        u.style.cssText = b.style.cssText + ';flex:1 1 0;background:#13333C;color:#fff';
+        u.style.cssText = b.style.cssText + (p.round ? ';flex:0 0 60px;width:60px;border-radius:30px;font-size:22px' : ';flex:1 1 0')
+          + ';background:#13333C;color:#fff';
         u.textContent = p.label;
+        u.setAttribute('role', 'button');
+        if (p.aria) u.setAttribute('aria-label', p.aria);
         u.addEventListener('click', () => { if (typeof p.go === 'function') p.go(); });
         row.appendChild(u);
       });
       wrap.appendChild(row);
-    }
+    });
     b.textContent = o.button || 'CANCEL';
     // found by a screen that takes its button away part-way through (26f-flashcard.js)
     b.setAttribute('data-stage-button', '1');

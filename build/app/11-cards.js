@@ -228,15 +228,23 @@
     /* More choices of the same weight as `shut.pill`, one button each, between
      * it and the quiet one below (CHANGE CARD LIMITS' NO PIN LIMIT, the third
      * limit): `spec.pills` is a list of `{ label, tap }`. `spec.pillsFirst`: a
-     * list to pick from, above the card's own CLOSE (SETTINGS > OTHER MINTS). */
-    const pills = (spec.pills || []).map((pill) => {
+     * list to pick from, above the card's own CLOSE (SETTINGS > OTHER MINTS). A pill's `note` is a line under it, as
+     * `retryNote` is under the first button (MY IDS: when an ID was made and what it received). */
+    const pills = [];
+    (spec.pills || []).forEach((pill) => {
       const b = el('height:60px;border-radius:30px;border:2px solid #2A2A2A;background:#101010;' +
         'box-shadow:0 8px 18px rgba(0,0,0,.6);box-sizing:border-box;' +
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;color:#F5F1EC;cursor:pointer');
       b.textContent = pill.label;
       b.addEventListener('click', () => { const kept = ticked(); close(); if (pill.tap) pill.tap(kept); });
-      return b;
+      pills.push(b);
+      if (pill.note) {
+        const note = el('margin-top:-4px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;white-space:pre-line;'
+          + 'color:rgba(245,241,236,.6)');
+        note.textContent = pill.note;
+        pills.push(note);
+      }
     });
     if (spec.pillsFirst) pills.forEach((b) => stack.appendChild(b));
     stack.appendChild(shut);

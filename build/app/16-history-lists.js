@@ -994,6 +994,12 @@
        * ALL mints"). The connected mint's list stays `history`, which home, its books and the arrivals go on reading. */
       const allBuckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
       into(all, allBuckets, false);
+      /* One Ecash ID's own list (26o-cashu-id.js, `cidIdHistory`): its receives from every mint, by the rule MY IDS counts
+       * them by (the wallet's `cashuIdRowIndex`), so the two say the same. */
+      const cidAt = this.state.histCid;
+      const cidBuckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
+      const cidOn = Number.isInteger(cidAt) && cidAt >= 0 && typeof W.cashuIdRowIndex === 'function';
+      if (cidOn) into(all.filter(x => W.cashuIdRowIndex(x) === cidAt), cidBuckets, false);
 
       // a bill still being collected sits at the top, above settled payments.
       // Reconcile first: these transactions are exactly what tells us a share
@@ -1166,6 +1172,8 @@
         histAllFor: history,
         // another mint's, while HISTORY shows it (`histShown`)
         histOther: otherAt ? { mint: otherAt, history: grouped(otherBuckets) } : null,
+        // one Ecash ID's receives, while HISTORY shows them (`cidHistoryVals`)
+        histCidRows: cidOn ? grouped(cidBuckets) : null,
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
         txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({

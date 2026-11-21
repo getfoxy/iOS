@@ -93,7 +93,9 @@ for (let p = 0; p < PHONES; p++) {
       before.push({ phone: p, day: d, keys: [nostr] });
       opensOf.push({ phone: p, day: d });
       const plan = W._cashuIdListenPlan(t);
-      if (JSON.stringify(Object.keys(plan).sort()) !== '["any","days","today"]') planFields = false;
+      // the plan's fields: days and IDs by number only (several IDs, `ids` [index, oldest day]), never a key
+      if (JSON.stringify(Object.keys(plan).sort()) !== '["any","classes","days","ids","known","pairs","today"]'
+          || !plan.ids.every((x) => Array.isArray(x) && x.length === 2 && Number.isInteger(x[0]) && Number.isInteger(x[1]))) planFields = false;
       const keys = plan.days.flatMap((x) => dayKeys(nostr, x));
       if (keys.indexOf(nostr) >= 0) namedQ += 1;
       if (plan.any.length) {

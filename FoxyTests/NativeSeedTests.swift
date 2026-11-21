@@ -93,6 +93,46 @@ final class NativeSeedTests: XCTestCase {
         }
     }
 
+    /// Several IDs: which ID an action is about, a whole number below 2^31, 0 when absent (every request made before
+    /// there were several); anything else refuses the request before the seed is read.
+    func testCashuIdActionsTakeAnIndex() throws {
+        let p = "023b2460793848e414cf2b22a46c09860c42bc58cf3a03ad21d41ba2d0f22d131b"
+        let e = "02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"
+        XCTAssertEqual(FoxyBridge.cashuIdIndex(nil), 0)
+        XCTAssertEqual(FoxyBridge.cashuIdIndex(NSNull()), 0)
+        XCTAssertEqual(FoxyBridge.cashuIdIndex(7), 7)
+        XCTAssertEqual(FoxyBridge.cashuIdIndex(2_147_483_647), 2_147_483_647)
+        for bad: Any in [-1, 2_147_483_648, 1.5, true, "7"] { XCTAssertNil(FoxyBridge.cashuIdIndex(bad), "\(bad)") }
+        XCTAssertEqual(FoxyBridge.cashuIdTagCheck(["peer": p, "e": e, "index": 7]),
+                       .ok(.init(peer: try NUT13.bytes(hex: p), e: try NUT13.bytes(hex: e), index: 7)))
+        XCTAssertEqual(FoxyBridge.cashuIdTagCheck(["peer": p, "e": e, "index": -1]), .refuse("bad request"))
+        let secret = "[\"P2PK\",{\"nonce\":\"00\",\"data\":\"\(p)\",\"tags\":[]}]"
+        guard case .ok(let signed) = FoxyBridge.cashuIdSignCheck(["pieces": [["secret": secret, "e": e]], "index": 1000]) else {
+            return XCTFail("an index is taken")
+        }
+        XCTAssertEqual(signed.index, 1000)
+        XCTAssertEqual(FoxyBridge.cashuIdSignCheck(["pieces": [["secret": secret, "e": e]], "index": "1"]), .refuse("bad request"))
+        guard case .ok(let bare) = FoxyBridge.cashuIdSignUnblindedCheck(["secrets": [secret], "index": 3]) else { return XCTFail("taken") }
+        XCTAssertEqual(bare.index, 3)
+        XCTAssertEqual(FoxyBridge.cashuIdSignUnblindedCheck(["secrets": [secret], "index": 2_147_483_648]), .refuse("bad request"))
+    }
+
+    /// cashuIdInboxOpen's `ids`: [index, oldest day] pairs, each index once, below 2^31, no day after today, none older
+    /// than the window; with none, ID 0 from the oldest of `days`, as a page before there were several asked.
+    func testCashuIdListenIdsAreRead() {
+        let today = 20_770
+        let given: [Any] = [[5, today - 3], [5, today], [2_147_483_648, today], [7, today + 1], [9, today - 400], "x", [1.5, today], [0, today]]
+        let got = FoxyBridge.cashuIdListenIds(given, days: nil, today: today)
+        XCTAssertEqual(got, [.init(index: 5, oldest: today - 3), .init(index: 9, oldest: today - 32), .init(index: 0, oldest: today)])
+        XCTAssertEqual(FoxyBridge.cashuIdListenIds(nil, days: [today, today - 1, today - 2], today: today), [.init(index: 0, oldest: today - 2)])
+        XCTAssertEqual(FoxyBridge.cashuIdListenIds([], days: nil, today: today), [.init(index: 0, oldest: today)])
+        let plan = CashuID.listenAsks(ids: got, today: today)
+        let whose = FoxyBridge.cashuIdWhose(plan)
+        XCTAssertEqual(whose.count[0], 1)
+        XCTAssertEqual(whose.count[5], 2, "today's group and the one before")
+        XCTAssertEqual(whose.count[9], 12, "every group, and twice where a group spills into a second ask")
+    }
+
     /// cashuIdTag and cashuIdEphemeral: points, a 32-bit index and a whole locktime; the ID under `to`, never `id`.
     func testCashuIdTagAndEphemeralTakeOnlyTheirShapes() throws {
         let p = "023b2460793848e414cf2b22a46c09860c42bc58cf3a03ad21d41ba2d0f22d131b"

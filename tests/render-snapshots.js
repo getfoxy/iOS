@@ -756,6 +756,13 @@ function representative(logic) {
   add('history, an Ecash ID payment waiting at another mint', at('history', { history: [{ label: 'TODAY', items: [
     { name: 'From Carol', party: 'From Carol', dir: 'in', time: '10:40', sats: 5, fee: 0, rail: 'Ecash ID', hash: 'cid-waiting-cid:k1',
       pending: true, cidWait: true, cidKey: 'cid:k1', cidLine: 'At home.example.com \u00b7 tap to decide', note: '', token: '', mint: 'https://home.example.com' }, TX_IN] }] }));
+  // one Ecash ID's own HISTORY (26o-cashu-id.js `cidHistoryVals`): its name at the top, how many came and what they come to,
+  // ALL PAYMENTS, and the row that shows its code again
+  add('history, one Ecash ID\'s payments', at('history', { stack: ['home'], histCid: 7, histCidRows: [{ label: 'TODAY', items: [
+    Object.assign({}, TX_IN, { name: 'From Bob', party: 'From Bob', note: '', hash: 'cid-a7', rate: 60000 }),
+    { name: 'From Bob, brought home', party: 'From Bob, brought home', dir: 'in', time: '09:12', sats: 0, unit: 'usd', amount: 150, fee: 0, hash: 'cid-b7', note: '', token: '', mint: 'https://home.example.com' }] }] },
+  { wallet: { cashuIdList: () => [{ index: 7, name: 'Ecash ID 7', named: false, created: Date.UTC(2026, 10, 7, 9, 0), paid: 1, shown: 0, from: '' }],
+    cashuIdReceived: () => ({ 7: [{ dir: 'in', settled: true, cid: 'in', cidIx: 7, sats: 2100, rate: 60000 }, { dir: 'in', settled: true, cid: 'in', cidIx: 7, unit: 'usd', amount: 150, sats: 0 }] }) } }));
   // a card's payment taken offline: in the list, its detail, and the amber ring on home while it waits
   add('history, a card payment taken offline, waiting for the mint', at('history', {
     history: [{ label: 'TODAY', items: [TX_CARD_KEPT, TX_IN] }] }, { wallet: { cardKeptWaiting: () => [{ id: 'card-kept', sats: 592, date: 4102444800, state: 'kept', at: 1 }] } }));
@@ -1277,6 +1284,20 @@ function cards() {
   add('stage: a cashier code again, with END', (a) => a.tillCodeOpen({ id: 'a1', text: 'https://getfoxy.io/till#AAAA', exp: 1793159200, tips: { on: true, to: 'one', names: ['Ana'] } }, 'Front'));
   add('card: END THIS CODE?', (a) => a.tillCodeEndAsk({ id: 'a1' }, 'Front'));
   add('stage: MY ECASH ID', (a) => a.cidShowCode(CID_TEXT));
+  // several IDs: a fresh one at a visit (NAME THIS ID and its ?, SHARE and CHECK NOW, DONE, MY IDS), a named one with RENAME
+  const CID_LIST = [{ index: 7, name: 'Ecash ID 7', named: false, created: Date.UTC(2026, 10, 7, 9, 0), paid: Date.UTC(2026, 10, 8), shown: 0, from: '' },
+    { index: 4, name: 'Tip jar', named: true, created: Date.UTC(2026, 10, 4, 18, 30), paid: Date.UTC(2026, 10, 3), shown: 0, from: 'Bob' },
+    { index: 0, name: 'Ecash ID 0', named: false, created: 0, paid: 0, shown: 1, from: '' }];
+  const CID_GOT = { 7: [{ dir: 'in', settled: true, cid: 'in', cidIx: 7, sats: 2100, rate: 60000 }, { dir: 'in', settled: true, cid: 'in', cidIx: 7, unit: 'usd', amount: 150, sats: 0 }],
+    4: [{ dir: 'in', settled: true, cid: 'in', cidIx: 4, sats: 500, rate: 80000 }] };
+  const CID_W = { cashuIdList: () => CID_LIST, cashuIdReceived: () => CID_GOT };
+  add('stage: MY ECASH ID, a fresh one', (a) => a.cidShowCode(CID_TEXT, { index: 12, name: '', fresh: true }), { wallet: CID_W });
+  add('stage: MY ECASH ID, the first one', (a) => a.cidShowCode(CID_TEXT, { index: 0, name: '', fresh: true }), { wallet: { cashuIdList: () => [] } });
+  add('stage: MY ECASH ID, a named one', (a) => a.cidShowCode(CID_TEXT, { index: 4, name: 'Tip jar', fresh: false }), { wallet: CID_W });
+  add('stage: MY ECASH ID, one shown again with no name', (a) => a.cidShowCode(CID_TEXT, { index: 7, name: '', fresh: false }), { wallet: CID_W });
+  add('card: NAME THIS ID?', (a) => a.cidKeepAsk(CID_TEXT, { index: 12, name: '' }), { wallet: { cashuIdName: () => 'x' } });
+  add('card: NAME THIS ID, what a name is for', (a) => a.cidNameHelp());
+  add('card: MY IDS', (a) => a.cidListCard(0), { wallet: CID_W });
   add('card: NAME THIS CONTACT?', (a) => a.cidNameAsk(CID_TEXT, ''));
   add('card: NAME THIS CONTACT?, a contact already', (a) => a.cidNameAsk(CID_TEXT, 'Alice'));
   add('card: your own Ecash ID', (a) => a.cidAddAsk(CID_TEXT), { wallet: { cashuIdCheck: () => Promise.resolve({ own: true, name: '' }) } });

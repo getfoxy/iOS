@@ -591,17 +591,22 @@ enum SeedActions {
     /// cashuIdSign's request, checked (NativeSeedBridge.cashuIdSignCheck).
     struct CashuIdSignRequest: Equatable {
         let pieces: [CashuID.Piece]
+        /// Which of this phone's IDs the pieces were paid to (the one whose inbox heard them); 0 when not said.
+        var index: UInt32 = 0
     }
 
     /// cashuIdSignUnblinded's request, checked (NativeSeedBridge.cashuIdSignUnblindedCheck): the secrets alone.
     struct CashuIdSignUnblindedRequest: Equatable {
         let secrets: [String]
+        var index: UInt32 = 0
     }
 
     /// cashuIdTag's request: the other ID, and the E the tag is bound to.
     struct CashuIdTagRequest: Equatable {
         let peer: [UInt8]
         let e: [UInt8]
+        /// Which of this phone's IDs the tag is made with: the one paid, or the one this phone pays as.
+        var index: UInt32 = 0
     }
 
     /// cashuIdEphemeral's request: the receiver's ID, the payment's index and its locktime.
@@ -611,13 +616,14 @@ enum SeedActions {
         let locktime: UInt64
     }
 
-    /// cashuIdPublic {} → {"id", "nostr", "sig", "recovery"}: the ID public key (33
-    /// bytes), the delivery key's x-only public key (32), from the seed at their own
+    /// cashuIdPublic {index} → {"id", "nostr", "sig", "recovery"}: ID `index`'s public key (33
+    /// bytes), its delivery key's x-only public key (32), from the seed at their own
     /// paths, the ID key's signature binding the two (CashuID.bindDigest), and the
-    /// recovery key's x-only public key (32). No counter moves; nothing private is answered.
-    static func cashuIdPublic(_ env: SeedEnvironment) -> SeedReply {
+    /// recovery key's x-only public key (32), one for every index. No counter moves; nothing private is answered.
+    static func cashuIdPublic(_ env: SeedEnvironment, index: UInt32 = 0) -> SeedReply {
+        guard index < CashuID.indexLimit else { return .refuse("bad request") }
         do {
-            let keys = try CashuID.publicKeys(seed: try readSavedSeed(env))
+            let keys = try CashuID.publicKeys(seed: try readSavedSeed(env), index: index)
             return .answer(CashuID.publicReply(keys))
         } catch {
             return .refuse(problem(error))
@@ -628,11 +634,11 @@ enum SeedActions {
     /// one-time key, over secrets whose lock key is this ID blinded by that piece's
     /// E (NUT-28) and nothing else. The key itself is never answered: with an e of
     /// its own choosing the page could take the ID key out of it (CashuID.swift).
-    static func cashuIdSign(pieces: [CashuID.Piece], env: SeedEnvironment) -> SeedReply {
-        guard !pieces.isEmpty, pieces.count <= CashuID.mostSecrets,
+    static func cashuIdSign(pieces: [CashuID.Piece], index: UInt32 = 0, env: SeedEnvironment) -> SeedReply {
+        guard !pieces.isEmpty, pieces.count <= CashuID.mostSecrets, index < CashuID.indexLimit,
               pieces.allSatisfy({ CashuID.isPoint($0.e) && CashuID.lockOf($0.secret) != nil }) else { return .refuse("bad request") }
         do {
-            let sigs = try CashuID.sign(seed: try readSavedSeed(env), pieces: pieces)
+            let sigs = try CashuID.sign(seed: try readSavedSeed(env), pieces: pieces, index: index)
             return .answer(CashuID.signReply(sigs))
         } catch {
             return .refuse(problem(error))
@@ -643,12 +649,12 @@ enum SeedActions {
     /// as it is (not blinded), for one delivery the receiver chose to take anyway (TAKE IT ANYWAY, docs/ECASH-ID.md).
     /// Nothing else is signed by the ID key but the binding of its delivery key. Logged every time it signs; the
     /// key is never answered.
-    static func cashuIdSignUnblinded(secrets: [String], env: SeedEnvironment) -> SeedReply {
-        guard !secrets.isEmpty, secrets.count <= CashuID.mostSecrets,
+    static func cashuIdSignUnblinded(secrets: [String], index: UInt32 = 0, env: SeedEnvironment) -> SeedReply {
+        guard !secrets.isEmpty, secrets.count <= CashuID.mostSecrets, index < CashuID.indexLimit,
               secrets.allSatisfy({ CashuID.lockOf($0) != nil }) else { return .refuse("bad request") }
         do {
-            let sigs = try CashuID.signUnblinded(seed: try readSavedSeed(env), secrets: secrets)
-            print("[foxy] ecash id: the ID key itself signed \(sigs.count) piece(s) of one delivery paid to it unblinded,"
+            let sigs = try CashuID.signUnblinded(seed: try readSavedSeed(env), secrets: secrets, index: index)
+            print("[foxy] ecash id: the ID key of ID \(index) itself signed \(sigs.count) piece(s) of one delivery paid to it unblinded,"
                   + " on the receiver's TAKE IT ANYWAY")
             return .answer(CashuID.signReply(sigs))
         } catch {
@@ -658,10 +664,10 @@ enum SeedActions {
 
     /// cashuIdTag {peer, e} → {"tag"}: SHA-256("foxy-cashu-id-from-v1" ‖ x(d·peer) ‖ E),
     /// the payer's name on a delivery proved; the same on both sides.
-    static func cashuIdTag(peer: [UInt8], e: [UInt8], env: SeedEnvironment) -> SeedReply {
-        guard CashuID.isPoint(peer), CashuID.isPoint(e) else { return .refuse("bad request") }
+    static func cashuIdTag(peer: [UInt8], e: [UInt8], index: UInt32 = 0, env: SeedEnvironment) -> SeedReply {
+        guard CashuID.isPoint(peer), CashuID.isPoint(e), index < CashuID.indexLimit else { return .refuse("bad request") }
         do {
-            let tag = try CashuID.tag(seed: try readSavedSeed(env), peer: peer, e: e)
+            let tag = try CashuID.tag(seed: try readSavedSeed(env), peer: peer, e: e, index: index)
             return .answer(CashuID.tagReply(tag))
         } catch {
             return .refuse(problem(error))
@@ -687,6 +693,20 @@ enum SeedActions {
     static func cashuIdDeliverySecret(_ env: SeedEnvironment) throws -> [UInt8] {
         let seed = try readSavedSeed(env)
         return try CashuID.secret(seed: seed, path: CashuID.deliveryPath)
+    }
+
+    /// The delivery keys of the IDs at `indexes`, in that order, the seed read once: for the inbox that listens on all
+    /// of them together, and for nothing else. Native only. The caller wipes them.
+    static func cashuIdDeliverySecrets(_ env: SeedEnvironment, indexes: [UInt32]) throws -> [[UInt8]] {
+        let seed = try readSavedSeed(env)
+        var out: [[UInt8]] = []
+        do {
+            for index in indexes { out.append(try CashuID.secret(seed: seed, path: CashuID.deliveryPath(index))) }
+        } catch {
+            for i in out.indices { NUT13.wipe(&out[i]) }
+            throw error
+        }
+        return out
     }
 
     /// The recovery key's private half, for the inbox that reads this phone's own
