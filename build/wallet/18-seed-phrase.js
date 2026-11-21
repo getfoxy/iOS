@@ -224,6 +224,10 @@
         : Promise.resolve(null);
 
       var intoMint, intoWallet, guard;
+      /* The entry's name, chosen before the swap and kept on its record (`entry`): the entry is written before the record goes, and
+       * a kill between filing the money and writing the entry leaves the record, whose recovery writes the entry under this name,
+       * once (15-receiving.js `recoverSwaps`, `entryOwed`), as a receive's is (19-bill-split.js `entryHash`). */
+      var entryHash = 'reclaim-' + Date.now();
       return ready.then(function () {
         return unitWalletOn(need(), unit);
       }).then(function (w) {
@@ -239,7 +243,7 @@
           // its outputs on disk until the answer is in (swapGuard), with what they add up to:
           // the token less the mint's input fee on it, as cashu-ts asks the mint to sign
           // (a sat token, so its amount is its sats)
-          guard = swapGuard(w, 'reclaim', { amount: tok.amount, unit: unit,
+          guard = swapGuard(w, 'reclaim', { amount: tok.amount, unit: unit, entry: entryHash,
             expect: incoming.length ? sumProofs(incoming) - swapFeeFor(w, incoming) : undefined });
           return guard.run('receive', function () {
             return w.receive(FoxyWallet.unwrap(text));
@@ -248,7 +252,7 @@
       }).then(function (fresh) {
         var got = sumProofs(fresh);
         addProofs(fresh, intoMint, intoWallet, unit);
-        guard.done();
+        // the entry first, then the record let go (a kill between the two: the recovery finds the entry written, and drops the record)
         logTx(unitRow(unit, {
           dir: 'in',
           sats: got,
@@ -256,9 +260,10 @@
           settled: true,
           state: 'success',
           memo: 'reclaimed',
-          hash: 'reclaim-' + Date.now(),
+          hash: entryHash,
           mint: intoMint,
         }));
+        guard.done();
         console.log('[foxy] reclaimed', formatAmount(got, unit), 'at', hostOf(tok.mint));
         return { sats: unit === 'sat' ? got : 0, unit: unit, amount: got, host: hostOf(tok.mint) };
       });

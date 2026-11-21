@@ -141,6 +141,7 @@ check "address kept"   1 node tests/onchain-address-kept.js
 check "lock key kept"  1 node tests/lock-key-kept.js
 check "lock pool seed" 1 node tests/lock-pool-seed.js
 check "refund after kill" 1 node tests/refund-after-kill.js
+check "reclaim after kill" 1 node tests/reclaim-kill.js
 check "split doors"    1 node tests/split-doors.js
 check "split issued"   1 node tests/split-issued.js
 check "p2pk round trip" 1 node tests/p2pk-round-trip.js

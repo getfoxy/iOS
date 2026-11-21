@@ -999,7 +999,7 @@
           ? { dir: 'in', sats: amount, feeSats: fee, settled: true, state: 'success', mint: here,
               memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name }
           : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
-              state: 'success', memo: 'ecash', hash: name },
+              state: 'success', memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name },
           // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
           r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), name);
         if (/^req-/.test(into)) {
