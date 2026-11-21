@@ -11153,7 +11153,9 @@
       if (due && first > 0 && now >= first - cardOwnMargin()) return Promise.resolve(cardKeptEnd(id, rec, 'unwound', 'not verified: ' + why));
       return keysReadAgain(rec.mint).then(function () { return late(); });
     }
-    if (spent) {
+    /* Spent at the mint: whether this phone made it first (a lost answer, its outputs restored), else `spent`, or `unwound` from just
+     * before its date, when the card's owner may take the pieces back. */
+    var spentEnd = function () {
       var mine = takenBefore((rec.request && rec.request.inputs) || []);
       if (mine) return Promise.resolve(ours(mine.sats || cardKeptAmt(rec)));
       return Promise.resolve().then(function () { return FoxyWallet.recoverSwaps(); }).then(null, function () { return null; })
@@ -11173,7 +11175,8 @@
           why = why + ' (and its outputs could not be asked about: ' + String((eFind && eFind.message) || eFind).slice(0, 60) + ')';
           return late();
         });
-    }
+    };
+    if (spent) return spentEnd();
     /* The mint's own answer, and not this phone's library failing to set the swap out (`noCounters`), whose words can
      * name a keyset too ("Could not resolve unknown keyset"): only the mint's answer is read by its words. The library
      * says a mint's 12001 and 12002 as a stale keyset.
@@ -11217,6 +11220,28 @@
       if (due && near && !keysetSaid) {
         if (sigSaid) return cardKeptEnd(id, rec, 'unwound', 'signature: ' + why, 'signature');
         return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
+      }
+      /* Refused for its keyset with its date past (the mint retired the keyset of its unit, say, and has none active to post it on):
+       * the card's owner may have taken the pieces back since, which no refusal of the keyset will ever say. So the mint is asked for
+       * the states of the payment's own pieces (NUT-07), at most every CARD_SPENT_EVERY: every one SPENT is the spent road above
+       * (this phone's own swap first, else `unwound`); any UNSPENT, PENDING, or no answer, and it stays kept (review of b84eb130, M2). */
+      if (keysetSaid && near) {
+        var ins = (rec.request && rec.request.inputs) || [];
+        var askedAt = Number(rec.keysetStatesAt) || 0;
+        if (ins.length && !(Date.now() - askedAt < CARD_SPENT_EVERY)) {
+          rec.keysetStatesAt = Date.now();
+          var wK = null;
+          try { wK = need(); } catch (xK) { wK = null; }
+          if (wK) {
+            return statesOf(onCircuit(wK, 'card:' + String(rec.card || id).slice(-16)), ins).then(null, function () { return null; }).then(function (states) {
+              if (states && states.length === ins.length && states.every(function (st) { return st === 'SPENT'; })) {
+                console.warn('[foxy] card: a payment kept offline whose keyset the mint refuses, its date past, has every piece spent at the mint');
+                return spentEnd();
+              }
+              return late();
+            });
+          }
+        }
       }
       return late();
     });

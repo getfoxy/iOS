@@ -304,6 +304,55 @@ const booksGood = (name, ...pages) => {
        'and once the mint signs again, the same signed swap is made: settled, 592', JSON.stringify({ s: R.W.cardKept(id).state, bal: await bal(R) }));
     booksGood('the books add up', R);
 
+    /* (review of b84eb130, M2: refused for its keyset with its date past, the mint is asked the states of the payment's own pieces,
+     * once an hour at most: the card's owner took them back, every one SPENT, and it ends `unwound`; still UNSPENT, it stays kept) */
+    for (const tookBack of [false, true]) {
+      const W5k = await world();
+      const Rk = W5k.R;
+      const heardK = listen(Rk);
+      const gotK = await payOffline(Rk, W5k.card, 592);
+      const idK = gotK.hash.slice(4);
+      const dateK = slotDates(W5k.card)[0] * 1000;
+      /* (the walk asks NUT-07 before it posts, `refuseSpent`, which finds pieces taken back as spent on its own; a check that cannot be
+       * made posts anyway, and that is the road this pins: the first check answers 500, the keyset is refused, and the states are asked) */
+      let checks = 0;
+      Rk.fate = (m) => {
+        const p = new URL(m.url).pathname;
+        if (/\/v1\/checkstate$/.test(p) && checks++ === 0 && tookBack) return '500\n{"detail":"busy"}';
+        return /\/v1\/swap$/.test(p) ? '400\n{"code":12002,"detail":"keyset inactive"}' : null;
+      };
+      const past = dateK + DAY + HOUR - Date.now();
+      const uH = later(W5k.H, past), uR = later(Rk, past);
+      if (tookBack) {
+        const backK = await W5k.H.W.cardTakeBack(W5k.card.key);
+        ok(backK.sats === 2000, 'M2: past its date the card’s owner takes back every piece, the ones signed to the till too', String(backK.sats));
+      }
+      online(Rk);
+      await Rk.W.claimUnclaimed(); await settle();
+      const recK = Rk.W.cardKept(idK) || {}, eK = entryOf(Rk, gotK.hash);
+      if (tookBack) {
+        ok(recK.state === 'unwound' && eK.state === 'failed' && eK.cardKept === 'unwound' && (await bal(Rk)) === 0 && checks >= 1 && heardK.some((x) => x.cause === 'unwound'),
+           'M2: the only keyset of the unit refused and the pieces taken back after the date: the mint says every piece spent, and it ends unwound',
+           JSON.stringify({ s: recK.state, e: eK.state, k: eK.cardKept, checks, heard: heardK.map((x) => x.cause) }));
+      } else {
+        const c1 = checks;
+        await Rk.W.claimUnclaimed(); await settle();
+        const c2 = checks;
+        uR();
+        const uR2 = later(Rk, past + 2 * HOUR);
+        await Rk.W.claimUnclaimed(); await settle();
+        uR2();
+        const recK2 = Rk.W.cardKept(idK) || {};
+        ok(recK.state === 'kept' && recK2.state === 'kept' && !(recK2.endedAt > 0) && !!unclaimedRows(Rk)[idK] && (await bal(Rk)) === 592 && heardK.every((x) => x.cause === 'late'),
+           'M2: the only keyset of the unit refused past the date, its pieces still unspent: asked, and kept', JSON.stringify({ s: recK2.state, heard: heardK.map((x) => x.cause) }));
+        // (each walk asks once before it posts, `refuseSpent`; the keyset refusal's own asking is once an hour at most)
+        ok(c1 === 2 && c2 - c1 === 1 && checks - c2 >= 2, 'M2: the mint is asked the pieces\u2019 states once an hour at most, not at every settle', JSON.stringify([c1, c2, checks]));
+      }
+      uH(); uR();
+      Rk.fate = null;
+      booksGood('M2: the books add up', Rk);
+    }
+
     // the fee: a wallet built from storage keeps it, and the real connect retires it
     const W5b = await world();
     const R5 = W5b.R;
