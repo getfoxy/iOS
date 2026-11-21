@@ -103,28 +103,33 @@ const logRows = (ctx) => ctx.store('foxy.cashu.log', []) || [];
 const asked = (ctx, host) => ctx.said.asked.filter((x) => x.url.indexOf(host) >= 0).length;
 
 async function run() {
-  // the payer, Carol, at Forge with dollars and sats; her ID in use, so she names herself to those she pays
+  // the payer, Carol, at Forge with dollars and sats; her ID in use, and her first ID named for each receiver as she keeps them, so she names herself to them
   const C = page(PAYER_WORDS);
   await C.W.connect(FORGE, { remember: true });
   await C.W.claim((await C.W.invoice(5000, '', { unit: 'usd' })).hash);
   await C.W.claim((await C.W.invoice(20000, '')).hash);
   const cId = await C.W.cashuIdMine();
   await C.W.cashuIdShown();
+  await C.W.cashuIdNext();
   // a stranger, Dan, at Forge, whose ID is not in use: he names himself to nobody
   const D = page(OTHER_WORDS);
   await D.W.connect(FORGE, { remember: true });
   await D.W.claim((await D.W.invoice(3000, '')).hash);
 
   /* Each receiver a phone of its own words: two phones of one seed at one mint would make the same outputs there, which
-   * the mint refuses as signed already. Carol and Dan keep each as Alice; each keeps Carol. */
+   * the mint refuses as signed already. Carol keeps each as Alice and a number, and names her first ID with it; Dan keeps
+   * each as Alice; each keeps Carol. */
   const B39 = C.window.FoxyBip39;
   let first = true;
+  let made = 0;
   const receiver = async (home) => {
     const R = page(first ? PHONE_WORDS : B39.generateMnemonic(B39.wordlist, 128));
     first = false;
     await R.W.connect(home, { remember: true });
     R.id = await R.W.cashuIdMine();
-    await C.W.cashuIdAdd(R.id.text, 'Alice');
+    made += 1;
+    await C.W.cashuIdAdd(R.id.text, 'Alice ' + made);
+    C.W.cashuIdName(0, 'Alice ' + made);
     await D.W.cashuIdAdd(R.id.text, 'Alice');
     await R.W.cashuIdAdd(cId.text, 'Carol');
     return R;
@@ -157,6 +162,9 @@ async function run() {
     ok(landed === v.lands, 'C2: what lands is what the card quoted', landed + ' / ' + v.lands);
     const row = logRows(R).filter((e) => e.dir === 'in' && e.mint === MINIBITS && /came home/.test(e.memo || ''))[0] || {};
     ok(/^From Carol, came home from forge\.test, fee \d+ sats?$/.test(row.memo || '') && row.cid === 'in', 'C2: its row at home: From Carol, came home from forge.test, fee …', row.memo);
+    const taken = logRows(R).filter((e) => e.dir === 'in' && /brought home/.test(e.memo || ''));
+    ok(row.cidHome === true && R.W.cashuIdRowIndex(row) === -1 && taken.length === 1 && R.W.cashuIdRowIndex(taken[0]) === 0,
+      'C2: MY IDS counts it once, on its row at forge.test, and not on the walk home', JSON.stringify({ home: row.cidHome, ix: R.W.cashuIdRowIndex(row), taken: taken.length }));
     ok(R.W.cashuIdWaiting().length === 0 && R.W.cashuIdChoices().length === 0, 'C2: nothing waits, and nothing was remembered without the tick');
     ok((await R.W._cashuIdArrived(body)) === 'seen', 'C2: read again, it is taken already');
 
@@ -198,6 +206,8 @@ async function run() {
   console.log('\nC5: SEND IT BACK');
   {
     const R = to = await receiver(MINIBITS);
+    // this phone's ID in use, with no ID named for Carol
+    await R.W.cashuIdShown();
     const body = await pay(C, 500);
     ok((await R.W._cashuIdArrived(body)) === 'waiting' && R.offers[0].back === true, 'C5: it waits, and can be sent back');
     relay = [];
@@ -216,7 +226,10 @@ async function run() {
     const toCarol = relay.find((x) => /foxy-cashu-id"/.test(x.body) && !/copy/.test(x.body));
     ok(!!toCarol && (await C.W._cashuIdArrived(toCarol.body)) === 'taken' && (Number(await C.W.balanceSats()) || 0) - cBefore >= 497,
       'C5: and Carol’s phone takes it in, locked to her ID as any payment to it', toCarol ? '' : JSON.stringify(relay.map((x) => x.body.slice(0, 60))));
+    ok(!!toCarol && JSON.parse(toCarol.body).from === R.id.id && /^[0-9a-f]{64}$/.test(JSON.parse(toCarol.body).tag || ''),
+      'C5: sent back naming the ID it came to, though no ID is named for Carol on this phone', toCarol ? String(JSON.parse(toCarol.body).from).slice(0, 12) : '');
     ok(R.W.cashuIdWaiting().length === 0, 'C5: nothing waits');
+
 
     // a payer who did not say who it is: no SEND IT BACK
     const bodyD = await pay(D, 300);
@@ -230,6 +243,13 @@ async function run() {
     ok((await R.W._cashuIdArrived(forged)) === 'waiting', 'C5: one naming Carol without proving it waits');
     const vF = R.offers[R.offers.length - 1];
     ok(vF.back === false && vF.name === '', 'C5: and is neither Carol’s nor one to send back', JSON.stringify({ back: vF.back, name: vF.name }));
+    // Carol with no ID named for this receiver: her payment names none, and cannot be sent back (it comes back to her by its locktime)
+    C.W.cashuIdName(0, 'Somebody else');
+    const bodyN = await pay(C, 220);
+    ok(!('from' in JSON.parse(bodyN)) && (await R.W._cashuIdArrived(bodyN)) === 'waiting', 'C5: Carol pays with no ID named for this receiver: it names none, and waits');
+    const vN = R.offers[R.offers.length - 1];
+    ok(vN.back === false && vN.name === '', 'C5: neither Carol’s nor one to send back', JSON.stringify({ back: vN.back, name: vN.name }));
+    C.W.cashuIdName(0, 'Alice ' + made);
   }
   {
     // the pay-back fails after the take: the money stays there, the mint is listed as used, the row says so
@@ -255,6 +275,56 @@ async function run() {
     ok(got === 'back' && R.offers.length === 0 && R.W.cashuIdOutbox().length === 1, 'C5: SEND IT BACK remembered for forge.test runs with no card', got);
     const gotD = await R.W._cashuIdArrived(await pay(D, 240));
     ok(gotD === 'waiting' && R.offers.length === 1, 'C5: but not for a payer it cannot send back to: the card asks', gotD);
+  }
+  {
+    // sent back naming the ID the payment came to, the one its payer holds, whatever ID the keeper named for that payer
+    const R = to = await receiver(MINIBITS);
+    const r0 = await R.W.cashuIdNext();
+    const r1 = await R.W.cashuIdNext();
+    await C.W.cashuIdAdd(r1.text, 'Alice too');
+    C.W.cashuIdName(0, 'Alice too');
+    R.W.cashuIdName(r0.index, 'Carol');
+    relay = [];
+    await C.W.cashuIdPay(r1.text, 400);
+    ok((await R.W._cashuIdArrived(relay[0].body, r1.index)) === 'waiting', 'C5: a payment to a second ID waits');
+    relay = [];
+    const d = await R.W.cashuIdDecide(R.offers[R.offers.length - 1].key, 'back', false);
+    const toCarol = relay.find((x) => /foxy-cashu-id"/.test(x.body) && !/copy/.test(x.body));
+    ok(d.state === 'back' && !!toCarol && JSON.parse(toCarol.body).from === r1.id,
+      'C5: sent back naming the ID it came to, not the one named for Carol', toCarol ? String(JSON.parse(toCarol.body).from).slice(0, 12) : JSON.stringify(d));
+  }
+  {
+    // the same for a payment that came to ID 0, with another ID named for Carol
+    const R = to = await receiver(MINIBITS);
+    const r0 = await R.W.cashuIdNext();
+    const r1 = await R.W.cashuIdNext();
+    R.W.cashuIdName(r1.index, 'Carol');
+    relay = [];
+    await C.W.cashuIdPay(r0.text, 350);
+    ok((await R.W._cashuIdArrived(relay[0].body, r0.index)) === 'waiting', 'C5: a payment to ID 0 waits');
+    relay = [];
+    const d = await R.W.cashuIdDecide(R.offers[R.offers.length - 1].key, 'back', false);
+    const toCarol = relay.find((x) => /foxy-cashu-id"/.test(x.body) && !/copy/.test(x.body));
+    ok(d.state === 'back' && !!toCarol && JSON.parse(toCarol.body).from === r0.id,
+      'C5: sent back naming ID 0, the ID it came to, not the one named for Carol', toCarol ? String(JSON.parse(toCarol.body).from).slice(0, 12) : JSON.stringify(d));
+  }
+  {
+    // a payer this phone paid before, not a contact, whose row a build before the rename kept as "a Cashu ID": no name
+    const R = to = await receiver(MINIBITS);
+    R.put('foxy.contacts', []);
+    R.put('foxy.cid.outbox', [{ id: 'old1', token: 'cashuBold', contact: cId.id, to: cId.nostr, name: 'a Cashu ID', state: 'collected', lockUntil: 1, doneAt: Date.now() }]);
+    const body = await pay(C, 300);
+    ok((await R.W._cashuIdArrived(body)) === 'waiting' && R.offers[0].back === true, 'C5: a payer this phone paid before, not a contact: it waits and can be sent back');
+    const d = await R.W.cashuIdDecide(R.offers[0].key, 'back', false);
+    const sent = logRows(R).filter((e) => e.dir === 'out' && e.mint === FORGE)[0] || {};
+    ok(d.state === 'back' && sent.memo === 'Sent back to an Ecash ID', 'C5: a row kept as "a Cashu ID" names nobody: Sent back to an Ecash ID', sent.memo);
+    // a row with a real name keeps it
+    R.put('foxy.cid.outbox', [{ id: 'old2', token: 'cashuBold2', contact: cId.id, to: cId.nostr, name: 'Dana', state: 'collected', lockUntil: 1, doneAt: Date.now() }]);
+    const body2 = await pay(C, 280);
+    ok((await R.W._cashuIdArrived(body2)) === 'waiting', 'C5: another from that payer waits');
+    const d2 = await R.W.cashuIdDecide(R.offers[R.offers.length - 1].key, 'back', false);
+    const sent2 = logRows(R).filter((e) => e.dir === 'out' && e.mint === FORGE)[0] || {};
+    ok(d2.state === 'back' && sent2.memo === 'Sent back to Dana', 'C5: a row kept with a name names them: Sent back to Dana', sent2.memo);
   }
 
   /* ---- C6: too small to bring home ---- */

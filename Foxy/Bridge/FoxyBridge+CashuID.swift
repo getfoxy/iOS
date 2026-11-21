@@ -14,6 +14,14 @@ import Foundation
 /// padded to `NostrInbox.askKeys`, at one relay picked at random, so a relay sees
 /// no key one day that it saw another (THREAT-MODEL.md says what is left).
 ///
+/// Several IDs (docs/ECASH-ID.md, "Several IDs"): `cashuIdInboxOpen {ids, any}` names, for every ID of this phone's
+/// that the listen asks, its index and the oldest day it asks (`ids`, [[index, day], …], the IDs that can wait first),
+/// and listens on all of them at once, on one socket at one relay, in the REQs `CashuID.listenAsks` packs: at most
+/// `NostrInbox.mostOpenAsks` open at a time, each one that ends closed for the next while any wait. Each delivery
+/// reaches the page with the index whose key it opened with (`_cashuIdArrived(body, index)`), and each ID whose REQs
+/// have all ended is handed back as heard on that day (`_cashuIdHeard(day, "0,3,7")`). With no `ids`, `days` is ID 0's,
+/// as below.
+///
 /// `cashuIdInboxOpen {days, any}` listens on the keys of the UTC days named
 /// (`cashuIdDays`: today and the days since the phone last finished a listen),
 /// always in `cashuIdAskCount` REQs of `NostrInbox.askKeys` keys covering the
@@ -109,12 +117,39 @@ extension FoxyBridge {
         }
     }
 
-    /// {days, any} → "1" once the relay listening has answered every REQ of the day keys to its end, "0" otherwise.
+    /// The page's `ids`: [[index, oldest day], …], each index a whole number below 2^31 named once, each day a whole
+    /// number; the rest dropped. With none, ID 0 from the oldest of `days` (`cashuIdDays`), as a page before there were
+    /// several IDs asked.
+    static func cashuIdListenIds(_ value: Any?, days: Any?, today: Int) -> [CashuID.ListenID] {
+        var out: [CashuID.ListenID] = []
+        if let list = value as? [Any] {
+            for item in list {
+                guard let pair = item as? [Any], pair.count == 2,
+                      let index = exactInteger(pair[0]), index >= 0, index < Int(CashuID.indexLimit),
+                      let oldest = exactInteger(pair[1]), oldest <= today,
+                      !out.contains(where: { $0.index == UInt32(index) }) else { continue }
+                out.append(CashuID.ListenID(index: UInt32(index), oldest: max(today - (cashuIdWindowDays - 1), oldest)))
+            }
+            if !out.isEmpty { return out }
+        }
+        return [CashuID.ListenID(index: 0, oldest: cashuIdDays(days, today: today).min() ?? today)]
+    }
+
+    /// For each REQ of a listen, the IDs it holds keys of; for each ID, how many REQs it is in.
+    static func cashuIdWhose(_ plan: [CashuID.ListenAsk]) -> (byAsk: [Set<UInt32>], count: [UInt32: Int]) {
+        let byAsk = plan.map { Set($0.pairs.map(\.index)) }
+        var count: [UInt32: Int] = [:]
+        for whose in byAsk { for o in whose { count[o, default: 0] += 1 } }
+        return (byAsk, count)
+    }
+
+    /// {ids, any} (or {days, any}) → "1" once the relay listening has answered every REQ of the day keys to its end,
+    /// "0" otherwise.
     func handleCashuIdInboxOpen(id: String, body: [String: Any]) {
         closeCashuIdInbox(.delivery)
         let now = Int(Date().timeIntervalSince1970)
         let today = now / 86_400
-        let plan = Self.cashuIdAsks(days: Self.cashuIdDays(body["days"], today: today), today: today)
+        let plan = CashuID.listenAsks(ids: Self.cashuIdListenIds(body["ids"], days: body["days"], today: today), today: today)
         let any = Self.cashuIdAnyIds(body["any"])
         // an ANY WALLET request is heard for a year; its payments reach back as far as a payment waits, rounded to the day
         let lastingSince = (today - 32) * 86_400
@@ -122,19 +157,34 @@ extension FoxyBridge {
         cashuIdTicket = ticket
         Self.seedQueue.async {
             let read = Result { () -> (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted]) in
-                var q = try SeedActions.cashuIdDeliverySecret(.live)
-                defer { NUT13.wipe(&q) }
-                let days = try plan.map { ask in
-                    NostrInbox.Wanted(secrets: try CashuID.dropSecrets(base: q, days: ask.days.map { UInt32($0) }), since: ask.since)
+                var indexes: [UInt32] = []
+                for ask in plan { for pair in ask.pairs where !indexes.contains(pair.index) { indexes.append(pair.index) } }
+                if !indexes.contains(0) { indexes.append(0) }
+                var keys = try SeedActions.cashuIdDeliverySecrets(.live, indexes: indexes)
+                defer { for i in keys.indices { NUT13.wipe(&keys[i]) } }
+                var at: [UInt32: Int] = [:]
+                for (i, index) in indexes.enumerated() { at[index] = i }
+                let days = try plan.map { ask -> NostrInbox.Wanted in
+                    var wanted = NostrInbox.Wanted(secrets: [], since: ask.since)
+                    for pair in ask.pairs {
+                        guard let k = at[pair.index] else { continue }
+                        let made = try CashuID.dropSecrets(base: keys[k], days: [UInt32(pair.day)])
+                        wanted.secrets += made
+                        wanted.whose += Array(repeating: Int(pair.index), count: made.count)
+                    }
+                    return wanted
                 }
-                let secrets = try CashuID.anySecrets(base: q, ids: any)
+                // the ANY WALLET codes are keys moved from ID 0's delivery key
+                guard let zero = at[0] else { throw CashuID.Failure.badPoint }
+                // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
+                let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
                 let lasting = stride(from: 0, to: secrets.count, by: NostrInbox.askKeys).map {
                     NostrInbox.Wanted(secrets: Array(secrets[$0..<min(secrets.count, $0 + NostrInbox.askKeys)]), since: lastingSince)
                 }
                 return (days, lasting)
             }
             let anyHex = any.map { NUT13.hex($0) }
-            DispatchQueue.main.async { self.listenCashuIdDays(id: id, read: read, any: anyHex, ticket: ticket) }
+            DispatchQueue.main.async { self.listenCashuIdDays(id: id, read: read, any: anyHex, plan: plan, today: today, ticket: ticket) }
         }
     }
 
@@ -142,7 +192,7 @@ extension FoxyBridge {
     /// another open) came while the seed was read; then the ANY WALLET one, later, at every relay. `any`: the
     /// requests' ids, handed back to the page (`_cashuIdAnyHeard`) once every relay has ended their REQs or failed.
     private func listenCashuIdDays(id: String, read: Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted]), Error>,
-                                   any: [String], ticket: UUID) {
+                                   any: [String], plan: [CashuID.ListenAsk], today: Int, ticket: UUID) {
         dispatchPrecondition(condition: .onQueue(.main))
         var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted])
         switch read {
@@ -155,13 +205,33 @@ extension FoxyBridge {
         }
         guard cashuIdTicket == ticket else { resolve(id: id, text: "0", error: nil); return }
         guard let inbox = NostrInbox(asks: wanted.days, label: "ecash id inbox", pages: Self.cashuIdPages,
-                                     onPayment: { [weak self] body in self?.cashuIdArrived(body) }) else {
+                                     mostOpen: NostrInbox.mostOpenAsks,
+                                     onPayment: { [weak self] body in self?.cashuIdArrived(body, index: 0) }) else {
             resolve(id: id, text: nil, error: "The Ecash ID's inbox could not be made.")
             return
         }
+        inbox.onPaymentFrom = { [weak self] body, index in self?.cashuIdArrived(body, index: index) }
+        /* Each ID whose REQs have all ended at the relay listening is heard for the day, and handed back as such
+         * (`_cashuIdHeard`): a listen cut short keeps what it finished. A move to another relay keeps the count: a REQ the
+         * last relay ended stays ended (its keys were answered to their end there), and only the ones it had not end at the
+         * next. */
+        let whose = Self.cashuIdWhose(plan)
+        var left = whose.count
+        var ended = Set<Int>()
+        inbox.onAskEnded = { [weak self] ask in
+            guard let self, whose.byAsk.indices.contains(ask), ended.insert(ask).inserted else { return }
+            var heard: [UInt32] = []
+            for o in whose.byAsk[ask].sorted() {
+                left[o, default: 0] -= 1
+                if left[o] == 0 { heard.append(o) }
+            }
+            guard !heard.isEmpty else { return }
+            self.evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdHeard && window.FoxyWallet._cashuIdHeard(\(today), "
+                          + Self.literalStatic(heard.map { String($0) }.joined(separator: ",")) + ")")
+        }
         let lasting = wanted.lasting.isEmpty ? nil
             : NostrInbox(asks: wanted.lasting, label: "ecash id any wallet", pages: Self.cashuIdPages, everyRelay: true,
-                         onPayment: { [weak self] body in self?.cashuIdArrived(body) })
+                         onPayment: { [weak self] body in self?.cashuIdArrived(body, index: 0) })
         lasting?.onEnded = { [weak self] in
             // only now does the page count these requests as asked (a listen put away before this asks them again)
             self?.evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdAnyHeard && window.FoxyWallet._cashuIdAnyHeard("
@@ -169,7 +239,8 @@ extension FoxyBridge {
         }
         cashuIdInbox = inbox
         cashuIdAnswer = { [weak self] count in self?.resolve(id: id, text: String(count), error: nil) }
-        print("[foxy] ecash id inbox: \(wanted.days.count) REQ(s) of the day's keys" + (lasting == nil ? "" : ", the ANY WALLET keys later"))
+        print("[foxy] ecash id inbox: \(wanted.days.count) REQ(s) of the day's keys, for \(whose.count.count) ID(s)"
+              + (lasting == nil ? "" : ", the ANY WALLET keys later"))
         inbox.open { [weak self, weak inbox] ok in
             guard let self, let inbox, self.cashuIdInbox === inbox else { return }
             if !ok {
@@ -179,7 +250,11 @@ extension FoxyBridge {
             print("[foxy] ecash id inbox: " + (ok ? "every REQ answered; listening" : "not listening: no relay answered every REQ"))
             let waiting = self.cashuIdAnswer
             self.cashuIdAnswer = nil
-            waiting?(ok ? 1 : 0)
+            /* A REQ that went as filler alone (its keys could not be made) heard nobody: answered 0, so the page does not mark
+             * every ID of the listen heard and asks their days again; the IDs whose REQs all went are marked as they ended
+             * (`_cashuIdHeard`), and the inbox listens on. */
+            if ok, !inbox.everyAskAsked { print("[foxy] ecash id inbox: a REQ went without its keys; the page asks again") }
+            waiting?(ok && inbox.everyAskAsked ? 1 : 0)
         }
         guard let lasting else { return }
         /* Not in the same REQ, nor on the same circuit, nor at the same moment:
@@ -238,7 +313,7 @@ extension FoxyBridge {
         let label = which == .delivery ? "ecash id inbox" : "ecash id copies"
         guard let inbox = NostrInbox(secret: secret, since: since, label: label, pages: Self.cashuIdPages, onPayment: { [weak self] body in
             switch which {
-            case .delivery: self?.cashuIdArrived(body)
+            case .delivery: self?.cashuIdArrived(body, index: 0)
             case .copies: self?.cashuIdCopyArrived(body)
             }
         }) else {
@@ -308,10 +383,11 @@ extension FoxyBridge {
 
     /// One delivery. Nobody to answer, as with any payment over Nostr; the page
     /// decides whether it is one it takes (`_cashuIdArrived`).
-    private func cashuIdArrived(_ payment: String) {
+    /// `index`: the ID whose key the wrap opened with, which the page signs with.
+    private func cashuIdArrived(_ payment: String, index: Int) {
         print("[foxy] ecash id: a delivery arrived (\(payment.utf8.count) bytes)")
         evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdArrived && window.FoxyWallet._cashuIdArrived("
-                 + Self.literalStatic(payment) + ")")
+                 + Self.literalStatic(payment) + ", \(max(0, index)))")
     }
 
     /// One of this phone's own copies, read back after a restore. The page

@@ -140,6 +140,8 @@
        * coming back this does nothing, and Tor coming up asks again. */
       dropSpare();
       warmSpareSoon();
+      // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
+      cidCopyLaterStop((Number(away) || 0) * 1000);
       // the Ecash ID's inbox was closed with the rest as Foxy left: the next listen opens it, whatever the catch-up says
       cidListenGone();
       // and the newest block header for the cards, if the one kept has grown old while the app was away

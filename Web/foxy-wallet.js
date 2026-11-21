@@ -31729,16 +31729,20 @@
 
   /* ---- this phone's own ---- */
 
-  // the public keys from the phone, once a page load and again after the seed changes (`clearNativeSecrets`)
-  var cidMineCache = null;
+  // each ID's public keys from the phone, by index, once a page load and again after the seed changes (`clearNativeSecrets`)
+  var cidMineCache = /** @type {Object<string, any>} */ ({});
   // the recovery key's x-only public half, from the same answer: the copies go to it and it is said nowhere else
   var cidRecoveryKey = '';
 
-  function cidForget() { cidMineCache = null; cidRecoveryKey = ''; }
+  function cidForget() { cidMineCache = {}; cidRecoveryKey = ''; }
 
-  function cidMine() {
-    if (cidMineCache) return cidMineCache;
-    var run = nativeJson('cashuIdPublic', {}, 60000).then(function (j) {
+  /* ID `index`'s keys (0 when none is named: the one ID of every build before there were several): { id, nostr, sig,
+   * text, index }. The phone answers the public keys of any index; the private halves never leave it. */
+  function cidMine(index) {
+    var k = cidIndexOf(index);
+    if (cidMineCache[k]) return cidMineCache[k];
+    var ask = k ? { index: k } : {};
+    var run = nativeJson('cashuIdPublic', ask, 60000).then(function (j) {
       var id = String((j && j.id) || '').toLowerCase();
       var nostr = String((j && j.nostr) || '').toLowerCase();
       var sig = String((j && j.sig) || '').toLowerCase();
@@ -31747,11 +31751,17 @@
       if (!CID_SIG.test(sig) || !cidBound(id, nostr, sig)) throw new Error('the phone’s Ecash ID did not come with its own signature');
       // the recovery key goes nowhere but the copies' address (`cidCopyAll`): not on what the screens are given
       cidRecoveryKey = CID_HEX32.test(recovery) && recovery !== nostr ? recovery : '';
-      return { id: id, nostr: nostr, sig: sig, text: cidEncode(id, nostr, sig) };
+      return { id: id, nostr: nostr, sig: sig, text: cidEncode(id, nostr, sig), index: k };
     });
-    cidMineCache = run;
-    run.then(null, function () { if (cidMineCache === run) cidMineCache = null; });
+    cidMineCache[k] = run;
+    run.then(null, function () { if (cidMineCache[k] === run) delete cidMineCache[k]; });
     return run;
+  }
+
+  // an index as the phone takes one: a whole number from 0 below 2^31, and 0 for anything else
+  function cidIndexOf(v) {
+    var n = Number(v);
+    return Number.isInteger(n) && n >= 0 && n < CID_INDEX_LIMIT ? n : 0;
   }
 
   /* Whether this phone's ID is in use: MY ECASH ID was shown on it, or its
@@ -31773,11 +31783,351 @@
   function cidRestored() {
     cidForget();
     cidMarkInUse();
+    /* The IDs the words give, a thousand deep: this phone's rows may be another seed's, so they go, and the names come
+     * back from the list copy (`cidIdsCopyOne`) while a relay holds one. The next visit shows ID 1000 or later. */
+    try {
+      var was = cidIdsLoad();
+      cidIdsSave({ v: 1, next: Math.max(was.next, CID_RESTORE_DEPTH), rd: cidDay(), rows: {}, copyAt: 0, copiedAt: 0 });
+    } catch (e) { console.warn('[foxy] ecash id: the restored IDs could not be noted:', (e && e.message) || e); }
     // and for a week it reads back the copies of what this seed paid and nobody has collected (`cidCopyArrived`)
     try { mustSave(CID_RECOVER, Date.now()); } catch (e) { console.warn('[foxy] ecash id: the restore could not be noted for the copies:', (e && e.message) || e); }
     cidMine().then(function () { return cidListenNow(); }).then(null, function (e) {
       console.warn('[foxy] ecash id: the restored seed’s ID was not read yet:', (e && e.message) || e);
     });
+  }
+
+  /* ---- several IDs: the counter, the rows, the list ----------------------------------------------------------------
+   *
+   * Every visit to MY ECASH ID shows the next fresh ID from the same words (docs/ECASH-ID.md, "Several IDs"). The phone
+   * keeps, in `foxy.cid.ids`:
+   *
+   *   next    the index the next visit shows; every index below it is listened to for as long as the words last
+   *   rd      the UTC day of a restore from the words (0 when none), from which a thousand dormant IDs are spread
+   *   rows    by index: n the name the keeper gave, c when this phone made it (the visit that first showed it), s when it
+   *           was last shown, p when it was last paid, w the ID of the contact who proved paying it in a payment taken,
+   *           h the last UTC day a listen on it finished, i its ID key (public, 66 hex), nt when the list copy its name
+   *           came from was made (a name read back after a restore)
+   *   copyAt, copiedAt   the clock of every copy to the recovery key (`cidClockAt`): its next moment, and when copies
+   *           last went
+   *
+   * Index 0 is the one ID of every build before there were several. A phone that showed it starts at next = 1. */
+  var CID_IDS = 'foxy.cid.ids';
+  var CID_INDEX_LIMIT = 2147483648;
+  // up to this many IDs, every one is asked at every listen
+  var CID_ALL_UPTO = 50;
+  var CID_HOT_MS = 7 * 24 * 60 * 60 * 1000;
+  var CID_QUIET_MS = 30 * 24 * 60 * 60 * 1000;
+  var CID_DORMANT_DAYS = 7;
+  // a restored phone listens on the first thousand indexes, and its next visit shows the thousandth
+  var CID_RESTORE_DEPTH = 1000;
+  // the most (index, day) pairs one listen carries (CashuID.swift `mostPairs`); the IDs that can wait are left for the next
+  var CID_PAIRS_MOST = 6144;
+  // the list copy: at most this many IDs named in it, the newest first
+  var CID_LIST_MOST = 200;
+  var CID_LIST_TYPE = 'foxy-cashu-ids';
+
+  function cidIdsLoad() {
+    var raw = load(CID_IDS, null);
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && Number.isInteger(raw.next) && raw.next >= 0) {
+      var rows = raw.rows && typeof raw.rows === 'object' && !Array.isArray(raw.rows) ? raw.rows : {};
+      return { v: 1, next: Math.min(raw.next, CID_INDEX_LIMIT), rd: Math.floor(Number(raw.rd)) || 0, rows: rows,
+               copyAt: Number(raw.copyAt) || 0, copiedAt: Number(raw.copiedAt) || 0, copyTries: Number(raw.copyTries) || 0 };
+    }
+    // before there were several: ID 0, shown or not, and its last finished day
+    var shown = 0;
+    try { shown = Number(FoxyStore.getItem(CID_SHOWN)) || 0; } catch (e) { shown = 0; }
+    var st = { v: 1, next: shown ? 1 : 0, rd: 0, rows: /** @type {Object<string, any>} */ ({}), copyAt: 0, copiedAt: 0, copyTries: 0 };
+    if (shown) st.rows[0] = { s: shown };
+    return st;
+  }
+
+  // written with `mustSave`: it throws when storage will not take it, and the caller decides what that means
+  function cidIdsSave(st) { mustSave(CID_IDS, st); }
+
+  function cidRow(st, k) { var r = st.rows[k]; return r && typeof r === 'object' ? r : {}; }
+
+  /* A visit (MY ECASH ID opened from home or the menu): the next index, written down before it is shown, so an ID on a
+   * screen is never one this phone forgot. { index, fresh }. Storage refusing it, no new ID: the last one written is
+   * shown again, and the log says so; with none, it throws. */
+  function cidVisit() {
+    var st = cidIdsLoad();
+    var k = st.next;
+    if (k >= CID_INDEX_LIMIT) throw new Error('This phone has shown every Ecash ID its words give.');
+    var nx = JSON.parse(JSON.stringify(st));
+    nx.next = k + 1;
+    // when it was made goes in the same write as the counter, before the ID is drawn (MY IDS lists it by that)
+    var made = Date.now();
+    nx.rows[k] = Object.assign({}, cidRow(st, k), { s: made, c: made });
+    try { cidIdsSave(nx); } catch (e) {
+      var last = -1;
+      Object.keys(st.rows).forEach(function (x) { var n = Number(x); if (n < st.next && cidRow(st, n).s && n > last) last = n; });
+      if (last < 0 && st.next > 0) last = st.next - 1;
+      if (last < 0) throw new Error('This phone could not note a new Ecash ID: its storage would not take it.');
+      console.warn('[foxy] ecash id: the counter could not be written; showing Ecash ID ' + last + ' again');
+      return { index: last, fresh: false };
+    }
+    // shown: in use from now on (listened for, and named to the contacts it pays)
+    cidMarkInUse();
+    console.log('[foxy] ecash id: Ecash ID ' + k + ' shown, a new one');
+    return { index: k, fresh: true };
+  }
+
+  /* An ID shown again (a listed one reopened): it is hot for a week, and no counter moves. Its ID key is noted, so a
+   * pasted copy of it is known as this phone's own. */
+  function cidShownAgain(k, idHex) {
+    try {
+      var st = cidIdsLoad();
+      if (k >= st.next) return;
+      var r = Object.assign({}, cidRow(st, k), { s: Date.now() });
+      if (CID_HEX33.test(String(idHex || ''))) r.i = String(idHex);
+      st.rows[k] = r;
+      save(CID_IDS, st);
+    } catch (e) {}
+  }
+
+  // the ID key of a shown ID, noted beside its row (`cashuIdCheck` knows a pasted one as this phone's own)
+  function cidNoteKey(k, idHex) {
+    try {
+      var st = cidIdsLoad();
+      if (k >= st.next || !CID_HEX33.test(String(idHex || '')) || cidRow(st, k).i === idHex) return;
+      st.rows[k] = Object.assign({}, cidRow(st, k), { i: String(idHex) });
+      save(CID_IDS, st);
+    } catch (e) {}
+  }
+
+  // whether an ID key is one of this phone's: ID 0, or one it showed here
+  function cidIsOwn(idHex) {
+    var id = String(idHex || '').toLowerCase();
+    if (!CID_HEX33.test(id)) return Promise.resolve(false);
+    var st = cidIdsLoad();
+    if (Object.keys(st.rows).some(function (x) { return cidRow(st, x).i === id; })) return Promise.resolve(true);
+    return cidMine(0).then(function (m) { return m.id === id; }, function () { return false; });
+  }
+
+  /* The name the keeper gave ID k (KEEP, RENAME): at most forty characters. Named, it is in the list. */
+  function cidName(k, name) {
+    var clean = cidCleanName(name);
+    if (!clean) throw new Error('Give it a name first.');
+    var st = cidIdsLoad();
+    var i = cidIndexOf(k);
+    if (i >= st.next) throw new Error('That Ecash ID has not been shown on this phone.');
+    var named = Object.assign({}, cidRow(st, i), { n: clean });
+    // given on this phone: no list copy read back replaces it
+    delete named.nt;
+    st.rows[i] = named;
+    cidIdsSave(st);
+    return clean;
+  }
+
+  /* A delivery heard on ID k that was money shaped (taken, kept for later, or waiting for the keeper's answer): ID k is
+   * paid now (hot for a week, and in the list). Only one this phone took in (`taken`, `there`, `away`) notes the
+   * contact who proved paying it (`w`), for MY IDS; nothing this phone sends is chosen by it. */
+  function cidPaid(k, fromId, taken) {
+    try {
+      var st = cidIdsLoad();
+      var i = cidIndexOf(k);
+      if (i >= st.next && i !== 0) return;
+      if (i >= st.next) st.next = i + 1;
+      var r = Object.assign({}, cidRow(st, i), { p: Date.now() });
+      if (taken && CID_HEX33.test(String(fromId || ''))) r.w = String(fromId);
+      st.rows[i] = r;
+      save(CID_IDS, st);
+    } catch (e) {}
+  }
+
+  // a name as two names are compared: no case, single spaces; '' for none and for the words a row with no name says
+  function cidNameKey(name) {
+    var n = cidCleanName(name).toLowerCase();
+    return /^(an? )?(ecash|foxy|cashu) id( \d+)?$/.test(n) ? '' : n;
+  }
+
+  /* Which of this phone's IDs a payment to a contact names, or -1 for none. The same ID named to several people would let
+   * them compare notes and tie together whom this phone pays, so a payment names an ID only where the keeper named one
+   * for that contact: the ID given that contact's name (NAME THIS ID), compared with no case, one ID of that name and one
+   * contact. Anything else names no ID: no `from` and no tag, and its receiver reads it as from an Ecash ID. */
+  function cidPayAs(contactId) {
+    var c = cidContactOf(contactId);
+    var want = c ? cidNameKey(c.name) : '';
+    if (!want) return -1;
+    if (cidContactsNow().filter(function (x) { return cidNameKey(x.name) === want; }).length !== 1) return -1;
+    var st = cidIdsLoad();
+    var hits = Object.keys(st.rows).map(Number).filter(function (n) {
+      return Number.isInteger(n) && n < st.next && cidNameKey(cidRow(st, n).n) === want;
+    });
+    return hits.length === 1 ? hits[0] : -1;
+  }
+
+  /* MY IDS: every ID made on this phone, newest first. { index, name, named, created, paid, shown, from }: `name` the
+   * keeper's or "Ecash ID 7", `created` when the visit that first showed it wrote it down (0 where that is not on file:
+   * ID 0 shown before there were several, and every index a restore learned of), `from` the contact who proved paying it.
+   * Listed: ID 0 once this phone has one, every index with a row (made, shown, named or paid here, or named by the list
+   * copy a restore read back), and every index a receive in HISTORY names (`cidRowIx`). A restored phone cannot list
+   * an ID of the lost phone's that was never paid and never named: nothing on file says it was ever shown. */
+  function cidListed() {
+    var st = cidIdsLoad();
+    var seen = Object.create(null);
+    var take = function (n) { if (Number.isInteger(n) && n >= 0 && n < st.next) seen[n] = true; };
+    if (st.next > 0) take(0);
+    Object.keys(st.rows).forEach(function (x) {
+      var r = cidRow(st, x);
+      if (r.c || r.s || r.n || r.p) take(Number(x));
+    });
+    Object.keys(cidReceived()).forEach(function (x) { take(Number(x)); });
+    return Object.keys(seen).map(Number).sort(function (a, b) { return b - a; }).map(function (n) {
+      var r = cidRow(st, n);
+      var c = r.w ? cidContactOf(r.w) : null;
+      return { index: n, name: r.n || 'Ecash ID ' + n, named: !!r.n, created: Number(r.c) || 0, paid: Number(r.p) || 0,
+               shown: Number(r.s) || 0, from: c ? String(c.name || '') : '' };
+    });
+  }
+
+  /* The ID a HISTORY row was received on, or -1 for a row that is not a receive to one of this phone's IDs. The one rule
+   * MY IDS counts by and an ID's own HISTORY shows by, so the two never disagree. A receive taken in by an ID (`cidTakeIn`,
+   * `cidBare`) names its index (`cidIx`); one filed before there were several names none and was ID 0's, the only one
+   * there was. Not counted: anything not settled or failed, a payment out, the ANY WALLET requests (`cid: 'any'`), money
+   * that came back (`'back'`), and the leg of a payment brought home that landed at home (`cidHome`; before this build
+   * its words "came home from" are what mark it), since its row at the other mint is the one that came to the ID. */
+  function cidRowIx(e) {
+    if (!e || typeof e !== 'object' || e.dir !== 'in' || e.settled !== true || e.state === 'failed') return -1;
+    if (e.cid !== 'in' && e.cid !== 'bare') return -1;
+    if (e.cidHome) return -1;
+    if (Object.prototype.hasOwnProperty.call(e, 'cidIx')) {
+      var k = e.cidIx;
+      return Number.isInteger(k) && k >= 0 && k < CID_INDEX_LIMIT ? k : -1;
+    }
+    if (/, came home from /.test(String(e.memo || ''))) return -1;
+    return 0;
+  }
+
+  // HISTORY's receives by the ID they came to: { index: [entry, …] }, newest first, as HISTORY keeps them
+  function cidReceived() {
+    var out = /** @type {Object<string, Array<any>>} */ ({});
+    var list = load(K.log, []);
+    (Array.isArray(list) ? list : []).forEach(function (e) {
+      var k = cidRowIx(e);
+      if (k < 0) return;
+      (out[k] = out[k] || []).push(e);
+    });
+    return out;
+  }
+
+  /* ---- several IDs: which are asked at a listen ----
+   *
+   * Up to fifty IDs, every one at every listen. Above that, ID 0 and every hot one (paid or shown in the last week) at
+   * every listen, a quiet one (in the last thirty days) once a UTC day, a dormant one once a week; one never heard,
+   * after a restore, from the restore's day plus its index modulo seven, so a thousand spread over the first week.
+   * Each ID is asked for its own days: from the day after its last finished listen (`h`) to today, the whole window
+   * when it has none. Nothing ever takes an ID out of the weekly turn. */
+  function cidIdsClass(st, k, now) {
+    if (k === 0) return 'zero';
+    if (st.next <= CID_ALL_UPTO) return 'all';
+    var r = cidRow(st, k);
+    var act = Math.max(Number(r.p) || 0, Number(r.s) || 0);
+    if (act && now - act < CID_HOT_MS) return 'hot';
+    if (act && now - act < CID_QUIET_MS) return 'quiet';
+    return 'dormant';
+  }
+
+  function cidIdsDue(st, k, cls, today, all) {
+    if (all || cls === 'zero' || cls === 'all' || cls === 'hot') return true;
+    var h = cidIdsH(st, k);
+    if (cls === 'quiet') return h < today;
+    if (!h) return today >= (st.rd || 0) + (k % CID_DORMANT_DAYS);
+    return today - h >= CID_DORMANT_DAYS;
+  }
+
+  // ID k's last finished day: ID 0's is `foxy.cid.heard`, as it always was; every other's its row's `h`
+  function cidIdsH(st, k) {
+    return k === 0 ? Math.floor(Number(load(CID_HEARD, 0)) || 0) : Math.floor(Number(cidRow(st, k).h)) || 0;
+  }
+
+  // the oldest day ID k is asked for: the day after its last finished listen, never past the window; today at the latest
+  function cidIdsOldest(st, k, today) {
+    var h = cidIdsH(st, k);
+    var first = today - CID_WINDOW_DAYS;
+    if (!(h > 0)) return first;
+    if (h >= today) return today;
+    return Math.max(h + 1, first);
+  }
+
+  /* The IDs one listen asks: [[index, oldest day], …], the ones that can wait first (dormant, quiet, hot, the rest by
+   * index) and ID 0 last, so the REQs sent last, which stay open, are the ones that matter most; at most
+   * `CID_PAIRS_MOST` (index, day) pairs, the front left for the next listen. `all`: every known ID (CHECK NOW). */
+  var CID_CLASS_ORDER = { dormant: 0, quiet: 1, all: 2, hot: 2, zero: 3 };
+  function cidIdsPlan(nowMs, all) {
+    var now = nowMs == null ? Date.now() : nowMs;
+    var today = cidDay(now);
+    var st = cidIdsLoad();
+    var known = Math.max(1, st.next);
+    var picked = [];
+    for (var k = 0; k < known; k++) {
+      var cls = cidIdsClass(st, k, now);
+      if (!cidIdsDue(st, k, cls, today, !!all)) continue;
+      var r = cidRow(st, k);
+      picked.push({ k: k, cls: cls, act: Math.max(Number(r.p) || 0, Number(r.s) || 0), oldest: cidIdsOldest(st, k, today), h: cidIdsH(st, k) });
+    }
+    /* Within the classes that can wait (dormant, quiet), the one heard longest ago goes nearer the end, which is kept: past the
+     * cap the IDs left for the next listen are the ones heard most recently, so every ID takes its turn and none is left out
+     * listen after listen (review of 2026-11-20). Then the one shown or paid most recently, then the higher index. */
+    picked.sort(function (a, b) {
+      var waits = (a.cls === 'dormant' || a.cls === 'quiet') && a.cls === b.cls;
+      return (CID_CLASS_ORDER[a.cls] - CID_CLASS_ORDER[b.cls]) || (waits ? b.h - a.h : 0) || (a.act - b.act) || (b.k - a.k);
+    });
+    var pairs = 0, keep = [];
+    for (var i = picked.length - 1; i >= 0; i--) {
+      var cost = today - picked[i].oldest + 1;
+      if (pairs + cost > CID_PAIRS_MOST && keep.length) break;
+      pairs += cost;
+      keep.unshift(picked[i]);
+    }
+    return { ids: keep.map(function (x) { return [x.k, x.oldest]; }), today: today, pairs: pairs, known: known,
+             classes: keep.map(function (x) { return x.cls; }) };
+  }
+
+  /* Each ID whose REQs a relay has ended, heard on `day` (from the bridge, `_cashuIdHeard`, or every one asked once the
+   * whole listen has ended): asked from the day after next time. ID 0's is also `foxy.cid.heard`, as Build 26 reads it. */
+  function cidIdsHeard(list, day) {
+    var d = Math.floor(Number(day)) || 0;
+    if (!(d > 0) || !list.length) return 0;
+    var st = cidIdsLoad();
+    var n = 0;
+    list.forEach(function (x) {
+      var k = cidIndexOf(x);
+      if (String(k) !== String(x) || k === 0 || k >= st.next) return;
+      var r = cidRow(st, k);
+      if ((Math.floor(Number(r.h)) || 0) >= d) return;
+      st.rows[k] = Object.assign({}, r, { h: d });
+      n += 1;
+    });
+    if (list.some(function (x) { return String(x) === '0'; })) save(CID_HEARD, Math.max(d, Math.floor(Number(load(CID_HEARD, 0)) || 0)));
+    if (n) save(CID_IDS, st);
+    return n;
+  }
+
+  /* ---- the index a delivery was heard on ----
+   *
+   * The phone says which ID's key each delivery opened with; the page writes it into the delivery's text as `heardOn`
+   * (any `heardOn` its payer wrote is overwritten), so a delivery kept for later, or waiting for its receiver, is signed
+   * by the right ID when it is taken. A text with none, or from before there were several, is ID 0's. */
+  function cidStamp(body, index) {
+    var k = cidIndexOf(index);
+    var text = typeof body === 'string' ? body : (body && typeof body === 'object' ? JSON.stringify(body) : '');
+    var j = null;
+    try { j = JSON.parse(text); } catch (e) { j = null; }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return text;
+    if (!k && !Object.prototype.hasOwnProperty.call(j, 'heardOn')) return text;
+    if (k) j.heardOn = k; else delete j.heardOn;
+    return JSON.stringify(j);
+  }
+
+  // an Ecash ID action's request naming ID k (none for ID 0, as every request was before there were several)
+  function cidIndexed(body, k) { var i = cidIndexOf(k); if (i) body.index = i; return body; }
+  function cidTagAsk(peer, e, k) { return cidIndexed({ peer: peer, e: e }, k); }
+
+  function cidHeardOn(text) {
+    var j = null;
+    try { j = JSON.parse(String(text || '')); } catch (e) { j = null; }
+    return j && typeof j === 'object' && !Array.isArray(j) ? cidIndexOf(j.heardOn) : 0;
   }
 
   /* ---- NUT-28's arithmetic, the payer's half ---- */
@@ -32115,9 +32465,10 @@
     if (!got.proofs.some(function (pr) { return String(pr.p2pk_e || '').toLowerCase() === got.E; })) return Promise.resolve(none);
     var to = cidBackTo(got.from);
     if (!to) return Promise.resolve(none);
-    return nativeJson('cashuIdTag', { peer: got.from, e: got.E }, 60000).then(function (j) {
+    return nativeJson('cashuIdTag', cidTagAsk(got.from, got.E, got.ix), 60000).then(function (j) {
       var tag = String((j && j.tag) || '').toLowerCase();
       if (!tag || tag !== got.tag) { console.warn('[foxy] ecash id: a delivery named a payer without proving it'); return none; }
+      if (got.out && cidContactOf(got.from)) got.out.provedFrom = got.from;
       var c = cidContactOf(got.from);
       return { name: c ? c.name : '', back: to };
     }, function () { return none; });
@@ -32250,7 +32601,8 @@
     var j = null;
     try { j = JSON.parse(text); } catch (e) { j = null; }
     if (!j || typeof j !== 'object' || Array.isArray(j)) return { why: 'it is not a payment' };
-    var out = /** @type {any} */ ({ from: '', tag: '', E: '', note: '' });
+    // `ix`: the ID it was heard on, as the page wrote it from what the phone said (`cidStamp`); 0 for none
+    var out = /** @type {any} */ ({ from: '', tag: '', E: '', note: '', ix: cidIndexOf(j.heardOn) });
     if (j.type === 'foxy-cashu-id' || j.v !== undefined) {
       if (j.v === 1) return { why: 'it is from an earlier test build of Foxy' };
       if (j.v !== 2 || j.type !== 'foxy-cashu-id' || typeof j.token !== 'string') return { why: 'it is from a newer Foxy' };
@@ -32302,13 +32654,21 @@
    * the same second are otherwise both past the seen check. */
   function cidArrived(body, opts) {
     var o = opts || {};
-    // this phone's own ID, to know a delivery paid to it unblinded (`cidBare`); '' when it cannot be read
+    var ix = cidHeardOn(body);
+    // the ID it was heard on, to know a delivery paid to it unblinded (`cidBare`); '' when it cannot be read
     var run = cidArriving.then(function () {
-      return cidMine().then(function (m) { return String((m && m.id) || ''); }, function () { return ''; });
-    }).then(function (me) { o.me = me; return cidArriveOne(body, o); });
+      return cidMine(ix).then(function (m) { return String((m && m.id) || ''); }, function () { return ''; });
+    }).then(function (me) { o.me = me; return cidArriveOne(body, o); }).then(function (state) {
+      // money shaped, heard on ID ix: it is paid now (hot for a week, and in the list); taken in, the contact who proved paying it is noted
+      if (CID_PAID_STATES[state]) cidPaid(ix, o.provedFrom || '', !!CID_TAKEN_STATES[state]);
+      return state;
+    });
     cidArriving = run.then(function () {}, function () {});
     return run;
   }
+  var CID_PAID_STATES = { taken: 1, kept: 1, waiting: 1, there: 1, away: 1, back: 1 };
+  // what this phone took in: here, kept at the other mint, or on its way home from there
+  var CID_TAKEN_STATES = { taken: 1, there: 1, away: 1 };
 
   /* The name a delivery's payer gave, proved (H1): `from` and `tag` are only
    * believed when the tag is SHA-256("foxy-cashu-id-from-v1" ‖ x(d·from) ‖ E),
@@ -32319,9 +32679,9 @@
     if (!got.proofs.some(function (pr) { return String(pr.p2pk_e || '').toLowerCase() === got.E; })) return Promise.resolve('');
     var who = cidContactOf(got.from);
     if (!who) return Promise.resolve('');
-    return nativeJson('cashuIdTag', { peer: got.from, e: got.E }, 60000).then(function (j) {
+    return nativeJson('cashuIdTag', cidTagAsk(got.from, got.E, got.ix), 60000).then(function (j) {
       var tag = String((j && j.tag) || '').toLowerCase();
-      if (tag && tag === got.tag) return who.name;
+      if (tag && tag === got.tag) { if (got.out) got.out.provedFrom = got.from; return who.name; }
       console.warn('[foxy] ecash id: a delivery named a contact as its payer without proving it');
       return '';
     }, function () { return ''; });
@@ -32366,6 +32726,8 @@
     var kw0 = tillKeysAt(mint, unit);
     var got = kw0 ? cidReadDelivery(text, kw0) : first;
     if (got.why) return Promise.resolve(refuse(got.why));
+    // where a proved payer is noted for the ID it was heard on (`cidArrived`, `cidPaid`)
+    got.out = o;
     var proofs = got.proofs;
     if (!proofs.length || proofs.length > CID_PROOFS_MAX) return Promise.resolve(refuse('it holds no usable proofs'));
     /* Paid to the ID key itself, unblinded: never signed for by itself. The receiver is asked (`cidBare`). */
@@ -32460,7 +32822,7 @@
     if (!held) return Promise.resolve({ seen: true, why: 'it is being taken already' });
     var free = held;
     var pieces = proofs.map(function (pr) { return { secret: pr.secret, e: String(pr.p2pk_e).toLowerCase() }; });
-    return nativeJson('cashuIdSign', { pieces: pieces }, 60000).then(function (signedBy) {
+    return nativeJson('cashuIdSign', cidIndexed({ pieces: pieces }, got.ix), 60000).then(function (signedBy) {
       var sigs = Array.isArray(signedBy && signedBy.sigs) ? signedBy.sigs : [];
       if (sigs.length !== proofs.length) throw new Error('the phone’s signatures were not for what was asked');
       // locked to its own blinded key alone, its locktime far enough out to take it now, and nothing else asked of it
@@ -32491,7 +32853,8 @@
           cidInboxDrop(at);
           cidOfferDrop(at);
           if (r && r.hash) {
-            try { amendTx(r.hash, { memo: memo, cid: 'in' }); } catch (x) {}
+            // the ID it came to, for MY IDS and that ID's own HISTORY (`cidRowIx`)
+            try { amendTx(r.hash, { memo: memo, cid: 'in', cidIx: cidIndexOf(got.ix) }); } catch (x) {}
             var note = got.note ? cidCleanName(String(got.note).slice(0, CID_NOTE_MAX)) : '';
             if (note) { try { FoxyWallet.tag(r.hash, { note: note }); } catch (x) {} }
           }
@@ -32798,7 +33161,9 @@
     var memo = ju === 'sat' && tu === 'sat'
       ? 'From ' + who + ', came home from ' + hostOf(job.from) + ', fee ' + fee + (fee === 1 ? ' sat' : ' sats')
       : 'From ' + who + ', came home from ' + hostOf(job.from) + ' as ' + cidSaid(landed, tu) + ', fee ' + cidSaid(fee, ju);
-    try { amendTx(quote, { memo: memo, cid: 'in' }); } catch (x) {}
+    /* The leg that landed at home: the payment is counted once, on the row where it was taken in (`cidRowIx`), so this
+     * one is marked as the walk home. */
+    try { amendTx(quote, { memo: memo, cid: 'in', cidHome: true }); } catch (x) {}
     if (job.hash) { try { amendTx(job.hash, { memo: 'From ' + who + ', brought home', cid: 'in' }); } catch (x) {} }
     console.log('[foxy] ecash id: a payment from ' + hostOf(job.from) + ' came home, ' + cidSaid(landed, tu) + ', fee ' + cidSaid(fee, ju));
     cidHistoryChanged();
@@ -32868,7 +33233,8 @@
       }).then(function (w) {
         var back = changeFromPile(w, kept, unit);
         if (!(back > 0)) throw new Error('What came is too small to send back after ' + hostOf(mint) + '’s fee.');
-        return cidPay(to.id, back, { unit: unit, name: name, memo: 'Sent back to ' + name, read: { id: to.id, nostr: to.nostr } });
+        // named as the ID the payment came to: its payer holds that one, so the payment back tells them nothing new
+        return cidPay(to.id, back, { unit: unit, name: name, memo: 'Sent back to ' + name, read: { id: to.id, nostr: to.nostr }, as: cidIndexOf(item.got && item.got.ix) });
       }).then(function () {
         if (hash) { try { amendTx(hash, { memo: from + ', sent back', cid: 'in' }); } catch (x) {} }
         console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ' was sent back to its payer');
@@ -33133,7 +33499,7 @@
     if (!hold) return Promise.resolve('seen');
     var held = hold;
     console.warn('[foxy] ecash id: TAKE IT ANYWAY: the ID key itself is asked to sign ' + proofs.length + ' piece(s) of one delivery');
-    return nativeJson('cashuIdSignUnblinded', { secrets: proofs.map(function (x) { return x.secret; }) }, 60000).then(function (j) {
+    return nativeJson('cashuIdSignUnblinded', cidIndexed({ secrets: proofs.map(function (x) { return x.secret; }) }, d.got.ix), 60000).then(function (j) {
       var sigs = Array.isArray(j && j.sigs) ? j.sigs : [];
       if (sigs.length !== proofs.length) throw new Error('the phone’s signatures were not for what was asked');
       var signed = cidForMint(proofs, sigs);
@@ -33148,7 +33514,7 @@
           cidSeenAdd(proofs);
           delete cidBareWaiting[key];
           if (r && r.hash) {
-            try { amendTx(r.hash, { memo: memo, cid: 'bare' }); } catch (x) {}
+            try { amendTx(r.hash, { memo: memo, cid: 'bare', cidIx: cidIndexOf(d.got.ix) }); } catch (x) {}
             var note = d.got.note ? cidCleanName(String(d.got.note).slice(0, CID_NOTE_MAX)) : '';
             if (note) { try { FoxyWallet.tag(r.hash, { note: note }); } catch (x) {} }
           }
@@ -33253,6 +33619,8 @@
 
   function cidListenGone() {
     cidOpenedAt = 0;
+    // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
+    cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
   }
 
@@ -33260,17 +33628,19 @@
    * the last listen that finished, at most the window's thirty-two back, newest first; the whole window when this
    * phone has never finished one (a first listen, or storage restored from nothing). `any`: the ANY WALLET requests
    * due (`cidAnyDue`). The delivery key itself is never asked for: it is all a relay needs to work out every day. */
-  function cidListenPlan(nowMs) {
+  /* `ids` (several IDs, `cidIdsPlan`): every ID asked, [index, oldest day], the ones that can wait first; `days` stays ID 0's
+   * days, newest first, as the bridge read them before there were several. `all`: every known ID (CHECK NOW). */
+  function cidListenPlan(nowMs, all) {
     var now = nowMs == null ? Date.now() : nowMs;
     var today = cidDay(now);
-    var heard = Math.floor(Number(load(CID_HEARD, 0)) || 0);
-    var from = heard > 0 && heard <= today ? Math.max(heard + 1, today - CID_WINDOW_DAYS) : today - CID_WINDOW_DAYS;
-    if (heard > today) from = today;
+    var plan = cidIdsPlan(now, all);
+    var zero = plan.ids.filter(function (x) { return x[0] === 0; })[0];
+    var from = zero ? zero[1] : today;
     var days = [];
     for (var d = today; d >= from; d--) days.push(d);
     if (!days.length) days.push(today);
     var any = cidAnyKeys(now).filter(function (r) { return cidAnyDue(r, now); }).map(function (r) { return r.id; });
-    return { days: days, any: any, today: today };
+    return { days: days, any: any, today: today, ids: plan.ids, pairs: plan.pairs, known: plan.known, classes: plan.classes };
   }
 
   /* Whether an ANY WALLET request is asked for at a listen at `now`: always in its first day; in its first month,
@@ -33338,24 +33708,32 @@
   function cidFreshMs() { return CID_TESTS && Number(FoxyWallet._cashuIdFreshMs) > 0 ? Number(FoxyWallet._cashuIdFreshMs) : CID_FRESH_MS; }
 
   /* `opts.ifClosed`: an inbox opened less than `CID_FRESH_MS` ago is left open, and only what was kept is taken
-   * (`cidDrain`). Without it (the wake, MY ECASH ID shown, a restore) it is always opened again. */
+   * (`cidDrain`). Without it (the wake, MY ECASH ID shown, a restore) it is always opened again. `opts.all`: every known
+   * ID asked, each for its own days (CHECK NOW). A listen of many IDs can take minutes: the phone sends at most sixteen
+   * REQs at a time, and hands back each ID as it is heard (`_cashuIdHeard`). */
+  var CID_LISTEN_WAIT_MS = 15 * 60 * 1000;
+  // what the last listen asked: how many IDs, and whether a relay ended every REQ
+  var cidLastListen = { ids: 0, got: 0 };
+
   function cidListenNow(opts) {
     if (cidListenRun) return cidListenRun;
     if (!cidInUse()) return Promise.resolve(0);
     if (opts && opts.ifClosed && cidOpenedAt && Date.now() - cidOpenedAt < cidFreshMs()) {
       return cidDrain().then(function () { return 1; }, function () { return 1; });
     }
-    var plan = cidListenPlan();
-    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any }, 120000).then(function (n) {
+    var plan = cidListenPlan(null, !!(opts && opts.all));
+    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids }, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
       cidOpenedAt = got ? Date.now() : 0;
       if (got) {
-        // the ANY WALLET codes are marked when their own REQs have ended (`_cashuIdAnyHeard`), not here
-        save(CID_HEARD, plan.today);
+        // the ANY WALLET codes are marked when their own REQs have ended (`_cashuIdAnyHeard`), not here; every ID asked is heard
+        cidIdsHeard(plan.ids.map(function (x) { return String(x[0]); }), plan.today);
+        save(CID_HEARD, Math.max(plan.today, Math.floor(Number(load(CID_HEARD, 0)) || 0)));
         cidDayArm();
       }
-      console.log('[foxy] ecash id: ' + (got ? 'listening on ' + plan.days.length + ' day(s) of keys' : 'no relay is listening'));
+      cidLastListen = { ids: plan.ids.length, got: got };
+      console.log('[foxy] ecash id: ' + (got ? 'listening on ' + plan.ids.length + ' Ecash ID(s), ' + plan.pairs + ' day(s) of keys in all' : 'no relay is listening'));
       return got;
     }, function (e) {
       cidOpenedAt = 0;
@@ -33429,8 +33807,9 @@
   }
 
   /* The envelope: the token, the E its tag is bound to, and this phone's ID
-   * with the tag that proves it (`cidFromName`), only where this phone's ID is
-   * in use (M6) and the tag was made; and filler of its own (`cidPad`). */
+   * with the tag that proves it (`cidFromName`), only where the keeper named an
+   * ID for that contact (`cidPayAs`) or it is a payment sent back, this phone's
+   * ID is in use and the tag was made; and filler of its own (`cidPad`). */
 
   function cidBody(row) {
     var j = /** @type {any} */ ({ v: 2, type: 'foxy-cashu-id', token: row.token, E: row.E });
@@ -33482,8 +33861,8 @@
           var at = Date.now();
           // and once more, a while later, to one of tomorrow's: a receiver that listened today before it came asks only tomorrow's
           var fields = /** @type {any} */ ({ sentAt: r.sentAt || at, lastSentAt: at, aheadDay: day + 1, aheadAt: at + cidAheadDelay() });
-          // the first time a relay took it: its copy to this seed's recovery key goes a while later (`cidCopyAll`)
-          if (!r.copyAt && !r.copiedAt) fields.copyAt = at + cidCopyDelay();
+          // the first time a relay took it: its copy to this seed's recovery key goes at the clock's next moment (`cidCopyAll`)
+          if (!r.copyAt && !r.copiedAt) fields.copyAt = at;
           cidOutboxAmend(r.id, fields);
           if (r.hash && !r.sentAt) { try { amendTx(r.hash, { cidSent: true }); } catch (x) {} }
           sent += 1;
@@ -33527,15 +33906,128 @@
    * words do not bring storage back. So once a relay has taken a payment, a
    * copy of its row goes, gift-wrapped (NIP-17) as the payment went, to the
    * recovery key's own public half (m/129373'/20'/3'/0'/0', never the delivery
-   * key, in no string, and the key of nothing else), between one and thirty
-   * minutes later at a random moment: never in the same second as the payment,
-   * so the relays cannot pair the two by when they came. A restore from the
+   * key, in no string, and the key of nothing else). A restore from the
    * words reads the copies back (`cidCopyArrived`) and the outbox's watch brings
-   * home what nobody collected. A payment collected before its copy is due
-   * sends none. */
+   * home what nobody collected. A payment collected before its copy goes
+   * sends none.
+   *
+   * Every copy of an Ecash ID payment, and the list copy, goes on one clock: a moment of each UTC day,
+   * picked at random (`cidClockAt`), and then the list copy goes too, whether or
+   * not anything changed. No payment, visit or name sets or moves that moment,
+   * so a relay that pays two of this phone's IDs cannot tie them by a wrap to
+   * the one recovery key coming after each. A page asleep at the moment sends a
+   * few minutes after its next return (`cidCopyLater`). A card's drop-off copies
+   * (08j-card-delivery.js `cdCopyAll`, 08k-card-dropoff.js `doCopyGrants`) go to
+   * the same key on their own timing, not this clock: see ECASH-ID.md, What the
+   * relays see. */
   var CID_COPY_V = 1;
   var cidCopyTimer = null;
   var cidCopying = null;
+
+  // a random moment of UTC day `day`
+  function cidClockMoment(day) {
+    var r = window.CashuTS.createRandomSecretKey();
+    return day * CID_DAY_MS + (((r[0] << 24) >>> 0) + (r[1] << 16) + (r[2] << 8) + r[3]) % CID_DAY_MS;
+  }
+
+  /* The clock's next moment, 0 for none. Set once the phone has anything to copy (its ID in use, or a payment whose copy
+   * has not gone): a moment of the next UTC day. After that only a send moves it (`cidClockSet`). */
+  function cidClockAt() {
+    var st = cidIdsLoad();
+    if (Number(st.copyAt) > 0) return Number(st.copyAt);
+    var now = Date.now();
+    if (!cidInUse() && !cidOutboxRows().some(function (r) { return cidCopyWanted(r, now); })) return 0;
+    st.copyAt = cidClockMoment(cidDay() + 1);
+    save(CID_IDS, st);
+    return st.copyAt;
+  }
+
+  function cidClockDue(now) { var at = cidClockAt(); return at > 0 && at <= now; }
+
+  // after a send: the next UTC day's moment; after a send a relay did not take, one to thirty minutes on
+  function cidClockSet(missed) {
+    var st = cidIdsLoad();
+    if (missed) {
+      st.copyAt = Date.now() + cidCopyDelay();
+      st.copyTries = (Number(st.copyTries) || 0) + 1;
+    } else {
+      st.copyAt = cidClockMoment(cidDay() + 1);
+      st.copiedAt = Date.now();
+      st.copyTries = 0;
+    }
+    save(CID_IDS, st);
+    cidCopyLaterDone();
+  }
+
+  /* A clock's moment that passed while Foxy was away or offline is not kept the moment Foxy comes back or the route does: that
+   * is when every ID is listened to, and a copy to the one recovery key a fraction of a second after each day's listen
+   * would tie the listen, and every ID in it, to that key (review of 2026-11-20). The rule, one line: it goes once Foxy has
+   * been in the foreground a random three to thirty minutes in all since the moment passed (drawn once, only foreground
+   * time counted, the rest kept across put-aways and launches in `foxy.cid.copylate`), and never sooner than twenty
+   * seconds into a visit (`CID_COPY_LATE_GAP_MS`, from the return that started the wait running). So a person whose visits
+   * last twenty seconds or more always has the copies go, a few visits on; visits all shorter than that never send them.
+   * Every way a passed moment is met goes through here (`cidCatchUp`, `cidOnRoute`, `cidCopyArm`), never straight to
+   * `cidCopyAll`. */
+  var CID_COPY_BACK_MIN_MS = 3 * 60 * 1000;
+  var CID_COPY_BACK_MAX_MS = 30 * 60 * 1000;
+  var CID_COPY_LATE_GAP_MS = 20 * 1000;
+  var CID_COPY_LATE = 'foxy.cid.copylate';
+  var cidCopyLateTimer = null;
+  var cidCopyLateFrom = 0;
+  var cidCopyLateLeft = 0;
+  function cidCopyLateDraw() {
+    if (CID_TESTS && Number(FoxyWallet._cashuIdBackMs) > 0) return Number(FoxyWallet._cashuIdBackMs);
+    var r = window.CashuTS.createRandomSecretKey();
+    return CID_COPY_BACK_MIN_MS + ((r[0] << 16) | (r[1] << 8) | r[2]) % (CID_COPY_BACK_MAX_MS - CID_COPY_BACK_MIN_MS + 1);
+  }
+  function cidCopyLateGap() {
+    return CID_TESTS && Number(FoxyWallet._cashuIdBackFloorMs) > 0 ? Number(FoxyWallet._cashuIdBackFloorMs) : CID_COPY_LATE_GAP_MS;
+  }
+  // what is kept: { on, left } (`on` while a wait is under way, `left` the foreground time it still needs, 0 once used up)
+  function cidCopyLateKept() {
+    var k = load(CID_COPY_LATE, {}) || {};
+    // (written before `on` was kept: a positive `left` is a wait under way)
+    var on = k.on === true || (k.on === undefined && Number(k.left) > 0);
+    return { on: on, left: on ? Math.max(0, Number(k.left) || 0) : 0 };
+  }
+  function cidCopyLater() {
+    if (cidCopyLateTimer) return;
+    var kept = cidCopyLateKept();
+    var left = kept.on ? kept.left : cidCopyLateDraw();
+    if (!kept.on) save(CID_COPY_LATE, { on: true, left: left });
+    cidCopyLateLeft = left;
+    cidCopyLateFrom = Date.now();
+    cidCopyLateTimer = setTimeout(function () {
+      cidCopyLateTimer = null;
+      save(CID_COPY_LATE, { on: false, left: 0 });
+      cidCopyAll().then(null, function () {});
+    }, Math.max(left, cidCopyLateGap()));
+  }
+  /* Put away or offline: the foreground time so far counts, and the rest waits for the next return. `awayMs`: time in the
+   * background inside that span, which never counts (the native side's measure at `_resumed`, when nothing stopped the
+   * wait as Foxy left: no route change heard, or one heard only after the return). What is left is stored as it is, down
+   * to nothing: the twenty seconds are counted at each return (`cidCopyLater`), not added to what is left (review of
+   * 2026-11-20, rounds 3 and 4). */
+  function cidCopyLaterStop(awayMs) {
+    if (!cidCopyLateTimer) return;
+    clearTimeout(cidCopyLateTimer);
+    cidCopyLateTimer = null;
+    var open = Math.max(0, Date.now() - cidCopyLateFrom - Math.max(0, Number(awayMs) || 0));
+    save(CID_COPY_LATE, { on: true, left: Math.max(0, cidCopyLateLeft - open) });
+  }
+  /* The page hidden (put away, the phone locked): the wait stops here, before iOS suspends its timers, so time in the
+   * background is never counted as time open. */
+  try {
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () { if (document.hidden) cidCopyLaterStop(0); });
+      if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', function () { cidCopyLaterStop(0); });
+    }
+  } catch (e) {}
+  // a copy gone (or a fresh moment set): nothing late is waiting any more
+  function cidCopyLaterDone() {
+    if (cidCopyLateTimer) { clearTimeout(cidCopyLateTimer); cidCopyLateTimer = null; }
+    try { if (cidCopyLateKept().on) save(CID_COPY_LATE, { on: false, left: 0 }); } catch (e) {}
+  }
 
   function cidCopyDelay() {
     if (CID_TESTS && Number(FoxyWallet._cashuIdCopyMs) > 0) return Number(FoxyWallet._cashuIdCopyMs);
@@ -33551,18 +34043,21 @@
                             mint: r.mint, unit: r.unit, amount: r.amount, at: r.at, sentAt: r.sentAt || null });
   }
 
-  function cidCopyDue(r, now) {
-    return r.state === 'out' && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now && Number(r.lockUntil) * 1000 > now;
+  // a row whose copy is still to go: out, taken by a relay (`copyAt` is when), not copied, its locktime ahead
+  function cidCopyWanted(r, now) {
+    return r.state === 'out' && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.lockUntil) * 1000 > now;
   }
 
-  /* Every copy whose moment has come, sent; one no relay took is given another
-   * moment, one to thirty minutes on. */
+  /* At the clock's moment: every payment's copy still to go, then the list copy where this phone's ID is in use. Then
+   * the clock moves to the next UTC day's moment; where a relay took one of them not, one to thirty minutes on, when
+   * whatever did not go goes with the list copy again. */
   function cidCopyAll() {
     if (cidCopying) return cidCopying;
     var now = Date.now();
-    var due = cidOutboxRows().filter(function (r) { return cidCopyDue(r, now); });
-    if (!due.length || !routeOpen()) { cidCopyArm(); return Promise.resolve(0); }
-    var sent = 0;
+    if (!cidClockDue(now) || !routeOpen()) { cidCopyArm(); return Promise.resolve(0); }
+    var due = cidOutboxRows().filter(function (r) { return cidCopyWanted(r, now); });
+    var list = cidInUse();
+    var sent = 0, missed = 0;
     var run = cidMine().then(function () {
       if (!CID_HEX32.test(cidRecoveryKey)) throw new Error('the phone gave no recovery key');
       var to = cidNprofile(cidRecoveryKey);
@@ -33572,15 +34067,20 @@
             cidOutboxAmend(r.id, { copiedAt: Date.now() });
             sent += 1;
           }, function (e) {
-            cidOutboxAmend(r.id, { copyAt: Date.now() + cidCopyDelay(), copyTries: (Number(r.copyTries) || 0) + 1 });
+            missed += 1;
+            cidOutboxAmend(r.id, { copyTries: (Number(r.copyTries) || 0) + 1 });
             console.warn('[foxy] ecash id: a payment’s copy was not sent yet:', (e && e.message) || e);
           });
         });
-      }, Promise.resolve());
+      }, Promise.resolve()).then(function () {
+        if (list) return cidListSend(to).then(function (went) { if (!went) missed += 1; });
+      });
     }).then(function () {
+      cidClockSet(missed);
       if (sent) console.log('[foxy] ecash id: ' + sent + ' payment cop' + (sent === 1 ? 'y' : 'ies') + ' sent to this seed’s recovery key');
       return sent;
     }, function (e) {
+      cidClockSet(1);
       console.warn('[foxy] ecash id: the copies could not be sent:', (e && e.message) || e);
       return sent;
     });
@@ -33643,22 +34143,125 @@
     return run;
   }
 
-  // the next copy's or next-day wrap's moment, kept by one timer (and on every catch-up, for a page that slept through it)
+  // the clock's moment or the next-day wrap's, kept by one timer (and on every catch-up, for a page that slept through it)
   function cidCopyArm() {
     if (cidCopyTimer) { clearTimeout(cidCopyTimer); cidCopyTimer = null; }
-    var next = cidOutboxRows().filter(function (r) { return r.state === 'out'; }).reduce(function (all, r) {
-      if (!r.copiedAt && Number(r.copyAt) > 0) all.push(Number(r.copyAt));
+    var next = /** @type {any} */ (cidOutboxRows().filter(function (r) { return r.state === 'out'; }).reduce(function (all, r) {
       // one already due while the route is down waits for the route's return (`cidOnRoute`), not for this timer
       if (Number(r.aheadAt) > 0 && (Number(r.aheadAt) > Date.now() || routeOpen())) all.push(Number(r.aheadAt));
       return all;
-    }, /** @type {number[]} */ ([])).sort(function (a, b) { return a - b; })[0];
+    }, /** @type {number[]} */ ([])));
+    var clockAt = cidClockAt();
+    var armedAt = Date.now();
+    /* A moment still to come is this timer's; one already passed (met at a return, after a delivery or a look ahead) goes
+     * the late way (`cidCopyLater`), never a second after whatever armed this, which was the listen's moment too. One
+     * passed while the route is down waits for the route's return (`cidOnRoute`). */
+    if (clockAt && clockAt > armedAt) next.push(clockAt);
+    else if (clockAt && routeOpen()) cidCopyLater();
+    next = next.sort(function (a, b) { return a - b; })[0];
     if (!next) return;
     cidCopyTimer = setTimeout(function () {
       cidCopyTimer = null;
       var now = Date.now();
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, now); })) cidAheadAll().then(null, function () {});
-      cidCopyAll().then(null, function () {});
+      // the moment came while Foxy was open: it goes now; one that had passed already when this was armed, the late way
+      if (cidClockDue(now)) {
+        if (cidClockAt() > armedAt) cidCopyAll().then(null, function () {});
+        else cidCopyLater();
+      } else cidCopyArm();
     }, Math.max(1000, next - Date.now()));
+  }
+
+  /* ---- the list copy: the IDs' names and count, to this seed's recovery key ----
+   *
+   * At each of the clock's moments, once a UTC day, whether or not anything changed (`cidCopyAll`), so that a relay
+   * holds a recent one: { v: 1, type: 'foxy-cashu-ids', next, ids: [[index, name], …], at, tag }, every named ID and
+   * every ID ever paid (its name '' with none), the most recently active 200, and when it was made. Wrapped to the
+   * recovery key as a payment's copy is: a relay sees a wrap to that key and its size, never an index or a name. Read
+   * back after a restore (`cidListCopyOne`), it is believed only with its tag, which only these words make: the paying
+   * key's HMAC (`cashuIdEphemeral`) over the copy's digest times G as the "receiver", at locktime 0, which no payment
+   * has. So nobody else can name this phone's IDs, push its count up to make it listen on a million, or make an old
+   * copy look new. */
+  var CID_LIST_TAG = 'foxy-cashu-ids-v1';
+
+  function cidListBody(st) {
+    var rows = Object.keys(st.rows).map(Number).filter(function (k) {
+      var r = cidRow(st, k);
+      return Number.isInteger(k) && k < st.next && !!(r.n || r.p);
+    }).sort(function (a, b) {
+      var ra = cidRow(st, a), rb = cidRow(st, b);
+      return Math.max(Number(rb.p) || 0, Number(rb.s) || 0) - Math.max(Number(ra.p) || 0, Number(ra.s) || 0) || b - a;
+    }).slice(0, CID_LIST_MOST);
+    return { v: 1, type: CID_LIST_TYPE, next: st.next, ids: rows.map(function (k) { return [k, String(cidRow(st, k).n || '')]; }), at: Date.now() };
+  }
+
+  // the tag over a list copy without its tag (`at` in it where the copy has one): 64 hex, from the phone
+  function cidListProof(j) {
+    var plain = JSON.stringify({ v: j.v, type: j.type, next: j.next, ids: j.ids, at: j.at });
+    var t = BigInt('0x' + hexOf(sha256(cidUtf8(CID_LIST_TAG + plain)))) % cidOrder();
+    if (t === BigInt(0)) t = BigInt(1);
+    var G = window.CashuTS.pointFromHex('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
+    var to = G.multiply(t).toHex(true);
+    return nativeJson('cashuIdEphemeral', { to: to, index: 0, locktime: 0 }, 60000).then(function (r) {
+      var tag = String((r && r.base) || '').toLowerCase();
+      if (!CID_HEX32.test(tag)) throw new Error('the phone gave no tag for the list');
+      return tag;
+    });
+  }
+
+  // the list copy, sent: 1 once a relay took it, 0 when none did (the clock tries again, `cidClockSet`)
+  function cidListSend(to) {
+    var st = cidIdsLoad();
+    var j = /** @type {any} */ (cidListBody(st));
+    return cidListProof(j).then(function (tag) {
+      j.tag = tag;
+      return deliverOverNostr(to, JSON.stringify(j));
+    }).then(function () {
+      console.log('[foxy] ecash id: the list of ' + j.ids.length + ' Ecash ID(s) sent to this seed’s recovery key');
+      return 1;
+    }, function (e) {
+      console.warn('[foxy] ecash id: the list was not sent yet:', (e && e.message) || e);
+      return 0;
+    });
+  }
+
+  /* A list copy read back after a restore: believed only with this seed's tag, then every name put back on its index
+   * (a name given on this phone since stays, and one read from an older copy gives way to a newer copy's), every ID it
+   * lists kept in the list, and the count raised to its `next`. A copy made before the restore raises it a thousand
+   * past that, for the IDs the lost phone showed after its last copy went (never past a million). 'rebuilt' or
+   * 'refused'. */
+  function cidListCopyOne(j, no) {
+    var next = Number(j.next);
+    if (j.v !== 1 || !Number.isInteger(next) || next < 0 || !Array.isArray(j.ids) || j.ids.length > CID_LIST_MOST || !CID_HEX32.test(String(j.tag || ''))
+        || (j.at !== undefined && !(Number.isSafeInteger(j.at) && j.at > 0))) {
+      return no('it is not shaped like a list of Ecash IDs');
+    }
+    var ids = [];
+    for (var i = 0; i < j.ids.length; i++) {
+      var e = j.ids[i];
+      if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] < 0 || e[0] >= next || typeof e[1] !== 'string' || e[1].length > CID_NAME_MAX * 4) {
+        return no('it lists an ID that is not one');
+      }
+      ids.push([e[0], e[1]]);
+    }
+    return cidListProof({ v: j.v, type: j.type, next: next, ids: j.ids, at: j.at }).then(function (tag) {
+      if (tag !== String(j.tag).toLowerCase()) return no('it was not made by these words');
+      var st = cidIdsLoad();
+      var made = Number(j.at) || 0;
+      var restored = Number(load(CID_RECOVER, 0)) || 0;
+      var deep = made > 0 && restored > 0 && made < restored ? CID_RESTORE_DEPTH : 0;
+      st.next = Math.max(st.next, Math.min(next + deep, 1000000));
+      ids.forEach(function (x) {
+        var r = cidRow(st, x[0]);
+        var name = cidCleanName(x[1]);
+        // a name given on this phone has no `nt`, and stays; one from a copy gives way to a newer copy's
+        var put = name && (!r.n || (Number(r.nt) > 0 && made > Number(r.nt)));
+        st.rows[x[0]] = Object.assign({}, r, put ? { n: name, nt: made || 1 } : {}, r.p ? {} : { p: 1 });
+      });
+      save(CID_IDS, st);
+      console.log('[foxy] ecash id: the list of ' + ids.length + ' Ecash ID(s) read back');
+      return 'rebuilt';
+    }, function () { return no('the phone could not check it'); });
   }
 
   /* ---- a restore: the copies read back ---- */
@@ -33696,6 +34299,7 @@
     if (j && typeof j === 'object' && j.type === CD_COPY_TYPE) return cdCopyOne(j);
     // (a copy of a card's Drop Off IDs: 08k-card-dropoff.js `doGrantsCopyOne`)
     if (j && typeof j === 'object' && j.type === DO_COPY_TYPE) return doGrantsCopyOne(j);
+    if (j && typeof j === 'object' && j.type === CID_LIST_TYPE) return cidListCopyOne(j, no);
     if (!j || typeof j !== 'object' || j.type !== 'foxy-cashu-id-copy' || j.v !== CID_COPY_V) return no('it is not a copy of a payment');
     var contact = String(j.contact || '').toLowerCase(), to = String(j.to || '').toLowerCase(), refund = String(j.refund || '').toLowerCase();
     var locktime = Number(j.locktime), index = Number(j.index);
@@ -33914,8 +34518,13 @@
     if (cidPaying) return Promise.reject(new Error('A payment to a contact is being made. Try again in a moment.'));
     var rowId = 'cid' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 8);
     var refundRow = 'cid-refund-' + rowId;
-    var run = cidMine().then(function (mine) {
-      if (mine.id === read.id) throw new Error('That is your own Ecash ID.');
+    /* Named as the ID the keeper named for this contact (`cidPayAs`), so their phone names this one as they know it; else
+     * as no ID at all (-1). A payment sent back names the ID it came to (`as`), the one its payer already holds. */
+    var payAs = Number.isInteger(o.as) && o.as >= 0 && o.as < CID_INDEX_LIMIT ? o.as : cidPayAs(read.id);
+    var run = cidIsOwn(read.id).then(function (own) {
+      if (own) throw new Error('That is your own Ecash ID.');
+      return payAs >= 0 ? cidMine(payAs) : null;
+    }).then(function (mine) {
       return primeLockPool().then(function () { return mine; });
     }).then(function (mine) {
       var refundPub = takeLockKey(refundRow, { unit: unit });
@@ -33953,9 +34562,9 @@
         }
         var E = proofs.some(function (pr) { return String(pr.p2pk_e || '').toLowerCase() === sent.E0; })
           ? sent.E0 : String((proofs[0] && proofs[0].p2pk_e) || '').toLowerCase();
-        // the payer's name, proved, only where this phone's ID is in use
-        var naming = cidInUse() && CID_HEX33.test(E)
-          ? nativeJson('cashuIdTag', { peer: read.id, e: E }, 60000).then(function (t) {
+        // the payer's name, proved: only an ID named for this contact, and only where this phone's ID is in use
+        var naming = mine && cidInUse() && CID_HEX33.test(E)
+          ? nativeJson('cashuIdTag', cidTagAsk(read.id, E, payAs), 60000).then(function (t) {
               var tag = String((t && t.tag) || '').toLowerCase();
               return CID_HEX32.test(tag) ? { from: mine.id, tag: tag } : null;
             }, function () { return null; })
@@ -34002,7 +34611,7 @@
       if (cidOutboxRows().some(function (r) { return cidDue(r, now); })) cidDeliverAll().then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidWatched(r, now); })) cidWatchAll().then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, now); })) cidAheadAll().then(null, function () {});
-      if (cidOutboxRows().some(function (r) { return cidCopyDue(r, now); })) cidCopyAll().then(null, function () {});
+      if (cidClockDue(now)) cidCopyLater();
       else cidCopyArm();
       Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
     } catch (e) {
@@ -34017,7 +34626,7 @@
     try {
       Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidDue(r, Date.now()); })) setTimeout(function () { cidDeliverAll().then(null, function () {}); }, 0);
-      if (cidOutboxRows().some(function (r) { return cidCopyDue(r, Date.now()); })) setTimeout(function () { cidCopyAll().then(null, function () {}); }, 0);
+      if (cidClockDue(Date.now())) cidCopyLater();
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, Date.now()); })) setTimeout(function () { cidAheadAll().then(null, function () {}); }, 0);
     }
     catch (e) { console.warn('[foxy] ecash id: sending on the route’s return:', (e && e.message) || e); }
@@ -35386,7 +35995,9 @@
   }
 
   /* The copy of each row to this seed's recovery key, once its moment has come: what a phone restored from the words needs to take
-   * the money back if the card never picks it up (`cdCopyOne`). */
+   * the money back if the card never picks it up (`cdCopyOne`). Its moment is one to thirty minutes after a relay took the
+   * drop-off (`cidCopyDelay`), not the Ecash ID's daily clock (08e-cashu-id.js `cidClockAt`): a relay can tie the drop-off to the
+   * recovery key by time (ECASH-ID.md, What the relays see). */
   function cdCopyAll() {
     var now = Date.now();
     /* (a drop-off filed here from a Drop Off ID is copied too, checked or not yet: after a restore it is how the money comes back if the
@@ -36955,7 +37566,8 @@
   }
 
   /* ---- the list's copy to the recovery key -----------------------------------------------------------------------------------------
-   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`, as the Ecash ID's outbox), the whole list for that card,
+   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`; not the Ecash ID's daily clock, 08e-cashu-id.js
+   * `cidClockAt`, so a relay can tie the change to the recovery key by time: ECASH-ID.md, What the relays see), the whole list for that card,
    * deleted rows and all, goes to this seed's recovery key: { v, type: 'foxy-dropoff-grants', card, refundKey, index, ownerC, at,
    * grants: [{ id, j, gen, name, state, seq, lastWeek, deletedAt, at }] }. A phone restored from the words reads it back
    * (`doGrantsCopyOne`): every grant comes back as it was, a deleted one deleted, and a new code takes a generation above all of them. */
@@ -55634,8 +56246,57 @@
      * { key, name, mint, host, unit, amount, at, refund }. */
     cashuIdUnblinded: function (key, take) { return cidBareDecide(String(key || ''), !!take); },
 
-    /* This phone's own ID: { text, id, nostr, sig }, from the seed's keys. */
-    cashuIdMine: function () { return cidMine(); },
+    /* One of this phone's IDs: { text, id, nostr, sig, index }, from the seed's keys; ID 0 when no index is named. */
+    cashuIdMine: function (index) { return cidMine(index); },
+
+    /* A visit to MY ECASH ID (home's round button, the menu's row): the next fresh ID, its index written down before it
+     * is shown. Resolves { text, id, nostr, sig, index, fresh, name }; `fresh` false when storage would not take the new
+     * index and the last one written is shown again. Rejects with the sentence to show when there is none. Nothing else
+     * moves the counter: not a redraw, not a return from SHARE or from the background, not a listed ID reopened. */
+    cashuIdNext: function () {
+      var v;
+      try { v = cidVisit(); } catch (e) { return Promise.reject(e); }
+      return cidMine(v.index).then(function (m) {
+        cidNoteKey(v.index, m.id);
+        return Object.assign({}, m, { index: v.index, fresh: v.fresh, name: '' });
+      });
+    },
+
+    /* An ID shown again (from MY IDS, or its own HISTORY): { text, id, nostr, sig, index, name }. It counts as shown (hot for a
+     * week); no counter moves. */
+    cashuIdAt: function (index) {
+      var k = cidIndexOf(index);
+      if (k >= cidIdsLoad().next) return Promise.reject(new Error('That Ecash ID has not been shown on this phone.'));
+      return cidMine(k).then(function (m) {
+        cidShownAgain(k, m.id);
+        var r = cidRow(cidIdsLoad(), k);
+        return Object.assign({}, m, { index: k, name: String(r.n || '') });
+      });
+    },
+
+    /* NAME THIS ID or RENAME: ID `index` named (at most forty characters). Returns the name kept; throws the sentence to
+     * show. An ID with no name is "Ecash ID 7" wherever it is shown, and is listed all the same. */
+    cashuIdName: function (index, name) { return cidName(index, name); },
+
+    /* MY IDS: every ID made on this phone, newest first: { index, name, named, created, paid, shown, from }, `name` the
+     * keeper's or "Ecash ID 7", `created` when it was made (0 where that is not on file), `from` the contact who proved
+     * paying it (`cidListed`). */
+    cashuIdList: function () { return cidListed(); },
+
+    /* What each ID received: HISTORY's receive rows by the ID they came to, { index: [entry, …] }, newest first. MY IDS
+     * counts them, and an ID's own HISTORY shows the rows `cashuIdRowIndex` gives that index: one rule for both. */
+    cashuIdReceived: function () { return cidReceived(); },
+    cashuIdRowIndex: function (entry) { return cidRowIx(entry); },
+
+    /* CHECK NOW: every known ID's boxes asked at once, each for its own days. Resolves { ids, got }: how many IDs were
+     * asked, and 1 when a relay ended every REQ, 0 when none did. */
+    cashuIdCheckNow: function () {
+      if (!cidInUse()) return Promise.resolve({ ids: 0, got: 0 });
+      var before = cidListenRun || Promise.resolve(0);
+      return before.then(function () {}, function () {}).then(function () { return cidListenNow({ all: true }); }).then(function (got) {
+        return { ids: cidLastListen.ids, got: Number(got) || 0 };
+      });
+    },
 
     /* MY ECASH ID was shown: from now on the phone listens for payments to it
      * (`cidListenNow`), at once and after every connect, and names itself to
@@ -55660,10 +56321,10 @@
     cashuIdCheck: function (text) {
       var r = cidRead(text);
       if (!r.id) return Promise.reject(new Error(String(r.why || 'That is not an Ecash ID.')));
-      return cidMine().then(function (mine) { return mine; }, function () { return null; }).then(function (mine) {
+      // a seed that cannot be read now is not this phone's own ID for the check; adding it asks again (`cashuIdAdd`)
+      return cidIsOwn(r.id).then(null, function () { return false; }).then(function (own) {
         var known = cidContactOf(r.id);
-        return { id: r.id, nostr: r.nostr, text: cidEncode(r.id, r.nostr, r.sig),
-                 own: !!(mine && mine.id === r.id), name: known ? known.name : '' };
+        return { id: r.id, nostr: r.nostr, text: cidEncode(r.id, r.nostr, r.sig), own: !!own, name: known ? known.name : '' };
       });
     },
 
@@ -55673,8 +56334,8 @@
     cashuIdAdd: function (text, name) {
       var r = cidRead(text);
       if (!r.id) return Promise.reject(new Error(String(r.why || 'That is not an Ecash ID.')));
-      return cidMine().then(function (mine) {
-        if (mine.id === r.id) throw new Error('That is your own Ecash ID.');
+      return cidMine(0).then(function () { return cidIsOwn(r.id); }).then(function (own) {
+        if (own) throw new Error('That is your own Ecash ID.');
         return cidKeep(r, name);
       });
     },
@@ -55703,10 +56364,12 @@
      * mint, now one this phone uses), 'back' (paid back to its payer), 'seen', 'held' (read before the mint was connected
      * for real, taken once it is) or 'refused'; never rejects. One every check on this phone has passed is said to the app
      * as arriving (`_onCashuIdArriving({ unit, amount, name, mint })`) before the mint swaps it, and as paid once it has. */
-    _cashuIdArrived: function (body) {
+    _cashuIdArrived: function (body, index) {
+      // the ID whose key it opened with, as the phone said, written into the text (`cidStamp`): the right ID signs for it later too
+      var text = cidStamp(body, index);
       // read before the mint was connected for real: held until it is ('held', `cidHoldEarly`)
-      if (cidHoldEarly(body)) return Promise.resolve('held');
-      return cidArrived(body).then(null, function (e) {
+      if (cidHoldEarly(text)) return Promise.resolve('held');
+      return cidArrived(text).then(null, function (e) {
         console.warn('[foxy] ecash id: a delivery could not be read:', (e && e.message) || e);
         return 'refused';
       });
@@ -55719,6 +56382,12 @@
     /* The ANY WALLET requests (ids, comma-separated) whose REQs every relay asked has answered to their end, or
      * failed, from the bridge (FoxyBridge+CashuID.swift): marked asked today, so the next is due by their schedule
      * (`cidAnyDue`). */
+    /* The IDs (indexes, comma-separated) whose REQs the relay listening has all ended, on UTC day `day`, from the bridge
+     * as each is heard: asked from the day after at the next listen. */
+    _cashuIdHeard: function (day, ids) {
+      return cidIdsHeard(String(ids || '').split(',').filter(function (x) { return /^\d{1,10}$/.test(x); }), day);
+    },
+
     _cashuIdAnyHeard: function (ids) {
       var list = String(ids || '').split(',').filter(function (x) { return /^[0-9a-f]{8}$/.test(x); });
       cidAnyAsked(list, cidDay());
@@ -55787,10 +56456,13 @@
     _cashuIdNprofile: function (xonlyHex, relays) { return CID_TESTS ? cidNprofile(xonlyHex, relays) : null; },
     _cashuIdDropKey: function (nostrHex, day, j) { return CID_TESTS ? cidDropKey(nostrHex, day, j) : null; },
     _cashuIdAnyKey: function (nostrHex, idHex) { return CID_TESTS ? cidAnyKey(nostrHex, idHex) : null; },
-    _cashuIdListenPlan: function (nowMs) { return CID_TESTS ? cidListenPlan(nowMs) : null; },
+    _cashuIdListenPlan: function (nowMs, all) { return CID_TESTS ? cidListenPlan(nowMs, all) : null; },
+    _cashuIdStamp: function (body, index) { return CID_TESTS ? cidStamp(body, index) : null; },
     _cashuIdLockS: 0,
     _cashuIdRetryMs: 0,
     _cashuIdFreshMs: 0,
+    _cashuIdBackMs: 0,
+    _cashuIdBackFloorMs: 0,
     _cashuIdCopyMs: 0,
     _cashuIdAheadMs: 0,
 
@@ -57038,6 +57710,8 @@
        * coming back this does nothing, and Tor coming up asks again. */
       dropSpare();
       warmSpareSoon();
+      // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
+      cidCopyLaterStop((Number(away) || 0) * 1000);
       // the Ecash ID's inbox was closed with the rest as Foxy left: the next listen opens it, whatever the catch-up says
       cidListenGone();
       // and the newest block header for the cards, if the one kept has grown old while the app was away
@@ -57653,4 +58327,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ad49c2fe9205a8d2caa8c949373e97a969d0f64783adbc756d97bdf0c12a5749';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9d0266000c377a6a7a5dff9101f4d7ceb360bb67d3faf1fd53ec91a450d165a6';

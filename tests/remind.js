@@ -298,7 +298,7 @@ function remindStub(o) {
     const W = remindStub({ eligible: true, status: 'ask' });
     await fresh(W, { open0: true });
     await openMenuSection(A, 'WALLET');
-    V().menuItems.find((m) => m.label === 'MY ECASH ID').tap();
+    V().menuItems.find((m) => m.label === 'MY ECASH IDS').tap();
     await settle(); await settle();
     ok(card() === '' && !(A._cardQueue || []).length, 'showing MY ECASH ID puts no card over its code', card());
     A.wakeWork();

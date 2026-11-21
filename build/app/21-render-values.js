@@ -236,7 +236,7 @@
      *
      *   BACKUP ACCOUNT, at the very top and only while the wallet holds a balance and its words have not been checked
      *     (`unbacked`), with the backup's red ring
-     *   WALLET:   MY ECASH ID · HISTORY · CONTACTS · HIDE BALANCE
+     *   WALLET:   MY ECASH IDS · HISTORY · CONTACTS · HIDE BALANCE
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
@@ -246,8 +246,8 @@
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
      * `false` for one tapped open, and a section it does not name is shut). Each
      * heading after the first has the gap over it that the eye sees between MENU and WALLET (`headTop`). The card is home's CARD button
-     * (`homeButtons`), not a row here; SWAP is a row here, not home's. MY ECASH ID is also home's round button at the top
-     * left (`cidHomeGo`), and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
+     * (`homeButtons`), not a row here; SWAP is a row here, not home's. MY ECASH IDS opens what home's round button at the top
+     * left (`cidHomeGo`) opens, and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
      * more: the change screen (`goChange`) stays. BLUETOOTH TAP is a switch in SETTINGS (26d-tap.js, `tapAutoArms`).
      * A screen opened from a row goes back to the menu when it is left (01-ui-basics.js, `menuReturnArm`).
      * Rows inside a section are indented; a switch shows its state, so its label never has to. No balance is kept for a
@@ -293,8 +293,8 @@
       glow: 'alertGlow 10.4s ease-in-out infinite',
       ringInk: backupRing.ringInk, ringInk2: backupRing.ringInk2, ring: backupRing.ring };
     const walletRows = [
-      /* MY ECASH ID (26o-cashu-id.js): the code another Foxy adds this one by, with SHARE. */
-      { label: 'MY ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
+      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE and VIEW ALL IDS. */
+      { label: 'MY ECASH IDS', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
       { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing },
       { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) },

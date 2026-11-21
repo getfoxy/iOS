@@ -174,7 +174,16 @@ extension FoxyBridge {
                   CashuID.lockOf(secret) != nil, let e = pointText(piece["e"]) else { return .refuse("bad request") }
             pieces.append(CashuID.Piece(secret: secret, e: e))
         }
-        return .ok(SeedActions.CashuIdSignRequest(pieces: pieces))
+        guard let index = cashuIdIndex(body["index"]) else { return .refuse("bad request") }
+        return .ok(SeedActions.CashuIdSignRequest(pieces: pieces, index: index))
+    }
+
+    /// Which of this phone's IDs an Ecash ID action is about: a whole number below 2^31, and 0 when the page names none
+    /// (every request made before there were several IDs). nil for anything else.
+    static func cashuIdIndex(_ value: Any?) -> UInt32? {
+        guard let value, !(value is NSNull) else { return 0 }
+        guard let n = exactInteger(value), n >= 0, n < Int(CashuID.indexLimit) else { return nil }
+        return UInt32(n)
     }
 
     /// cashuIdSignUnblinded {secrets}: 1 to 100 NUT-10 P2PK secrets of at most 1,024 characters that do not ask
@@ -188,13 +197,15 @@ extension FoxyBridge {
             guard let secret = item as? String, CashuID.lockOf(secret) != nil else { return .refuse("bad request") }
             secrets.append(secret)
         }
-        return .ok(SeedActions.CashuIdSignUnblindedRequest(secrets: secrets))
+        guard let index = cashuIdIndex(body["index"]) else { return .refuse("bad request") }
+        return .ok(SeedActions.CashuIdSignUnblindedRequest(secrets: secrets, index: index))
     }
 
     /// cashuIdTag {peer, e}: two points, the other wallet's ID and the E the tag is bound to.
     static func cashuIdTagCheck(_ body: [String: Any]) -> NativeCheck<SeedActions.CashuIdTagRequest> {
-        guard let peer = pointText(body["peer"]), let e = pointText(body["e"]) else { return .refuse("bad request") }
-        return .ok(SeedActions.CashuIdTagRequest(peer: peer, e: e))
+        guard let peer = pointText(body["peer"]), let e = pointText(body["e"]),
+              let index = cashuIdIndex(body["index"]) else { return .refuse("bad request") }
+        return .ok(SeedActions.CashuIdTagRequest(peer: peer, e: e, index: index))
     }
 
     /// cashuIdEphemeral {to, index, locktime}: the receiver's ID as a point (not `id`,
@@ -481,9 +492,11 @@ extension FoxyBridge {
 
     // MARK: The Ecash ID (CashuID.swift)
 
-    /// {} → {"id", "nostr", "sig"}: the ID's public key, its delivery key's, and the ID key's signature binding them.
+    /// {index} → {"id", "nostr", "sig", "recovery"}: ID `index`'s public key, its delivery key's, and the ID key's
+    /// signature binding them (index 0 when none is named).
     func handleCashuIdPublic(id: String, body: [String: Any]) {
-        onSeedQueue(id: id) { SeedActions.cashuIdPublic($0) }
+        guard let index = Self.cashuIdIndex(body["index"]) else { resolve(id: id, text: nil, error: "bad request"); return }
+        onSeedQueue(id: id) { SeedActions.cashuIdPublic($0, index: index) }
     }
 
     /// {pieces} → {"sigs"}: each piece's one-time key's signature, for secrets
@@ -491,7 +504,7 @@ extension FoxyBridge {
     func handleCashuIdSign(id: String, body: [String: Any]) {
         switch Self.cashuIdSignCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdSign(pieces: request.pieces, env: $0) }
+        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdSign(pieces: request.pieces, index: request.index, env: $0) }
         }
     }
 
@@ -500,7 +513,7 @@ extension FoxyBridge {
     func handleCashuIdSignUnblinded(id: String, body: [String: Any]) {
         switch Self.cashuIdSignUnblindedCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdSignUnblinded(secrets: request.secrets, env: $0) }
+        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdSignUnblinded(secrets: request.secrets, index: request.index, env: $0) }
         }
     }
 
@@ -508,7 +521,7 @@ extension FoxyBridge {
     func handleCashuIdTag(id: String, body: [String: Any]) {
         switch Self.cashuIdTagCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdTag(peer: request.peer, e: request.e, env: $0) }
+        case .ok(let request): onSeedQueue(id: id) { SeedActions.cashuIdTag(peer: request.peer, e: request.e, index: request.index, env: $0) }
         }
     }
 

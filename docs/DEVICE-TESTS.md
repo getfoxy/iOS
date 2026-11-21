@@ -235,7 +235,7 @@ you added for testing. Debugger detached and Console.app streaming, as in the
 setup above, unless a step says otherwise.
 
 **Menu paths.** The menu has four sections, each open until tapped shut:
-WALLET (MY ECASH ID, HISTORY, CONTACTS, HIDE BALANCE), MINTS (SWITCH/ADD MINTS, TRANSFER MONEY), TOOLS (POINT OF SALE, SPLIT A
+WALLET (MY ECASH IDS, HISTORY, CONTACTS, HIDE BALANCE), MINTS (SWITCH/ADD MINTS, TRANSFER MONEY), TOOLS (POINT OF SALE, SPLIT A
 BILL) and SETTINGS (BLUETOOTH TAP, SET PIN, FACE ID LOCK, BACKUP,
 RESTORE, RESTORE LOST CARD, TEST LOGS). BACKUP ACCOUNT is at the very top while
 the wallet holds money and the words are not verified; BACKUP is always under
@@ -1260,10 +1260,10 @@ what it did.
 
 #### 13r. The reminder after 15 days away
 
-Needs a phone with an Ecash ID in use (MENU → MY ECASH ID has been opened, or the words were restored) and a Debug build run
+Needs a phone with an Ecash ID in use (MENU → MY ECASH IDS has been opened, or the words were restored) and a Debug build run
 with `-FoxyReminderMinutes 2`.
 
-1. Open MENU → MY ECASH ID, close it, put Foxy away and bring it back. **Pass:** no card over the code; at the return a card says "Foxy can remind you after 15 days away, so a payment
+1. Open MENU → MY ECASH IDS, close it, put Foxy away and bring it back. **Pass:** no card over the code; at the return a card says "Foxy can remind you after 15 days away, so a payment
    waiting for you is not missed." with TURN ON and NOT NOW. (If notifications were already allowed for payments, no
    card: the switch is simply on.)
 2. TURN ON. **Pass:** iOS asks its own notification question once; MENU → SETTINGS has no reminder row (it opens with FACE ID LOCK,
@@ -1280,7 +1280,7 @@ Needs a phone with an Ecash ID contact saved, and a phone that has never opened 
 
 1. On home, look at the top left. **Pass:** a round button the size and look of the menu button at the top right, with a
    head-and-shoulders drawing, and no number on its corner. No chat button anywhere, and no CHAT in the menu.
-2. Tap it. **Pass:** MY ECASH ID, the code with SHARE and DONE, the same screen as MENU → MY ECASH ID. DONE goes back to
+2. Tap it. **Pass:** MY ECASH ID, the code with SHARE and DONE, the same screen as MENU → MY ECASH IDS. DONE goes back to
    home with the menu shut. On the fresh install the first tap reads the ID from the words first (Face ID if it is on),
    as the menu row does.
 3. MENU → CONTACTS, tap the Ecash ID contact. **Pass:** SET AMOUNT, "How much to send to <name>?", with no messages

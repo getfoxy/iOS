@@ -186,6 +186,8 @@ async function run() {
   await K.W.tillKeeperOpen(MINT);
   K.W.tillTipsSet({ on: true, to: 'one', ids: [{ id: ana.id, name: 'Ana' }] });
   eq(K.W.tillTipsNow().to, 'one', 'the till’s answer is kept (tillTipsNow)');
+  // the keeper's own Ecash ID is in use, and none of its IDs is named for Ana
+  await K.W.cashuIdShown();
   ok(K.store('foxy.till.tips', null) && K.store('foxy.till.tips', null).ids[0].id === ana.id, 'in the till’s own storage');
   relay = [];
   const bal0 = await K.W.balanceSats();
@@ -198,6 +200,7 @@ async function run() {
   ok((await K.W.balanceSats()) === bal0 - 100, 'and 100 left the keeper’s balance', String(await K.W.balanceSats()));
   const env1 = deliveredTo(ana.to);
   ok(env1.length === 1 && env1[0].type === 'foxy-cashu-id' && /^cashu/.test(env1[0].token), 'Ana was sent an Ecash ID payment over Nostr', JSON.stringify(env1.map((e) => e.type)));
+  ok(env1.length === 1 && !('from' in env1[0]) && !('tag' in env1[0]), 'and it names none of the keeper’s IDs: none is named for Ana', JSON.stringify(Object.keys(env1[0] || {})));
   const tipRow = logRow(K, j1.payHash) || {};
   ok(tipRow.dir === 'out' && tipRow.memo === 'Tip to Ana' && tipRow.tillTipTo === 'Ana' && tipRow.tillTipSale === sale.hash,
     'its history row says "Tip to Ana" and names the sale', JSON.stringify({ memo: tipRow.memo, to: tipRow.tillTipTo }));

@@ -11,6 +11,11 @@
      * from a flag left behind, so the ordinary history can never come up
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
+    /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
+     * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
+     * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
+    const ofCid = (!ofCard && sc === 'history' && Number.isInteger(s.histCid) && s.histCid >= 0) ? s.histCid : -1;
+    if (ofCid >= 0) return this.cidHistoryVals(c, ofCid);
     /* A running balance on every settled row: what the wallet held after that
      * payment, walked back from the balance now. The list is newest first, so
      * a receive is taken off on the way down and a send (with its fee) put
@@ -26,15 +31,17 @@
      * has no tabs; a card of software 1.23 that holds both has them, DOLLARS or BITCOIN, each line in its own unit (`cardTwo`). */
     const cardTwo = !!ofCard && !!(s.fc && s.fc.key === ofCard && s.fc.v123 && s.fc.bal && this.fcTwoUnits && this.fcTwoUnits(s.fc));
     /* HISTORY is every mint's activity in one list, newest first (`histRowsAll`, 16-history-lists.js; the keeper, 2026-11-12):
-     * its rows, their books and the filter's parts are every mint's. A card's own list is the card's, as it was. */
-    const allMode = !ofCard;
+     * its rows, their books and the filter's parts are every mint's. A card's own list is the card's, as it was, and so is one
+     * Ecash ID's (`cidAll`, from `cidHistoryVals`): its rows as they were read for it, with no filter, search or books. */
+    const allMode = !ofCard && !s.cidAll;
     const H = null;
     const other = false;
     const src = undefined;
     const W1 = window.FoxyWallet;
     const atMint = undefined;
     const rowsAll = s.fresh ? [] : (allMode && this.histRowsAll) ? this.histRowsAll(s) : (s.history || []);
-    // the DOLLARS and BITCOIN tabs stay a card's of both currencies; on HISTORY the currency is a part of the filter
+    /* the DOLLARS and BITCOIN tabs stay a card's of both currencies; on HISTORY the currency is a part of the filter. An ID's
+     * own list (`cidHistoryVals`, `cidAll`) has no tabs either: what came to it in either unit, in one list */
     const two = cardTwo;
     const usdCard = !!ofCard && !cardTwo && !!(s.fc && s.fc.key === ofCard && s.fc.unit === 'usd');
     // another mint's first tab: what was chosen to be held there, dollars unless that is bitcoin

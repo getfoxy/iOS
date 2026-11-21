@@ -157,10 +157,10 @@ plain message.
 | `p2pkReserve` | `{count}`, count 0 to 64 | `{start, next, pubkeys}` for `next ..< next + count`, reserved first; count 0 is a peek. Public halves only |
 | `p2pkPubkeys` | `{start, count}`, count 1 to 300, no index past 20,000 | the same shape, nothing moved: the walk that finds which index a token in hand is locked to |
 | `p2pkKey` | `{index}` | `{index, privkey, pubkey}`, inside 1,000 of the last index reserved or inside a range this session's walk served; "outside the lock-key window" |
-| `cashuIdPublic` | `{}` | `{"id": "<66 hex>", "nostr": "<64 hex>", "sig": "<128 hex>", "recovery": "<64 hex>"}`: the ID key's compressed public key, the delivery key's x-only one, the ID key's BIP-340 signature binding them (all-zero auxiliary randomness, so always the same), and the recovery key's x-only public key; "no seed" |
-| `cashuIdSign` | `{pieces: [{secret, e}]}`: 1 to 100, each a NUT-10 P2PK secret of at most 1,024 characters not asking for SIG_ALL, with the E it carried as 66 hex characters for a point (02 or 03) | `{"sigs": ["<128 hex>", …]}`: one BIP-340 signature per piece by its one-time key over SHA-256 of its secret, in order; "bad request" before the seed is read, "That ecash is not locked to this Ecash ID." when any secret's `data` is not the ID blinded by its own E (NUT-28 slot 0), with nothing signed |
-| `cashuIdSignUnblinded` | `{secrets: ["…"]}`: 1 to 100 NUT-10 P2PK secrets of at most 1,024 characters not asking for SIG_ALL | `{"sigs": ["<128 hex>", …]}`: one BIP-340 signature per secret by the ID key d itself over SHA-256 of the secret, in order, only on the receiver's TAKE IT ANYWAY (`ECASH-ID.md`, Paid to the ID key itself) and logged each time; "bad request" before the seed is read, "That ecash is not locked to this Ecash ID." when any secret's `data` is not the ID as it is (its x, either parity), with nothing signed |
-| `cashuIdTag` | `{peer, e}`: two points as above | `{"tag": "<64 hex>"}`: SHA-256("foxy-cashu-id-from-v1" ‖ x(d·peer) ‖ E); "bad request" before the seed is read |
+| `cashuIdPublic` | `{index?}`: which of the phone's IDs, a whole number below 2^31, 0 when absent | `{"id": "<66 hex>", "nostr": "<64 hex>", "sig": "<128 hex>", "recovery": "<64 hex>"}`: ID `index`'s ID key's compressed public key, its delivery key's x-only one, the ID key's BIP-340 signature binding them (all-zero auxiliary randomness, so always the same), and the recovery key's x-only public key (one for every index); "bad request" for an index that is not one, "no seed" |
+| `cashuIdSign` | `{pieces: [{secret, e}], index?}` (the ID the delivery was heard on, 0 when absent): 1 to 100, each a NUT-10 P2PK secret of at most 1,024 characters not asking for SIG_ALL, with the E it carried as 66 hex characters for a point (02 or 03) | `{"sigs": ["<128 hex>", …]}`: one BIP-340 signature per piece by its one-time key over SHA-256 of its secret, in order; "bad request" before the seed is read, "That ecash is not locked to this Ecash ID." when any secret's `data` is not the ID blinded by its own E (NUT-28 slot 0), with nothing signed |
+| `cashuIdSignUnblinded` | `{secrets: ["…"], index?}`: 1 to 100 NUT-10 P2PK secrets of at most 1,024 characters not asking for SIG_ALL | `{"sigs": ["<128 hex>", …]}`: one BIP-340 signature per secret by the ID key d itself over SHA-256 of the secret, in order, only on the receiver's TAKE IT ANYWAY (`ECASH-ID.md`, Paid to the ID key itself) and logged each time; "bad request" before the seed is read, "That ecash is not locked to this Ecash ID." when any secret's `data` is not the ID as it is (its x, either parity), with nothing signed |
+| `cashuIdTag` | `{peer, e, index?}`: two points as above, and which of the phone's IDs (0 when absent) | `{"tag": "<64 hex>"}`: SHA-256("foxy-cashu-id-from-v1" ‖ x(d_index·peer) ‖ E); "bad request" before the seed is read |
 | `cashuIdEphemeral` | `{to, index, locktime}`: the receiver's ID as a point, an index below 2^32, a whole number of seconds | `{"base": "<64 hex>"}`: HMAC-SHA256 keyed by the paying key over "foxy-cashu-id-e-v1" ‖ ID ‖ index (4 bytes) ‖ locktime (8 bytes), big-endian; "bad request" before the seed is read |
 | `cardOwnerKey` | `{key}`, a card's compressed public key: 66 hex characters, either case, starting 02 or 03 | `{"pub": "<130 lowercase hex>"}`, the owner PUBLIC key, `04` and X and Y; "bad request" before the seed is read, "no seed" |
 | `cardOwnerSign` | `{key, label, nonce, value, refundIndex?}`: the key as above; `refundIndex`, for `set-card` only, the lock-key index the record's refund key was taken at; `label` exactly one of `change-pin`, `set-limit`, `set-owner`, `set-card`, `load`, `reset`; `nonce` 32 hex characters; `value` hex of the shape that label takes (empty for `load` and `reset`) | `{"sig": "<DER, lowercase hex>"}`, an ECDSA signature by the owner key over `"CashuCard/" + label`, the nonce and the value; "bad request" before the seed is read, "no seed"; "Nothing was changed on the card." without the keeper's yes it needs, or for a record whose refund key is not this phone's |
@@ -310,15 +310,19 @@ or the seed.
   name the person gives out, so unlike every request's key it is meant to last,
   and it comes from the words:
 
-      m/129373'/20'/0'/0'/0'    the ID key d (secp256k1); its public half is the ID
-      m/129373'/20'/1'/0'/0'    the delivery key q (secp256k1); its x-only public half is the Nostr key payments are sent to
+      m/129373'/20'/0'/0'/k'    ID k's ID key d (secp256k1); its public half is the ID
+      m/129373'/20'/1'/0'/k'    ID k's delivery key q (secp256k1); its x-only public half is the Nostr key payments are sent to
       m/129373'/20'/2'/0'/0'    the paying key: the HMAC key this phone's own throwaway keys come from, for what it pays others
       m/129373'/20'/3'/0'/0'    the recovery key (secp256k1): its x-only public half is where this phone sends itself a copy of each payment it makes
 
   BIP-32 from the 64-byte BIP-39 seed, NUT-13's P2PK purpose (129373') at an
   account of its own, 20' (the lock keys are 10'), and **every level hardened**,
   so no public key and chain code of these paths reaches any other key. A
-  restore from the words gives the same keys, and so the same ID string.
+  restore from the words gives the same keys, and so the same ID strings. MY
+  ECASH ID shows the next index at every visit (`ECASH-ID.md`, Several IDs);
+  index 0 is the one ID of every build before there were several, at the paths
+  that ID always had. Each index has its own ID key and delivery key; the paying
+  and recovery keys are one per phone.
 
   No private key reaches the page. The delivery key is read on the seed queue,
   the secrets of the day keys it moves to are worked out there from it

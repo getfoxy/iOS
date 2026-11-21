@@ -87,36 +87,33 @@ Not designed yet: where the words of the other accounts live (the keychain holds
 one seed today), how the per-account Ecash ID inbox is listened to without
 multiplying relay traffic, and what the check-in costs over Tor with many mints.
 
-## Several Ecash IDs, one per purpose
+## Several Ecash IDs: what is left
 
-Asked for 2026-11-09. Foxy holds one Ecash ID per wallet today. Instead, every
-visit to MY ECASH ID shows the next fresh ID from the same words, so each
-person ever given one holds their own, and a holder can count only what they
-themselves sent. Every ID stays open and keeps taking payments. A list under
-the screen names the ones kept on purpose (a market tip jar printed once and
-reused, a collaborator) and shows which contact holds which. IDs pile up with
-visits, most never shared; the rules below keep that cheap.
+Built: a fresh ID at every visit to MY ECASH ID, a name given before sharing
+(NAME THIS ID, RENAME, with a ? that says what a name is for), MY IDS with every
+ID made, when, and what it received, each ID's own HISTORY, CHECK NOW,
+listening by activity above fifty IDs on one circuit, and a restore a thousand
+deep with the names read back (ECASH-ID.md, Several IDs). Left:
 
-- Up to fifty IDs, every one is asked at every open, as the one ID is today:
-  the average person hands out a few and should never wait. Above fifty,
-  listening scales by activity, as the one-time request keys already do: an
-  ID paid this week is asked at every open, a quiet one once a day, a dormant
-  one once a week. A payment to a box nobody collected returns to its payer
-  after thirty days, so a dormant ID checked weekly loses nothing.
-- All of a phone's IDs are asked together on the same circuits: a relay learns
-  that they share one listener, not who it is. Asking each on its own circuit
-  does not scale and the counts were possible for any holder already.
-- CHECK NOW under MY ECASH ID asks every known ID's boxes at once, for the
-  person who expects a payment from someone who has not paid in a while and
-  does not want to wait for the weekly turn.
-- Restore from the words must bring the IDs back. The words give the keys at
-  every index, not how many were handed out or their names. A restored phone
-  listens on a generous fixed depth (the first thousand indexes) by the same
-  activity rule: any index that gets paid wakes up, the rest cost a weekly
-  request; a payment waits thirty days, so a restore has a month of slack. The
-  names ride in the copies the phone sends its own recovery key, read back
-  while the relays still hold them, otherwise an ID comes back as "Ecash ID 7"
-  to be renamed.
+- Live listening for every hot ID past sixteen REQs: only the REQs sent last
+  stay open, and a hot ID whose today REQ was closed is found by the next
+  listen.
+- A restore deeper than a thousand when no relay holds the list copy of a
+  phone that had shown more.
+- Halving a dormant ID's weekly cost by asking every other day (a payment's two
+  wraps are always on two days in a row); not done while it is in doubt.
+- Thousands of IDs (proposed, not built). Past about 2,000 IDs a dormant ID
+  can wait longer than two weeks to be asked, and past about 6,000 longer than
+  the thirty days a payment waits (ECASH-ID.md, Where that holds). Either a
+  cap: past a number of IDs (2,000, say), a visit shows a used ID that was never
+  paid and never named again instead of a fresh one, said on the screen; or
+  retiring: an ID never paid and never named, shown over a year ago, leaves
+  the weekly turn and is asked only by CHECK NOW, with MY IDS saying so. Both
+  need the keeper's word on what a visit shows.
+- A card's drop-off copies to the recovery key on the Ecash ID's daily clock
+  (ECASH-ID.md, What the relays see). Today they go minutes after each
+  drop-off, which keeps a phone lost the same day able to take the money back,
+  and lets a relay tie the drop-off to the recovery key by time.
 
 ## Context files for AI assistants, and a chat on the website
 
