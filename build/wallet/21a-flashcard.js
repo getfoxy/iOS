@@ -557,6 +557,10 @@
          * its owner ends it). Nothing is sent to the card; the payment's entry says it was given up. */
         var listedB = list.some(function (x) { return String(x.B_ || '').toLowerCase() === named; });
         var owedHere = cardStore(CARD_OWED).filter(function (row) { return row && row.card === card.key && Array.isArray(row.blind) && row.blind.some(function (b) { return b && String(b.B_).toLowerCase() === named; }); })[0];
+        /* (The PIN is checked by VERIFY_PIN alone, whose 9000 a reader between the phone and the card can make up: neither card program answers
+         * anything after VERIFY that proves it was the real card that took the PIN, AUTH proving the card's key and not the PIN. So this is
+         * bookkeeping only: the change given up is this phone's record of it, and should a reader have lied, the opening is still on the card,
+         * and its holder's phone can still have its signatures from the mint by its blinded messages and put it on.) */
         if (!listedB && owedHere) {
           if (!pin) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
           var verified = (card.info.owner && !(card.info.locked)) ? cardVerify(t, card, pin) : Promise.resolve();

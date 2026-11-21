@@ -5640,6 +5640,8 @@
         }
         // not listed by this tap's GET_CHANGE: looked for on the card, below; owed until it is found there
         if (!hit) { unlisted.push(b); return null; }
+        // listed: whatever looks for it found before (a reader that hid it), it is written as any opening is
+        if (Number(row.looks) > 0) { row = Object.assign({}, row, { looks: 0 }); try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) { return (r && r.id === row.id) ? Object.assign({}, r, { looks: 0 }) : r; })); } catch (eL0) {} }
         // made for another amount, or in the other unit than the keyset the mint signed in: no answer of the mint's will ever fit it
         if (hit.amount !== amount) { stuck.push({ blind: b, why: 'signature' }); return null; }
         var to = (short && hit.keyset !== short) ? short : '';
@@ -5739,6 +5741,8 @@
        * by its r. One that rebuilds the blinded message owed is that change, on the card (another phone wrote it): it is no longer owed. */
       if (!unlisted.length) return null;
       var missed = false;
+      // looked for on CARD_CHANGE_LOOK_TAPS taps already: owed, and looked for no more (the 3 taps of 12 places, 36, cover a drawer of 128 only in part: past that it is its owner's to give up)
+      if ((Number(row.looks) || 0) >= CARD_CHANGE_LOOK_TAPS) { unlisted.forEach(function (b) { stuck.push({ blind: b, why: 'unlisted' }); }); return null; }
       /* (the places of its size and date, by this tap's listing; where the listing was short, their nonces read whole, three to a command,
        * CARD_CHANGE_LOOK of them at the most in a tap) */
       /* (each place once for all the outputs looked for, and of its size and either date the output may carry: the row's, and the one a
@@ -6447,9 +6451,10 @@
     var pinHere = !!(t.pinShown || card.pinGiven);
     if (pinHere) cardUnstickKeys(card.key);
     cardGoneBack(card.key);
-    /* (a row of the card's own change whose opening is not listed, looked for on CARD_CHANGE_LOOK_TAPS taps and not found: owed and shown,
-     * and written no more; its owner gives it up by hand, `cardGiveUp`) */
-    var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
+    /* (a row of the card's own change whose opening was not listed, looked for on CARD_CHANGE_LOOK_TAPS taps and not found: owed and shown,
+     * and looked for no more, its owner's to give up by hand, `cardGiveUp`. It is still written where the card lists its opening again (a
+     * reader that hid it on those taps): left out only of a tap whose card says it owes no change, which costs that tap nothing) */
+    var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS && card.info && card.info.changeOwed === false) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
     /* The card's own change goes on with no PIN and anything else wants it: the change first, so that a refusal of a later row for
      * want of the PIN never stops the change from going on. */
     mine = mine.filter(function (r) { return !!r.blind; }).concat(mine.filter(function (r) { return !r.blind; }));

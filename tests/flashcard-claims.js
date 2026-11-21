@@ -543,6 +543,31 @@ async function world(mintOpts, load) {
        'kept after the card’s word, and ended at the next write by the proof that its pieces are on the card', JSON.stringify({ kept, owed: owedOf(R.W, card), stuck: R.W.cardStuck().length }));
   });
 
+  /* ---- round 2 of the review of 100c7aeb: a reader that hides the opening on three taps does not strand the change -------------------- */
+  await section('an opening hidden by a reader on three taps is written once the card lists it again (P7)', async () => {
+    const { R, card } = await changeWorld();
+    const was = card.balance();
+    const hide = async (apdu) => (/^b019/.test(apdu) ? '009000' : /^b027/.test(apdu) ? '6a88' : undefined);
+    for (let i = 0; i < 3; i++) { card.tap(); await R.W.cardWrite(relay(card, hide), { pin: '1234' }).then(() => null, () => null); }
+    const looks = JSON.parse(R.storage.getItem('foxy.flashcard.owed') || '[]').map((r) => Number(r.looks) || 0)[0];
+    card.tap();
+    const n0 = card.sent.length;
+    await R.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
+    ok(looks === 3 && card.sent.slice(n0).some((a) => /^b027/i.test(a)) && card.balance() === was + 24 && owedOf(R.W, card) === 0,
+       'looked for three times, and the honest tap after writes it: the card is whole', JSON.stringify({ looks, card: card.balance(), was, owed: owedOf(R.W, card) }));
+  });
+
+  await section('after the reader, the holder’s phone puts the change on from the mint, and the till owes nothing it can show is not owed (P9)', async () => {
+    const { R, card } = await changeWorld();
+    const was = card.balance();
+    const hide = async (apdu) => (/^b019/.test(apdu) ? '009000' : /^b027/.test(apdu) ? '6a88' : undefined);
+    for (let i = 0; i < 3; i++) { card.tap(); await R.W.cardWrite(relay(card, hide), { pin: '1234' }).then(() => null, () => null); }
+    // the till taps the card again before its holder: its change goes on
+    card.tap();
+    await R.W.cardWrite(card, { pin: '1234', change: true }).then(() => null, () => null);
+    ok(card.balance() === was + 24 && owedOf(R.W, card) === 0, 'the till’s next tap with the card puts the change on, even after three hidden taps', JSON.stringify({ card: card.balance(), was, owed: owedOf(R.W, card) }));
+  });
+
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
