@@ -294,6 +294,19 @@ found within thirteen days at the most, sixteen before its locktime's day. A
 relay that drops old events still holds the payer's daily resend of the day,
 which the weekly ask covers.
 
+**Where that holds.** A listen carries at most 6,144 (index, day) pairs. Past
+that the IDs that can wait take turns: among the dormant ones (and among the
+quiet ones), the one heard longest ago is asked first, then the one shown or
+paid most recently (`cidIdsPlan`). With one listen a day, measured by the same
+plan (`tests/cashu-ids.js` 20, and a sixty-day run of the page's plan): up to
+about 2,000 IDs every ID is asked within about two weeks (2,000 shown long ago:
+eleven days at most; 2,600 after a restore: fourteen), so the thirteen days
+above hold up to about that many, a little more with Foxy opened more often.
+At 5,000 an ID can wait 27 days. At 12,000 every ID is still asked, but up to
+65 days apart, longer than the thirty days a payment waits: a payment to such
+an ID can go back to its payer before this phone hears it. Each open of Foxy
+in a day adds a listen, and its own share.
+
 **Names, and what each ID received.** The phone cannot know whom an ID went
 to, so the keeper can name it (NAME THIS ID, RENAME, at most forty
 characters); one with no name is "Ecash ID 7" wherever it is shown. MY IDS
@@ -709,6 +722,23 @@ days, and no two days of one ID's listens share a key. What is left, plainly:
   a relay that holds two of a phone's ID strings sees both asked together and
   ties them to one phone, and a listen's size says roughly how many keys it
   asks. A relay that holds none of them learns how many keys, not whose.
+- **The copies to the recovery key** go to one key that never changes, so a
+  relay sees the same name each time one goes. They go on one clock, a random
+  moment of each UTC day, never when a visit, a name or a payment happens. A
+  moment that passed while Foxy was away does not go when Foxy or its route
+  comes back, which is when every ID is listened to: it goes a random three to
+  thirty minutes later, if Foxy is still open, and otherwise at a later return
+  (`cidCopyLater`). Sent the moment Foxy came back, it went about a quarter of a
+  second after the listen, and tied each day's listen, every ID in it, to that
+  one key. What is left: a relay that sees a wrap to the recovery key knows a
+  Foxy was open within the last half hour, as it knows from any listen.
+- **A card's drop-offs** (money sent to a Foxy Card for pickup, and Drop Off
+  lists, CARD-DELIVERY.md) are copied to the same recovery key, but not on this
+  clock: each goes one to thirty minutes after the drop-off or the change, and a
+  deleted Drop Off ID at once, because a phone lost before the copy goes loses
+  the way back to that money. So a relay can tie a card's drop-off to the
+  recovery key by time. That feature is behind its switch, off, and its timing
+  is a decision of its own (TODO-LATER.md).
 
 **Each ID lasts as long as the words.** An ID and its delivery key last for
 as long as the words do; that is the point of them, and the cost. What

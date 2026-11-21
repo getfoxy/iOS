@@ -822,6 +822,91 @@ final class NostrInboxTests: XCTestCase {
         again.close()
     }
 
+    /// The week after a restore, a phone's first listen of a day is 2,816 REQs (`CashuID.listenAsks`, a thousand IDs
+    /// whole windows at a seventh each): made on the main queue, every REQ's 48 keys at once froze Foxy ten seconds on a
+    /// Mac (review of 2026-11-20). Only the sixteen that go at once are built when the inbox is made; each other one when
+    /// it goes, and a wrap to a key of one that went is opened as before.
+    func testAListenOfThousandsOfREQsBuildsOnlyTheOnesThatGo() throws {
+        let today = 20_400
+        let qs = try (0..<143).map { _ in try NostrCrypto.newKey() }
+        let plan = CashuID.listenAsks(ids: (0..<143).map { .init(index: UInt32($0), oldest: today - 32) }, today: today)
+        XCTAssertGreaterThan(plan.count, 1_000)
+        let wanted = try plan.map { ask -> NostrInbox.Wanted in
+            var w = NostrInbox.Wanted(secrets: [], since: ask.since)
+            for pair in ask.pairs {
+                let made = try CashuID.dropSecrets(base: qs[Int(pair.index)], days: [UInt32(pair.day)])
+                w.secrets += made
+                w.whose += Array(repeating: Int(pair.index), count: made.count)
+            }
+            return w
+        }
+        let t0 = Date()
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", pages: 8, mostOpen: NostrInbox.mostOpenAsks, onPayment: { _ in }))
+        let took = Date().timeIntervalSince(t0)
+        defer { inbox.close() }
+        XCTAssertLessThan(took, 0.5, "making the inbox took \(took) s on the main queue")
+        XCTAssertEqual(inbox.asks.count, plan.count)
+        XCTAssertEqual(inbox.asks.filter { !$0.pubkeys.isEmpty }.count, NostrInbox.mostOpenAsks, "only the sixteen that go at once")
+        var from: [Int] = []
+        inbox.onPaymentFrom = { _, index in from.append(index) }
+        var made: [StandIn] = []
+        inbox.connect = { url, _ in let s = StandIn(url, refuses: false); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        XCTAssertEqual(made[0].sent.count, 16)
+        inbox.took("[\"EOSE\",\"\(inbox.asks[0].subscription)\"]", relay: 0)
+        drain()
+        XCTAssertEqual(made[0].sent.count, 18)
+        let next = try parts(of: made[0].sent[17])
+        XCTAssertEqual(next.sub, inbox.asks[16].subscription)
+        XCTAssertEqual(next.keys.count, NostrInbox.askKeys, "built as it went: 48 keys")
+        XCTAssertEqual(inbox.asks.filter { !$0.pubkeys.isEmpty }.count, 17)
+        // the first REQ with real keys (the oldest groups' filler goes first), reached by ends: each end sends one more,
+        // built as it goes, and a wrap to one of its keys opens, naming its ID
+        let j = try XCTUnwrap(plan.firstIndex { !$0.pairs.isEmpty })
+        if j > 16 { for i in 1...(j - 16) { inbox.took("[\"EOSE\",\"\(inbox.asks[i].subscription)\"]", relay: 0) } }
+        drain()
+        XCTAssertEqual(inbox.asks.filter { !$0.pubkeys.isEmpty }.count, max(17, j + 1), "built only as far as sent")
+        let pair = try XCTUnwrap(plan[j].pairs.first)
+        let to = try CashuID.dropKey(nostr: try NostrCrypto.publicKey(of: qs[Int(pair.index)]), day: UInt32(pair.day), slot: 0)
+        inbox.took(relayMessage(try NostrEvent.giftWrapped(payload: "{\"n\":1}", receiver: to), for: inbox), relay: 0)
+        XCTAssertEqual(from, [Int(pair.index)])
+    }
+
+    /// A relay may answer this inbox's own CLOSE with CLOSED, or with a NOTICE (NIP-01): that is not a refusal, and the
+    /// relay is kept (review of 2026-11-20: every phone with two IDs or more sends CLOSE, and the answer dropped the relay).
+    /// A CLOSED for a REQ that is open is still a refusal, and the next relay is asked.
+    func testTheRelaysAnswerToOurOwnCloseKeepsTheRelay() throws {
+        let today = 20_400
+        let qs = try (0..<50).map { _ in try NostrCrypto.newKey() }
+        let plan = CashuID.listenAsks(ids: (0..<50).map { .init(index: UInt32(49 - $0), oldest: today) }, today: today)
+        let wanted = try plan.map { ask -> NostrInbox.Wanted in
+            var w = NostrInbox.Wanted(secrets: [], since: ask.since)
+            for pair in ask.pairs { w.secrets += try CashuID.dropSecrets(base: qs[Int(pair.index)], days: [UInt32(pair.day)]) }
+            return w
+        }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", pages: 8, mostOpen: NostrInbox.mostOpenAsks, onPayment: { _ in }))
+        defer { inbox.close() }
+        var made: [StandIn] = []
+        inbox.connect = { url, _ in let s = StandIn(url, refuses: false); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        for i in 0..<2 { inbox.took("[\"EOSE\",\"\(inbox.asks[i].subscription)\"]", relay: 0) }
+        drain()
+        XCTAssertEqual(made[0].sent.filter { $0.hasPrefix("[\"CLOSE\"") }.count, 2)
+        inbox.took("[\"CLOSED\",\"\(inbox.asks[0].subscription)\",\"\"]", relay: 0)
+        inbox.took("[\"NOTICE\",\"subscription \(inbox.asks[1].subscription) closed\"]", relay: 0)
+        inbox.took("[\"NOTICE\",\"closed\"]", relay: 0)
+        drain()
+        XCTAssertEqual(made.count, 1, "the relay's answer to our CLOSE moved the listen to another relay")
+        XCTAssertFalse(made[0].ended)
+        // the relay closing a REQ that is still open: a refusal
+        inbox.took("[\"CLOSED\",\"\(inbox.asks[5].subscription)\",\"error: too many\"]", relay: 0)
+        drain()
+        XCTAssertTrue(made[0].ended, "a CLOSED for an open REQ is a refusal")
+        XCTAssertEqual(made.count, 2)
+    }
+
     /// A stand-in whose read can be made to fail, as a socket that dies does.
     final class DyingStandIn: NostrRelaySocket {
         let url: URL

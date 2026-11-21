@@ -41,6 +41,10 @@
  *      taken, every index below 1,000 asked within the restore's first week, and the names back from the list copy
  *  18  a payment names no ID unless the keeper chose one: with six IDs shown and named, a payment to a contact none is
  *      named for carries no `from`, no tag and none of this phone's ID keys or delivery keys anywhere in it
+ *  20  past the cap, every ID takes its turn: 2,000 shown long ago are each asked within thirteen days, and 12,000 each at
+ *      least once, the ones heard longest ago first (review of 2026-11-20)
+ *  21  a copy whose moment passed while Foxy was away does not go when Foxy or its route comes back, when every ID is
+ *      listened to: it goes a few minutes later if Foxy is still open, and not at all if it is put away first
  *  19  an ID's name stays on this phone: it is in its own storage and in the list copy to its own recovery key, and in no
  *      other message the page sends (no payment, no envelope to a contact, no other bridge action)
  */
@@ -1133,6 +1137,76 @@ async function run() {
     ok(allowed, '19: and in no other message the page sends: no payment, no envelope to a contact, no other action', where.join(','));
     ok(relay.filter((x) => x.target !== rec).every((x) => x.body.indexOf(NAME) < 0 && x.body.indexOf('Yuri') < 0),
       '19: no envelope to a contact carries an ID\'s name, the one named for that contact included');
+  }
+
+  /* ---- 20 past the cap, every ID takes its turn ------------------------------------------------------------------- */
+  {
+    const simulate = (P, days) => {
+      const start = Date.now();
+      const last = new Map();
+      let worst = 0;
+      for (let d = 0; d < days; d++) {
+        const now = start + d * DAY_MS + 3600000;
+        const today = utcDay(now);
+        const plan = P.W._cashuIdListenPlan(now);
+        for (const [k] of plan.ids) {
+          worst = Math.max(worst, today - (last.has(k) ? last.get(k) : utcDay(start) - 1));
+          last.set(k, today);
+        }
+        P.W._cashuIdHeard(today, plan.ids.map((x) => x[0]).join(','));
+        P.put('foxy.cid.heard', today);
+      }
+      const n = P.store('foxy.cid.ids', {}).next;
+      let never = 0; for (let k = 0; k < n; k++) if (!last.has(k)) never += 1;
+      return { worst, never };
+    };
+    const shown = (n, ago) => {
+      const P = page(PHONE_WORDS);
+      P.put('foxy.cid.shown', Date.now());
+      const rows = {};
+      for (let k = 0; k < n; k++) rows[k] = { s: Date.now() - ago(k) * DAY_MS, c: Date.now() - 90 * DAY_MS };
+      P.put('foxy.cid.ids', { v: 1, next: n, rd: 0, rows, copyAt: 0, copiedAt: 0 });
+      return P;
+    };
+    const two = simulate(shown(2000, (k) => 60 + (k % 30)), 60);
+    ok(two.never === 0 && two.worst <= 13, '20: 2,000 IDs shown long ago: each is asked within thirteen days', JSON.stringify(two));
+    const many = simulate(shown(12000, () => 60), 80);
+    ok(many.never === 0, '20: 12,000: none is left out listen after listen, though the turn is longer than the window', JSON.stringify(many));
+  }
+
+  /* ---- 21 a late copy is not tied to the listen at a return --------------------------------------------------------- */
+  {
+    const B39 = A.window.FoxyBip39;
+    const words = B39.generateMnemonic(B39.wordlist, 128);
+    const P = page(words);
+    await P.W.connect(MINT, { remember: true });
+    await P.W.cashuIdNext();
+    await wait(300);
+    const rec = P.W._cashuIdNprofile(cashuIdKeys(seedOf(words)).recovery);
+    const lists = () => relay.filter((x) => x.target === rec && /foxy-cashu-ids/.test(x.body)).length;
+    const overdue = () => { const st = P.store('foxy.cid.ids', {}); st.copyAt = Date.now() - 5000; P.put('foxy.cid.ids', st); };
+    P.W._cashuIdBackMs = 400;
+    overdue();
+    relay = [];
+    P.said.open.length = 0;
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(50);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(200);
+    ok(P.said.open.length >= 1 && lists() === 0, '21: the route back: the listen opens, and the copy that was due does not go with it', JSON.stringify([P.said.open.length, lists()]));
+    await until(() => lists() > 0, 3000);
+    ok(lists() === 1, '21: it goes a while later, Foxy still open', String(lists()));
+    // drawn at a return, then put away: it waits for the next return
+    overdue();
+    relay = [];
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(50);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(50);
+    await P.W.cashuIdHush();
+    await wait(900);
+    ok(lists() === 0, '21: put away before its moment, it does not go', String(lists()));
+    P.W._cashuIdBackMs = 0;
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

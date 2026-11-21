@@ -176,8 +176,8 @@ extension FoxyBridge {
                 }
                 // the ANY WALLET codes are keys moved from ID 0's delivery key
                 guard let zero = at[0] else { throw CashuID.Failure.badPoint }
-                let q = keys[zero]
-                let secrets = try CashuID.anySecrets(base: q, ids: any)
+                // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
+                let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
                 let lasting = stride(from: 0, to: secrets.count, by: NostrInbox.askKeys).map {
                     NostrInbox.Wanted(secrets: Array(secrets[$0..<min(secrets.count, $0 + NostrInbox.askKeys)]), since: lastingSince)
                 }
@@ -212,7 +212,9 @@ extension FoxyBridge {
         }
         inbox.onPaymentFrom = { [weak self] body, index in self?.cashuIdArrived(body, index: index) }
         /* Each ID whose REQs have all ended at the relay listening is heard for the day, and handed back as such
-         * (`_cashuIdHeard`): a listen cut short keeps what it finished. A move to another relay starts the count again. */
+         * (`_cashuIdHeard`): a listen cut short keeps what it finished. A move to another relay keeps the count: a REQ the
+         * last relay ended stays ended (its keys were answered to their end there), and only the ones it had not end at the
+         * next. */
         let whose = Self.cashuIdWhose(plan)
         var left = whose.count
         var ended = Set<Int>()

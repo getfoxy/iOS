@@ -143,7 +143,8 @@
   }
 
   /* ---- the list's copy to the recovery key -----------------------------------------------------------------------------------------
-   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`, as the Ecash ID's outbox), the whole list for that card,
+   * After every change to a card's list, 1 to 30 minutes later (`cidCopyDelay`; not the Ecash ID's daily clock, 08e-cashu-id.js
+   * `cidClockAt`, so a relay can tie the change to the recovery key by time: ECASH-ID.md, What the relays see), the whole list for that card,
    * deleted rows and all, goes to this seed's recovery key: { v, type: 'foxy-dropoff-grants', card, refundKey, index, ownerC, at,
    * grants: [{ id, j, gen, name, state, seq, lastWeek, deletedAt, at }] }. A phone restored from the words reads it back
    * (`doGrantsCopyOne`): every grant comes back as it was, a deleted one deleted, and a new code takes a generation above all of them. */

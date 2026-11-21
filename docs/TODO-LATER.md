@@ -102,6 +102,18 @@ deep with the names read back (ECASH-ID.md, Several IDs). Left:
   phone that had shown more.
 - Halving a dormant ID's weekly cost by asking every other day (a payment's two
   wraps are always on two days in a row); not done while it is in doubt.
+- Thousands of IDs (proposed, not built). Past about 2,000 IDs a dormant ID
+  can wait longer than two weeks to be asked, and past about 6,000 longer than
+  the thirty days a payment waits (ECASH-ID.md, Where that holds). Either a
+  cap: past a number of IDs (2,000, say), a visit shows a used ID that was never
+  paid and never named again instead of a fresh one, said on the screen; or
+  retiring: an ID never paid and never named, shown over a year ago, leaves
+  the weekly turn and is asked only by CHECK NOW, with MY IDS saying so. Both
+  need the keeper's word on what a visit shows.
+- A card's drop-off copies to the recovery key on the Ecash ID's daily clock
+  (ECASH-ID.md, What the relays see). Today they go minutes after each
+  drop-off, which keeps a phone lost the same day able to take the money back,
+  and lets a relay tie the drop-off to the recovery key by time.
 
 ## Context files for AI assistants, and a chat on the website
 

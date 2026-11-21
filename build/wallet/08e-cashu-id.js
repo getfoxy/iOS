@@ -547,10 +547,14 @@
       var cls = cidIdsClass(st, k, now);
       if (!cidIdsDue(st, k, cls, today, !!all)) continue;
       var r = cidRow(st, k);
-      picked.push({ k: k, cls: cls, act: Math.max(Number(r.p) || 0, Number(r.s) || 0), oldest: cidIdsOldest(st, k, today) });
+      picked.push({ k: k, cls: cls, act: Math.max(Number(r.p) || 0, Number(r.s) || 0), oldest: cidIdsOldest(st, k, today), h: cidIdsH(st, k) });
     }
+    /* Within the classes that can wait (dormant, quiet), the one heard longest ago goes nearer the end, which is kept: past the
+     * cap the IDs left for the next listen are the ones heard most recently, so every ID takes its turn and none is left out
+     * listen after listen (review of 2026-11-20). Then the one shown or paid most recently, then the higher index. */
     picked.sort(function (a, b) {
-      return (CID_CLASS_ORDER[a.cls] - CID_CLASS_ORDER[b.cls]) || (a.act - b.act) || (b.k - a.k);
+      var waits = (a.cls === 'dormant' || a.cls === 'quiet') && a.cls === b.cls;
+      return (CID_CLASS_ORDER[a.cls] - CID_CLASS_ORDER[b.cls]) || (waits ? b.h - a.h : 0) || (a.act - b.act) || (b.k - a.k);
     });
     var pairs = 0, keep = [];
     for (var i = picked.length - 1; i >= 0; i--) {
@@ -2077,6 +2081,8 @@
 
   function cidListenGone() {
     cidOpenedAt = 0;
+    // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
+    cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
   }
 
@@ -2367,12 +2373,15 @@
    * home what nobody collected. A payment collected before its copy goes
    * sends none.
    *
-   * Every copy to the recovery key goes on one clock: a moment of each UTC day,
+   * Every copy of an Ecash ID payment, and the list copy, goes on one clock: a moment of each UTC day,
    * picked at random (`cidClockAt`), and then the list copy goes too, whether or
    * not anything changed. No payment, visit or name sets or moves that moment,
    * so a relay that pays two of this phone's IDs cannot tie them by a wrap to
-   * the one recovery key coming after each. A page asleep at the moment sends at
-   * its next catch-up. */
+   * the one recovery key coming after each. A page asleep at the moment sends a
+   * few minutes after its next return (`cidCopyLater`). A card's drop-off copies
+   * (08j-card-delivery.js `cdCopyAll`, 08k-card-dropoff.js `doCopyGrants`) go to
+   * the same key on their own timing, not this clock: see ECASH-ID.md, What the
+   * relays see. */
   var CID_COPY_V = 1;
   var cidCopyTimer = null;
   var cidCopying = null;
@@ -2409,6 +2418,30 @@
       st.copyTries = 0;
     }
     save(CID_IDS, st);
+  }
+
+  /* A clock's moment that passed while Foxy was away or offline is not kept the moment Foxy comes back or the route does: that
+   * is when every ID is listened to, and a copy to the one recovery key a fraction of a second after each day's listen
+   * would tie the listen, and every ID in it, to that key (review of 2026-11-20). It goes a random three to thirty minutes
+   * later, if Foxy is still open and online; put away first, the moment is still due and the next return draws again. */
+  var CID_COPY_BACK_MIN_MS = 3 * 60 * 1000;
+  var CID_COPY_BACK_MAX_MS = 30 * 60 * 1000;
+  var cidCopyLateTimer = null;
+  function cidCopyLater() {
+    if (cidCopyLateTimer) return;
+    var wait = CID_COPY_BACK_MIN_MS;
+    if (CID_TESTS && Number(FoxyWallet._cashuIdBackMs) > 0) wait = Number(FoxyWallet._cashuIdBackMs);
+    else {
+      var r = window.CashuTS.createRandomSecretKey();
+      wait += ((r[0] << 16) | (r[1] << 8) | r[2]) % (CID_COPY_BACK_MAX_MS - CID_COPY_BACK_MIN_MS + 1);
+    }
+    cidCopyLateTimer = setTimeout(function () {
+      cidCopyLateTimer = null;
+      cidCopyAll().then(null, function () {});
+    }, wait);
+  }
+  function cidCopyLaterStop() {
+    if (cidCopyLateTimer) { clearTimeout(cidCopyLateTimer); cidCopyLateTimer = null; }
   }
 
   function cidCopyDelay() {
@@ -2985,7 +3018,7 @@
       if (cidOutboxRows().some(function (r) { return cidDue(r, now); })) cidDeliverAll().then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidWatched(r, now); })) cidWatchAll().then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, now); })) cidAheadAll().then(null, function () {});
-      if (cidClockDue(now)) cidCopyAll().then(null, function () {});
+      if (cidClockDue(now)) cidCopyLater();
       else cidCopyArm();
       Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
     } catch (e) {
@@ -3000,7 +3033,7 @@
     try {
       Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidDue(r, Date.now()); })) setTimeout(function () { cidDeliverAll().then(null, function () {}); }, 0);
-      if (cidClockDue(Date.now())) setTimeout(function () { cidCopyAll().then(null, function () {}); }, 0);
+      if (cidClockDue(Date.now())) cidCopyLater();
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, Date.now()); })) setTimeout(function () { cidAheadAll().then(null, function () {}); }, 0);
     }
     catch (e) { console.warn('[foxy] ecash id: sending on the route’s return:', (e && e.message) || e); }

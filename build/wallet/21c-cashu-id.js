@@ -236,6 +236,7 @@
     _cashuIdLockS: 0,
     _cashuIdRetryMs: 0,
     _cashuIdFreshMs: 0,
+    _cashuIdBackMs: 0,
     _cashuIdCopyMs: 0,
     _cashuIdAheadMs: 0,
 
