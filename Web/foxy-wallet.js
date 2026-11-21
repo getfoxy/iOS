@@ -18881,7 +18881,9 @@
   var CARD_PIECE_MS = 205;
   /* A piece of a load goes on with the mint's proof kept (the piece, then 96 bytes of proof): 270 ms each on a phone, measured at a first
    * load (21 pieces written in 5,635 ms; 20 in 4,502 ms). Every load's piece is budgeted at this; change keeps CARD_PIECE_MS. */
-  var CARD_PROVED_PIECE_MS = 230;
+  /* (2026-11-21: 170, where it was 230: the measured 157 ms a piece with its proof, CARD_BAR_PIECE_MS, with a margin of about a tenth. The five
+   * seconds of a load and the four of a change tap stand.) */
+  var CARD_PROVED_PIECE_MS = 170;
   // (2.3: and the card's keys for the load's date, GROUP_KEYS, asked before the write, `cardWriteKeys`: about 0.16 s on a card)
   // the read and the PIN (about 0.8 s on a phone) and those keys, with a margin
   var CARD_LOAD_OWN_MS = 1000;
@@ -53598,7 +53600,7 @@
         cardDesignNote(card.key, design);
         /* The card as it is now: what this tap wrote and read, and the card's own word on its state (one GET_INFO, under the PIN given),
          * not a second read from SELECT (`cardHolderAfter`). The money is made after this tap, with no card held, and goes on in a tap of
-         * its own (26f-flashcard.js `fcSendSetUpLoad`). */
+         * its own (26f-flashcard.js `fcSendLoad`). */
         return cardHolderAfter(link, t, card, { mint: mint, unit: unit, design: design, out: out });
       });
     },
@@ -54678,7 +54680,7 @@
       var pinGiven = !(o.pin === undefined || o.pin === null || o.pin === '');
       /* No PIN given is a card with none (software 1.16): found out below, once the card is read, and written to by whoever
        * holds it, as the card takes it: no PIN and no grant. A card that has a PIN is refused as before, for want of one. */
-      if (!o.owner && !o.change && pinGiven) { try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); } }
+      if (!o.change && pinGiven) { try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); } }
       var t = cardTalk(link);
       var wrote;
       var asOwner = !!o.owner;
@@ -54695,8 +54697,8 @@
        * the payer's own, the card checks the mint's proof of each piece as it takes it, and a pretend card gains nothing, since the
        * openings stay on the real card and its change is asked of the mint again at its next tap. */
       if (o.change && !o.owner && !pin) how.noAuth = true;
-      /* `o.only`, with the PIN: the key of the card this flow read and set up a moment ago (a holder's card's first deposit, 26f-flashcard.js
-       * `fcSendSetUpLoad`), proved genuine then (`cardProvedLately`): not asked to prove it again, most of a second, and any other card is
+      /* `o.only`, with the PIN: the key of the card this flow read a moment ago (a send's second tap, or a holder's card's first deposit,
+       * 26f-flashcard.js `fcSendLoad`), proved genuine then (`cardProvedLately`): not asked to prove it again, most of a second, and any other card is
        * refused (`wrong-card`) before anything is written. The PIN is sealed to the PIN key that card's own key signs (`cardSealKey`): a card
        * that only says the key cannot take the PIN, and so nothing is written to it. */
       var onlyProved = !!o.only && !!pin && cardProvedLately(o.only);
@@ -54711,6 +54713,10 @@
         if (card.info.pin === 'blocked') throw cardRefused('6983');
         if (!o.owner && !o.change && !pin && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         if (asOwner && !card.info.owner) throw cardRefused('6a90');
+        /* A card of software 3.0 takes no load by its owner's grant alone (the card program: "The owner's grant opens no load"): its owner's
+         * load wants the PIN as anybody's does, said before anything is written (`pin-needed`), and with it the PIN is shown and then the
+         * grant given. A card of 2.3 is loaded by its owner as it always was. */
+        if (asOwner && !pin && cardIs30(card) && card.info.pinSet) throw cardError('pin-needed', 'Card needs PIN entered.');
         // not the tap after a payment after all (a read came between, say): the PIN is what writes
         if (o.change && !o.owner && !card.info.changeOwed) throw cardRefused('6982');
         // what was found for this card is asked of the mint before any of it is written
@@ -54724,13 +54730,17 @@
           if (!asOwner) {
             return cardVerify(t, card, pin).then(function () {
               card.pinGiven = true;
-              if (!(cardIs123(card) && card.info.owner)) return null;
+              /* (not asked of a card this phone is not the holder of: its grant is the holder's phone's alone, and the card answers 6A91 to
+               * anybody else's, two commands for nothing, GET_NONCE and ALLOW_LOAD) */
+              if (!(cardIs123(card) && card.info.owner) || !cardHolderOf(card.key, card.record && card.record.refundKey)) return null;
               return cardGrant(t, card.key).then(function (yes) { if (yes) { card.granted = true; card.mine = true; } }, function (e) {
                 if (e && e.card === 'gone') throw e;
               });
             });
           }
-          return cardGrant(t, card.key).then(function (yes) {
+          return (pin ? cardVerify(t, card, pin).then(function () { card.pinGiven = true; }) : Promise.resolve()).then(function () {
+            return cardGrant(t, card.key);
+          }).then(function (yes) {
             if (!yes) throw cardRefused('6a91');
             // (1.23: the holder's say in this tap, which marks a keyset it enters, and lets this phone give the card a rate it lacks, `cardLoadSend`)
             card.granted = true;
@@ -57835,4 +57845,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e29cd51facb4fbd947148e97b1fa9e2f5f59a1f10dc8097f899f217b9599fabc';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '91214b23ebaa0ceea6c04cc9065b734f22ad3f5921cdb34b6c4d37ba658bd667';

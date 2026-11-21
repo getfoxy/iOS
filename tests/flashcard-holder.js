@@ -43,6 +43,9 @@ const u32 = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
 const ins = (c) => c.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
 const sw = (r) => String(r).slice(-4);
 const card4 = (ctx) => newCard(ctx);
+// SEND > FOXY CARD asks the card's PIN before any tap (every card needs its PIN to be loaded, 26f-flashcard.js `fcSendPinFirst`): typed
+// here, and dropped where the card turns out to be new (its set-up asks for a PIN of its own)
+const pinAhead = (a) => { const p = pad(a); if (p && p.title === 'CARD PIN') p.type('8642'); };
 // whether a phone keeps any of a card's history: what it read of its log, or its receipts
 const keptFor = (ctx, key) => ['foxy.flashcard.receipts', 'foxy.flashcard.logseen'].some((k) => {
   try { return !!(JSON.parse(ctx.storage.getItem(k) || '{}') || {})[key]; } catch (e) { return true; }
@@ -629,7 +632,7 @@ function amt(a) {
     cash.tap();
     payer.fcSendCard();
     ok(payer.state.screen === 'amount' && payer.state.flow === 'cardSend', 'SEND > FOXY CARD asks for the amount first');
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await until('the welcome', () => !!welcome(payer));
     ok(payer.state.screen === 'fcWelcome' && welcome(payer).buttons === 'SET UP CARD,CANCEL' && !pad(payer)
        && welcome(payer).line === 'Set it up for the person who holds it. Then tap it once more to put the money on.',
@@ -637,7 +640,7 @@ function amt(a) {
     welcome(payer).press('CANCEL');
     ok(!welcome(payer) && payer.state.screen === 'amount' && payer.state.flow === 'cardSend' && payer.state.amount === '1500', 'CANCEL is SEND’s keypad again, as it was');
     cash.tap();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await until('the welcome again', () => !!welcome(payer));
     welcome(payer).press('SET UP CARD');
     ok(named(payer) && named(payer).title === 'NAME CARD' && named(payer).skipShown && payer.state.stack.slice(-1)[0] === 'fcWelcome' && !pad(payer),
@@ -993,7 +996,7 @@ function amt(a) {
     R.nfc = u1;
     u1.tap();
     payer.fcSendCard();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await throughWelcome(payer, 'the set-up pad');
     pad(payer).type('8642'); pad(payer).type('8642');
     wheelSet(payer); wheelSet(payer);
@@ -1015,7 +1018,7 @@ function amt(a) {
     payer.setState({ screen: 'home', stack: [], fc: null });
     u2.tap();
     payer.fcSendCard();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await throughWelcome(payer, 'the set-up pad');
     pad(payer).type('8642'); pad(payer).type('8642');
     skipBoth(payer);
@@ -1041,7 +1044,7 @@ function amt(a) {
     payer.setState({ screen: 'home', stack: [], fc: null });
     u2.tap();
     payer.fcSendCard();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await throughWelcome(payer, 'the set-up pad again');
     ok(pad(payer).title === 'CREATE A PIN' && R.sheet.some((x) => x === 'error: Finish setting up the card'),
        'a later send to it takes its set-up up again, from CREATE A PIN (the card has no record, so it takes the PIN typed now)', pad(payer).title);
@@ -1059,7 +1062,7 @@ function amt(a) {
     payer.setState({ screen: 'home', stack: [], fc: null });
     u3.tap();
     payer.fcSendCard();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await throughWelcome(payer, 'the set-up pad');
     pad(payer).type('8642'); pad(payer).type('8642');
     skipNoPin(payer); wheelSet(payer);
@@ -1070,7 +1073,7 @@ function amt(a) {
     payer.setState({ screen: 'home', stack: [], fc: null });
     u3.tap();
     payer.fcSendCard();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await until('the welcome of a card cut short', () => !!welcome(payer) && welcome(payer).line === 'Its set-up was cut short. The person who holds it finishes it here.');
     await throughWelcome(payer, 'the PIN pad');
     ok(pad(payer).title === 'CARD PIN' && /set-up was cut short/.test(pad(payer).sub), 'a later send to a card cut before its numbers asks the holder’s PIN once', pad(payer).title + ' / ' + pad(payer).sub);

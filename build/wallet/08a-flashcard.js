@@ -4830,7 +4830,9 @@
   var CARD_PIECE_MS = 205;
   /* A piece of a load goes on with the mint's proof kept (the piece, then 96 bytes of proof): 270 ms each on a phone, measured at a first
    * load (21 pieces written in 5,635 ms; 20 in 4,502 ms). Every load's piece is budgeted at this; change keeps CARD_PIECE_MS. */
-  var CARD_PROVED_PIECE_MS = 230;
+  /* (2026-11-21: 170, where it was 230: the measured 157 ms a piece with its proof, CARD_BAR_PIECE_MS, with a margin of about a tenth. The five
+   * seconds of a load and the four of a change tap stand.) */
+  var CARD_PROVED_PIECE_MS = 170;
   // (2.3: and the card's keys for the load's date, GROUP_KEYS, asked before the write, `cardWriteKeys`: about 0.16 s on a card)
   // the read and the PIN (about 0.8 s on a phone) and those keys, with a margin
   var CARD_LOAD_OWN_MS = 1000;

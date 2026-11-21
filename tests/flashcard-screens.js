@@ -2530,7 +2530,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await settle();
       ok(free.balance() === 700 && owner.state.paidAmount === 700 && owner.state.stack.slice(-1)[0] === 'home' && (await H2.W.balanceSats()) < had - 699,
          'the card took the money in that tap, and ON THE CARD, the success screen, says so over Home', owner.state.paidAmount + ' | ' + free.balance());
-      ok(H2.W.cardOwed().length === 0 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1, 'in one sheet, and nothing is left owed', H2.sheet.join(' / '));
+      // (two sheets, the mint asked between them with no card held: the keeper's rule of 2026-11-21, 26f-flashcard.js `fcSendLoad`)
+      ok(H2.W.cardOwed().length === 0 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 2, 'in two sheets, the read and the write, and nothing is left owed', H2.sheet.join(' / '));
       owner.setState({ screen: 'home', stack: [] }); if (owner.paidDismissed) owner.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
       ok(owner.state.screen === 'home' && owner.state.stack.length === 0, 'DONE: home');
       // this phone's own card, after another phone's: the cards on file here want the PIN first, so the pad comes before any sheet
@@ -2569,7 +2570,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       pad(owner).type('1234');
       await until('the money to be on the card', () => owner.state.screen === 'paid' && owner.state.paidSays === 'ON THE CARD');
       await settle();
-      ok(keyed.balance() === 800 && owner.state.paidAmount === 300 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1, 'the right PIN writes it, in one sheet', String(keyed.balance()) + ' | ' + H2.sheet.join(' / '));
+      ok(keyed.balance() === 800 && owner.state.paidAmount === 300 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 2, 'the right PIN writes it, in two sheets (the read, then the write)', String(keyed.balance()) + ' | ' + H2.sheet.join(' / '));
       const lastRead = H2.W.cardLastRead();
       ok(!!lastRead && lastRead.key === keyed.key && lastRead.info.pinFirst === true && lastRead.info.version === CARD_V,
          'the wallet keeps the last card read in any flow, its key and what it said (`cardLastRead`)', JSON.stringify(lastRead && [lastRead.key === keyed.key, lastRead.info.version]));
@@ -2617,8 +2618,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ahead.push(owner.fcSendPinFirst());                    // none read, a card on file that says nothing
       file = { a: { pinFirst: true, software: '2.3' }, b: { mint: 'm' } };
       ahead.push(owner.fcSendPinFirst());                    // none read, the cards on file that say want it first
-      ok(ahead.join() === 'true,false,false,true',
-         'SEND > FOXY CARD asks the PIN ahead of this phone’s own card just read, not of a card that is not its own; with none of its own read, only where the cards on file that say want it, and one does',
+      ok(ahead.join() === 'true,true,true,true',
+         'SEND > FOXY CARD asks the PIN ahead of any card (every card needs its PIN to be loaded): its own card just read, a customer’s, none read',
          ahead.join());
       /* the edge swipe back off the card's screen leaves the card behind, as HOME does; a screen above it comes back to it (the app's
        * own `back`, 01-ui-basics.js, lifted out of its file: the kit's stands in for it everywhere else) */

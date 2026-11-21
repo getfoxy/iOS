@@ -16,7 +16,13 @@
  *      no card held, then the deposit's tap;
  *   6  a payment from a card with no owner, within its limit and its no-PIN allowance: its commands, pinned (no AUTH, no PIN, no wait, no
  *      mint asked while the sheet is up), and the screens' estimate of it is the tap's own work, about a second and a half, not a floor of
- *      three seconds the card no longer waits.
+ *      three seconds the card no longer waits;
+ *   7  SEND > FOXY CARD from a stranger's phone to an owned card: the PIN asked before any tap, even with no card on file (a); two taps,
+ *      the first reading, proving (AUTH), showing the PIN and asking the keys of the load's date, the mint asked between them with no
+ *      sheet up, the second showing the PIN once and writing, with no AUTH (b, c); no grant asked by a phone that is not the card's
+ *      holder (d); a load's tap budgeted at 170 ms a piece, the five seconds and the four of change standing (e);
+ *   8  a card of 3.0 takes no load by its owner's grant alone: its owner's load without the PIN is refused before anything is written
+ *      (`pin-needed`), and with it the PIN is shown and the grant given; a card of 2.3 as it was (f).
  */
 const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, pad, card: cardUp, settle, keyIn, welcome, speed, named } = require('./flashcard-ui-kit');
@@ -26,6 +32,9 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
   if (!good) failed += 1;
 };
+// SEND > FOXY CARD asks the card's PIN before any tap (every card needs its PIN to be loaded, 26f-flashcard.js `fcSendPinFirst`): typed
+// here, and dropped where the card turns out to be new (its set-up asks for a PIN of its own)
+const pinAhead = (a) => { const p = pad(a); if (p && p.title === 'CARD PIN') p.type('8642'); };
 const insOf = (sent) => sent.map((a) => (a.slice(0, 4) === '00a4' ? 'a4' : a.substr(2, 2)));
 // what a read says of a card that matters to its screen and to what is made for it next
 const view = (c) => ({
@@ -128,7 +137,7 @@ const diff = (a, b, at) => {
     c.tap();
     payer.setState({ screen: 'home', stack: [], fc: null });
     payer.fcSendCard();
-    keyIn(payer, 1500);
+    keyIn(payer, 1500); pinAhead(payer);
     await until('the welcome', () => !!welcome(payer));
     welcome(payer).press('SET UP CARD');
     if (named(payer)) named(payer).skip();
@@ -236,6 +245,75 @@ const diff = (a, b, at) => {
     a._fcCard = null;
     ok(secs[0] === 1 && secs[1] === 8 && secs[2] === 10 && floor3 === 3,
        '6  the screens say a payment within the limit holds the card about 1 s (the tap’s own work), 8 s two limits’ worth, and a floor only where the card says one', JSON.stringify([secs, floor3]));
+  }
+
+  /* ---- 7: SEND > FOXY CARD from a stranger's phone, to an owned card --------------------------------------------------------- */
+  {
+    const H = await funded({}, 20000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 20000);
+    const c = newCard(H);
+    c.tap();
+    await H.W.cardSetUp(c, { pin: '1357', recoverable: true });
+    c.tap();
+    await H.W.cardAdd(c, { sats: 2000, pin: '1357' });
+    const stranger = appOn(R);
+    stranger.price = 60000;
+    await stranger.refreshBalance();
+    ok(Object.keys(R.W.cardsKnown() || {}).length === 0 && stranger.fcSendPinFirst() === true, '7a a phone with no card on file asks the PIN first');
+    R.nfc = c;
+    c.tap();
+    const from = R.trace.length;
+    stranger.fcSendCard();
+    keyIn(stranger, 700);
+    ok(!!pad(stranger) && pad(stranger).title === 'CARD PIN' && pad(stranger).cta === 'TAP CARD' && R.trace.slice(from).indexOf('begin') < 0,
+       '7a the PIN pad comes up after the amount, before any tap', pad(stranger) && pad(stranger).title);
+    const at = c.sent.length;
+    const marks = [];
+    R.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) marks.push(c.sent.length); return null; };
+    pad(stranger).type('1357');
+    await until('the money on the owned card', () => c.balance() === 2700 && !(stranger._fcTaps > 0));
+    await settle();
+    R.fate = null;
+    const sheets = sheetsOf(R, from);
+    const tap1 = insOf(c.sent.slice(at, marks[0])), tap2 = insOf(c.sent.slice(marks[0]));
+    ok(sheets.good && sheets.sheets === 2 && sheets.between > 0, '7b two taps, the mint asked between them and never while a sheet was up', JSON.stringify(sheets));
+    ok(tap1.includes('15') && tap1.filter((x) => x === '40').length === 1 && tap1[tap1.length - 1] === '1d' && !tap1.includes('30'),
+       '7b the first tap: read, proved (AUTH), its PIN shown once, its keys for the date (GROUP_KEYS) last; nothing written', tap1.join(' '));
+    ok(!tap2.includes('15') && tap2.filter((x) => x === '40').length === 1 && tap2.includes('30') && !tap2.includes('45'),
+       '7b-d the second tap: no AUTH (the first tap’s proof, the PIN sealed to the card’s own key), its PIN once, its pieces, and no grant asked', tap2.join(' '));
+    // (d) a write by a phone that is not the card's holder asks no grant
+    ok(!insOf(c.sent.slice(at)).includes('45'), '7d no ALLOW_LOAD from a phone that is not the card’s holder', insOf(c.sent.slice(at)).join(' '));
+    // (e) the budget of a load's tap
+    const B = (await funded({ realTapCosts: true }, 0)).W.cardTapBudget();
+    ok(B.provedPieceMs === 170 && B.load === Math.floor((B.tapMs - B.loadOwnMs) / 170) && B.tapMs === 5000 && B.changeTapMs === 4000,
+       '7e a load’s tap is budgeted at 170 ms a piece (157 measured), in its five seconds; a change tap keeps its four', JSON.stringify([B.provedPieceMs, B.load, B.tapMs, B.changeTapMs]));
+  }
+
+  /* ---- 8: a card of 3.0, its owner's load ------------------------------------------------------------------------------------- */
+  for (const version of ['3.0', '2.3']) {
+    const H = await funded({}, 20000);
+    const c = newCard(H, undefined, { version });
+    c.tap();
+    await H.W.cardSetUp(c, { pin: '2468', recoverable: true });
+    c.tap();
+    await H.W.cardPrepare(await H.W.cardLook(c, { short: true, mine: true }), 600);
+    c.tap();
+    c.sent.length = 0;
+    const r = await H.W.cardWrite(c, { owner: true }).then((x) => 'written ' + x.amount, (e) => e && e.card);
+    const wrote = insOf(c.sent).includes('30');
+    if (version === '3.0') {
+      ok(r === 'pin-needed' && !wrote && c.balance() === 0, '8  3.0: its owner’s load with no PIN is refused before anything is written', r + ' ' + insOf(c.sent).join(' '));
+      c.tap();
+      c.sent.length = 0;
+      const r2 = await H.W.cardWrite(c, { owner: true, pin: '2468' }).then((x) => 'written ' + x.amount, (e) => e && e.card);
+      const l2 = insOf(c.sent);
+      ok(r2 === 'written 600' && c.balance() === 600 && l2.indexOf('40') >= 0 && l2.indexOf('45') > l2.indexOf('40'),
+         '8  3.0: with its PIN, the PIN shown, then the grant, then the pieces', r2 + ' ' + l2.join(' '));
+    } else {
+      // (the phone asks the grant as it always did, and the card's own answer decides: the stand-in card of 2.3 wants the PIN for every load)
+      const l = insOf(c.sent);
+      ok(l.slice(-2).join(' ') === '44 45' && l.indexOf('45') >= 0, '8  2.3: its owner’s load is asked as it was, by the grant, the card’s answer deciding', r + ' ' + l.join(' '));
+    }
   }
 
   console.log(failed ? '\n' + failed + ' failed' : '\nall flashcard-setup-holds checks pass');
