@@ -1662,7 +1662,11 @@
         // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)
         out.done = (wrote.done || []).slice();
         return out;
-      });
+      }).then(function (out) {
+        // what this phone made for a card it does not own and is still owed: handed to the card's owner once the card is let go (`cdHandBackSoon`)
+        if (out.left > 0) cdHandBackSoon();
+        return out;
+      }, function (e) { cdHandBackSoon(); throw e; });
     },
 
     /* Both: read the card, make the pieces, write them (`opts.owner` or `opts.pin`, as `cardWrite`). The figure is `opts.amount` or

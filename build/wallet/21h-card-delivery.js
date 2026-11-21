@@ -34,6 +34,10 @@
     _cardDropCopy: function (j) { return cdCopyOne(j); },
     // (tests: the box keys and the inbox name as this page works them out, for a second implementation to hold them to)
     _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
+    /* Money this phone made for a card it does not own and could not write, handed to the card's owner by its box 0 (`cdHandBackAll`): run
+     * on every connect and after such a write; here for the suites. `_cardHandBackKey`: box 0's signing key of a week a read gave, tests only. */
+    cardHandBack: function () { return cdHandBackAll(); },
+    _cardHandBackKey: function (cardKey, W) { var s = cdInboxSeen[cardKey]; return (cdTests() && s && s.names[String(W)]) ? cdBox(s.names[String(W)], 0).s : ''; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
     // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)

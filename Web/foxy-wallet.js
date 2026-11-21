@@ -36614,6 +36614,125 @@
     });
   }
 
+  /* ---- money a stranger's phone made for a card and could not write, handed to its owner (offline-change build, keeper's item of
+   * 2026-11-21) ----------------------------------------------------------------------------------------------------------------------
+   *
+   * A phone that is not a card's owner makes pieces for it (SEND > FOXY CARD, or a till's change tail), locked to the card's own keys for a
+   * date D with its refund key (GROUP_KEYS in the tap), and the tap breaks before they are on: today they wait only on that phone
+   * (CARD_OWED), until the card is tapped there again. No other phone can learn of them from the card (the card holds no opening for
+   * them: their secrets are that phone's) nor from the mint (it signed blind, and nobody else knows the blinded messages). So that phone
+   * hands them over: the card's box 0 of the week (whose key any reader of INBOX has, `cdInboxRead`) is sent a hand-back, signed by the
+   * box's own key: { v: 1, type: 'foxy-card-handback', W, j: 0, id, D, token, pad, sig }. Readers never look at it (box 0 holds them to
+   * the owner's mark, `cdOwnOk`); the card's owner does (`cdOwnerLook`), checks every piece is its card's for D and unspent at the card's
+   * mint (`cdHandBackIn`), and files it as one of its own sends: posted to box 0 with its mark, so ANY Foxy reader puts it on at the card's
+   * next tap with the PIN, and its own phone at its next PIN tap; if nobody does, it comes back to the owner a day after D, as every send
+   * does (`cdTakeBack`). The phone that made it keeps its own row and still writes it at a tap there; the card takes a piece once (6A94).
+   * No card change. Only with the delivery switch on (CARD_DELIVERY, off as Foxy ships: build 2 is unchanged), only for a card with an
+   * owner (a simple card has no owner to hand to, and undated pieces no box), and posted again at most once a day while owed. */
+  var CD_HANDBACK_TYPE = 'foxy-card-handback';
+  var CD_HANDBACK_AGAIN_MS = 24 * 3600 * 1000;
+  // the hand-backs owed rows were sent as, by row id: when (session-wide; the row itself is not touched, it is the money's)
+  var cdHandedAt = /** @type {Object<string, number>} */ ({});
+  function cdHandBackDue() {
+    var now = Date.now();
+    return cardStore(CARD_OWED).filter(function (r) {
+      if (!r || r.stuck || Array.isArray(r.blind) || typeof r.token !== 'string' || !r.card) return false;
+      if (cardHolderOf(r.card, '') || cardsOnFile()[r.card]) return false;
+      var seen = cdInboxSeen[r.card];
+      if (!seen || !seen.names || !Object.keys(seen.names).length) return false;
+      return now - (Number(cdHandedAt[r.id]) || 0) >= CD_HANDBACK_AGAIN_MS;
+    });
+  }
+  function cdHandBackSoon() {
+    if (!CARD_DELIVERY) return;
+    cardAfter(function () { setTimeout(function () { cdHandBackAll().then(null, function () {}); }, 0); });
+  }
+  function cdHandBackAll() {
+    if (!CARD_DELIVERY || !routeOpen()) return Promise.resolve(0);
+    var sent = 0;
+    return cdHandBackDue().reduce(function (chain, r) {
+      return chain.then(function () {
+        var info = null;
+        try { info = FoxyWallet.tokenInfo(r.token); } catch (e) { info = null; }
+        var ps = (info && info.proofs) || [];
+        if (!ps.length) return null;
+        var D = 0, dated = true;
+        ps.forEach(function (p) {
+          var parts = cardSecretParts(p.secret);
+          if (!parts || !parts.all || !CD_HEX33.test(String(parts.refundKey || '')) || !(Number(parts.date) > 0)) { dated = false; return; }
+          if (!D) D = Number(parts.date);
+          if (Number(parts.date) !== D) dated = false;
+        });
+        // (undated, or of two dates: nobody's to take back and no box's: it waits here, as before)
+        if (!dated || !D || D - cardDateMargin() <= cdNow()) { console.log('[foxy] card: money owed to a card here is not handed to its owner: ' + (!dated ? 'not dated pieces of one date' : 'its pickup has closed')); return null; }
+        var seen = cdInboxSeen[r.card];
+        var weeks = Object.keys(seen.names).map(Number).sort(function (a, b) { return b - a; });
+        var W = weeks[0], box = cdBox(seen.names[String(W)], 0);
+        // (in tokens of CD_PIECES_MOST pieces at the most: what one tap writes, and what the owner files of one message)
+        var parts2 = [];
+        var at0 = canonicalMint(String((info && info.mint) || '')), u0 = unitOf(info && info.unit) || 'sat';
+        for (var q = 0; q < ps.length; q += CD_PIECES_MOST) parts2.push(encodeToken(at0, ps.slice(q, q + CD_PIECES_MOST), u0));
+        var all = true;
+        return parts2.reduce(function (ch, tok) {
+          return ch.then(function () {
+            var m = /** @type {any} */ ({ v: 1, type: CD_HANDBACK_TYPE, W: W, j: 0, id: cdId(), D: D, token: tok });
+            m.sig = cdSign(m, box.s);
+            m.pad = cdPad(String(tok).length);
+            return cdPostTwice(cidNprofile(box.Q), function () { return JSON.stringify(m); }).then(function () { sent += 1; },
+              function (e) { all = false; console.warn('[foxy] card: a hand-back was not posted yet:', (e && e.message) || e); });
+          });
+        }, Promise.resolve()).then(function () {
+          if (!all) return;
+          cdHandedAt[r.id] = Date.now();
+          console.log('[foxy] card: money this phone made for a card it does not own, not on it yet, was handed to the card\u2019s owner by its box (' + parts2.length + ' message(s))');
+        });
+      });
+    }, Promise.resolve()).then(function () { return sent; });
+  }
+  /* A hand-back heard in a card's box 0 by its owner: every piece the card's for D (its secret rebuilt from c), D within the window, the
+   * card's mint and unit with the mint's proof and its word UNSPENT (`cdCheckPieces`), and not filed already. Filed as a send of the
+   * owner's own (state 'out'), never counted in a balance. Resolves 'filed', 'had', 'refused' or '' (not now). */
+  function cdHandBackIn(cardKey, m) {
+    var file = cardsOnFile()[cardKey];
+    var held = cardSecretsHeld[cardKey];
+    if (!file || !Array.isArray(held) || !held.length) return Promise.resolve('');
+    var c = held[held.length - 1].c, R = String(file.refundKey || '').toLowerCase();
+    var D = Number(m.D);
+    if (!Number.isSafeInteger(D) || D - cardDateMargin() <= cdNow() || D > cdNow() + cardHoldSecs() + 2 * 86400) return Promise.resolve('refused');
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(m.token); } catch (e) { info = null; }
+    var ps = (info && info.proofs) || [];
+    if (!ps.length || ps.length > CD_PIECES_MOST) return Promise.resolve('refused');
+    var keys = cardKeysFrom(cardKey, c, R, D);
+    var nonces = [];
+    for (var i = 0; i < ps.length; i++) {
+      var parts = cardSecretParts(ps[i].secret);
+      var built = '';
+      try { built = parts ? cardSecret(parts.nonce, keys.key, D, keys.refund, CARD_FORMAT_ALL) : ''; } catch (e2) { built = ''; }
+      if (!parts || !built || built !== String(ps[i].secret)) return Promise.resolve('refused');
+      nonces.push(parts.nonce);
+    }
+    var th = cdTh(m.token);
+    var had = function () { return cdRows().some(function (r) { return r.card === cardKey && (r.th === th || doSameNonces(r.nonces, nonces)); }); };
+    if (had()) return Promise.resolve('had');
+    var mint = canonicalMint(String((info && info.mint) || '')), unit = unitOf(info && info.unit) || 'sat';
+    return cdCheckPieces(cardKey, doCardLike(cardKey), { mint: mint, unit: unit, token: m.token }, true).then(function (why) {
+      if (why) { console.log('[foxy] card: a hand-back was not filed: ' + why); return CD_UNANSWERED.indexOf(why) >= 0 ? '' : 'refused'; }
+      if (had()) return 'had';
+      /* (posted to box 0 for every reader only where its pieces are cut as a reader takes a delivery, `cdDropShape`: a load cut for a
+       * card's drawer is not, and a reader would refuse it. Then it goes on at this phone's own next tap of the card with its PIN) */
+      var shape = cdDropShape(m.token, cdMostPiece(cardKey, unit));
+      if (shape) console.log('[foxy] card: a hand-back is not cut as readers take deliveries (' + shape + '); it goes on at this phone\u2019s next tap of the card');
+      var put = cdPutSoft({ id: cdId(), sid: String(m.id || ''), stag: '', th: th, card: cardKey, mint: mint, unit: unit, amount: sumProofs(ps), D: D,
+                            at: cdNow(), weeks: shape ? [] : cdWeeksFor(cdNow(), D), token: m.token, nonces: nonces, key: keys.key, refund: keys.refund,
+                            state: 'out', posted: {}, tries: 0, incoming: true, handBack: true, checked: true, checkedAt: Date.now(), from: '',
+                            checks: 0, nextCheck: 0, copyAt: Date.now() + cidCopyDelay() });
+      if (!put) return '';
+      console.log('[foxy] card: ' + cardSaid(sumProofs(ps), unit) + ' another phone made for this card and could not put on is filed here, to go on at its next tap');
+      return 'filed';
+    });
+  }
+
   var cdPosting = null;
   /* Every open row, posted to box 0 of each week its window touches that is due (never posted, or a day ago); the first time a
    * relay takes one, its copy to this seed's recovery key is set for a while later (`cdCopyAll`). One at a time. */
@@ -37400,7 +37519,9 @@
      * 08k-card-dropoff.js `doIncoming`, `cdCopyOne`; one not checked yet waits for its check, and nothing unchecked is ever written.
      * Read with the switch off too: what a switched-on build sent from this phone, and left here, still goes on at the owner's tap) */
     var drops = cdRows().filter(function (r) { return r.card === card.key && cdOpen(r, now) && !cdUnproven(r); }).map(function (r) {
-      return { id: r.id, card: r.card, token: r.token, unit: r.unit, amount: r.amount, nonces: r.nonces, own: true, incoming: !!r.incoming };
+      /* (a hand-back, `cdHandBackIn`: pieces the card's own keys rebuild, made by another phone as a load and cut for the card's drawer; on
+       * the owner's own tap they are written as that load would have been, with no drop-off's shape asked of them) */
+      return { id: r.id, card: r.card, token: r.token, unit: r.unit, amount: r.amount, nonces: r.nonces, own: true, incoming: !!r.incoming && !r.handBack };
     });
     return drops;
   }
@@ -37816,9 +37937,14 @@
                   || typeof d.token !== 'string' || d.token.length > CD_BODY_MAX || !doMarkStill(x.grant, d.D)) return null;
               return doIncoming(x.card, x.grant.j, d).then(noted(x.card, x.grant.j, x.grant.gen, j.tag, d), failed);
             }
-            if (j.type !== CD_PROOF_TYPE && j.type !== CD_TYPE) return null;
+            if (j.type !== CD_PROOF_TYPE && j.type !== CD_TYPE && j.type !== CD_HANDBACK_TYPE) return null;
             var where = (byWeek[String(j.W) + '|' + String(j.j)] || []).filter(function (w) { return w.S === by[i]; })[0];
             if (!where) return null;
+            // money another phone made for the card and could not put on, handed over by its box 0 (`cdHandBackIn`)
+            if (j.type === CD_HANDBACK_TYPE) {
+              if (j.j !== 0 || typeof j.token !== 'string' || !CD_ID.test(String(j.id || ''))) return null;
+              return cdHandBackIn(where.card, j).then(null, function (e) { console.warn('[foxy] card: a hand-back was not filed: ' + ((e && e.message) || e)); });
+            }
             // a drop-off in a person's box: filed as money waiting for the card, from them (08k-card-dropoff.js `doIncoming`)
             if (j.type === CD_TYPE) return j.j >= 1 ? doIncoming(where.card, j.j, j).then(noted(where.card, j.j, -1, j.tag, j), failed) : null;
             if (j.j !== 0 || !names(where.card, j.token)) return null;
@@ -38082,9 +38208,9 @@
       if (!cdRows().length) return Promise.resolve(null);
       return cdTakeBack().then(null, function () { return null; });
     }
-    if (!cdRows().length && !doGrants().length && !doIds().length) return Promise.resolve(null);
+    if (!cdRows().length && !doGrants().length && !doIds().length && !cdHandBackDue().length) return Promise.resolve(null);
     cdTidy();
-    return cdPostAll().then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(true); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
+    return cdHandBackAll().then(null, function () { return 0; }).then(function () { return cdPostAll(); }).then(function () { return doOnConnect(); }).then(function () { return cdOwnerLook(true); }).then(function () { return cdTakeBack(); }).then(null, function (e) {
       console.warn('[foxy] card: the sends for pickup were not looked after:', (e && e.message) || e);
       return null;
     });
@@ -55962,7 +56088,11 @@
         // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)
         out.done = (wrote.done || []).slice();
         return out;
-      });
+      }).then(function (out) {
+        // what this phone made for a card it does not own and is still owed: handed to the card's owner once the card is let go (`cdHandBackSoon`)
+        if (out.left > 0) cdHandBackSoon();
+        return out;
+      }, function (e) { cdHandBackSoon(); throw e; });
     },
 
     /* Both: read the card, make the pieces, write them (`opts.owner` or `opts.pin`, as `cardWrite`). The figure is `opts.amount` or
@@ -57363,6 +57493,10 @@
     _cardDropCopy: function (j) { return cdCopyOne(j); },
     // (tests: the box keys and the inbox name as this page works them out, for a second implementation to hold them to)
     _cardBox: function (nameHex, j) { return cdTests() ? cdBox(nameHex, j) : null; },
+    /* Money this phone made for a card it does not own and could not write, handed to the card's owner by its box 0 (`cdHandBackAll`): run
+     * on every connect and after such a write; here for the suites. `_cardHandBackKey`: box 0's signing key of a week a read gave, tests only. */
+    cardHandBack: function () { return cdHandBackAll(); },
+    _cardHandBackKey: function (cardKey, W) { var s = cdInboxSeen[cardKey]; return (cdTests() && s && s.names[String(W)]) ? cdBox(s.names[String(W)], 0).s : ''; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
     // (tests: the owner's key for its card, `cdOwnerKey`, to sign as only the owner can)
@@ -59099,4 +59233,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c70ad5bf015b2110ded01ba8daaf3050fb7ddd750a097ce80211da406aae7fe7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3a3ffa8f3240a740ff5884161eeb4f23ecdfb9e51456f4a7d4ccaa0218089b86';
