@@ -19224,6 +19224,7 @@
           var list = cardDleqParse(r.sw === '9000' ? r.data : '', two.length);
           two.forEach(function (x, k) {
             var d = list[k] ? cardDleqOf(list[k]) : null;
+            if (d) lastDleq[x.place] = d; else delete lastDleq[x.place];
             out.push({ b: x.b, piece: x.piece || null, ok: !d ? false : (rebuilds(x, d) ? true : null) });
           });
         });
@@ -19231,6 +19232,28 @@
     }
     return walk.then(function () { return out; });
   }
+
+  /* `cardChangeProve` for places each of which may be any of several outputs (`fits`): the place's r is asked once, and is held against each
+   * output's blinded message in turn. Resolves [{ b, ok }], one for every output a place proved (ok true), and none for the rest. */
+  function cardChangeProveAll(t, card, one) {
+    var CT = window.CashuTS;
+    return cardChangeProve(t, card, one.map(function (x) { return { b: x.b, nonce: x.nonce, date: x.date, place: x.place, piece: null }; })).then(function () {
+      // (each place's r as that asking read it, `lastDleq`: one command a place, never asked twice)
+      var out = [];
+      one.forEach(function (x) {
+        var d = lastDleq[x.place];
+        if (!d) return;
+        var secret = '';
+        try { secret = cardSecretOf(card, x.nonce, x.date); } catch (e) { return; }
+        var B = '';
+        try { B = String(CT.blindMessage(new TextEncoder().encode(secret), BigInt('0x' + d.r)).B_.toHex(true)).toLowerCase(); } catch (e2) { return; }
+        x.fits.forEach(function (b) { if (B === String(b.B_).toLowerCase()) out.push({ b: b, ok: true }); });
+      });
+      return out;
+    });
+  }
+  // the r each place gave at the last proving (`cardChangeProve`), by place, for `cardChangeProveAll`
+  var lastDleq = /** @type {Object<number, {e: string, s: string, r: string}>} */ ({});
 
   /* The mark on an owed output that the card answered it written (`written`: the nonce, its date and its place), set or let go. */
   function cardChangeMark(rowId, B_, mark) {
@@ -19254,8 +19277,8 @@
    * asked again at the next tap, until a read shows it on the card or the mint shows it spent; its owner may give it up by hand
    * (`cardGiveUp`). */
 
-  // the most places a tap looks through for change whose opening the card no longer lists
-  var CARD_CHANGE_LOOK = 12;
+  // the most places a tap looks through for change whose opening the card no longer lists, and how many taps of a row look at all
+  var CARD_CHANGE_LOOK = 12, CARD_CHANGE_LOOK_TAPS = 3;
   function cardLoadChange(t, card, row, openings, landed, mend, writing) {
     var CT = window.CashuTS;
     var date = Number(row.date) || 0, pieces = [], stuck = [], refused = 0, mended = 0;
@@ -19405,14 +19428,21 @@
       /* An opening not listed: its piece looked for among the card's pieces of its size and date that this read lists by nonce, each proved
        * by its r. One that rebuilds the blinded message owed is that change, on the card (another phone wrote it): it is no longer owed. */
       if (!unlisted.length) return null;
+      var missed = false;
       /* (the places of its size and date, by this tap's listing; where the listing was short, their nonces read whole, three to a command,
        * CARD_CHANGE_LOOK of them at the most in a tap) */
-      var places = {}, at0 = [];
-      unlisted.forEach(function (b) {
-        (card.pieces || []).forEach(function (x) {
-          if (x && Number.isInteger(x.i) && satsOf(x.amount) === satsOf(b.amount) && (Number(x.date) || 0) === date && !places[x.i] && at0.length < CARD_CHANGE_LOOK) { places[x.i] = x; at0.push(x); }
-        });
+      /* (each place once for all the outputs looked for, and of its size and either date the output may carry: the row's, and the one a
+       * card's answer gave it; CARD_CHANGE_LOOK places in a tap, the next ones at the next tap, so a deep drawer is looked through in turn) */
+      var dateOk = function (b, x) { var d = Number(x.date) || 0; return d === date || (b.writtenDate != null && d === Number(b.writtenDate)); };
+      var pool = (card.pieces || []).filter(function (x) {
+        return x && Number.isInteger(x.i) && unlisted.some(function (b) { return satsOf(x.amount) === satsOf(b.amount) && dateOk(b, x); });
       });
+      var turn = Math.max(0, Number(row.looks) || 0) * CARD_CHANGE_LOOK;
+      var at0 = [], places = {};
+      for (var q = 0; q < pool.length && at0.length < CARD_CHANGE_LOOK; q++) {
+        var x0 = pool[(turn + q) % pool.length];
+        if (!places[x0.i]) { places[x0.i] = x0; at0.push(x0); }
+      }
       var nonceAt = {}, read = Promise.resolve();
       at0.forEach(function (x) { if (x.nonce) nonceAt[x.i] = String(x.nonce); });
       var bare = at0.filter(function (x) { return !x.nonce; });
@@ -19430,14 +19460,20 @@
         })(bare.slice(k, k + 3));
       }
       return read.then(function () {
-        var cands = [];
-        unlisted.forEach(function (b) {
-          at0.forEach(function (x) { if (nonceAt[x.i] && satsOf(x.amount) === satsOf(b.amount)) cands.push({ b: b, nonce: nonceAt[x.i], date: date, place: x.i, piece: null }); });
+        /* (each place proved once: its r, asked once, is held against every output of its size and date) */
+        var one = [], forPlace = {};
+        at0.forEach(function (x) {
+          if (!nonceAt[x.i]) return;
+          var fits = unlisted.filter(function (b) { return satsOf(x.amount) === satsOf(b.amount) && dateOk(b, x); });
+          if (!fits.length) return;
+          forPlace[x.i] = fits;
+          one.push({ b: fits[0], nonce: nonceAt[x.i], date: Number(x.date) || 0, place: x.i, piece: null, fits: fits });
         });
-        return cands.length ? cardChangeProve(t, card, cands) : [];
+        if (!one.length) return [];
+        return cardChangeProveAll(t, card, one);
       }).then(function (res) {
         unlisted.forEach(function (b) {
-          if (!res.some(function (r) { return r.b === b && r.ok === true; })) { stuck.push({ blind: b, why: 'unlisted' }); return; }
+          if (!res.some(function (r) { return r.b === b && r.ok === true; })) { stuck.push({ blind: b, why: 'unlisted' }); missed = true; return; }
           try {
             mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) {
               if (!r || r.id !== row.id || !Array.isArray(r.blind)) return r;
@@ -19447,6 +19483,11 @@
           } catch (eU) {}
           console.log('[foxy] card: change owed to it is on it already, proved by its r; no longer owed here');
         });
+        /* a look that did not find all of it is counted on the row (`looks`): the next tap looks at the next places, and after
+         * CARD_CHANGE_LOOK_TAPS such taps it is looked for no more, and stays owed, shown, for its owner to give up by hand */
+        if (missed) {
+          try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) { return (r && r.id === row.id) ? Object.assign({}, r, { looks: (Number(r.looks) || 0) + 1 }) : r; })); } catch (eL) {}
+        }
       });
     }).then(function () { return { pieces: pieces, stuck: stuck, refused: refused, mended: mended }; });
   }
@@ -20095,7 +20136,10 @@
     // (the PIN in this tap: change kept for a keyset the card had not been taught goes on again, the card taught first, `cardTeachKeys`)
     var pinHere = !!(t.pinShown || card.pinGiven);
     if (pinHere) cardUnstickKeys(card.key);
-    var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
+    cardGoneBack(card.key);
+    /* (a row of the card's own change whose opening is not listed, looked for on CARD_CHANGE_LOOK_TAPS taps and not found: owed and shown,
+     * and written no more; its owner gives it up by hand, `cardGiveUp`) */
+    var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
     /* The card's own change goes on with no PIN and anything else wants it: the change first, so that a refusal of a later row for
      * want of the PIN never stops the change from going on. */
     mine = mine.filter(function (r) { return !!r.blind; }).concat(mine.filter(function (r) { return !r.blind; }));
@@ -20764,6 +20808,22 @@
     return cardHolderSettle(link, card);
   }
 
+  /* Rows kept out of sight as `gone` by the builds of this branch before the owner's decision 12 (59337cfe to 93d3c6b3): owed again, as
+   * all such change is now. */
+  function cardGoneBack(cardKey) {
+    var n = 0;
+    var all = cardStore(CARD_OWED).map(function (r) {
+      if (!(r && r.card === cardKey && r.stuck && Array.isArray(r.blind) && (r.why === 'gone' || r.blind.some(function (b) { return b && b.why === 'gone'; })))) return r;
+      n += 1;
+      var blind = r.blind.map(function (b) { var c = Object.assign({}, b); if (c.why === 'gone') delete c.why; return c; });
+      var back = Object.assign({}, r, { stuck: false, blind: blind }, cardFig(cardRowUnit(r), blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0)));
+      delete back.why; delete back.stuckAt;
+      return back;
+    });
+    if (n) { mustSave(CARD_OWED, all); console.log('[foxy] card: change let go on its word by an earlier build is owed again'); }
+    return n;
+  }
+
   function cardHolderSettle(link, card) {
     var held = function (r) {
       return !!(r && r.card === card.key && r.stuck && Array.isArray(r.blind) && r.blind.length
@@ -20774,19 +20834,23 @@
     return listed.then(function (list) {
       var still = {};
       list.forEach(function (op) { if (op && op.B_) still[String(op.B_).toLowerCase()] = true; });
+      /* (decision 12 = A: the card's word that it no longer waits ends nothing. An output whose opening it no longer lists is owed again,
+       * and the next write looks for its piece on the card by its r, `cardLoadChange`; never let go here) */
       var gone = 0, n = 0;
       var all = cardStore(CARD_OWED).map(function (r) {
         if (!held(r)) return r;
-        var keep = r.blind.filter(function (b) { return still[String(b.B_).toLowerCase()]; });
-        if (keep.length === r.blind.length) return r;
+        if (r.blind.every(function (b) { return still[String(b.B_).toLowerCase()]; })) return r;
         n += 1;
         gone += r.blind.filter(function (b) { return !still[String(b.B_).toLowerCase()]; }).reduce(function (m, b) { return m + satsOf(b.amount); }, 0);
-        return keep.length ? Object.assign({}, r, { blind: keep }, cardFig(cardRowUnit(r), keep.reduce(function (m, b) { return m + satsOf(b.amount); }, 0))) : null;
-      }).filter(function (r) { return r !== null; });
+        var blind = r.blind.map(function (b) { var c = Object.assign({}, b); delete c.why; return c; });
+        var back = Object.assign({}, r, { stuck: false, blind: blind }, cardFig(cardRowUnit(r), blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0)));
+        delete back.why; delete back.stuckAt;
+        return back;
+      });
       if (!n) return 0;
       mustSave(CARD_OWED, all);
-      console.log('[foxy] card: ' + cardSaid(gone, (card.record && card.record.unit) || 'sat') + ' of its own change this phone kept for its holder is on the card now; let go here');
-      return gone;
+      console.log('[foxy] card: ' + cardSaid(gone, (card.record && card.record.unit) || 'sat') + ' of its own change this phone kept for its holder is not listed on the card now; owed, and looked for on it at the next write');
+      return 0;
     }).then(null, function (e) {
       if (!(e && e.card === 'gone')) console.warn('[foxy] card: what this phone kept of its change could not be checked against it: ' + ((e && e.message) || e));
       return 0;
@@ -21162,9 +21226,11 @@
   }
 
   /* The card's own change it answered written (`written`) where its place then held no proof (`noProof`, `cardLoadChange`): spent since, or
-   * a piece made up. The piece's secret is built from the nonce it was answered with and asked of the mint. SPENT, at two askings, is that
-   * piece written and spent since: the output ends. UNSPENT is a piece that was never on the card (an honest one with no proof at its
-   * place is spent): the mark goes, and its change is written again at the next tap. Anything else, or no answer, ends nothing. */
+   * a piece made up. The piece's secret is built from the nonce it was answered with and asked of the mint. UNSPENT is a piece that was
+   * never on the card (an honest one with no proof at its place is spent): the mark goes, and its change is written again at the next tap.
+   * SPENT ends nothing: the nonce is the card's answer's, and a reader can answer with the nonce of any piece the card has spent (its
+   * listings show them). Only the card's r ends an output (`cardChangeProve`); one that cannot be proved is its owner's to give up by hand
+   * (`cardGiveUp`). Anything else, or no answer, ends nothing. */
   function cardChangeWrittenPrune(card) {
     var marked = [];
     cardStore(CARD_OWED).forEach(function (r) {
@@ -21183,21 +21249,10 @@
       var ended = 0;
       asked.forEach(function (x, i) {
         var st = states[i];
-        if (st === 'UNSPENT') { cardChangeMark(x.m.row.id, x.m.b.B_, null); return; }
-        if (st !== 'SPENT') return;
-        if (!x.m.b.spentSeen) {
-          cardChangeMark(x.m.row.id, x.m.b.B_, { written: x.m.b.written, writtenDate: x.m.b.writtenDate, place: x.m.b.place, noProof: x.m.b.noProof, spentSeen: Date.now() });
-          return;
-        }
-        ended += 1;
-        mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) {
-          if (!r || r.id !== x.m.row.id || !Array.isArray(r.blind)) return r;
-          var keep = r.blind.filter(function (y) { return String(y.B_).toLowerCase() !== String(x.m.b.B_).toLowerCase(); });
-          return Object.assign({}, r, { blind: keep }, cardFig(cardRowUnit(r), keep.reduce(function (m, y) { return m + satsOf(y.amount); }, 0)));
-        }).filter(function (r) { return !(r && r.id === x.m.row.id && Array.isArray(r.blind) && !r.blind.length); }));
+        if (st === 'UNSPENT') { cardChangeMark(x.m.row.id, x.m.b.B_, null); ended += 1; }
       });
-      if (ended) console.log('[foxy] card: change it was written and has spent since is no longer owed');
-      return ended;
+      if (ended) console.log('[foxy] card: change it was said to have taken was never on it; it is written again at its next tap');
+      return 0;
     });
   }
 
@@ -52062,6 +52117,28 @@
         return cardOpenings(t);
       }).then(function (list) {
         op = list.filter(function (x) { return x.number === n; })[0];
+        /* Change this phone owes the card whose opening the card does not list (another phone may have written it, and its holder spent it,
+         * or the card's word is a reader's): given up here, by its owner's choice, with the PIN given in this tap (decision 12 = A: only
+         * its owner ends it). Nothing is sent to the card; the payment's entry says it was given up. */
+        var listedB = list.some(function (x) { return String(x.B_ || '').toLowerCase() === named; });
+        var owedHere = cardStore(CARD_OWED).filter(function (row) { return row && row.card === card.key && Array.isArray(row.blind) && row.blind.some(function (b) { return b && String(b.B_).toLowerCase() === named; }); })[0];
+        if (!listedB && owedHere) {
+          if (!pin) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
+          var verified = (card.info.owner && !(card.info.locked)) ? cardVerify(t, card, pin) : Promise.resolve();
+          return verified.then(function () {
+            var out = owedHere.blind.filter(function (b) { return String(b.B_).toLowerCase() === named; })[0];
+            var rows = cardStore(CARD_OWED).map(function (row) {
+              if (!(row && row.id === owedHere.id)) return row;
+              var keep = row.blind.filter(function (b) { return !(b && String(b.B_).toLowerCase() === named); });
+              return keep.length ? Object.assign({}, row, { blind: keep }, cardFig(cardRowUnit(row), keep.reduce(function (m, b) { return m + satsOf(b.amount); }, 0))) : null;
+            }).filter(function (row) { return row !== null; });
+            mustSave(CARD_OWED, rows);
+            if (owedHere.forHash) { try { amendTx(owedHere.forHash, { changeState: 'given up' }); } catch (x) {} }
+            console.log('[foxy] card: change owed to it that it does not list, ' + satsOf(out.amount) + ', is given up by its owner');
+            op = { number: n, amount: satsOf(out.amount), B_: named, here: true };
+            return { sw: 'here' };
+          });
+        }
         // the opening the screen showed, and not one that has taken its number since
         if (!op || String(op.B_ || '').toLowerCase() !== named || (o.amount !== undefined && o.amount !== op.amount)) throw cardError('nothing-owed', 'That change is not owed to the card any more.');
         if (!card.info.owner) return t.ask(cardCommand(CARD_INS.reset, 1, cardByte(n), undefined, n));
@@ -52070,6 +52147,8 @@
           return t.ask(cardCommand(CARD_INS.reset, 1, data, undefined, n));
         });
       }).then(function (r) {
+        // (given up on this phone alone: the card was asked nothing)
+        if (r.sw === 'here') return cardLook(link, card.info.owner ? { mine: true, short: true } : { short: true }).then(null, function () { return card; });
         if (r.sw === '6b00') throw cannot();
         if (r.sw === '6a88') throw cardError('nothing-owed', 'That change is not owed to the card any more.');
         if (r.sw === '6a94') throw cardError('on-card', 'That change is on the card already.');
@@ -55912,4 +55991,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd7806fd68f0cab09f96bfd225d08906a03578944163277f76506bd641332f401';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '62397b47bb67223b204ec08e5c050f55bed68d984412cb4c4a786a373c9e6889';

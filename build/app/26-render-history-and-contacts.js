@@ -504,6 +504,7 @@
            : (tx.changeState === 'given back' && tx.fromCard) ? ' put back on the card'
            : tx.changeState === 'owed' || tx.changeState === 'making' ? ' due'
            : tx.changeState === 'collected' ? ' collected later'
+           : tx.changeState === 'given up' ? ' given up'
            : tx.dir === 'in' ? ' given back' : ' back'),
       txChangeNet: (tx.dir === 'in' ? '+' : '\u2212')
         + (tx.unit === 'usd' ? this.moneyIn(tx.amount, 'usd') : this.money(tx.sats, this.txFiat(tx, tx.sats)).main),
@@ -522,6 +523,7 @@
         : tx.changeState === 'owed' ? 'Waiting for the change.'
         : tx.changeState === 'collected' ? 'The change was collected later, and is a payment of its own in this list.'
         : tx.changeState === 'making' ? 'Making the change.'
+        : tx.changeState === 'given up' ? 'The card’s owner gave up this change: the card no longer listed it, so it could not be put back.'
         : '',
       txChangeStateInk: (tx.changeState === 'never came' || tx.changeState === 'never sent'
                          || tx.changeState === 'not handed')

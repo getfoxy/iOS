@@ -552,6 +552,28 @@
         return cardOpenings(t);
       }).then(function (list) {
         op = list.filter(function (x) { return x.number === n; })[0];
+        /* Change this phone owes the card whose opening the card does not list (another phone may have written it, and its holder spent it,
+         * or the card's word is a reader's): given up here, by its owner's choice, with the PIN given in this tap (decision 12 = A: only
+         * its owner ends it). Nothing is sent to the card; the payment's entry says it was given up. */
+        var listedB = list.some(function (x) { return String(x.B_ || '').toLowerCase() === named; });
+        var owedHere = cardStore(CARD_OWED).filter(function (row) { return row && row.card === card.key && Array.isArray(row.blind) && row.blind.some(function (b) { return b && String(b.B_).toLowerCase() === named; }); })[0];
+        if (!listedB && owedHere) {
+          if (!pin) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
+          var verified = (card.info.owner && !(card.info.locked)) ? cardVerify(t, card, pin) : Promise.resolve();
+          return verified.then(function () {
+            var out = owedHere.blind.filter(function (b) { return String(b.B_).toLowerCase() === named; })[0];
+            var rows = cardStore(CARD_OWED).map(function (row) {
+              if (!(row && row.id === owedHere.id)) return row;
+              var keep = row.blind.filter(function (b) { return !(b && String(b.B_).toLowerCase() === named); });
+              return keep.length ? Object.assign({}, row, { blind: keep }, cardFig(cardRowUnit(row), keep.reduce(function (m, b) { return m + satsOf(b.amount); }, 0))) : null;
+            }).filter(function (row) { return row !== null; });
+            mustSave(CARD_OWED, rows);
+            if (owedHere.forHash) { try { amendTx(owedHere.forHash, { changeState: 'given up' }); } catch (x) {} }
+            console.log('[foxy] card: change owed to it that it does not list, ' + satsOf(out.amount) + ', is given up by its owner');
+            op = { number: n, amount: satsOf(out.amount), B_: named, here: true };
+            return { sw: 'here' };
+          });
+        }
         // the opening the screen showed, and not one that has taken its number since
         if (!op || String(op.B_ || '').toLowerCase() !== named || (o.amount !== undefined && o.amount !== op.amount)) throw cardError('nothing-owed', 'That change is not owed to the card any more.');
         if (!card.info.owner) return t.ask(cardCommand(CARD_INS.reset, 1, cardByte(n), undefined, n));
@@ -560,6 +582,8 @@
           return t.ask(cardCommand(CARD_INS.reset, 1, data, undefined, n));
         });
       }).then(function (r) {
+        // (given up on this phone alone: the card was asked nothing)
+        if (r.sw === 'here') return cardLook(link, card.info.owner ? { mine: true, short: true } : { short: true }).then(null, function () { return card; });
         if (r.sw === '6b00') throw cannot();
         if (r.sw === '6a88') throw cardError('nothing-owed', 'That change is not owed to the card any more.');
         if (r.sw === '6a94') throw cardError('on-card', 'That change is on the card already.');

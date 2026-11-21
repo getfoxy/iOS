@@ -459,6 +459,90 @@ async function world(mintOpts, load) {
        'and the real card’s next tap shows the piece another phone wrote on it, by its r: no longer owed', JSON.stringify({ owed: owedOf(R.W, card) }));
   });
 
+  /* ---- review of 93d3c6b3 (card30-t3): what ends owed change, and what its owner may do ------------------------------------- */
+  await section('a reader answering LOAD_CHANGE with a spent piece’s nonce ends nothing, however often the mint says spent (P5)', async () => {
+    const { R, card } = await world();
+    card.tap();
+    const look0 = await R.W.cardLook(card);
+    const spentLater = (look0.pieces || []).filter((p) => p.nonce);
+    const paid = await pay(R.W, card, { sats: 1000, pin: '1234' });
+    const blinds = [].concat(...JSON.parse(R.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => Array.isArray(r.blind)).map((r) => r.blind));
+    let k = 0;
+    const lie = relay(card, async (apdu) => {
+      if (/^b027/.test(apdu)) {
+        const b = blinds[k]; const p0 = spentLater[k++] || spentLater[0];
+        return '0001' + String(b.id).slice(0, 16) + u32(b.amount) + p0.nonce + '02' + require('crypto').randomBytes(32).toString('hex') + u32(Number(p0.date) || 0) + '9000';
+      }
+      if (/^b01a/.test(apdu)) return '00' + (apdu.slice(6, 8) === 'ff' ? '' : '00') + '9000';
+      return undefined;
+    });
+    card.tap();
+    await R.W.cardWrite(lie, { pin: '1234' }).then(() => null, () => null);
+    for (let i = 0; i < 3; i++) { card.tap(); const look = await R.W.cardLook(card); await R.W.cardOwedCheck(look); }
+    const after = owedOf(R.W, card);
+    // (two honest taps: a piece said written whose place proves another is written again at the tap after the one that finds that out)
+    for (let i = 0; i < 2; i++) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null); }
+    ok(paid.sats === 1000 && after === 24 && owedOf(R.W, card) === 0 && card.balance() === 1920 - 1024 + 24,
+       'the change stays owed past the mint’s SPENT for those nonces, and the real card’s next taps put it on', JSON.stringify({ after, owed: owedOf(R.W, card), card: card.balance() }));
+  });
+
+  await section('change another phone wrote and its holder spent: looked for three taps, then owed and shown, and its owner gives it up (P1)', async () => {
+    const { R, card } = await changeWorld();
+    const R2 = await funded({ sharedMint: R.mint, words: 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above' }, 0);
+    const blinds = [].concat(...JSON.parse(R.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => Array.isArray(r.blind)).map((r) => r.blind));
+    const H2 = await funded({ sharedMint: R.mint, words: 'abandon ability able about above absent absorb abstract absurd abuse access accident' }, 0);
+    H2.storage.setItem('foxy.flashcard.owed', R.storage.getItem('foxy.flashcard.owed'));
+    card.tap();
+    await H2.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
+    card.tap();
+    await pay(R2.W, card, { sats: card.balance(), pin: '1234' });
+    const cmds = [];
+    for (let i = 0; i < 4; i++) {
+      card.tap(); const n0 = card.sent.length;
+      await R.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
+      cmds.push(card.sent.slice(n0).filter((a) => /^b019/i.test(a)).length);
+    }
+    const stillOwed = owedOf(R.W, card);
+    const gaveUp = [];
+    for (const b of blinds) {
+      card.tap();
+      gaveUp.push(await R.W.cardGiveUp(card, { number: 0, B_: b.B_, pin: '1234' }).then(() => 'given up', (e) => 'refused ' + (e && e.card)));
+    }
+    const e = (JSON.parse(R.storage.getItem('foxy.cashu.log') || '[]').filter((x) => x && Number(x.changeSats) > 0)[0]) || {};
+    ok(stillOwed === 24 && cmds[3] === 0 && cmds[0] === 1 && gaveUp.every((x) => x === 'given up') && owedOf(R.W, card) === 0 && e.changeState === 'given up',
+       'kept owed and shown while looked for, no GET_CHANGE after three taps, and given up by its owner with the PIN: the entry says given up',
+       JSON.stringify({ stillOwed, cmds, gaveUp, owed: owedOf(R.W, card), state: e.changeState }));
+  });
+
+  await section('a row an earlier build of this branch let go as gone is owed again, and written (P6)', async () => {
+    const { R, card } = await changeWorld();
+    const rows = JSON.parse(R.storage.getItem('foxy.flashcard.owed') || '[]').map((r) => (Array.isArray(r.blind) ? Object.assign({}, r, { stuck: true, why: 'gone', stuckAt: Date.now() - 40 * 864e5, blind: r.blind.map((b) => Object.assign({}, b, { why: 'gone' })) }) : r));
+    R.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows));
+    const was = card.balance();
+    card.tap();
+    await R.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
+    ok(card.balance() === was + 24 && owedOf(R.W, card) === 0 && R.W.cardStuck().length === 0, 'its change goes on at the next tap', JSON.stringify({ card: card.balance(), was }));
+  });
+
+  await section('change kept for its holder (a key the till cannot show) is not let go when the card stops listing it: owed, and proved on the card by its r', async () => {
+    const { R, card } = await changeWorld();
+    // the till's row as one kept for the card's holder (`key`), and the change written by another phone
+    const H2 = await funded({ sharedMint: R.mint, words: 'abandon ability able about above absent absorb abstract absurd abuse access accident' }, 0);
+    H2.storage.setItem('foxy.flashcard.owed', R.storage.getItem('foxy.flashcard.owed'));
+    const rows = JSON.parse(R.storage.getItem('foxy.flashcard.owed') || '[]').map((r) => (Array.isArray(r.blind) ? Object.assign({}, r, { stuck: true, why: 'key', stuckAt: Date.now(), blind: r.blind.map((b) => Object.assign({}, b, { why: 'key' })) }) : r));
+    R.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows));
+    card.tap();
+    await H2.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
+    // a reader says no opening waits: the card's word
+    card.tap();
+    await R.W.cardLook(relay(card, async (apdu) => (/^b019/.test(apdu) ? '009000' : undefined)));
+    const kept = JSON.parse(R.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => Array.isArray(r.blind)).reduce((n, r) => n + r.blind.length, 0);
+    card.tap();
+    await R.W.cardWrite(card, { pin: '1234' }).then(() => null, () => null);
+    ok(kept === 2 && owedOf(R.W, card) === 0 && R.W.cardStuck().length === 0,
+       'kept after the card’s word, and ended at the next write by the proof that its pieces are on the card', JSON.stringify({ kept, owed: owedOf(R.W, card), stuck: R.W.cardStuck().length }));
+  });
+
   console.log(failed ? '\n' + failed + ' failed (card ' + V + ')' : '\nall passed (card ' + V + ')');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
