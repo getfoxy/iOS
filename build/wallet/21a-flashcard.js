@@ -1084,6 +1084,10 @@
                 }
                 // (a row superseded is asked about, and counted in nothing: its pieces are the newer take-back's to say)
                 if (t.superseded) return null;
+                /* A piece the mint calls pending (or one it says nothing of): being spent, by somebody or by this very swap. No
+                 * ending either way: the row waits, said as pending, and nothing is counted toward giving it up. */
+                if (!states || states.length !== ins.length) { why.noAnswer += amt; return null; }
+                if (states.some(function (st) { return st !== 'SPENT'; })) { why.pending += amt; return null; }
                 var now = times.concat([Date.now()]).slice(-4);
                 var give = !!t.givenUp || Date.now() - Math.min.apply(null, now) >= CARD_REFUSED_APART;
                 cardTakenNote(t.id, give ? { refusedAt: now, givenUp: t.givenUp || Date.now() } : { refusedAt: now });

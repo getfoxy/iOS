@@ -419,6 +419,47 @@ async function pressKilledAt(n, mode) {
   return { n, good, gained, records: stored(K, SWAPS, []).length, rows: stored(K, TAKEN, []).length, books: bw.join(' ').slice(0, 120) };
 }
 
+/* ---- a pending answer ends nothing (gonuts's 11001 "proof is pending", 11002 pending, a PENDING state), in a take-back as at a till ---- */
+async function pendingEndsNothing(said) {
+  const H = await funded({}, 60000); quiet(H);
+  const card = await loaded(H, 300);
+  const b0 = await H.W.balanceSats();
+  let n = 0;
+  H.fate = (m) => (isSwap(m) && n++ === 0 ? said : null);
+  let back = later(H, MONTH);
+  const r1 = await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  const rows = stored(H, TAKEN, []);
+  ok(!(r1 && (r1.spentElsewhere > 0 || r1.unrestored > 0 || r1.card === 'putback' || r1.card === 'spent')) && !rows.some((x) => x.givenUp || x.unrestored)
+     && !Object.values(filed(H, card.key)).some((x) => x.spent || x.givenUp),
+     said.split('\n')[1] + ': a take-back the mint says is pending is never put back, given up or called spent', JSON.stringify(r1 && (r1.card ? [r1.card, r1.message] : r1)));
+  for (const d of [1, 2]) { const b = later(H, MONTH + d * 3600 * 1000); await res(H.W.cardSettle()); await settle(); await res(H.W.cardTakeBack(card.key)); await settle(); b(); }
+  H.fate = null;
+  ok((await H.W.balanceSats()) - b0 === 300 && !stored(H, TAKEN, []).length, 'and once the mint answers, the 300 are back, once', String((await H.W.balanceSats()) - b0));
+}
+async function pendingAtPress2() {
+  // refused as spent with nothing at its outputs, then the pieces PENDING a day on: nothing counted toward giving up
+  const H = await funded({}, 60000); quiet(H);
+  const card = await loaded(H, 300);
+  const pend = (m) => '200\n' + JSON.stringify({ states: (JSON.parse(m.body || '{}').Ys || []).map((Y) => ({ Y, state: 'PENDING', witness: null })) });
+  let phase = 1;
+  H.fate = (m) => {
+    if (isSwap(m)) return SPENT_SAID['400'];
+    if (isRestore(m)) return '200\n{"outputs":[],"signatures":[],"promises":[]}';
+    if (isCheck(m)) return phase === 1 ? lie(m) : pend(m);
+    return null;
+  };
+  let back = later(H, MONTH);
+  await res(H.W.cardTakeBack(card.key)); await settle(); back();
+  phase = 2;
+  const rs = [];
+  for (const at of [25, 50]) { back = later(H, MONTH + at * 3600 * 1000); rs.push(await res(H.W.cardTakeBack(card.key))); await settle(); back(); }
+  H.fate = null;
+  const row = stored(H, TAKEN, [])[0];
+  ok(rs.every((r) => r.pending === 300 && !(r.spentElsewhere > 0)) && row && !row.givenUp, 'its pieces pending a day and two days on: said as pending, never given up',
+     JSON.stringify(rs.map((r) => [r.pending, r.spentElsewhere])));
+  noBooks(H, 'left pending on purpose');
+}
+
 /* ---- every other swap through `lost()`: "already spent" is never the end before NUT-09 (probe t4, also on main) ---- */
 async function otherKinds() {
   const A = await funded({}, 5000); quiet(A);
@@ -699,7 +740,8 @@ async function killedAt(n, mode) {
     console.log(JSON.stringify(await killedAt(Number(n), mode || 'plain')));
     process.exit(0);
   }
-  if (process.env.FOXY_ONLY) { await ({ oneLie, finderFirst, didThenEmpty, restoreDown, notOnFile, unspentEmpty: () => unspentLie('empty'), unspentDown: () => unspentLie('down'),
+  if (process.env.FOXY_ONLY) { await ({ oneLie, finderFirst, didThenEmpty, restoreDown, notOnFile, pendGonuts: () => pendingEndsNothing('400\n{"code":11001,"detail":"proof is pending"}'),
+    pendNut: () => pendingEndsNothing('400\n{"code":11002,"detail":"proofs are pending"}'), pendingAtPress2, unspentEmpty: () => unspentLie('empty'), unspentDown: () => unspentLie('down'),
     killGiveup: async () => { for (let n = 1; n < 60; n++) { const r = await pressKilledAt(n, 'giveup'); if (r.over) break; console.log(JSON.stringify(r)); } },
     killRetake: async () => { for (let n = 1; n < 60; n++) { const r = await pressKilledAt(n, 'retake'); if (r.over) break; console.log(JSON.stringify(r)); } }, lied: () => liedSwap('lied', false), wrong: () => liedSwap('wrong', true), otherKinds, storeCut, restoreFinds, spentNotRestored, lookLie, noKeyGroup, keysUnknown, rawText,
     tillDid: () => tillUnrestored('did'), tillElsewhere: () => tillUnrestored('elsewhere') })[process.env.FOXY_ONLY](); console.log(failed ? 'FAILED' : 'passed'); process.exit(failed ? 1 : 0); }
@@ -712,6 +754,9 @@ async function killedAt(n, mode) {
   await liedSwap('a mint that lies "already spent"', false);
   await liedSwap('a mint wrong for a day, NUT-07 too', true);
   await notOnFile();
+  await pendingEndsNothing('400\n{"code":11001,"detail":"proof is pending"}');
+  await pendingEndsNothing('400\n{"code":11002,"detail":"proofs are pending"}');
+  await pendingAtPress2();
   await unspentLie('empty');
   await unspentLie('down');
   for (const mode of ['giveup', 'retake']) {

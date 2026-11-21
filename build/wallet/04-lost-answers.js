@@ -2092,18 +2092,11 @@
     }, function () { return 0; });
   }
 
-  /* Did the mint answer a swap "already spent"? Every form the true table of mint refusals has for it
-   * (Local/reports/redteam-2026-11-20/libraries-round4/errcodes/TABLE.md): 11001 in the old numbering and the new, at HTTP 400
-   * (Nutshell, CDK 0.15 on) or 500 (CDK before 0.15 answers every refusal so), its words in `detail` ("Token already spent.",
-   * "proofs already spent") or, CDK 0.8, in `error` ("Token Already Spent") with `detail` null.
-   * TO BE REPLACED by the mint-codes classifier (branch b21/mint-codes) once that is merged: kept to this one question. */
+  /* Did the mint answer a swap "already spent"? Read by the one reading of the mint's answers (`mintSaid`): 11001 in the old
+   * numbering and the new, at HTTP 400 or 500, in any words but gonuts's "proof is pending" (which is pending, never spent), and
+   * the words of "already spent" with no code. A pending answer is no ending of anything: the swap's record and a card's row wait. */
   function spentSaid(e) {
-    if (!e || typeof e !== 'object') return false;
-    var code = Number(e.code || (e.response && e.response.code) || (e.body && e.body.code));
-    if (code === 11001) return true;
-    var words = [e.message, e.detail, e.error, e.response && e.response.detail, e.response && e.response.error]
-      .filter(function (x) { return typeof x === 'string'; }).join(' ');
-    return /already spent/i.test(words);
+    return !!e && typeof e === 'object' && mintKind(e) === 'spent';
   }
 
   /* Did the mint refuse because some of the ecash sent was already spent? */
