@@ -3885,6 +3885,8 @@
       // (in the card's own unit: `amount`, which is the sats of a bitcoin card's and the cents of a dollar card's)
       // (and each opening by its number on the card, with whether it may be given up: `fcGiveUp`)
       owes: (card.owes && card.owes.parts && card.owes.parts.length) ? { amount: this.fcAmt(card.owes), parts: card.owes.parts, openings: card.owes.openings || [] } : null,
+      // the change this phone owes the card whose opening the card no longer lists, which its owner may give up (`fcGiveUp`, `unlisted`)
+      unlisted: (this.fcW() && this.fcW().cardOwedUnlisted) ? this.fcW().cardOwedUnlisted(card) : [],
     } });
     // a short read after money went on keeps what the mint said of the pieces it could not list: those are still on the card, and still spent
     if (card.bare && prior && prior.check && prior.check.spent > 0) this.setState({ fc: Object.assign({}, this.state.fc, this.fcLessSpent(card, prior.check)) });
@@ -3975,9 +3977,10 @@
     const cta = 'GIVE UP ' + price;
     this.blockedCard('fc-give-up', {
       tone: 'warn', title: 'GIVE UP THIS CHANGE?',
-      reason: 'The ' + this.fcBoth(x.amount, fc.unit) + ' of this change will be gone for good: nothing can put it on the card.',
+      // (change the card no longer lists: one sentence more, and the PIN always, since nothing is sent to the card to prove its owner)
+      reason: (x.unlisted ? 'The card no longer lists this change. ' : '') + 'The ' + this.fcBoth(x.amount, fc.unit) + ' of this change will be gone for good: nothing can put it on the card.',
       retry: cta,
-      go: () => (fc.owner ? this.fcGiveUpRun(x, '') : this.fcAskPin({
+      go: () => ((fc.owner && !x.unlisted) ? this.fcGiveUpRun(x, '') : this.fcAskPin({
         title: 'CARD PIN',
         subtitle: 'To give up ' + this.fcBoth(x.amount, fc.unit) + ' of change. Hold the card still for a few seconds when you tap it.',
         cta,
@@ -3988,11 +3991,12 @@
   fcGiveUpRun(x, pin) {
     const W = this.fcW();
     if (!W) return;
-    this.fcApprove({ label: 'reset', number: x.number })
-      .then(() => this.fcTap({ flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.number, B_: x.B_, amount: x.amount, pin, onHold: () => on('writing') }); }))
+    // (change the card no longer lists is given up on this phone alone: no owner's command goes to the card, so none is approved)
+    (x.unlisted ? Promise.resolve() : this.fcApprove({ label: 'reset', number: x.number }))
+      .then(() => this.fcTap({ flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing') }); }))
       .then((r) => {
         // what the screen said of the card's change, without the one given up
-        const card = Object.assign({}, r.card, { owes: this.fcOwesWithout(this.state.fc && this.state.fc.owes, x.number) });
+        const card = Object.assign({}, r.card, { owes: x.unlisted ? (this.state.fc && this.state.fc.owes ? Object.assign({}, this.state.fc.owes) : undefined) : this.fcOwesWithout(this.state.fc && this.state.fc.owes, x.number) });
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast('The change is given up.');
@@ -7887,9 +7891,12 @@
       /* What the card holds above its limit, and the change it is owed and where that stands, are grey rows in its HISTORY
        * (`fcAboveWords`, `fcOwesWords`, `fcHistNotes`). What can be done about the change stays here (software 1.22): FINISH THIS CHANGE where a till's key kept it off the card and the
        * mint's answer is here, and GIVE UP THIS CHANGE for each opening that cannot be finished, and only for those. */
-      fcChangeRows: (!!fc && !!fc.hasRecord && fc.pin !== 'blocked' && owes.length > 0) ? [].concat(
+      fcChangeRows: (!!fc && !!fc.hasRecord && fc.pin !== 'blocked' && (owes.length > 0 || (fc.unlisted || []).length > 0)) ? [].concat(
         this.fcMendAmount(fc) > 0 ? [{ name: 'FINISH THIS CHANGE (' + this.fcPrice(this.fcMendAmount(fc), U) + ')', sub: 'With the card\u2019s PIN', text: '', ink: 'var(--ink)', tap: () => this.fcMend() }] : [],
         ((fc.owes && fc.owes.openings) || []).filter((x) => x && x.giveUp).map((x) => ({
+          name: 'GIVE UP THIS CHANGE (' + this.fcPrice(x.amount, U) + ')', sub: '', text: '', ink: 'var(--ink)', tap: () => this.fcGiveUp(x) })),
+        // and change this phone owes that the card no longer lists: given up the same way, with the PIN (decision 12 = A)
+        (fc.unlisted || []).map((x) => ({
           name: 'GIVE UP THIS CHANGE (' + this.fcPrice(x.amount, U) + ')', sub: '', text: '', ink: 'var(--ink)', tap: () => this.fcGiveUp(x) }))) : [],
       fcCheck: check[0], fcCheckInk: check[1],
       fcHasCheck: !!check[0],

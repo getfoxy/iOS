@@ -1686,6 +1686,28 @@
     /* The card's own change that could not be finished and is kept: [{ id, card, sats, forHash, why, blind }], `blind`
      * being what the mint signed for each output (the blinded message, its signature and the key), which is what
      * a restore of the card's openings by the owner's phone (NUT-09) would be given. */
+    /* The card's own change this phone owes it whose opening the card, as `card` was read, does not list: where the read says the card owes no
+     * change, every such output; where it lists its openings (`card.owes.openings`), those of this phone's that are not among them;
+     * otherwise none (nothing read says). Each { B_, amount, unit, unlisted: true }: its owner may give it up (`cardGiveUp`, with the PIN). */
+    cardOwedUnlisted: function (card) {
+      if (!card || !card.key || !card.info) return [];
+      var listed = null;
+      if (card.info.changeOwed === false) listed = {};
+      else if (card.owes && Array.isArray(card.owes.openings)) {
+        listed = {};
+        card.owes.openings.forEach(function (x) { if (x && x.B_) listed[String(x.B_).toLowerCase()] = true; });
+      }
+      if (!listed) return [];
+      var out = [];
+      cardStore(CARD_OWED).forEach(function (r) {
+        if (!(r && r.card === card.key && !r.stuck && Array.isArray(r.blind))) return;
+        r.blind.forEach(function (b) {
+          if (b && b.B_ && !listed[String(b.B_).toLowerCase()]) out.push({ B_: String(b.B_).toLowerCase(), amount: satsOf(b.amount), unit: cardRowUnit(r), unlisted: true });
+        });
+      });
+      return out;
+    },
+
     cardStuck: function () {
       return cardStore(CARD_OWED).filter(function (r) { return r && r.stuck; }).map(function (r) {
         return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)),

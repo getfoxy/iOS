@@ -206,6 +206,7 @@ check "flashcard 3.0: a payment the card may have signed is kept" 1 env FOXY_CAR
 check "flashcard 3.0: only the mint and this phone end an obligation" 1 env FOXY_CARD_VERSION=3.0 node tests/flashcard-claims-mint.js
 # a card payment cut at every write the till makes, and Foxy launched again on what was saved (about two minutes; 3.0 in the next line's runs)
 check "flashcard: a payment cut at any write is paid once, with its entry" 1 node tests/flashcard-kill.js
+check "flashcard: change the card no longer lists is given up by its owner, with the PIN" 1 node tests/flashcard-giveup-unlisted.js
 check "flashcard suites on a 3.0 card" 1 node tests/flashcard-30-runs.js
 check "flashcard clock" 1 node tests/flashcard-clock.js
 check "flashcard header floor" 1 node tests/flashcard-header-floor.js

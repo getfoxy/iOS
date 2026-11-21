@@ -23,7 +23,7 @@ const RUN = [
   'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-own-loads',
   'flashcard-offline', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
   'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'hostile-mint',
-  'flashcard-kill',
+  'flashcard-kill', 'flashcard-giveup-unlisted',
 ];
 const NOT_RUN = {
   'flashcard-model': 'replays the 2.3 recording byte for byte; 3.0 has its own replay (flashcard-model-30)',
