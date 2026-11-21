@@ -293,6 +293,9 @@ check "flashcard proofs" 1 node tests/flashcard-proofs.js
 check "flashcard own loads" 1 node tests/flashcard-own-loads.js
 check "flashcard offline" 1 node tests/flashcard-offline.js
 check "flashcard offline, screens" 1 node tests/flashcard-offline-ui.js
+# a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)
+check "flashcard offline change" 1 node tests/flashcard-offline-change.js
+check "flashcard offline change, screens" 1 node tests/flashcard-offline-change-ui.js
 check "flashcard in dollars" 1 node tests/flashcard-usd.js
 check "flashcard in dollars, screens" 1 node tests/flashcard-usd-ui.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js

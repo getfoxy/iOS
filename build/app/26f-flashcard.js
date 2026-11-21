@@ -68,6 +68,8 @@
    * its banner whenever no card sheet is up, so a card already at the phone in that half second was taken by the
    * system and not by the payment. The sheet is asked for at once; the screen behind it comes up with it. */
   FC_TAP_LEAD = 0;
+  // how long after a card was read here the mint's word on change it is owed still asks for one more tap (`fcPickupHeard`)
+  FC_PICKUP_ASK_MS = 20000;
   FC_STEPS = {
     hold: 'Tap behind the phone.',
     reading: 'Reading the card',
@@ -2222,6 +2224,8 @@
         if (r && r.kept) {
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           this.fcMoved(opt);
+          // (the card made its own change, which this phone posts when it is online: said in the keeper's words, `fcChangeOffline`)
+          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit); return; }
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           return;
         }
@@ -3085,6 +3089,40 @@
   /* The change for a payment could not be made (the mint did not make it):
    * the payment stands, and this phone makes the change when it next
    * connects, after which a tap of the card here receives it. */
+  /* The mint has signed change a card tapped here is owed from another phone's payment (08a-flashcard.js `cardPickupAsk`, `onCardPickup`). Where
+   * that card was read here a moment ago (the keeper's decision 3 = A: a few seconds, the sheet's screen still in mind), one more tap is asked
+   * for, and puts it on with no PIN; otherwise nothing is said, and the card's next tap here puts it on by itself. */
+  fcPickupHeard(info) {
+    const W = this.fcW ? this.fcW() : null;
+    const last = W && W.cardLastRead ? W.cardLastRead() : null;
+    if (!info || !(Number(info.amount) > 0) || !last || last.key !== info.key || Date.now() - (Number(last.at) || 0) > this.FC_PICKUP_ASK_MS) return;
+    const unit = info.unit === 'usd' ? 'usd' : undefined;
+    this.blockedCard('fc-pickup', {
+      title: 'ADDING CHANGE',
+      reason: 'This card is owed ' + this.fcPrice(info.amount, unit) + ' from an earlier payment. Hold it to the phone.',
+      retry: 'TAP CARD', go: () => this.fcPickupTap(),
+      shut: { label: 'LATER' },
+    });
+  }
+  fcPickupTap() {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !W.cardChangePickup) return Promise.resolve(null);
+    return this.fcTap({}, (link) => W.cardChangePickup(link)).then((r) => {
+      if (r && r.amount > 0) this.toast('Added ' + this.fcPrice(r.amount, r.unit === 'usd' ? 'usd' : undefined) + ' to this card. It\u2019s the card\u2019s money, not this phone\u2019s.');
+      return r;
+    }, () => null);
+  }
+
+  /* A card paid this phone with no route and made its own change (08a-flashcard.js `cardOfflinePick`): the change is signed by the mint once
+   * this phone posts the payment, and goes on at the card's next tap on any Foxy phone. The keeper's words (2026-11-21). */
+  fcChangeOffline(amount, unit) {
+    this.blockedCard('fc-change-offline', {
+      tone: 'warn', title: this.fcPrice(amount, unit) + ' is due in change.',
+      reason: 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can\u2019t spend this change until then.',
+      shut: { label: 'OK' },
+    });
+  }
+
   fcChangeLater(sats, paid, unit) {
     const p = Math.round(Number(paid) || 0);
     this.blockedCard('fc-change-later', {

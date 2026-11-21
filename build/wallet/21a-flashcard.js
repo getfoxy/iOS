@@ -137,6 +137,10 @@
     /* A till with no route: whether a card may pay it at all (the card's own switch), whether this phone has a route,
      * and the question once put to the person first (no screen asks it now). */
     cardOffline: function (on) { return cardOffline(on); },
+    /* And whether such a till lets the card make its own change (08a-flashcard.js `cardOfflineChangeBar`): the switch, and why it would not
+     * for the mint this phone is at now ('' where it would: 'off', 'card', 'no-proof', 'no-restore', 'stale'). */
+    cardOfflineChange: function (on) { return cardOfflineChangeOn(on); },
+    cardOfflineChangeWhy: function () { try { return cardOfflineChangeBar(needLocal(), { info: { ownChange: true, shaped: true } }); } catch (e) { return 'no-mint'; } },
     cardOnline: function () { return routeOpen(); },
     cardOfflineAsk: function (sats) { return cardOfflineAsk(sats); },
     /* The card payments this phone took with no route and the mint has not swapped yet: [{ id, unit, amount, sats, date, state, at }]
@@ -199,8 +203,41 @@
     cardLook: function (link, opts) {
       return cardLook(link, opts).then(function (card) {
         return (opts && opts.change) ? cardOwnerFinish(link, opts, card) : card;
-      }).then(function (card) { return cardLookTail(link, card); });
+      }).then(function (card) {
+        /* Change picked up for this card at an earlier tap goes on, and the openings this phone holds nothing for are noted for the mint
+         * once the card is let go (08a-flashcard.js `cardPickupTap`); not in the owner's own read, which finishes its change itself. */
+        if (opts && opts.change) return card;
+        return cardPickupTap(cardTalk(link), card).then(function (got) {
+          if (got && got.amount > 0) card.balance = (Number(card.balance) || 0) + got.amount;
+          return card;
+        });
+      }).then(function (card) { return cardLookTail(link, card); })
+        .then(function (card) { cardPickupSoon(); return card; }, function (e) { cardPickupSoon(); throw e; });
     },
+
+    /* ---- change picked up at any Foxy phone (08a-flashcard.js, `cardPickupTap`) ----
+     * `cardChangePickup(link)`: the "Tap again" tap, once the mint has answered (`onCardPickup`): the card read the short way and what was picked
+     * up for it put on, no PIN. Resolves { card, unit, amount, sats } (what went on). `onCardPickup(fn)`: told { key, unit, amount, sats }
+     * each time the mint has signed change a card tapped here is owed; answers a function that stops it. `cardPickupWaiting(key)`: what is
+     * kept here for a card, { unit, amount, sats, count }; never in history or in any balance. */
+    cardChangePickup: function (link) {
+      var t = cardTalk(link);
+      return cardLook(link, { short: true, noAuth: true }).then(function (card) {
+        return cardPickupTap(t, card).then(function (got) {
+          var n = got ? got.amount : 0;
+          card.balance = (Number(card.balance) || 0) + n;
+          return Object.assign({ card: card }, cardGot((card.record && card.record.unit) || 'sat', n));
+        });
+      }).then(function (r) { cardPickupSoon(); return r; }, function (e) { cardPickupSoon(); throw e; });
+    },
+    onCardPickup: function (fn) {
+      if (typeof fn !== 'function') return function () {};
+      cardPickupHeard.push(fn);
+      return function () { cardPickupHeard = cardPickupHeard.filter(function (x) { return x !== fn; }); };
+    },
+    cardPickupWaiting: function (cardKey) { return cardPickupWaiting(String(cardKey || '')); },
+    // for the suites: the asking after a tap, run now and waited for (it runs by itself once the card is let go)
+    _cardPickupRun: function () { return cardPickupRun(); },
 
     /* A new card made this phone's: a PIN, the record that says which mint its
      * money is at and who may take it back (with the key its time is signed by),
@@ -1042,7 +1079,12 @@
      * Rejects with `card`: unknown, other-mint, no-route, too-soon. */
     cardTakeBack: function (cardKey) {
       // (its sends for pickup never seen on it come back first: 08j-card-delivery.js `cdCardTakeBack`)
-      return cdCardTakeBack(cardKey, function () { return FoxyWallet._cardTakeBackPieces(cardKey); });
+      var row0 = cardsOnFile()[cardKey];
+      return cdCardTakeBack(cardKey, function () { return FoxyWallet._cardTakeBackPieces(cardKey); }).then(function (r) {
+        // the dates taken back, for the openings of their payments' change the mint never signed (08a-flashcard.js `cardTookBackNote`)
+        try { if (r && Number(r.amount) > 0) cardTookBackNote(cardKey, row0); } catch (e) {}
+        return r;
+      });
     },
     _cardTakeBackPieces: function (cardKey) {
       var row = cardsOnFile()[cardKey];
@@ -1907,6 +1949,8 @@
         return Object.assign({ id: r.id, card: r.card }, cardGot(cardRowUnit(r), cardRowAmt(r)),
                              { kind: r.kind, forHash: r.forHash || '', mint: at ? canonicalMint(at) : '',
                                out: !!(r.outBack || r.outChange), payment: r.payment || '',
+                               // (the card's change from a payment taken with no route: it may have been picked up at another phone)
+                               elsewhere: !!r.elsewhere,
                                // the card's own change (its openings, LOAD_CHANGE), which goes on with no PIN; anything else is a load, which wants it
                                own: !!r.blind });
       });

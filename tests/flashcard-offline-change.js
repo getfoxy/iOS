@@ -1,0 +1,390 @@
+'use strict';
+/* flashcard-offline-change.js — a card pays a till with no route and makes its own change, which any Foxy phone puts on later.
+ *
+ *     node tests/flashcard-offline-change.js
+ *
+ * The design is Local/reports/offline-change/DESIGN.md with the keeper's decisions of 2026-11-21 (D1 B no cap on simple cards, D2 B any
+ * phone asks whatever mint the card names, D3 A read in the tap and fetch after, D4 A four change pieces, D5 A least change, D6 A seven days
+ * of fresh keys, D7 A a stranger's private store for 14 days, D8 A the till's row marked and closed on the card's proof, D9 A the owner's
+ * phone offers to free dead openings, D10 A NUT-09 for every card). This pins, at the wallet:
+ *
+ *   the offline tap: change signed by the card (CHANGE), the whole swap kept with the change in it, the till's kept amount the price alone,
+ *     nothing asked of the mint; up to four change pieces; the least change; exact first; refused where no set fits, where the mint does
+ *     not restore (NUT-09), where the mint's keys are older than seven days, or where the card has no opening free; never the change made
+ *     by the till;
+ *   settling: the swap posted at the first connection with the card's change in it, and the till's owed row marked "may have been picked
+ *     up elsewhere", in no balance;
+ *   the pickup: a stranger's phone reads the openings in a tap and asks the mint only once the tap is over; before the till posts, nothing
+ *     is kept; after, the mint's answers are kept in a private store (no history, no balance), the screen is told, and the next tap puts
+ *     the change on with no PIN, proved on the card by its r; a phone at another mint asks the card's mint; the store lets go after 14 days;
+ *     the till's row ends once it sees the change on the card;
+ *   a till that never posts: an owned card's owner takes the whole payment back after its date, and is offered the dead openings;
+ *   a fee changed while offline: the kept swap is retired, as any, and the change with it.
+ */
+const { funded, newCard, settle, history, mineHeader, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
+const { books, booksWrong } = require('./harness');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
+  if (!good) failed += 1;
+};
+const DAY = 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
+const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
+const bal = (c) => c.W.balanceSats();
+const count = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins).length;
+const pinSent = (card) => card.sent.some((a) => /^b040/.test(a));
+const pending = (card) => card.state.openings.filter((x) => x.state === 'pending');
+const slotDates = (card) => Array.from(new Set(card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(154, 8), 16))));
+const swaps = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.swaps') || '[]');
+const owedRows = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.owed') || '[]');
+const pickupRows = (c) => JSON.parse(c.storage.getItem('foxy.flashcard.pickup') || '[]');
+const unclaimedRows = (c) => JSON.parse(c.storage.getItem('foxy.req.unclaimed') || '{}');
+const offline = (c) => c.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
+const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
+const mintAsks = (c, from) => c.trace.slice(from).filter((x) => /^mint /.test(x));
+function later(c, ms) {
+  const real = c.window.Date.now.bind(c.window.Date);
+  c.window.Date.now = () => real() + ms;
+  return () => { c.window.Date.now = real; };
+}
+const booksGood = (name, ...pages) => {
+  const wrong = [];
+  pages.forEach((c) => booksWrong(c).forEach((l) => wrong.push(l)));
+  ok(wrong.length === 0, name, wrong.join(' | '));
+};
+function waitOff(c) {
+  const now = books(c), was = c.booksFrom || {};
+  const key = MINT.replace(/\/+$/, '');
+  return ((now[key] || { off: 0 }).off) - ((was[key] || { off: 0 }).off) - Math.round(Number(c.W.unclaimedSats()) || 0);
+}
+/* Money onto a card in the powers of two the amount is made of (a card with no exact set for most prices), under the PIN. */
+async function binaryLoad(ctx, card, sats) {
+  card.tap();
+  const seen = await ctx.W.cardLook(card);
+  const sizes = [];
+  for (let i = 0; i < 46; i++) for (let k = 0; k < 8; k++) sizes.push({ nonce: 'x'.repeat(i + 1) + k, amount: Math.pow(2, i) });
+  const u = seen.record.unit === 'usd' ? 'usd' : 'sat';
+  const units = Object.assign({}, seen.units, { [u]: Object.assign({}, seen.units[u], { pieces: seen.units[u].pieces.concat(sizes) }) });
+  await ctx.W.cardPrepare(Object.assign({}, seen, { pieces: seen.pieces.concat(sizes), units }), sats);
+  card.tap();
+  return ctx.W.cardWrite(card, { pin: '1234' });
+}
+/* H, the card's owner (`o.simple`: a card set up as cash, no refund key: a simple card), the card loaded with `o.binary` in powers of two;
+ * R, a till at the same mint with nothing. */
+async function world(o) {
+  const opts = o || {};
+  const H = await funded({ feePpk: opts.feePpk, mintOpts: opts.mintOpts }, 9000);
+  const R = await funded({ feePpk: opts.feePpk, sharedMint: H.mint, words: OTHER_WORDS }, 0);
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: !opts.simple });
+  await binaryLoad(H, card, opts.binary || 1024);
+  return { H, R, card };
+}
+async function payOffline(R, card, sats, o) {
+  offline(R);
+  card.tap();
+  card.sent.length = 0;
+  return R.W.cardPay(card, Object.assign({ sats, pin: '1234', offline: true }, o || {})).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message), error: e }));
+}
+
+(async () => {
+  /* ---- 1: offline, a card of one 1,024 piece pays 1,000: the card makes 24 of change (16 + 8) itself ------------------------------- */
+  const A = await world();
+  const { H, R, card } = A;
+  const B = await funded({ sharedMint: H.mint, words: THIRD }, 0);
+  let id = '';
+  {
+    const trace0 = R.trace.length;
+    const before = await bal(R);
+    const got = await payOffline(R, card, 1000);
+    id = (got.hash || '').slice(4);
+    ok(got.kept === true && got.sats === 1000 && got.change && got.change.amount === 24 && got.change.offline === true && got.change.written === false,
+       'with no route a card of one 1,024 piece pays 1,000: kept, and 24 of change due to it once the till is online', JSON.stringify({ kept: got.kept, change: got.change, refused: got.refused }));
+    ok(count(card, '26') === 2 && pending(card).length === 2 && pending(card).map((x) => x.amount).sort((a, b) => a - b).join() === '8,16',
+       'the card made its own change, two outputs (16 + 8), and holds both openings owed', JSON.stringify(pending(card).map((x) => x.amount)));
+    ok(card.balance() === 0, 'the 1,024 piece is gone from the card', String(card.balance()));
+    ok(mintAsks(R, trace0).length === 0, 'and the mint was asked nothing', mintAsks(R, trace0).join(','));
+    const rec = R.W.cardKept(id) || {};
+    const sw = swaps(R)[0] || {};
+    ok(rec.amount === 1000 && rec.cardChange === 24 && rec.request.outputs.length === sw.amounts.length + 2
+       && rec.request.outputs.slice(-2).map((x) => x.amount).join() === '16,8' && rec.swap.change && rec.swap.change.outs.length === 2 && rec.swap.change.forHash === id,
+       'the kept record holds the whole request, the card’s change after the till’s outputs, and counts the price alone',
+       JSON.stringify({ amount: rec.amount, cc: rec.cardChange, outs: rec.request && rec.request.outputs.length, mine: sw.amounts }));
+    ok((await bal(R)) === before + 1000 && waitOff(R) === 0, 'the till’s balance is 1,000 up, not 1,024, and its books add up', String((await bal(R)) - before));
+    const e = history(R).filter((x) => x.hash === got.hash)[0] || {};
+    ok(e.sats === 1000 && e.cardKept === 'waiting' && e.cardChange === 24, 'its entry says 1,000 received, and the card’s 24 waiting', JSON.stringify({ s: e.sats, cc: e.cardChange }));
+  }
+
+  /* ---- 2: before the till posts, another phone reads the card: the mint is asked only after the tap, and has signed nothing ---------- */
+  {
+    online(B);
+    const t0 = B.trace.length;
+    card.tap();
+    card.sent.length = 0;
+    const seen = await B.W.cardLook(card);
+    const during = mintAsks(B, t0).length;
+    ok(seen.info.changeOwed === true && count(card, '19') >= 1 && during === 0,
+       'a stranger’s phone reads the card’s openings in the tap (GET_CHANGE), and asks the mint nothing while the card is there', JSON.stringify({ during, get: count(card, '19') }));
+    await settle();
+    const after = mintAsks(B, t0);
+    ok(after.some((x) => /\/v1\/restore$/.test(x)) && pickupRows(B).length === 0 && B.W.cardPickupWaiting(card.key).amount === 0,
+       'after the tap it asks the mint by the blinded messages (NUT-09), finds nothing signed yet, and keeps nothing', after.join(','));
+  }
+
+  /* ---- 3: the till is online: the swap is posted with the card's change in it, and its owed row is marked -------------------------- */
+  {
+    const posted0 = H.mint.posted.length;
+    online(R);
+    await R.W.claimUnclaimed();
+    await settle();
+    const swap = H.mint.posted.slice(posted0).filter((p) => p.path === '/v1/swap');
+    const rec = R.W.cardKept(id) || {};
+    ok(rec.state === 'settled' && swap.length === 1 && swap[0].B_.length === rec.request.outputs.length && swap[0].B_.join() === rec.request.outputs.map((x) => x.B_).join(),
+       'online, the till posts the swap the card signed, its change in it', JSON.stringify({ state: rec.state, n: swap.length }));
+    const rows = owedRows(R).filter((r) => r.card === card.key);
+    ok(rows.length === 1 && rows[0].elsewhere === true && rows[0].sats === 24 && rows[0].forHash === id && R.W.cardOwed()[0].elsewhere === true,
+       'the till keeps its row of the card’s 24, marked as one another phone may pick up (decision 8)', JSON.stringify(rows.map((r) => [r.sats, r.elsewhere])));
+    ok((await bal(R)) === 1000, 'and its balance is 1,000: the card’s change is in no balance here', String(await bal(R)));
+    booksGood('the till’s books add up once nothing waits', R);
+  }
+
+  /* ---- 4: the stranger's phone, a tap after: the mint's answers kept privately, the screen told ------------------------------------- */
+  {
+    const heard = [];
+    const stop = B.W.onCardPickup((x) => heard.push(x));
+    const hist0 = history(B).length, bal0 = await bal(B);
+    const t0 = B.trace.length;
+    card.tap();
+    await B.W.cardLook(card);
+    ok(mintAsks(B, t0).length === 0 && card.balance() === 0, 'read again: nothing asked of the mint in the tap, nothing written yet');
+    await settle();
+    const rows = pickupRows(B);
+    ok(rows.length === 1 && rows[0].card === card.key && rows[0].blind.length === 2 && rows[0].blind.every((b) => /^[0-9a-f]+$/.test(b.path) && b.dleq),
+       'after the tap the mint’s answers are kept in the private store, each with its key’s path', JSON.stringify(rows.map((r) => r.blind.length)));
+    ok(heard.length === 1 && heard[0].amount === 24 && heard[0].key === card.key, 'and the screen is told, for its "Tap again"', JSON.stringify(heard));
+    ok(history(B).length === hist0 && (await bal(B)) === bal0 && B.W.cardOwed().length === 0, 'none of it in this phone’s history, balance or owed rows');
+    stop();
+
+    /* the "Tap again" tap: the change goes on with no PIN, proved by its r */
+    card.tap();
+    card.sent.length = 0;
+    const put = await B.W.cardChangePickup(card);
+    ok(put.amount === 24 && card.balance() === 24 && pending(card).length === 0 && !pinSent(card),
+       'the next tap puts the 24 on the card with no PIN, and the openings close', JSON.stringify({ put: put.amount, card: card.balance() }));
+    ok(count(card, '38') >= 2 && count(card, '27') === 2 && count(card, '1a') >= 1,
+       'each key shown (KEYSET_KEYS P1 = 3), each piece loaded (LOAD_CHANGE), and proved by its r (GET_DLEQ)',
+       JSON.stringify({ keys: count(card, '38'), load: count(card, '27'), dleq: count(card, '1a') }));
+    ok(pickupRows(B).length === 0 && history(B).length === hist0 && (await bal(B)) === bal0, 'the private store lets it go; nothing of it was this phone’s');
+  }
+
+  /* ---- 5: the till sees the change on the card at its next tap, and its row ends -------------------------------------------------- */
+  {
+    card.tap();
+    await R.W.cardLook(card);
+    ok(owedRows(R).filter((r) => r.card === card.key).length === 0, 'at the card’s next tap there, the till proves the 24 on the card by its r, and its row ends',
+       JSON.stringify(owedRows(R).map((r) => [r.sats, r.elsewhere])));
+    booksGood('the books of the till and the stranger add up', R, B);
+    // and the card pays with its change, exact
+    online(B);
+    card.tap();
+    const paid = await B.W.cardPay(card, { sats: 24, pin: '1234' }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    ok(paid.sats === 24 && card.balance() === 0, 'and the card pays its 24 of change', JSON.stringify(paid));
+  }
+
+  /* ---- 6: least change, four pieces at most, exact first --------------------------------------------------------------------------- */
+  {
+    // 1,024 + 512 on the card (binary 1,536): 1,500 leaves 36 (32 + 4); 1,024 pays exactly
+    const W6 = await world({ binary: 1536 });
+    const ex = await payOffline(W6.R, W6.card, 1024);
+    ok(ex.kept === true && ex.change === null && count(W6.card, '26') === 0, 'an exact set is taken first, with no change', JSON.stringify({ change: ex.change, refused: ex.refused }));
+    const W6b = await world({ binary: 1536 });
+    const lc = await payOffline(W6b.R, W6b.card, 1500);
+    ok(lc.kept === true && lc.change && lc.change.amount === 36 && count(W6b.card, '26') === 2, 'otherwise the set that leaves the least change: 36, in two pieces',
+       JSON.stringify({ change: lc.change, refused: lc.refused }));
+    // 1,024 pays 1,009: change 15 is four pieces (8+4+2+1), allowed
+    const W6c = await world();
+    const four = await payOffline(W6c.R, W6c.card, 1009);
+    ok(four.kept === true && four.change && four.change.amount === 15 && count(W6c.card, '26') === 4, 'change of 15 is four pieces (decision 4): taken', JSON.stringify({ change: four.change, refused: four.refused }));
+    // 1,024 pays 993: change 31 is five pieces: refused, nothing signed
+    const W6d = await world();
+    const five = await payOffline(W6d.R, W6d.card, 993);
+    ok(five.refused === 'inexact' && five.error.offlineChange === true && count(W6d.card, '24') === 0 && W6d.card.balance() === 1024 && W6d.R.W.cardKeptWaiting().length === 0,
+       'change that would be five pieces is refused, before the card signs anything', five.error && five.error.message);
+  }
+
+  /* ---- 7: the mint's rules: NUT-09 for every card (decision 10), keys seen within seven days (decision 6) -------------------------- */
+  {
+    const W7 = await world({ mintOpts: { noNut9: true } });
+    const no9 = await payOffline(W7.R, W7.card, 1000);
+    ok(no9.refused === 'inexact' && !no9.error.offlineChange && W7.card.balance() === 1024 && W7.R.W.cardOfflineChangeWhy() === 'no-restore',
+       'at a mint that does not give signatures again (no NUT-09): exact only, refused in the old words', JSON.stringify({ refused: no9.refused, why: W7.R.W.cardOfflineChangeWhy() }));
+    const W7b = await world();
+    // the mint's keys and fee as this phone wrote them down, last from the mint itself eight days ago
+    const cache = JSON.parse(W7b.R.storage.getItem('foxy.cashu.mint.cache') || '{}');
+    Object.keys(cache).forEach((m) => { cache[m].at = Math.floor(Date.now() / 1000) - 8 * 86400; });
+    W7b.R.storage.setItem('foxy.cashu.mint.cache', JSON.stringify(cache));
+    const stale = await payOffline(W7b.R, W7b.card, 1000);
+    const why = W7b.R.W.cardOfflineChangeWhy();
+    const exact = await payOffline(W7b.R, W7b.card, 1024);
+    ok(Object.keys(cache).length > 0 && why === 'stale' && stale.refused === 'inexact' && !stale.error.offlineChange && exact.kept === true && exact.change === null,
+       'with the mint’s keys and fee last seen more than seven days ago: no change offline', JSON.stringify({ why, refused: stale.refused }));
+    // the switch
+    const W7c = await world();
+    W7c.R.W.cardOfflineChange(false);
+    const off = await payOffline(W7c.R, W7c.card, 1000);
+    W7c.R.W.cardOfflineChange(true);
+    ok(off.refused === 'inexact' && W7c.card.balance() === 1024, 'switched off, exact only, as before', String(off.refused));
+  }
+
+  /* ---- 8: openings full: two offline payments' change waiting, then only exact ----------------------------------------------------- */
+  {
+    // 2,048 + 1,024 + ... : binary 7,936 (4096+2048+1024+512+256): pay 4,090 (change 6: 4+2), 2,040 (8), then 1,020 needs change 4
+    const W8 = await world({ binary: 7936 });
+    const p1 = await payOffline(W8.R, W8.card, 4090);
+    const p2 = await payOffline(W8.R, W8.card, 2047);
+    const p3 = await payOffline(W8.R, W8.card, 1017);
+    const p4 = await payOffline(W8.R, W8.card, 509);
+    const used = pending(W8.card).length;
+    ok(p1.kept && p2.kept && p3.kept && p1.change.amount === 6 && p2.change.amount === 1 && p3.change.amount === 7,
+       'three offline payments, each with change the card made', JSON.stringify([p1.change, p2.change, p3.change, p4.refused || (p4.change && p4.change.amount)]));
+    ok(used <= 8 && (p4.refused === 'inexact' ? used >= 6 : true) && (p4.kept ? p4.change.amount === 3 && used === 8 : true),
+       'and never more change outputs than the card’s eight openings: the fourth is taken only where they still fit', JSON.stringify({ used, p4: p4.refused || 'kept' }));
+    const p5 = await payOffline(W8.R, W8.card, 250);
+    ok(p5.refused === 'inexact' && p5.error.full === (used === 8) && pending(W8.card).length === used, 'with its openings full, a payment that needs change is refused', JSON.stringify({ refused: p5.refused, msg: p5.error && p5.error.message }));
+    booksGood('the books add up', W8.R);
+  }
+
+  /* ---- 9: a pickup at a phone at another mint: it asks the mint the card names (decision 2) --------------------------------------- */
+  {
+    const W9 = await world();
+    const got = await payOffline(W9.R, W9.card, 1000);
+    online(W9.R);
+    await W9.R.W.claimUnclaimed(); await settle();
+    const C = await funded({ second: true, sharedMint: W9.H.mint, mint: MINT2, words: THIRD }, 0);
+    const t0 = C.trace.length;
+    W9.card.tap();
+    await C.W.cardLook(C === null ? null : W9.card).then(null, () => null);
+    const during = mintAsks(C, t0).length;
+    await settle();
+    const rows = pickupRows(C);
+    ok(got.kept && during === 0 && rows.length === 1 && rows[0].mint === MINT.replace(/\/+$/, '') && C.circuits.slice(-3).every((x) => /^pickup:/.test(x.circuit) || x.circuit === ''),
+       'a phone at another mint reads the card, asks the card’s mint once the tap is over, and keeps its answers', JSON.stringify({ during, rows: rows.length, circuits: C.circuits.slice(-3).map((x) => x.circuit) }));
+    W9.card.tap();
+    const put = await C.W.cardChangePickup(W9.card);
+    ok(put.amount === 24 && W9.card.balance() === 24, 'and the next tap there puts the 24 on', JSON.stringify({ put: put.amount }));
+
+    /* the private store is let go after fourteen days */
+    const W9b = await world();
+    await payOffline(W9b.R, W9b.card, 1000);
+    online(W9b.R);
+    await W9b.R.W.claimUnclaimed(); await settle();
+    const S = await funded({ sharedMint: W9b.H.mint, words: THIRD }, 0);
+    W9b.card.tap();
+    await S.W.cardLook(W9b.card);
+    await settle();
+    const kept = S.W.cardPickupWaiting(W9b.card.key).amount;
+    const undo = later(S, 14 * DAY + HOUR);
+    const gone = S.W.cardPickupWaiting(W9b.card.key).amount;
+    undo();
+    ok(kept === 24 && gone === 0, 'a stranger’s phone keeps the mint’s answers fourteen days at the most (decision 7)', JSON.stringify({ kept, gone }));
+  }
+
+  /* ---- 10: a pickup in the same tap as a payment: the card takes all of it, then pays ---------------------------------------------- */
+  {
+    const W10 = await world({ binary: 1536 });
+    await payOffline(W10.R, W10.card, 1500);   // change 36, card keeps 0 + ... (512 + 1024 spent: the 1,500 is both)
+    online(W10.R);
+    await W10.R.W.claimUnclaimed(); await settle();
+    const P = await funded({ sharedMint: W10.H.mint, words: THIRD }, 0);
+    W10.card.tap();
+    await P.W.cardLook(W10.card);
+    await settle();
+    W10.card.tap();
+    W10.card.sent.length = 0;
+    const paid = await P.W.cardPay(W10.card, { sats: 32, pin: '1234' }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    const loadAt = W10.card.sent.findIndex((a) => /^b027/.test(a)), beginAt = W10.card.sent.findIndex((a) => /^b02202/.test(a));
+    ok(paid.sats === 32 && paid.pickedUp && paid.pickedUp.amount === 36 && loadAt >= 0 && beginAt > loadAt && W10.card.balance() === 4,
+       'a payment tap with change waiting: the 36 goes on first, then the card pays 32 from it', JSON.stringify({ paid: paid.sats, picked: paid.pickedUp, loadAt, beginAt, card: W10.card.balance() }));
+  }
+
+  /* ---- 11: a till that never posts: the owner takes the whole payment back after its date, and is offered the dead openings -------- */
+  {
+    const W11 = await world();
+    await payOffline(W11.R, W11.card, 1000);
+    const date = slotDates(W11.card)[0] || 0;
+    const loadDate = date || (W11.H.W.cardKept ? 0 : 0);
+    const past = (Number(W11.R.W.cardKept(W11.R.W.cardKeptWaiting()[0].id).dates.first) * 1000) + DAY + HOUR - Date.now();
+    const u = later(W11.H, past);
+    const back = await W11.H.W.cardTakeBack(W11.card.key).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    ok(back.sats === 1024, 'the till never posts: past the date the owner takes back the whole 1,024, change and price together', JSON.stringify(back));
+    W11.card.tap();
+    const seen = await W11.H.W.cardLook(W11.card, { mine: true, change: true });
+    const offers = ((seen.owes && seen.owes.openings) || []).filter((x) => x.giveUp && x.tookBack);
+    u();
+    ok(offers.length === 2 && offers.every((x) => x.state === 'unmade'),
+       'the owner’s phone then offers to free the two openings its take-back made dead (decision 9)', JSON.stringify(seen.owes && seen.owes.openings));
+    void loadDate;
+  }
+
+  /* ---- 12: a simple card (no owner phone): change allowed with no cap (decision 1), and lost if the till never posts ---------------- */
+  {
+    const W12 = await world({ simple: true });
+    const got = await payOffline(W12.R, W12.card, 1000);
+    ok(got.kept === true && got.change && got.change.amount === 24 && !(slotDates(W12.card)[0] > 0),
+       'a simple card pays offline with change too, no cap', JSON.stringify({ kept: got.kept, change: got.change, refused: got.refused }));
+  }
+
+  /* ---- 13: a fee changed while offline: retired, the change with it --------------------------------------------------------------- */
+  {
+    const W13 = await world();
+    const got = await payOffline(W13.R, W13.card, 1000);
+    const kid = got.hash.slice(4);
+    W13.H.mint.feeIs(500);
+    online(W13.R);
+    await W13.R.W.connect(MINT, null, null, { remember: true });
+    await W13.R.W.claimUnclaimed(); await settle();
+    const rec = W13.R.W.cardKept(kid) || {};
+    ok(rec.state === 'retired' && owedRows(W13.R).length === 0 && (await bal(W13.R)) === 0,
+       'a fee raised after the tap: the swap can never be posted, retired, and no change is owed by the till', JSON.stringify({ state: rec.state }));
+    W13.H.mint.feeIs(0);
+    // and a keyset retired: the same signed swap is posted on the active keyset, the change with it
+    const W13b = await world();
+    const got2 = await payOffline(W13b.R, W13b.card, 1000);
+    W13b.H.mint.rotate();
+    online(W13b.R);
+    await W13b.R.W.connect(MINT, null, null, { remember: true });
+    await W13b.R.W.claimUnclaimed(); await settle();
+    const rec2 = W13b.R.W.cardKept(got2.hash.slice(4)) || {};
+    const row2 = owedRows(W13b.R).filter((r) => r.card === W13b.card.key)[0] || {};
+    ok(rec2.state === 'settled' && (await bal(W13b.R)) === 1000 && row2.sats === 24,
+       'a keyset retired while offline: posted on the active one, and the card’s change is owed in it', JSON.stringify({ state: rec2.state, row: row2.sats }));
+  }
+
+  /* ---- 14: through the phone's own sheet: nothing is asked of the mint between the sheet's begin and its end ------------------- */
+  {
+    const W14 = await world();
+    await payOffline(W14.R, W14.card, 1000);
+    online(W14.R);
+    await W14.R.W.claimUnclaimed(); await settle();
+    const S = await funded({ sharedMint: W14.H.mint, words: THIRD }, 0);
+    S.nfc = W14.card;
+    const t0 = S.trace.length;
+    await S.W.cardSession('Hold your card', (link) => S.W.cardLook(link));
+    await settle();
+    const tr = S.trace.slice(t0);
+    const b = tr.indexOf('begin'), e = tr.findIndex((x) => x === 'end' || x === 'error');
+    const inside = tr.slice(b, e).filter((x) => /^mint /.test(x));
+    const after = tr.slice(e).filter((x) => /\/v1\/restore$/.test(x));
+    ok(b >= 0 && e > b && inside.length === 0 && after.length === 1 && S.W.cardPickupWaiting(W14.card.key).amount === 24,
+       'in a sheet: the openings read inside it, the mint asked only once it has ended', JSON.stringify(tr));
+    S.nfc = W14.card;
+    await S.W.cardSession('Tap again', (link) => S.W.cardChangePickup(link));
+    ok(W14.card.balance() === 24 && S.W.cardPickupWaiting(W14.card.key).amount === 0, 'and the "Tap again" sheet puts it on', String(W14.card.balance()));
+  }
+
+  void mineHeader;
+  console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

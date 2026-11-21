@@ -165,6 +165,8 @@
         if (W.onTrustLost) W.onTrustLost((info) => this.trustLostCard(info));
         // a card's payment taken offline that will not settle now, or is near its date unsettled (11-cards.js)
         if (W.onCardKeptLost) W.onCardKeptLost((info) => this.cardKeptLostCard(info));
+        // change a card tapped here is owed, signed by the mint after the tap: one more tap asked for while it is fresh (26f-flashcard.js)
+        if (W.onCardPickup && this.fcPickupHeard) W.onCardPickup((info) => this.fcPickupHeard(info));
         if (W.onTrustSettled) W.onTrustSettled((info) => this.trustSettled(info));
         // the launch screen has gone: the tap may listen now (26d-tap.js)
         if (!this._gateDownHeard) {

@@ -237,6 +237,9 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     const online = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprotected: false, transport: 'direct' });
     const pay = (sats, o) => { k.tap(); return T.W.cardPay(k, Object.assign({ sats, pin: '1234' }, o || {})).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) })); };
     offline(T);
+    /* (the card's own change made offline, which a till allows since the keeper's decisions of 2026-11-21 (tests/flashcard-offline-change.js),
+     * is switched off here: this check's subject is how far the drawer pays exactly) */
+    T.W.cardOfflineChange(false);
     /* (the first load is a whole binary set and the second load stocks the small sizes: the drawer pays the price exactly more than
      * once, one after another, and then it is refused for want of exact pieces, never paid with change while offline) */
     let exactPaid = 0, stoppedBy = null;
@@ -247,6 +250,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     ok(exactPaid >= 2 && stoppedBy === 'inexact' && k.balance() === 4000 - 700 * exactPaid,
        'offline, the drawer of two loads pays one price exactly more than once, and then the same price is refused for want of exact pieces (NO CHANGE WHILE OFFLINE)',
        JSON.stringify({ paid: exactPaid, stoppedBy, card: k.balance() }));
+    T.W.cardOfflineChange(true);
     online(T);
     await T.W.claimUnclaimed().catch(() => {});
     // online, the same price is paid with change, and the change is cut and written inside its tap's pieces

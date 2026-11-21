@@ -129,7 +129,8 @@
       feeNote: drop.by ? (drop.notPicked ? 'BACK AFTER ' : 'BY ') + drop.by.toUpperCase() : '', feeNoteShown: !!drop.by,
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
-      down: false, downText: '',
+      // change the card was owed when last read here (an offline payment's, say): it goes on at its next tap on any Foxy phone (the keeper's words)
+      down: !!(rec && rec.change && !rec.handed), downText: 'Change waiting for your card. Tap it to add.',
       warn: !!w, warnText: w ? w.text : '', warnInk: w ? w.ink : '',
       initial: name.slice(0, 1).toUpperCase(), tint: 'var(--chip)', logo: 'none',
       here: false, notHere: true,
