@@ -297,6 +297,7 @@ check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard of two units (1.23)" 1 node tests/flashcard-units.js
 check "flashcard five seconds a tap" 1 node tests/flashcard-tap-time.js
 check "tap progress bar" 1 node tests/tap-progress.js
+check "tap animations pacing" 1 node tests/tap-anim-pacing.js
 check "card sheet ends"   1 node tests/card-end-marks.js
 check "switch guard"   1 node tests/switch-guard.js
 check "transfer quote"  1 node tests/transfer-quote.js

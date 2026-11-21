@@ -11937,6 +11937,16 @@
       }
       if (o.all) want = worth - fee;
       if (!(want > 0) || worth - fee < want) throw cardError('not-enough', 'The card holds ' + cardSaid(card.balance, cu) + '.', { balance: card.balance, cardUnit: cu });
+      /* The plan, said to the screen before the card is asked to sign: whether this payment leaves change to come back to the card (the
+       * pieces chosen are worth more than the price and the fee), and the wait the card will make, in ms. The screen behind the sheet
+       * chooses its animation by it (26h-tap-anim.js): one tap, or PAYING, MAKING CHANGE and a second tap for ADDING CHANGE. Said only:
+       * nothing here is decided by it. */
+      try {
+        if (typeof o.progress === 'function') {
+          o.progress({ step: 'payplan', change: !o.all && !lift && worth - fee - want > 0,
+                       waitMs: (typeof secs === 'number' && secs > 0) ? secs * 1000 : 0 });
+        }
+      } catch (ePlan) {}
       /* A card that signs for three pieces and refuses the fourth has spent
        * three for a payment that was not made, so the limit is checked for the
        * whole set before the first is asked for. */

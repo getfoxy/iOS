@@ -126,7 +126,8 @@
       }
       const before = t.bar || 0;
       this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
-      if ((t.bar || 0) !== before && this.stageUp('card')) this.fcTapDraw();
+      // (the animation's own bars are paced by the stylesheet: the family's bar under it is not drawn again each tick, 26h-tap-anim.js)
+      if ((t.bar || 0) !== before && this.stageUp('card') && !(this.fcAnimShown && this.fcAnimShown())) this.fcTapDraw();
     };
     t.paceT = setInterval(tick, 100);
     tick();
@@ -256,6 +257,8 @@
   /* A card read at this tap has said which design it is (`info.design` of a step, `design` of a progress report). */
   fcTapSeen(code) {
     this.fcTapState().design = this.fcDesignOf({ design: code });
+    // (the animation draws the card in its own design from here: 26h-tap-anim.js)
+    if (this.fcAnimDesign) this.fcAnimDesign(code);
     if (this.stageUp('card')) this.fcTapDraw();
   }
 
@@ -541,6 +544,8 @@
     const h = /** @type {HTMLElement | null} */ (root.querySelector('h1'));
     if (!h) return;
     if (h.textContent !== text) h.textContent = text;
+    // (hidden under the animation: nothing to measure, and no layout asked for while the card works)
+    if (root.getAttribute('data-anim') === '1') return;
     try {
       h.style.fontSize = '34px';
       const col = h.parentElement;
@@ -587,7 +592,11 @@
     const was = root.getAttribute('data-look');
     root.setAttribute('data-look', k.key);
     root.setAttribute('data-loop', k.loop ? '1' : '0');
+    // the keeper's animation, where this flow and look have one (26h-tap-anim.js): the family's screen is filled under it all the same
+    const anim = this.fcAnimLook ? this.fcAnimLook(k) : null;
+    root.setAttribute('data-anim', anim ? '1' : '0');
     this.fcFamilyFill(root, this.fcTapSpec(k));
+    if (anim) this.fcAnimPut(root, anim);
     if (fresh || was !== k.key) console.log('[foxy] screen: card, ' + k.key + ' (' + k.scheme + ')');
     if (fresh && this.syncPreview) this.syncPreview();
     /* A look that comes of time alone is drawn when it is due, and the timer goes with the screen (`hideStage`). */

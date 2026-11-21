@@ -1343,6 +1343,50 @@ function cards() {
   add('stage: 1a tap to set up', behind({ flow: 'setup', amount: '' }));
   add('stage: checking a card payment', (a) => { a.fcChecking('card-x', { paying: true, taken: true, tapAmount: '$15.25' }); clearTimeout(a._fcCheckT); },
     { wallet: { cardSession: () => Promise.resolve(), cardSettle: () => new Promise(() => {}) } });
+  /* The keeper's card tap animations (26h-tap-anim.js), each stage held where the view puts it: the card felt, then the stage set and drawn
+   * (`anim`), and DONE as it is drawn over what comes next once the tap is over (`done`). */
+  const anim = (o, seg, fn) => behind(o, (a) => {
+    link(a, 'connected');
+    if (fn) fn(a);
+    const A = a._fcAnim;
+    if (A && seg !== undefined) { A.seg = seg; clearTimeout(A.t); A.t = null; a.fcTapDraw(); }
+    if (A) { clearTimeout(A.t); A.t = null; }
+  });
+  const done = (o, fn) => behind(o, (a) => { link(a, 'connected'); if (fn) fn(a); const A = a._fcAnim; a.hideStage('card'); a.fcAnimDone(A); a.fcAnimGhost(A); a.fcAnimEnd(); });
+  const SU = { flow: 'setup', amount: '' }, LD = { flow: 'load', amount: '$20.00' }, PY = { flow: 'pay', paying: true, amount: '$4.00' };
+  add('anim: set-up, preparing card', anim(SU, 0));
+  add('anim: set-up, writing pin', anim(SU, 1));
+  add('anim: set-up, writing limits', anim(SU, 2));
+  add('anim: set-up, claiming ownership', anim(SU, 3));
+  add('anim: set-up, done', done(SU));
+  add('anim: add cash, preparing card', anim(LD, 0));
+  add('anim: add cash, adding cash', anim(LD, 1));
+  add('anim: add cash, verifying', anim(LD, 2));
+  add('anim: add cash, done', done(LD));
+  add('anim: pay, paying, one bar', anim(PY, 0, (a) => a.fcAnimProgress({ step: 'payplan', change: false, waitMs: 0 })));
+  add('anim: pay, done as the card is let go', anim(PY, undefined, (a) => { a.FC_TAP_REMOVE_MS = 3600 * 1000; a.fcAnimProgress({ step: 'payplan', change: false, waitMs: 0 }); a.fcAnimReleased(false); a.fcStage('checking'); }));
+  add('anim: pay with change, paying, three bars', anim(PY, 0, (a) => a.fcAnimProgress({ step: 'payplan', change: true, waitMs: 0 })));
+  add('anim: pay with change, making change', anim(PY, undefined, (a) => { a.FC_TAP_REMOVE_MS = 3600 * 1000; a.fcAnimProgress({ step: 'payplan', change: true, waitMs: 0 }); a.fcAnimReleased(true); a.fcStage('checking'); }));
+  add('anim: pay with change, tap behind phone for the change', behind(PY, (a) => {
+    link(a, 'connected'); a.fcAnimProgress({ step: 'payplan', change: true, waitMs: 0 }); a.fcAnimReleased(true); a.FC_TAP_REMOVE_MS = 3600 * 1000; a.fcStage('checking');
+    const A = a._fcAnim; a.fcAnimTapEnd(a._fcTapO, true); a.fcAnimPaid(true, false); a.hideStage('card');
+    a._fcTapO = { look: 'receive', amount: '$4.00' }; a.fcStage('receive'); clearTimeout(A.t); A.t = null;
+  }));
+  add('anim: pay with change, adding change', behind(PY, (a) => {
+    link(a, 'connected'); a.fcAnimProgress({ step: 'payplan', change: true, waitMs: 0 }); a.fcAnimReleased(true); a.FC_TAP_REMOVE_MS = 3600 * 1000; a.fcStage('checking');
+    const A = a._fcAnim; a.fcAnimTapEnd(a._fcTapO, true); a.fcAnimPaid(true, false); a.hideStage('card');
+    a._fcTapO = { flow: 'change', look: 'receive', amount: '$4.00' }; a.fcStage('hold'); link(a, 'connected'); clearTimeout(A.t); A.t = null;
+  }));
+  add('anim: a change tap of its own, adding change', anim({ flow: 'change', look: 'receive', amount: '$0.40' }, 0));
+  add('anim: a till payment by a card read as OCEAN', anim(PY, 0, (a) => a.fcTapSeen('008')));
+  add('anim: a card of its own screen drawn as RETRO before it is read', (a) => {
+    // (the card on its own screen, as the animation reads it as the tap begins; the state as it was once the tap is up)
+    const s0 = a.state;
+    a.state = Object.assign({}, s0, { screen: 'flashcard', fc: { design: '009' } });
+    a.FC_TAP_REMOVE_MS = 1500; a._fcTapO = Object.assign({}, LD); a.fcStage('hold');
+    a.state = s0;
+    link(a, 'connected'); const A = a._fcAnim; if (A) { clearTimeout(A.t); A.t = null; }
+  });
   add('stage: 1b getting ready', (a) => a.fcFamilyScreen('cardReady', { screen: '1b', title: 'GETTING READY', amount: '$1.00', dots: 'slow', plain: { label: 'CLOSE', go() {} } }));
   add('stage: 1e tap again, a load', (a) => { a.fcOwedSum = () => ({ unit: 'sat', amount: 3550 }); a.fcOwedAfterPaying = () => false; a.fcStillWaiting({}); },
     { wallet: { cardSession: () => Promise.resolve() } });
@@ -1551,7 +1595,9 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   // PAY FROM's question, and a visit for a payout on chain (26l-pay-from.js)
   '_pf', '_pfRun', '_pfFor', '_ocVisit',
   // which balance paid, and the quotes of both, at a mint with two (03-send.js)
-  '_lastPay', '_paying', '_feeQuotes'];
+  '_lastPay', '_paying', '_feeQuotes',
+  // the card tap animation a view began (26h-tap-anim.js)
+  '_fcAnim'];
 
 (async () => {
   const { w, errors } = mount();
