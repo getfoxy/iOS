@@ -319,8 +319,9 @@ async function k() {
   let p500 = 1;
   for (let i = 0; i < 500; i++) p500 *= (524288 - i) / 524288;
   ok(Math.abs((1 - p500) - 0.21) < 0.01, 'about one history of 500 entries in five holds a pair (' + ((1 - p500) * 100).toFixed(1) + '%)');
-  /* The only readers of the words: the export, and HISTORY, which shows them. Any other reader is something keyed on a code,
-   * which must never be: no lookup, match, refund or settlement. A new reader fails this. */
+  /* The only readers of the words: the export, and HISTORY, which shows them, and HISTORY's SEARCH (`findPayment` in
+   * 20-helpers.js), which lists every payment a code names and acts on none (tests/history-find.js A2b, B5). Any other reader
+   * is something keyed on a code, which must never be: no match, refund or settlement. A new reader fails this. */
   const readers = [];
   for (const dir of ['build/wallet', 'build/app']) {
     for (const f of fs.readdirSync(path.join(ROOT, dir)).filter((x) => /\.js$/.test(x))) {

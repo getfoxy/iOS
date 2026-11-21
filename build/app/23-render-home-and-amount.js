@@ -282,7 +282,6 @@
     };
   }
 
-  /* History, opened on one balance's tab (a tap on its pill), at the connected mint. */
   /* Home's RECEIVE: SET AMOUNT for a receive. Also where someone else's card held to this phone opens (26f-flashcard.js,
    * `cardTapAct`): the person paying is in front of this one. */
   /* Foxy's Bluetooth question before `then`, where the app has it (26d-tap.js); `then` at once where it does not. */
@@ -303,8 +302,11 @@
     }));
   }
 
+  /* History, opened from one balance's pill: that currency's rows, by the filter's currency part, which says it is on and
+   * clears as any part does (16-history-lists.js). */
   goHistoryIn(unit) {
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '' }));
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '',
+      histOffCur: (this.twoUnitsOn && this.twoUnitsOn()) ? [unit === 'usd' ? 'sat' : 'usd'] : (p.histOffCur || []), histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }));
   }
 
   /* SWAP, from home's button or the menu's row: dollars into bitcoin or back,

@@ -25,7 +25,9 @@
    *
    * A code NAMES a payment and never proves one: a payer can choose its pieces to make any code it likes, and 524,288
    * codes means two payments in one history share one often (about one history in five of 500 entries). Nothing is ever
-   * keyed on a code: no lookup, match, refund or settlement reads one (tests/quick-code-cases.js pins it).
+   * keyed on a code: no lookup, match, refund or settlement reads one (tests/quick-code-cases.js pins it). The one search by
+   * a code is the person's own, in HISTORY's SEARCH (`wordsAsked`, 20-helpers.js `findPayment`): it lists every payment
+   * whose code it is, for the person to tell apart by amount and date, and opens, settles or changes none of them.
    *
    * Shown on the payment's detail (QUICK CODE) and as the HISTORY card's title where the person gave the payment nothing
    * of their own (16-history-lists.js). Worked out on this phone each time it is shown, from what the entry holds: never
@@ -78,6 +80,25 @@
     wordsMemo[s] = w;
     wordsMemoSize += 1;
     return w;
+  }
+
+  /* The QUICK CODE a search names (HISTORY's SEARCH, `findPayment`), in any case and with or without spaces between its
+   * words ("Cheerful Teal Otter", "cheerfultealotter"), as one run of small letters with no spaces; or '' when the text is
+   * not a feeling, a color and an animal from the lists. Only for the person's own search: a code names a payment and
+   * proves none, so whatever it finds is shown to the person, never acted on. */
+  function wordsAsked(text) {
+    var run = String(text || '').toLowerCase().replace(/\s+/g, '');
+    if (!run || run.length > 60 || !/^[a-z]+$/.test(run)) return '';
+    for (var i = 0; i < WORDS_FEELINGS.length; i++) {
+      var f = WORDS_FEELINGS[i];
+      if (run.indexOf(f) !== 0) continue;
+      for (var j = 0; j < WORDS_COLORS.length; j++) {
+        var c = WORDS_COLORS[j];
+        if (run.indexOf(c, f.length) !== f.length) continue;
+        if (WORDS_ANIMALS.indexOf(run.slice(f.length + c.length)) >= 0) return run;
+      }
+    }
+    return '';
   }
 
   /* What an entry's code is made from, read from the entry and its note (`m`), or '' where this phone kept none of it:

@@ -472,7 +472,7 @@
       this.walletReady({ name: (w && w.name) || host });
       // came from history, so go back to it — now showing this mint
       if (back === 'history') {
-        this.setState({ screen: 'history', stack: ['home'], histMint: '' });
+        this.setState({ screen: 'history', stack: ['home'], histMint: '', histSearch: false, histFindText: '', histFind: null });
         this.loadHistory();
       }
       /* Still being asked: what waits for its answer is done when it comes (`mintConnected`), a first visit's seed
