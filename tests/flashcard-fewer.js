@@ -607,9 +607,9 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
     c.sent.length = 0;
     const steps = [];
     const hb = await bal(P);
-    // (the waits over a limit are said to the screen as they go, as `waiting`; the signatures are what is counted here)
+    // (the waits over a limit are said to the screen as they go, as `waiting`, and the plan as `payplan`, for the screen's animation; the signatures are what is counted here)
     const waitsSaid = [];
-    const out = await P.W.cardWithdraw(c, { pin: '1234', progress: (p) => (p.step === 'waiting' ? waitsSaid.push(p.polls) : steps.push(p.i + '/' + p.n)) });
+    const out = await P.W.cardWithdraw(c, { pin: '1234', progress: (p) => (p.step === 'payplan' ? null : p.step === 'waiting' ? waitsSaid.push(p.polls) : steps.push(p.i + '/' + p.n)) });
     const spends = count(c, CMD.spend);
     ok(out.sats === left && (await bal(P)) === hb + left && c.balance() === 0 && spends === signsFor(0) && count(c, 'b026') === 0 && steps.join(' ') === '1/1' && waitsSaid.join() === '',
        'a full withdrawal of pieces of one date is one signature for all of them, and says so', spends + ' SIGN, ' + pieces + ' pieces, ' + left + ' sats, ' + out.sats + ' off, steps ' + steps.join(' ') + ', waits said ' + waitsSaid.join());

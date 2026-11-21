@@ -701,7 +701,7 @@
         // a card that says which design it is (a till does not know until it has read it)
         if (info && Object.prototype.hasOwnProperty.call(info, 'design')) this.fcTapSeen(info.design);
         // the card let go: whether change comes back to it, which the animation behind the sheet goes by (26h-tap-anim.js)
-        if ((step === 'checking' || step === 'mint') && info && Object.prototype.hasOwnProperty.call(info, 'change')) this.fcAnimReleased(!!info.change);
+        if ((step === 'checking' || step === 'mint') && info && Object.prototype.hasOwnProperty.call(info, 'change')) this.fcAnimHook('fcAnimReleased', !!info.change);
         // a step of the card's own work means it is in the field, whether or not the phone has said so
         if (this.FC_TAP_CONTACT[step]) this.fcContact();
         /* 'checking' and 'making' are said whether or not the sheet is still up: with it kept for the change the card is
@@ -741,7 +741,7 @@
         if (this.fcTapLogProgress) this.fcTapLogProgress(p);
         if (p && Object.prototype.hasOwnProperty.call(p, 'design')) this.fcTapSeen(p.design);
         // the bar behind the sheet moves with the piece or the wait (26h-tap-screen.js), and the animation is paced by the plan (26h-tap-anim.js)
-        this.fcAnimProgress(p);
+        this.fcAnimHook('fcAnimProgress', p);
         this.fcTapBarProgress(p);
         if (this.stageUp && this.stageUp('card')) this.fcTapDraw();
         // a piece being written: some of the change is going on, and contact breaking now breaks it part way
@@ -765,7 +765,7 @@
        * found. */
       if (line) this.fcTapLost();
       return line;
-    } : null }).then((r) => { free(); this.fcAnimTapEnd(tapO, true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
+    } : null }).then((r) => { free(); this.fcAnimHook('fcAnimTapEnd', tapO, true); over(false); this.fcFakeSeen(r); if (this.fcTapLogEnd) this.fcTapLogEnd(r, null); return r; },
             (e) => {
               this.fcFakeSeen(e);
               /* What the screen behind the sheet had seen, for the flow to settle on (`fcFailed`): the card lost mid-tap (CARD LOST,
@@ -774,8 +774,19 @@
               if (e && typeof e === 'object') {
                 try { e.tapLost = !!seen.lost; e.tapSigned = !!seen.signed; e.tapAmount = String(tapO.amount || ''); } catch (x) { /* a frozen error says nothing more */ }
               }
-              free(); this.fcAnimTapEnd(tapO, false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
+              free(); this.fcAnimHook('fcAnimTapEnd', tapO, false); over(!!(e && e.card === 'pin-needed')); if (this.fcTapLogEnd) this.fcTapLogEnd(null, e); throw e;
             }));
+  }
+
+  /* A hook of the animation behind the sheet (26h-tap-anim.js), called so that it can never break a card flow: one that is missing (a page
+   * made without that part) or throws is passed over with a line in the log, and answers null. */
+  fcAnimHook(name, ...args) {
+    const fn = /** @type {any} */ (this)[name];
+    if (typeof fn !== 'function') return null;
+    try { return fn.apply(this, args); } catch (e) {
+      console.warn('[foxy] card tap animation: ' + name + ' failed, passed over: ' + String((e && e.message) || e).slice(0, 120));
+      return null;
+    }
   }
 
   // the least time between two "Writing i of n" lines on the sheet
@@ -2163,7 +2174,7 @@
           const chA = r && !r.kept ? r.change : null;
           const owedA = this.fcAmt(chA);
           const backA = r && !r.kept && r.letGo && r.letGo.made ? this.fcAmt(r.letGo) : 0;
-          this.fcAnimPaid(!!(chA && !chA.written && !chA.unmade && owedA > 0) || backA > 0, !!(chA && chA.unmade && owedA > 0));
+          this.fcAnimHook('fcAnimPaid', !!(chA && !chA.written && !chA.unmade && owedA > 0) || backA > 0, !!(chA && chA.unmade && owedA > 0));
         }
         // paying out of this phone: the card has paid this phone, and the payment it is for is made now
         if (send) { this.fcOutPay(r, send, sats); return; }
