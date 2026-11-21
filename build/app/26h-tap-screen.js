@@ -127,7 +127,7 @@
       const before = t.bar || 0;
       this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
       // (the animation's own bars are paced by the stylesheet: the family's bar under it is not drawn again each tick, 26h-tap-anim.js)
-      if ((t.bar || 0) !== before && this.stageUp('card') && !(this.fcAnimShown && this.fcAnimShown())) this.fcTapDraw();
+      if ((t.bar || 0) !== before && this.stageUp('card') && !this.fcAnimHook('fcAnimShown')) this.fcTapDraw();
     };
     t.paceT = setInterval(tick, 100);
     tick();
@@ -258,7 +258,7 @@
   fcTapSeen(code) {
     this.fcTapState().design = this.fcDesignOf({ design: code });
     // (the animation draws the card in its own design from here: 26h-tap-anim.js)
-    if (this.fcAnimDesign) this.fcAnimDesign(code);
+    this.fcAnimHook('fcAnimDesign', code);
     if (this.stageUp('card')) this.fcTapDraw();
   }
 
@@ -593,10 +593,11 @@
     root.setAttribute('data-look', k.key);
     root.setAttribute('data-loop', k.loop ? '1' : '0');
     // the keeper's animation, where this flow and look have one (26h-tap-anim.js): the family's screen is filled under it all the same
-    const anim = this.fcAnimLook ? this.fcAnimLook(k) : null;
+    const anim = this.fcAnimHook('fcAnimLook', k);
     root.setAttribute('data-anim', anim ? '1' : '0');
     this.fcFamilyFill(root, this.fcTapSpec(k));
-    if (anim) this.fcAnimPut(root, anim);
+    // (an animation that cannot be drawn leaves the family's screen showing)
+    if (anim && this.fcAnimHook('fcAnimPut', root, anim) === null && !root.querySelector('[data-fa]')) root.setAttribute('data-anim', '0');
     if (fresh || was !== k.key) console.log('[foxy] screen: card, ' + k.key + ' (' + k.scheme + ')');
     if (fresh && this.syncPreview) this.syncPreview();
     /* A look that comes of time alone is drawn when it is due, and the timer goes with the screen (`hideStage`). */
