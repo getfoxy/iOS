@@ -279,6 +279,77 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
     ok(back.length <= B.change && sum(back) === 16000, 'change too large for one change tap is cut within its pieces (the rest of the drawer waits for the next tap)', back.length + ' pieces');
   }
 
+  /* ---- 8: the review of 2bcc1e78 ------------------------------------------------------------------------------------------------ */
+  {
+    // M1: a mint that charges for each piece keeps the lean cut on a top-up and on change: no whole sets filled back
+    const F = await funded({ feePpk: 100 }, 60000);
+    const fc = newCard(F);
+    await F.W.cardSetUp(fc, { pin: '1234', recoverable: true });
+    fc.tap();
+    await F.W.cardAdd(fc, { sats: 3000, pin: '1234' });
+    fc.tap();
+    const fseen = await F.W.cardLook(fc, { mine: true, short: true });
+    const fheld = F.W.cardHeld(fseen);
+    const fmade = await F.W.cardPrepare(fseen, 9000);
+    // (the load is the price and what the mint charges for its pieces)
+    const lean = F.W.cardStockCut('sat', fmade.sats, fmade.pieces, F.W.cardMaxPiece('sat'), fheld, 8, false).denominations;
+    const filled = F.W.cardStockCut('sat', fmade.sats, fmade.pieces, F.W.cardMaxPiece('sat'), fheld, 8, false, true).denominations;
+    // (what the load put on: what the card is owed now, less what it held)
+    const owedNow = F.W.cardHeld(fseen).slice();
+    fheld.forEach((x) => owedNow.splice(owedNow.indexOf(x), 1));
+    const wrote = owedNow.sort((x, y) => y - x).join(' ');
+    // (the card holds no 2,048, so a fill of the sets would bring two; the lean cut brings none)
+    ok(fmade && owedNow.reduce((x, y) => x + y, 0) === fmade.sats && owedNow.indexOf(2048) < 0 && filled.filter((d) => d === 2048).length >= 2,
+       'M1 a top-up at a mint that charges for each piece is cut lean, as before: no whole sets filled back', wrote + ' (lean ' + lean.join(' ') + '; with sets it would be ' + filled.join(' ') + ') ' + JSON.stringify(fmade));
+    const feeStub = { getFeesForProofs: (l) => Math.ceil(l.length * 100 / 1000), keysetId: 'k' };
+    const deepCard = { info: { wide: true, many: true, shaped: true }, record: { unit: 'sat' } };
+    ok(typeof W.cardFillPlan === 'function' && W.cardFillPlan(feeStub, deepCard, 20000) === null && W.cardFillPlan({ getFeesForProofs: () => 0, keysetId: 'k' }, deepCard, 20000) !== null,
+       'M1 and change at such a mint fills no sets either (no plan for it); at a mint that charges nothing, a plan');
+
+    // L2: refills aim at the card's own rule: a dollar card that will hold less than $20.44 is filled to three sets, not four
+    const three = [];
+    for (let s = 0; s < 3; s++) for (let d = 1; d <= 256; d *= 2) three.push(d);
+    const two = three.slice();
+    for (let d = 1; d <= 256; d *= 2) two.splice(two.indexOf(d), 1);
+    const toThree = W.cardSetFill('usd', 1000, 29, 0, two, 8);
+    ok(wholeSets(two.concat(toThree), 'usd') === 3 && toThree.length === 9 && sum(two) + 1000 < 2044, 'L2 a dollar card that will hold $20.22: filled back to three sets and no further toward a fourth', toThree.join(' '));
+    const toFour = W.cardSetFill('usd', 1200, 29, 0, two, 8);
+    ok(wholeSets(two.concat(toFour), 'usd') === 4 && sum(two) + 1200 >= 2044, 'L2 one that will hold $22.22: four', toFour.join(' '));
+    const kp = W.cardKeepPlan && W.cardKeepPlan({ getFeesForProofs: () => 0 }, shapedIn('usd'), asPool(three));
+    const kp4 = W.cardKeepPlan && W.cardKeepPlan({ getFeesForProofs: () => 0 }, shapedIn('usd'), asPool(three.concat(three.slice(0, 9))));
+    ok(kp && kp.count === 3 && kp4 && kp4.count === 4, 'L2 and a payment keeps the sets by the same rule: three on a card of $15.33, four on one of $20.44', JSON.stringify([kp && kp.count, kp4 && kp4.count]));
+
+    // L3: a keyset with no 2,048: a refill never asks for one, and makes the set's 2,048 of two 1,024s
+    const no2048 = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096, 8192, 16384];
+    const satTwo = [];
+    for (let s = 0; s < 2; s++) { for (let d = 1; d <= 1024; d *= 2) satTwo.push(d); satTwo.push(1024, 1024); }
+    const fill3 = W.cardSetFill('sat', 6000, 29, 0, satTwo, 8, no2048);
+    const held3 = satTwo.concat(fill3);
+    ok(fill3.length && fill3.every((d) => no2048.indexOf(d) >= 0) && held3.filter((d) => d === 1024).length >= 9 && W.cardReach(held3) >= 3 * 4095,
+       'L3 a keyset with no 2,048: the refill asks only sizes it makes, the third set’s 2,048 as two 1,024s', fill3.join(' '));
+    const cut3 = W.cardStockCut('sat', 6000, 29, 0, satTwo, 8, false, true, no2048).denominations;
+    ok(cut3.every((d) => no2048.indexOf(d) >= 0 || d > 2048) && cut3.indexOf(2048) < 0 && sum(cut3) === 6000, 'L3 and the whole top-up has no 2,048 in it', cut3.join(' '));
+
+    // L4: an exact set found is never lost to a later search running out of steps (offline: 64 exact pieces on the last date)
+    const groups = [];
+    let date = 1;
+    const rr = rng(4);
+    for (let g = 0; g < 6; g++, date++) for (let j = 0; j < 40; j++) groups.push({ amount: 2 * (1 + Math.floor(rr() * 100)), secret: 'b' + g + '-' + j, id: 'k', date });
+    for (let j = 0; j < 62; j++) groups.push({ amount: 16, secret: 'x' + j, id: 'k', date });
+    groups.push({ amount: 8, secret: 'x8', id: 'k', date }, { amount: 1, secret: 'x1', id: 'k', date });
+    const t4 = Date.now();
+    const g4 = W.cardPickAll(mintAt(0), groups, 1001, null, shapedIn('sat'), null, true, true);
+    ok(g4 && sum(g4.map((p) => p.amount)) === 1001 && g4.length === 64, 'L4 six dates whose search finds nothing, then a date that pays 1,001 exactly in 64 pieces: paid with no route', (g4 ? g4.length + ' pieces' : 'refused') + ', ' + (Date.now() - t4) + ' ms');
+
+    // L5: the least change first, and of dates with the same change the earliest
+    const two5 = [{ amount: 64, secret: 'late', id: 'k', date: 9 }, { amount: 64, secret: 'early', id: 'k', date: 3 }];
+    const g5 = W.cardPickAll(mintAt(0), two5, 50, null, shapedIn('sat'), null, false, true);
+    const three5 = [{ amount: 64, secret: 'early', id: 'k', date: 3 }, { amount: 32, secret: 'late32', id: 'k', date: 9 }, { amount: 32, secret: 'late32b', id: 'k', date: 9 }];
+    const g6 = W.cardPickAll(mintAt(0), three5, 50, null, shapedIn('sat'), null, false, true);
+    ok(g5 && g5.length === 1 && g5[0].secret === 'early' && g6 && g6.length === 1 && g6[0].secret === 'early',
+       'L5 two dates with the same least change: the earlier date’s pieces (the oldest money first)', JSON.stringify([g5 && g5.map((p) => p.secret), g6 && g6.map((p) => p.secret)]));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

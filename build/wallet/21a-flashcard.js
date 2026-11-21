@@ -88,15 +88,26 @@
      * the largest small size of a unit, and a deep card's load cut with them (`unit` 'usd' or 'sat'; `exact`: a first load, not stocked). */
     cardSmallStock: function () { return CARD_SMALL_STOCK; },
     cardSmallTop: function (unit) { return cardSmallTop(null, unit === 'usd' ? 'usd' : 'sat'); },
-    // (`sets`: a top-up that fills the whole sets back first, `cardSetFill`, as a card's own top-up is cut)
-    cardStockCut: function (unit, sats, most, biggest, have, depth, exact, sets) { return cardStockCut(cardSmallTop(null, unit === 'usd' ? 'usd' : 'sat'), sats, most, biggest, have, depth || CARD_DEEP, exact, sets ? (unit === 'usd' ? 'usd' : 'sat') : undefined); },
+    /* (`sets`: a top-up that fills the whole sets back first, `cardSetFill`, as a card's own top-up at a mint that charges nothing is cut;
+     * `sizes`: the mint's sizes, null for every power of two) */
+    cardStockCut: function (unit, sats, most, biggest, have, depth, exact, sets, sizes) {
+      var u = unit === 'usd' ? 'usd' : 'sat';
+      var plan = sets ? cardSetPlanOf(u, cardWorthAfter(have, sats), biggest, sizes || null) : null;
+      return cardStockCut(cardSmallTop(null, u), sats, most, biggest, have, depth || CARD_DEEP, exact, plan);
+    },
     /* A card's first load in whole sets (08a-flashcard.js, "a first load in whole sets"): the cut (`sizes`: the keyset's amounts, null for
      * every power of two), the pieces that fill the sets back on a top-up or change, and the plan's numbers. */
     cardFirstSets: function (unit, sats, most, biggest, sizes) { return cardFirstSets(unit, sats, most, biggest, sizes || null); },
-    cardSetFill: function (unit, sats, most, biggest, have, depth) { return cardSetFill(unit, sats, most, biggest, have, depth || CARD_DEEP); },
+    cardSetFill: function (unit, sats, most, biggest, have, depth, sizes) { return cardSetFill(cardSetPlanOf(unit, cardWorthAfter(have, sats), biggest, sizes || null), sats, most, biggest, have, depth || CARD_DEEP); },
+    // the plan a top-up's or change's sets are filled back by, for `card` at the mint of `w` holding `worth` after it (null: none)
+    cardFillPlan: function (w, card, worth) { return cardFillPlan(w, card, worth); },
+    // the whole sets a payment keeps (`cardKeepPlan`): the card's rule on what its pieces come to
+    cardKeepPlan: function (w, card, pieces) { return cardKeepPlan(w, card, cardDateGroups(pieces || [])); },
     cardSetPlan: function () { return { top: Object.assign({}, CARD_SET_TOP), sets: Object.assign({}, CARD_FIRST_SETS), usdFrom: CARD_FIRST_SETS_USD_FROM, usdLow: CARD_FIRST_SETS_USD_LOW }; },
     // the change a deep card's payment brings back, cut as `cardChangeCut` cuts it (`unit`: the card's, for its whole sets)
-    cardChangeFor: function (sats, room, top, held, depth, unit) { return cardChangeFor(sats, room, top, held, true, depth || CARD_DEEP, true, unit); },
+    cardChangeFor: function (sats, room, top, held, depth, unit, sizes) {
+      return cardChangeFor(sats, room, top, held, true, depth || CARD_DEEP, true, unit ? cardSetPlanOf(unit, cardWorthAfter(held, sats), top, sizes || null) : null);
+    },
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
