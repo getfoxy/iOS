@@ -239,9 +239,11 @@ async function realWallet() {
           const u = new URL(m.url);
           const mint = shared[u.origin];
           if (!mint) return reply(w, m.id, null, 'no such mint in this test');
-          // a melt refused at the token's mint: the move after a claim fails there
+          // a melt refused at the token's mint: the move after a claim fails there. A refusal that is final (20004, the
+          // Lightning payment failed): an answer with no known meaning (code 0) is not final since b21/mint-codes, and
+          // holds the ecash until the mint says either way, which is not what this check is about
           if (shared.failMelt && u.origin === THEIR && /melt\/bolt11$/.test(u.pathname)) {
-            return reply(w, m.id, '400\n' + JSON.stringify({ detail: 'melt refused in this test', code: 0 }));
+            return reply(w, m.id, '400\n' + JSON.stringify({ detail: 'Lightning payment failed', code: 20004 }));
           }
           return reply(w, m.id, mint.handle(m));
         }
