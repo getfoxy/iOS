@@ -365,7 +365,7 @@ function tillWords(ctx, r) {
     const seen = await D.W.cardLook(c, { mine: true, price: 100000 });
     const n = D.W.cardTeachCount(seen);
     const load = D.W.cardTapCap(seen, 'load'), change = D.W.cardTapCap(seen, 'change');
-    ok(seen.info.twoUnits && n === 2 && load === Math.floor((B.tapMs - B.loadOwnMs - 2 * B.teachMs) / B.provedPieceMs) && change === Math.floor((B.tapMs - B.payOwnMs - 2 * B.teachMs) / B.pieceMs),
+    ok(seen.info.twoUnits && n === 2 && load === Math.floor((B.tapMs - B.loadOwnMs - 2 * B.teachMs) / B.provedPieceMs) && change === Math.floor((B.changeTapMs - B.payOwnMs - 2 * B.teachMs) / B.pieceMs),
        '9  a card of both units with neither keyset taught: a load and a change tap each keep time for two teachings', JSON.stringify({ two: seen.info.twoUnits, n, load, change }));
     const both = D.W.cardInUnit(seen, 'usd');
     ok(D.W.cardTeachCount(both) === 2, '9  and the same seen as its dollars: both units are taught in the one tap', String(D.W.cardTeachCount(both)));
@@ -385,7 +385,7 @@ function tillWords(ctx, r) {
     untaught(c1);
     c1.tap();
     const s1 = await H.W.cardLook(c1, { mine: true, short: true });
-    ok(H.W.cardTeachCount(s1) === 1 && H.W.cardTapCap(s1, 'change') === Math.floor((B.tapMs - B.payOwnMs - B.teachMs) / B.pieceMs) && H.W.cardTapCap(s1, 'load') === B.loadTeaching,
+    ok(H.W.cardTeachCount(s1) === 1 && H.W.cardTapCap(s1, 'change') === Math.floor((B.changeTapMs - B.payOwnMs - B.teachMs) / B.pieceMs) && H.W.cardTapCap(s1, 'load') === B.loadTeaching,
        '9  one keyset to teach: one teaching kept, for a load and for change', JSON.stringify({ n: H.W.cardTeachCount(s1), change: H.W.cardTapCap(s1, 'change') }));
   });
 

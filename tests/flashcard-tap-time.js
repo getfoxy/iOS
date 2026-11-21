@@ -44,9 +44,10 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   const W = H.W;
   const B = W.cardTapBudget();
   ok(B.tapMs === 5000 && B.provedPieceMs === 230 && B.pieceMs === 205 && B.payOwnMs === 1500 && B.firstDepth === 1 && B.holdAskMs === 650 && B.holdAskings.claim === 4 && B.holdAskings.history === 7 && B.holdAskings.reset === 24, 'five seconds a tap, budgeted at 230 ms a piece of a load (the mint\u2019s proof kept with it, measured on a card) and 205 ms a piece of change, a payment\u2019s own time with no floor in it; a first load one set deep; the held taps 4, 7 and 24 askings', JSON.stringify(B));
-  ok(B.load === Math.floor((5000 - B.loadOwnMs) / B.provedPieceMs) && B.load >= 14 && B.load <= 20 && B.change === Math.floor((5000 - B.payOwnMs) / B.pieceMs) && B.change >= 12,
-     'a load writes at most what fits after its own read and PIN, change what fits after the signing', B.load + ' and ' + B.change);
-  ok(W.cardTapEstimate('load', B.load) <= 5000 && W.cardTapEstimate('load', B.load + 1) > 5000 && W.cardTapEstimate('change', B.change) <= 5000,
+  // (a change tap: four seconds, the keeper's rule of 2026-11-21)
+  ok(B.load === Math.floor((5000 - B.loadOwnMs) / B.provedPieceMs) && B.load >= 14 && B.load <= 20 && B.changeTapMs === 4000 && B.change === Math.floor((4000 - B.payOwnMs) / B.pieceMs) && B.change >= 10,
+     'a load writes at most what fits after its own read and PIN in five seconds, change what fits after the signing in four', B.load + ' and ' + B.change);
+  ok(W.cardTapEstimate('load', B.load) <= 5000 && W.cardTapEstimate('load', B.load + 1) > 5000 && W.cardTapEstimate('change', B.change) <= 4000 && W.cardTapEstimate('change', B.change + 1) > 4000,
      'and those are the most that fit five seconds', String(W.cardTapEstimate('load', B.load)));
   ok(B.teachMs > 0 && B.loadTeaching === Math.floor((5000 - B.loadOwnMs - B.teachMs) / B.provedPieceMs) && W.cardTapEstimate('load', B.loadTeaching) + B.teachMs <= 5000
      && W.cardTapEstimate('load', B.loadTeaching + 1) + B.teachMs > 5000 && B.loadTeaching >= 10 && B.loadTeaching <= 16,
@@ -97,13 +98,16 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
      'the drawer after the first load and four top-ups of $25.00', JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])));
   // the change of a payment, cut into the drawer's gaps, a whole set at a time and the smallest first, within the change's pieces
   const short = [1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1];
-  const back = W.cardDeepLadder(1500, B.change, 0, short, 8, true).denominations;
-  ok(back.length <= B.change && [1, 2, 4, 8, 16, 32, 64, 128, 256, 512].every((d) => back.indexOf(d) >= 0) && back.indexOf(1024) < 0
+  // (the change tap's twelve pieces: the next set's ten and what is left, 477, in two would be more, so the set's sizes as far as they fit)
+  const back = W.cardDeepLadder(1500, 24, 0, short, 8, true).denominations;
+  ok(back.length <= 24 && [1, 2, 4, 8, 16, 32, 64, 128, 256, 512].every((d) => back.indexOf(d) >= 0) && back.indexOf(1024) < 0
      && back.reduce((a, b) => a + b, 0) === 1500,
-     'change of 1,500 onto a drawer one set deep: one more of each size from the smallest up as far as the money goes, the rest in powers of two', back.join(' '));
-  const capped = W.cardDeepLadder(16000, B.change, 0, [], 8, true).denominations;
+     'change of 1,500 onto a drawer one set deep, with the pieces for it: one more of each size from the smallest up as far as the money goes, the rest in powers of two', back.join(' '));
+  const backTap = W.cardDeepLadder(1500, B.change, 0, short, 8, true).denominations;
+  ok(backTap.length <= B.change && backTap.reduce((a, b) => a + b, 0) === 1500, 'and in a change tap’s ' + B.change + ' pieces: all of it, never more pieces than fit', backTap.join(' '));
+  const capped = W.cardDeepLadder(3071, B.change, 0, [], 8, true).denominations;
   ok(capped.length <= B.change && sets(capped) >= 1,
-     'more money than a tap can cut: as many whole sets as its pieces allow, never more pieces than fit', capped.length + ' pieces');
+     'more money than a tap can cut whole: as many whole sets as its pieces allow, never more pieces than fit', capped.length + ' pieces');
   const full = W.cardDeepLadder(16376 + 3000, 200, 0, [], 8, true).denominations;
   ok(sets(full) === 8 && full.length === 88 + 7, 'with the room, the plan itself: eight of every size, and 3,000 more in seven powers of two', String(full.length));
 
@@ -112,7 +116,9 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   seen = await W.cardLook(card, { mine: true, short: true });
   made = await W.cardPrepare(seen, 2500);
   const topPieces = made.pieces;
-  ok(topPieces >= 12 && topPieces <= B.load && W.cardTapEstimate('load', made.pieces) <= 5000, 'the card’s first top-up: its small sizes stocked first, in no more pieces than five seconds hold', String(made.pieces));
+  /* (the keeper's rule, 2026-11-21: a top-up fills the whole sets back first; this card's first load, 2,500 sats, was too little for a whole
+   * set of 1 … 2,048, so the top-up's first pieces are the 2,048 and the sizes short of one set, then the small stock with what is left) */
+  ok(topPieces >= 4 && topPieces <= B.load && W.cardTapEstimate('load', made.pieces) <= 5000, 'the card’s first top-up: its whole set filled first, in no more pieces than five seconds hold', String(made.pieces));
 
   /* ---- 4: a phone that cannot send a list, a refusal, a card that leaves -------------------------------------------------------- */
   H.noMany = true;

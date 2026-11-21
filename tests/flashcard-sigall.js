@@ -1758,8 +1758,8 @@ async function world(feePpk, sats, make) {
   /* ---- 26: among the sets that overpay least, one whose change the card makes whole ---------
    * A card of 1.13 makes four pieces of change at the most, cut plainly: the four largest of the powers of two it is made of.
    * What is more than that is made by the till after the swap, a second swap at the mint that leaves the card with the price. So when
-   * no set of pieces comes to the price exactly, the set whose change is four powers of two or fewer is taken among those that
-   * overpay least, if one overpays a little more (an eighth of the price, 64 sats at the least); and where none does, the least stands. */
+   * no set of pieces comes to the price exactly, the set that overpays least is taken (the keeper's rule, 2026-11-21: the least change,
+   * whatever pieces it comes back in; before it a set whose change was four powers of two was taken if it overpaid a little more). */
   await section(async () => {
     const bitsOf = (n) => n.toString(2).split('').filter((c) => c === '1').length;
     // (the payment's BEGIN: not the one with P1 = 3 that only says a date's keys)
@@ -1784,15 +1784,17 @@ async function world(feePpk, sats, make) {
     const tidy = await TD.R.W.cardPay(TD.card, { sats: 1631, pin: '1234' });
     tl.done();
     const rowsT = owedRows(TD.R);
-    ok(tidy.sats === 1631 && named(TD.card)[0] === 6 && madeOf(TD.card).join('+') === '2048+256+128+64' && tidy.change.sats === 2496 && rowsT.length === 1 && !!rowsT[0].blind && rowsT[0].sats === 2496,
-       'the four-bit one is chosen: six pieces named, not the 4096 alone, and the card makes all 2496 of the change in four pieces, with nothing left for the till to make after the swap',
+    /* (the keeper's rule, 2026-11-21: with no exact set, the set that leaves the least change, whatever pieces the change comes back in:
+     * the 4096 alone, by 2465, over the six by 2496. The card makes the four largest pieces of it and the 1 sat is made after the swap.) */
+    ok(tidy.sats === 1631 && named(TD.card)[0] === 1 && madeOf(TD.card).join('+') === '2048+256+128+32' && tidy.change.sats === 2465,
+       'the least change is chosen: the 4096 alone, not the six pieces that overpay 31 more for change in four powers of two',
        'named ' + named(TD.card).join() + ', made ' + madeOf(TD.card).join('+') + ', change ' + tidy.change.sats + ', ' + rowsT.length + ' owed row(s)');
-    ok(tl.logs.some((l) => /the card makes 2496 sats of the change itself, in 4 pieces \(2048 \+ 256 \+ 128 \+ 64\)$/.test(l)),
-       'and the log line says it was split in four and that nothing is left to make after the swap', tl.logs.filter((l) => /card makes/.test(l)).join(' | '));
-    ok(TD.card.balance() === 0 && (await bal(TD.R)) === 1631, 'the pieces are all signed for', 'card ' + TD.card.balance());
+    ok(tl.logs.some((l) => /the card makes 2464 sats of the change itself, in 4 pieces \(2048 \+ 256 \+ 128 \+ 32\); 1 sat more is made here after the swap, at the change tap$/.test(l)),
+       'and the log line says it was split in four, and the 1 sat made after the swap', tl.logs.filter((l) => /card makes/.test(l)).join(' | '));
+    ok(TD.card.balance() === 31 && (await bal(TD.R)) === 1631, 'the 4096 is signed for, the 31 in small pieces stays on the card', 'card ' + TD.card.balance());
     TD.card.tap();
     const wroteT = await TD.R.W.cardWrite(TD.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
-    ok(wroteT.left === 0 && TD.card.balance() === 2496 && TD.R.W.cardOwed().length === 0, 'and written back at the next tap', 'the card has ' + TD.card.balance());
+    ok(TD.card.balance() === 31 + 2464, 'and the card’s own change written back at the next tap (the 1 sat goes on at a tap with the PIN)', 'the card has ' + TD.card.balance() + ', ' + JSON.stringify(wroteT && { left: wroteT.left }));
 
     // no such set: the 4096 alone. The card makes the four largest, 2048 + 256 + 128 + 32, and the 1 left is made after the swap
     const TE = await world(0, 9000);
