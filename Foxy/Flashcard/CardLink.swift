@@ -64,6 +64,9 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     /// show what the sheet shows: (stage, text), where the stage is one of
     /// CardGate.stages.
     var onProgress: ((String, String) -> Void)?
+    /// How long the sheet took and the card was held (SheetClock): one line a sheet, in a test build only.
+    private static let clocked = FieldLog.channel != "App Store"
+    private var clock = SheetClock()
 
     /// Open the sheet with `text` on it. `found(nil)` when a card is there to
     /// talk to; `found(why)` when the session ended first.
@@ -71,6 +74,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         self.found = found
         opening = text
         refusals = 0
+        if Self.clocked { clock.open() }
         open()
     }
 
@@ -116,6 +120,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         self.found = found
         Self.show(text, on: session)
         print("[card] sheet: looking for the card again")
+        if Self.clocked { clock.lookedAgain() }
         session.restartPolling()
     }
 
@@ -142,6 +147,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
                 var answer = data
                 answer.append(sw1)
                 answer.append(sw2)
+                if Self.clocked { self?.clock.answered() }
                 self?.timed?(apdu, answer, took)
                 done(answer, nil)
             }
@@ -179,6 +185,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
          * CANCEL pressed and nothing happening. Told here, the delegate finds
          * nothing left to tell. */
         if let tell = found { found = nil; tell(reason) }
+        if Self.clocked { clock.closing(error.map { $0.isEmpty ? "ok" : (reason == .interrupted ? "put away" : "error") } ?? "ok") }
         if let error, !error.isEmpty {
             onProgress?("end", error)
             session.invalidate(errorMessage: error)
@@ -199,6 +206,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {
         active = true
         print("[card] sheet: scanning")
+        if Self.clocked { clock.becameShown() }
     }
 
     /// While the system's card sheet is up: the app resigns active for it, and
@@ -223,6 +231,10 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
             return
         }
         let ended = self.session == nil        // the page closed it: it knows
+        if Self.clocked, clock.opened > 0 {
+            print(clock.line(why: ended ? nil : error.localizedDescription))
+            clock = SheetClock()
+        }
         self.session = nil
         card = nil
         let why: CardLinkError
@@ -265,6 +277,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
                     return
                 }
                 self.card = tag
+                if Self.clocked { self.clock.cardFelt() }
                 Self.show(CardGate.scanning, on: session)
                 self.onProgress?("connected", CardGate.scanning)
                 if let tell = self.found {
