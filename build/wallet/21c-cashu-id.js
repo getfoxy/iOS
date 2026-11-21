@@ -237,6 +237,7 @@
     _cashuIdRetryMs: 0,
     _cashuIdFreshMs: 0,
     _cashuIdBackMs: 0,
+    _cashuIdBackFloorMs: 0,
     _cashuIdCopyMs: 0,
     _cashuIdAheadMs: 0,
 

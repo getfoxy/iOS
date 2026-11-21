@@ -1230,6 +1230,7 @@ async function run() {
     // short visits: only time open counts, and what is left is kept, so the copy goes a few visits on
     P.storage.removeItem('foxy.cid.copylate');
     P.W._cashuIdBackMs = 1500;
+    P.W._cashuIdBackFloorMs = 50;
     overdue();
     relay = [];
     const goneAt = [];
@@ -1241,7 +1242,64 @@ async function run() {
       await P.W.cashuIdHush();
     }
     ok(goneAt.length === 1 && goneAt[0] >= 2, '21: with visits of 0.6 s and 1.5 s to wait, the copy goes in the third visit, not never', JSON.stringify(goneAt));
+    P.W._cashuIdBackFloorMs = 0;
+    // ten minutes away with no route change heard (no Tor thread to park): the time away does not count, and what is
+    // left is a minute at least, so nothing goes at the return
+    P.storage.removeItem('foxy.cid.copylate');
+    P.W._cashuIdBackMs = 5000;
+    P.W._cashuIdBackFloorMs = 50;
+    overdue();
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(30);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(200);
+    relay = [];
+    const D = P.window.Date;
+    const realNow = D.now;
+    D.now = () => realNow.call(D) + 10 * 60 * 1000;
+    P.W._resumed(600);
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(30);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(2500);
+    const leftAway = Number((P.store('foxy.cid.copylate', {}) || {}).left) || 0;
+    D.now = realNow;
+    P.W._cashuIdBackFloorMs = 0;
+    ok(lists() === 0 && leftAway >= 4000, '21: ten minutes away with the wait running: none of it counts, and nothing goes at the return',
+      JSON.stringify([lists(), leftAway]));
+    await P.W.cashuIdHush();
+    // a sliver left over: a minute at least
+    P.put('foxy.cid.copylate', { left: 0 });
+    P.W._cashuIdBackMs = 5000;
+    overdue();
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(30);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(100);
+    D.now = () => realNow.call(D) + 4900;
+    await P.W.cashuIdHush();
+    D.now = realNow;
+    const sliver = Number((P.store('foxy.cid.copylate', {}) || {}).left) || 0;
+    ok(sliver >= 60000, '21: a wait put away with a sliver left keeps a minute at least', String(sliver));
+    // the page hidden stops the wait before iOS suspends it: background time never counts
+    P.put('foxy.cid.copylate', { left: 0 });
+    P.W._cashuIdBackMs = 400;
+    P.W._cashuIdBackFloorMs = 50;
+    overdue();
+    relay = [];
+    P.W._privacy({ tor: 'down', progress: 0, everUp: true });
+    await wait(30);
+    P.W._privacy({ tor: 'up', progress: 100, everUp: true });
+    await wait(100);
+    const doc = P.window.document;
+    Object.defineProperty(doc, 'hidden', { value: true, configurable: true });
+    doc.dispatchEvent(new P.window.Event('visibilitychange'));
+    await wait(700);
+    const hiddenLeft = Number((P.store('foxy.cid.copylate', {}) || {}).left) || 0;
+    ok(lists() === 0 && hiddenLeft > 0, '21: hidden, the wait stops: nothing goes while Foxy is in the background', JSON.stringify([lists(), hiddenLeft]));
+    Object.defineProperty(doc, 'hidden', { value: false, configurable: true });
     P.W._cashuIdBackMs = 0;
+    P.W._cashuIdBackFloorMs = 0;
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

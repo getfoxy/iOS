@@ -731,7 +731,10 @@ days, and no two days of one ID's listens share a key. What is left, plainly:
   three to thirty minutes in all since then, only time open counting and what
   is left kept across put-aways (`cidCopyLater`, `foxy.cid.copylate`), so it
   goes even for someone whose visits are always short, at a moment inside a
-  visit that no listen marks. Sent the moment Foxy came back, it went about a quarter of a
+  visit that no listen marks. The wait stops when the page is hidden, and time
+  the phone says Foxy was away never counts even where no route change was
+  heard; what is left is a minute at least, so a sliver left over never sends
+  the copy right at a return. Sent the moment Foxy came back, it went about a quarter of a
   second after the listen, and tied each day's listen, every ID in it, to that
   one key. What is left: a relay that sees a wrap to the recovery key knows a
   Foxy is open, as it knows from any listen.

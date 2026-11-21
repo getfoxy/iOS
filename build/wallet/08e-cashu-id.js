@@ -2452,14 +2452,28 @@
       cidCopyAll().then(null, function () {});
     }, left);
   }
-  // put away or offline: the time open so far counts, and the rest waits for the next return
-  function cidCopyLaterStop() {
+  /* Put away or offline: the time open so far counts, and the rest waits for the next return. `awayMs`: time in the
+   * background inside that span, which never counts (the native side's measure at `_resumed`, when nothing stopped the
+   * wait as Foxy left: no route change heard, or one heard only after the return). What is left is never under a minute
+   * (`CID_COPY_LATE_FLOOR_MS`), so a sliver left over cannot send the copy right at a return, when every ID is listened
+   * to (review of 2026-11-20, round 3). */
+  var CID_COPY_LATE_FLOOR_MS = 60 * 1000;
+  function cidCopyLaterStop(awayMs) {
     if (!cidCopyLateTimer) return;
     clearTimeout(cidCopyLateTimer);
     cidCopyLateTimer = null;
-    var left = Math.max(1, cidCopyLateLeft - (Date.now() - cidCopyLateFrom));
-    save(CID_COPY_LATE, { left: left });
+    var open = Math.max(0, Date.now() - cidCopyLateFrom - Math.max(0, Number(awayMs) || 0));
+    var floor = CID_TESTS && Number(FoxyWallet._cashuIdBackFloorMs) > 0 ? Number(FoxyWallet._cashuIdBackFloorMs) : CID_COPY_LATE_FLOOR_MS;
+    save(CID_COPY_LATE, { left: Math.max(floor, cidCopyLateLeft - open) });
   }
+  /* The page hidden (put away, the phone locked): the wait stops here, before iOS suspends its timers, so time in the
+   * background is never counted as time open. */
+  try {
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () { if (document.hidden) cidCopyLaterStop(0); });
+      if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', function () { cidCopyLaterStop(0); });
+    }
+  } catch (e) {}
   // a copy gone (or a fresh moment set): nothing late is waiting any more
   function cidCopyLaterDone() {
     if (cidCopyLateTimer) { clearTimeout(cidCopyLateTimer); cidCopyLateTimer = null; }
