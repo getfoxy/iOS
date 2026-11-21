@@ -1151,16 +1151,23 @@ const tagged = (tag, ...parts) => {
 };
 const sha = (...parts) => crypto.createHash('sha256').update(Buffer.concat(parts.map((x) => Buffer.from(x)))).digest();
 const big = (buf) => BigInt('0x' + Buffer.from(buf).toString('hex'));
-function cashuIdPath(seed, branch) {
+// ID k's keys sit at the last level (m/129373'/20'/0'/0'/k', …/1'/0'/k'); the paying and recovery keys at index 0
+function cashuIdPath(seed, branch, index) {
   const mac = crypto.createHmac('sha512', 'Bitcoin seed').update(Buffer.from(seed)).digest();
   let node = { key: mac.subarray(0, 32), chain: mac.subarray(32) };
-  for (const level of [129373, 20, branch, 0, 0]) node = bip32Child(node, level + 0x80000000);
+  for (const level of [129373, 20, branch, 0, index || 0]) node = bip32Child(node, level + 0x80000000);
   return BigInt('0x' + node.key.toString('hex'));
+}
+// NativeSeedBridge.cashuIdIndex: `index` absent or null is 0; a whole number below 2^31 is itself; anything else null
+function cidIx(m) {
+  const v = m ? m.index : undefined;
+  if (v === undefined || v === null) return 0;
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 2147483648 ? v : null;
 }
 // SHA-256(prefix ‖ ID ‖ delivery key): what the ID key signs to bind its delivery key
 const cashuIdBindDigest = (idHex, nostrHex) => sha(Buffer.from('foxy-cashu-id-bind-v1'), Buffer.from(idHex, 'hex'), Buffer.from(nostrHex, 'hex'));
-function cashuIdKeys(seed) {
-  const d = cashuIdPath(seed, 0), q = cashuIdPath(seed, 1), pay = cashuIdPath(seed, 2), rec = cashuIdPath(seed, 3);
+function cashuIdKeys(seed, index) {
+  const d = cashuIdPath(seed, 0, index), q = cashuIdPath(seed, 1, index), pay = cashuIdPath(seed, 2), rec = cashuIdPath(seed, 3);
   const id = ptBytes(ptMul(d, SECP_G)).toString('hex'), nostr = n32(ptMul(q, SECP_G)[0]).toString('hex');
   // the recovery key (m/129373'/20'/3'/0'/0'): the copies of this phone's own payments go to its x-only public half
   const recovery = n32(ptMul(rec, SECP_G)[0]).toString('hex');
@@ -1941,10 +1948,12 @@ function nativePhone(opts) {
     /* handleCashuIdPublic, SeedActions.cashuIdPublic: the ID key's public half
      * (33 bytes), the delivery key's x-only one (32), and the ID key's signature
      * binding the two (no auxiliary randomness, so the same every time). */
-    cashuIdPublic() {
+    cashuIdPublic(m) {
+      const ix = cidIx(m);
+      if (ix === null) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cashuIdPublic', 'read')) return no(SAYS.unreadable);
-      const k = cashuIdKeys(seedNow());
+      const k = cashuIdKeys(seedNow(), ix);
       return ok({ id: k.id, nostr: k.nostr, sig: k.sig, recovery: k.recovery });
     },
     /* handleCashuIdSign, SeedActions.cashuIdSign: every piece a P2PK secret (not
@@ -1965,10 +1974,11 @@ function nativePhone(opts) {
       const pieces = Array.isArray(m.pieces) ? m.pieces : null;
       if (!pieces || !pieces.length || pieces.length > 100
           || !pieces.every((p) => p && typeof p === 'object' && lockOf(p.secret) !== null
-            && typeof p.e === 'string' && /^0[23][0-9a-fA-F]{64}$/.test(p.e))) return no(SAYS.bad);
+            && typeof p.e === 'string' && /^0[23][0-9a-fA-F]{64}$/.test(p.e)) || cidIx(m) === null) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cashuIdSign', 'read')) return no(SAYS.unreadable);
-      const d = cashuIdKeys(seedNow()).d;
+      const d = cashuIdKeys(seedNow(), cidIx(m)).d;
+      phone.cashuIdSignedAt = (phone.cashuIdSignedAt || []).concat([cidIx(m)]);
       const keys = [];
       for (const p of pieces) {
         let t = null;
@@ -1994,10 +2004,10 @@ function nativePhone(opts) {
         } catch (x) { return null; }
       };
       const secrets = Array.isArray(m.secrets) ? m.secrets : null;
-      if (!secrets || !secrets.length || secrets.length > 100 || !secrets.every((t) => lockOf(t) !== null)) return no(SAYS.bad);
+      if (!secrets || !secrets.length || secrets.length > 100 || !secrets.every((t) => lockOf(t) !== null) || cidIx(m) === null) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cashuIdSignUnblinded', 'read')) return no(SAYS.unreadable);
-      const k = cashuIdKeys(seedNow());
+      const k = cashuIdKeys(seedNow(), cidIx(m));
       if (!secrets.every((t) => lockOf(t).slice(2) === k.id.slice(2))) return no('That ecash is not locked to this Ecash ID.');
       phone.cashuIdSignedBare = (phone.cashuIdSignedBare || 0) + secrets.length;
       return ok({ sigs: secrets.map((t) => schnorrSign(k.d, crypto.createHash('sha256').update(t, 'utf8').digest())) });
@@ -2005,10 +2015,10 @@ function nativePhone(opts) {
     /* handleCashuIdTag, SeedActions.cashuIdTag: the payer's name, proved. */
     cashuIdTag(m) {
       const pt = /^0[23][0-9a-fA-F]{64}$/;
-      if (typeof m.peer !== 'string' || !pt.test(m.peer) || typeof m.e !== 'string' || !pt.test(m.e)) return no(SAYS.bad);
+      if (typeof m.peer !== 'string' || !pt.test(m.peer) || typeof m.e !== 'string' || !pt.test(m.e) || cidIx(m) === null) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cashuIdTag', 'read')) return no(SAYS.unreadable);
-      try { return ok({ tag: cashuIdTag(cashuIdKeys(seedNow()).d, m.peer.toLowerCase(), m.e.toLowerCase()) }); }
+      try { return ok({ tag: cashuIdTag(cashuIdKeys(seedNow(), cidIx(m)).d, m.peer.toLowerCase(), m.e.toLowerCase()) }); }
       catch (x) { return no('That is not a payment to this Ecash ID.'); }
     },
     /* handleCashuIdEphemeral, SeedActions.cashuIdEphemeral: a payment's base. */

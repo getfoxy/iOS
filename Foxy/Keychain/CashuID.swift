@@ -4,13 +4,19 @@ import CryptoKit
 /// An Ecash ID: a name another wallet can pay, which the payer learns once and
 /// keeps in its contacts (docs/ECASH-ID.md).
 ///
-/// Four keys come from the seed for it, each at a path of its own that no other
-/// key of Foxy's uses:
+/// The words give a phone many IDs, one at each index k (MY ECASH ID shows the
+/// next fresh one at every visit), and four kinds of key, each at a path of its
+/// own that no other key of Foxy's uses:
 ///
-///     m/129373'/20'/0'/0'/0'    the ID key d: what payments are locked to, blinded
-///     m/129373'/20'/1'/0'/0'    the delivery key: NIP-17 messages for this wallet, nothing else
+///     m/129373'/20'/0'/0'/k'    ID k's ID key d: what payments to ID k are locked to, blinded
+///     m/129373'/20'/1'/0'/k'    ID k's delivery key: NIP-17 messages for ID k, nothing else
 ///     m/129373'/20'/2'/0'/0'    the paying key: this phone's own throwaway keys, for what it pays others
 ///     m/129373'/20'/3'/0'/0'    the recovery key: a copy of each payment this phone makes, to itself
+///
+/// Index 0 is the one ID of every build before there were several: its paths are
+/// the ones that ID always had, so its string is the same, byte for byte. Each
+/// index has an ID key and a delivery key of its own, so two IDs of one phone
+/// share nothing a holder of both can compare.
 ///
 /// 129373' is the purpose NUT-13 gives P2PK keys; the lock keys a payment
 /// request takes are account 10' (P2PK.swift). Account 20' is the Ecash ID's,
@@ -59,6 +65,11 @@ enum CashuID {
     /// The ID key's path below the account, the delivery key's and the paying key's: every level hardened.
     static let idPath: [UInt32] = [0, 0, 0]
     static let deliveryPath: [UInt32] = [1, 0, 0]
+    /// The most indexes there are: BIP-32's hardened children, 0 to 2^31 - 1.
+    static let indexLimit: UInt32 = 0x8000_0000
+    /// ID k's ID key path, and its delivery key's: the last level is the index. Index 0 is `idPath` and `deliveryPath`.
+    static func idPath(_ index: UInt32) -> [UInt32] { [0, 0, index] }
+    static func deliveryPath(_ index: UInt32) -> [UInt32] { [1, 0, index] }
     static let payPath: [UInt32] = [2, 0, 0]
     /// The recovery key's: NIP-17 copies of this phone's own payments to contacts, sent to itself so that the
     /// words find an uncollected payment again (docs/ECASH-ID.md, "Restoring"). Never in the ID string, never
@@ -83,7 +94,9 @@ enum CashuID {
 
     /// The secret key at purpose' / account' / path' (hardened throughout). The caller wipes it.
     static func secret(seed: NUT13.Seed, path: [UInt32]) throws -> [UInt8] {
-        try NUT13.withContext { ctx in
+        // a level at or past 2^31 would wrap into another hardened child: never asked
+        guard path.allSatisfy({ $0 < indexLimit }) else { throw Failure.badPoint }
+        return try NUT13.withContext { ctx in
             var node = try NUT13.master(seed: seed, ctx)
             defer { node.wipe() }
             for level in [purpose, account] + path {
@@ -106,10 +119,10 @@ enum CashuID {
     /// randomness so the ID string is the same every time it is shown, and the
     /// recovery key's x-only public key (32), which the page sends its copies to
     /// and puts nowhere else.
-    static func publicKeys(seed: NUT13.Seed) throws -> (id: [UInt8], nostr: [UInt8], sig: [UInt8], recovery: [UInt8]) {
-        var d = try secret(seed: seed, path: idPath)
+    static func publicKeys(seed: NUT13.Seed, index: UInt32 = 0) throws -> (id: [UInt8], nostr: [UInt8], sig: [UInt8], recovery: [UInt8]) {
+        var d = try secret(seed: seed, path: idPath(index))
         defer { NUT13.wipe(&d) }
-        var q = try secret(seed: seed, path: deliveryPath)
+        var q = try secret(seed: seed, path: deliveryPath(index))
         defer { NUT13.wipe(&q) }
         var c = try secret(seed: seed, path: recoveryPath)
         defer { NUT13.wipe(&c) }
@@ -214,9 +227,9 @@ enum CashuID {
     /// lock key must be this ID blinded by that piece's own E; one that is not
     /// refuses the whole request (`notLocked`) and nothing is signed. Each one-time
     /// key is wiped before this returns.
-    static func sign(seed: NUT13.Seed, pieces: [Piece]) throws -> [[UInt8]] {
+    static func sign(seed: NUT13.Seed, pieces: [Piece], index: UInt32 = 0) throws -> [[UInt8]] {
         guard !pieces.isEmpty, pieces.count <= mostSecrets else { throw Failure.notLocked }
-        var d = try secret(seed: seed, path: idPath)
+        var d = try secret(seed: seed, path: idPath(index))
         defer { NUT13.wipe(&d) }
         return try NUT13.withContext { ctx in
             let id = try NUT13.publicKey(d, ctx)
@@ -238,9 +251,9 @@ enum CashuID {
     /// request (`notLocked`) and nothing is signed. A payer who locked to the bare ID showed the mint the ID at the
     /// claim, so signing here links that payment to the ID at the mint; the page asks first (docs/ECASH-ID.md,
     /// "Paid to the ID key itself"). The key is wiped before this returns, and never answered.
-    static func signUnblinded(seed: NUT13.Seed, secrets: [String]) throws -> [[UInt8]] {
+    static func signUnblinded(seed: NUT13.Seed, secrets: [String], index: UInt32 = 0) throws -> [[UInt8]] {
         guard !secrets.isEmpty, secrets.count <= mostSecrets else { throw Failure.notLocked }
-        var d = try secret(seed: seed, path: idPath)
+        var d = try secret(seed: seed, path: idPath(index))
         defer { NUT13.wipe(&d) }
         return try NUT13.withContext { ctx in
             let id = try NUT13.publicKey(d, ctx)
@@ -264,9 +277,9 @@ enum CashuID {
 
     /// SHA-256(fromPrefix ‖ x(d·peer) ‖ E): the same on both sides, the payer with
     /// its d and the receiver's ID, the receiver with its d and the payer's ID.
-    static func tag(seed: NUT13.Seed, peer: [UInt8], e: [UInt8]) throws -> [UInt8] {
+    static func tag(seed: NUT13.Seed, peer: [UInt8], e: [UInt8], index: UInt32 = 0) throws -> [UInt8] {
         guard isPoint(peer), isPoint(e) else { throw Failure.badPoint }
-        var d = try secret(seed: seed, path: idPath)
+        var d = try secret(seed: seed, path: idPath(index))
         defer { NUT13.wipe(&d) }
         return try NUT13.withContext { ctx in
             guard NUT13.isPoint(peer, ctx), NUT13.isPoint(e, ctx) else { throw Failure.badPoint }
@@ -301,6 +314,78 @@ enum CashuID {
 
     /// `cashuIdEphemeral`: {"base": <64 hex>}.
     static func baseReply(_ base: [UInt8]) -> String { "{\"base\":\"\(NUT13.hex(base))\"}" }
+
+    // MARK: Listening on every ID at once
+
+    /// What one listen asks, for every ID it asks (docs/ECASH-ID.md, "Several IDs"): the ID's index and the oldest
+    /// day it is asked for, each of its days from that one to today, never past the window.
+    struct ListenID: Equatable {
+        let index: UInt32
+        let oldest: Int
+    }
+
+    /// One REQ of a listen: the (index, day) pairs whose sixteen keys it names, at most `pairsPerAsk` of them (the
+    /// rest of its 48 keys are filler made for it), the window's three-day group it belongs to, and its `since`.
+    struct ListenAsk: Equatable {
+        let pairs: [Pair]
+        let group: Int
+        let since: Int
+        struct Pair: Equatable, Hashable {
+            let index: UInt32
+            let day: Int
+        }
+    }
+
+    /// The days one listen covers: today and the thirty-two before it.
+    static let windowDays = 33
+    /// Days of keys in one group, and one REQ's worth: three days of sixteen keys fill 48.
+    static let daysPerGroup = 3
+    static let pairsPerAsk = 3
+    /// The window's groups: eleven.
+    static let groups = (windowDays + daysPerGroup - 1) / daysPerGroup
+    /// The most (index, day) pairs one listen carries; the page sends no more (08e-cashu-id.js `CID_PAIRS_MOST`), and
+    /// what is past it here is left out from the front of the list, where the page puts the IDs that can wait.
+    static let mostPairs = 6144
+
+    /// Every REQ of one listen on `today`, in the order they are to be sent.
+    ///
+    /// Each ID's days (from its `oldest`, at the earliest the window's first day, to today) fall in the window's
+    /// three-day groups, as one ID's always have. Group g gets one REQ when it holds nothing, and otherwise the next
+    /// power of two at or above the REQs its pairs fill, three to a REQ, in the order the IDs were given; the rest are
+    /// all filler. So one ID alone is the eleven REQs every listen of one ID always was, and many IDs show a relay
+    /// roughly how many keys are asked, in powers of two a group, not how many days each ID was away. Every REQ of a
+    /// group reaches back to two days (NIP-59's backdating) before its oldest day.
+    ///
+    /// Sent oldest groups first and today's group last, its filler first and then its real REQs in the order of the
+    /// IDs given: the page puts the IDs that matter most last, and the REQs sent last are the ones that stay open.
+    static func listenAsks(ids given: [ListenID], today: Int) -> [ListenAsk] {
+        let first = today - (windowDays - 1)
+        var ids: [ListenID] = []
+        var seen = Set<UInt32>()
+        for one in given where one.index < indexLimit && one.oldest <= today && !seen.contains(one.index) {
+            seen.insert(one.index)
+            ids.append(ListenID(index: one.index, oldest: max(first, one.oldest)))
+        }
+        // past the most a listen carries, the front of the list waits for the next one
+        var count = ids.reduce(0) { $0 + (today - $1.oldest + 1) }
+        while count > mostPairs, !ids.isEmpty { count -= today - ids.removeFirst().oldest + 1 }
+        var out: [ListenAsk] = []
+        for group in stride(from: groups - 1, through: 0, by: -1) {
+            let days = (0..<daysPerGroup).map { today - group * daysPerGroup - $0 }
+            let since = (days.min() ?? today) * 86_400 - 172_800
+            var pairs: [ListenAsk.Pair] = []
+            for one in ids { for day in days where day >= one.oldest { pairs.append(.init(index: one.index, day: day)) } }
+            let real = (pairs.count + pairsPerAsk - 1) / pairsPerAsk
+            var asks = 1
+            while asks < real { asks *= 2 }
+            let filler = (0..<(asks - real)).map { _ in ListenAsk(pairs: [], group: group, since: since) }
+            let full = stride(from: 0, to: pairs.count, by: pairsPerAsk).map {
+                ListenAsk(pairs: Array(pairs[$0..<min(pairs.count, $0 + pairsPerAsk)]), group: group, since: since)
+            }
+            out += filler + full
+        }
+        return out
+    }
 
     // MARK: The drop boxes: the delivery key's rotating children
 

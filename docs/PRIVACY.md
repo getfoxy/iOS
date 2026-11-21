@@ -66,7 +66,13 @@ User-Agent and no cookies.
   keys that change every day, and Foxy asks one relay, picked at random, for
   only that day's keys, so a relay that does not know your ID cannot tie one
   day you opened Foxy to another by what was asked (anyone who has your ID can
-  work the keys out).
+  work the keys out). MY ECASH ID shows a new ID each time you open it, so
+  each person you give one to holds their own; Foxy asks for all of your IDs
+  together, so a relay that knows two of them can tell they are one person's.
+  The names you give your IDs, when each was made and what each received stay
+  on your iPhone (MY IDS); only the names go out, in the encrypted copy to your
+  own recovery key that lets a restore bring them back. MY IDS opens only after
+  your Face ID or PIN, where one is set.
 - **The Tor network.** Tor relays and directory authorities, and when a direct
   connection to Tor fails, Tor's built-in obfs4 bridges or Snowflake. These
   carry everything above. Snowflake reaches Tor through a content delivery

@@ -2,9 +2,15 @@
    *
    * The wallet's half is 08e-cashu-id.js and docs/ECASH-ID.md. Here:
    *
-   *   MY ECASH ID (the menu, and home's round button at the top left)
-   *                                the stage screen that shows a code to be scanned (`stageScreen`), with SHARE above DONE,
-   *                                the share sheet the app uses for a token; the ID string is the code.
+   *   MY ECASH ID (the menu's MY ECASH IDS, and home's round button at the top left)
+   *                                the stage screen that shows a code to be scanned (`stageScreen`), the ID string as the
+   *                                code. Every visit shows the next fresh ID from the same words (`cashuIdNext`): a row
+   *                                naming it, NAME THIS ID (RENAME once named) with a round ? beside it, SHARE and CHECK
+   *                                NOW beside each other, DONE, and VIEW ALL IDS under it.
+   *   MY IDS ..................... every ID made on this phone, newest first, four to a card with MORE: its name, when it
+   *                                was made and what it received (`cidListCard`). Tapped, HISTORY with only that ID's
+   *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
+   *                                a row that shows its code again to share, rename or check (`cidShowKept`).
    *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
    *                                yours, a mistyped one is refused ("That is not an Ecash ID.").
    *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → the confirmation, which says once that the money
@@ -27,10 +33,15 @@
     const run = (this._cidShowRun = (this._cidShowRun || 0) + 1);
     this.stageScreen('cashuId', { art: '', title: 'MY ECASH ID', body: 'Reading it from your seed', dots: true, button: 'CANCEL',
       go: () => { if (this._cidShowRun === run) this._cidShowRun = 0; } });
-    Promise.resolve(W.cashuIdMine()).then((mine) => {
+    // a visit: the next fresh ID, its index written down before it is drawn (08e-cashu-id.js `cidVisit`)
+    let next;
+    try { next = W.cashuIdNext ? W.cashuIdNext() : W.cashuIdMine(); } catch (e) { next = Promise.reject(e); }
+    Promise.resolve(next).then((mine) => {
       if (this._cidShowRun !== run) return;
       if (!mine || !mine.text) throw new Error('No Ecash ID was read.');
-      this.cidShowCode(mine.text);
+      this.cidShowCode(mine.text, Number.isInteger(mine.index)
+        ? { index: mine.index, name: String(mine.name || ''), fresh: mine.fresh !== false } : null);
+      if (mine.fresh === false) this.toast('This phone could not note a new Ecash ID, so it shows the last one again.', true);
       if (W.cashuIdShown) Promise.resolve(W.cashuIdShown()).catch(() => {});
     }).catch((e) => {
       if (this._cidShowRun !== run) return;
@@ -40,16 +51,242 @@
     });
   }
 
-  /* The screen itself, for an ID string in hand (and for tests/render-snapshots.js). */
-  cidShowCode(text) {
+  /* The screen itself, for an ID string in hand (and for tests/render-snapshots.js). `v`: { index, name, fresh } of the ID
+   * shown: a row names it (A NEW ONE · ECASH ID 7, NAMED · TIP JAR, or NOT NAMED · ECASH ID 7 for one shown again), NAME THIS
+   * ID (RENAME for a named one) with the round ? beside it, SHARE and CHECK NOW beside each other, DONE, and VIEW ALL IDS under
+   * it. The name can be given before SHARE, and SHARE needs none. Without `v`, the code alone with SHARE and DONE. */
+  cidShowCode(text, v) {
     const W = window.FoxyWallet;
+    const share = () => { if (!W || !W.share || !W.share(String(text))) this.toast('Sharing is not available here.', true); };
+    if (!v) {
+      this.stageScreen('cashuId', {
+        art: '', title: 'MY ECASH ID', qr: String(text),
+        body: 'Another Foxy scans or pastes this to add you to their contacts and pay you. Each payment is locked to a new key only you can open.',
+        above: 'SHARE', aboveGo: share, button: 'DONE',
+      });
+      return;
+    }
+    const named = String(v.name || '');
     this.stageScreen('cashuId', {
       art: '', title: 'MY ECASH ID', qr: String(text),
-      body: 'Another Foxy scans or pastes this to add you to their contacts and pay you. Each payment is locked to a new key only you can open.',
-      above: 'SHARE',
-      aboveGo: () => { if (!W || !W.share || !W.share(String(text))) this.toast('Sharing is not available here.', true); },
+      // no words under it: the buttons fill the screen, and the ? says what a name is for
+      rows: [{ label: named ? 'NAMED' : v.fresh ? 'A NEW ONE' : 'NOT NAMED', value: named ? named.toUpperCase() : 'ECASH ID ' + v.index }],
+      pairs: [
+        [{ label: named ? 'RENAME' : 'NAME THIS ID', go: () => this.cidKeepAsk(text, v) },
+          { label: '?', round: true, aria: 'What a name is for', go: () => this.cidNameHelp() }],
+        [{ label: 'SHARE', go: share }, { label: 'CHECK NOW', go: () => this.cidCheckNow() }],
+      ],
       button: 'DONE',
+      alt: 'VIEW ALL IDS', altGo: () => this.cidListGate(),
     });
+  }
+
+  /* The round ?: what naming an ID does, in the app's usual card. */
+  cidNameHelp() {
+    this.blockedCard('cidNameHelp', {
+      tone: 'ask', title: 'NAME THIS ID',
+      reason: 'By naming this ID, you can keep track of all the payments that come from the person or group you are sharing it with.'
+        + '\n\nIf you don\u2019t give it a name, we will just add a number to it.'
+        + '\n\nYou can edit the name of your Ecash IDs at any time.',
+    });
+  }
+
+  /* NAME THIS ID, or RENAME: NAME THIS ID?, a field, SAVE and CANCEL, as NAME THIS CONTACT? is. Saved, the screen under the
+   * card says its name, and so does MY IDS. A payment to the contact of that name names this ID; a payment to a contact
+   * with no ID named for them names none (08e-cashu-id.js, `cidPayAs`), so the card says how to link the two. */
+  cidKeepAsk(text, v) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdName) return;
+    const had = String(v.name || '');
+    const link = ' Name it as you named them in your contacts, and what you send them comes from this ID.';
+    this.blockedCard('cidKeep', {
+      tone: 'ask', title: 'NAME THIS ID?',
+      reason: (had ? 'A new name replaces ' + had + '.'
+        : 'Each visit shows a new ID, so each person you give one to holds their own. Name this one for who has it, or what it is for (a tip jar, a friend).') + link,
+      field: { value: had, placeholder: 'Name', max: 40 },
+      retry: 'SAVE',
+      go: (name) => {
+        let kept = '';
+        try { kept = W.cashuIdName(v.index, name); } catch (e) {
+          this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
+          return;
+        }
+        this.toast('Named ' + kept);
+        const up = document.getElementById('foxy-stage');
+        if (up && up.getAttribute('data-stage') === 'cashuId') this.cidShowCode(text, { index: v.index, name: kept, fresh: v.fresh });
+        // an ID's own HISTORY under it says the new name at the top
+        if (this.state.histCid === v.index) this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+      },
+      shut: { label: 'CANCEL' },
+    });
+  }
+
+  /* CHECK NOW: every known ID's boxes asked at once (08e-cashu-id.js, `cashuIdCheckNow`). */
+  cidCheckNow() {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdCheckNow) return;
+    this.toast('Checking every Ecash ID\u2026');
+    Promise.resolve(W.cashuIdCheckNow()).then((r) => {
+      const n = Math.max(0, Number(r && r.ids) || 0);
+      if (r && r.got) this.toast('Checked ' + n + ' Ecash ID' + (n === 1 ? '' : 's') + '.');
+      else this.toast('No relay answered. Try again in a minute.', true);
+    }).catch(() => this.toast('No relay answered. Try again in a minute.', true));
+  }
+
+  // when an ID was made, as MY IDS says it: "3 Nov 2026, 14:05"; "Your first ID" for ID 0 from before; "Date not known"
+  cidMadeText(x) {
+    const at = Number(x && x.created) || 0;
+    if (!(at > 0)) return Number(x && x.index) === 0 ? 'Your first ID' : 'Date not known';
+    const d = new Date(at);
+    const pad = (n) => String(n).padStart(2, '0');
+    return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
+      + ' ' + d.getFullYear() + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  /* What a list of receives comes to, as HISTORY writes each: dollars first, a bitcoin row at the dollars of the day it
+   * settled (`txFiat`), today's where it carries no price, the sats where there is no price at all, a dollar row as
+   * dollars. "$ 1.20", "₿ 2,100", "$ 1.20 + ₿ 300". */
+  cidTotalText(entries) {
+    let cents = 0, bare = 0, priced = 0;
+    (entries || []).forEach((e) => {
+      if (e && e.unit === 'usd') { cents += Math.round(Number(e.amount) || 0); priced += 1; return; }
+      const n = Math.round(Number(e && e.sats) || 0);
+      const m = this.money(n, this.txFiat(e, n));
+      if (m.usd != null) { cents += Math.round(m.usd * 100); priced += 1; } else bare += n;
+    });
+    const parts = [];
+    if (priced || !bare) parts.push('$ ' + this.usd(cents / 100));
+    if (bare) parts.push('\u20bf ' + this.group(bare));
+    return parts.join(' + ');
+  }
+
+  // what an ID received, as MY IDS says it: "2 payments · $ 1.20", "Nothing received yet"
+  cidGotText(entries) {
+    const n = (entries || []).length;
+    if (!n) return 'Nothing received yet';
+    return n + (n === 1 ? ' payment' : ' payments') + ' \u00b7 ' + this.cidTotalText(entries);
+  }
+
+  /* VIEW ALL IDS: the names of this phone's IDs and what each received are behind the lock it has (the keeper, 2026-11-13: a
+   * phone taken from its owner should not read like a ledger of who paid which ID). Face ID where FACE ID LOCK is on, else
+   * the PIN pad where SET PIN is on, as adding a mint asks (09-melt-paste-switch.js `mintGate`, 26m-till.js `lockAsk`). With
+   * no lock nothing is asked. Asked at every VIEW ALL IDS; MORE and an ID's own HISTORY, opened from the list, ask nothing
+   * more. Given up, the person stays on MY ECASH ID. */
+  cidListGate() {
+    const W = window.FoxyWallet;
+    const go = () => this.cidListCard(0);
+    const pinSet = !!(W && W.pinIsSet && W.pinIsSet());
+    const face = !!(W && W.faceLock && W.faceLock() && W.biometric);
+    if (!W || !W.screenLocked || !W.screenLocked() || (!pinSet && !face) || !this.lockAsk) { go(); return; }
+    return this.lockAsk(go, 'To see your Ecash IDs.', () => {});
+  }
+
+  /* MY IDS: every ID made on this phone, newest first, four to a card with MORE for the rest (each has a line under it):
+   * its name, or "Ecash ID 7"; when it was made; what it received, from the same rows its own HISTORY shows
+   * (`cashuIdReceived`). Tapped, that HISTORY (`cidIdHistory`). */
+  cidListCard(page) {
+    const W = window.FoxyWallet;
+    let list = [], got = {};
+    try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
+    try { got = (W && W.cashuIdReceived) ? W.cashuIdReceived() || {} : {}; } catch (e) { got = {}; }
+    if (!list.length) { this.toast('No Ecash ID is shown on this phone yet.'); return; }
+    const per = 4;
+    const at = Math.max(0, Math.min(Number(page) || 0, Math.ceil(list.length / per) - 1));
+    const shown = list.slice(at * per, at * per + per);
+    const more = list.length > (at + 1) * per;
+    this.blockedCard('cidList', {
+      tone: 'ask', title: 'MY IDS',
+      reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
+      pills: shown.map((x) => ({
+        label: x.name,
+        note: this.cidMadeText(x) + ' \u00b7 ' + this.cidGotText(got[x.index] || []),
+        tap: () => this.cidIdHistory(x.index),
+      })),
+      pillsFirst: true,
+      also: more ? { label: 'MORE', tap: () => this.cidListCard(at + 1) } : null,
+    });
+  }
+
+  /* One ID's HISTORY: only the receives that came to it, from every mint (`histCid`, read by `renderHistory` and filled by
+   * `loadHistory` from the rows `cashuIdRowIndex` gives that index). Its name at the top, ALL PAYMENTS back to the whole
+   * list, and a row above the payments that shows its code again (`cidShowKept`). */
+  cidIdHistory(index) {
+    const k = Number(index);
+    if (!(Number.isInteger(k) && k >= 0)) return;
+    if (this.hideStage) this.hideStage('cashuId');
+    this.setState((p) => (p.screen === 'history'
+      ? { histCid: k, histCidRows: null, histFilter: 'all' }
+      : { screen: 'history', stack: p.stack.concat([p.screen]), histMint: '', histCard: '', histCid: k, histCidRows: null, histFilter: 'all' }));
+    this.loadHistory();
+  }
+
+  // the name of ID k as MY IDS has it: the keeper's, or "Ecash ID 7"
+  cidNameOf(k) {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
+    const x = list.find((r) => r.index === k);
+    return x ? String(x.name) : 'Ecash ID ' + k;
+  }
+
+  /* The row above an ID's payments in its own HISTORY: its code again, to share, rename or check (`cidShowKept`), in the
+   * shape of the rows above a card's payments (26f-flashcard.js `fcHistNotes`). */
+  cidHistNotes(k) {
+    return [{ kind: 'cid', name: 'Show this Ecash ID', initial: '#', amtText: '', amtColor: 'var(--ink)', amtSub: '', line3: '',
+      balText: '', line2: 'Share it, rename it, check now', line2Color: 'rgba(var(--ink-rgb),.5)', line2Weight: '500',
+      tileBg: 'rgba(var(--ink-rgb),.18)', stroke: 'rgba(var(--ink-rgb),.12)', cardEdge: '1.5px', cardSpin: 'none',
+      cardBg: 'var(--surface)', open: () => this.cidShowKept(k) }];
+  }
+
+  /* HISTORY's values for one ID's receives (`renderHistory`, `ofCid`): the screen as HISTORY draws it over the rows read
+   * for that ID, with its name at the top in the title's place, no tabs, filters, books or running balance, a card above
+   * the rows that says how many came and what they come to, with ALL PAYMENTS, and the row that shows its code again. */
+  cidHistoryVals(c, k) {
+    const s = c.s;
+    const W = window.FoxyWallet;
+    const rows = Array.isArray(s.histCidRows) ? s.histCidRows : [];
+    const base = this.renderHistory(Object.assign({}, c, {
+      s: Object.assign({}, s, { histCid: null, history: rows, histFilter: 'all', histMint: '', histCard: '', cidAll: true }),
+    }));
+    let got = [];
+    try { got = ((W && W.cashuIdReceived) ? W.cashuIdReceived() || {} : {})[k] || []; } catch (e) { got = []; }
+    const groups = (base.historyGroups || []).map((g) => Object.assign({}, g, { items: g.items.map((t) => Object.assign({}, t, { balText: '' })) }));
+    const n = got.length;
+    return Object.assign({}, base, {
+      histTitle: this.cidNameOf(k).toUpperCase(),
+      histMintPick: false,
+      histTitlePlain: true,
+      histFilterShown: false,
+      histClearVis: 'hidden',
+      histTabsShown: false,
+      histTabs: [],
+      historyGroups: groups,
+      histNotes: this.cidHistNotes(k),
+      historyEmpty: false,
+      historyEmptySub: 'Nothing has come to this Ecash ID yet.',
+      histAuditShown: true,
+      histAuditTop: true,
+      histAuditEnd: false,
+      histAuditTitle: n ? (n === 1 ? '1 PAYMENT RECEIVED' : n + ' PAYMENTS RECEIVED') : 'NOTHING RECEIVED YET',
+      histAuditBody: (n ? this.cidTotalText(got) + ' in all, at every mint. ' : '') + 'Only what came to this Ecash ID is listed here.',
+      histAuditAction: true,
+      histAuditCta: 'ALL PAYMENTS',
+      histAuditGo: () => { this.setState({ histCid: null, histCidRows: null }); this.loadHistory(); },
+      histAuditInk: 'var(--ok-ink)',
+      histAuditEdge: 'rgba(var(--ink-rgb),.12)',
+    });
+  }
+
+  /* An ID shown again (from its HISTORY): the same screen with its name, RENAME (or NAME THIS ID) and CHECK NOW. It counts as
+   * shown; no counter moves. */
+  cidShowKept(index) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdAt) return;
+    Promise.resolve(W.cashuIdAt(index)).then((m) => {
+      if (!m || !m.text) throw new Error('No Ecash ID was read.');
+      this.cidShowCode(m.text, { index: m.index, name: String(m.name || ''), fresh: false });
+      if (W.cashuIdShown) Promise.resolve(W.cashuIdShown()).catch(() => {});
+    }).catch((e) => this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true));
   }
 
   /* PAID TO YOUR ID KEY: a delivery locked to the ID key itself, unblinded, which the phone does not sign for by itself

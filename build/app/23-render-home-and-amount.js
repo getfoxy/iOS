@@ -304,7 +304,7 @@
   }
 
   goHistoryIn(unit) {
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '' }));
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '', histCid: null }));
   }
 
   /* SWAP, from home's button or the menu's row: dollars into bitcoin or back,

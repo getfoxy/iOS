@@ -21,8 +21,57 @@
      * { key, name, mint, host, unit, amount, at, refund }. */
     cashuIdUnblinded: function (key, take) { return cidBareDecide(String(key || ''), !!take); },
 
-    /* This phone's own ID: { text, id, nostr, sig }, from the seed's keys. */
-    cashuIdMine: function () { return cidMine(); },
+    /* One of this phone's IDs: { text, id, nostr, sig, index }, from the seed's keys; ID 0 when no index is named. */
+    cashuIdMine: function (index) { return cidMine(index); },
+
+    /* A visit to MY ECASH ID (home's round button, the menu's row): the next fresh ID, its index written down before it
+     * is shown. Resolves { text, id, nostr, sig, index, fresh, name }; `fresh` false when storage would not take the new
+     * index and the last one written is shown again. Rejects with the sentence to show when there is none. Nothing else
+     * moves the counter: not a redraw, not a return from SHARE or from the background, not a listed ID reopened. */
+    cashuIdNext: function () {
+      var v;
+      try { v = cidVisit(); } catch (e) { return Promise.reject(e); }
+      return cidMine(v.index).then(function (m) {
+        cidNoteKey(v.index, m.id);
+        return Object.assign({}, m, { index: v.index, fresh: v.fresh, name: '' });
+      });
+    },
+
+    /* An ID shown again (from MY IDS, or its own HISTORY): { text, id, nostr, sig, index, name }. It counts as shown (hot for a
+     * week); no counter moves. */
+    cashuIdAt: function (index) {
+      var k = cidIndexOf(index);
+      if (k >= cidIdsLoad().next) return Promise.reject(new Error('That Ecash ID has not been shown on this phone.'));
+      return cidMine(k).then(function (m) {
+        cidShownAgain(k, m.id);
+        var r = cidRow(cidIdsLoad(), k);
+        return Object.assign({}, m, { index: k, name: String(r.n || '') });
+      });
+    },
+
+    /* NAME THIS ID or RENAME: ID `index` named (at most forty characters). Returns the name kept; throws the sentence to
+     * show. An ID with no name is "Ecash ID 7" wherever it is shown, and is listed all the same. */
+    cashuIdName: function (index, name) { return cidName(index, name); },
+
+    /* MY IDS: every ID made on this phone, newest first: { index, name, named, created, paid, shown, from }, `name` the
+     * keeper's or "Ecash ID 7", `created` when it was made (0 where that is not on file), `from` the contact who proved
+     * paying it (`cidListed`). */
+    cashuIdList: function () { return cidListed(); },
+
+    /* What each ID received: HISTORY's receive rows by the ID they came to, { index: [entry, …] }, newest first. MY IDS
+     * counts them, and an ID's own HISTORY shows the rows `cashuIdRowIndex` gives that index: one rule for both. */
+    cashuIdReceived: function () { return cidReceived(); },
+    cashuIdRowIndex: function (entry) { return cidRowIx(entry); },
+
+    /* CHECK NOW: every known ID's boxes asked at once, each for its own days. Resolves { ids, got }: how many IDs were
+     * asked, and 1 when a relay ended every REQ, 0 when none did. */
+    cashuIdCheckNow: function () {
+      if (!cidInUse()) return Promise.resolve({ ids: 0, got: 0 });
+      var before = cidListenRun || Promise.resolve(0);
+      return before.then(function () {}, function () {}).then(function () { return cidListenNow({ all: true }); }).then(function (got) {
+        return { ids: cidLastListen.ids, got: Number(got) || 0 };
+      });
+    },
 
     /* MY ECASH ID was shown: from now on the phone listens for payments to it
      * (`cidListenNow`), at once and after every connect, and names itself to
@@ -47,10 +96,10 @@
     cashuIdCheck: function (text) {
       var r = cidRead(text);
       if (!r.id) return Promise.reject(new Error(String(r.why || 'That is not an Ecash ID.')));
-      return cidMine().then(function (mine) { return mine; }, function () { return null; }).then(function (mine) {
+      // a seed that cannot be read now is not this phone's own ID for the check; adding it asks again (`cashuIdAdd`)
+      return cidIsOwn(r.id).then(null, function () { return false; }).then(function (own) {
         var known = cidContactOf(r.id);
-        return { id: r.id, nostr: r.nostr, text: cidEncode(r.id, r.nostr, r.sig),
-                 own: !!(mine && mine.id === r.id), name: known ? known.name : '' };
+        return { id: r.id, nostr: r.nostr, text: cidEncode(r.id, r.nostr, r.sig), own: !!own, name: known ? known.name : '' };
       });
     },
 
@@ -60,8 +109,8 @@
     cashuIdAdd: function (text, name) {
       var r = cidRead(text);
       if (!r.id) return Promise.reject(new Error(String(r.why || 'That is not an Ecash ID.')));
-      return cidMine().then(function (mine) {
-        if (mine.id === r.id) throw new Error('That is your own Ecash ID.');
+      return cidMine(0).then(function () { return cidIsOwn(r.id); }).then(function (own) {
+        if (own) throw new Error('That is your own Ecash ID.');
         return cidKeep(r, name);
       });
     },
@@ -90,10 +139,12 @@
      * mint, now one this phone uses), 'back' (paid back to its payer), 'seen', 'held' (read before the mint was connected
      * for real, taken once it is) or 'refused'; never rejects. One every check on this phone has passed is said to the app
      * as arriving (`_onCashuIdArriving({ unit, amount, name, mint })`) before the mint swaps it, and as paid once it has. */
-    _cashuIdArrived: function (body) {
+    _cashuIdArrived: function (body, index) {
+      // the ID whose key it opened with, as the phone said, written into the text (`cidStamp`): the right ID signs for it later too
+      var text = cidStamp(body, index);
       // read before the mint was connected for real: held until it is ('held', `cidHoldEarly`)
-      if (cidHoldEarly(body)) return Promise.resolve('held');
-      return cidArrived(body).then(null, function (e) {
+      if (cidHoldEarly(text)) return Promise.resolve('held');
+      return cidArrived(text).then(null, function (e) {
         console.warn('[foxy] ecash id: a delivery could not be read:', (e && e.message) || e);
         return 'refused';
       });
@@ -106,6 +157,12 @@
     /* The ANY WALLET requests (ids, comma-separated) whose REQs every relay asked has answered to their end, or
      * failed, from the bridge (FoxyBridge+CashuID.swift): marked asked today, so the next is due by their schedule
      * (`cidAnyDue`). */
+    /* The IDs (indexes, comma-separated) whose REQs the relay listening has all ended, on UTC day `day`, from the bridge
+     * as each is heard: asked from the day after at the next listen. */
+    _cashuIdHeard: function (day, ids) {
+      return cidIdsHeard(String(ids || '').split(',').filter(function (x) { return /^\d{1,10}$/.test(x); }), day);
+    },
+
     _cashuIdAnyHeard: function (ids) {
       var list = String(ids || '').split(',').filter(function (x) { return /^[0-9a-f]{8}$/.test(x); });
       cidAnyAsked(list, cidDay());
@@ -174,7 +231,8 @@
     _cashuIdNprofile: function (xonlyHex, relays) { return CID_TESTS ? cidNprofile(xonlyHex, relays) : null; },
     _cashuIdDropKey: function (nostrHex, day, j) { return CID_TESTS ? cidDropKey(nostrHex, day, j) : null; },
     _cashuIdAnyKey: function (nostrHex, idHex) { return CID_TESTS ? cidAnyKey(nostrHex, idHex) : null; },
-    _cashuIdListenPlan: function (nowMs) { return CID_TESTS ? cidListenPlan(nowMs) : null; },
+    _cashuIdListenPlan: function (nowMs, all) { return CID_TESTS ? cidListenPlan(nowMs, all) : null; },
+    _cashuIdStamp: function (body, index) { return CID_TESTS ? cidStamp(body, index) : null; },
     _cashuIdLockS: 0,
     _cashuIdRetryMs: 0,
     _cashuIdFreshMs: 0,

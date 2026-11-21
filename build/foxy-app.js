@@ -155,7 +155,7 @@ class Component extends DCLogic {
   }
 
   // (HISTORY opens at the connected mint's, whichever it showed last: `histShown`, 16-history-lists.js)
-  go(s) { this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) }, s === 'history' ? { histMint: '' } : {})); }
+  go(s) { this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) }, s === 'history' ? { histMint: '', histCid: null } : {})); }
 
   /* The mint list, opened to switch mints.
    *
@@ -228,12 +228,13 @@ class Component extends DCLogic {
       }
       this.setState({ req: null, tapQuoteFor: '' });
     }
+    // off one Ecash ID's own HISTORY (26o-cashu-id.js, `cidIdHistory`): the next HISTORY opened is the whole list
     this.setState(p => {
       const next = p.stack.length
         ? { screen: p.stack[p.stack.length - 1], stack: p.stack.slice(0, -1) }
         // nothing left to go back to: home, or in the till its SET AMOUNT (26m-till.js, `homeState`)
         : (this.homeState ? this.homeState() : { screen: 'home', stack: [] });
-      return next;
+      return p.screen === 'history' && p.histCid != null ? Object.assign({}, next, { histCid: null, histCidRows: null }) : next;
     });
   }
   /* A screen opened from the menu goes back to the menu when it is left (21-render-values.js, `shut`).
@@ -7162,7 +7163,7 @@ class Component extends DCLogic {
       this.walletReady({ name: (w && w.name) || host });
       // came from history, so go back to it — now showing this mint
       if (back === 'history') {
-        this.setState({ screen: 'history', stack: ['home'], histMint: '' });
+        this.setState({ screen: 'history', stack: ['home'], histMint: '', histCid: null });
         this.loadHistory();
       }
       /* Still being asked: what waits for its answer is done when it comes (`mintConnected`), a first visit's seed
@@ -9012,15 +9013,23 @@ class Component extends DCLogic {
     /* More choices of the same weight as `shut.pill`, one button each, between
      * it and the quiet one below (CHANGE CARD LIMITS' NO PIN LIMIT, the third
      * limit): `spec.pills` is a list of `{ label, tap }`. `spec.pillsFirst`: a
-     * list to pick from, above the card's own CLOSE (SETTINGS > OTHER MINTS). */
-    const pills = (spec.pills || []).map((pill) => {
+     * list to pick from, above the card's own CLOSE (SETTINGS > OTHER MINTS). A pill's `note` is a line under it, as
+     * `retryNote` is under the first button (MY IDS: when an ID was made and what it received). */
+    const pills = [];
+    (spec.pills || []).forEach((pill) => {
       const b = el('height:60px;border-radius:30px;border:2px solid #2A2A2A;background:#101010;' +
         'box-shadow:0 8px 18px rgba(0,0,0,.6);box-sizing:border-box;' +
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;color:#F5F1EC;cursor:pointer');
       b.textContent = pill.label;
       b.addEventListener('click', () => { const kept = ticked(); close(); if (pill.tap) pill.tap(kept); });
-      return b;
+      pills.push(b);
+      if (pill.note) {
+        const note = el('margin-top:-4px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;white-space:pre-line;'
+          + 'color:rgba(245,241,236,.6)');
+        note.textContent = pill.note;
+        pills.push(note);
+      }
     });
     if (spec.pillsFirst) pills.forEach((b) => stack.appendChild(b));
     stack.appendChild(shut);
@@ -13973,6 +13982,12 @@ class Component extends DCLogic {
       });
       into(list, buckets, true);
       if (otherAt) into(otherList, otherBuckets, false);
+      /* One Ecash ID's own list (26o-cashu-id.js, `cidIdHistory`): its receives from every mint, by the rule MY IDS counts
+       * them by (the wallet's `cashuIdRowIndex`), so the two say the same. */
+      const cidAt = this.state.histCid;
+      const cidBuckets = { TODAY: [], YESTERDAY: [], EARLIER: [] };
+      const cidOn = Number.isInteger(cidAt) && cidAt >= 0 && typeof W.cashuIdRowIndex === 'function';
+      if (cidOn) into(all.filter(x => W.cashuIdRowIndex(x) === cidAt), cidBuckets, false);
 
       // a bill still being collected sits at the top, above settled payments.
       // Reconcile first: these transactions are exactly what tells us a share
@@ -14139,6 +14154,8 @@ class Component extends DCLogic {
         history: history,
         // another mint's, while HISTORY shows it (`histShown`)
         histOther: otherAt ? { mint: otherAt, history: grouped(otherBuckets) } : null,
+        // one Ecash ID's receives, while HISTORY shows them (`cidHistoryVals`)
+        histCidRows: cidOn ? grouped(cidBuckets) : null,
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
         txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({
@@ -17036,7 +17053,7 @@ class Component extends DCLogic {
      *
      *   BACKUP ACCOUNT, at the very top and only while the wallet holds a balance and its words have not been checked
      *     (`unbacked`), with the backup's red ring
-     *   WALLET:   MY ECASH ID · HISTORY · CONTACTS · HIDE BALANCE
+     *   WALLET:   MY ECASH IDS · HISTORY · CONTACTS · HIDE BALANCE
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
@@ -17046,8 +17063,8 @@ class Component extends DCLogic {
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
      * `false` for one tapped open, and a section it does not name is shut). Each
      * heading after the first has the gap over it that the eye sees between MENU and WALLET (`headTop`). The card is home's CARD button
-     * (`homeButtons`), not a row here; SWAP is a row here, not home's. MY ECASH ID is also home's round button at the top
-     * left (`cidHomeGo`), and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
+     * (`homeButtons`), not a row here; SWAP is a row here, not home's. MY ECASH IDS opens what home's round button at the top
+     * left (`cidHomeGo`) opens, and CONTACTS is the full list, a contact opening its payment. YOUR CHANGE is not a row any
      * more: the change screen (`goChange`) stays. BLUETOOTH TAP is a switch in SETTINGS (26d-tap.js, `tapAutoArms`).
      * A screen opened from a row goes back to the menu when it is left (01-ui-basics.js, `menuReturnArm`).
      * Rows inside a section are indented; a switch shows its state, so its label never has to. No balance is kept for a
@@ -17093,8 +17110,8 @@ class Component extends DCLogic {
       glow: 'alertGlow 10.4s ease-in-out infinite',
       ringInk: backupRing.ringInk, ringInk2: backupRing.ringInk2, ring: backupRing.ring };
     const walletRows = [
-      /* MY ECASH ID (26o-cashu-id.js): the code another Foxy adds this one by, with SHARE. */
-      { label: 'MY ECASH ID', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
+      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE and VIEW ALL IDS. */
+      { label: 'MY ECASH IDS', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
       { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing },
       { label: 'CONTACTS', path: MENU_ICON.contacts, tap: shut(v.goContacts) },
@@ -17871,7 +17888,7 @@ class Component extends DCLogic {
   }
 
   goHistoryIn(unit) {
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '' }));
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '', histCid: null }));
   }
 
   /* SWAP, from home's button or the menu's row: dollars into bitcoin or back,
@@ -18895,7 +18912,7 @@ class Component extends DCLogic {
           // in the till, its SET AMOUNT for the next customer (26m-till.js, `homeState`)
           toCard || !this.state.till ? {} : this.homeState()));
         // (after the screen it interrupted is put back, above)
-        if (history) setTimeout(() => this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]) })), 0);
+        if (history) setTimeout(() => this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCid: null })), 0);
       } finally {
         // (after the screens above are set: an arrival from now on is raised over where DISMISS went; and whatever failed above)
         setTimeout(() => { this._paidDismissing = 0; }, 0);
@@ -20120,6 +20137,11 @@ class Component extends DCLogic {
      * from a flag left behind, so the ordinary history can never come up
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
+    /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
+     * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
+     * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
+    const ofCid = (!ofCard && sc === 'history' && Number.isInteger(s.histCid) && s.histCid >= 0) ? s.histCid : -1;
+    if (ofCid >= 0) return this.cidHistoryVals(c, ofCid);
     /* A running balance on every settled row: what the wallet held after that
      * payment, walked back from the balance now. The list is newest first, so
      * a receive is taken off on the way down and a send (with its fee) put
@@ -20142,7 +20164,8 @@ class Component extends DCLogic {
     const W1 = window.FoxyWallet;
     const atMint = other ? H.mint : undefined;
     const rowsAll = s.fresh ? [] : other ? H.history : (s.history || []);
-    const two = ((other ? !!H.two : !!(this.twoUnitsOn && this.twoUnitsOn())) && !ofCard) || cardTwo;
+    // (an ID's own list, `cidHistoryVals`, has no tabs: what came to it in either unit, in one list)
+    const two = ((other ? !!H.two : !!(this.twoUnitsOn && this.twoUnitsOn())) && !ofCard && !s.cidAll) || cardTwo;
     const usdCard = !!ofCard && !cardTwo && !!(s.fc && s.fc.key === ofCard && s.fc.unit === 'usd');
     // another mint's first tab: what was chosen to be held there, dollars unless that is bitcoin
     const firstTab = () => {
@@ -26196,20 +26219,25 @@ class Component extends DCLogic {
       u.addEventListener('click', () => { if (typeof o.aboveGo === 'function') o.aboveGo(); });
       wrap.appendChild(u);
     }
-    /* Two buttons side by side above the main one, neither ending the screen (`o.pair`, [{ label, go }, { label, go }]).
-     * No screen uses it now; it stays for one that wants two buttons above the main one. */
-    if (Array.isArray(o.pair) && o.pair.length) {
+    /* Buttons side by side above the main one, neither ending the screen: `o.pair`, one row ([{ label, go }, …]), or
+     * `o.pairs`, rows of them (MY ECASH ID's NAME THIS ID and its ?, then SHARE and CHECK NOW). `round`: the same button as
+     * a circle the height of the others, for a ? beside the button it explains (`aria`, what a reader hears). */
+    const rowsOf = Array.isArray(o.pairs) ? o.pairs : (Array.isArray(o.pair) && o.pair.length ? [o.pair] : []);
+    rowsOf.filter((r) => Array.isArray(r) && r.length).forEach((pair) => {
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:12px;margin-bottom:12px';
-      o.pair.forEach((p) => {
+      pair.forEach((p) => {
         const u = document.createElement('div');
-        u.style.cssText = b.style.cssText + ';flex:1 1 0;background:#13333C;color:#fff';
+        u.style.cssText = b.style.cssText + (p.round ? ';flex:0 0 60px;width:60px;border-radius:30px;font-size:22px' : ';flex:1 1 0')
+          + ';background:#13333C;color:#fff';
         u.textContent = p.label;
+        u.setAttribute('role', 'button');
+        if (p.aria) u.setAttribute('aria-label', p.aria);
         u.addEventListener('click', () => { if (typeof p.go === 'function') p.go(); });
         row.appendChild(u);
       });
       wrap.appendChild(row);
-    }
+    });
     b.textContent = o.button || 'CANCEL';
     // found by a screen that takes its button away part-way through (26f-flashcard.js)
     b.setAttribute('data-stage-button', '1');
@@ -32565,7 +32593,7 @@ class Component extends DCLogic {
   fcHistory() {
     const fc = this.state.fc;
     if (!fc || !fc.key) return;
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCard: fc.key, histFilter: 'all' }));
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCard: fc.key, histFilter: 'all', histCid: null }));
     this.loadHistory();
   }
 
@@ -39930,9 +39958,15 @@ class Component extends DCLogic {
    *
    * The wallet's half is 08e-cashu-id.js and docs/ECASH-ID.md. Here:
    *
-   *   MY ECASH ID (the menu, and home's round button at the top left)
-   *                                the stage screen that shows a code to be scanned (`stageScreen`), with SHARE above DONE,
-   *                                the share sheet the app uses for a token; the ID string is the code.
+   *   MY ECASH ID (the menu's MY ECASH IDS, and home's round button at the top left)
+   *                                the stage screen that shows a code to be scanned (`stageScreen`), the ID string as the
+   *                                code. Every visit shows the next fresh ID from the same words (`cashuIdNext`): a row
+   *                                naming it, NAME THIS ID (RENAME once named) with a round ? beside it, SHARE and CHECK
+   *                                NOW beside each other, DONE, and VIEW ALL IDS under it.
+   *   MY IDS ..................... every ID made on this phone, newest first, four to a card with MORE: its name, when it
+   *                                was made and what it received (`cidListCard`). Tapped, HISTORY with only that ID's
+   *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
+   *                                a row that shows its code again to share, rename or check (`cidShowKept`).
    *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
    *                                yours, a mistyped one is refused ("That is not an Ecash ID.").
    *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → the confirmation, which says once that the money
@@ -39955,10 +39989,15 @@ class Component extends DCLogic {
     const run = (this._cidShowRun = (this._cidShowRun || 0) + 1);
     this.stageScreen('cashuId', { art: '', title: 'MY ECASH ID', body: 'Reading it from your seed', dots: true, button: 'CANCEL',
       go: () => { if (this._cidShowRun === run) this._cidShowRun = 0; } });
-    Promise.resolve(W.cashuIdMine()).then((mine) => {
+    // a visit: the next fresh ID, its index written down before it is drawn (08e-cashu-id.js `cidVisit`)
+    let next;
+    try { next = W.cashuIdNext ? W.cashuIdNext() : W.cashuIdMine(); } catch (e) { next = Promise.reject(e); }
+    Promise.resolve(next).then((mine) => {
       if (this._cidShowRun !== run) return;
       if (!mine || !mine.text) throw new Error('No Ecash ID was read.');
-      this.cidShowCode(mine.text);
+      this.cidShowCode(mine.text, Number.isInteger(mine.index)
+        ? { index: mine.index, name: String(mine.name || ''), fresh: mine.fresh !== false } : null);
+      if (mine.fresh === false) this.toast('This phone could not note a new Ecash ID, so it shows the last one again.', true);
       if (W.cashuIdShown) Promise.resolve(W.cashuIdShown()).catch(() => {});
     }).catch((e) => {
       if (this._cidShowRun !== run) return;
@@ -39968,16 +40007,242 @@ class Component extends DCLogic {
     });
   }
 
-  /* The screen itself, for an ID string in hand (and for tests/render-snapshots.js). */
-  cidShowCode(text) {
+  /* The screen itself, for an ID string in hand (and for tests/render-snapshots.js). `v`: { index, name, fresh } of the ID
+   * shown: a row names it (A NEW ONE · ECASH ID 7, NAMED · TIP JAR, or NOT NAMED · ECASH ID 7 for one shown again), NAME THIS
+   * ID (RENAME for a named one) with the round ? beside it, SHARE and CHECK NOW beside each other, DONE, and VIEW ALL IDS under
+   * it. The name can be given before SHARE, and SHARE needs none. Without `v`, the code alone with SHARE and DONE. */
+  cidShowCode(text, v) {
     const W = window.FoxyWallet;
+    const share = () => { if (!W || !W.share || !W.share(String(text))) this.toast('Sharing is not available here.', true); };
+    if (!v) {
+      this.stageScreen('cashuId', {
+        art: '', title: 'MY ECASH ID', qr: String(text),
+        body: 'Another Foxy scans or pastes this to add you to their contacts and pay you. Each payment is locked to a new key only you can open.',
+        above: 'SHARE', aboveGo: share, button: 'DONE',
+      });
+      return;
+    }
+    const named = String(v.name || '');
     this.stageScreen('cashuId', {
       art: '', title: 'MY ECASH ID', qr: String(text),
-      body: 'Another Foxy scans or pastes this to add you to their contacts and pay you. Each payment is locked to a new key only you can open.',
-      above: 'SHARE',
-      aboveGo: () => { if (!W || !W.share || !W.share(String(text))) this.toast('Sharing is not available here.', true); },
+      // no words under it: the buttons fill the screen, and the ? says what a name is for
+      rows: [{ label: named ? 'NAMED' : v.fresh ? 'A NEW ONE' : 'NOT NAMED', value: named ? named.toUpperCase() : 'ECASH ID ' + v.index }],
+      pairs: [
+        [{ label: named ? 'RENAME' : 'NAME THIS ID', go: () => this.cidKeepAsk(text, v) },
+          { label: '?', round: true, aria: 'What a name is for', go: () => this.cidNameHelp() }],
+        [{ label: 'SHARE', go: share }, { label: 'CHECK NOW', go: () => this.cidCheckNow() }],
+      ],
       button: 'DONE',
+      alt: 'VIEW ALL IDS', altGo: () => this.cidListGate(),
     });
+  }
+
+  /* The round ?: what naming an ID does, in the app's usual card. */
+  cidNameHelp() {
+    this.blockedCard('cidNameHelp', {
+      tone: 'ask', title: 'NAME THIS ID',
+      reason: 'By naming this ID, you can keep track of all the payments that come from the person or group you are sharing it with.'
+        + '\n\nIf you don\u2019t give it a name, we will just add a number to it.'
+        + '\n\nYou can edit the name of your Ecash IDs at any time.',
+    });
+  }
+
+  /* NAME THIS ID, or RENAME: NAME THIS ID?, a field, SAVE and CANCEL, as NAME THIS CONTACT? is. Saved, the screen under the
+   * card says its name, and so does MY IDS. A payment to the contact of that name names this ID; a payment to a contact
+   * with no ID named for them names none (08e-cashu-id.js, `cidPayAs`), so the card says how to link the two. */
+  cidKeepAsk(text, v) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdName) return;
+    const had = String(v.name || '');
+    const link = ' Name it as you named them in your contacts, and what you send them comes from this ID.';
+    this.blockedCard('cidKeep', {
+      tone: 'ask', title: 'NAME THIS ID?',
+      reason: (had ? 'A new name replaces ' + had + '.'
+        : 'Each visit shows a new ID, so each person you give one to holds their own. Name this one for who has it, or what it is for (a tip jar, a friend).') + link,
+      field: { value: had, placeholder: 'Name', max: 40 },
+      retry: 'SAVE',
+      go: (name) => {
+        let kept = '';
+        try { kept = W.cashuIdName(v.index, name); } catch (e) {
+          this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
+          return;
+        }
+        this.toast('Named ' + kept);
+        const up = document.getElementById('foxy-stage');
+        if (up && up.getAttribute('data-stage') === 'cashuId') this.cidShowCode(text, { index: v.index, name: kept, fresh: v.fresh });
+        // an ID's own HISTORY under it says the new name at the top
+        if (this.state.histCid === v.index) this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
+      },
+      shut: { label: 'CANCEL' },
+    });
+  }
+
+  /* CHECK NOW: every known ID's boxes asked at once (08e-cashu-id.js, `cashuIdCheckNow`). */
+  cidCheckNow() {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdCheckNow) return;
+    this.toast('Checking every Ecash ID\u2026');
+    Promise.resolve(W.cashuIdCheckNow()).then((r) => {
+      const n = Math.max(0, Number(r && r.ids) || 0);
+      if (r && r.got) this.toast('Checked ' + n + ' Ecash ID' + (n === 1 ? '' : 's') + '.');
+      else this.toast('No relay answered. Try again in a minute.', true);
+    }).catch(() => this.toast('No relay answered. Try again in a minute.', true));
+  }
+
+  // when an ID was made, as MY IDS says it: "3 Nov 2026, 14:05"; "Your first ID" for ID 0 from before; "Date not known"
+  cidMadeText(x) {
+    const at = Number(x && x.created) || 0;
+    if (!(at > 0)) return Number(x && x.index) === 0 ? 'Your first ID' : 'Date not known';
+    const d = new Date(at);
+    const pad = (n) => String(n).padStart(2, '0');
+    return d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]
+      + ' ' + d.getFullYear() + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  /* What a list of receives comes to, as HISTORY writes each: dollars first, a bitcoin row at the dollars of the day it
+   * settled (`txFiat`), today's where it carries no price, the sats where there is no price at all, a dollar row as
+   * dollars. "$ 1.20", "₿ 2,100", "$ 1.20 + ₿ 300". */
+  cidTotalText(entries) {
+    let cents = 0, bare = 0, priced = 0;
+    (entries || []).forEach((e) => {
+      if (e && e.unit === 'usd') { cents += Math.round(Number(e.amount) || 0); priced += 1; return; }
+      const n = Math.round(Number(e && e.sats) || 0);
+      const m = this.money(n, this.txFiat(e, n));
+      if (m.usd != null) { cents += Math.round(m.usd * 100); priced += 1; } else bare += n;
+    });
+    const parts = [];
+    if (priced || !bare) parts.push('$ ' + this.usd(cents / 100));
+    if (bare) parts.push('\u20bf ' + this.group(bare));
+    return parts.join(' + ');
+  }
+
+  // what an ID received, as MY IDS says it: "2 payments · $ 1.20", "Nothing received yet"
+  cidGotText(entries) {
+    const n = (entries || []).length;
+    if (!n) return 'Nothing received yet';
+    return n + (n === 1 ? ' payment' : ' payments') + ' \u00b7 ' + this.cidTotalText(entries);
+  }
+
+  /* VIEW ALL IDS: the names of this phone's IDs and what each received are behind the lock it has (the keeper, 2026-11-13: a
+   * phone taken from its owner should not read like a ledger of who paid which ID). Face ID where FACE ID LOCK is on, else
+   * the PIN pad where SET PIN is on, as adding a mint asks (09-melt-paste-switch.js `mintGate`, 26m-till.js `lockAsk`). With
+   * no lock nothing is asked. Asked at every VIEW ALL IDS; MORE and an ID's own HISTORY, opened from the list, ask nothing
+   * more. Given up, the person stays on MY ECASH ID. */
+  cidListGate() {
+    const W = window.FoxyWallet;
+    const go = () => this.cidListCard(0);
+    const pinSet = !!(W && W.pinIsSet && W.pinIsSet());
+    const face = !!(W && W.faceLock && W.faceLock() && W.biometric);
+    if (!W || !W.screenLocked || !W.screenLocked() || (!pinSet && !face) || !this.lockAsk) { go(); return; }
+    return this.lockAsk(go, 'To see your Ecash IDs.', () => {});
+  }
+
+  /* MY IDS: every ID made on this phone, newest first, four to a card with MORE for the rest (each has a line under it):
+   * its name, or "Ecash ID 7"; when it was made; what it received, from the same rows its own HISTORY shows
+   * (`cashuIdReceived`). Tapped, that HISTORY (`cidIdHistory`). */
+  cidListCard(page) {
+    const W = window.FoxyWallet;
+    let list = [], got = {};
+    try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
+    try { got = (W && W.cashuIdReceived) ? W.cashuIdReceived() || {} : {}; } catch (e) { got = {}; }
+    if (!list.length) { this.toast('No Ecash ID is shown on this phone yet.'); return; }
+    const per = 4;
+    const at = Math.max(0, Math.min(Number(page) || 0, Math.ceil(list.length / per) - 1));
+    const shown = list.slice(at * per, at * per + per);
+    const more = list.length > (at + 1) * per;
+    this.blockedCard('cidList', {
+      tone: 'ask', title: 'MY IDS',
+      reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
+      pills: shown.map((x) => ({
+        label: x.name,
+        note: this.cidMadeText(x) + ' \u00b7 ' + this.cidGotText(got[x.index] || []),
+        tap: () => this.cidIdHistory(x.index),
+      })),
+      pillsFirst: true,
+      also: more ? { label: 'MORE', tap: () => this.cidListCard(at + 1) } : null,
+    });
+  }
+
+  /* One ID's HISTORY: only the receives that came to it, from every mint (`histCid`, read by `renderHistory` and filled by
+   * `loadHistory` from the rows `cashuIdRowIndex` gives that index). Its name at the top, ALL PAYMENTS back to the whole
+   * list, and a row above the payments that shows its code again (`cidShowKept`). */
+  cidIdHistory(index) {
+    const k = Number(index);
+    if (!(Number.isInteger(k) && k >= 0)) return;
+    if (this.hideStage) this.hideStage('cashuId');
+    this.setState((p) => (p.screen === 'history'
+      ? { histCid: k, histCidRows: null, histFilter: 'all' }
+      : { screen: 'history', stack: p.stack.concat([p.screen]), histMint: '', histCard: '', histCid: k, histCidRows: null, histFilter: 'all' }));
+    this.loadHistory();
+  }
+
+  // the name of ID k as MY IDS has it: the keeper's, or "Ecash ID 7"
+  cidNameOf(k) {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
+    const x = list.find((r) => r.index === k);
+    return x ? String(x.name) : 'Ecash ID ' + k;
+  }
+
+  /* The row above an ID's payments in its own HISTORY: its code again, to share, rename or check (`cidShowKept`), in the
+   * shape of the rows above a card's payments (26f-flashcard.js `fcHistNotes`). */
+  cidHistNotes(k) {
+    return [{ kind: 'cid', name: 'Show this Ecash ID', initial: '#', amtText: '', amtColor: 'var(--ink)', amtSub: '', line3: '',
+      balText: '', line2: 'Share it, rename it, check now', line2Color: 'rgba(var(--ink-rgb),.5)', line2Weight: '500',
+      tileBg: 'rgba(var(--ink-rgb),.18)', stroke: 'rgba(var(--ink-rgb),.12)', cardEdge: '1.5px', cardSpin: 'none',
+      cardBg: 'var(--surface)', open: () => this.cidShowKept(k) }];
+  }
+
+  /* HISTORY's values for one ID's receives (`renderHistory`, `ofCid`): the screen as HISTORY draws it over the rows read
+   * for that ID, with its name at the top in the title's place, no tabs, filters, books or running balance, a card above
+   * the rows that says how many came and what they come to, with ALL PAYMENTS, and the row that shows its code again. */
+  cidHistoryVals(c, k) {
+    const s = c.s;
+    const W = window.FoxyWallet;
+    const rows = Array.isArray(s.histCidRows) ? s.histCidRows : [];
+    const base = this.renderHistory(Object.assign({}, c, {
+      s: Object.assign({}, s, { histCid: null, history: rows, histFilter: 'all', histMint: '', histCard: '', cidAll: true }),
+    }));
+    let got = [];
+    try { got = ((W && W.cashuIdReceived) ? W.cashuIdReceived() || {} : {})[k] || []; } catch (e) { got = []; }
+    const groups = (base.historyGroups || []).map((g) => Object.assign({}, g, { items: g.items.map((t) => Object.assign({}, t, { balText: '' })) }));
+    const n = got.length;
+    return Object.assign({}, base, {
+      histTitle: this.cidNameOf(k).toUpperCase(),
+      histMintPick: false,
+      histTitlePlain: true,
+      histFilterShown: false,
+      histClearVis: 'hidden',
+      histTabsShown: false,
+      histTabs: [],
+      historyGroups: groups,
+      histNotes: this.cidHistNotes(k),
+      historyEmpty: false,
+      historyEmptySub: 'Nothing has come to this Ecash ID yet.',
+      histAuditShown: true,
+      histAuditTop: true,
+      histAuditEnd: false,
+      histAuditTitle: n ? (n === 1 ? '1 PAYMENT RECEIVED' : n + ' PAYMENTS RECEIVED') : 'NOTHING RECEIVED YET',
+      histAuditBody: (n ? this.cidTotalText(got) + ' in all, at every mint. ' : '') + 'Only what came to this Ecash ID is listed here.',
+      histAuditAction: true,
+      histAuditCta: 'ALL PAYMENTS',
+      histAuditGo: () => { this.setState({ histCid: null, histCidRows: null }); this.loadHistory(); },
+      histAuditInk: 'var(--ok-ink)',
+      histAuditEdge: 'rgba(var(--ink-rgb),.12)',
+    });
+  }
+
+  /* An ID shown again (from its HISTORY): the same screen with its name, RENAME (or NAME THIS ID) and CHECK NOW. It counts as
+   * shown; no counter moves. */
+  cidShowKept(index) {
+    const W = window.FoxyWallet;
+    if (!W || !W.cashuIdAt) return;
+    Promise.resolve(W.cashuIdAt(index)).then((m) => {
+      if (!m || !m.text) throw new Error('No Ecash ID was read.');
+      this.cidShowCode(m.text, { index: m.index, name: String(m.name || ''), fresh: false });
+      if (W.cashuIdShown) Promise.resolve(W.cashuIdShown()).catch(() => {});
+    }).catch((e) => this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true));
   }
 
   /* PAID TO YOUR ID KEY: a delivery locked to the ID key itself, unblinded, which the phone does not sign for by itself

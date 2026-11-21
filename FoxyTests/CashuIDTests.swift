@@ -35,9 +35,15 @@ final class CashuIDTests: XCTestCase {
             let slots: [Slot]
             let nextDayKey0, anyId, anyKey, anySecret: String
         }
+        /// Several IDs (docs/ECASH-ID.md): ID k of the phone's words, from harness.js's BigInt arithmetic.
+        struct Several: Decodable {
+            let index: UInt32
+            let d, q, id, nostr, sig, text: String
+        }
         let nut28: NUT28
         let foxy: Foxy
         let drop: Drop
+        let several: [Several]
     }
 
     private func vectors() throws -> Vectors {
@@ -169,6 +175,121 @@ final class CashuIDTests: XCTestCase {
         XCTAssertThrowsError(try CashuID.dropKey(nostr: nostr, day: v.day, slot: 16))
         XCTAssertThrowsError(try CashuID.dropKey(nostr: Array(nostr.prefix(31)), day: v.day, slot: 0))
         XCTAssertThrowsError(try CashuID.anyKey(nostr: nostr, id: [1, 2, 3]))
+    }
+
+    // MARK: Several IDs (docs/ECASH-ID.md, "Several IDs")
+
+    /// ID k at m/129373'/20'/0'/0'/k' and m/129373'/20'/1'/0'/k': index 0 is the one ID of every build before, byte for
+    /// byte, and every index's keys are the vectors' (harness.js's BigInt arithmetic, which shares no code with this).
+    func testSeveralIDsAtTheirOwnPaths() throws {
+        let all = try vectors()
+        let s = try seed()
+        XCTAssertEqual(all.several.map(\.index), [0, 1, 7, 1000, 2_147_483_647])
+        XCTAssertEqual(CashuID.idPath(0), CashuID.idPath)
+        XCTAssertEqual(CashuID.deliveryPath(0), CashuID.deliveryPath)
+        XCTAssertEqual(all.several[0].d, all.foxy.d)
+        XCTAssertEqual(all.several[0].id, all.foxy.id)
+        XCTAssertEqual(all.several[0].sig, all.foxy.bindSig)
+        var seen = Set<String>()
+        for v in all.several {
+            XCTAssertEqual(NUT13.hex(try CashuID.secret(seed: s, path: CashuID.idPath(v.index))), v.d, "d of \(v.index)")
+            XCTAssertEqual(NUT13.hex(try CashuID.secret(seed: s, path: CashuID.deliveryPath(v.index))), v.q, "q of \(v.index)")
+            let keys = try CashuID.publicKeys(seed: s, index: v.index)
+            XCTAssertEqual(NUT13.hex(keys.id), v.id)
+            XCTAssertEqual(NUT13.hex(keys.nostr), v.nostr)
+            XCTAssertEqual(NUT13.hex(keys.sig), v.sig)
+            XCTAssertEqual(NUT13.hex(keys.recovery), all.foxy.recovery, "one recovery key for every ID")
+            for part in [v.d, v.q, v.id, v.nostr, v.sig] { XCTAssertTrue(seen.insert(part).inserted, "nothing shared between IDs") }
+        }
+        // past the last hardened child: no key
+        XCTAssertThrowsError(try CashuID.secret(seed: s, path: CashuID.idPath(CashuID.indexLimit)))
+        XCTAssertThrowsError(try CashuID.publicKeys(seed: s, index: CashuID.indexLimit))
+        // none is a lock key a payment request takes, nor the paying or recovery key
+        let locks = Set(try P2PK.publicKeys(seed: s, start: 0, count: 16).map { NUT13.hex($0) })
+        XCTAssertTrue(locks.isDisjoint(with: all.several.map(\.id)))
+        let pay = NUT13.hex(try CashuID.secret(seed: s, path: CashuID.payPath))
+        let rec = NUT13.hex(try CashuID.secret(seed: s, path: CashuID.recoveryPath))
+        XCTAssertFalse(all.several.contains { [pay, rec].contains($0.d) || [pay, rec].contains($0.q) })
+        // the delivery keys of a hundred indexes: a hundred, none another's
+        let hundred = try (0..<100).map { NUT13.hex(try CashuID.publicKeys(seed: s, index: UInt32($0)).nostr) }
+        XCTAssertEqual(Set(hundred).count, 100)
+    }
+
+    /// ID 7's payments are signed by ID 7's key and no other; the payer's name is proved with the ID it was paid to.
+    func testSignsByTheIndexItWasPaidTo() throws {
+        let all = try vectors()
+        let s = try seed()
+        let v = all.foxy
+        let seven = try b(all.several[2].id)
+        let e = try b(v.e)
+        let lock = try NUT13.withContext { ctx in try CashuID.blind(seven, e: e, slot: 0, ctx) }
+        let piece = CashuID.Piece(secret: secret(NUT13.hex(lock), refund: v.refundBlinded), e: try b(v.E))
+        XCTAssertEqual(try CashuID.sign(seed: s, pieces: [piece], index: 7).count, 1)
+        for other: UInt32 in [0, 1, 1000] {
+            XCTAssertThrowsError(try CashuID.sign(seed: s, pieces: [piece], index: other)) { XCTAssertEqual($0 as? CashuID.Failure, .notLocked) }
+        }
+        // the tag from both sides: the payer (another seed, ID 0) over ID 7, and ID 7 over the payer's ID
+        let payer = try NUT13.seed(mnemonic: "legal winner thank year wave sausage worth useful legal winner thank yellow")
+        let payerId = try CashuID.publicKeys(seed: payer).id
+        let fromPayer = try CashuID.tag(seed: payer, peer: seven, e: try b(v.E))
+        XCTAssertEqual(try CashuID.tag(seed: s, peer: payerId, e: try b(v.E), index: 7), fromPayer)
+        XCTAssertNotEqual(try CashuID.tag(seed: s, peer: payerId, e: try b(v.E), index: 0), fromPayer)
+        // the actions with an index, and none past the last
+        var env = SeedEnvironment.live
+        let words = phone
+        env.savedSeed = { .found(try! NUT13.seed(mnemonic: words)) }
+        XCTAssertNotNil(SeedActions.cashuIdSign(pieces: [piece], index: 7, env: env).text)
+        XCTAssertEqual(SeedActions.cashuIdSign(pieces: [piece], index: 0, env: env).error, "That ecash is not locked to this Ecash ID.")
+        XCTAssertEqual(SeedActions.cashuIdSign(pieces: [piece], index: CashuID.indexLimit, env: env).error, "bad request")
+        let pub = SeedActions.cashuIdPublic(env, index: 1000)
+        XCTAssertEqual(pub.text, "{\"id\":\"\(all.several[3].id)\",\"nostr\":\"\(all.several[3].nostr)\",\"sig\":\"\(all.several[3].sig)\",\"recovery\":\"\(v.recovery)\"}")
+        XCTAssertEqual(SeedActions.cashuIdPublic(env, index: CashuID.indexLimit).error, "bad request")
+        XCTAssertEqual(SeedActions.cashuIdTag(peer: payerId, e: try b(v.E), index: 7, env: env).text, "{\"tag\":\"\(NUT13.hex(fromPayer))\"}")
+        let qs = try SeedActions.cashuIdDeliverySecrets(env, indexes: [0, 7, 1000])
+        XCTAssertEqual(qs.map { NUT13.hex($0) }, [all.several[0].q, all.several[2].q, all.several[3].q])
+    }
+
+    /// One listen of several IDs (`CashuID.listenAsks`): one ID alone is the eleven REQs every listen always was; many are
+    /// packed three (index, day) pairs a REQ, each group's REQs a power of two, sent oldest group first, today's last and
+    /// the IDs given last in the last REQs; the counts tests/cashu-ids.js prices the table by.
+    func testListenAsksPackEveryIDTheWayTheDocSays() throws {
+        let today = 20_770
+        let one = CashuID.listenAsks(ids: [.init(index: 0, oldest: today)], today: today)
+        XCTAssertEqual(one.count, 11)
+        XCTAssertEqual(one.map(\.group), Array((0..<11).reversed()))
+        for ask in one { XCTAssertEqual(ask.since, (today - ask.group * 3 - 2) * 86_400 - 172_800) }
+        XCTAssertEqual(one.last?.pairs, [.init(index: 0, day: today)])
+        XCTAssertEqual(one.dropLast().filter { !$0.pairs.isEmpty }.count, 0)
+        let away = CashuID.listenAsks(ids: [.init(index: 0, oldest: today - 40)], today: today)
+        XCTAssertEqual(away.count, 11, "a month away: the same eleven")
+        XCTAssertEqual(away.flatMap(\.pairs).count, 33)
+        XCTAssertEqual(away.map(\.since), one.map(\.since))
+        // the pins tests/cashu-ids.js holds: 5 IDs today, 50 today, 50 a whole window
+        func count(_ n: Int, _ oldest: Int) -> Int {
+            CashuID.listenAsks(ids: (0..<n).map { .init(index: UInt32($0), oldest: oldest) }, today: today).count
+        }
+        XCTAssertEqual(count(5, today), 12)
+        XCTAssertEqual(count(50, today), 42)
+        XCTAssertEqual(count(50, today - 32), 704)
+        let fifty = CashuID.listenAsks(ids: (0..<50).map { .init(index: UInt32(49 - $0), oldest: today) }, today: today)
+        XCTAssertTrue(fifty.allSatisfy { $0.pairs.count <= CashuID.pairsPerAsk })
+        var byGroup: [Int: Int] = [:]
+        for ask in fifty { byGroup[ask.group, default: 0] += 1 }
+        XCTAssertTrue(byGroup.values.allSatisfy { $0 > 0 && ($0 & ($0 - 1)) == 0 }, "a power of two a group")
+        XCTAssertEqual(fifty.last?.pairs.last?.index, 0, "the ID given last is in the last REQ sent")
+        XCTAssertEqual(fifty.flatMap(\.pairs).count, 50)
+        XCTAssertEqual(Set(fifty.flatMap(\.pairs)).count, 50, "no pair twice")
+        // an index named twice, one past the last, a day after today: dropped
+        let odd = CashuID.listenAsks(ids: [.init(index: 3, oldest: today), .init(index: 3, oldest: today - 5),
+                                           .init(index: CashuID.indexLimit, oldest: today), .init(index: 4, oldest: today + 1)], today: today)
+        XCTAssertEqual(odd.flatMap(\.pairs), [.init(index: 3, day: today)])
+        // past the most one listen carries, the front of the list waits
+        let many = (0..<300).map { CashuID.ListenID(index: UInt32(299 - $0), oldest: today - 32) }
+        let capped = CashuID.listenAsks(ids: many, today: today)
+        let indexes = Set(capped.flatMap(\.pairs).map(\.index))
+        XCTAssertEqual(capped.flatMap(\.pairs).count, (CashuID.mostPairs / 33) * 33)
+        XCTAssertTrue(indexes.contains(0))
+        XCTAssertFalse(indexes.contains(299))
     }
 
     private func secret(_ key: String, refund: String) -> String {

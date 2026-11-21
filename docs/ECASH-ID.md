@@ -2,7 +2,9 @@
 
 A name another wallet keeps in its contacts and pays, with no server in the
 middle: something like a Lightning address, with more privacy. MENU › MY
-ECASH ID shows it as a QR code with SHARE. Another Foxy scans it, or pastes it
+ECASH ID shows it as a QR code with SHARE, and a new one at every visit, all
+from the same words, so each person given one holds their own (Several IDs,
+below). Another Foxy scans it, or pastes it
 on the home screen, names the contact, and from then on pays it from
 CONTACTS (SEND › CONTACTS, or CONTACTS in the menu). The ID itself is never what the money is locked to: every payment
 is locked, by NUT-28 (pay-to-blinded-key, P2BK), to keys nobody has seen
@@ -14,6 +16,7 @@ inbox, and the recovery key's), `build/wallet/08e-cashu-id.js` and
 `21c-cashu-id.js` (the string, the payer's half, the outbox and its copies, the
 arrivals, the receiver's choice at other mints), `build/app/26o-cashu-id.js`
 (the screens). Tests: `tests/cashu-id.js`, `tests/cashu-id-choice.js`, `tests/cashu-id-any.js`, `tests/cashu-id-ui.js`,
+`tests/cashu-ids.js` and `tests/cashu-ids-ui.js` (several IDs),
 `FoxyTests/CashuIDTests.swift`, all held to `tests/fixtures/cashu-id-vectors.json`
 (NUT-28's own vectors and Foxy's).
 
@@ -28,14 +31,18 @@ every level hardened:
 
 | key | path | what it is for |
 |---|---|---|
-| ID key `d` | `m/129373'/20'/0'/0'/0'` | the ID: payments are locked to its public half `ID = d·G` (33 bytes, compressed), blinded |
-| delivery key `q` | `m/129373'/20'/1'/0'/0'` | receiving NIP-17 messages for this wallet, and nothing else on Nostr; its x-only public half `Q` (32 bytes) is in the ID string, and payments go to the keys it moves to each day (the drop boxes, below), not to `Q` itself |
+| ID key `d` | `m/129373'/20'/0'/0'/k'` | ID k: payments to it are locked to its public half `ID = d·G` (33 bytes, compressed), blinded |
+| delivery key `q` | `m/129373'/20'/1'/0'/k'` | receiving NIP-17 messages for ID k, and nothing else on Nostr; its x-only public half `Q` (32 bytes) is in ID k's string, and payments go to the keys it moves to each day (the drop boxes, below), not to `Q` itself |
 | paying key | `m/129373'/20'/2'/0'/0'` | this phone's own throwaway keys for what it pays to other IDs (below); never public |
 | recovery key | `m/129373'/20'/3'/0'/0'` | the copies this phone sends itself of what it pays (Restoring, below); its x-only public half is the only address they go to, in no string, never shown, and used for nothing else |
 
 129373' is the purpose NUT-13 gives P2PK keys; a payment request's lock keys
-are its account 10' (`m/129373'/10'/0'/0'/i`), and 20' is the Ecash ID's. A
-restore from the words gives the same keys and so the same ID string. The
+are its account 10' (`m/129373'/10'/0'/0'/i`), and 20' is the Ecash ID's. `k`
+is the ID's index, from 0 (hardened, below 2^31); index 0 is the one ID of
+every build before there were several, at the paths it always had, so its
+string is the same byte for byte. Each index has an ID key and a delivery key
+of its own; the paying and recovery keys are one per phone and in no string. A
+restore from the words gives the same keys and so the same ID strings. The
 private halves stay in native code (`SEED-HANDLING.md`).
 
 ## The ID string
@@ -102,9 +109,13 @@ The payer, holding the contact's `ID` and delivery key:
    P2PK secret, `["locktime", T]` and `["refund", R′]`, and `E_j` goes on the
    proof as `p2pk_e` (`pe`, 33 bytes, in a V4 token). cashu-ts strips it before
    any request leaves for a mint.
-5. **The name, proved** (only once this phone's own ID is in use: shown, or its
-   words restored): `tag = SHA-256("foxy-cashu-id-from-v1" ‖ x(d_payer·ID) ‖ E)`,
-   worked out natively (`cashuIdTag`), `E` one of the pieces' E.
+5. **The name, proved**, only where the keeper named one of this phone's IDs
+   for that contact (NAME THIS ID, below: `cidPayAs`), or the payment is sent
+   back, and only once this phone's own ID is in use (shown, or its words
+   restored): `from` that ID and
+   `tag = SHA-256("foxy-cashu-id-from-v1" ‖ x(d_payer·ID) ‖ E)`, worked out
+   natively (`cashuIdTag`), `E` one of the pieces' E. Any other payment names
+   no ID: no `from` and no `tag`.
 6. **Deliver**, NIP-17 gift-wrapped over Tor (`nostrSend`, the road a NUT-18
    payment and a till's cashier take) to one of the sixteen keys the delivery
    key moves to on the UTC day it is posted, picked at random, and one to five
@@ -166,7 +177,7 @@ after thirty tries. The daily resend of a
 payment not yet collected goes to the day it goes on, with fresh filler, and its
 second wrap to the day after.
 
-**Listening.** Every listen is the same eleven REQs of exactly 48 keys each,
+**Listening.** Every listen of one ID is the same eleven REQs of exactly 48 keys each,
 covering the window (today and thirty-two days back) three days to a REQ, each
 from two days (NIP-59's backdating) before its oldest day. A REQ holds the
 sixteen keys of each of its days that is asked, and keys made for that REQ and
@@ -218,6 +229,151 @@ not heard and is lost: it is locked to this phone's key, and the payer's wallet
 has no refund unless it added one. A restore forgets every code (What a
 restore loses, below).
 
+## Several IDs
+
+Every visit to MY ECASH ID shows the next fresh ID from the same words, so each
+person given one holds their own, and a holder can count only what they sent.
+Every ID ever shown stays open and keeps taking payments.
+
+**A visit, and the counter.** A visit is MY ECASH ID opened from home's round
+button or from the menu's MY ECASH IDS. A redraw, a return from SHARE or from the
+background, an ID shown again from its own HISTORY, NAME THIS ID and RENAME are
+not. The phone keeps the next index in `foxy.cid.ids` (`next`), and writes
+`next = k + 1`, with when ID k was made on its row (`c`), before it asks for
+ID k's keys and draws the code: an ID shown and then forgotten would
+never be listened to. When storage will not take the write, no new ID is
+shown: the last one written is shown again, and the log says so. A visit where
+nothing was shared still uses its index: a code on a screen can be scanned in a
+second, and nothing proves it was not. A phone that showed its one ID before
+there were several starts at index 1, so ID 0 stays what its contacts hold.
+
+**Which IDs a listen asks.** Up to fifty IDs, every one at every listen, as the
+one ID always was. Above fifty, ID 0 and every hot one (paid, or shown, in the
+last week) at every listen; a quiet one (in the last thirty days) once a UTC
+day; every other once a week. Nothing ever takes an ID out of the weekly turn.
+Each ID is asked for its own days: from the day after its own last finished
+listen (its `h`, ID 0's in `foxy.cid.heard`) to today, the whole window when
+it has none. A listen carries at most 6,144 (index, day) pairs; the IDs that
+can wait are left for the next (`cidIdsPlan`).
+
+**All of a phone's IDs are asked together, on one socket at one relay**, as one
+ID always was (`cashuIdInboxOpen {ids, any}`, `CashuID.listenAsks`). Each ID's
+sixteen keys of each of its days fall in the window's eleven three-day groups;
+a group gets one REQ when it holds none, otherwise the next power of two at or
+above the REQs its keys fill, 48 keys a REQ (three days of one ID, or one day
+of three), the rest filler made for that REQ, its `since` two days before its
+group's oldest day. One ID alone is the eleven REQs above. At most sixteen REQs
+are open at once: the rest wait, and each that ends is closed (`CLOSE`) for the
+next while any wait. They are sent oldest group first and today's last, the
+IDs that matter most last, so the REQs that stay open, for a payment arriving
+while Foxy is in front, are today's keys of ID 0 and the hot IDs. The phone
+hands each ID back as heard as soon as its REQs have all ended
+(`_cashuIdHeard`): a listen cut short keeps what it finished.
+
+What one listen costs (48 keys a REQ, about 3.3 kB each), from
+`tests/cashu-ids.js`, which counts it by the same rule:
+
+| IDs | a listen | REQs | about |
+|---|---|---|---|
+| 1 | any | 11 | 36 kB |
+| 50 | later the same day | 42 | 136 kB |
+| 50 | back after three days | 74 | 240 kB |
+| 200 | later the same day (hot ones) | 26 | 84 kB |
+| 200 | the first of a day (hot, quiet, a seventh of the dormant) | 92 | 299 kB |
+| 1,000 | later the same day (hot ones) | 12 | 39 kB |
+| 1,000 | the first of a day, the week after a restore | 2,816 | 9 MB |
+| 1,000 | the first of a day after that | 584 | 1.9 MB |
+
+**CHECK NOW**, under MY ECASH ID, asks every known ID at once, each for its own
+days, and says how many it asked.
+
+**Against the thirty days.** A dormant ID is asked when its own last finished
+listen is a week old. A phone opened once a week asks it at every open, for
+every day since, so a payment made the minute after a dormant ID was asked is
+found within thirteen days at the most, sixteen before its locktime's day. A
+relay that drops old events still holds the payer's daily resend of the day,
+which the weekly ask covers.
+
+**Names, and what each ID received.** The phone cannot know whom an ID went
+to, so the keeper can name it (NAME THIS ID, RENAME, at most forty
+characters); one with no name is "Ecash ID 7" wherever it is shown. MY IDS
+lists every ID made on this phone, named or not, newest first, with when it
+was made and what it received. Every payment taken in on an ID has its HISTORY
+row stamped with that ID's index (`cidIx`); a receive filed before there were
+several has none and was ID 0's, the only one there was. MY IDS counts, and an
+ID's own HISTORY shows, the rows one rule picks (`cidRowIx`): settled
+receives taken by an ID, the row where the money came to the ID and not its
+walk home from another mint, never a payment out, a request's payment (ANY
+WALLET), money that came back, or a delivery still waiting for an answer or
+refused. HISTORY keeps its latest five hundred rows, so a count reaches as
+far back as HISTORY does, and clearing HISTORY starts the counts again. The contact whose payment to an ID proved who paid,
+in a payment this phone took in, is kept beside it (by the tag above); one left waiting or kept for later notes nobody.
+Nothing is guessed. A payment proves that its payer holds an ID, not that this phone gave it to them, so nothing this
+phone sends is chosen by it. When this phone pays a contact, it names itself as the ID the keeper named with that
+contact's name (NAME THIS ID, compared with no case): one ID of that name, and one contact. Every other payment names
+no ID at all: no `from` and no `tag`. One ID named to several people would let them compare notes and tie together
+whom this phone pays; an ID named for one person tells that person nothing new. A payment sent back names the ID it
+came to, the one its payer already holds.
+
+**What a payment that names no ID gives up.** Its receiver reads it as "From an Ecash ID" (on Build 26, "From a Cashu
+ID"), on its HISTORY row, on the card for a payment at another mint ("An Ecash ID") and on the walk home ("From a Foxy
+ID, came home from …"). It offers no SEND IT BACK and does not run a remembered one: the card asks instead, and
+the money goes back to its payer by its refund key after its locktime, whether the receiver leaves it waiting (dropped a
+day before the locktime) or never hears it. Nothing is noted beside the receiver's ID in MY IDS. Every check of the
+money is the same: a receiver on any build takes it as it takes a payment from a payer whose ID is not in use.
+
+**The list across a restore.** Once a UTC day, at a moment of it picked at
+random, whether or not anything changed, a copy of the list goes to this
+seed's recovery key, wrapped as a payment's copy is: the count, every named or
+paid ID's index and name (the newest 200) and when the copy was made, never a
+key. No visit, name or payment sets or moves that moment (Restoring, below). It
+is believed only with its tag, the paying key's HMAC (`cashuIdEphemeral`) over
+the copy's digest times G at locktime 0, which no payment has: nobody without
+the words can name this phone's IDs, push its count up, or make an old copy
+look new. A restore drops the rows on the phone (they may be another seed's),
+listens a thousand indexes deep by the rule above (a thousand never heard,
+spread over the first week by index modulo seven, then weekly), and shows ID
+1000 at its next visit. A list copy made before the restore, read back, puts
+the names back on their indexes (the newest copy's name where two say
+different ones; a name given on the restored phone stays) and raises the count
+to a thousand past its own, so the IDs shown after the last copy went are
+listened to as well. An index paid with no name back is listed as "Ecash ID 7",
+to be renamed. A name given after the last copy went does not come back. A restored phone's MY IDS holds ID 0,
+the IDs it makes from then on, and the indexes it learned of from a payment or
+from the list copy, those with no time on file ("Date not known"). It cannot
+list an ID of the lost phone's that was never paid and never named: nothing
+that survives says it was ever shown, though it is still listened to.
+
+**What a payer, an old build or another wallet sees.** ID k is an ordinary ID
+string; nothing in it is an index or says it is one of several. Build 26
+restored from the same words listens on ID 0 only: payments to the others go
+back to their payers after their locktime. Build 26 takes a payment that names
+no ID as "From a Cashu ID", and one that names an ID it keeps as a contact as
+from that contact (`tests/cashu-ids.js` runs Build 26's own wallet to see it). A
+build before the rename reads only strings that start `foxyid1`: a new string
+starts `ecashid1`, so a phone on such a build cannot add it until it updates;
+the body after the prefix is the same, and a payment between them works as
+before once the contact is kept.
+
+**Money.** A delivery heard on ID k is taken exactly as one to ID 0, signed by
+ID k's key: the phone names the index with the delivery, and the page writes
+it into the text (`heardOn`, a payer's own overwritten), so a delivery kept for
+later or waiting for its receiver is signed by the right ID. `foxy.cid.seen` is
+for every ID together: the same delivery on two IDs, or twice on one, is taken
+once. A delivery locked to one ID and left in another's box is refused with
+nothing signed. Every bound on what a delivery can make the phone do is per
+phone, not per ID, so a payer holding three IDs can do no more than three
+strangers.
+
+**What timing gives away.** Every due ID is asked in one listen on one
+circuit, so a relay that is also a payer of two of this phone's IDs (it knows
+their keys) sees both asked together, and learns they are one phone's; a payer
+who watches when its payments to two IDs are collected can see them taken in
+the same second. That is the price of asking them together (asking each on its
+own circuit does not scale). Nothing else ties them: no key, no string, no
+bytes in common. A relay sees, from a listen's size, roughly how many keys are
+asked: powers of two a group, not each ID's days.
+
 ## Receiving
 
 The receiver's phone listens on the drop boxes (above), NIP-17 gift wraps
@@ -238,7 +394,8 @@ delivery:
    that does not answer is asked again no sooner than a minute later, then two,
    four, and never more than once an hour), the unit's keysets, and every
    piece's DLEQ verifying.
-4. **Signed by the phone** (`cashuIdSign {pieces: [{secret, e}]}`): for each
+4. **Signed by the phone** (`cashuIdSign {pieces: [{secret, e}], index}`), with
+   the ID key of the ID whose key the delivery was heard on: for each
    piece, native works out `r₀` from `d·E` and its lock key: `d + r₀` where
    `data = ID + r₀·G`, `−d + r₀` where `data = −ID + r₀·G` (a payer that blinded
    the other parity); any other key refuses the whole request. It signs SHA-256
@@ -249,7 +406,9 @@ delivery:
    out.
 6. **Named only when proved**: `from` is believed only where `tag` is the one
    this phone works out from its own `d` and `from` (`cashuIdTag`) and `from` is
-   a contact; the history row says `From <name>`, otherwise `From an Ecash ID`.
+   a contact; the history row says `From <name>`, otherwise `From an Ecash ID`. A
+   payment with no `from` (its payer named no ID for this phone, or its ID is
+   not in use) is taken the same way, `From an Ecash ID`.
 7. Taken in as any locked ecash that arrives signed for (`receiveToken`), with E
    removed: swapped at its own mint, at once. A mint of this phone's that it is
    not on is swapped there by a wallet made for it, the phone staying where it
@@ -319,7 +478,8 @@ across a restart), and outside that mint's backoff:
   any other, off `foxy.cid.brought`). What comes there later is taken as at any
   of its mints, with no card, and so is anything else waiting there.
 - **SEND IT BACK**, shown only where the delivery's `from` is proved by its tag
-  and this phone knows where to send it (the ID is a contact, or one it has paid
+  (a payment that names no ID has none, and goes back to its payer by its
+  refund key after its locktime instead) and this phone knows where to send it (the ID is a contact, or one it has paid
   before: `cidBackTo`), takes the pieces at that mint and at once pays them back
   to the sender's ID as a payment to a contact, at the same mint (`cidPay`: a
   one-time key, a locktime, a refund key, a copy to this seed's recovery key),
@@ -439,10 +599,10 @@ delivery never shows the card.
 
 - **Sent** only once a relay has said OK.
 - **Copied**, once a relay has taken it, to this phone's own recovery key
-  (Restoring), one to thirty minutes later at a random moment, never with the
-  payment. A payment collected before its copy is due sends none. Until then it is tried once a
-  minute (every quarter of an hour after thirty tries), and at once when the
-  route comes back: the till's outbox rules.
+  (Restoring), at the next moment of the phone's daily clock, never with the
+  payment. A payment collected before its copy goes sends none. Until a relay
+  takes the payment it is tried once a minute (every quarter of an hour after
+  thirty tries), and at once when the route comes back: the till's outbox rules.
 - **Sent again** once a day while the mint says its pieces are unspent and
   the locktime has not passed.
 - **Collected** when the mint says every piece is spent: the row is done and
@@ -459,9 +619,15 @@ where the words can find it. Once a relay has taken a payment, a copy of its
 row (the token, `E`, the contact's ID and delivery key, the locktime, the refund
 key and its index, the name) is gift-wrapped (NIP-17) to the x-only public half
 of this phone's **recovery key**, `m/129373'/20'/3'/0'/0'`, to the same four
-relays, after a random delay of one to thirty minutes (`cidCopyDelay`), so a
-relay cannot pair the two by the second they came. The recovery key is not the
-delivery key, is in no string, is never shown, and nothing else is sent to it.
+relays, at the next moment of the phone's clock (`cidClockAt`): one moment of
+each UTC day, picked at random, at which every copy still to go goes, and the
+list copy with them whether or not anything changed. No payment, visit or name
+sets or moves it, so a relay cannot pair a copy with a payment by when they
+came, and a payer of two of this phone's IDs cannot tie them by a wrap to the
+one recovery key coming after each. A page asleep at the moment sends at its
+next catch-up; a send no relay took is tried again one to thirty minutes on.
+The recovery key is not the delivery key, is in no string, is never shown, and
+nothing else is sent to it.
 
 A restore from the words (`cidRestored`) listens on the recovery key, thirty-two
 days back, for a week (`cashuIdCopiesOpen`), and rebuilds each outbox row from
@@ -476,9 +642,14 @@ every piece the mint has as spent (collected, or brought back) is nothing to
 rebuild. A rebuilt row is watched like any other: sent again daily, collected,
 or brought back by the refund key after its locktime ("Came back: <name> did
 not collect it"). What is lost with the phone is only a payment whose copy had
-not gone yet: one no relay took, or one paid in the last half hour.
+not gone yet: one no relay took, or one paid since the clock's last moment (at
+most about a day, or until the first open after the next moment). Its contact
+can still collect it; only if they never do, it stays at the mint.
 
-**What a restore loses.** Beside an outbox row whose copy had not gone, a
+**What a restore loses.** The names given to IDs, and how many were shown,
+come back from the list copy while a relay holds one (Several IDs, above);
+without it the restored phone listens a thousand deep and lists an ID once it
+is paid. Beside an outbox row whose copy had not gone, a
 restore loses the ANY WALLET codes this phone showed (`foxy.cid.any`: their ids
 are random, not from the words, and are not in a backup). A restored phone
 listens for none of them, so money paid to an old code after the restore is not
@@ -492,9 +663,9 @@ whole window.
 |---|---|---|
 | a mint | at each claim, every piece's blinded lock key and blinded refund key (`P′`, `R′`), the locktime to the day and a random second, the amounts; for a refund, `R′` signing | the ID, the refund key, the delivery key, who paid whom, or that two payments went to one ID or came from one payer: no key is seen twice |
 | a mint this phone does not use, paid at | nothing until the receiver answers; then what any mint learns at a claim, and as the payment is brought home, an invoice of this phone's default mint for what lands: so which mint that is (its Lightning node), and when this phone came to collect. Sent back, a fresh payment locked as any to a contact; kept there, this phone as one of its users | the ID, or anything of other payments |
-| a relay | two gift wraps for each payment, to keys of two days, their size and time; for the one picked to listen, when the receiver's phone listens (over Tor) and the 48 keys asked, among them a day's sixteen; within one UTC day, that the listens asking the same keys are one ID's. And a wrap for the payer's recovery key for each payment not collected by then, at a random moment one to thirty minutes after a relay took the payment, and when a restored phone listens on that key | what it holds, who sent it (the wrap and seal are signed by keys made for the one message), which payment a copy is of; and, from what is asked, that two days' listens are one ID's (no key is asked on two days), unless it holds the ID string (below) |
+| a relay | two gift wraps for each payment, to keys of two days, their size and time; for the one picked to listen, when the receiver's phone listens (over Tor) and the 48 keys asked, among them a day's sixteen; within one UTC day, that the listens asking the same keys are one ID's. And wraps for the payer's recovery key at one random moment of each UTC day (or the first open after it): the list copy, whether or not anything changed, and a copy of each payment a relay took since and not collected by then; and when a restored phone listens on that key | what it holds, who sent it (the wrap and seal are signed by keys made for the one message), which payment a copy is of; and, from what is asked, that two days' listens are one ID's (no key is asked on two days), unless it holds the ID string (below) |
 | the payer | the ID, the delivery key, the E, the blinded keys and the amounts of its own payments | anything of the receiver's other payments; it cannot open what it sent before the locktime |
-| the receiver | the token, the E, the amount, the note, and the payer's ID where it proved it | the payer's other payments, or its refund key |
+| the receiver | the token, the E, the amount, the note, and the payer's ID only where the payer named one for this receiver (or sent a payment back) and proved it | the payer's other payments, or its refund key; which of the payer's IDs, if any, it names to others |
 | anyone with the ID string | the ID and delivery keys, and that they belong together; every day's sixteen keys, so a relay handed the string ties every listen and every payment to the ID as before the drop boxes | anything paid to it |
 
 The relays Foxy uses are its own three (`NostrDelivery.fallbackRelays`); the
@@ -534,9 +705,15 @@ days, and no two days of one ID's listens share a key. What is left, plainly:
   Foxy phones, timing alone can tie much (THREAT-MODEL.md).
 - **A payment to a day's key** tells a relay that holds no string nothing about
   which ID it is for, until that day's listen asks for the key.
+- **Several IDs** are asked in one listen on one circuit (Several IDs, above):
+  a relay that holds two of a phone's ID strings sees both asked together and
+  ties them to one phone, and a listen's size says roughly how many keys it
+  asks. A relay that holds none of them learns how many keys, not whose.
 
-**The ID does not rotate.** The ID and the delivery key last for as long as
-the words do; that is the point of them, and the cost. Anyone who has the ID can send the
+**Each ID lasts as long as the words.** An ID and its delivery key last for
+as long as the words do; that is the point of them, and the cost. What
+rotates is which ID a visit shows (Several IDs, above): each person given one
+holds their own, and can count only what they sent. Anyone who has an ID can send the
 receiver as many deliveries as they like (each must look like money to be read
 further, and those at mints this phone does not use make it ask such a mint
 anything at most five times an hour), and the relays can count them. A delivery key that leaked would let its holder read
@@ -546,10 +723,29 @@ needs `d`. The ID key leaking is the words leaking.
 ## The screens
 
 MY ECASH ID is the round button at the top left of home (the menu button's
-twin, with a head-and-shoulders drawing) and a row in the menu's WALLET; both
-open the same screen: the ID as a QR code with SHARE and DONE. Opened from home,
-DONE goes back to home; opened from the menu, back to the menu. With no ID read
+twin, with a head-and-shoulders drawing) and MY ECASH IDS in the menu's WALLET;
+both open the same screen, and each opening is a visit: the next fresh ID as a QR
+code, a row saying which (A NEW ONE · ECASH ID 7, or NAMED · TIP JAR), NAME
+THIS ID (RENAME once named) with a round ? beside it, SHARE and CHECK NOW side
+by side, DONE, and VIEW ALL IDS under it (Several IDs, above). A name can be given
+before SHARE, and SHARE needs none. NAME THIS ID? (and RENAME) says "Name it as
+you named them in your contacts, and what you send them comes from this ID." The ? says what a name is for: keeping
+track of the payments from the person or group the ID is shared with; without
+one the ID has a number; it can be renamed at any time. Opened from home, DONE
+goes back to home; opened from the menu, back to the menu. With no ID read
 yet, both say NO ECASH ID and why.
+
+VIEW ALL IDS asks the phone's lock first where one is set (Face ID where FACE ID
+LOCK is on, else the PIN, "To see your Ecash IDs."; nothing is shown before it
+is passed), so a phone in someone else's hands does not read as a list of who
+paid which ID. Then it opens MY IDS, a card listing every ID made on this phone, newest first, four to a
+card with MORE: each its name or "Ecash ID 7", with a line under it saying when
+it was made ("Your first ID" for the one from before there were several) and
+what it received ("2 payments · $ 1.20", each payment's dollars as HISTORY
+writes them). Tapped, HISTORY shows only that ID's receives, from every mint,
+its name at the top, a card above them with how many came and what they come
+to and ALL PAYMENTS for the whole list again, and a row that shows its code
+again, to share, rename or check (it counts as shown, and moves no counter).
 
 CONTACTS, from the menu or from SEND, lists the contacts; an Ecash ID reads
 ECASH ID, and tapping it goes to SET AMOUNT for that contact (the payment
@@ -563,7 +759,7 @@ scan.
 The menu, in this order, every section open until it is tapped shut:
 
     BACKUP ACCOUNT    only while the wallet holds a balance and the words are not verified
-    WALLET            MY ECASH ID · HISTORY · CONTACTS · HIDE BALANCE
+    WALLET            MY ECASH IDS · HISTORY · CONTACTS · HIDE BALANCE
     MINTS             SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · SWAP and WHAT YOU HOLD
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
     TOOLS             POINT OF SALE · SPLIT A BILL
@@ -590,8 +786,15 @@ locktime under a day, a second key).
   one.
 - **PAY FROM** across mints: a payment to an ID is made at the mint the phone
   is on, in the balance the keypad is in.
-- Rotating the ID itself, and more than one ID. (What rotates is the drop box a
-  payment is left in, above.)
+- A contact named as the holder of an ID by itself: the phone cannot know whom
+  it showed a code to. Only a name the keeper gives, or a payment that proves
+  its payer, puts a contact beside an ID (Several IDs).
+- A restore deeper than a thousand: a phone that had shown more than a
+  thousand IDs is listened to a thousand deep until its list copy is read back
+  (then a thousand past the copy's count); with no copy held, payments to its
+  IDs past 999 go back to their payers.
+- Live listening for every hot ID past sixteen REQs: the REQs sent last stay
+  open; a hot ID whose today REQ was closed is found by the next listen.
 - An Ecash ID as a NUT-18 request: NUT-18 cannot yet ask a payer to blind the
   key (above). A proposal to add that marker is drafted, not sent. The
   one-time request (no screen shows it) was the stand-in.

@@ -213,8 +213,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const W = stubWallet();
     await fresh(W, { open0: true });
     await openMenuSection(A, 'WALLET');
-    const row = V().menuItems.find((m) => m.label === 'MY ECASH ID');
-    ok(!!row, 'MY ECASH ID is a row of the menu', V().menuItems.map((m) => m.label).join(', '));
+    const row = V().menuItems.find((m) => m.label === 'MY ECASH IDS');
+    ok(!!row, 'MY ECASH IDS is a row of the menu', V().menuItems.map((m) => m.label).join(', '));
     row.tap();
     await settle();
     const st = stage();
@@ -613,8 +613,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await openAllMenuSections(A);
     const PROFILE = 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4';
     const items = V().menuItems;
-    ok(items[0].label === 'WALLET' && items[1].label === 'MY ECASH ID' && !items.some((m) => m.label === 'FOXY CARD'),
-      'MENU: WALLET, MY ECASH ID its first row, and no FOXY CARD (home’s CARD button opens the card)', items.map((m) => m.label).join());
+    ok(items[0].label === 'WALLET' && items[1].label === 'MY ECASH IDS' && !items.some((m) => m.label === 'FOXY CARD'),
+      'MENU: WALLET, MY ECASH IDS its first row, and no FOXY CARD (home’s CARD button opens the card)', items.map((m) => m.label).join());
     ok(items[1].path === PROFILE, 'MY ECASH ID has the profile drawing, a head and shoulders', items[1].path);
     const rows = () => [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px');
     const row = (label) => rows().find((d) => d.textContent.trim() === label);
@@ -652,7 +652,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
     // MY ECASH ID is a stage over home: its DONE is the way back to the menu
     A.setState({ open0: true }); await settle();
-    await click('MY ECASH ID'); await settle();
+    await click('MY ECASH IDS'); await settle();
     ok(!!stage() && !A.state.open0 && A.state.screen === 'home', 'MY ECASH ID: its screen over home, the drawer shut');
     press(stage(), 'DONE'); await settle(); await settle();
     ok(!stage() && A.state.open0 === true && !A.state.menuReturn, 'MY ECASH ID’s DONE: the menu again', JSON.stringify([!!stage(), A.state.open0, A.state.menuReturn]));
@@ -673,7 +673,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
     // a payment that comes in over home while a menu row's stage is up: dismissed, home with the drawer shut
     A.setState({ open0: true, screen: 'home', stack: [] }); await settle();
-    await click('MY ECASH ID'); await settle();
+    await click('MY ECASH IDS'); await settle();
     A._returnTo = { screen: 'home', stack: [] };
     A.setState({ screen: 'paid', stack: [] }); await settle();
     ok(!A.state.menuReturn, 'PAID raised over home: an end, nothing armed', JSON.stringify(A.state.menuReturn));
@@ -739,7 +739,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
 
   // ---- 11 the whole menu: the keeper's order, every section open, BACKUP ACCOUNT's rule ----
   {
-    const ORDER = ['WALLET', 'MY ECASH ID', 'HISTORY', 'CONTACTS', 'HIDE BALANCE',
+    const ORDER = ['WALLET', 'MY ECASH IDS', 'HISTORY', 'CONTACTS', 'HIDE BALANCE',
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
       'TOOLS', 'POINT OF SALE', 'SPLIT A BILL',
       'SETTINGS', 'FACE ID LOCK', 'SET PIN', 'BLUETOOTH TAP', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD', 'TEST LOGS',

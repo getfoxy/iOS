@@ -11,6 +11,11 @@
      * from a flag left behind, so the ordinary history can never come up
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
+    /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
+     * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
+     * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
+    const ofCid = (!ofCard && sc === 'history' && Number.isInteger(s.histCid) && s.histCid >= 0) ? s.histCid : -1;
+    if (ofCid >= 0) return this.cidHistoryVals(c, ofCid);
     /* A running balance on every settled row: what the wallet held after that
      * payment, walked back from the balance now. The list is newest first, so
      * a receive is taken off on the way down and a send (with its fee) put
@@ -33,7 +38,8 @@
     const W1 = window.FoxyWallet;
     const atMint = other ? H.mint : undefined;
     const rowsAll = s.fresh ? [] : other ? H.history : (s.history || []);
-    const two = ((other ? !!H.two : !!(this.twoUnitsOn && this.twoUnitsOn())) && !ofCard) || cardTwo;
+    // (an ID's own list, `cidHistoryVals`, has no tabs: what came to it in either unit, in one list)
+    const two = ((other ? !!H.two : !!(this.twoUnitsOn && this.twoUnitsOn())) && !ofCard && !s.cidAll) || cardTwo;
     const usdCard = !!ofCard && !cardTwo && !!(s.fc && s.fc.key === ofCard && s.fc.unit === 'usd');
     // another mint's first tab: what was chosen to be held there, dollars unless that is bitcoin
     const firstTab = () => {

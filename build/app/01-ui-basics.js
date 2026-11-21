@@ -153,7 +153,7 @@ class Component extends DCLogic {
   }
 
   // (HISTORY opens at the connected mint's, whichever it showed last: `histShown`, 16-history-lists.js)
-  go(s) { this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) }, s === 'history' ? { histMint: '' } : {})); }
+  go(s) { this.setState(p => Object.assign({ screen: s, stack: p.stack.concat([p.screen]) }, s === 'history' ? { histMint: '', histCid: null } : {})); }
 
   /* The mint list, opened to switch mints.
    *
@@ -226,12 +226,13 @@ class Component extends DCLogic {
       }
       this.setState({ req: null, tapQuoteFor: '' });
     }
+    // off one Ecash ID's own HISTORY (26o-cashu-id.js, `cidIdHistory`): the next HISTORY opened is the whole list
     this.setState(p => {
       const next = p.stack.length
         ? { screen: p.stack[p.stack.length - 1], stack: p.stack.slice(0, -1) }
         // nothing left to go back to: home, or in the till its SET AMOUNT (26m-till.js, `homeState`)
         : (this.homeState ? this.homeState() : { screen: 'home', stack: [] });
-      return next;
+      return p.screen === 'history' && p.histCid != null ? Object.assign({}, next, { histCid: null, histCidRows: null }) : next;
     });
   }
   /* A screen opened from the menu goes back to the menu when it is left (21-render-values.js, `shut`).

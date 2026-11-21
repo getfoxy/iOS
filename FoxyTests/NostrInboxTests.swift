@@ -629,6 +629,69 @@ final class NostrInboxTests: XCTestCase {
         XCTAssertEqual(got, ["{\"day\":1}"])
     }
 
+    /// Several IDs in one listen (`CashuID.listenAsks`, `mostOpenAsks`): at most sixteen REQs at once on the one socket;
+    /// each that ends is closed for the next while any wait, and the last ones sent stay open; an end for a REQ not sent
+    /// yet counts for nothing; each REQ's end is handed on (`onAskEnded`), and the listen is answered once every REQ ended.
+    /// Every REQ names 48 keys, and a wrap to one ID's day key reaches `onPaymentFrom` with that ID's index.
+    func testSeveralIDsAskSixteenAtATimeAndNameTheIDAPaymentCameTo() throws {
+        let today = 20_400
+        let qs = try (0..<50).map { _ in try NostrCrypto.newKey() }
+        let plan = CashuID.listenAsks(ids: (0..<50).map { .init(index: UInt32(49 - $0), oldest: today) }, today: today)
+        XCTAssertEqual(plan.count, 42)
+        let wanted = try plan.map { ask -> NostrInbox.Wanted in
+            var w = NostrInbox.Wanted(secrets: [], since: ask.since)
+            for pair in ask.pairs {
+                let made = try CashuID.dropSecrets(base: qs[Int(pair.index)], days: [UInt32(pair.day)])
+                w.secrets += made
+                w.whose += Array(repeating: Int(pair.index), count: made.count)
+            }
+            return w
+        }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", pages: 8, mostOpen: NostrInbox.mostOpenAsks, onPayment: { _ in }))
+        var from: [Int] = []
+        inbox.onPaymentFrom = { _, index in from.append(index) }
+        var ended: [Int] = []
+        inbox.onAskEnded = { ended.append($0) }
+        var made: [StandIn] = []
+        var answer: Bool?
+        inbox.connect = { url, _ in let s = StandIn(url, refuses: false); made.append(s); return s }
+        inbox.open { answer = $0 }
+        drain()
+        XCTAssertEqual(made.count, 1, "one relay, one socket")
+        XCTAssertEqual(made[0].sent.count, 16, "sixteen at once")
+        XCTAssertTrue(try made[0].sent.allSatisfy { try parts(of: $0).keys.count == NostrInbox.askKeys })
+        // an end for a REQ not sent yet is no end
+        inbox.took("[\"EOSE\",\"\(inbox.asks[20].subscription)\"]", relay: 0)
+        drain()
+        XCTAssertEqual(ended, [])
+        XCTAssertEqual(made[0].sent.count, 16)
+        // the first ends: it is closed, and the seventeenth goes
+        inbox.took("[\"EOSE\",\"\(inbox.asks[0].subscription)\"]", relay: 0)
+        drain()
+        XCTAssertEqual(ended, [0])
+        XCTAssertEqual(made[0].sent.count, 18)
+        XCTAssertEqual(made[0].sent[16], "[\"CLOSE\",\"\(inbox.asks[0].subscription)\"]")
+        XCTAssertEqual(try parts(of: made[0].sent[17]).sub, inbox.asks[16].subscription)
+        for i in 1..<inbox.asks.count {
+            XCTAssertNil(answer, "not answered before every REQ ended")
+            inbox.took("[\"EOSE\",\"\(inbox.asks[i].subscription)\"]", relay: 0)
+            drain()
+        }
+        XCTAssertEqual(answer, true)
+        XCTAssertEqual(ended, Array(0..<inbox.asks.count))
+        let closes = made[0].sent.filter { $0.hasPrefix("[\"CLOSE\"") }
+        XCTAssertEqual(closes.count, inbox.asks.count - 16, "each REQ that ended while others waited, and no more")
+        for ask in inbox.asks.suffix(16) { XCTAssertFalse(closes.contains { $0.contains(ask.subscription) }, "the last sixteen stay open") }
+        // a payment to ID 0's day key (in the last REQs, which stay open) names ID 0; one to ID 37's names 37
+        for index in [0, 37] {
+            let to = try CashuID.dropKey(nostr: try NostrCrypto.publicKey(of: qs[index]), day: UInt32(today), slot: 3)
+            let wrap = try NostrEvent.giftWrapped(payload: "{\"to\":\(index)}", receiver: to)
+            inbox.took(relayMessage(wrap, for: inbox), relay: 0)
+        }
+        XCTAssertEqual(from, [0, 37])
+        inbox.close()
+    }
+
     /// The ID's inbox asks one relay, picked at random; one that fails is let go and the next asked, on a circuit of
     /// its own; one that refuses a REQ (CLOSED) moves it on again.
     func testTheIDsInboxAsksOneRelayAtRandomAndMovesOnWhenItFails() throws {

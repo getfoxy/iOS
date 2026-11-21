@@ -52,6 +52,12 @@ final class NostrInbox {
     /// The payment JSON a payer sent, on the main queue. Called once per
     /// distinct wrap; the page decides whether it answers a request it knows.
     let onPayment: (_ body: String) -> Void
+    /// An inbox on several IDs' keys (the Ecash ID's, `init(asks:…)` with `Wanted.whose`): the payment and the index of the ID whose key
+    /// its wrap opened with, in place of `onPayment`.
+    var onPaymentFrom: ((_ body: String, _ index: Int) -> Void)?
+    /// For a `oneRelay` inbox: each REQ, by its place in `asks`, once the relay listening has ended it (EOSE, and no page
+    /// left to ask).
+    var onAskEnded: ((_ ask: Int) -> Void)?
 
     /// Where an inbox of several keys says which one a payment came to: the
     /// payment JSON and the x-only public key it opened with, in lowercase hex,
@@ -62,6 +68,8 @@ final class NostrInbox {
     /// The secret of every key asked for, by its x-only public half in hex; a
     /// wrap is opened with the one its `p` tag names.
     private var secrets: [String: [UInt8]] = [:]
+    /// Whose each key is, by the same x-only hex, where `Wanted.whose` said (an Ecash ID's index).
+    private var whose: [String: Int] = [:]
     /// Internal, not private, so that a test can wrap a payment for this inbox:
     /// the one key a request's or a till's inbox listens on, the first real key of an ID's.
     let pubkey: [UInt8]
@@ -120,7 +128,17 @@ final class NostrInbox {
         var secrets: [[UInt8]]
         let since: Int
         var until: Int? = nil
+        /// Whose each secret is, in the same order (an Ecash ID's index); empty for keys that are nobody's in particular.
+        var whose: [Int] = []
     }
+    /// The most REQs a `oneRelay` inbox holds open on its socket at once (`init(asks:…)`'s `mostOpen`): the rest wait,
+    /// and each REQ that has ended is closed (CLOSE) for the next while any wait. Relays commonly take about twenty
+    /// subscriptions on one connection; sixteen leaves room.
+    static let mostOpenAsks = 16
+    /// How many REQs this inbox holds open at once at one relay: every one, or `mostOpenAsks` for the Ecash ID's.
+    let mostOpen: Int
+    /// How many of `asks` have gone to the relay at each place, in order.
+    private var sentAsks: [Int: Int] = [:]
     /// The REQs this inbox sends to each relay it opens, in order. Internal for a test.
     private(set) var asks: [Ask]
     /// Whether this inbox listens at one relay of the list, picked at random,
@@ -218,6 +236,7 @@ final class NostrInbox {
         self.limit = 64
         self.seenCap = 128
         self.pages = 1
+        self.mostOpen = Int.max
     }
 
     /// An inbox on a key that was made earlier and kept: a cashier code's,
@@ -252,6 +271,7 @@ final class NostrInbox {
         self.limit = 500
         self.seenCap = 4096
         self.pages = max(1, pages)
+        self.mostOpen = Int.max
     }
 
     /// The Ecash ID's inbox: one REQ for each of `wanted`, every one naming
@@ -268,22 +288,27 @@ final class NostrInbox {
     /// (`stablePad`), not made fresh, so a relay asked again for the same set
     /// sees the same REQ and learns nothing by comparing two (the till's, whose
     /// set of codes is asked for on every wake). Their order is the same too.
+    /// `mostOpen`: at most this many REQs open at once (`mostOpenAsks` for the Ecash ID's many), the rest sent in turn
+    /// as each ends, in the order given. Each secret's ID (`Wanted.whose`) is handed to `onPaymentFrom`.
     init?(asks wanted: [Wanted], label: String, pages: Int = 1, everyRelay: Bool = false, stablePads: Bool = false,
+          mostOpen: Int = Int.max,
           onPayment: @escaping (_ body: String) -> Void) {
         guard !wanted.isEmpty, wanted.contains(where: { !$0.secrets.isEmpty }),
               wanted.allSatisfy({ $0.secrets.count <= Self.askKeys }) else { return nil }
         var made: [Ask] = []
         var held: [String: [UInt8]] = [:]
+        var byKey: [String: Int] = [:]
         var first: [UInt8]?
         for one in wanted {
             var keys: [[UInt8]] = []
-            for secret in one.secrets {
+            for (at, secret) in one.secrets.enumerated() {
                 guard secret.count == 32, let p = try? NostrCrypto.publicKey(of: secret) else {
                     for k in Array(held.keys) { NUT13.wipe(&held[k]!) }
                     return nil
                 }
                 if first == nil { first = p }
                 held[NostrEvent.hex(p)] = secret
+                if one.whose.indices.contains(at) { byKey[NostrEvent.hex(p)] = one.whose[at] }
                 keys.append(p)
             }
             // the REQ's own secrets, in their keys' order: what its stable fillers are worked out from (`stablePad`)
@@ -319,6 +344,7 @@ final class NostrInbox {
         }
         guard let first else { return nil }
         self.secrets = held
+        self.whose = byKey
         self.pubkey = first
         self.onPayment = onPayment
         self.asks = made
@@ -328,6 +354,7 @@ final class NostrInbox {
         self.limit = 500
         self.seenCap = 4096
         self.pages = max(1, pages)
+        self.mostOpen = max(1, mostOpen)
     }
 
     /// A filler key for a REQ whose real keys' secrets are `material` (concatenated, in their keys' order): the `n`th,
@@ -471,7 +498,9 @@ final class NostrInbox {
         sockets.append(socket)
         relaySockets[place] = socket
         for index in asks.indices { paging[PageKey(relay: place, ask: index)] = Paging() }
-        let texts = asks.map { Self.ask(subscription: $0.subscription, pubkeys: $0.pubkeys, since: $0.since, until: $0.until, limit: limit) }
+        let first = min(asks.count, mostOpen)
+        let texts = asks.prefix(first).map { Self.ask(subscription: $0.subscription, pubkeys: $0.pubkeys, since: $0.since, until: $0.until, limit: limit) }
+        sentAsks[place] = first
         socket.sendText(texts[0]) { [weak self] error in
             DispatchQueue.main.async {
                 guard let self, !self.closed else { return }
@@ -599,6 +628,17 @@ final class NostrInbox {
         return next
     }
 
+    /// While REQs wait their turn at `relay` (`mostOpen`), the one that just ended is closed and the next goes. One
+    /// that ends when nothing waits stays open: the last ones sent are the ones that listen on.
+    private func sendNextAsk(after index: Int, relay: Int) {
+        let sent = sentAsks[relay] ?? asks.count
+        guard sent < asks.count, relaySockets[relay] != nil else { return }
+        sentAsks[relay] = sent + 1
+        let next = asks[sent]
+        sendAsk?(relay, "[\"CLOSE\",\"\(asks[index].subscription)\"]")
+        sendAsk?(relay, Self.ask(subscription: next.subscription, pubkeys: next.pubkeys, since: next.since, until: next.until, limit: limit))
+    }
+
     /// Read from one relay until it stops or this inbox closes.
     private func listen(on socket: NostrRelaySocket, relay: Int) {
         socket.receiveText { [weak self] result in
@@ -639,11 +679,15 @@ final class NostrInbox {
         guard parts.count >= 2, let sub = parts[1] as? String,
               let index = asks.firstIndex(where: { $0.subscription == sub }) else { return }
         if (parts[0] as? String) == "EOSE" {
+            // an end for a REQ this relay was not sent yet is no end
+            if relay >= 0, index >= (sentAsks[relay] ?? asks.count) { return }
             let more = pages > 1 ? pageEnded(relay: relay, ask: index) : nil
             guard relay >= 0, relaySockets[relay] != nil else { return }
             if oneRelay, answer != nil { armDeadline(relay) }
             guard more == nil else { return }
-            finished[relay, default: []].insert(index)
+            guard finished[relay, default: []].insert(index).inserted else { return }
+            if oneRelay { onAskEnded?(index) }
+            sendNextAsk(after: index, relay: relay)
             guard finished[relay]?.count == asks.count else { return }
             if oneRelay {
                 relaysEnded += 1
@@ -724,7 +768,13 @@ final class NostrInbox {
         seenOrder.append(wrap.id)
         if seenOrder.count > seenCap { seen.remove(seenOrder.removeFirst()) }
         print("[foxy] \(label): a payment arrived")
-        if let to = onPaymentTo { to(rumor.content, key) } else { onPayment(rumor.content) }
+        if let to = onPaymentTo {
+            to(rumor.content, key)
+        } else if let from = onPaymentFrom, let index = named.flatMap({ whose[$0] }) {
+            from(rumor.content, index)
+        } else {
+            onPayment(rumor.content)
+        }
     }
 
     /// End the keys and the sockets. The relays keep whatever they were given;
@@ -739,6 +789,9 @@ final class NostrInbox {
         sendAsk = nil
         answer = nil
         onEnded = nil
+        onAskEnded = nil
+        onPaymentFrom = nil
+        whose.removeAll()
         deadline?.cancel()
         deadline = nil
         seen.removeAll()
