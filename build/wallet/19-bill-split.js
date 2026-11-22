@@ -15,6 +15,9 @@
       if (obj && !obj.mint) obj.mint = String(mintUrl || '').replace(/\/+$/, '');
       // a bill is collected in sats (hard rule 3: the record says so)
       if (obj && !obj.unit) obj.unit = 'sat';
+      // another bill in its place: the requests of the one it replaces are closed (`splitCloseBill`)
+      var was = load(K.split, null);
+      if (was && was.id && (!obj || obj.id !== was.id)) splitCloseBill(was);
       save(K.split, obj || null);
       return obj;
     },
@@ -94,7 +97,7 @@
          * ends, and nowhere if the bill has gone. */
         var now = load(K.split, null);
         if (!now || !now.rows) return n;
-        now.rows.forEach(function (r) { if (r.hash && marked[r.hash]) r.paid = true; });
+        now.rows.forEach(function (r, k) { if (r.hash && marked[r.hash]) { r.paid = true; splitCloseShare(now, k); } });
         if (now.rows.every(function (r) { return r.paid; })) {
           /* Marked, not deleted.
            *
@@ -179,7 +182,7 @@
       var s = load(K.split, null);
       if (!s || !s.rows) return null;
       var hit = false;
-      s.rows.forEach(function (r) { if (r.hash === hash) { r.paid = true; hit = true; } });
+      s.rows.forEach(function (r, k) { if (r.hash === hash) { r.paid = true; hit = true; splitCloseShare(s, k); } });
       if (!hit) return s;
       if (s.rows.every(function (r) { return r.paid; })) {
         // marked rather than deleted, so the screen watching it keeps its rows
@@ -210,7 +213,11 @@
       return s;
     },
 
-    splitClear: function () { try { FoxyStore.removeItem(K.split); } catch (e) {} },
+    splitClear: function () {
+      var was = load(K.split, null);
+      if (was) splitCloseBill(was);
+      try { FoxyStore.removeItem(K.split); } catch (e) {}
+    },
 
     /* Has the seed been written down and checked?
      *

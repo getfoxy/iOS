@@ -41,6 +41,8 @@
       // on disk before anything else: these are payable invoices in other
       // people's hands, and losing track of them is the whole problem
       W.splitSave({
+        // the bill's name, which its shares' requests carry (`spPurpose`)
+        id: this.state.spBill || undefined,
         ways: this.spWaysN(),
         total: this.state.spTotal,
         at: Date.now(),
@@ -86,7 +88,20 @@
 
   spMarkPaid(i, hash) {
     const W = window.FoxyWallet;
+    /* An invoice that is not on the bill on file pays nothing on it: a watcher left from a bill stopped or replaced
+     * ticked the new bill's share of the same place. */
+    const rec = hash && W.splitRecord ? W.splitRecord() : null;
+    if (hash && W.splitRecord && !(rec && rec.rows && rec.rows.some(r => r && r.hash === hash))) {
+      console.log('[foxy] split: an invoice of another bill was paid; nothing on this bill is ticked');
+      this.spStopOne(i, hash);
+      this.refreshBalance();
+      this.loadHistory();
+      return;
+    }
     if (hash) W.splitMarkPaid(hash);
+    /* Paid, so its other requests are closed: a second payment to one of them was taken and ticked nothing. */
+    if (W.closeRequests) W.closeRequests(this.spPurpose(i));
+    this.spForget(this.spPurpose(i) + '|');
     /* And its invoice stops being asked about. A share paid in ecash leaves a
      * Lightning invoice nobody will ever pay, and its watcher went on asking
      * the mint every second and a half, over Tor, for an hour — under every
@@ -103,6 +118,36 @@
     if (this.haptic) this.haptic('success');
     this.refreshBalance();
     this.loadHistory();
+  }
+
+  /* The share a payment to `split:<bill>:<idx>` pays, as { idx, row }, or null where it pays none.
+   *
+   * Its bill is the one on file (its row, unpaid, for no less than the row's sats), or the one on screen whose
+   * invoices are still being made (row null, for no less than the share's sats at this phone's price). Anything else
+   * is an ordinary payment: a bill stopped or replaced, a share already paid, a payment short of the share, or one in
+   * dollars, which a share never asks for. */
+  spShareHit(bill, idx, ev) {
+    const W = window.FoxyWallet;
+    if (!bill || !Number.isInteger(idx) || idx < 0) return null;
+    if (ev && ev.unit && ev.unit !== 'sat') return null;
+    const got = Number(ev && ev.sats) || 0;
+    const rec = W && W.splitRecord ? W.splitRecord() : null;
+    if (rec && rec.id === bill) {
+      const row = rec.rows && rec.rows[idx];
+      if (!row || row.paid || !(got >= Number(row.sats))) return null;
+      return { idx: idx, row: row };
+    }
+    const s = this.state;
+    if (bill !== s.spBill || (s.spInvoices || []).length || idx >= this.spOthers() || this.spPaidArr()[idx]) return null;
+    const want = this.spShareSats(idx);
+    return (want > 0 && got >= want) ? { idx: idx, row: null } : null;
+  }
+
+  /* The requests this screen made and keeps (`_creqs`) for a share or a bill, let go: `part` is '<purpose>|' for one
+   * share, or 'split:<bill>:' for a whole bill. */
+  spForget(part) {
+    const all = this._creqs || {};
+    Object.keys(all).forEach(k => { if (k.indexOf('|' + part) >= 0) delete all[k]; });
   }
 
   /* A share paid over the tap while its QR was up: on to the next payer.
@@ -267,12 +312,23 @@
     this._spWatching = null;
     this._spWatchedAt = 0;
     if (W && W.splitClear) W.splitClear();
+    // and its requests, the record's (`splitClear`) and any made before its invoices were
+    this.spCloseBill();
     console.log('[foxy] the bill being collected was stopped by hand');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [], spInvoices: [], spAssigns: [], spShares: null, spErr: '',
+      spPaid: [], spInvoices: [], spAssigns: [], spShares: null, spErr: '', spBill: '',
     });
+  }
+
+  /* Every request of the bill on screen closed and let go: a payment to one is refused, and nothing is taken. */
+  spCloseBill() {
+    const W = window.FoxyWallet;
+    const bill = this.state.spBill;
+    if (!bill) return;
+    if (W && W.closeRequests) W.closeRequests('split:' + bill + ':');
+    this.spForget('split:' + bill + ':');
   }
 
   resumeSplit(force) {
@@ -376,7 +432,10 @@
     const W = window.FoxyWallet;
     const s = W.splitPending && W.splitPending();
     if (!s) { this.toast('That split is settled.'); this.loadHistory(); return; }
+    // a bill kept before bills had names is given one, so its shares' requests say which bill they are for
+    if (!s.id && W.splitSave) { s.id = this.spNewBill(); W.splitSave(s); }
     this.setState(p => ({
+      spBill: s.id,
       screen: 'spWaiting',
       stack: p.stack.concat([p.screen]),
       spWays: String(s.ways),

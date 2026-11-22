@@ -7,6 +7,16 @@
   spMoney(c) { return '$ ' + this.usd(c / 100); }
   spCents() { return parseInt(this.state.spAmt || '0', 10); }
   spWaysN() { return this.state.spWays || 4; }
+  /* A bill's name: a few random letters and digits, made when its shares are settled (spSharesNext) and kept on its
+   * record (`splitSave`'s `id`). Never shown, and never sent: a request's purpose stays on this phone. */
+  spNewBill() {
+    const b = new Uint8Array(6);
+    const c = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : null;
+    if (c) c.getRandomValues(b); else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+    return Array.from(b, x => x.toString(36).padStart(2, '0')).join('').slice(0, 10);
+  }
+  // what a share's requests are for: its bill and its place on it, as `requestPaidHere` reads it
+  spPurpose(idx) { return 'split:' + (this.state.spBill || 'none') + ':' + (Number(idx) || 0); }
   spOthers() { return this.spWaysN() - 1; }
 
   spEven() {
@@ -200,7 +210,11 @@
           : 'Every share needs an amount.', true);
         return;
       }
-      this.setState(p => ({ screen: 'spPayer', spIdx: 0, stack: p.stack.concat([p.screen]) }));
+      /* A new bill each time the shares are settled: its own name, which every request for its shares carries
+       * (`spPurpose`). Shares set again after a step back are another bill, and the requests of the one before are
+       * closed: their amounts are not these. */
+      this.spCloseBill();
+      this.setState(p => ({ screen: 'spPayer', spIdx: 0, stack: p.stack.concat([p.screen]), spBill: this.spNewBill() }));
       this.spStart();
     };
 
@@ -242,7 +256,7 @@
     // CASHU: a payment request for this share (railRequest), taken back with SCAN
     const spCashu = s.spRail === 'CASHU' && /^sp/.test(String(s.screen || ''));
     const spInv = (spCashu && spInvoice && window.FoxyWallet)
-      ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), 'split:' + idx) : spInvoice;
+      ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), this.spPurpose(idx)) : spInvoice;
     v.spNetwork = spCashu ? 'CASHU' : 'LIGHTNING';
     v.spQrBolt = !spCashu;
     v.spQrEcash = spCashu;

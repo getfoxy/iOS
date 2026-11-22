@@ -402,7 +402,7 @@
     const kept = {};
     let let_go = 0;
     keys.forEach(k => {
-      const share = /\|(split:\d+)\|/.exec(k);
+      const share = /\|(split:[^|]+)\|/.exec(k);
       if (share && share[1] !== paid) kept[k] = all[k]; else let_go += 1;
     });
     this._creqs = kept;
@@ -482,7 +482,8 @@
     const W = window.FoxyWallet;
     // the wait is over, whichever way it went
     if (this.hideStage) this.hideStage('waitPayer');
-    const split = /^split:(\d+)$/.exec(String(ev.purpose || ''));
+    // a share of a bill: 'split:<bill>:<share>' (`spPurpose`); one of the older form, 'split:<share>', is an ordinary payment
+    const split = /^split:([0-9a-z]+):(\d+)$/.exec(String(ev.purpose || ''));
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
     /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
      * says whether it pays it, the payer waiting on the answer. */
@@ -531,7 +532,7 @@
     /* Answered, so the request it answered is not offered again. Whichever way
      * it went: a refused payment's request may be closed too, and a fresh one
      * costs nothing. */
-    if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
+    if (this.forgetRequests) this.forgetRequests(split ? split[0] : '');
     if (ev.stage !== 'paid') {
       // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
       if (ev.tillNotSale) {
@@ -551,8 +552,15 @@
      * told about (three in a row).
      *
      * Marked seen before the history pass runs, because that pass is what
-     * queues them and it is one line below. */
-    if (split && ev.id) this.txIsNew('req-' + ev.id);
+     * queues them and it is one line below.
+     *
+     * Only a payment that does pay a share (`spShareHit`): of the bill on file or on screen, unpaid, and for at least
+     * its amount. A payment to a request of a bill stopped or replaced, to a share already paid, or for less than the
+     * share was taken all the same and ticked a share it did not pay, with nothing on screen to say it had come. It is
+     * now an ordinary payment, announced as one. */
+    const share = split ? this.spShareHit(split[1], Number(split[2]), ev) : null;
+    if (split && !share) console.log('[foxy] split: a payment to a share\u2019s request pays no share still owed here; it is an ordinary payment');
+    if (share && ev.id) this.txIsNew('req-' + ev.id);
     /* Nor one that is still to be carried home: it is announced when it has
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
@@ -568,14 +576,12 @@
       this.carryHomeNow();
       return;
     }
-    if (split) {
-      const idx = Number(split[1]);
-      const pending = W.splitPending && W.splitPending();
-      const row = pending && pending.rows && pending.rows[idx];
-      if (row && !row.paid) {
-        this.spMarkPaid(idx, row.hash);
+    if (share) {
+      const idx = share.idx;
+      if (share.row) {
+        this.spMarkPaid(idx, share.row.hash);
         if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
-      } else if (!pending && !(this.state.spInvoices || []).length) {
+      } else {
         /* Paid by tap before the share's invoice was made, so there is no row
          * yet: the tally is marked, and the rows are written as paid when
          * they arrive (`spMakeInvoices`). */

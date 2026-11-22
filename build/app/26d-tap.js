@@ -113,29 +113,31 @@
     /* The split's payer screen: one share, one code, held up to one phone.
      * The same screen the receive invoice screen is, for one person's part of
      * a bill, so it behaves the same way. Its request
-     * carries `split:<idx>` as its purpose, which is what settles that row
-     * when the payment lands (requestPaidHere). */
+     * carries `split:<bill>:<idx>` as its purpose (`spPurpose`), which is what settles that row
+     * when the payment lands (requestPaidHere). A share that is paid offers nothing. */
     if (s.screen === 'spPayer') {
       const idx = Number(s.spIdx) || 0;
+      if (this.spPaidArr()[idx]) return null;
+      const why = this.spPurpose(idx);
       const inv = String((s.spInvoices || [])[idx] || '');
       const want = W.amountOf(inv) || (this.spShareSats ? this.spShareSats(idx) : 0);
       /* Offered the moment the phones touch, as the receive screen's is: a
        * request with no onion address on it, paid back over this link. It
        * waited on the share's Lightning invoice and then on the address,
        * neither of which another Foxy at this mint needs. */
-      const quick = want > 0 ? (this.tapOnlyRequest(want, 'split:' + idx) || '') : '';
+      const quick = want > 0 ? (this.tapOnlyRequest(want, why) || '') : '';
       // as above: a share whose code is still being made is waiting, not no
       if (!inv) return quick ? { inv: '', req: quick, waiting: false } : { inv: '', req: '', waiting: true };
-      const req = this.railRequest(want, 'split:' + idx) || quick;
+      const req = this.railRequest(want, why) || quick;
       if (cashu(s.spRail)) {
         // the share's invoice goes beside its request on this rail too (see the receive screen above)
         const li = W.classify(inv) === 'invoice' ? inv : '';
         if (req) return { inv: li, req: req, waiting: false };
         return li ? { inv: li, req: '', waiting: false }
-          : { inv: '', req: '', waiting: this.railRequestPending(want, 'split:' + idx) };
+          : { inv: '', req: '', waiting: this.railRequestPending(want, why) };
       }
       if (W.classify(inv) !== 'invoice') return { inv: '', req: '', waiting: true };
-      return { inv: inv, req: req, waiting: !req && this.railRequestPending(want, 'split:' + idx) };
+      return { inv: inv, req: req, waiting: !req && this.railRequestPending(want, why) };
     }
 
     return null;

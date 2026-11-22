@@ -53,7 +53,7 @@ function app(W, state) {
   a.haptic = () => {}; a.refreshBalance = () => {}; a.loadHistory = () => {};
   a.showMelt = () => {}; a.hideMelt = () => {}; a.hideStage = () => {};
   a.closeReceive = () => {}; a.noteReceived = () => {}; a.tidyChangeNow = null; a.tapTalking = null;
-  a.px = () => 0.0005;      // $ per sat: $1.00 is 2,000 sats
+  a.px = () => 100000;      // dollars a bitcoin: $1.00 is 1,000 sats
   return a;
 }
 
@@ -93,8 +93,113 @@ async function c4() {
   ok(rec !== null, 'C4: on the all-paid screen the finished bill stays on file');
 }
 
+/* A wallet that records what the split screens ask of it. `rec` is the bill on file. */
+function billWallet(rec) {
+  const W = {
+    rec: rec, marked: [], closed: [], cleared: 0,
+    splitRecord: () => W.rec, splitPending: () => (W.rec && W.rec.rows.some(r => !r.paid) ? W.rec : null),
+    splitMarkPaid: (h) => { W.marked.push(h); (W.rec && W.rec.rows || []).forEach(r => { if (r.hash === h) r.paid = true; }); },
+    splitClear: () => { W.cleared += 1; W.rec = null; },
+    splitSave: (o) => { W.rec = o; return o; },
+    closeRequests: (p) => { W.closed.push(p); return 1; },
+    amountOf: () => 0, classify: () => 'invoice', mintUrl: MINT,
+  };
+  return W;
+}
+
+async function c1() {
+  // ---- the wallet: a closed request is refused, nothing taken
+  const ctx = page();
+  const RW = ctx.W;
+  await RW.connect(MINT, { remember: true });
+  await RW.claim((await RW.invoice(2000, '')).hash);
+  const req = RW.decodeRequest(RW.paymentRequest(100, { purpose: 'split:b1:0' }));
+  const other = RW.decodeRequest(RW.paymentRequest(100, { purpose: 'split:b1:1' }));
+  const closed = typeof RW.closeRequests === 'function' ? RW.closeRequests('split:b1:0') : -1;
+  let refused = null;
+  try { RW.readPayment(JSON.stringify({ id: req.id, mint: MINT, unit: 'sat', proofs: [] })); } catch (e) { refused = e; }
+  ok(closed === 1 && refused && /already been paid, or the bill was closed/.test(refused.message),
+    'C1: a share\u2019s request closed by the bill is refused, nothing taken', refused ? refused.message : 'closed ' + closed);
+  let otherErr = null;
+  try { RW.readPayment(JSON.stringify({ id: other.id, mint: MINT, unit: 'sat', proofs: [] })); } catch (e) { otherErr = e; }
+  ok(!otherErr || !/bill was closed/.test(otherErr.message), 'C1: the bill\u2019s other share stays open');
+  // a bill stopped (splitClear) closes every request of it
+  RW.splitSave({ id: 'b1', ways: 3, rows: [{ hash: 'h0', sats: 100, paid: false }, { hash: 'h1', sats: 100, paid: false }] });
+  RW.splitClear();
+  let gone = null;
+  try { RW.readPayment(JSON.stringify({ id: other.id, mint: MINT, unit: 'sat', proofs: [] })); } catch (e) { gone = e; }
+  ok(gone && /bill was closed/.test(gone.message), 'C1: STOP COLLECTING (splitClear) closes every request of the bill', gone && gone.message);
+  // a share paid by its invoice (splitMarkPaid) closes that share's requests
+  const r2 = RW.decodeRequest(RW.paymentRequest(100, { purpose: 'split:b2:0' }));
+  RW.splitSave({ id: 'b2', ways: 2, rows: [{ hash: 'h0', sats: 100, paid: false }] });
+  RW.splitMarkPaid('h0');
+  let paidErr = null;
+  try { RW.readPayment(JSON.stringify({ id: r2.id, mint: MINT, unit: 'sat', proofs: [] })); } catch (e) { paidErr = e; }
+  ok(paidErr && /bill was closed/.test(paidErr.message), 'C1: a share paid by its invoice closes its Cashu requests', paidErr && paidErr.message);
+  // a new bill in place of an old one closes the old one's
+  const r3 = RW.decodeRequest(RW.paymentRequest(100, { purpose: 'split:b3:0' }));
+  RW.splitSave({ id: 'b3', ways: 2, rows: [{ hash: 'x0', sats: 100, paid: false }] });
+  RW.splitSave({ id: 'b4', ways: 2, rows: [{ hash: 'y0', sats: 100, paid: false }] });
+  let newErr = null;
+  try { RW.readPayment(JSON.stringify({ id: r3.id, mint: MINT, unit: 'sat', proofs: [] })); } catch (e) { newErr = e; }
+  ok(newErr && /bill was closed/.test(newErr.message), 'C1: a new bill closes the requests of the bill it replaces', newErr && newErr.message);
+
+  // ---- the app: which payments tick a share
+  const billB = () => ({ id: 'bb', ways: 2, rows: [{ hash: 'hashB0', bolt11: 'lnB0', sats: 1000, paid: false }] });
+  const paidTo = (W, purpose, sats, extra) => {
+    const a = app(W, Object.assign({ screen: 'spPayer', spIdx: 0, spBill: 'bb', spWays: 2, spInvoices: ['lnB0'], spPaid: [] }, extra || {}));
+    a._seenSeeded = true; a._seenTx = {};
+    a.requestPaidHere({ stage: 'paid', purpose: purpose, id: 'r' + sats, sats: sats, unit: 'sat' });
+    return a;
+  };
+  let W = billWallet(billB());
+  let a = paidTo(W, 'split:0', 1000);
+  ok(!W.marked.length && a.txIsNew('req-r1000'), 'C1: a payment to a share\u2019s request of the old form ticks nothing and is announced',
+    'marked ' + JSON.stringify(W.marked));
+  W = billWallet(billB());
+  a = paidTo(W, 'split:aa:0', 1000);
+  ok(!W.marked.length && a.txIsNew('req-r1000'), 'C1: a payment to another bill\u2019s request ticks nothing and is announced');
+  W = billWallet(billB());
+  a = paidTo(W, 'split:bb:0', 100);
+  ok(!W.marked.length && a.txIsNew('req-r100'), 'C1: a payment short of the share ticks nothing and is announced');
+  W = billWallet(billB()); W.rec.rows[0].paid = true;
+  a = paidTo(W, 'split:bb:0', 1000);
+  ok(!W.marked.length && a.txIsNew('req-r1000'), 'C1: a second payment to a paid share ticks nothing and is announced');
+  W = billWallet(billB());
+  a = paidTo(W, 'split:bb:0', 1000);
+  ok(W.marked.join() === 'hashB0' && !a.txIsNew('req-r1000') && W.closed.indexOf('split:bb:0') >= 0,
+    'C1: the payment for the share on its own bill ticks it, is not announced again, and closes its other requests',
+    JSON.stringify({ marked: W.marked, closed: W.closed }));
+  // the tap offer on a share names its bill, and a paid share offers nothing
+  W = billWallet(billB());
+  const purposes = [];
+  a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'bb', spWays: 2, spInvoices: ['lnB0'], spPaid: [] });
+  W.amountOf = () => 1000;
+  a.tapOnlyRequest = (n, p) => { purposes.push(p); return 'creqT'; };
+  a.railRequest = (n, p) => { purposes.push(p); return 'creqR'; };
+  a.railRequestPending = () => false;
+  a.tapOffering();
+  ok(purposes.length && purposes.every(p => p === 'split:bb:0'), 'C1: a share\u2019s tap and Cashu requests name its bill', JSON.stringify(purposes));
+  a.setState({ spPaid: [true] });
+  ok(a.tapOffering() === null, 'C1: a paid share offers no tap');
+}
+
+async function h9() {
+  // bill A on file, half collected; bill B on screen, its invoices still being made
+  const W = billWallet({ id: 'aa', ways: 3, rows: [{ hash: 'a0', bolt11: 'lnA0', sats: 2000, paid: false }, { hash: 'a1', bolt11: 'lnA1', sats: 2000, paid: false }] });
+  const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'bb', spWays: 3, spAmt: '300', spShares: null, spInvoices: [], spPaid: [] });
+  a._seenSeeded = true; a._seenTx = {};
+  const want = a.spShareSats(0);
+  a.requestPaidHere({ stage: 'paid', purpose: 'split:bb:0', id: 'tapB', sats: want, unit: 'sat' });
+  ok(!W.marked.length && !W.rec.rows[0].paid && a.state.spPaid[0] === true,
+    'H9: a tap paid before the new bill\u2019s invoices exist ticks the new bill on screen, not the old bill on file',
+    JSON.stringify({ marked: W.marked, spPaid: a.state.spPaid, want: want }));
+}
+
 async function run() {
   await c4();
+  await c1();
+  await h9();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

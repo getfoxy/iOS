@@ -89,8 +89,38 @@
     try { if (lockKeys()[t]) markLockTaken(t, 'twin:' + id); } catch (e) { /* the open request's mark refuses it all the same */ }
   }
 
-  // why a request cannot be paid now that its twin has been, or ''
+  /* Requests closed by what they were for, not by a payment to them: a share of a bill paid by another road (its
+   * invoice, a card, a scan, another of its requests), or a bill stopped or replaced (19-bill-split.js). `purpose` is
+   * one request's purpose ('split:<bill>:<share>'), or ends in ':' for every request it begins (a whole bill). A payment
+   * to one is refused as nothing taken (`readPayment`, `answerIntent`), and its lock row is marked taken, so a token
+   * scanned for it with no route is refused too. Kept, not dropped, as a twin is (`closeTwin`). Answers how many. */
+  function closeRequests(purpose) {
+    var want = String(purpose || '');
+    if (!want) return 0;
+    var whole = want.charAt(want.length - 1) === ':';
+    var n = 0;
+    Object.keys(openRequests).forEach(function (id) {
+      var r = openRequests[id];
+      var p = String((r && r.purpose) || '');
+      if (!r || r.closed || !(whole ? p.indexOf(want) === 0 : p === want)) return;
+      r.closed = true;
+      n += 1;
+      try { if (lockKeys()[id]) markLockTaken(id, 'closed'); } catch (e) { /* the open request's mark refuses it all the same */ }
+    });
+    if (n) {
+      saveOpenRequests();
+      console.log('[foxy] ' + n + ' request(s) closed: what they asked for is paid, or no longer asked');
+    }
+    return n;
+  }
+
+  // a bill's requests (19-bill-split.js): one share's once it is paid, every one when the bill is stopped or replaced
+  function splitCloseShare(bill, k) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':' + k) : 0; }
+  function splitCloseBill(bill) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':') : 0; }
+
+  // why a request cannot be paid now that its twin has been, or it was closed (`closeRequests`), or ''
   function twinShut(open) {
+    if (open && open.closed) return 'That share has already been paid, or the bill was closed. Nothing was taken.';
     if (!open || typeof open.twin !== 'string' || !open.twin) return '';
     if (open.twinPaid) return 'That request has already been paid on this phone in the other currency. Nothing was taken.';
     if (FoxyWallet._requestsBeingPaid && FoxyWallet._requestsBeingPaid[open.twin]) return 'That request is being paid already.';
@@ -3027,7 +3057,7 @@
     var shut = twinShut(open);
     /* A cashier's, whose other half is being paid at this moment: not 409 here, but waited for (08d-till.js
      * `tillSaleGroup`), and then taken against the sale as it stands (review 2 of b19/till, R6). */
-    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
+    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw (open.twinPaid || open.closed) ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
     var mint = typeof j.mint === 'string' ? j.mint.replace(/\/+$/, '') : '';
     var onHere = !!mint && mint === String(here || '').replace(/\/+$/, '');
     var listed = Array.isArray(open.mints) && open.mints.length >= 1
