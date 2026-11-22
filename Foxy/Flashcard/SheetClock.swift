@@ -12,7 +12,11 @@ import Foundation
  * "held" is from the card first felt to the tick (or the "!"), the time a person must keep it there. "then N to the
  * tick" is the phone's own work after the card had said all it had to say: the part a person holds for and the card
  * does not need. Timed on the main queue with the phone's uptime clock; no command, answer, amount or key is in it.
- * Only in a test build, as CardTimes is. */
+ * Only in a test build, as CardTimes is.
+ *
+ * The line is taken once (`take`): whichever way the sheet ends (the page's tick or "!", the person's cancel, iOS's timeout,
+ * Foxy put away, or no word from iOS at all), the first to take it writes it and the clock is empty after. "gone not seen" is
+ * a sheet the page closed whose end iOS never reported: the link waits a few seconds for it (NFCCardLink), then writes it so. */
 struct SheetClock {
     private(set) var opened: UInt64 = 0
     private(set) var shown: UInt64 = 0
@@ -38,8 +42,17 @@ struct SheetClock {
         return Int((Double(to - from) / 1e6).rounded())
     }
 
-    /// The line, written when the sheet has gone (`gone`); `why` is iOS's reason when the page did not close it.
-    func line(gone: UInt64 = SheetClock.now(), why: String? = nil) -> String {
+    /// The line, once: nil when there is no sheet on the clock or its line has been taken. The clock is empty after.
+    mutating func take(gone: UInt64 = SheetClock.now(), why: String? = nil, seen: Bool = true) -> String? {
+        guard opened > 0 else { return nil }
+        let out = line(gone: gone, why: why, seen: seen)
+        self = SheetClock()
+        return out
+    }
+
+    /// The line, written when the sheet has gone (`gone`); `why` is iOS's reason when the page did not close it. `seen` false: iOS
+    /// never said the sheet had gone, so there is no "gone" figure, only that it was not seen.
+    func line(gone: UInt64 = SheetClock.now(), why: String? = nil, seen: Bool = true) -> String {
         var parts: [String] = []
         if let s = Self.ms(opened, shown) { parts.append("shown \(s) ms") } else { parts.append("never shown") }
         if let f = Self.ms(shown > 0 ? shown : opened, felt) { parts.append("card after \(f) ms") } else { parts.append("no card") }
@@ -50,7 +63,7 @@ struct SheetClock {
             }
             parts.append(held)
         }
-        if let g = Self.ms(told, gone) { parts.append("gone \(g) ms after the tick") }
+        if !seen { parts.append("gone not seen") } else if let g = Self.ms(told, gone) { parts.append("gone \(g) ms after the tick") }
         parts.append("\(commands) commands")
         parts.append("looked again \(looks)")
         parts.append("ended " + (told > 0 ? how : (why ?? "by iOS")))

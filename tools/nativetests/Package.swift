@@ -25,7 +25,8 @@
 // the one message that goes to the page about it and the rotating tag's route, are a module
 // too, FoxyCardTap, for the same reason: they need nothing of the app. CardAddressTests,
 // CardTapDeliveryTests and CardTagTests import it as FoxyCardTap here and as Foxy in the app.
-// So is CardTimes.swift, a test build's time for each command of a tap (CardTimesTests), and CardGate.swift, what the
+// So is CardTimes.swift, a test build's time for each command of a tap (CardTimesTests), SheetClock.swift, its line for each sheet
+// (SheetClockTests), and CardGate.swift, what the
 // phone carries to a card (CardGateVersionTests: the software it chooses, 2.3 and 3.0; CardGateTests needs the app).
 //
 // Foxy/Tor/TorReturn.swift, the rules a Tor set-up runs by on the way back from the
@@ -135,6 +136,7 @@ let package = Package(
                 "CardTapDeliveryTests.swift",
                 "CardTagTests.swift",
                 "CardTimesTests.swift",
+                "SheetClockTests.swift",
                 "CardGateVersionTests.swift",
                 "NetDiaryTests.swift",
                 "TorReturnTests.swift",

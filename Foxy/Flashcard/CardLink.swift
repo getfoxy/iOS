@@ -67,6 +67,22 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     /// How long the sheet took and the card was held (SheetClock): one line a sheet, in a test build only.
     private static let clocked = FieldLog.channel != "App Store"
     private var clock = SheetClock()
+    /* The link kept from `end` until iOS says the sheet has gone. The session's delegate is weak and the bridge lets go of the link
+     * once it has ended it, so the link was gone before `didInvalidateWithError` came: no "[card] sheet: ended" and no sheet line
+     * for any sheet the page closed itself (an iPhone 17, 2026-11-21). Let go in the delegate, or after `keptFor` seconds with the
+     * line written "gone not seen". Nothing the page is told, nor when, depends on it: the bridge's closures ask for the link in hand. */
+    private var kept: NFCCardLink?
+    private var ends = 0
+    private static let keptFor: Double = 6
+    /// The sheet's line, written once whichever way the sheet ended (SheetClock `take`).
+    private func writeClock(why: String? = nil, seen: Bool = true) {
+        guard Self.clocked, let line = clock.take(why: why, seen: seen) else { return }
+        print(line)
+    }
+    deinit {
+        // (a sheet on the clock whose end nobody wrote: said, not lost)
+        if Self.clocked, let line = clock.take(why: "link let go", seen: false) { print(line) }
+    }
 
     /// Open the sheet with `text` on it. `found(nil)` when a card is there to
     /// talk to; `found(why)` when the session ended first.
@@ -74,6 +90,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         self.found = found
         opening = text
         refusals = 0
+        // (a sheet before this one on the same link whose end was never seen is written first)
+        writeClock(why: "a new sheet opened", seen: false)
         if Self.clocked { clock.open() }
         open()
     }
@@ -98,7 +116,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         self.session = session
         active = false
         session.alertMessage = opening
-        Self.sessionOpen = true
+        Self.openLink = self
         /* Foxy put away with the sheet still waiting for a card: the wait ends here. iOS has let go of the sheet by
          * then, at times with no word to the delegate, and a page left waiting on it ran to its own timeout with
          * CANCEL under a sheet that was no longer there. */
@@ -174,6 +192,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         guard let session else {
             // closed between a refusal and the sheet opened again: it is not opened again, and the wait ends
             if let tell = found { found = nil; tell(reason) }
+            if Self.clocked { clock.closing(reason == .interrupted ? "put away" : "ok") }
+            writeClock()
             return
         }
         self.session = nil
@@ -186,6 +206,16 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
          * nothing left to tell. */
         if let tell = found { found = nil; tell(reason) }
         if Self.clocked { clock.closing(error.map { $0.isEmpty ? "ok" : (reason == .interrupted ? "put away" : "error") } ?? "ok") }
+        // kept until iOS says the sheet has gone, or for `keptFor` seconds if it never does
+        kept = self
+        ends += 1
+        let end = ends
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keptFor) { [weak self] in
+            guard let self, self.kept != nil, self.ends == end else { return }
+            print("[card] sheet: iOS said nothing of its end in \(Int(Self.keptFor)) s")
+            self.writeClock(seen: false)
+            self.kept = nil
+        }
         if let error, !error.isEmpty {
             onProgress?("end", error)
             session.invalidate(errorMessage: error)
@@ -210,12 +240,19 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     }
 
     /// While the system's card sheet is up: the app resigns active for it, and
-    /// the app-switcher cover must not go up behind it (FoxyWebView).
-    static var sessionOpen = false
+    /// the app-switcher cover must not go up behind it (FoxyWebView). The link
+    /// whose sheet is up: a link kept for its old sheet's end (`kept`) does not
+    /// say the next link's sheet has gone.
+    static var sessionOpen: Bool { openLink != nil }
+    private static weak var openLink: NFCCardLink?
 
     func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: Error) {
         print("[card] sheet: ended — \(error.localizedDescription)")
-        Self.sessionOpen = false
+        if Self.openLink === self { Self.openLink = nil }
+        // let go of last, below: the link must live to the end of this
+        let keep = kept
+        kept = nil
+        defer { withExtendedLifetime(keep) {} }
         NotificationCenter.default.removeObserver(self, name: UIApplication.didEnterBackgroundNotification, object: nil)
         // refused as it opened, with a card still being waited for: opened again shortly (`open`)
         let code = (error as? NFCReaderError)?.code
@@ -231,10 +268,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
             return
         }
         let ended = self.session == nil        // the page closed it: it knows
-        if Self.clocked, clock.opened > 0 {
-            print(clock.line(why: ended ? nil : error.localizedDescription))
-            clock = SheetClock()
-        }
+        writeClock(why: ended ? nil : error.localizedDescription)
         self.session = nil
         card = nil
         let why: CardLinkError
