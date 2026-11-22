@@ -21,7 +21,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS, noBooks } = require('./harness');
 
 const ROOT = path.join(__dirname, '..');
 const MINT = 'https://m.test';
@@ -297,6 +297,29 @@ async function h4() {
     cv.spWaitRows.map(r => r.amt).join());
 }
 
+async function h7b() {
+  const ctx = page();
+  noBooks(ctx, 'history written by hand: card entries with no money behind them');
+  const RW = ctx.W;
+  const log = [{ dir: 'in', sats: 100, hash: 'req-c1', settled: false, state: '', at: Date.now() },
+               { dir: 'in', sats: 100, hash: 'req-c2', settled: false, state: 'failed', at: Date.now() }];
+  ctx.storage.setItem('foxy.cashu.log', JSON.stringify(log));
+  ok(typeof RW.splitCardOpen === 'function' && RW.splitCardOpen('req-c1') === true && RW.splitCardOpen('req-c2') === false
+    && RW.splitCardOpen('req-none') === false, 'H7b: the wallet says whether a card payment noted on a share still stands');
+  const rowsWith = (card) => ({ id: 'ee', ways: 2, rows: [{ hash: 'e0', bolt11: 'lnE0', sats: 1000, paid: false, card: card }] });
+  const W = billWallet(rowsWith('req-c1'));
+  W.splitCardOpen = (e) => RW.splitCardOpen(e);
+  const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'ee', spWays: 2, spInvoices: ['lnE0'], spPaid: [] });
+  let began = 0;
+  a.fcW = () => W; a.fcPayBegin = () => { began += 1; };
+  a.payShareByCard(0);
+  ok(began === 0 && /already paying that share/.test(a.toasts.join()), 'H7b: a share whose card payment is being checked is not paid by a second card',
+    JSON.stringify(a.toasts));
+  W.rec = rowsWith('req-c2');
+  a.payShareByCard(0);
+  ok(began === 1, 'H7b: one whose card payment was refused can be paid by a card again');
+}
+
 async function run() {
   await c4();
   await c1();
@@ -305,6 +328,7 @@ async function run() {
   await l2();
   await c3();
   await h4();
+  await h7b();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

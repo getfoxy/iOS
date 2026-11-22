@@ -213,6 +213,15 @@
       return s;
     },
 
+    /* Whether a card's payment noted on a share's row (`splitNoteCard`) still stands: its entry in history being
+     * checked or settled. One refused, or one that never got an entry, does not, and the share can be paid again. */
+    splitCardOpen: function (entry) {
+      if (!entry) return false;
+      var t = load(K.log, []).filter(function (x) { return x && x.hash === entry; })[0];
+      if (!t) return false;
+      return t.state !== 'failed' && t.state !== 'refused';
+    },
+
     splitClear: function () {
       var was = load(K.split, null);
       if (was) splitCloseBill(was);

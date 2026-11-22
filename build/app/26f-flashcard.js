@@ -1967,6 +1967,11 @@
     const sats = row ? Math.round(Number(row.sats) || 0) : 0;
     if (!row || row.bolt11 !== code || !(sats > 0)) { this.toast('That share\u2019s invoice is still being made.', true); return; }
     if (row.paid) { this.toast('That share is already paid.', true); return; }
+    // a card's payment for it is still being checked (`splitNoteCard`): a second card would pay it twice
+    if (row.card && (!W.splitCardOpen || W.splitCardOpen(row.card))) {
+      this.toast('A card is already paying that share. Wait for it to finish.', true);
+      return;
+    }
     this.fcPayBegin(sats, { idx: Number(idx), hash: row.hash });
   }
 
