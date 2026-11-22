@@ -985,7 +985,12 @@ enum Leftovers {
      * file with the leftovers' round, whole, and the page joins it to what the file holds (09-bring-in.js): a name the
      * file has already keeps the file's. */
     static let tillPasses = "foxy.till.passes"
-    static let carried: Set<String> = [tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover"]
+    /* And the Ecash ID's own rows: when this phone's ID came into use (`foxy.cid.shown`, without which it listens for no
+     * payment to it), its several IDs (`foxy.cid.ids`, every index below `next` listened to, and their names) and the ANY
+     * WALLET codes it showed (`foxy.cid.any`). A file started without them stopped listening for IDs a contact still pays
+     * (red team 2026-11-22, EID-S7.2). */
+    static let carried: Set<String> = [tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
+                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 

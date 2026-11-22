@@ -463,6 +463,112 @@
    "unclear": true,
    "verdicts": null,
    "record": null
+  },
+  {
+   "name": "claimed, the Ecash ID shown",
+   "now": 1795391907405,
+   "items": [
+    [
+     "foxy.cashu.audit",
+     "[{\"at\":1795384707,\"mint\":\"https://m.test\",\"hash\":\"token-1795384707029-qe0ago\",\"sats\":1000,\"feeSats\":0,\"kind\":\"token\",\"inputs\":[{\"amount\":512,\"secret\":\"2a7bdc69790e1d8dd2ca571c2dd8ab7cd7f8fde40747ef5a5218363211f087ba\",\"C\":\"03e0e51074bb6f2927e7a81e892a0fd12c3d9f08367b39f8faf2703f4ec965f1ba\",\"id\":\"0053e9a5ba44836f\"},{\"amount\":256,\"secret\":\"f449348cae427d10e462b2d7c18323adab2fc826af600327e21647849628f513\",\"C\":\"02d89750b11aba9fd28b57fa8c1588e63e270383bc0bd27fbab16dc2370e4da275\",\"id\":\"0053e9a5ba44836f\"},{\"amount\":128,\"secret\":\"eeda344eeb6760c77bbcfa4a1db2fb4afcadc2ce289ee7c8cfe72bd26340745b\",\"C\":\"02281844d8e8b750c6bbadb4d07ce749482c546e5e1399154c6d60eb7ca24f29f1\",\"id\":\"0053e9a5ba44836f\"},{\"amount\":64,\"secret\":\"26b8bf82ea9d62e14b53e80b7ee357ce02aa1a3634fc8c60bc5974a58608f40a\",\"C\":\"02691121c1a646d6178f817d6bb75a10d3f670f2e8ecd78aaf1717bfa148dfc542\",\"id\":\"0053e9a5ba44836f\"},{\"amount\":32,\"secret\":\"7f48b674f2923ad4e6e25b5db7b01e7b0a3777b40e298bca9e5b689f278d5090\",\"C\":\"03bd5d6a16cd7ef45f0b0179862a32070f660f4fd2133223a7ab861f598eb57c67\",\"id\":\"0053e9a5ba44836f\"},{\"amount\":8,\"secret\":\"4f09f3fd72ef1d6aab668175a7f7880a1744548a4950a9f9addd6c7ddd34bb0b\",\"C\":\"0208d3aeb938fb59e7f7acc7444451ba49b50c69a806ada769121850f492a6da70\",\"id\":\"0053e9a5ba44836f\"}],\"outputs\":[],\"ys\":[\"02d119bf4f581f38b2ddde45c0761b7f46a8638f763a3b2ff6a44f16df3f4d3416\",\"02c1bfe9e4697b7afe602c695f935869693e73f00578a55fc2ecaec7e4ec6e0c85\",\"020003664601f10953b1624d65991a3b5fc2b0ba7a4df090d70c928205cbd02fbf\",\"0278ee59f56d1a859b40f54e28893cd46a08a9edb5b69aa33d485c724b8a63237d\",\"02b1ade0cb5b6bae1f9817b73f038dd9ca09909f1d0884b3c92d166925ae511ea1\",\"0208652bf38969e28b1ab8d31e27c44a13720825e327cb2cb13031bcb1e870c5a7\"]}]"
+    ],
+    [
+     "foxy.cashu.log",
+     "[{\"at\":1795384707,\"mint\":\"https://m.test\",\"dir\":\"out\",\"sats\":1000,\"grossSats\":1000,\"changeSats\":0,\"changeState\":\"\",\"feeSats\":0,\"settled\":true,\"state\":\"success\",\"memo\":\"ecash\",\"hash\":\"token-1795384707029-qe0ago\"},{\"at\":1795384707,\"mint\":\"https://m.test\",\"dir\":\"in\",\"sats\":1000,\"feeSats\":0,\"settled\":true,\"state\":\"success\",\"memo\":\"\",\"hash\":\"00000000000000000000000000000001\"}]"
+    ],
+    [
+     "foxy.cashu.mint",
+     "\"https://m.test\""
+    ],
+    [
+     "foxy.cashu.mint.cache",
+     "{\"https://m.test\":{\"info\":{\"name\":\"fake mint\",\"pubkey\":\"0298a423b1d38a11d98f7723ce912158eb33085b9d7cffd7fae64c525037ef9b34\",\"version\":\"fake/1\",\"nuts\":{\"4\":{\"methods\":[{\"method\":\"bolt11\",\"unit\":\"sat\",\"min_amount\":null,\"max_amount\":null}],\"disabled\":false},\"5\":{\"methods\":[{\"method\":\"bolt11\",\"unit\":\"sat\",\"min_amount\":null,\"max_amount\":null}],\"disabled\":false},\"7\":{\"supported\":true},\"8\":{\"supported\":true},\"9\":{\"supported\":true},\"10\":{\"supported\":true},\"11\":{\"supported\":true},\"12\":{\"supported\":true}}},\"keys\":{\"keysets\":[{\"id\":\"0053e9a5ba44836f\",\"unit\":\"sat\",\"active\":true,\"input_fee_ppk\":0,\"keys\":{\"1\":\"0298a423b1d38a11d98f7723ce912158eb33085b9d7cffd7fae64c525037ef9b34\",\"2\":\"0226f094eb28b9f4faebb61f7ce954e028fc671ca0bceea3ce35d3a1cad4be3645\",\"4\":\"039c3b299f912b85c51bff33e451c08b11b2a74e6cd883fa397cae96831582ded4\",\"8\":\"038e546525beee316329a2cf0cbb64bdbfc42d369627eaf24ab77422b359266f58\",\"16\":\"03d34297e6bc5b880d6052d654d80d5d727f1ad615392c8c98e00e3589ac4ce91b\",\"32\":\"033bacfcbfedd1f7df92b314fecb0683788b97a69d5dc11e0d1b598500ec5d9d98\",\"64\":\"0249ce4e9add7038c15878745a6dbd0ee190fc2e4ccec61ae9a78352962444c42f\",\"128\":\"03514cce241634a47ac5ca2e10243f7c4287c5f35a40308468e7df135ca5434dd7\",\"256\":\"03c196229e789893d2bb27f59fc04349b447b45c140154cab2d8a28e8a126883c0\",\"512\":\"026230abd68266decec3d1b7d3799b377b18c0a143d7c178858d1be4f057fd05b1\",\"1024\":\"03855f1d2ce984141692c944de14b3110a9ce5423568b2e40086e07f62a89ac238\",\"2048\":\"0362f3373671d5ccf2a6a5eced2bc8b388ec987fc8b56d88a1329a026057c9ea42\",\"4096\":\"02e96df8470821e688b57d999b66cdb0c89b8d9bb094d37174f0114fc53ae2c93f\",\"8192\":\"0316ae1bfe5d172b8d8de3439a9cc9a8bed6624f847d5baefeeac38f087f3f6f32\",\"16384\":\"0306bc78a7f0649557a6819cda652a15b98fbacd8da9ff6360df5381c6fb155671\",\"32768\":\"0240bd901000ee6638bf79e7bd68d1a419476b92fc88474219079feb143937319f\"}}],\"mintUrl\":\"https://m.test\",\"savedAt\":1795384706843},\"at\":1795384706}}"
+    ],
+    [
+     "foxy.cashu.mints",
+     "[\"https://m.test\"]"
+    ],
+    [
+     "foxy.cashu.mints.chosen",
+     "[\"https://m.test\"]"
+    ],
+    [
+     "foxy.cashu.mints.used",
+     "[\"https://m.test\"]"
+    ],
+    [
+     "foxy.cashu.outtoken",
+     "{\"token\":\"cashuBo2Ftbmh0dHBzOi8vbS50ZXN0YXVjc2F0YXSBomFpSABT6aW6RINvYXCGpGFhGQIAYXN4QDJhN2JkYzY5NzkwZTFkOGRkMmNhNTcxYzJkZDhhYjdjZDdmOGZkZTQwNzQ3ZWY1YTUyMTgzNjMyMTFmMDg3YmFhY1ghA-DlEHS7bykn56geiSoP0Sw9nwg2ezn4-vJwP07JZfG6YWSjYWVYIA9J8iUXZR7piCh-AvJm9kRqbGYrfwt5_LT6VGSg1lAIYXNYIIPePozNAXA1V3HVYIk2VApYVzr7-RbZWk9rMQW8HdUnYXJYIMUlCryoCulLRRFcM7u0mlFSbiqU6E7B05US_9O4d45bpGFhGQEAYXN4QGY0NDkzNDhjYWU0MjdkMTBlNDYyYjJkN2MxODMyM2FkYWIyZmM4MjZhZjYwMDMyN2UyMTY0Nzg0OTYyOGY1MTNhY1ghAtiXULEaup_Si1f6jBWI5j4nA4O8C9J_urFtwjcOTaJ1YWSjYWVYII3fh1LKdwJIXHhXR9FRGX3-8N_nqr0y3C4yGxSTJq5iYXNYIN3uadYgrHXuXrvyuGgT6rf-cYGr4wY1XoowMllpYhEeYXJYIAAmI65V0n_oAh--dVeTd_ZKZOt5_bezqFIxf9Y3h1SFpGFhGIBhc3hAZWVkYTM0NGVlYjY3NjBjNzdiYmNmYTRhMWRiMmZiNGFmY2FkYzJjZTI4OWVlN2M4Y2ZlNzJiZDI2MzQwNzQ1YmFjWCECKBhE2Oi3UMa7rbTQfOdJSCxUbl4TmRVMbWDrfKJPKfFhZKNhZVgggen_65YktuHP2ArbDjGK-wrjJgFawUzFHWsCN50sOyRhc1ggKdq_F_j4kwgKgyhEU-GtZ6AZQM91lMDwcURHOhl3Tv1hclggMKcWrqQF5OsGMSxYV-mH9F-_S50GarMiuIqWG1NQCKykYWEYQGFzeEAyNmI4YmY4MmVhOWQ2MmUxNGI1M2U4MGI3ZWUzNTdjZTAyYWExYTM2MzRmYzhjNjBiYzU5NzRhNTg2MDhmNDBhYWNYIQJpESHBpkbWF4-BfWu3WhDT9nDy6OzXiq8XF7-hSN_FQmFko2FlWCC0euMb5iY2yfMLteQdXOcr0o5zO-qBFyyU4xUNSqnzYGFzWCCMV7_na5DV0a1PGNmzmOKXfPxvdhqCzV0Eaog2hhlOwmFyWCBNNXOyc99ZYNTJNuqvjEmIs0i5j7jNe6Cvei5oeekUdqRhYRggYXN4QDdmNDhiNjc0ZjI5MjNhZDRlNmUyNWI1ZGI3YjAxZTdiMGEzNzc3YjQwZTI5OGJjYTllNWI2ODlmMjc4ZDUwOTBhY1ghA71dahbNfvRfCwF5hioyBw9mD0_SEzIjp6uGH1mOtXxnYWSjYWVYIKOvE8f49SXeuouULgkuPfrgy2V32ucHHAjJPHN2kFxmYXNYIHAicfFSoBWqUg_DHPe7mCyioITGmbxsY_Gy6EzlTwv-YXJYIDWFBNYZUR6TD1FbmhccBwlEBlv6yv13Ouo0aApZwt7ipGFhCGFzeEA0ZjA5ZjNmZDcyZWYxZDZhYWI2NjgxNzVhN2Y3ODgwYTE3NDQ1NDhhNDk1MGE5ZjlhZGRkNmM3ZGRkMzRiYjBiYWNYIQII0665OPtZ5_esx0REUbpJtQxpqAatp2kSGFD0kqbacGFko2FlWCArYcgZWpaUZg9Vqjfzoo_VUT6uFVUUjxeb1xR2Zi2rz2FzWCCLJchL0jDk5rQjALX_7KxkJG51OoXAURwsOM15fljLaGFyWCC0u3UuS-o2ZiyYDVJ0BSBt9nfxINJavCf5kZOTXGsNmQ\",\"sats\":1000,\"unit\":\"sat\",\"mint\":\"https://m.test\",\"hash\":\"token-1795384707029-qe0ago\",\"at\":1795384707029,\"swapped\":false}"
+    ],
+    [
+     "foxy.cashu.proofs.https://m.test",
+     "[]"
+    ],
+    [
+     "foxy.cashu.quotes",
+     "[{\"quote\":\"00000000000000000000000000000002\",\"amount\":500,\"memo\":\"\",\"at\":1795384707032,\"quoted\":500,\"unit\":\"sat\",\"expiry\":1795388307,\"mint\":\"https://m.test\"}]"
+    ],
+    [
+     "foxy.cid.heard",
+     "20779"
+    ],
+    [
+     "foxy.cid.shown",
+     "1795384707264"
+    ],
+    [
+     "foxy.mint.health",
+     "{\"https://m.test\":{\"lastOk\":1795384706842,\"failures\":0,\"firstFailAt\":0,\"lastFailAt\":0}}"
+    ],
+    [
+     "foxy.schema",
+     "2"
+    ],
+    [
+     "foxy.store.reserve",
+     "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+    ],
+    [
+     "foxy.txmeta",
+     "{\"token-1795384707029-qe0ago\":{\"to\":\"ecash\",\"token\":\"cashuBo2Ftbmh0dHBzOi8vbS50ZXN0YXVjc2F0YXSBomFpSABT6aW6RINvYXCGpGFhGQIAYXN4QDJhN2JkYzY5NzkwZTFkOGRkMmNhNTcxYzJkZDhhYjdjZDdmOGZkZTQwNzQ3ZWY1YTUyMTgzNjMyMTFmMDg3YmFhY1ghA-DlEHS7bykn56geiSoP0Sw9nwg2ezn4-vJwP07JZfG6YWSjYWVYIA9J8iUXZR7piCh-AvJm9kRqbGYrfwt5_LT6VGSg1lAIYXNYIIPePozNAXA1V3HVYIk2VApYVzr7-RbZWk9rMQW8HdUnYXJYIMUlCryoCulLRRFcM7u0mlFSbiqU6E7B05US_9O4d45bpGFhGQEAYXN4QGY0NDkzNDhjYWU0MjdkMTBlNDYyYjJkN2MxODMyM2FkYWIyZmM4MjZhZjYwMDMyN2UyMTY0Nzg0OTYyOGY1MTNhY1ghAtiXULEaup_Si1f6jBWI5j4nA4O8C9J_urFtwjcOTaJ1YWSjYWVYII3fh1LKdwJIXHhXR9FRGX3-8N_nqr0y3C4yGxSTJq5iYXNYIN3uadYgrHXuXrvyuGgT6rf-cYGr4wY1XoowMllpYhEeYXJYIAAmI65V0n_oAh--dVeTd_ZKZOt5_bezqFIxf9Y3h1SFpGFhGIBhc3hAZWVkYTM0NGVlYjY3NjBjNzdiYmNmYTRhMWRiMmZiNGFmY2FkYzJjZTI4OWVlN2M4Y2ZlNzJiZDI2MzQwNzQ1YmFjWCECKBhE2Oi3UMa7rbTQfOdJSCxUbl4TmRVMbWDrfKJPKfFhZKNhZVgggen_65YktuHP2ArbDjGK-wrjJgFawUzFHWsCN50sOyRhc1ggKdq_F_j4kwgKgyhEU-GtZ6AZQM91lMDwcURHOhl3Tv1hclggMKcWrqQF5OsGMSxYV-mH9F-_S50GarMiuIqWG1NQCKykYWEYQGFzeEAyNmI4YmY4MmVhOWQ2MmUxNGI1M2U4MGI3ZWUzNTdjZTAyYWExYTM2MzRmYzhjNjBiYzU5NzRhNTg2MDhmNDBhYWNYIQJpESHBpkbWF4-BfWu3WhDT9nDy6OzXiq8XF7-hSN_FQmFko2FlWCC0euMb5iY2yfMLteQdXOcr0o5zO-qBFyyU4xUNSqnzYGFzWCCMV7_na5DV0a1PGNmzmOKXfPxvdhqCzV0Eaog2hhlOwmFyWCBNNXOyc99ZYNTJNuqvjEmIs0i5j7jNe6Cvei5oeekUdqRhYRggYXN4QDdmNDhiNjc0ZjI5MjNhZDRlNmUyNWI1ZGI3YjAxZTdiMGEzNzc3YjQwZTI5OGJjYTllNWI2ODlmMjc4ZDUwOTBhY1ghA71dahbNfvRfCwF5hioyBw9mD0_SEzIjp6uGH1mOtXxnYWSjYWVYIKOvE8f49SXeuouULgkuPfrgy2V32ucHHAjJPHN2kFxmYXNYIHAicfFSoBWqUg_DHPe7mCyioITGmbxsY_Gy6EzlTwv-YXJYIDWFBNYZUR6TD1FbmhccBwlEBlv6yv13Ouo0aApZwt7ipGFhCGFzeEA0ZjA5ZjNmZDcyZWYxZDZhYWI2NjgxNzVhN2Y3ODgwYTE3NDQ1NDhhNDk1MGE5ZjlhZGRkNmM3ZGRkMzRiYjBiYWNYIQII0665OPtZ5_esx0REUbpJtQxpqAatp2kSGFD0kqbacGFko2FlWCArYcgZWpaUZg9Vqjfzoo_VUT6uFVUUjxeb1xR2Zi2rz2FzWCCLJchL0jDk5rQjALX_7KxkJG51OoXAURwsOM15fljLaGFyWCC0u3UuS-o2ZiyYDVJ0BSBt9nfxINJavCf5kZOTXGsNmQ\"}}"
+    ]
+   ],
+   "kind": "leftovers",
+   "leftovers": [
+    "foxy.cashu.outtoken",
+    "foxy.cashu.quotes",
+    "foxy.cid.shown",
+    "foxy.txmeta"
+   ],
+   "print": "c4830f626c2c3c666e36bcce663630ab",
+   "asks": 1,
+   "extra": 1,
+   "mintAnswers": {
+    "checkstate": {
+     "02d119bf4f581f38b2ddde45c0761b7f46a8638f763a3b2ff6a44f16df3f4d3416": "SPENT",
+     "02c1bfe9e4697b7afe602c695f935869693e73f00578a55fc2ecaec7e4ec6e0c85": "SPENT",
+     "020003664601f10953b1624d65991a3b5fc2b0ba7a4df090d70c928205cbd02fbf": "SPENT",
+     "0278ee59f56d1a859b40f54e28893cd46a08a9edb5b69aa33d485c724b8a63237d": "SPENT",
+     "02b1ade0cb5b6bae1f9817b73f038dd9ca09909f1d0884b3c92d166925ae511ea1": "SPENT",
+     "0208652bf38969e28b1ab8d31e27c44a13720825e327cb2cb13031bcb1e870c5a7": "SPENT"
+    },
+    "quotes": {
+     "00000000000000000000000000000002": {
+      "quote": "00000000000000000000000000000002",
+      "request": "lnbc5000n1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypq",
+      "amount": 500,
+      "unit": "sat",
+      "state": "UNPAID",
+      "expiry": 1795388307
+     }
+    }
+   },
+   "unclear": false,
+   "verdicts": [
+    "done",
+    "done"
+   ],
+   "record": "{\"rounds\":[{\"fp\":\"c4830f626c2c3c666e36bcce663630ab\",\"at\":1795391907,\"items\":[[\"foxy.cid.shown\",\"1795384707264\"]]}]}"
   }
  ]
 }
