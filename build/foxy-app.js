@@ -9461,7 +9461,9 @@ class Component extends DCLogic {
       'History, which clearing frees: ' + mb(r.clearable),
       'Your ecash and its records: ' + mb(r.money),
       'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
-    const save = (sent || loads) && W && W.exportText && W.unclaimedTokensText;
+    /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
+     * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
+    const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;
     this.blockedCard('storageFull', Object.assign({
       tone: 'warn',
       title: 'PHONE STORAGE FULL',

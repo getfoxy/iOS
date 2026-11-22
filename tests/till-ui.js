@@ -2626,6 +2626,25 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.tillEnd(); await settle();
   }
 
+  // ---- 23. no SAVE UNCLAIMED TOKENS over a till (red team 2026-11-22, POS-C3) ------------------------------------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    let exported = 0;
+    W.exportText = () => { exported += 1; return Promise.resolve('saved'); };
+    W.unclaimedTokensText = () => 'cashuBunclaimed';
+    const full = { sentCount: 2, sent: 2048, cardLoadCount: 1, cardLoads: 1024, clearable: 0, money: 0, cards: 0, other: 0, words: 'Free some room.' };
+    await keeperTill(W); await noTips();
+    shutCard();
+    A.storageFullCard(full); await settle();
+    ok(/PHONE STORAGE FULL/.test(card()) && !/SAVE UNCLAIMED TOKENS/.test(card()), 'in the till, PHONE STORAGE FULL offers no SAVE UNCLAIMED TOKENS', card().slice(0, 160));
+    press(A._blockedEl, 'SAVE UNCLAIMED TOKENS'); await settle();
+    ok(exported === 0, 'and nothing is handed to the share sheet', String(exported));
+    shutCard(); A.tillEnd(); await settle(); shutCard();
+    A.storageFullCard(full); await settle();
+    ok(/SAVE UNCLAIMED TOKENS/.test(card()), 'control: out of the till it is offered as before', card().slice(0, 160));
+    shutCard();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');
