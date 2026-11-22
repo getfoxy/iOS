@@ -990,8 +990,20 @@
       this.ocQuote();
     }, (x) => {
       if (this._ocVisit !== e.mint) return;
-      this.setState({ ocErr: W.reason ? W.reason(x) : String((x && x.message) || x) });
+      /* The visit failed: home, and the mint chosen is let go. Left set, PAYING FROM still named it while TRY AGAIN asked
+       * and paid the home mint (SWP-H3). Back to PAY FROM's list once the phone is home, to choose again; with no other
+       * source to choose from (a visit chosen for the person), the confirmation says why, under this mint's name. */
+      const why = W.reason ? W.reason(x) : String((x && x.message) || x);
+      const to = this.state.ocTo, sats = this.state.ocSats;
+      this.setState({ ocErr: why, payMint: '', payUnit: '', ocPlan: null, ocFee: null });
       this.pfOcHome();
+      this.toast(why, true);
+      const again = () => {
+        if (this.state.screen !== 'ocConfirm' || this.state.ocTo !== to || this.state.ocSats !== sats || this._ocVisit) return;
+        const many = this.pfPiles().filter((p) => p.unit === 'sat' && p.have >= sats).length > 1;
+        if (many) { this.setState({ ocErr: '' }); this.pfOnchain(); }
+      };
+      if (this._homeGoing) this._homeGoing.then(again, again); else again();
     });
   }
 

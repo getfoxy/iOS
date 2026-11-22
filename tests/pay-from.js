@@ -349,6 +349,20 @@ async function run() {
     a.ocCancel();
     await wait(5);
     ok('CANCEL: home again', a.W.mintUrl === HOME && a.log.connects.slice(-1)[0].u === HOME && !a._ocVisit, JSON.stringify(a.log.connects));
+    // the visit fails (SWP-H3): the mint chosen is let go, home, and PAY FROM's list again to choose from
+    const f = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }] });
+    const realConnect = f.W.connect;
+    f.W.connect = (u, x1, x2, x3) => (u === AWAY ? (f.log.connects.push({ u, remember: false }), Promise.reject(new Error('Could not reach that mint.'))) : realConnect(u, x1, x2, x3));
+    f.setState({ screen: 'ocConfirm', stack: ['home', 'amount'], ocSats: 2000, ocTo: 'bc1qexample' });
+    f.pfOnchain();
+    f.pfTap(f.pfKey(AWAY, 'sat'));
+    f.pfNext();
+    await wait(5);
+    ok('a failed visit lets the mint chosen go: PAYING FROM no longer names it', !f.state.payMint && !f.state.payUnit && !f._ocVisit,
+      JSON.stringify({ payMint: f.state.payMint, payUnit: f.state.payUnit }));
+    ok('says why, and puts PAY FROM up again to choose from, at home', f.state.screen === 'payFrom' && f.W.mintUrl === HOME
+      && f.log.toasts.some((t) => /reach that mint/.test(t)) && f.log.ocQuotes === 0,
+      JSON.stringify({ screen: f.state.screen, at: f.W.mintUrl, toasts: f.log.toasts, quotes: f.log.ocQuotes }));
     const b = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 100 }] });
     b.setState({ screen: 'ocConfirm', stack: ['home'], ocSats: 2000, ocTo: 'bc1qexample' });
     ok('only this mint covers it: nothing asked, the fee asked here as before', b.pfOnchain() === false && b.state.screen === 'ocConfirm');
