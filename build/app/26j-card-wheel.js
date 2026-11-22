@@ -838,6 +838,8 @@
       fnTitle: n && n.mode === 'rename' ? 'RENAME CARD' : 'NAME CARD',
       fnDraft: on ? String(s.fcNameDraft || '') : '',
       onFnType: (e) => this.fcNameType(e),
+      // the field focused on arrival and the keyboard up, as the note's and the contacts' search are (19-update-keypad-balance.js `autoFocus`)
+      fnFocusRef: this._refFn || (this._refFn = (el) => this.autoFocus('fn', el)),
       fnSkipShown: !!n && n.mode === 'su',
       fnSkip: () => this.fcNameSkip(),
       fnNext: () => this.fcNameNext(),
