@@ -861,7 +861,10 @@
          * words, has no row, and with no connection there is no telling
          * whether that payment is new. */
         var row = lockRowFor(mine);
-        if (!row) {
+        /* Nor a row that serves every payment to its key — a cashier code's (`till-`, 08d-till.js) or ANY WALLET's
+         * (`cid-any-`, 08e-cashu-id.js): it stays after a payment is swapped in, so with no route it said yes to the same
+         * ecash again, taken online a minute before (red team 2026-11-22, POS-C1). Answered as for no row at all. */
+        if (!row || /^till-/.test(row) || /^cid-any-/.test(row)) {
           throw new Error('This phone is offline and has no open request that ecash answers, so it cannot'
             + ' tell whether it has been paid this before. Take it when there is a connection, or show them a new request.');
         }
@@ -886,7 +889,8 @@
         /* And one already swapped in. The row goes when it is claimed, so the
          * store above has nothing to say about ecash that has already landed —
          * the history entry does, and it is named after the same fingerprint. */
-        if (FoxyWallet.txSeen('req-' + id)) {
+        // (and one swapped in online, filed under the clock: its pieces were noted as taken, `noteTaken`)
+        if (FoxyWallet.txSeen('req-' + id) || takenBefore(tok.proofs)) {
           throw new Error('You have already been paid this ecash.');
         }
         // and one this phone is already holding under another name

@@ -9,6 +9,9 @@
  *       another mint, and a token taken away from the phone's own mint make none, and all that arrived is kept; the
  *       entry says the note was not followed. The offline payer's honest change (asked = the open request) is still
  *       made, and what is returned for PAID is what stayed, not what arrived.
+ *   C1  with no route, a token locked to a cashier code's key (`till-`) or ANY WALLET's (`cid-any-`) is refused:
+ *       those rows stay after a payment, so the same token, taken online a minute before, was taken again; and a token
+ *       swapped in online is known by its pieces (`takenBefore`) even where its row is still there.
  *
  * Every case but the controls fails on f0bfc7b2. Pages on harness.js's fake mints. */
 require('./page-store');
@@ -138,8 +141,37 @@ async function c2() {
   }
 }
 
+async function c1() {
+  for (const prefix of ['till-', 'cid-any-', '']) {
+    const { payer, rx } = await pair(3000);
+    await rx.W.primeLocks();
+    const req = rx.W.decodeRequest(await rx.W.paymentRequest(1000, { purpose: 'receive' }));
+    const S = rx.window.FoxyStore || rx.storage;
+    const rows = JSON.parse(S.getItem('foxy.req.lockkeys') || '{}');
+    const pub = req.lockTo || (req.nut10 && req.nut10.data) || req.lock;
+    let rowId = Object.keys(rows).find((k) => rows[k] && rows[k].pub === pub) || Object.keys(rows)[0];
+    if (prefix) { const nid = prefix + 'abcd1234'; rows[nid] = rows[rowId]; delete rows[rowId]; rowId = nid; S.setItem('foxy.req.lockkeys', JSON.stringify(rows)); }
+    const saved = rows[rowId];
+    const tok = await payer.W.sendToken(1000, { unit: 'sat', lockTo: pub });
+    const r1 = await rx.W.receiveToken(tok.token).then((x) => x, (e) => ({ why: e.message }));
+    await settle(300);
+    // a plain request's row goes with its payment; put back, it is the case where a row outlived it
+    if (!prefix) { const now = JSON.parse(S.getItem('foxy.req.lockkeys') || '{}'); now[rowId] = saved; S.setItem('foxy.req.lockkeys', JSON.stringify(now)); }
+    goOffline(rx.W);
+    const r2 = await rx.W.receiveToken(tok.token).then((x) => ({ took: x.sats, hash: x.hash }), (e) => ({ why: e.message }));
+    const ins = logOf(rx).filter((e) => e.dir === 'in' && e.sats === 1000);
+    const name = prefix ? 'C1 a token locked to a ' + (prefix === 'till-' ? 'cashier code’s key' : 'ANY WALLET key') + ', taken online, shown again offline: refused'
+      : 'C1 a token swapped in online, shown again offline with its row still there: refused, known by its pieces';
+    ok(r1.sats === 1000 && !r2.took && ins.length === 1, name, JSON.stringify({ online: r1.sats || r1.why, offline: r2.took || r2.why, entries: ins.length }));
+    if (prefix === 'till-') {
+      ok(/no open request that ecash answers/.test(String(r2.why || '')), 'and said as for no request open', r2.why);
+    }
+  }
+}
+
 (async () => {
   await c2();
+  await c1();
   console.log('');
   console.log(failed ? failed + ' of ' + (passed + failed) + ' point of sale checks failed' : 'all ' + passed + ' point of sale checks pass');
   process.exit(failed ? 1 : 0);
