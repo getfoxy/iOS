@@ -263,15 +263,33 @@
       return;
     }
     this.setState({ ocQuoting: true, ocErr: '' });
+    /* Only the latest ask lands, and only while the screen still shows what it asked for: an earlier ask answering late
+     * (an amount or an address changed meanwhile) would put its own address and amount under SEND. */
+    const run = this._ocQuoteRun = (this._ocQuoteRun || 0) + 1;
+    const still = () => run === this._ocQuoteRun && this.state.ocTo === ocTo && this.state.ocSats === ocSats
+      && this.state.screen === 'ocConfirm';
     W.onchainQuote(ocTo, ocSats).then(plan => {
+      if (!still()) { if (run === this._ocQuoteRun && this.state.ocQuoting) this.setState({ ocQuoting: false }); return; }
+      if (!this.ocPlanFits(plan)) { this.setState({ ocQuoting: false, ocPlan: null, ocErr: 'The mint quoted another address or amount. Nothing was paid.' }); return; }
       this.setState({
         ocQuoting: false, ocPlan: plan, ocErr: '',
         // the quickest by default; the person can pick another
         ocFee: plan.options.length ? plan.options[0].index : null,
       });
     }, e => {
+      if (!still()) { if (run === this._ocQuoteRun && this.state.ocQuoting) this.setState({ ocQuoting: false }); return; }
       this.setState({ ocQuoting: false, ocErr: W.reason(e) });
     });
+  }
+
+  /* Whether a quote is for the address and the amount on screen: the same sats, and the same address (a bech32 one in
+   * either case, as it is read). Asked again before anything is paid (`ocPay`, `fcOcNext`). */
+  ocPlanFits(plan, state) {
+    const s = state || this.state;
+    if (!plan || plan.sats !== s.ocSats) return false;
+    const a = String(plan.address || '').trim(), b = String(s.ocTo || '').trim();
+    if (!a || !b) return false;
+    return a === b || (/^bc1/i.test(a) && a.toLowerCase() === b.toLowerCase());
   }
 
   /* The fee sheet, when the mint offers more than one. */
@@ -317,6 +335,7 @@
     const W = window.FoxyWallet;
     const { ocPlan, ocFee } = this.state;
     if (!ocPlan || ocFee == null || this.state.ocBusy) return;
+    if (!this.ocPlanFits(ocPlan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
     this.setState({ ocBusy: true });
     this.showMelt('Handing it to the mint…');
     W.onchainPay(ocPlan, ocFee, stage => {
@@ -365,7 +384,9 @@
     const W = window.FoxyWallet;
     const plan = s.ocPlan;
     const pick = plan ? plan.options.filter(o => o.index === s.ocFee)[0] : null;
-    const short = String(s.ocTo || '');
+    // from the quote once it is in: what SEND pays is the quote's address and amount
+    const short = String((plan && plan.address) || s.ocTo || '');
+    const shown = (plan && plan.sats > 0) ? plan.sats : s.ocSats;
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): the
      * card it is paid from in a row of its own after NETWORK, where PAYING
      * FROM would name this phone's mint, the fee's sats under its dollars, and
@@ -413,7 +434,7 @@
     if (covers && !covers.ok) {
       return {
         title: 'CONFIRMATION', amountLabel: 'SENDING',
-        amount: this.money(s.ocSats).main, amountSub: this.money(s.ocSats).sub, amountInk: '#FF5C5C', rows: rows,
+        amount: this.money(shown).main, amountSub: this.money(shown).sub, amountInk: '#FF5C5C', rows: rows,
         // (what this phone holds with the mint is no part of what a card holds)
         warn: this.heldBlocks(out ? 0 : covers.need - covers.have) || covers.why,
         secondary: many ? { label: 'CHANGE THE SPEED', go: () => this.ocPickFee(), filled: true } : undefined,
@@ -423,7 +444,7 @@
     if (s.ocErr) {
       return {
         title: 'CONFIRMATION', amountLabel: 'SENDING',
-        amount: this.money(s.ocSats).main, amountSub: this.money(s.ocSats).sub, amountInk: '#FF5C5C', rows: rows,
+        amount: this.money(shown).main, amountSub: this.money(shown).sub, amountInk: '#FF5C5C', rows: rows,
         warn: s.ocErr,
         secondary: { label: 'CANCEL', go: () => this.ocCancel() },
         cta: 'TRY AGAIN', ctaTone: 'warn', go: () => this.ocQuote(),
@@ -432,14 +453,14 @@
     return {
       title: 'CONFIRMATION',
       amountLabel: 'SENDING',
-      amount: this.money(s.ocSats).main,
-      amountSub: this.money(s.ocSats).sub,
+      amount: this.money(shown).main,
+      amountSub: this.money(shown).sub,
       rows: rows,
       chip: 'A payment on chain is not instant. It is done when it confirms.',
       secondary: many
         ? { label: 'CHANGE THE SPEED', go: () => this.ocPickFee(), filled: true }
         : { label: 'CANCEL', go: () => this.ocCancel() },
-      cta: s.ocBusy ? 'SENDING…' : !pick ? 'CHECKING THE FEE…' : out ? 'NEXT' : 'SEND ' + this.money(s.ocSats).main,
+      cta: s.ocBusy ? 'SENDING…' : !pick ? 'CHECKING THE FEE…' : out ? 'NEXT' : 'SEND ' + this.money(shown).main,
       ctaTone: 'go',
       ctaBusy: !!s.ocBusy || !pick,
       go: () => { if (pick && !s.ocBusy) { if (out) this.fcOcNext(); else this.ocPay(); } },
