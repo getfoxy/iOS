@@ -239,6 +239,31 @@ async function world(version, posted) {
     await settle();
   });
 
+  await section('the owner\u2019s read with change and a pickup it holds already: one row for each output across both stores (re-review LOW 3)', async () => {
+    const { H, T, card } = await world('3.1', true);
+    // the 24 picked up for the card as a phone away from its mint keeps it (`cardPickupAsk`): here another phone's, copied to the owner's
+    card.tap();
+    await T.W.cardLook(card);
+    await T.W._cardPickupRun();
+    await settle();
+    const kept = JSON.parse(T.storage.getItem('foxy.flashcard.pickup') || '[]');
+    H.storage.setItem('foxy.flashcard.pickup', JSON.stringify(kept));
+    ok(H.W.cardPickupWaiting(card.key).amount === 24, 'the owner\u2019s phone holds the 24 as picked up for the card', JSON.stringify(H.W.cardPickupWaiting(card.key)));
+    const n0 = restores(H).length;
+    card.tap();
+    const seen = await H.W.cardLook(card, { mine: true, change: true });
+    await settle();
+    const owedB = JSON.parse(H.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === card.key && Array.isArray(r.blind))
+      .reduce((all, r) => all.concat(r.blind.map((b) => String(b.B_).toLowerCase())), []);
+    const pickB = JSON.parse(H.storage.getItem('foxy.flashcard.pickup') || '[]').filter((r) => r && r.card === card.key)
+      .reduce((all, r) => all.concat(r.blind.map((b) => String(b.B_).toLowerCase())), []);
+    const both = owedB.filter((b) => pickB.indexOf(b) >= 0);
+    ok(restores(H).length === n0 && both.length === 0 && card.balance() === 1000 && H.W.cardPickupWaiting(card.key).amount === 0 && H.W.cardInHand(card.key) === 0,
+       'the read asks the mint nothing more, files nothing twice, and the 24 goes on from the pickup',
+       JSON.stringify({ asked: restores(H).length - n0, both: both.length, owed: owedB.length, pick: pickB.length, card: card.balance(), owes: seen.owes && seen.owes.parts }));
+    await settle();
+  });
+
   console.log('\n' + (failed ? failed + ' flashcard-pickup check(s) failed' : 'all flashcard-pickup checks pass'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

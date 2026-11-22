@@ -496,6 +496,8 @@
     setTimeout(function () { cardAfter(function () { cdHandOffAll().then(null, function () {}); }); }, 0);
   }
   var cdHandOffBusy = null;
+  // the owed rows whose drop-off is being posted in this session (their `outUnsure`, set before the post, counts once it has ended or after a restart)
+  var cdHandOffPosting = /** @type {Object<string, boolean>} */ ({});
   function cdHandOffAll() {
     if (!CARD_HANDOFF || !routeOpen()) return Promise.resolve(0);
     if (cdHandOffBusy) return cdHandOffBusy;
@@ -517,10 +519,12 @@
         var toks = [];
         for (var q = 0; q < ps.length; q += CD_PIECES_MOST) toks.push(encodeToken(at0, ps.slice(q, q + CD_PIECES_MOST), u0));
         var all = true, anySent = false, unsure = false;
-        var wasMarked = !!r.elsewhere;
-        // (marked before anything is posted: once the pieces are out, another phone may put them on, review of b29)
-        try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === r.id) ? Object.assign({}, x, { elsewhere: true }) : x; })); }
+        var wasMarked = !!r.elsewhere, wasUnsure = !!r.outUnsure;
+        /* (marked before anything is posted: once the pieces are out, another phone may put them on, review of b29; and as possibly out,
+         * `outUnsure`, so a phone shut right after a relay took a message writes it only with the mint's fresh word, re-review LOW 2) */
+        try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === r.id) ? Object.assign({}, x, { elsewhere: true, outUnsure: true }) : x; })); }
         catch (eM) { console.warn('[foxy] card: money for a card was not marked before its drop-off; not posted now'); return null; }
+        cdHandOffPosting[r.id] = true;
         return toks.reduce(function (ch, tok) {
           return ch.then(function () {
             if (cardSheetUp()) { all = false; return null; }
@@ -536,11 +540,14 @@
               });
           });
         }, Promise.resolve()).then(function () {
+          delete cdHandOffPosting[r.id];
           if (!all) {
             // (nothing of it can have gone out: the mark is taken off again, and the row is this phone's alone as before)
-            if (!anySent && !unsure && !wasMarked) {
-              try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { if (!(x && x.id === r.id)) return x; var y = Object.assign({}, x); delete y.elsewhere; return y; })); } catch (eU) {}
-            } else if (anySent || unsure) {
+            if (!anySent && !unsure) {
+              if (!wasMarked || !wasUnsure) {
+                try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { if (!(x && x.id === r.id)) return x; var y = Object.assign({}, x); if (!wasMarked) delete y.elsewhere; if (!wasUnsure) delete y.outUnsure; return y; })); } catch (eU) {}
+              }
+            } else {
               // (some of it out, or perhaps: from now on written only with the mint's fresh word, `cardWriteOwed`)
               try { mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === r.id) ? Object.assign({}, x, anySent ? { handedAt: Number(x.handedAt) || Date.now() - CD_HANDOFF_AGAIN_MS + 3600000 } : { outUnsure: true }) : x; })); } catch (eU2) {}
             }
@@ -642,38 +649,52 @@
       shape.nonces.forEach(function (n) { nonceSeen[n] = true; });
       read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, D: j.D, ps: ps, handoff: true });
     });
-    /* (a box anybody who knows the card's key can post to: pieces of keysets the card is known to hold first, then the rest; at most
-     * CD_HANDOFF_PER_LOOK messages and one tap's worth of pieces twice over checked in one look, and the soonest to close first) */
-    var known = seen.sets || {};
-    var ofKnown = function (d) { return d.ps.every(function (p) { return !!known[cardShortId(String(p.id))]; }) ? 0 : 1; };
-    read.sort(function (a, b) { return ofKnown(a) - ofKnown(b) || ((a.D || Infinity) - (b.D || Infinity)); });
-    var pieces = 0;
-    read = read.slice(0, CD_HANDOFF_PER_LOOK).filter(function (d) { if (pieces + d.nonces.length > 2 * CD_PIECES_MOST) return false; pieces += d.nonces.length; return true; });
     if (!read.length) return Promise.resolve([]);
     var home = !!wallet && mintOf(wallet) === mint;
     var units = {};
     read.forEach(function (d) { (units[d.unit] = units[d.unit] || []).push(d); });
-    var out = [];
+    var wallets = {}, good = [], stopped = false;
+    var stop = function () { if (stopped) return; stopped = true; cdHandLookedAt[key] = 0; cardAfter(function () { cdHandLookSoon(key); }); };
+    /* (every check that asks the mint nothing first: keyset and unit, then the mint's proof (DLEQ), for every message; only then the cut
+     * below, so made-up signatures never take the look's places, re-review of b29 LOW 1) */
     return Object.keys(units).reduce(function (chain, u) {
       return chain.then(function () {
         // (a sheet up between two askings: this look stops, and is made again once the sheet has gone)
-        if (cardSheetUp()) { cdHandLookedAt[key] = 0; cardAfter(function () { cdHandLookSoon(key); }); return null; }
+        if (cardSheetUp()) { stop(); return null; }
         // the card's mint, whichever it is (decision 2 = B): this phone's own wallet where it is that mint, else one for the asking alone
         var gw = home ? (u === 'sat' ? Promise.resolve(wallet) : cardWalletFor(u, wallet, false)) : (u === 'sat' ? cardPickupWallet(mint) : Promise.reject(new Error('another unit at another mint')));
         return gw.then(function (w) {
-          var good = units[u].filter(function (d) {
-            var sets = keysetsOf(mint, w);
-            if (!d.ps.every(function (p) { return keysetUnit(mint, p.id, w, sets) === u; })) { console.log('[foxy] card: a drop-off for it was left: a keyset not of its mint and unit'); return false; }
-            if (!d.ps.every(function (p) { return mintSigned(w, [p]); })) { console.log('[foxy] card: a drop-off for it was left: the mint’s proof does not hold'); return false; }
-            return true;
+          wallets[u] = w;
+          var sets = keysetsOf(mint, w);
+          units[u].forEach(function (d) {
+            if (!d.ps.every(function (p) { return keysetUnit(mint, p.id, w, sets) === u; })) { console.log('[foxy] card: a drop-off for it was left: a keyset not of its mint and unit'); return; }
+            if (!d.ps.every(function (p) { return mintSigned(w, [p]); })) { console.log('[foxy] card: a drop-off for it was left: the mint’s proof does not hold'); return; }
+            good.push(d);
           });
+        }, function () { console.log('[foxy] card: a drop-off for it was left: no wallet for its mint and unit here'); });
+      }).then(null, function () { return null; });
+    }, Promise.resolve()).then(function () {
+      if (stopped) return [];
+      /* (a box anybody who knows the card's key can post to: pieces of keysets the card is known to hold first, then the rest; at most
+       * CD_HANDOFF_PER_LOOK messages and one tap's worth of pieces twice over asked of the mint in one look, and the soonest to close first) */
+      var known = seen.sets || {};
+      var ofKnown = function (d) { return d.ps.every(function (p) { return !!known[cardShortId(String(p.id))]; }) ? 0 : 1; };
+      good.sort(function (a, b) { return ofKnown(a) - ofKnown(b) || ((a.D || Infinity) - (b.D || Infinity)); });
+      var pieces = 0;
+      var asked = good.slice(0, CD_HANDOFF_PER_LOOK).filter(function (d) { if (pieces + d.nonces.length > 2 * CD_PIECES_MOST) return false; pieces += d.nonces.length; return true; });
+      var byUnit = {};
+      asked.forEach(function (d) { (byUnit[d.unit] = byUnit[d.unit] || []).push(d); });
+      var out = [];
+      return Object.keys(byUnit).reduce(function (chain, u) {
+        return chain.then(function () {
+          if (cardSheetUp()) { stop(); return null; }
+          var list = byUnit[u], w = wallets[u];
           var ps = [];
-          good.forEach(function (d) { ps = ps.concat(d.ps); });
-          if (!ps.length) return null;
-          return cdStates(w, 'cardhandoff:' + cdId(), ps).then(function (list) {
+          list.forEach(function (d) { ps = ps.concat(d.ps); });
+          return cdStates(w, 'cardhandoff:' + cdId(), ps).then(function (states) {
             var at = 0;
-            good.forEach(function (d) {
-              var mine = list.slice(at, at + d.ps.length);
+            list.forEach(function (d) {
+              var mine = states.slice(at, at + d.ps.length);
               at += d.ps.length;
               if (mine.length !== d.ps.length || mine.some(function (y) { return y !== 'UNSPENT'; })) { console.log('[foxy] card: a drop-off for it was left: the mint does not say it is unspent'); return; }
               var x = Object.assign({}, d, { freshAt: Date.now() });
@@ -681,9 +702,9 @@
               out.push(x);
             });
           });
-        }, function () { console.log('[foxy] card: a drop-off for it was left: no wallet for its mint and unit here'); });
-      }).then(null, function () { return null; });
-    }, Promise.resolve()).then(function () { return out; });
+        }).then(null, function () { return null; });
+      }, Promise.resolve()).then(function () { return out; });
+    });
   }
   // true where this phone is not the card's holder (nothing to hold the pieces to here), or where it is and every secret is the card's for D
   function cdHandOffHolderFits(card, D, ps) {

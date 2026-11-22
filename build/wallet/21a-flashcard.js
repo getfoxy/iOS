@@ -207,10 +207,16 @@
         /* (what this phone holds in doubt for the card, asked of the mint once it is let go: so that the next tap, the write, has the mint's
          * word in hand; the mint is never asked while the card is held) */
         if (card && card.key) cardWhenFree(function () { return cardOwedPrune(card); }).then(null, function () { return 0; });
-        return (opts && opts.change) ? cardOwnerFinish(link, opts, card) : card;
+        if (!(opts && opts.change)) return card;
+        /* (the owner's own read: what was picked up for the card goes on first, as at any tap, `cardPickupTap`; its change is then finished,
+         * the picked-up outputs neither asked of the mint again nor filed twice, re-review of b29 LOW 3) */
+        var picked = cardPickupOf(card.key).length ? cardPickupTap(cardTalk(link), card).then(function (got) {
+          if (got && got.amount > 0) card.balance = (Number(card.balance) || 0) + got.amount;
+        }, function () { return null; }) : Promise.resolve();
+        return picked.then(function () { return cardOwnerFinish(link, opts, card); });
       }).then(function (card) {
         /* Change picked up for this card at an earlier tap goes on, and the openings this phone holds nothing for are noted for the mint
-         * once the card is let go (08a-flashcard.js `cardPickupTap`); not in the owner's own read, which finishes its change itself. */
+         * once the card is let go (08a-flashcard.js `cardPickupTap`); in the owner's own read, above. */
         if (opts && opts.change) return card;
         return cardPickupTap(cardTalk(link), card).then(function (got) {
           if (got && got.amount > 0) card.balance = (Number(card.balance) || 0) + got.amount;

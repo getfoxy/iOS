@@ -48,6 +48,8 @@ const withRelays = (words, holder) => {
   const note = (x) => { if (holder.ctx) holder.ctx.trace.push(x); };
   phone.answer = (w, m) => {
     // (relays that do not answer: the message may or may not have reached one, as a phone cannot tell)
+    // (a relay takes the message and the app is shut before it hears back: the post's answer never comes)
+    if (m.action === 'nostrSend' && holder.relaysHang) { note('relay send'); relay.push({ to: bech32Bytes(m.target).slice(2, 34).toString('hex'), body: m.body }); return new Promise(() => {}); }
     if (m.action === 'nostrSend' && holder.relaysDown) { note('relay send failed'); return Promise.resolve([null, 'no relay answered']); }
     if (m.action === 'nostrSend') { note('relay send'); relay.push({ to: bech32Bytes(m.target).slice(2, 34).toString('hex'), body: m.body }); return Promise.resolve(['3', null]); }
     if (m.action === 'cardMailLook') {
@@ -288,6 +290,55 @@ async function brokenLoad(S, card, sats) {
     await H.W.cardLook(k3);
     await settle(); await settle();
     ok(H.W.cardHandOffWaiting(k3.key).amount === 0, '6  and the card’s owner, who rebuilds the secrets from c, never offers it', JSON.stringify(H.W.cardHandOffWaiting(k3.key)));
+  }
+
+  /* ---- 7: forged drop-offs do not take a stranger's look (re-review LOW 1) ------------------------------------------------------- */
+  {
+    const k7 = newCard(H);
+    await H.W.cardSetUp(k7, { pin: '1234', recoverable: true });
+    const n0 = handOffs().length;
+    await brokenLoad(S, k7, 200);
+    await settle(); await settle();
+    const W0 = Math.floor(now() / 604800);
+    const b7 = S.W._cardHandOffBox(k7.key, W0);
+    const realD = handOffs().slice(n0).filter((e) => e.to === b7.Q).map((e) => JSON.parse(e.body).D)[0];
+    // seven messages of card-shaped pieces, each its own, their mint proofs spoiled, dated sooner than the real one (so sorted first)
+    const Df = realD - 2 * 86400;
+    for (let i = 0; i < 7; i++) {
+      const one = await S.W.sendToken(1, { unit: 'sat', lockTo: G, lockUntil: Df, refundTo: G, sigAll: true, denominations: [1], purpose: 'card' });
+      const dec = S.window.CashuTS.getDecodedToken(one.token, [H.mint.keysetId()]);
+      dec.proofs.forEach((p) => { if (p.dleq) p.dleq.s = (p.dleq.s.slice(0, -2) + (p.dleq.s.slice(-2) === '00' ? '01' : '00')); });
+      const m = { v: 1, type: 'foxy-card-handoff', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D: Df, token: S.window.CashuTS.getEncodedToken(dec) };
+      const d = crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest();
+      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(d), b7.s);
+      relay.push({ to: b7.Q, body: JSON.stringify(m) });
+    }
+    const R3 = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
+    k7.tap();
+    await R3.W.cardLook(k7);
+    await settle(); await settle();
+    ok(R3.W.cardHandOffWaiting(k7.key).amount === 200, '7  seven forged drop-offs dated sooner, their mint proofs spoiled, do not crowd the real 200 out of a reader\u2019s look',
+       JSON.stringify(R3.W.cardHandOffWaiting(k7.key)));
+  }
+
+  /* ---- 8: shut right after a post (re-review LOW 2): the row is one that may be out, written only with the mint's fresh word ---------- */
+  {
+    const k8 = newCard(H);
+    await H.W.cardSetUp(k8, { pin: '1234', recoverable: true });
+    S.holder.relaysHang = true;
+    await brokenLoad(S, k8, 200);
+    await settle(); await settle();
+    const box8 = S.W._cardHandOffBox(k8.key, Math.floor(now() / 604800));
+    const row8 = JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === k8.key);
+    const posted = relay.some((e) => e.to === box8.Q);
+    // (a tap while the post is still going in this session is the maker's own, as before: only once the app opens again does the mark count)
+    if (typeof S.W._cardHandOffRestart === 'function') S.W._cardHandOffRestart();
+    // (as the app opens again: the row as stored, and the card's next tap with this phone and no fresh word from the mint)
+    k8.tap();
+    const w8 = await S.W.cardWrite(k8, { pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    ok(posted && row8.length === 1 && row8[0].elsewhere === true && row8[0].outUnsure === true && !row8[0].handedAt && k8.balance() === 0,
+       '8  a relay took the drop-off and the post never answered: the row is marked as possibly out, and no tap writes it without the mint\u2019s fresh word',
+       JSON.stringify({ posted, row: row8.map((r) => ({ elsewhere: r.elsewhere, outUnsure: r.outUnsure, handedAt: r.handedAt })), card: k8.balance(), w: w8.sats || w8.error }));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

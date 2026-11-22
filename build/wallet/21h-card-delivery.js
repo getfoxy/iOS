@@ -50,6 +50,8 @@
       cardStore(CARD_OWED).forEach(function (r) { if (r && r.elsewhere && !Array.isArray(r.blind) && r.card) k[r.card] = true; });
       return Object.keys(k);
     },
+    // (tests: the page opened again, as after the app was shut mid-post: no drop-off is being posted in this session, `cdHandOffPosting`)
+    _cardHandOffRestart: function () { if (cdTests()) cdHandOffPosting = {}; },
     _cardHandOffBox: function (cardKey, W) { return cdTests() ? cdHandOffBox(cardKey, W) : null; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },

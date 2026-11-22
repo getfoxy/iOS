@@ -7002,8 +7002,9 @@
     var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS && card.info && card.info.changeOwed === false) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
     /* (this phone's own money for the card that it dropped off, which another phone may have put on and the card spent since: written only
      * where the mint said UNSPENT for it within CD_HANDOFF_FRESH_MS, asked with no card held right before this sheet, `cdHandOffFresh`) */
-    // (once its drop-off went out, or may have: a relay took a message of it, `handedAt`, or the posting could not say, `outUnsure`)
-    var staleOff = mine.filter(function (r) { return r.elsewhere && !Array.isArray(r.blind) && (Number(r.handedAt) > 0 || r.outUnsure) && !cdHandOffIsFresh(r.freshAt); });
+    /* (once its drop-off went out, or may have: a relay took a message of it, `handedAt`, or the posting could not say, `outUnsure`, a mark
+     * made before the post and read only where that post is not still going in this session: after a restart, re-review of b29 LOW 2) */
+    var staleOff = mine.filter(function (r) { return r.elsewhere && !Array.isArray(r.blind) && (Number(r.handedAt) > 0 || (r.outUnsure && !cdHandOffPosting[r.id])) && !cdHandOffIsFresh(r.freshAt); });
     if (staleOff.length) {
       console.log('[foxy] card: ' + staleOff.length + ' row(s) of money dropped off for it are not written in this tap: the mint has not said they are unspent in the last two minutes');
       mine = mine.filter(function (r) { return staleOff.indexOf(r) < 0; });
@@ -7573,7 +7574,9 @@
    *   `bad`    an opening that is not a blinded message at all. */
   function cardOwesPlan(card, openings) {
     var by = {};
-    cardStore(CARD_OWED).forEach(function (r) {
+    /* (what was picked up for the card, `CARD_PICKUP`, is here too: it goes on at the card's tap, `cardPickupTap`, and is never asked of the
+     * mint nor filed as owed a second time, re-review of b29 LOW 3; a row owed to the card wins where both name one blinded message) */
+    cardPickupOf(card.key).concat(cardStore(CARD_OWED)).forEach(function (r) {
       if (!r || r.card !== card.key || !Array.isArray(r.blind)) return;
       r.blind.forEach(function (b) { if (b && b.B_) by[String(b.B_).toLowerCase()] = r; });
     });
@@ -7712,7 +7715,8 @@
   function cardFileFetched(rows) {
     if (!rows.length) return;
     var have = {};
-    cardStore(CARD_OWED).forEach(function (r) {
+    // (nor one picked up for the card already, `CARD_PICKUP`: one row for each output across both stores, re-review of b29 LOW 3)
+    cardStore(CARD_OWED).concat(cardPickupAll()).forEach(function (r) {
       if (!r || !Array.isArray(r.blind)) return;
       r.blind.forEach(function (b) { if (b && b.B_) have[String(b.B_).toLowerCase()] = true; });
     });
@@ -8073,7 +8077,8 @@
          * because it cannot be finished is stuck (or, kept for a till's key, to be mended); otherwise it is still to go on. One that
          * never had a row is as the mint left it. */
         var byB = {};
-        cardStore(CARD_OWED).forEach(function (r) {
+        // (a row picked up for the card is still to go on, never `put` by this write, `cardPickupTap`)
+        cardPickupOf(card.key).concat(cardStore(CARD_OWED)).forEach(function (r) {
           if (r && Array.isArray(r.blind)) r.blind.forEach(function (b) { if (b && b.B_) byB[String(b.B_).toLowerCase()] = r; });
         });
         var w1 = wallet;
