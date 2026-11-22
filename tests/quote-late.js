@@ -63,7 +63,8 @@ const B = 'bc1qaddressbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     JSON.stringify({ paid, asks: asks.map((x) => x.sats) }));
   // and one for another address
   asks.length = 0;
-  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 6000, ocBusy: false,
+  // (the ask SEND made just above is still out: a plan on screen while it is cannot be paid, so this one is set as landed)
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 6000, ocBusy: false, ocQuoting: false,
     ocPlan: { id: 'q-old', address: A, sats: 6000, options: [{ index: 0, fee: 10, blocks: 1 }] }, ocFee: 0 });
   a.ocPay();
   await settle();
@@ -86,6 +87,24 @@ const B = 'bc1qaddressbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const row = spec && spec.rows && spec.rows.filter((r) => r && JSON.stringify(r).indexOf('DELIVERED TO') >= 0)[0];
   check('the confirmation names the quote\'s address and amount', !!spec && !!row && JSON.stringify(row).indexOf(A.slice(0, 12)) >= 0
     && String(spec.amount).indexOf('9') >= 0 && String(spec.amount).indexOf('7') < 0, JSON.stringify(spec).slice(0, 600));
+
+  // ---- asking again (ONC-C1) ----
+  asks.length = 0; paid.length = 0;
+  const oldPlan = { id: 'q-again', address: B, sats: 8000, options: [{ index: 0, fee: 10, blocks: 1 }] };
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 8000, ocBusy: false, ocQuoting: false, ocErr: 'x', ocPlan: oldPlan, ocFee: 0 });
+  a.ocQuote();
+  check('asking again clears the plan on screen at once', !a.state.ocPlan && a.state.ocFee == null && a.state.ocQuoting === true,
+    JSON.stringify({ plan: a.state.ocPlan, fee: a.state.ocFee }));
+  a.setState({ ocPlan: oldPlan, ocFee: 0 });
+  a.ocPay();
+  await settle();
+  check('and SEND pays nothing while the new quote is out', paid.length === 0, JSON.stringify(paid));
+  asks[0].res(planOf(asks[0], 10));
+  await settle();
+  a.ocPay();
+  await settle();
+  check('once it lands, SEND pays the new one', paid.length === 1 && paid[0].id === 'q-8000', JSON.stringify(paid.map((x) => x.id)));
+  W.onchainPay = (plan) => { paid.push(plan); return Promise.resolve({ state: 'PAID', outpoint: '', sats: plan.sats, quote: plan.id }); };
 
   // ---- a payout whose answer was lost (ONC-X1) ----
   const cards = [];

@@ -22146,8 +22146,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const { ocTo, ocSats } = this.state;
     if (!ocTo || !(ocSats > 0)) return;
+    /* The plan on screen goes as the new ask goes out: it stayed payable under SEND until the new one landed (ONC-C1). */
     if (this._homeGoing) {
-      this.setState({ ocQuoting: true, ocErr: '' });
+      this.setState({ ocQuoting: true, ocErr: '', ocPlan: null, ocFee: null });
       const after = () => {
         if (this.state.ocTo === ocTo && this.state.ocSats === ocSats) this.ocQuote();
         else if (this.state.ocQuoting) this.setState({ ocQuoting: false });
@@ -22155,7 +22156,7 @@ class Component extends DCLogic {
       this._homeGoing.then(after, after);
       return;
     }
-    this.setState({ ocQuoting: true, ocErr: '' });
+    this.setState({ ocQuoting: true, ocErr: '', ocPlan: null, ocFee: null });
     /* Only the latest ask lands, and only while the screen still shows what it asked for: an earlier ask answering late
      * (an amount or an address changed meanwhile) would put its own address and amount under SEND. */
     const run = this._ocQuoteRun = (this._ocQuoteRun || 0) + 1;
@@ -22240,7 +22241,8 @@ class Component extends DCLogic {
     // GO AHEAD on the card that asks first when a payout to this address is still going through (ONC-X1), for this quote
     const again = !!ocPlan && this._ocPayAgain === ocPlan;
     this._ocPayAgain = null;
-    if (!ocPlan || ocFee == null || this.state.ocBusy) return;
+    // (nor while a new quote is being asked for: SEND pays the one that lands)
+    if (!ocPlan || ocFee == null || this.state.ocBusy || this.state.ocQuoting) return;
     if (!this.ocPlanFits(ocPlan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
     /* A payout to this address still going through: a second one pays it twice, on chain, for good, if the first went. Asked
      * first, on the two-button card (ONC-X1). */

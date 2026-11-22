@@ -454,6 +454,8 @@
         return {
           quote: q, id: q.quote, address: bitcoinAddress(to) || to,
           sats: want,
+          // the mint it was quoted at: paid there and nowhere else (`onchainPay`, ONC-C1)
+          mint: mintOf(w),
           options: options,
           expiry: Number(q.expiry) || null,
         };
@@ -515,6 +517,14 @@
       try { roomFor('melt'); } catch (eRoom) { if (opts && opts.held) eRoom.held = opts.held; return Promise.reject(eRoom); }
 
       var at = mintOf(w);
+      /* A quote is paid at the mint that made it. One asked before a PAY FROM visit switched mints and paid at the other was
+       * refused there as an unknown quote, its record then asked about forever (ONC-C1). */
+      if (plan.mint && canonicalMint(plan.mint) !== canonicalMint(at)) {
+        var elsewhere = /** @type {any} */ (new Error('This fee was quoted by another mint. Nothing was paid.'));
+        elsewhere.unsent = true;
+        if (opts && typeof opts.held === 'string') elsewhere.held = opts.held;
+        return Promise.reject(elsewhere);
+      }
       var owed = plan.sats + pick.fee;
       var heldId = (opts && typeof opts.held === 'string') ? opts.held : '';
       var hold = heldId ? load(K.held, {})[heldId] : null;

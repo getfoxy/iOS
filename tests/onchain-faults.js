@@ -1596,6 +1596,21 @@ async function forgottenQuote() {
     JSON.stringify(p.W.onchainWatchingAway()));
 }
 
+/* ---- a quote paid at the mint that made it (ONC-C1) --------------------- */
+async function quotedElsewhere() {
+  const p = await page({});
+  p.reset(60000);
+  const made = await p.W.onchainQuote('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', 50000);
+  check('a quote names the mint it was made at', made.mint === MINT, JSON.stringify(made.mint));
+  let say = '', unsent = false;
+  try { await p.W.onchainPay(Object.assign({}, made, { mint: OTHER }), 0); } catch (e) { say = said(e); unsent = !!e.unsent; }
+  check('a quote made at another mint is refused here', /another mint/.test(say) && unsent, say || 'it resolved');
+  check('before anything is split or sent', p.m.sendAsked.length === 0 && p.m.meltAsked.length === 0 && p.pile() === 60000
+    && p.out(made.id) === null, JSON.stringify({ splits: p.m.sendAsked.length, pile: p.pile() }));
+  await p.W.onchainPay(made, 0);
+  check('and the same quote at its own mint is paid', p.m.meltAsked.length === 1, String(p.m.meltAsked.length));
+}
+
 /* ---- a payout the mint cannot settle (ONC-C2) ---------------------------
  *
  * A quote the mint has forgotten (404), a state outside the four, PENDING long
@@ -1764,6 +1779,7 @@ async function run() {
     ['a quote the mint has forgotten', forgottenQuote],
     ['one quote paid twice', payTwice],
     ['a payout the mint cannot settle', stuckPayout],
+    ['a quote paid at the mint that made it', quotedElsewhere],
   ]) {
     await within(5, name, scenario);
   }
