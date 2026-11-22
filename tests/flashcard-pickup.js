@@ -124,6 +124,64 @@ async function world(version, posted) {
     await settle();
   });
 
+  await section('one row for each output owed to a card: a payment’s own change and an earlier payment’s, the swap slow, the mint asked ahead mid-flight', async () => {
+    const { T, card } = await world('3.1', true);
+    const before = pending(card).map((x) => x.nonce);
+    card.tap();
+    // the swap's answer late: the mint does what it asks, and the phone hears it after the change has been asked for ahead
+    T.hang = (m) => ({ reach: true, answerAfter: 300 });
+    const paid = await T.W.cardPay(card, { sats: 100, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
+    T.hang = null;
+    const own = pending(card).filter((x) => before.indexOf(x.nonce) < 0);
+    const ownSats = own.reduce((n, x) => n + x.amount, 0);
+    ok(!paid.no && paid.sats === 100 && ownSats === 28, 'paid 100 from a 128, the card making 28 of change of its own', (paid.no ? String(paid.no.message) + ' ' : '') + ownSats);
+    const p = await paid.pickup;
+    ok(p && p.amount === 24 && p.unmade === 0 && p.unmadeAmount === 0, 'what was asked of the mint is the earlier payment’s 24 alone, and this payment’s own is never counted as not made', JSON.stringify(p));
+    await T.W.cardChangeAhead();
+    await new Promise((r) => setTimeout(r, 500));
+    await settle();
+    const rows = JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card && Array.isArray(r.blind));
+    const outs = rows.reduce((all, r) => all.concat(r.blind.map((b) => String(b.B_).toLowerCase())), []);
+    ok(outs.length === new Set(outs).size && outs.length === 2 + own.length, 'exactly one row for each output owed to the card, by its blinded message (the 24’s two and the 28’s own)', outs.length + ' outputs, ' + new Set(outs).size + ' distinct');
+    ok(T.W.cardInHand(rows[0] && rows[0].card) === 52, 'and the phone holds 52 for the card’s next tap', String(T.W.cardInHand(rows[0] && rows[0].card)));
+    await settle();
+  });
+
+  await section('no loop: a pickup that put nothing on is followed by the not-enough words, and what cannot go on is not counted as in hand', async () => {
+    const T = await funded({}, 0);
+    const { appOn } = require('./flashcard-ui-kit');
+    const a = appOn(T, { screen: 'flashcard', stack: ['home'] });
+    const e = { card: 'not-enough', cardUnit: 'usd', waiting: { card: { key: 'k1' }, amount: 2400, here: 0, ask: [] } };
+    let picks = 0, reruns = 0, answers = [];
+    a.fcPickupShort = (err, again) => { picks += 1; again(); };
+    const rerun = () => { reruns += 1; answers.push(a.fcPickupOnShort(e, rerun)); };
+    answers.push(a.fcPickupOnShort(e, rerun));
+    ok(picks === 1 && reruns === 1 && answers.join() === 'refused,picking' && a._fcPickupTried === null,
+       'one pickup, one second tap, then the refusal: never a third', JSON.stringify({ picks, reruns, answers }));
+    // a row of the card's change that needs the PIN (a till's key), or one answered written already: not in hand for a pickup
+    T.storage.setItem('foxy.flashcard.owed', JSON.stringify([{ id: 'fetch-x', card: 'k2', kind: 'change', fetched: true, unit: 'sat', sats: 30, amount: 30,
+      blind: [{ amount: 10, B_: '02' + 'aa'.repeat(32) }, { amount: 8, B_: '02' + 'bb'.repeat(32), why: 'key' }, { amount: 12, B_: '02' + 'cc'.repeat(32), written: 'ab' }] }]));
+    ok(T.W.cardInHand('k2') === 10, 'cardInHand counts only what a pickup can put on: not a till’s key, not one answered written', String(T.W.cardInHand('k2')));
+  });
+
+  await section('asked ahead one card at a time, and not again at every screen', async () => {
+    const { H, card } = await world('3.1', true);
+    H.W._cardFetchWait = 0;
+    H.W._cardAheadGap = 0;
+    // a read whose mint has not answered: the openings are noted for the mint to be asked ahead of the next tap
+    H.fate = (m) => (/\/v1\/restore$/.test(String(m.url || '')) ? '500\n{"detail":"down"}' : null);
+    card.tap();
+    const look = await H.W.cardLook(card, { mine: true, change: true });
+    if (look.owes && look.owes.later) await look.owes.later.catch(() => null);
+    await settle();
+    H.fate = null;
+    const n0 = restores(H).length;
+    const first = await H.W.cardChangeAhead();
+    const second = await H.W.cardChangeAhead();
+    ok(first === 1 && second === 0 && restores(H).length === n0 + 1, 'asked ahead once for the card, and not again straight after (at most every ten minutes)', [first, second, restores(H).length - n0].join());
+    await settle();
+  });
+
   console.log('\n' + (failed ? failed + ' flashcard-pickup check(s) failed' : 'all flashcard-pickup checks pass'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

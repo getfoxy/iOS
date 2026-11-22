@@ -148,6 +148,8 @@ let L0 = null;
   ok(cut.why === 'gone' && H.W.cardOwed().length === 1 && card.balance() > onCardBefore + 300 && card.balance() < onCardBefore + 348,
      'a card taken away between two pieces holds the first, and the phone still owes it the rest', JSON.stringify({ why: cut.why, card: card.balance() }));
   const heldFirst = card.balance();
+  // (the rest, in doubt, is asked of the mint with the card gone, never while it is held: the next tap writes it, the keeper's rule)
+  await settle();
   card.tap();
   card.sent.length = 0;
   const fin = await H.W.cardWrite(card, { pin: '1234' });
@@ -669,6 +671,7 @@ let L0 = null;
     T.card.leaveBefore('30', 2);
     const cut = await why(T.H.W.cardWrite(T.card, { pin: '1234' }));
     ok(cut === 'gone' && T.H.W.cardOwed().length === 1, 'a card taken away after the first of them holds it, and the rest is owed', cut);
+    await settle();   // (the rest, in doubt, asked of the mint with the card gone: the next tap writes it)
     T.card.tap();
     /* a read that sees nothing on the card: every place empty, in the short listing and in the pages that list them. A write under the
      * PIN reads the card the short way, which names no nonces: the card's 6A94 for the piece it holds says it is on it already */

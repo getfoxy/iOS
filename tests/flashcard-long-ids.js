@@ -13,7 +13,7 @@
  * So: the card is given the short form; the phone turns it back into the
  * whole name against the mint's own list before a mint sees the piece; and a
  * short form that could mean two of a mint's keysets is not guessed at. */
-const { funded, newCard, binaryLoad, why, history, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, history, OTHER_WORDS, settle } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -114,6 +114,7 @@ const bal = (c) => c.W.balanceSats();
     other.tap();
     await H.W.cardLook(other);
     ok(H.W.cardOwed().length === 1 && H.W.cardOwed()[0].card === other.key, 'and is found by the card it was made for');
+    await settle();   // (found ecash is asked of the mint with the card gone, never while it is held: the next tap writes it)
     other.tap();
     await H.W.cardWrite(other, { pin: '1234' });
     other.tap();
@@ -135,6 +136,7 @@ const bal = (c) => c.W.balanceSats();
     other.tap();
     await H.W.cardLook(other);
     ok(H.W.cardOwed().length === 1, 'at its own mint it is');
+    await settle();
     other.tap();
     await H.W.cardWrite(other, { pin: '1234' });
     other.tap();
@@ -161,8 +163,10 @@ const bal = (c) => c.W.balanceSats();
     other.tap();
     await H.W.cardLook(other);
     other.tap();
-    const wrote = await H.W.cardWrite(other, { pin: '1234' });
-    ok(wrote.sats === 0 && other.balance() === 0 && H.W.cardOwed().length === 0, 'nor is it ever written back onto the card: the write asks the mint first');
+    const wrote = await H.W.cardWrite(other, { pin: '1234' }).then((r) => r, (e) => ({ sats: 0, e }));
+    await settle();
+    ok(wrote.sats === 0 && other.balance() === 0 && H.W.cardOwed().length === 0,
+       'nor is it ever written back onto the card: a row in doubt goes on only once the mint is asked, which is with the card gone, and spent it is struck off');
   }
 
   /* ---- the card's own change at such a mint ---------------------------------------

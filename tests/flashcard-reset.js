@@ -15,9 +15,7 @@
  * three, then ten for the first limit's worth over and four for each after (7).
  */
 const crypto = require('crypto');
-const { inTapMint, funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
-// (what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
-inTapMint();
+const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -480,6 +478,11 @@ async function world(o) {
        'with the mint out of reach the change cannot be fetched, and the card is not reset: it would forget what the mint’s signatures are unblinded with', offlineRefusal && (offlineRefusal.card + ' ' + JSON.stringify(offlineRefusal.owes || {})));
     ok(offlineRefusal && /owed change from its last payment\. Tap it once more first\./.test(offlineRefusal.message) && offlineRefusal.owes.openings === openings, '“The card is owed change from its last payment. Tap it once more first.”, and `owes.openings` says how many', offlineRefusal && JSON.stringify(offlineRefusal.owes));
     online(W.H.W);
+    W.card.tap();
+    // (the owner's read first: the mint is asked with the card gone, never while it is held, and the next tap has its answer in hand)
+    const pre = await W.H.W.cardLook(W.card, { mine: true, change: true });
+    if (pre.owes && pre.owes.later) await pre.owes.later;
+    await settle();
     W.card.tap();
     // with the road back, the owner’s phone fetches the change and puts it on, so there is money to take off: has-money for cardReset, and cardEmptyAndReset takes it all
     const total = W.card.balance();

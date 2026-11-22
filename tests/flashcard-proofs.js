@@ -412,6 +412,7 @@ async function forge(ctx, card, o) {
        'the card taken away as the fifth piece is sent holds the four before it, and the phone still owes the rest', (cut && cut.card) + ', ' + placed(card).length + ' of ' + total);
     ok(placed(card).every((p) => card.state.dleq[p.i] === want[p.nonce]) && realOf(c, card).length === 4,
        'each of the four holds its own proof, and is noted real (the card said it stored it)');
+    await settle();   // (the rest, in doubt, is asked of the mint with the card gone: the next tap writes it, the keeper's rule)
     card.tap();
     card.sent.length = 0;
     const fin = await c.W.cardWrite(card, { pin: '1234' });
@@ -431,6 +432,7 @@ async function forge(ctx, card, o) {
     d.loseAnswerOf('30', 3);
     const lost = await c.W.cardWrite(d, { pin: '1234' }).then(() => null, (e) => e);
     ok(lost && lost.card === 'gone' && placed(d).length === 3 && realOf(c, d).length === 2, 'the card that does the third and is lost before it can say so holds three pieces, and the phone has heard of two', (lost && lost.card) + ', ' + placed(d).length + ' on it, ' + realOf(c, d).length + ' noted');
+    await settle();
     d.tap();
     d.sent.length = 0;
     const done = await c.W.cardWrite(d, { pin: '1234' });
@@ -493,6 +495,11 @@ async function forge(ctx, card, o) {
     const open2 = card.state.openings.filter((x) => x.state === 'pending').map((x) => ({ nonce: x.nonce, r: x.r, date: x.date, amount: x.amount }));
     till.storage.setItem('foxy.flashcard.owed', '[]');
     const before = new Set(placed(card).map((p) => p.nonce));
+    // (the owner's first tap sees the openings and the mint is asked with the card gone; the next tap writes what it signed)
+    card.tap();
+    const seen0 = await owner.W.cardLook(card, { mine: true, change: true, real: true });
+    if (seen0.owes && seen0.owes.later) await seen0.owes.later;
+    await settle();
     card.tap();
     card.sent.length = 0;
     const fetched = await owner.W.cardLook(card, { mine: true, change: true, real: true });

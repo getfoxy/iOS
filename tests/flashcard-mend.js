@@ -24,9 +24,27 @@
  *   the screens         the owner's card screen: NEEDS THE CARD’S PIN and FINISH THIS CHANGE where the mint's answer is here,
  *                       GIVE UP THIS CHANGE only where an opening is stuck, and both run through the tap. */
 const crypto = require('crypto');
-const { inTapMint, funded, newCard, binaryLoad, why, OTHER_WORDS, settle } = require('./flashcard-kit');
-// (what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
-inTapMint();
+const { funded, newCard, binaryLoad, why, OTHER_WORDS, settle } = require('./flashcard-kit');
+/* The keeper's rule (2026-11-21): the mint is never asked while the card is held. An owner's read sees the openings, the mint is asked with
+ * the card gone, and the next tap has its answer in hand: `seen` is that first tap and the wait for the mint (the card left), and resolves
+ * the first tap's read with what the mint then said of each opening. */
+async function seen(W, c, opts) {
+  const first = await W.cardLook(c, Object.assign({ mine: true, change: true }, opts || {}));
+  if (!(first && first.owes && first.owes.later)) return first;
+  const after = await first.owes.later;
+  await settle();
+  // what the mint signed is in hand: the owner's next tap says what goes on and what waits for the PIN
+  if (after && after.parts && after.parts.some((p) => p.state === 'fetched')) { c.tap(); return W.cardLook(c, Object.assign({ mine: true, change: true }, opts || {})); }
+  first.owes = Object.assign({}, after, { wrote: first.owes.wrote });
+  return first;
+}
+// and a guest's: its held tap, then the mint asked with the card gone, kept in memory for the next tap
+async function guestSeen(W, c, opts) {
+  const first = await W.cardGuestLook(c, opts);
+  await settle();
+  for (let i = 0; i < 20 && W.cardChangeAhead; i++) { await W.cardChangeAhead(c.key); await settle(); }
+  return first;
+}
 const { appOn, until, pad, card: cardUi, vals } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -265,7 +283,7 @@ function showFor(ctx, keyset, k, amount, K) {
     const whole = WHOLE;
     ok(c.balance() === whole - bad.amount, 'after the payment the card is short by the poisoned piece of its change', c.balance() + ' of ' + whole);
     c.tap();
-    const look = await H.W.cardLook(c, { mine: true, change: true });
+    const look = await seen(H.W, c);
     const mendPart = (look.owes && look.owes.parts || []).filter((p) => p.state === 'mend')[0];
     ok(look.mine === true && mendPart && mendPart.amount === bad.amount && look.owes.openings.every((x) => !x.giveUp) && c.balance() === whole - bad.amount,
        'the owner’s read sees it: the key the card kept is not the mint’s, the mint’s answer is fetched, and it NEEDS THE CARD’S PIN (nothing to give up)', JSON.stringify(look.owes && look.owes.parts));
@@ -295,11 +313,15 @@ function showFor(ctx, keyset, k, amount, K) {
     const { c, bad } = await poisonedPayment(H, G, { holder: L });
     const whole = WHOLE;
     c.tap();
+    await guestSeen(H.W, c, { pin: '5555' });
+    c.tap();
     const g = await H.W.cardGuestLook(c, { pin: '5555' });
     ok(g.guest && c.balance() === whole && g.owes && g.owes.wrote === bad.amount && g.balance === whole && !H.W.cardOwed().some((r) => r.card === c.key),
        'VIEW AS GUEST, in its held tap, puts the mint’s answer on under the mint’s key: the card is whole, and the guest’s phone keeps no row', c.balance() + ' of ' + whole);
     // and cardMend on such a card holds for the history in place of the grant
     const two2 = await poisonedPayment(H, G, { holder: L });
+    two2.c.tap();
+    await guestSeen(H.W, two2.c, { pin: '5555' });
     two2.c.tap();
     const from = two2.c.sent.length;
     const m = await H.W.cardMend(two2.c, { pin: '5555' });
@@ -316,7 +338,7 @@ function showFor(ctx, keyset, k, amount, K) {
     const { c, bad } = await poisonedPayment(H, R, { cut: true });
     H.fate = restoreNothing;
     c.tap();
-    const look = await H.W.cardLook(c, { mine: true, change: true });
+    const look = await seen(H.W, c);
     const mine = look.owes.openings.filter((x) => x.number === bad.k)[0];
     const others = look.owes.openings.filter((x) => x.number !== bad.k);
     ok(mine && mine.state === 'unmade' && mine.giveUp && others.length > 0 && others.every((x) => x.state === 'unmade' && !x.giveUp),
@@ -366,7 +388,7 @@ function showFor(ctx, keyset, k, amount, K) {
     const oldB = String(bad.B).toLowerCase();
     H.fate = restoreNothing;
     c.tap();
-    const look = await H.W.cardLook(c, { mine: true, change: true });
+    const look = await seen(H.W, c);
     const shown = look.owes.openings.filter((x) => x.number === bad.k)[0];
     H.fate = null;
     c.tap();
@@ -422,7 +444,7 @@ function showFor(ctx, keyset, k, amount, K) {
       return real.slice(0, cut) + '\n' + JSON.stringify(body);
     };
     c.tap();
-    const look = await H.W.cardLook(c, { mine: true, change: true });
+    const look = await seen(H.W, c);
     H.fate = null;
     const opens = (look.owes && look.owes.openings) || [];
     ok(opens.length > 0 && opens.every((x) => !x.giveUp), 'the mint’s answer with no proof: nothing may be given up', JSON.stringify(opens));
@@ -440,6 +462,13 @@ function showFor(ctx, keyset, k, amount, K) {
     H.nfc = c;
     owner.goFlashcard();
     await until('the card to be read', () => owner.state.fc && owner.state.fc.key === c.key);
+    // (the mint asked with the card gone, never while it is held: the owner's next tap is the one that finds the till's key, the keeper's rule)
+    await settle();
+    owner.setState({ screen: 'home', stack: [], fc: null });
+    c.tap();
+    owner.goFlashcard();
+    await until('the card to be read again', () => owner.state.fc && owner.state.fc.key === c.key);
+    await settle();
     let v = vals(owner);
     const price = owner.fcPrice(bad.amount, 'sat');
     ok(owner.fcOwesWords(owner.state.fc).some((l) => /— NEEDS THE CARD’S PIN$/.test(l.text)) && v.fcChangeRows.map((r) => r.name).join() === 'FINISH THIS CHANGE (' + price + ')',
@@ -461,6 +490,12 @@ function showFor(ctx, keyset, k, amount, K) {
     owner.setState({ screen: 'home', stack: [], fc: null });
     owner.goFlashcard();
     await until('the stuck card to be read', () => owner.state.fc && owner.state.fc.key === s.c.key);
+    await settle();
+    owner.setState({ screen: 'home', stack: [], fc: null });
+    s.c.tap();
+    owner.goFlashcard();
+    await until('the stuck card to be read again', () => owner.state.fc && owner.state.fc.key === s.c.key);
+    await settle();
     v = vals(owner);
     const sp = owner.fcPrice(s.bad.amount, 'sat');
     ok(v.fcChangeRows.map((r) => r.name).join() === 'GIVE UP THIS CHANGE (' + sp + ')' && owner.fcOwesWords(owner.state.fc).every((l) => /NOT YET MADE BY THE TILL$/.test(l.text)),

@@ -33,6 +33,9 @@ const infoHex = (v) => v + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03'
        'a 3.0 card keeps its wait: ten, four, ten for a second payment, two off for every three outputs', JSON.stringify(i30));
     ok(i31.version === '3.1' && i31.waitOver === 2 && i31.waitMore === 2 && i31.waitSecond === 2 && i31.waitHalf === true,
        'a 3.1 card: two for every limit’s worth past the first, two for a second payment, one off for every two outputs', JSON.stringify([i31.waitOver, i31.waitMore, i31.waitSecond, i31.waitHalf]));
+    const i32 = W.cardParse.info(infoHex('0302'));
+    ok(i32.waitMore === 2 && i32.waitSecond === 2 && i32.firstPinGiven === false && i31.firstPinGiven === true,
+       'a later minor (3.2): 3.1’s waits, the safest known, but VERIFY_PIN after its first PIN as before (only 3.1 itself is known to give it)', JSON.stringify([i32.waitMore, i32.firstPinGiven]));
     ok(i31.holds && i31.holds.claim === 4 && i31.holds.history === 3 && i31.holds.reset === 7, 'and its held taps: the claim 4, the history 3, the reset 7 with the history’s', JSON.stringify(i31.holds));
     const s31 = (limit, leaves, made, second) => W.cardWaitSigns(limit, leaves, made, second, true, i31.waitOver, i31.waitMore, i31.waitFloor, { second: i31.waitSecond, half: i31.waitHalf });
     const s30 = (limit, leaves, made, second) => W.cardWaitSigns(limit, leaves, made, second, true, i30.waitOver, i30.waitMore, i30.waitFloor, { second: i30.waitSecond, half: i30.waitHalf });

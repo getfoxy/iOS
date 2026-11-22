@@ -16,9 +16,7 @@
  * "The till's phone dies" is its owed row dropped from its storage: what a different phone never had. As every suite that
  * drives the real wallet does, this one ends by asking whether each phone's entries account for what it holds.
  */
-const { inTapMint, funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
-// (what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
-inTapMint();
+const { funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
 const { makeCard } = require('./flashcard-card');
 
 let failed = 0;
@@ -60,7 +58,20 @@ const parts = (list) => JSON.stringify(list);
 async function read(ctx, card, opts) {
   card.tap();
   card.sent.length = 0;
-  return ctx.W.cardLook(card, Object.assign({ mine: true, change: true }, opts || {}));
+  const first = await ctx.W.cardLook(card, Object.assign({ mine: true, change: true }, opts || {}));
+  /* The keeper's rule (2026-11-21): the mint is never asked while the card is held. So, as the phone does, the first tap sees the openings,
+   * the mint is asked with the card gone, and the owner's next tap writes what it answered: a read here is those two taps, the second's
+   * answer returned (with `first`). A suite that makes the mint slow on purpose (`_cardFetchWait` above 0) reads once. */
+  if (Number(ctx.W._cardFetchWait) > 0 || !(first && first.owes && first.owes.later)) return first;
+  const after = await first.owes.later;
+  await settle();
+  // nothing the mint signed (not made by the till, or no answer): the first tap's word, as the mint gave it, and no second tap
+  if (!(after && after.parts && after.parts.some((p) => p.state === 'fetched'))) { first.owes = Object.assign({}, after, { wrote: 0 }); return first; }
+  card.tap();
+  card.sent.length = 0;
+  const second = await ctx.W.cardLook(card, Object.assign({ mine: true, change: true }, opts || {}));
+  second.first = first;
+  return second;
 }
 /* The mint’s answers to a restore held back until `release()`, for a mint that is slow. */
 function holdRestores(ctx) {
@@ -113,8 +124,8 @@ function holdRestores(ctx) {
     ok(cmds.indexOf('19') > 0 && cmds.indexOf('19') < cmds.indexOf('27') && count(card, '19') === 1 && count(card, '27') === loads && count(card, '30') === 0 && count(card, '40') === 0,
        'the openings are read (a page of three), then the pieces go on, one each with the mint’s proof (LOAD_CHANGE), and no PIN is sent',
        count(card, '19') + ' GET_CHANGE, ' + count(card, '27') + ' LOAD_CHANGE, ' + count(card, '40') + ' PIN');
-    ok(steps.join(' ') === 'mint writing' && lines.filter((p) => p.step === 'fetching' && p.sats === change).length === 1 && lines.filter((p) => p.step === 'writing' && p.n === k).length === loads,
-       'the screen is told the mint is being asked, for how much, and then that pieces are being written', steps.join(' ') + '; ' + lines.length + ' line(s)');
+    ok(steps.join(' ') === 'mint writing' && lines.filter((p) => p.step === 'fetching').length === 0 && lines.filter((p) => p.step === 'writing' && p.n === k).length === loads,
+       'the screen is told the mint is being asked (with no hold for it: no “fetching” line, the card is never held for the mint), and at the next tap that pieces are being written', steps.join(' ') + '; ' + lines.length + ' line(s)');
     ok(pending(card).length === 0 && (await card.send('b019000000')) === '009000', 'the card lists no openings after: it let each go as its piece was written');
     ok(owedRows(H).length === hOwed && H.W.cardOwed().length === 0 && new Set(nonces(card)).size === nonces(card).length, 'the owner owes it nothing, and nothing is on the card twice');
     // a second look finds nothing owed, and asks the mint nothing
@@ -323,6 +334,7 @@ function holdRestores(ctx) {
     dies(Q.R);
     const both = pending(Q.card).length, bothSats = pending(Q.card).reduce((n, x) => n + x.amount, 0), heldSats = Q.card.balance();
     const qSecond = await read(Q.H, Q.card);
+    await settle();   // (each asking starts once its read has let the card go)
     ok(says(qFirst) === parts([['fetching', 24, 2]]) && says(qSecond) === parts([['fetching', bothSats, both]]) && both > 2 && holdQ.held() === 2,
        'two readings while the mint is slow, the second with more openings: two askings, since they are not the same set', says(qSecond) + ', held ' + holdQ.held());
     holdQ.release();
@@ -390,6 +402,11 @@ function holdRestores(ctx) {
     // (the card's own change, its openings: what the till made beside it, if anything, died with the till)
     const k = pending(card).length, change = pending(card).reduce((n, x) => n + x.amount, 0);
     ok(paid.sats === 681 && change > 0 && change <= paid.change.sats && k >= 3, 'a change of several pieces, one command each to write', k + ' openings, ' + change);
+    // (the tap before: the openings seen, the mint asked with the card gone; its answer is what the next tap writes)
+    card.tap();
+    const pre = await H.W.cardLook(card, { mine: true, change: true });
+    if (pre.owes && pre.owes.later) await pre.owes.later;
+    await settle();
     card.tap();
     card.sent.length = 0;
     card.leaveBefore('27', 2);
@@ -407,6 +424,10 @@ function holdRestores(ctx) {
     G.card.tap();
     await G.R.W.cardPay(G.card, { sats: 1000, pin: '1234' });
     dies(G.R);
+    G.card.tap();
+    const preG = await G.H.W.cardLook(G.card, { mine: true, change: true });
+    if (preG.owes && preG.owes.later) await preG.owes.later;
+    await settle();
     G.card.tap();
     // (the read before the write sends GET_INFO twice; its read again is the third)
     G.card.leaveBefore('01', 3);

@@ -75,8 +75,9 @@ function page(o) {
           ? reply(w, m.id, null, 'The Internet connection appears to be offline') : reply(w, m.id, text));
       }
       if (m.action === 'mintRequest') {
+        const askPath = new URL(m.url).pathname;
         // every request the mint is sent, in order with the card's sheet (`ctx.trace`), and which circuit it left on
-        ctx.trace.push('mint ' + new URL(m.url).pathname);
+        ctx.trace.push('mint ' + askPath);
         ctx.circuits.push({ path: new URL(m.url).pathname, circuit: m.circuit || '', at: Date.now() });
         if (ctx.deaf) return reply(w, m.id, null, 'The Internet connection appears to be offline');
         // by the address asked: the second mint's requests are the second mint's
@@ -223,6 +224,7 @@ function page(o) {
   ctx.mint3 = mint3;
   ctx.phone = phone;
   ctx.W._nodeProbeDelay = [86400000, 86400000];
+  pagesMade.push(ctx);
   return ctx;
 }
 
@@ -245,6 +247,17 @@ const cardDeliveryOn = () => { deliveryOn = true; };
  *                 2026-11-21 (the keeper: the card is never held for the network, CARD_FETCH_WAIT 0): the suites whose subject is
  *                 what is written once the mint's answer is in hand. tests/flashcard-pickup.js holds the default. */
 let mintInTap = false;
+/* Every restore or state check sent while a card was held, in any page of the run: printed, and the run failed, as it exits. */
+const heldAsks = [];
+/* The keeper's rule (2026-11-21): the mint is never asked of a card's change (a restore, or the state of what is owed to it) while a card
+ * is held. Each page's wallet counts any it made (`_cardHeldAsks`), and the run fails at its end where one did. */
+const pagesMade = [];
+process.on('exit', (code) => {
+  pagesMade.forEach((c) => { try { (c.W._cardHeldAsks ? c.W._cardHeldAsks() : []).forEach((x) => heldAsks.push(x)); } catch (e) {} });
+  if (!heldAsks.length) return;
+  console.log('FAIL  the mint was asked of a card\u2019s change while the card was held (' + heldAsks.length + '): ' + heldAsks.slice(0, 3).join(' | '));
+  if (!code) process.exitCode = 1;
+});
 const inTapMint = () => { mintInTap = true; };
 
 async function funded(o, sats) {

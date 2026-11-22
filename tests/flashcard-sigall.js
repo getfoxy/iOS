@@ -325,9 +325,9 @@ async function world(feePpk, sats, make) {
     L.card.sent.length = 0;
     const onBefore = L.card.balance();
     const long = await L.R.W.cardPay(L.card, { sats: 600, pin: '1234' }).then(() => null, (x) => x);
-    // (asked through CARD_WAIT_POLLS, 100 since 2026-11-21: 54 cut a 40 s wait off at 26 s on the fastest chip, 08a-flashcard.js)
+    // (asked through CARD_WAIT_POLLS, 54: the most the planning lets through, with room, 08a-flashcard.js)
     // (CLAIMS: given up in the wait with its pieces read unspent, the payment's claim is kept, to be asked for by its digest)
-    ok(long && long.card === 'tap-limit' && long.paced === true && long.hidden === true && count(L.card, '24') === 101 && L.card.balance() === onBefore
+    ok(long && long.card === 'tap-limit' && long.paced === true && long.hidden === true && count(L.card, '24') === 55 && L.card.balance() === onBefore
        && swaps(L.R).length === (CLAIMS ? 1 : 0) && L.R.W.cardTaken().length === 0,
        'a payment the card makes wait longer than a tap lasts is given up, with nothing signed and nothing kept, and said as that', long && long.message);
     // the holder's own phone lifts the limit to take money off, and puts it back
@@ -897,7 +897,8 @@ async function world(feePpk, sats, make) {
     const topped = await D.H.W.cardAdd(D.card, { sats: 15000, pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     await settle();
     // (an owed row is the whole top-up until all of it is on the card: the next write skips what went on already)
-    const owedTop = D.H.W.cardOwed().reduce((n, r) => n + r.sats, 0);
+    // (the card's own change from the prices paid is asked of the mint with the card gone, and owed beside the top-up: counted apart)
+    const owedTop = D.H.W.cardOwed().filter((r) => r.kind !== 'change').reduce((n, r) => n + r.sats, 0);
     ok(!topped.refused || (topped.refused === 'full' && owedTop === 15000 && D.card.balance() < onTop + 15000),
        'a top-up cut short for room keeps the whole of it owed to the card, part of it on already', JSON.stringify({ refused: topped.refused, card: D.card.balance(), owed: owedTop }));
     if (D.H.W.cardOwed().length) { D.card.tap(); await D.H.W.cardWrite(D.card, { pin: '1234' }).catch(() => null); }

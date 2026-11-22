@@ -14,7 +14,25 @@
  * write keeps for teaching, a keyset at a time; and a reader's refund key at a PIN tap, never a load's. The card is the model
  * (tests/flashcard-card.js).
  */
-const { funded, newCard, binaryLoad, why, OTHER_WORDS, MINT, MINT2 } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, OTHER_WORDS, MINT, MINT2, settle } = require('./flashcard-kit');
+/* The keeper's rule (2026-11-21): the mint is never asked while a card is held. The owner's read sees the openings, the mint is asked with
+ * the card gone, and the next tap has its answer in hand (`seen`: those two taps where the mint signed something, else the first tap's read
+ * with what the mint then said); a guest's tap likewise, the answer kept in memory for its next (`guestSeen`). */
+async function seen(W, c, opts) {
+  const first = await W.cardLook(c, Object.assign({ mine: true, change: true }, opts || {}));
+  if (!(first && first.owes && first.owes.later)) return first;
+  const after = await first.owes.later;
+  await settle();
+  if (after && after.parts && after.parts.some((p) => p.state === 'fetched')) { c.tap(); return W.cardLook(c, Object.assign({ mine: true, change: true }, opts || {})); }
+  first.owes = Object.assign({}, after, { wrote: first.owes.wrote });
+  return first;
+}
+async function guestSeen(W, c, opts) {
+  const first = await W.cardGuestLook(c, opts).catch(() => null);
+  await settle();
+  for (let i = 0; i < 20 && W.cardChangeAhead; i++) { await W.cardChangeAhead(c.key); await settle(); }
+  return first;
+}
 const { appOn } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -114,7 +132,7 @@ function tillWords(ctx, r) {
        '1  and the till says where it goes on: at the holder’s phone, with FINISH THIS CHANGE', JSON.stringify(words));
     // the holder's read: the mint signed it, in another keyset, so it is never NOT YET MADE BY THE TILL
     c.tap();
-    const look = await H.W.cardLook(c, { mine: true, change: true });
+    const look = await seen(H.W, c);
     const states = ((look.owes && look.owes.parts) || []).map((p) => p.state);
     ok(states.indexOf('unmade') < 0 && states.join() === 'mend' && look.owes.amount === owes,
        '1  the holder’s read: the change NEEDS THE CARD’S PIN, never NOT YET MADE BY THE TILL', JSON.stringify(states));
@@ -159,6 +177,8 @@ function tillWords(ctx, r) {
     const words = tillWords(G, w1);
     ok(paid === 600 && owes > 0 && w1.why === 'key' && words.kind === 'fc-keys' && /VIEW AS GUEST/.test(words.reason),
        '2  a card with no owner: the till keeps it, and says it goes on with VIEW AS GUEST and the PIN', JSON.stringify({ paid, owes, why: w1.why || w1.error, words }));
+    c.tap();
+    await guestSeen(H.W, c, { pin: '5555' });
     c.tap();
     const g = await H.W.cardGuestLook(c, { pin: '5555' }).then((x) => x, (e) => ({ error: (e && e.card) || e.message }));
     ok(owing(c).length === 0 && c.balance() === 1024 - 600 && g.owes && g.owes.wrote === owes && c.state.openings.every((x) => x.state !== 'pending'),
@@ -208,6 +228,8 @@ function tillWords(ctx, r) {
     await T.W.cardLook(c);
     ok(T.W.cardStuck().filter((x) => x.card === c.key && x.why === 'keys').length === 1, '4  a read at the till while the card still lists it keeps the till’s row', String(T.W.cardStuck().filter((x) => x.card === c.key).length));
     c.tap();
+    await seen(H.W, c);
+    c.tap();
     const before = c.balance();
     await H.W.cardAdd(c, { sats: 100, pin: '6666' }).catch(() => null);
     ok(owingSum(c) === 0 && c.balance() === before + 100 + owes, '4  the holder’s next add of money puts the change on, in that tap', JSON.stringify({ before, after: c.balance(), left: owingSum(c) }));
@@ -233,6 +255,8 @@ function tillWords(ctx, r) {
     const words = r.why === 'keys' ? tillWords(T, r) : { kind: r.why || r.error };
     ok(owes > 0 && words.kind === 'fc-keys' && /VIEW AS GUEST/.test(words.reason) && !/add money/.test(words.reason),
        '5  a card with no owner: the till’s words send its holder to VIEW AS GUEST with the PIN', JSON.stringify(words));
+    c.tap();
+    await guestSeen(H.W, c, { pin: '7777' });
     c.tap();
     await H.W.cardGuestLook(c, { pin: '7777' }).catch(() => null);
     ok(owingSum(c) === 0, '5  and VIEW AS GUEST puts it on', String(owingSum(c)));
@@ -304,7 +328,7 @@ function tillWords(ctx, r) {
     await T.W.cardPay(c, { sats: 300, pin: '7171' }).catch(() => null);
     const opened = owingSum(c);
     c.tap();
-    const look = await H.W.cardLook(c, { mine: true, change: true }).catch(() => null);
+    const look = await seen(H.W, c).catch(() => null);
     H.mint.dleqIs(true);
     const fetched = ((look && look.owes && look.owes.openings) || []).filter((x) => x.state === 'stuck').length;
     ok(opened > 0 && fetched > 0 && !H.storage.getItem('foxy.flashcard.noproof'), '7  the holder’s fetch answered with no proof keeps no note: only a till’s own swap answer does',

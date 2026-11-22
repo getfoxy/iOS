@@ -15,9 +15,7 @@
  * 20-split-values.js, are added with `appOn(ctx, start, { split: true })`).
  *
  * The render snapshots pin how these look. This pins what they do. */
-const { inTapMint, funded, newCard, binaryLoad, history, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
-// (the change screens show what goes on once the mint's answer is in hand, as before 2026-11-21: the in-tap wait at 0 is flashcard-pickup.js's)
-inTapMint();
+const { funded, newCard, binaryLoad, history, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -1944,6 +1942,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       owner.fcRead(true);
       await until('the card to be read', () => !!owner.state.fc);
     };
+    /* (the keeper's rule, 2026-11-21: the mint is never asked while the card is held. The owner's first tap sees the openings, the mint is
+     * asked with the card gone, and the next tap puts on what it signed: `readTwice` is those two taps) */
+    const readTwice = async () => { await readIt(); await settle(); oc.tap(); await readIt(); await settle(); };
 
     // nothing owed: no line
     await readIt();
@@ -1954,15 +1955,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const paid = await T1.W.cardPay(oc, { sats: 1000, pin: '1234' });
     dies(T1);
     OH.sheet.length = 0;
-    await readIt();
-    await settle();
+    await readTwice();
     let v = vals(owner);
     // (the card makes the change of 1,000 from 1024 512 256 128 64 16 itself: 24 sats, a 16 and an 8, at a dollar of 1,000 sats)
     const owedN = paid.change.sats, owedUsd = '$' + (owedN / 1000).toFixed(2);
     ok(owedN === 24 && v.fcOwesShown === undefined && owner.fcHistNotes(owner.state.fc).some((r) => r.kind === 'owes') && lines(owner).join('|') === 'CHANGE OWED TO THIS CARD · ' + owedUsd + ' (₿' + owedN + ') — FETCHED AND PUT ON' && owner.state.fc.balance === 1000,
        'a till that never handed its change over: the owner’s screen says the ' + owedN + ' owed to the card, in dollars first and the sats after, were fetched and put on', lines(owner).join('|'));
-    ok(OH.sheet[OH.sheet.length - 1] === 'end: Done. See the screen.' && OH.sheet.indexOf('say: Asking the mint') >= 0 && OH.sheet.indexOf('say: Asking for change owed.') >= 0,
-       'and the phone’s sheet said the mint was being asked, and ends saying the change is back on the card', OH.sheet.filter((x) => /^(say|end):/.test(x)).slice(-4).join(' / '));
+    ok(OH.sheet[OH.sheet.length - 1] === 'end: Done. See the screen.' && OH.sheet.indexOf('say: Asking the mint') >= 0 && OH.sheet.indexOf('say: Asking for change owed.') < 0,
+       'and the phone’s sheet said the mint was being asked (and never held the card for it: no “Asking for change owed.”), and the next tap ends with the change back on the card', OH.sheet.filter((x) => /^(say|end):/.test(x)).slice(-4).join(' / '));
     ok(owedN > 0 && open() === 0 && oc.balance() === 1000, 'the card holds it', String(oc.balance()));
 
     // the till has not made its swap: not yet made
@@ -1973,6 +1973,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const owedLater = open();
     ok(lost && lost.card === 'waiting' && owedLater > 0, 'a payment whose swap never reaches the mint leaves the card change to make', String(owedLater));
     await readIt();
+    await settle();   // (the line follows what the mint says, asked with the card gone)
     v = vals(owner);
     ok(v.fcOwesShown === undefined && lines(owner).join('|') === 'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater) + ' — NOT YET MADE BY THE TILL' && owner.state.fc.balance === oc.balance(),
        'a change the mint has not signed yet: NOT YET MADE BY THE TILL, with what is owed', lines(owner).join('|'));
@@ -1987,7 +1988,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const both = open();
     const fetchedPart = both - owedLater;
     ok(first.change && first.change.sats === fetchedPart && fetchedPart > 0, 'another till pays and dies too', String(fetchedPart));
-    await readIt();
+    oc.tap();
+    await readTwice();
     ok(lines(owner).join('|') === ['CHANGE OWED TO THIS CARD · ' + owner.fcBoth(fetchedPart) + ' — FETCHED AND PUT ON',
                                    'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater) + ' — NOT YET MADE BY THE TILL'].join('|'),
        'two states at once: a line for each, what was put on first', lines(owner).join('|'));
@@ -2012,8 +2014,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await readIt();
     const beingFetched = lines(owner);
     // (which of the openings the mint has signed for and which not is its to say: all that are asked after are being fetched until it does)
-    ok(beingFetched.join('|') === 'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater + slow) + ' — BEING FETCHED' && oc.balance() === heldBalance,
-       'a mint that has not answered when the tap goes on: BEING FETCHED, for all that is asked after, and nothing written', beingFetched.join('|'));
+    // (what the mint said lately of an opening is said while it is asked again: the till that never posted, NOT YET MADE; the new one BEING FETCHED)
+    ok(beingFetched.join('|') === ['CHANGE OWED TO THIS CARD · ' + owner.fcBoth(slow) + ' — BEING FETCHED', 'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater) + ' — NOT YET MADE BY THE TILL'].join('|') && oc.balance() === heldBalance,
+       'a mint that has not answered when the tap goes on: BEING FETCHED for what it has said nothing of yet, and nothing written', beingFetched.join('|'));
     OH.W._scanResult = real;
     OH.fate = null;
     held.splice(0).forEach((a) => real(a[0], a[1], a[2]));

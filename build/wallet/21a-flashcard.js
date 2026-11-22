@@ -176,6 +176,9 @@
      * and `owes.later` is a promise of the same once it has answered. */
     cardLook: function (link, opts) {
       return cardLook(link, opts).then(function (card) {
+        /* (what this phone holds in doubt for the card, asked of the mint once it is let go: so that the next tap, the write, has the mint's
+         * word in hand; the mint is never asked while the card is held) */
+        if (card && card.key) cardWhenFree(function () { return cardOwedPrune(card); }).then(null, function () { return 0; });
         return (opts && opts.change) ? cardOwnerFinish(link, opts, card) : card;
       }).then(function (card) {
         // change this phone kept for the card's holder, on the card now: let go (`cardStuckSettle`)
@@ -1496,18 +1499,30 @@
        * the payer's own, the card checks the mint's proof of each piece as it takes it, and a pretend card gains nothing, since the
        * openings stay on the real card and its change is asked of the mint again at its next tap. */
       if (o.change && !o.owner && !pin) how.noAuth = true;
+      // (`uncapped`: a write that is to take everything waiting for the card in this tap, the pickup's; the card read is marked, no global)
+      var uncapped = !!o.uncapped;
+      // (and asked again once this write lets the card go: a row it left in doubt, a write cut short, is asked of the mint for the next tap)
+      var pruneAfter = null;
+      var pruneLater = function () { if (pruneAfter) { var c0 = pruneAfter; cardWhenFree(function () { return cardOwedPrune(c0); }).then(null, function () { return 0; }); } };
       var before = null;
       // (a link that is not a sheet of the phone's, a card held to a reader in a suite, is timed from this write's own read)
       if (link && !link.one) { try { link.firstAnswerAt = 0; } catch (e0) {} }
       return cardLook(link, how).then(function (card) {
         before = card;
+        if (uncapped) card.uncapped = true;
         if (card.info.pin === 'blocked') throw cardRefused('6983');
         if (!o.owner && !o.change && !pin && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         if (asOwner && !card.info.owner) throw cardRefused('6a90');
         // not the tap after a payment after all (a read came between, say): the PIN is what writes
         if (o.change && !o.owner && !card.info.changeOwed) throw cardRefused('6982');
+        // (`inHandOnly`, the pickup's: THIS card's rows decide it; with nothing this phone can put on for it, nothing is written)
+        if (o.inHandOnly && !(cardInHand(card.key) > 0)) throw cardError('nothing-in-hand', 'This phone holds nothing for that card to put on.');
         // what was found for this card is asked of the mint before any of it is written
-        return cardOwedPrune(card).then(null, function () { return 0; }).then(function () {
+        /* (what was found for this card is asked of the mint with the card let go, for the next tap: never while it is held, the keeper's rule;
+         * a row in doubt waits until it has been asked, `cardWriteOwed`) */
+        cardWhenFree(function () { return cardOwedPrune(card); }).then(null, function () { return 0; });
+        pruneAfter = card;
+        return Promise.resolve(0).then(function () {
           if (o.change && !o.owner) return null;
           // a card with no PIN (1.16) is written by whoever holds it: nothing to give
           if (!asOwner && !pin) return null;
@@ -1550,6 +1565,8 @@
         // (the change tap's read after it asks no proof of the key either, as its read before did not: `how.noAuth`)
         return cardLook(link, asOwner ? { mine: true, short: true } : { short: true, noAuth: !!how.noAuth });
       }).then(function (card) {
+        // (the mint asked after this write of what is in doubt, as the card reads now)
+        if (pruneAfter && card && card.key === pruneAfter.key) pruneAfter = card;
         /* The line a phone test of the five seconds is read from: the pieces this write put on, the milliseconds from its first load
          * command to its last answer, and the card's time in the field, from its first answer in this sheet to its last. */
         try {
@@ -1568,8 +1585,9 @@
         out.landed = (wrote.pieces || []).map(function (p) { return p && p.nonce; }).filter(Boolean);
         // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)
         out.done = (wrote.done || []).slice();
+        pruneLater();
         return out;
-      });
+      }, function (e) { pruneLater(); throw e; });
     },
 
     /* Both, in one tap: read the card, make the pieces, write them (`opts.owner`
@@ -1949,14 +1967,12 @@
       var o = opts || {};
       var self = this;
       var picked = null;
-      // (the change tap's write, whole: `_cardTapUncapped` for this write alone, so nothing waiting is left for later)
-      var was = FoxyWallet._cardTapUncapped;
-      FoxyWallet._cardTapUncapped = true;
-      var first = self.cardWrite(link, { change: true, progress: o.progress }).then(function (r) { picked = r; }, function (e) {
-        // nothing owed to the card after all (6982: it says it owes nothing), or nothing this phone holds: the payment goes on
+      /* This card's own rows alone decide it (a read, the short way, in the same tap): with nothing this phone can put on for it, the payment
+       * goes on as `cardPay` does; with some, all of it is written first, the write not held to the change tap's seconds (`uncapped`). */
+      return self.cardWrite(link, { change: true, progress: o.progress, uncapped: true, inHandOnly: true }).then(function (r) { picked = r; }, function (e) {
+        // nothing owed to the card after all (6982: it says it owes nothing): the payment goes on
         if (e && e.card === 'gone') throw e;
-      });
-      return first.then(function () { FoxyWallet._cardTapUncapped = was; }, function (e) { FoxyWallet._cardTapUncapped = was; throw e; }).then(function () {
+      }).then(function () {
         return self.cardPay(link, o);
       }).then(function (r) { if (r && picked) r.picked = picked; return r; });
     },

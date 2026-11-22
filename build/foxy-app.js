@@ -29123,8 +29123,12 @@ class Component extends DCLogic {
                  const picked = !send && !xm && !!(this.recvPicked && this.recvPicked(usd ? 'usd' : 'sat'));
                  /* The pickup order (the keeper, 2026-11-21): where this phone holds change the mint signed for a card (`fetched`), the tap writes
                   * all of it first and then pays (`cardPickupPay`): the owner's one tap, and a till's second tap after it fetched a card's
-                  * waiting change with the card gone (`fcPickupShort`). Otherwise the payment alone. */
-                 const pickupFirst = !offline && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
+                  * waiting change with the card gone (`fcPickupShort`). Otherwise the payment alone. Which card it is is the tap's to say: the
+                  * wallet writes first only where THIS card has rows it can put on (`cardInHand`), and pays straight away where it has none. */
+                 /* (not where the card pays out of this phone, `send`, or a hold for another mint: a write first in that tap reads the card as a
+                  * change tap does, without the owner's word on its limit, and the limit's wait would go unplanned; its change goes on at its
+                  * owner's next read) */
+                 const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
                  return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       picked ? { kept: true } : {},
@@ -29139,8 +29143,10 @@ class Component extends DCLogic {
                    });
                })
       .then((r) => {
-        // (the currency chosen is this payment's, and the next asks again)
+        // (the currency chosen is this payment's, and the next asks again; and a pickup's second tap is over)
         this._fcFrom = null;
+        this._fcPickupNext = false;
+        this._fcPickupTried = null;
         // paying out of this phone: the card has paid this phone, and the payment it is for is made now
         if (send) { this.fcOutPay(r, send, sats); return; }
         this.haptic && this.haptic('success');
@@ -29224,6 +29230,8 @@ class Component extends DCLogic {
         // a piece the card signed as it was taken away, whose answer never came: said, quietly
         if (r && r.torn > 0) this.toast(this.fcSats(r.torn, unit) + ' the card signed as it was taken away never reached this phone.', true);
       }, (e) => {
+        // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
+        this._fcPickupNext = false;
         // not paid: nothing of this payment's is held back (a hold begun as the mint was asked is let go)
         this.fcDropConfirm();
         /* A card at another mint than this phone's, at a receive (not a share of a bill, nor a card paying out of this phone): it pays
@@ -29271,10 +29279,12 @@ class Component extends DCLogic {
         if (e && e.card === 'not-enough' && e.still > 0) { this.fcShortHeld(e, this.fcAskIn(this.fcUnitOf(e), sats, usd, terms, send)); return; }
         /* Not enough on the card, and change an earlier payment left is owed to it (`e.waiting`): fetched now, with the card gone, and paid at
          * a second tap that writes it first (`fcPickupShort`). */
+        this._fcPickupNext = false;
         if (e && e.card === 'not-enough' && e.waiting && !offline) {
-          this.fcPickupShort(e, () => { this._fcPickupNext = true; this.fcPayRun(sats, pin, offline, false, share, send, usd, terms); });
+          this.fcPickupOnShort(e, () => this.fcPayRun(sats, pin, offline, false, share, send, usd, terms));
           return;
         }
+        this._fcPickupTried = null;
         // that tap read no card, or the card left before signing anything more: the hold stands, said with TAP CARD
         if (resuming && e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcHeldCard(sats, pin, offline, share, send, usd, terms, e.cardUnit, e.key); return; }
         this._fcFrom = null;
@@ -29287,6 +29297,19 @@ class Component extends DCLogic {
    * all of the change first and pays (`again`). Change the mint has not signed (the phone that owes it has not posted its swap) is refused in
    * words that say so. */
   FC_PICKUP_WORDS = 'Picking up your waiting change.';
+  /* A payment short of money where change is waiting for the card: one pickup a payment. A second refusal for the same card after the
+   * pickup's tap (it put nothing on, or not enough) is said as not enough, and the change is never asked for again in a loop. Answers
+   * 'picking' or 'refused'. */
+  fcPickupOnShort(e, rerun) {
+    const key = String((e.waiting && e.waiting.card && e.waiting.card.key) || '');
+    if (this._fcPickupTried && this._fcPickupTried === key) {
+      this._fcPickupTried = null;
+      this.fcPickupRefuse(Math.round(Number(e.waiting.amount) || 0), this.fcUnitOf(e));
+      return 'refused';
+    }
+    this.fcPickupShort(e, () => { this._fcPickupNext = true; this._fcPickupTried = key; rerun(); });
+    return 'picking';
+  }
   fcPickupShort(e, again) {
     const W = this.fcW();
     const u = this.fcUnitOf(e);
@@ -29295,10 +29318,14 @@ class Component extends DCLogic {
       const got = Math.round(Number(p && p.amount) || 0) + Math.round(Number(e.waiting && e.waiting.here) || 0);
       if (got > 0) { again(); return; }
       const still = Math.round(Number(p && p.unmadeAmount) || Number(e.waiting && e.waiting.amount) || 0);
-      this.blockedCard('fc-pickup', { tone: 'warn', title: 'NOT ENOUGH ON THE CARD', reason: this.fcPickupLater(still, u), shut: { label: 'OK' } });
+      this._fcPickupTried = null;
+      this.fcPickupRefuse(still, u);
     };
     if (!W || !W.cardPickupFetch) { done(null); return; }
     W.cardPickupFetch(e.waiting).then(done, () => done(null));
+  }
+  fcPickupRefuse(amount, unit) {
+    this.blockedCard('fc-pickup', { tone: 'warn', title: 'NOT ENOUGH ON THE CARD', reason: this.fcPickupLater(amount, unit), shut: { label: 'OK' } });
   }
   // the refusal's words where the waiting change cannot be had yet
   fcPickupLater(amount, unit) {
