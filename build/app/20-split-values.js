@@ -304,7 +304,13 @@
       if (this.copySecret(spInv)) this.setState({ spCopied: idx, spShared: -1 });
       else this.toast('Could not copy', true);
     };
-    v.spShareInv = () => this.setState({ spShared: idx, spCopied: -1 });
+    /* The phone's share sheet, as the receive screen's SHARE opens it. It only said SHARED, and nothing was shared. */
+    v.spShareInv = () => {
+      if (!spInv) { this.toast('That invoice is still being made.', true); return; }
+      const W = window.FoxyWallet;
+      if (!W || !W.share || !W.share(spInv)) { this.toast('Sharing is only available in the app.', true); return; }
+      this.setState({ spShared: idx, spCopied: -1 });
+    };
     v.spScanToken = () => this.spScanToken(idx);
     /* TAP, on a share. The same press as on the receive screen: it is what
      * puts this phone on the air, and nothing here advertises without it

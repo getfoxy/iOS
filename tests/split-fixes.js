@@ -354,6 +354,20 @@ async function h8() {
   ok(!r.received && !r.ticked, 'H8: a token from the mint the wallet is on now, not the bill\u2019s, is refused', JSON.stringify(r.a.toasts));
 }
 
+async function m1() {
+  const W = billWallet({ id: 'gg', ways: 2, rows: [{ hash: 'g0', bolt11: 'lnG0', sats: 1000, paid: false }] });
+  const shared = [];
+  W.share = (t) => { shared.push(t); return true; };
+  const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'gg', spWays: 2, spAmt: '200', spInvoices: ['lnG0'], spPaid: [], spRail: 'LIGHTNING', spShared: -1 });
+  a.splitVals(a.state, 'spPayer').spShareInv();
+  ok(shared.join() === 'lnG0' && a.state.spShared === 0 && a.splitVals(a.state, 'spPayer').spShareLabel === 'SHARED',
+    'M1: SHARE opens the share sheet with the share\u2019s code, and then says SHARED', JSON.stringify(shared));
+  W.share = () => false;
+  const b = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'gg', spWays: 2, spAmt: '200', spInvoices: ['lnG0'], spPaid: [], spRail: 'LIGHTNING', spShared: -1 });
+  b.splitVals(b.state, 'spPayer').spShareInv();
+  ok(b.state.spShared === -1 && /only available in the app/.test(b.toasts.join()), 'M1: where no share sheet opens it does not say SHARED');
+}
+
 async function run() {
   await c4();
   await c1();
@@ -364,6 +378,7 @@ async function run() {
   await h4();
   await h7b();
   await h8();
+  await m1();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
