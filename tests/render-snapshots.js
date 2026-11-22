@@ -1414,6 +1414,9 @@ function cards() {
   // money made for a card between its taps, the last sheet cancelled (26f-flashcard.js `fcNotYet`): TRY AGAIN and LATER; and TRY AGAIN at another card
   add('card: not on the card yet, the last sheet cancelled', (a) => a.fcNotYet({ only: 'k1' }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'load', sats: 600 }] } });
   add('card: not on the card yet, another card at try again', (a) => a.fcNotYet({ only: 'k1', other: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'load', sats: 600 }] } });
+  // a payment's change tap, its sheet cancelled (`fcNotYet`, `changeNotYet`), and its TRY AGAIN at another card
+  add('card: change not on the card yet', (a) => a.fcNotYet({ changeNotYet: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'change', sats: 600 }] } });
+  add('card: change not on the card yet, another card at try again', (a) => a.fcNotYet({ changeNotYet: true, other: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'change', sats: 600 }] } });
   add('stage: 1f tap again, a payment', (a) => a.fcFailed(Object.assign(new Error('Card taken away too soon.'), { card: 'gone', tapAmount: '$15.25' }), { paying: true, taken: true, again() {} }),
     { wallet: { cardSession: () => Promise.resolve() } });
   // a limit's first step (no daily limit is asked for), what making this phone a card's owner says, and what a till says when a card cannot cover a payment

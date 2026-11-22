@@ -3244,6 +3244,8 @@
   fcWriteRun(pin, o) {
     const W = this.fcW();
     const opt = o || {};
+    // (a tap begun: a PIN an earlier NOT ON THE CARD YET held is let go, whatever took it down, `fcNotYet`)
+    this.fcNotYetDrop();
     const how = opt.owner ? { owner: true } : opt.change ? { change: true } : { pin };
     const looks = opt.receive ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit) : {};
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
@@ -3258,7 +3260,7 @@
                   * its change (so it is the card that is owed it): a card that took none and wants a PIN is asked for it, as any other, and the PIN of
                   * one card is never put to another. */
                  if (opt.change && opt.paidPin) {
-                   const first = (w) => W.cardWrite(link, Object.assign({ progress }, w));
+                   const first = (w) => W.cardWrite(link, Object.assign({ progress }, w, opt.only ? { only: opt.only } : {}));
                    return first({ change: true }).then((w) => {
                      if (!(w && w.left > 0 && w.why === 'pin-needed')) return w;
                      return first({ pin: opt.paidPin }).then((w2) => Object.assign({}, w2, { amount: (Number(w.amount) || 0) + (Number(w2.amount) || 0), sats: (Number(w.sats) || 0) + (Number(w2.sats) || 0) }));
@@ -3276,21 +3278,21 @@
               ? this.fcWriteAsk(Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false }))
               // (TRY AGAIN on NOT ON THE CARD YET with another card held up: nothing written to it, and the same two choices, `fcNotYet`)
               : (opt.notYet && e && e.card === 'wrong-card')
-                ? this.fcNotYet(Object.assign({}, opt, { other: true }))
+                ? this.fcNotYet(Object.assign({}, opt, { other: true }), pin)
               : (e && e.card === 'cancelled')
-                ? this.fcStillWaiting(opt)
+                ? this.fcStillWaiting(opt, pin)
                 /* The card left after some pieces went on: the sheet again by
                  * itself for the rest. A tap of it that reads no card says what
                  * is still waiting. Where nothing went on, the card says so and
                  * waits to be asked, so a card that keeps leaving is not asked forever. */
                 // the sheet asked for the card again and was dismissed: what is still waiting is said, with TAP CARD
                 : (e && e.card === 'gone' && e.sheetClosed)
-                  ? this.fcStillWaiting(opt)
+                  ? this.fcStillWaiting(opt, pin)
                 : (e && e.card === 'gone' && e.wrote > 0)
                   ? this.fcWriteAgain(opt)
                   /* (and with none of it on: the money still waits for the card, TAP AGAIN, 1e) */
                   : (e && e.card === 'gone')
-                    ? this.fcStillWaiting(opt)
+                    ? this.fcStillWaiting(opt, pin)
                     : (this.fcReleaseConfirm('the change tap failed'), this.fcFailed(e, { again: () => this.fcWriteAsk(opt) })));
   }
 
@@ -3506,9 +3508,12 @@
    * or was cancelled): what is still waiting is said again, with the tap to
    * try once more, instead of nothing. A person who has just been told to tap
    * for their change must not be left wondering whether anything happened. */
-  fcStillWaiting(opt) {
-    // money made for this card between its taps (`notYet`): NOT ON THE CARD YET, TRY AGAIN or LATER
-    if (opt && opt.notYet) { this.fcNotYet(opt); return; }
+  /* `pin`: the PIN typed for this tap, which NOT ON THE CARD YET keeps while it is up (`fcNotYet`) and nothing else does. */
+  fcStillWaiting(opt, pin) {
+    /* money made for this card before its sheet (`notYet`: a send's load and a holder's first deposit, ADD FUNDS, a card's SWAP, a load at
+     * the card's other mint): NOT ON THE CARD YET, TRY AGAIN or LATER; and a change tap (`receive`: a payment's change, a withdrawal's),
+     * CHANGE NOT ON THE CARD YET with the same two (the keeper's rule of 2026-11-21) */
+    if (opt && (opt.notYet || opt.receive)) { this.fcNotYet(opt.receive ? Object.assign({}, opt, { notYet: true, changeNotYet: true }) : opt, pin); return; }
     const sum = this.fcOwedSum(opt.unit);
     const owed = sum.amount;
     // it all went on after all, in a tap that ended as if it had not: the payment is whole
@@ -3526,29 +3531,67 @@
     });
   }
 
-  /* The keeper's rule for every flow that makes money for a card between two taps (a send's load and a holder's first deposit,
-   * `fcSendLoad`; a card's SWAP, `fcSwapWrite`; a load at the card's other mint, `fcXlWrite`): once the money is made the sheet comes up
-   * by itself for the last tap, with nothing to press first. That sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET, with
-   * two choices. TRY AGAIN is the sheet again (after the PIN pad where the card has a PIN: no screen keeps a PIN), held to this card
-   * (`only`); cancelled again, this screen again. LATER leaves the money on this phone, owed to this card alone, for its next tap here
-   * (`cardOwed`, and the history's row of it keeps TAP CARD, `loadWaits`). `opt`: { only, unit, noPin }; `other`: TRY AGAIN found another
-   * card, which was refused before anything was written to it, and the screen says so with the same two choices. */
-  fcNotYet(opt) {
+  /* The keeper's rule for every flow that makes money for a card before its sheet (a send's load and a holder's first deposit,
+   * `fcSendLoad`; ADD FUNDS, `fcAddRun`; a card's SWAP, `fcSwapWrite`; a load at the card's other mint, `fcXlWrite`) and for a change tap
+   * (`changeNotYet`: a payment's change, a withdrawal's): once the money is made the sheet comes up by itself, with nothing to press
+   * first. That sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET (CHANGE NOT ON THE CARD YET), with two choices. TRY
+   * AGAIN is the sheet again, held to this card (`only`); cancelled again, this screen again. LATER leaves the money on this phone, owed
+   * to this card alone, for its next tap here (`cardOwed`, and the history's row of it keeps TAP CARD, `loadWaits`). `opt`: { only,
+   * unit, noPin, changeNotYet }; `other`: TRY AGAIN found another card, which was refused before anything was written to it, and the
+   * screen says so with the same two choices.
+   *
+   * The PIN typed for this flow (`pin`, or for a change tap the payment's own, `paidPin`) is kept while this screen is up and nowhere
+   * else, so TRY AGAIN is the sheet at once with no PIN pad (the keeper's rule of 2026-11-21): in one holder, `_fcNotYetHeld`, whose PIN
+   * is dropped on LATER, on any close of the screen, when another tap begins (`fcWriteRun`) and when the flow ends; TRY AGAIN takes it
+   * into its own tap and keeps no copy. The tap is held to this card before the PIN goes to it (`cardWrite`'s `only`), so it never
+   * reaches another card. With none typed (a card with no PIN, its owner's own load) TRY AGAIN is the sheet as `fcWriteAsk` asks it. */
+  fcNotYet(opt, pin) {
+    this.fcNotYetDrop();
     const W = this.fcW();
-    const key = (opt && opt.only) || '';
+    const owedAll = (W && W.cardOwed()) || [];
+    const change = !!(opt && opt.changeNotYet);
+    let key = (opt && opt.only) || '';
+    // (a change tap names no card: the one card the change after a payment is owed to)
+    if (!key && change) {
+      const cards = owedAll.filter((r) => r && (r.kind === 'change' || r.kind === 'refund' || r.kind === 'putback')).map((r) => r.card)
+        .filter((k, i, all) => !!k && all.indexOf(k) === i);
+      if (cards.length === 1) key = cards[0];
+    }
     // it all went on after all, in a tap that ended as if it had not: nothing to say
-    if (!((W && W.cardOwed()) || []).some((r) => r && (!key || r.card === key))) { this.fcReleaseConfirm('nothing is waiting for the card'); return; }
+    if (!owedAll.some((r) => r && (!key || r.card === key))) { this.fcReleaseConfirm('nothing is waiting for the card'); return; }
     this.haptic && this.haptic('warning');
-    console.log('[foxy] card: not read; the money made for it waits on this phone');
-    const o = Object.assign({}, opt, { notYet: true, other: undefined });
+    console.log('[foxy] card: not read; the ' + (change ? 'change' : 'money') + ' made for it waits on this phone');
+    // the PIN of this flow: this tap's, or a change tap's payment's (`paidPin`, put to the card with no PIN first)
+    const viaPaid = !pin && change && !!(opt && opt.paidPin) && !!(opt && opt.change);
+    const held = { pin: String(pin || (viaPaid ? opt.paidPin : '') || '') };
+    this._fcNotYetHeld = held;
+    const o = Object.assign({}, opt, { notYet: true, other: undefined, paidPin: undefined }, key ? { only: key } : {});
     const other = !!(opt && opt.other);
+    const what = change ? 'change' : 'money';
     this.blockedCard('fc-not-yet', {
-      tone: 'warn', title: other ? 'A DIFFERENT CARD' : 'NOT ON THE CARD YET',
-      reason: other ? 'That is not the card the money is made for. Nothing was put on it. Tap the right card to put it on.'
-        : 'The money is made for this card. Tap the card to put it on.',
-      retry: 'TRY AGAIN', go: () => this.fcWriteAsk(o),
-      shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the money is left for the card’s next tap here') },
+      tone: 'warn', title: other ? 'A DIFFERENT CARD' : change ? 'CHANGE NOT ON THE CARD YET' : 'NOT ON THE CARD YET',
+      reason: other ? 'That is not the card the ' + what + ' is ' + (change ? 'for' : 'made for') + '. Nothing was put on it. Tap the right card to put it on.'
+        : change ? 'The change is ready for this card. Tap the card to put it on.' : 'The money is made for this card. Tap the card to put it on.',
+      retry: 'TRY AGAIN', go: () => {
+        const typed = held.pin;
+        held.pin = '';
+        if (!typed) { this.fcWriteAsk(o); return; }
+        if (viaPaid) { this.fcWriteRun('', Object.assign({}, o, { change: true, paidPin: typed })); return; }
+        this.fcWriteRun(typed, o);
+      },
+      // (any close, TRY AGAIN's among them, which has taken it by then: the button's own work runs straight after the close)
+      onClose: () => setTimeout(() => this.fcNotYetDrop(held), 0),
+      shut: { label: 'LATER', tap: () => { this.fcNotYetDrop(held); this.fcReleaseConfirm(change ? 'the change is left for later' : 'the money is left for the card’s next tap here'); } },
     });
+  }
+
+  /* The PIN NOT ON THE CARD YET keeps, let go (`fcNotYet`): that holder's, or whichever is held. */
+  fcNotYetDrop(only) {
+    const held = this._fcNotYetHeld;
+    if (only) only.pin = '';
+    if (!held || (only && held !== only)) return;
+    held.pin = '';
+    this._fcNotYetHeld = null;
   }
 
   /* TAP AGAIN (1f): a payment whose card was not read, and nothing signed. TAP CARD asks for it again as the flow's own TRY AGAIN
@@ -4415,7 +4458,7 @@
     /* `run`: CLOSE on GETTING READY, or the PIN backed out of, while the pieces are being made lets the person go, and the pieces,
      * once made, wait for the next tap as anything made for a card does (`cardOwed`): no sheet comes up by itself later, over whatever
      * they are doing then. */
-    const prep = { run: { closed: false }, u, v123, p: null, done: false, made: null, err: null };
+    const prep = { run: { closed: false }, u, v123, p: null, done: false, made: null, err: null, key: (card && card.key) || '' };
     /* That record is the owner's command: the keeper's set-card yes is asked first, in the phone's own alert, for this card, at this
      * phone's mint, in the unit the card holds (a card of 1.23 in either), and kept for it until the card takes the record (`fcApprove`,
      * `keep`): the pieces may take longer to make than a yes lasts. A no ends here, with nothing made. */
@@ -4470,7 +4513,9 @@
         this.toast(this.fcPrice(this.fcAmt(made), u) + ' is ready for the card. It goes on at the next tap.');
         return;
       }
-      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0 }, (u === 'usd' || v123) ? { unit: u } : {}));
+      // (the sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET, `fcNotYet`, its TRY AGAIN held to this card)
+      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true },
+                                         pr.key ? { only: pr.key } : {}, (u === 'usd' || v123) ? { unit: u } : {}));
     }, (e) => {
       if (this._fcAdding === run) this._fcAdding = null;
       if (staged) this.hideStage('cardReady');
@@ -5619,7 +5664,7 @@
       this._swapCard = null;
       this.setState({ screen: 'flashcard', stack: [] });
       // (the sheet cancelled, timed out or Foxy put away: TRY AGAIN or LATER, `fcNotYet`)
-      if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !pin, only: key || undefined }, unit === 'usd' ? { unit } : {})); return; }
+      if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !pin, only: key || undefined }, unit === 'usd' ? { unit } : {}), pin); return; }
       this.fcStillWaiting({ noPin: !pin });
     });
   }
@@ -6850,7 +6895,7 @@
         this.fcXmHome();
         this.refreshBalance();
         this.loadHistory();
-        if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet({ noPin: !x.pinSet, unit: cu, only: x.key || undefined }); return; }
+        if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !x.pinSet, unit: cu, only: x.key || undefined }, owner ? { owner: true } : {}), owner ? '' : pin); return; }
         this.fcFailed(e, { again: () => ((e && e.card === 'wrong-pin') ? this.fcWriteAsk({ unit: cu }) : this.fcWriteRun(pin || '', owner ? { owner: true, unit: cu } : { unit: cu })) });
       });
   }
@@ -6973,7 +7018,7 @@
         // the pieces exist and are owed to that card: they go on at its next tap, with its PIN
         if (e && (e.card === 'cancelled' || e.card === 'gone')) {
           this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
-          this.fcNotYet(Object.assign({ noPin: !pin, only: card.key }, unit === 'usd' ? { unit } : {}));
+          this.fcNotYet(Object.assign({ noPin: !pin, only: card.key }, unit === 'usd' ? { unit } : {}), pin);
           return;
         }
         // (the PIN is not kept for a TRY AGAIN: the pad asks it again, and the write is held to this card, `cardWrite`'s `only`)

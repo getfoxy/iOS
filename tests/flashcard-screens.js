@@ -328,22 +328,20 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /\$0\.50/.test(pad(holder).sub), 'NEXT asks for the card’s PIN, for the $0.50', pad(holder) && pad(holder).sub);
   pad(holder).type('1234');
   holder.price = 0;
-  await until('the money to be said to be waiting', () => card(holder) && card(holder).title === 'TAP AGAIN');
+  await until('the money to be said to be waiting', () => card(holder) && card(holder).title === 'NOT ON THE CARD YET');
   c.send = send1;
   H.nfc = c;
-  // TAP AGAIN (1e): the money that waits for the card, said as the amount, with the lock and TAP CARD or LATER
-  ok(card(holder).has('TAP CARD') && card(holder).has('LATER') && card(holder).scheme === '1e' && card(holder).amount === '₿500'
-     && card(holder).reason === 'The card wasn\u2019t read. This money is still waiting to go onto it.' && card(holder).chip === 'Only this card can receive it.'
+  // ADD FUNDS' money is made before its sheet: NOT ON THE CARD YET, TRY AGAIN or LATER (the keeper's rule of 2026-11-21, `fcNotYet`), not TAP AGAIN
+  ok(card(holder).all === 'NOT ON THE CARD YET | The money is made for this card. Tap the card to put it on. | TRY AGAIN | LATER'
      && c.balance() === 2000 && H.W.cardOwed().length === 1
      && H.sheet.some((x) => /^again: Hold for the rest\.$/.test(x)),
-     'a card taken away before it was written to: the same sheet asked for it again, and with no card the 500 is kept for it and said', card(holder).reason);
+     'a card taken away before it was written to: the same sheet asked for it again, and with no card the 500 is kept for it: NOT ON THE CARD YET', card(holder).all);
   v = vals(holder);
   ok(v.fcNotes.length === 0 && holder.fcHistNotes(holder.state.fc).filter((n) => n.kind === 'owed' && /₿500 is waiting to go onto this card/.test(n.name)).length === 1 && v.fcMenuRingInk === '#F7931A',
      'the card’s HISTORY carries a row for it, and the menu turns amber; the screen has no line', holder.fcHistNotes(holder.state.fc).map((n) => n.name).join(' | '));
   c.tap();
-  card(holder).press('TAP CARD');
-  ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /₿500/.test(pad(holder).sub), 'TAP CARD asks for the card’s PIN, for the 500 that wait: a load like any other', pad(holder) && pad(holder).sub);
-  pad(holder).type('1234');
+  card(holder).press('TRY AGAIN');
+  ok(!pad(holder), 'TRY AGAIN is the sheet at once: the PIN typed for ADD FUNDS was kept while NOT ON THE CARD YET was up', pad(holder) && pad(holder).sub);
   await counted(holder, 2500, 'the 500 to be on the card');
   ok(c.balance() === 2500 && H.W.cardOwed().length === 0 && !holder.fcHistNotes(holder.state.fc).some((n) => n.kind === 'owed') && vals(holder).fcMenuRing === 'none' && !card(holder) && holder.state.screen === 'flashcard',
      'and the next tap finishes it: 2,500 on the card, nothing waiting, and no card raised over its screen');
@@ -475,7 +473,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   // (the sheets of the payment itself: the first tap, with no PIN, ended asking for it)
   R.sheet.length = 0;
   pad(till).type('1234');
-  await until('the change to be said to be still waiting', () => card(till) && card(till).title === 'TAP AGAIN' && /wasn\u2019t read/.test(card(till).reason));
+  await until('the change to be said to be still waiting', () => card(till) && card(till).title === 'CHANGE NOT ON THE CARD YET');
   clearInterval(watch);
   sheets = R.sheet.filter((x) => /^begin:/.test(x)).length;
   ok(bare === 0 && seenConfirm && sheets === 2,
@@ -485,29 +483,24 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   c2.send = send2;
   const owed = R.W.cardOwed().reduce((n, r) => n + r.sats, 0);
   ok((await R.W.balanceSats()) === 192 && owed === 832 && c2.balance() === 0 && !!card(till)
-     && card(till).reason === 'The card wasn\u2019t read. This money is still waiting to go back onto it. No PIN is needed.' && card(till).amount === '\u20bf832'
-     && card(till).scheme === '1e' && card(till).has('TAP CARD') && card(till).has('LATER'),
-     'a payment whose second tap reads no card: the payment stands, and the change is said to be still waiting, with TAP CARD to try again', card(till) && card(till).reason);
-  // a fresh card that has never paid: it has no change note, so it asks for the PIN after all
+     && card(till).all === 'CHANGE NOT ON THE CARD YET | The change is ready for this card. Tap the card to put it on. | TRY AGAIN | LATER',
+     'a payment whose second tap reads no card: the payment stands, and CHANGE NOT ON THE CARD YET, TRY AGAIN or LATER (the keeper’s rule of 2026-11-21)', card(till) && card(till).all);
+  ok(!!till._fcNotYetHeld && till._fcNotYetHeld.pin === '1234', 'the PIN typed for the payment held while that screen is up');
+  // TRY AGAIN with another card held up: held to the card that paid, refused before anything (its PIN least of all) is sent to it
   const cElse = newCard(H);
   await H.W.cardSetUp(cElse, { pin: '1234', recoverable: false });
   R.nfc = cElse;
   cElse.tap();
-  // (each step only where the last came up, so that one step missing is said once and the rest still run)
-  if (card(till) && card(till).has('TAP CARD')) card(till).press('TAP CARD');
-  await until('the PIN to be asked after all', () => pad(till));
-  ok(!!pad(till) && /put \u20bf832 on the card/.test(pad(till).sub), 'TAP CARD taps first with no PIN; a card that has not just paid asks for it, and the pad comes up', pad(till) && pad(till).sub);
-  if (pad(till)) {
-    cElse.tap();   // tapped again, with the PIN this time
-    pad(till).type('1234');
-  }
-  await until('the wrong card to be noticed', () => card(till) && card(till).title === 'A DIFFERENT CARD');
-  ok(R.W.cardOwed().length === 1 && !!card(till) && /\u20bf832 is waiting for CARD/.test(card(till).reason), 'another card tapped instead gets none of it, and the till says which card it is for', card(till) && card(till).reason);
-  if (card(till)) card(till).press(card(till).has('CLOSE') ? 'CLOSE' : 'LATER');
+  const elseAt = cElse.sent.length;
+  if (card(till) && card(till).has('TRY AGAIN')) card(till).press('TRY AGAIN');
+  await until('the wrong card to be noticed', () => !(till._fcTaps > 0) && card(till) && card(till).title === 'A DIFFERENT CARD');
+  ok(!pad(till) && R.W.cardOwed().length === 1 && !cElse.sent.slice(elseAt).some((x) => x.slice(2, 4) === '40' || x.slice(2, 4) === '30')
+     && !!card(till) && card(till).all === 'A DIFFERENT CARD | That is not the card the change is for. Nothing was put on it. Tap the right card to put it on. | TRY AGAIN | LATER',
+     'TRY AGAIN, no pad, with another card held up: nothing sent to it, the change still the paying card’s, and the screen says so', card(till) && card(till).all);
   R.nfc = c2;
   c2.tap();
-  till.fcWriteAsk({});
-  ok(!pad(till), 'the right card, which has just paid, is tapped with no PIN pad');
+  if (card(till) && card(till).has('TRY AGAIN')) card(till).press('TRY AGAIN');
+  ok(!pad(till), 'TRY AGAIN with the card that paid: no PIN pad');
   await until('the change to be back on the card', () => R.W.cardOwed().length === 0 && !stage(R));
   await settle();
   ok(released.join() === 'the change is back on the card', 'and with the change back on the card, the payment’s PAYMENT RECEIVED goes up', released.join());

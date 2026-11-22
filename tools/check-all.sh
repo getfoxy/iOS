@@ -238,6 +238,7 @@ check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
 check "my cards" 1 node tests/my-cards.js
 check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
+check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js
 check "card delivery" 1 node tests/card-delivery.js
 check "card drop off ids" 1 node tests/card-dropoff.js
 check "card drop off while the owner is away" 1 node tests/card-dropoff-away.js
