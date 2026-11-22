@@ -797,14 +797,16 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     guard !resultSent, !paymentHeard else { break }
                     paymentHeard = true
                     expecting = 0; arrivedBefore = 0; arrivedSaid = TapProgress()
+                    // the answer is this session's and this payer's alone (`answerGoesTo`)
+                    let heard = ObjectIdentifier(made), heardFrom = talkingTo
                     // the page's word drives M6; nothing is sealed until it comes
                     resultTimer?.invalidate()
                     resultTimer = Timer.scheduledTimer(withTimeInterval: Self.resultWait,
                                                        repeats: false) { [weak self] _ in
-                        self?.sealResult(504, "Their wallet did not answer in time.")
+                        self?.sealResult(504, "Their wallet did not answer in time.", heard: heard, from: heardFrom)
                     }
                     onPaid(text) { [weak self] status, why in
-                        DispatchQueue.main.async { self?.sealResult(status, why) }
+                        DispatchQueue.main.async { self?.sealResult(status, why, heard: heard, from: heardFrom) }
                     }
                 case .again(let from):
                     let frames = made.framesSince(from)
@@ -821,6 +823,15 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     changeAnswered(true)
                 case .stop(let why):
                     made.stopped(why)
+                    /* After the link the session is that link's: a stop neither clears it nor puts this phone back on the air for
+                     * another payer, whose payment would be dropped while the first one's answer went to it. The page is told the
+                     * payer has gone where nothing reached it yet, as for a payer that leaves (`didUnsubscribe`). */
+                    guard TapPlace.givenBackByStop(linked: linked, paymentHeard: paymentHeard, resultSent: resultSent,
+                                                   changeOwed: changeOwed) else {
+                        print("[tap] receive: the payer said stop after the link was made; this session is kept and nothing else is let in")
+                        if !paymentHeard && !resultSent { onEvent(.gone, nil) }
+                        break
+                    }
                     letSessionGo()
                     talkingTo = nil
                     linked = false
@@ -863,7 +874,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
 
     /// What became of the payment, sealed and handed back as M6. Said once: the
     /// page's answer and the give-up clock race, and only one may write.
-    private func sealResult(_ code: Int, _ why: String) {
+    private func sealResult(_ code: Int, _ why: String, heard: ObjectIdentifier? = nil, from: UUID? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !resultSent else { return }
         /* The clock stops whether or not there is anybody left to tell. A payer
@@ -871,6 +882,13 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
          * timer — so this phone refused to go back on the air, "that payment is
          * still going through", for as long as the stop's own fuse took to burn. */
         resultTimer?.invalidate(); resultTimer = nil
+        /* A payment's answer, to the session that heard it and that payer: another session since is somebody else, and told
+         * "paid" it would let go of money this phone never received. */
+        if let heard, !TapPlace.answerGoesTo(heard: heard, from: from, now: session.map { ObjectIdentifier($0) }, talkingTo: talkingTo) {
+            resultSent = true
+            print("[tap] receive: the page answered \(code) for a payer whose session is over; nobody else is told")
+            return
+        }
         guard let made = session, let who = talkingTo,
               let central = subscribed.first(where: { $0.identifier == who }) else {
             resultSent = true
