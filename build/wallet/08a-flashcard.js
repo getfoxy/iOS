@@ -7481,7 +7481,7 @@
     return cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && !r.stuck && Array.isArray(r.blind); })
       .reduce(function (n, r) {
         return n + r.blind.filter(function (b) { return b && b.B_ && !b.written && !cardStuckWhy(r, b.B_); })
-          .reduce(function (m, b) { return m + (Number(b.amount) || 0); }, 0);
+          .reduce(function (m, b) { return m + satsOf(b.amount); }, 0);
       }, 0);
   }
   /* A payment refused for want of money on the card (`not-enough`) where change an earlier payment left is owed to it: its openings, read in
@@ -7678,7 +7678,7 @@
       var keep = r.blind.filter(function (b) { return !(b && b.B_ && mine[String(b.B_).toLowerCase()]); });
       if (keep.length === r.blind.length) { out.push(r); return; }
       if (!keep.length) return;
-      out.push(Object.assign({}, r, { blind: keep, id: r.id }, cardFig(cardRowUnit(r), keep.reduce(function (n, b) { return n + (Number(b.amount) || 0); }, 0))));
+      out.push(Object.assign({}, r, { blind: keep, id: r.id }, cardFig(cardRowUnit(r), keep.reduce(function (n, b) { return n + satsOf(b.amount); }, 0))));
     });
     return out;
   }
