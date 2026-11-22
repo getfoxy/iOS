@@ -1079,12 +1079,7 @@
      * Rejects with `card`: unknown, other-mint, no-route, too-soon. */
     cardTakeBack: function (cardKey) {
       // (its sends for pickup never seen on it come back first: 08j-card-delivery.js `cdCardTakeBack`)
-      var row0 = cardsOnFile()[cardKey];
-      return cdCardTakeBack(cardKey, function () { return FoxyWallet._cardTakeBackPieces(cardKey); }).then(function (r) {
-        // the dates taken back, for the openings of their payments' change the mint never signed (08a-flashcard.js `cardTookBackNote`)
-        try { if (r && Number(r.amount) > 0) cardTookBackNote(cardKey, row0); } catch (e) {}
-        return r;
-      });
+      return cdCardTakeBack(cardKey, function () { return FoxyWallet._cardTakeBackPieces(cardKey); });
     },
     _cardTakeBackPieces: function (cardKey) {
       var row = cardsOnFile()[cardKey];
@@ -1238,6 +1233,8 @@
       function finish(later) {
         // what was swapped in is off the card's row; the row is taken back once nothing is left for a later date, or unsaid
         cardFiledSpent(cardKey, taken, true);
+        // (and the very pieces this take-back swapped in, for the openings their payments' change made: 08a-flashcard.js `cardTookBackOf`)
+        try { cardTookBackNonces(cardKey, taken); } catch (eT) {}
         var open = why.pending + why.noAnswer + why.unknown + why.noKey + why.unrestored;
         var all = cardsOnFile();
         /* (not "Restored to this phone" where nothing came back and what was there was given up as spent by somebody else: that row

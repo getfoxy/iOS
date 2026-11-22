@@ -130,7 +130,9 @@
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
       // change the card was owed when last read here (an offline payment's, say): it goes on at its next tap on any Foxy phone (the keeper's words)
-      down: !!(rec && rec.change && !rec.handed), downText: 'Change waiting for your card. Tap it to add.',
+      // ('ready': the till posted and the mint signed it; anything else owed is on its way: a record from before said only true)
+      down: !!(rec && rec.change && !rec.handed),
+      downText: rec && rec.change === 'ready' ? 'Change waiting for your card. Tap it to add.' : 'Change on its way: it can be added once the till that owes it is back online.',
       warn: !!w, warnText: w ? w.text : '', warnInk: w ? w.ink : '',
       initial: name.slice(0, 1).toUpperCase(), tint: 'var(--chip)', logo: 'none',
       here: false, notHere: true,

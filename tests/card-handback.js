@@ -47,6 +47,8 @@ const withRelays = (words, holder) => {
   const answer = phone.answer.bind(phone);
   const note = (x) => { if (holder.ctx) holder.ctx.trace.push(x); };
   phone.answer = (w, m) => {
+    // (relays that do not answer: the message may or may not have reached one, as a phone cannot tell)
+    if (m.action === 'nostrSend' && holder.relaysDown) { note('relay send failed'); return Promise.resolve([null, 'no relay answered']); }
     if (m.action === 'nostrSend') { note('relay send'); relay.push({ to: bech32Bytes(m.target).slice(2, 34).toString('hex'), body: m.body }); return Promise.resolve(['3', null]); }
     if (m.action === 'cardMailLook') {
       note('relay look');
@@ -67,6 +69,7 @@ const phoneAt = async (words, sats, o) => {
   const holder = {};
   const c = await funded(Object.assign({ feePpk: 0, words, phone: withRelays(words, holder) }, o || {}), sats);
   holder.ctx = c;
+  c.holder = holder;
   c.window.__foxyTestHooks = true;
   return c;
 };
@@ -203,6 +206,37 @@ async function brokenLoad(S, card, sats) {
        '4b asked again, the mint says spent: let go, and the card is never given pieces the mint has spent', JSON.stringify({ fr, after: after.error || after.amount }));
   }
 
+  /* ---- 4c: the review of b29's lows ------------------------------------------------------------------------------------------------ */
+  {
+    // marked before it is posted: relays that take nothing leave the row marked all the same (once the pieces could be out, they may be)
+    const k5 = newCard(H);
+    await H.W.cardSetUp(k5, { pin: '1234', recoverable: true });
+    S.holder.relaysDown = true;
+    await brokenLoad(S, k5, 200);
+    await settle(); await settle();
+    const row5 = S.W.cardOwed().filter((r) => r.card === k5.key);
+    const box5 = S.W._cardHandOffBox(k5.key, Math.floor(now() / 604800));
+    ok(row5.length === 1 && row5[0].elsewhere === true && !relay.some((e) => e.to === box5.Q),
+       '4c a drop-off is marked as one another phone may put on before it is posted: the relays took nothing, and it is marked', JSON.stringify(row5.map((r) => r.elsewhere)));
+    S.holder.relaysDown = false;
+    // the fresh asking is per card: none for no card, and its circuit a new one each time
+    const c0 = R.circuits.length;
+    const none = await R.W.cardHandOffFresh('');
+    await R.W.cardHandOffFresh(card.key);
+    await R.W.cardHandOffFresh(card.key);
+    const labels = R.circuits.slice(c0).filter((x) => /checkstate/.test(x.path)).map((x) => x.circuit);
+    ok(none.fresh === 0 && R.circuits.slice(c0).length === labels.length && new Set(labels).size === labels.length,
+       '4c the mint is asked again for one card at a time, never for all, each asking on a circuit of its own', JSON.stringify({ none, labels }));
+    // nothing is asked while a sheet is up
+    const c1 = R.trace.length;
+    let inside = -1;
+    R.nfc = card;
+    await R.W.cardSession('Hold the card', async () => { const t = R.trace.length; await R.W.cardHandOffFresh(card.key); inside = R.trace.slice(t).filter((x) => /^mint /.test(x)).length; return null; });
+    R.nfc = null;
+    void c1;
+    ok(inside === 0, '4c asked while a sheet is up, the mint is asked nothing', String(inside));
+  }
+
   /* ---- 5: a simple card ---------------------------------------------------------------------------------------------------------- */
   {
     const k2 = newCard(H);
@@ -210,7 +244,8 @@ async function brokenLoad(S, card, sats) {
     const n0 = handOffs().length;
     const { broke: b2 } = await brokenLoad(S, k2, 300);
     await settle(); await settle();
-    const mine = handOffs().slice(n0);
+    const box2 = S.W._cardHandOffBox(k2.key, Math.floor(now() / 604800));
+    const mine = handOffs().slice(n0).filter((e) => e.to === box2.Q);
     ok(mine.length >= 1 && mine.every((e) => JSON.parse(e.body).D === 0) && handedSum(S.W, mine) === 300,
        '5  a simple card’s undated 300 is dropped off as well', JSON.stringify({ broke: b2, n: mine.length }));
     card.tap();

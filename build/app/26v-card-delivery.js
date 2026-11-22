@@ -98,6 +98,10 @@
     /* (dropped off by another phone, and this phone cannot check the pieces are the card's: no amount promised until the PIN tap checks
      * them, 08j-card-delivery.js `cdHandOffLook`) */
     if (ev.handoff && !ev.checked) {
+      // (at most once a card a day, unless what was found changed: anybody who knows the card's key can post to its box)
+      const said = (this._fcMayAsked = this._fcMayAsked || {})[ev.card];
+      if (said && said.amount === ev.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
+      this._fcMayAsked[ev.card] = { at: Date.now(), amount: ev.amount };
       this.fcFamilyScreen('cardDrop', {
         screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
         words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',

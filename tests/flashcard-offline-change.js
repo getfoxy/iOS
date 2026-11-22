@@ -117,6 +117,22 @@ async function payOffline(R, card, sats, o) {
     ok(e.sats === 1000 && e.cardKept === 'waiting' && e.cardChange === 24, 'its entry says 1,000 received, and the card’s 24 waiting', JSON.stringify({ s: e.sats, cc: e.cardChange }));
   }
 
+  /* ---- 1b: the notice before the PIN, and MY CARDS while the till has not posted (review of b29) -------------------------------- */
+  {
+    const W1 = await world();
+    const noPin = await payOffline(W1.R, W1.card, 1000, { pin: undefined });
+    const n = (noPin.error && noPin.error.offlineChange) || {};
+    ok(noPin.refused === 'pin-needed' && n.pays === 1024 && n.back === 24 && W1.card.balance() === 1024,
+       '1b with no PIN given, the card is asked nothing more, and the refusal says what it pays and gets back, for the notice on the pad', JSON.stringify(n));
+  }
+  {
+    card.tap();
+    const seen0 = await H.W.cardLook(card, { mine: true, change: true });
+    H.W.cardSeenNote(seen0);
+    const rec = (JSON.parse(H.storage.getItem('foxy.flashcard.seen') || '{}'))[card.key] || {};
+    ok(rec.change === 'coming', '1b MY CARDS on the owner’s phone: change on its way while the till has not posted (the mint has signed nothing)', JSON.stringify(rec.change));
+  }
+
   /* ---- 2: before the till posts, another phone reads the card: the mint is asked only after the tap, and has signed nothing ---------- */
   {
     online(B);
@@ -191,6 +207,20 @@ async function payOffline(R, card, sats, o) {
     card.tap();
     const paid = await B.W.cardPay(card, { sats: 24, pin: '1234' }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
     ok(paid.sats === 24 && card.balance() === 0, 'and the card pays its 24 of change', JSON.stringify(paid));
+  }
+
+  /* ---- 5b: a till's change row from an offline payment, never seen on the card here, let go after 60 days (review of b29) -------- */
+  {
+    const W5 = await world();
+    await payOffline(W5.R, W5.card, 1000);
+    online(W5.R);
+    await W5.R.W.claimUnclaimed(); await settle();
+    const had = owedRows(W5.R).filter((r) => r.elsewhere).length;
+    const u = later(W5.R, 61 * DAY);
+    W5.card.tap();
+    await W5.R.W.cardLook(W5.card);
+    u();
+    ok(had === 1 && owedRows(W5.R).filter((r) => r.elsewhere).length === 0, '5b the till\u2019s row of a card\u2019s offline change, older than 60 days, is let go at a tap', JSON.stringify({ had }));
   }
 
   /* ---- 6: least change, four pieces at most, exact first --------------------------------------------------------------------------- */
@@ -309,23 +339,40 @@ async function payOffline(R, card, sats, o) {
        'a payment tap with change waiting: the 36 goes on first, then the card pays 32 from it', JSON.stringify({ paid: paid.sats, picked: paid.pickedUp, loadAt, beginAt, card: W10.card.balance() }));
   }
 
-  /* ---- 11: a till that never posts: the owner takes the whole payment back after its date, and is offered the dead openings -------- */
+  /* ---- 11: a till that never posts: the owner takes the whole payment back after its date; the dead openings are offered for give-up only
+   * where this phone knows that payment's exact input pieces and its own take-back swapped every one of them (review of b29, MEDIUM) ---- */
   {
+    // 11a: another phone's till (its inputs unknown here): the take-back offers nothing, since that till may still post
     const W11 = await world();
     await payOffline(W11.R, W11.card, 1000);
-    const date = slotDates(W11.card)[0] || 0;
-    const loadDate = date || (W11.H.W.cardKept ? 0 : 0);
     const past = (Number(W11.R.W.cardKept(W11.R.W.cardKeptWaiting()[0].id).dates.first) * 1000) + DAY + HOUR - Date.now();
     const u = later(W11.H, past);
     const back = await W11.H.W.cardTakeBack(W11.card.key).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
-    ok(back.sats === 1024, 'the till never posts: past the date the owner takes back the whole 1,024, change and price together', JSON.stringify(back));
+    ok(back.sats === 1024, '11 the till never posts: past the date the owner takes back the whole 1,024, change and price together', JSON.stringify(back));
     W11.card.tap();
     const seen = await W11.H.W.cardLook(W11.card, { mine: true, change: true });
-    const offers = ((seen.owes && seen.owes.openings) || []).filter((x) => x.giveUp && x.tookBack);
+    const ops = (seen.owes && seen.owes.openings) || [];
     u();
-    ok(offers.length === 2 && offers.every((x) => x.state === 'unmade'),
-       'the owner’s phone then offers to free the two openings its take-back made dead (decision 9)', JSON.stringify(seen.owes && seen.owes.openings));
-    void loadDate;
+    ok(ops.length === 2 && ops.every((x) => x.state === 'unmade' && !x.giveUp && !x.tookBack),
+       '11 another phone took the payment: its inputs are not known here, so its openings are never offered for give-up', JSON.stringify(ops));
+
+    // 11b: the owner's own phone took the payment offline (its record holds the exact inputs), and its take-back swapped every one of them
+    const W11b = await world();
+    const own = await payOffline(W11b.H, W11b.card, 1000);
+    const pastB = (Number(own.date) || 0) * 1000 + DAY + HOUR - Date.now();
+    online(W11b.H);
+    const uB = later(W11b.H, pastB);
+    const backB = await W11b.H.W.cardTakeBack(W11b.card.key).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    W11b.card.tap();
+    const seenB = await W11b.H.W.cardLook(W11b.card, { mine: true, change: true });
+    const opsB = (seenB.owes && seenB.owes.openings) || [];
+    uB();
+    ok(own.kept === true && backB.sats === 1024 && opsB.length === 2 && opsB.every((x) => x.state === 'unmade' && x.giveUp && x.tookBack),
+       '11 the payment’s inputs known here and every one swapped by this phone’s take-back: its two dead openings are offered (decision 9)', JSON.stringify({ kept: own.kept, back: backB.sats || backB.refused, ops: opsB }));
+    // (and the kept payment, posted, is found spent by this phone's own take-back: it ends, and the books add up)
+    await W11b.H.W.claimUnclaimed(); await settle();
+    const endB = W11b.H.W.cardKept(own.hash.slice(4)) || {};
+    ok(endB.state === 'unwound', '11 the payment this phone kept, posted after its own take-back, ends unwound, never settled a second time', JSON.stringify({ state: endB.state }));
   }
 
   /* ---- 12: a simple card (no owner phone): change allowed with no cap (decision 1), and lost if the till never posts ---------------- */
@@ -360,6 +407,14 @@ async function payOffline(R, card, sats, o) {
     const row2 = owedRows(W13b.R).filter((r) => r.card === W13b.card.key)[0] || {};
     ok(rec2.state === 'settled' && (await bal(W13b.R)) === 1000 && row2.sats === 24,
        'a keyset retired while offline: posted on the active one, and the card’s change is owed in it', JSON.stringify({ state: rec2.state, row: row2.sats }));
+    /* (a stranger's phone: the change signed in another keyset than the card's openings were bound to is the holder's to move, with the
+     * PIN; it is remembered as such and the mint is not asked about it again at every tap, review of b29) */
+    const Sx = await funded({ sharedMint: W13b.H.mint, words: THIRD }, 0);
+    W13b.card.tap(); await Sx.W.cardLook(W13b.card); await settle();
+    const t1 = Sx.trace.length;
+    W13b.card.tap(); await Sx.W.cardLook(W13b.card); await settle();
+    const again = mintAsks(Sx, t1).filter((x) => /\/v1\/restore$/.test(x)).length;
+    ok(pickupRows(Sx).length === 0 && again === 0, '13 a stranger’s phone keeps nothing it cannot put on (a moved keyset), and does not ask the mint about it again', JSON.stringify({ again }));
   }
 
   /* ---- 14: through the phone's own sheet: nothing is asked of the mint between the sheet's begin and its end ------------------- */

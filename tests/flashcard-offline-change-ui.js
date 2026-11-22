@@ -31,8 +31,19 @@ const ok = (good, name, detail) => {
     const c = card(a) || {};
     ok(/ is due in change\.$/.test(String(c.title)) && /24/.test(String(c.title)),
        '1  the heading says what is due in change', String(c.title));
-    ok(c.reason === 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can’t spend this change until then.',
-       '1  and the keeper’s lines under it', String(c.reason));
+    ok(c.reason === 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can’t spend this change until then. If this phone never gets back online, this change is lost.',
+       '1  and the keeper’s lines under it; for undated pieces (a simple card), what happens if this phone never gets back online', String(c.reason));
+    ok(String(c.all).indexOf('This phone holds the customer’s change until it’s online. Connect it soon.') >= 0, '1  and the line for the person at the till', c.all);
+    const b = appOn(R, { screen: 'confirm' });
+    b.fcChangeOffline(24, 'sat', Math.floor(Date.now() / 1000) + 14 * 86400);
+    const cb = card(b) || {};
+    ok(/If this phone never gets back online, the card’s owner can take the whole payment back after .+\.$/.test(String(cb.reason)),
+       '1  for an owned card’s dated pieces: its owner can take the whole payment back after its date', String(cb.reason));
+    const p0 = appOn(R, { screen: 'confirm' });
+    p0._fcPayNote = { pays: 1024, back: 24, unit: 'sat' };
+    const said = p0.fcPayNoteWords(true);
+    ok(/^ This phone is offline\. The card pays .*1,024 and gets .*24 back once this phone is online\.$/.test(said) && p0.fcPayNoteWords(true) === '',
+       '1  before the PIN: what the card pays, and what it gets back once this phone is online (said once)', said);
   }
 
   /* ---- 2: a stranger's phone --------------------------------------------------------------------------------------------------- */
@@ -56,9 +67,37 @@ const ok = (good, name, detail) => {
   {
     const a = appOn(H, { screen: 'home' });
     const item = (change) => ({ r: { key: k.key, design: '', seen: { at: Date.now(), src: 'phone', usd: 0, sat: 0, unit: 'sat', units: ['sat'], change } }, w: null });
-    const on = a.myCardTile(item(true)), off = a.myCardTile(item(false));
-    ok(on.down === true && on.downText === 'Change waiting for your card. Tap it to add.' && off.down === false,
-       '3  the owner’s tile says change is waiting while its last read says so', JSON.stringify({ on: on.down, text: on.downText, off: off.down }));
+    const ready = a.myCardTile(item('ready')), coming = a.myCardTile(item('coming')), off = a.myCardTile(item(''));
+    ok(ready.down === true && ready.downText === 'Change waiting for your card. Tap it to add.' && off.down === false,
+       '3  the owner’s tile says change is waiting once the till has posted it (the mint signed it)', JSON.stringify({ on: ready.down, text: ready.downText, off: off.down }));
+    ok(coming.down === true && coming.downText === 'Change on its way: it can be added once the till that owes it is back online.',
+       '3  and on its way while the till that owes it has not posted', coming.downText);
+  }
+
+  /* ---- 2b: never over another card flow; MONEY MAY BE WAITING on a phone that cannot check, once a card a day -------------------- */
+  {
+    const a = appOn(R, { screen: 'home' });
+    k.tap();
+    await R.W.cardLook(k);
+    a.cardFlowBusy = () => true;
+    a.fcPickupHeard({ key: k.key, unit: 'sat', amount: 24, sats: 24 });
+    ok(!card(a), '2b another card flow going: ADDING CHANGE is not put over it');
+    const fs = require('fs'), path = require('path');
+    const X = new Function('window', 'return class {\n' + fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26v-card-delivery.js'), 'utf8') + '\n};')(R.window);
+    const b = appOn(R, { screen: 'home' });
+    Object.getOwnPropertyNames(X.prototype).forEach((m) => { if (m !== 'constructor') b[m] = X.prototype[m].bind(b); });
+    b.family = [];
+    b.fcFamilyScreen = (kind, spec) => b.family.push(Object.assign({ kind }, spec));
+    b.cardFlowBusy = () => false;
+    b.fcPickupOffer({ card: k.key, amount: 1, unit: 'sat', handoff: true, checked: false });
+    const f = b.family[0] || {};
+    ok(f.title === 'MONEY MAY BE WAITING' && f.amount === '' && f.words === 'Money may be waiting for this card. Tap it with its PIN to check and put it on.' && f.solid && f.solid.label === 'CHECK',
+       '2b on a phone that cannot check it: no amount promised, and the PIN tap checks it', JSON.stringify({ t: f.title, a: f.amount, w: f.words }));
+    b.fcPickupOffer({ card: k.key, amount: 1, unit: 'sat', handoff: true, checked: false });
+    b.fcPickupOffer({ card: k.key, amount: 5, unit: 'sat', handoff: true, checked: false });
+    ok(b.family.length === 2, '2b asked once a card a day, unless what was found changed', String(b.family.length));
+    b.fcPickupOffer({ card: k.key, amount: 500, unit: 'sat', handoff: true, checked: true });
+    ok(b.family.length === 3 && b.family[2].title === 'MONEY WAITING', '2b on the card owner phone, which checked it, the amount is said', JSON.stringify(b.family[2] && b.family[2].title));
   }
 
   /* ---- 4: the maker's screen after its last tap was cancelled (build 3: dropped off for any Foxy phone) ----------------------- */

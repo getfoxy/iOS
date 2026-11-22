@@ -27092,6 +27092,8 @@ class Component extends DCLogic {
   FC_TAP_LEAD = 0;
   // how long after a card was read here the mint's word on change it is owed still asks for one more tap (`fcPickupHeard`)
   FC_PICKUP_ASK_MS = 20000;
+  // the most a write waits for the mint's fresh word on money dropped off for a card (08j-card-delivery.js `cdHandOffFresh`)
+  FC_FRESH_WAIT_MS = 10000;
   FC_STEPS = {
     hold: 'Tap behind the phone.',
     reading: 'Reading the card',
@@ -29047,6 +29049,16 @@ class Component extends DCLogic {
     });
   }
 
+  /* The design's notice before the PIN where a card pays this phone with no route and makes its own change (`offlineChange` on the refusal
+   * that asked for the PIN): what it pays, and what it gets back once this phone is online. Said once, for that pad. */
+  fcPayNoteWords(offline) {
+    const n = this._fcPayNote;
+    this._fcPayNote = null;
+    if (!offline || !n || !(n.back > 0)) return '';
+    const u = n.unit === 'usd' ? 'usd' : undefined;
+    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.';
+  }
+
   fcPayAsk(sats, offline, resuming, share, send, usd, terms, cardUnit) {
     let figure;
     // a card at another mint: the total it pays from there, its fee in it (`fcXmPay`)
@@ -29066,7 +29078,7 @@ class Component extends DCLogic {
     }
     this.fcAskPin({
       title: 'CARD PIN',
-      subtitle: 'To pay ' + figure + '. The card’s owner types its PIN here.',
+      subtitle: 'To pay ' + figure + '. The card’s owner types its PIN here.' + this.fcPayNoteWords(offline),
       cta: 'TAP AGAIN',
       // a card at another mint: backing out of the pad ends the visit to its mint (`fcXmHome`)
       /* and the currency its holder chose for this payment is this payment's alone (`fcPayChoose`): backed out of, the next payment asks
@@ -29247,7 +29259,7 @@ class Component extends DCLogic {
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           this.fcMoved(opt);
           // (the card made its own change, which this phone posts when it is online: said in the keeper's words, `fcChangeOffline`)
-          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit); return; }
+          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0); return; }
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           return;
         }
@@ -29310,6 +29322,8 @@ class Component extends DCLogic {
         /* (1.25: the no-PIN total for these 24 hours is used up, 6A9E, `limitReached`: said first, LIMIT REACHED. ENTER PIN., and the same
          * payment is then signed with the PIN, `fcLimitReached`) */
         if (e && e.card === 'pin-needed' && !pin) {
+          // (with no route, change the card will make itself: said on the pad before the PIN, `offlineChange`)
+          this._fcPayNote = (e && e.offlineChange) || null;
           const ask = () => this.fcPayAsk(sats, offline, resuming, share, send, usd, terms, e.cardUnit);
           if (e.limitReached) { this.fcLimitReached(ask); return; }
           ask();
@@ -30118,6 +30132,8 @@ class Component extends DCLogic {
     const W = this.fcW ? this.fcW() : null;
     const last = W && W.cardLastRead ? W.cardLastRead() : null;
     if (!info || !(Number(info.amount) > 0) || !last || last.key !== info.key || Date.now() - (Number(last.at) || 0) > this.FC_PICKUP_ASK_MS) return;
+    // (never over another card flow: the card's next tap here puts it on by itself)
+    if (this.cardFlowBusy && this.cardFlowBusy()) return;
     const unit = info.unit === 'usd' ? 'usd' : undefined;
     this.blockedCard('fc-pickup', {
       title: 'ADDING CHANGE',
@@ -30137,10 +30153,16 @@ class Component extends DCLogic {
 
   /* A card paid this phone with no route and made its own change (08a-flashcard.js `cardOfflinePick`): the change is signed by the mint once
    * this phone posts the payment, and goes on at the card's next tap on any Foxy phone. The keeper's words (2026-11-21). */
-  fcChangeOffline(amount, unit) {
+  /* `date`: the payment's pieces' date (seconds), 0 for undated pieces (a simple card): what happens if this phone never gets back online. */
+  fcChangeOffline(amount, unit, date) {
+    const d = Number(date) || 0;
+    const never = d > 0
+      ? ' If this phone never gets back online, the card\u2019s owner can take the whole payment back after ' + this.fcDayShort(d) + '.'
+      : ' If this phone never gets back online, this change is lost.';
     this.blockedCard('fc-change-offline', {
       tone: 'warn', title: this.fcPrice(amount, unit) + ' is due in change.',
-      reason: 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can\u2019t spend this change until then.',
+      reason: 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can\u2019t spend this change until then.' + never,
+      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.',
       shut: { label: 'OK' },
     });
   }
@@ -30305,11 +30327,17 @@ class Component extends DCLogic {
    * minutes, asked with no card held right before the sheet: 08j-card-delivery.js `cdHandOffFresh`) */
   fcWriteRun(pin, o) {
     const W = this.fcW();
-    if (W && W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) {
-      W.cardHandOffFresh('').then(() => this.fcWriteRunNow(pin, o), () => this.fcWriteRunNow(pin, o));
-      return;
-    }
-    this.fcWriteRunNow(pin, o);
+    const cards = (W && W.cardHandOffCards && W.cardHandOff && W.cardHandOff()) ? W.cardHandOffCards() : [];
+    if (!cards.length) { this.fcWriteRunNow(pin, o); return; }
+    // the card on screen alone where it is one of them; otherwise each in turn, each asked on its own (never every card's in one asking)
+    const fc = this.state.fc;
+    const these = fc && fc.key && cards.indexOf(fc.key) >= 0 ? [fc.key] : cards;
+    const asked = these.reduce((p, k) => p.then(() => W.cardHandOffFresh(k)).then(null, () => null), Promise.resolve());
+    // (never waited on long: what was not asked in time stays unwritten, and the write goes on)
+    let went = false;
+    const go = () => { if (went) return; went = true; this.fcWriteRunNow(pin, o); };
+    asked.then(go, go);
+    setTimeout(go, this.FC_FRESH_WAIT_MS);
   }
   fcWriteRunNow(pin, o) {
     const W = this.fcW();
@@ -43561,7 +43589,9 @@ class Component extends DCLogic {
       linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
       edge: '1px', dim: (rec && rec.handed) ? '0.4' : '1',
       // change the card was owed when last read here (an offline payment's, say): it goes on at its next tap on any Foxy phone (the keeper's words)
-      down: !!(rec && rec.change && !rec.handed), downText: 'Change waiting for your card. Tap it to add.',
+      // ('ready': the till posted and the mint signed it; anything else owed is on its way: a record from before said only true)
+      down: !!(rec && rec.change && !rec.handed),
+      downText: rec && rec.change === 'ready' ? 'Change waiting for your card. Tap it to add.' : 'Change on its way: it can be added once the till that owes it is back online.',
       warn: !!w, warnText: w ? w.text : '', warnInk: w ? w.ink : '',
       initial: name.slice(0, 1).toUpperCase(), tint: 'var(--chip)', logo: 'none',
       here: false, notHere: true,
@@ -43897,6 +43927,10 @@ class Component extends DCLogic {
     /* (dropped off by another phone, and this phone cannot check the pieces are the card's: no amount promised until the PIN tap checks
      * them, 08j-card-delivery.js `cdHandOffLook`) */
     if (ev.handoff && !ev.checked) {
+      // (at most once a card a day, unless what was found changed: anybody who knows the card's key can post to its box)
+      const said = (this._fcMayAsked = this._fcMayAsked || {})[ev.card];
+      if (said && said.amount === ev.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
+      this._fcMayAsked[ev.card] = { at: Date.now(), amount: ev.amount };
       this.fcFamilyScreen('cardDrop', {
         screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
         words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',

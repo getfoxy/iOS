@@ -42,7 +42,14 @@
     cardHandOffLook: function (cardKey) { return cdHandOffLook(String(cardKey || '')); },
     cardHandOffWaiting: function (cardKey) { var d = cdHandOffDrops(String(cardKey || ''), true); return Object.assign(cdByUnit(d), { drops: d.length }); },
     // the mint asked again, with no card held, right before a sheet that writes such money opens (`cdHandOffFresh`)
-    cardHandOffFresh: function (cardKey) { return cdHandOffFresh(cardKey ? String(cardKey) : ''); },
+    cardHandOffFresh: function (cardKey) { return cdHandOffFresh(String(cardKey || '')); },
+    // the cards this phone holds dropped-off money for, its own rows or found ones: each refreshed on its own before a write (`fcWriteRun`)
+    cardHandOffCards: function () {
+      var k = {};
+      Object.keys(cdHandFound).forEach(function (x) { if (cdHandOffDrops(x, true).length) k[x] = true; });
+      cardStore(CARD_OWED).forEach(function (r) { if (r && r.elsewhere && !Array.isArray(r.blind) && r.card) k[r.card] = true; });
+      return Object.keys(k);
+    },
     _cardHandOffBox: function (cardKey, W) { return cdTests() ? cdHandOffBox(cardKey, W) : null; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },
