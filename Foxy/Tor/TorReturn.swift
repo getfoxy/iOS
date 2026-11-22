@@ -151,6 +151,22 @@ enum TorReturn {
         return min(away, sinceBroughtBack ?? away) < upLeftAlone
     }
 
+    /// How long Foxy was in the background, in whole seconds, as the page is told it (`_resumed`) and the lock is raised by
+    /// (LOCK-C1).
+    ///
+    /// Counted on a clock that runs while the phone sleeps and that setting the date cannot move (`monoLeft`/`monoNow`,
+    /// nanoseconds of CLOCK_MONOTONIC_RAW, which on Darwin counts sleep; `systemUptime` does not, so a phone put down for
+    /// an hour would come back a few seconds away). It was the wall clock once, held at 0 when it went backwards: somebody
+    /// holding the unlocked phone set the date back while Foxy was in the background and came back to an open wallet, the
+    /// lock never raised. The wall clock (`wallLeft`/`wallNow`, seconds) is the backstop only: one that went backwards is
+    /// a long trip, whatever the other says. The page's under-a-second grace (Face ID, Control Center, the card's sheet)
+    /// is left as it was: a trip that short still reads 0.
+    static func secondsAway(monoLeft: UInt64, monoNow: UInt64, wallLeft: TimeInterval, wallNow: TimeInterval) -> Int {
+        let mono = monoNow >= monoLeft ? Int((monoNow - monoLeft) / 1_000_000_000) : Int(upLeftAlone)
+        if wallNow < wallLeft { return max(mono, Int(upLeftAlone)) }
+        return mono
+    }
+
     /// The time away a return reckons with.
     ///
     /// A Foxy that was put away knows how long ago (`leftKnown`). One that iOS
