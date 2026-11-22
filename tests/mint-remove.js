@@ -362,6 +362,13 @@ async function run() {
     put('foxy.cashu.move', [{ quote: 'mv1', from: MINT, to: MINT2, at: Date.now() }]);
     refused(a, /transfer from or to it is still in flight/, 'a transfer in flight');
     clear('foxy.cashu.move');
+    // a payment still to be swapped into dollars holds it; one finished (kept thirty days) does not (SWP-H4)
+    put('foxy.cashu.convert', [{ id: 'cv1', mint: MINT, state: 'owed', at: Date.now(), sats: 100 }]);
+    refused(a, /swap between its two balances has not finished/, 'a conversion still owed');
+    put('foxy.cashu.convert', [{ id: 'cv1', mint: MINT, state: 'done', at: Date.now(), sats: 100 }]);
+    a.mrTrash(MINT);
+    ok(a.state.mrMint === MINT, 'a conversion that has finished holds nothing', JSON.stringify((a.cards[a.cards.length - 1] || {}).reason));
+    a.trCancel(); clear('foxy.cashu.convert');
     put('foxy.till.keeper', { mints: [MINT], def: MINT });
     refused(a, /till is open at it/, 'a till open at it');
     clear('foxy.till.keeper');
