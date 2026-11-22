@@ -87,11 +87,13 @@ const logging = (c) => {
   c.window.console.warn = function () { lines.push('WARN ' + Array.prototype.join.call(arguments, ' ')); return warn0.apply(this, arguments); };
   return { lines, done: () => { c.window.console.log = log0; c.window.console.warn = warn0; return lines; } };
 };
-// the GET_DLEQ the log says a tap sent before its pieces were named (`cardPayProve`), and how many places they were for
+// the GET_DLEQ the log says a tap sent before its pieces were named (`cardPayProve`), and how many places they were for; `own`, those of
+// them this phone put on the card itself and whose proofs it did not read (`cardLoadedHas`, review of the withdrawal's hold, 2026-11-21)
 const said = (lines) => lines.filter((l) => /proved before they are named/.test(l)).reduce((n, l) => {
   const m = /: \d+ of (\d+) proven.*\((\d+) more command/.exec(l);
-  return m ? { places: n.places + Number(m[1]), asks: n.asks + Number(m[2]) } : n;
-}, { places: 0, asks: 0 });
+  const o = /, (\d+) not read\)/.exec(l);
+  return m ? { places: n.places + Number(m[1]), asks: n.asks + Number(m[2]), own: n.own + (o ? Number(o[1]) : 0) } : n;
+}, { places: 0, asks: 0, own: 0 });
 // a card set up by `c`, its PIN 1234, loaded with `sats` under the PIN; the loads (and every other command) it was sent are `card.sent`
 async function loaded(c, sats, o, bare) {
   const card = (o && o.card) || newCard(c, undefined, o || {});
@@ -571,9 +573,10 @@ async function forge(ctx, card, o) {
     asks.push(count(card, '1a'));
     /* (the tap that writes the card's own change asks GET_DLEQ for its new pieces, two to a command: their r is the card's proof that it wrote
      * them, review 2026-11-20 item 3) */
-    ok(paid.sats === 1000 && told1.places === named1 && asks[0] === Math.ceil(named1 / 2) && asks[0] === told1.asks && asks[1] >= 1 && asks[1] <= 2 && asks[2] === told3.asks && asks[2] === Math.ceil(told3.places / 2) && told3.places > 0,
-       'a payment asks for the proofs of the places it names and no others, two to a command; the tap that writes its change asks only for its new pieces’ proofs, and a withdrawal for its own places',
-       asks.join(' ') + ' for ' + named1 + ' and ' + told3.places + ' places');
+    ok(paid.sats === 1000 && told1.places === named1 && asks[0] === Math.ceil(named1 / 2) && asks[0] === told1.asks && asks[1] >= 1 && asks[1] <= 2 && asks[2] === told3.asks && asks[2] === Math.ceil((told3.places - told3.own) / 2) && told3.places > 0
+       && told3.own > 0 && told3.own < told3.places,
+       'a payment asks for the proofs of the places it names and no others, two to a command; the tap that writes its change asks only for its new pieces’ proofs, and a withdrawal for its own places but those its own phone put on the card (the till’s change is read)',
+       asks.join(' ') + ' for ' + named1 + ' and ' + told3.places + ' places (' + told3.own + ' put on by the owner, not read)');
     ok(realOf(till, card).length === 2 && Object.keys(realStore(till)).length === 1,
        'and the till’s store holds only what it wrote itself: the two pieces of change it put back', realOf(till, card).length + ' nonces');
   }
@@ -669,8 +672,10 @@ async function forge(ctx, card, o) {
       const told = said(log.done());
       ok(got.amount === 2000 && got.fake === 1 && (await H9.W.balanceSats()) - was === 2000 && placed(card).length === 1 && placed(card)[0].i === fake.i,
          'WITHDRAW ALL takes the 2,000 real sats off into this phone, and leaves the one piece that does not prove on the card', JSON.stringify({ amount: got.amount, left: placed(card).length }));
-      ok(told.places === placed(card).length + card.state.slots.filter((x) => x.status === 2).length && count(card, '1a') === Math.ceil(told.places / 2),
-         'every piece it was about to name had its proof read first, two places to a command', count(card, '1a') + ' for ' + told.places + ' places');
+      /* (the pieces this phone loaded itself are on its record and not read, `cardLoadedHas`; the piece put on by hand is not, and is read
+       * and fails) */
+      ok(told.places === placed(card).length + card.state.slots.filter((x) => x.status === 2).length && told.own === told.places - 1 && count(card, '1a') === 1,
+         'every piece it was about to name had its proof read first but those this phone put on the card itself: the one put on by hand, in one command', count(card, '1a') + ' for ' + told.places + ' places, ' + told.own + ' this phone’s own');
       // the card as the taking-off leaves it, on its own screen: the piece is on it still, with the proof that failed, and the line says so
       const after = got.card;
       ok(!!after && after.balance === 2048 && after.pieces.length === 1 && !!after.pieces[0].dleq && (await H9.W.cardRealCheck(after)) === 'fake',
