@@ -368,6 +368,33 @@ async function m1() {
   ok(b.state.spShared === -1 && /only available in the app/.test(b.toasts.join()), 'M1: where no share sheet opens it does not say SHARED');
 }
 
+async function h5() {
+  const armed = async (how) => {
+    const W = billWallet(null);
+    const live = {};
+    let k = 0;
+    W.connected = true; W.expiry = { split: 900 }; W.reason = (e) => String(e);
+    W.invoice = (sats) => Promise.resolve({ hash: 'w' + k, bolt11: 'lnw' + (k++), sats: sats, mint: MINT });
+    W.watch = (h) => { live[h] = true; return () => { delete live[h]; }; };
+    W.defaultMint = MINT;
+    const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'hh', spWays: 4, spAmt: '4000', spShares: null, spInvoices: [], spPaid: [] });
+    a.retryConnect = () => {};
+    a.spMakeInvoices();
+    await settle(10);
+    const before = Object.keys(live).length;
+    how(a);
+    const timer = !!a._spResumeT && a._spResumeT._destroyed === false;
+    clearTimeout(a._spResumeT);
+    return { before: before, after: Object.keys(live).length, timer: timer };
+  };
+  let r = await armed((a) => a.spDiscardNow());
+  ok(r.before === 3 && r.after === 0 && !r.timer, 'H5: STOP COLLECTING stops every watcher of the bill, and its re-watch timer', JSON.stringify(r));
+  r = await armed((a) => a.goSendScanFromSplit());
+  ok(r.before === 3 && r.after === 0 && !r.timer, 'H5: leaving EVERYONE HAS PAID stops them too', JSON.stringify(r));
+  r = await armed((a) => a.wipedAndRestarting(null, { removed: 0 }));
+  ok(r.before === 3 && r.after === 0 && !r.timer, 'H5: and so does erasing the wallet', JSON.stringify(r));
+}
+
 async function run() {
   await c4();
   await c1();
@@ -379,6 +406,7 @@ async function run() {
   await h7b();
   await h8();
   await m1();
+  await h5();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

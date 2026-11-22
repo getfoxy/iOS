@@ -12212,9 +12212,15 @@ class Component extends DCLogic {
     clearInterval(this._refreshT);
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
+    // nor watches the invoices of a bill that was in it
+    clearTimeout(this._spResumeT);
+    if (this.spStopWatch) this.spStopWatch();
+    this._spWatching = null;
+    this._spWatchedAt = 0;
     this.setState({
       walletLive: false, balSats: null, balUsd: null,
       screen: 'home', stack: [], contacts: [], txs: [],
+      spPaid: [], spInvoices: [], spShares: null, spBill: '',
     });
     console.log('[foxy] device wiped;', res.removed, 'keys removed, new seed generated');
     this.toast('Everything erased. A new seed phrase was generated.');
@@ -14823,14 +14829,10 @@ class Component extends DCLogic {
   }
 
   spDiscardNow() {
-    const W = window.FoxyWallet;
-    clearTimeout(this._spResumeT);
-    this._spWatching = null;
-    this._spWatchedAt = 0;
-    if (W && W.splitClear) W.splitClear();
-    // and its requests, the record's (`splitClear`) and any made before its invoices were
-    this.spCloseBill();
-    console.log('[foxy] the bill being collected was stopped by hand');
+    /* Its watchers too (`spStopBill`). They were left running for up to an hour, and an invoice of the stopped bill paid
+     * while a new bill was being collected ticked the new bill's share of the same place. The record's requests close
+     * with it (`splitClear`), and any made before its invoices were (`spCloseBill`). */
+    this.spStopBill('by hand');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
@@ -17302,12 +17304,12 @@ class Component extends DCLogic {
    * next, and a wrong one often enough: the money has arrived, and home is
    * where they can see it. */
   goSendScanFromSplit() {
-    const W = window.FoxyWallet;
-    if (W && W.splitClear) W.splitClear();
+    // every share is paid: nothing left to watch, and the re-watch timer goes with the record (`spStopBill`)
+    this.spStopBill('every share is paid');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [],
+      spPaid: [], spBill: '',
     });
   }
 

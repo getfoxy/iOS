@@ -259,9 +259,15 @@
     clearInterval(this._refreshT);
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
+    // nor watches the invoices of a bill that was in it
+    clearTimeout(this._spResumeT);
+    if (this.spStopWatch) this.spStopWatch();
+    this._spWatching = null;
+    this._spWatchedAt = 0;
     this.setState({
       walletLive: false, balSats: null, balUsd: null,
       screen: 'home', stack: [], contacts: [], txs: [],
+      spPaid: [], spInvoices: [], spShares: null, spBill: '',
     });
     console.log('[foxy] device wiped;', res.removed, 'keys removed, new seed generated');
     this.toast('Everything erased. A new seed phrase was generated.');

@@ -422,11 +422,11 @@
    * next, and a wrong one often enough: the money has arrived, and home is
    * where they can see it. */
   goSendScanFromSplit() {
-    const W = window.FoxyWallet;
-    if (W && W.splitClear) W.splitClear();
+    // every share is paid: nothing left to watch, and the re-watch timer goes with the record (`spStopBill`)
+    this.spStopBill('every share is paid');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [],
+      spPaid: [], spBill: '',
     });
   }
