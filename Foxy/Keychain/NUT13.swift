@@ -697,6 +697,20 @@ enum CardOwner {
         var owned = false
     }
 
+    /// What this phone keeps of a card after a SELECT of its applet (NFC-H1). A card chosen again drops its owner's grant
+    /// (the applet holds it CLEAR_ON_DESELECT) and answers its limit on one payment as 0 to anyone without it, which is "no
+    /// limit" on the card. Kept as granted, that masked 0 was read as the card's own figure (`limitsSeen`), and a SET_LIMIT
+    /// with the limit off then matched it and signed with nobody asked. So the grant and the limits it showed go; the card's
+    /// key stays, since the same card is still in the field and its key is not asked again (`cardLook`). A SELECT the card
+    /// refused leaves nothing of this tap's card.
+    static func seenAfterSelect(_ seen: Seen, chosen: Bool) -> Seen {
+        guard chosen else { return Seen() }
+        var after = seen
+        after.granted = false
+        after.limits = nil
+        return after
+    }
+
     /// Whether a GET_INFO answer (29, 30, 42, 43, 51, 55 or 59 bytes) says the card has no owner: byte 16.
     static func unownedSeen(_ answer: [UInt8]) -> Bool {
         [29, 30, 42, 43, 51, 55, 59].contains(answer.count) && answer[16] == 0
