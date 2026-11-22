@@ -350,7 +350,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const v = V();
     ok(v.isHoldChoice, 'the hold screen is drawn');
     eq(v.holdRows.map((h) => h.name), ['DOLLARS', 'BITCOIN', 'BOTH'], 'Dollars / Bitcoin / Both');
-    ok(/CURRENCIES/.test(textOf(w)) && /At forge\.example\.com/.test(textOf(w)) && /LAST STEP/.test(textOf(w)), 'its words');
+    ok(/CURRENCIES/.test(textOf(w)) && /Which currency would you like to hold\? You can change this later\./.test(textOf(w))
+      && !/At forge\.example\.com/.test(textOf(w)) && !/LAST STEP/.test(textOf(w)), 'its words: the question alone, no step and no mint (the keeper, 2026-11-22)');
     v.holdDone();
     ok(toasts.pop() === 'Pick one first.' && A.state.screen === 'holdChoice', 'DONE with nothing picked does nothing but say so');
     V().holdRows[0].tap();
@@ -395,8 +396,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await fresh(W);
     ok(A.firstRunAfterSeed() === true, 'first run: the words made, the step goes up');
     await settle();
-    ok(A.state.screen === 'holdChoice' && A.state.stack.length === 0 && /CURRENCIES/.test(textOf(w)) && /LAST STEP/.test(textOf(w)),
-      'first run: the CURRENCIES screen as the last set-up step, nothing under it', A.state.screen + ' ' + JSON.stringify(A.state.stack));
+    ok(A.state.screen === 'holdChoice' && A.state.stack.length === 0 && /CURRENCIES/.test(textOf(w)) && !/LAST STEP/.test(textOf(w)),
+      'first run: the CURRENCIES screen as the last set-up step, nothing under it, and no LAST STEP line', A.state.screen + ' ' + JSON.stringify(A.state.stack));
     eq(V().holdRows.map((h) => h.name), ['DOLLARS', 'BITCOIN', 'BOTH'], 'first run: Dollars / Bitcoin / Both');
     // the mint answering meanwhile does not take it down
     A.walletReady({ name: 'forge.example.com' });

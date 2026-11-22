@@ -7417,23 +7417,9 @@ class Component extends DCLogic {
     }
   }
 
-  /* No passcode on the phone. The rule is Face ID, else the passcode, and
-   * with neither Foxy goes ahead on its alerts and warns.
-   * Shown at launch until turned off: with no passcode, anyone holding the phone
-   * can open the seed screen, replace the seed or delete it. */
-  passcodeNotice() {
-    const W = window.FoxyWallet;
-    if (!W || !W.phoneHasPasscode || W.phoneHasPasscode() !== false) return;
-    try { if (FoxyStore.getItem('foxy.nopasscode.off') === '1') return; } catch (e) {}
-    this.blockedCard('nopasscode', {
-      tone: 'warn',
-      title: 'THIS IPHONE HAS NO PASSCODE',
-      reason: 'Anyone who picks up this iPhone can open Foxy, see your twelve words, and replace or '
-        + 'delete them. Face ID or a passcode is what normally asks first, and this phone has neither.',
-      chip: 'Set one in Settings, under Face ID & Passcode.',
-      also: { label: 'DON\u2019T SHOW AGAIN', tap: () => { try { FoxyStore.setItem('foxy.nopasscode.off', '1'); } catch (e) {} } },
-    });
-  }
+  /* No passcode on the phone: the card THIS IPHONE HAS NO PASSCODE is never shown, at the first launch or after it (the keeper,
+   * 2026-11-22). */
+  passcodeNotice() {}
 
   walletReady(w) {
     /* Home, unless the till is open: a mint answering again is not a way out of it, and the screen it is on stays
@@ -20342,6 +20328,7 @@ class Component extends DCLogic {
     // a choice of one with money in the other: NEXT, to the swap of it (10-pin.js, `holdSwapFrom`)
     const holdFrom = (sc === 'holdChoice' && this.holdNext && this.holdNext()) ? this.holdSwapFrom() : '';
     const holdHost = sc === 'holdChoice' ? String(this.mintHost() || '') : '';
+    const holdFirstRun = sc === 'holdChoice' && !this.walletChoiceNow().hold;
     const HOLD = [
       { key: 'dollars', name: 'DOLLARS', sub: 'Steady. For spending.', look: LOOK.usd },
       { key: 'bitcoin', name: 'BITCOIN', sub: 'For saving.', look: LOOK.sat },
@@ -20394,10 +20381,11 @@ class Component extends DCLogic {
       curClose: pf ? () => this.pfClose() : () => this.setState({ screen: 'home', stack: [] }),
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
-      holdMint: holdHost ? 'At ' + holdHost : '',
-      holdSub: 'What do you want to hold at this mint? You can change it any time from the menu.',
-      // the first time it is the last step of setting up; from the menu it is not
-      holdStep: (sc === 'holdChoice' && !this.walletChoiceNow().hold) ? 'LAST STEP' : '',
+      // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)
+      holdMint: holdFirstRun ? '' : holdHost ? 'At ' + holdHost : '',
+      holdSub: holdFirstRun ? 'Which currency would you like to hold? You can change this later.'
+        : 'What do you want to hold at this mint? You can change it any time from the menu.',
+      holdStep: '',
       holdDoneLabel: holdFrom ? 'NEXT' : 'DONE',
       holdNote: holdFrom ? 'Your ' + this.unitFigure(this.unitBalance(holdFrom), holdFrom) + ' in ' + this.unitWord(holdFrom).toLowerCase()
         + ' is swapped into ' + this.unitWord(holdFrom === 'usd' ? 'sat' : 'usd').toLowerCase() + ' first. You see the fee before anything moves.' : '',

@@ -1262,7 +1262,7 @@ function cards() {
     w.localStorage.removeItem('foxy.cashu.proofs.' + MINT);
     w.localStorage.removeItem(a.SPREAD_KEY);
   });
-  add('card: this iPhone has no passcode', (a) => a.passcodeNotice(), { wallet: { phoneHasPasscode: () => false } });
+  // (no passcode card: never shown since 2026-11-22, the keeper's word)
   add('card: ecash set aside', (a) => a.offerQuarantine());
   add('card: ecash set aside, no mint known', (a) => a.offerQuarantine(), { wallet: { quarantinedUnknown: () => 5000 } });
   // (clearing history asks twice, with cards, 14-reconcile-seed-restore.js `askClear`: the unclaimed-ecash card comes after both YESes, `clearHistoryNow`)

@@ -299,6 +299,7 @@
     // a choice of one with money in the other: NEXT, to the swap of it (10-pin.js, `holdSwapFrom`)
     const holdFrom = (sc === 'holdChoice' && this.holdNext && this.holdNext()) ? this.holdSwapFrom() : '';
     const holdHost = sc === 'holdChoice' ? String(this.mintHost() || '') : '';
+    const holdFirstRun = sc === 'holdChoice' && !this.walletChoiceNow().hold;
     const HOLD = [
       { key: 'dollars', name: 'DOLLARS', sub: 'Steady. For spending.', look: LOOK.usd },
       { key: 'bitcoin', name: 'BITCOIN', sub: 'For saving.', look: LOOK.sat },
@@ -351,10 +352,11 @@
       curClose: pf ? () => this.pfClose() : () => this.setState({ screen: 'home', stack: [] }),
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
-      holdMint: holdHost ? 'At ' + holdHost : '',
-      holdSub: 'What do you want to hold at this mint? You can change it any time from the menu.',
-      // the first time it is the last step of setting up; from the menu it is not
-      holdStep: (sc === 'holdChoice' && !this.walletChoiceNow().hold) ? 'LAST STEP' : '',
+      // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)
+      holdMint: holdFirstRun ? '' : holdHost ? 'At ' + holdHost : '',
+      holdSub: holdFirstRun ? 'Which currency would you like to hold? You can change this later.'
+        : 'What do you want to hold at this mint? You can change it any time from the menu.',
+      holdStep: '',
       holdDoneLabel: holdFrom ? 'NEXT' : 'DONE',
       holdNote: holdFrom ? 'Your ' + this.unitFigure(this.unitBalance(holdFrom), holdFrom) + ' in ' + this.unitWord(holdFrom).toLowerCase()
         + ' is swapped into ' + this.unitWord(holdFrom === 'usd' ? 'sat' : 'usd').toLowerCase() + ' first. You see the fee before anything moves.' : '',

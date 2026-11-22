@@ -720,23 +720,9 @@
     }
   }
 
-  /* No passcode on the phone. The rule is Face ID, else the passcode, and
-   * with neither Foxy goes ahead on its alerts and warns.
-   * Shown at launch until turned off: with no passcode, anyone holding the phone
-   * can open the seed screen, replace the seed or delete it. */
-  passcodeNotice() {
-    const W = window.FoxyWallet;
-    if (!W || !W.phoneHasPasscode || W.phoneHasPasscode() !== false) return;
-    try { if (FoxyStore.getItem('foxy.nopasscode.off') === '1') return; } catch (e) {}
-    this.blockedCard('nopasscode', {
-      tone: 'warn',
-      title: 'THIS IPHONE HAS NO PASSCODE',
-      reason: 'Anyone who picks up this iPhone can open Foxy, see your twelve words, and replace or '
-        + 'delete them. Face ID or a passcode is what normally asks first, and this phone has neither.',
-      chip: 'Set one in Settings, under Face ID & Passcode.',
-      also: { label: 'DON\u2019T SHOW AGAIN', tap: () => { try { FoxyStore.setItem('foxy.nopasscode.off', '1'); } catch (e) {} } },
-    });
-  }
+  /* No passcode on the phone: the card THIS IPHONE HAS NO PASSCODE is never shown, at the first launch or after it (the keeper,
+   * 2026-11-22). */
+  passcodeNotice() {}
 
   walletReady(w) {
     /* Home, unless the till is open: a mint answering again is not a way out of it, and the screen it is on stays

@@ -81,8 +81,8 @@
  },
  "screen holdChoice": {
   "file": "390-screen-holdchoice.html",
-  "markup": "e659438c6625fd017120ba81bcf10c5847fd9b2b9873cd05fe63875c2d7a3eca",
-  "vals": "5dfa43dbdf6cd087c4b584f10f607a36ac2204680dbd0e89e4576e59c694cb0a"
+  "markup": "b36d9983bffaa7b15d52337a4fa17d128bdc79c72ade9abd81d6195ac0c26933",
+  "vals": "3a0ccbd3bdfe3e8f2fc34da253ec36056e6e5652ea4750499376c051aadf8b68"
  },
  "screen home": {
   "file": "013-screen-home.html",
@@ -1596,8 +1596,8 @@
  },
  "first run: CURRENCIES before home, nothing picked": {
   "file": "729-first-run-currencies-before-home-nothing-picked.html",
-  "markup": "05635326ed585e28b58174799c177ed6cd243037395183ba0bf65bbcab81b12c",
-  "vals": "3ee4ccbd3ce0e259860ed6e62cb089acf37050c60236f3a246ef961ec0c5569e"
+  "markup": "f351a0e9560d60b9cbbb4ed90bcdb4c6dbd64bbeb6d72d8cef2cec0f04990e35",
+  "vals": "0c871c8a78a2663d992e1a25063fcf3c014b4e172484776e2b5039b4c30e4670"
  },
  "tillTips, ACCEPT TIPS? as the till opens": {
   "file": "730-tilltips-accept-tips-as-the-till-opens.html",
@@ -2257,11 +2257,6 @@
  "card: a lot at one mint": {
   "file": "180-card-a-lot-at-one-mint.html",
   "markup": "ef02edd6c55f3a42923c811c4294b888f5114e029b265fbea519399886a0cb53",
-  "vals": "a2d6f43a90f1320c49c7cba099e1b00a29129a1a2dd85bc07174f41e4abc26e9"
- },
- "card: this iPhone has no passcode": {
-  "file": "200-card-this-iphone-has-no-passcode.html",
-  "markup": "7bb700bd7e6ec12f09ab8500765db785422c23b9a6fd9011a40991c8194c23eb",
   "vals": "a2d6f43a90f1320c49c7cba099e1b00a29129a1a2dd85bc07174f41e4abc26e9"
  },
  "card: ecash set aside": {
