@@ -2677,6 +2677,33 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     shutCard();
   }
 
+  // ---- 26. a card at another of the till's mints: home only after its change tap (red team 2026-11-22, POS-H2a) ------------------
+  {
+    const B = 'https://second.example.com';
+    const W = stubWallet({ pin: '1234' });
+    W.cardOnline = () => true; W.cardOwed = () => [{ id: 'r1', card: 'k1', mint: B, amount: 100, sats: 100, unit: 'sat', kind: 'change', blind: [{}] }]; W.pendingMelts = () => [];
+    await keeperTill(W); await noTips();
+    A.setState({ till: Object.assign({}, A.state.till, { mint: MINT, mints: [MINT, B] }), screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-x', recvRail: 'LIGHTNING' }); await settle();
+    W.mintUrl = B;
+    const order = [];
+    const wasFcW = A.fcW; A.fcW = () => W;
+    const wasTap = A.fcTap;
+    A._fcTillAway = { mint: A.fcMintKey(B), tillAway: true };
+    A._fcXmVisit = { mint: B, end: () => { order.push('home'); W.mintUrl = MINT; return Promise.resolve(); } };
+    A.fcTap = () => Promise.resolve({ amount: 400, sats: 400, unit: 'sat', hash: 'h1', change: { amount: 100, sats: 100, unit: 'sat', card: 'k1' } });
+    const wasWR = A.fcWriteRun;
+    A.fcWriteRun = function () { order.push('change tap at ' + W.mintUrl); };
+    try { A.fcPayRun(500, '', false, false, null, null, undefined, undefined); } catch (e) { order.push('threw ' + (e && e.message)); }
+    await wait(3200); await settle();
+    const iHome = order.indexOf('home'), iTap = order.findIndex((x) => /^change tap/.test(x));
+    ok(iTap >= 0 && order[iTap] === 'change tap at ' + B && (iHome < 0 || iHome > iTap),
+      'the change tap is asked at the mint the card paid at, and the till goes home only after it', JSON.stringify(order));
+    A.fcWriteRun = wasWR; A.fcW = wasFcW; A.fcTap = wasTap; A.hideStage();
+    w.clearTimeout(A._fcTillAwayT); A._fcTillAwayT = null; A._fcXmVisit = null;
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

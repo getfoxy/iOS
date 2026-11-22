@@ -1634,7 +1634,8 @@
     if (!x) return;
     const until = Date.now() + 600000;
     const go = () => {
-      if (this.cardFlowBusy && this.cardFlowBusy() && Date.now() < until) { this._fcTillAwayT = setTimeout(go, 1500); return; }
+      // (and a change tap asked for, in its pause before the sheet: `fcReceiveNow`)
+      if (((this.cardFlowBusy && this.cardFlowBusy()) || this._fcReceiveT) && Date.now() < until) { this._fcTillAwayT = setTimeout(go, 1500); return; }
       this._fcTillAwayT = null;
       this.fcXmHome();
     };
@@ -2197,8 +2198,15 @@
          * mint takes (a dollar code's melt says its own words a moment later, `fcUsdPay`). The paid screen takes it down. */
         // (not where the card is owed change: the next thing is its second tap, said by TAP TO RECEIVE, not a wait)
         const owesChange = !!(r && r.change && this.fcAmt(r.change) > 0);
-        // taken at another of the till's mints: home, once the change (if any) is back on the card (`fcTillAwayHome`)
-        if (away) this.fcTillAwayHome();
+        /* taken at another of the till's mints: home, once the change (if any) is back on the card (`fcTillAwayHome`). Not here: the
+         * change tap, a pickup and a let-go are asked for below, and home before them wrote the card's change at the other mint
+         * (red team 2026-11-22, POS-H2a). After them, and after a pickup's answer. */
+        const awayHome = () => {
+          if (!away) return;
+          const pick = r && r.pickup && typeof r.pickup.then === 'function' ? r.pickup : null;
+          if (pick) pick.then(() => this.fcTillAwayHome(), () => this.fcTillAwayHome());
+          else this.fcTillAwayHome();
+        };
         /* For every card payment of the code on screen (the design's rule: never the code read as unpaid while the mint works): at the
          * card's own mint PAYMENT RECEIVED follows in the next moment and takes it down; a melt (another mint, a dollar card paying
          * sats, sats paying a dollar code) keeps it up until the mint answers. */
@@ -2234,6 +2242,7 @@
           if (opt.share) this.fcShareNote(opt.share, r.hash);
           this.fcMoved(opt);
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
+          awayHome();
           return;
         }
         /* The mint has given this phone its own pieces: a share of a bill is paid, and the bill's screens say so
@@ -2271,6 +2280,7 @@
         if (back > 0 && !receiving) this.fcReceiveNow(back, paid, { unit });
         // a piece the card signed as it was taken away, whose answer never came: said, quietly
         if (r && r.torn > 0) this.toast(this.fcSats(r.torn, unit) + ' the card signed as it was taken away never reached this phone.', true);
+        awayHome();
       }, (e) => {
         // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
         this._fcPickupNext = false;
@@ -3181,6 +3191,7 @@
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
     this._fcReceiveT = setTimeout(() => {
+      this._fcReceiveT = null;
       const W = this.fcW();
       // written meanwhile (or never owed here): nothing to ask for, and nothing to hold a confirmation for
       if (!W || !this.fcOwedAfterPaying()) {
