@@ -19,6 +19,11 @@ const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS, MINT2 }
 cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 
+/* (money a phone made for a card and could not write is dropped off for the card in a box named from its key, looked in after every read
+ * whatever the delivery switch says: tests/card-handback.js. Its looks and posts are switched off here, where every look and post counted
+ * is the delivery's own) */
+const fundedNoHandOff = async (...a) => { const c = await funded(...a); if (c.W.cardHandOff) c.W.cardHandOff(false); return c; };
+
 let failed = 0;
 const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
@@ -81,8 +86,8 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
 (async () => {
   const tip = now() - 600;
   const keepHeader = (ctx, time) => ctx.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(time, CHEAP), at: Date.now(), height: 800000 + (time % 1000) }));
-  const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 40000);
-  const R = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 0);
+  const H = await fundedNoHandOff({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 40000);
+  const R = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 0);
   xOf = (w, s) => w.CashuTS.pointFromHex(G).multiply(BigInt('0x' + s)).toHex(true).slice(2).toLowerCase();
   [H, R].forEach((c) => { keepHeader(c, tip); c.window.__foxyTestHooks = true; c.W._cardProofMs = 0; });
 
@@ -493,19 +498,19 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     const copies = H.phone.posted.filter((p) => J(p.body).type === 'foxy-card-drop-copy' && J(p.body).id === s7.id);
     ok(copies.length === 1, '9b a copy of the send goes to this seed’s recovery key once a relay took it', String(copies.length));
     // the phone restored from the same words, with nothing in its store: the copy, read back, rebuilds the send and the card's row
-    const H2 = await funded({ feePpk: 0, sharedMint: H.mint, words: PHONE_WORDS, phone: withRelays(PHONE_WORDS) }, 0);
+    const H2 = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: PHONE_WORDS, phone: withRelays(PHONE_WORDS) }, 0);
     H2.window.__foxyTestHooks = true;
     const said = copies.length ? await H2.W._cardDropCopy(J(copies[0].body)) : 'none';
     const row = H2.W.cardDropRows().filter((x) => x.id === s7.id)[0];
     ok(said === 'rebuilt' && row && row.state === 'out' && !!H2.W.cardsKnown()[card.key], '9b restored: the send and the card’s row come back from the copy and the words', said);
     // the same copy from other words is not believed
-    const O = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 0);
+    const O = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 0);
     O.window.__foxyTestHooks = true;
     const other = copies.length ? await O.W._cardDropCopy(J(copies[0].body)) : 'none';
     ok(other === 'refused' && O.W.cardDropRows().length === 0, '9b a copy whose refund key is not these words’ is refused', other);
     // a copy whose token was swapped for one locked elsewhere is refused
     const forged = Object.assign({}, J(copies[0].body), { id: '12'.repeat(16), token: J(relay.filter((e) => J(e.body).type === 'foxy-card-drop')[0].body).token });
-    const H3 = await funded({ feePpk: 0, sharedMint: H.mint, words: PHONE_WORDS, phone: withRelays(PHONE_WORDS) }, 0);
+    const H3 = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: PHONE_WORDS, phone: withRelays(PHONE_WORDS) }, 0);
     H3.window.__foxyTestHooks = true;
     const f = await H3.W._cardDropCopy(forged);
     ok(f === 'refused', '9b a copy whose pieces are not locked as the words lock that date is refused', f);
@@ -543,7 +548,7 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
 
   /* ---- 11: a reader at another mint does not offer it ----------------------------------------------------------------------------- */
   {
-    const X = await funded({ feePpk: 0, second: true, mint: MINT2, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 0);
+    const X = await fundedNoHandOff({ feePpk: 0, second: true, mint: MINT2, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 0);
     keepHeader(X, tip);
     const s6 = await H.W.cardDropSend(card.key, 16);
     await H.W.cardDropPost();

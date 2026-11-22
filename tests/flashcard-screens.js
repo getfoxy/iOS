@@ -1760,7 +1760,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(till.toasts.indexOf('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.') >= 0, 'said in passing', till.toasts.join(' | '));
     const kept800 = history(R).filter((x) => x.hash === 'req-' + R.W.cardKeptWaiting()[0].id)[0] || {};
     ok(kept800.settled === true && kept800.cardKept === 'waiting' && kept800.sats === 800, 'its entry is received now, so the history pass says PAYMENT RECEIVED', JSON.stringify({ s: kept800.settled, k: kept800.cardKept }));
-    // a price the card does not make
+    // a price the card does not make (with the card's own change made offline switched off: its screens are tests/flashcard-offline-change-ui.js)
+    R.W.cardOfflineChange(false);
     till.state.screen = 'confirm';
     till.asking = 150;                  // the card holds 128 + 64 + 8: no 150
     e.tap();
@@ -1770,6 +1771,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     ok(/cannot give change/.test(card(till).reason) && /Nothing was taken/.test(card(till).reason) && !e.sent.some((a) => /^b040|^b02[24]/.test(a)) && e.balance() === 200,
        'a price the card cannot make exactly is refused in plain words in the first tap, before any PIN is asked for or sent', card(till).reason);
     card(till).press('CLOSE');
+    R.W.cardOfflineChange(true);
     online();
     await R.W.claimUnclaimed();
     await settle();

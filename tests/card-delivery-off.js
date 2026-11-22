@@ -23,6 +23,11 @@ const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard
 const { nativePhone, PHONE_WORDS } = require('./harness');
 const { appOn } = require('./flashcard-ui-kit');
 
+/* (money a phone made for a card and could not write is dropped off for the card in a box named from its key, looked in after every read
+ * whatever the delivery switch says: tests/card-handback.js. Its looks and posts are switched off here, where every look and post counted
+ * is the delivery's own) */
+const fundedNoHandOff = async (...a) => { const c = await funded(...a); if (c.W.cardHandOff) c.W.cardHandOff(false); return c; };
+
 let failed = 0;
 const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
@@ -79,7 +84,7 @@ function app(ctx) {
 (async () => {
   const tip = Math.floor(Date.now() / 1000) - 600;
   const keepHeader = (ctx) => ctx.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(tip, CHEAP), at: Date.now(), height: 800001 }));
-  const H = await funded({ feePpk: 0, phone: counting(PHONE_WORDS) }, 5000);
+  const H = await fundedNoHandOff({ feePpk: 0, phone: counting(PHONE_WORDS) }, 5000);
   keepHeader(H);
   ok(H.W.cardDeliveryOn && H.W.cardDeliveryOn() === false, '0  the switch is off as Foxy ships');
   const card = newCard(H, undefined, { floorBits: CHEAP });
@@ -101,7 +106,7 @@ function app(ctx) {
     await settle(200);
     return { read, sent, n: sent.length, inbox: sent.some((a) => /^b01e/i.test(a)), looks: R.phone.looks, posts: R.phone.posts, asked: checks(R) - c0, wrote: changed(before, snapshot(R)) };
   };
-  const R = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: counting(THIRD_WORDS) }, 0);
+  const R = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: counting(THIRD_WORDS) }, 0);
   const off = await readBy(R);
   ok(off.read && off.read.key === card.key, '1  a stranger’s read of the card, no PIN, goes as ever');
   ok(!off.inbox, '1  and sends the card no INBOX', off.sent.map((a) => a.slice(0, 4)).join(' '));
@@ -113,7 +118,7 @@ function app(ctx) {
     const was = process.env.FOXY_WALLET_JS;
     process.env.FOXY_WALLET_JS = b27;
     let R27 = null;
-    try { R27 = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: counting(THIRD_WORDS) }, 0); } finally {
+    try { R27 = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: counting(THIRD_WORDS) }, 0); } finally {
       if (was === undefined) delete process.env.FOXY_WALLET_JS; else process.env.FOXY_WALLET_JS = was;
     }
     const old = await readBy(R27);
@@ -129,7 +134,7 @@ function app(ctx) {
   }
 
   // with the switch on, the same read sends INBOX as well: one command more
-  const Ron = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: counting(THIRD_WORDS) }, 0);
+  const Ron = await fundedNoHandOff({ feePpk: 0, sharedMint: H.mint, words: THIRD_WORDS, phone: counting(THIRD_WORDS) }, 0);
   if (Ron.W._cardDelivery) Ron.W._cardDelivery(true);
   const on = await readBy(Ron);
   ok(on.inbox && on.n === off.n + 1, '1  (switched on, the same read sends INBOX too: one command more)', off.n + ' then ' + on.n);

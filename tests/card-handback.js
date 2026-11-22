@@ -1,25 +1,24 @@
 'use strict';
-/* card-handback.js — money a stranger's phone made for a card and could not write is handed to the card's owner, and goes on at the
- * card's next tap at any Foxy.
+/* card-handback.js — money a phone made for a card and could not write is dropped off for the card, and ANY Foxy phone that reads the
+ * card later puts it on at the card's next tap with its PIN (build 3; owned and simple cards alike).
  *
  *     node tests/card-handback.js
  *
- * The keeper's item of 2026-11-21 (offline-change build): a phone that is not the card's owner makes pieces for it under the card's keys
- * for a date (SEND > FOXY CARD, GROUP_KEYS under the PIN), and the tap breaks before they are on. Nothing on the card or at the mint tells
- * another phone of them, so the phone that made them hands them over (08j-card-delivery.js `cdHandBackAll`): a hand-back in the card's
- * box 0 of the week, signed by the box's key, which only the owner looks at, checks, and files as one of its own sends (`cdHandBackIn`).
- * Held here, with the delivery switch on (it is off as Foxy ships: tests/card-delivery-off.js holds that nothing is sent then):
- *   1. the stranger's write breaks: its row stays owed, and once the card is let go one hand-back is posted, to box 0;
- *   2. a reader looking in the card's boxes is never offered it (box 0 is held to the owner's mark);
- *   3. the owner's look finds it, rebuilds every secret from c, asks the mint, and files it as one of its own sends (posted to box 0 with
- *      its mark for any reader where its pieces are cut as a delivery is; pieces cut for a card's drawer, as a load is, are not posted);
- *   4. the owner's next tap with the PIN puts it on; the stranger's own next tap writes nothing twice;
- *   5. a hand-back of pieces not locked to the card, or one posted twice, files nothing.
+ * 08j-card-delivery.js `cdHandOffAll` (the maker), `cdHandOffLook` (a reader, after the card is let go), `cdRowsForTap` (the PIN tap).
+ * The box is named from the card's key alone (H_W = SHA-256("foxy-card-handoff-v1" ‖ P ‖ W)), so any reader of the card finds it; the
+ * delivery switch stays off as Foxy ships (CARD_DELIVERY), and this works without it (CARD_HANDOFF). Held here:
+ *   1. the maker's final tap breaks: its row stays owed, marked as one another phone may put on; once the card is let go the pieces are
+ *      posted to the card's box, sixteen to a message, and nothing is posted while a sheet is up;
+ *   2. a third phone reads the card in a sheet: nothing is asked of the mint or the relays while the sheet is up; after it, the look finds
+ *      the money, checks it with the mint, and says so to the screen; none of it is that phone's (no history, no balance);
+ *   3. that phone's next tap with the PIN puts it on (the PIN tap rebuilds every secret under the card's own keys first);
+ *   4. a fourth phone that found it too, and the maker's own next tap, write nothing twice: the card refuses a piece it holds;
+ *   5. a simple card (undated pieces, no refund key): the same;
+ *   6. a message in the box that is not the card's money is never offered.
  */
 const crypto = require('crypto');
-const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
 const { nativePhone, PHONE_WORDS } = require('./harness');
-cardDeliveryOn();
 
 const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const FOURTH = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -30,7 +29,7 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (detail ? ' — ' + detail : ''));
   if (!good) failed += 1;
 };
-const settle = async () => { for (let i = 0; i < 400; i++) await new Promise((r) => setTimeout(r, 0)); };
+const settle = async () => { for (let i = 0; i < 600; i++) await new Promise((r) => setTimeout(r, 0)); };
 const relay = [];
 const bech32Bytes = (s) => {
   const CH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
@@ -39,12 +38,16 @@ const bech32Bytes = (s) => {
   for (const v of data) { acc = (acc << 5) | v; bits += 5; while (bits >= 8) { bits -= 8; out.push((acc >> bits) & 255); } }
   return Buffer.from(out);
 };
-const withRelays = (words) => {
+/* A phone whose Nostr goes to the shared `relay`; every send and look is noted in its page's trace (`holder.ctx.trace`), in order with
+ * the card's sheet ('begin', 'end') and the mint's requests. */
+const withRelays = (words, holder) => {
   const phone = nativePhone({ words });
   const answer = phone.answer.bind(phone);
+  const note = (x) => { if (holder.ctx) holder.ctx.trace.push(x); };
   phone.answer = (w, m) => {
-    if (m.action === 'nostrSend') { relay.push({ to: bech32Bytes(m.target).slice(2, 34).toString('hex'), body: m.body }); return Promise.resolve(['3', null]); }
+    if (m.action === 'nostrSend') { note('relay send'); relay.push({ to: bech32Bytes(m.target).slice(2, 34).toString('hex'), body: m.body }); return Promise.resolve(['3', null]); }
     if (m.action === 'cardMailLook') {
+      note('relay look');
       const wanted = {};
       (m.asks || []).forEach((a) => (a.secrets || []).forEach((s) => { wanted[w.CashuTS.pointFromHex(G).multiply(BigInt('0x' + s)).toHex(true).slice(2).toLowerCase()] = true; }));
       const hits = relay.filter((e) => wanted[e.to]).reverse();
@@ -58,87 +61,149 @@ const withRelays = (words) => {
   };
   return phone;
 };
-const handBacks = () => relay.filter((e) => { try { return JSON.parse(e.body).type === 'foxy-card-handback'; } catch (x) { return false; } });
-// what the hand-backs come to, each token once (every message is posted twice, `cdPostTwice`)
+const phoneAt = async (words, sats, o) => {
+  const holder = {};
+  const c = await funded(Object.assign({ feePpk: 0, words, phone: withRelays(words, holder) }, o || {}), sats);
+  holder.ctx = c;
+  c.window.__foxyTestHooks = true;
+  return c;
+};
+const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).type === 'foxy-card-handoff'; } catch (x) { return false; } });
+// what the hand-offs come to, each token once (every message is posted twice, `cdPostTwice`)
 const handedSum = (W, list) => { const seen = {}; let n = 0; list.forEach((e) => { const t = JSON.parse(e.body).token; if (seen[t]) return; seen[t] = 1; n += W.tokenInfo(t).proofs.reduce((m, p) => m + Number(p.amount), 0); }); return n; };
+const inSheet = (c, from) => {
+  const tr = c.trace.slice(from);
+  const b = tr.indexOf('begin'), e = tr.findIndex((x, i) => i > b && (x === 'end' || x === 'error'));
+  return { tr, b, e, inside: (b >= 0 && e > b) ? tr.slice(b, e).filter((x) => /^(mint|relay) /.test(x)) : ['no sheet'], after: e > 0 ? tr.slice(e) : [] };
+};
 
-(async () => {
-  const tip = now() - 600;
-  const keepHeader = (ctx) => ctx.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(tip, CHEAP), at: Date.now(), height: 800001 }));
-  const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 20000);
-  const S = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS) }, 3000);
-  const R = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD, phone: withRelays(THIRD) }, 0);
-  [H, S, R].forEach((c) => { keepHeader(c); c.window.__foxyTestHooks = true; c.W._cardProofMs = 0; });
-  const card = newCard(H, undefined, { floorBits: CHEAP });
-  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
-  card.tap();
-  H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
-
-  /* ---- 1: the stranger's write breaks; the hand-back once the card is let go ---------------------------------------------------- */
+/* A maker's load for `card` (under its PIN, keys asked in the first tap), its final write cut at its first LOAD_PROOF in a sheet. */
+async function brokenLoad(S, card, sats) {
   card.tap();
   const read = await S.W.cardLook(card);
   await S.W.cardKeysAsk(card, read, '1234');
-  const made = await S.W.cardPrepare(read, 500);
-  const sBal = await S.W.balanceSats();
-  card.tap();
-  card.leaveBefore('30', 1);
-  const broke = await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+  await S.W.cardPrepare(read, sats);
+  const made = await S.W.balanceSats();
+  const t0 = S.trace.length;
+  S.nfc = card;
+  // (the sheet's own tap of the card comes first, `cardBegin`: the card leaves at the write's first LOAD_PROOF after it)
+  const broke = await S.W.cardSession('Hold the card', (link) => { card.leaveBefore('30', 1); return S.W.cardWrite(link, { pin: '1234' }); }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+  S.nfc = null;
+  return { broke, t0, made };
+}
+
+(async () => {
+  const H = await phoneAt(PHONE_WORDS, 20000);
+  const S = await phoneAt(OTHER_WORDS, 3000, { sharedMint: H.mint });
+  const R = await phoneAt(THIRD, 0, { sharedMint: H.mint });
+  const R2 = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
+  ok(H.W.cardDeliveryOn() === false && H.W.cardHandOff() === true, '0  as Foxy ships: delivery off, drop-offs for a card on');
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+
+  /* ---- 1: the maker's final tap breaks ------------------------------------------------------------------------------------------ */
+  const { broke, t0, made: sBal } = await brokenLoad(S, card, 500);
   const owedS = S.W.cardOwed().filter((r) => r.card === card.key);
-  ok(made.sats === 500 && card.balance() === 0 && owedS.length === 1 && owedS[0].sats === 500,
-     '1  the stranger made 500 for the card and the tap broke before it was on: owed on that phone', JSON.stringify({ broke, owed: owedS.map((r) => r.sats) }));
+  ok(card.balance() === 0 && owedS.length === 1 && owedS[0].sats === 500, '1  the maker made 500 for the card and its last tap broke: owed on that phone', JSON.stringify({ broke, owed: owedS.map((r) => r.sats) }));
   await settle(); await settle();
-  const hb = handBacks();
-  const body = hb.length ? JSON.parse(hb[0].body) : {};
-  const name = S.W.cardInboxRead(card.key);
-  ok(hb.length >= 1 && handedSum(S.W, hb) === 500 && body.j === 0 && typeof body.token === 'string' && body.D > now() + 7 * 86400 && (await S.W.balanceSats()) === sBal,
-     '1  once the card was let go, a hand-back went to the card’s box 0, its token the pieces, its date theirs', JSON.stringify({ n: hb.length, j: body.j, name: !!name }));
+  const hb = handOffs();
+  const sh = inSheet(S, t0);
+  const box = S.W._cardHandOffBox(card.key, Math.floor(now() / 604800));
+  ok(hb.length >= 2 && handedSum(S.W, hb) === 500 && hb.every((e) => e.to === box.Q && JSON.parse(e.body).D > now() + 7 * 86400) && (await S.W.balanceSats()) === sBal,
+     '1  once the card was let go, the 500 was posted to the card’s box of the week (named from its key), its date the pieces’', JSON.stringify({ n: hb.length, sum: handedSum(S.W, hb) }));
+  ok(sh.inside.length === 0 && sh.after.indexOf('relay send') >= 0, '1  nothing was posted while the sheet was up', JSON.stringify(sh.tr));
+  ok(S.W.cardOwed().filter((r) => r.card === card.key).every((r) => r.elsewhere === true), '1  the maker keeps its row, marked as one another phone may put on');
 
-  /* ---- 2: a reader is never offered it ----------------------------------------------------------------------------------------- */
+  /* ---- 2: a third phone reads the card in a sheet ------------------------------------------------------------------------------ */
+  const heard = [];
+  R.W._onCardWaiting = (v) => heard.push(v);
+  const r0 = R.trace.length, rHist = JSON.parse(R.storage.getItem('foxy.cashu.log') || '[]').length;
+  R.nfc = card;
   card.tap();
-  await R.W.cardLook(card);
-  const look = await R.W.cardPickupLook(card.key);
-  ok(look.amount === 0, '2  a reader looking in the card’s boxes is offered nothing: box 0 is held to the owner’s mark', JSON.stringify({ amount: look.amount }));
+  await R.W.cardSession('Hold the card', (link) => R.W.cardLook(link));
+  R.nfc = null;
+  await settle(); await settle();
+  const rs = inSheet(R, r0);
+  const waiting = R.W.cardHandOffWaiting(card.key);
+  ok(rs.inside.length === 0 && rs.after.indexOf('relay look') >= 0 && rs.after.some((x) => /^mint .*checkstate/.test(x)),
+     '2  a reader asks neither the mint nor the relays while the sheet is up; after it, it looks in the card’s boxes and asks the mint', JSON.stringify(rs.tr));
+  ok(waiting.amount === 500 && heard.length === 1 && heard[0].amount === 500 && heard[0].handoff === true,
+     '2  the look finds the 500, checked (DLEQ, UNSPENT), and the screen is told', JSON.stringify({ waiting, heard }));
+  ok((await R.W.balanceSats()) === 0 && JSON.parse(R.storage.getItem('foxy.cashu.log') || '[]').length === rHist, '2  none of it is that phone’s: no balance, no history');
+  // a fourth phone finds it too, before anyone puts it on
+  card.tap();
+  await R2.W.cardLook(card);
+  await settle(); await settle();
+  ok(R2.W.cardHandOffWaiting(card.key).amount === 500, '2  a fourth phone that reads the card finds it too');
 
-  /* ---- 3: the owner's look files it as its own send ----------------------------------------------------------------------------- */
-  await H.W.cardDropOwnerLook();
-  const rows = H.W.cardDropRows().filter((r) => r.card === card.key && r.handBack);
-  ok(rows.length >= 1 && rows.reduce((n, r) => n + r.amount, 0) === 500 && rows.every((r) => r.state === 'out'),
-     '3  the owner\u2019s phone checked every piece against the card\u2019s keys and the mint, and filed the 500 as its own send', JSON.stringify(rows.map((r) => [r.amount, r.state])));
-
-  /* ---- 4: the owner's next PIN tap puts it on; the stranger's own next tap writes nothing twice ----------------------------------
-   * (pieces cut for a card's drawer are not the shape a reader takes a delivery in, `cdDropShape`: such a hand-back goes on at the owner's
-   * own tap, and is not posted for readers; one cut as a delivery is) */
-  // (what one tap writes is bounded, `cdFit`: a 500 in two messages may take two taps)
+  /* ---- 3: the third phone's next tap with the PIN puts it on ---------------------------------------------------------------------- */
   const taps = [];
   for (let i = 0; i < 3 && card.balance() < 500; i++) {
     card.tap();
-    const w = await H.W.cardWrite(card, { pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
-    taps.push(w.amount || w.error);
+    card.sent.length = 0;
+    const got = await R.W.cardPickup(card, { pin: '1234', card: card.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    taps.push(got.amount || got.error);
+    if (i === 0) ok(card.sent.some((a) => /^b040/.test(a)) && card.sent.some((a) => /^b01d/.test(a)), '3  the PIN tap shows the PIN and asks the card its keys for the date before writing (GROUP_KEYS)');
   }
-  ok(card.balance() === 500 && taps.length <= 2, '4  at the owner\u2019s next taps with the PIN, the 500 goes on the card', JSON.stringify({ taps, card: card.balance() }));
+  ok(card.balance() === 500 && taps.length <= 2 && R.W.cardHandOffWaiting(card.key).amount === 0, '3  at the card’s next taps with the PIN there, the 500 goes on', JSON.stringify({ taps, card: card.balance() }));
+
+  /* ---- 4: nothing twice --------------------------------------------------------------------------------------------------------- */
+  card.tap();
+  const twice = await R2.W.cardPickup(card, { pin: '1234', card: card.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+  ok(card.balance() === 500, '4  the fourth phone’s tap puts nothing on twice: the card refuses pieces it holds', JSON.stringify({ twice, card: card.balance() }));
   card.tap();
   const again = await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
   ok(card.balance() === 500 && S.W.cardOwed().filter((r) => r.card === card.key).length === 0,
-     '4  the stranger\u2019s next tap writes nothing twice: the card holds 500, and its row ends', JSON.stringify({ again: again.sats, error: again.error, card: card.balance() }));
+     '4  the maker’s own next tap finds its pieces on the card: nothing twice, and its row ends', JSON.stringify({ again: again.sats, error: again.error, card: card.balance() }));
 
-  /* ---- 5: what files nothing --------------------------------------------------------------------------------------------------- */
+  /* ---- 5: a simple card ---------------------------------------------------------------------------------------------------------- */
   {
-    // pieces locked to somebody else's key, under the card's box key
-    const D = body.D;
-    const one = await S.W.sendToken(1, { unit: 'sat', lockTo: G, lockUntil: D, refundTo: G, sigAll: true, denominations: [1], purpose: 'card' });
-    const m = { v: 1, type: 'foxy-card-handback', W: body.W, j: 0, id: crypto.randomBytes(16).toString('hex'), D, token: one.token };
-    // signed as the stranger's own was: by box 0's key of that week (the same as the hand-back above, which any INBOX reader has)
-    const sHex = S.W._cardHandBackKey ? S.W._cardHandBackKey(card.key, body.W) : '';
-    if (sHex) {
-      const d = crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest();
-      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(d), sHex);
-      relay.push({ to: hb[0].to, body: JSON.stringify(m) });
+    const k2 = newCard(H);
+    await H.W.cardSetUp(k2, { pin: '1234', recoverable: false });
+    const n0 = handOffs().length;
+    const { broke: b2 } = await brokenLoad(S, k2, 300);
+    await settle(); await settle();
+    const mine = handOffs().slice(n0);
+    ok(mine.length >= 1 && mine.every((e) => JSON.parse(e.body).D === 0) && handedSum(S.W, mine) === 300,
+       '5  a simple card’s undated 300 is dropped off as well', JSON.stringify({ broke: b2, n: mine.length }));
+    card.tap();
+    k2.tap();
+    await R.W.cardLook(k2);
+    await settle(); await settle();
+    ok(R.W.cardHandOffWaiting(k2.key).amount === 300, '5  a reader finds it', JSON.stringify(R.W.cardHandOffWaiting(k2.key)));
+    const t5 = [];
+    for (let i = 0; i < 3 && k2.balance() < 300; i++) {
+      k2.tap();
+      const got = await R.W.cardPickup(k2, { pin: '1234', card: k2.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+      t5.push(got.amount || got.error);
     }
-    relay.push({ to: hb[0].to, body: hb[0].body });
-    const before = H.W.cardDropRows().length;
-    await H.W.cardDropOwnerLook();
-    const after = H.W.cardDropRows().length;
-    ok(!!sHex && after === before, '5  a hand-back of pieces not the card’s, and the same one posted again, file nothing', JSON.stringify({ before, after }));
+    ok(k2.balance() === 300, '5  and its next tap with the PIN puts it on', JSON.stringify({ t5, card: k2.balance() }));
+  }
+
+  /* ---- 6: what is not the card's money is never offered ------------------------------------------------------------------------- */
+  {
+    const k3 = newCard(H);
+    await H.W.cardSetUp(k3, { pin: '1234', recoverable: true });
+    const W0 = Math.floor(now() / 604800);
+    const b3 = S.W._cardHandOffBox(k3.key, W0);
+    const D = now() + 14 * 86400;
+    const one = await S.W.sendToken(1, { unit: 'sat', lockTo: G, lockUntil: D, refundTo: G, sigAll: true, denominations: [1], purpose: 'card' });
+    const m = { v: 1, type: 'foxy-card-handoff', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D, token: one.token };
+    const d = crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest();
+    m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(d), b3.s);
+    relay.push({ to: b3.Q, body: JSON.stringify(m) });
+    k3.tap();
+    await R.W.cardLook(k3);
+    await settle(); await settle();
+      const w6 = R.W.cardHandOffWaiting(k3.key);
+    k3.tap();
+    const t6 = await R.W.cardPickup(k3, { pin: '1234', card: k3.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    ok(k3.balance() === 0, '6  money in the card’s box not locked to this card’s keys is never written: its PIN tap rebuilds every secret first', JSON.stringify({ offered: w6.amount, tap: t6.error || t6.amount }));
+    // the card's owner, who holds its secret, never even offers it
+    k3.tap();
+    await H.W.cardLook(k3);
+    await settle(); await settle();
+    ok(H.W.cardHandOffWaiting(k3.key).amount === 0, '6  and the card’s owner, who rebuilds the secrets from c, never offers it', JSON.stringify(H.W.cardHandOffWaiting(k3.key)));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

@@ -1663,10 +1663,10 @@
         out.done = (wrote.done || []).slice();
         return out;
       }).then(function (out) {
-        // what this phone made for a card it does not own and is still owed: handed to the card's owner once the card is let go (`cdHandBackSoon`)
-        if (out.left > 0) cdHandBackSoon();
+        // what this phone made for a card and is still owed: dropped off for the card's next tap at any Foxy phone once it is let go (`cdHandOffSoon`)
+        if (out.left > 0) cdHandOffSoon();
         return out;
-      }, function (e) { cdHandBackSoon(); throw e; });
+      }, function (e) { cdHandOffSoon(); throw e; });
     },
 
     /* Both: read the card, make the pieces, write them (`opts.owner` or `opts.pin`, as `cardWrite`). The figure is `opts.amount` or

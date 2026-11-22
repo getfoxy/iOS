@@ -3560,6 +3560,18 @@
   /* LATER on TAP AGAIN after a send's last tap did not happen (`leaveAsks`, `fcSendLoad`): asked first, since the money was made for this
    * card alone and cannot come back to this phone's balance: it stays here for the card's next tap. TAP CARD is the tap now. */
   fcLeaveAsk(opt, owed, unit) {
+    /* (build 3: the money is dropped off for the card, and any Foxy phone puts it on at the card's next tap with its PIN, 08j-card-delivery.js
+     * `cdHandOffAll`: TRY AGAIN, or PUT ON CARD LATER, in the keeper's words) */
+    const W = this.fcW ? this.fcW() : null;
+    if (W && W.cardHandOff && W.cardHandOff()) {
+      this.blockedCard('fc-send-leave', {
+        tone: 'warn', title: 'LEAVE IT FOR LATER?',
+        reason: 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.',
+        retry: 'TRY AGAIN', go: () => this.fcWriteAsk(Object.assign({}, opt, { leaveAsks: undefined })),
+        shut: { label: 'PUT ON CARD LATER', pill: true, tap: () => { if (W.cardHandOffPost) W.cardHandOffPost().then(null, () => {}); } },
+      });
+      return;
+    }
     this.blockedCard('fc-send-leave', {
       tone: 'warn', title: 'LEAVE IT FOR LATER?',
       reason: this.fcPrice(owed, unit) + ' is made for this card and stays on this phone. It goes on at this card’s next tap here, with its PIN. Only this card can take it.',

@@ -3369,6 +3369,8 @@
        * INBOX, no PIN, 08j-card-delivery.js `cdInboxRead`) */
       return cdInboxRead(t, card);
     }).then(function () {
+      // (money another phone made for this card and dropped off: looked for once its sheet is gone, 08j-card-delivery.js `cdHandOffNote`)
+      try { cdHandOffNote(card); } catch (eH) {}
       // the card's secret this phone holds for it, from the keychain once a session: the keys of its pieces' dates (`cardSecretsLoad`)
       return cardSecretsLoad(card.key);
     }).then(function () {

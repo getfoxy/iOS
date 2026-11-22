@@ -210,7 +210,9 @@ const diff = (a, b, at) => {
     if (again) again.press('LATER');
     await settle();
     // (LATER asks first, review M2: LEAVE IT)
+    // (build 3: PUT ON CARD LATER, the money dropped off for the card's next tap on any Foxy phone, tests/card-handback.js)
     if (cardUp(payer) && cardUp(payer).has('LEAVE IT')) cardUp(payer).press('LEAVE IT');
+    else if (cardUp(payer) && cardUp(payer).has('PUT ON CARD LATER')) cardUp(payer).press('PUT ON CARD LATER');
     await settle();
 
     // 5: the mint not reached after the set-up's tap
@@ -436,9 +438,11 @@ const diff = (a, b, at) => {
     again.press('LATER');
     await settle();
     const leave = cardUp(a);
-    ok(!!leave && leave.title === 'LEAVE IT FOR LATER?' && /stays on this phone/.test(leave.reason) && /next tap here/.test(leave.reason) && leave.has('TAP CARD') && leave.has('LEAVE IT'),
-       '11 LATER asks first: the money stays on this phone for this card’s next tap here', leave && leave.all);
-    leave.press('LEAVE IT');
+    // (build 3: the money is dropped off for the card, and any Foxy phone puts it on at its next tap with the PIN: tests/card-handback.js)
+    ok(!!leave && leave.title === 'LEAVE IT FOR LATER?' && leave.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
+       && leave.has('TRY AGAIN') && leave.has('PUT ON CARD LATER'),
+       '11 LATER asks first: the money waits for the card\u2019s next tap on any Foxy phone (TRY AGAIN, PUT ON CARD LATER)', leave && leave.all);
+    leave.press('PUT ON CARD LATER');
     await settle();
     // its row in the history: the one the owed pieces are kept under (16-history-lists.js `loadWaits`), and its detail's line and TAP CARD
     const row = (await R.W.transactions(20)).find((t) => t.card === c.key && t.dir === 'out');

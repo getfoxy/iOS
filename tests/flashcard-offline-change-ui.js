@@ -6,7 +6,8 @@
  *   1. the till's screen after a card paid it offline with change: the keeper's heading and lines, never the plain "paid offline" toast;
  *   2. a stranger's phone, the mint having signed change of a card read a moment ago: ADDING CHANGE with a tap; nothing for a card read long
  *      ago or another card; the tap puts it on and says whose money it is;
- *   3. MY CARDS on the owner's phone: "Change waiting for your card. Tap it to add." while its last read said change is owed.
+ *   3. MY CARDS on the owner's phone: "Change waiting for your card. Tap it to add." while its last read said change is owed;
+ *   4. the maker of money for a card whose last tap was cancelled: TRY AGAIN / PUT ON CARD LATER (build 3, 08j `cdHandOffAll`).
  */
 const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, card } = require('./flashcard-ui-kit');
@@ -58,6 +59,16 @@ const ok = (good, name, detail) => {
     const on = a.myCardTile(item(true)), off = a.myCardTile(item(false));
     ok(on.down === true && on.downText === 'Change waiting for your card. Tap it to add.' && off.down === false,
        '3  the owner’s tile says change is waiting while its last read says so', JSON.stringify({ on: on.down, text: on.downText, off: off.down }));
+  }
+
+  /* ---- 4: the maker's screen after its last tap was cancelled (build 3: dropped off for any Foxy phone) ----------------------- */
+  {
+    const a = appOn(R, { screen: 'home' });
+    a.fcLeaveAsk({}, 500, 'sat');
+    const c = card(a) || {};
+    ok(c.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
+       && c.has && c.has('TRY AGAIN') && c.has('PUT ON CARD LATER'),
+       '4  TRY AGAIN / PUT ON CARD LATER, in the keeper\u2019s words', c.all);
   }
 
   await settle();

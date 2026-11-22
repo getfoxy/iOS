@@ -91,7 +91,9 @@
    * TAP AGAIN is. Never at a till over a sale's own screens, and never while another card flow is going. */
   fcPickupOffer(ev) {
     const W = this.fcW ? this.fcW() : null;
-    if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !(W && W.cardDeliveryOn && W.cardDeliveryOn() === true)) return;
+    // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
+    const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
+    if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !on) return;
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
