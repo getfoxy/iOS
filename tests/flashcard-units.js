@@ -200,9 +200,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const u1 = await add(H, card, 500, 'usd');
     const usdLoads = cmds(card, '30');
     ok(s1.amount === 3000 && s1.unit === 'sat' && u1.amount === 500 && u1.unit === 'usd', 'sats and dollars loaded onto one card', JSON.stringify([s1.amount, u1.amount, u1.unit]));
-    ok(satLoads.length > 0 && satLoads.every((a) => a.substr(6, 2) === '03' && a.substr(10, 2) === '00'), 'every sats load is labelled (P2 = 03: keys per load, and the unit first), its unit byte 00 first', satLoads[0]);
-    ok(usdLoads.length > 0 && usdLoads.every((a) => a.substr(6, 2) === '03' && a.substr(10, 2) === '01'), 'every dollar load is labelled, its unit byte 01 first', usdLoads[0]);
-    ok(satLoads.every((a) => ['52', 'a3', 'f4', 'b2'].indexOf(a.substr(8, 2)) >= 0), 'of the lengths a labelled load is: 82, 163, 244, or 178 with the proof',
+    ok(satLoads.length > 0 && satLoads.every((a) => (parseInt(a.substr(6, 2), 16) & 0xf7) === 3 && a.substr(10, 2) === '00'), 'every sats load is labelled (P2 = 03: keys per load, and the unit first; 0B on a 3.0 card, the 04 form of D212), its unit byte 00 first', satLoads[0]);
+    ok(usdLoads.length > 0 && usdLoads.every((a) => (parseInt(a.substr(6, 2), 16) & 0xf7) === 3 && a.substr(10, 2) === '01'), 'every dollar load is labelled, its unit byte 01 first', usdLoads[0]);
+    ok(satLoads.every((a) => ['52', 'a3', 'f4', 'b2'].indexOf(a.substr(8, 2)) >= 0 || (a.substr(6, 2) === '0b' && a.substr(8, 2) === 'd2')), 'of the lengths a labelled load is: 82, 163, 244, or 178 with the proof (210 in the 04 form)',
        satLoads.map((a) => a.substr(8, 2)).join(' '));
     ok(card.state.book.table.filter((x) => x.state).map((x) => x.state).sort((a, b) => a - b).join(',') === '66,195', 'the sats keyset stays as the set-up taught it (66: bitcoin, taught, unmarked), and the first dollar load entered the dollar keyset marked and taught (195, C3), each in its own unit',
        JSON.stringify(card.state.book.table));
