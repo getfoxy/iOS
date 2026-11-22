@@ -4763,7 +4763,12 @@
     const before = this.fcBalanceShown(fc, this.state);
     // (the change the card owes itself is what the owner's read of it said: this tap did not look into that)
     const was = this._fcCard;
-    this.fcShow(card.owes === undefined && was && was.key === card.key ? Object.assign({}, card, { owes: was.owes }) : card);
+    const same = !!(was && was.key === card.key);
+    /* (nor its log and receipts: a withdrawal does not read them with the card held, the wallet's `noLog`; the screen keeps what it had,
+     * and the owner's next look reads them again) */
+    const keep = Object.assign({}, card.owes === undefined && same ? { owes: was.owes } : {},
+                               card.log === undefined && same ? { log: was.log, receipts: was.receipts } : {});
+    this.fcShow(Object.keys(keep).length ? Object.assign({}, card, keep) : card);
     this.fcRollStart(before);
     return true;
   }

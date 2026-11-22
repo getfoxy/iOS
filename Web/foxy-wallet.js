@@ -17248,7 +17248,9 @@
       /* Its table of keysets (GET_CARD P1 = 2): on format 5, a keyset of the other unit in it, before a piece can be counted; and on
        * its holder's own reading (`o.mine`), whatever its format, for which keysets it knows the keys of (`keys`); and before a write under
        * the PIN (`o.table`), which teaches the card the keysets it was not taught (`cardTeachKeys`). */
-      if (card.info.format !== CARD_FORMAT_UNITS && !o.mine && !o.table) return null;
+      /* (not for all of a card taken off by its holder, `o.noTable`: no change is made in that tap, so no keyset is chosen for it, and a
+       * write after it in the same tap reads the table itself, `cardTeachKeys`) */
+      if (card.info.format !== CARD_FORMAT_UNITS && !(o.mine && !o.noTable) && !o.table) return null;
       return t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d2) {
         var table = cardTableOf(d2);
         // every entry, with whether the card knows its keyset's keys (`keys`); the pieces are sorted by it only on format 5
@@ -17402,9 +17404,12 @@
           return c;
         });
       }).then(function (c) {
-        // and the card's own log, which the owner's grant opens
-        return cardLogRead(t, c);
-      }).then(function (c) { mark('log'); return said(c); });
+        /* and the card's own log, which the owner's grant opens; not in a holder's own taking-off (`o.noLog`), which has no use for it with
+         * the card held: what the card has done since is read at the owner's next look, the counts and up to sixteen receipts, and
+         * nothing of the money goes by it (GET_LOG twice, about a tenth of a second of a withdrawal's hold, 2026-11-21) */
+        if (o.noLog) return c;
+        return cardLogRead(t, c).then(function (c2) { mark('log'); return c2; });
+      }).then(function (c) { return said(c); });
     });
   }
 
@@ -17672,9 +17677,27 @@
     /* A piece proved at an earlier tap is not read again: what is proved is that the mint signed this point for this secret, the amount
      * and the keyset's key, and that does not change with the tap. It is held by all of those, as they are read now, so a piece the card
      * answers differently for is a different piece and is read and proved. In memory only, and let go with the page. */
-    var list = [], before = 0;
+    /* Nor is a piece exactly as this phone itself put it on this card (`cardLoadedHas`: the same card, keyset, amount, point, nonce and
+     * date): this phone made it from the mint's answer to its own swap, whose proof the library checked before the piece was kept (a
+     * signature whose DLEQ fails never becomes a piece, 02-dleq-lock-holds-imports.js), and the keeper's rule of 2026-11-19 names such a
+     * piece with no proof on the card already. Its proof on the card says nothing this phone does not know, so it is not read: a
+     * withdrawal of what this phone loaded a minute before asked the card for every proof, eighteen commands and most of a second of
+     * the card held (2026-11-21). Any piece not on that record, or that differs from it in anything, is read and proved as ever; and
+     * only the mint's swap says whether a piece is spent. */
+    // the keyset's keys where this wallet has them: null where it has none of them, and they say whether the mint has a key for the size
+    var keysOf = function (p) {
+      var ks = null;
+      try { ks = keysetFor(w, String(p.id)); } catch (e) { ks = null; }
+      return (ks && ks.keys) ? ks : null;
+    };
+    var list = [], before = 0, ownBefore = 0;
+    var loadedRow = (card && card.key) ? cardLoadedAll()[card.key] : null;
     all.forEach(function (p) {
-      if (cardProvedBefore(p)) { before += 1; seen[String(p.slot)] = true; proved[String(p.slot)] = true; } else list.push(p);
+      if (cardProvedBefore(p)) { before += 1; seen[String(p.slot)] = true; proved[String(p.slot)] = true; }
+      /* (and only where this wallet holds the keys of the piece's keyset: one whose keys are not had is read and its keys asked for as
+       * ever, so a tap that could not set out its swap is still refused before anything is signed) */
+      else if (loadedRow && cardLoadedIn(loadedRow, p) && keysOf(p)) { ownBefore += 1; seen[String(p.slot)] = true; proved[String(p.slot)] = true; }
+      else list.push(p);
     });
     var read = [];
     var cmds = [];
@@ -17692,12 +17715,6 @@
       return chain.then(function () { return t.ask(c.cmd).then(function (r) { take(c, r); }); });
     }, Promise.resolve());
     var asks = cmds.length;
-    // the keyset's keys where this wallet has them: null where it has none of them, and they say whether the mint has a key for the size
-    var keysOf = function (p) {
-      var ks = null;
-      try { ks = keysetFor(w, String(p.id)); } catch (e) { ks = null; }
-      return (ks && ks.keys) ? ks : null;
-    };
     return walk.then(function () {
       // the keys of a keyset this wallet has not loaded (an older one of the mint's), asked for and not for long (`cardPayKeys`)
       var need = {};
@@ -17725,7 +17742,7 @@
         catch (e) { good = false; }
         if (good) { proven += 1; cardProvedNote(p); proved[String(p.slot)] = true; } else { p.dleqRead = x.raw; bad.push(p); }
       });
-      console.log('[foxy] card: its pieces proved before they are named: ' + (proven + before) + ' of ' + (read.length + before) + ' proven' + (before ? ' (' + before + ' at an earlier tap)' : '') + (own ? ' (' + own + ' by this phone\u2019s own record of loading them)' : '') + ', ' + none + ' with no proof, ' + away.length
+      console.log('[foxy] card: its pieces proved before they are named: ' + (proven + before + ownBefore) + ' of ' + (read.length + before + ownBefore) + ' proven' + (before ? ' (' + before + ' at an earlier tap)' : '') + (own || ownBefore ? ' (' + (own + ownBefore) + ' by this phone\u2019s own record of loading them' + (ownBefore ? ', ' + ownBefore + ' not read' : '') + ')' : '') + ', ' + none + ' with no proof, ' + away.length
         + ' with no keys here, ' + bad.length + ' that fail, in ' + (Date.now() - began) + ' ms (' + asks + ' more command(s) to the card)');
       return { bad: bad, away: away, none: unproved, unread: unread };
     });
@@ -18442,7 +18459,10 @@
 
   // whether `p` (a piece as it is named: id, amount, C, secret) is exactly one this phone put on the card `cardKey`
   function cardLoadedHas(cardKey, p) {
-    var row = cardLoadedAll()[cardKey];
+    return cardLoadedIn(cardLoadedAll()[cardKey], p);
+  }
+  // the same, held to the card's row of that record as it is read once (`cardPayProve`, for every piece of a tap)
+  function cardLoadedIn(row, p) {
     var parts = cardSecretParts(p && p.secret);
     if (!row || !row.pieces || !parts || !parts.nonce) return false;
     var rec = row.pieces[String(parts.nonce).toLowerCase()];
@@ -22656,6 +22676,11 @@
    * them and nine commands. Twelve is two commands, and what the pool still
    * lacks is made up by the next swap it does anyway. */
   var CARD_OUTPUTS_MOST = 12;
+  /* A holder's own taking-off (`note.lift`: WITHDRAW, all of a card or some of it, held to the card's limits lifted) is set out with six at
+   * the most, one command: the money is all this phone's either way, the pool's missing pieces are only what the next swap makes up, and
+   * the second command and the card's hashing of six more outputs were about a sixth of a second of the card held (2026-11-21). Amounts
+   * and fees are the same (a swap's fee is its inputs'); where the money itself takes more than six powers of two it takes them. */
+  var CARD_OUTPUTS_FEW = 6;
   var CARD_SWAPS = 'foxy.flashcard.swaps';
   /* The pieces one signature may be for. The card burns every piece of a
    * payment in one transaction, and the chip's transaction holds few: on the
@@ -22872,10 +22897,11 @@
       if (exact.length && exact.length + change.length <= mintArrayCap(w)) {
         return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: exact.concat(change) });
       }
-      [CARD_OUTPUTS_MOST, 8, 4, 0].some(function (most) {
+      var outsMost = o.few ? CARD_OUTPUTS_FEW : CARD_OUTPUTS_MOST;
+      [outsMost, 8, 4, 0].filter(function (most) { return most <= outsMost; }).some(function (most) {
         shape = most ? shapeOutputs(pile, own, Math.min(mintArrayCap(w) - 16, most)) : [];
         var sum = shape.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
-        return shape.length + ones(Math.max(0, own - sum)) <= CARD_OUTPUTS_MOST;
+        return shape.length + ones(Math.max(0, own - sum)) <= outsMost;
       });
       if (!change.length) {
         return w.prepareSwapToReceive(token, { onCountersReserved: saw }, shape.length ? { type: 'deterministic', counter: 0, denominations: shape } : { type: 'deterministic', counter: 0 });
@@ -23673,7 +23699,9 @@
     }, function (e) { if (e && e.card === 'gone') throw e; }) : Promise.resolve();
     return tableFirst.then(function () {
       return burn ? cardBurnPlan(group)
-                  : cardSwapPlan(w, group, split ? { want: wantN, split: split, exact: exact } : (exact ? { want: wantN, exact: true } : undefined));
+                  : cardSwapPlan(w, group, Object.assign(split ? { want: wantN, split: split, exact: exact } : (exact ? { want: wantN, exact: true } : {}),
+                                                         // (a holder's own taking-off: six outputs at the most, `CARD_OUTPUTS_FEW`)
+                                                         (note && note.lift) ? { few: true } : {}));
     }).then(function (plan) {
       mark('set out');
       var slots = plan.inputs.map(function (p) { return slotOf[p.secret]; });
@@ -25896,7 +25924,8 @@
      * a second, and often two or three, at the start of every withdrawal.)
      * What is on the card is then not written down from this read
      * (`card.proved`); what it signs for is, as it always was. */
-    return cardLook(link, { mine: !!o.lift, noAuth: true, brief: !o.lift && !o.all }).then(function (c) {
+    // (and with no log read: `noLog`, the owner's next look reads it)
+    return cardLook(link, { mine: !!o.lift, noAuth: true, brief: !o.lift && !o.all, noLog: !!o.lift, noTable: !!(o.lift && o.all) }).then(function (c) {
       card = c;
       /* `o.only`: the card the screen is for, by its key. Another card held to the phone is said to be another card here, before
        * any PIN or signature is asked of it (paying out of this phone from a card's screen pays from that card and no other). */
@@ -26397,7 +26426,7 @@
         mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && held && x.id === held.id); }).concat([kept]));
         if (swapCopy) Object.defineProperty(kept, 'swapCopy', { value: swapCopy, enumerable: false });
         return kept;
-      }, { want: want, all: !!o.all, memo: memo, own: ownChange, exact: !!o.holdFor, proved: offline },
+      }, { want: want, all: !!o.all, memo: memo, own: ownChange, exact: !!o.holdFor, proved: offline, lift: !!o.lift },
       /* (a cheaper set is had only by a card before 1.12, `cardRefillPick`, and a card keeps the mint's proofs from 1.20: there is
        * nothing to hold its pieces to) */
       (cheaper && !o.all) ? { group: cheaper, fill: function () { return cardFill(t, card, cheaper, w); } } : null, burnGroups);
@@ -58392,4 +58421,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fdcbc75ba47588a70a7926ff58afe54301a1bdc8f71b87141441382836112e3d';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'cdbba0e692bb6771206aa0add0f2c536d8142e4eae01fa0cf3c38e320fb75d9c';
