@@ -450,11 +450,12 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       tipIs(F, lone);
       const answer = F.explorer;
       F.explorer = (host, path) => ((host === EXPLORERS.blockstream || host === EXPLORERS.blockstreamExit) ? new Promise(() => {}) : answer(host, path));
-      FW._headerAskMs = 150;
+      // (500 ms a source, and under 400 taken as at once: room for a busy machine's pauses either side, red team 2026-11-22 section 5)
+      FW._headerAskMs = 500;
       const began = Date.now();
       r = await FW.headerRefresh();
       const took = Date.now() - began;
-      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === lone && took < 100,
+      ok(r.fetched && r.why === 'first' && FW.headerKept().hex === lone && took < 400,
          'a source that never answers is not waited for: the first good answer is taken at once', took + ' ms: ' + last());
       // every source hangs: given up on after its time, and the log says so for each
       reset();
@@ -463,7 +464,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       r = await FW.headerRefresh();
       const took2 = Date.now() - began2;
       FW._headerAskMs = 8000;
-      ok(!r.fetched && r.why === 'none' && took2 >= 140 && took2 < 2000 && (last().match(/did not answer within/g) || []).length === 4,
+      ok(!r.fetched && r.why === 'none' && took2 >= 490 && took2 < 2500 && (last().match(/did not answer within/g) || []).length === 4,
          'all four never answering: each is given up on after its time, and the log names them', took2 + ' ms: ' + last());
       F.explorer = answer;
     }
@@ -526,8 +527,13 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       F.explorer = tooMany;
       r = await FW.headerRefresh();
       ok(r.fetched && FW.headerKept().hex === fresh429, 'a source that answers 429 does not stop another being taken', last());
-      // (the lower layer asks a 429 once more on another circuit before it gives up: its note comes a moment after the winner's)
-      await new Promise((go) => setTimeout(go, 1800));
+      /* (the lower layer asks a 429 once more on another circuit, 1.5 s on, before it gives up: its note comes after the winner's. Waited
+       * on, not timed: until that second asking has been made and its answer has had its turns, not a fixed 1,800 ms that a busy machine
+       * overran, red team 2026-11-22 section 5) */
+      const mempoolAsks = () => F.explored.filter((x) => x.host === EXPLORERS.mempool && x.path === '/api/blocks/tip/hash').length;
+      for (const end = Date.now() + 15000; mempoolAsks() < 2 && Date.now() < end;) await new Promise((go) => setTimeout(go, 20));
+      ok(mempoolAsks() >= 2, '(the source that said 429 was asked once more)', String(mempoolAsks()));
+      for (let i = 0; i < 20; i++) await new Promise((go) => setTimeout(go, 5));
       skew += 4 * 60 * 1000;
       fresh();
       tipIs(F, mineHeader(now() - 3, CHEAP));

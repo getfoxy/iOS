@@ -6,7 +6,8 @@
  *
  * Each suite in RUN is run as it is, with FOXY_CARD_VERSION=3.0: tests/flashcard-card.js then makes every card of the run a 3.0
  * card (where a test names no version), and the suite must pass as it does for 2.3. A suite whose behaviour 3.0 does not have, or
- * whose checks are of 2.3's own bytes, is in NOT_RUN with the reason. A failure prints the suite's last lines. */
+ * whose checks are of 2.3's own bytes, is in NOT_RUN with the reason. A failure prints its FAIL lines, every THREW line (with the
+ * lines after it) and the suite's last 8 lines, so it always says why. */
 const { spawnSync } = require('child_process');
 const path = require('path');
 
@@ -44,8 +45,17 @@ for (const name of list) {
   const secs = Math.round((Date.now() - t0) / 1000);
   if (r.status === 0) { console.log('ok    ' + name + ' on a 3.0 card (' + secs + ' s)'); continue; }
   bad += 1;
-  const lines = String(r.stdout || '').split('\n').filter((l) => /^FAIL|Error|failed/.test(l)).slice(0, 12);
-  console.log('FAIL  ' + name + ' on a 3.0 card (exit ' + r.status + ', ' + secs + ' s)\n      ' + lines.join('\n      ') + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
+  const out = String(r.stdout || '').split('\n');
+  const lines = out.filter((l) => /^FAIL|Error|failed/.test(l)).slice(0, 12);
+  /* and every THREW line, with the lines after it, and the suite's last 8 lines: a failure always says why, a suite that threw or was
+   * cut off with no FAIL line among them */
+  const threw = [];
+  out.forEach((l, i) => { if (/^THREW/.test(l)) threw.push(...out.slice(i, i + 6)); });
+  const tail = out.filter((l) => l.trim() !== '').slice(-8);
+  console.log('FAIL  ' + name + ' on a 3.0 card (exit ' + r.status + (r.signal ? ', ' + r.signal : '') + ', ' + secs + ' s)\n      ' + lines.join('\n      ')
+    + (threw.length ? '\n      THREW:\n      ' + threw.join('\n      ') : '')
+    + '\n      last lines:\n      ' + tail.join('\n      ')
+    + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
 }
 Object.keys(NOT_RUN).forEach((n) => { if (!only.length) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
 console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a 3.0 card') + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
