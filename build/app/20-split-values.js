@@ -249,9 +249,13 @@
     v.spEditCancel = () => this.setState({ spEditIdx: -1, spEditBuf: '' });
     v.spEditStop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
     v.spEditDone = () => {
+      // only before the invoices: once they exist, a share is what its invoice asks
+      if (s.screen !== 'spShares') { this.setState({ spEditIdx: -1, spEditBuf: '' }); return; }
       const a = this.spSharesArr();
       a[s.spEditIdx] = parseInt(s.spEditBuf || '0', 10);
       if (s.spEditIdx !== 0) a[0] = this.spCents() - a.slice(1).reduce((x, y) => x + y, 0);
+      // the rest of the bill is yours, and it cannot be nothing or less
+      if (!(a[0] > 0)) { this.toast('That leaves nothing for your share. Lower this one first.', true); return; }
       this.setState({ spShares: a, spEditIdx: -1, spEditBuf: '' });
     };
 
@@ -320,7 +324,9 @@
     v.spCardShown = !paid[idx];
     // five round buttons take more room than the four of a paid share's row, which keeps the width it had
     v.spButtonsW = '300px';   // four buttons, as the receive invoice screen's row: the Bluetooth tap sits in the QR
-    v.spEditPayerAmt = () => this.setState({ spEditIdx: idx + 1, spEditBuf: '0' });
+    /* No pencil on the payer screen: its invoice and requests are made for the amount the shares screen settled, and
+     * a figure changed here changed the screen and nothing the payer was asked for. Amounts are set on the shares
+     * screen only, before a single invoice exists. */
     v.spAssignBtnLabel = isQrSlot ? 'ASSIGN TO A CONTACT' : 'CHANGE CONTACT';
     v.spOpenAssign = () => this.setState({ screen: 'spAssign' });
     v.spCloseAssign = () => this.setState({ screen: 'spPayer' });

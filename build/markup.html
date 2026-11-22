@@ -1458,16 +1458,14 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center">
 <div style="flex:none;padding:3px 24px 14px;font-size:22px;font-weight:600;color:var(--ink);text-align:center">{{ spPayerSub }}</div>
 <div style="flex:none;align-self:stretch;height:1px;background:rgba(var(--ink-rgb),.1);margin:0 24px 12px"></div>
-<sc-if value="{{ spPayerIsContact }}"><div sc-camel-on-click="{{ spEditPayerAmt }}" style="flex:none;display:flex;align-items:center;gap:9px;height:56px;padding:0 18px;border-radius:18px;background:var(--chip);border:1.5px solid rgba(var(--ink-rgb),.12);box-sizing:border-box;cursor:pointer" style-active="opacity:0.6">
+<sc-if value="{{ spPayerIsContact }}"><div style="flex:none;display:flex;align-items:center;gap:9px;height:56px;padding:0 18px;border-radius:18px;background:var(--chip);border:1.5px solid rgba(var(--ink-rgb),.12);box-sizing:border-box">
 <div style="font-size:36px;font-weight:800;letter-spacing:-0.04em;color:var(--ink)">{{ spPayerAmtDisp }}</div>
-<svg width="19" height="19" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.5)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.1 2.1 0 0 0-3-3L5 17z"></path></svg>
 </div></sc-if>
 
 <sc-if value="{{ spPayerIsQr }}">
 <div style="align-self:center;width:300px;box-sizing:border-box;margin-top:2px;font-size:18px;font-weight:600;letter-spacing:0.045em;color:rgba(var(--ink-rgb),.45);text-align:center">AMOUNT</div>
-<div sc-camel-on-click="{{ spEditPayerAmt }}" style="align-self:center;margin-top:4px;display:flex;align-items:center;gap:9px;cursor:pointer" style-active="opacity:0.55">
+<div style="align-self:center;margin-top:4px;display:flex;align-items:center;gap:9px">
 <div style="font-size:38px;font-weight:800;letter-spacing:-0.04em;line-height:1.05;color:var(--ink);white-space:nowrap">{{ spPayerAmtDisp }}</div>
-<svg width="19" height="19" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.45)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.4 3.9a2.2 2.2 0 0 1 3.1 3.1L9 17.5l-4.2 1.1 1.1-4.2z"></path></svg>
 </div>
 <div sc-camel-on-click="{{ spPickNetwork }}" style="align-self:center;flex:none;margin-top:10px;display:flex;align-items:center;gap:12px;padding:7px 14px 7px 20px;border-radius:16px;background:var(--chip);border:1.5px solid rgba(var(--ink-rgb),.14);box-sizing:border-box;cursor:pointer" style-active="opacity:0.6">
 <div style="display:flex;flex-direction:column;align-items:center">

@@ -103,7 +103,7 @@ function billWallet(rec) {
     splitClear: () => { W.cleared += 1; W.rec = null; },
     splitSave: (o) => { W.rec = o; return o; },
     closeRequests: (p) => { W.closed.push(p); return 1; },
-    amountOf: () => 0, classify: () => 'invoice', mintUrl: MINT,
+    amountOf: () => 0, classify: () => 'invoice', mintUrl: MINT, qr: () => 'qr',
   };
   return W;
 }
@@ -243,12 +243,39 @@ async function l2() {
   ok(c.state.screen === 'spAmount', 'L2: with no bill on file SPLIT A BILL goes straight to the amount');
 }
 
+async function c3() {
+  // the payer screen's markup: its amount is a figure, with nothing to tap
+  const at = MARKUP.indexOf('{{ spPayerTitle }}');
+  const payer = at > 0 ? MARKUP.slice(at, MARKUP.indexOf('{{ spPickNetwork }}', at)) : '';
+  ok(payer && payer.indexOf('{{ spPayerAmtDisp }}') > 0 && !/spEditPayerAmt/.test(MARKUP),
+    'C3: the payer screen shows its amount with no pencil to change it');
+  const W = billWallet(null);
+  // $100 four ways; payer 2 typed up to $90: "Your share" would be -$40.00
+  const a = app(W, { screen: 'spShares', spAmt: '10000', spWays: 4, spShares: null, spEditIdx: 1, spEditBuf: '9000' });
+  a.splitVals(a.state, 'spShares').spEditDone();
+  ok(a.state.spShares === null && a.state.spEditIdx === 1 && /nothing for your share/.test(a.toasts.join()),
+    'C3: a share that leaves "Your share" at $0.00 or less is refused, and says why', JSON.stringify(a.toasts));
+  a.toasts.length = 0;
+  a.setState({ spEditBuf: '5000' });          // leaves exactly $0.00
+  a.splitVals(a.state, 'spShares').spEditDone();
+  ok(a.state.spShares === null && a.toasts.length === 1, 'C3: a "Your share" of exactly $0.00 is refused too', JSON.stringify(a.state.spShares));
+  a.setState({ spShares: null, spEditIdx: 1, spEditBuf: '2000' });
+  a.splitVals(a.state, 'spShares').spEditDone();
+  ok(a.state.spShares && a.state.spShares.join() === '3000,2000,2500,2500', 'C3: a share that leaves something for you is taken',
+    JSON.stringify(a.state.spShares));
+  // once the invoices exist (the payer screen), the editor changes nothing
+  const b = app(W, { screen: 'spPayer', spIdx: 0, spAmt: '10000', spWays: 4, spShares: null, spEditIdx: 1, spEditBuf: '4000', spInvoices: ['ln1', 'ln2', 'ln3'] });
+  b.splitVals(b.state, 'spPayer').spEditDone();
+  ok(b.state.spShares === null, 'C3: on the payer screen a share\u2019s amount cannot be changed');
+}
+
 async function run() {
   await c4();
   await c1();
   await h9();
   await c2();
   await l2();
+  await c3();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
