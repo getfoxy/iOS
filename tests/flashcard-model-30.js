@@ -3,7 +3,7 @@
  *
  *     node tests/flashcard-model-30.js
  *
- * tests/fixtures/flashcard-transcript-30.json is the card repository's spec/vectors/transcript.json on its merge-3.0 branch
+ * tests/fixtures/flashcard-transcript-30.json is the card repository's spec/vectors/transcript.json on Island Bitcoin’s 3.0 (chip-3.0-ib, with D228)
  * (1,027 exchanges, recorded under jCardSim by CashuAppletTest), copied unchanged; its SHA-256 is in
  * tests/fixtures/flashcard-transcript-keys-30.json with the simulated card's scalars. The model (tests/flashcard-card.js made
  * with `version: '3.0'`) is sent every command as recorded and its answer compared: to the byte where the recording says
