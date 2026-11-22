@@ -151,7 +151,7 @@ async function world(o) {
     const want = CARD_V_HEX + '80' + '00' + '00' + '80' + 'ff' + '00' + '04' + '03' + '00' + '00'          // version, places, none unspent or spent, 128 empty, caps, no PIN, format 4, three tries, not locked, no record
       + '00000000' + '00' + NOW.toString(16).padStart(8, '0') + '00000000' + '00000000' + '00'                // no limit, no owner, the clock kept, no window, nothing spent, no change owed
       + '00000000' + '00000000' + '00000000' + '00' + '00'                                                     // no payment limit, no allowance, none of it spent, the tag on, no keyset table (its record was given by hand, not by SET_CARD)
-      + '00000000' + '00' + '00' + '00' + '00000000' + 'ff03' + '0000' + '9000';                              // no rate, no entries, no last unit, no no-PIN window, the profiles, no loads left said
+      + '00000000' + '00' + '00' + '00' + '00000000' + (CARD_V_HEX.slice(0, 2) === '03' ? 'f703' : 'ff03') + '0000' + '9000';                              // no rate, no entries, no last unit, no no-PIN window, the profiles (3.x: F7 03, bit 3 clear, D228), no loads left said
     ok(info === want, 'GET_INFO reads as a new card, with its clock kept', info.slice(0, 60) + ' / ' + want.slice(0, 60) + ' | ' + info.slice(60) + ' / ' + want.slice(60));
     ok(info0 !== info, 'and not as it was');
     const rec = await c.send('b016000000');
