@@ -438,6 +438,9 @@ async function lostMeltAnswer() {
     (p.out('oc-melt-1') || {}).state === 'UNKNOWN', JSON.stringify(p.out('oc-melt-1')));
   check('and it is listed as sending, so the watcher will ask',
     p.W.onchainSending().length === 1, JSON.stringify(p.W.onchainSending()));
+  // what the screen reads to show the pending screen rather than TRY AGAIN (26b-onchain.js `ocPay`, ONC-X1)
+  check('and it reads as open, so the screen does not offer to pay it again',
+    p.W.onchainOpen('oc-melt-1') === true && p.W.onchainOpen('another') === false, String(p.W.onchainOpen('oc-melt-1')));
   /* 51,000 sats have left the pile and nobody yet knows whether the mint took
    * them. That is precisely a payment in progress, and history has to say so —
    * without an entry there is nothing for onchainFollow to settle or to mark
@@ -463,6 +466,7 @@ async function lostMeltAnswer() {
     p.pile() === 8998, String(p.pile()));
   check('the payout stops being followed once it has confirmed',
     p.W.onchainSending().length === 0, JSON.stringify(p.W.onchainSending()));
+  check('and it reads as open no more', p.W.onchainOpen('oc-melt-1') === false, 'still open');
   check('and nothing is in two places after it', twice(p).length === 0, JSON.stringify(twice(p)));
   const settledLine = p.entry('onchain-oc-melt-1');
   check('the pending line written when the answer was lost is settled by the follow',

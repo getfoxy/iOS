@@ -331,11 +331,36 @@
     return /^[0-9a-f]{64}$/.test(txid) ? txid : '';
   }
 
+  /* Another payout to the same address that has not confirmed (`onchainSending`, here and away), other than this quote's. */
+  ocSameAddressOut(plan) {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = (W.onchainSending ? W.onchainSending() : []).concat(W.onchainSendingAway ? W.onchainSendingAway() : []); } catch (e) { list = []; }
+    const to = String((plan && plan.address) || '').trim();
+    const same = (a) => { const x = String(a || '').trim(); return !!x && (x === to || (/^bc1/i.test(x) && x.toLowerCase() === to.toLowerCase())); };
+    return list.filter((r) => r && r.quote !== (plan && plan.id) && same(r.address));
+  }
+
   ocPay() {
     const W = window.FoxyWallet;
     const { ocPlan, ocFee } = this.state;
+    // GO AHEAD on the card that asks first when a payout to this address is still going through (ONC-X1), for this quote
+    const again = !!ocPlan && this._ocPayAgain === ocPlan;
+    this._ocPayAgain = null;
     if (!ocPlan || ocFee == null || this.state.ocBusy) return;
     if (!this.ocPlanFits(ocPlan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
+    /* A payout to this address still going through: a second one pays it twice, on chain, for good, if the first went. Asked
+     * first, on the two-button card (ONC-X1). */
+    if (!again && this.ocSameAddressOut(ocPlan).length) {
+      const plan = ocPlan;
+      this.blockedCard('ocTwice', {
+        tone: 'warn', title: 'PAYMENT PENDING',
+        reason: 'A payment to this address is still going through. Pay it again?',
+        retry: 'GO AHEAD', go: () => { if (this.state.ocPlan === plan) { this._ocPayAgain = plan; this.ocPay(); } },
+        shut: { label: 'CANCEL', pill: true, tap: () => {} },
+      });
+      return;
+    }
     this.setState({ ocBusy: true });
     this.showMelt('Handing it to the mint…');
     W.onchainPay(ocPlan, ocFee, stage => {
@@ -363,6 +388,20 @@
         to: 'a bitcoin address', force: true });
     }, e => {
       this.hideMelt();
+      /* The answer was lost, or the mint holds this quote already: the payout is on file and the mint may have it. Never
+       * TRY AGAIN, which kept this quote and paid it again, and then quoted and paid the address a second time (ONC-X1):
+       * the pending screen an UNKNOWN answer gets, with the plan cleared. The follow settles it. */
+      let open = false;
+      try { open = !!(W.onchainOpen && W.onchainOpen(ocPlan.id)); } catch (eO) { open = false; }
+      if (open) {
+        this.setState({ ocBusy: false, ocErr: '', ocPlan: null, ocFee: null, ocTo: '', ocSats: 0, screen: 'home', stack: [] });
+        if (this._ocVisit) this.pfOcHome();
+        this.refreshBalance();
+        this.loadHistory();
+        this.onchainWatchLater();
+        this.showPayPending();
+        return;
+      }
       /* From a mint visited to pay from: home, and off the confirmation, whose figures were that mint's and whose TRY AGAIN
        * would ask this one. A payout whose answer was lost is followed from home. */
       if (this._ocVisit) {

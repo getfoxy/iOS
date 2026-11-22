@@ -749,6 +749,14 @@
       });
     },
 
+    /* Whether a payout of this quote is still on file and not yet PAID: the mint may hold it (an answer that was lost, a
+     * melt the mint is still working on), so the screen says it is pending rather than offering to pay it again
+     * (build/app/26b-onchain.js `ocPay`, ONC-X1). */
+    onchainOpen: function (quoteId) {
+      if (!quoteId) return false;
+      return load(K.onchainOut, []).some(function (r) { return !!r && r.quote === quoteId && r.state !== 'PAID'; });
+    },
+
     /* The same, for payouts made on a visit to another mint (PAY FROM, build/app/26l-pay-from.js): the phone comes home
      * once the payout has gone, and a payout followed only while the phone is at its mint was followed by nobody after
      * that: its change, and its ecash when the mint never took it, waited for a visit nobody had reason to make. */
