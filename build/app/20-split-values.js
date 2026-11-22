@@ -274,10 +274,12 @@
     const spInv = (spCashu && spInvoice && window.FoxyWallet)
       ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), this.spPurpose(idx)) : spInvoice;
     v.spNetwork = spCashu ? 'CASHU' : 'LIGHTNING';
-    v.spQrBolt = !spCashu;
-    v.spQrEcash = spCashu;
-    v.spQrBolt = !spCashu;
-    v.spQrEcash = spCashu;
+    /* The badge in the middle of the token screen's code reads these two (markup, `tokenOutQr`), and off the split
+     * screens a share is never Cashu: that screen drew a Lightning bolt on an ecash token. Off the split screens it is
+     * the ecash mark. */
+    const onSplit = /^sp/.test(String(s.screen || ''));
+    v.spQrBolt = onSplit && !spCashu;
+    v.spQrEcash = !onSplit || spCashu;
     v.spPickNetwork = () => this.chooseRail(v.spNetwork, rail => this.setState({ spRail: rail }));
     // error correction H, because the template lays a badge over the middle
     v.spQrSrc = (spInv && window.FoxyWallet)

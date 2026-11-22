@@ -395,6 +395,12 @@ async function h5() {
   ok(r.before === 3 && r.after === 0 && !r.timer, 'H5: and so does erasing the wallet', JSON.stringify(r));
 }
 
+async function l3() {
+  const a = app(billWallet(null), { screen: 'tokenOut', spInvoices: [] });
+  const v = a.splitVals(a.state, 'tokenOut');
+  ok(v.spQrBolt === false && v.spQrEcash === true, 'L3: the ecash token\u2019s code wears the ecash mark, not a Lightning bolt');
+}
+
 async function run() {
   await c4();
   await c1();
@@ -407,6 +413,7 @@ async function run() {
   await h8();
   await m1();
   await h5();
+  await l3();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
