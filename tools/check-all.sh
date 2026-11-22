@@ -258,6 +258,8 @@ check "flashcard 2.3 reading" 1 node tests/flashcard-read23.js
 check "flashcard keys per load" 1 node tests/flashcard-keys.js
 check "flashcard keyset keys and change" 1 node tests/flashcard-teach.js
 check "flashcard keys taught at set-up, and a first load in one long tap" 1 node tests/flashcard-setup-teach.js
+# the card held only for its own work: the set-up's read after it, a holder's card set up in three taps with the mint asked between them (2026-11-21)
+check "flashcard set-up holds" 1 node tests/flashcard-setup-holds.js
 check "flashcard change in another keyset, and kept for the holder" 1 node tests/flashcard-change-moved.js
 check "flashcard set-up, visits and the claim's c" 1 node tests/flashcard-visit-claim.js
 check "flashcard set-up never claims without the c from the words" 1 node tests/flashcard-owner-c-sealed.js

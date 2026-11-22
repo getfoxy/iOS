@@ -16,7 +16,7 @@
  *   1c only the keyset the mint signs in now is taught;
  *   2  a card of an older file answers 6A88 to the teaching: one try, the set-up goes on, and the first load teaches as it always did;
  *      a card set up with nothing taught (before this change, or the mint moved on) is taught by its first deposit;
- *   3  a card with no owner (a holder with no phone) is taught nothing at its set-up and at its first deposit;
+ *   3  a card with no owner (a holder with no phone) is taught at its set-up too, and nothing at its first deposit;
  *   4  the first load of a card is one long tap of up to 45 pieces with no teaching in it, a progress of pieces written of the whole,
  *      and later top-ups keep the five seconds (and the time of a teaching where they teach);
  *   5  a card lifted part way through that long tap keeps what was written, and the rest is owed to the next tap, nothing twice;
@@ -139,18 +139,21 @@ const logged = [];
        '2  its first deposit teaches the keyset the card does not hold taught', JSON.stringify({ taught: taughtOf(moved), teach: sentLike(moved, 'b038').length }));
   }
 
-  /* ---- 3: a card with no owner is taught at its first deposit, not at its set-up ------------------------------------------------------ */
+  /* ---- 3: a card with no owner is taught at its set-up too, under the PIN given in it (2026-11-21: its first deposit's tap is then its
+   * pieces alone) ------------------------------------------------------------------------------------------------------------------ */
   {
     const holder = newCard(H);
     holder.sent.length = 0;
     await W.cardSetUpFor(holder, { pin: '4444' });
-    ok(sentLike(holder, 'b038').length === 0 && taughtOf(holder).length === 0, '3  a card set up for a holder with no phone is taught nothing at its set-up');
+    const all = holder.sent.map((a) => a.slice(0, 6));
+    ok(sentLike(holder, 'b038').length === 5 && taughtOf(holder).join() === KS && all.indexOf('b03800') > all.lastIndexOf('b01d00'),
+       '3  a card set up for a holder with no phone is taught its currency’s keyset at its set-up, after its keys for the date 0', JSON.stringify(taughtOf(holder)));
     holder.tap();
     await W.cardPrepare(await W.cardLook(holder, { short: true }), 800);
     holder.tap();
     holder.sent.length = 0;
     await W.cardWrite(holder, { pin: '4444' });
-    ok(taughtOf(holder).join() === KS && sentLike(holder, 'b038').length === 5, '3  its first deposit teaches the keyset', JSON.stringify(taughtOf(holder)));
+    ok(taughtOf(holder).join() === KS && sentLike(holder, 'b038').length === 0 && holder.balance() === 800, '3  and its first deposit teaches nothing: its pieces alone', JSON.stringify(taughtOf(holder)));
   }
 
   /* ---- 6: a set-up lifted as it teaches: the card is claimed and finishes ---------------------------------------------------------- */

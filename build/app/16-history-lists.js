@@ -914,6 +914,10 @@
            * `cardKept` is how it ended where it did not settle (spent, retired, unwound), and `cardDate` the date it must
            * settle by (0: none). */
           cardWaits: t.cardKept === 'waiting' && t.state !== 'failed',
+          /* Money made for a card and not on it yet (a send whose last tap did not happen, 26f-flashcard.js `fcSendLoad`): kept on this
+           * phone, owed to that card alone, and put on at its next tap here (the detail's TAP CARD). */
+          loadWaits: (() => { try { const Wd = this.fcW && this.fcW(); return !!(t.card && t.dir === 'out' && Wd && Wd.cardOwed
+            && (Wd.cardOwed() || []).some((r) => r && r.card === t.card && (r.forHash === t.hash || r.id === t.hash) && r.kind === 'load')); } catch (e) { return false; } })(),
           cardKept: t.cardKept || '',
           cardDate: Number(t.cardDate) || 0,
           // 'signature' where the mint refused the card's signature, which is said as that

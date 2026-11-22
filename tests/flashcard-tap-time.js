@@ -43,7 +43,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   const H = await funded({ realTapCosts: true }, 200000);
   const W = H.W;
   const B = W.cardTapBudget();
-  ok(B.tapMs === 5000 && B.provedPieceMs === 230 && B.pieceMs === 205 && B.payOwnMs === 1500 && B.firstDepth === 1 && B.holdAskMs === 650 && B.holdAskings.claim === 4 && B.holdAskings.history === 7 && B.holdAskings.reset === 24, 'five seconds a tap, budgeted at 230 ms a piece of a load (the mint\u2019s proof kept with it, measured on a card) and 205 ms a piece of change, a payment\u2019s own time with no floor in it; a first load one set deep; the held taps 4, 7 and 24 askings', JSON.stringify(B));
+  ok(B.tapMs === 5000 && B.provedPieceMs === 230 && B.pieceMs === 205 && B.payOwnMs === 1500 && B.firstDepth === 1 && B.holdAskMs === 650 && B.holdAskings.claim === 4 && B.holdAskings.history === 7 && B.holdAskings.reset === 24, 'five seconds a tap, budgeted at 230 ms a piece of a load where this phone has not timed the card (the mint\u2019s proof kept with it, measured on a card) and 205 ms a piece of change, a payment\u2019s own time with no floor in it; a first load one set deep; the held taps 4, 7 and 24 askings', JSON.stringify(B));
   // (a change tap: four seconds, the keeper's rule of 2026-11-21)
   ok(B.load === Math.floor((5000 - B.loadOwnMs) / B.provedPieceMs) && B.load >= 14 && B.load <= 20 && B.changeTapMs === 4000 && B.change === Math.floor((4000 - B.payOwnMs) / B.pieceMs) && B.change >= 10,
      'a load writes at most what fits after its own read and PIN in five seconds, change what fits after the signing in four', B.load + ' and ' + B.change);

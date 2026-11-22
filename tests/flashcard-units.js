@@ -964,7 +964,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(!cardUp(a) && speed(a) && speed(a).chosen === '$10' && speed(a).alt === 'SKIP', name + ': NEXT opens MAX PER SECOND, in dollars, at $10 a second, SKIP under NEXT', JSON.stringify(speed(a)));
       speed(a).other();
       a.setState({ amount: '10.00' });
-      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take 15 seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure (the floor, then the wait past the limit)', a.fcSuAmountLine());
+      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take 13 seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure (the tap’s own work, then the wait past the limit)', a.fcSuAmountLine());
       c.tap();
       a.fcAmountNext();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
@@ -1227,6 +1227,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await uiSettle();
       const q = await H.W.swapQuote('usd', 'sat', 300, a.swapComing('usd'));
       c.tap();
+      const traceFrom = H.trace.length;
       a.fcSwapGo(q);
       await until('the PIN pad', () => !!pad(a));
       pad(a).type('1234');
@@ -1252,6 +1253,15 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await until('the second tap on the right card', () => !(a._fcTaps > 0) && (a.state.screen === 'swapDone' || (!!cardUp(a) && cardUp(a).title !== 'A DIFFERENT CARD')));
       await uiSettle();
       ok(a.state.screen === 'swapDone' && !cardUp(a), 'TAP CARD on the card on the screen: the swap is put on it', JSON.stringify([a.state.screen, cardUp(a) && cardUp(a).all]));
+      {
+        // the mint never asked while a sheet is up (the keeper's rule of 2026-11-21): the swap and the pieces made between the taps
+        let open = false; const bad = []; let sheets = 0, between = 0;
+        H.trace.slice(traceFrom).forEach((x) => {
+          if (x === 'begin') { open = true; sheets += 1; } else if (x === 'end' || x === 'error') open = false;
+          else if (/^mint /.test(x)) { if (open) bad.push(x); else between += 1; }
+        });
+        ok(bad.length === 0 && sheets >= 3 && between > 0, 'a card’s swap asks the mint only with no sheet up: the swap and the pieces between the taps', JSON.stringify({ bad, sheets, between }));
+      }
       c.tap();
       const s1 = await H.W.cardLook(c, { mine: true, price: PRICE });
       ok(s1.units.usd.balance > 0 && s1.units.usd.balance < 600 && s1.units.sat.balance > 0 && !H.W.cardOwed().some((r) => r.card === c2.key),
