@@ -479,6 +479,11 @@ async function world(o) {
     ok(offlineRefusal && /owed change from its last payment\. Tap it once more first\./.test(offlineRefusal.message) && offlineRefusal.owes.openings === openings, '“The card is owed change from its last payment. Tap it once more first.”, and `owes.openings` says how many', offlineRefusal && JSON.stringify(offlineRefusal.owes));
     online(W.H.W);
     W.card.tap();
+    // (the owner's read first: the mint is asked with the card gone, never while it is held, and the next tap has its answer in hand)
+    const pre = await W.H.W.cardLook(W.card, { mine: true, change: true });
+    if (pre.owes && pre.owes.later) await pre.owes.later;
+    await settle();
+    W.card.tap();
     // with the road back, the owner’s phone fetches the change and puts it on, so there is money to take off: has-money for cardReset, and cardEmptyAndReset takes it all
     const total = W.card.balance();
     const collected = await W.H.W.cardEmptyAndReset(W.card, { pin: '1234' }).then((r) => r, (e) => ({ no: e }));

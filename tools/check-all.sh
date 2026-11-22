@@ -215,6 +215,10 @@ check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard model of software 3.0" 1 node tests/flashcard-model-30.js
 check "flashcard vectors of software 3.0" 1 node tests/flashcard-vectors-30.js
+check "flashcard model of software 3.1" 1 node tests/flashcard-model-31.js
+# 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
+check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
+check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
 check "flashcard commands per tap, 2.3 as before 3.0" 1 node tests/flashcard-counts.js
 check "flashcard: a payment the card may have signed is kept" 1 node tests/flashcard-claims.js
 check "flashcard: only the mint and this phone end an obligation" 1 node tests/flashcard-claims-mint.js

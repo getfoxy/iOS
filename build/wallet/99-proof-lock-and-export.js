@@ -289,5 +289,20 @@
 
   // the screen door, last, over everything above (98z-store-doors.js); nothing while the old store is the truth
   storeDoors(FoxyWallet);
+  /* Every API that takes a card's link holds it for as long as it runs (`cardHeldRun`, 08a-flashcard.js): the mint is asked of a card's
+   * change only once every link is let go (`cardWhenFree`). */
+  ['cardAdd', 'cardChangePin', 'cardClaim', 'cardEmptyAndReset', 'cardGiveUp', 'cardGuestLook', 'cardKeysAsk', 'cardLook', 'cardMend', 'cardPay',
+   'cardPickup', 'cardPickupPay', 'cardRenew', 'cardRepoint', 'cardReset', 'cardSetLimit', 'cardSetUp', 'cardSetUpFor', 'cardTransfer',
+   'cardWithdraw', 'cardWrite'].forEach(function (name) {
+    var fn = FoxyWallet[name];
+    if (typeof fn !== 'function') return;
+    FoxyWallet[name] = function (link) {
+      var self = this, args = arguments;
+      return cardHeldRun(link, function () { return fn.apply(self, args); });
+    };
+  });
+  // (for the suites: how many card links a call holds now, and whether the mint may be asked)
+  FoxyWallet._cardLinksHeld = function () { return cardHolding.length; };
+  FoxyWallet._cardHeldAsks = function () { return cardHeldAsks.slice(); };
   window.FoxyWallet = FoxyWallet;
 })();

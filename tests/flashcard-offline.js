@@ -655,6 +655,7 @@ const booksGood = (name, ...pages) => {
     const owed = Hb.W.cardOwed().filter((r) => r.card === cb.key);
     ok(cut !== 'went through' && cb.balance() === 0 && owed.length > 0 && owed.every((r) => r.kind === 'load') && owed.reduce((s, r) => s + r.sats, 0) === 1000,
        'cut between taking the money off and writing it: the card is empty, and 1,000 is owed to it as a load', JSON.stringify({ cut, owed: owed.map((r) => [r.kind, r.sats]) }));
+    await settle();   // (the row in doubt is asked of the mint with the card gone, never while it is held: the next tap writes it)
     cb.tap();
     await Hb.W.cardWrite(cb, { pin: '1234' });
     const nowB = Math.floor(Hb.window.Date.now() / 1000);

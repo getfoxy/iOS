@@ -11,7 +11,7 @@
  * card at a mint that does not prove its signatures (NUT-12), nor in a keyset the card was not taught. Change the card was not taught
  * the keyset of waits, kept as `keys`, for a tap with the PIN. The card is the model (tests/flashcard-card.js).
  */
-const { funded, newCard, binaryLoad, why, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, OTHER_WORDS, settle } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -175,6 +175,11 @@ const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter adv
     c7.send = send;
     const owes = c7.state.openings.filter((x) => x.state === 'pending').length;
     ok(paid.sats === 300 && poisoned > 0 && owes === poisoned, '7  a till bound every opening of the card’s change to a key that is not the mint’s', JSON.stringify({ paid: paid.error || paid.sats, poisoned }));
+    c7.tap();
+    // (the keeper's rule, 2026-11-21: the mint is asked with the card gone; the holder's next tap finds the till's key)
+    const look0 = await H.W.cardLook(c7, { mine: true, change: true });
+    if (look0.owes && look0.owes.later) await look0.owes.later;
+    await settle();
     c7.tap();
     const look = await H.W.cardLook(c7, { mine: true, change: true });
     const mendPart = ((look.owes && look.owes.parts) || []).filter((p) => p.state === 'mend')[0];

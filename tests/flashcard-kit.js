@@ -75,8 +75,9 @@ function page(o) {
           ? reply(w, m.id, null, 'The Internet connection appears to be offline') : reply(w, m.id, text));
       }
       if (m.action === 'mintRequest') {
+        const askPath = new URL(m.url).pathname;
         // every request the mint is sent, in order with the card's sheet (`ctx.trace`), and which circuit it left on
-        ctx.trace.push('mint ' + new URL(m.url).pathname);
+        ctx.trace.push('mint ' + askPath);
         ctx.circuits.push({ path: new URL(m.url).pathname, circuit: m.circuit || '', at: Date.now() });
         if (ctx.deaf) return reply(w, m.id, null, 'The Internet connection appears to be offline');
         // by the address asked: the second mint's requests are the second mint's
@@ -197,6 +198,7 @@ function page(o) {
   // a first load cut as before 2026-11-06 (eight deep), for a suite whose subject is such a drawer (`deepFirstLoads`)
   if (firstDepth) ctx.W._cardFirstDepth = firstDepth;
   if (tapUncapped) ctx.W._cardTapUncapped = true;
+  if (mintInTap) ctx.W._cardFetchWait = 15000;
   // money sent to a card for pickup and Drop Off IDs, for the suites whose subject they are (`cardDeliveryOn`)
   if (deliveryOn && ctx.W._cardDelivery) ctx.W._cardDelivery(true);
   /* A load's tap is costed as it was before 2026-11-14 (1.8 s of its own and 110 ms a piece), so that the suites whose subject is a drawer cut
@@ -222,6 +224,7 @@ function page(o) {
   ctx.mint3 = mint3;
   ctx.phone = phone;
   ctx.W._nodeProbeDelay = [86400000, 86400000];
+  pagesMade.push(ctx);
   return ctx;
 }
 
@@ -240,6 +243,22 @@ const uncappedTaps = () => { tapUncapped = true; };
  *                      (08j-card-delivery.js `CARD_DELIVERY`, off as Foxy ships): the suites whose subject they are. */
 let deliveryOn = false;
 const cardDeliveryOn = () => { deliveryOn = true; };
+/* `mintInTap()`  every page made from here on waits for the mint's word on a card's change in the tap, up to 15 s, as before
+ *                 2026-11-21 (the keeper: the card is never held for the network, CARD_FETCH_WAIT 0): the suites whose subject is
+ *                 what is written once the mint's answer is in hand. tests/flashcard-pickup.js holds the default. */
+let mintInTap = false;
+/* Every restore or state check sent while a card was held, in any page of the run: printed, and the run failed, as it exits. */
+const heldAsks = [];
+/* The keeper's rule (2026-11-21): the mint is never asked of a card's change (a restore, or the state of what is owed to it) while a card
+ * is held. Each page's wallet counts any it made (`_cardHeldAsks`), and the run fails at its end where one did. */
+const pagesMade = [];
+process.on('exit', (code) => {
+  pagesMade.forEach((c) => { try { (c.W._cardHeldAsks ? c.W._cardHeldAsks() : []).forEach((x) => heldAsks.push(x)); } catch (e) {} });
+  if (!heldAsks.length) return;
+  console.log('FAIL  the mint was asked of a card\u2019s change while the card was held (' + heldAsks.length + '): ' + heldAsks.slice(0, 3).join(' | '));
+  if (!code) process.exitCode = 1;
+});
+const inTapMint = () => { mintInTap = true; };
 
 async function funded(o, sats) {
   const c = page(o);
@@ -343,5 +362,5 @@ const CHANGE_KEPT = true;
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
-module.exports = { endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
+module.exports = { inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
                     EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT, BY_DIGEST };
