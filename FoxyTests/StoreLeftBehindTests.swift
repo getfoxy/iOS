@@ -976,4 +976,175 @@ final class StoreLeftBehindTests: XCTestCase {
         end(launch())
         XCTAssertEqual(NativeStore.readHint(folder: folder), 3)
     }
+
+    // MARK: STR-C4 (red team 2026-11-22). A card's own rows come into the file, and once more into a file Build 27 made
+
+    /// Build 26's rows for a card this phone set up (`cardRemember`, `cardLoadedNote`, `cardSeenNote`): no piece among them
+    /// (the pieces are named by nonce and C, never a secret), so neither money nor, before, carried.
+    private static let cardKey = "02" + String(repeating: "c", count: 64)
+    private static let nonce1 = String(repeating: "1", count: 64), nonce2 = String(repeating: "2", count: 64)
+    private static let cards = "{\"\(cardKey)\":{\"refundKey\":\"02\(String(repeating: "e", count: 64))\",\"refundIndex\":3,\"unit\":\"sat\",\"seen\":1787000000000,"
+        + "\"pieces\":{\"\(nonce1)\":{\"keyset\":\"00ab\",\"amount\":8,\"C\":\"02aa\",\"date\":1787000000,\"k\":\"02ab\",\"rk\":\"02ac\"}}}}"
+    private static let loaded = "{\"\(cardKey)\":{\"at\":1787000000000,\"order\":[\"\(nonce1)\"],\"pieces\":{\"\(nonce1)\":{\"keyset\":\"00ab\",\"amount\":8,\"C\":\"02aa\",\"date\":1787000000}}}}"
+    private static let seen = "{\"\(cardKey)\":{\"at\":1787000000000,\"src\":\"phone\",\"usd\":0,\"sat\":8,\"unit\":\"sat\",\"units\":[\"sat\"],\"design\":\"001\",\"blocked\":false,\"locked\":false,\"date\":1787000000,\"v\":\"2.3\"}}"
+    private var cardRows: [(String, String)] { [("foxy.flashcard.cards", Self.cards), ("foxy.flashcard.loaded", Self.loaded), ("foxy.flashcard.seen", Self.seen)] }
+    private static let lockRow = "{\"old\":{\"key\":\"\(String(repeating: "1", count: 64))\",\"at\":1}}"
+
+    private func meta(_ name: String) -> String? {
+        drainOpens()
+        guard case .good(let s) = NativeStore.open(folder: folder) else { return nil }
+        defer { s.close() }
+        return s.meta(name)
+    }
+
+    private func round(_ record: String?) -> [String] {
+        guard let record, let o = Leftovers.json(record) as? [String: Any], let rounds = o["rounds"] as? [[String: Any]] else { return [] }
+        return rounds.flatMap { (($0["items"] as? [[String]]) ?? []).map { $0[0] } }
+    }
+
+    func testC4_aCardsOwnRowsAreNotMoneyAndAreCarried() {
+        let now = Date()
+        for (k, v) in cardRows {
+            XCTAssertFalse(WebStore.moneyLike(name: k, value: v, now: now), k)
+            XCTAssertTrue(Leftovers.carried.contains(k), k)
+            XCTAssertTrue(Leftovers.kept(name: k, value: v, now: now), k)
+        }
+        // the carry's mark, by version: Build 27's (the print alone) owes the rows carried since, and only those
+        XCTAssertEqual(Leftovers.carriedOwed(mark: nil, print: "ab"), Leftovers.carried)
+        XCTAssertEqual(Leftovers.carriedOwed(mark: "ab", print: "ab"), Leftovers.carriedSince2)
+        XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("ab"), print: "ab"), [])
+        XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("cd"), print: "ab"), Leftovers.carried, "other stores")
+        XCTAssertEqual(Leftovers.carriedOwed(mark: nil, print: ""), [])
+        XCTAssertTrue(Leftovers.carriedSince2.isSubset(of: Leftovers.carried))
+        XCTAssertFalse(Leftovers.carriedSince2.contains("foxy.req.lockkeys"), "nothing Build 27 carried is carried twice")
+        XCTAssertTrue(Leftovers.carriedSince2.isDisjoint(with: WebStore.alwaysMoney), "and no money key")
+        // the decision: a file that is the wallet, its leftovers asked already, is checked again only for what is owed
+        var f = StoreStages.Found(file: .good)
+        f.reached = 3; f.hint = 3; f.seedTag = "same"; f.old = "leftovers"; f.leftoversLight = true; f.leftoversDone = true
+        XCTAssertEqual(StoreStages.decide(f), StoreStages.Plan(open: "go"))
+        f.carriedOwed = true
+        XCTAssertEqual(StoreStages.decide(f), StoreStages.Plan(open: "go", check: true))
+    }
+
+    /// An emptied card owner's first launch: the new file is given the card's rows, and the carry's version-2 mark.
+    func testC4_aNewFileIsGivenTheCardsRows() throws {
+        let now = Date()
+        wire(Mint(), now: now)
+        try oldStore(history + cardRows)
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(r.old.kind, "leftovers")
+        let rec = fileRows()["foxy.store.bringin"]
+        XCTAssertEqual(Set(round(rec)), ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen"], rec ?? "no record")
+        XCTAssertTrue(rec?.contains(Self.nonce1) ?? false)
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+        // the next launch brings nothing again
+        if case .good(let s) = NativeStore.open(folder: folder) { try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)]); s.close() }
+        end(launch(now: now))
+        XCTAssertNil(fileRows()["foxy.store.bringin"])
+    }
+
+    /// A phone that went from Build 26 to Build 27: its file was given the carried rows of the time (a lock key) and the
+    /// mark Build 27 wrote (the stores' print alone), and none of the card's rows. Build 28 gives it those, once, with
+    /// nothing asked of any mint, the lock key not again, and the file's own rows and money left as they are.
+    func testC4_aFileBuild27MadeIsGivenTheCardsRowsOnceMore() throws {
+        let now = Date()
+        let m = Mint()
+        wire(m, now: now)
+        let sent = Self.token("s27")
+        try oldStore(history + cardRows + [("foxy.req.lockkeys", Self.lockRow), ("foxy.cashu.outtoken", "{\"token\":\"\(sent)\",\"sats\":8}")])
+        m.tokenState = "SPENT"
+        let first = launch(now: now)
+        end(first)
+        XCTAssertEqual(kind(first.outcome), "load", "\(first.lines)")
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        // as Build 27 left it: the round brought in (the lock key only), its own pile since, and the mark of version 1
+        let pile = "[{\"amount\":8,\"secret\":\"mine\",\"C\":\"02aa\",\"id\":\"00ab\"}]"
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil), NativeStore.Change(key: "foxy.req.lockkeys", value: Self.lockRow as NSString),
+                       NativeStore.Change(key: "foxy.cashu.proofs.https://m.test", value: pile as NSString)], meta: [Leftovers.carriedMetaKey: print])
+            s.close()
+        }
+        let asked = m.asked.count
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(m.asked.count, asked, "no mint asked again")
+        let rows = fileRows()
+        XCTAssertEqual(Set(round(rows["foxy.store.bringin"])), ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen"],
+                       "the card's rows alone, never the lock key again: \(rows["foxy.store.bringin"] ?? "none")")
+        XCTAssertEqual(rows["foxy.cashu.proofs.https://m.test"], pile, "the file's own money as it was")
+        XCTAssertEqual(rows["foxy.req.lockkeys"], Self.lockRow)
+        XCTAssertEqual(rows["<meta leftovers>"], print)
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+        XCTAssertTrue(r.lines.contains { $0.contains("carried since an older carry") }, "\(r.lines)")
+        // once: brought in, and the next launch gives nothing
+        if case .good(let s) = NativeStore.open(folder: folder) { try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)]); s.close() }
+        let again = launch(now: now)
+        end(again)
+        XCTAssertEqual(kind(again.outcome), "load")
+        XCTAssertNil(fileRows()["foxy.store.bringin"])
+        XCTAssertEqual(m.asked.count, asked)
+    }
+
+    /// A Build 27 file over an old store of history and the card's rows (no leftovers then, so no meta at all): given them
+    /// at the next launch. And a Build 27 file whose stores hold none of the rows carried since: nothing happens.
+    func testC4_aFileBuild27MadeOverHistoryIsGivenTheCardsRowsAndOneWithNoneIsLeft() throws {
+        let now = Date()
+        wire(Mint(), now: now)
+        try oldStore(history)
+        end(launch(now: now))
+        XCTAssertNil(meta(Leftovers.carriedMetaKey))
+        try oldStore(history + cardRows)
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(Set(round(fileRows()["foxy.store.bringin"])), ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen"])
+
+        drainOpens()
+        try? FileManager.default.removeItem(at: folder)
+        try oldStore(history + [("foxy.req.lockkeys", Self.lockRow)])
+        end(launch(now: now))
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)], meta: [Leftovers.carriedMetaKey: print])
+            s.close()
+        }
+        let quiet = launch(now: now)
+        end(quiet)
+        XCTAssertEqual(kind(quiet.outcome), "load")
+        XCTAssertNil(fileRows()["foxy.store.bringin"], "nothing owed: nothing written")
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), print, "and the mark is left as it is")
+    }
+
+    // MARK: BKP-H3 (red team 2026-11-22). The pieces set aside, dollars too, come into the file, and once more into Build 27's
+
+    func testBKPH3_theSetAsidePiecesAreCarriedNeverMoney() throws {
+        let now = Date()
+        let k = "foxy.cashu.quarantine"
+        let q = "[{\"mint\":\"https://m.test\",\"unit\":\"usd\",\"proof\":{\"amount\":25,\"id\":\"00cd\",\"secret\":\"s2\",\"C\":\"02bb\"}}]"
+        XCTAssertFalse(WebStore.moneyLike(name: k, value: q, now: now), "never money: the mint called every piece spent")
+        XCTAssertTrue(Leftovers.carriedSince2.contains(k))
+        XCTAssertTrue(Leftovers.kept(name: k, value: q, now: now))
+        wire(Mint(), now: now)
+        // a new file
+        try oldStore(history + [(k, q)])
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(round(fileRows()["foxy.store.bringin"]), [k])
+        // a file Build 27 made over the same store (the mark of version 1, the set-aside pieces never given)
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)], meta: [Leftovers.carriedMetaKey: print])
+            s.close()
+        }
+        let again = launch(now: now)
+        end(again)
+        XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
+        XCTAssertEqual(round(fileRows()["foxy.store.bringin"]), [k], "given once more")
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+    }
 }

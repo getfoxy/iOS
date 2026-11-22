@@ -38,6 +38,9 @@ enum StoreStages {
         var old = "empty"
         /// A good file that names these same old stores' leftovers as asked about already (its meta `leftovers`).
         var leftoversDone = false
+        /// Such a file, given the rows carried whole by an older carry (its meta `carried`, `Leftovers.carriedOwed`), whose
+        /// old stores hold rows carried since: they come in as a round of their own, with nothing asked.
+        var carriedOwed = false
         /// Every leftover is a row that is not money by the record (`WebStore.Old.leftoversLight`): kept for the file,
         /// never a reason to stop.
         var leftoversLight = false
@@ -103,7 +106,7 @@ enum StoreStages {
             g.old = "history"
             var q = decide(g)
             if q.open == "go" {
-                q.check = !f.leftoversDone
+                q.check = !f.leftoversDone || f.carriedOwed
                 return q
             }
             if q.open == "stop" && (q.stop == "newer" || wasWallet || f.leftoversLight) { return q }

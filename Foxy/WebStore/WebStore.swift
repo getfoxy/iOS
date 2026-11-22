@@ -115,13 +115,30 @@ enum WebStore {
      *
      * History is never money: the log, the audit trail and the pieces the mint called spent. Every other key of the
      * wallet is money when its value holds a piece (a secret with its signature) or a token, anywhere inside it. */
-    static let alwaysMoney: Set<String> = [
+    private static let listedMoney: Set<String> = [
         "foxy.seed.v1", "foxy.cashu.held", "foxy.cashu.melting", "foxy.cashu.swaps", "foxy.cashu.move",
         "foxy.cashu.onchain.out", "foxy.cashu.unitswap", "foxy.cashu.convert", "foxy.cashu.carry", "foxy.cashu.outtoken",
         "foxy.req.unclaimed", "foxy.flashcard.owed", "foxy.flashcard.taken", "foxy.flashcard.swaps",
         "foxy.cid.inbox", "foxy.cid.offers", "foxy.till.outbox", "foxy.till.inbox", "foxy.till.sales",
         "foxy.store.bringin", "foxy.store.broughtleft",
     ]
+    /* Keys the list above names that are judged entry by entry instead, or not at all, because Build 26 keeps their
+     * finished rows (red team 2026-11-22): on the list, one finished row stopped every launch for good, the wallet
+     * empty or not, and nothing the stop's own steps did in Build 26 cleared it.
+     *
+     *   foxy.cashu.onchain.out   an on-chain payout: money while a row still holds proofs or outputs, or the mint has not
+     *                            said PAID (STR-C1). Build 26 keeps 30 settled `{state: PAID, proofs: [], outputs: []}`.
+     *   foxy.flashcard.kept      a card's payment kept offline: money while a row is `kept` or `posting` (STR-C3). A row
+     *                            that is over keeps its signed inputs for 60 days, spent at the mint.
+     *   foxy.flashcard.swaps     a card's swap rows: money while a row has `asked` (a signature awaited) or `change` (the
+     *                            card's own change) (STR-H13). An outputs-only row is made again from its counter.
+     *   foxy.cashu.convert       a conversion between the two balances: the record of a choice, never money (its sats are
+     *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
+     *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
+     *                            (`Leftovers.carried`, STR-H13). */
+    static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept", "foxy.flashcard.swaps"]
+    static let offList: Set<String> = ["foxy.cashu.convert", "foxy.till.sales"]
+    static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
     static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
     /// An on-chain address is watched this long (the wallet's ONCHAIN_WATCH_DAYS).
     static let onchainWatch: TimeInterval = 7 * 86400
@@ -158,6 +175,29 @@ enum WebStore {
                 guard let m = n as? [String: Any] else { return false }
                 return (m["token"] as? String).map { !$0.isEmpty } ?? false
             }
+        case "foxy.cashu.onchain.out":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                if holds(r["proofs"]) || holds(r["outputs"]) { return true }
+                return (r["state"] as? String)?.uppercased() != "PAID"
+            }
+        case "foxy.flashcard.kept":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                guard let state = r["state"] as? String else { return true }
+                return state == "kept" || state == "posting"
+            }
+        case "foxy.flashcard.swaps":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                return present(r["asked"]) || present(r["change"])
+            }
         case "foxy.cid.outbox":
             guard let parsed else { return !emptyValues.contains(value) }
             guard let rows = parsed as? [Any] else { return !blank(parsed) }
@@ -175,10 +215,25 @@ enum WebStore {
     /// or claimed part way (`outputs`). Anything that is not an invoice's record but null is taken as one that may be.
     static func quoteMayBeMoney(_ e: Any, nowMs ms: Double) -> Bool {
         guard let q = e as? [String: Any] else { return e is NSNull ? false : true }
-        if q["unclaimed"] != nil || q["outputs"] != nil { return true }
+        // (a cashier's claim: its outputs, random and locked to the keeper, are on the record alone; red team 2026-11-22, STR-C5)
+        if q["unclaimed"] != nil || q["outputs"] != nil || nonEmptyList(q["tillLocked"]) { return true }
         let expiry = number(q["expiry"])
         return !(expiry > 0) || expiry * 1000 > ms
     }
+
+    /// Something in a record's field: anything but absent, null or an empty list. A field that is not a list holds
+    /// something (a value the wallet would never write is taken as money).
+    static func holds(_ v: Any?) -> Bool {
+        guard let v, !(v is NSNull) else { return false }
+        if let a = v as? [Any] { return !a.isEmpty }
+        return true
+    }
+
+    /// A list with something in it.
+    static func nonEmptyList(_ v: Any?) -> Bool { ((v as? [Any])?.isEmpty == false) }
+
+    /// A field there at all: neither absent nor null.
+    static func present(_ v: Any?) -> Bool { v != nil && !(v is NSNull) }
 
     static func number(_ v: Any?) -> Double {
         if let n = v as? NSNumber { return n.doubleValue }
@@ -973,6 +1028,19 @@ enum Leftovers {
     /// The file's meta naming the old stores whose rows carried whole (`carried`) it was given: given once, so a row the
     /// wallet has emptied since is never brought back while something else of those stores is still asked about.
     static let carriedMetaKey = "carried"
+    /* The carry's version, in that meta (`carriedMark`): Build 27 wrote the stores' print alone, which is version 1, and
+     * carried the rows less `carriedSince2`. A file whose mark is version 1 is given those rows once more, alone
+     * (`carriedOwed`): never the rows it was given already, never a money key, and the leftovers are not asked again. */
+    static let carriedVersion = 2
+    static func carriedMark(_ print: String) -> String { "\(carriedVersion):" + print }
+    /// The carried rows a file whose `carried` meta is `mark` still lacks of the old stores `print`: every one (no mark,
+    /// or another stores' mark), those carried since version 2 (Build 27's mark, the print alone), or none.
+    static func carriedOwed(mark: String?, print: String) -> Set<String> {
+        guard !print.isEmpty else { return [] }
+        if mark == carriedMark(print) { return [] }
+        if mark == print { return carriedSince2 }
+        return carried
+    }
     /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
     static let expiryGrace: TimeInterval = 300
 
@@ -993,8 +1061,20 @@ enum Leftovers {
      * payment to it), its several IDs (`foxy.cid.ids`, every index below `next` listened to, and their names) and the ANY
      * WALLET codes it showed (`foxy.cid.any`). A file started without them stopped listening for IDs a contact still pays
      * (red team 2026-11-22, EID-S7.2). */
-    static let carried: Set<String> = [tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
-                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]
+    static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
+                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2)
+    /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the cards this phone set up
+     * (`foxy.flashcard.cards`: each card's refund key and index and its pieces by nonce, the only record a lost card's
+     * money is taken back by, and without which the phone no longer owns its cards), what it put on each
+     * (`foxy.flashcard.loaded`) and each card as last read (`foxy.flashcard.seen`), STR-C4; and the keeper's notes of sale
+     * keys (`foxy.till.sales`, STR-H13), which hold no piece and no private key but are what spends a sale delivered and
+     * not yet swapped in; and the pieces set aside (`foxy.cashu.quarantine`, BKP-H3: dollars and sats the mint called
+     * spent that a restore cannot rebuild, kept for PUT IT BACK against a mint that was wrong). That one stays never
+     * money: every piece in it was called spent, and Build 26 keeps them for ever, so as money it would stop every launch
+     * of a phone that ever set one aside. The page joins a card's rows card by card and piece by piece, the file's own
+     * kept (09-bring-in.js). */
+    static let carriedSince2: Set<String> = ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen", "foxy.till.sales",
+                                             "foxy.cashu.quarantine"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 
@@ -1289,7 +1369,7 @@ enum Leftovers {
             for key in [quotes, quotesOld] {
                 for e in (s.value(key).flatMap(json) as? [Any]) ?? [] where quoteAsk(e) == a {
                     guard let q = e as? [String: Any] else { continue }
-                    if q["outputs"] != nil { f.outputs = true }
+                    if q["outputs"] != nil || WebStore.nonEmptyList(q["tillLocked"]) { f.outputs = true }
                     f.expiry = max(f.expiry, WebStore.number(q["expiry"]))
                 }
             }
@@ -1364,6 +1444,12 @@ enum Leftovers {
 
         func value(_ name: String) -> String? { rows.first { $0[0] == name }?[1] }
 
+        /// Whether a row of `names` here is one a round carries (`round`): something in it, and no money.
+        func carries(_ names: Set<String>, now: Date) -> Bool {
+            rows.contains { names.contains($0[0]) && carried.contains($0[0]) && !WebStore.moneyLike(name: $0[0], value: $0[1], now: now)
+                && kept(name: $0[0], value: $0[1], now: now) }
+        }
+
         /// What one question is about, in words for the stop: "a token you sent for 8 sats", "an invoice for 10 sats"
         /// (nil when this store holds nothing it asks about, or no amount can be read: `plain` names it then).
         func described(_ a: Ask) -> String? {
@@ -1430,7 +1516,7 @@ enum Leftovers {
          * store wrote it. The last token when its token is live; the invoices that are live; the notes
          * whose token is live; and the history entries of those tokens, so each is reached from its entry (RECLAIM).
          * nil when nothing is live. `at`: seconds. */
-        func round(verdicts: [Ask: Verdict], now: Date, at: Int, carried withCarried: Bool = true) -> String? {
+        func round(verdicts: [Ask: Verdict], now: Date, at: Int, carried withCarried: Set<String> = Leftovers.carried) -> String? {
             let ms = now.timeIntervalSince1970 * 1000
             func tokenLive(_ t: String) -> Bool {
                 (Leftovers.tokens(t) ?? []).contains { verdicts[.token(mint: $0.mint, secrets: $0.secrets)] == .live }
@@ -1464,7 +1550,7 @@ enum Leftovers {
                     }
                 default:
                     // a row the file is given whole, whatever the mints said (`carried`), when nothing in it is money
-                    if withCarried, carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
+                    if withCarried.contains(name), carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
                         items.append(r)
                     }
                 }

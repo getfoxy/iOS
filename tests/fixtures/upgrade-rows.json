@@ -1,0 +1,187 @@
+{
+ "about": "Rows Build 26 keeps once they are finished, as its own writers leave them (git show 34b338a6:Web/foxy-wallet.js), and rows still holding money: whether the launch reads each as money (WebStore.moneyLike) and, where named, carries it into a new file (Leftovers.kept). Read by tests/store-leftovers.js and FoxyTests UpgradeRowsTests (red team 2026-11-22).",
+ "now": 1795000000000,
+ "rows": [
+  {
+   "why": "a payout the mint says confirmed (onchainFollow: PAID, proofs and outputs cleared)",
+   "key": "foxy.cashu.onchain.out",
+   "money": false,
+   "value": "[{\"quote\":\"q1\",\"address\":\"bc1qx\",\"sats\":5000,\"feeSats\":312,\"splitFee\":0,\"proofs\":[],\"at\":1787000000000,\"mint\":\"https://m.test\",\"state\":\"PAID\",\"outputs\":[]}]"
+  },
+  {
+   "why": "a payout PAID in the melt's own answer, its change in hand (onchainPay: proofs [], outputs [])",
+   "key": "foxy.cashu.onchain.out",
+   "money": false,
+   "value": "[{\"quote\":\"q2\",\"address\":\"bc1qy\",\"sats\":20000,\"feeSats\":400,\"splitFee\":1,\"proofs\":[],\"at\":1787000000000,\"mint\":\"https://m.test\",\"state\":\"PAID\",\"outputs\":[]}]"
+  },
+  {
+   "why": "a payout being sent, its proofs on the row",
+   "key": "foxy.cashu.onchain.out",
+   "money": true,
+   "value": "[{\"quote\":\"q3\",\"address\":\"bc1qz\",\"sats\":20000,\"feeSats\":0,\"splitFee\":0,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}],\"at\":1794990000000,\"mint\":\"https://m.test\",\"state\":\"SENDING\"}]"
+  },
+  {
+   "why": "a payout the mint answered PENDING",
+   "key": "foxy.cashu.onchain.out",
+   "money": true,
+   "value": "[{\"quote\":\"q4\",\"sats\":20000,\"proofs\":[],\"outputs\":[],\"state\":\"PENDING\"}]"
+  },
+  {
+   "why": "a conversion swapped (putConvert, state done)",
+   "key": "foxy.cashu.convert",
+   "money": false,
+   "value": "[{\"id\":\"r1\",\"hash\":\"req-r1\",\"mint\":\"https://m.test\",\"at\":1787000000000,\"state\":\"done\",\"from\":\"sat\",\"to\":\"usd\",\"sats\":1000,\"got\":1000,\"usd\":95,\"asked\":95,\"gotTo\":94,\"gotUsd\":94,\"triedAt\":1787000000000,\"tries\":1,\"swap\":\"sw-1\"}]"
+  },
+  {
+   "why": "a conversion still to be swapped (state claimed): its sats are in the pile",
+   "key": "foxy.cashu.convert",
+   "money": false,
+   "value": "[{\"id\":\"r2\",\"hash\":\"req-r2\",\"mint\":\"https://m.test\",\"at\":1794990000000,\"state\":\"claimed\",\"from\":\"sat\",\"to\":\"usd\",\"sats\":500,\"got\":500,\"pileAt\":500,\"seq\":3}]"
+  },
+  {
+   "why": "a conversion record that holds a piece",
+   "key": "foxy.cashu.convert",
+   "money": true,
+   "value": "[{\"id\":\"r3\",\"state\":\"claimed\",\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}]}]"
+  },
+  {
+   "why": "a payout PAID whose change outputs were not cleared",
+   "key": "foxy.cashu.onchain.out",
+   "money": true,
+   "value": "[{\"quote\":\"q5\",\"proofs\":[],\"outputs\":[{\"amount\":0,\"id\":\"00ab\",\"B_\":\"02bb\"}],\"state\":\"PAID\"}]"
+  },
+  {
+   "why": "a card's payment kept offline that is over (cardKeptSettled and kin: state settled, its signed inputs kept 60 days)",
+   "key": "foxy.flashcard.kept",
+   "money": false,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"settled\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null}]"
+  },
+  {
+   "why": "a card's payment kept offline that is over (cardKeptSettled and kin: state spent, its signed inputs kept 60 days)",
+   "key": "foxy.flashcard.kept",
+   "money": false,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"spent\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null}]"
+  },
+  {
+   "why": "a card's payment kept offline that is over (cardKeptSettled and kin: state retired, its signed inputs kept 60 days)",
+   "key": "foxy.flashcard.kept",
+   "money": false,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"retired\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null}]"
+  },
+  {
+   "why": "a card's payment kept offline that is over (cardKeptSettled and kin: state unwound, its signed inputs kept 60 days)",
+   "key": "foxy.flashcard.kept",
+   "money": false,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"unwound\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null}]"
+  },
+  {
+   "why": "a card's payment kept offline, not yet swapped (state kept)",
+   "key": "foxy.flashcard.kept",
+   "money": true,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"kept\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":0,\"terms\":null}]"
+  },
+  {
+   "why": "a card's payment kept offline, not yet swapped (state posting)",
+   "key": "foxy.flashcard.kept",
+   "money": true,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"posting\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":0,\"terms\":null}]"
+  },
+  {
+   "why": "a kept card payment with no state",
+   "key": "foxy.flashcard.kept",
+   "money": true,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null}]"
+  },
+  {
+   "why": "a kept card payment list with an entry that is not a record",
+   "key": "foxy.flashcard.kept",
+   "money": true,
+   "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"settled\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null},7]"
+  },
+  {
+   "why": "a card swap's row once its signature is in hand (cardSwapSettled: the outputs and nothing else)",
+   "key": "foxy.flashcard.swaps",
+   "money": false,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\"}]"
+  },
+  {
+   "why": "a card swap's row put back from a kept payment's record (cardKeptPost)",
+   "key": "foxy.flashcard.swaps",
+   "money": false,
+   "value": "[{\"id\":\"p2\",\"keyset\":\"00ab\",\"counter\":9,\"amounts\":[8],\"digest\":\"ee\",\"at\":1787000000000,\"unit\":\"sat\"}]"
+  },
+  {
+   "why": "a card swap's row whose signature is awaited (asked)",
+   "key": "foxy.flashcard.swaps",
+   "money": true,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\",\"asked\":{\"card\":\"02cc\",\"pieces\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\"}],\"forHash\":\"h1\"}}]"
+  },
+  {
+   "why": "a card swap's row with the card's own change",
+   "key": "foxy.flashcard.swaps",
+   "money": true,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\",\"change\":{\"card\":\"02cc\",\"forHash\":\"h1\",\"date\":1787000000,\"mint\":\"https://m.test\",\"outs\":[{\"amount\":2,\"B_\":\"02bb\"}]}}]"
+  },
+  {
+   "why": "a card swap list with an entry that is not a record",
+   "key": "foxy.flashcard.swaps",
+   "money": true,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\"},\"x\"]"
+  },
+  {
+   "why": "the keeper's note of a sale key left after a mint refused its swap (tillSaleKeep)",
+   "key": "foxy.till.sales",
+   "money": false,
+   "value": "{\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\":{\"L\":\"02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"t\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"at\":1787000000000}}",
+   "carried": true
+  },
+  {
+   "why": "no sale key notes",
+   "key": "foxy.till.sales",
+   "money": false,
+   "value": "{}",
+   "carried": false
+  },
+  {
+   "why": "a card this phone set up (cardRemember): its refund key and index and its pieces by nonce",
+   "key": "foxy.flashcard.cards",
+   "money": false,
+   "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"refundKey\":\"02eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"refundIndex\":3,\"unit\":\"sat\",\"seen\":1787000000000,\"ownerC\":\"claimed\",\"pieces\":{\"1111111111111111111111111111111111111111111111111111111111111111\":{\"keyset\":\"00ab\",\"amount\":8,\"C\":\"02aa\",\"date\":1787000000,\"k\":\"02ab\",\"rk\":\"02ac\",\"unit\":\"sat\"}}}}",
+   "carried": true
+  },
+  {
+   "why": "what this phone put on a card (cardLoadedNote)",
+   "key": "foxy.flashcard.loaded",
+   "money": false,
+   "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"at\":1787000000000,\"order\":[\"1111111111111111111111111111111111111111111111111111111111111111\"],\"pieces\":{\"1111111111111111111111111111111111111111111111111111111111111111\":{\"keyset\":\"00ab\",\"amount\":8,\"C\":\"02aa\",\"date\":1787000000}}}}",
+   "carried": true
+  },
+  {
+   "why": "a card as last read (cardSeenNote)",
+   "key": "foxy.flashcard.seen",
+   "money": false,
+   "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"at\":1787000000000,\"src\":\"phone\",\"usd\":0,\"sat\":8,\"unit\":\"sat\",\"units\":[\"sat\"],\"design\":\"001\",\"blocked\":false,\"locked\":false,\"date\":1787000000,\"v\":\"2.3\"}}",
+   "carried": true
+  },
+  {
+   "why": "pieces set aside, dollars and sats (the mint called them spent; a restore cannot rebuild them)",
+   "key": "foxy.cashu.quarantine",
+   "money": false,
+   "carried": true,
+   "value": "[{\"mint\":\"https://m.test\",\"proof\":{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}},{\"mint\":\"https://m.test\",\"unit\":\"usd\",\"proof\":{\"amount\":25,\"id\":\"00cd\",\"secret\":\"s2\",\"C\":\"02bb\"}}]"
+  },
+  {
+   "why": "a cashier's invoice whose claim went out (tillQuoteNote: tillLocked, the random locked outputs), its time run out",
+   "key": "foxy.cashu.quotes",
+   "money": true,
+   "value": "[{\"quote\":\"tq1\",\"mint\":\"https://m.test\",\"amount\":8,\"unit\":\"sat\",\"expiry\":1787000000,\"till\":true,\"tillLocked\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"secret\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"r\":\"1f2e\",\"pe\":\"02dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}]}]"
+  },
+  {
+   "why": "a cashier's invoice run out with no locked outputs on it",
+   "key": "foxy.cashu.quotes",
+   "money": false,
+   "value": "[{\"quote\":\"tq1\",\"mint\":\"https://m.test\",\"amount\":8,\"unit\":\"sat\",\"expiry\":1787000000,\"till\":true,\"tillLocked\":[]}]",
+   "carried": true
+  }
+ ]
+}
