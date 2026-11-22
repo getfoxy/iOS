@@ -50,10 +50,10 @@ final class RouteTests: XCTestCase {
 
     func testNothingLeavesWhileTheDoorIsShutAndWhatIsOutIsCounted() {
         // the open connection, so that a request can start with no Tor in the test host;
-        // the address is this machine's own, on a port nothing listens on
+        // a name no resolver answers (.invalid), since the open connection takes no address literal
         Route.unprotected = true
         defer { Route.unprotected = false; Route.openDoor() }
-        let request = URLRequest(url: url("https://127.0.0.1:1/v1/keysets"))
+        let request = URLRequest(url: url("https://route-test.invalid/v1/keysets"))
         let before = Route.out
 
         Route.shutDoor()
@@ -101,6 +101,37 @@ final class RouteTests: XCTestCase {
                         "https://box.lan/", "https://pc.localdomain/", "https://app.localhost/", "https:///v1"] {
             XCTAssertNotNil(Route.hostProblem(url(refused)), refused)
         }
+    }
+
+    /// The open connection checks the URL again as it would leave: a caller's check was made before a wait, and Tor may have gone
+    /// since. An .onion never leaves on it.
+    func testTheOpenConnectionChecksAgainAndNeverTakesAnOnion() {
+        Route.unprotected = true
+        defer { Route.unprotected = false; Route.openDoor() }
+        Route.openDoor()
+        XCTAssertEqual(Route.clearPathProblem(url("http://abcdefghijklmnop.onion/v1/info")), Route.onionNeedsTor)
+        XCTAssertEqual(Route.clearPathProblem(url("https://abcdefghijklmnop.onion./v1/info")), Route.onionNeedsTor)
+        XCTAssertNotNil(Route.clearPathProblem(url("http://mint.example.com/v1/info")))
+        XCTAssertNotNil(Route.clearPathProblem(url("https://192.168.1.1/")))
+        XCTAssertNotNil(Route.clearPathProblem(nil))
+        XCTAssertNil(Route.clearPathProblem(url("https://mint.example.com/v1/info")))
+        var called = false
+        XCTAssertNil(Route.start(URLRequest(url: url("http://abcdefghijklmnop.onion/v1/info"))) { _, _, _ in called = true })
+        XCTAssertNil(Route.start(URLRequest(url: url("https://printer.local/"))) { _, _, _ in called = true })
+        XCTAssertFalse(called)
+    }
+
+    /// Tor's sessions keep nothing between requests: ephemeral, no credential store, no cache and no cookies.
+    func testTorsSessionsKeepNothing() {
+        let session = TorService.socksSession(circuit: "test")
+        defer { session.invalidateAndCancel() }
+        let cfg = session.configuration
+        XCTAssertNil(cfg.urlCredentialStorage)
+        XCTAssertNil(cfg.urlCache)
+        XCTAssertNil(cfg.httpCookieStorage)
+        let source = try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        XCTAssertTrue(source?.contains("let cfg = URLSessionConfiguration.ephemeral") == true)
+        XCTAssertFalse(source?.contains("URLSessionConfiguration.default") == true)
     }
 
     func testAnOnionNeedsTor() {

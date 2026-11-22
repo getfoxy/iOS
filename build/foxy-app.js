@@ -4451,6 +4451,15 @@ class Component extends DCLogic {
     return !!(req.transports && req.transports.length);
   }
 
+  /* Whether an over-payment would be made on the other phone's own word that it is online (`theirRoute`, from its tap offer)
+   * for more than a small extra: then it is asked about (`overpayCard`), never agreed by itself. Small is up to 128, in the
+   * payment's unit: the largest of the small pieces the change pool keeps (05-paying-this-mint.js `SMALL_PIECES`). */
+  overpayOnTheirWord(req, need) {
+    if (!req || req.theirRoute !== true) return false;
+    const over = Math.max(0, Math.round(Number(need && need.over) || (Number(need && need.pay) - Number(need && need.asked)) || 0));
+    return over > 128;
+  }
+
   /* RECEIVER NEEDS TO SCAN: the payment as a code, for the other phone's
    * camera, with SHARE for a receiver who is not in the room.
    *
@@ -4846,7 +4855,8 @@ class Component extends DCLogic {
        * offer and to sending again, and where the receiver had named no address
        * the card came up anyway, telling a payer whose change was on its way
        * back that the other phone would keep it. */
-      overOk = !!(go && go.overpayOk) || (direct && this.changeComesBack(req));
+      // (not on the other phone's own word that it is online: that is asked about once the extra is known, `overpayOnTheirWord`)
+      overOk = !!(go && go.overpayOk) || (direct && this.changeComesBack(req) && req.theirRoute !== true);
     } catch (e0) {
       endRun();
       this.setState({ reqBusy: false });
@@ -4996,14 +5006,20 @@ class Component extends DCLogic {
          * is a question with one sensible answer asked in the middle of paying
          * somebody. Handled, not asked about. */
         const comesBack = this.changeComesBack(req);
-        if (comesBack) {
+        const onTheirWord = comesBack && this.overpayOnTheirWord(req, e.foxyNeedsOverpay);
+        if (comesBack && !onTheirWord) {
           console.log('[foxy] no exact pieces, and the change comes straight back;'
             + ' paying ' + e.foxyNeedsOverpay.pay + ' for ' + e.foxyNeedsOverpay.asked);
           this.makeTokenForRequest(Object.assign({}, go || {}, { overpayOk: true }));
           return;
         }
+        /* Where the change coming back rests on the other phone's word alone and the extra is more than small, the card names
+         * the extra and whose word it is. */
+        const theirWord = onTheirWord ? (usdReq
+          ? 'They say they are online and will send the extra ' + this.moneyIn(Math.round(Number(e.foxyNeedsOverpay.over) || 0), 'usd') + ' back.'
+          : 'They say they are online and will send the extra ' + this.group(Math.round(Number(e.foxyNeedsOverpay.over) || 0)) + ' sats back.') : '';
         this.overpayCard(Object.assign({ unit: usdReq ? 'usd' : '' }, e.foxyNeedsOverpay,
-                                       { changeComesBack: false })).then((yes) => {
+                                       { changeComesBack: false }, theirWord ? { says: theirWord } : {})).then((yes) => {
           if (!yes) {
             this.setState({ req: null, sendPhase: null, screen: 'home', stack: [] });
             crossDone();
@@ -7877,10 +7893,14 @@ class Component extends DCLogic {
    * convert with, and `peerRateLabel` is what says on screen whose it is. It never becomes this wallet's own price: `_rate` is
    * untouched, and a route coming back puts this phone's own figure in front
    * again. */
+  /* Only one agreed (26d-tap.js `tapAgreeTheirPrice`), and only for ten minutes from the yes: a tap is over long before, and
+   * an agreed price is not a price to keep converting at. */
   peerRate() {
     if (!this.offlineNow()) return 0;
     const n = Number(this.state.peerRate) || 0;
-    return n > 0 ? n : 0;
+    const at = Number(this.state.peerRateAt) || 0;
+    if (!(n > 0) || !(at > 0) || Date.now() - at > 10 * 60 * 1000 || at > Date.now() + 60 * 1000) return 0;
+    return n;
   }
 
   /* Whose price the figures on screen are in, when it is not this phone's. */
@@ -8308,6 +8328,9 @@ class Component extends DCLogic {
    *             not look ready before it is. */
   pinOverlay(opts) {
     const o = opts || {};
+    /* While Foxy is locked the lock's own pad is the one pad (`o.lock`): another, raised by an answer that came late (a face
+     * asked before the lock, a retry's timer), would take its place, and its CANCEL would open the wallet. */
+    if (this._pinLocked && !o.lock) return null;
     if (this._pinEl) this._pinEl.remove();
 
     const el = (style, text) => {
@@ -8448,7 +8471,7 @@ class Component extends DCLogic {
       if (entry.length >= MAXLEN) return;
       entry += '0';
       note.textContent = '';
-      paint();
+      paint(); ready();
       this.haptic && this.haptic('light');
     }));
     pad.appendChild(key('\u232B', () => {
@@ -8554,6 +8577,8 @@ class Component extends DCLogic {
   }
 
   pinDismiss() {
+    // (never the lock: it comes down only by being unlocked, `pinLock`'s `unlocked`)
+    if (this._pinLocked) return;
     if (this._pinEl) { this._pinEl.remove(); this._pinEl = null; }
     // a pad a menu row raised: the menu again, once nothing else is over home (01-ui-basics.js `menuReturnSoon`)
     if (this.menuReturnSoon) this.menuReturnSoon();
@@ -8570,10 +8595,11 @@ class Component extends DCLogic {
     }
     if (W && W.screenLocked && W.screenLocked() && W.biometric) {
       // FACE ID LOCK with no PIN: the face (or the phone's passcode) first, as the lock asks it (`lockAsk`); refused, nothing is set
-      Promise.resolve(W.biometric('To set a PIN', true)).then((answer) => {
+      // (an answer that comes while the lock is up waits for it to be unlocked, as a card's PIN does: `fcAskPin`)
+      Promise.resolve(W.biometric('To set a PIN', true)).then((answer) => this.pinUnlocked().then(() => {
         if (answer === 'yes' || answer === 'unavailable') { if (answer === 'yes' && W.pinTriesClear) W.pinTriesClear(); this.pinSetupPads(onDone); return; }
         if (onDone) onDone(false);
-      }, () => { if (onDone) onDone(false); });
+      }), () => { if (onDone) onDone(false); });
       return;
     }
     this.pinSetupPads(onDone);
@@ -8587,6 +8613,7 @@ class Component extends DCLogic {
     const answer = (v) => { if (answered) return; answered = true; if (onDone) onDone(v); };
     const cancel = () => {
       if (this._pinAgainT) { clearTimeout(this._pinAgainT); this._pinAgainT = null; }
+      this._pinAgainStop = null;
       answer(false);
     };
     if (this._pinAgainT) { clearTimeout(this._pinAgainT); this._pinAgainT = null; }
@@ -8607,7 +8634,9 @@ class Component extends DCLogic {
           onSubmit: (second, warn) => {
             if (second !== first) {
               warn('Those did not match. Start again.');
-              this._pinAgainT = setTimeout(() => { this._pinAgainT = null; answered = true; this.pinSetupPads(onDone); }, 700);
+              this._pinAgainT = setTimeout(() => { this._pinAgainT = null; this._pinAgainStop = null; answered = true; this.pinSetupPads(onDone); }, 700);
+              // (the lock coming up in that wait stops it, and the set-up is given up: `pinLock`)
+              this._pinAgainStop = () => answer(false);
               return;
             }
             answered = true;
@@ -8716,6 +8745,12 @@ class Component extends DCLogic {
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
+    // a PIN set-up's "start again" waiting to raise its pad: stopped, and the set-up given up (`pinSetupPads`)
+    if (this._pinAgainT) {
+      clearTimeout(this._pinAgainT); this._pinAgainT = null;
+      const stop = this._pinAgainStop; this._pinAgainStop = null;
+      if (stop) { try { stop(); } catch (eS) {} }
+    }
     /* A card's PIN pad the lock comes over (26f-flashcard.js `fcAskPin`) is asked again once the app is unlocked: its flow has its
      * pieces made and waiting, and without it would be left with no pad and no word. */
     const cardAsk = (this._pinEl && this._pinEl.parentNode && /** @type {any} */ (this._pinEl).__fcAsk) || null;
@@ -8763,6 +8798,7 @@ class Component extends DCLogic {
 
     const ask = (message) => {
       this.pinOverlay({
+        lock: true,
         title: 'FOXY IS LOCKED',
         // no keypad to point at when a face is the only way in
         subtitle: message || (byFaceAlone ? 'Look at your phone to unlock.' : 'Enter your PIN.'),
@@ -12254,6 +12290,8 @@ class Component extends DCLogic {
       const dy = Math.abs(t.clientY - y0);
       const ms = Date.now() - t0;
       if (dx < TRAVEL || dy > SLOP || ms > 800) return;
+      // nothing under the lock, nor under a PIN pad, which has its own way out
+      if (this._pinLocked || this._pinEl) return;
 
       // the menu is a layer, not a screen: close that first
       if (this.state.open0) { this.setState({ open0: false }); return; }
@@ -21597,8 +21635,12 @@ class Component extends DCLogic {
     try { going = W.mintUrl === trTo ? null : W.connect(trTo, null, null, { remember: false }); } catch (e0) { going = Promise.reject(e0); }
     const out = () => { if (this._trQuoteGoing === going) this._trQuoteGoing = null; };
     if (going) { this._trQuoteGoing = going; going.then(out, out); }
-    const still = () => this.state.trTo === trTo && this.state.trFrom === trFrom && this.state.trSats === trSats
-      && this.state.screen === 'trConfirm';
+    /* Only the latest ask lands, and only while the screen still shows what it asked for: an earlier ask answering late
+     * would put its own amount under the button. */
+    const run = this._trQuoteRun = (this._trQuoteRun || 0) + 1;
+    const still = () => run === this._trQuoteRun && this.state.trTo === trTo && this.state.trFrom === trFrom
+      && this.state.trSats === trSats && this.state.screen === 'trConfirm';
+    const late = () => { if (run === this._trQuoteRun && this.state.trQuoting) this.setState({ trQuoting: false }); };
     Promise.resolve(going)
       .then(() => {
         // left meanwhile (the back arrow): no quote, and the way home is already on its way
@@ -21606,12 +21648,14 @@ class Component extends DCLogic {
         return W.transferQuote(trFrom, trSats, this.state.trUnit === 'usd' ? { unit: 'usd' } : undefined);
       })
       .then(plan => {
+        if (!still()) { late(); return; }
         // a removal's dollars, quoted again at the mint's own rate where the first figure left some behind (26s-mint-remove.js)
         if (this.state.mrMint && this.mrQuoted && this.mrQuoted(plan)) return;
         this.setState({ trQuoting: false, trPlan: plan, trFee: plan.feeSats });
       })
       .catch(e => {
         if (e && e.left) { this.setState({ trQuoting: false }); return; }
+        if (!still()) { late(); return; }
         // a removal asks again for what fits, or asks about what is too little to move (26s-mint-remove.js `mrQuoteShort`)
         if (this.state.mrMint && this.mrQuoteShort && this.mrQuoteShort(e)) return;
         // what would have fitted, when the fee is the only thing in the way
@@ -21638,6 +21682,13 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const plan = this.state.trPlan;
     if (!plan || this.state.trBusy) return;
+    // a quote for another amount than the one on screen is asked again, never run
+    if (plan.net != null && plan.net !== this.state.trSats) {
+      this.setState({ trPlan: null, trFee: null });
+      this.toast('The amount changed. Nothing was moved.', true);
+      this.quoteTransfer();
+      return;
+    }
     // and once more before anything moves, for the same reason
     if (this.refuseSwitchWhileBusy()) return;
     const to = this.mintNameOf(this.state.trTo);
@@ -22100,15 +22151,33 @@ class Component extends DCLogic {
       return;
     }
     this.setState({ ocQuoting: true, ocErr: '' });
+    /* Only the latest ask lands, and only while the screen still shows what it asked for: an earlier ask answering late
+     * (an amount or an address changed meanwhile) would put its own address and amount under SEND. */
+    const run = this._ocQuoteRun = (this._ocQuoteRun || 0) + 1;
+    const still = () => run === this._ocQuoteRun && this.state.ocTo === ocTo && this.state.ocSats === ocSats
+      && this.state.screen === 'ocConfirm';
     W.onchainQuote(ocTo, ocSats).then(plan => {
+      if (!still()) { if (run === this._ocQuoteRun && this.state.ocQuoting) this.setState({ ocQuoting: false }); return; }
+      if (!this.ocPlanFits(plan)) { this.setState({ ocQuoting: false, ocPlan: null, ocErr: 'The mint quoted another address or amount. Nothing was paid.' }); return; }
       this.setState({
         ocQuoting: false, ocPlan: plan, ocErr: '',
         // the quickest by default; the person can pick another
         ocFee: plan.options.length ? plan.options[0].index : null,
       });
     }, e => {
+      if (!still()) { if (run === this._ocQuoteRun && this.state.ocQuoting) this.setState({ ocQuoting: false }); return; }
       this.setState({ ocQuoting: false, ocErr: W.reason(e) });
     });
+  }
+
+  /* Whether a quote is for the address and the amount on screen: the same sats, and the same address (a bech32 one in
+   * either case, as it is read). Asked again before anything is paid (`ocPay`, `fcOcNext`). */
+  ocPlanFits(plan, state) {
+    const s = state || this.state;
+    if (!plan || plan.sats !== s.ocSats) return false;
+    const a = String(plan.address || '').trim(), b = String(s.ocTo || '').trim();
+    if (!a || !b) return false;
+    return a === b || (/^bc1/i.test(a) && a.toLowerCase() === b.toLowerCase());
   }
 
   /* The fee sheet, when the mint offers more than one. */
@@ -22154,6 +22223,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const { ocPlan, ocFee } = this.state;
     if (!ocPlan || ocFee == null || this.state.ocBusy) return;
+    if (!this.ocPlanFits(ocPlan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
     this.setState({ ocBusy: true });
     this.showMelt('Handing it to the mint…');
     W.onchainPay(ocPlan, ocFee, stage => {
@@ -22202,7 +22272,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const plan = s.ocPlan;
     const pick = plan ? plan.options.filter(o => o.index === s.ocFee)[0] : null;
-    const short = String(s.ocTo || '');
+    // from the quote once it is in: what SEND pays is the quote's address and amount
+    const short = String((plan && plan.address) || s.ocTo || '');
+    const shown = (plan && plan.sats > 0) ? plan.sats : s.ocSats;
     /* Paying from a card (SEND on the card's screen, 26f-flashcard.js): the
      * card it is paid from in a row of its own after NETWORK, where PAYING
      * FROM would name this phone's mint, the fee's sats under its dollars, and
@@ -22250,7 +22322,7 @@ class Component extends DCLogic {
     if (covers && !covers.ok) {
       return {
         title: 'CONFIRMATION', amountLabel: 'SENDING',
-        amount: this.money(s.ocSats).main, amountSub: this.money(s.ocSats).sub, amountInk: '#FF5C5C', rows: rows,
+        amount: this.money(shown).main, amountSub: this.money(shown).sub, amountInk: '#FF5C5C', rows: rows,
         // (what this phone holds with the mint is no part of what a card holds)
         warn: this.heldBlocks(out ? 0 : covers.need - covers.have) || covers.why,
         secondary: many ? { label: 'CHANGE THE SPEED', go: () => this.ocPickFee(), filled: true } : undefined,
@@ -22260,7 +22332,7 @@ class Component extends DCLogic {
     if (s.ocErr) {
       return {
         title: 'CONFIRMATION', amountLabel: 'SENDING',
-        amount: this.money(s.ocSats).main, amountSub: this.money(s.ocSats).sub, amountInk: '#FF5C5C', rows: rows,
+        amount: this.money(shown).main, amountSub: this.money(shown).sub, amountInk: '#FF5C5C', rows: rows,
         warn: s.ocErr,
         secondary: { label: 'CANCEL', go: () => this.ocCancel() },
         cta: 'TRY AGAIN', ctaTone: 'warn', go: () => this.ocQuote(),
@@ -22269,14 +22341,14 @@ class Component extends DCLogic {
     return {
       title: 'CONFIRMATION',
       amountLabel: 'SENDING',
-      amount: this.money(s.ocSats).main,
-      amountSub: this.money(s.ocSats).sub,
+      amount: this.money(shown).main,
+      amountSub: this.money(shown).sub,
       rows: rows,
       chip: 'A payment on chain is not instant. It is done when it confirms.',
       secondary: many
         ? { label: 'CHANGE THE SPEED', go: () => this.ocPickFee(), filled: true }
         : { label: 'CANCEL', go: () => this.ocCancel() },
-      cta: s.ocBusy ? 'SENDING…' : !pick ? 'CHECKING THE FEE…' : out ? 'NEXT' : 'SEND ' + this.money(s.ocSats).main,
+      cta: s.ocBusy ? 'SENDING…' : !pick ? 'CHECKING THE FEE…' : out ? 'NEXT' : 'SEND ' + this.money(shown).main,
       ctaTone: 'go',
       ctaBusy: !!s.ocBusy || !pick,
       go: () => { if (pick && !s.ocBusy) { if (out) this.fcOcNext(); else this.ocPay(); } },
@@ -23390,6 +23462,8 @@ class Component extends DCLogic {
     this._crossReady = null;     // and asks its own crossing
     // and no price talked over is left for a later confirmation to show (`requestSpec`)
     if (this.state && this.state.tapQuoteFor) this.setState({ tapQuoteFor: '', tapQuoteRate: 0, tapQuoteAgeMs: 0 });
+    // nor the other phone's price, agreed for a tap that came to nothing (`peerRate`)
+    if (this.state && this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
     if (!this._tapGot && !this._tapKeep) return;
     console.log('[foxy] tap: letting that one go \u2014 ' + (why || 'nothing came of it'));
     this._tapGot = false;
@@ -24819,9 +24893,19 @@ class Component extends DCLogic {
     // (never for a request in dollars: dollars paid in dollars need no bitcoin price)
     const inDollars = !!(offer && offer.read && offer.read.unit === 'usd');
     if (offer && offer.theirRate > 0 && this.offlineNow() && !inDollars) {
-      this.setState({ peerRate: offer.theirRate, peerRateAt: offer.theirRateAt || Date.now() });
-      console.log('[foxy] tap: they are online and their bitcoin price is $'
-        + this.group(offer.theirRate) + '; showing theirs while this phone has none');
+      /* Theirs is used only once the person here has said yes to it (`tapAgreeTheirPrice`), never before. And one far from
+       * the last price this phone saw (more than a fifth either way) is not offered to be agreed at all: a phone that
+       * names a price ten times the real one is not mistaken. */
+      const last = (W && W.lastPrice && W.lastPrice()) || null;
+      const myRate = Number(last && last.rate) || 0;
+      if (myRate > 0 && Math.abs(Number(offer.theirRate) - myRate) / myRate > 0.2) {
+        console.log('[foxy] tap: their bitcoin price is $' + this.group(offer.theirRate) + ', more than 20% from the $'
+          + this.group(myRate) + ' this phone last saw; not agreed, nothing sent');
+        this.toast('Their bitcoin price is far from the last one this phone saw. Nothing was sent.', true);
+        const said = W.tapQuote ? W.tapQuote(JSON.stringify({ gaveUp: 'The payer did not agree the price.' })) : Promise.resolve();
+        said.catch(() => {}).then(() => this.tapGaveNothing('their price was too far from this phone\u2019s'));
+        return;
+      }
       /* And it is agreed, not merely displayed.
        *
        * Whoever has no route is trusting the other one's bitcoin price, and
@@ -25207,6 +25291,8 @@ class Component extends DCLogic {
       // and told when it is over, so their screen goes back to the invoice and its code
       if (asked && W.tapQuote) W.tapQuote(JSON.stringify({ deciding: false })).catch(() => {});
       if (!yes) {
+        // (nothing of theirs is kept: the figures go back to this phone's own price)
+        if (this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
         console.log('[foxy] tap: their price was not agreed; nothing was sent');
         /* Said to them, or their phone reads this leaving as a payment lost
          * in flight and puts YOU NEED TO SCAN up. And the link is kept up
@@ -25222,6 +25308,10 @@ class Component extends DCLogic {
         return;
       }
       this.tapTalking(false);
+      /* Agreed: their price is the one the figures are in from here, said to be theirs (`peerRateLabel`), for this tap and
+       * for no longer than `peerRate` keeps it. Its time is this phone's, not the one they sent. */
+      this.setState({ peerRate: theirs, peerRateAt: Date.now() });
+      console.log('[foxy] tap: their bitcoin price of $' + this.group(theirs) + ' was agreed; showing theirs while this phone has none');
       /* On to the mint question, which is where this came from. `_pricedFor`
        * stops it looping back here. */
       this.tapPayOffer(offer, sats);
@@ -34747,6 +34837,8 @@ class Component extends DCLogic {
     const plan = s.ocPlan;
     const pick = plan ? plan.options.filter(o => o.index === s.ocFee)[0] : null;
     if (!plan || !pick) { this.toast('Foxy is still asking the mint for the fee.', true); return; }
+    // a quote for another address or amount than the one on screen is asked again, never paid (`ocPlanFits`)
+    if (this.ocPlanFits && !this.ocPlanFits(plan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
     // this one already handed to the mint: it is followed, and not paid twice
     if (s.ocBusy || (W.onchainSending && W.onchainSending().some(r => r && r.quote === plan.id))) { this.showPayPending(); return; }
     const total = W.cardOutTotal ? W.cardOutTotal(plan.sats, pick.fee) : plan.sats + pick.fee;
@@ -39495,9 +39587,12 @@ class Component extends DCLogic {
     const pile = this.pfPiles().filter((p) => p.mint === here && p.unit === from)[0];
     if (!pile) return null;
     const r = this.pfSwapRate();
+    /* No price at all (no rate from the mint, none on this phone): no swap is offered, since nothing could size it and the
+     * whole other balance would be asked. */
+    if (!(r > 0)) return null;
     // on its face: the other balance is worth what is missing at this phone's price, with a tenth to spare (`pfFace`)
-    const worth = r > 0 ? (from === 'usd' ? pile.have / 100 / r * 1e8 : pile.have * r / 1e8 * 100) : pile.have;
-    if (r > 0 ? worth * 1.1 < want : !(pile.have > 0)) return null;
+    const worth = from === 'usd' ? pile.have / 100 / r * 1e8 : pile.have * r / 1e8 * 100;
+    if (worth * 1.1 < want) return null;
     return this.pfEntry(pile, { swap: true, toUnit: unit, want: want, amt: amt, pref: true });
   }
 
@@ -39540,6 +39635,8 @@ class Component extends DCLogic {
     // a little over what arrives, for the mint's fee
     const size = (get) => (r > 0 ? Math.ceil((from === 'usd' ? get / 1e8 * r * 100 : get / 100 / r * 1e8) * 1.02) + 1 : e.have);
     const ask = (amount, n) => {
+      // (with no price nothing sizes the swap: never the whole balance)
+      if (!(r > 0)) return Promise.reject(new Error('Foxy has no price to size the swap right now. Nothing moved.'));
       if (amount > e.have) return Promise.reject(short());
       return W.swapQuote(from, to, amount).then((q) => {
         if (Number(q && q.get) >= e.want) return q;
@@ -39615,9 +39712,21 @@ class Component extends DCLogic {
       this.setState({ reqSwapping: false }); this.refreshBalance();
     };
     const heard = (st) => console.log('[foxy] request: swap ' + st);
-    Promise.resolve().then(() => (held(src.swap.q) ? src.swap.q : this.pfSwapQuote(e)))
-      .then((q) => W.swapRun(q, fox ? this.foxHears('swapMove', heard) : heard))
+    /* A quote asked again here that costs more than the one on the offer is never run unseen: the offer shows it, said once,
+     * and PAY makes it (it holds then). One that costs no more is run. */
+    const seen = src.swap.q;
+    const seenTotal = seen ? Math.round(Number(seen.total) || 0) : 0;
+    const dearer = (q) => !seen || Math.round(Number(q && q.total) || 0) > seenTotal;
+    Promise.resolve().then(() => (held(seen) ? seen : this.pfSwapQuote(e).then((q) => {
+      if (!dearer(q)) return q;
+      done(false);
+      this.pfSwapShow(shown, q);
+      this.toast('The swap costs more now. Check the new fee, then press PAY again.', true);
+      return null;
+    })))
+      .then((q) => (q ? W.swapRun(q, fox ? this.foxHears('swapMove', heard) : heard) : 'asked'))
       .then((r) => {
+        if (r === 'asked') return;
         done(!!(r && r.state === 'done'));
         if (this.loadHistory) this.loadHistory();
         if (r && r.state === 'done') {
@@ -39636,6 +39745,17 @@ class Component extends DCLogic {
         done();
         this.toast(W.reason ? W.reason(x) : String((x && x.message) || x), true);
       });
+  }
+
+  /* A swap quoted again at PAY, on the offer in place of the one it showed: its fee there (`pfSwapCost`), and the quote PAY
+   * makes next (`pfReqSource`). */
+  pfSwapShow(e, q) {
+    const pf = this._pf;
+    if (!pf || !e || !q) return;
+    pf.full[e.key] = q;
+    const c = this.pfSwapCost(e, q);
+    this.setState({ payFromList: this.pfRanked(this.pfList().map((x) => (x.key !== e.key ? x
+      : Object.assign({}, x, { cost: c.cost, fee: c.fee, rank: c.rank })))) });
   }
 
   // ---- a tap from somebody at another mint ----
@@ -39950,14 +40070,17 @@ class Component extends DCLogic {
     /* With no PIN the phone's own passcode may stand in for the face, as at launch; and a phone that cannot check either is
      * let through, which is no worse than the phone itself (`pinLock`). With a PIN, a face that will not scan falls to it.
      * The answer's promise is handed back: the menu's POINT OF SALE waits on it (21-render-values.js, `shut`). */
-    return Promise.resolve(W.biometric(String(why || 'Foxy').replace(/\.$/, ''), !pinSet)).then((answer) => {
+    /* An answer that comes while the lock is up (the face was asked before Foxy locked) waits for it to be unlocked, as a card's PIN
+     * does (`fcAskPin`): nothing it opens, and no pad of its own, comes over the lock. */
+    const unlocked = () => (this.pinUnlocked ? this.pinUnlocked() : Promise.resolve());
+    return Promise.resolve(W.biometric(String(why || 'Foxy').replace(/\.$/, ''), !pinSet)).then((answer) => unlocked().then(() => {
       if (answer === 'yes' || (answer === 'unavailable' && !pinSet)) {
         if (answer === 'yes' && W.pinTriesClear) W.pinTriesClear();
         go();
         return;
       }
       pad();
-    }, () => pad());
+    }), () => unlocked().then(() => pad()));
   }
 
   /* POINT OF SALE, past the lock: which mints the till takes, where this phone uses more than one (the SWITCH MINT list, asked

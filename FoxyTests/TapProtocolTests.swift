@@ -608,6 +608,29 @@ final class TapPlaceTests: XCTestCase {
                        "nobody while the amount is still being typed")
     }
 
+    /// A stop after the link let the session go and put the receiver back on the air: a second payer's payment was then dropped
+    /// while the first one's answer went to it. Only before the link does a stop give the place back.
+    func testAStopGivesThePlaceBackOnlyBeforeTheLink() {
+        XCTAssertTrue(TapPlace.givenBackByStop(linked: false, paymentHeard: false, resultSent: false, changeOwed: false))
+        XCTAssertFalse(TapPlace.givenBackByStop(linked: true, paymentHeard: false, resultSent: false, changeOwed: false),
+                       "a code on both screens: the link's session is kept")
+        XCTAssertFalse(TapPlace.givenBackByStop(linked: true, paymentHeard: true, resultSent: false, changeOwed: false))
+        XCTAssertFalse(TapPlace.givenBackByStop(linked: true, paymentHeard: true, resultSent: true, changeOwed: true))
+        XCTAssertFalse(TapPlace.givenBackByStop(linked: false, paymentHeard: true, resultSent: false, changeOwed: false))
+    }
+
+    /// The answer to a payment goes to the session that heard it, and to that phone.
+    func testAPaymentsAnswerGoesOnlyToTheSessionThatHeardIt() {
+        final class S {}
+        let one = S(), two = S()
+        let first = ObjectIdentifier(one), second = ObjectIdentifier(two)
+        XCTAssertTrue(TapPlace.answerGoesTo(heard: first, from: a, now: first, talkingTo: a))
+        XCTAssertFalse(TapPlace.answerGoesTo(heard: first, from: a, now: second, talkingTo: b), "another session since")
+        XCTAssertFalse(TapPlace.answerGoesTo(heard: first, from: a, now: first, talkingTo: b), "another phone")
+        XCTAssertFalse(TapPlace.answerGoesTo(heard: first, from: a, now: nil, talkingTo: nil), "nobody left")
+        withExtendedLifetime((one, two)) {}
+    }
+
     func testTheRestOfTheHandshakeHasThreeSeconds() {
         XCTAssertEqual(TapReceiver.handshakeWait, 3, "a real handshake is a few hundred milliseconds")
     }

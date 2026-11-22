@@ -20188,7 +20188,7 @@
         return Object.assign({}, r, { blind: r.blind.map(function (x) {
           if (String(x.B_).toLowerCase() !== String(B_).toLowerCase()) return x;
           var y = Object.assign({}, x);
-          delete y.written; delete y.writtenDate; delete y.place; delete y.spentSeen;
+          delete y.written; delete y.writtenDate; delete y.writtenC; delete y.place; delete y.spentSeen;
           return mark ? Object.assign(y, mark) : y;
         }) });
       }));
@@ -20303,7 +20303,7 @@
             /* The card's 9000 is written down against its output at once (`written`, with the piece's date and place): a tap cut short after
              * it leaves the row owed, and the output ends only once the card proves the piece by its r (`cardChangeProve`, below, or at
              * the next tap). */
-            cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, place: place });
+            cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, writtenC: piece.C, place: place });
             // (said as written on the screen at once; counted as on the card only once proved, below)
             try { if (typeof writing === 'function') writing(piece); } catch (eWr) {}
             if (other) mended += amount;
@@ -20325,7 +20325,7 @@
       return cardChangeProve(t, card, writ).then(function (proved) {
         proved.forEach(function (x) {
           if (x.ok === true) {
-            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0 };
+            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') };
             pieces.push(piece);
             // proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again
             try {
@@ -20346,7 +20346,7 @@
           // no proof at that place (spent, or never written): kept owed, marked for the mint to be asked after the tap (`cardChangeWrittenPrune`)
           if (x.ok === false) {
             var xs = writ.filter(function (y) { return y.b === x.b; })[0];
-            if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, place: xs.place, noProof: Date.now() });
+            if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, writtenC: x.b.writtenC || (xs.piece && xs.piece.C) || undefined, place: xs.place, noProof: Date.now() });
           }
           stuck.push({ blind: x.b, why: 'unlisted' });
         });
@@ -24883,7 +24883,9 @@
             || mine.date !== (Number(x.date) || 0)) moved += 1;
         x = Object.assign({}, x, { keyset: mine.keyset, amount: mine.amount, C: mine.C, date: mine.date });
       }
-      seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C, date: x.date || 0 };
+      // (a read or a finish that does not carry the piece's C never blanks the one on file)
+      var hadC = (seen[x.nonce] && seen[x.nonce].C) || '';
+      seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C || hadC || x.C, date: x.date || 0 };
       /* (2.3: the keys its secret names, the card's for its date and its refund key for it, as this phone knew them, so that it can be
        * taken back with no card to ask: `cardFiledProof`, and r + u in `cardTakeBack`. Public keys, kept where a read did not know them.) */
       var had = (row.pieces && row.pieces[x.nonce]) || null;
@@ -41498,7 +41500,10 @@
       /* Every mint's wallet made and its keysets asked for at once; the walks then go three mints at a time
        * (`SCAN_AT_ONCE`), so a mint that keeps a walk going to the phone's 20,000 holds up no other (review T3). */
       var made = list.map(function (u) {
-        var url = String(u).trim().replace(/\/+$/, '');
+        /* The one name the mint is filed under (`canonicalMint`: case, the default port, a dot at the end, punycode), as `connect`
+         * reads it: a pile written under another spelling is one no screen reads. An address that is no mint's is refused. */
+        var url = canonicalMint(String(u));
+        var bad = mintUrlProblem(url);
         var scanOpts = {
           bip39seed: seed,
           secretsPolicy: 'deterministic',
@@ -41507,6 +41512,7 @@
         };
         if (target.candidate) scanOpts.foxyCandidate = target.candidate;
         var m = /** @type {any} */ ({ url: url, opts: scanOpts, w: null, loaded: null });
+        if (bad) { m.loaded = Promise.reject(new Error(bad)); m.loaded.then(null, function () {}); return m; }
         try { var mw = newWallet(url, scanOpts); m.w = mw; m.loaded = withTimeout(mw.loadMint(), 25000, hostOf(url)); }
         catch (e) { m.loaded = Promise.reject(e); }
         m.loaded.then(null, function () {});
@@ -41954,6 +41960,14 @@
       var homes = keysetHomesKnown();
       /* With every row the scan saw, kept or not (`scanSeenRows`): a mint with nothing left there still used its
        * counters, and its next receive was refused (review N2). */
+      /* (each row under the one name its mint is filed under, as `scanSeed` now names it; a row from before, or made elsewhere, in another
+       * spelling would have written its pile where no screen reads it; one whose address is no mint's is not adopted) */
+      rows = (rows || []).map(function (r) {
+        if (!r || !r.url) return r;
+        var cu = canonicalMint(String(r.url));
+        if (mintUrlProblem(cu)) return Object.assign({}, r, { state: 'failed' });
+        return cu === r.url ? r : Object.assign({}, r, { url: cu });
+      });
       var given = (rows || []).map(function (r) { return r && r.url ? canonicalMint(String(r.url)) : ''; });
       var seenRows = scanSeenRows(o.candidate ? String(o.candidate) : null)
         .filter(function (r) { return given.indexOf(canonicalMint(String(r.url))) < 0; });
@@ -45359,9 +45373,14 @@
                   // change as proofs if the answer carried them; otherwise from the reserved counters
                   var usable = (r.change || []).filter(function (p) { return p && p.secret; });
                   if (usable.length) return landed(usable, false, r.preimage);
+                  /* The mint says it signed change and the restore could not be made: the hold stays for a sweep that can
+                   * make it (`_sweepMeltsOnce`), never dropped as "none came back". */
                   return recoverMeltChange(w, meltOutputs, at)
                     .then(function (proofs) { return landed(proofs, true, r.preimage); },
-                          function () { return landed([], false, r.preimage); });
+                          function () {
+                            if ((r.change || []).length) throw stillHeld();
+                            return landed([], false, r.preimage);
+                          });
                 }
                 function stillHeld() {
                   console.warn('[foxy] melt outcome unknown (' + (r.state || 'no answer') + '), proofs stay held:', msg.slice(0, 80));
@@ -55559,7 +55578,7 @@
        * whose proof this phone cannot rebuild; `noKey`, sets of pieces this phone holds no key to unlock (skipped, the rest taken
        * back). What the mint SAYS is spent (NUT-07) is never acted on: such a piece is sent to be swapped all the same, apart from
        * the rest so that it spoils no other, and only a refusal of that swap counts (08a-flashcard.js `cardFiledRefused`). */
-      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0 };
+      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0, dust: 0 };
       var totals = /** @type {Object<string, number>} */ ({}), firstId = '', taken = /** @type {string[]} */ ([]);
       var CT = window.CashuTS;
       /* The take-backs of this card the mint refused as already spent before it gave their outputs back (`unrestored` rows,
@@ -55774,7 +55793,15 @@
                     console.warn('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is locked under a secret of the card\u2019s this phone does not hold; left, and the rest taken back');
                     return null;
                   }
-                  return cardSwapPlan(uw, group).then(function (plan) {
+                  /* (a set worth no more than the mint charges to take it in can never come back: counted as `dust`, and the
+                   * other dates taken back, as `cdTakeBack` does. Nothing was signed or sent for it) */
+                  return cardSwapPlan(uw, group).then(null, function (e) {
+                    if (!(e && e.card === 'not-enough')) throw e;
+                    why.dust += sumProofs(group);
+                    console.log('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is worth no more than the mint charges to take it back: left, and the rest taken back');
+                    return null;
+                  }).then(function (plan) {
+                  if (!plan) return null;
                   // the library's own signer, given the whole message: (proofs, key, logger, message)
                   var by = CT.signP2PKProofs([plan.inputs[0]], gkey, undefined, plan.message)[0];
                   var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
@@ -59323,4 +59350,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '025cbd3849b135389cc9972a8732d92be9a0c9854a2e773409b59619fdc8112c';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f60dc694b2ca5733be2981d178ecbee21c69762edece44dc51a497f0984f4cad';

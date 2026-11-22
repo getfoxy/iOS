@@ -1074,7 +1074,7 @@
        * whose proof this phone cannot rebuild; `noKey`, sets of pieces this phone holds no key to unlock (skipped, the rest taken
        * back). What the mint SAYS is spent (NUT-07) is never acted on: such a piece is sent to be swapped all the same, apart from
        * the rest so that it spoils no other, and only a refusal of that swap counts (08a-flashcard.js `cardFiledRefused`). */
-      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0 };
+      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0, dust: 0 };
       var totals = /** @type {Object<string, number>} */ ({}), firstId = '', taken = /** @type {string[]} */ ([]);
       var CT = window.CashuTS;
       /* The take-backs of this card the mint refused as already spent before it gave their outputs back (`unrestored` rows,
@@ -1289,7 +1289,15 @@
                     console.warn('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is locked under a secret of the card\u2019s this phone does not hold; left, and the rest taken back');
                     return null;
                   }
-                  return cardSwapPlan(uw, group).then(function (plan) {
+                  /* (a set worth no more than the mint charges to take it in can never come back: counted as `dust`, and the
+                   * other dates taken back, as `cdTakeBack` does. Nothing was signed or sent for it) */
+                  return cardSwapPlan(uw, group).then(null, function (e) {
+                    if (!(e && e.card === 'not-enough')) throw e;
+                    why.dust += sumProofs(group);
+                    console.log('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is worth no more than the mint charges to take it back: left, and the rest taken back');
+                    return null;
+                  }).then(function (plan) {
+                  if (!plan) return null;
                   // the library's own signer, given the whole message: (proofs, key, logger, message)
                   var by = CT.signP2PKProofs([plan.inputs[0]], gkey, undefined, plan.message)[0];
                   var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,

@@ -702,9 +702,12 @@
     const pile = this.pfPiles().filter((p) => p.mint === here && p.unit === from)[0];
     if (!pile) return null;
     const r = this.pfSwapRate();
+    /* No price at all (no rate from the mint, none on this phone): no swap is offered, since nothing could size it and the
+     * whole other balance would be asked. */
+    if (!(r > 0)) return null;
     // on its face: the other balance is worth what is missing at this phone's price, with a tenth to spare (`pfFace`)
-    const worth = r > 0 ? (from === 'usd' ? pile.have / 100 / r * 1e8 : pile.have * r / 1e8 * 100) : pile.have;
-    if (r > 0 ? worth * 1.1 < want : !(pile.have > 0)) return null;
+    const worth = from === 'usd' ? pile.have / 100 / r * 1e8 : pile.have * r / 1e8 * 100;
+    if (worth * 1.1 < want) return null;
     return this.pfEntry(pile, { swap: true, toUnit: unit, want: want, amt: amt, pref: true });
   }
 
@@ -747,6 +750,8 @@
     // a little over what arrives, for the mint's fee
     const size = (get) => (r > 0 ? Math.ceil((from === 'usd' ? get / 1e8 * r * 100 : get / 100 / r * 1e8) * 1.02) + 1 : e.have);
     const ask = (amount, n) => {
+      // (with no price nothing sizes the swap: never the whole balance)
+      if (!(r > 0)) return Promise.reject(new Error('Foxy has no price to size the swap right now. Nothing moved.'));
       if (amount > e.have) return Promise.reject(short());
       return W.swapQuote(from, to, amount).then((q) => {
         if (Number(q && q.get) >= e.want) return q;
@@ -822,9 +827,21 @@
       this.setState({ reqSwapping: false }); this.refreshBalance();
     };
     const heard = (st) => console.log('[foxy] request: swap ' + st);
-    Promise.resolve().then(() => (held(src.swap.q) ? src.swap.q : this.pfSwapQuote(e)))
-      .then((q) => W.swapRun(q, fox ? this.foxHears('swapMove', heard) : heard))
+    /* A quote asked again here that costs more than the one on the offer is never run unseen: the offer shows it, said once,
+     * and PAY makes it (it holds then). One that costs no more is run. */
+    const seen = src.swap.q;
+    const seenTotal = seen ? Math.round(Number(seen.total) || 0) : 0;
+    const dearer = (q) => !seen || Math.round(Number(q && q.total) || 0) > seenTotal;
+    Promise.resolve().then(() => (held(seen) ? seen : this.pfSwapQuote(e).then((q) => {
+      if (!dearer(q)) return q;
+      done(false);
+      this.pfSwapShow(shown, q);
+      this.toast('The swap costs more now. Check the new fee, then press PAY again.', true);
+      return null;
+    })))
+      .then((q) => (q ? W.swapRun(q, fox ? this.foxHears('swapMove', heard) : heard) : 'asked'))
       .then((r) => {
+        if (r === 'asked') return;
         done(!!(r && r.state === 'done'));
         if (this.loadHistory) this.loadHistory();
         if (r && r.state === 'done') {
@@ -843,6 +860,17 @@
         done();
         this.toast(W.reason ? W.reason(x) : String((x && x.message) || x), true);
       });
+  }
+
+  /* A swap quoted again at PAY, on the offer in place of the one it showed: its fee there (`pfSwapCost`), and the quote PAY
+   * makes next (`pfReqSource`). */
+  pfSwapShow(e, q) {
+    const pf = this._pf;
+    if (!pf || !e || !q) return;
+    pf.full[e.key] = q;
+    const c = this.pfSwapCost(e, q);
+    this.setState({ payFromList: this.pfRanked(this.pfList().map((x) => (x.key !== e.key ? x
+      : Object.assign({}, x, { cost: c.cost, fee: c.fee, rank: c.rank })))) });
   }
 
   // ---- a tap from somebody at another mint ----

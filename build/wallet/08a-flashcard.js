@@ -6125,7 +6125,7 @@
         return Object.assign({}, r, { blind: r.blind.map(function (x) {
           if (String(x.B_).toLowerCase() !== String(B_).toLowerCase()) return x;
           var y = Object.assign({}, x);
-          delete y.written; delete y.writtenDate; delete y.place; delete y.spentSeen;
+          delete y.written; delete y.writtenDate; delete y.writtenC; delete y.place; delete y.spentSeen;
           return mark ? Object.assign(y, mark) : y;
         }) });
       }));
@@ -6240,7 +6240,7 @@
             /* The card's 9000 is written down against its output at once (`written`, with the piece's date and place): a tap cut short after
              * it leaves the row owed, and the output ends only once the card proves the piece by its r (`cardChangeProve`, below, or at
              * the next tap). */
-            cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, place: place });
+            cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, writtenC: piece.C, place: place });
             // (said as written on the screen at once; counted as on the card only once proved, below)
             try { if (typeof writing === 'function') writing(piece); } catch (eWr) {}
             if (other) mended += amount;
@@ -6262,7 +6262,7 @@
       return cardChangeProve(t, card, writ).then(function (proved) {
         proved.forEach(function (x) {
           if (x.ok === true) {
-            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0 };
+            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') };
             pieces.push(piece);
             // proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again
             try {
@@ -6283,7 +6283,7 @@
           // no proof at that place (spent, or never written): kept owed, marked for the mint to be asked after the tap (`cardChangeWrittenPrune`)
           if (x.ok === false) {
             var xs = writ.filter(function (y) { return y.b === x.b; })[0];
-            if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, place: xs.place, noProof: Date.now() });
+            if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, writtenC: x.b.writtenC || (xs.piece && xs.piece.C) || undefined, place: xs.place, noProof: Date.now() });
           }
           stuck.push({ blind: x.b, why: 'unlisted' });
         });
@@ -10820,7 +10820,9 @@
             || mine.date !== (Number(x.date) || 0)) moved += 1;
         x = Object.assign({}, x, { keyset: mine.keyset, amount: mine.amount, C: mine.C, date: mine.date });
       }
-      seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C, date: x.date || 0 };
+      // (a read or a finish that does not carry the piece's C never blanks the one on file)
+      var hadC = (seen[x.nonce] && seen[x.nonce].C) || '';
+      seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C || hadC || x.C, date: x.date || 0 };
       /* (2.3: the keys its secret names, the card's for its date and its refund key for it, as this phone knew them, so that it can be
        * taken back with no card to ask: `cardFiledProof`, and r + u in `cardTakeBack`. Public keys, kept where a read did not know them.) */
       var had = (row.pieces && row.pieces[x.nonce]) || null;

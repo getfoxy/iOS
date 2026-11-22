@@ -727,6 +727,41 @@ async function run() {
       ok(!seen.some((x) => x.asked) && seen.some((x) => x.pay),
          'while a payer with its own price is asked nothing',
          JSON.stringify(seen.map((x) => Object.keys(x)[0])));
+
+      /* Their price is used only once agreed: not while the question is up, not after a no, and for ten minutes at most. And one
+       * far from this phone's last price (more than 20%) is not put to the person at all. */
+      const peerRate = new Function('return {' + method('peerRate() {') + '}')().peerRate;
+      const kept = (extra) => {
+        const st = {};
+        const app = base(payer.W, Object.assign({ offlineNow: () => true, tapTalking() {}, state: st,
+          setState(x) { Object.assign(st, typeof x === 'function' ? x(st) : x); },
+          openRequest(t) { seen.push({ pay: String(t) }); }, tapGaveNothing(why) { seen.push({ gaveNothing: why }); } }, extra));
+        app.peerRate = peerRate;
+        return app;
+      };
+      seen.length = 0;
+      let answer = null;
+      const noApp = kept({ priceTermsCard(q) { seen.push({ asked: q }); return new Promise((r) => { answer = r; }); } });
+      noApp.tapPayOffer(Object.assign({}, theirOffer, { req: 'creqNo' }), 1000);
+      await new Promise((r) => setTimeout(r, 5));
+      ok(seen.some((x) => x.asked) && !noApp.peerRate(), 'their price is not used while the question is up', JSON.stringify(noApp.state));
+      answer(false);
+      await new Promise((r) => setTimeout(r, 1700));
+      ok(!noApp.peerRate() && !seen.some((x) => x.pay), 'nor once it was refused', JSON.stringify(noApp.state));
+      const yesApp = kept({ priceTermsCard() { return Promise.resolve(true); } });
+      yesApp.tapPayOffer(Object.assign({}, theirOffer, { req: 'creqYes' }), 1000);
+      await new Promise((r) => setTimeout(r, 5));
+      ok(yesApp.peerRate() === 84000, 'agreed, it is the price the figures are in', JSON.stringify(yesApp.state));
+      yesApp.state.peerRateAt = Date.now() - 11 * 60 * 1000;
+      ok(!yesApp.peerRate(), 'and not ten minutes on');
+      seen.length = 0;
+      const sent0 = quoted.length;
+      const farApp = kept({ priceTermsCard(q) { seen.push({ asked: q }); return Promise.resolve(true); } });
+      farApp.tapPayOffer(Object.assign({}, theirOffer, { req: 'creqFar', theirRate: 800000 }), 1000);
+      await new Promise((r) => setTimeout(r, 5));
+      ok(!seen.some((x) => x.asked) && !seen.some((x) => x.pay) && !farApp.peerRate()
+         && quoted.slice(sent0).some((b) => /gaveUp/.test(b)) && seen.some((x) => x.gaveNothing),
+         'a price ten times the last one seen is not offered to be agreed, and the receiver is told', JSON.stringify([seen, quoted.slice(sent0)]));
     }
 
     // a payer with no price offers nothing and says so

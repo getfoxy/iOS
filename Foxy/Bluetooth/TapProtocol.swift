@@ -658,6 +658,18 @@ enum TapPlace {
     static func givenBackByLeaving(paymentHeard: Bool, resultSent: Bool, changeOwed: Bool) -> Bool {
         !paymentHeard && !resultSent && !changeOwed
     }
+
+    /// A stop from the holder: the place goes, and the receiver is back on the air, only before the link. Once linked (a code
+    /// on both screens, a payment heard, an answer sent, change owed) the session is the one that link made, and a stop
+    /// neither clears it nor lets another phone in; what is in flight is the page's to finish, and the link's alone.
+    static func givenBackByStop(linked: Bool, paymentHeard: Bool, resultSent: Bool, changeOwed: Bool) -> Bool {
+        !linked && !paymentHeard && !resultSent && !changeOwed
+    }
+
+    /// The answer to a payment goes to the session that heard it, and to that phone: never to one that came after it.
+    static func answerGoesTo(heard: ObjectIdentifier?, from: UUID?, now: ObjectIdentifier?, talkingTo: UUID?) -> Bool {
+        heard != nil && heard == now && from != nil && from == talkingTo
+    }
 }
 
 /* How many handshakes may end before a code is on this screen.

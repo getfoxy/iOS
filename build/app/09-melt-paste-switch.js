@@ -1176,10 +1176,14 @@
    * convert with, and `peerRateLabel` is what says on screen whose it is. It never becomes this wallet's own price: `_rate` is
    * untouched, and a route coming back puts this phone's own figure in front
    * again. */
+  /* Only one agreed (26d-tap.js `tapAgreeTheirPrice`), and only for ten minutes from the yes: a tap is over long before, and
+   * an agreed price is not a price to keep converting at. */
   peerRate() {
     if (!this.offlineNow()) return 0;
     const n = Number(this.state.peerRate) || 0;
-    return n > 0 ? n : 0;
+    const at = Number(this.state.peerRateAt) || 0;
+    if (!(n > 0) || !(at > 0) || Date.now() - at > 10 * 60 * 1000 || at > Date.now() + 60 * 1000) return 0;
+    return n;
   }
 
   /* Whose price the figures on screen are in, when it is not this phone's. */
