@@ -7871,10 +7871,14 @@ class Component extends DCLogic {
    * convert with, and `peerRateLabel` is what says on screen whose it is. It never becomes this wallet's own price: `_rate` is
    * untouched, and a route coming back puts this phone's own figure in front
    * again. */
+  /* Only one agreed (26d-tap.js `tapAgreeTheirPrice`), and only for ten minutes from the yes: a tap is over long before, and
+   * an agreed price is not a price to keep converting at. */
   peerRate() {
     if (!this.offlineNow()) return 0;
     const n = Number(this.state.peerRate) || 0;
-    return n > 0 ? n : 0;
+    const at = Number(this.state.peerRateAt) || 0;
+    if (!(n > 0) || !(at > 0) || Date.now() - at > 10 * 60 * 1000 || at > Date.now() + 60 * 1000) return 0;
+    return n;
   }
 
   /* Whose price the figures on screen are in, when it is not this phone's. */
@@ -23434,6 +23438,8 @@ class Component extends DCLogic {
     this._crossReady = null;     // and asks its own crossing
     // and no price talked over is left for a later confirmation to show (`requestSpec`)
     if (this.state && this.state.tapQuoteFor) this.setState({ tapQuoteFor: '', tapQuoteRate: 0, tapQuoteAgeMs: 0 });
+    // nor the other phone's price, agreed for a tap that came to nothing (`peerRate`)
+    if (this.state && this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
     if (!this._tapGot && !this._tapKeep) return;
     console.log('[foxy] tap: letting that one go \u2014 ' + (why || 'nothing came of it'));
     this._tapGot = false;
@@ -24863,9 +24869,19 @@ class Component extends DCLogic {
     // (never for a request in dollars: dollars paid in dollars need no bitcoin price)
     const inDollars = !!(offer && offer.read && offer.read.unit === 'usd');
     if (offer && offer.theirRate > 0 && this.offlineNow() && !inDollars) {
-      this.setState({ peerRate: offer.theirRate, peerRateAt: offer.theirRateAt || Date.now() });
-      console.log('[foxy] tap: they are online and their bitcoin price is $'
-        + this.group(offer.theirRate) + '; showing theirs while this phone has none');
+      /* Theirs is used only once the person here has said yes to it (`tapAgreeTheirPrice`), never before. And one far from
+       * the last price this phone saw (more than a fifth either way) is not offered to be agreed at all: a phone that
+       * names a price ten times the real one is not mistaken. */
+      const last = (W && W.lastPrice && W.lastPrice()) || null;
+      const myRate = Number(last && last.rate) || 0;
+      if (myRate > 0 && Math.abs(Number(offer.theirRate) - myRate) / myRate > 0.2) {
+        console.log('[foxy] tap: their bitcoin price is $' + this.group(offer.theirRate) + ', more than 20% from the $'
+          + this.group(myRate) + ' this phone last saw; not agreed, nothing sent');
+        this.toast('Their bitcoin price is far from the last one this phone saw. Nothing was sent.', true);
+        const said = W.tapQuote ? W.tapQuote(JSON.stringify({ gaveUp: 'The payer did not agree the price.' })) : Promise.resolve();
+        said.catch(() => {}).then(() => this.tapGaveNothing('their price was too far from this phone\u2019s'));
+        return;
+      }
       /* And it is agreed, not merely displayed.
        *
        * Whoever has no route is trusting the other one's bitcoin price, and
@@ -25251,6 +25267,8 @@ class Component extends DCLogic {
       // and told when it is over, so their screen goes back to the invoice and its code
       if (asked && W.tapQuote) W.tapQuote(JSON.stringify({ deciding: false })).catch(() => {});
       if (!yes) {
+        // (nothing of theirs is kept: the figures go back to this phone's own price)
+        if (this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
         console.log('[foxy] tap: their price was not agreed; nothing was sent');
         /* Said to them, or their phone reads this leaving as a payment lost
          * in flight and puts YOU NEED TO SCAN up. And the link is kept up
@@ -25266,6 +25284,10 @@ class Component extends DCLogic {
         return;
       }
       this.tapTalking(false);
+      /* Agreed: their price is the one the figures are in from here, said to be theirs (`peerRateLabel`), for this tap and
+       * for no longer than `peerRate` keeps it. Its time is this phone's, not the one they sent. */
+      this.setState({ peerRate: theirs, peerRateAt: Date.now() });
+      console.log('[foxy] tap: their bitcoin price of $' + this.group(theirs) + ' was agreed; showing theirs while this phone has none');
       /* On to the mint question, which is where this came from. `_pricedFor`
        * stops it looping back here. */
       this.tapPayOffer(offer, sats);
