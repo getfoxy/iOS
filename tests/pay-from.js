@@ -65,7 +65,7 @@ const LIFTED = [
   'makeTokenForRequest(go) {', 'ocCancel() {', 'cfRow(label, value, opt) {', 'unitWord(unit) {', 'unitFigure(amount, unit) {',
   'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {',
   'pfReqOpen(req, list, want, fig) {', 'pfSwapSource(req) {', 'pfSwapRate() {', 'pfSwapQuote(e) {', 'pfSwapCost(e, q) {', 'pfSwapFee(q, from) {',
-  'pfSwapText(e, q) {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
+  'pfSwapText(e, q) {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'pfSwapShow(e, q) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
 ];
 const lifted = new Function('return {' + LIFTED.map(method).join(',\n') + '}')();
 
@@ -542,6 +542,13 @@ async function run() {
     a.pfRequest(req);
     await wait(5);
     a.W.balances().filter((p) => p.unit === 'sat')[0].amount = 1000;
+    const feeShown = row(a, HOME, 'usd').fee;
+    a.makeTokenForRequest();
+    await wait(20);
+    // the larger swap costs more than the one on the offer: never run unseen; the offer shows it, and PAY again makes it
+    t(a.log.swapRuns.length === 0 && a.log.payRequests.length === 0 && /costs more now/.test(a.log.toasts.join('|'))
+      && row(a, HOME, 'usd').fee > feeShown && !a.state.reqSwapping,
+      'a swap asked again at PAY that costs more is shown, not run', JSON.stringify([a.log.swapRuns.length, a.log.toasts, feeShown, row(a, HOME, 'usd').fee]));
     a.makeTokenForRequest();
     await wait(20);
     const ran = a.log.swapRuns[0] || {};
@@ -559,6 +566,14 @@ async function run() {
     await wait(20);
     t(b.log.swapRuns.length === 0 && b.log.payRequests.length === 0 && /cannot cover/.test(b.log.toasts.join('|')) && !b.state.reqSwapping,
       'sats and dollars spent after the offer: no swap, no payment, and it says why', JSON.stringify([b.log.swapRuns.length, b.log.payRequests.length, b.log.toasts]));
+    // no price at all (no rate from the mint, none on this phone): no swap is offered, never the whole other balance
+    const n = phone({ two: true, piles: [{ mint: HOME, unit: 'sat', amount: 3190 }, { mint: HOME, unit: 'usd', amount: 8916 }] });
+    n.W.mintRate = () => null;
+    n.satUsd = () => 0;
+    n.setState({ screen: 'reqOffer', stack: ['home'], req: req, wallet: 'sat', balSats: 3190 });
+    n.pfRequest(req);
+    await wait(5);
+    t(!n.log.swapQuotes.length && !row(n, HOME, 'usd'), 'with no price, no swap is offered', JSON.stringify(n.log.swapQuotes));
     // sats arrived after the offer and now cover it: no swap at all, the payment from the sats
     const c = phone({ two: true, piles: [{ mint: HOME, unit: 'sat', amount: 3190 }, { mint: HOME, unit: 'usd', amount: 8916 }] });
     c.setState({ screen: 'reqOffer', stack: ['home'], req: req, wallet: 'sat', balSats: 3190 });
