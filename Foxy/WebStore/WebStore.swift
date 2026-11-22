@@ -132,8 +132,8 @@ enum WebStore {
      *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
      *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
      *                            (`Leftovers.carried`, STR-H13). */
-    static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept"]
-    static let offList: Set<String> = ["foxy.cashu.convert"]
+    static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept", "foxy.flashcard.swaps"]
+    static let offList: Set<String> = ["foxy.cashu.convert", "foxy.till.sales"]
     static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
     static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
     /// An on-chain address is watched this long (the wallet's ONCHAIN_WATCH_DAYS).
@@ -187,6 +187,13 @@ enum WebStore {
                 guard let state = r["state"] as? String else { return true }
                 return state == "kept" || state == "posting"
             }
+        case "foxy.flashcard.swaps":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                return present(r["asked"]) || present(r["change"])
+            }
         case "foxy.cid.outbox":
             guard let parsed else { return !emptyValues.contains(value) }
             guard let rows = parsed as? [Any] else { return !blank(parsed) }
@@ -216,6 +223,9 @@ enum WebStore {
         if let a = v as? [Any] { return !a.isEmpty }
         return true
     }
+
+    /// A field there at all: neither absent nor null.
+    static func present(_ v: Any?) -> Bool { v != nil && !(v is NSNull) }
 
     static func number(_ v: Any?) -> Double {
         if let n = v as? NSNumber { return n.doubleValue }
@@ -1030,8 +1040,12 @@ enum Leftovers {
      * payment to it), its several IDs (`foxy.cid.ids`, every index below `next` listened to, and their names) and the ANY
      * WALLET codes it showed (`foxy.cid.any`). A file started without them stopped listening for IDs a contact still pays
      * (red team 2026-11-22, EID-S7.2). */
-    static let carried: Set<String> = [tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
-                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]
+    static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
+                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2)
+    /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the keeper's notes of sale keys
+     * (`foxy.till.sales`, STR-H13), which hold no piece and no private key but are what spends a sale delivered and not yet
+     * swapped in. */
+    static let carriedSince2: Set<String> = ["foxy.till.sales"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 

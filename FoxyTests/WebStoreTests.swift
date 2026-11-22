@@ -574,12 +574,11 @@ extension WebStoreTests {
         ("foxy.split.pending", "{\"total\":10}"),
         ("foxy.flashcard.owed", "[{\"token\":\"" + token + "\"}]"),
         ("foxy.flashcard.taken", "[\"" + token + "\"]"),
-        ("foxy.flashcard.swaps", "[{\"at\":1}]"),
+        ("foxy.flashcard.swaps", "[{\"at\":1,\"asked\":{\"card\":\"02ab\"}}]"),
         ("foxy.cid.inbox", "[{\"mint\":\"https://m\"}]"),
         ("foxy.cid.offers", "[{\"mint\":\"https://x\"}]"),
         ("foxy.till.outbox", "[{\"token\":\"" + token + "\"}]"),
         ("foxy.till.inbox", "[{\"t\":1}]"),
-        ("foxy.till.sales", "{\"02ab\":{\"nonce\":\"n\"}}"),
         ("foxy.store.bringin", "{\"rounds\":[]}x"),
         ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":\(Int(nowMs / 1000) + 600)}]"),
         ("foxy.cashu.quotes", "[{\"quote\":\"q\"}]"),
@@ -622,6 +621,9 @@ extension WebStoreTests {
         ("foxy.cashu.imported", "[\"s1\"]"),
         ("foxy.flashcard.cards", "{\"02ab\":{\"i\":3,\"pieces\":{\"n\":{\"amount\":8}}}}"),
         ("foxy.pin.v1", "{\"salt\":\"aa\",\"hash\":\"bb\"}"),
+        // a card swap's row of outputs alone, its signature in hand (STR-H13), and a keeper's sale note, carried instead
+        ("foxy.flashcard.swaps", "[{\"id\":\"p\",\"counter\":4,\"amounts\":[8],\"at\":1}]"),
+        ("foxy.till.sales", "{\"02ab\":{\"L\":\"02cd\",\"t\":\"ef\",\"at\":1}}"),
         // a conversion's record, finished or not: its money is in a pile or a melt (red team 2026-11-22, STR-C2)
         ("foxy.cashu.convert", "[{\"id\":\"r\",\"state\":\"done\",\"mint\":\"https://m\",\"sats\":100}]"),
     ]
@@ -690,7 +692,8 @@ extension WebStoreTests {
 
     func testAStoreOfHistoryAndSettingsAloneIsHistory() throws {
         let root = temp.appendingPathComponent("WebKit")
-        try oldStore(root, "AAAA", Self.notMoney.map { ($0.0, .utf16($0.1)) } + [("foxy.schema", .utf16("2"))])
+        // (rows the new file is given, `Leftovers.carried`, make a store of leftovers that stops nothing: StoreLaunchTests)
+        try oldStore(root, "AAAA", Self.notMoney.filter { !Leftovers.carried.contains($0.0) }.map { ($0.0, .utf16($0.1)) } + [("foxy.schema", .utf16("2"))])
         let old = try look(root)
         XCTAssertEqual(old.kind, "history", "\(old.money)")
         XCTAssertEqual(old.withWallet, 1)

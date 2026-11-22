@@ -62,8 +62,8 @@ stops when any of them holds money, or anything that may be money
   `.proofs.<mint>@<unit>`), words an older install kept (`foxy.seed.v1`),
   `foxy.cashu.held`, `.melting`, `.swaps`, `.move`,
   `.unitswap`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
-  `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`, `.swaps`,
-  `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`, `.sales`,
+  `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`,
+  `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`,
   `foxy.store.bringin`, `.broughtleft`;
 - entry by entry: an invoice in `foxy.cashu.quotes` or `.quotes.old` not yet
   expired, with no expiry, not collected (`unclaimed`) or claimed part way
@@ -76,7 +76,11 @@ stops when any of them holds money, or anything that may be money
   list above, one payout ever made stopped every launch); a card's payment kept
   offline in `foxy.flashcard.kept` whose `state` is `kept` or `posting`, or
   names none (one that is over, `settled`, `spent`, `retired` or `unwound`,
-  keeps its spent inputs on the row for 60 days);
+  keeps its spent inputs on the row for 60 days); a card swap's row in
+  `foxy.flashcard.swaps` with `asked` (a signature awaited) or `change` (the
+  card's own change) on it (a row of outputs alone is made again from its
+  counter, and Build 26 keeps it until a card swap written 35 days and more
+  later);
 - any other key of the wallet whose value holds a piece (a secret with its
   signature) or a token anywhere inside it, text that is itself JSON included.
 
@@ -164,7 +168,10 @@ are still listened for, its end plus seven days), the lock keys
 late payment), a card's lifted limits and change due (`foxy.flashcard.lifted`,
 `.due`), `foxy.cid.recover`, and the Ecash ID's own rows (`foxy.cid.shown`,
 `foxy.cid.ids`, `foxy.cid.any`: without them the phone listens for none of its
-IDs). They come once for the same old stores: the file's
+IDs), and the keeper's notes of sale keys (`foxy.till.sales`: no piece and no
+private key, but what spends a sale delivered and not yet swapped in; Build 26
+keeps a note whose swap the mint refused, so as money it stopped the keeper's
+launch for good). They come once for the same old stores: the file's
 meta `carried` names the stores' print once they are written, so a row the wallet
 has emptied since is never brought back while something else of those stores is
 still owed an answer. Such rows alone make a leftovers store that stops nothing

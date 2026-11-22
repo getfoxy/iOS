@@ -97,6 +97,50 @@
    "key": "foxy.flashcard.kept",
    "money": true,
    "value": "[{\"id\":\"card-p1\",\"at\":1787000000000,\"state\":\"settled\",\"card\":\"02cc\",\"format\":4,\"software\":\"2.3\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"sats\":8,\"asked\":8,\"fee\":0,\"sum\":8,\"request\":{\"inputs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"outputs\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bb\"}]},\"swap\":{\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\"},\"dates\":{\"first\":1787000000,\"last\":1787000000},\"refundKey\":\"02ee\",\"proven\":1,\"clock\":{\"phone\":1787000000,\"used\":1787000000},\"cacheAt\":0,\"tries\":1,\"triedAt\":1787000100000,\"why\":\"\",\"endedAt\":1787000100000,\"terms\":null},7]"
+  },
+  {
+   "why": "a card swap's row once its signature is in hand (cardSwapSettled: the outputs and nothing else)",
+   "key": "foxy.flashcard.swaps",
+   "money": false,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\"}]"
+  },
+  {
+   "why": "a card swap's row put back from a kept payment's record (cardKeptPost)",
+   "key": "foxy.flashcard.swaps",
+   "money": false,
+   "value": "[{\"id\":\"p2\",\"keyset\":\"00ab\",\"counter\":9,\"amounts\":[8],\"digest\":\"ee\",\"at\":1787000000000,\"unit\":\"sat\"}]"
+  },
+  {
+   "why": "a card swap's row whose signature is awaited (asked)",
+   "key": "foxy.flashcard.swaps",
+   "money": true,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\",\"asked\":{\"card\":\"02cc\",\"pieces\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\"}],\"forHash\":\"h1\"}}]"
+  },
+  {
+   "why": "a card swap's row with the card's own change",
+   "key": "foxy.flashcard.swaps",
+   "money": true,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\",\"change\":{\"card\":\"02cc\",\"forHash\":\"h1\",\"date\":1787000000,\"mint\":\"https://m.test\",\"outs\":[{\"amount\":2,\"B_\":\"02bb\"}]}}]"
+  },
+  {
+   "why": "a card swap list with an entry that is not a record",
+   "key": "foxy.flashcard.swaps",
+   "money": true,
+   "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\"},\"x\"]"
+  },
+  {
+   "why": "the keeper's note of a sale key left after a mint refused its swap (tillSaleKeep)",
+   "key": "foxy.till.sales",
+   "money": false,
+   "value": "{\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\":{\"L\":\"02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"t\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"at\":1787000000000}}",
+   "carried": true
+  },
+  {
+   "why": "no sale key notes",
+   "key": "foxy.till.sales",
+   "money": false,
+   "value": "{}",
+   "carried": false
   }
  ]
 }

@@ -332,6 +332,40 @@ final class UpgradeRowsTests: XCTestCase {
         }
     }
 
+    // MARK: STR-H13 foxy.flashcard.swaps and foxy.till.sales
+
+    /// Build 26 `cardSwapWrite` writes {id, keyset, counter, amounts, digest, at, unit} with `asked` until the signature
+    /// is in hand (`cardSwapSettled` takes it off) and `change` for a card that makes its own; a row leaves only at a
+    /// later card swap write, 35 days and more after it. `tillSaleKeep` writes {<x>: {L, t, at}}, and a sale whose swap the
+    /// mint refused keeps its note.
+    func testACardSwapRowIsMoneyOnlyWhileASignatureOrTheCardsChangeIsOnIt() {
+        let k = "foxy.flashcard.swaps"
+        let plain = #"{"id":"p1","keyset":"00ab","counter":4,"amounts":[8],"digest":"ff","at":\#(oldMs),"unit":"sat"}"#
+        XCTAssertFalse(WebStore.alwaysMoney.contains(k))
+        XCTAssertFalse(money(k, "[" + plain + "]"))
+        XCTAssertFalse(stops([[k, "[" + plain + "]"]]))
+        XCTAssertTrue(money(k, #"[{"id":"p1","counter":4,"asked":{"card":"02cc","pieces":[]}}]"#), "asked")
+        XCTAssertTrue(money(k, #"[{"id":"p1","counter":4,"change":{"card":"02cc","outs":[{"amount":2,"B_":"02bb"}]}}]"#), "change")
+        XCTAssertTrue(money(k, "[" + plain + ",7]"))
+        XCTAssertTrue(money(k, "{not json"))
+        XCTAssertFalse(money(k, "[]"))
+    }
+
+    func testATillSaleNoteIsCarriedNotMoney() {
+        let k = "foxy.till.sales"
+        let v = #"{"\#(String(repeating: "aa", count: 32))":{"L":"02\#(String(repeating: "bb", count: 32))","t":"\#(String(repeating: "cc", count: 32))","at":\#(oldMs)}}"#
+        XCTAssertFalse(WebStore.alwaysMoney.contains(k))
+        XCTAssertTrue(Leftovers.carried.contains(k))
+        XCTAssertFalse(money(k, v))
+        XCTAssertTrue(Leftovers.kept(name: k, value: v, now: now))
+        let s = WebStore.sort([[k, v], ["foxy.cashu.log", "[]"]], now: now)
+        XCTAssertTrue(s.money.isEmpty)
+        XCTAssertEqual(s.light, [k], "a row the new file is given, which stops nothing")
+        let round = Leftovers.Store(items: [[k, v]]).round(verdicts: [:], now: now, at: 1)
+        XCTAssertTrue(round?.contains("foxy.till.sales") ?? false, round ?? "no round")
+        XCTAssertTrue(money(k, #"{"x":{"proofs":[{"secret":"s","C":"02aa"}]}}"#), "a piece in it is money, as anywhere")
+    }
+
     // MARK: STR-C3 foxy.flashcard.kept
 
     /// Build 26 `cardKeepSigned` writes {state: kept, request: {inputs, outputs}, swap, ...}; `cardKeptSettled` and its
