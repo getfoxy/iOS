@@ -49,6 +49,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      in either currency, and one at another mint of the till is taken there
  *   21 the till's receive screen: no NOTE, COPY, SCAN or CARD; PAY WITH FOXY CARD in SHARE's place, doing what CARD did and
  *      greyed where CARD was not offered; the ordinary receive unchanged
+ *   22-27 the red team's point of sale findings (2026-11-22): a cashier's PAID for the till's money alone, its own held to the
+ *      end of the shift (C4); no SAVE UNCLAIMED TOKENS in the till (C3); a tip passed on raises no WITHDRAWAL SENT (H7); PRICE
+ *      CONFIRM stays (H12); a card at another of the till's mints goes home after its change tap (H2a); no logs on a shake (H5)
  *   19 the road to the mint opened ahead (the wallet's `warm`): as the till opens, at each PAID back to SET AMOUNT, at SEND's
  *      keypad reaching an amount (once), at a receive's amount screen and at a card's screen
  *
@@ -2734,6 +2737,20 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     w.clearTimeout(A._fcTillAwayT); A._fcTillAwayT = null; A._fcXmVisit = null;
     A.setState(A.homeState()); await settle();
     A.tillEnd(); await settle();
+  }
+
+  // ---- 27. a shake copies no logs in the till (red team 2026-11-22, POS-H5) ----------------------------------------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    W.fieldLog = () => 'the log';
+    await keeperTill(W); await noTips();
+    shutCard();
+    A.shakenForLogs(); await settle();
+    ok(!/COPY YOUR LOGS/.test(card()), 'in the till, a shake asks nothing and copies nothing', card().slice(0, 80));
+    shutCard(); A.tillEnd(); await settle(); shutCard();
+    A.shakenForLogs(); await settle();
+    ok(/COPY YOUR LOGS/.test(card()), 'control: out of the till a shake still offers the logs', card().slice(0, 80));
+    shutCard();
   }
 
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
