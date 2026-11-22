@@ -491,6 +491,16 @@
       for (var i = 0; i < plan.options.length; i++) if (plan.options[i].index === feeIndex) pick = plan.options[i];
       if (!pick) return Promise.reject(new Error('That fee is not one this quote offers.'));
       if (feeIndexTwice(plan.options)) return Promise.reject(new Error('The mint listed two fee choices under the same number. Nothing was paid.'));
+      /* A quote already on file is never paid again: the record below is written per quote, and a second payment wrote over
+       * the first one's, so its proofs were held nowhere, and once the first confirmed the second split's sats sat in no pile
+       * and no record (ONC-L5). Refused before anything is split, the card's pieces still in their hold. */
+      var onFile = load(K.onchainOut, []).some(function (r) { return !!r && r.quote === plan.id; });
+      if (onFile) {
+        var twice = /** @type {any} */ (new Error('This payment is already with the mint. Nothing more was paid.'));
+        twice.unsent = true;
+        if (opts && typeof opts.held === 'string') twice.held = opts.held;
+        return Promise.reject(twice);
+      }
       // room for what it writes, or nothing is sent (`roomFor`)
       try { roomFor('melt'); } catch (eRoom) { if (opts && opts.held) eRoom.held = opts.held; return Promise.reject(eRoom); }
 

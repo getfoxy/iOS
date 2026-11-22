@@ -1594,6 +1594,35 @@ async function forgottenQuote() {
     JSON.stringify(p.W.onchainWatchingAway()));
 }
 
+/* ---- one quote paid twice (ONC-L5) --------------------------------------
+ *
+ * A lost answer, then SEND again on the same quote. The record is written per
+ * quote, so a second payment wrote over the first one's: its proofs were held
+ * nowhere, and once the first confirmed the second split's sats sat in no pile
+ * and no record. A quote on file is refused before anything is split.
+ */
+async function payTwice() {
+  const p = await page({ splitFee: 0 });
+  const plan = planFor(p.m, 50000, 1000);
+  p.reset(120000);
+  p.m.meltThrows = 'the mint did not answer within 60s.';
+  try { await p.W.onchainPay(plan, 0); } catch (e) {}
+  p.m.meltThrows = null;
+  const splits = p.m.sendAsked.length, melts = p.m.meltAsked.length;
+  let twiceSaid = '', unsent = false;
+  try { await p.W.onchainPay(plan, 0); } catch (e) { twiceSaid = said(e); unsent = !!e.unsent; }
+  check('paying a quote already on file is refused', /already with the mint/.test(twiceSaid) && unsent, twiceSaid || 'it resolved');
+  check('before anything is split or sent', p.m.sendAsked.length === splits && p.m.meltAsked.length === melts,
+    JSON.stringify({ splits: p.m.sendAsked.length, melts: p.m.meltAsked.length }));
+  check('the first payment’s record still holds its proofs', sum((p.out('oc-melt-1') || {}).proofs) === 51000,
+    JSON.stringify(p.out('oc-melt-1')));
+  check('and the pile is what the first payment left', p.pile() === 69000, String(p.pile()));
+  p.m.follow = { state: 'PAID', outpoint: 'tx:0' };
+  await p.W.onchainFollow('oc-melt-1');
+  check('once the first confirms every sat is in the pile or spent: none in neither', p.pile() === 69000 && twice(p).length === 0,
+    String(p.pile()));
+}
+
 async function run() {
   /* Each scenario races a five-second clock. Nothing here does real work, so a
    * scenario that takes longer is not slow, it is stuck — and a stuck suite
@@ -1609,6 +1638,7 @@ async function run() {
     ['a claim whose answer was lost', claimFaults],
     ['a lost claim the next pass cannot rebuild', lostClaimKept],
     ['a quote the mint has forgotten', forgottenQuote],
+    ['one quote paid twice', payTwice],
   ]) {
     await within(5, name, scenario);
   }
