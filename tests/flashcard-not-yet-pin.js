@@ -13,7 +13,7 @@
  * (A send's load, a card's SWAP and a load at the card's other mint: tests/flashcard-setup-holds.js 11, flashcard-units,
  * flashcard-cross-mint-load; a payment's change tap, CHANGE NOT ON THE CARD YET: tests/flashcard-screens.js.)
  */
-const { funded, newCard } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad } = require('./flashcard-kit');
 const { appOn, until, pad, card, settle, keyIn } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -127,6 +127,49 @@ const NOT_YET = 'NOT ON THE CARD YET | The money is made for this card. Tap the 
   if (card(a)) card(a).press('LATER');
   await settle();
   ok(!a._fcNotYetHeld, '4  and once the flow is over nothing holds a PIN');
+
+  /* ---- 5: a payment's change tap, two cards owed change: the payment's PIN goes to the payment's card alone ------------------------ */
+  // (re-review of ccce61fc, M2: CHANGE NOT ON THE CARD YET's TRY AGAIN at another card that is owed change of its own)
+  const owedNow = JSON.parse(H.storage.getItem('foxy.flashcard.owed') || '[]');
+  const fake = (key, tag) => ({ id: 'change-' + tag, card: key, kind: 'change', unit: 'sat', sats: 30, amount: 30, forHash: 'card-' + tag,
+                                blind: [{ amount: 30, B_: '02' + tag.repeat(32), why: 'key' }] });
+  /* The other card owed change of its own, which a tap with no PIN puts on (a payment of it whose swap answer was lost, then had from the
+   * mint), and pieces besides, which want its PIN (`pin-needed` with some written): the shape that once had the payment's PIN sent on. */
+  H.nfc = other;
+  other.tap();
+  await binaryLoad(H, other, 2000, { pin: '1234' });
+  other.tap();
+  H.hang = () => ({ reach: true, failAfter: 50 });
+  H.fate = (m) => (/\/v1\/(restore|checkstate)$/.test(String(m.url || '')) ? '500\n{"detail":"down"}' : null);
+  await H.W.cardPay(other, { sats: 1000, pin: '1234' }).then(() => null, () => null);
+  H.hang = null; H.fate = null;
+  await settle();
+  await H.W.cardSettle();
+  await settle();
+  const otherOwn = H.W.cardOwed().filter((r) => r.card === other.key);
+  ok(otherOwn.length > 0, '5  (the other card is owed change of its own)', JSON.stringify(otherOwn.map((r) => r.id)));
+  const owedMid = JSON.parse(H.storage.getItem('foxy.flashcard.owed') || '[]');
+  const pieces = (key, tag) => ({ id: 'refund-' + tag, card: key, kind: 'refund', unit: 'sat', sats: 30, amount: 30, forHash: 'card-' + tag, token: '' });
+  H.storage.setItem('foxy.flashcard.owed', JSON.stringify(owedMid.concat([fake(c.key, 'c5'), pieces(other.key, 'd5')])));
+  const tryOther = async (opt, label) => {
+    a.fcNotYet(Object.assign({ changeNotYet: true, change: true, receive: true, paidPin: '1234' }, opt), '');
+    await settle();
+    ok(!!card(a) && card(a).title === 'CHANGE NOT ON THE CARD YET', '5  ' + label + ': CHANGE NOT ON THE CARD YET', card(a) && card(a).all);
+    H.nfc = other;
+    other.tap();
+    const at = other.sent.length;
+    card(a).press('TRY AGAIN');
+    await until('that tap over', () => !(a._fcTaps > 0));
+    await settle();
+    ok(!other.sent.slice(at).some((x) => x.slice(2, 4) === '40'), '5  ' + label + ': TRY AGAIN with the other card sends it no PIN (no VERIFY)', other.sent.slice(at).map((x) => x.slice(2, 4)).join(' '));
+    if (pad(a)) a.dismissCard && a.dismissCard('pin');
+    if (card(a)) { const k = card(a); if (k.all.indexOf('LATER') >= 0) k.press('LATER'); }
+    await settle();
+  };
+  await tryOther({ only: c.key }, 'held to the payment’s card');
+  ok(true, '5  (and A DIFFERENT CARD said, nothing put on it: section 2)');
+  await tryOther({}, 'no card named (two owed change)');
+  H.storage.setItem('foxy.flashcard.owed', JSON.stringify(owedNow));
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' flashcard-not-yet-pin check(s) failed' : '\nflashcard-not-yet-pin: all passed');
   process.exit(failed || until.failed ? 1 : 0);

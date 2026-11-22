@@ -303,6 +303,8 @@
   });
   // (for the suites: how many card links a call holds now, and whether the mint may be asked)
   FoxyWallet._cardLinksHeld = function () { return cardHolding.length; };
+  FoxyWallet._cardWhenFree = function (fn, ms) { return cardWhenFree(fn, ms); };
+  FoxyWallet._cardHoldFor = function (link) { cardHeldOpen(link); return function () { cardHeldClose(link); }; };
   FoxyWallet._cardHeldAsks = function () { return cardHeldAsks.slice(); };
   window.FoxyWallet = FoxyWallet;
 })();

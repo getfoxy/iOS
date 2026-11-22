@@ -1594,11 +1594,17 @@
         if (asOwner && !card.info.owner) throw cardRefused('6a90');
         /* A card of software 3.0 takes no load by its owner's grant alone (the card program: "The owner's grant opens no load"): its owner's
          * load wants the PIN as anybody's does, said before anything is written (`pin-needed`), and with it the PIN is shown and then the
-         * grant given. A card of 2.3 is loaded by its owner as it always was. */
+         * grant given. A card of 2.3 is loaded by its owner as it always was.
+         * The card's own change (LOAD_CHANGE) is no load: it goes on with no PIN on 3.0 as on 2.3, so an owner's change tap with no PIN
+         * is let through where this phone holds change of the card's own for it, and `cardWriteOwed` puts that on and holds every load
+         * row for a tap with the PIN (`pin-needed`). With none of the card's own change here, nothing could go on: said before anything
+         * is written, as before. */
         if (asOwner && cardIs30(card) && card.info.pinSet) {
           if (ownerPinBad) throw ownerPinBad;
           pin = ownerPin;
-          if (!pin) throw cardError('pin-needed', 'Card needs PIN entered.');
+          if (!pin && !cardStore(CARD_OWED).some(function (r) { return r && r.card === card.key && !r.stuck && Array.isArray(r.blind); })) {
+            throw cardError('pin-needed', 'Card needs PIN entered.');
+          }
         }
         ownerPin = '';
         // not the tap after a payment after all (a read came between, say): the PIN is what writes
@@ -1716,6 +1722,9 @@
         return FoxyWallet.cardKeysAsk(link, card, o.pin);
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
+        /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
+         * tap, as `cardHeldRun` counts calls and not sheets. So an ask that waits for no card held, `cardWhenFree`, waits for the second
+         * tap too, and none is made inside this call: `cardPrepare` asks the mint directly, with the first sheet let go.) */
         return (link && typeof link.release === 'function') ? Promise.resolve(link.release()).then(null, function () {}) : null;
       }).then(function () {
         return FoxyWallet.cardPrepare(seen, (o.amount !== undefined && o.amount !== null) ? o.amount : o.sats, { unit: o.unit, only: seen.key });
@@ -2243,7 +2252,8 @@
       cardUsedAsk(card);
       // (a card of 1.23 that holds both: each piece's own unit, as its table says it, else the record's)
       var ru = (card.record && card.record.unit === 'usd') ? 'usd' : 'sat';
-      return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
+      // (once no card is held, `cardWhenFree`: the card's screen asks after its read has let it go; re-review of ccce61fc, L1)
+      return withTimeout(cardWhenFree(function () { return null; }).then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
         .then(function (states) {
           var spent = 0, spentIn = { sat: 0, usd: 0 }, gone = [];
           proofs.forEach(function (pr, i) {

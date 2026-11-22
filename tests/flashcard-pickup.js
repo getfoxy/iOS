@@ -147,6 +147,63 @@ async function world(version, posted) {
     await settle();
   });
 
+  await section('a payment whose swap answer was lost, picked up at the card\u2019s next tap, then settled: still one row for each output', async () => {
+    const H = await funded({}, 9000);
+    const P = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const card = makeCard({ window: H.window, version: '3.1' });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await binaryLoad(H, card, 2000, { pin: '1234' });
+    card.tap();
+    // P's swap reaches the mint and its answer is lost, and the mint cannot be asked again for now
+    P.hang = () => ({ reach: true, failAfter: 50 });
+    P.fate = (m) => (/\/v1\/(restore|checkstate)$/.test(String(m.url || '')) ? '500\n{"detail":"down"}' : null);
+    const first = await P.W.cardPay(card, { sats: 1000, pin: '1234' }).then(() => null, (e) => e);
+    P.hang = null;
+    await settle();
+    ok(first && first.card === 'waiting', 'the first payment waits for the mint’s answer', first && first.card);
+    // the card taps P again: its 24 of change is picked up with the card gone and filed under the pickup's own name
+    P.fate = (m) => (/\/v1\/checkstate$/.test(String(m.url || '')) ? '500\n{"detail":"down"}' : null);
+    card.tap();
+    const second = await P.W.cardPay(card, { sats: 50, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
+    const p = second.pickup ? await second.pickup : null;
+    await settle();
+    const owed = () => JSON.parse(P.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && Array.isArray(r.blind));
+    ok(!second.no && p && p.amount === 24 && owed().some((r) => /^fetch-/.test(r.id)), 'paid 50, with the earlier 24 filed by the pickup', second.no ? String(second.no.message) : JSON.stringify(p));
+    // the mint back: the lost swap is settled and the card's own change of it filed again from the mint (`cardChangeOwe`)
+    P.fate = null;
+    await P.W.cardSettle();
+    await P.W.cardDueRetry();
+    await settle();
+    const outs = owed().reduce((all, r) => all.concat(r.blind.map((b) => String(b.B_).toLowerCase())), []);
+    ok(outs.length === new Set(outs).size && outs.length === 5, 'one row for each output owed to the card: the 24’s two, filed once, and the 14’s three', outs.length + ' outputs, ' + new Set(outs).size + ' distinct: ' + owed().map((r) => r.id + ':' + r.blind.length).join(' '));
+    ok(P.W.cardInHand(card.key) === 38, 'and the phone holds 38 for the card, not 62', String(P.W.cardInHand(card.key)));
+    await settle();
+  });
+
+  await section('a paying tap held to another card asks it nothing more: no GET_CHANGE', async () => {
+    const { T, card } = await world('3.1', true);
+    card.tap();
+    card.sent.length = 0;
+    const e = await T.W.cardPay(card, { sats: 100, pin: '1234', only: '02' + '11'.repeat(32) }).then(() => null, (x) => x);
+    ok(e && e.card === 'wrong-card' && count(card, '19') === 0 && count(card, '40') === 0, 'refused as another card, before GET_CHANGE or the PIN', (e && e.card) + ' ' + card.sent.map((a) => a.slice(2, 4)).join(' '));
+    await settle();
+  });
+
+  await section('a wait for no card held is not for ever', async () => {
+    const T = await funded({}, 0);
+    const link = {};
+    const let_go = T.W._cardHoldFor(link);
+    let ran = false;
+    const e = await T.W._cardWhenFree(() => { ran = true; }, 50).then(() => null, (x) => x);
+    ok(e && e.card === 'busy' && !ran, 'a link held past the wait: refused as busy, and what waited never runs', e && e.card);
+    let_go();
+    await new Promise((r) => setTimeout(r, 20));
+    ok(!ran, 'nor once the link is let go after');
+    const v = await T.W._cardWhenFree(() => 7, 50);
+    ok(v === 7, 'and with none held it runs at once');
+  });
+
   await section('no loop: a pickup that put nothing on is followed by the not-enough words, and what cannot go on is not counted as in hand', async () => {
     const T = await funded({}, 0);
     const { appOn } = require('./flashcard-ui-kit');

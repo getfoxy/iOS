@@ -14437,10 +14437,22 @@
     if (!cardIsFree() || !cardFreeQ.length) return;
     cardFreeQ.splice(0).forEach(function (go) { try { go(); } catch (e) {} });
   }
-  function cardWhenFree(fn) {
+  /* (and not for ever: a link held past `ms`, CARD_FREE_WAIT by default, and `fn` is never run, the wait refused as `busy`, which its
+   * caller takes as the mint not answered; re-review of ccce61fc, L2) */
+  var CARD_FREE_WAIT = 60000;
+  function cardWhenFree(fn, ms) {
     return new Promise(function (resolve, reject) {
-      var go = function () { Promise.resolve().then(fn).then(resolve, reject); };
-      if (cardIsFree()) go(); else cardFreeQ.push(go);
+      var timer = null;
+      var go = function () { if (timer) clearTimeout(timer); timer = null; Promise.resolve().then(fn).then(resolve, reject); };
+      if (cardIsFree()) { go(); return; }
+      cardFreeQ.push(go);
+      timer = setTimeout(function () {
+        timer = null;
+        var i = cardFreeQ.indexOf(go);
+        if (i < 0) return;
+        cardFreeQ.splice(i, 1);
+        reject(cardError('busy', 'A card is still held, so the mint was not asked.'));
+      }, Number(ms) > 0 ? Number(ms) : CARD_FREE_WAIT);
     });
   }
   function cardInfoOf(hex) {
@@ -20470,7 +20482,9 @@
       var made = cardBlindRow(spec, sigs, w, true);
       if (!made) throw cardError('waiting', 'The mint has not said what it signed for the card’s change yet.', { id: row.id });
       var ours = made.id;
-      mustSave(CARD_OWED, cardStore(CARD_OWED).filter(function (r) { return !(r && r.id === ours); }).concat([made]));
+      /* One row for each output owed to the card (`cardOwedWithout`): a pickup that filed the same outputs under its own name first
+       * (`fetch-`, the card tapped again while this answer was lost) leaves them to this row, not to a second (re-review of ccce61fc, M1). */
+      mustSave(CARD_OWED, cardOwedWithout(cardStore(CARD_OWED).filter(function (r) { return !(r && r.id === ours); }), made).concat([made]));
       cardSwapDrop(spec.id);
       console.log('[foxy] card: the card’s own change of a payment whose answer was lost is had from the mint, ' + cardSaid(cardRowAmt(made), cardRowUnit(made)));
       return made;
@@ -21542,7 +21556,7 @@
     return cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && !r.stuck && Array.isArray(r.blind); })
       .reduce(function (n, r) {
         return n + r.blind.filter(function (b) { return b && b.B_ && !b.written && !cardStuckWhy(r, b.B_); })
-          .reduce(function (m, b) { return m + (Number(b.amount) || 0); }, 0);
+          .reduce(function (m, b) { return m + satsOf(b.amount); }, 0);
       }, 0);
   }
   /* A payment refused for want of money on the card (`not-enough`) where change an earlier payment left is owed to it: its openings, read in
@@ -21739,7 +21753,7 @@
       var keep = r.blind.filter(function (b) { return !(b && b.B_ && mine[String(b.B_).toLowerCase()]); });
       if (keep.length === r.blind.length) { out.push(r); return; }
       if (!keep.length) return;
-      out.push(Object.assign({}, r, { blind: keep, id: r.id }, cardFig(cardRowUnit(r), keep.reduce(function (n, b) { return n + (Number(b.amount) || 0); }, 0))));
+      out.push(Object.assign({}, r, { blind: keep, id: r.id }, cardFig(cardRowUnit(r), keep.reduce(function (n, b) { return n + satsOf(b.amount); }, 0))));
     });
     return out;
   }
@@ -22641,14 +22655,27 @@
    * (`cardOwedPruneTokens`): the row goes on only in a tap whose card says the same, so that a payment made from the card since, at any
    * till, sends it back to the mint first (review of 2809f400, M2: the mint is asked after the tap, never in it). A write adds to neither. */
   var cardOwedAskedAs = {};
-  function cardPrintOf(card) { var i = (card && card.info) || {}; return [Number(i.spentToday) || 0, Number(i.windowStart) || 0].join('/'); }
+  /* (and how many of its places hold a piece and how many a spent one, re-review of ccce61fc L3: a payment since, by any till, leaves fewer
+   * pieces on the card and more places spent, where the day's count need not move, a card with no day's count or a payment under its
+   * owner's grant. A write adds pieces and frees spent places, so a card read since with as many pieces or more and no more places spent
+   * is the same card as far as payments go; one with fewer pieces or more spent has paid. Not seen: a payment and then another phone's
+   * write that put on as many pieces and freed as many places, between two of this phone's taps.) */
+  function cardPrintOf(card) {
+    var i = (card && card.info) || {};
+    return [Number(i.spentToday) || 0, Number(i.windowStart) || 0, Number(i.unspent) || 0, Number(i.spent) || 0].join('/');
+  }
+  function cardPrintSame(then, card) {
+    var a = String(then || '').split('/').map(Number), b = cardPrintOf(card).split('/').map(Number);
+    if (a.length !== 4) return false;
+    return a[0] === b[0] && a[1] === b[1] && b[2] >= a[2] && b[3] <= a[3];
+  }
   var CARD_OWED_ASKED_FRESH = 10 * 60 * 1000;
   function cardOwedDoubted(row) { return !!(row && !row.blind && (row.adopted || row.tried)); }
   /* Whether a row in doubt may go on in this tap (review of 2809f400, M2: the mint is asked after a tap, never in it): asked lately, and the
    * card says the same of its day's spending now as when it was asked (a payment made from it since, at any till, sends the row back to the
    * mint first). A row in doubt the mint has not been asked about since waits, owed, for the tap after it is. */
   function cardDoubtAnswered(row, card) {
-    return Date.now() - (cardOwedAsked[row.id] || 0) < CARD_OWED_ASKED_FRESH && cardOwedAskedAs[row.id] === cardPrintOf(card);
+    return Date.now() - (cardOwedAsked[row.id] || 0) < CARD_OWED_ASKED_FRESH && cardPrintSame(cardOwedAskedAs[row.id], card);
   }
   /* (Each row is asked of its own mint, by the row's word, else its token's, else the card's: a top-up made at another mint than the one
    * this phone is on, cut short, is asked where its pieces are, and is not left waiting for a mint that knows nothing of them.) */
@@ -25289,9 +25316,12 @@
    * circuit, answered as the states in the order asked, 'UNSPENT', 'SPENT' or 'PENDING' ('' where the mint said nothing of one).
    * Nothing is spent by it. The take-back (`cardTakeBack`) asks by it before it swaps, and RESTORE CARD's look
    * (`cardsStillAtMint`) asks by it and swaps nothing. */
-  function cardFiledStates(w, cardKey, proofs, ms) {
+  /* (asked once no card is held, `cardWhenFree`: RESTORE CARD's look and the take-back hold none. `inTap`: the holder's own taking-off,
+   * which asks before the card is asked to sign, with that card held: run at once, or it would wait on its own tap; re-review of
+   * ccce61fc, L1) */
+  function cardFiledStates(w, cardKey, proofs, ms, inTap) {
     var asking = onCircuit(w, 'card:' + cardKey.slice(-16));
-    return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(proofs); }), Number(ms) > 0 ? Number(ms) : 30000, 'the mint\u2019s word on a card\u2019s pieces')
+    return withTimeout((inTap ? Promise.resolve() : cardWhenFree(function () { return null; })).then(function () { return asking.checkProofsStates(proofs); }), Number(ms) > 0 ? Number(ms) : 30000, 'the mint\u2019s word on a card\u2019s pieces')
       .then(function (states) {
         return proofs.map(function (pr, i) {
           var st = (states && states[i]) || {};
@@ -25420,7 +25450,7 @@
       got.nonces.forEach(function (n, i) { if (word.spent[secrets[i]]) known[n] = true; });
       return Promise.resolve(known);
     }
-    return cardFiledStates(w, card.key, got.proofs, CARD_SPENT_ASK_MOST).then(function (states) {
+    return cardFiledStates(w, card.key, got.proofs, CARD_SPENT_ASK_MOST, true).then(function (states) {
       var spent = /** @type {Object<string, boolean>} */ ({}), list = [];
       got.nonces.forEach(function (n, i) { if (states[i] === 'SPENT') { spent[n] = true; list.push(n); } });
       /* (not kept as the card's last word: that is the screen's, asked of the card as it was read. This one was asked of whatever was held
@@ -25581,7 +25611,8 @@
       var all = [];
       try { all = ((FoxyWallet.tokenInfo(row.token) || {}).proofs) || []; } catch (x1) { all = []; }
       if (!all.length) return null;
-      return statesOf(onCircuit(w, 'card:' + String(row.card).slice(-16)), all).then(function (states) {
+      // (once no card is held, `cardWhenFree`)
+      return cardWhenFree(function () { return statesOf(onCircuit(w, 'card:' + String(row.card).slice(-16)), all); }).then(function (states) {
         if (!states || states.length !== all.length || !states.every(function (st) { return st === 'SPENT'; })) return null;
         try { amendTx(row.id, cardRowMarks(row, Object.assign({ memo: row.memo || 'card' }, cardUntoldMark(row, true)))); } catch (x3) {}
         mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && x.id === row.id); }));
@@ -25947,7 +25978,8 @@
     }
     var asked = (mine || !all.length) ? Promise.resolve(all.map(function () { return 'SPENT'; }))
       : (Array.isArray(known) && known.length === all.length) ? Promise.resolve(known)
-      : statesOf(onCircuit(w, 'card:' + String(row.card).slice(-16)), all).then(null, function () { return null; });
+      // (once no card is held, `cardWhenFree`: a refusal is read after the tap's card is let go; re-review of ccce61fc, L1)
+      : cardWhenFree(function () { return statesOf(onCircuit(w, 'card:' + String(row.card).slice(-16)), all); }).then(null, function () { return null; });
     return asked.then(function (states) {
       var known = !!states && states.length === all.length && states.every(function (st) { return st === 'UNSPENT' || st === 'SPENT'; });
       if (!known) throw cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id });
@@ -26935,8 +26967,8 @@
     }).then(function (c0) {
       /* The change an earlier payment left owed to the card, read before this one signs (GET_CHANGE, cheap): this payment's own openings
        * are made after it and are never among them, so they are never asked of the mint as another's (`waitingList`). */
-      if (!(c0 && c0.info && c0.info.changeOwed && c0.info.ownChange) || o.hold || o.offline || o.trusted) return c0;
-      if (o.only && c0.key !== o.only) return c0;
+      // (another card than the one on the screen, `o.only`: refused below before anything more is asked of it, GET_CHANGE included; L4)
+      if (!(c0 && c0.info && c0.info.changeOwed && c0.info.ownChange) || o.hold || o.offline || o.trusted || (o.only && c0.key !== o.only)) return c0;
       /* (the list `cardPickupTap` read in this tap, where it read one: not read again. Less what it put on in this tap and what was picked up
        * for the card already; and where this phone asks the card's mint itself (`cardFetchBar`), this payment's pickup asks for them once
        * the card is let go (`cardPickupFetch`), so the pickup's own queue of them goes: one asking of the mint, not two) */
@@ -27703,7 +27735,8 @@
           var madeHere = (!owe.unmade && owe.amount > 0) ? owe.amount : 0;
           var total = viaCard + madeHere;
           // the change in the card's unit, as the result says it: `amount`, and `sats` for a bitcoin card only
-          var said = function (n, more) { return Object.assign(cardGot(cu, n), more); };
+          // (and the card it is owed to, by its key: the change tap is held to that card, and the payment's PIN goes to no other, 26f `fcWriteRun`)
+          var said = function (n, more) { return Object.assign(cardGot(cu, n), { card: card.key }, more); };
           if (!(total > 0) && (owe.unmade || promised > 0)) { result.change = said(owe.unmade ? owe.owed : promised, { written: false, unmade: true }); return null; }
           if (!(total > 0)) return null;
           /* The card has gone: its change waits for the next tap (RECEIVE). */
@@ -56785,11 +56818,17 @@
         if (asOwner && !card.info.owner) throw cardRefused('6a90');
         /* A card of software 3.0 takes no load by its owner's grant alone (the card program: "The owner's grant opens no load"): its owner's
          * load wants the PIN as anybody's does, said before anything is written (`pin-needed`), and with it the PIN is shown and then the
-         * grant given. A card of 2.3 is loaded by its owner as it always was. */
+         * grant given. A card of 2.3 is loaded by its owner as it always was.
+         * The card's own change (LOAD_CHANGE) is no load: it goes on with no PIN on 3.0 as on 2.3, so an owner's change tap with no PIN
+         * is let through where this phone holds change of the card's own for it, and `cardWriteOwed` puts that on and holds every load
+         * row for a tap with the PIN (`pin-needed`). With none of the card's own change here, nothing could go on: said before anything
+         * is written, as before. */
         if (asOwner && cardIs30(card) && card.info.pinSet) {
           if (ownerPinBad) throw ownerPinBad;
           pin = ownerPin;
-          if (!pin) throw cardError('pin-needed', 'Card needs PIN entered.');
+          if (!pin && !cardStore(CARD_OWED).some(function (r) { return r && r.card === card.key && !r.stuck && Array.isArray(r.blind); })) {
+            throw cardError('pin-needed', 'Card needs PIN entered.');
+          }
         }
         ownerPin = '';
         // not the tap after a payment after all (a read came between, say): the PIN is what writes
@@ -56907,6 +56946,9 @@
         return FoxyWallet.cardKeysAsk(link, card, o.pin);
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
+        /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
+         * tap, as `cardHeldRun` counts calls and not sheets. So an ask that waits for no card held, `cardWhenFree`, waits for the second
+         * tap too, and none is made inside this call: `cardPrepare` asks the mint directly, with the first sheet let go.) */
         return (link && typeof link.release === 'function') ? Promise.resolve(link.release()).then(null, function () {}) : null;
       }).then(function () {
         return FoxyWallet.cardPrepare(seen, (o.amount !== undefined && o.amount !== null) ? o.amount : o.sats, { unit: o.unit, only: seen.key });
@@ -57434,7 +57476,8 @@
       cardUsedAsk(card);
       // (a card of 1.23 that holds both: each piece's own unit, as its table says it, else the record's)
       var ru = (card.record && card.record.unit === 'usd') ? 'usd' : 'sat';
-      return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
+      // (once no card is held, `cardWhenFree`: the card's screen asks after its read has let it go; re-review of ccce61fc, L1)
+      return withTimeout(cardWhenFree(function () { return null; }).then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
         .then(function (states) {
           var spent = 0, spentIn = { sat: 0, usd: 0 }, gone = [];
           proofs.forEach(function (pr, i) {
@@ -60067,10 +60110,12 @@
   });
   // (for the suites: how many card links a call holds now, and whether the mint may be asked)
   FoxyWallet._cardLinksHeld = function () { return cardHolding.length; };
+  FoxyWallet._cardWhenFree = function (fn, ms) { return cardWhenFree(fn, ms); };
+  FoxyWallet._cardHoldFor = function (link) { cardHeldOpen(link); return function () { cardHeldClose(link); }; };
   FoxyWallet._cardHeldAsks = function () { return cardHeldAsks.slice(); };
   window.FoxyWallet = FoxyWallet;
 })();
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0cb233478b2907d3c34feb17b394f99c2954aa7e9174d681a79d9729a464b2ec';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2cd363ee4ad750ef651bf987b67d50ebb9ed0cbde611f624cdf893f985ebfdf2';
