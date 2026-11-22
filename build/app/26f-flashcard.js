@@ -1452,6 +1452,7 @@
         if (opt.usd && opt.usd.bolt11) this.fcUsdHush(id);
         if (opt.btc && this.fcUnitOf(row) !== 'usd') opt.btc = null;
         if (opt.btc) this.fcBtcHush(id);
+        if (id) opt.entry = id;
         this.fcMoved(opt);
         // the mint's answer came late, and the change it made waits for the card's second tap (RECEIVE)
         if (opt.paying && row && row.change > 0 && !row.refund) this.fcReceiveNow(row.change, this.fcAmt(row), { unit: this.fcUnitOf(row) });
@@ -1503,7 +1504,8 @@
     if (opt.btc && opt.btc.bolt11) { this.fcBtcPay(opt.btc); return; }
     // a card at another mint: its pieces held there pay this phone's own invoice from there (`fcXmMelt`)
     if (opt.xm && opt.xm.bolt11) { this.fcXmMelt(opt.xm); return; }
-    if (opt.paying && this.state.screen === 'confirm') this.closeReceive();
+    // (named for the card payment's entry, `opt.entry`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
+    if (opt.paying && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
     if (opt.paying && this.noteReceived) this.noteReceived();
     this.refreshBalance();
     this.loadHistory();
@@ -2232,6 +2234,7 @@
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
           if (opt.share) this.fcShareNote(opt.share, r.hash);
+          if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           return;
@@ -2249,6 +2252,7 @@
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
         else if (!receiving) this.fcReleaseConfirm('no change to take');
+        if (r && r.hash) opt.entry = r.hash;
         this.fcMoved(opt);
         /* Made, and not written back in that sheet (it was dismissed, or the
          * phone's minute ran out): the second tap is asked for at once, with

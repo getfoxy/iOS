@@ -1,7 +1,10 @@
 
   // an on-chain receive can't settle while you watch: close drops you home, then the
   // pending screen surfaces once the sender has broadcast
-  closeReceive() {
+  /* `paidBy`: the history entry of the payment that closes it, where a payment does (a till's tip goes with that sale alone,
+   * 26p-till-tips.js `tillTipBind`); none is the person leaving, and a tip on the screen leaves with it. */
+  closeReceive(paidBy) {
+    if (this.tillTipBind) this.tillTipBind(typeof paidBy === 'string' ? paidBy : '');
     this.stopReceive();
     clearTimeout(this._slideWait);
     if (this._unlisten) this._unlisten();

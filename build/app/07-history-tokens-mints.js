@@ -640,6 +640,8 @@
         this.toast('That QR is not a Cashu token.', true);
         return;
       }
+      // a till's tip on this screen goes with the token taken for its sale, once its entry is known (26p-till-tips.js `tillTipBind`)
+      const tipDue = this._tillTipDue;
       this.closeReceive();
       this.showMelt('Receiving ecash\u2026');
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
@@ -647,6 +649,7 @@
       this._preSettle = this.balNow();
       return W.receiveToken(t).then(r => {
         this.hideMelt();
+        if (tipDue && r && r.hash && !this._tillTipDue) { tipDue.hashes.push(String(r.hash)); this._tillTipDue = tipDue; }
         if (r.switched) this.walletReady({ name: r.host });
         this.tookToken(r);
         this.announceTaken(r);

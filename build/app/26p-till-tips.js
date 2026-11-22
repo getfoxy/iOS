@@ -573,9 +573,14 @@
     if (!s.till) { this._tillTipDue = null; return; }
     // the tip buttons fold again for the next sale: at the till's SET AMOUNT, or PAID
     if (s.tillTipOpen && ((s.screen === 'amount' && s.flow === 'receive') || s.screen === 'paid')) this.setState({ tillTipOpen: false });
+    /* Bound to the sale on screen: its invoice's hash here, and the entry of whatever else pays this screen as it closes it
+     * (`tillTipBind`, from `closeReceive`). A PAID for anything else, an Ecash ID payment or another receive, never takes
+     * a tip out of it (red team 2026-11-22, DEP-T1). */
     if (s.screen === 'confirm') {
       const t = this.tillTipNow();
-      this._tillTipDue = t ? { t: Object.assign({}, t), at: Date.now() } : null;
+      const W = window.FoxyWallet;
+      this._tillTipDue = t ? { t: Object.assign({}, t), at: Date.now(), hashes: s.invoiceHash ? [String(s.invoiceHash)] : [],
+        mint: (W && W.mintUrl) || '' } : null;
     }
     if (p.screen === 'confirm' && s.screen === 'amount' && s.flow === 'receive' && s.tillTip) {
       this.setState({ amount: String(s.tillTip.base), tillTip: null });
@@ -585,20 +590,31 @@
     if (p.screen !== 'paid' && s.screen === 'paid') this.tillTipPaid();
   }
 
+  /* The receive screen closing (`closeReceive`): by the payment of its sale, `hash` that payment's history entry, which the tip
+   * is then bound to as well; any other way (X, a new screen) and the tip is gone with the screen. */
+  tillTipBind(hash) {
+    const due = this._tillTipDue;
+    if (!due) return;
+    if (!hash) { this._tillTipDue = null; return; }
+    if (due.hashes.indexOf(String(hash)) < 0) due.hashes.push(String(hash));
+  }
+
   // PAID in the keeper's own till: the tip part of what came, to the wallet to pass on; a cashier's goes with its delivery
   tillTipPaid() {
     const W = window.FoxyWallet;
     const s = this.state || {};
     const due = this._tillTipDue;
+    if (!due || Date.now() - due.at > 15 * 60 * 1000) { this._tillTipDue = null; return; }
+    // only the sale's own PAID: another payment's leaves the tip waiting for its sale
+    if (!s.paidHash || due.hashes.indexOf(String(s.paidHash)) < 0) return;
     this._tillTipDue = null;
-    if (!due || Date.now() - due.at > 15 * 60 * 1000) return;
     if (!(this.tillRole && this.tillRole() === 'keeper') || !W || !W.tillTipTaken) return;
     const unit = s.paidUnit === 'usd' ? 'usd' : 'sat';
     const came = Math.floor(Number(s.paidAmount) || 0);
     const tip = Math.min(came, Math.floor(came * Number(due.t.num) / Number(due.t.den)));
     if (!(tip > 0)) return;
     const tips = (s.till && s.till.tips) || {};
-    Promise.resolve(W.tillTipTaken({ amount: tip, unit, hash: String(s.paidHash || ''), mint: W.mintUrl })).then((r) => {
+    Promise.resolve(W.tillTipTaken({ amount: tip, unit, hash: String(s.paidHash || ''), mint: due.mint || W.mintUrl })).then((r) => {
       if (r && r.jobs > 0) this.toast('Tip ' + this.unitFigure(tip, unit) + ' · ' + this.tillTipsWords(tips).replace(/^Tips /, 'goes '));
     }, (e) => console.warn('[foxy] till: the tip could not be passed on:', (e && e.message) || e));
   }

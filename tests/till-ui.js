@@ -2440,8 +2440,11 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     V().tipChips[1].tap(); await settle();
     ok(V().tipRowShown === true && V().tipAddShown === false, 'a tip chosen: the row stays open, its line said', V().tipLine);
     W.tips = A.state.till.tips;
-    A.setState({ screen: 'paid', stack: ['amount', 'confirm'], paidUnit: 'sat', paidAmount: 15000, paidHash: 'sale-1' }); await settle(); await settle();
-    ok(W.calls.tipTaken.length === 1 && W.calls.tipTaken[0].amount === 2500 && W.calls.tipTaken[0].unit === 'sat' && W.calls.tipTaken[0].hash === 'sale-1',
+    // (the PAID of the invoice on screen: a tip goes with its own sale alone, red team 2026-11-22 DEP-T1)
+    const sale1 = String(A.state.invoiceHash || '');
+    ok(!!sale1, 'the tip’s receive shows an invoice', sale1);
+    A.setState({ screen: 'paid', stack: ['amount', 'confirm'], paidUnit: 'sat', paidAmount: 15000, paidHash: sale1 }); await settle(); await settle();
+    ok(W.calls.tipTaken.length === 1 && W.calls.tipTaken[0].amount === 2500 && W.calls.tipTaken[0].unit === 'sat' && W.calls.tipTaken[0].hash === sale1,
       'PAID 15,000 sats for $10 + $2: 2,500 sats of it passed on as the tip, by the sale’s row', JSON.stringify(W.calls.tipTaken));
     /* The keeper's receipt: a sale's row says the sale and the tip as two figures beside each other (its amount is the two
      * together), so a cashier's sale that was nearly all tip is plain at a glance. */
@@ -2465,10 +2468,22 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(V().tipAddShown === true, 'after PAID, the next sale’s receive starts folded');
     V().tipAdd(); await settle();
     V().tipChips[0].tap(); await settle();
-    A.setState({ screen: 'home', stack: [] }); await settle(); await settle();
+    A.closeReceive('req-abc'); await settle(); await settle();
     ok(tillAmount() && A.state.amount === '', '(a request paid closes the receive: the till’s SET AMOUNT)');
+    // another payment's PAID before the sale's (an Ecash ID payment): no tip out of it, and the sale's tip still waits
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'usd', paidAmount: 10000, paidHash: 'cid-in-1' }); await settle();
+    ok(W.calls.tipTaken.length === 1, 'an unrelated PAID while a request’s tip waits passes nothing on');
+    A.setState(Object.assign({}, A.homeState())); await settle();
     A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'usd', paidAmount: 1100, paidHash: 'req-abc' }); await settle();
     ok(W.calls.tipTaken.length === 2 && W.calls.tipTaken[1].amount === 100 && W.calls.tipTaken[1].unit === 'usd', 'and its PAID, $11 in dollars, passes on the $1', JSON.stringify(W.calls.tipTaken[1]));
+    // X on a receive with a tip: the tip goes with the screen, and a later PAID (an Ecash ID payment of $100) takes none
+    A.setState({ amount: '5', unit: 'USD', screen: 'confirm', stack: ['amount'] }); await settle();
+    V().tipAdd(); await settle();
+    V().tipChips[2].tap(); await settle();
+    ok(A.state.tillTip && A.state.tillTip.cents === 500, 'a $5 sale with a $5 tip on screen');
+    V().closeToHome(); await settle(); await settle();
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'usd', paidAmount: 10000, paidHash: 'cid-in-2' }); await settle();
+    ok(W.calls.tipTaken.length === 2, 'X, then an unrelated $100 receive: no tip is taken from it', JSON.stringify(W.calls.tipTaken.slice(2)));
     // tips off: no buttons
     A.tillEnd(); await settle();
     await fresh(W);
