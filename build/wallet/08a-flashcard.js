@@ -10733,6 +10733,8 @@
     var card;
     return FoxyWallet.cardLook(link, { short: true, mine: true, change: true }).then(function (c) {
       card = c;
+      // `o.only`: the card on the screen, by its key; another card is refused before its PIN or a reset is sent (red team 2026-11-22 CRD-C3)
+      if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
       var info = card.info;
       if (!info.owner) throw cardRefused('6a90');
       // an unlocked card is asked to accept this phone's grant in the read; a locked one is not, and the reset command is the proof

@@ -12,7 +12,10 @@
  *   4  a new tap begun elsewhere drops a PIN still held; after the flow ends nothing holds it;
  *   5  a payment's change tap with two cards owed change: the payment's PIN goes to the payment's card alone;
  *   6  red team 2026-11-22 M1: the change and the put-back in the same sheet, and a failed load at the card's other mint's TRY AGAIN, send
- *      another card held up no PIN; NOT ON THE CARD YET waiting behind another card holds none.
+ *      another card held up no PIN; NOT ON THE CARD YET waiting behind another card holds none;
+ *   7  red team 2026-11-22 CRD-C3: the seven owner flows on a card's own screen (FINISH change, give up change, WITHDRAW, a limit,
+ *      a TRANSFER's write, RENEW, RESET) hold their tap to the card on the screen (`only`), and the wallet refuses another card held up
+ *      (`wrong-card`) before any PIN goes to it: no VERIFY, no try lost, nothing changed on it.
  * (A send's load, a card's SWAP and a load at the card's other mint: tests/flashcard-setup-holds.js 11, flashcard-units,
  * flashcard-cross-mint-load; a payment's change tap, CHANGE NOT ON THE CARD YET: tests/flashcard-screens.js.)
  */
@@ -234,6 +237,61 @@ const NOT_YET = 'NOT ON THE CARD YET | The money is made for this card. Tap the 
     ok(a._blockedKind === 'mintTrouble' && held(a) === '', '6C NOT ON THE CARD YET queued behind another card holds no PIN', held(a));
     while (a._blockedEl) { a.dismissCard(a._blockedKind); await settle(); }
     ok(held(a) === '', '6C and none once it is shown');
+  }
+
+  /* ---- 7: red team 2026-11-22 CRD-C3: the owner flows on the card's own screen, held to that card --------------------------- */
+  {
+    const verifies = (k, from) => k.sent.slice(from).filter((x) => x.slice(2, 4) === '40').length;
+    // (A) the screen: each flow's wallet call names the card on the screen (`only`)
+    await open();
+    const names = ['cardMend', 'cardGiveUp', 'cardWithdraw', 'cardSetLimit', 'cardWrite', 'cardRenew', 'cardEmptyAndReset'];
+    const real = {};
+    const seenOnly = {};
+    names.forEach((n) => { real[n] = H.W[n]; H.W[n] = function (link, o) { seenOnly[n] = (o && o.only) || ''; return Promise.reject(Object.assign(new Error('stop'), { card: 'cancelled' })); }; });
+    const realTap = a.fcTap, realApprove = a.fcApprove, realFailed = a.fcFailed, realVisit = H.W.cardVisit;
+    a.fcTap = (opt, work) => Promise.resolve().then(() => work({ one: {} }, () => {}, () => {}));
+    a.fcApprove = () => Promise.resolve();
+    a.fcFailed = () => {};
+    H.W.cardVisit = () => Promise.resolve({ end: () => {} });
+    const fcNow = a.state.fc;
+    a.fcMendRun('1234');
+    a.fcGiveUpRun({ number: 0, B_: '02' + '11'.repeat(32), amount: 30 }, '1234');
+    a.fcWithdrawRun(0, '1234');
+    a.fcLimitRun(500, true, 0, '1234');
+    a.fcMoveWrite(H.mint.url, '1234');
+    a.setState({ fc: fcNow });
+    a.fcPinOr = (spec, go) => go('1234');
+    a.fcReady = () => true;
+    a.fcRenew();
+    a.fcResetRun('1234');
+    await settle();
+    delete a.fcPinOr; delete a.fcReady;
+    a.fcTap = realTap; a.fcApprove = realApprove; a.fcFailed = realFailed; H.W.cardVisit = realVisit;
+    names.forEach((n) => { H.W[n] = real[n]; });
+    names.forEach((n) => ok(seenOnly[n] === c.key, '7A ' + n + ' from the card’s own screen is held to that card (only)', JSON.stringify(seenOnly[n])));
+    while (card(a)) { const k = card(a); a.dismissCard(a._blockedKind); await settle(); if (card(a) === k) break; }
+
+    // (B) the wallet: another card held up is refused before its PIN is sent
+    const tries0 = other.state.tries;
+    const tryIt = async (label, run) => {
+      H.nfc = other;
+      other.tap();
+      const at = other.sent.length;
+      const bal = other.balance();
+      let err = null;
+      await run().then(() => null, (e) => { err = e; });
+      ok(!!err && err.card === 'wrong-card' && verifies(other, at) === 0 && other.state.tries === tries0 && other.balance() === bal,
+         '7B ' + label + ' with another card held up: refused (wrong-card), no VERIFY, no try lost, nothing taken',
+         JSON.stringify({ err: err && (err.card || err.message), sent: other.sent.slice(at).map((x) => x.slice(2, 4)).join(' ') }));
+    };
+    await tryIt('cardMend', () => H.W.cardMend(other, { pin: '1234', only: c.key }));
+    await tryIt('cardGiveUp', () => H.W.cardGiveUp(other, { number: 0, B_: '02' + '11'.repeat(32), amount: 30, pin: '1234', only: c.key }));
+    await tryIt('cardWithdraw', () => H.W.cardWithdraw(other, { pin: '1234', only: c.key }));
+    await tryIt('cardSetLimit', () => H.W.cardSetLimit(other, { sats: 500, tap: true, pin: '1234', only: c.key }));
+    await tryIt('cardWrite (a TRANSFER’s write)', () => H.W.cardWrite(other, { pin: '1234', only: c.key }));
+    await tryIt('cardRenew', () => H.W.cardRenew(other, { pin: '1234', only: c.key }));
+    await tryIt('cardEmptyAndReset', () => H.W.cardEmptyAndReset(other, { pin: '1234', only: c.key }));
+    ok(!!H.W.cardsKnown()[other.key], '7B and the other card is not reset (still on file)');
   }
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' flashcard-not-yet-pin check(s) failed' : '\nflashcard-not-yet-pin: all passed');

@@ -24796,6 +24796,8 @@
     var card;
     return FoxyWallet.cardLook(link, { short: true, mine: true, change: true }).then(function (c) {
       card = c;
+      // `o.only`: the card on the screen, by its key; another card is refused before its PIN or a reset is sent (red team 2026-11-22 CRD-C3)
+      if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
       var info = card.info;
       if (!info.owner) throw cardRefused('6a90');
       // an unlocked card is asked to accept this phone's grant in the read; a locked one is not, and the reset command is the proof
@@ -55003,6 +55005,8 @@
       var card;
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // `o.only`: the card on the screen, by its key; another card held up is refused before its PIN is sent (red team 2026-11-22 CRD-C3)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.locked) throw cardRefused('6986');
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
@@ -55070,6 +55074,8 @@
       var cannot = function () { return cardError('old-card', 'This card\u2019s software cannot do that.'); };
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // (`o.only`: as `cardMend`, before any PIN; CRD-C3)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.owner) return card.info.locked && pin ? cardVerify(t, card, pin) : null;
         // a card with no owner: its holder's PIN and the held history
         if (!card.info.pinSet) throw cardRefused('6984');
@@ -55294,7 +55300,7 @@
       return cardResetLook(link, t, Object.assign({}, o, { money: true }), pin).then(function (card) {
         if (!(card.info.unspent > 0)) return null;
         // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
-        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked }).then(function (got) {
+        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked, only: o.only || undefined }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
@@ -55336,6 +55342,8 @@
        * figures this write carries as the card has them are not the lifted ones, which the phone would not sign) */
       var asOwner = npGiven || Object.keys(cardLiftedAll()).length > 0;
       return cardLook(link, asOwner ? { short: true, mine: true } : { short: true }).then(function (card) {
+        // (`o.only`: as `cardMend`; CRD-C3)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (!card.info.owner) throw cardRefused('6a90');
         if (card.info.locked) throw cardRefused('6986');
         key = card.key;
@@ -55377,11 +55385,11 @@
         // (not a card of 1.23 that holds both: its money would come off in two units and go back in one)
         if (!(o.tap && !npGiven && sats > 0 && (o.pin || !card.info.pinSet) && card.aboveLimit > 0 && cardIsDeep(card)) || cardBoth(card)) return card;
         var on = function (step) { try { if (typeof o.on === 'function') o.on(step); } catch (e) {} };
-        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: key }).then(function (got) {
           return cardLook(link, { mine: true, short: true }).then(function (c) { return FoxyWallet.cardPrepare(c, got.amount); });
         }).then(function () {
           on('writing');
-          return FoxyWallet.cardWrite(link, o.pin ? { pin: o.pin, progress: o.progress } : { owner: true, progress: o.progress });
+          return FoxyWallet.cardWrite(link, o.pin ? { pin: o.pin, progress: o.progress, only: key } : { owner: true, progress: o.progress, only: key });
         }).then(function (r) {
           var c = r.card;
           c.recut = true;
@@ -56643,7 +56651,8 @@
       var hashes = [];
       var failed = function (e) { if (e && typeof e === 'object') e.hashes = hashes; throw e; };
       // the card is held for all of it: it is written to as soon as it is empty
-      return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+      // (`o.only`: the card on the screen; another card is refused before its PIN is sent, `cardTake`, and the write is held to it: CRD-C3)
+      return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: o.only || undefined }).then(function (got) {
         hashes.push(got.hash);
         if (typeof o.on === 'function') { try { o.on('writing'); } catch (e) {} }
         // in the card's own unit: cents for a dollar card
@@ -56663,7 +56672,7 @@
       }).then(function (made) {
         hashes.push(made.hash);
         // the limit was put back when the money came off, and what it was signed for then is no more than that day's
-        return FoxyWallet.cardWrite(link, { pin: o.pin, progress: o.progress });
+        return FoxyWallet.cardWrite(link, { pin: o.pin, progress: o.progress, only: o.only || undefined });
       }).then(function (r) { return Object.assign({ hashes: hashes }, r); }, failed);
     },
 
@@ -59350,4 +59359,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f60dc694b2ca5733be2981d178ecbee21c69762edece44dc51a497f0984f4cad';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '6da818c0963ceee116fd39c94a939c158f3688cedb489d46eb67eeb80aa9a643';

@@ -4139,11 +4139,19 @@
     }, (pin) => this.fcMendRun(pin));
   }
 
+  /* The card on this screen, by its key, for an owner's flow that asks its PIN here: the wallet refuses any other card held up before
+   * the PIN goes to it (`wrong-card`, A DIFFERENT CARD; red team 2026-11-22 CRD-C3). Undefined where no card is on the screen. */
+  fcOnly() {
+    const fc = this.state.fc;
+    return (fc && fc.key) || undefined;
+  }
+
   fcMendRun(pin) {
     const W = this.fcW();
     if (!W) return;
     if (W.cardChangeAhead) W.cardChangeAhead();
-    this.fcTap({ flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress }); })
+    const only = this.fcOnly();
+    this.fcTap({ flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress, only }); })
       .then((r) => {
         this.fcShow(r.card);
         if (r.amount > 0) {
@@ -4180,9 +4188,10 @@
   fcGiveUpRun(x, pin) {
     const W = this.fcW();
     if (!W) return;
+    const only = this.fcOnly();
     // (change the card no longer lists is given up on this phone alone: no owner's command goes to the card, so none is approved)
     (x.unlisted ? Promise.resolve() : this.fcApprove({ label: 'reset', number: x.number }))
-      .then(() => this.fcTap({ flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing') }); }))
+      .then(() => this.fcTap({ flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing'), only }); }))
       .then((r) => {
         // what the screen said of the card's change, without the one given up
         const card = Object.assign({}, r.card, { owes: x.unlisted ? (this.state.fc && this.state.fc.owes ? Object.assign({}, this.state.fc.owes) : undefined) : this.fcOwesWithout(this.state.fc && this.state.fc.owes, x.number) });
@@ -4852,6 +4861,7 @@
       });
     };
     const opt = { taken: true, again: () => this.fcWithdraw(), done: (after) => said(after ? { card: after } : null) };
+    const only = this.fcOnly();
     // the keeper's yes to the card's limit lifted for this and put back, before the card is held up (`fcApprove`)
     this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
                  again: (e) => {
@@ -4860,7 +4870,7 @@
                  } },
                // (a card of 1.23: in the currency chosen, `unit`; all of it in that one)
                (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor() },
-                                                                          named ? { unit: u } : {}))
+                                                                          named ? { unit: u } : {}, only ? { only } : {}))
                  .then((r) => this.fcChangeInSheet(link, on, progress, r, pin))))
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
@@ -5496,7 +5506,8 @@
     this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
                                  v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
-      return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more));
+      return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more,
+                                                fcL && fcL.key ? { only: fcL.key } : {}));
     }))
       .then((card) => {
         if (np && tx) this.fcNoPinTxKeep(card && card.key, { noPinTx: tx.n, noPinTxUnit: tx.unit, noPinTxUsd: tx.usd });
@@ -6076,8 +6087,9 @@
       }
       return W.cardVisit(to);
     };
+    const only = this.fcOnly();
     const go = (pin) => visitFor().then((v) => this.fcTap({ flow: 'move' },
-      (link, on, progress) => { on('writing'); return W.cardWrite(link, pin ? { pin, progress } : { owner: true, progress }); })
+      (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign(pin ? { pin, progress } : { owner: true, progress }, only ? { only } : {})); })
       .then((r) => {
         v.end();
         this.fcShow(r.card);
@@ -6178,7 +6190,7 @@
       subtitle: 'Its money is good until ' + this.fcDay(fc.first) + '. Renew it for ' + this.fcHoldDays() + ' days: ' + this.fcWholeWords(fc) + '.',
       cta: 'RENEW',
     }, (pin) => this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
-      (link, on, progress) => W.cardRenew(link, { pin, on, progress })))
+      (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: (fc && fc.key) || undefined })))
       .then((r) => {
         (r.hashes || []).forEach(h => this.txIsNew(h));
         this.fcWrote(r, { renewed: true });
@@ -6397,7 +6409,7 @@
         // the card is held through the money coming off and the reset: the steps that say it may go are not said
         const held = (step, info) => { if (step !== 'done' && step !== 'checking') on(step, info); };
         on('resetting');
-        return W.cardEmptyAndReset(link, { pin: pin || undefined, on: held, progress, dropUnchecked: this.fcDropOkFor() });
+        return W.cardEmptyAndReset(link, { pin: pin || undefined, on: held, progress, dropUnchecked: this.fcDropOkFor(), only: fc.key || undefined });
       }))
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
