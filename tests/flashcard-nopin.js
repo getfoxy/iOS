@@ -635,7 +635,7 @@ async function world(o) {
     ok(asked === 1, 'and ENTER PIN goes on to the PIN, for the same payment');
     const fs = require('fs'), path = require('path');
     const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26f-flashcard.js'), 'utf8');
-    ok(/if \(e && e\.card === 'pin-needed' && !pin\) \{\s*const ask = \(\) => this\.fcPayAsk\([^)]*\);\s*if \(e\.limitReached\) \{ this\.fcLimitReached\(ask\); return; \}/.test(src),
+    ok(/if \(e && e\.card === 'pin-needed' && !pin\) \{(?:\s*\/\/[^\n]*|\s*this\._fcPayNote = [^\n]*;)*\s*const ask = \(\) => this\.fcPayAsk\([^)]*\);\s*if \(e\.limitReached\) \{ this\.fcLimitReached\(ask\); return; \}/.test(src),
        'a card’s payment that reaches the limit says so first and then asks the PIN, signing the same payment with it', 'fcPayRun');
     const amount = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '23-render-home-and-amount.js'), 'utf8');
     const wheel = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26j-card-wheel.js'), 'utf8');

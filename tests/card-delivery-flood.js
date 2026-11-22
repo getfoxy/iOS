@@ -115,6 +115,8 @@ const asked = (ctx) => ctx.trace.filter((t) => t === 'mint /v1/checkstate').leng
   const mkReader = async () => {
     const R = await funded({ feePpk: 0, sharedMint: X.mint, words: THIRD_WORDS, phone: withRelays(THIRD_WORDS) }, 0);
     keepHeader(R); R.window.__foxyTestHooks = true; R.W._cardProofMs = 0;
+    // (the drop-off box of build 3 is a look of its own, tests/card-handback.js: these bounds are the delivery look's)
+    if (R.W.cardHandOff) R.W.cardHandOff(false);
     return R;
   };
   /* An ordinary read of the card, no PIN, and the look in its boxes that follows it once the card is let go, to its end (the app's

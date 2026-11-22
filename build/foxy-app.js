@@ -30408,10 +30408,11 @@ class Component extends DCLogic {
     const these = fc && fc.key && cards.indexOf(fc.key) >= 0 ? [fc.key] : cards;
     const asked = these.reduce((p, k) => p.then(() => W.cardHandOffFresh(k)).then(null, () => null), Promise.resolve());
     // (never waited on long: what was not asked in time stays unwritten, and the write goes on)
-    let went = false;
-    const go = () => { if (went) return; went = true; this.fcWriteRunNow(pin, o); };
+    let went = false, cap = null;
+    // (the cap's timer ends with the asking: no timer outlives what it waits for)
+    const go = () => { clearTimeout(cap); if (went) return; went = true; this.fcWriteRunNow(pin, o); };
+    cap = setTimeout(go, this.FC_FRESH_WAIT_MS);
     asked.then(go, go);
-    setTimeout(go, this.FC_FRESH_WAIT_MS);
   }
   fcWriteRunNow(pin, o) {
     const W = this.fcW();

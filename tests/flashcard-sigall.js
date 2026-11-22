@@ -1372,7 +1372,9 @@ async function world(feePpk, sats, make) {
     const NO = await world(0, 9000);
     await binaryLoad(NO.H, NO.card, 2000, { pin: '1234' });
     // the openings of change not yet written back count, and eight is all it keeps
-    for (let i = 0; i < 8; i++) NO.card.state.openings[i] = { state: 'pending', amount: 1, keyset: '0059534ce0bfa19a', date: 0, nonce: crypto.randomBytes(32).toString('hex'), r: crypto.randomBytes(32).toString('hex') };
+    // (each with its blinded message and key, as GET_CHANGE lists them: a paying tap reads the openings an earlier payment left, b25 and build 3)
+    const pt = () => { const e = crypto.createECDH('secp256k1'); e.generateKeys(); return e.getPublicKey('hex', 'compressed'); };
+    for (let i = 0; i < 8; i++) NO.card.state.openings[i] = { state: 'pending', amount: 1, keyset: '0059534ce0bfa19a', date: 0, nonce: crypto.randomBytes(32).toString('hex'), r: crypto.randomBytes(32).toString('hex'), B: pt(), K: pt() };
     NO.card.tap();
     NO.card.sent.length = 0;
     const logs = [];
