@@ -87,6 +87,12 @@ async function asked(H, card) {
     ok(paid && card.balance() === 0, 'the card pays a till with what went on, and holds nothing', String(card.balance()));
     await settle();
     card.tap();
+    /* The card paid since the mint was last asked of the row (its places say so, `cardPrintOf`, re-review of ccce61fc L3): this write
+     * leaves the row owed, and the mint is asked of it once the card is let go; the next write puts on what the mint has not spent. */
+    await H.W.cardWrite(card, { pin: '1234' }).then(null, () => null);
+    ok(card.balance() === 0 && owed(H).length === 1, 'the write after the payment leaves the row in doubt owed: the mint is asked first, with the card let go', String(card.balance()));
+    await settle();
+    card.tap();
     await H.W.cardWrite(card, { pin: '1234' });
     const { check } = await asked(H, card);
     ok(check.spent === 0 && card.balance() === 2000 - onAfterCut,

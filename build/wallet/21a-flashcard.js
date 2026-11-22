@@ -1671,6 +1671,9 @@
         return FoxyWallet.cardKeysAsk(link, card, o.pin);
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
+        /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
+         * tap, as `cardHeldRun` counts calls and not sheets. So an ask that waits for no card held, `cardWhenFree`, waits for the second
+         * tap too, and none is made inside this call: `cardPrepare` asks the mint directly, with the first sheet let go.) */
         return (link && typeof link.release === 'function') ? Promise.resolve(link.release()).then(null, function () {}) : null;
       }).then(function () {
         return FoxyWallet.cardPrepare(seen, (o.amount !== undefined && o.amount !== null) ? o.amount : o.sats, { unit: o.unit, only: seen.key });
@@ -2196,7 +2199,8 @@
       cardUsedAsk(card);
       // (a card of 1.23 that holds both: each piece's own unit, as its table says it, else the record's)
       var ru = (card.record && card.record.unit === 'usd') ? 'usd' : 'sat';
-      return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
+      // (once no card is held, `cardWhenFree`: the card's screen asks after its read has let it go; re-review of ccce61fc, L1)
+      return withTimeout(cardWhenFree(function () { return null; }).then(function () { return asking.checkProofsStates(proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
         .then(function (states) {
           var spent = 0, spentIn = { sat: 0, usd: 0 }, gone = [];
           proofs.forEach(function (pr, i) {

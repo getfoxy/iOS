@@ -29277,7 +29277,8 @@ class Component extends DCLogic {
          * TAP TO CONFIRM up from now until it is over, so the till is never
          * looking at its home screen between a payment and its change. */
         // (the PIN typed for the payment goes with it, so that what the card cannot take with no PIN goes on at that tap and nobody is asked for it twice)
-        if (receiving) this.fcReceiveNow(owe, paid, { unit, paidPin: pin });
+        // (held to the card that paid, by its key, `ch.card`: the PIN goes with the tap only where it is, so it never reaches another card)
+        if (receiving) this.fcReceiveNow(owe, paid, Object.assign({ unit }, (pin && ch.card) ? { paidPin: pin, only: ch.card } : {}));
         /* Change an earlier payment left owed to the card, read in this tap and asked of the mint with the card gone (`r.pickup`): where this
          * payment has change of its own, its change tap writes that too (what the mint has answered by then); where it has none, a short
          * ADDING CHANGE tap of its own, once the mint has answered. */
@@ -30210,7 +30211,7 @@ class Component extends DCLogic {
         return;
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
-                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin) ? { paidPin: o.paidPin } : {}));
+                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {}));
     }, 2500);
   }
 
@@ -30223,14 +30224,16 @@ class Component extends DCLogic {
 
   /* The second tap of a payment: RECEIVE. `paid` is what was paid, where
    * this phone was the till; a holder's own withdrawal with change has none. */
-  fcChangeWaiting(sats, paid, unit, paidPin) {
+  /* `paidPin`, `only`: the PIN typed for the payment and the key of the card that paid; the PIN is carried only with the key, and the
+   * tap is held to that card (`fcWriteRun`). */
+  fcChangeWaiting(sats, paid, unit, paidPin, only) {
     const p = Math.round(Number(paid) || 0);
     this.blockedCard('fc-change', {
       tone: 'warn', title: 'TAP TO RECEIVE',
       reason: (p > 0 ? 'Paid ' + this.fcSats(p, unit) + '. ' : 'The money is off the card. ')
         + 'Tap the card again to receive its ' + this.fcSats(sats, unit) + ' of change. ' + this.fcNoPinWords(),
       chip: (p > 0 ? 'Tap 2 of 2. ' : '') + 'The change is kept for that card and no other.',
-      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, paidPin ? { paidPin } : {})),
+      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, (paidPin && only) ? { paidPin, only } : {})),
       shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the change is left for later') },
     });
   }
@@ -30348,10 +30351,11 @@ class Component extends DCLogic {
                   * the same tap with the PIN typed for the payment, so nobody is asked for it twice (`paidPin`). Only once the card has taken some of
                   * its change (so it is the card that is owed it): a card that took none and wants a PIN is asked for it, as any other, and the PIN of
                   * one card is never put to another. */
-                 if (opt.change && opt.paidPin) {
+                 // (the payment's PIN goes only to the payment's own card, `only`, and only once that card has taken some change with none)
+                 if (opt.change && opt.paidPin && opt.only) {
                    const first = (w) => W.cardWrite(link, Object.assign({ progress }, w, opt.only ? { only: opt.only } : {}));
                    return first({ change: true }).then((w) => {
-                     if (!(w && w.left > 0 && w.why === 'pin-needed')) return w;
+                     if (!(w && Number(w.amount) > 0 && w.left > 0 && w.why === 'pin-needed')) return w;
                      return first({ pin: opt.paidPin }).then((w2) => Object.assign({}, w2, { amount: (Number(w.amount) || 0) + (Number(w2.amount) || 0), sats: (Number(w.sats) || 0) + (Number(w2.sats) || 0) }));
                    });
                  }
@@ -30366,8 +30370,8 @@ class Component extends DCLogic {
             (e) => ((opt.owner && e && e.card === 'not-owner') || (opt.change && e && e.card === 'pin-needed') || (!pin && e && e.card === 'pin-needed'))
               ? this.fcWriteAsk(Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false }))
               // (TRY AGAIN on NOT ON THE CARD YET with another card held up: nothing written to it, and the same two choices, `fcNotYet`)
-              : (opt.notYet && e && e.card === 'wrong-card')
-                ? this.fcNotYet(Object.assign({}, opt, { other: true }), pin)
+              : ((opt.notYet || opt.receive) && e && e.card === 'wrong-card')
+                ? this.fcNotYet(Object.assign({}, opt, { other: true }, opt.receive ? { notYet: true, changeNotYet: true } : {}), pin)
               : (e && e.card === 'cancelled')
                 ? this.fcStillWaiting(opt, pin)
                 /* The card left after some pieces went on: the sheet again by
@@ -30651,7 +30655,8 @@ class Component extends DCLogic {
     this.haptic && this.haptic('warning');
     console.log('[foxy] card: not read; the ' + (change ? 'change' : 'money') + ' made for it waits on this phone');
     // the PIN of this flow: this tap's, or a change tap's payment's (`paidPin`, put to the card with no PIN first)
-    const viaPaid = !pin && change && !!(opt && opt.paidPin) && !!(opt && opt.change);
+    // (only with the payment's own card named, `opt.only`: a card guessed here from what is owed is never sent the payment's PIN)
+    const viaPaid = !pin && change && !!(opt && opt.paidPin) && !!(opt && opt.change) && !!(opt && opt.only) && key === opt.only;
     const held = { pin: String(pin || (viaPaid ? opt.paidPin : '') || '') };
     this._fcNotYetHeld = held;
     const o = Object.assign({}, opt, { notYet: true, other: undefined, paidPin: undefined }, key ? { only: key } : {});
@@ -31873,7 +31878,7 @@ class Component extends DCLogic {
         // and on to the mint WITHDRAW TO chose, where it was another (26n-card-withdraw-to.js, `fcWdCross`)
         if (this.fcWdCross) this.fcWdCross(took + this.fcAmt(r), u);
         const ch = r && r.change;
-        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin);
+        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
       }, (e) => {
         absorb(e);
         /* The sheet looked for the card again and was dismissed, or a sheet for
