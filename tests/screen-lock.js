@@ -197,7 +197,7 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
     };
     const body = ['pinOverlay(opts) {', 'pinDismiss() {', 'pinSetup(onDone) {', 'pinSetupPads(onDone) {',
                   'pinConfirmWarning(pin, onDone) {', 'pinTry(pin) {', 'pinLock() {',
-                  'pinUnlocked() {', 'watchWake() {', 'wakeWork() {']
+                  'pinUnlocked() {', 'lockInert(on) {', 'watchWake() {', 'wakeWork() {']
       .filter(sig => sig !== 'wakeWork() {' || src.indexOf('\n  ' + sig) >= 0)
       .map(method).join(',\n');
     /* `face` is what the phone answers when a face is asked: 'yes', 'no' or
