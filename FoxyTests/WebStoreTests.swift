@@ -563,7 +563,7 @@ extension WebStoreTests {
         ("foxy.cashu.move", "{\"quote\":\"q\"}"),
         ("foxy.cashu.onchain.out", "[{\"quote\":\"q\"}]"),
         ("foxy.cashu.unitswap", "[{\"id\":\"u\"}]"),
-        ("foxy.cashu.convert", "{\"r\":{\"mint\":\"https://m\"}}"),
+        ("foxy.cashu.convert", "[{\"id\":\"r\",\"state\":\"claimed\",\"proofs\":" + piece + "}]"),
         ("foxy.cashu.carry", "[{\"id\":\"c\",\"state\":\"asked\"}]"),
         ("foxy.cashu.outtoken", "{\"token\":\"" + token + "\"}"),
         ("foxy.req.unclaimed", "{\"r1\":{\"token\":\"" + token + "\"}}"),
@@ -622,6 +622,8 @@ extension WebStoreTests {
         ("foxy.cashu.imported", "[\"s1\"]"),
         ("foxy.flashcard.cards", "{\"02ab\":{\"i\":3,\"pieces\":{\"n\":{\"amount\":8}}}}"),
         ("foxy.pin.v1", "{\"salt\":\"aa\",\"hash\":\"bb\"}"),
+        // a conversion's record, finished or not: its money is in a pile or a melt (red team 2026-11-22, STR-C2)
+        ("foxy.cashu.convert", "[{\"id\":\"r\",\"state\":\"done\",\"mint\":\"https://m\",\"sats\":100}]"),
     ]
 
     func testEveryKindOfMoneyAnOlderVersionKeptIsMoney() {

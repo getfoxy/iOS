@@ -61,7 +61,7 @@ stops when any of them holds money, or anything that may be money
 - with anything in it: a pile (`foxy.cashu.proofs`, `.proofs.<mint>`,
   `.proofs.<mint>@<unit>`), words an older install kept (`foxy.seed.v1`),
   `foxy.cashu.held`, `.melting`, `.swaps`, `.move`,
-  `.unitswap`, `.convert`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
+  `.unitswap`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
   `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`, `.swaps`,
   `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`, `.sales`,
   `foxy.store.bringin`, `.broughtleft`;
@@ -78,7 +78,11 @@ stops when any of them holds money, or anything that may be money
   signature) or a token anywhere inside it, text that is itself JSON included.
 
 The history (`foxy.cashu.log`, `.audit`), the pieces the mint called spent
-(`foxy.cashu.quarantine`) and every setting are never money. A value the wallet
+(`foxy.cashu.quarantine`) and every setting are never money. Nor is a
+conversion's record (`foxy.cashu.convert`): its sats are in a pile, a melt or
+`foxy.req.unclaimed`, each money on its own, and Build 26 keeps the last
+finished record until another conversion is written, so on the list it stopped
+every launch; it is money only where it holds a piece or a token, as any key. A value the wallet
 would never write is taken as money.
 
 **Leftovers.** Four of those keys are money only while a mint says so, and a

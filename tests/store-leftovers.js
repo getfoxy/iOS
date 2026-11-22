@@ -57,7 +57,7 @@ const LISTED = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting',
   'foxy.store.bringin', 'foxy.store.broughtleft']);
 /* Listed keys judged entry by entry, or taken off (WebStore.swift `byEntry`, `offList`; red team 2026-11-22). */
 const BY_ENTRY = new Set(['foxy.cashu.onchain.out']);
-const OFF_LIST = new Set([]);
+const OFF_LIST = new Set(['foxy.cashu.convert']);
 const ALWAYS = new Set([...LISTED].filter((k) => !BY_ENTRY.has(k) && !OFF_LIST.has(k)));
 const NEVER = new Set(['foxy.cashu.log', 'foxy.cashu.audit', 'foxy.cashu.quarantine']);
 const KEYS = { outtoken: 'foxy.cashu.outtoken', quotes: 'foxy.cashu.quotes', quotesOld: 'foxy.cashu.quotes.old', txmeta: 'foxy.txmeta', log: 'foxy.cashu.log' };

@@ -332,6 +332,23 @@ final class UpgradeRowsTests: XCTestCase {
         }
     }
 
+    // MARK: STR-C2 foxy.cashu.convert
+
+    /// Build 26 `putConvert` keeps one record a payment ({id, hash, mint, at, state, from, to, sats, got, ...}), and
+    /// `convertPruned` drops finished ones only when another is written. No state of it holds money: the sats are in a
+    /// pile, a melt or `foxy.req.unclaimed`, each money on its own.
+    func testAConversionsRecordIsNotMoneyUnlessItHoldsAPiece() {
+        let k = "foxy.cashu.convert"
+        XCTAssertFalse(WebStore.alwaysMoney.contains(k))
+        for state in ["done", "kept", "failed", "owed", "claimed", "quoting", "swapping"] {
+            let v = #"[{"id":"r1","hash":"req-r1","mint":"https://m.test","at":\#(oldMs),"state":"\#(state)","from":"sat","to":"usd","sats":1000,"got":1000,"usd":95,"asked":95,"triedAt":\#(oldMs),"tries":1,"swap":"sw-1"}]"#
+            XCTAssertFalse(money(k, v), state)
+            XCTAssertFalse(stops([[k, v]]), state)
+        }
+        XCTAssertTrue(money(k, #"[{"id":"r1","state":"claimed","proofs":[{"amount":8,"id":"00ab","secret":"s1","C":"02aa"}]}]"#), "a piece in it")
+        XCTAssertTrue(money(k, #"[{"id":"r1","kept":"cashuBo2FteBtodHRwczovL20uZXhhbXBsZQ"}]"#), "a token in it")
+    }
+
     // MARK: STR-C1 foxy.cashu.onchain.out
 
     /// Build 26 `onchainPay` writes the row SENDING with the proofs it melts; `noteOnchainOut` adds `outputs` before the

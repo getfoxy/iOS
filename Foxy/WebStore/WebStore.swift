@@ -133,7 +133,7 @@ enum WebStore {
      *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
      *                            (`Leftovers.carried`, STR-H13). */
     static let byEntry: Set<String> = ["foxy.cashu.onchain.out"]
-    static let offList: Set<String> = []
+    static let offList: Set<String> = ["foxy.cashu.convert"]
     static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
     static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
     /// An on-chain address is watched this long (the wallet's ONCHAIN_WATCH_DAYS).

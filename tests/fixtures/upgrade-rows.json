@@ -10,6 +10,12 @@
    "value": "[{\"quote\":\"q3\",\"address\":\"bc1qz\",\"sats\":20000,\"feeSats\":0,\"splitFee\":0,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}],\"at\":1794990000000,\"mint\":\"https://m.test\",\"state\":\"SENDING\"}]"},
   {"why": "a payout the mint answered PENDING", "key": "foxy.cashu.onchain.out", "money": true,
    "value": "[{\"quote\":\"q4\",\"sats\":20000,\"proofs\":[],\"outputs\":[],\"state\":\"PENDING\"}]"},
+  {"why": "a conversion swapped (putConvert, state done)", "key": "foxy.cashu.convert", "money": false,
+   "value": "[{\"id\":\"r1\",\"hash\":\"req-r1\",\"mint\":\"https://m.test\",\"at\":1787000000000,\"state\":\"done\",\"from\":\"sat\",\"to\":\"usd\",\"sats\":1000,\"got\":1000,\"usd\":95,\"asked\":95,\"gotTo\":94,\"gotUsd\":94,\"triedAt\":1787000000000,\"tries\":1,\"swap\":\"sw-1\"}]"},
+  {"why": "a conversion still to be swapped (state claimed): its sats are in the pile", "key": "foxy.cashu.convert", "money": false,
+   "value": "[{\"id\":\"r2\",\"hash\":\"req-r2\",\"mint\":\"https://m.test\",\"at\":1794990000000,\"state\":\"claimed\",\"from\":\"sat\",\"to\":\"usd\",\"sats\":500,\"got\":500,\"pileAt\":500,\"seq\":3}]"},
+  {"why": "a conversion record that holds a piece", "key": "foxy.cashu.convert", "money": true,
+   "value": "[{\"id\":\"r3\",\"state\":\"claimed\",\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}]}]"},
   {"why": "a payout PAID whose change outputs were not cleared", "key": "foxy.cashu.onchain.out", "money": true,
    "value": "[{\"quote\":\"q5\",\"proofs\":[],\"outputs\":[{\"amount\":0,\"id\":\"00ab\",\"B_\":\"02bb\"}],\"state\":\"PAID\"}]"}
  ]
