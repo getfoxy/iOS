@@ -156,6 +156,7 @@ let package = Package(
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
                 "CardReselectTests.swift",
+                "BackgroundCloseTests.swift",
             ]
         ),
     ]

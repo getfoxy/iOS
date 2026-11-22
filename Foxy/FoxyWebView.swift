@@ -1433,6 +1433,8 @@ final class WebHostController: UIViewController {
         SeedVault.putAway()
         // nor does a seed screen stay up, to be found over the PIN lock on return
         SeedScreens.closeAll()
+        // nor a share or export sheet, the scanner, an alert or the live camera (LOCK-H2)
+        bridge.closeForBackground()
         // the store's log folded and this session's door kept for the next report, inside a task that ends when it is done
         if let launch = storeLaunch, launch.link != nil {
             var task = UIBackgroundTaskIdentifier.invalid

@@ -30,6 +30,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 
     /// Live camera sitting on top of the web view, inside the send screen's pane.
     private var live: LiveScanner?
+    /// The full-screen scanner while it is up, and the export sheet's request and file while it is: what going to the
+    /// background closes (`closeForBackground`). Main queue only.
+    private var scannerOpen: QRScannerViewController?
+    private var exportOpen: (id: String, file: URL)?
 
     /// The system paste button, laid over the page's own paste button.
     private var pasteHost: PasteHost?
@@ -1253,13 +1257,36 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             return
         }
         let scanner = QRScannerViewController(prompt: prompt) { [weak self] result in
+            self?.scannerOpen = nil
             switch result {
             case .success(let text):  self?.resolve(id: id, text: text, error: nil)
             case .failure(let error): self?.resolve(id: id, text: nil, error: error.localizedDescription)
             }
         }
         scanner.modalPresentationStyle = .fullScreen
+        scannerOpen = scanner
         presenter.present(scanner, animated: true)
+    }
+
+    /// Foxy going to the background (LOCK-H2). What Foxy presents over the page is a native view above it, and so above
+    /// FOXY IS LOCKED once the cover comes off on the way back: a share sheet holding a bearer token, the export sheet
+    /// holding every unclaimed token, the full-screen scanner, an alert asking a yes. They all go now: the alerts answered
+    /// no, the scan cancelled, the export's file deleted and its answer "cancelled", the share sheet closed, and the live
+    /// camera pane stopped (the page puts it back once the lock is down, `syncPreview`). Main queue only.
+    func closeForBackground() {
+        live?.stop()
+        NativePrompts.shared.cancelAll()
+        scannerOpen?.cancelForBackground()
+        scannerOpen = nil
+        if let open = exportOpen {
+            exportOpen = nil
+            TextExport.remove(open.file)
+            resolve(id: open.id, text: "cancelled", error: nil)
+        }
+        if let presenter, let shown = presenter.presentedViewController,
+           shown is UIActivityViewController || shown is UIAlertController {
+            presenter.dismiss(animated: false)
+        }
     }
 
     /// Show the camera inside a rectangle the page measured for us.
@@ -1626,9 +1653,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             sheet.completionWithItemsHandler = { _, completed, _, error in
                 if let error { print("[foxy] export sheet:", error) }
                 TextExport.remove(file)
+                // answered once: going to the background answers it "cancelled" itself (`closeForBackground`)
+                guard self.exportOpen?.id == id else { return }
+                self.exportOpen = nil
                 self.resolve(id: id, text: completed ? "saved" : "cancelled", error: nil)
             }
             print("[foxy] offering a text file to save,", text.count, "characters")
+            self.exportOpen = (id: id, file: file)
             presenter.present(sheet, animated: true)
         }
     }

@@ -8805,8 +8805,9 @@ class Component extends DCLogic {
     const unlocked = () => {
       this._pinLocked = false;
       this.pinDismiss();
-      // what was under the lock is in reach again
+      // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it
       this.lockInert(false);
+      if (this.syncPreview) this.syncPreview();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
@@ -8867,8 +8868,9 @@ class Component extends DCLogic {
       });
     };
     ask();
-    // and nothing under it is in reach while it is up
+    // and nothing under it is in reach while it is up: no live camera over it, no paste control (`syncPreview`)
     this.lockInert(true);
+    if (this.syncPreview) this.syncPreview();
     tryFace(true);
     /* And the phone is told the page has the screen: the lock is drawn, opaque
      * and without a fade, so the launch image over it, or the cover put up as
@@ -11503,6 +11505,9 @@ class Component extends DCLogic {
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+     * would be paid or taken under the lock, out of sight. */
+    if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');
     const kind = W.classify(t);
     /* In the till nothing is paid and nothing is joined: a token is taken, the rest is said no to (26m-till.js, `tillAccept`).
@@ -12907,6 +12912,13 @@ class Component extends DCLogic {
       const W = window.FoxyWallet;
       // the native side says how long Foxy was really in the background
       if (typeof away === 'number') {
+        /* The native side stopped the camera pane as Foxy went (LOCK-H2): it is put back by `syncPreview`, now where
+         * nothing is over the scan screen, or once the lock is down. */
+        if (this._previewOn) {
+          this._previewOn = false; this._previewKey = '';
+          // after the lock below, which is up by then where there is one
+          setTimeout(() => { if (this.syncPreview) this.syncPreview(); }, 0);
+        }
         /* Face ID and Control Center take focus without the background: Foxy never left. So does the phone's card sheet, and its going is the page
          * coming back with no time away: the screen behind the sheet can stop telling a person to remove a card that is long gone. */
         if (away < 1) { this.fcSheetGone(); return; }
@@ -13248,7 +13260,10 @@ class Component extends DCLogic {
      * the page and the pane is above it. */
     const R = window.FoxyReceiving, M = window.FoxyMoving, G = window.FoxyGate;
     const gated = !!(G && G.visible && G.visible());
-    const covered = gated || !!this._takingToken
+    /* Nor under FOXY IS LOCKED (QR-H1, LOCK-H3). Back from the background on a scan screen, the pane came back above the
+     * lock, live, and what it read went to `acceptTarget` under it; Apple's paste control sat over home's PASTE above the
+     * lock pad the same way. The camera starts once the lock is down. */
+    const covered = gated || !!this._pinLocked || !!this._takingToken
       || !!(R && R.visible && R.visible()) || !!(M && M.visible && M.visible())
       || !!(typeof document !== 'undefined' && document.getElementById('foxy-stage'));
     // (an invoice is no longer checked against the mint's node before the confirmation, so nothing holds the camera for that any more)
@@ -13284,6 +13299,7 @@ class Component extends DCLogic {
       const scanning = sc === 'sendHow' || sc === 'sendScan';
       const why = !scanning ? '' : this._blockedEl ? 'a card is up'
         : gated ? 'the connection screen is up'
+        : this._pinLocked ? 'Foxy is locked'
         : covered ? 'what it read is being taken' : 'an invoice is being checked';
       if (why !== (this._noCameraWhy || '')) {
         this._noCameraWhy = why;
@@ -13346,7 +13362,7 @@ class Component extends DCLogic {
       this._slideWait = setTimeout(() => this.syncPreview(), 150);
     };
     this._previewOn = W.startPreview(el, text => {
-      if (!this._previewOn) {
+      if (!this._previewOn || this._pinLocked) {
         console.log('[foxy] scan: a code came after the camera had been let go; ignored');
         return;
       }

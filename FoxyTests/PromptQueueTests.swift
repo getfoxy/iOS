@@ -41,6 +41,25 @@ final class PromptQueueTests: XCTestCase {
         PromptQueue(show: { screen.show($0, $1, $2) }, checkEvery: nil)
     }
 
+    /// LOCK-H2: going to the background answers every prompt no, the one up and the ones waiting, and takes it down.
+    func testGoingToTheBackgroundAnswersEveryPromptNo() {
+        let screen = Screen()
+        let q = queue(screen)
+        var heard: [String] = []
+        q.ask(prompt("Allow Foxy to contact x?"), on: nil) { heard.append("host \($0)") }
+        q.ask(prompt("Continue without Tor?"), on: nil) { heard.append("tor \($0)") }
+        q.cancelAll()
+        XCTAssertEqual(heard, ["host false", "tor false"])
+        XCTAssertEqual(screen.dismissed, ["Allow Foxy to contact x?"], "the alert that was up is taken down")
+        XCTAssertTrue(screen.up.isEmpty)
+        XCTAssertFalse(q.isShowing)
+        XCTAssertEqual(q.waitingCount, 0)
+        XCTAssertEqual(screen.shown, ["Allow Foxy to contact x?"], "the one waiting is never shown")
+        // a late tap on the alert that went down counts for nothing
+        screen.tap("Allow Foxy to contact x?", true)
+        XCTAssertEqual(heard, ["host false", "tor false"])
+    }
+
     func testOneAlertAtATimeInTheOrderAsked() {
         let screen = Screen()
         let q = queue(screen)

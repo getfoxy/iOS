@@ -177,13 +177,17 @@ final class QRScannerViewController: UIViewController {
 
     @objc private func cancelTapped() { finish(.failure(ScanError.cancelled)) }
 
-    private func finish(_ result: Result<String, Error>) {
+    /// Foxy going to the background: the scan is cancelled and the camera is down at once, so it is not found above
+    /// FOXY IS LOCKED on the way back (LOCK-H2).
+    func cancelForBackground() { finish(.failure(ScanError.cancelled), animated: false) }
+
+    private func finish(_ result: Result<String, Error>, animated: Bool = true) {
         guard !finished else { return }        // a steady hand fires this twice
         finished = true
         if session.isRunning {
             DispatchQueue.global(qos: .userInitiated).async { self.session.stopRunning() }
         }
-        dismiss(animated: true) { self.done(result) }
+        dismiss(animated: animated) { self.done(result) }
     }
 }
 

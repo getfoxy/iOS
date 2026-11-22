@@ -881,8 +881,9 @@
     const unlocked = () => {
       this._pinLocked = false;
       this.pinDismiss();
-      // what was under the lock is in reach again
+      // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it
       this.lockInert(false);
+      if (this.syncPreview) this.syncPreview();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
@@ -943,8 +944,9 @@
       });
     };
     ask();
-    // and nothing under it is in reach while it is up
+    // and nothing under it is in reach while it is up: no live camera over it, no paste control (`syncPreview`)
     this.lockInert(true);
+    if (this.syncPreview) this.syncPreview();
     tryFace(true);
     /* And the phone is told the page has the screen: the lock is drawn, opaque
      * and without a fade, so the launch image over it, or the cover put up as

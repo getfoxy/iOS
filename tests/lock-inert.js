@@ -7,7 +7,8 @@
  * is on top, so swiping on from the lock read the balance behind it and a double tap pressed SEND. While locked, every
  * other child of the body is inert and hidden from assistive technology, what is put in the body then is too, the field
  * that had the focus gives it up, and the lock is a modal dialog. All of it is undone by the unlock, for what the lock
- * put there only. */
+ * put there only. And the scan screen's live camera, a native pane above the page, is off while locked: a code read then is
+ * not acted on, and the camera comes back with the unlock. */
 const { funded } = require('./flashcard-kit');
 const { appOn, settle } = require('./flashcard-ui-kit');
 
@@ -68,6 +69,44 @@ const shut = (n) => n.hasAttribute('inert') && n.getAttribute('aria-hidden') ===
   check('nothing marked is left', !doc.querySelector('[data-lock-inert]'));
   const after = doc.createElement('div'); doc.body.appendChild(after); await settle();
   check('and what comes after the unlock is left alone', !after.hasAttribute('inert') && !after.hasAttribute('aria-hidden'));
+
+  /* The scan screen's live camera is a native pane above the page, and so above the lock: it is off while the lock is up,
+   * a code it read then is not acted on, and it comes back once the lock is down (QR-H1, LOCK-H3). */
+  {
+    const calls = [];
+    let onCode = null;
+    const keep = { start: W.startPreview, stop: W.stopPreview, paste: W.startPasteButton, unpaste: W.stopPasteButton };
+    W.startPreview = (el, cb) => { calls.push('start'); onCode = cb; return true; };
+    W.stopPreview = () => { calls.push('stop'); };
+    W.startPasteButton = () => { calls.push('paste'); return true; };
+    W.stopPasteButton = () => { calls.push('unpaste'); };
+    const pane = doc.createElement('div'); pane.setAttribute('data-qr-vignette', '1');
+    doc.body.appendChild(pane);
+    const b = appOn(H, { screen: 'sendScan' }, { send: true });
+    let taken = 0;
+    b.tillAccept = null;
+    const realAccept = b.acceptTarget.bind(b);
+    b.acceptTarget = (t) => { const r = realAccept(t); if (r !== false) taken++; return r; };
+    b.syncPreview();
+    check('(the scan screen has its camera)', calls.join(',') === 'start' && b._previewOn, calls.join(','));
+    calls.length = 0;
+    b.pinLock();
+    await settle();
+    check('the lock takes the camera down', calls.indexOf('stop') >= 0 && !b._previewOn, calls.join(','));
+    calls.length = 0;
+    b.syncPreview();
+    check('and nothing puts it back while the lock is up', calls.indexOf('start') < 0, calls.join(','));
+    if (onCode) onCode('cashuBforged');
+    check('a code the camera read under the lock is not acted on', taken === 0);
+    check('nor is one handed to acceptTarget while locked (a Lightning address goes nowhere)',
+      realAccept('user@example.com') === false && b.state.screen === 'sendScan', b.state.screen);
+    for (const d of '1234') keyOf(b._pinEl, d).click();
+    Array.from(b._pinEl.querySelectorAll('div')).find((x) => (x.textContent || '').trim() === 'UNLOCK').click();
+    await settle();
+    check('unlocked, the camera is back', !b._pinLocked && calls.indexOf('start') >= 0 && b._previewOn, calls.join(','));
+    pane.remove();
+    Object.assign(W, { startPreview: keep.start, stopPreview: keep.stop, startPasteButton: keep.paste, stopPasteButton: keep.unpaste });
+  }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall lock-inert checks pass');
   process.exit(failed ? 1 : 0);

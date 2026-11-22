@@ -448,6 +448,13 @@
       const W = window.FoxyWallet;
       // the native side says how long Foxy was really in the background
       if (typeof away === 'number') {
+        /* The native side stopped the camera pane as Foxy went (LOCK-H2): it is put back by `syncPreview`, now where
+         * nothing is over the scan screen, or once the lock is down. */
+        if (this._previewOn) {
+          this._previewOn = false; this._previewKey = '';
+          // after the lock below, which is up by then where there is one
+          setTimeout(() => { if (this.syncPreview) this.syncPreview(); }, 0);
+        }
         /* Face ID and Control Center take focus without the background: Foxy never left. So does the phone's card sheet, and its going is the page
          * coming back with no time away: the screen behind the sheet can stop telling a person to remove a card that is long gone. */
         if (away < 1) { this.fcSheetGone(); return; }
@@ -789,7 +796,10 @@
      * the page and the pane is above it. */
     const R = window.FoxyReceiving, M = window.FoxyMoving, G = window.FoxyGate;
     const gated = !!(G && G.visible && G.visible());
-    const covered = gated || !!this._takingToken
+    /* Nor under FOXY IS LOCKED (QR-H1, LOCK-H3). Back from the background on a scan screen, the pane came back above the
+     * lock, live, and what it read went to `acceptTarget` under it; Apple's paste control sat over home's PASTE above the
+     * lock pad the same way. The camera starts once the lock is down. */
+    const covered = gated || !!this._pinLocked || !!this._takingToken
       || !!(R && R.visible && R.visible()) || !!(M && M.visible && M.visible())
       || !!(typeof document !== 'undefined' && document.getElementById('foxy-stage'));
     // (an invoice is no longer checked against the mint's node before the confirmation, so nothing holds the camera for that any more)
@@ -825,6 +835,7 @@
       const scanning = sc === 'sendHow' || sc === 'sendScan';
       const why = !scanning ? '' : this._blockedEl ? 'a card is up'
         : gated ? 'the connection screen is up'
+        : this._pinLocked ? 'Foxy is locked'
         : covered ? 'what it read is being taken' : 'an invoice is being checked';
       if (why !== (this._noCameraWhy || '')) {
         this._noCameraWhy = why;
@@ -887,7 +898,7 @@
       this._slideWait = setTimeout(() => this.syncPreview(), 150);
     };
     this._previewOn = W.startPreview(el, text => {
-      if (!this._previewOn) {
+      if (!this._previewOn || this._pinLocked) {
         console.log('[foxy] scan: a code came after the camera had been let go; ignored');
         return;
       }
