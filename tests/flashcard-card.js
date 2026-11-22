@@ -845,8 +845,8 @@ function makeCard(opts) {
               + byte(s.book && told ? s.book.last : 0);
           }
           // P1 = 4: when the no-PIN window that runs began, the profiles (the certificate and keys per load), the loads left today
-          // 3.0: byte 55 is 7F on a card whose record is set and that was refused its paid list (D210)
-          if (p1 === 4) out += u32(told && s.noPinSpent !== 0 ? s.noPinStart : 0) + ((V30 && s.record.set && !s.paid) ? '7f03' : 'ff03') + u16(told ? loadsLeft() : 0);
+          // 3.0: byte 55 bit 3 is clear (D228: no wait on every payment), F7, and 77 on a card whose record is set and that was refused its paid list (D210)
+          if (p1 === 4) out += u32(told && s.noPinSpent !== 0 ? s.noPinStart : 0) + (V30 ? (s.record.set && !s.paid ? '7703' : 'f703') : 'ff03') + u16(told ? loadsLeft() : 0);
         }
         return out + '9000';
       }

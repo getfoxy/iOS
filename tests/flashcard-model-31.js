@@ -3,7 +3,7 @@
  *
  *     node tests/flashcard-model-31.js
  *
- * tests/fixtures/flashcard-transcript-31.json is the card repository's spec/vectors/transcript.json on its wait-per-second branch
+ * tests/fixtures/flashcard-transcript-31.json is the card repository's spec/vectors/transcript.json on card-3.1-on-ib (3.1 merged onto D228)
  * (855 exchanges, recorded under jCardSim by CashuAppletTest from the 3.1 applet), copied unchanged; its SHA-256 is in
  * tests/fixtures/flashcard-transcript-keys-31.json with the simulated card's scalars. The model (tests/flashcard-card.js made
  * with `version: '3.1'`) is sent every command as recorded and its answer compared: to the byte where the recording says
