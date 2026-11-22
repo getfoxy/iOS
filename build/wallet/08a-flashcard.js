@@ -4209,13 +4209,17 @@
     return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
   }
 
-  /* A card as this phone has just read it in full (`card.bare` reads list no pieces, and say nothing of what it holds). Kept where the
-   * read says it is this phone's (the owner's grant, or its own refund key on the card's record); where the card says it is another
-   * phone's now (the grant refused, or a record under another refund key) only `handed` is set and the figures stand as they were.
-   * Never fails the read it is part of. */
+  /* A card as this phone has just read it, or as it is after a write of this phone's that went whole (`cardAfterWrite`: what was read in
+   * that tap and what the card took). A short read (`card.bare`) lists every place with what it holds but no nonce, so its figures are
+   * the card's own and are kept; a card with no list of its places at all says nothing of what it holds, and is not. (A card of 128
+   * places, every 2.3 card, is read short by every write: MY CARDS said $0.00 after a set-up and its first $21 until the card was read
+   * again, the keeper's report of 2026-11-21.) Kept where the read says it is this phone's (the owner's grant, or its own refund key on
+   * the card's record); where the card says it is another phone's now (the grant refused, or a record under another refund key) only
+   * `handed` is set and the figures stand as they were. Never fails the read it is part of. */
   function cardSeenNote(card) {
     try {
-      if (!card || !card.key || card.bare || !card.info || !card.record) return false;
+      if (!card || !card.key || !card.info || !card.record) return false;
+      if (card.bare && !(Array.isArray(card.pieces) && Array.isArray(card.slots))) return false;
       var files = cardsOnFile();
       var row = files[card.key];
       if (!row) return false;
@@ -11850,14 +11854,18 @@
    * is not read again, so this is what was read at the start of the tap, less the pieces it signed for (their places are spent now).
    * A limit that was lifted and put back begins the day again (`cardUnderPin`): nothing of it is spent, the no-PIN allowance's count goes
    * with it, and the day turns 24 hours on from the card's own clock. Change made for the card and anything else that goes on it later
-   * is not in it: the card's next tap shows that. Null for a read that does not list the pieces whole (`bare`). */
-  function cardAfterTake(card, nonces, lifted) {
-    if (!card || card.bare || !Array.isArray(card.pieces) || !card.info) return null;
+   * is not in it: the card's next tap shows that. Null for a read that does not list the pieces whole (`bare`), unless the places that
+   * went are named (`places`, by their place on the card: a short read lists every place and what it holds, with no nonce), which is
+   * how a payment from this phone's own card tells MY CARDS what is left on it (`cardSeenNote`). */
+  function cardAfterTake(card, nonces, lifted, places) {
+    if (!card || (card.bare && !places) || !Array.isArray(card.pieces) || !card.info) return null;
     // (a card of 1.23 paid from as one unit, `cardInUnit`: the whole card after it, both units)
     if (card.whole) card = card.whole;
     var gone = {};
     (nonces || []).forEach(function (n) { if (n) gone[n] = true; });
-    var left = card.pieces.filter(function (x) { return !(x && gone[x.nonce]); });
+    var at = places || {};
+    var went = function (x) { return !!x && ((!!x.nonce && !!gone[x.nonce]) || (x.i >= 0 && !!at[String(x.i)])); };
+    var left = card.pieces.filter(function (x) { return !went(x); });
     var info = Object.assign({}, card.info, { unspent: left.length, spent: card.info.spent + (card.pieces.length - left.length) });
     if (lifted && Number(info.limit) > 0) {
       info.windowStart = info.now;
@@ -11866,7 +11874,7 @@
     }
     var after = Object.assign({}, card, {
       info: info, pieces: left, balance: left.reduce(function (n, x) { return n + x.amount; }, 0),
-      slots: (card.slots || []).map(function (x) { return (x && x.state === 'unspent' && gone[x.nonce]) ? { state: 'spent', i: x.i } : x; }),
+      slots: (card.slots || []).map(function (x) { return (x && x.state === 'unspent' && went(x)) ? { state: 'spent', i: x.i } : x; }),
       day: cardDayOf(info), noPin: cardNoPinOf(info),
     });
     if (after.units) { cardSortUnits(after); after.balance = after.units[after.record.unit === 'usd' ? 'usd' : 'sat'].balance; }
@@ -12612,6 +12620,7 @@
       signedNonces = signed.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; });
       // a holder's own taking-off lets the card go and does not read it again (`opts.hold` does): what is on it is worked out from the read
       if (o.lift && !o.hold) afterCard = cardAfterTake(cardAsLeft(), signedNonces.concat(burnedNonces), lift);
+      seenAfter(signedNonces.concat(burnedNonces));
       if (made.length) {
         row = made[0];
         moreRows = moreRows.concat(made.slice(1));
@@ -12840,6 +12849,23 @@
       throw e;
     });
 
+    /* This phone's own card, once it has signed: what MY CARDS and its screen as last seen say it holds is the read at the start of this tap
+     * less what it signed for (`cardAfterTake`, by place where the read was short), with no new read: the payment, a withdrawal or a
+     * card's SWAP is known here exactly, and the card's next tap shows anything else (the keeper's report of 2026-11-21: a card showed
+     * what it held before). The change written back later is a write of this phone's, and notes itself (`cardWrite`). Never fails. */
+    function seenAfter(nonces) {
+      if (!own) return;
+      try {
+        var nonceOf = function (p) { var parts = p && cardSecretParts(p.secret); return parts ? parts.nonce : ''; };
+        var off = /** @type {Object<string, boolean>} */ ({});
+        (nonces || []).forEach(function (n) { if (n) off[n] = true; });
+        var places = /** @type {Object<string, boolean>} */ ({});
+        (picked || []).concat(burnPieces || []).forEach(function (p) { if (p && p.slot >= 0 && off[nonceOf(p)]) places[String(p.slot)] = true; });
+        var after = afterCard || cardAfterTake(cardAsLeft(), nonces, lift, places);
+        if (after) cardSeenNote(after);
+      } catch (eSeen) { console.warn('[foxy] card: what it holds now could not be kept for MY CARDS'); }
+    }
+
     /* The card as the tap read it, the pieces put aside with it (`asideNow`): they are on it still, and what it is shown holding after a
      * taking-off is what is on it, with the proof that failed kept on the piece for the screen's own check. */
     function cardAsLeft() {
@@ -12858,6 +12884,7 @@
         if (own) cardSpentHere(card.key, gone);
         spentOff = sumProofs(r.burned || []);
         if (o.lift && !o.hold) afterCard = cardAfterTake(cardAsLeft(), gone, lift);
+        seenAfter(gone);
         console.log('[foxy] card: ' + cardSaid(spentOff, cu) + ' the mint had spent is off the card; nothing else was on it to take');
         return cardLetGo(link, o, false).then(function () {
           released = !o.hold;

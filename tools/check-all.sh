@@ -237,6 +237,7 @@ check "flashcard owed change" 1 node tests/flashcard-owed.js
 check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
 check "my cards" 1 node tests/my-cards.js
+check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
 check "card delivery" 1 node tests/card-delivery.js
 check "card drop off ids" 1 node tests/card-dropoff.js
 check "card drop off while the owner is away" 1 node tests/card-dropoff-away.js
@@ -291,7 +292,7 @@ check "flashcard refill" 1 node tests/flashcard-refill.js
 check "flashcard release" 1 node tests/flashcard-release.js
 check "flashcard proofs" 1 node tests/flashcard-proofs.js
 check "flashcard own loads" 1 node tests/flashcard-own-loads.js
-check "flashcard withdrawal hold: own loads not proved again, no log, six outputs" 1 node tests/flashcard-withdraw-hold.js
+check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 check "flashcard offline" 1 node tests/flashcard-offline.js
 check "flashcard offline, screens" 1 node tests/flashcard-offline-ui.js
 check "flashcard in dollars" 1 node tests/flashcard-usd.js

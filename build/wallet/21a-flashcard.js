@@ -1609,6 +1609,9 @@
         } catch (eLog) {}
         // a short read lists no nonces, and says nothing of which pieces have left the card
         if (!card.bare && card.record.refundKey && cardsOnFile()[card.key]) cardRemember(card, card.pieces, true);
+        /* what MY CARDS says of it, where this phone owns it: the card as it is after this write (a set-up's first deposit, ADD FUNDS, a
+         * payment's change, SEND > FOXY CARD to it), with no new read and whatever screen comes next (`cardSeenNote` holds to whose it is) */
+        cardSeenNote(card);
         // what went on, in the card's unit: `amount`, and `sats` for a bitcoin card only (`back`, `change` and `refund` are in it too)
         // (`taught`: the keysets of its mint the card was taught in this tap, `cardTeachKeys`; `words`: what stopped a row, as the screen says it)
         var out = /** @type {any} */ ({ card: card, unit: wrote.unit || 'sat', amount: wrote.amount || 0, sats: wrote.sats, back: wrote.back || 0, change: wrote.change || 0, refund: wrote.refund || 0,
