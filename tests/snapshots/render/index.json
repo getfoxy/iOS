@@ -2669,6 +2669,16 @@
   "markup": "92f401725e45aa5636810e2774b095993ee29e03fe25183e51375860fa030b02",
   "vals": "a2d6f43a90f1320c49c7cba099e1b00a29129a1a2dd85bc07174f41e4abc26e9"
  },
+ "card: not on the card yet, the last sheet cancelled": {
+  "file": "800-card-not-on-the-card-yet-the-last-sheet-cancelled.html",
+  "markup": "2ebe2acd2129e87fd2c536fca0fc569a7dfc260a8d6dfee64fab38bbbaaa4f87",
+  "vals": "a2d6f43a90f1320c49c7cba099e1b00a29129a1a2dd85bc07174f41e4abc26e9"
+ },
+ "card: not on the card yet, another card at try again": {
+  "file": "801-card-not-on-the-card-yet-another-card-at-try-again.html",
+  "markup": "40e99f1f0f0bfe5cfc37bf71953eface3ab22ffe44dac6a9cd9256149fe4d2e1",
+  "vals": "a2d6f43a90f1320c49c7cba099e1b00a29129a1a2dd85bc07174f41e4abc26e9"
+ },
  "stage: 1f tap again, a payment": {
   "file": "712-stage-1f-tap-again-a-payment.html",
   "markup": "15bb0ef1dc902f78ceff780e29ccc3e17582ef86803b906f0cd8b1aa8733366e",
