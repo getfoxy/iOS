@@ -372,6 +372,7 @@ check "ecash id, other mints" 1 node tests/cashu-id-choice.js
 check "ecash id, screens" 1 node tests/cashu-id-ui.js
 check "ecash id, any wallet" 1 node tests/cashu-id-any.js
 check "ecash id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js
+check "ecash id, written first" 1 node tests/cashu-id-making.js
 # several IDs, a fresh one at every visit: the counter, the classes a listen asks, a restore a thousand deep, the list and its copy
 check "ecash ids" 1 node tests/cashu-ids.js
 check "ecash ids, screens" 1 node tests/cashu-ids-ui.js
