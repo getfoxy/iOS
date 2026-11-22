@@ -1099,6 +1099,15 @@
     return !!(req.transports && req.transports.length);
   }
 
+  /* Whether an over-payment would be made on the other phone's own word that it is online (`theirRoute`, from its tap offer)
+   * for more than a small extra: then it is asked about (`overpayCard`), never agreed by itself. Small is up to 128, in the
+   * payment's unit: the largest of the small pieces the change pool keeps (05-paying-this-mint.js `SMALL_PIECES`). */
+  overpayOnTheirWord(req, need) {
+    if (!req || req.theirRoute !== true) return false;
+    const over = Math.max(0, Math.round(Number(need && need.over) || (Number(need && need.pay) - Number(need && need.asked)) || 0));
+    return over > 128;
+  }
+
   /* RECEIVER NEEDS TO SCAN: the payment as a code, for the other phone's
    * camera, with SHARE for a receiver who is not in the room.
    *
@@ -1494,7 +1503,8 @@
        * offer and to sending again, and where the receiver had named no address
        * the card came up anyway, telling a payer whose change was on its way
        * back that the other phone would keep it. */
-      overOk = !!(go && go.overpayOk) || (direct && this.changeComesBack(req));
+      // (not on the other phone's own word that it is online: that is asked about once the extra is known, `overpayOnTheirWord`)
+      overOk = !!(go && go.overpayOk) || (direct && this.changeComesBack(req) && req.theirRoute !== true);
     } catch (e0) {
       endRun();
       this.setState({ reqBusy: false });
@@ -1644,14 +1654,20 @@
          * is a question with one sensible answer asked in the middle of paying
          * somebody. Handled, not asked about. */
         const comesBack = this.changeComesBack(req);
-        if (comesBack) {
+        const onTheirWord = comesBack && this.overpayOnTheirWord(req, e.foxyNeedsOverpay);
+        if (comesBack && !onTheirWord) {
           console.log('[foxy] no exact pieces, and the change comes straight back;'
             + ' paying ' + e.foxyNeedsOverpay.pay + ' for ' + e.foxyNeedsOverpay.asked);
           this.makeTokenForRequest(Object.assign({}, go || {}, { overpayOk: true }));
           return;
         }
+        /* Where the change coming back rests on the other phone's word alone and the extra is more than small, the card names
+         * the extra and whose word it is. */
+        const theirWord = onTheirWord ? (usdReq
+          ? 'They say they are online and will send the extra ' + this.moneyIn(Math.round(Number(e.foxyNeedsOverpay.over) || 0), 'usd') + ' back.'
+          : 'They say they are online and will send the extra ' + this.group(Math.round(Number(e.foxyNeedsOverpay.over) || 0)) + ' sats back.') : '';
         this.overpayCard(Object.assign({ unit: usdReq ? 'usd' : '' }, e.foxyNeedsOverpay,
-                                       { changeComesBack: false })).then((yes) => {
+                                       { changeComesBack: false }, theirWord ? { says: theirWord } : {})).then((yes) => {
           if (!yes) {
             this.setState({ req: null, sendPhase: null, screen: 'home', stack: [] });
             crossDone();
