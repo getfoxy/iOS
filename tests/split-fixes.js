@@ -269,6 +269,34 @@ async function c3() {
   ok(b.state.spShares === null, 'C3: on the payer screen a share\u2019s amount cannot be changed');
 }
 
+async function h4() {
+  // $40.00 four ways, the shares set by hand: 7.00 for you, 11.00, 12.00 and 10.00
+  const W = billWallet(null);
+  let k = 0;
+  W.invoice = (sats) => Promise.resolve({ hash: 'h' + k, bolt11: 'ln' + (k++), sats: sats, mint: MINT });
+  W.watch = () => () => {}; W.expiry = { split: 900 }; W.reason = (e) => String(e);
+  const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'cc', spWays: 4, spAmt: '4000', spShares: [700, 1100, 1200, 1000], spInvoices: [], spPaid: [] });
+  a.spMakeInvoices();
+  await settle(10);
+  clearTimeout(a._spResumeT);
+  // a relaunch: a fresh app, nothing in its state, the bill opened from history
+  const b = app(W, { screen: 'history' });
+  b.openPendingSplit();
+  const v = b.splitVals(b.state, 'spWaiting');
+  ok(b.state.spWays === 4 && v.spWaitRows.map(r => r.amt).join() === '$ 11.00,$ 12.00,$ 10.00',
+    'H4: a bill reopened after a relaunch shows its real shares', v.spWaitRows.map(r => r.amt).join() + ' ways ' + JSON.stringify(b.state.spWays));
+  b.setState({ screen: 'spPayer', spIdx: 1, spFromWaiting: true });
+  ok(b.splitVals(b.state, 'spPayer').spPayerAmtDisp === '$ 12.00' && b.spShareSats(1) === 12000, 'H4: and its payer screen the share\u2019s own amount',
+    b.splitVals(b.state, 'spPayer').spPayerAmtDisp);
+  // a bill kept before its amounts were: the shares from each invoice's sats at this phone's price
+  const old = billWallet({ id: 'dd', ways: '4', total: undefined, rows: [0, 1, 2].map(i => ({ hash: 'q' + i, bolt11: 'lnq' + i, sats: 10000, paid: false })) });
+  const c = app(old, { screen: 'history' });
+  c.openPendingSplit();
+  const cv = c.splitVals(c.state, 'spWaiting');
+  ok(cv.spWaitRows.every(r => r.amt === '$ 10.00') && c.state.spWays === 4, 'H4: an older bill\u2019s shares come from its invoices\u2019 sats',
+    cv.spWaitRows.map(r => r.amt).join());
+}
+
 async function run() {
   await c4();
   await c1();
@@ -276,6 +304,7 @@ async function run() {
   await c2();
   await l2();
   await c3();
+  await h4();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

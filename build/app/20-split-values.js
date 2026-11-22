@@ -6,7 +6,7 @@
   // the app's own send scanner.
   spMoney(c) { return '$ ' + this.usd(c / 100); }
   spCents() { return parseInt(this.state.spAmt || '0', 10); }
-  spWaysN() { return this.state.spWays || 4; }
+  spWaysN() { return Number(this.state.spWays) || 4; }
   /* A bill's name: a few random letters and digits, made when its shares are settled (spSharesNext) and kept on its
    * record (`splitSave`'s `id`). Never shown, and never sent: a request's purpose stays on this phone. */
   spNewBill() {

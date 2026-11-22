@@ -44,7 +44,11 @@
         // the bill's name, which its shares' requests carry (`spPurpose`)
         id: this.state.spBill || undefined,
         ways: this.spWaysN(),
-        total: this.state.spTotal,
+        /* The bill and its shares, in cents, so a bill opened again from history shows what each person owes. It
+         * kept `spTotal`, which nothing ever set, and no shares: every amount on a reopened bill read $ 0.00. */
+        total: this.spCents(),
+        amt: String(this.spCents()),
+        shares: sh.slice(),
         at: Date.now(),
         /* The mint that issued these, as the invoices say it. `splitSave`
          * used to fill this in from wherever the wallet was at the moment of
@@ -470,12 +474,29 @@
     if (!s) { this.toast('That split is settled.'); this.loadHistory(); return; }
     // a bill kept before bills had names is given one, so its shares' requests say which bill they are for
     if (!s.id && W.splitSave) { s.id = this.spNewBill(); W.splitSave(s); }
+    /* Its amounts as they were set (`amt`, `shares`), and a ways that is a number, as the screens compare it. A bill
+     * kept before those were saved has its shares worked out from the sats each invoice asks, at this phone's price,
+     * with nothing known of the collector's own part. */
+    const ways = Number(s.ways) || (s.rows.length + 1);
+    let shares = Array.isArray(s.shares) && s.shares.length === ways ? s.shares.map(x => Math.round(Number(x) || 0)) : null;
+    let amt = shares ? String(shares.reduce((a, b) => a + b, 0)) : '';
+    if (!shares) {
+      const px = this.px ? this.px() : 0;
+      const others = s.rows.map(r => (px > 0 ? Math.round((Number(r.sats) || 0) / 1e8 * px * 100) : 0));
+      const all = Math.round(Number(s.amt || s.total) || 0);
+      const sum = others.reduce((a, b) => a + b, 0);
+      shares = [Math.max(0, all - sum)].concat(others);
+      amt = String(Math.max(all, sum));
+    }
     this.setState(p => ({
       spBill: s.id,
       screen: 'spWaiting',
       stack: p.stack.concat([p.screen]),
-      spWays: String(s.ways),
-      spTotal: s.total,
+      spWays: ways,
+      spAmt: amt,
+      spShares: shares,
+      spIdx: 0,
+      spFromWaiting: false,
       spInvoices: s.rows.map(r => r.bolt11),
       spPaid: s.rows.map(r => !!r.paid),
     }));
