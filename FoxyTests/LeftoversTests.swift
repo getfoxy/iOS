@@ -304,3 +304,57 @@ final class LeftoversTests: XCTestCase {
         XCTAssertNil(Leftovers.splitMap("{\"a\":1,\"a\":2}"), "a map whose cut does not give it back whole")
     }
 }
+
+/// Rows Build 26 keeps after they are finished, as its own writers leave them (git show 34b338a6:Web/foxy-wallet.js), and
+/// the launch's reading of each (red team 2026-11-22, STR-C1 to C5 and H13): a finished row is not money, so a wallet
+/// emptied in Build 26 opens on the file instead of stopping at "YOUR MONEY IS IN THE PREVIOUS VERSION" for ever; a row
+/// still holding money keeps the stop.
+final class UpgradeRowsTests: XCTestCase {
+    let now = Date()
+    var ms: Int { Int(now.timeIntervalSince1970 * 1000) }
+    var oldMs: Int { ms - 90 * 86_400_000 }
+    func money(_ k: String, _ v: String) -> Bool { WebStore.moneyLike(name: k, value: v, now: now) }
+    func stops(_ items: [[String]]) -> Bool { !WebStore.sort(items, now: now).money.isEmpty }
+
+    /// tests/fixtures/upgrade-rows.json, which tests/store-leftovers.js holds the JavaScript side to as well.
+    func testEveryRowOfTheSharedTableIsReadAsItSays() throws {
+        let data = try Data(contentsOf: repoRoot().appendingPathComponent("tests/fixtures/upgrade-rows.json"))
+        let o = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let at = Date(timeIntervalSince1970: try XCTUnwrap(o["now"] as? NSNumber).doubleValue / 1000)
+        let rows = try XCTUnwrap(o["rows"] as? [[String: Any]])
+        XCTAssertGreaterThanOrEqual(rows.count, 5)
+        for r in rows {
+            let key = try XCTUnwrap(r["key"] as? String), value = try XCTUnwrap(r["value"] as? String), why = r["why"] as? String ?? "?"
+            XCTAssertEqual(WebStore.moneyLike(name: key, value: value, now: at), try XCTUnwrap(r["money"] as? Bool), "\(why) (\(key))")
+            if let carried = r["carried"] as? Bool {
+                XCTAssertEqual(Leftovers.kept(name: key, value: value, now: at), carried, "\(why) (\(key)): carried")
+            }
+        }
+    }
+
+    // MARK: STR-C1 foxy.cashu.onchain.out
+
+    /// Build 26 `onchainPay` writes the row SENDING with the proofs it melts; `noteOnchainOut` adds `outputs` before the
+    /// melt, and on PAID (`onchainFollow`) sets `{state: PAID, proofs: [], outputs: []}` and keeps up to 30 such rows.
+    func testASettledOnchainPayoutIsNotMoneyAndOneUnderWayIs() {
+        let k = "foxy.cashu.onchain.out"
+        let piece = #"{"amount":8,"id":"00ab","secret":"s1","C":"02aa"}"#
+        let settled = #"{"quote":"q1","address":"bc1qx","sats":5000,"feeSats":312,"splitFee":0,"proofs":[],"at":\#(oldMs),"mint":"https://m.test","state":"PAID","outputs":[]}"#
+        XCTAssertFalse(money(k, "[" + settled + "]"), "a payout the mint says confirmed, its proofs and outputs cleared")
+        XCTAssertFalse(money(k, "[" + settled + "," + settled.replacingOccurrences(of: "q1", with: "q2") + "]"))
+        XCTAssertFalse(stops([[k, "[" + settled + "]"], ["foxy.cashu.log", "[]"]]), "the launch goes on")
+        // under way, or not readable: money
+        XCTAssertTrue(money(k, #"[{"quote":"q3","state":"SENDING","proofs":[\#(piece)],"at":\#(ms)}]"#))
+        XCTAssertTrue(money(k, #"[{"quote":"q3","state":"PENDING","proofs":[],"outputs":[]}]"#), "PENDING: the mint has not said")
+        XCTAssertTrue(money(k, #"[{"quote":"q3","state":"UNKNOWN","proofs":[]}]"#))
+        XCTAssertTrue(money(k, #"[{"quote":"q3","proofs":[]}]"#), "no state")
+        XCTAssertTrue(money(k, #"[{"quote":"q3","state":"PAID","proofs":[\#(piece)]}]"#), "PAID with proofs still on it")
+        XCTAssertTrue(money(k, #"[{"quote":"q3","state":"PAID","proofs":[],"outputs":[{"amount":0,"B_":"02bb"}]}]"#), "PAID, change outputs not yet cleared")
+        XCTAssertTrue(money(k, #"[{"quote":"q3","state":"PAID","proofs":"x"}]"#), "proofs that are not a list")
+        XCTAssertTrue(money(k, "[" + settled + ",7]"), "an entry that is not a record")
+        XCTAssertTrue(money(k, "{not json"))
+        XCTAssertTrue(money(k, #"{"q":1}"#))
+        XCTAssertFalse(money(k, "[]"))
+        XCTAssertTrue(stops([[k, #"[{"quote":"q3","state":"SENDING","proofs":[\#(piece)]}]"#]]))
+    }
+}

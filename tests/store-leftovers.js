@@ -36,6 +36,7 @@ const ROOT = path.join(__dirname, '..');
 const BUILD26 = '34b338a6';
 const MINT = 'https://m.test';
 const FIXTURE = path.join(__dirname, 'fixtures', 'leftovers.json');
+const UPGRADE_ROWS = path.join(__dirname, 'fixtures', 'upgrade-rows.json');
 const BRING = 'foxy.store.bringin', BROUGHT = 'foxy.store.broughtin';
 
 let failed = 0, passed = 0;
@@ -49,11 +50,15 @@ const settle = async (n) => { for (let i = 0; i < (n || 300); i++) await new Pro
 
 const EMPTY = ['', '[]', '{}', 'null', '""', '0'];
 const NOT_WALLET = ['foxy.schema', 'foxy.counter.v1.sentToPhone', 'foxy.seed.v1.toPhone'];
-const ALWAYS = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting', 'foxy.cashu.swaps', 'foxy.cashu.move',
+const LISTED = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting', 'foxy.cashu.swaps', 'foxy.cashu.move',
   'foxy.cashu.onchain.out', 'foxy.cashu.unitswap', 'foxy.cashu.convert', 'foxy.cashu.carry', 'foxy.cashu.outtoken',
   'foxy.req.unclaimed', 'foxy.split.pending', 'foxy.flashcard.owed', 'foxy.flashcard.taken', 'foxy.flashcard.swaps',
   'foxy.cid.inbox', 'foxy.cid.offers', 'foxy.till.outbox', 'foxy.till.inbox', 'foxy.till.sales',
   'foxy.store.bringin', 'foxy.store.broughtleft']);
+/* Listed keys judged entry by entry, or taken off (WebStore.swift `byEntry`, `offList`; red team 2026-11-22). */
+const BY_ENTRY = new Set(['foxy.cashu.onchain.out']);
+const OFF_LIST = new Set([]);
+const ALWAYS = new Set([...LISTED].filter((k) => !BY_ENTRY.has(k) && !OFF_LIST.has(k)));
 const NEVER = new Set(['foxy.cashu.log', 'foxy.cashu.audit', 'foxy.cashu.quarantine']);
 const KEYS = { outtoken: 'foxy.cashu.outtoken', quotes: 'foxy.cashu.quotes', quotesOld: 'foxy.cashu.quotes.old', txmeta: 'foxy.txmeta', log: 'foxy.cashu.log' };
 const LEFT = new Set([KEYS.outtoken, KEYS.quotes, KEYS.quotesOld, KEYS.txmeta]);
@@ -113,6 +118,13 @@ function moneyLike(name, value, ms) {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
     if (!isMap(p)) return !blank(p);
     return Object.keys(p).some((h) => isMap(p[h]) && typeof p[h].token === 'string' && p[h].token !== '');
+  }
+  // something in a record's field: anything but absent, null or an empty list (WebStore.holds)
+  const holds = (v) => v !== undefined && v !== null && !(Array.isArray(v) && !v.length);
+  if (name === 'foxy.cashu.onchain.out') {
+    if (p === undefined) return EMPTY.indexOf(value) < 0;
+    if (!Array.isArray(p)) return !blank(p);
+    return p.some((r) => (isMap(r) ? holds(r.proofs) || holds(r.outputs) || String(typeof r.state === 'string' ? r.state : '').toUpperCase() !== 'PAID' : r !== null));
   }
   if (name === 'foxy.cid.outbox') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
@@ -474,6 +486,16 @@ async function main() {
     unclear: c.unclear !== undefined, verdicts: c.verdicts ? Object.keys(c.verdicts).sort().map((k) => c.verdicts[k]) : null,
     record: c.record === undefined ? null : c.record,
   });
+
+  // 0. rows Build 26 keeps once they are finished, and rows still holding money (tests/fixtures/upgrade-rows.json, which
+  //    FoxyTests UpgradeRowsTests reads too): each read as the Swift reads it (red team 2026-11-22)
+  {
+    const v = JSON.parse(fs.readFileSync(UPGRADE_ROWS, 'utf8'));
+    for (const r of v.rows) {
+      ok(moneyLike(r.key, r.value, v.now) === r.money, 'upgrade rows: ' + r.why + ' (' + r.key + ') is ' + (r.money ? '' : 'not ') + 'money');
+      if (r.carried !== undefined) ok(kept(r.key, r.value, v.now) === r.carried, 'upgrade rows: ' + r.why + ' (' + r.key + ') is ' + (r.carried ? '' : 'not ') + 'carried');
+    }
+  }
 
   // 1. the token claimed, the invoice after it run out: the wallet opens, nothing brought
   {

@@ -1,0 +1,16 @@
+{
+ "about": "Rows Build 26 keeps once they are finished, as its own writers leave them (git show 34b338a6:Web/foxy-wallet.js), and rows still holding money: whether the launch reads each as money (WebStore.moneyLike) and, where named, carries it into a new file (Leftovers.kept). Read by tests/store-leftovers.js and FoxyTests UpgradeRowsTests (red team 2026-11-22).",
+ "now": 1795000000000,
+ "rows": [
+  {"why": "a payout the mint says confirmed (onchainFollow: PAID, proofs and outputs cleared)", "key": "foxy.cashu.onchain.out", "money": false,
+   "value": "[{\"quote\":\"q1\",\"address\":\"bc1qx\",\"sats\":5000,\"feeSats\":312,\"splitFee\":0,\"proofs\":[],\"at\":1787000000000,\"mint\":\"https://m.test\",\"state\":\"PAID\",\"outputs\":[]}]"},
+  {"why": "a payout PAID in the melt's own answer, its change in hand (onchainPay: proofs [], outputs [])", "key": "foxy.cashu.onchain.out", "money": false,
+   "value": "[{\"quote\":\"q2\",\"address\":\"bc1qy\",\"sats\":20000,\"feeSats\":400,\"splitFee\":1,\"proofs\":[],\"at\":1787000000000,\"mint\":\"https://m.test\",\"state\":\"PAID\",\"outputs\":[]}]"},
+  {"why": "a payout being sent, its proofs on the row", "key": "foxy.cashu.onchain.out", "money": true,
+   "value": "[{\"quote\":\"q3\",\"address\":\"bc1qz\",\"sats\":20000,\"feeSats\":0,\"splitFee\":0,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}],\"at\":1794990000000,\"mint\":\"https://m.test\",\"state\":\"SENDING\"}]"},
+  {"why": "a payout the mint answered PENDING", "key": "foxy.cashu.onchain.out", "money": true,
+   "value": "[{\"quote\":\"q4\",\"sats\":20000,\"proofs\":[],\"outputs\":[],\"state\":\"PENDING\"}]"},
+  {"why": "a payout PAID whose change outputs were not cleared", "key": "foxy.cashu.onchain.out", "money": true,
+   "value": "[{\"quote\":\"q5\",\"proofs\":[],\"outputs\":[{\"amount\":0,\"id\":\"00ab\",\"B_\":\"02bb\"}],\"state\":\"PAID\"}]"}
+ ]
+}

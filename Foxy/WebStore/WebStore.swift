@@ -111,13 +111,30 @@ enum WebStore {
      *
      * History is never money: the log, the audit trail and the pieces the mint called spent. Every other key of the
      * wallet is money when its value holds a piece (a secret with its signature) or a token, anywhere inside it. */
-    static let alwaysMoney: Set<String> = [
+    private static let listedMoney: Set<String> = [
         "foxy.seed.v1", "foxy.cashu.held", "foxy.cashu.melting", "foxy.cashu.swaps", "foxy.cashu.move",
         "foxy.cashu.onchain.out", "foxy.cashu.unitswap", "foxy.cashu.convert", "foxy.cashu.carry", "foxy.cashu.outtoken",
         "foxy.req.unclaimed", "foxy.split.pending", "foxy.flashcard.owed", "foxy.flashcard.taken", "foxy.flashcard.swaps",
         "foxy.cid.inbox", "foxy.cid.offers", "foxy.till.outbox", "foxy.till.inbox", "foxy.till.sales",
         "foxy.store.bringin", "foxy.store.broughtleft",
     ]
+    /* Keys the list above names that are judged entry by entry instead, or not at all, because Build 26 keeps their
+     * finished rows (red team 2026-11-22): on the list, one finished row stopped every launch for good, the wallet
+     * empty or not, and nothing the stop's own steps did in Build 26 cleared it.
+     *
+     *   foxy.cashu.onchain.out   an on-chain payout: money while a row still holds proofs or outputs, or the mint has not
+     *                            said PAID (STR-C1). Build 26 keeps 30 settled `{state: PAID, proofs: [], outputs: []}`.
+     *   foxy.flashcard.kept      a card's payment kept offline: money while a row is `kept` or `posting` (STR-C3). A row
+     *                            that is over keeps its signed inputs for 60 days, spent at the mint.
+     *   foxy.flashcard.swaps     a card's swap rows: money while a row has `asked` (a signature awaited) or `change` (the
+     *                            card's own change) (STR-H13). An outputs-only row is made again from its counter.
+     *   foxy.cashu.convert       a conversion between the two balances: the record of a choice, never money (its sats are
+     *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
+     *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
+     *                            (`Leftovers.carried`, STR-H13). */
+    static let byEntry: Set<String> = ["foxy.cashu.onchain.out"]
+    static let offList: Set<String> = []
+    static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
     static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
     /// An on-chain address is watched this long (the wallet's ONCHAIN_WATCH_DAYS).
     static let onchainWatch: TimeInterval = 7 * 86400
@@ -154,6 +171,14 @@ enum WebStore {
                 guard let m = n as? [String: Any] else { return false }
                 return (m["token"] as? String).map { !$0.isEmpty } ?? false
             }
+        case "foxy.cashu.onchain.out":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                if holds(r["proofs"]) || holds(r["outputs"]) { return true }
+                return (r["state"] as? String)?.uppercased() != "PAID"
+            }
         case "foxy.cid.outbox":
             guard let parsed else { return !emptyValues.contains(value) }
             guard let rows = parsed as? [Any] else { return !blank(parsed) }
@@ -174,6 +199,14 @@ enum WebStore {
         if q["unclaimed"] != nil || q["outputs"] != nil { return true }
         let expiry = number(q["expiry"])
         return !(expiry > 0) || expiry * 1000 > ms
+    }
+
+    /// Something in a record's field: anything but absent, null or an empty list. A field that is not a list holds
+    /// something (a value the wallet would never write is taken as money).
+    static func holds(_ v: Any?) -> Bool {
+        guard let v, !(v is NSNull) else { return false }
+        if let a = v as? [Any] { return !a.isEmpty }
+        return true
     }
 
     static func number(_ v: Any?) -> Double {

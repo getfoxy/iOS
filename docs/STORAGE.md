@@ -60,7 +60,7 @@ stops when any of them holds money, or anything that may be money
 
 - with anything in it: a pile (`foxy.cashu.proofs`, `.proofs.<mint>`,
   `.proofs.<mint>@<unit>`), words an older install kept (`foxy.seed.v1`),
-  `foxy.cashu.held`, `.melting`, `.swaps`, `.move`, `.onchain.out`,
+  `foxy.cashu.held`, `.melting`, `.swaps`, `.move`,
   `.unitswap`, `.convert`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
   `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`, `.swaps`,
   `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`, `.sales`,
@@ -70,7 +70,10 @@ stops when any of them holds money, or anything that may be money
   (`outputs`); an address in `foxy.cashu.onchain` in its first week, or one the
   mint said was paid more than it issued; a note in `foxy.txmeta` that still
   holds a sent token (`token`); a row of `foxy.cid.outbox` not `collected` and
-  not `back`;
+  not `back`; a payout of `foxy.cashu.onchain.out` that still holds `proofs` or
+  `outputs`, or that the mint has not said is `PAID` (Build 26 keeps up to 30
+  settled payouts, `{state: PAID, proofs: [], outputs: []}`, for ever: on the
+  list above, one payout ever made stopped every launch);
 - any other key of the wallet whose value holds a piece (a secret with its
   signature) or a token anywhere inside it, text that is itself JSON included.
 
