@@ -860,7 +860,7 @@
      * given `deliverTo` (an onion address from openInbox), where the payer's
      * wallet posts the payment. Without one, the payer's wallet shows a token
      * and it is scanned here. With no amount the payer chooses it. `purpose`
-     * is told back when it is paid ('receive', or a split's 'split:<n>').
+     * is told back when it is paid ('receive', or a split's 'split:<bill>:<n>').
      * '' when it cannot be made. */
     /* `opts.unit`: 'sat' (as it always was) or 'usd', and `amount` is then
      * in that unit (sats, or cents). '' when the mint does not issue the
@@ -1303,6 +1303,9 @@
      * weigh it against — which the screen has to say. */
     /* The payment reader, for the tests: what `_requestPaid` does first. */
     readPayment: function (body) { return readPayment(body, mintUrl); },
+
+    /* Close the open requests for one share of a bill, or for a whole bill ('split:<bill>:'), 07-request-delivery.js. */
+    closeRequests: function (purpose) { return closeRequests(purpose); },
 
     readQuote: function (text) {
       var got = null;

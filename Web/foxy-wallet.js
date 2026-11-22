@@ -10647,8 +10647,38 @@
     try { if (lockKeys()[t]) markLockTaken(t, 'twin:' + id); } catch (e) { /* the open request's mark refuses it all the same */ }
   }
 
-  // why a request cannot be paid now that its twin has been, or ''
+  /* Requests closed by what they were for, not by a payment to them: a share of a bill paid by another road (its
+   * invoice, a card, a scan, another of its requests), or a bill stopped or replaced (19-bill-split.js). `purpose` is
+   * one request's purpose ('split:<bill>:<share>'), or ends in ':' for every request it begins (a whole bill). A payment
+   * to one is refused as nothing taken (`readPayment`, `answerIntent`), and its lock row is marked taken, so a token
+   * scanned for it with no route is refused too. Kept, not dropped, as a twin is (`closeTwin`). Answers how many. */
+  function closeRequests(purpose) {
+    var want = String(purpose || '');
+    if (!want) return 0;
+    var whole = want.charAt(want.length - 1) === ':';
+    var n = 0;
+    Object.keys(openRequests).forEach(function (id) {
+      var r = openRequests[id];
+      var p = String((r && r.purpose) || '');
+      if (!r || r.closed || !(whole ? p.indexOf(want) === 0 : p === want)) return;
+      r.closed = true;
+      n += 1;
+      try { if (lockKeys()[id]) markLockTaken(id, 'closed'); } catch (e) { /* the open request's mark refuses it all the same */ }
+    });
+    if (n) {
+      saveOpenRequests();
+      console.log('[foxy] ' + n + ' request(s) closed: what they asked for is paid, or no longer asked');
+    }
+    return n;
+  }
+
+  // a bill's requests (19-bill-split.js): one share's once it is paid, every one when the bill is stopped or replaced
+  function splitCloseShare(bill, k) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':' + k) : 0; }
+  function splitCloseBill(bill) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':') : 0; }
+
+  // why a request cannot be paid now that its twin has been, or it was closed (`closeRequests`), or ''
   function twinShut(open) {
+    if (open && open.closed) return 'That share has already been paid, or the bill was closed. Nothing was taken.';
     if (!open || typeof open.twin !== 'string' || !open.twin) return '';
     if (open.twinPaid) return 'That request has already been paid on this phone in the other currency. Nothing was taken.';
     if (FoxyWallet._requestsBeingPaid && FoxyWallet._requestsBeingPaid[open.twin]) return 'That request is being paid already.';
@@ -13585,7 +13615,7 @@
     var shut = twinShut(open);
     /* A cashier's, whose other half is being paid at this moment: not 409 here, but waited for (08d-till.js
      * `tillSaleGroup`), and then taken against the sale as it stands (review 2 of b19/till, R6). */
-    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
+    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw (open.twinPaid || open.closed) ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
     var mint = typeof j.mint === 'string' ? j.mint.replace(/\/+$/, '') : '';
     var onHere = !!mint && mint === String(here || '').replace(/\/+$/, '');
     var listed = Array.isArray(open.mints) && open.mints.length >= 1
@@ -48495,6 +48525,9 @@
       if (obj && !obj.mint) obj.mint = String(mintUrl || '').replace(/\/+$/, '');
       // a bill is collected in sats (hard rule 3: the record says so)
       if (obj && !obj.unit) obj.unit = 'sat';
+      // another bill in its place: the requests of the one it replaces are closed (`splitCloseBill`)
+      var was = load(K.split, null);
+      if (was && was.id && (!obj || obj.id !== was.id)) splitCloseBill(was);
       save(K.split, obj || null);
       return obj;
     },
@@ -48574,7 +48607,7 @@
          * ends, and nowhere if the bill has gone. */
         var now = load(K.split, null);
         if (!now || !now.rows) return n;
-        now.rows.forEach(function (r) { if (r.hash && marked[r.hash]) r.paid = true; });
+        now.rows.forEach(function (r, k) { if (r.hash && marked[r.hash]) { r.paid = true; splitCloseShare(now, k); } });
         if (now.rows.every(function (r) { return r.paid; })) {
           /* Marked, not deleted.
            *
@@ -48659,7 +48692,7 @@
       var s = load(K.split, null);
       if (!s || !s.rows) return null;
       var hit = false;
-      s.rows.forEach(function (r) { if (r.hash === hash) { r.paid = true; hit = true; } });
+      s.rows.forEach(function (r, k) { if (r.hash === hash) { r.paid = true; hit = true; splitCloseShare(s, k); } });
       if (!hit) return s;
       if (s.rows.every(function (r) { return r.paid; })) {
         // marked rather than deleted, so the screen watching it keeps its rows
@@ -48690,7 +48723,20 @@
       return s;
     },
 
-    splitClear: function () { try { FoxyStore.removeItem(K.split); } catch (e) {} },
+    /* Whether a card's payment noted on a share's row (`splitNoteCard`) still stands: its entry in history being
+     * checked or settled. One refused, or one that never got an entry, does not, and the share can be paid again. */
+    splitCardOpen: function (entry) {
+      if (!entry) return false;
+      var t = load(K.log, []).filter(function (x) { return x && x.hash === entry; })[0];
+      if (!t) return false;
+      return t.state !== 'failed' && t.state !== 'refused';
+    },
+
+    splitClear: function () {
+      var was = load(K.split, null);
+      if (was) splitCloseBill(was);
+      try { FoxyStore.removeItem(K.split); } catch (e) {}
+    },
 
     /* Has the seed been written down and checked?
      *
@@ -51579,7 +51625,7 @@
      * given `deliverTo` (an onion address from openInbox), where the payer's
      * wallet posts the payment. Without one, the payer's wallet shows a token
      * and it is scanned here. With no amount the payer chooses it. `purpose`
-     * is told back when it is paid ('receive', or a split's 'split:<n>').
+     * is told back when it is paid ('receive', or a split's 'split:<bill>:<n>').
      * '' when it cannot be made. */
     /* `opts.unit`: 'sat' (as it always was) or 'usd', and `amount` is then
      * in that unit (sats, or cents). '' when the mint does not issue the
@@ -52022,6 +52068,9 @@
      * weigh it against — which the screen has to say. */
     /* The payment reader, for the tests: what `_requestPaid` does first. */
     readPayment: function (body) { return readPayment(body, mintUrl); },
+
+    /* Close the open requests for one share of a bill, or for a whole bill ('split:<bill>:'), 07-request-delivery.js. */
+    closeRequests: function (purpose) { return closeRequests(purpose); },
 
     readQuote: function (text) {
       var got = null;
@@ -59350,4 +59399,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f60dc694b2ca5733be2981d178ecbee21c69762edece44dc51a497f0984f4cad';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fdf03384e8d540a21087cc3df5a4a6a0401b6a9330eed2b0821f2f83c2579fd2';

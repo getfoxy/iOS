@@ -571,7 +571,6 @@ extension WebStoreTests {
         ("foxy.req.unclaimed", "{\"r1\":{\"sats\":21,\"at\":1}}"),
         ("foxy.flashcard.owed", "[{\"card\":\"02ab\",\"B_\":\"02cd\",\"C_\":\"03ef\",\"stuck\":true}]"),
         ("foxy.cashu.outtoken", "{\"sats\":21,\"reminded\":true}"),
-        ("foxy.split.pending", "{\"total\":10}"),
         ("foxy.flashcard.owed", "[{\"token\":\"" + token + "\"}]"),
         ("foxy.flashcard.taken", "[\"" + token + "\"]"),
         ("foxy.flashcard.swaps", "[{\"at\":1}]"),
@@ -611,6 +610,10 @@ extension WebStoreTests {
         ("foxy.cashu.quarantine", piece),
         ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":\(Int(nowMs / 1000) - 600)}]"),
         ("foxy.cashu.quotes.old", "[]"),
+        // a bill's record holds no money: its invoices' keys are in foxy.cashu.quotes, judged on their own
+        ("foxy.split.pending", "{\"total\":10}"),
+        ("foxy.split.pending", "{\"ways\":3,\"done\":true,\"rows\":[{\"hash\":\"q1\",\"sats\":100,\"paid\":true}]}"),
+        ("foxy.split.pending", "{\"ways\":3,\"rows\":[{\"hash\":\"q1\",\"bolt11\":\"lnbc1\",\"sats\":100,\"paid\":false}]}"),
         ("foxy.cashu.onchain", "[{\"quote\":\"q\",\"privkey\":\"k\",\"at\":1,\"shown\":2,\"paid\":500,\"issued\":500,\"seenIssued\":500}]"),
         ("foxy.txmeta", "{\"h1\":{\"note\":\"lunch\",\"kept\":\"" + token + "\"},\"h2\":{\"note\":\"tip\",\"token\":\"\"}}"),
         ("foxy.cid.outbox", "[{\"id\":\"o\",\"state\":\"collected\",\"token\":\"" + token + "\"},{\"id\":\"p\",\"state\":\"back\"}]"),

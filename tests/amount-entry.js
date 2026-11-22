@@ -45,6 +45,7 @@ function method(src, sig) {
 }
 
 const SPLIT = part('20-split-values.js');
+const SPLIT_BILL = part('17-split-bill-and-copy.js');
 const CONTEXT = part('21-render-values.js');
 const AMOUNT = part('23-render-home-and-amount.js');
 const KEYPAD = part('19-update-keypad-balance.js');
@@ -54,7 +55,8 @@ const SIGS = [
   [SPLIT, 'spMoney(c) {'], [SPLIT, 'spCents() {'], [SPLIT, 'spWaysN() {'],
   [SPLIT, 'spOthers() {'], [SPLIT, 'spEven() {'], [SPLIT, 'spSharesArr() {'],
   [SPLIT, 'spSlots() {'], [SPLIT, 'spPaidArr() {'], [SPLIT, 'spNextUnpaid() {'],
-  [SPLIT, 'spInitials(n) {'], [SPLIT, 'splitVals(s, sc) {'],
+  [SPLIT, 'spInitials(n) {'], [SPLIT, 'splitVals(s, sc) {'], [SPLIT, 'spNewBill() {'],
+  [SPLIT_BILL, 'spCloseBill() {'], [SPLIT_BILL, 'spForget(part) {'],
   [AMOUNT, 'renderAmount(c) {'], [AMOUNT, 'keypadStale() {'], [CONTEXT, 'renderContext() {'],
   [KEYPAD, 'press(ch) {'], [KEYPAD, 'display() {'], [KEYPAD, 'group(n) {'],
   [SEND, 'usd(v) {'],

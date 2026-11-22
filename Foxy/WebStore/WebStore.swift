@@ -101,20 +101,24 @@ enum WebStore {
      * Always, when it holds anything: the piles; words an older install kept in the page; the inputs of a swap whose
      * answer never came; a melt still routing; swaps whose answer has not arrived; a transfer between mints, an
      * on-chain payout, a swap between two balances, a conversion or a payment being brought home, mid-flight; the last
-     * token made; ecash arrived and not swapped in; a bill being collected; ecash owed to a card, signed by a card and
-     * not swapped, and a card's swap rows; Ecash ID payments waiting to be taken; the till's outbox, inbox and sale
+     * token made; ecash arrived and not swapped in; ecash owed to a card, signed by a card and not swapped, and a card's
+     * swap rows; Ecash ID payments waiting to be taken; the till's outbox, inbox and sale
      * keys; a bring-in record and what one kept aside.
      *
      * Entry by entry, where finished entries are kept: an invoice not yet expired, not collected, or claimed part way;
      * an on-chain address in its first week, or one the mint said was paid more than it issued; a note that still holds
      * a sent token's text (nobody is known to have claimed it); a payment to an Ecash ID not collected and not come back.
      *
+     * A bill being collected (`foxy.split.pending`) is not on the list: it holds the bill's rows and no money and no key.
+     * The keys of its invoices are in `foxy.cashu.quotes`, judged entry by entry above, so an unpaid share with a live
+     * invoice stops the launch there. On the list, a finished bill left on file stopped every launch for good.
+     *
      * History is never money: the log, the audit trail and the pieces the mint called spent. Every other key of the
      * wallet is money when its value holds a piece (a secret with its signature) or a token, anywhere inside it. */
     static let alwaysMoney: Set<String> = [
         "foxy.seed.v1", "foxy.cashu.held", "foxy.cashu.melting", "foxy.cashu.swaps", "foxy.cashu.move",
         "foxy.cashu.onchain.out", "foxy.cashu.unitswap", "foxy.cashu.convert", "foxy.cashu.carry", "foxy.cashu.outtoken",
-        "foxy.req.unclaimed", "foxy.split.pending", "foxy.flashcard.owed", "foxy.flashcard.taken", "foxy.flashcard.swaps",
+        "foxy.req.unclaimed", "foxy.flashcard.owed", "foxy.flashcard.taken", "foxy.flashcard.swaps",
         "foxy.cid.inbox", "foxy.cid.offers", "foxy.till.outbox", "foxy.till.inbox", "foxy.till.sales",
         "foxy.store.bringin", "foxy.store.broughtleft",
     ]

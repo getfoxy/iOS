@@ -10689,7 +10689,7 @@ class Component extends DCLogic {
     const kept = {};
     let let_go = 0;
     keys.forEach(k => {
-      const share = /\|(split:\d+)\|/.exec(k);
+      const share = /\|(split:[^|]+)\|/.exec(k);
       if (share && share[1] !== paid) kept[k] = all[k]; else let_go += 1;
     });
     this._creqs = kept;
@@ -10769,7 +10769,8 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     // the wait is over, whichever way it went
     if (this.hideStage) this.hideStage('waitPayer');
-    const split = /^split:(\d+)$/.exec(String(ev.purpose || ''));
+    // a share of a bill: 'split:<bill>:<share>' (`spPurpose`); one of the older form, 'split:<share>', is an ordinary payment
+    const split = /^split:([0-9a-z]+):(\d+)$/.exec(String(ev.purpose || ''));
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
     /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
      * says whether it pays it, the payer waiting on the answer. */
@@ -10818,7 +10819,7 @@ class Component extends DCLogic {
     /* Answered, so the request it answered is not offered again. Whichever way
      * it went: a refused payment's request may be closed too, and a fresh one
      * costs nothing. */
-    if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
+    if (this.forgetRequests) this.forgetRequests(split ? split[0] : '');
     if (ev.stage !== 'paid') {
       // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
       if (ev.tillNotSale) {
@@ -10838,8 +10839,15 @@ class Component extends DCLogic {
      * told about (three in a row).
      *
      * Marked seen before the history pass runs, because that pass is what
-     * queues them and it is one line below. */
-    if (split && ev.id) this.txIsNew('req-' + ev.id);
+     * queues them and it is one line below.
+     *
+     * Only a payment that does pay a share (`spShareHit`): of the bill on file or on screen, unpaid, and for at least
+     * its amount. A payment to a request of a bill stopped or replaced, to a share already paid, or for less than the
+     * share was taken all the same and ticked a share it did not pay, with nothing on screen to say it had come. It is
+     * now an ordinary payment, announced as one. */
+    const share = split ? this.spShareHit(split[1], Number(split[2]), ev) : null;
+    if (split && !share) console.log('[foxy] split: a payment to a share\u2019s request pays no share still owed here; it is an ordinary payment');
+    if (share && ev.id) this.txIsNew('req-' + ev.id);
     /* Nor one that is still to be carried home: it is announced when it has
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
@@ -10855,14 +10863,12 @@ class Component extends DCLogic {
       this.carryHomeNow();
       return;
     }
-    if (split) {
-      const idx = Number(split[1]);
-      const pending = W.splitPending && W.splitPending();
-      const row = pending && pending.rows && pending.rows[idx];
-      if (row && !row.paid) {
-        this.spMarkPaid(idx, row.hash);
+    if (share) {
+      const idx = share.idx;
+      if (share.row) {
+        this.spMarkPaid(idx, share.row.hash);
         if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
-      } else if (!pending && !(this.state.spInvoices || []).length) {
+      } else {
         /* Paid by tap before the share's invoice was made, so there is no row
          * yet: the tally is marked, and the rows are written as paid when
          * they arrive (`spMakeInvoices`). */
@@ -12249,9 +12255,15 @@ class Component extends DCLogic {
     clearInterval(this._refreshT);
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
+    // nor watches the invoices of a bill that was in it
+    clearTimeout(this._spResumeT);
+    if (this.spStopWatch) this.spStopWatch();
+    this._spWatching = null;
+    this._spWatchedAt = 0;
     this.setState({
       walletLive: false, balSats: null, balUsd: null,
       screen: 'home', stack: [], contacts: [], txs: [],
+      spPaid: [], spInvoices: [], spShares: null, spBill: '',
     });
     console.log('[foxy] device wiped;', res.removed, 'keys removed, new seed generated');
     this.toast('Everything erased. A new seed phrase was generated.');
@@ -14556,8 +14568,14 @@ class Component extends DCLogic {
       // on disk before anything else: these are payable invoices in other
       // people's hands, and losing track of them is the whole problem
       W.splitSave({
+        // the bill's name, which its shares' requests carry (`spPurpose`)
+        id: this.state.spBill || undefined,
         ways: this.spWaysN(),
-        total: this.state.spTotal,
+        /* The bill and its shares, in cents, so a bill opened again from history shows what each person owes. It
+         * kept `spTotal`, which nothing ever set, and no shares: every amount on a reopened bill read $ 0.00. */
+        total: this.spCents(),
+        amt: String(this.spCents()),
+        shares: sh.slice(),
         at: Date.now(),
         /* The mint that issued these, as the invoices say it. `splitSave`
          * used to fill this in from wherever the wallet was at the moment of
@@ -14601,7 +14619,20 @@ class Component extends DCLogic {
 
   spMarkPaid(i, hash) {
     const W = window.FoxyWallet;
+    /* An invoice that is not on the bill on file pays nothing on it: a watcher left from a bill stopped or replaced
+     * ticked the new bill's share of the same place. */
+    const rec = hash && W.splitRecord ? W.splitRecord() : null;
+    if (hash && W.splitRecord && !(rec && rec.rows && rec.rows.some(r => r && r.hash === hash))) {
+      console.log('[foxy] split: an invoice of another bill was paid; nothing on this bill is ticked');
+      this.spStopOne(i, hash);
+      this.refreshBalance();
+      this.loadHistory();
+      return;
+    }
     if (hash) W.splitMarkPaid(hash);
+    /* Paid, so its other requests are closed: a second payment to one of them was taken and ticked nothing. */
+    if (W.closeRequests) W.closeRequests(this.spPurpose(i));
+    this.spForget(this.spPurpose(i) + '|');
     /* And its invoice stops being asked about. A share paid in ecash leaves a
      * Lightning invoice nobody will ever pay, and its watcher went on asking
      * the mint every second and a half, over Tor, for an hour — under every
@@ -14618,6 +14649,36 @@ class Component extends DCLogic {
     if (this.haptic) this.haptic('success');
     this.refreshBalance();
     this.loadHistory();
+  }
+
+  /* The share a payment to `split:<bill>:<idx>` pays, as { idx, row }, or null where it pays none.
+   *
+   * Its bill is the one on file (its row, unpaid, for no less than the row's sats), or the one on screen whose
+   * invoices are still being made (row null, for no less than the share's sats at this phone's price). Anything else
+   * is an ordinary payment: a bill stopped or replaced, a share already paid, a payment short of the share, or one in
+   * dollars, which a share never asks for. */
+  spShareHit(bill, idx, ev) {
+    const W = window.FoxyWallet;
+    if (!bill || !Number.isInteger(idx) || idx < 0) return null;
+    if (ev && ev.unit && ev.unit !== 'sat') return null;
+    const got = Number(ev && ev.sats) || 0;
+    const rec = W && W.splitRecord ? W.splitRecord() : null;
+    if (rec && rec.id === bill) {
+      const row = rec.rows && rec.rows[idx];
+      if (!row || row.paid || !(got >= Number(row.sats))) return null;
+      return { idx: idx, row: row };
+    }
+    const s = this.state;
+    if (bill !== s.spBill || (s.spInvoices || []).length || idx >= this.spOthers() || this.spPaidArr()[idx]) return null;
+    const want = this.spShareSats(idx);
+    return (want > 0 && got >= want) ? { idx: idx, row: null } : null;
+  }
+
+  /* The requests this screen made and keeps (`_creqs`) for a share or a bill, let go: `part` is '<purpose>|' for one
+   * share, or 'split:<bill>:' for a whole bill. */
+  spForget(part) {
+    const all = this._creqs || {};
+    Object.keys(all).forEach(k => { if (k.indexOf('|' + part) >= 0) delete all[k]; });
   }
 
   /* A share paid over the tap while its QR was up: on to the next payer.
@@ -14681,9 +14742,13 @@ class Component extends DCLogic {
     /* A finished record stays on file until its all-paid screen is dismissed,
      * so it may be an earlier bill's. Only the bill this screen is collecting
      * ticks anything: its rows are these invoices. */
-    const finished = led.rows.every(r => r.paid);
+    /* Whether or not it is finished, the record may be another bill's: one half collected and left on file while a
+     * new bill's invoices are being made. Its ticks were copied onto the new bill, saved there as paid when its
+     * invoices came, and never watched. Only a row whose invoice is the one this screen shows ticks anything, and
+     * while this screen has no invoices nothing is ticked at all. */
     const mine = this.state.spInvoices || [];
-    const here = (r, i) => !finished || (!!r.bolt11 && r.bolt11 === mine[i]);
+    if (!mine.length) return;
+    const here = (r, i) => !!r.bolt11 && r.bolt11 === mine[i];
     const landed = [];
     led.rows.slice(0, n).forEach((r, i) => { if (r.paid && !paid[i] && here(r, i)) { paid[i] = true; landed.push(i); } });
     if (!landed.length) return;
@@ -14776,18 +14841,57 @@ class Component extends DCLogic {
     });
   }
 
-  spDiscardNow() {
+  /* SPLIT A BILL with a bill still being collected: KEEP COLLECTING opens it, START A NEW BILL stops it (as STOP
+   * COLLECTING does) and starts the new one. */
+  spAskOpenBill(open) {
+    const owed = (open && open.rows ? open.rows.filter(r => !r.paid).length : 0) || 1;
+    this.blockedCard('splitOpenBill', {
+      tone: 'warn',
+      title: 'A BILL IS STILL BEING COLLECTED',
+      reason: owed + ' share' + (owed === 1 ? '' : 's') + ' still owed on it. Pick it up where you left off, or stop '
+        + 'collecting it and start a new bill. Shares already paid stay in your history, and if someone pays their '
+        + 'share later it still reaches your wallet \u2014 you just will not see it here.',
+      retry: 'KEEP COLLECTING',
+      go: () => this.openPendingSplit(),
+      shut: { label: 'START A NEW BILL', tap: () => {
+        this.spStopBill('a new bill was started in its place');
+        this.spBeginBill();
+      } },
+    });
+  }
+
+  /* The bill on file stopped: its watchers, its record and its requests. What STOP COLLECTING does, short of the
+   * screen it leaves. */
+  spStopBill(why) {
     const W = window.FoxyWallet;
     clearTimeout(this._spResumeT);
+    this.spStopWatch();
     this._spWatching = null;
     this._spWatchedAt = 0;
     if (W && W.splitClear) W.splitClear();
-    console.log('[foxy] the bill being collected was stopped by hand');
+    this.spCloseBill();
+    console.log('[foxy] the bill being collected was stopped: ' + why);
+  }
+
+  spDiscardNow() {
+    /* Its watchers too (`spStopBill`). They were left running for up to an hour, and an invoice of the stopped bill paid
+     * while a new bill was being collected ticked the new bill's share of the same place. The record's requests close
+     * with it (`splitClear`), and any made before its invoices were (`spCloseBill`). */
+    this.spStopBill('by hand');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [], spInvoices: [], spAssigns: [], spShares: null, spErr: '',
+      spPaid: [], spInvoices: [], spAssigns: [], spShares: null, spErr: '', spBill: '',
     });
+  }
+
+  /* Every request of the bill on screen closed and let go: a payment to one is refused, and nothing is taken. */
+  spCloseBill() {
+    const W = window.FoxyWallet;
+    const bill = this.state.spBill;
+    if (!bill) return;
+    if (W && W.closeRequests) W.closeRequests('split:' + bill + ':');
+    this.spForget('split:' + bill + ':');
   }
 
   resumeSplit(force) {
@@ -14825,6 +14929,14 @@ class Component extends DCLogic {
     clearTimeout(this._spResumeT);
     // the wallet cannot say yet whether a bill is open: come back to it
     if (!W || !W.splitPending) { this.splitWatchLater(); return; }
+    /* A bill paid in full while no split screen was up: its record is let go here. It stays on file only for the
+     * all-paid screen to read, and with no such screen up nothing ever dismissed it, so it sat on file for good. */
+    const rec = W.splitRecord ? W.splitRecord() : null;
+    if (rec && rec.rows.every(r => r.paid) && !/^sp/.test(String(this.state.screen || '')) && W.splitClear) {
+      W.splitClear();
+      console.log('[foxy] a bill paid in full while away is let go');
+      return;
+    }
     const s = W.splitPending();
     /* No bill half-collected needs no timer: one cannot appear on its own,
      * since spStart both makes the invoices and watches them. */
@@ -14883,11 +14995,31 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const s = W.splitPending && W.splitPending();
     if (!s) { this.toast('That split is settled.'); this.loadHistory(); return; }
+    // a bill kept before bills had names is given one, so its shares' requests say which bill they are for
+    if (!s.id && W.splitSave) { s.id = this.spNewBill(); W.splitSave(s); }
+    /* Its amounts as they were set (`amt`, `shares`), and a ways that is a number, as the screens compare it. A bill
+     * kept before those were saved has its shares worked out from the sats each invoice asks, at this phone's price,
+     * with nothing known of the collector's own part. */
+    const ways = Number(s.ways) || (s.rows.length + 1);
+    let shares = Array.isArray(s.shares) && s.shares.length === ways ? s.shares.map(x => Math.round(Number(x) || 0)) : null;
+    let amt = shares ? String(shares.reduce((a, b) => a + b, 0)) : '';
+    if (!shares) {
+      const px = this.px ? this.px() : 0;
+      const others = s.rows.map(r => (px > 0 ? Math.round((Number(r.sats) || 0) / 1e8 * px * 100) : 0));
+      const all = Math.round(Number(s.amt || s.total) || 0);
+      const sum = others.reduce((a, b) => a + b, 0);
+      shares = [Math.max(0, all - sum)].concat(others);
+      amt = String(Math.max(all, sum));
+    }
     this.setState(p => ({
+      spBill: s.id,
       screen: 'spWaiting',
       stack: p.stack.concat([p.screen]),
-      spWays: String(s.ways),
-      spTotal: s.total,
+      spWays: ways,
+      spAmt: amt,
+      spShares: shares,
+      spIdx: 0,
+      spFromWaiting: false,
       spInvoices: s.rows.map(r => r.bolt11),
       spPaid: s.rows.map(r => !!r.paid),
     }));
@@ -14904,26 +15036,58 @@ class Component extends DCLogic {
     const row = split && split.rows && split.rows[idx];
     if (!row) { this.toast('That share\u2019s invoice is still being made.', true); return; }
     if (row.paid) { this.toast('That share is already paid.', true); return; }
+    /* Not with no route. A token taken with no route is taken on trust, and a share ticked on it stayed ticked for
+     * good, even when the mint later said that ecash was spent already. */
+    if (this.offlineNow && this.offlineNow()) {
+      this.toast('A share can be taken as a token only with a connection. Ask them to pay the invoice instead.', true);
+      return;
+    }
+    // the bill's own mint, where its invoices are: not wherever the wallet is now
+    const billMint = String(split.mint || W.mintUrl || '').replace(/\/+$/, '');
     W.scan('Scan an ecash token').then(text => {
       const t = String(text || '').trim();
       if (W.classify(t) !== 'token') { this.toast('That QR is not a Cashu token.', true); return; }
       const info = W.tokenInfo(t);
-      const here = String(W.mintUrl || '').replace(/\/+$/, '');
-      if (!info || String(info.mint || '').replace(/\/+$/, '') !== here) {
+      if (!info || String(info.mint || '').replace(/\/+$/, '') !== billMint
+          || String(W.mintUrl || '').replace(/\/+$/, '') !== billMint) {
         this.toast('That token is from ' + this.mintNameOf(info && info.mint) + '. Ask for one from '
-          + this.mintName() + ', or for the invoice to be paid.', true);
+          + this.mintNameOf(billMint) + ', or for the invoice to be paid.', true);
         return;
       }
-      if ((info.unit && info.unit !== 'sat') || Number(info.sats) !== Number(row.sats)) {
+      /* The share, or the share and the mint's fee on its pieces (a sat a piece at most): what it nets is checked
+       * below. Anything more is another amount, and stays the payer's. */
+      const face = Number(info.sats), want = Number(row.sats);
+      const feeRoom = Array.isArray(info.proofs) ? info.proofs.length : 0;
+      if ((info.unit && info.unit !== 'sat') || !(face >= want) || face > want + feeRoom) {
         this.toast('That token is for ' + this.group(info.sats) + ' sats; this share is '
           + this.group(row.sats) + ' sats.', true);
         return;
       }
+      /* And still owed, by this bill, now the camera has closed: it may have been paid while it was open. */
+      const now = W.splitPending && W.splitPending();
+      const still = now && now.id === split.id && now.rows && now.rows[idx];
+      if (!still || still.hash !== row.hash || still.paid) {
+        this.toast('That share was paid while the camera was open. The token was not taken.', true);
+        return;
+      }
       this.showMelt('Receiving ecash\u2026');
-      return W.receiveToken(t).then(() => {
+      return W.receiveToken(t).then(r => {
         this.hideMelt();
+        const got = Number(r && r.sats) || 0;
+        if (r && r.trusted) {
+          this.toast('The token is taken but not yet checked with the mint, so this share stays owed.', true);
+          return;
+        }
+        if (!(got >= Number(row.sats))) {
+          this.toast('That token came to ' + this.group(got) + ' sats after the mint\u2019s fee; this share is '
+            + this.group(row.sats) + ' sats. It is in your wallet, and the share is still owed.', true);
+          return;
+        }
+        // the share's screens report it: no confirmation of its own
+        if (r && r.hash) this.txIsNew(r.hash);
+        if (this.state.tapArmed) this.setState({ tapArmed: false });
         this.spMarkPaid(idx, row.hash);
-        if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
+        this.spPaidOnScreen(idx, 'by scan');
       });
     }).catch(e => { this.hideMelt(); this.claimFailed(e, () => this.spScanToken(idx)); });
   }
@@ -16772,7 +16936,17 @@ class Component extends DCLogic {
   // the app's own send scanner.
   spMoney(c) { return '$ ' + this.usd(c / 100); }
   spCents() { return parseInt(this.state.spAmt || '0', 10); }
-  spWaysN() { return this.state.spWays || 4; }
+  spWaysN() { return Number(this.state.spWays) || 4; }
+  /* A bill's name: a few random letters and digits, made when its shares are settled (spSharesNext) and kept on its
+   * record (`splitSave`'s `id`). Never shown, and never sent: a request's purpose stays on this phone. */
+  spNewBill() {
+    const b = new Uint8Array(6);
+    const c = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : null;
+    if (c) c.getRandomValues(b); else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+    return Array.from(b, x => x.toString(36).padStart(2, '0')).join('').slice(0, 10);
+  }
+  // what a share's requests are for: its bill and its place on it, as `requestPaidHere` reads it
+  spPurpose(idx) { return 'split:' + (this.state.spBill || 'none') + ':' + (Number(idx) || 0); }
   spOthers() { return this.spWaysN() - 1; }
 
   spEven() {
@@ -16809,6 +16983,19 @@ class Component extends DCLogic {
     return n.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   }
 
+  // a new bill's first screen, everything about the last one gone
+  spBeginBill() {
+    this.setState(p => ({
+      screen: 'spAmount', stack: p.stack.concat([p.screen]),
+      spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [], spBill: '',
+      // the network this person asked to start on (FoxyWallet.defaultRail);
+      // on-chain is not a way to collect a share, so it is not one here
+      spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
+        && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
+      spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
+    }));
+  }
+
   splitVals(s, sc) {
     const sh = this.spSharesArr();
     const slots = this.spSlots();
@@ -16825,15 +17012,14 @@ class Component extends DCLogic {
       spIsPayer: sc === 'spPayer', spIsAssign: sc === 'spAssign',
       spIsWaiting: sc === 'spWaiting', spIsAllPaid: sc === 'spAllPaid',
 
-      goSplit: () => this.setState(p => ({
-        screen: 'spAmount', stack: p.stack.concat([p.screen]),
-        spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [],
-        // the network this person asked to start on (FoxyWallet.defaultRail);
-        // on-chain is not a way to collect a share, so it is not one here
-        spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
-          && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
-        spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
-      })),
+      /* A bill still being collected is asked about first (`spAskOpenBill`): starting a new one put it out of
+       * sight without a word, its shares still owed. */
+      goSplit: () => {
+        const W = window.FoxyWallet;
+        const open = W && W.splitPending ? W.splitPending() : null;
+        if (open && this.spAskOpenBill) return this.spAskOpenBill(open);
+        this.spBeginBill();
+      },
       spBack: () => {
         if (sc === 'spPayer' && s.spFromWaiting) return this.setState({ screen: 'spWaiting', spFromWaiting: false });
         if (sc === 'spPayer' && idx > 0) return this.setState({ spIdx: idx - 1 });
@@ -16966,7 +17152,11 @@ class Component extends DCLogic {
           : 'Every share needs an amount.', true);
         return;
       }
-      this.setState(p => ({ screen: 'spPayer', spIdx: 0, stack: p.stack.concat([p.screen]) }));
+      /* A new bill each time the shares are settled: its own name, which every request for its shares carries
+       * (`spPurpose`). Shares set again after a step back are another bill, and the requests of the one before are
+       * closed: their amounts are not these. */
+      this.spCloseBill();
+      this.setState(p => ({ screen: 'spPayer', spIdx: 0, stack: p.stack.concat([p.screen]), spBill: this.spNewBill() }));
       this.spStart();
     };
 
@@ -16989,9 +17179,13 @@ class Component extends DCLogic {
     v.spEditCancel = () => this.setState({ spEditIdx: -1, spEditBuf: '' });
     v.spEditStop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
     v.spEditDone = () => {
+      // only before the invoices: once they exist, a share is what its invoice asks
+      if (s.screen !== 'spShares') { this.setState({ spEditIdx: -1, spEditBuf: '' }); return; }
       const a = this.spSharesArr();
       a[s.spEditIdx] = parseInt(s.spEditBuf || '0', 10);
       if (s.spEditIdx !== 0) a[0] = this.spCents() - a.slice(1).reduce((x, y) => x + y, 0);
+      // the rest of the bill is yours, and it cannot be nothing or less
+      if (!(a[0] > 0)) { this.toast('That leaves nothing for your share. Lower this one first.', true); return; }
       this.setState({ spShares: a, spEditIdx: -1, spEditBuf: '' });
     };
 
@@ -17008,12 +17202,14 @@ class Component extends DCLogic {
     // CASHU: a payment request for this share (railRequest), taken back with SCAN
     const spCashu = s.spRail === 'CASHU' && /^sp/.test(String(s.screen || ''));
     const spInv = (spCashu && spInvoice && window.FoxyWallet)
-      ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), 'split:' + idx) : spInvoice;
+      ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), this.spPurpose(idx)) : spInvoice;
     v.spNetwork = spCashu ? 'CASHU' : 'LIGHTNING';
-    v.spQrBolt = !spCashu;
-    v.spQrEcash = spCashu;
-    v.spQrBolt = !spCashu;
-    v.spQrEcash = spCashu;
+    /* The badge in the middle of the token screen's code reads these two (markup, `tokenOutQr`), and off the split
+     * screens a share is never Cashu: that screen drew a Lightning bolt on an ecash token. Off the split screens it is
+     * the ecash mark. */
+    const onSplit = /^sp/.test(String(s.screen || ''));
+    v.spQrBolt = onSplit && !spCashu;
+    v.spQrEcash = !onSplit || spCashu;
     v.spPickNetwork = () => this.chooseRail(v.spNetwork, rail => this.setState({ spRail: rail }));
     // error correction H, because the template lays a badge over the middle
     v.spQrSrc = (spInv && window.FoxyWallet)
@@ -17040,7 +17236,13 @@ class Component extends DCLogic {
       if (this.copySecret(spInv)) this.setState({ spCopied: idx, spShared: -1 });
       else this.toast('Could not copy', true);
     };
-    v.spShareInv = () => this.setState({ spShared: idx, spCopied: -1 });
+    /* The phone's share sheet, as the receive screen's SHARE opens it. It only said SHARED, and nothing was shared. */
+    v.spShareInv = () => {
+      if (!spInv) { this.toast('That invoice is still being made.', true); return; }
+      const W = window.FoxyWallet;
+      if (!W || !W.share || !W.share(spInv)) { this.toast('Sharing is only available in the app.', true); return; }
+      this.setState({ spShared: idx, spCopied: -1 });
+    };
     v.spScanToken = () => this.spScanToken(idx);
     /* TAP, on a share. The same press as on the receive screen: it is what
      * puts this phone on the air, and nothing here advertises without it
@@ -17060,7 +17262,9 @@ class Component extends DCLogic {
     v.spCardShown = !paid[idx];
     // five round buttons take more room than the four of a paid share's row, which keeps the width it had
     v.spButtonsW = '300px';   // four buttons, as the receive invoice screen's row: the Bluetooth tap sits in the QR
-    v.spEditPayerAmt = () => this.setState({ spEditIdx: idx + 1, spEditBuf: '0' });
+    /* No pencil on the payer screen: its invoice and requests are made for the amount the shares screen settled, and
+     * a figure changed here changed the screen and nothing the payer was asked for. Amounts are set on the shares
+     * screen only, before a single invoice exists. */
     v.spAssignBtnLabel = isQrSlot ? 'ASSIGN TO A CONTACT' : 'CHANGE CONTACT';
     v.spOpenAssign = () => this.setState({ screen: 'spAssign' });
     v.spCloseAssign = () => this.setState({ screen: 'spPayer' });
@@ -17150,12 +17354,12 @@ class Component extends DCLogic {
    * next, and a wrong one often enough: the money has arrived, and home is
    * where they can see it. */
   goSendScanFromSplit() {
-    const W = window.FoxyWallet;
-    if (W && W.splitClear) W.splitClear();
+    // every share is paid: nothing left to watch, and the re-watch timer goes with the record (`spStopBill`)
+    this.spStopBill('every share is paid');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [],
+      spPaid: [], spBill: '',
     });
   }
 
@@ -22789,29 +22993,31 @@ class Component extends DCLogic {
     /* The split's payer screen: one share, one code, held up to one phone.
      * The same screen the receive invoice screen is, for one person's part of
      * a bill, so it behaves the same way. Its request
-     * carries `split:<idx>` as its purpose, which is what settles that row
-     * when the payment lands (requestPaidHere). */
+     * carries `split:<bill>:<idx>` as its purpose (`spPurpose`), which is what settles that row
+     * when the payment lands (requestPaidHere). A share that is paid offers nothing. */
     if (s.screen === 'spPayer') {
       const idx = Number(s.spIdx) || 0;
+      if (this.spPaidArr()[idx]) return null;
+      const why = this.spPurpose(idx);
       const inv = String((s.spInvoices || [])[idx] || '');
       const want = W.amountOf(inv) || (this.spShareSats ? this.spShareSats(idx) : 0);
       /* Offered the moment the phones touch, as the receive screen's is: a
        * request with no onion address on it, paid back over this link. It
        * waited on the share's Lightning invoice and then on the address,
        * neither of which another Foxy at this mint needs. */
-      const quick = want > 0 ? (this.tapOnlyRequest(want, 'split:' + idx) || '') : '';
+      const quick = want > 0 ? (this.tapOnlyRequest(want, why) || '') : '';
       // as above: a share whose code is still being made is waiting, not no
       if (!inv) return quick ? { inv: '', req: quick, waiting: false } : { inv: '', req: '', waiting: true };
-      const req = this.railRequest(want, 'split:' + idx) || quick;
+      const req = this.railRequest(want, why) || quick;
       if (cashu(s.spRail)) {
         // the share's invoice goes beside its request on this rail too (see the receive screen above)
         const li = W.classify(inv) === 'invoice' ? inv : '';
         if (req) return { inv: li, req: req, waiting: false };
         return li ? { inv: li, req: '', waiting: false }
-          : { inv: '', req: '', waiting: this.railRequestPending(want, 'split:' + idx) };
+          : { inv: '', req: '', waiting: this.railRequestPending(want, why) };
       }
       if (W.classify(inv) !== 'invoice') return { inv: '', req: '', waiting: true };
-      return { inv: inv, req: req, waiting: !req && this.railRequestPending(want, 'split:' + idx) };
+      return { inv: inv, req: req, waiting: !req && this.railRequestPending(want, why) };
     }
 
     return null;
@@ -29089,6 +29295,11 @@ class Component extends DCLogic {
     const sats = row ? Math.round(Number(row.sats) || 0) : 0;
     if (!row || row.bolt11 !== code || !(sats > 0)) { this.toast('That share\u2019s invoice is still being made.', true); return; }
     if (row.paid) { this.toast('That share is already paid.', true); return; }
+    // a card's payment for it is still being checked (`splitNoteCard`): a second card would pay it twice
+    if (row.card && (!W.splitCardOpen || W.splitCardOpen(row.card))) {
+      this.toast('A card is already paying that share. Wait for it to finish.', true);
+      return;
+    }
     this.fcPayBegin(sats, { idx: Number(idx), hash: row.hash });
   }
 
