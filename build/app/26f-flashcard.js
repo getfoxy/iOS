@@ -3321,6 +3321,8 @@
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
                  sheet: opt.sheet || '',
+                 // (the pieces just made for it, known before the tap: the animation is paced on them, 26h-tap-anim.js `fcAnimFor`)
+                 pieces: Number(opt.pieces) || 0,
                  // what went on stays on: the same sheet asks for the card again for the rest
                  again: (e) => (e && e.card === 'gone') ? (opt.receive || opt.change ? this.FC_STEPS.hold : 'Hold for the rest.') : '' },
                (link, on, progress) => {
@@ -4596,7 +4598,7 @@
         return;
       }
       // (the sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET, `fcNotYet`, its TRY AGAIN held to this card)
-      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true },
+      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true, pieces: Number(made.pieces) || 0 },
                                          pr.key ? { only: pr.key } : {}, (u === 'usd' || v123) ? { unit: u } : {}));
     }, (e) => {
       if (this._fcAdding === run) this._fcAdding = null;
@@ -6968,7 +6970,7 @@
     const cu = x.cardUnit;
     // (held to the card that was read: another card held up is refused before anything is written, `cardWrite`'s `only`)
     const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});
-    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu) }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
+    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu), pieces: Number(made && made.pieces) || 0 }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
       .then((r) => {
         this.fcXmHome();
         this.fcWrote(r, { rounded: Number(made && made.rounded) || 0, unit: cu });
@@ -7087,7 +7089,7 @@
       // said by this flow, so not announced as a payment sent (16-history-lists.js)
       if (m && m.hash) this.txIsNew(m.hash);
       // the second tap: the pieces alone
-      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on, progress) => {
+      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit), pieces: Number(m && m.pieces) || 0 }, (link, on, progress) => {
         on('writing');
         return W.cardWrite(link, { pin: pin || undefined, progress, only: card.key });
       });

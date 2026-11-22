@@ -30343,6 +30343,8 @@ class Component extends DCLogic {
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
                  sheet: opt.sheet || '',
+                 // (the pieces just made for it, known before the tap: the animation is paced on them, 26h-tap-anim.js `fcAnimFor`)
+                 pieces: Number(opt.pieces) || 0,
                  // what went on stays on: the same sheet asks for the card again for the rest
                  again: (e) => (e && e.card === 'gone') ? (opt.receive || opt.change ? this.FC_STEPS.hold : 'Hold for the rest.') : '' },
                (link, on, progress) => {
@@ -31618,7 +31620,7 @@ class Component extends DCLogic {
         return;
       }
       // (the sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET, `fcNotYet`, its TRY AGAIN held to this card)
-      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true },
+      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true, pieces: Number(made.pieces) || 0 },
                                          pr.key ? { only: pr.key } : {}, (u === 'usd' || v123) ? { unit: u } : {}));
     }, (e) => {
       if (this._fcAdding === run) this._fcAdding = null;
@@ -33990,7 +33992,7 @@ class Component extends DCLogic {
     const cu = x.cardUnit;
     // (held to the card that was read: another card held up is refused before anything is written, `cardWrite`'s `only`)
     const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});
-    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu) }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
+    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu), pieces: Number(made && made.pieces) || 0 }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
       .then((r) => {
         this.fcXmHome();
         this.fcWrote(r, { rounded: Number(made && made.rounded) || 0, unit: cu });
@@ -34109,7 +34111,7 @@ class Component extends DCLogic {
       // said by this flow, so not announced as a payment sent (16-history-lists.js)
       if (m && m.hash) this.txIsNew(m.hash);
       // the second tap: the pieces alone
-      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on, progress) => {
+      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit), pieces: Number(m && m.pieces) || 0 }, (link, on, progress) => {
         on('writing');
         return W.cardWrite(link, { pin: pin || undefined, progress, only: card.key });
       });
@@ -35345,8 +35347,13 @@ class Component extends DCLogic {
   FC_ANIM_PACE = {
     // a set-up, from the card found to its last read
     setupMs: 8160,
-    // a first load: 0.92 s, and 0.113 s a piece written (a keyset taught, 1.16 s more); before the plan is known, `loadPieces` pieces
-    loadMs: 920, loadPieceMs: 113, loadTeachMs: 1160, loadPieces: 12,
+    /* a load, from the card found to done: 1.6 s (the read before the write, about 1 s, and the read after it), and 0.16 s a piece written
+     * with the mint's proof (every load is written with it: a mint that gives none is refused, 21a `cardPrepare`); a keyset taught, 1.16 s
+     * more. Measured on the iPhone 17 with a 3.1 card on 2026-11-22: two loads of 42 pieces, written in 7,481 and 5,853 ms (139 to 178 ms
+     * a piece), the card held 8.0 to 9.4 s, so about 8.3 s is expected (it was 0.92 s and 0.113 s a piece, 5.7 s, which ran ahead and
+     * stalled on VERIFYING). The pieces are those the page made for the tap before it began (`pieces`, `fcAnimFor`), then the write's own
+     * plan once the card is read; `loadPieces` only where neither is known yet. */
+    loadMs: 1600, loadPieceMs: 160, loadTeachMs: 1160, loadPieces: 12,
     // a payment within the card's limit; over it, the waits the card asks for (the plan's `waitMs`, the wallet's `cardWaitSeconds`)
     payMs: 1100,
     // the mint making the change, with no card held: paced over this, and held at its end until the mint has answered
@@ -35457,6 +35464,10 @@ class Component extends DCLogic {
       o, kind, at: Date.now(), change: false, done: false, phase: 'intro', seg: -1, run: null, t: null,
       design: onCard ? String(fc.design) : '', sig: '',
     };
+    /* A load whose pieces the page made before the tap (a first load's whole sets, ADD FUNDS, SEND > FOXY CARD: the tap's `pieces`) is
+     * paced on them from the start, never on the guess; the write's own plan, once the card is read, paces it again (`fcAnimProgress`). */
+    const made = Math.round(Number(o && o.pieces) || 0);
+    if (kind === 'load' && made > 0) this._fcAnim.plan = { n: made, teach: 0 };
     return this._fcAnim;
   }
 
@@ -35717,10 +35728,13 @@ class Component extends DCLogic {
     if (list) {
       if (list.getAttribute('data-k') !== words.join(',')) {
         list.setAttribute('data-k', words.join(','));
+        // (the longest word of the animation, in letters: the stylesheet keeps the word's type small enough for it to fit the width, at .67 em a letter)
+        list.style.setProperty('--fa-len', String(Math.max.apply(null, words.map((w) => this.FC_ANIM_WORDS[w].length))));
         list.innerHTML = words.map((w) => '<div data-w="' + w + '">' + this.FC_ANIM_WORDS[w] + '</div>').join('');
       }
       const at = A.done ? words.length - 1 : Math.max(0, A.seg);
-      list.style.transform = 'translateY(' + (-at * 44) + 'px)';
+      // (a row is the stylesheet's `--fa-wh` high)
+      list.style.transform = 'translateY(calc(var(--fa-wh) * ' + (-at) + '))';
       Array.from(list.children).forEach((c, i) => { if (i === at) c.setAttribute('data-on', '1'); else c.removeAttribute('data-on'); });
     }
     // the card's own picture
@@ -38331,6 +38345,8 @@ class Component extends DCLogic {
       fnTitle: n && n.mode === 'rename' ? 'RENAME CARD' : 'NAME CARD',
       fnDraft: on ? String(s.fcNameDraft || '') : '',
       onFnType: (e) => this.fcNameType(e),
+      // the field focused on arrival and the keyboard up, as the note's and the contacts' search are (19-update-keypad-balance.js `autoFocus`)
+      fnFocusRef: this._refFn || (this._refFn = (el) => this.autoFocus('fn', el)),
       fnSkipShown: !!n && n.mode === 'su',
       fnSkip: () => this.fcNameSkip(),
       fnNext: () => this.fcNameNext(),

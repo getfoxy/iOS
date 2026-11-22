@@ -3268,6 +3268,45 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     a.fcNameSettle('another-card');
     ok(went === 2 && H.W.cardName('another-card') === '' && H.W.cardName('k9') === '', 'a name typed for one card is never given to another');
     H.W.cardSetName(stranger, ''); H.W.cardSetName(known, '');
+
+    /* The keeper (2026-11-22): NAME CARD opens with its field focused and the keyboard up, ready to type. The field is focused as the
+     * note's and the contacts' search are (19-update-keypad-balance.js `autoFocus`): at once, and again after the screen's own arrival
+     * (60, 200, 420, 700 ms), which a phone's keyboard needs; and not where the page is drawn still (`startStatic`, the snapshots). */
+    ok(/ref="\{\{ fnFocusRef \}\}"/.test(inputOf(nameBlock)), 'NAME CARD’s field takes the focusing ref, as the note’s field does', inputOf(nameBlock));
+    {
+      const keypad = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '19-update-keypad-balance.js'), 'utf8');
+      const sig = '\n  autoFocus(key, el) {';
+      const from = keypad.indexOf(sig) + 3;
+      const autoFocusSrc = keypad.slice(from, keypad.indexOf('\n  }\n', from) + 4);
+      const F = new Function('document', 'setTimeout', 'clearTimeout', 'return class {\n' + autoFocusSrc + '\n};')(H.window.document, H.window.setTimeout.bind(H.window), H.window.clearTimeout.bind(H.window));
+      const f = new F();
+      a.props = {};
+      a.autoFocus = (k, el) => f.autoFocus.call(Object.assign(f, { props: a.props }), k, el);
+      a.setState({ screen: 'home', stack: [] });
+      a.fcNameOpen('su', 'k10', () => {});
+      const nv = a.renderCardName({ s: a.state, sc: a.state.screen });
+      const field = H.window.document.createElement('input');
+      H.window.document.body.appendChild(field);
+      ok(typeof nv.fnFocusRef === 'function' && nv.fnFocusRef === a.renderCardName({ s: a.state, sc: a.state.screen }).fnFocusRef,
+         'one ref for the screen, the same at every render (a new one each time would focus again at every key)');
+      nv.fnFocusRef(field);
+      ok(H.window.document.activeElement === field, 'NAME CARD opened: its field has the focus at once', String(H.window.document.activeElement && H.window.document.activeElement.tagName));
+      field.blur();
+      await new Promise((r) => setTimeout(r, 260));
+      ok(H.window.document.activeElement === field, 'and again after the screen’s arrival, where the first focus was lost to it (a phone’s keyboard comes up then)');
+      await new Promise((r) => setTimeout(r, 600));
+      field.remove();
+      // drawn still (the snapshots, a static page): nothing is focused
+      const still = H.window.document.createElement('input');
+      H.window.document.body.appendChild(still);
+      a.props = { startStatic: true };
+      a._refFn = null;
+      a.renderCardName({ s: a.state, sc: a.state.screen }).fnFocusRef(still);
+      ok(H.window.document.activeElement !== still, 'a page drawn still focuses nothing');
+      still.remove();
+      a._refFn = null;
+      a.fcNameLeave();
+    }
   }
   /* ---- 2026-11-03: a card's unit rows are its own mint's, not the connected one's ------------------------------------------
    * A card of 1.23 moved to minibits (bitcoin only) still lists dollars in its table, and its screen showed a $0.00 dollar row

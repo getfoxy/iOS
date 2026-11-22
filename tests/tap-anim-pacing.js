@@ -83,13 +83,119 @@ const stageOf = (p) => { const A = p._fcAnim; return A ? (A.done ? 'done' : (p.f
   ok(p.fcAnimDue(run, 500) === 1500 && p.fcAnimDue(run, 6500) === 0 && p.fcAnimDue(run, 99999) === 0,
      'a timer to the next boundary, and none on the last stage, which waits for the work', [p.fcAnimDue(run, 500), p.fcAnimDue(run, 6500)].join(','));
   const P = p.FC_ANIM_PACE;
-  ok(p.fcAnimMs('load', { n: 20 }) === P.loadMs + 20 * P.loadPieceMs, 'a load of 20 pieces: 0.92 s and 0.113 s a piece', String(p.fcAnimMs('load', { n: 20 })));
+  ok(p.fcAnimMs('load', { n: 20 }) === P.loadMs + 20 * P.loadPieceMs, 'a load of 20 pieces: 1.6 s and 0.16 s a piece', String(p.fcAnimMs('load', { n: 20 })));
+  /* The 17's log (2026-11-22, a 3.1 card): loads of 42 pieces, each with the mint's proof, the read 0.8 to 1.1 s, the pieces written in
+   * 7,481 and 5,853 ms, the card held 8.0 to 9.4 s from found to done. The figures before (0.92 s and 0.113 s a piece) said 5.7 s. */
+  ok(P.loadMs === 1600 && P.loadPieceMs === 160, 'the load figures, from the 17’s log: 1.6 s, and 0.16 s a piece written with its proof', P.loadMs + ' + ' + P.loadPieceMs);
+  const l42 = p.fcAnimMs('load', { n: 42 });
+  ok(l42 >= 0.8 * 1000 + 5853 && l42 <= 9400 && l42 >= 8000 - 500,
+     'a load of 42 pieces is expected to take about what the 17 took (8.0 to 9.4 s held; read and write alone at least 6.65 s)', String(l42));
+  ok(P.loadPieceMs >= Math.floor(5853 / 42) && P.loadPieceMs <= Math.ceil(7481 / 42), 'a piece between the two writes measured (139 and 178 ms)', String(P.loadPieceMs));
   ok(p.fcAnimMs('load', { n: 20, teach: 1 }) === P.loadMs + 20 * P.loadPieceMs + P.loadTeachMs, 'and a keyset taught adds its time');
   ok(p.fcAnimMs('pay', {}) === 1100 && p.fcAnimMs('pay', { waitMs: 4000 }) === 5100, 'a payment: 1.1 s, and the waits the card asks for on top');
   ok(p.fcAnimMs('change', { n: 7 }) === P.changeReadMs + 3 * P.changeCmdMs, 'change of 7 pieces: three LOAD_CHANGE commands of 0.52 s after the read');
   ok(p.fcAnimMs('setup', {}) === 8000, 'a set-up: the wallet’s own measured figure where it gives one');
   ok(p.fcAnimArt('') === '011' && p.fcAnimArt('FL1') === '011' && p.fcAnimArt('008') === '008' && p.fcAnimArt('fx1') === '001',
      'a card not read yet, or with no picture here, is FOREST; a design code names its own (and an old code its new one)');
+}
+
+/* ---- a load's pieces, known before the tap: paced on them from the card found, never on the guess --------------------------- */
+{
+  // a first load: its whole sets made before the sheet (four sets of 1 to 256 cents and the rest, 36 to 45 pieces), the tap's `pieces`
+  const p = page();
+  const o = { flow: 'load', amount: '$25.00', pieces: 42 };
+  p._fcTapO = o;
+  look(p, 'hold');
+  look(p, 'keep', '1c');
+  const want = p.fcAnimMs('load', { n: 42 });
+  ok(p._fcAnim.run && p._fcAnim.run.ms === want && want !== p.fcAnimMs('load', {}),
+     'a first load of 42 pieces made before the tap: paced over its own time from the card found, not the 12-piece guess', p._fcAnim.run && p._fcAnim.run.ms + ' vs ' + want);
+  // the 17's tap, as it went: the read about 1 s, the write's plan (the same 42), the pieces 7.5 s, done at 9.4 s
+  const seen = [];
+  const at = (t) => { tick(t - (NOW - began)); seen.push([t, stageOf(p)]); };
+  const began = NOW;
+  at(1000);
+  p.fcAnimProgress({ step: 'plan', n: 42, teach: 0 });
+  ok(p._fcAnim.run.ms === want, 'the write’s own plan, the same pieces, leaves the pace as it was');
+  at(2000);
+  ok(stageOf(p) === 'prep', 'two seconds in, still PREPARING CARD (the 5.7 s pace had it at ADDING CASH by 1.9 s)', stageOf(p));
+  at(3500); at(5000);
+  ok(stageOf(p) === 'add', 'ADDING CASH through the middle of the write', stageOf(p));
+  at(6500);
+  ok(stageOf(p) === 'verify', 'VERIFYING in the last third', stageOf(p));
+  const verifyFrom = Math.ceil(2 * want / 3);
+  ok(9400 - verifyFrom < 4000 && 8000 - verifyFrom > 1000,
+     'held on VERIFYING no more than about a third of the tap, on the slowest load measured (it held there 5.6 s before)', String(9400 - verifyFrom));
+  at(9400);
+  p.fcAnimTapEnd(o, true);
+  ok(p._fcAnim === null, 'and DONE when the work is', JSON.stringify(seen));
+  tick(5000);
+  timers = [];
+
+  // a load with nothing known before the tap (money owed to the card, met at its tap): the guess, then the plan
+  const q = page();
+  q._fcTapO = { flow: 'load' };
+  look(q, 'keep', '1c');
+  ok(q._fcAnim.run.ms === q.fcAnimMs('load', { n: q.FC_ANIM_PACE.loadPieces }), 'with no pieces known before the tap: the guess of ' + q.FC_ANIM_PACE.loadPieces + ' pieces');
+  q.fcAnimProgress({ step: 'plan', n: 40, teach: 1 });
+  ok(q._fcAnim.run.ms === q.fcAnimMs('load', { n: 40, teach: 1 }), 'then the write’s plan once the card is read');
+  q.fcAnimEnd();
+  // `pieces` is for a load alone: a payment's or a change tap's is paced as before
+  const r = page();
+  r._fcTapO = { flow: 'change', look: 'receive', pieces: 30 };
+  look(r, 'keep', '1c');
+  ok(r._fcAnim.run.ms === r.fcAnimMs('change', {}), 'a change tap is not paced by a load’s count');
+  r.fcAnimEnd();
+  timers = [];
+
+  // the page gives the count where it made the pieces before the tap (26f-flashcard.js): ADD FUNDS (and a deposit's), SEND > FOXY CARD's
+  // second tap (a card just set up there: its first load), and a card at another mint
+  const ff = read('26f-flashcard.js');
+  const body = (sig) => lift(ff, sig);
+  ok(/pieces: Number\(made\.pieces\) \|\| 0/.test(body('fcAddRun(')) && /pieces: Number\(opt\.pieces\) \|\| 0/.test(body('fcWriteRun(')),
+     'ADD FUNDS hands the pieces it made to its tap', '');
+  ok(/flow: 'load'[^\n]*pieces: Number\(m && m\.pieces\) \|\| 0/.test(body('fcSendLoad(')), 'SEND > FOXY CARD’s write (and a holder’s first load) too');
+  ok(/flow: 'load'[^\n]*pieces: Number\(made && made\.pieces\) \|\| 0/.test(body('fcXlWrite(')), 'and a load from another mint');
+}
+
+/* ---- the sizes: the word and the card fill the room above the sheet, and stay above it on every phone ------------------------ */
+{
+  /* The keeper (2026-11-22, an iPhone 17 Pro): the word and the card were small for the room above the sheet, whose top is at 54% of the
+   * 874 pt screen (the sheet about 402 pt tall). The stylesheet's sums (build/markup.html, `[data-fa]`), worked here for each phone with the
+   * room's foot 412 pt above the screen's: the work (the word, the card, the bars, the amount) fits the room, and the room ends above the
+   * sheet. jsdom lays nothing out, so the sums are read from the rule and done here. */
+  const css = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
+  const rule = (sel) => { const at = css.indexOf('\n' + sel + '{'); return at < 0 ? '' : css.slice(at + 1, css.indexOf('}', at)); };
+  const fa = rule('[data-fa]');
+  ok(/--fa-room:calc\(100vh - 412px - var\(--fa-top\)\)/.test(fa) && /--fa-wh:clamp\(40px, calc\(var\(--fa-room\) \* \.145\), 56px\)/.test(fa)
+     && /--fa-ch:clamp\(64px, calc\(var\(--fa-room\) - var\(--fa-wh\) - 100px\), 300px\)/.test(fa), 'the room, the word’s row and the card are the sums worked below', fa);
+  ok(/calc\(\(100vw - 40px\) \/ \(var\(--fa-len, 14\) \* \.67\)\)/.test(rule('[data-fa-list]>div')) && /--fa-len/.test(anim), 'the word’s type is no larger than the longest word of its animation fits');
+  ok(/height:var\(--fa-wh\)/.test(rule('[data-fa-words]')) && /translateY\(calc\(var\(--fa-wh\) \* /.test(anim), 'the words roll by their row’s own height');
+  const clamp = (lo, v, hi) => Math.max(lo, Math.min(hi, v));
+  const phones = [['iPhone 17 Pro', 402, 874, 62], ['iPhone 12 mini', 375, 812, 50], ['iPhone SE', 375, 667, 20], ['iPhone 17 Pro Max', 440, 956, 62]];
+  const was = {};
+  phones.forEach(([name, w, h, safe]) => {
+    const top = Math.max(20, safe) + 8;
+    const room = h - 412 - top;
+    const wh = clamp(40, room * 0.145, 56);
+    const ch = clamp(64, room - wh - 100, 300);
+    const font = Math.min(clamp(24, w * 0.086, 40), wh * 0.72);
+    // the longest word of each animation (CLAIMING OWNERSHIP, 18 letters, 11.37 em of Sora 800 as Chrome draws it) inside the width
+    const fit = (len) => Math.min(font, (w - 40) / (len * 0.67));
+    ok(18 * 0.632 * fit(18) <= w - 32 && fit(14) === Math.min(font, (w - 40) / (14 * 0.67)), name + ': CLAIMING OWNERSHIP fits the width at ' + fit(18).toFixed(1) + ' pt',
+       String(18 * 0.632 * fit(18)));
+    const gaps = clamp(6, room * 0.04, 16) + clamp(8, room * 0.045, 18) + clamp(4, room * 0.03, 12);
+    // the word's row, the card, the bars (10) and the amount (22 pt type, about 28 high), and the gaps between
+    const work = wh + ch + 10 + 28 + gaps;
+    const sheetTop = h - 402;
+    ok(work <= room && top + room <= sheetTop - 8 && ch * 54 / 85.6 <= w - 32,
+       name + ': the word ' + font.toFixed(1) + ' pt, the card ' + Math.round(ch) + ' by ' + Math.round(ch * 54 / 85.6) + ' pt, all of it above the sheet (' + Math.round(top + room) + ' of ' + sheetTop + ')',
+       JSON.stringify({ room, work, ch, foot: top + room, sheetTop }));
+    was[name] = { ch, font };
+  });
+  // before: the word clamp(20px, 6.4vw, 34px), the card 46vh less 158 pt (182 pt on the 17 Pro, 25.7 pt type)
+  ok(was['iPhone 17 Pro'].ch >= 182 * 1.25 && was['iPhone 17 Pro'].font >= 25.7 * 1.3, 'on the 17 Pro the card is a quarter taller than before and the word a third larger',
+     JSON.stringify(was['iPhone 17 Pro']));
 }
 
 /* ---- a set-up that ends early is DONE at once; one that runs long holds on its last stage -------------------------------- */
