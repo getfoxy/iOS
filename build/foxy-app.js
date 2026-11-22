@@ -35539,11 +35539,11 @@ class Component extends DCLogic {
   }
 
   /* Put the animation on the tap screen for look `on` (`fcAnimLook`'s answer, from `fcTapDraw` once the screen is filled): the ground
-   * the keeper's black, and the animation's layer, made once for the screen. */
+   * the keeper's white (easier to see when the sheet darkens the screen), and the animation's layer, made once for the screen. */
   fcAnimPut(root, on) {
     root.setAttribute('data-fa-in', on.intro ? '1' : '0');
-    root.style.background = '#000';
-    root.style.color = '#F5F5F7';
+    root.style.background = '#FFFFFF';
+    root.style.color = '#0B0B0B';
     let layer = /** @type {HTMLElement | null} */ (root.querySelector('[data-fa]'));
     if (!layer) {
       layer = this.fcAnimLayer();
@@ -35682,7 +35682,7 @@ class Component extends DCLogic {
     const g = document.createElement('div');
     g.id = 'foxy-anim-done';
     g.setAttribute('data-fa-ghost', '1');
-    g.style.cssText = 'position:fixed;inset:0;z-index:2147483301;background:#000;pointer-events:none;overflow:hidden;'
+    g.style.cssText = 'position:fixed;inset:0;z-index:2147483301;background:#FFFFFF;pointer-events:none;overflow:hidden;'
       + 'animation:faGhost ' + this.FC_ANIM_PACE.doneMs + 'ms ease-in both';
     const layer = this.fcAnimLayer();
     g.appendChild(layer);

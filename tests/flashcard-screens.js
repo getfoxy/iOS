@@ -1320,9 +1320,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       const up = () => R.window.document.getElementById('foxy-stage');
       // the look, title, screen of the family, the arrow over the top, CANCEL, and the amount of each state
       /* A payment's screen behind the sheet carries the keeper's animation over it (26h-tap-anim.js) where its look has one: its ground is
-       * then the animation's black, with the family's screen filled under it as ever; where the look has none, the family's own ground. */
+       * then the animation's white (the keeper's, 2026-11-21: easier to see when the sheet darkens the screen), with the family's screen filled under it as ever; where the look has none, the family's own ground. */
       const animOn = () => up().getAttribute('data-anim') === '1';
-      const black = (st) => /background: (#000|rgb\(0, 0, 0\))/.test(st) && /color: (#F5F5F7|rgb\(245, 245, 247\))/i.test(st) && !!up().querySelector('[data-fa]');
+      const white = (st) => /background: (#FFFFFF|#fff|rgb\(255, 255, 255\))/i.test(st) && /color: (#0B0B0B|rgb\(11, 11, 11\))/i.test(st) && !!up().querySelector('[data-fa]');
       const is = (b, look, title, scheme, hint, cancel) => !!b && b.look === look && b.title === title && b.scheme === scheme
         && b.loop === hint && b.hint === hint && b.cancel === cancel && b.amount === '$25.75';
 
@@ -1332,8 +1332,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(is(b, 'hold', 'TAP TO PAY', '1a', true, true) && !b.dots && b.buttons.join() === 'CANCEL' && !b.reason && !b.chip,
          '1a: TAP TO PAY over the amount, the arrow and its words over the top, no dots, and CANCEL', JSON.stringify(b));
       const st = up().getAttribute('style');
-      ok(animOn() ? black(st) : (/#D6EEF4|214, 238, 244/i.test(st) && /#A9D6E2|169, 214, 226/i.test(st) && /color: (#0F2A33|rgb\(15, 42, 51\))/i.test(st)),
-         '1a’s ground (under the animation, its black) is the light blue #D6EEF4 to #A9D6E2, with #0F2A33 ink', st);
+      ok(animOn() ? white(st) : (/#D6EEF4|214, 238, 244/i.test(st) && /#A9D6E2|169, 214, 226/i.test(st) && /color: (#0F2A33|rgb\(15, 42, 51\))/i.test(st)),
+         '1a’s ground (under the animation, its white) is the light blue #D6EEF4 to #A9D6E2, with #0F2A33 ink', st);
       const h1 = up().querySelector('h1').getAttribute('style');
       const am = up().querySelector('[data-tap-amount]').getAttribute('style');
       ok(/font-size:\s*34px/.test(h1) && /letter-spacing:\s*0?\.1em/.test(h1) && /white-space:\s*nowrap/.test(h1) && /font-size:\s*76px/.test(am) && /font-weight:\s*800/.test(am),
@@ -1356,7 +1356,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       link('connected');
       b = behind(R);
       ok(is(b, 'keep', 'PAYING', '1c', false, false) && b.dots && b.buttons.join() === 'CLOSE', '1c: a card connected to pay: PAYING, the dots, CLOSE, and no arrow', JSON.stringify(b));
-      ok(animOn() ? black(up().getAttribute('style')) : (/#FF9A5C|255, 154, 92/i.test(up().getAttribute('style')) && /#D9561C|217, 86, 28/i.test(up().getAttribute('style'))), '1c’s ground is the orange #FF9A5C to #D9561C (under the animation, its black)');
+      ok(animOn() ? white(up().getAttribute('style')) : (/#FF9A5C|255, 154, 92/i.test(up().getAttribute('style')) && /#D9561C|217, 86, 28/i.test(up().getAttribute('style'))), '1c’s ground is the orange #FF9A5C to #D9561C (under the animation, its white)');
       ok(/tpDot 0\.8s/.test(up().querySelector('[data-tp-dots] span').getAttribute('style')), 'with the faster dots');
       // the card has signed and is still there (the change to come): still in contact
       S.fcStage('mint');
@@ -1380,7 +1380,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       S.fcStage('checking');
       b = behind(R);
       ok(is(b, 'remove', 'CHECKING', '1d', false, false) && b.dots && b.buttons.join() === 'CLOSE', '1d: the card let go and the mint asked: CHECKING, the dots and CLOSE', JSON.stringify(b));
-      ok(animOn() ? black(up().getAttribute('style')) : (/#1A3C47|26, 60, 71/i.test(up().getAttribute('style')) && /color: (#F2FAFC|rgb\(242, 250, 252\))/i.test(up().getAttribute('style'))), '1d’s ground is the teal #1A3C47, with #F2FAFC ink (under the animation, DONE as the card is let go, its black)');
+      ok(animOn() ? white(up().getAttribute('style')) : (/#1A3C47|26, 60, 71/i.test(up().getAttribute('style')) && /color: (#F2FAFC|rgb\(242, 250, 252\))/i.test(up().getAttribute('style'))), '1d’s ground is the teal #1A3C47, with #F2FAFC ink (under the animation, DONE as the card is let go, its white)');
       link('lost');
       ok(behind(R).look === 'remove' && behind(R).scheme === '1d', 'and the card going is not “lost” then');
 

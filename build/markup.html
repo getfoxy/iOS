@@ -88,22 +88,22 @@ html,body{margin:0;height:100%;background:#111214;font-family:SatSymbol,Figtree,
 @keyframes tpArrow{0%,100%{transform:translateY(6px);opacity:.45}50%{transform:translateY(-4px);opacity:1}}
 @media (prefers-reduced-motion:reduce){[data-tp-move]{animation:none!important}[data-tp-fill]{transition:none!important}}
 /* The keeper's card tap animations (build/app/26h-tap-anim.js): SETUP, ADD CASH, PAY (with change, two taps), drawn in the top half of the screen behind the phone's NFC sheet, above where the sheet comes. Every motion is a keyframe of transform or opacity; script sets the stage (`data-fa-key`) at its boundaries only. Under Reduce Motion nothing moves and each stage is drawn as it ends. */
-[data-fa]{display:none;position:absolute;left:0;right:0;top:calc(max(20px, env(safe-area-inset-top)) + 8px);height:calc(46vh - max(20px, env(safe-area-inset-top)) - 8px);flex-direction:column;align-items:center;justify-content:center;padding:0 16px;box-sizing:border-box;pointer-events:none;color:#F5F5F7;font-family:Sora,system-ui,sans-serif;text-align:center;--fa-ch:clamp(104px, calc(46vh - max(20px, env(safe-area-inset-top)) - 158px), 200px)}
+[data-fa]{display:none;position:absolute;left:0;right:0;top:calc(max(20px, env(safe-area-inset-top)) + 8px);height:calc(46vh - max(20px, env(safe-area-inset-top)) - 8px);flex-direction:column;align-items:center;justify-content:center;padding:0 16px;box-sizing:border-box;pointer-events:none;color:#0B0B0B;font-family:Sora,system-ui,sans-serif;text-align:center;--fa-ch:clamp(104px, calc(46vh - max(20px, env(safe-area-inset-top)) - 158px), 200px)}
 #foxy-stage[data-anim="1"]>[data-fa],[data-fa-ghost]>[data-fa]{display:flex}
 #foxy-stage[data-anim="1"] [data-tp-body],#foxy-stage[data-anim="1"] [data-tp-hint]{visibility:hidden}
 [data-fa-intro],[data-fa-work]{display:none;flex-direction:column;align-items:center;animation:faIn .35s cubic-bezier(.2,.7,.3,1) both}
 [data-fa][data-fa-key="intro"] [data-fa-intro],[data-fa]:not([data-fa-key="intro"]) [data-fa-work]{display:flex}
 [data-fa-chev] path{stroke:#E2621F;opacity:.15;animation:faChev .72s ease-in-out infinite}
 [data-fa-title]{margin-top:8px;font-weight:800;font-size:clamp(36px,11.5vw,54px);line-height:1;letter-spacing:-.03em;white-space:nowrap}[data-fa-or]{color:#E2621F}
-[data-fa-sub]{margin-top:14px;font-weight:600;font-size:15px;line-height:1.3;color:#A1A1A6}
+[data-fa-sub]{margin-top:14px;font-weight:600;font-size:15px;line-height:1.3;color:#6E6E73}
 [data-fa-amt]{margin-top:12px;font-weight:800;font-size:22px;letter-spacing:-.01em;white-space:nowrap}[data-fa-amt]:empty{display:none}
 [data-fa-words]{position:relative;height:44px;width:100%;overflow:hidden}
 [data-fa-list]{transition:transform .55s cubic-bezier(.65,0,.35,1)}
 [data-fa-list]>div{height:44px;line-height:44px;font-weight:800;font-size:clamp(20px,6.4vw,34px);letter-spacing:.02em;white-space:nowrap;opacity:0;transform:scale(.85);transition:opacity .35s ease,transform .45s ease}
-[data-fa-list]>div[data-on]{opacity:1;transform:none}[data-fa-list]>div[data-w="making"],[data-fa-list]>div[data-w="adding"]{color:#F2B544}[data-fa-list]>div[data-w="done"]{color:#1FAF5A}
+[data-fa-list]>div[data-on]{opacity:1;transform:none}[data-fa-list]>div[data-w="making"],[data-fa-list]>div[data-w="adding"]{color:#B7791F}[data-fa-list]>div[data-w="done"]{color:#1E8A4A}
 [data-fa-cardbox]{position:relative;margin-top:14px;flex:none;height:var(--fa-ch);width:calc(var(--fa-ch) * 54 / 85.6)}
-[data-fa-card]{position:absolute;inset:0;border-radius:calc(var(--fa-ch) * 3.18 / 85.6);overflow:hidden;background:#1A1B1D;box-shadow:0 0 0 0 rgba(31,175,90,0),0 16px 34px rgba(0,0,0,.6);transition:box-shadow .5s ease;animation:faHover 2.86s ease-in-out infinite}
-[data-fa-key="done"] [data-fa-card]{animation:faGrow .8s cubic-bezier(.65,0,.35,1) both;box-shadow:0 0 0 4px #1FAF5A,0 16px 34px rgba(0,0,0,.6)}
+[data-fa-card]{position:absolute;inset:0;border-radius:calc(var(--fa-ch) * 3.18 / 85.6);overflow:hidden;background:#1A1B1D;box-shadow:0 0 0 0 rgba(31,175,90,0),0 18px 36px rgba(0,0,0,.22),0 4px 10px rgba(0,0,0,.1);transition:box-shadow .5s ease;animation:faHover 2.86s ease-in-out infinite}
+[data-fa-key="done"] [data-fa-card]{animation:faGrow .8s cubic-bezier(.65,0,.35,1) both;box-shadow:0 0 0 4px #1FAF5A,0 18px 36px rgba(0,0,0,.22),0 4px 10px rgba(0,0,0,.1)}
 [data-fa-art]{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat}
 [data-fa-turn]{position:absolute;left:50%;top:50%;width:var(--fa-ch);transform:translate(-50%,-50%) rotate(90deg);container-type:inline-size}[data-fa-face]{position:relative;width:100cqw;height:63.02cqw;overflow:hidden;background:#0B0C0D}[data-fa-art] [data-el1]{display:block}
 [data-fa-shim]{position:absolute;top:-30%;bottom:-30%;left:0;width:38%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-160%) rotate(20deg);opacity:0}
@@ -127,15 +127,15 @@ html,body{margin:0;height:100%;background:#111214;font-family:SatSymbol,Figtree,
 [data-fa-key="add"] [data-fa-fill],[data-fa-key="adding"] [data-fa-fill],[data-fa-kind="load"][data-fa-key="verify"] [data-fa-fill]{opacity:1;animation:faRise 2.4s cubic-bezier(.45,0,.55,1) .2s both}
 [data-fa-scan]{position:absolute;left:-10%;right:-10%;top:0;height:4px;background:#F5F5F7;box-shadow:0 0 18px 5px rgba(245,245,247,.6);opacity:0}
 [data-fa-key="verify"] [data-fa-scan]{opacity:1;animation:faScan 1.2s linear infinite}
-[data-fa-big]{position:absolute;left:50%;top:50%;width:42%;aspect-ratio:1;border-radius:50%;background:#1FAF5A;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 24px rgba(0,0,0,.35);transform:translate(-50%,-50%) scale(0)}
+[data-fa-big]{position:absolute;left:50%;top:50%;width:42%;aspect-ratio:1;border-radius:50%;background:#1FAF5A;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px #FFFFFF,0 8px 24px rgba(0,0,0,.25);transform:translate(-50%,-50%) scale(0)}
 [data-fa-big] svg{width:60%;height:60%}[data-fa-key="done"] [data-fa-big]{animation:faBig .6s cubic-bezier(.34,1.56,.64,1) .3s both}
 [data-fa-coins]{position:absolute;inset:0;display:none}
 [data-fa-key="pay"] [data-fa-coins="up"],[data-fa-key="add"] [data-fa-coins="down"],[data-fa-key="adding"] [data-fa-coins="down"]{display:block}
-[data-fa-coins] i{position:absolute;left:50%;top:55%;width:calc(var(--fa-ch) * .12);height:calc(var(--fa-ch) * .12);margin-left:calc(var(--fa-ch) * -.06);border-radius:50%;background:#F2B544;box-shadow:inset 0 0 0 calc(var(--fa-ch) * .014) rgba(0,0,0,.18);opacity:0;animation:faCoinUp .87s cubic-bezier(.55,0,1,.45) infinite}
+[data-fa-coins] i{position:absolute;left:50%;top:55%;width:calc(var(--fa-ch) * .12);height:calc(var(--fa-ch) * .12);margin-left:calc(var(--fa-ch) * -.06);border-radius:50%;background:#F2B544;box-shadow:inset 0 0 0 calc(var(--fa-ch) * .014) #B7791F;opacity:0;animation:faCoinUp .87s cubic-bezier(.55,0,1,.45) infinite}
 [data-fa-coins="down"] i{top:30%;animation-name:faCoinDown}
 [data-fa-due]{position:absolute;right:calc(var(--fa-ch) * -.12);top:calc(var(--fa-ch) * -.08);width:calc(var(--fa-ch) * .26);height:calc(var(--fa-ch) * .26);transform:scale(0);opacity:0}
-[data-fa-due] i{position:absolute;inset:0;border-radius:50%;background:#F2B544;box-shadow:inset 0 0 0 calc(var(--fa-ch) * .02) rgba(0,0,0,.18)}
-[data-fa-due] b{position:absolute;right:-12%;top:-12%;width:46%;height:46%;border-radius:50%;background:#F5F5F7;color:#0D0D0E;font-weight:800;font-size:calc(var(--fa-ch) * .1);line-height:calc(var(--fa-ch) * .12);text-align:center}
+[data-fa-due] i{position:absolute;inset:0;border-radius:50%;background:#F2B544;box-shadow:inset 0 0 0 calc(var(--fa-ch) * .02) #B7791F}
+[data-fa-due] b{position:absolute;right:-12%;top:-12%;width:46%;height:46%;border-radius:50%;background:#0B0B0B;color:#FFFFFF;font-weight:800;font-size:calc(var(--fa-ch) * .1);line-height:calc(var(--fa-ch) * .12);text-align:center}
 [data-fa-key="making"] [data-fa-due]{opacity:1;animation:faPop .6s cubic-bezier(.34,1.56,.64,1) .2s both}[data-fa-key="making"] [data-fa-due] i{animation:faPulse 1.4s ease-in-out .8s infinite}[data-fa-key="making"] [data-fa-cardbox]{animation:faNudge .8s ease-out both}
 [data-fa-bars]{display:flex;gap:8px;width:min(300px,100%);margin-top:16px}[data-fa][data-fa-key="intro"]:not([data-fa-prompt="1"]) [data-fa-bars]{display:none}
 [data-fa-seg]{position:relative;flex:1 1 0;height:10px;border-radius:5px;background:#1F1F22;overflow:hidden}
