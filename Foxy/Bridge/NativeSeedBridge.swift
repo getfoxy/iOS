@@ -564,7 +564,8 @@ extension FoxyBridge {
     /// all the page can have signed. Refused with "bad request", before the seed
     /// is read, otherwise.
     ///
-    /// Load, which is every top-up, signs as it always has. Every other label
+    /// Load, which is every top-up, signs with no yes, but only for the card held
+    /// in a session open now, as it gave its key in this tap (CardOwner.loadSigns). Every other label
     /// signs only against the keeper's yes, given before the card was held up
     /// (`cardOwnerApprove`), which it uses up: the same bytes for change-pin,
     /// reset and set-owner; the mint and unit chosen for set-card (a move written
@@ -592,6 +593,12 @@ extension FoxyBridge {
         case .ok(let asked): request = asked
         }
         guard request.label != .load else {
+            /* a load is signed only for the card held, in a session open now, as it gave its key in this tap: never for a key and
+             * nonce with no card in the field (red team 2026-11-22 M5) */
+            guard CardOwner.loadSigns(request, seen: cardSeen, sessionOpen: cardSessionOpen) else {
+                print("[foxy] card: load not signed: it is not for the card held in an open session")
+                return resolve(id: id, text: nil, error: CardOwner.declined)
+            }
             return onSeedQueue(id: id) { SeedActions.cardOwnerSign(request, env: $0) }
         }
         // a new owner key that is no key is refused before anything else
@@ -813,8 +820,9 @@ extension FoxyBridge {
         /* the holder's numbers written at a card's first set-up (SET_LIMIT_PIN, under the PIN, before this phone claims it): the figures
          * the keeper chose, pegged at those sats for the re-peg at a later price (CardOwner.repegged) */
         case 0x33:
-            // only in the tap that sets the card up (it said no owner, and its key never took one here): any other 9000 moves nothing
-            if let key = cardSeen.key, c.count >= 5, CardOwner.pegsAtSetUp(seen: cardSeen) {
+            /* only in the tap that sets the card up (it said no owner, and its key never took one here), and never over a peg kept for
+             * its key: any other 9000 moves nothing */
+            if let key = cardSeen.key, c.count >= 5, CardOwner.pegsAtSetUp(seen: cardSeen, pegs: CardPegs.kept()) {
                 let value = Array(c.dropFirst(5).prefix(Int(c[4])))
                 if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                     print("[foxy] card: the holder's numbers could not be pegged on the phone")
