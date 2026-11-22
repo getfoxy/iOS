@@ -121,6 +121,19 @@ final class RouteTests: XCTestCase {
         XCTAssertFalse(called)
     }
 
+    /// Tor's sessions keep nothing between requests: ephemeral, no credential store, no cache and no cookies.
+    func testTorsSessionsKeepNothing() {
+        let session = TorService.socksSession(circuit: "test")
+        defer { session.invalidateAndCancel() }
+        let cfg = session.configuration
+        XCTAssertNil(cfg.urlCredentialStorage)
+        XCTAssertNil(cfg.urlCache)
+        XCTAssertNil(cfg.httpCookieStorage)
+        let source = try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        XCTAssertTrue(source?.contains("let cfg = URLSessionConfiguration.ephemeral") == true)
+        XCTAssertFalse(source?.contains("URLSessionConfiguration.default") == true)
+    }
+
     func testAnOnionNeedsTor() {
         // the app hosting these tests starts no Tor
         XCTAssertFalse(TorService.isRunning)

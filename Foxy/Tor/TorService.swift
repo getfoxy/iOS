@@ -2225,8 +2225,12 @@ enum TorService {
         // Port 9 when Tor's is not known: nothing listens there, so a request
         // made anyway is refused rather than sent somewhere else.
         let port = socksPort == 0 ? 9 : socksPort
-        let cfg = URLSessionConfiguration.default
+        /* Ephemeral, as the open connection's is (Route.clearSession): nothing of one request is kept on disk or shared with
+         * another session. A default session shares the process's TLS session cache, so a server could tie requests made over
+         * different circuits together by the ticket they resumed with, and writes every host it reached to a lasting HSTS list. */
+        let cfg = URLSessionConfiguration.ephemeral
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCredentialStorage = nil
         /* A proxy that cannot fail over.
          *
          * The older proxy dictionary belongs to a system Apple describes as
