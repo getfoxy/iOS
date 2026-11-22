@@ -1774,10 +1774,8 @@ under LIMITS, and a charge over the limit is not refused).
 
 1. On the holder's phone: LIMITS. **Pass:** CHANGE CARD LIMITS asks
    which, with PER TAP LIMIT and DAILY LIMIT as two buttons and CANCEL under
-   them. PER TAP LIMIT: HOW TAP LIMIT WORKS plays, each line large and then
-   in its place (a tap skips one; with Reduce Motion on, the list comes at
-   once), and CANCEL and CONTINUE come when it has. CONTINUE, an amount in
-   dollars, CONFIRM, tap. **Pass:** no PIN is asked; `Per tap limit set.`; the
+   them. PER TAP LIMIT: **Pass:** the amount screen comes straight away, with
+   no screen before it. An amount in dollars, CONFIRM, tap. **Pass:** no PIN is asked; `Per tap limit set.`; the
    card's screen says PER TAP LIMIT and the amount (or both limits on one line).
 2. On the second phone, charge the card an amount at or under the limit.
    **Pass:** paid as fast as any payment. Charge it again straight away: the
@@ -2084,10 +2082,9 @@ on a real card. The sheet's lines are short from this release: `Tap behind the p
 9. **A card with a PIN.** Same, with a card that has one (any phone's). **Pass:** the sheet ends `Enter the card's PIN` in no red,
    the pad comes up with `TAP AGAIN`, and the second tap writes the money. Nothing was made for the card before the PIN. A wrong
    PIN leaves the money owed to the card; TRY AGAIN asks again.
-10. **HOW TAP LIMIT WORKS.** LIMITS, PER TAP LIMIT. **Pass:** for a card of 1.18 the rows say `~1–4 SEC TAP`, `~9 SEC TAP`,
-    `~11 SEC TAP`, `~13 SEC TAP` (a card of 1.17: 9, 10 and 12). Charge over the limit and watch the screen behind the sheet:
-    PAYING (1c) stays up for about the row's figure for that tier (two more seconds for each further limit's worth), and the till's
-    sheet reads `Over per tap limit`, `x2`, `x3` as it goes on.
+10. **Over the per tap limit.** LIMITS, PER TAP LIMIT. **Pass:** MAX PER SECOND comes straight away (no HOW TAP LIMIT WORKS
+    screen). Charge over the limit and watch the screen behind the sheet: PAYING (1c) stays up for about the confirmation's
+    figure (two more seconds for each further limit's worth), and the till's sheet reads `Over per tap limit`, `x2`, `x3` as it goes on.
 
 #### 23d. What a card cannot be made to do
 

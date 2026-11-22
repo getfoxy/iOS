@@ -432,10 +432,10 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
   button `TAP AGAIN`), and the second tap makes the pieces for that card's key and writes them with the PIN
   (`cardPrepare`, then `cardWrite` as a till writes change). A wrong PIN leaves them owed to the card, and TRY AGAIN asks for
   the PIN to put them on. On success: Home, and the card `ON THE CARD`. Offline it says so and goes no further.
-- **HOW TAP LIMIT WORKS** says its seconds as "~", worked out from the card's own counts (`fcHoldSecs`): about 3 seconds
-  for the floor every payment waits, then about 0.65 seconds an asking past it, 3 + 0.65 × (10 + 4 × (n − 2)) for n
-  limits' worth, rounded to the whole second. So `~3 SEC TAP` within the limit, then ~10, ~12 and ~15. The limit's
-  confirmation says the same first figure for the card over the limit, and 2 more for every limit's worth beyond.
+- **The hold seconds** are worked out from the card's own counts (`fcHoldSecs`): about 3 seconds for the floor every
+  payment waits, then about 0.65 seconds an asking past it, 3 + 0.65 × (10 + 4 × (n − 2)) for n limits' worth, rounded
+  to the whole second: 3 within the limit, then 10, 12 and 15. The limit's confirmation says the first figure over the
+  limit, and 2 more for every limit's worth beyond; the rate screen's line under the amount says the figure for four.
 
 ## Adding money
 
@@ -1721,15 +1721,10 @@ How it behaves:
 
 A second limit: the most the card pays in **one tap straight away**. It is set
 the same way, by the owner's phone and no PIN, from PER TAP LIMIT under CHANGE
-LIMIT: **HOW TAP LIMIT WORKS**, a screen that plays the rule as a short
-animation and leaves it on the screen as a list (`Any payment request over your
-limit requires you to tap and hold your card longer.`, an EXAMPLE LIMIT of $10,
-then `$0.01 – $10.00` 3 SEC, `$10.01 – $20.00` 10 SEC, `$20.01 – $30.00` 12
-SEC, `$30.01 – $40.00` 15 SEC, worked out from the card's own counts
-(`fcHoldSecs`), `And so on…`; a tap skips the statement on the
-screen, and a phone that asks for less motion is shown the list at once), with
-CANCEL and CONTINUE once it has played (a card of 1.12, which pays exactly or
-holds the card, is told its own rule in a warning instead), the amount (`What is the most this card should pay in
+LIMIT: straight to the amount, with no screen before it (the keeper,
+2026-11-21, took out the HOW TAP LIMIT WORKS animation that came first; a card
+of 1.12, which pays exactly or holds the card, is still told its own rule in a
+warning first), the amount (`What is the most this card should pay in
 one tap straight away?`, with NO LIMIT under it), and a CONFIRMATION (`YOU ARE
 APPLYING A PER TAP LIMIT OF:`). The card's screen then says `PER TAP LIMIT` and
 the amount, or `PER TAP $2.00 · DAILY $5.00` where it has both.

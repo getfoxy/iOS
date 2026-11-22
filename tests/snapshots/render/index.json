@@ -2714,16 +2714,6 @@
   "markup": "9a1810654dfe8e03c42f2d5a254ca715aa1134dac3ff416db186adb098a5beb0",
   "vals": "9d75c798b8becdb7e213b4d44e25561adea5db47b9b751b7c17bffbddd280fe3"
  },
- "card: how tap limit works, played out": {
-  "file": "332-card-how-tap-limit-works-played-out.html",
-  "markup": "841a783d63d2bab17e3d8d692d4f49441ccd586615b9aceffbda8bb6c6693d70",
-  "vals": "9d75c798b8becdb7e213b4d44e25561adea5db47b9b751b7c17bffbddd280fe3"
- },
- "card: how tap limit works, for a card before 1.17, played out": {
-  "file": "355-card-how-tap-limit-works-for-a-card-before-1-17-played-out.html",
-  "markup": "b56c4560d8bb0fd28967f36c8fe7fdfca37e58dcaa6614552e59b1216fb46210",
-  "vals": "9d75c798b8becdb7e213b4d44e25561adea5db47b9b751b7c17bffbddd280fe3"
- },
  "card: reset, the warning": {
   "file": "356-card-reset-the-warning.html",
   "markup": "88cf4a7976248292f6c3d85df6e5de94d56fce09e115f2e1a6c3245997519fde",

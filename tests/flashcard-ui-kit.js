@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 
 const read = (files) => files.map((f) => fs.readFileSync(path.join(__dirname, '..', 'build', 'app', f), 'utf8')).join('\n');
-const PARTS = read(['10-pin.js', '11-cards.js', '26e-loaders.js', '26f-flashcard.js', '26g-tap-limit-explainer.js', '26h-tap-screen.js', '26h-tap-anim.js', '26j-card-wheel.js', '26u-my-cards.js']);
+const PARTS = read(['10-pin.js', '11-cards.js', '26e-loaders.js', '26f-flashcard.js', '26h-tap-screen.js', '26h-tap-anim.js', '26j-card-wheel.js', '26u-my-cards.js']);
 const SPLIT_PARTS = read(['17-split-bill-and-copy.js', '20-split-values.js']);
 /* One of the app's methods, out of the text of its file, by its first line: from there to the brace that closes it. */
 const liftFrom = (src, sig) => {
@@ -249,19 +249,6 @@ function card(a) {
     has(label) { return texts.indexOf(label) >= 0; },
   };
 }
-/* HOW TAP LIMIT WORKS (build/app/26g-tap-limit-explainer.js): its title and every line on it, whether it has played out
- * (`done`), `finish()` to end the playing, and its buttons, which do nothing until it has. */
-function explainer(a) {
-  const x = a._fcExplainer;
-  if (!x || !x.root || !x.root.parentNode) return null;
-  const texts = leaves(x.root).map((d) => d.textContent).filter((t) => t);
-  return {
-    title: texts[0], all: texts.join(' | '), done: x.done(),
-    finish() { x.finish(); },
-    press(label) { click(leaves(x.root).filter((d) => d.textContent === label)[0]); },
-    has(label) { return texts.indexOf(label) >= 0; },
-  };
-}
 /* A screen of the card tap family (build/app/26h-tap-screen.js, the keeper's 1a to 1g), as a person sees it: which stage it is
  * (`kind`), which screen of the family (`scheme`, 1a to 1g), its title, amount, paragraph and chip, whether its dots and the arrow
  * over the top are up, and its pills by their label. Null when none is up. */
@@ -399,4 +386,4 @@ function named(a) {
 
 until.failed = 0;
 
-module.exports = { appOn, tick, until, pad, card, family, explainer, stage, behind, watchBehind, vals, settle, keyIn, welcome, limits, speed, named, restore };
+module.exports = { appOn, tick, until, pad, card, family, stage, behind, watchBehind, vals, settle, keyIn, welcome, limits, speed, named, restore };

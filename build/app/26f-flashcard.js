@@ -4882,8 +4882,8 @@
   /* What the screen behind the sheet counts to by the time a payment of `askings` askings is signed, on a card held well. The
    * count runs from the card being found; measured on a phone, a payment with change took about 3.3 seconds for the read, the
    * pieces and the change, and 0.58 seconds an asking (a card of 1.17: ten askings reached 9, thirteen 10, sixteen 12). The
-   * screen shows whole seconds, so the figure is the count reached, not rounded up. What HOW TAP LIMIT WORKS and the limit's
-   * confirmation say; a payment within the limit is one second, up to about four with change. */
+   * screen shows whole seconds, so the figure is the count reached, not rounded up. What the limit's
+   * confirmation says; a payment within the limit is one second, up to about four with change. */
   FC_TAP_SECS = { found: 3.3, asking: 0.58 };
   fcWaitSecs(askings) {
     const T = this.FC_TAP_SECS;
@@ -4913,10 +4913,10 @@
    * `fcLimitAsk(done)` runs them and calls `done(sats)` with the screens that
    * were opened for them gone: `sats` is 0 for NO LIMIT.
    *
-   * A card has a second limit, on ONE TAP, asked for by the same three steps
-   * in its own words (`tap`): for the card that makes its own change the first
-   * step is HOW TAP LIMIT WORKS (26g-tap-limit-explainer.js), the rule played
-   * out, and for the card of 1.12 a warning in its own words.
+   * A card has a second limit, on ONE TAP, asked for by the same steps in its
+   * own words (`tap`): the card that makes its own change has no first step
+   * and opens on its amount (the keeper, 2026-11-21: straight to the screen
+   * the limit is set on), and the card of 1.12 a warning in its own words.
    *
    * A card of software 1.16 and on that has a PIN has a third, the NO PIN
    * LIMIT (`tap` is 'nopin'): the most it signs for in a day without its PIN,
@@ -4928,8 +4928,8 @@
     this._fcLimitTap = tap === true;
     this._fcLimitNoPin = np;
     if (tap === true && this.fcShaped()) {
-      // (CONTINUE: the rate, MAX PER SECOND, for a card that waits for its limit, 26j-card-wheel.js `fcLimitAmount`)
-      this.fcTapLimitExplainer({ over: this.fcWaitOver(), more: this.fcWaitMore(), go: () => this.fcLimitAmount(), cancel: () => { this._fcLimitDone = null; } });
+      // (straight to the rate, MAX PER SECOND, for a card that waits for its limit, 26j-card-wheel.js `fcLimitAmount`: no first step)
+      this.fcLimitAmount();
       return;
     }
     this.blockedCard('fc-limit-warn', np ? {

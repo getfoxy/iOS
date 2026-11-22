@@ -49,7 +49,7 @@ const { page, funded, newCard, settle, history, MINT, OTHER_WORDS } = require('.
 // (a first load cut eight deep, as before 2026-11-06: this suite's drawers are such a load's; the five seconds a tap stay on; flashcard-tap-time.js holds the binary set)
 require('./flashcard-kit').deepFirstLoads(8);
 const { booksWrong } = require('./harness');
-const { appOn, until, pad, card, explainer, behind, vals, limits, speed, welcome, restore } = require('./flashcard-ui-kit');
+const { appOn, until, pad, card, behind, vals, limits, speed, welcome, restore } = require('./flashcard-ui-kit');
 
 let failed = 0, passed = 0;
 const ok = (good, name, detail) => {
@@ -808,8 +808,7 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     // (the limit on a payment, which this card waits for: its rate; the card screens set no daily limit)
     ok(limits(holder) && limits(holder).rows[0] === 'PER SECOND LIMIT | How fast the card can pay | $20.00 | per sec', 'CARD LIMITS: PER SECOND LIMIT first, $20.00 a payment said as $20.00 a second', limits(holder) && limits(holder).rows.join(' / '));
     limits(holder).press('PER SECOND LIMIT');
-    if (explainer(holder)) { explainer(holder).finish(); explainer(holder).press('CONTINUE'); } else card(holder).press('CONTINUE');
-    ok(speed(holder) && speed(holder).mode === 'limit' && speed(holder).chosen === '$10', 'CONTINUE opens MAX PER SECOND, at $10 a second', JSON.stringify(speed(holder)));
+    ok(speed(holder) && speed(holder).mode === 'limit' && speed(holder).chosen === '$10', 'PER SECOND LIMIT opens MAX PER SECOND straight away, at $10 a second', JSON.stringify(speed(holder)));
     speed(holder).other();
     ok(holder.state.screen === 'amount' && holder.state.flow === 'cardLimit' && holder.state.unit === 'USD' && holder.usdKeypad() === true
        && holder.fcLimitQuestion() === 'What is the most this card should pay each second?', 'its figure opens the dollar keypad, asking a figure a second', holder.fcLimitQuestion());
@@ -824,7 +823,6 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     // NO LIMIT under NEXT on the rate: the limit removed, as NO LIMIT on the keypad removes it (`fcLimitConfirm(0)`)
     holder.fcSetLimit();
     limits(holder).press('PER SECOND LIMIT');
-    if (explainer(holder)) { explainer(holder).finish(); explainer(holder).press('CONTINUE'); } else card(holder).press('CONTINUE');
     ok(speed(holder) && speed(holder).alt === 'NO LIMIT', 'MAX PER SECOND on LIMITS: NO LIMIT under NEXT', JSON.stringify(speed(holder)));
     speed(holder).skip();
     sp = holder.fcLimitSpec();
@@ -834,7 +832,6 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     ok(holder.state.screen === 'flashcard' && !holder.state.fcSpeed && !holder.state.fcLimit, 'and CANCEL there is the card’s screen, past the rate', holder.state.screen);
     holder.fcSetLimit();
     limits(holder).press('PER SECOND LIMIT');
-    if (explainer(holder)) { explainer(holder).finish(); explainer(holder).press('CONTINUE'); } else card(holder).press('CONTINUE');
     speed(holder).pick(10).next();
     sp = holder.fcLimitSpec();
     ok(holder.state.fcLimit.sats === 1000 && holder.state.fcLimit.usd === 0 && sp.amount === '$10 / sec' && sp.amountLabel === 'YOU ARE APPLYING A PER SECOND LIMIT OF:',

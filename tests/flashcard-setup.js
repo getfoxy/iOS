@@ -552,8 +552,6 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
          && !/if \(polls === 0 && other && other\.group/.test(wsrc),
          'a payment with another set of pieces is not dropped at the floor’s first "not yet": the turn to a cheaper set is past the floor', 'signing loop');
     }
-    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26g-tap-limit-explainer.js'), 'utf8');
-    ok(/\[2, 3, 4\]\.map\(\(n\) => String\(this\.fcHoldSecs\(n\)\)\)/.test(src), 'HOW TAP LIMIT WORKS takes its tiers from the same (`fcHoldSecs`)', 'explainer');
     const wheel = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26j-card-wheel.js'), 'utf8');
     ok(!/three seconds of|L = 3 × R|L \/ 3/.test(wheel), 'and no word of the card wheel still says a limit is three seconds of the rate', 'wording');
   }

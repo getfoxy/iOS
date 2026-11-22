@@ -23,7 +23,7 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 
-const { appOn, until, pad, card, family, explainer, stage, behind, watchBehind, vals, settle, keyIn, limits, named, restore } = require('./flashcard-ui-kit');
+const { appOn, until, pad, card, family, stage, behind, watchBehind, vals, settle, keyIn, limits, named, restore } = require('./flashcard-ui-kit');
 /* What the card's screen said and its HISTORY says now (26f-flashcard.js, `fcHistNotes`): its limit as the face had it, and how
  * fresh the mint's word is. */
 const limitOf = (a) => a.fcLimitWords(a.state.fc);
@@ -60,8 +60,8 @@ const withConfirmations = (app) => {
 const takeLimitSteps = (app, sats, which) => {
   // CARD LIMITS asks which of the card's limits first
   if (limits(app)) limits(app).press(which || 'PER TAP LIMIT');
-  // the limit on one tap opens HOW TAP LIMIT WORKS, whose buttons come when it has played; the daily limit's warning has CONTINUE at once
-  if (explainer(app)) { explainer(app).finish(); explainer(app).press('CONTINUE'); } else card(app).press('CONTINUE');
+  // the limit on one tap opens on its amount at once; the other limits' warning has CONTINUE
+  if (card(app)) card(app).press('CONTINUE');
   if (sats > 0) keyIn(app, sats); else app.fcLimitConfirm(0);
   app.fcLimitSpec().go();
 };
@@ -741,28 +741,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   }
   holder.fcSetLimit();
   limits(holder).press('PER SECOND LIMIT');
-  {
-    const x = explainer(holder);
-    ok(x && !card(holder) && x.title === 'How tap limit works' && !x.done, 'PER SECOND LIMIT opens HOW TAP LIMIT WORKS, a screen of its own, which plays before its buttons come', x && x.all);
-    x.finish();
-    const y = explainer(holder);
-    ok(y.done && y.has('CANCEL') && y.has('CONTINUE'), 'played out, its buttons come: CANCEL and CONTINUE', y.all);
-    y.press('CANCEL');
-    ok(!explainer(holder) && holder.state.screen === 'flashcard' && holder._fcLimitDone === null, 'CANCEL takes it down and changes nothing');
-    // played through once on this phone, it opens on the list from then on
-    holder.fcSetLimit();
-    limits(holder).press('PER SECOND LIMIT');
-    ok(explainer(holder) && explainer(holder).done && explainer(holder).has('CONTINUE') && H.storage.getItem('foxy.flashcard.explained') === '1',
-       'opened again, it does not play: the list and its buttons are there at once');
-    explainer(holder).press('CANCEL');
-  }
-  holder.fcSetLimit();
-  limits(holder).press('PER SECOND LIMIT');
-  explainer(holder).finish();
-  explainer(holder).press('CONTINUE');
   // (in sats a second here: this phone has no price to say a rate in dollars at, so there is no MAX PER SECOND to choose it on)
-  ok(holder.state.screen === 'amount' && holder.state.flow === 'cardLimit' && holder.fcLimitQuestion() === 'What is the most this card should pay each second?',
-     'CONTINUE asks for the amount on the same keypad, in its own words', holder.fcLimitQuestion());
+  ok(!card(holder) && !H.window.document.getElementById('foxy-explainer') && holder.state.screen === 'amount' && holder.state.flow === 'cardLimit'
+     && holder.fcLimitQuestion() === 'What is the most this card should pay each second?',
+     'PER SECOND LIMIT goes straight to the amount on the same keypad, in its own words, with no screen before it', holder.fcLimitQuestion());
   // (above every piece on the card: a limit under one of them recuts its money, under the PIN)
   keyIn(holder, 600);
   {
@@ -805,8 +787,6 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   // and it is taken off again, the same way, with NO LIMIT
   holder.fcSetLimit();
   limits(holder).press('PER SECOND LIMIT');
-  explainer(holder).finish();
-  explainer(holder).press('CONTINUE');
   holder.fcLimitConfirm(0);
   ok(holder.fcLimitSpec().amountLabel === 'YOU ARE REMOVING THIS CARD\u2019S PER SECOND LIMIT.' && holder.fcLimitSpec().amount === 'NO LIMIT',
      'NO LIMIT under the keypad removes it, and the confirmation says so', holder.fcLimitSpec().amountLabel);

@@ -1428,8 +1428,6 @@ function cards() {
   // the limit on one tap has a warning and a confirmation of its own (LIMITS' rows are the fcLimits views)
   add('card: set per tap limit on a card of 1.12, the warning', (a) => { a._fcCard = { info: { format: 4, shaped: false } }; a.fcLimitAsk(() => {}, true); });
   // the card that makes its own change is shown the rule played out; recorded as it stands once it has played
-  add('card: how tap limit works, played out', (a) => { a.fcLimitAsk(() => {}, true); a._fcExplainer.finish(); });
-  add('card: how tap limit works, for a card before 1.17, played out', (a) => { a._fcCard = { info: { waitOver: 7, version: '1.16' } }; a.fcLimitAsk(() => {}, true); a._fcExplainer.finish(); });
   // RESET CARD (software 1.17): the warning, with and without money on the card, and the PIN of a locked one
   add('card: reset, the warning', (a) => { a.state.fc = { resetKnown: true, owner: true, ownedHere: true, balance: 0 }; a.fcReset(); });
   add('card: reset, the warning with money on the card', (a) => { a._fcCard = {}; a.state.fc = { resetKnown: true, owner: true, ownedHere: true, balance: 2048, mint: MINT }; a.fcReset(); },
@@ -1608,7 +1606,7 @@ function cards() {
 }
 
 // what a view leaves behind on the instance, cleared before the next
-const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQueue', '_pinEl', '_priceBar', '_priceOff', '_fcExplainer', '_fcCard',
+const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQueue', '_pinEl', '_priceBar', '_priceOff', '_fcCard',
   // (and whether a card's renewal was offered this session, 26f-flashcard.js `fcRefreshMaybe`)
   '_fcRefreshAsked', '_meltEl', '_fcTapO', '_stuckShown', '_stuckOpen', '_mintDownShown', '_quarantineShown', '_armed', '_armedAt',
   // what the send confirmation has asked, and whether it waited (03-send.js `quoteSendFee`, `syncSend`)

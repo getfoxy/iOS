@@ -19,7 +19,7 @@ const { funded, binaryLoad, why, history, settle, MINT, OTHER_WORDS, PHONE_WORDS
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
 const { makeCard } = require('./flashcard-card');
-const { appOn, until, pad, stage, card: uiCard, explainer: uiExplainer, vals, limits: uiLimits } = require('./flashcard-ui-kit');
+const { appOn, until, pad, stage, card: uiCard, vals, limits: uiLimits } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -665,10 +665,7 @@ async function world(feePpk, sats, make) {
     const which = uiLimits(holder);
     ok(which && holder.state.screen === 'fcLimits' && which.labels === 'PER SECOND LIMIT,NO PIN MAXIMUM', 'CARD LIMITS asks which limit, a row for each', which && which.labels);
     which.press('PER SECOND LIMIT');
-    ok(uiExplainer(holder) && !uiCard(holder) && uiExplainer(holder).title === 'How tap limit works', 'and PER SECOND LIMIT opens HOW TAP LIMIT WORKS, the rule played out', uiExplainer(holder) && uiExplainer(holder).title);
-    uiExplainer(holder).finish();
-    uiExplainer(holder).press('CONTINUE');
-    ok(holder.state.screen === 'fcSpeed' && holder.state.fcSpeed.unit === 'sat', 'then MAX PER SECOND, for a bitcoin card at a price');
+    ok(!uiCard(holder) && holder.state.screen === 'fcSpeed' && holder.state.fcSpeed.unit === 'sat', 'and PER SECOND LIMIT opens MAX PER SECOND straight away, for a bitcoin card at a price');
     // (a limit of $0.50 on a payment, kept in dollars, as the rate screen sends one: its sats at the price, and the dollars)
     holder.fcLimitConfirm(500, 0.5);
     ok(holder.state.screen === 'fcLimitConfirm' && holder.state.fcLimit.sats === 500 && holder.state.fcLimit.usd === 0.5 && /kept at this many dollars/.test(holder.fcLimitSpec().warn)

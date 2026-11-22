@@ -576,7 +576,7 @@ const nap = (ms) => new Promise((go) => setTimeout(go, ms));
     app.cardTapped();
     ok(app.acted === 0, 'nor with the sheet of a tap up on the card\'s own screen');
     const another = pageApp({ screen: 'flashcard' });
-    another.overlay('foxy-explainer');
+    another.overlay('');
     another.app.cardTapped();
     ok(another.app.acted === 0, 'nor from the card\'s screen with one of its flows up');
   }
