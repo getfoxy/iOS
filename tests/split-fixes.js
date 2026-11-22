@@ -328,7 +328,7 @@ async function h8() {
     W.mintUrl = o.at || MINT;
     W.scan = () => { if (o.during) o.during(W); return Promise.resolve('cashuBtoken'); };
     W.classify = () => 'token';
-    W.tokenInfo = () => ({ mint: o.tokenMint || MINT, unit: 'sat', sats: o.face });
+    W.tokenInfo = () => ({ mint: o.tokenMint || MINT, unit: 'sat', sats: o.face, proofs: [{}, {}] });
     W.receiveToken = () => { received += 1; return Promise.resolve({ sats: o.net, trusted: !!o.trusted, hash: 'req-x' }); };
     const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'ff', spWays: 2, spInvoices: ['lnF0'], spPaid: [] });
     a.offlineNow = () => !!o.offline;
@@ -347,6 +347,9 @@ async function h8() {
     JSON.stringify(r.a.toasts));
   r = await scanCase({ face: 1002, net: 1000 });
   ok(r.received && r.ticked, 'H8: a token that covers the share and the mint\u2019s fee ticks it', JSON.stringify(r.a.toasts));
+  r = await scanCase({ face: 1500, net: 1500 });
+  ok(!r.received && !r.ticked && /is for 1500 sats; this share is 1000 sats/.test(r.a.toasts.join()), 'H8: a token for more than the share and its fee is refused, and stays the payer\u2019s',
+    JSON.stringify(r.a.toasts));
   r = await scanCase({ face: 1000, net: 1000, during: (W) => { W.rec.rows[0].paid = true; } });
   ok(!r.received && !r.ticked && /paid while the camera was open/.test(r.a.toasts.join()), 'H8: a share paid while the camera was open is not taken again',
     JSON.stringify(r.a.toasts));

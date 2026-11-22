@@ -28,7 +28,7 @@ const methods = new Function('return {' + [
   'acceptTarget(text) {', 'payThisMintWithToken(sats, go) {', 'claimWait(kind) {',
   'claimWatchResume() {', 'claimWatchTick() {', 'claimWatchDue() {', 'scanTokenToReceive() {', 'syncPreview() {',
   'claimWaitFor(age, onScreen) {', 'tokenOnScreen(hash) {', 'watchToken(sats, hash, quick) {', 'tidyChangeLater(more) {', 'hushSweepEntries() {',
-  'spScanToken(idx) {',
+  'spScanToken(idx) {', 'spPaidOnScreen(idx, how) {', 'spAdvanceAfterPaid(idx, how) {', 'txIsNew(hash) {',
   // whether a card is being read or written, which the real announcement asks (26f-flashcard.js)
   'cardFlowBusy() {', 'cardFlowHolds(ev) {', 'fcPadUp() {', 'fcAskingForCard() {', 'keepForCardFlow(ev) {',
 ].map(method).join(',\n') + '}')();

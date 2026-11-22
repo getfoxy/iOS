@@ -527,8 +527,11 @@
           + this.mintNameOf(billMint) + ', or for the invoice to be paid.', true);
         return;
       }
-      // at least the share: a token that also covers the mint's fee is fine, and what it nets is checked below
-      if ((info.unit && info.unit !== 'sat') || !(Number(info.sats) >= Number(row.sats))) {
+      /* The share, or the share and the mint's fee on its pieces (a sat a piece at most): what it nets is checked
+       * below. Anything more is another amount, and stays the payer's. */
+      const face = Number(info.sats), want = Number(row.sats);
+      const feeRoom = Array.isArray(info.proofs) ? info.proofs.length : 0;
+      if ((info.unit && info.unit !== 'sat') || !(face >= want) || face > want + feeRoom) {
         this.toast('That token is for ' + this.group(info.sats) + ' sats; this share is '
           + this.group(row.sats) + ' sats.', true);
         return;
