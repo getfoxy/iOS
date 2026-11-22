@@ -300,6 +300,8 @@
       const dy = Math.abs(t.clientY - y0);
       const ms = Date.now() - t0;
       if (dx < TRAVEL || dy > SLOP || ms > 800) return;
+      // nothing under the lock, nor under a PIN pad, which has its own way out
+      if (this._pinLocked || this._pinEl) return;
 
       // the menu is a layer, not a screen: close that first
       if (this.state.open0) { this.setState({ open0: false }); return; }

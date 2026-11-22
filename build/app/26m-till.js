@@ -182,14 +182,17 @@
     /* With no PIN the phone's own passcode may stand in for the face, as at launch; and a phone that cannot check either is
      * let through, which is no worse than the phone itself (`pinLock`). With a PIN, a face that will not scan falls to it.
      * The answer's promise is handed back: the menu's POINT OF SALE waits on it (21-render-values.js, `shut`). */
-    return Promise.resolve(W.biometric(String(why || 'Foxy').replace(/\.$/, ''), !pinSet)).then((answer) => {
+    /* An answer that comes while the lock is up (the face was asked before Foxy locked) waits for it to be unlocked, as a card's PIN
+     * does (`fcAskPin`): nothing it opens, and no pad of its own, comes over the lock. */
+    const unlocked = () => (this.pinUnlocked ? this.pinUnlocked() : Promise.resolve());
+    return Promise.resolve(W.biometric(String(why || 'Foxy').replace(/\.$/, ''), !pinSet)).then((answer) => unlocked().then(() => {
       if (answer === 'yes' || (answer === 'unavailable' && !pinSet)) {
         if (answer === 'yes' && W.pinTriesClear) W.pinTriesClear();
         go();
         return;
       }
       pad();
-    }, () => pad());
+    }), () => unlocked().then(() => pad()));
   }
 
   /* POINT OF SALE, past the lock: which mints the till takes, where this phone uses more than one (the SWITCH MINT list, asked

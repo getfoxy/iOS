@@ -404,6 +404,9 @@
    *             not look ready before it is. */
   pinOverlay(opts) {
     const o = opts || {};
+    /* While Foxy is locked the lock's own pad is the one pad (`o.lock`): another, raised by an answer that came late (a face
+     * asked before the lock, a retry's timer), would take its place, and its CANCEL would open the wallet. */
+    if (this._pinLocked && !o.lock) return null;
     if (this._pinEl) this._pinEl.remove();
 
     const el = (style, text) => {
@@ -544,7 +547,7 @@
       if (entry.length >= MAXLEN) return;
       entry += '0';
       note.textContent = '';
-      paint();
+      paint(); ready();
       this.haptic && this.haptic('light');
     }));
     pad.appendChild(key('\u232B', () => {
@@ -650,6 +653,8 @@
   }
 
   pinDismiss() {
+    // (never the lock: it comes down only by being unlocked, `pinLock`'s `unlocked`)
+    if (this._pinLocked) return;
     if (this._pinEl) { this._pinEl.remove(); this._pinEl = null; }
     // a pad a menu row raised: the menu again, once nothing else is over home (01-ui-basics.js `menuReturnSoon`)
     if (this.menuReturnSoon) this.menuReturnSoon();
@@ -666,10 +671,11 @@
     }
     if (W && W.screenLocked && W.screenLocked() && W.biometric) {
       // FACE ID LOCK with no PIN: the face (or the phone's passcode) first, as the lock asks it (`lockAsk`); refused, nothing is set
-      Promise.resolve(W.biometric('To set a PIN', true)).then((answer) => {
+      // (an answer that comes while the lock is up waits for it to be unlocked, as a card's PIN does: `fcAskPin`)
+      Promise.resolve(W.biometric('To set a PIN', true)).then((answer) => this.pinUnlocked().then(() => {
         if (answer === 'yes' || answer === 'unavailable') { if (answer === 'yes' && W.pinTriesClear) W.pinTriesClear(); this.pinSetupPads(onDone); return; }
         if (onDone) onDone(false);
-      }, () => { if (onDone) onDone(false); });
+      }), () => { if (onDone) onDone(false); });
       return;
     }
     this.pinSetupPads(onDone);
@@ -683,6 +689,7 @@
     const answer = (v) => { if (answered) return; answered = true; if (onDone) onDone(v); };
     const cancel = () => {
       if (this._pinAgainT) { clearTimeout(this._pinAgainT); this._pinAgainT = null; }
+      this._pinAgainStop = null;
       answer(false);
     };
     if (this._pinAgainT) { clearTimeout(this._pinAgainT); this._pinAgainT = null; }
@@ -703,7 +710,9 @@
           onSubmit: (second, warn) => {
             if (second !== first) {
               warn('Those did not match. Start again.');
-              this._pinAgainT = setTimeout(() => { this._pinAgainT = null; answered = true; this.pinSetupPads(onDone); }, 700);
+              this._pinAgainT = setTimeout(() => { this._pinAgainT = null; this._pinAgainStop = null; answered = true; this.pinSetupPads(onDone); }, 700);
+              // (the lock coming up in that wait stops it, and the set-up is given up: `pinLock`)
+              this._pinAgainStop = () => answer(false);
               return;
             }
             answered = true;
@@ -812,6 +821,12 @@
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
+    // a PIN set-up's "start again" waiting to raise its pad: stopped, and the set-up given up (`pinSetupPads`)
+    if (this._pinAgainT) {
+      clearTimeout(this._pinAgainT); this._pinAgainT = null;
+      const stop = this._pinAgainStop; this._pinAgainStop = null;
+      if (stop) { try { stop(); } catch (eS) {} }
+    }
     /* A card's PIN pad the lock comes over (26f-flashcard.js `fcAskPin`) is asked again once the app is unlocked: its flow has its
      * pieces made and waiting, and without it would be left with no pad and no word. */
     const cardAsk = (this._pinEl && this._pinEl.parentNode && /** @type {any} */ (this._pinEl).__fcAsk) || null;
@@ -859,6 +874,7 @@
 
     const ask = (message) => {
       this.pinOverlay({
+        lock: true,
         title: 'FOXY IS LOCKED',
         // no keypad to point at when a face is the only way in
         subtitle: message || (byFaceAlone ? 'Look at your phone to unlock.' : 'Enter your PIN.'),
