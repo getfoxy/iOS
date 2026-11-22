@@ -184,7 +184,8 @@ written, so a row the wallet has emptied since is never brought back while
 something else of those stores is still owed an answer. The mark has a version
 (`Leftovers.carriedVersion`, now 2: `2:<print>`). Build 27 wrote the print alone
 (version 1) and carried none of the rows added since (`Leftovers.carriedSince2`:
-the card's three and `foxy.till.sales`). A file with
+the card's three, `foxy.till.sales`, and the pieces set aside,
+`foxy.cashu.quarantine`, dollars and sats, which stay never money). A file with
 that mark whose leftovers are asked already, over old stores that hold any of
 those rows, is given them once more, alone, in a round of their own with
 nothing asked of any mint (`Found.carriedOwed`, the check's `carryOnly`): never

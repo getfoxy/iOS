@@ -1060,9 +1060,13 @@ enum Leftovers {
      * money is taken back by, and without which the phone no longer owns its cards), what it put on each
      * (`foxy.flashcard.loaded`) and each card as last read (`foxy.flashcard.seen`), STR-C4; and the keeper's notes of sale
      * keys (`foxy.till.sales`, STR-H13), which hold no piece and no private key but are what spends a sale delivered and
-     * not yet swapped in. The page joins a card's rows card by card and piece by piece, the file's own kept
-     * (09-bring-in.js). */
-    static let carriedSince2: Set<String> = ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen", "foxy.till.sales"]
+     * not yet swapped in; and the pieces set aside (`foxy.cashu.quarantine`, BKP-H3: dollars and sats the mint called
+     * spent that a restore cannot rebuild, kept for PUT IT BACK against a mint that was wrong). That one stays never
+     * money: every piece in it was called spent, and Build 26 keeps them for ever, so as money it would stop every launch
+     * of a phone that ever set one aside. The page joins a card's rows card by card and piece by piece, the file's own
+     * kept (09-bring-in.js). */
+    static let carriedSince2: Set<String> = ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen", "foxy.till.sales",
+                                             "foxy.cashu.quarantine"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 

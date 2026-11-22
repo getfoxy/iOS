@@ -1118,4 +1118,33 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertNil(fileRows()["foxy.store.bringin"], "nothing owed: nothing written")
         XCTAssertEqual(meta(Leftovers.carriedMetaKey), print, "and the mark is left as it is")
     }
+
+    // MARK: BKP-H3 (red team 2026-11-22). The pieces set aside, dollars too, come into the file, and once more into Build 27's
+
+    func testBKPH3_theSetAsidePiecesAreCarriedNeverMoney() throws {
+        let now = Date()
+        let k = "foxy.cashu.quarantine"
+        let q = "[{\"mint\":\"https://m.test\",\"unit\":\"usd\",\"proof\":{\"amount\":25,\"id\":\"00cd\",\"secret\":\"s2\",\"C\":\"02bb\"}}]"
+        XCTAssertFalse(WebStore.moneyLike(name: k, value: q, now: now), "never money: the mint called every piece spent")
+        XCTAssertTrue(Leftovers.carriedSince2.contains(k))
+        XCTAssertTrue(Leftovers.kept(name: k, value: q, now: now))
+        wire(Mint(), now: now)
+        // a new file
+        try oldStore(history + [(k, q)])
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(round(fileRows()["foxy.store.bringin"]), [k])
+        // a file Build 27 made over the same store (the mark of version 1, the set-aside pieces never given)
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)], meta: [Leftovers.carriedMetaKey: print])
+            s.close()
+        }
+        let again = launch(now: now)
+        end(again)
+        XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
+        XCTAssertEqual(round(fileRows()["foxy.store.bringin"]), [k], "given once more")
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+    }
 }

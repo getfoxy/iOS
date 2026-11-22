@@ -243,7 +243,7 @@ const rowOf = (s, k) => { const r = s.rows.find((x) => x[0] === k); return r ? r
 /* Rows a new file is given that are not money by the record (WebStore.swift, `Leftovers.kept`): the carried ones with
  * something in them (a cashier code while its sales are listened for), and invoices whose own record says they ran out,
  * which no mint has settled while the record is there. */
-const CARRIED_SINCE_2 = ['foxy.flashcard.cards', 'foxy.flashcard.loaded', 'foxy.flashcard.seen', 'foxy.till.sales'];
+const CARRIED_SINCE_2 = ['foxy.flashcard.cards', 'foxy.flashcard.loaded', 'foxy.flashcard.seen', 'foxy.till.sales', 'foxy.cashu.quarantine'];
 const CARRIED = new Set(['foxy.till.passes', 'foxy.req.lockkeys', 'foxy.flashcard.lifted', 'foxy.flashcard.due', 'foxy.cid.recover',
   'foxy.cid.shown', 'foxy.cid.ids', 'foxy.cid.any'].concat(CARRIED_SINCE_2));
 function kept(name, value, ms) {

@@ -162,6 +162,13 @@
    "money": false,
    "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"at\":1787000000000,\"src\":\"phone\",\"usd\":0,\"sat\":8,\"unit\":\"sat\",\"units\":[\"sat\"],\"design\":\"001\",\"blocked\":false,\"locked\":false,\"date\":1787000000,\"v\":\"2.3\"}}",
    "carried": true
+  },
+  {
+   "why": "pieces set aside, dollars and sats (the mint called them spent; a restore cannot rebuild them)",
+   "key": "foxy.cashu.quarantine",
+   "money": false,
+   "carried": true,
+   "value": "[{\"mint\":\"https://m.test\",\"proof\":{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}},{\"mint\":\"https://m.test\",\"unit\":\"usd\",\"proof\":{\"amount\":25,\"id\":\"00cd\",\"secret\":\"s2\",\"C\":\"02bb\"}}]"
   }
  ]
 }
