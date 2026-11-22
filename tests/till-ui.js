@@ -2694,6 +2694,21 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.tillEnd(); await settle();
   }
 
+  // ---- 25. the price a payer's tap asks the till to agree to stays up (red team 2026-11-22, POS-H12) ------------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    A.setState({ screen: 'confirm', stack: ['amount'], flow: 'receive' }); await settle();
+    let answered = 'pending';
+    A.priceTermsCard({ differsPct: 3, sats: 1234, usd: 100, theirRate: 81000, side: 'recv' }).then((y) => { answered = y; });
+    await settle(); await settle();
+    ok(A.state.screen === 'priceConfirm', 'a keeper’s till keeps PRICE CONFIRM (an offline payment in dollars to a till in sats)', 'screen ' + A.state.screen);
+    A.priceAnswer(true); await settle();
+    ok(answered === true, 'and its answer goes back to the tap', String(answered));
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
   // ---- 26. a card at another of the till's mints: home only after its change tap (red team 2026-11-22, POS-H2a) ------------------
   {
     const B = 'https://second.example.com';
