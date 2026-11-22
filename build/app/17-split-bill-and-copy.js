@@ -513,26 +513,55 @@
     const row = split && split.rows && split.rows[idx];
     if (!row) { this.toast('That share\u2019s invoice is still being made.', true); return; }
     if (row.paid) { this.toast('That share is already paid.', true); return; }
+    /* Not with no route. A token taken with no route is taken on trust, and a share ticked on it stayed ticked for
+     * good, even when the mint later said that ecash was spent already. */
+    if (this.offlineNow && this.offlineNow()) {
+      this.toast('A share can be taken as a token only with a connection. Ask them to pay the invoice instead.', true);
+      return;
+    }
+    // the bill's own mint, where its invoices are: not wherever the wallet is now
+    const billMint = String(split.mint || W.mintUrl || '').replace(/\/+$/, '');
     W.scan('Scan an ecash token').then(text => {
       const t = String(text || '').trim();
       if (W.classify(t) !== 'token') { this.toast('That QR is not a Cashu token.', true); return; }
       const info = W.tokenInfo(t);
-      const here = String(W.mintUrl || '').replace(/\/+$/, '');
-      if (!info || String(info.mint || '').replace(/\/+$/, '') !== here) {
+      if (!info || String(info.mint || '').replace(/\/+$/, '') !== billMint
+          || String(W.mintUrl || '').replace(/\/+$/, '') !== billMint) {
         this.toast('That token is from ' + this.mintNameOf(info && info.mint) + '. Ask for one from '
-          + this.mintName() + ', or for the invoice to be paid.', true);
+          + this.mintNameOf(billMint) + ', or for the invoice to be paid.', true);
         return;
       }
-      if ((info.unit && info.unit !== 'sat') || Number(info.sats) !== Number(row.sats)) {
+      // at least the share: a token that also covers the mint's fee is fine, and what it nets is checked below
+      if ((info.unit && info.unit !== 'sat') || !(Number(info.sats) >= Number(row.sats))) {
         this.toast('That token is for ' + this.group(info.sats) + ' sats; this share is '
           + this.group(row.sats) + ' sats.', true);
         return;
       }
+      /* And still owed, by this bill, now the camera has closed: it may have been paid while it was open. */
+      const now = W.splitPending && W.splitPending();
+      const still = now && now.id === split.id && now.rows && now.rows[idx];
+      if (!still || still.hash !== row.hash || still.paid) {
+        this.toast('That share was paid while the camera was open. The token was not taken.', true);
+        return;
+      }
       this.showMelt('Receiving ecash\u2026');
-      return W.receiveToken(t).then(() => {
+      return W.receiveToken(t).then(r => {
         this.hideMelt();
+        const got = Number(r && r.sats) || 0;
+        if (r && r.trusted) {
+          this.toast('The token is taken but not yet checked with the mint, so this share stays owed.', true);
+          return;
+        }
+        if (!(got >= Number(row.sats))) {
+          this.toast('That token came to ' + this.group(got) + ' sats after the mint\u2019s fee; this share is '
+            + this.group(row.sats) + ' sats. It is in your wallet, and the share is still owed.', true);
+          return;
+        }
+        // the share's screens report it: no confirmation of its own
+        if (r && r.hash) this.txIsNew(r.hash);
+        if (this.state.tapArmed) this.setState({ tapArmed: false });
         this.spMarkPaid(idx, row.hash);
-        if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
+        this.spPaidOnScreen(idx, 'by scan');
       });
     }).catch(e => { this.hideMelt(); this.claimFailed(e, () => this.spScanToken(idx)); });
   }

@@ -320,6 +320,40 @@ async function h7b() {
   ok(began === 1, 'H7b: one whose card payment was refused can be paid by a card again');
 }
 
+async function h8() {
+  const bill = () => ({ id: 'ff', ways: 2, mint: MINT, rows: [{ hash: 'f0', bolt11: 'lnF0', sats: 1000, paid: false }] });
+  const scanCase = async (o) => {
+    const W = billWallet(bill());
+    let received = 0;
+    W.mintUrl = o.at || MINT;
+    W.scan = () => { if (o.during) o.during(W); return Promise.resolve('cashuBtoken'); };
+    W.classify = () => 'token';
+    W.tokenInfo = () => ({ mint: o.tokenMint || MINT, unit: 'sat', sats: o.face });
+    W.receiveToken = () => { received += 1; return Promise.resolve({ sats: o.net, trusted: !!o.trusted, hash: 'req-x' }); };
+    const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'ff', spWays: 2, spInvoices: ['lnF0'], spPaid: [] });
+    a.offlineNow = () => !!o.offline;
+    a.mintNameOf = (u) => String(u || ''); a.group = (n) => String(n); a.claimFailed = (e) => { a.toasts.push('FAILED ' + (e && e.message)); };
+    a.spScanToken(0);
+    await settle(10);
+    return { W: W, a: a, received: received, ticked: W.marked.indexOf('f0') >= 0 };
+  };
+  let r = await scanCase({ offline: true, face: 1000, net: 1000 });
+  ok(!r.received && !r.ticked && /only with a connection/.test(r.a.toasts.join()), 'H8: with no route a share is not taken as a token, and says why',
+    JSON.stringify(r.a.toasts));
+  r = await scanCase({ face: 1000, net: 1000, trusted: true });
+  ok(r.received && !r.ticked, 'H8: a token taken on trust does not tick the share', JSON.stringify(r.a.toasts));
+  r = await scanCase({ face: 1001, net: 999 });
+  ok(r.received && !r.ticked && /after the mint\u2019s fee/.test(r.a.toasts.join()), 'H8: a token that nets less than the share does not tick it',
+    JSON.stringify(r.a.toasts));
+  r = await scanCase({ face: 1002, net: 1000 });
+  ok(r.received && r.ticked, 'H8: a token that covers the share and the mint\u2019s fee ticks it', JSON.stringify(r.a.toasts));
+  r = await scanCase({ face: 1000, net: 1000, during: (W) => { W.rec.rows[0].paid = true; } });
+  ok(!r.received && !r.ticked && /paid while the camera was open/.test(r.a.toasts.join()), 'H8: a share paid while the camera was open is not taken again',
+    JSON.stringify(r.a.toasts));
+  r = await scanCase({ face: 1000, net: 1000, at: 'https://other.test', tokenMint: 'https://other.test' });
+  ok(!r.received && !r.ticked, 'H8: a token from the mint the wallet is on now, not the bill\u2019s, is refused', JSON.stringify(r.a.toasts));
+}
+
 async function run() {
   await c4();
   await c1();
@@ -329,6 +363,7 @@ async function run() {
   await c3();
   await h4();
   await h7b();
+  await h8();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
