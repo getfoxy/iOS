@@ -221,8 +221,13 @@
       document.body.appendChild(back);
     };
 
+    /* An on-chain address given out from this phone has a key only this phone holds: money sent to it after the wipe
+     * cannot be collected, words or not (ONC-H2). Said on the first prompt, with no step added. */
+    let atRisk = 0;
+    try { atRisk = (window.FoxyWallet && window.FoxyWallet.onchainAtRisk) ? window.FoxyWallet.onchainAtRisk() : 0; } catch (e) { atRisk = 0; }
     ask('DELETE ALL DATA',
-        'Are you sure you want to delete the keys and all data on this device?',
+        'Are you sure you want to delete the keys and all data on this device?'
+        + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : ''),
         () => ask('ARE YOU TRIPLE SURE?',
           'Every mint balance on this phone is erased and a new seed phrase is '
           + 'generated. Only this wallet’s twelve words can bring it back.',

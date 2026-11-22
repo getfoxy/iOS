@@ -12211,8 +12211,13 @@ class Component extends DCLogic {
       document.body.appendChild(back);
     };
 
+    /* An on-chain address given out from this phone has a key only this phone holds: money sent to it after the wipe
+     * cannot be collected, words or not (ONC-H2). Said on the first prompt, with no step added. */
+    let atRisk = 0;
+    try { atRisk = (window.FoxyWallet && window.FoxyWallet.onchainAtRisk) ? window.FoxyWallet.onchainAtRisk() : 0; } catch (e) { atRisk = 0; }
     ask('DELETE ALL DATA',
-        'Are you sure you want to delete the keys and all data on this device?',
+        'Are you sure you want to delete the keys and all data on this device?'
+        + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : ''),
         () => ask('ARE YOU TRIPLE SURE?',
           'Every mint balance on this phone is erased and a new seed phrase is '
           + 'generated. Only this wallet’s twelve words can bring it back.',
@@ -22008,7 +22013,7 @@ class Component extends DCLogic {
     const blocks = limits.receive.confirmations || 0;
     /* An address has no end date at the mint, and the watcher asks about it less often as it ages
      * (16a-onchain.js `onchainDue`): said here, where the address is given out. */
-    const lasts = 'This address keeps working. Foxy checks it less often as it gets older, about once a week after a month.';
+    const lasts = 'This address keeps working on this phone. Foxy checks it less often as it gets older, about once a week after a month.';
     if (!floor) return 'This mint takes ordinary Bitcoin payments. ' + lasts;
     return 'Send at least ' + this.group(floor) + ' sats. Less than that is lost, not returned. '
       + (blocks ? 'Your ecash arrives after ' + blocks + ' confirmations. ' : '') + lasts;

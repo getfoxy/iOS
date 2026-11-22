@@ -83,6 +83,16 @@
       return !!(at && FoxyWallet._onchain && FoxyWallet._onchain.mint === at);
     },
 
+    /* How many on-chain addresses this phone gave out that money may still arrive at: made in the last month, or paid more
+     * than the mint has issued. Their keys are random and only on this phone, so the words cannot claim them on another
+     * (ONC-H2): DELETE ALL DATA says so first (build/app/14-reconcile-seed-restore.js `askDeleteAll`). */
+    onchainAtRisk: function () {
+      var since = Date.now() - ONCHAIN_DAILY_DAYS * 86400000;
+      return load(K.onchain, []).filter(function (r) {
+        return !!r && !!r.privkey && (onchainSince(r) > since || onchainOwed(r));
+      }).length;
+    },
+
     /* An address to be paid into this wallet, kept on disk: a payment that
      * confirms tomorrow, or next year, is still claimable after a restart. This
      * mint sets no expiry, and an address can be paid again, so a record that

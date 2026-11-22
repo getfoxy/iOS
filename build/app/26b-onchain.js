@@ -120,7 +120,7 @@
     const blocks = limits.receive.confirmations || 0;
     /* An address has no end date at the mint, and the watcher asks about it less often as it ages
      * (16a-onchain.js `onchainDue`): said here, where the address is given out. */
-    const lasts = 'This address keeps working. Foxy checks it less often as it gets older, about once a week after a month.';
+    const lasts = 'This address keeps working on this phone. Foxy checks it less often as it gets older, about once a week after a month.';
     if (!floor) return 'This mint takes ordinary Bitcoin payments. ' + lasts;
     return 'Send at least ' + this.group(floor) + ' sats. Less than that is lost, not returned. '
       + (blocks ? 'Your ecash arrives after ' + blocks + ' confirmations. ' : '') + lasts;
