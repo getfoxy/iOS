@@ -53,6 +53,19 @@
     return n.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   }
 
+  // a new bill's first screen, everything about the last one gone
+  spBeginBill() {
+    this.setState(p => ({
+      screen: 'spAmount', stack: p.stack.concat([p.screen]),
+      spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [], spBill: '',
+      // the network this person asked to start on (FoxyWallet.defaultRail);
+      // on-chain is not a way to collect a share, so it is not one here
+      spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
+        && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
+      spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
+    }));
+  }
+
   splitVals(s, sc) {
     const sh = this.spSharesArr();
     const slots = this.spSlots();
@@ -69,15 +82,14 @@
       spIsPayer: sc === 'spPayer', spIsAssign: sc === 'spAssign',
       spIsWaiting: sc === 'spWaiting', spIsAllPaid: sc === 'spAllPaid',
 
-      goSplit: () => this.setState(p => ({
-        screen: 'spAmount', stack: p.stack.concat([p.screen]),
-        spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [],
-        // the network this person asked to start on (FoxyWallet.defaultRail);
-        // on-chain is not a way to collect a share, so it is not one here
-        spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
-          && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
-        spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
-      })),
+      /* A bill still being collected is asked about first (`spAskOpenBill`): starting a new one put it out of
+       * sight without a word, its shares still owed. */
+      goSplit: () => {
+        const W = window.FoxyWallet;
+        const open = W && W.splitPending ? W.splitPending() : null;
+        if (open && this.spAskOpenBill) return this.spAskOpenBill(open);
+        this.spBeginBill();
+      },
       spBack: () => {
         if (sc === 'spPayer' && s.spFromWaiting) return this.setState({ screen: 'spWaiting', spFromWaiting: false });
         if (sc === 'spPayer' && idx > 0) return this.setState({ spIdx: idx - 1 });

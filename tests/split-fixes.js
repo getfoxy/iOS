@@ -53,6 +53,7 @@ function app(W, state) {
   a.haptic = () => {}; a.refreshBalance = () => {}; a.loadHistory = () => {};
   a.showMelt = () => {}; a.hideMelt = () => {}; a.hideStage = () => {};
   a.closeReceive = () => {}; a.noteReceived = () => {}; a.tidyChangeNow = null; a.tapTalking = null;
+  a.boltField = () => ''; a.qrLoadingSrc = () => '';
   a.px = () => 100000;      // dollars a bitcoin: $1.00 is 1,000 sats
   return a;
 }
@@ -196,10 +197,58 @@ async function h9() {
     JSON.stringify({ marked: W.marked, spPaid: a.state.spPaid, want: want }));
 }
 
+async function c2() {
+  // an unfinished bill on file, its first share paid; a new bill's invoices being made over Tor
+  const W = billWallet({ id: 'aa', ways: 3, rows: [{ hash: 'o0', bolt11: 'lnO0', sats: 50, paid: true }, { hash: 'o1', bolt11: 'lnO1', sats: 50, paid: false }] });
+  let release = null;
+  const gate = new Promise((r) => { release = r; });
+  let k = 0;
+  W.invoice = (sats) => { const n = k++; return gate.then(() => ({ hash: 'n' + n, bolt11: 'lnN' + n, sats: sats, mint: MINT })); };
+  const watched = [];
+  W.watch = (h) => { watched.push(h); return () => {}; };
+  W.expiry = { split: 900 }; W.reason = (e) => String(e);
+  const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'bb', spWays: 3, spAmt: '300', spShares: null, spInvoices: [], spPaid: [] });
+  a.spMakeInvoices();
+  a.spSyncPaid();             // a history pass while they are made
+  release();
+  await settle(20);
+  const rows = (W.rec && W.rec.id === 'bb') ? W.rec.rows : [];
+  ok(rows.length === 2 && rows.every(r => !r.paid) && watched.length === 2,
+    'C2: a history pass while a new bill\u2019s invoices are made copies no tick from the bill on file, and every new invoice is watched',
+    JSON.stringify({ paid: rows.map(r => !!r.paid), watched: watched }));
+  clearTimeout(a._spResumeT);
+}
+
+async function l2() {
+  const W = billWallet({ id: 'aa', ways: 3, rows: [{ hash: 'o0', bolt11: 'lnO0', sats: 50, paid: true }, { hash: 'o1', bolt11: 'lnO1', sats: 50, paid: false }] });
+  const a = app(W, { screen: 'home' });
+  let card = null;
+  a.blockedCard = (kind, spec) => { card = Object.assign({ kind: kind }, spec); };
+  a.splitVals(a.state, 'home').goSplit();
+  ok(!!card && a.state.screen === 'home' && card.retry === 'KEEP COLLECTING' && card.shut && card.shut.label === 'START A NEW BILL',
+    'L2: SPLIT A BILL with a bill still being collected asks first', card ? card.title + ' | ' + card.reason : 'no card, screen ' + a.state.screen);
+  if (!card) return;
+  card.go();
+  ok(a.state.screen === 'spWaiting' && W.rec && W.rec.id === 'aa', 'L2: KEEP COLLECTING opens the bill on file');
+  const b = app(W, { screen: 'home' });
+  b.spStopWatch = () => { b.stopped = true; };
+  b.blockedCard = (kind, spec) => { card = spec; };
+  b.splitVals(b.state, 'home').goSplit();
+  card.shut.tap();
+  ok(W.rec === null && W.cleared === 1 && b.stopped && b.state.screen === 'spAmount',
+    'L2: START A NEW BILL stops the one on file (its watchers and record) and starts afresh');
+  // and with nothing on file, straight in
+  const c = app(billWallet(null), { screen: 'home' });
+  c.splitVals(c.state, 'home').goSplit();
+  ok(c.state.screen === 'spAmount', 'L2: with no bill on file SPLIT A BILL goes straight to the amount');
+}
+
 async function run() {
   await c4();
   await c1();
   await h9();
+  await c2();
+  await l2();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

@@ -14687,9 +14687,13 @@ class Component extends DCLogic {
     /* A finished record stays on file until its all-paid screen is dismissed,
      * so it may be an earlier bill's. Only the bill this screen is collecting
      * ticks anything: its rows are these invoices. */
-    const finished = led.rows.every(r => r.paid);
+    /* Whether or not it is finished, the record may be another bill's: one half collected and left on file while a
+     * new bill's invoices are being made. Its ticks were copied onto the new bill, saved there as paid when its
+     * invoices came, and never watched. Only a row whose invoice is the one this screen shows ticks anything, and
+     * while this screen has no invoices nothing is ticked at all. */
     const mine = this.state.spInvoices || [];
-    const here = (r, i) => !finished || (!!r.bolt11 && r.bolt11 === mine[i]);
+    if (!mine.length) return;
+    const here = (r, i) => !!r.bolt11 && r.bolt11 === mine[i];
     const landed = [];
     led.rows.slice(0, n).forEach((r, i) => { if (r.paid && !paid[i] && here(r, i)) { paid[i] = true; landed.push(i); } });
     if (!landed.length) return;
@@ -14780,6 +14784,38 @@ class Component extends DCLogic {
       go: () => this.spDiscardNow(),
       shut: { label: 'KEEP COLLECTING' },
     });
+  }
+
+  /* SPLIT A BILL with a bill still being collected: KEEP COLLECTING opens it, START A NEW BILL stops it (as STOP
+   * COLLECTING does) and starts the new one. */
+  spAskOpenBill(open) {
+    const owed = (open && open.rows ? open.rows.filter(r => !r.paid).length : 0) || 1;
+    this.blockedCard('splitOpenBill', {
+      tone: 'warn',
+      title: 'A BILL IS STILL BEING COLLECTED',
+      reason: owed + ' share' + (owed === 1 ? '' : 's') + ' still owed on it. Pick it up where you left off, or stop '
+        + 'collecting it and start a new bill. Shares already paid stay in your history, and if someone pays their '
+        + 'share later it still reaches your wallet \u2014 you just will not see it here.',
+      retry: 'KEEP COLLECTING',
+      go: () => this.openPendingSplit(),
+      shut: { label: 'START A NEW BILL', tap: () => {
+        this.spStopBill('a new bill was started in its place');
+        this.spBeginBill();
+      } },
+    });
+  }
+
+  /* The bill on file stopped: its watchers, its record and its requests. What STOP COLLECTING does, short of the
+   * screen it leaves. */
+  spStopBill(why) {
+    const W = window.FoxyWallet;
+    clearTimeout(this._spResumeT);
+    this.spStopWatch();
+    this._spWatching = null;
+    this._spWatchedAt = 0;
+    if (W && W.splitClear) W.splitClear();
+    this.spCloseBill();
+    console.log('[foxy] the bill being collected was stopped: ' + why);
   }
 
   spDiscardNow() {
@@ -16847,6 +16883,19 @@ class Component extends DCLogic {
     return n.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   }
 
+  // a new bill's first screen, everything about the last one gone
+  spBeginBill() {
+    this.setState(p => ({
+      screen: 'spAmount', stack: p.stack.concat([p.screen]),
+      spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [], spBill: '',
+      // the network this person asked to start on (FoxyWallet.defaultRail);
+      // on-chain is not a way to collect a share, so it is not one here
+      spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
+        && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
+      spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
+    }));
+  }
+
   splitVals(s, sc) {
     const sh = this.spSharesArr();
     const slots = this.spSlots();
@@ -16863,15 +16912,14 @@ class Component extends DCLogic {
       spIsPayer: sc === 'spPayer', spIsAssign: sc === 'spAssign',
       spIsWaiting: sc === 'spWaiting', spIsAllPaid: sc === 'spAllPaid',
 
-      goSplit: () => this.setState(p => ({
-        screen: 'spAmount', stack: p.stack.concat([p.screen]),
-        spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [],
-        // the network this person asked to start on (FoxyWallet.defaultRail);
-        // on-chain is not a way to collect a share, so it is not one here
-        spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
-          && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
-        spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
-      })),
+      /* A bill still being collected is asked about first (`spAskOpenBill`): starting a new one put it out of
+       * sight without a word, its shares still owed. */
+      goSplit: () => {
+        const W = window.FoxyWallet;
+        const open = W && W.splitPending ? W.splitPending() : null;
+        if (open && this.spAskOpenBill) return this.spAskOpenBill(open);
+        this.spBeginBill();
+      },
       spBack: () => {
         if (sc === 'spPayer' && s.spFromWaiting) return this.setState({ screen: 'spWaiting', spFromWaiting: false });
         if (sc === 'spPayer' && idx > 0) return this.setState({ spIdx: idx - 1 });

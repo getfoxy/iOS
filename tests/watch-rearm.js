@@ -158,7 +158,7 @@ async function run() {
    * still read PENDING, 0 of 3. */
   {
     const a = app();
-    a.state = { screen: 'spWaiting', spWays: 3, spPaid: [] };
+    a.state = { screen: 'spWaiting', spWays: 3, spPaid: [], spInvoices: ['lnbc1', 'lnbc2'] };
     global.window = { FoxyWallet: splitWallet() };   // row 1 paid, row 2 not
     a.spSyncPaid();
     check('a share settled by the reconcile shows on the collecting screen',
@@ -313,7 +313,7 @@ async function run() {
     // a tally that has not moved must not redraw the screen under the person
     const a = app();
     let writes = 0;
-    a.state = { screen: 'spWaiting', spWays: 3, spPaid: [true, false] };
+    a.state = { screen: 'spWaiting', spWays: 3, spPaid: [true, false], spInvoices: ['lnbc1', 'lnbc2'] };
     a.setState = () => { writes++; };
     global.window = { FoxyWallet: splitWallet() };   // says exactly the same
     a.spSyncPaid();
