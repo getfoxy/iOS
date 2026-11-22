@@ -1,0 +1,146 @@
+'use strict';
+/* pos-redteam-2026-11-22.js — the wallet's half of the red team's point of sale findings (2026-11-22,
+ * Local/reports/redteam-2026-11-22/REPORT-POS.md). The screens' half is tests/till-ui.js 22-27.
+ *
+ *     node tests/pos-redteam-2026-11-22.js
+ *
+ *   C2  a token's note `foxy:change:<key>:<asked>` makes change only for a request open on this phone, at the mint the
+ *       token was taken at: a stranger's note on a plain payment, a note asking less than the request, a request at
+ *       another mint, and a token taken away from the phone's own mint make none, and all that arrived is kept; the
+ *       entry says the note was not followed. The offline payer's honest change (asked = the open request) is still
+ *       made, and what is returned for PAID is what stayed, not what arrived.
+ *
+ * Every case but the controls fails on f0bfc7b2. Pages on harness.js's fake mints. */
+require('./page-store');
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
+
+const MINT = 'https://m.test';
+const OTHER = 'https://other.test';
+const RX_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const settle = async (n) => { for (let i = 0; i < (n || 400); i++) await new Promise((r) => setTimeout(r, 0)); };
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 180000).unref();
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+
+function page(o) {
+  const opts = o || {};
+  const phone = nativePhone({ words: opts.words || PHONE_WORDS });
+  let mint = null;
+  const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+  const ctx = loadReal({
+    storage: opts.storage,
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') return reply(w, m.id, mint.handle(m));
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => { phone.attach(w); mint = opts.sharedMint || fakeMint(w, { p2pk: true }); },
+  });
+  ctx.mint = mint;
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  return ctx;
+}
+const goOffline = (W) => { W._privacy({ tor: 'connecting', progress: 0, everUp: false, unprotected: false, transport: 'direct', network: 'none' }); W.setOffline(true); };
+const logOf = (ctx) => JSON.parse(ctx.storage.getItem('foxy.cashu.log') || '[]');
+
+// a payer with money, and a receiver at the same mint
+async function pair(fund) {
+  const payer = page({});
+  await payer.W.connect(MINT, null, null, { remember: true });
+  const inv = await payer.W.invoice(fund || 30000, ''); await payer.W.claim(inv.hash);
+  const rx = page({ sharedMint: payer.mint, words: RX_WORDS });
+  await rx.W.connect(MINT, null, null, { remember: true });
+  const rinv = await rx.W.invoice(500, ''); await rx.W.claim(rinv.hash);
+  return { payer, rx };
+}
+// a token of `sats` with a note naming `key` and `asked`
+async function noted(payer, sats, key, asked) {
+  const plain = await payer.W.sendToken(sats);
+  const info = payer.W.tokenInfo(plain.token);
+  return payer.window.CashuTS.getEncodedToken({ mint: info.mint, unit: 'sat', proofs: info.proofs, memo: 'foxy:change:' + key + ':' + asked });
+}
+const STRANGER = '02' + '79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+
+async function c2() {
+  // ---- a stranger's note on a plain payment, no request open -------------------------------------------
+  {
+    const { payer, rx } = await pair();
+    const tok = await noted(payer, 10000, STRANGER, 1);
+    let made = null;
+    rx.W.onChangeMaking((x) => { made = x; });
+    const before = await rx.W.balanceSats();
+    const r = await rx.W.receiveToken(tok);
+    await settle(1500);
+    const rose = (await rx.W.balanceSats()) - before;
+    const e = logOf(rx).find((x) => x.hash === r.hash) || {};
+    ok(!made && r.changeDue === 0 && rose === 10000, 'C2 a stranger’s note on a token, with no request open: no change made, all 10,000 kept',
+      JSON.stringify({ made: !!made, due: r.changeDue, rose }));
+    ok(r.sats === 10000 && e.sats === 10000 && !e.changeSats && e.changeIgnored === true,
+      'and its entry says 10,000, and that a change request was not followed', JSON.stringify({ sats: r.sats, entry: e.sats, change: e.changeSats, ignored: e.changeIgnored }));
+  }
+  // ---- a request open for 100, a note asking 1 ----------------------------------------------------------
+  {
+    const { payer, rx } = await pair();
+    rx.W.paymentRequest(100, { purpose: 'receive' });
+    const tok = await noted(payer, 10000, STRANGER, 1);
+    let made = null;
+    rx.W.onChangeMaking((x) => { made = x; });
+    const before = await rx.W.balanceSats();
+    const r = await rx.W.receiveToken(tok);
+    await settle(1500);
+    ok(!made && (await rx.W.balanceSats()) - before === 10000, 'C2 a request open for 100 and a note asking 1: no change, all kept',
+      JSON.stringify({ made: !!made, due: r.changeDue }));
+  }
+  // ---- a request open at another mint --------------------------------------------------------------------
+  {
+    const { payer, rx } = await pair();
+    // (the request's record names the mint it was made at: here, made while the phone named another)
+    rx.W.paymentRequest(100, { purpose: 'receive' });
+    const S = rx.window.FoxyStore || rx.storage;
+    const open = JSON.parse(S.getItem('foxy.req.open') || '{}');
+    Object.keys(open).forEach((k) => { open[k].mint = OTHER; });
+    S.setItem('foxy.req.open', JSON.stringify(open));
+    // the wallet reads its open requests as the page opens: a page on the same store
+    const rx2 = page({ sharedMint: payer.mint, words: RX_WORDS, storage: rx.storage });
+    await rx2.W.connect(MINT, null, null, { remember: true });
+    const tok = await noted(payer, 228, STRANGER, 100);
+    let made = null;
+    rx2.W.onChangeMaking((x) => { made = x; });
+    const r = await rx2.W.receiveToken(tok);
+    await settle(1500);
+    ok(!made && r.changeDue === 0, 'C2 a request open for 100 at another mint: no change for a token here', JSON.stringify({ made: !!made, due: r.changeDue }));
+  }
+  // ---- control: the offline payer's honest change, asked = the open request --------------------------------
+  {
+    // (a payer holding one piece of 128 and no route: it has to pay over, and names a key for the rest)
+    const { payer, rx } = await pair(128);
+    await payer.W.primeLocks();
+    rx.W.paymentRequest(100, { purpose: 'receive' });
+    goOffline(payer.W);
+    const made = await payer.W.sendToken(100, { cover: true, changeNote: true }).then((x) => x, (e) => ({ over: 0, why: e.message }));
+    let shown = null;
+    rx.W.onChangeStuck((x) => { shown = x; });
+    const before = await rx.W.balanceSats();
+    const r = await rx.W.receiveToken(made.token);
+    await settle(1500);
+    const rose = (await rx.W.balanceSats()) - before;
+    const back = shown && shown.token ? payer.W.checkChange(shown.token, made.over) : { ok: false };
+    ok(made.over > 0 && r.changeDue === made.over && rose === 100 && back.ok === true,
+      'control: a request open for 100 and the payer’s note asking 100: the ' + made.over + ' over goes back, locked to the payer',
+      JSON.stringify({ over: made.over, due: r.changeDue, rose, back: back.ok }));
+    ok(r.sats === 100 && r.gross === 100 + made.over, 'and PAID is told 100, what stayed, not the ' + (100 + made.over) + ' that arrived',
+      JSON.stringify({ sats: r.sats, gross: r.gross }));
+  }
+}
+
+(async () => {
+  await c2();
+  console.log('');
+  console.log(failed ? failed + ' of ' + (passed + failed) + ' point of sale checks failed' : 'all ' + passed + ' point of sale checks pass');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });

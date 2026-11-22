@@ -701,6 +701,9 @@ async function run() {
        && !!note && /^0[23][0-9a-f]{64}$/.test(note.changeTo) && note.asked === 100,
        'a token that has to pay over is given a key for its change, with no question put to anybody',
        made.token ? JSON.stringify({ over: made.over, asked: made.changeAsked, note }) : made.why);
+    /* The receiver asked for 100: change is made only for a request open on the phone that scans
+     * (red team 2026-11-22, POS-C2; the note alone made change out of any receive). */
+    t.rx.W.paymentRequest(100, { purpose: 'receive' });
     const rxBefore = await t.rx.W.balanceSats();
     let shown = null;
     t.rx.W.onChangeStuck((x) => { shown = x; });

@@ -48732,6 +48732,32 @@
       return { changeTo: m[1].toLowerCase(), asked: asked };
     },
 
+    /* The open request of this phone's that a token's change note answers: its id, or ''.
+     *
+     * The note is the payer's word, in ecash anybody can make: `foxy:change:<key>:1` on a
+     * 10,000-sat token made 9,999 sats of change locked to a stranger's key out of any receive,
+     * and PAID said 10,000 (red team 2026-11-22, POS-C2). So change is made only for what this
+     * phone asked: a sat request still open here, at the mint the token was taken at, for the
+     * amount the note names — or more, which leaves this phone no less than it asked — and, for
+     * a till's sale asked at a price that may be old, within the till's 2% under it
+     * (08d-till.js `tillNearPrice`). */
+    changeAskOpen: function (asked, mint) {
+      var want = Math.round(Number(asked) || 0);
+      var at = canonicalMint(String(mint || ''));
+      if (!(want > 0) || !at) return '';
+      var ids = Object.keys(openRequests);
+      for (var i = 0; i < ids.length; i++) {
+        var o = openRequests[ids[i]];
+        if (!o || o.twinPaid || recordUnit(o) !== 'sat') continue;
+        var n = amountOfRecord(o);
+        if (!(n > 0)) continue;
+        var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
+        if (!mints.some(function (m) { return canonicalMint(String(m || '')) === at; })) continue;
+        if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
+      }
+      return '';
+    },
+
     /* The change a scanned token asked for, made and shown.
      *
      * The payer had no route and no exact pieces, so it paid over and named a
@@ -48743,8 +48769,13 @@
     changeForScanned: function (text, got) {
       var changeInHand = FoxyWallet._changeInHand || (FoxyWallet._changeInHand = {});
       var note = FoxyWallet.changeNoteOf(text);
-      var paid = Math.round(Number(got && got.sats) || 0);
+      var paid = Math.round(Number(got && (got.gross != null ? got.gross : got.sats)) || 0);
       if (!note || !got || got.kept || !(Number(got.changeDue) > 0) || !(paid > note.asked) || !routeOpen()) {
+        return Promise.resolve(null);
+      }
+      // from the mint the token was taken at, which is the one this phone is on: never another mint's money (POS-C2)
+      if (!got.mint || canonicalMint(String(got.mint)) !== canonicalMint(String(mintUrl || ''))) {
+        console.warn('[foxy] change for a scanned token was not made: the phone is no longer on the mint it was taken at');
         return Promise.resolve(null);
       }
       var asked = note.asked;
@@ -49400,6 +49431,20 @@
           recorded = Math.max(0, Math.min(recorded, got - Number(opts.changeSats)));
         }
         var noted = (opts && opts.keptSats != null) ? null : FoxyWallet.changeNoteOf(text);
+        /* Only for a request of this phone's, taken into the wallet the phone is on (`changeAskOpen`):
+         * anything else is a plain payment of all that arrived, and its entry says a change request was
+         * not followed (POS-C2). */
+        var noteIgnored = false;
+        if (noted && got > noted.asked) {
+          var homeHere = !(opts && (opts.away || opts.visit)) && !!intoMint
+            && canonicalMint(String(intoMint)) === canonicalMint(String(mintUrl || ''));
+          if (!homeHere || !FoxyWallet.changeAskOpen(noted.asked, intoMint)) {
+            console.warn('[foxy] a scanned token asked for ' + (got - noted.asked) + ' sats of change for '
+              + noted.asked + ', which is no request open here: none is made, and all ' + got + ' is kept');
+            noted = null;
+            noteIgnored = true;
+          }
+        }
         var noteOwed = (noted && got > noted.asked && routeOpen()) ? got - noted.asked : 0;
         if (noteOwed > 0 && !(changeFor(wallet, noteOwed) > 0)) noteOwed = 0;
         if (noted && noteOwed > 0) recorded = noted.asked;
@@ -49425,6 +49470,7 @@
           entry.changeSats = Math.max(0, Number(opts && opts.changeSats) || 0) + toCard;
         }
         if (noteOwed > 0) { entry.grossSats = got; entry.changeSats = noteOwed; }
+        if (noteIgnored) /** @type {any} */ (entry).changeIgnored = true;
         /* What was already charged to this entry stays charged.
          *
          * Ecash locked to this phone is announced first and swapped in after,
@@ -49454,8 +49500,10 @@
         console.log('[foxy] took', got, 'sats of ecash at', hostOf(tok.mint),
                     tok.amount !== got + toCard ? '(' + (tok.amount - got - toCard) + ' to the mint fee)' : '',
                     toCard ? '(' + toCard + ' went to the card\u2019s own change)' : '');
-        return { sats: got, unit: 'sat', amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
-                 hash: entry.hash, changeDue: noteOwed };
+        /* `sats` is what stays here where a note's change goes back, as the entry has it: PAID showed
+         * what arrived, the change in it (POS-C2). `gross` is what arrived. */
+        return { sats: noteOwed > 0 ? recorded : got, gross: got, unit: 'sat', amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
+                 hash: entry.hash, changeDue: noteOwed, changeIgnored: noteIgnored };
       }).then(null, function (e) {
         // spent, and by this phone: marked so the screen can say that, whether the check found it or the swap was refused
         throw mineIfTaken(e, tok.proofs);
@@ -59122,4 +59170,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9fec5df5960da8b6398248f8f7cac8af121b903e6265d88a0cc4e6be9ef33ae7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b18c446c4583a81d437efb8ec53894f820b5d7f8e000c4898d872b4f8d77f5cb';
