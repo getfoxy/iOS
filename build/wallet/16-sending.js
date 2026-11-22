@@ -567,9 +567,14 @@
                   // change as proofs if the answer carried them; otherwise from the reserved counters
                   var usable = (r.change || []).filter(function (p) { return p && p.secret; });
                   if (usable.length) return landed(usable, false, r.preimage);
+                  /* The mint says it signed change and the restore could not be made: the hold stays for a sweep that can
+                   * make it (`_sweepMeltsOnce`), never dropped as "none came back". */
                   return recoverMeltChange(w, meltOutputs, at)
                     .then(function (proofs) { return landed(proofs, true, r.preimage); },
-                          function () { return landed([], false, r.preimage); });
+                          function () {
+                            if ((r.change || []).length) throw stillHeld();
+                            return landed([], false, r.preimage);
+                          });
                 }
                 function stillHeld() {
                   console.warn('[foxy] melt outcome unknown (' + (r.state || 'no answer') + '), proofs stay held:', msg.slice(0, 80));
