@@ -122,10 +122,15 @@
     const o = this._fcTapO;
     const A = this._fcAnim;
     if (A && A.o === o) return A;
+    /* (a tap whose animation is over is never begun again by a later look of its screen: a timer that never stops otherwise, the screen
+     * drawn after the tap's end starting the clock of a tap that has ended, flashcard-onchain's timer check) */
+    if (o && o === this._fcAnimOver) return null;
     const kind = this.fcAnimKind(o);
-    if (!kind) { this._fcAnim = null; return null; }
+    // (any animation it replaces stops its clock first: one timer at the most, the one of the tap on the screen)
+    if (!kind) { this.fcAnimEnd(); return null; }
     // a payment that leaves change, its card let go: its change tap (and the pause before it) is the same animation
     if (A && A.kind === 'pay' && A.change && !A.done && kind === 'change' && Date.now() - A.at < 600000) { A.o = o; return A; }
+    if (A) { clearTimeout(A.t); A.t = null; }
     const fc = this.state && this.state.fc;
     // (the design of the card on its own screen, where the tap began there; FOREST for any other until the card has been read)
     const onCard = !!(fc && this.state.screen === 'flashcard' && fc.design);
@@ -146,7 +151,8 @@
   /* A run begins: the stages `first` to `last` paced over `ms` from now. A run begun already is only paced again (`fcAnimRepace`). */
   fcAnimRun(A, phase, first, last, ms) {
     if (A.done) return;
-    if (A.phase === phase && A.run) return;
+    // (the same run, its clock stopped while its screen was down, `fcAnimPause`: going on again)
+    if (A.phase === phase && A.run) { if (!A.t) this.fcAnimClock(A); return; }
     A.phase = phase;
     A.run = { first, last, ms: Math.max(1, ms), from: Date.now(), n: (A.run ? A.run.n : 0) + 1 };
     A.seg = Math.max(A.seg, first);
@@ -170,7 +176,10 @@
     A.seg = this.fcAnimAt(A.run, now, A.seg);
     this.fcAnimShow();
     const due = this.fcAnimDue(A.run, now);
-    if (due > 0) A.t = setTimeout(() => { if (this._fcAnim === A) this.fcAnimClock(A); }, due);
+    // (only for the animation of the tap on the screen, and only while the card's screen is up: nothing ticks behind another screen)
+    if (due > 0 && this._fcAnim === A && (typeof this.stageUp !== 'function' || this.stageUp('card'))) {
+      A.t = setTimeout(() => { A.t = null; if (this._fcAnim === A) this.fcAnimClock(A); }, due);
+    }
   }
 
   /* DONE: the work is over, whatever stage the pacing had reached. */
@@ -246,8 +255,15 @@
 
   fcAnimEnd() {
     const A = this._fcAnim;
-    if (A) clearTimeout(A.t);
+    if (A) { clearTimeout(A.t); A.t = null; this._fcAnimOver = A.o; }
     this._fcAnim = null;
+  }
+
+  /* The card's screen taken down (26e-loaders.js `hideStage`, a screen change, a flow's end): the clock stops, and nothing ticks behind
+   * another screen. The animation itself is kept for a payment's change tap, which carries it on; its next look runs the clock again. */
+  fcAnimPause() {
+    const A = this._fcAnim;
+    if (A) { clearTimeout(A.t); A.t = null; }
   }
 
   /* ---- what the screen behind the sheet shows ---------------------------------------------------------------------- */

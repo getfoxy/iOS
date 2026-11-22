@@ -209,5 +209,50 @@ const stageOf = (p) => { const A = p._fcAnim; return A ? (A.done ? 'done' : (p.f
   ok(p._fcAnim === null, 'a tap that fails ends its animation with no DONE');
 }
 
+/* ---- no animation timer outlives its tap (a timer that never stops: flashcard-onchain's timer check found one) ------------------- */
+{
+  const clocks = () => timers.filter((t) => !/removeChild/.test(String(t.fn))).length;
+  // a tap refused part way (a load the card would not take, a payment over its per tap limit): its tap ends, and the screen drawn
+  // after its end starts nothing
+  const p = page();
+  const o = { flow: 'load' };
+  p._fcTapO = o;
+  look(p, 'keep', '1c');
+  ok(clocks() === 1, 'a load’s tap paces itself on one timer', String(clocks()));
+  p.fcAnimTapEnd(o, false);
+  ok(p._fcAnim === null && clocks() === 0, 'the tap ends refused: its timer stops with it', String(clocks()));
+  look(p, 'keep', '1c');
+  look(p, 'remove', '1d');
+  ok(p._fcAnim === null && clocks() === 0, 'and the card’s screen drawn again after its end begins no animation and no timer', String(clocks()));
+  // a new tap over one that never ended: the old clock stops, one timer at the most
+  const q = page();
+  q._fcTapO = { flow: 'load' };
+  look(q, 'keep', '1c');
+  q._fcTapO = { flow: 'setup' };
+  look(q, 'keep', '1c');
+  ok(clocks() === 1, 'a new tap’s animation stops the clock of the one it replaces', String(clocks()));
+  q._fcTapO = { flow: 'read' };
+  look(q, 'hold');
+  ok(q._fcAnim === null && clocks() === 0, 'and a tap with no animation stops it too', String(clocks()));
+  // the card's screen taken down (another screen, a flow's end): the clock stops; the change tap that carries the payment on runs it again
+  const r = page();
+  let up = true;
+  r.stageUp = () => up;
+  const ro = { flow: 'setup' };
+  r._fcTapO = ro;
+  look(r, 'keep', '1c');
+  ok(clocks() === 1, 'running', String(clocks()));
+  up = false;
+  r.fcAnimPause();
+  tick(1000);
+  ok(clocks() === 0 && r._fcAnim && !r._fcAnim.t, 'its screen down: no timer, and nothing ticks behind another screen', String(clocks()));
+  up = true;
+  look(r, 'keep', '1c');
+  ok(clocks() === 1, 'its screen up again: the same run goes on, on one timer', String(clocks()));
+  r.fcAnimEnd();
+  ok(clocks() === 0, 'and ends with no timer left');
+  timers = [];
+}
+
 console.log(failed ? '\n' + failed + ' failed' : '\nall passed');
 process.exit(failed ? 1 : 0);
