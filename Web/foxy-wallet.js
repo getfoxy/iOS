@@ -15072,7 +15072,10 @@
    * N the limits' worth leaving the card, at least 2 for a `second` payment in the tap with no owner's grant. */
   /* `shape` (the ninth, software 3.1, D228/D229): { second, half }, the card's `info.waitSecond` (the least a second payment waits, `over`
    * where not given, as before) and `info.waitHalf` (the change's credit one asking for every two outputs, where it was two for every three):
-   *     max(0, max(W, second if a second payment) − credit),   W = 0 within the limit, else over + more × (N − 2) = 2 × (N − 1) on 3.1. */
+   *     max(second if a second payment, max(0, W − credit)),   W = 0 within the limit, else over + more × (N − 2) = 2 × (N − 1) on 3.1:
+   * on 3.1 a second payment's least is waited after the change's credit (D231 as amended 2026-11-22, CashuApplet.java's
+   * `if (second && waits < WAIT_SECOND_SIGNS)` after the credit; red team M2); a card of 3.0 or 2.3 that says its least takes the
+   * credit off it, max(0, max(W, second) − credit), as its software does. */
   function cardWaitSigns(limit, leaves, made, second, costed, over, more, floor, shape) {
     var sh = shape || {};
     if (sh.half || Number(sh.second) > 0) {
@@ -15084,8 +15087,9 @@
       var credit = sh.half ? Math.floor(p1 / 2) : costed ? Math.floor(2 * p1 / 3) : p1;
       var u1 = !(l1 > 0) || n1 <= l1 + Math.floor(l1 / 32) ? 1 : Math.min(CARD_WAIT_UNITS, Math.ceil(n1 / l1));
       var w1 = (l1 > 0 && u1 > 1) ? a1 + s1 * (u1 - 2) : 0;
-      if (second) w1 = Math.max(w1, least);
-      return Math.max(0, w1 - credit);
+      // (3.0 and 2.3, which say a second payment's least, take the change's credit off it as before)
+      if (!sh.half) return Math.max(0, (second ? Math.max(w1, least) : w1) - credit);
+      return Math.max(second ? least : 0, Math.max(0, w1 - credit));
     }
     var first = Number(over) > 0 ? Math.round(Number(over)) : CARD_WAIT_OVER;
     var step = Number(more) > 0 ? Math.round(Number(more)) : CARD_WAIT_MORE;
@@ -21164,6 +21168,9 @@
                                 onCard[piece.nonce] = true; written += 1; sentWith += 1; kept += 1; fresh.push(piece.nonce);
                                 // (its own change, from this phone's own swap: on this phone's record of what it put on the card, `cardLoadedNote`)
                                 changeWrote.push(piece);
+                                /* (and this phone's own card: written down as each piece is proved, so a write that ends early on another output
+                                 * of the row, `unlisted` below, leaves none of it off the list RESTORE LOST CARD is built from; red team M4) */
+                                try { if (card.record && card.record.refundKey && cardsOnFile()[card.key]) cardRemember(card, [piece]); } catch (xL) {}
                                 // (said once a piece: at the card's word where it was said then, `toldAt`)
                                 if (!toldAt[piece.nonce]) tell({ step: 'writing', i: written, n: Math.max(toWrite, written) });
                               }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
@@ -21312,7 +21319,20 @@
             if (doubted.length) { left.push(row.id); return; }
             /* (3.0: change the card said it has no opening for, or has already: still owed, as it was, and tried again at its next tap;
              * the card's word ends nothing, `cardKeepsClaims`) */
-            if (prep.stuck.some(function (x) { return x.why === 'unlisted'; })) { left.push(row.id); return; }
+            if (prep.stuck.some(function (x) { return x.why === 'unlisted'; })) {
+              left.push(row.id);
+              /* (what of it did go on, each piece proved and off the row as it was, is on the card: counted in what this tap wrote, as
+               * the rest will be at the tap that puts it on, and on file as it was proved, `landed` above; red team M4) */
+              var on = pieces.reduce(function (n, p) { return n + satsOf(p.amount); }, 0);
+              if (on > 0) {
+                sats += on;
+                byUnit[cardRowUnit(row)] = (byUnit[cardRowUnit(row)] || 0) + on;
+                if (row.kind === 'putback') back += on;
+                if (row.kind === 'change') change += on;
+                if (row.kind === 'refund') refund += on;
+              }
+              return;
+            }
             // what could not be finished stays on file, marked, and is no longer owed: what is promised is what can be done
             var lost = prep.stuck.reduce(function (n, x) { return n + satsOf(x.blind.amount); }, 0);
             var worth = Math.max(0, cardRowAmt(row) - lost);
@@ -25569,7 +25589,7 @@
         + ', ' + cardSaid(sumProofs(all) - sats, u) + ' are spent');
       throw cardError('putback', 'The mint refused this payment, and the card had already signed for it, so ' + (u === 'sat' ? sats + ' sats' : moneyWords(sats, u))
         + ' can\u2019t go back onto the card. It comes back to the card\u2019s owner after its date.',
-        { owed: sats, lost: sumProofs(all) - sats, limited: !!row.limited, id: row.id, unit: u, cardUnit: u, noPutBack: true, holder: holder });
+        { owed: sats, lost: sumProofs(all) - sats, limited: !!row.limited, id: row.id, unit: u, cardUnit: u, noPutBack: true, holder: holder, forCard: row.card || '' });
     });
   }
 
@@ -56787,9 +56807,12 @@
         again: function (line) {
           if (link.released) return Promise.reject(cardError('cancelled', 'The card was not tapped.'));
           return bridgeAsk('cardAgain', { text: String(line || 'Tap behind the phone.') }, 63000).then(function () {
-            // a card back in the field is powered up afresh: it has not been told the time this time (its key, if the same card, is proved still)
-            // and it has signed nothing in it (`cardPaid`: a second payment in one time in the field waits)
-            link.one.told = false; link.one.key = ''; link.one.paid = 0;
+            // a card back in the field is powered up afresh: it has not been told the time this time, and it has signed nothing in it
+            // (`cardPaid`: a second payment in one time in the field waits)
+            /* nor is its key proved: the card held now may be another device giving the same key, and a read that asks the proof (AUTH,
+             * about a second, inside a load tap's own time as at a first tap, CARD_LOAD_OWN_MS) asks it again. A change tap asks none, as
+             * before (`noAuth`) (red team 2026-11-22 H1) */
+            link.one.told = false; link.one.key = ''; link.one.paid = 0; link.one.proved = null;
             // and what was read of its places is not known to hold any more: it was out of the field (`cardPlacesNote`)
             delete link.one.places;
           }, function (e) {
@@ -59122,4 +59145,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9fec5df5960da8b6398248f8f7cac8af121b903e6265d88a0cc4e6be9ef33ae7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'accf213f75a5da9a06efa11a7ce73506a1267f6eedb538db7eb149ad741600b4';

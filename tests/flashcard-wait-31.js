@@ -52,6 +52,12 @@ const infoHex = (v) => v + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03'
     ok(s31(100, 300, 1, false) === 4 && s31(100, 300, 2, false) === 3 && s31(100, 300, 5, false) === 2 && s31(100, 200, 9, false) === 0,
        '3.1: the change takes one off for every two outputs, never below nothing', [s31(100, 300, 1, false), s31(100, 300, 2, false), s31(100, 300, 5, false), s31(100, 200, 9, false)].join());
     ok(s30(100, 150, 3, false) === 8, '3.0: two off for every three outputs, as before');
+    /* red team 2026-11-22 M2 (p2-wait31-second-floor-order.js): a second payment's two at the least are waited after the change's credit
+     * (D231 as amended, CashuApplet.java: the least is set after the credit is taken off), so its outputs never take it under two */
+    const second = [[1000, 500, 2, 2], [1000, 500, 4, 2], [0, 500, 6, 2], [1000, 2000, 4, 2], [1000, 3000, 6, 2], [1000, 5000, 4, 6]];
+    ok(second.every(([l, n, m, w]) => s31(l, n, m, true) === w), '3.1: a second payment with change waits two at the least after the change’s credit',
+       second.map(([l, n, m]) => l + '/' + n + '/' + m + ':' + s31(l, n, m, true)).join(' '));
+    ok(s31(1000, 2000, 4, false) === 0, '3.1: a first payment’s change still takes its wait to nothing', String(s31(1000, 2000, 4, false)));
   });
 
   await section('the rate and the holds', async () => {

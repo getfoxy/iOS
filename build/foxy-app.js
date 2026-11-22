@@ -30412,8 +30412,11 @@ class Component extends DCLogic {
      * left part way through has used that tap up, and wants its PIN for the
      * rest: it is given the one typed for this payment, as every tap of the
      * one payment is (`fcResumeNow`), and nobody is asked for it twice. */
-    const put = (withPin) => W.cardWrite(link, withPin ? { pin, progress } : { change: true, progress })
-      .then(null, (e) => { if (!withPin && pin && e && e.card === 'pin-needed') return put(true); throw e; });
+    /* (held to the card that paid, by its key, `ch.card`: another card held up is refused, `wrong-card`, before anything is written
+     * to it or its PIN asked, so the payment's PIN never reaches another card; with no card named, no PIN goes at all; red team M1) */
+    const only = (ch && ch.card) || '';
+    const put = (withPin) => W.cardWrite(link, Object.assign(withPin ? { pin, progress } : { change: true, progress }, only ? { only } : {}))
+      .then(null, (e) => { if (!withPin && pin && only && e && e.card === 'pin-needed') return put(true); throw e; });
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
@@ -30451,9 +30454,10 @@ class Component extends DCLogic {
     // the same ground as a payment's second tap, saying what this one is for
     if (this._fcTapO) this._fcTapO.putBack = true;
     const once = (line) => { this.fcStage('receive'); return ask(line); };
-    // with the payment's own PIN where the card has used up its tap without one (`fcChangeInSheet`)
-    const put = (withPin) => W.cardWrite(link, withPin ? { pin, progress } : { change: true, progress })
-      .then(null, (x) => { if (!withPin && pin && x && x.card === 'pin-needed') return put(true); throw x; });
+    // with the payment's own PIN where the card has used up its tap without one (`fcChangeInSheet`), held to the card that paid (`forCard`)
+    const only = e.forCard || '';
+    const put = (withPin) => W.cardWrite(link, Object.assign(withPin ? { pin, progress } : { change: true, progress }, only ? { only } : {}))
+      .then(null, (x) => { if (!withPin && pin && only && x && x.card === 'pin-needed') return put(true); throw x; });
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
@@ -30657,7 +30661,10 @@ class Component extends DCLogic {
     // the PIN of this flow: this tap's, or a change tap's payment's (`paidPin`, put to the card with no PIN first)
     // (only with the payment's own card named, `opt.only`: a card guessed here from what is owed is never sent the payment's PIN)
     const viaPaid = !pin && change && !!(opt && opt.paidPin) && !!(opt && opt.change) && !!(opt && opt.only) && key === opt.only;
-    const held = { pin: String(pin || (viaPaid ? opt.paidPin : '') || '') };
+    /* (kept only while this screen is up: one that waits behind another card, `blockedCard`'s queue, keeps none, and its TRY AGAIN asks
+     * for the PIN; red team M1) */
+    const shownNow = !this._blockedEl || this._blockedKind === 'fc-not-yet';
+    const held = { pin: shownNow ? String(pin || (viaPaid ? opt.paidPin : '') || '') : '' };
     this._fcNotYetHeld = held;
     const o = Object.assign({}, opt, { notYet: true, other: undefined, paidPin: undefined }, key ? { only: key } : {});
     const other = !!(opt && opt.other);
@@ -33993,7 +34000,11 @@ class Component extends DCLogic {
         this.refreshBalance();
         this.loadHistory();
         if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !x.pinSet, unit: cu, only: x.key || undefined }, owner ? { owner: true } : {}), owner ? '' : pin); return; }
-        this.fcFailed(e, { again: () => ((e && e.card === 'wrong-pin') ? this.fcWriteAsk({ unit: cu }) : this.fcWriteRun(pin || '', owner ? { owner: true, unit: cu } : { unit: cu })) });
+        /* (TRY AGAIN is held to the card that was read, `only`, and keeps no PIN: it is asked again, `fcWriteAsk`, as nothing but NOT ON
+         * THE CARD YET keeps one; red team M1) */
+        const only = x.key ? { only: x.key } : {};
+        this.fcFailed(e, { again: () => (owner && !(e && e.card === 'wrong-pin')) ? this.fcWriteRun('', Object.assign({ owner: true, unit: cu }, only))
+          : this.fcWriteAsk(Object.assign({ unit: cu, here: true, pin: true, noPin: !x.pinSet }, only)) });
       });
   }
 

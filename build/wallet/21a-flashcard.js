@@ -2495,9 +2495,12 @@
         again: function (line) {
           if (link.released) return Promise.reject(cardError('cancelled', 'The card was not tapped.'));
           return bridgeAsk('cardAgain', { text: String(line || 'Tap behind the phone.') }, 63000).then(function () {
-            // a card back in the field is powered up afresh: it has not been told the time this time (its key, if the same card, is proved still)
-            // and it has signed nothing in it (`cardPaid`: a second payment in one time in the field waits)
-            link.one.told = false; link.one.key = ''; link.one.paid = 0;
+            // a card back in the field is powered up afresh: it has not been told the time this time, and it has signed nothing in it
+            // (`cardPaid`: a second payment in one time in the field waits)
+            /* nor is its key proved: the card held now may be another device giving the same key, and a read that asks the proof (AUTH,
+             * about a second, inside a load tap's own time as at a first tap, CARD_LOAD_OWN_MS) asks it again. A change tap asks none, as
+             * before (`noAuth`) (red team 2026-11-22 H1) */
+            link.one.told = false; link.one.key = ''; link.one.paid = 0; link.one.proved = null;
             // and what was read of its places is not known to hold any more: it was out of the field (`cardPlacesNote`)
             delete link.one.places;
           }, function (e) {
