@@ -142,6 +142,8 @@
     cardOfflineChange: function (on) { return cardOfflineChangeOn(on); },
     cardOfflineChangeWhy: function () { try { return cardOfflineChangeBar(needLocal(), { info: { ownChange: true, shaped: true } }); } catch (e) { return 'no-mint'; } },
     cardOnline: function () { return routeOpen(); },
+    // how long after a piece's date its card's owner can take it back, in seconds (`cardTakeBackAfter`: a day, scaled in a test build's hold)
+    cardTakeBackAfterSecs: function () { return cardTakeBackAfter(); },
     cardOfflineAsk: function (sats) { return cardOfflineAsk(sats); },
     /* The card payments this phone took with no route and the mint has not swapped yet: [{ id, unit, amount, sats, date, state, at }]
      * (`amount` in `unit`, and `sats` the same for a bitcoin card's and 0 for a dollar card's),

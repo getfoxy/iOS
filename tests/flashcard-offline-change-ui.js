@@ -35,10 +35,13 @@ const ok = (good, name, detail) => {
        '1  and the keeper’s lines under it; for undated pieces (a simple card), what happens if this phone never gets back online', String(c.reason));
     ok(String(c.all).indexOf('This phone holds the customer’s change until it’s online. Connect it soon.') >= 0, '1  and the line for the person at the till', c.all);
     const b = appOn(R, { screen: 'confirm' });
-    b.fcChangeOffline(24, 'sat', Math.floor(Date.now() / 1000) + 14 * 86400);
+    const D1 = Math.floor(Date.now() / 1000) + 14 * 86400;
+    b.fcChangeOffline(24, 'sat', D1);
     const cb = card(b) || {};
     ok(/If this phone never gets back online, the card’s owner can take the whole payment back after .+\.$/.test(String(cb.reason)),
        '1  for an owned card’s dated pieces: its owner can take the whole payment back after its date', String(cb.reason));
+    ok(String(cb.reason).indexOf(b.fcDayShort(D1 + R.W.cardTakeBackAfterSecs()) + '.') >= 0 && R.W.cardTakeBackAfterSecs() > 0,
+       '1  and the day said is the day it can be taken back: the pieces’ date and the one-day margin', String(cb.reason));
     const p0 = appOn(R, { screen: 'confirm' });
     p0._fcPayNote = { pays: 1024, back: 24, unit: 'sat' };
     const said = p0.fcPayNoteWords(true);

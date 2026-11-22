@@ -30156,8 +30156,11 @@ class Component extends DCLogic {
   /* `date`: the payment's pieces' date (seconds), 0 for undated pieces (a simple card): what happens if this phone never gets back online. */
   fcChangeOffline(amount, unit, date) {
     const d = Number(date) || 0;
+    // (the day its owner can take it back: the pieces' date and the take-back's margin after it, a day)
+    const W = this.fcW ? this.fcW() : null;
+    const margin = (W && W.cardTakeBackAfterSecs) ? Number(W.cardTakeBackAfterSecs()) || 86400 : 86400;
     const never = d > 0
-      ? ' If this phone never gets back online, the card\u2019s owner can take the whole payment back after ' + this.fcDayShort(d) + '.'
+      ? ' If this phone never gets back online, the card\u2019s owner can take the whole payment back after ' + this.fcDayShort(d + margin) + '.'
       : ' If this phone never gets back online, this change is lost.';
     this.blockedCard('fc-change-offline', {
       tone: 'warn', title: this.fcPrice(amount, unit) + ' is due in change.',
