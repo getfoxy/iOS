@@ -748,14 +748,17 @@ async function world(o) {
     // the card taken away before the tap that writes
     R.nfc = null;
     spec(a).go();
-    await waitFor(() => !!card(a) && card(a).title === 'TAP THE CARD AGAIN', 40000);
+    // (the money made for the card between its taps, the last sheet not answered: NOT ON THE CARD YET, TRY AGAIN or LATER, `fcNotYet`)
+    await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD YET', 40000);
+    ok(!!card(a) && card(a).all === 'NOT ON THE CARD YET | The money is made for this card. Tap the card to put it on. | TRY AGAIN | LATER',
+       'no card at the tap: NOT ON THE CARD YET, with TRY AGAIN and LATER', card(a) && card(a).all);
     await home(R);
     await settle();
     const owed = R.W.cardOwed().filter((r) => r.card === k.key);
     ok(owed.length > 0 && owed.reduce((n, r) => n + (Number(r.amount) || Number(r.sats) || 0), 0) === 550 && k.balance() === cardBefore && bare(R.W.mintUrl) === MINT2,
        'no card at the tap: the pieces are owed to that card, and the phone is home at B', JSON.stringify({ owed: owed.map((r) => r.amount || r.sats), card: card(a).all }));
     R.nfc = k;
-    card(a).press('TAP CARD');
+    card(a).press('TRY AGAIN');
     await until('the PIN pad, or the write', () => !!pad(a) || k.balance() === cardBefore + 550);
     if (pad(a)) pad(a).type('2468');
     await waitFor(() => k.balance() === cardBefore + 550, 40000);

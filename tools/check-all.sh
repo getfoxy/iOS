@@ -215,6 +215,10 @@ check "flashcard vectors" 1 node tests/flashcard-vectors.js
 check "flashcard model" 1 node tests/flashcard-model.js
 check "flashcard model of software 3.0" 1 node tests/flashcard-model-30.js
 check "flashcard vectors of software 3.0" 1 node tests/flashcard-vectors-30.js
+check "flashcard model of software 3.1" 1 node tests/flashcard-model-31.js
+# 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
+check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
+check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
 check "flashcard commands per tap, 2.3 as before 3.0" 1 node tests/flashcard-counts.js
 check "flashcard: a payment the card may have signed is kept" 1 node tests/flashcard-claims.js
 check "flashcard: only the mint and this phone end an obligation" 1 node tests/flashcard-claims-mint.js
@@ -237,6 +241,8 @@ check "flashcard owed change" 1 node tests/flashcard-owed.js
 check "flashcard setup" 1 node tests/flashcard-setup.js
 check "flashcard holder" 1 node tests/flashcard-holder.js
 check "my cards" 1 node tests/my-cards.js
+check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
+check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js
 check "card delivery" 1 node tests/card-delivery.js
 check "card drop off ids" 1 node tests/card-dropoff.js
 check "card drop off while the owner is away" 1 node tests/card-dropoff-away.js
@@ -291,6 +297,7 @@ check "flashcard refill" 1 node tests/flashcard-refill.js
 check "flashcard release" 1 node tests/flashcard-release.js
 check "flashcard proofs" 1 node tests/flashcard-proofs.js
 check "flashcard own loads" 1 node tests/flashcard-own-loads.js
+check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 check "flashcard offline" 1 node tests/flashcard-offline.js
 check "flashcard offline, screens" 1 node tests/flashcard-offline-ui.js
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)

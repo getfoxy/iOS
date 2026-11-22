@@ -328,22 +328,20 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /\$0\.50/.test(pad(holder).sub), 'NEXT asks for the card’s PIN, for the $0.50', pad(holder) && pad(holder).sub);
   pad(holder).type('1234');
   holder.price = 0;
-  await until('the money to be said to be waiting', () => card(holder) && card(holder).title === 'TAP AGAIN');
+  await until('the money to be said to be waiting', () => card(holder) && card(holder).title === 'NOT ON THE CARD YET');
   c.send = send1;
   H.nfc = c;
-  // TAP AGAIN (1e): the money that waits for the card, said as the amount, with the lock and TAP CARD or LATER
-  ok(card(holder).has('TAP CARD') && card(holder).has('LATER') && card(holder).scheme === '1e' && card(holder).amount === '₿500'
-     && card(holder).reason === 'The card wasn\u2019t read. This money is still waiting to go onto it.' && card(holder).chip === 'Only this card can receive it.'
+  // ADD FUNDS' money is made before its sheet: NOT ON THE CARD YET, TRY AGAIN or LATER (the keeper's rule of 2026-11-21, `fcNotYet`), not TAP AGAIN
+  ok(card(holder).all === 'NOT ON THE CARD YET | The money is made for this card. Tap the card to put it on. | TRY AGAIN | LATER'
      && c.balance() === 2000 && H.W.cardOwed().length === 1
      && H.sheet.some((x) => /^again: Hold for the rest\.$/.test(x)),
-     'a card taken away before it was written to: the same sheet asked for it again, and with no card the 500 is kept for it and said', card(holder).reason);
+     'a card taken away before it was written to: the same sheet asked for it again, and with no card the 500 is kept for it: NOT ON THE CARD YET', card(holder).all);
   v = vals(holder);
   ok(v.fcNotes.length === 0 && holder.fcHistNotes(holder.state.fc).filter((n) => n.kind === 'owed' && /₿500 is waiting to go onto this card/.test(n.name)).length === 1 && v.fcMenuRingInk === '#F7931A',
      'the card’s HISTORY carries a row for it, and the menu turns amber; the screen has no line', holder.fcHistNotes(holder.state.fc).map((n) => n.name).join(' | '));
   c.tap();
-  card(holder).press('TAP CARD');
-  ok(!!pad(holder) && pad(holder).title === 'CARD PIN' && /₿500/.test(pad(holder).sub), 'TAP CARD asks for the card’s PIN, for the 500 that wait: a load like any other', pad(holder) && pad(holder).sub);
-  pad(holder).type('1234');
+  card(holder).press('TRY AGAIN');
+  ok(!pad(holder), 'TRY AGAIN is the sheet at once: the PIN typed for ADD FUNDS was kept while NOT ON THE CARD YET was up', pad(holder) && pad(holder).sub);
   await counted(holder, 2500, 'the 500 to be on the card');
   ok(c.balance() === 2500 && H.W.cardOwed().length === 0 && !holder.fcHistNotes(holder.state.fc).some((n) => n.kind === 'owed') && vals(holder).fcMenuRing === 'none' && !card(holder) && holder.state.screen === 'flashcard',
      'and the next tap finishes it: 2,500 on the card, nothing waiting, and no card raised over its screen');
@@ -475,7 +473,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   // (the sheets of the payment itself: the first tap, with no PIN, ended asking for it)
   R.sheet.length = 0;
   pad(till).type('1234');
-  await until('the change to be said to be still waiting', () => card(till) && card(till).title === 'TAP AGAIN' && /wasn\u2019t read/.test(card(till).reason));
+  await until('the change to be said to be still waiting', () => card(till) && card(till).title === 'CHANGE NOT ON THE CARD YET');
   clearInterval(watch);
   sheets = R.sheet.filter((x) => /^begin:/.test(x)).length;
   ok(bare === 0 && seenConfirm && sheets === 2,
@@ -485,29 +483,24 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   c2.send = send2;
   const owed = R.W.cardOwed().reduce((n, r) => n + r.sats, 0);
   ok((await R.W.balanceSats()) === 192 && owed === 832 && c2.balance() === 0 && !!card(till)
-     && card(till).reason === 'The card wasn\u2019t read. This money is still waiting to go back onto it. No PIN is needed.' && card(till).amount === '\u20bf832'
-     && card(till).scheme === '1e' && card(till).has('TAP CARD') && card(till).has('LATER'),
-     'a payment whose second tap reads no card: the payment stands, and the change is said to be still waiting, with TAP CARD to try again', card(till) && card(till).reason);
-  // a fresh card that has never paid: it has no change note, so it asks for the PIN after all
+     && card(till).all === 'CHANGE NOT ON THE CARD YET | The change is ready for this card. Tap the card to put it on. | TRY AGAIN | LATER',
+     'a payment whose second tap reads no card: the payment stands, and CHANGE NOT ON THE CARD YET, TRY AGAIN or LATER (the keeper’s rule of 2026-11-21)', card(till) && card(till).all);
+  ok(!!till._fcNotYetHeld && till._fcNotYetHeld.pin === '1234', 'the PIN typed for the payment held while that screen is up');
+  // TRY AGAIN with another card held up: held to the card that paid, refused before anything (its PIN least of all) is sent to it
   const cElse = newCard(H);
   await H.W.cardSetUp(cElse, { pin: '1234', recoverable: false });
   R.nfc = cElse;
   cElse.tap();
-  // (each step only where the last came up, so that one step missing is said once and the rest still run)
-  if (card(till) && card(till).has('TAP CARD')) card(till).press('TAP CARD');
-  await until('the PIN to be asked after all', () => pad(till));
-  ok(!!pad(till) && /put \u20bf832 on the card/.test(pad(till).sub), 'TAP CARD taps first with no PIN; a card that has not just paid asks for it, and the pad comes up', pad(till) && pad(till).sub);
-  if (pad(till)) {
-    cElse.tap();   // tapped again, with the PIN this time
-    pad(till).type('1234');
-  }
-  await until('the wrong card to be noticed', () => card(till) && card(till).title === 'A DIFFERENT CARD');
-  ok(R.W.cardOwed().length === 1 && !!card(till) && /\u20bf832 is waiting for CARD/.test(card(till).reason), 'another card tapped instead gets none of it, and the till says which card it is for', card(till) && card(till).reason);
-  if (card(till)) card(till).press(card(till).has('CLOSE') ? 'CLOSE' : 'LATER');
+  const elseAt = cElse.sent.length;
+  if (card(till) && card(till).has('TRY AGAIN')) card(till).press('TRY AGAIN');
+  await until('the wrong card to be noticed', () => !(till._fcTaps > 0) && card(till) && card(till).title === 'A DIFFERENT CARD');
+  ok(!pad(till) && R.W.cardOwed().length === 1 && !cElse.sent.slice(elseAt).some((x) => x.slice(2, 4) === '40' || x.slice(2, 4) === '30')
+     && !!card(till) && card(till).all === 'A DIFFERENT CARD | That is not the card the change is for. Nothing was put on it. Tap the right card to put it on. | TRY AGAIN | LATER',
+     'TRY AGAIN, no pad, with another card held up: nothing sent to it, the change still the paying card’s, and the screen says so', card(till) && card(till).all);
   R.nfc = c2;
   c2.tap();
-  till.fcWriteAsk({});
-  ok(!pad(till), 'the right card, which has just paid, is tapped with no PIN pad');
+  if (card(till) && card(till).has('TRY AGAIN')) card(till).press('TRY AGAIN');
+  ok(!pad(till), 'TRY AGAIN with the card that paid: no PIN pad');
   await until('the change to be back on the card', () => R.W.cardOwed().length === 0 && !stage(R));
   await settle();
   ok(released.join() === 'the change is back on the card', 'and with the change back on the card, the payment’s PAYMENT RECEIVED goes up', released.join());
@@ -1327,9 +1320,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       const up = () => R.window.document.getElementById('foxy-stage');
       // the look, title, screen of the family, the arrow over the top, CANCEL, and the amount of each state
       /* A payment's screen behind the sheet carries the keeper's animation over it (26h-tap-anim.js) where its look has one: its ground is
-       * then the animation's black, with the family's screen filled under it as ever; where the look has none, the family's own ground. */
+       * then the animation's white (the keeper's, 2026-11-21: easier to see when the sheet darkens the screen), with the family's screen filled under it as ever; where the look has none, the family's own ground. */
       const animOn = () => up().getAttribute('data-anim') === '1';
-      const black = (st) => /background: (#000|rgb\(0, 0, 0\))/.test(st) && /color: (#F5F5F7|rgb\(245, 245, 247\))/i.test(st) && !!up().querySelector('[data-fa]');
+      const white = (st) => /background: (#FFFFFF|#fff|rgb\(255, 255, 255\))/i.test(st) && /color: (#0B0B0B|rgb\(11, 11, 11\))/i.test(st) && !!up().querySelector('[data-fa]');
       const is = (b, look, title, scheme, hint, cancel) => !!b && b.look === look && b.title === title && b.scheme === scheme
         && b.loop === hint && b.hint === hint && b.cancel === cancel && b.amount === '$25.75';
 
@@ -1339,8 +1332,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(is(b, 'hold', 'TAP TO PAY', '1a', true, true) && !b.dots && b.buttons.join() === 'CANCEL' && !b.reason && !b.chip,
          '1a: TAP TO PAY over the amount, the arrow and its words over the top, no dots, and CANCEL', JSON.stringify(b));
       const st = up().getAttribute('style');
-      ok(animOn() ? black(st) : (/#D6EEF4|214, 238, 244/i.test(st) && /#A9D6E2|169, 214, 226/i.test(st) && /color: (#0F2A33|rgb\(15, 42, 51\))/i.test(st)),
-         '1a’s ground (under the animation, its black) is the light blue #D6EEF4 to #A9D6E2, with #0F2A33 ink', st);
+      ok(animOn() ? white(st) : (/#D6EEF4|214, 238, 244/i.test(st) && /#A9D6E2|169, 214, 226/i.test(st) && /color: (#0F2A33|rgb\(15, 42, 51\))/i.test(st)),
+         '1a’s ground (under the animation, its white) is the light blue #D6EEF4 to #A9D6E2, with #0F2A33 ink', st);
       const h1 = up().querySelector('h1').getAttribute('style');
       const am = up().querySelector('[data-tap-amount]').getAttribute('style');
       ok(/font-size:\s*34px/.test(h1) && /letter-spacing:\s*0?\.1em/.test(h1) && /white-space:\s*nowrap/.test(h1) && /font-size:\s*76px/.test(am) && /font-weight:\s*800/.test(am),
@@ -1363,7 +1356,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       link('connected');
       b = behind(R);
       ok(is(b, 'keep', 'PAYING', '1c', false, false) && b.dots && b.buttons.join() === 'CLOSE', '1c: a card connected to pay: PAYING, the dots, CLOSE, and no arrow', JSON.stringify(b));
-      ok(animOn() ? black(up().getAttribute('style')) : (/#FF9A5C|255, 154, 92/i.test(up().getAttribute('style')) && /#D9561C|217, 86, 28/i.test(up().getAttribute('style'))), '1c’s ground is the orange #FF9A5C to #D9561C (under the animation, its black)');
+      ok(animOn() ? white(up().getAttribute('style')) : (/#FF9A5C|255, 154, 92/i.test(up().getAttribute('style')) && /#D9561C|217, 86, 28/i.test(up().getAttribute('style'))), '1c’s ground is the orange #FF9A5C to #D9561C (under the animation, its white)');
       ok(/tpDot 0\.8s/.test(up().querySelector('[data-tp-dots] span').getAttribute('style')), 'with the faster dots');
       // the card has signed and is still there (the change to come): still in contact
       S.fcStage('mint');
@@ -1387,7 +1380,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       S.fcStage('checking');
       b = behind(R);
       ok(is(b, 'remove', 'CHECKING', '1d', false, false) && b.dots && b.buttons.join() === 'CLOSE', '1d: the card let go and the mint asked: CHECKING, the dots and CLOSE', JSON.stringify(b));
-      ok(animOn() ? black(up().getAttribute('style')) : (/#1A3C47|26, 60, 71/i.test(up().getAttribute('style')) && /color: (#F2FAFC|rgb\(242, 250, 252\))/i.test(up().getAttribute('style'))), '1d’s ground is the teal #1A3C47, with #F2FAFC ink (under the animation, DONE as the card is let go, its black)');
+      ok(animOn() ? white(up().getAttribute('style')) : (/#1A3C47|26, 60, 71/i.test(up().getAttribute('style')) && /color: (#F2FAFC|rgb\(242, 250, 252\))/i.test(up().getAttribute('style'))), '1d’s ground is the teal #1A3C47, with #F2FAFC ink (under the animation, DONE as the card is let go, its white)');
       link('lost');
       ok(behind(R).look === 'remove' && behind(R).scheme === '1d', 'and the card going is not “lost” then');
 
@@ -1928,6 +1921,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       owner.fcRead(true);
       await until('the card to be read', () => !!owner.state.fc);
     };
+    /* (the keeper's rule, 2026-11-21: the mint is never asked while the card is held. The owner's first tap sees the openings, the mint is
+     * asked with the card gone, and the next tap puts on what it signed: `readTwice` is those two taps) */
+    const readTwice = async () => { await readIt(); await settle(); oc.tap(); await readIt(); await settle(); };
 
     // nothing owed: no line
     await readIt();
@@ -1938,15 +1934,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const paid = await T1.W.cardPay(oc, { sats: 1000, pin: '1234' });
     dies(T1);
     OH.sheet.length = 0;
-    await readIt();
-    await settle();
+    await readTwice();
     let v = vals(owner);
     // (the card makes the change of 1,000 from 1024 512 256 128 64 16 itself: 24 sats, a 16 and an 8, at a dollar of 1,000 sats)
     const owedN = paid.change.sats, owedUsd = '$' + (owedN / 1000).toFixed(2);
     ok(owedN === 24 && v.fcOwesShown === undefined && owner.fcHistNotes(owner.state.fc).some((r) => r.kind === 'owes') && lines(owner).join('|') === 'CHANGE OWED TO THIS CARD · ' + owedUsd + ' (₿' + owedN + ') — FETCHED AND PUT ON' && owner.state.fc.balance === 1000,
        'a till that never handed its change over: the owner’s screen says the ' + owedN + ' owed to the card, in dollars first and the sats after, were fetched and put on', lines(owner).join('|'));
-    ok(OH.sheet[OH.sheet.length - 1] === 'end: Done. See the screen.' && OH.sheet.indexOf('say: Asking the mint') >= 0 && OH.sheet.indexOf('say: Asking for change owed.') >= 0,
-       'and the phone’s sheet said the mint was being asked, and ends saying the change is back on the card', OH.sheet.filter((x) => /^(say|end):/.test(x)).slice(-4).join(' / '));
+    ok(OH.sheet[OH.sheet.length - 1] === 'end: Done. See the screen.' && OH.sheet.indexOf('say: Asking the mint') >= 0 && OH.sheet.indexOf('say: Asking for change owed.') < 0,
+       'and the phone’s sheet said the mint was being asked (and never held the card for it: no “Asking for change owed.”), and the next tap ends with the change back on the card', OH.sheet.filter((x) => /^(say|end):/.test(x)).slice(-4).join(' / '));
     ok(owedN > 0 && open() === 0 && oc.balance() === 1000, 'the card holds it', String(oc.balance()));
 
     // the till has not made its swap: not yet made
@@ -1957,6 +1952,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const owedLater = open();
     ok(lost && lost.card === 'waiting' && owedLater > 0, 'a payment whose swap never reaches the mint leaves the card change to make', String(owedLater));
     await readIt();
+    await settle();   // (the line follows what the mint says, asked with the card gone)
     v = vals(owner);
     ok(v.fcOwesShown === undefined && lines(owner).join('|') === 'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater) + ' — NOT YET MADE BY THE TILL' && owner.state.fc.balance === oc.balance(),
        'a change the mint has not signed yet: NOT YET MADE BY THE TILL, with what is owed', lines(owner).join('|'));
@@ -1971,7 +1967,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const both = open();
     const fetchedPart = both - owedLater;
     ok(first.change && first.change.sats === fetchedPart && fetchedPart > 0, 'another till pays and dies too', String(fetchedPart));
-    await readIt();
+    oc.tap();
+    await readTwice();
     ok(lines(owner).join('|') === ['CHANGE OWED TO THIS CARD · ' + owner.fcBoth(fetchedPart) + ' — FETCHED AND PUT ON',
                                    'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater) + ' — NOT YET MADE BY THE TILL'].join('|'),
        'two states at once: a line for each, what was put on first', lines(owner).join('|'));
@@ -1996,8 +1993,9 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await readIt();
     const beingFetched = lines(owner);
     // (which of the openings the mint has signed for and which not is its to say: all that are asked after are being fetched until it does)
-    ok(beingFetched.join('|') === 'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater + slow) + ' — BEING FETCHED' && oc.balance() === heldBalance,
-       'a mint that has not answered when the tap goes on: BEING FETCHED, for all that is asked after, and nothing written', beingFetched.join('|'));
+    // (what the mint said lately of an opening is said while it is asked again: the till that never posted, NOT YET MADE; the new one BEING FETCHED)
+    ok(beingFetched.join('|') === ['CHANGE OWED TO THIS CARD · ' + owner.fcBoth(slow) + ' — BEING FETCHED', 'CHANGE OWED TO THIS CARD · ' + owner.fcBoth(owedLater) + ' — NOT YET MADE BY THE TILL'].join('|') && oc.balance() === heldBalance,
+       'a mint that has not answered when the tap goes on: BEING FETCHED for what it has said nothing of yet, and nothing written', beingFetched.join('|'));
     OH.W._scanResult = real;
     OH.fate = null;
     held.splice(0).forEach((a) => real(a[0], a[1], a[2]));

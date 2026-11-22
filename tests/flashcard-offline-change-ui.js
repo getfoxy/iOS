@@ -105,12 +105,36 @@ const ok = (good, name, detail) => {
 
   /* ---- 4: the maker's screen after its last tap was cancelled (build 3: dropped off for any Foxy phone) ----------------------- */
   {
+    // (one screen, `fcNotYet`: a send's money for a card, `dropOff`, owed here as a load; R.W's own store stands in with that one row)
+    const owedRow = { id: 'o1', card: k.key, sats: 500, amount: 500, unit: 'sat', kind: 'load', own: false };
+    let posted = 0;
+    const fakeW = Object.assign(Object.create(R.W), { cardOwed: () => [owedRow], cardHandOff: () => true, cardHandOffPost: () => { posted += 1; return Promise.resolve(0); } });
     const a = appOn(R, { screen: 'home' });
-    a.fcLeaveAsk({}, 500, 'sat');
+    a.fcW = () => fakeW;
+    a.fcNotYet({ only: k.key, dropOff: true }, '1234');
     const c = card(a) || {};
     ok(c.title === 'NOT ON THE CARD YET' && c.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
-       && c.has && c.has('TRY AGAIN') && c.has('PUT ON CARD LATER'),
+       && c.has && c.has('TRY AGAIN') && c.has('PUT ON CARD LATER') && !c.has('LATER'),
        '4  TRY AGAIN / PUT ON CARD LATER, in the keeper\u2019s words', c.all);
+    if (c.press) c.press('PUT ON CARD LATER');
+    await settle();
+    ok(posted === 1 && !card(a) && !a._fcNotYetHeld, '4  PUT ON CARD LATER posts the drop-off at once, closes, and lets the PIN go', String(posted));
+    // ADD FUNDS, a SWAP, a change tap (no `dropOff`): the same screen with TRY AGAIN / LATER
+    const b = appOn(R, { screen: 'home' });
+    b.fcW = () => fakeW;
+    b.fcNotYet({ only: k.key }, '1234');
+    const cb = card(b) || {};
+    ok(cb.title === 'NOT ON THE CARD YET' && cb.has && cb.has('TRY AGAIN') && cb.has('LATER') && !cb.has('PUT ON CARD LATER'),
+       '4  where no drop-off applies (ADD FUNDS, SWAP): TRY AGAIN / LATER', cb.all);
+    if (cb.press) cb.press('LATER');
+    // with drop-offs off, a send's too
+    const fakeOff = Object.assign(Object.create(fakeW), { cardHandOff: () => false });
+    const d = appOn(R, { screen: 'home' });
+    d.fcW = () => fakeOff;
+    d.fcNotYet({ only: k.key, dropOff: true }, '1234');
+    const cd = card(d) || {};
+    ok(cd.has && cd.has('LATER') && !cd.has('PUT ON CARD LATER'), '4  drop-offs off: TRY AGAIN / LATER', cd.all);
+    if (cd.press) cd.press('LATER');
   }
 
   await settle();

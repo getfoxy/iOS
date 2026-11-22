@@ -55,6 +55,9 @@
     this._fcCard = null;
     clearInterval(this._fcRollT);
     this.goSwitchMint({ myCards: true, fc: null, fcFrom: '', fcRoll: null, open0: false });
+    // the mint asked now about change an earlier read saw on a card, so that the card's next tap writes it with nothing held for the mint
+    const W = this.fcW && this.fcW();
+    if (W && W.cardChangeAhead) W.cardChangeAhead();
   }
 
   /* When a card was last read, in the tile's grey line and under the card's balance; a record a pickup proof moved on says so. */
@@ -65,6 +68,7 @@
 
   /* What needs the person on a card, by the first that is true: { rank, text, ink }, `ink` red, amber or grey; null for none. A card
    * with no record, or with no money on it, has no date to warn of. */
+  FC_CHANGE_WAITING_TILE = 'Change waiting for your card. Tap it to add.';
   myCardWarn(row, now) {
     const rec = row.seen;
     if (!rec) return null;
@@ -77,6 +81,9 @@
     if (rec.locked) return { rank: 4, text: 'Locked', ink: '#F7931A' };
     // its c was not made from the seed phrase (the wallet's `cardNoWordsCMark`): said on its screen too (`fcNoWordsC`)
     if (row.noWordsC) return { rank: 4, text: this.FC_NO_WORDS_C_TILE, ink: '#F7931A' };
+    // change the mint has signed for the card and this phone holds: written at the card's next tap (the pickup order, 2026-11-21)
+    const W = this.fcW && this.fcW();
+    if (W && W.cardInHand && W.cardInHand(row.key) > 0) return { rank: 4, text: this.FC_CHANGE_WAITING_TILE, ink: '#F7931A' };
     return null;
   }
 

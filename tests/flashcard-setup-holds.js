@@ -11,7 +11,7 @@
  *   3  SEND > FOXY CARD to a new card is three taps: the read, the set-up alone, and the first deposit alone; the mint is asked between
  *      the second and the third, never while a sheet is up; the deposit's tap takes the first tap's proof (no AUTH);
  *   4  left after the set-up's tap (the deposit's sheet cancelled): the card is set up with nothing on it, the pieces are owed to it on
- *      this phone (TAP AGAIN), and its next tap with the PIN puts them on;
+ *      this phone (NOT ON THE CARD YET, TRY AGAIN or LATER), and its next tap with the PIN puts them on;
  *   5  the mint not reached after the set-up's tap: nothing made, nothing owed, the card set up and empty; TRY AGAIN makes the pieces with
  *      no card held, then the deposit's tap;
  *   6  a payment from a card with no owner, within its limit and its no-PIN allowance: its commands, pinned (no AUTH, no PIN, no wait, no
@@ -27,8 +27,11 @@
  *      AUTH, before anything is written (review M1);
  *   10 a load's tap budgeted at this card's own time a piece where this phone has timed it (the slowest of its last writes and a tenth),
  *      else 230 ms; the five seconds hold at a full drawer's 257 ms (review M3);
- *   11 between the taps the screen says the money is made for this card next and that it is tapped once more; leaving after it is made
- *      asks first, and its row in the history keeps TAP CARD (review M2);
+ *   11 between the taps the screen says the money is made for this card next and that it is tapped once more; once it is made the last
+ *      tap's sheet comes up with nothing pressed; that sheet cancelled, NOT ON THE CARD YET with TRY AGAIN and LATER alone (the keeper's
+ *      rule, `fcNotYet`); TRY AGAIN is the sheet again with no PIN pad (the PIN typed for the flow kept while that screen is up, and
+ *      nowhere else), held to this card (another card held up: nothing sent to it, the PIN never);
+ *      LATER leaves it owed here, and its row in the history keeps TAP CARD (review M2);
  *   12 the wallet's cardAdd and a card's SWAP: the first tap reads and learns the keys, the mint is asked with the card away, the write is
  *      a tap of its own; the PIN once a tap; an owner's write with a stale PIN on a card of 2.3 sends no PIN.
  */
@@ -206,14 +209,11 @@ const diff = (a, b, at) => {
     await R.W.cardWrite(c2, { pin: '8642' });
     ok(c2.balance() === 1500 && !R.W.cardOwed().some((r) => r.card === c2.key), '4  and its next tap with the PIN puts them on');
     const again = cardUp(payer);
-    ok(!!again && again.title === 'TAP AGAIN' && again.has('TAP CARD') && again.has('LATER'), '4  and the screen says TAP AGAIN, with LATER', again && again.all);
-    if (again) again.press('LATER');
+    // (build 3: money made for the card, dropped off where it is left: LATER is PUT ON CARD LATER, tests/card-handback.js)
+    ok(!!again && again.title === 'NOT ON THE CARD YET' && again.has('TRY AGAIN') && again.has('PUT ON CARD LATER'), '4  and the screen says NOT ON THE CARD YET, with TRY AGAIN and PUT ON CARD LATER', again && again.all);
+    if (again) again.press('PUT ON CARD LATER');
     await settle();
-    // (LATER asks first, review M2: LEAVE IT)
-    // (build 3: PUT ON CARD LATER, the money dropped off for the card's next tap on any Foxy phone, tests/card-handback.js)
-    if (cardUp(payer) && cardUp(payer).has('LEAVE IT')) cardUp(payer).press('LEAVE IT');
-    else if (cardUp(payer) && cardUp(payer).has('PUT ON CARD LATER')) cardUp(payer).press('PUT ON CARD LATER');
-    await settle();
+    ok(!cardUp(payer), '4  PUT ON CARD LATER closes it, nothing asked after it', cardUp(payer) && cardUp(payer).all);
 
     // 5: the mint not reached after the set-up's tap
     const c3 = newCard(H);
@@ -424,6 +424,7 @@ const diff = (a, b, at) => {
     a.showMelt = (text, ...rest) => { melts.push(String(text)); return showMelt(text, ...rest); };
     R.nfc = c;
     c.tap();
+    const from = R.trace.length;
     a.fcSendCard();
     keyIn(a, 600);
     R.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) R.nfc = null; return null; };
@@ -433,17 +434,53 @@ const diff = (a, b, at) => {
     R.fate = null;
     ok(melts.some((t) => /^Making ₿ ?600 .*for this card\. Tap the card once more to finish\.$/.test(t) || /for this card\. Tap the card once more to finish\.$/.test(t)),
        '11 before the swap the screen says the money is made for this card, and that it is tapped once more', JSON.stringify(melts));
+    // once made, the last tap's sheet came up by itself: a sheet begun after the pieces were asked of the mint, nothing pressed
+    {
+      const t = R.trace.slice(from);
+      const madeAt = t.map((x, k) => (/^mint \/v1\/swap/.test(x) ? k : -1)).filter((k) => k >= 0).pop();
+      ok(madeAt >= 0 && t.slice(madeAt).indexOf('begin') >= 0 && sheetsOf(R, from).good,
+         '11 once the money is made the last tap’s sheet opens by itself, with nothing to press, and no mint asked while it is up', t.join(' | '));
+    }
     const again = cardUp(a);
-    ok(!!again && again.title === 'TAP AGAIN' && again.has('TAP CARD') && again.has('LATER'), '11 the card not tapped: TAP AGAIN, TAP CARD', again && again.all);
-    again.press('LATER');
+    // (build 3: a send's money, dropped off for the card where it is left: LATER is PUT ON CARD LATER, tests/card-handback.js)
+    ok(!!again && again.all === 'NOT ON THE CARD YET | This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN. | TRY AGAIN | PUT ON CARD LATER',
+       '11 the sheet cancelled: NOT ON THE CARD YET, with TRY AGAIN and PUT ON CARD LATER alone', again && again.all);
+    // TRY AGAIN: the sheet at once, no PIN pad (NOT ON THE CARD YET keeps the PIN while it is up); another card held up is refused, nothing written to it
+    const c2 = newCard(H);
+    c2.tap();
+    await H.W.cardSetUp(c2, { pin: '1357', recoverable: true });
+    R.nfc = c2;
+    c2.tap();
+    const sentAt = c2.sent.length;
+    const tr = R.trace.length;
+    again.press('TRY AGAIN');
+    await settle();
+    ok(!pad(a), '11 TRY AGAIN: no PIN pad, the PIN the screen kept taken into the tap', pad(a) && pad(a).title);
+    await until('the sheet again, at another card', () => R.trace.slice(tr).indexOf('begin') >= 0 && !(a._fcTaps > 0) && !!cardUp(a));
+    await settle();
+    ok(c2.balance() === 0 && !c2.sent.slice(sentAt).some((x) => /^b030/.test(x)) && !R.W.cardOwed().some((x) => x.card === c2.key)
+       && R.W.cardOwed().some((x) => x.card === c.key) && sheetsOf(R, tr).good,
+       '11 TRY AGAIN opens the sheet; another card held up: nothing written to it or owed to it, the money still this card’s', cardUp(a) && cardUp(a).all);
+    ok(!c2.sent.slice(sentAt).some((x) => x.slice(2, 4) === '40') && !!a._fcNotYetHeld && a._fcNotYetHeld.pin === '1357',
+       '11 no PIN sent to that card, and the PIN held again for A DIFFERENT CARD', c2.sent.slice(sentAt).map((x) => x.slice(2, 4)).join(' '));
+    ok(!!cardUp(a) && cardUp(a).all === 'A DIFFERENT CARD | That is not the card the money is made for. Nothing was put on it. Tap the right card to put it on. | TRY AGAIN | PUT ON CARD LATER',
+       '11 and the screen says so, with the same two choices', cardUp(a) && cardUp(a).all);
+    // TRY AGAIN with the card away, and NOT ON THE CARD YET again
+    R.nfc = null;
+    if (cardUp(a) && cardUp(a).has('TRY AGAIN')) cardUp(a).press('TRY AGAIN');
+    await settle();
+    ok(!pad(a), '11 TRY AGAIN from A DIFFERENT CARD: no pad either');
+    await until('the two choices again', () => !(a._fcTaps > 0) && !!cardUp(a) && cardUp(a).title === 'NOT ON THE CARD YET');
     await settle();
     const leave = cardUp(a);
     // (build 3: the money is dropped off for the card, and any Foxy phone puts it on at its next tap with the PIN: tests/card-handback.js)
     ok(!!leave && leave.title === 'NOT ON THE CARD YET' && leave.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
-       && leave.has('TRY AGAIN') && leave.has('PUT ON CARD LATER'),
-       '11 LATER asks first: the money waits for the card\u2019s next tap on any Foxy phone (TRY AGAIN, PUT ON CARD LATER)', leave && leave.all);
+       && leave.has('TRY AGAIN') && leave.has('PUT ON CARD LATER') && !leave.has('LEAVE IT'),
+       '11 cancelled again: the same two choices, the money waiting for the card\u2019s next tap on any Foxy phone (TRY AGAIN, PUT ON CARD LATER)', leave && leave.all);
     leave.press('PUT ON CARD LATER');
     await settle();
+    ok(!cardUp(a) && R.W.cardOwed().some((x) => x.card === c.key), '11 PUT ON CARD LATER: no question after it, and the money stays on this phone for this card', cardUp(a) && cardUp(a).all);
+    ok(!a._fcNotYetHeld, '11 and PUT ON CARD LATER lets the PIN go');
     // its row in the history: the one the owed pieces are kept under (16-history-lists.js `loadWaits`), and its detail's line and TAP CARD
     const row = (await R.W.transactions(20)).find((t) => t.card === c.key && t.dir === 'out');
     const kept = !!row && R.W.cardOwed().some((x) => x.card === c.key && x.kind === 'load' && (x.forHash === row.hash || x.id === row.hash));

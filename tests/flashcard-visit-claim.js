@@ -14,7 +14,7 @@
  * day of its date is not paid with, and is taken back only a day after it, by the network's newest block. The card is the model
  * (tests/flashcard-card.js), every owner's signature held to the keeper's yes as the phone holds it (harness.js `cardGate`).
  */
-const { funded, newCard, page, why, mineHeader, CHEAP, PHONE_WORDS, CARD_V } = require('./flashcard-kit');
+const { funded, newCard, page, why, mineHeader, CHEAP, PHONE_WORDS, CARD_V, settle } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -177,6 +177,7 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     // let the row go for the scenes after this one
     card.state.paid.next -= tok.proofs.length;
     tok.proofs.forEach((p, i) => { card.state.paid.rows[card.state.paid.next + i] = '00'.repeat(8); });
+    await settle();   // (the row in doubt is asked of the mint with the card gone: the next tap writes it)
     card.tap();
     await H.W.cardWrite(card, { pin: '1234' });
     ok(!H.W.cardOwed().some((r) => r.id === made.id) && card.balance() === before + 300, '6  (once the card takes them, they go on)', String(card.balance() - before));
@@ -192,6 +193,7 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     card.loseAnswerOf('30', 1);
     await why(H.W.cardWrite(card, { pin: '1234' }));
     ok(card.balance() > before && H.W.cardOwed().some((r) => r.id === made.id), '7  a load whose answer was lost: on the card, and still owed here', String(card.balance() - before));
+    await settle();
     card.tap();
     card.sent.length = 0;
     await H.W.cardWrite(card, { pin: '1234' });

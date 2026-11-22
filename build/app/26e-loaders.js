@@ -247,6 +247,8 @@
     // the card screen's look that comes of time (26h-tap-screen.js)
     clearTimeout(this._fcLookT);
     this._stageT = null; this._stageQrT = null; this._fcLookT = null;
+    // and the tap animation's clock (26h-tap-anim.js): nothing ticks behind another screen
+    if (old.getAttribute('data-stage') === 'card' && this.fcAnimHook) this.fcAnimHook('fcAnimPause');
     const was = old.getAttribute('data-stage');
     // the fox's video let go of with its screen (26r-fox-wait.js)
     if (this.foxRelease) this.foxRelease(old);

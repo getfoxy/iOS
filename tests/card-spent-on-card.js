@@ -92,7 +92,11 @@ async function asked(H, card) {
     ok(check.spent === 0 && card.balance() === 2000 - onAfterCut,
        'the next write puts on only what the mint has not spent: the card holds the rest of the top-up and nothing spent (before, the same pieces went on again, spent)',
        JSON.stringify({ spent: check.spent, holds: card.balance(), want: 2000 - onAfterCut }));
-    ok(owed(H).length === 0, 'and nothing is left owed to the card', String(owed(H).length));
+    await settle();   // (what the write finished is let go once the mint, asked with the card gone, has said so, at the card's next tap)
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' }).catch(() => null);
+    await settle();
+    ok(owed(H).length === 0 && card.balance() === 2000 - onAfterCut, 'and nothing is left owed to the card', String(owed(H).length) + ' ' + JSON.stringify(owed(H).map((r) => ({ id: r.id, sats: r.sats, tried: !!r.tried, adopted: !!r.adopted, kind: r.kind }))));
     const lines = history(H).filter((e) => e.memo === 'to card');
     ok(lines.length === 1, 'the top-up is one line in the history', String(lines.length));
     booksGood('a write cut short and finished', H, R);
@@ -112,8 +116,13 @@ async function asked(H, card) {
       ok(W2.card.balance() === had && owed(W2.H).length === 1 && quiet && (quiet.left === 1 || quiet.card),
          'with the mint not answering, the rest of a row a write began on waits, owed, and nothing more goes on', JSON.stringify({ holds: W2.card.balance(), had, left: quiet && quiet.left, why: quiet && (quiet.why || quiet.card) }));
       W2.H.deaf = false;
+      // (a read: what is in doubt is asked of the mint with the card gone, and the next tap writes it)
+      W2.card.tap();
+      await W2.H.W.cardLook(W2.card);
+      await settle();
       W2.card.tap();
       await W2.H.W.cardWrite(W2.card, { pin: '1234' });
+      await settle();
       ok(W2.card.balance() === 1000 && owed(W2.H).length === 0, 'and once it answers, the rest goes on', String(W2.card.balance()));
     }
     await settle();
@@ -316,8 +325,13 @@ async function asked(H, card) {
     await settle();
     ok(cut === 'gone' && went > 0 && went < 1000 && card.balance() === 0 && owed(H).length === 1 && owed(H)[0].tried > 0,
        'a top-up at A cut short, the phone now on B, and the card has paid a till at A with what went on', JSON.stringify({ cut, went, owed: owed(H).length }));
+    // (the card has paid since the mint was last asked: the write waits for its word, asked of A with the card gone, and the next tap writes)
+    card.tap();
+    await H.W.cardWrite(card, { pin: '1234' }).catch(() => null);
+    await settle();
     card.tap();
     await H.W.cardWrite(card, { pin: '1234' });
+    await settle();
     ok(card.balance() === 1000 - went && owed(H).length === 0,
        'the next write, from B, asks A (the top-up’s own mint) and puts on only what A has not spent: asked of B, the spent pieces went on again',
        JSON.stringify({ holds: card.balance(), want: 1000 - went, owed: owed(H).length }));

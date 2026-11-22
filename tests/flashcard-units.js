@@ -1270,6 +1270,67 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await settle();
     }
 
+    /* The swap's last tap, its sheet cancelled (the keeper's rule for money made for a card between its taps, 26f-flashcard.js
+     * `fcNotYet`): the sheet came up by itself once the sats were made, and then NOT ON THE CARD YET with TRY AGAIN and LATER alone;
+     * TRY AGAIN is the sheet again (its PIN first, which no screen keeps), held to this card; LATER leaves the sats owed to it here. */
+    {
+      const a = screens();
+      const c = newCard(H, undefined, {});
+      await setUpAs(a, c, 2);
+      await add(H, c, 600, 'usd');
+      H.nfc = c;
+      c.tap();
+      a.fcRead();
+      await until('the card read with its dollars', () => !(a._fcTaps > 0) && a.state.fc && a.state.fc.key === c.key && a.state.fc.bal && a.state.fc.bal.usd === 600);
+      await uiSettle();
+      a.offlineNow = () => false;
+      Object.assign(a, new Function('return {' + [['26i-swap.js', 'swapUnits() {'], ['26i-swap.js', 'swapComing(u) {'], ['26i-swap.js', 'swapHave(u) {']]
+        .map(([f, sig]) => liftFrom(f, sig)).join(',\n') + '}')());
+      a.swapProbe = () => {};
+      vals(a).fcMenuItems.find((x) => x.label === 'SWAP').tap();
+      await uiSettle();
+      const q = await H.W.swapQuote('usd', 'sat', 300, a.swapComing('usd'));
+      c.tap();
+      a.fcSwapGo(q);
+      await until('the PIN pad', () => !!pad(a));
+      pad(a).type('1234');
+      // the card away for the last tap: its sheet comes up by itself and finds none
+      let begins = 0;
+      const tr0 = H.trace.length;
+      H.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) H.nfc = null; return null; };
+      await until('the last tap not made', () => !(a._fcTaps > 0) && !!cardUp(a) && H.W.cardOwed().some((r) => r.card === c.key));
+      await uiSettle();
+      H.fate = null;
+      begins = H.trace.slice(tr0).filter((x) => x === 'begin').length;
+      const up = cardUp(a);
+      ok(begins >= 1 && !!up && up.all === 'NOT ON THE CARD YET | The money is made for this card. Tap the card to put it on. | TRY AGAIN | LATER',
+         'a swap’s last sheet up by itself once the sats are made; cancelled, NOT ON THE CARD YET with TRY AGAIN and LATER only', JSON.stringify([begins, up && up.all]));
+      // TRY AGAIN: the sheet again (after the PIN, where the card asks it), cancelled again: the same two choices
+      const tr1 = H.trace.length;
+      up.press('TRY AGAIN');
+      await uiSettle();
+      if (pad(a)) pad(a).type('1234');
+      await until('the sheet again', () => H.trace.slice(tr1).indexOf('begin') >= 0);
+      await until('cancelled again', () => !(a._fcTaps > 0) && !!cardUp(a));
+      await uiSettle();
+      ok(cardUp(a).title === 'NOT ON THE CARD YET' && cardUp(a).has('TRY AGAIN') && cardUp(a).has('LATER'),
+         'TRY AGAIN opens the sheet again; cancelled again, the same two choices', cardUp(a).all);
+      // LATER: the sats stay owed to this card, here
+      const owedSats = H.W.cardOwed().filter((r) => r.card === c.key).reduce((n, r) => n + (Number(r.sats) || Number(r.amount) || 0), 0);
+      cardUp(a).press('LATER');
+      await uiSettle();
+      ok(!cardUp(a) && owedSats > 0 && H.W.cardOwed().some((r) => r.card === c.key), 'LATER: the sats stay on this phone, owed to this card', String(owedSats));
+      // and its next tap here puts them on
+      H.nfc = c;
+      c.tap();
+      await H.W.cardWrite(c, { pin: '1234' });
+      c.tap();
+      const s1 = await H.W.cardLook(c, { mine: true, price: PRICE });
+      ok(s1.units.sat.balance > 0 && !H.W.cardOwed().some((r) => r.card === c.key), 'and the card’s next tap puts them on', JSON.stringify(s1.units.sat.balance));
+      booksGood('a card’s swap whose last sheet was cancelled', H);
+      await settle();
+    }
+
     /* BOTH with a no-PIN allowance: the ceiling is said for both currencies from the start. Read on another phone (one that did not set
      * it up), the card falls back to what it holds: one pill while it holds one currency, two once it holds both. */
     {

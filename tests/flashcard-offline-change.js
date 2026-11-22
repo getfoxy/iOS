@@ -351,7 +351,9 @@ async function payOffline(R, card, sats, o) {
     ok(back.sats === 1024, '11 the till never posts: past the date the owner takes back the whole 1,024, change and price together', JSON.stringify(back));
     W11.card.tap();
     const seen = await W11.H.W.cardLook(W11.card, { mine: true, change: true });
-    const ops = (seen.owes && seen.owes.openings) || [];
+    // (the mint is asked with the card let go, b25: its word comes on `later`)
+    const owes11 = (seen.owes && seen.owes.later) ? await seen.owes.later : seen.owes;
+    const ops = (owes11 && owes11.openings) || [];
     u();
     ok(ops.length === 2 && ops.every((x) => x.state === 'unmade' && !x.giveUp && !x.tookBack),
        '11 another phone took the payment: its inputs are not known here, so its openings are never offered for give-up', JSON.stringify(ops));
@@ -365,7 +367,8 @@ async function payOffline(R, card, sats, o) {
     const backB = await W11b.H.W.cardTakeBack(W11b.card.key).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
     W11b.card.tap();
     const seenB = await W11b.H.W.cardLook(W11b.card, { mine: true, change: true });
-    const opsB = (seenB.owes && seenB.owes.openings) || [];
+    const owes11b = (seenB.owes && seenB.owes.later) ? await seenB.owes.later : seenB.owes;
+    const opsB = (owes11b && owes11b.openings) || [];
     uB();
     ok(own.kept === true && backB.sats === 1024 && opsB.length === 2 && opsB.every((x) => x.state === 'unmade' && x.giveUp && x.tookBack),
        '11 the payment’s inputs known here and every one swapped by this phone’s take-back: its two dead openings are offered (decision 9)', JSON.stringify({ kept: own.kept, back: backB.sats || backB.refused, ops: opsB }));

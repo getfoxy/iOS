@@ -80,6 +80,12 @@ const VERSION = '0203';
  * set-up bit), 6A9D (keys already taught replaced only under the holder's say), AUTH's and GET_NONCE's 6F00, the rotating tag
  * (D222, another applet). */
 const VERSION_30 = '0300';
+/* Software 3.1 (the card repository's wait-per-second branch: D228 and D229), where a test asks for it (`version: '3.1'`, or
+ * FOXY_CARD_VERSION=3.1): the 3.0 wire answering 03 01, with the wait over the limit on one payment two askings for each limit's worth
+ * past the first and no larger first step, a second payment in the tap at least two, the change's credit one for every two outputs, and
+ * the held taps of a card with no owner shorter: the history three askings, the reset by the PIN four. */
+const VERSION_31 = '0301';
+const WAIT_STEP_31 = 2, WAIT_SECOND_31 = 2, HISTORY_ASKINGS_31 = 3, RESET_ASKINGS_31 = 4;
 const OPENER_AID = 'f04341534855434152444d';
 const SLOTS = 128;
 const PAGE_MAX = 255;
@@ -172,10 +178,12 @@ const freshMarks = () => ({ wrong: 0, owed: 0, first: false, loadDay: 0, loads: 
 function makeCard(opts) {
   const o = opts || {};
   // 3.0: the software this card answers as (`version`, or FOXY_CARD_VERSION for a whole run); 2.3 where neither says
-  const V30 = (o.version || process.env.FOXY_CARD_VERSION || '2.3') === '3.0';
-  const MY_VERSION = V30 ? VERSION_30 : VERSION;
+  const SOFTWARE = o.version || process.env.FOXY_CARD_VERSION || '2.3';
+  const V31 = SOFTWARE === '3.1';
+  const V30 = SOFTWARE === '3.0' || V31;
+  const MY_VERSION = V31 ? VERSION_31 : V30 ? VERSION_30 : VERSION;
   const WAIT_FLOOR = o.legacy ? WAIT_FLOOR_OLD : WAIT_FLOOR_NEW;
-  const CLAIM_ASKINGS = o.legacy ? CLAIM_ASKINGS_OLD : CLAIM_ASKINGS_NEW, HISTORY_ASKINGS = o.legacy ? HISTORY_ASKINGS_OLD : HISTORY_ASKINGS_NEW, RESET_ASKINGS = o.legacy ? RESET_ASKINGS_OLD : RESET_ASKINGS_NEW;
+  const CLAIM_ASKINGS = o.legacy ? CLAIM_ASKINGS_OLD : CLAIM_ASKINGS_NEW, HISTORY_ASKINGS = V31 ? HISTORY_ASKINGS_31 : o.legacy ? HISTORY_ASKINGS_OLD : HISTORY_ASKINGS_NEW, RESET_ASKINGS = V31 ? RESET_ASKINGS_31 : o.legacy ? RESET_ASKINGS_OLD : RESET_ASKINGS_NEW;
   if (o.software !== undefined || (o.format !== undefined && o.format !== 4) || (o.places !== undefined && o.places !== SLOTS) || o.burnMost !== undefined) {
     throw new Error('flashcard-card.js models the Cashu Card 2.3 only: `software`, `format: 3`, `places` and `burnMost` are cards before it (the suite that asks waits to be moved to 2.3)');
   }
@@ -561,6 +569,15 @@ function makeCard(opts) {
    * limit's worth and WAIT_MORE for each after, a part counting as one; a second payment in the time in the field at least one limit's
    * worth over; a sum that wrapped waits the most. SPEND_ALL_SIGN adds the floor and takes off two for every three change outputs. */
   const waitsFor = (net, carry, second) => {
+    if (V31) {
+      // 3.1 (D228, D229): two a limit's worth past the first, a second payment at least two
+      if (s.tapLimit === 0) return second ? WAIT_SECOND_31 : 0;
+      if (carry) return WAIT_STEP_31 * (UNITS_MOST - 1);
+      const most1 = s.tapLimit + Math.floor(s.tapLimit / 32);
+      const u = most1 > TOP32 || net <= most1 ? 1 : Math.min(UNITS_MOST, Math.ceil(net / s.tapLimit));
+      const w = WAIT_STEP_31 * (u - 1);
+      return second ? Math.max(w, WAIT_SECOND_31) : w;
+    }
     if (s.tapLimit === 0) return second ? WAIT_OVER : 0;
     if (carry) return WAIT_MOST;
     const most = s.tapLimit + Math.floor(s.tapLimit / 32);
@@ -772,6 +789,8 @@ function makeCard(opts) {
     const data = b.length > 5 ? b.subarray(5, 5 + b[4]) : Buffer.alloc(0);
 
     if (s.pinState === 1 && s.tries === 0) s.pinState = 2;
+    // 3.1 (D231): whether the card had a PIN when this time in the field began, read at its first command
+    if (!s.tapBegun) { s.tapBegun = true; s.tapHadPin = s.pinState !== 0; }
     // a held tap is the same command asked again: anything else begins its count again
     const holding = { 0x43: 0, 0x18: HELD_HISTORY, 0x40: HELD_PIN, 0x51: HELD_RESET }[ins];
     if (s.held.mark !== holding) s.held = { count: 0, mark: 0 };
@@ -1151,7 +1170,7 @@ function makeCard(opts) {
           if (under.sw) { s.all = null; return under.sw; }
           const past = waitsFor(fig.net, pay.carry, tapSigned() && !s.grant);
           pay.waited = past > 0;
-          pay.waits = Math.max(0, past + WAIT_FLOOR - 1 - Math.floor(2 * pay.changes / 3));
+          pay.waits = Math.max(0, past + WAIT_FLOOR - 1 - (V31 ? Math.floor(pay.changes / 2) : Math.floor(2 * pay.changes / 3)));
         }
         if (pay.waits > 0) {
           pay.waits -= 1;
@@ -1517,7 +1536,8 @@ function makeCard(opts) {
         if (first) s.tapSetup = false;
         s.marks.wrong = 0; s.marks.owed = 0;
         if (forgotten) s.marks.forget = FORGET_HISTORY;
-        s.verified = false;
+        // 3.1 (D232): a card's first PIN stands as given for the selection that set it
+        s.verified = V31 && first;
         forgetOwed();
         return '9000';
       }
@@ -1598,7 +1618,8 @@ function makeCard(opts) {
           const asked = hex(sha256(key));
           if (s.held.count === 0 || s.claimHash !== asked) { s.claimHash = asked; s.held = { count: 0, mark: 0 }; }
           // 3.0: one asking right after this set-up's record written under its PIN in this time in the field (D221)
-          const hold = holdOn(V30 && s.tapSetup ? 1 : CLAIM_ASKINGS, 0);
+          // (3.1, D231: one asking for a card that had no PIN when the tap began, a blank card, alone)
+          const hold = holdOn(V30 && s.tapSetup && !(V31 && s.tapHadPin) ? 1 : CLAIM_ASKINGS, 0);
           if (hold) return hold;
         }
         try {
@@ -1877,7 +1898,8 @@ function makeCard(opts) {
   }
 
   const tapState = { verified: false, nonce: null, grant: false, selected: false, all: null, allNet: 0, teach: null, held: { count: 0, mark: 0 }, claimHash: null, ownerS: null,
-    tapOpen: false, tapPaid: false, paidThenReset: false, tapArmed: false, tapClaimed: false, tapRead: false, told: 0, lastList: null, opener: false, tapSetup: false };
+    tapOpen: false, tapPaid: false, paidThenReset: false, tapArmed: false, tapClaimed: false, tapRead: false, told: 0, lastList: null, opener: false, tapSetup: false,
+    tapBegun: false, tapHadPin: false };
   const hex64 = (h, what) => {
     const v = String(h).toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(v)) throw new Error(what + ' is 32 bytes');
@@ -1935,7 +1957,7 @@ function makeCard(opts) {
     leaveAfter(n) { leaveIn = n; },
     /* Another card with this one's keys and everything on it as it is now: what a copied card would be. */
     copy() {
-      const twin = makeCard({ legacy: o.legacy, teachNoEntry: o.teachNoEntry, version: V30 ? '3.0' : '2.3', answerVersion: o.answerVersion, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
+      const twin = makeCard({ legacy: o.legacy, teachNoEntry: o.teachNoEntry, version: V31 ? '3.1' : V30 ? '3.0' : '2.3', answerVersion: o.answerVersion, window: o.window, key: priv, pinKey: pinPriv, c: s.c, install: s.install, floorBits: FLOOR_BITS, room });
       Object.assign(twin.state, JSON.parse(JSON.stringify(s)), JSON.parse(JSON.stringify(tapState)));
       return twin;
     },
@@ -1962,10 +1984,10 @@ function makeCard(opts) {
     groupKeys: (date) => Object.assign({}, groupKeys(Number(date) >>> 0)),
     secretOf: (i) => secretOf(s.slots[i]),
     format: 4,
-    protocol: V30 ? '3.0' : '2.3',
+    protocol: V31 ? '3.1' : V30 ? '3.0' : '2.3',
     // 3.0: the next SPEND_ALL_SIGN that would sign answers 6F00 instead, nothing burned (D207)
     failSignature() { failNext = true; },
-    built: V30 ? '3.0' : BUILT,
+    built: V31 ? '3.1' : V30 ? '3.0' : BUILT,
     balance: () => s.slots.reduce((a, x) => (x.status === 1 ? a + amountOf(x) : a), 0),
   };
 }
@@ -1989,4 +2011,4 @@ function seal(pinKey, nonce, ins, clearHex, ephHex) {
   return hex(Buffer.concat([E, ct, block(0, ct).subarray(0, 16)]));
 }
 
-module.exports = { makeCard, seal, AID, VERSION, VERSION_30, OPENER_AID, BUILT };
+module.exports = { makeCard, seal, AID, VERSION, VERSION_30, VERSION_31, OPENER_AID, BUILT };

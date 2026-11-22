@@ -1433,6 +1433,8 @@
   var CD_KEYSETS_AGAIN_MS = 10 * 60 * 1000;
   var cdKeysetsAt = /** @type {Object<string, number>} */ ({});
   function cdKeysetsAgain(w, ids) {
+    // (never while a card is held, `cardWhenFree`)
+    if (cardHolding.length) return cardWhenFree(function () { return cdKeysetsAgain(w, ids); });
     var at = mintOf(w);
     if (Date.now() - (cdKeysetsAt[at] || 0) < CD_KEYSETS_AGAIN_MS) return Promise.resolve(true);
     if (!w || typeof w.loadMint !== 'function' || !routeOpen()) return Promise.resolve(false);
@@ -1514,7 +1516,14 @@
   }
 
   // the mint's word on pieces (NUT-07), on a circuit of their own: 'UNSPENT', 'SPENT', 'PENDING' or '' each, in order
+  /* (never while a card is held, the keeper's rule of 2026-11-21: an asking that would go out while a call holds a card's link waits until it
+   * is let go, `cardWhenFree`; one made in spite of that is counted for the suites, `_cardHeldAsks`) */
   function cdStates(w, key, ps) {
+    if (cardHolding.length) return cardWhenFree(function () { return cdStatesNow(w, key, ps); });
+    return cdStatesNow(w, key, ps);
+  }
+  function cdStatesNow(w, key, ps) {
+    if (cardHolding.length) { cardHeldAsks.push('the mint\u2019s word on a card\u2019s delivery'); console.warn('[foxy] card: the mint was asked of a card\u2019s delivery while a card was held'); }
     var asking = onCircuit(w, key);
     return withTimeout(Promise.resolve().then(function () { return asking.checkProofsStates(ps); }), 30000, 'the mint\u2019s word on a card\u2019s delivery')
       .then(function (states) {

@@ -1,0 +1,14 @@
+{
+ "about": "The simulated card behind the card repository's 3.1 recording (wait-per-second branch, spec/vectors/transcript.json, copied unchanged as flashcard-transcript-31.json): the same scalars under jCardSim as the 3.0 recording's (flashcard-transcript-keys-30.json).",
+ "card": "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+ "pin": "3141592653589793238462643383279502884197169399375105820974944592",
+ "c": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+ "install": "6c5544797a91115dc3330ebd003851d239a706ff2aa2ab70039c5510ddf06420",
+ "afterReset": {
+  "card": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+  "pin": "51373e8b6fdec284db569204ca13d2caa23bd1d85dcab02a0e3d50461e73f1bb",
+  "cStandIn": "4ab21661c8dc65085f160d42b9ac43544f372a65c03fcc9b8bbc2667f7d14d27"
+ },
+ "handOverCStandIn": "149bc8d1dac9a51f624611d363bdc1eb7770c194d728bcb6b53da94b3bff744d",
+ "transcriptSha256": "30d485705deb26f9245506d1d10282d593287f12830e94434282c66885c6d550"
+}
