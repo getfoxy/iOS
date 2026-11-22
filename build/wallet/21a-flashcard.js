@@ -1553,11 +1553,17 @@
         if (asOwner && !card.info.owner) throw cardRefused('6a90');
         /* A card of software 3.0 takes no load by its owner's grant alone (the card program: "The owner's grant opens no load"): its owner's
          * load wants the PIN as anybody's does, said before anything is written (`pin-needed`), and with it the PIN is shown and then the
-         * grant given. A card of 2.3 is loaded by its owner as it always was. */
+         * grant given. A card of 2.3 is loaded by its owner as it always was.
+         * The card's own change (LOAD_CHANGE) is no load: it goes on with no PIN on 3.0 as on 2.3, so an owner's change tap with no PIN
+         * is let through where this phone holds change of the card's own for it, and `cardWriteOwed` puts that on and holds every load
+         * row for a tap with the PIN (`pin-needed`). With none of the card's own change here, nothing could go on: said before anything
+         * is written, as before. */
         if (asOwner && cardIs30(card) && card.info.pinSet) {
           if (ownerPinBad) throw ownerPinBad;
           pin = ownerPin;
-          if (!pin) throw cardError('pin-needed', 'Card needs PIN entered.');
+          if (!pin && !cardStore(CARD_OWED).some(function (r) { return r && r.card === card.key && !r.stuck && Array.isArray(r.blind); })) {
+            throw cardError('pin-needed', 'Card needs PIN entered.');
+          }
         }
         ownerPin = '';
         // not the tap after a payment after all (a read came between, say): the PIN is what writes
