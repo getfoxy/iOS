@@ -191,7 +191,8 @@ function cashuFor(m) {
       m.statesAsked += 1;
       (ps || []).forEach(p => m.statesAskedAbout.push(p && p.secret));
       return Promise.resolve((ps || []).map(
-        (p) => ({ state: m.spent.indexOf(p && p.secret) >= 0 ? 'SPENT' : 'UNSPENT' })));
+        (p) => ({ state: m.spent.indexOf(p && p.secret) >= 0 ? 'SPENT'
+          : (m.pendingProofs || []).indexOf(p && p.secret) >= 0 ? 'PENDING' : 'UNSPENT' })));
     }
     checkMintQuoteBolt11() { return Promise.resolve({ state: 'UNPAID' }); }
     getFeesForProofs() { return m.inputFee; }
@@ -267,6 +268,7 @@ function cashuFor(m) {
       m.tookIt = true;
       if (m.onMelt) m.onMelt();
       if (m.meltThrows) return Promise.reject(new Error(m.meltThrows));
+      if (m.meltRefusal) return Promise.reject(m.meltRefusal);
       return Promise.resolve(m.melt);
     }
     checkMeltQuoteOnchain(id) {
@@ -341,7 +343,7 @@ async function page(over, was) {
       m.meltAsked = []; m.sendAsked = []; m.claimAsked = []; m.restoreAsked = [];
       m.meltThrows = null; m.claimThrows = null; m.followThrows = null;
       m.followBody = undefined; m.onMelt = null; m.onSend = null; m.onSendDone = null;
-      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null;
+      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null; m.meltRefusal = null; m.pendingProofs = [];
       m.statesAsked = 0; m.statesAskedAbout = [];
     },
   };
@@ -1594,6 +1596,128 @@ async function forgottenQuote() {
     JSON.stringify(p.W.onchainWatchingAway()));
 }
 
+/* ---- a payout the mint cannot settle (ONC-C2) ---------------------------
+ *
+ * A quote the mint has forgotten (404), a state outside the four, PENDING long
+ * after the melt with no transaction, a melt the mint refused: each left the
+ * whole payout and its reserve on the record for good. The mint is asked about
+ * the proofs (NUT-07) and they go back only when every one is UNSPENT; anything
+ * PENDING or SPENT keeps the record.
+ */
+async function stuckPayout() {
+  const p = await page({ splitFee: 2 });
+  const refusal = (code, msg) => { const e = new Error(msg); e.status = 400; e.code = code; e.body = { code: code, detail: msg }; return e; };
+  const heldAged = (over) => {
+    p.reset(8998);
+    p.storage.setItem(K.out, JSON.stringify([agedRecord(over)]));
+    p.storage.setItem(K.log, JSON.stringify([heldEntry()]));
+  };
+  const back = (why) => {
+    check(why + ': the 51,000 sats go back to the pile', p.pile() === 8998 + 51000, String(p.pile()));
+    check(why + ': the record goes, so a restore on this phone no longer skips them (spokenForSecrets)',
+      p.out('oc-melt-1') === null && !p.W.onchainOpen('oc-melt-1'), JSON.stringify(p.out('oc-melt-1')));
+    check(why + ': history says failed', p.entry('onchain-oc-melt-1').state === 'failed' && p.entry('onchain-oc-melt-1').settled === true,
+      JSON.stringify(p.entry('onchain-oc-melt-1')));
+    check(why + ': nothing in two places', twice(p).length === 0, JSON.stringify(twice(p)));
+  };
+  const kept = (why) => {
+    check(why + ': the proofs stay on the record', sum((p.out('oc-melt-1') || {}).proofs) === 51000, JSON.stringify(p.out('oc-melt-1')));
+    check(why + ': the pile does not move', p.pile() === 8998, String(p.pile()));
+  };
+
+  // (a) the melt is refused (400 "Quote expired"): asked at once, back at once
+  p.reset(60000);
+  p.m.meltRefusal = refusal(20007, 'Quote expired');
+  let a = '';
+  try { await p.W.onchainPay(planFor(p.m, 50000, 1000), 0); } catch (e) { a = said(e); }
+  check('a refused melt still says the mint’s words', /expired/i.test(a), a || 'it resolved');
+  check('a refused melt asks the mint about the proofs at once', p.m.statesAsked >= 1, String(p.m.statesAsked));
+  check('a refused melt gives the 51,000 sats back at once', p.pile() === 8998 + 51000 && p.out('oc-melt-1') === null,
+    String(p.pile()) + ' ' + JSON.stringify(p.out('oc-melt-1')));
+  check('and its history line says failed', p.entry('onchain-oc-melt-1').state === 'failed', JSON.stringify(p.entry('onchain-oc-melt-1')));
+  // ... but a refusal whose proofs the mint calls PENDING keeps them
+  p.reset(60000);
+  p.m.meltRefusal = refusal(20007, 'Quote expired');
+  p.m.onMelt = () => { p.m.pendingProofs = (p.m.meltAsked[0].spending || []).map((x) => x.secret); };
+  try { await p.W.onchainPay(planFor(p.m, 50000, 1000), 0); } catch (e) {}
+  check('a refused melt whose proofs the mint calls PENDING keeps them on the record',
+    sum((p.out('oc-melt-1') || {}).proofs) === 51000 && p.pile() === 8998, String(p.pile()));
+
+  // (b) the mint has forgotten the quote
+  const nf = () => { const e = new Error('HTTP 404: quote not found'); e.status = 404; return e; };
+  heldAged({ state: 'UNKNOWN' });
+  p.m.followThrows = nf();
+  const fb = await p.W.onchainFollow('oc-melt-1').catch((e) => ({ err: said(e) }));
+  check('a forgotten quote whose proofs are unspent ends as FAILED', fb.state === 'FAILED' && fb.sats === 50000, JSON.stringify(fb));
+  back('a 404');
+  // young, it is held: the melt could still land
+  p.reset(8998);
+  p.storage.setItem(K.out, JSON.stringify([heldRecord({ state: 'UNKNOWN' })]));
+  p.storage.setItem(K.log, JSON.stringify([heldEntry()]));
+  p.m.followThrows = nf();
+  let young = '';
+  try { await p.W.onchainFollow('oc-melt-1'); } catch (e) { young = said(e); }
+  check('a 404 on a payout seconds old still rejects, nothing concluded', /404/.test(young) && p.m.statesAsked === 0, young);
+  kept('a young 404');
+  // forgotten, with the proofs spent: held
+  heldAged({ state: 'UNKNOWN' });
+  p.m.followThrows = nf();
+  p.m.spent = (p.out('oc-melt-1').proofs || []).map((x) => x.secret);
+  try { await p.W.onchainFollow('oc-melt-1'); } catch (e) {}
+  kept('a 404 with the proofs spent');
+  p.m.followThrows = null;
+  // a 500 is not a forgotten quote
+  heldAged({ state: 'UNKNOWN' });
+  p.m.followThrows = new Error('HTTP 500 from the mint.');
+  try { await p.W.onchainFollow('oc-melt-1'); } catch (e) {}
+  check('a 500 asks nothing about the proofs', p.m.statesAsked === 0, String(p.m.statesAsked));
+  kept('a 500');
+  p.m.followThrows = null;
+
+  // (c) a state outside the four
+  for (const st of ['EXPIRED', 'UNKNOWN', 'SWEPT']) {
+    heldAged({ state: 'UNKNOWN' });
+    p.m.follow = { state: st, outpoint: '' };
+    const r = await p.W.onchainFollow('oc-melt-1');
+    check('state ' + st + ' past the wait, proofs unspent: FAILED', r.state === 'FAILED', JSON.stringify(r));
+    back('state ' + st);
+  }
+  heldAged({ state: 'UNKNOWN' });
+  p.m.follow = { state: 'EXPIRED', outpoint: '' };
+  p.m.pendingProofs = (p.out('oc-melt-1').proofs || []).map((x) => x.secret);
+  await p.W.onchainFollow('oc-melt-1');
+  kept('EXPIRED with the proofs PENDING');
+
+  // (d) PENDING long after the melt
+  heldAged({ state: 'PENDING' });
+  p.age('oc-melt-1', 3 * DAY);
+  p.m.follow = { state: 'PENDING', outpoint: '' };
+  const d = await p.W.onchainFollow('oc-melt-1');
+  check('PENDING for days with every proof unspent: FAILED', d.state === 'FAILED', JSON.stringify(d));
+  back('PENDING for days');
+  // PENDING with a transaction named has been broadcast: not asked
+  heldAged({ state: 'PENDING' });
+  p.m.follow = { state: 'PENDING', outpoint: 'ab'.repeat(32) + ':0' };
+  const tx = await p.W.onchainFollow('oc-melt-1');
+  check('PENDING with a transaction is not asked about', tx.state === 'PENDING' && p.m.statesAsked === 0, JSON.stringify(tx));
+  kept('PENDING with a transaction');
+  // PENDING young: not asked
+  p.reset(8998);
+  p.storage.setItem(K.out, JSON.stringify([heldRecord({ state: 'PENDING' })]));
+  p.storage.setItem(K.log, JSON.stringify([heldEntry()]));
+  p.m.follow = { state: 'PENDING', outpoint: '' };
+  await p.W.onchainFollow('oc-melt-1');
+  check('PENDING inside the wait is not asked about', p.m.statesAsked === 0, String(p.m.statesAsked));
+  kept('a young PENDING');
+  // PENDING past the wait, the proofs PENDING at the mint: the normal payout in flight, held
+  heldAged({ state: 'PENDING' });
+  p.m.follow = { state: 'PENDING', outpoint: '' };
+  p.m.pendingProofs = (p.out('oc-melt-1').proofs || []).map((x) => x.secret);
+  const inFlight = await p.W.onchainFollow('oc-melt-1');
+  check('a payout in flight (proofs PENDING) stays PENDING', inFlight.state === 'PENDING', JSON.stringify(inFlight));
+  kept('a payout in flight');
+}
+
 /* ---- one quote paid twice (ONC-L5) --------------------------------------
  *
  * A lost answer, then SEND again on the same quote. The record is written per
@@ -1639,6 +1763,7 @@ async function run() {
     ['a lost claim the next pass cannot rebuild', lostClaimKept],
     ['a quote the mint has forgotten', forgottenQuote],
     ['one quote paid twice', payTwice],
+    ['a payout the mint cannot settle', stuckPayout],
   ]) {
     await within(5, name, scenario);
   }

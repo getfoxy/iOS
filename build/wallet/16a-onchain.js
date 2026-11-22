@@ -742,6 +742,15 @@
             throw e;
           }
           noteOnchainOut(plan.id, { state: 'UNKNOWN' });
+          /* The mint refused it (an expired quote, a 4xx): asked about the proofs at once (NUT-07), and back if it never spent
+           * them, rather than two minutes on, or never for a quote it then forgets (ONC-C2). */
+          if (mintRefused(e)) {
+            return FoxyWallet._onchainUnspentBack(w, plan.id).then(function (back) {
+              if (back && heldId) { e.held = heldId; e.definite = true; }
+              if (heldId) cardOutDone(heldId);
+              throw e;
+            });
+          }
           if (heldId) cardOutDone(heldId);
           // the entry is already on the history screen, pending, from before the melt
           throw e;
@@ -777,6 +786,45 @@
       });
     },
 
+    /* A payout the mint cannot settle: it has forgotten the quote (a 404), it answers a state outside the four, it says
+     * PENDING long after the melt with no transaction, or it refused the melt. Left alone, the whole payout and its reserve
+     * sat on the record for good, asked about every two minutes (ONC-C2). The mint is asked about the proofs themselves
+     * (NUT-07): only when every one is UNSPENT do they go back (a card's into a hold for the card), the history line is
+     * marked failed and the record goes. Anything PENDING or SPENT, or no answer, leaves the record as it is, for the next
+     * follow. Resolves the follow's answer for a payout given back ({ state: 'FAILED', ... }), or null.
+     * `when`: the age a card's hold is given (`cardOutReturn`); the follow gives 0, so the sweep owes it to the card. */
+    _onchainUnspentBack: function (w, quoteId, when) {
+      var at = mintOf(w);
+      var hit = /** @type {any} */ (null);
+      load(K.onchainOut, []).forEach(function (r) { if (r && r.quote === quoteId) hit = r; });
+      var held = (hit && hit.proofs) || [];
+      if (!held.length) return Promise.resolve(null);
+      var where = hit.mint || at;
+      var mine = {};
+      proofs(where).forEach(function (p) { if (p && p.secret) mine[p.secret] = true; });
+      var candidates = held.filter(function (p) { return p && p.secret && !mine[p.secret]; });
+      if (!candidates.length || candidates.length !== held.length) return Promise.resolve(null);
+      return statesOf(w, candidates).then(function (states) {
+        if (!allUnspent(states)) {
+          console.log('[foxy] on chain: the mint says the payout’s proofs are ' + states.join(', ').toLowerCase() + ' — still held');
+          return null;
+        }
+        if (hit.cardOut) cardOutReturn(hit.cardOut, candidates, where, hit.cardHold || {}, when);
+        else addProofs(candidates, where, w);
+        console.log('[foxy] on chain: the mint never spent the payout’s proofs —', sumProofs(candidates), 'sats back' + (hit.cardOut ? ', for the card' : ''));
+        var log = load(K.log, []);
+        log.forEach(function (e) {
+          if (e.hash === 'onchain-' + quoteId) { e.state = 'failed'; e.settled = true; }
+        });
+        save(K.log, log);
+        onchainForgetOut(quoteId);
+        return { state: 'FAILED', outpoint: '', sats: hit.sats || 0, card: hit.card || '', held: hit.cardOut ? sumProofs(candidates) : 0 };
+      }, function (e) {
+        console.warn('[foxy] on chain: could not ask the mint about the payout’s proofs —', (e && e.message) || e);
+        return null;
+      });
+    },
+
     /* Asked of the mint the payout was made at: the connected one's wallet on a circuit of its own, or for a payout at
      * another mint (`onchainSendingAway`) a wallet made for that mint on this phone's seed, as the sweep of melts held
      * elsewhere makes one (`awayWallet`), which connects the phone nowhere. */
@@ -794,6 +842,14 @@
 
     _onchainFollowWith: function (w, quoteId) {
       var at = mintOf(w);
+      /* A quote the mint has forgotten (a 404, "quote not found") never answers again: once the melt is past the wait it
+       * could still land in, the proofs are asked about and go back if the mint never spent them (ONC-C2). */
+      var forgotten = function (e) {
+        var status = Number(e && (e.status || (e.response && e.response.status))) || 0;
+        var text = String((e && e.message) || e || '');
+        if (status === 404 || /\b404\b/.test(text)) return true;
+        return /quote\b.{0,24}\b(not found|does not exist|unknown)|unknown quote|no such quote/i.test(text);
+      };
       return w.checkMeltQuoteOnchain(String(quoteId)).then(function (q) {
         var state = String(q.state || '').toUpperCase();
         var hit = /** @type {any} */ (null);
@@ -862,6 +918,19 @@
             save(K.log, log);
             onchainForgetOut(quoteId);
             return { state: state, outpoint: '', sats: hit.sats || 0, card: hit.card || '', held: hit.cardOut ? sumProofs(live) : 0 };
+          });
+        }
+
+        /* A payout the mint cannot settle (ONC-C2): a state outside the four (EXPIRED, UNKNOWN), or PENDING past the wait
+         * with no transaction named. The proofs are asked about (NUT-07), and go back only if every one is UNSPENT; else it is
+         * held as before. A PENDING with an outpoint has been broadcast: nothing to ask. */
+        var standard = state === 'UNPAID' || state === 'PENDING' || state === 'PAID' || state === 'FAILED';
+        var stuck = !!state && age > 120000 && (!standard || (state === 'PENDING' && !q.outpoint));
+        if (stuck) {
+          return FoxyWallet._onchainUnspentBack(w, quoteId, 0).then(function (back) {
+            if (back) return back;
+            noteOnchainOut(quoteId, { state: state });
+            return { state: state, outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '', cardChange: 0, changeBack: 0 };
           });
         }
 
@@ -940,6 +1009,16 @@
           console.warn('[foxy] on chain: a payment confirmed, but its change could not be restored yet \u2014',
                        (e && e.message) || e, '\u2014 asked again at the next follow');
           return { state: 'PENDING', outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '' };
+        });
+      }, function (e) {
+        if (!forgotten(e)) throw e;
+        var gone = /** @type {any} */ (null);
+        load(K.onchainOut, []).forEach(function (r) { if (r && r.quote === quoteId) gone = r; });
+        // (no stamp, no age: held, as above)
+        if (!gone || !gone.at || Date.now() - Number(gone.at) <= 120000) throw e;
+        return FoxyWallet._onchainUnspentBack(w, quoteId, 0).then(function (back) {
+          if (back) return back;
+          throw e;
         });
       });
     },
