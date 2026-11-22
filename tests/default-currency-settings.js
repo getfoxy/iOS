@@ -178,7 +178,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
   let toasts = [];
   A.toast = (m) => { toasts.push(String(m)); };
   const V = () => A.renderVals();
-  // a clean slate, the wallet given, and home with the drawer, SETTINGS and its SECURITY drop-down open (SET PIN lives there)
+  // a clean slate, the wallet given, and home with the drawer open (SET PIN lives in SECURITY)
   const fresh = async (W, state) => {
     w.FoxyWallet = W;
     const patch = {};
@@ -205,29 +205,32 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       const heads = V().menuItems;
       ok(heads.length > 0 && heads.every((m) => m.section && m.hasChev && m.chevRot === 'rotate(0deg)') && labels().indexOf('SET PIN') < 0,
         'the menu opens with every section shut: only the headings show', labels().join(', '));
-      row('SETTINGS').tap(); await settle();
-      ok(labels().indexOf('SET PIN') >= 0 && row('SETTINGS').chevRot === 'rotate(90deg)', 'a tap on SETTINGS opens its rows (SET PIN is there)', labels().join(', '));
-      row('SETTINGS').tap(); await settle();
-      ok(labels().indexOf('SET PIN') < 0 && row('SETTINGS').chevRot === 'rotate(0deg)', 'a second tap shuts them again', labels().join(', '));
+      row('SECURITY').tap(); await settle();
+      ok(labels().indexOf('SET PIN') >= 0 && row('SECURITY').chevRot === 'rotate(90deg)', 'a tap on SECURITY opens its rows (SET PIN is there)', labels().join(', '));
+      row('SECURITY').tap(); await settle();
+      ok(labels().indexOf('SET PIN') < 0 && row('SECURITY').chevRot === 'rotate(0deg)', 'a second tap shuts them again', labels().join(', '));
     }
+    await openMenuSection(A, 'SECURITY');
     await openMenuSection(A, 'SETTINGS');
-    ok(labels().indexOf('SET PIN') >= 0, 'one balance: SETTINGS is open (SET PIN is there)');
+    ok(labels().indexOf('SET PIN') >= 0, 'one balance: SECURITY is open (SET PIN is there)');
     ok(noRows(), 'one balance: no RECEIVE IN or SEND IN');
     eq(A.walletNow('receive'), 'sat', 'one balance: a receive is in bitcoin');
   }
   for (const hold of ['dollars', 'bitcoin', 'both', '']) {
     const W = twoWallet({ real: realChoice({ hold }) });
     await fresh(W);
+    await openMenuSection(A, 'SECURITY');
     await openMenuSection(A, 'SETTINGS');
     ok(labels().indexOf('SET PIN') >= 0 && noRows(), 'two balances, holding ' + (hold || 'nothing chosen') + ': no RECEIVE IN or SEND IN in SETTINGS');
   }
   {
     const W = twoWallet({ real: realChoice({ hold: 'both' }) });
     await fresh(W);
+    await openMenuSection(A, 'SECURITY');
     await openMenuSection(A, 'SETTINGS');
     const l = labels();
-    ok(l.indexOf('FACE ID LOCK') === l.indexOf('SETTINGS') + 1 && l.indexOf('SET PIN') === l.indexOf('SETTINGS') + 2 && l.indexOf('BLUETOOTH TAP') === l.indexOf('SETTINGS') + 3 && l.indexOf('AUTO TAP TO PAY') < 0,
-      'holding both: SETTINGS opens with FACE ID LOCK, SET PIN, BLUETOOTH TAP, with no AUTO TAP TO PAY', l.join(', '));
+    ok(l.indexOf('FACE ID LOCK') === l.indexOf('SECURITY') + 1 && l.indexOf('SET PIN') === l.indexOf('SECURITY') + 2 && l.indexOf('BLUETOOTH TAP') === l.indexOf('SETTINGS') + 1 && l.indexOf('AUTO TAP TO PAY') < 0,
+      'holding both: SECURITY opens with FACE ID LOCK, SET PIN; SETTINGS with BLUETOOTH TAP; no AUTO TAP TO PAY', l.join(', '));
   }
 
   // ---- 2. holding both: every receive asks, and nothing is kept ------------------------------

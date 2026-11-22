@@ -295,6 +295,8 @@ function representative(logic) {
   add('home, a credit counting up', at('home', { animFrom: { usd: 0, sats: 200000 }, animT: 0.5, animLane: 'btc' }));
   add('home, backup prompt due', at('home', { everReceived: true, dismissedBackup: false }));
   add('home, the PIN set', at('home', { open0: true }, { wallet: { pinIsSet: () => true } }));
+  // SECURITY tapped open (the keeper, 2026-11-22): FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD
+  add('home, the menu with SECURITY open', at('home', { open0: true, menuShut: { security: false } }));
 
   /* Working offline, which no other view can show.
    *
@@ -883,7 +885,7 @@ function representative(logic) {
   add('two balances: settings', at('home', Object.assign({ open0: true }, TWO_LIVE),
     { wallet: TWO({ walletChoice: () => ({ hold: 'both', recv: '', send: '' }) }) }));
   // SETTINGS open with the two till caps (26j-till-caps.js): what one payer may hand this phone offline, and what it holds in all
-  // SETTINGS with an Ecash ID in use: FACE ID LOCK, SET PIN, BLUETOOTH TAP, no reminder row (26o-remind.js)
+  // SETTINGS with an Ecash ID in use: BLUETOOTH TAP and the rest, no reminder row (26o-remind.js); FACE ID LOCK and SET PIN are SECURITY's
   add('settings, an Ecash ID in use, no reminder row', at('home', { open0: true },
     { wallet: { remindView: () => ({ eligible: true, on: true }) } }));
   add('settings, what it takes offline', at('home', { open0: true },

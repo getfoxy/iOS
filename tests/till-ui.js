@@ -14,7 +14,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   1b the lock is the keeper's: no SECURE FOXY over a till, the lock set at the opening answers it, a new PIN asks the one
  *      set, a till that has lost its lock asks the phone's own passcode or face, and a set-up given up after a mismatch
  *      stays given up
- *   2  POINT OF SALE and CASHIER CODE are rows under SETTINGS, and only there
+ *   2  POINT OF SALE is a row under TOOLS, and only there (CASHIER CODE is the till's own screen's)
  *   3  the keeper's till: SET AMOUNT in receive, its X and HISTORY, no menu, no scan, no paste, no balance, no home
  *   4  every road home ends at the till's SET AMOUNT: closeReceive, dismissPending, PAID's DISMISS, a card's CLOSE, Back with
  *      nothing behind it, a flow's own `screen: 'home'`, a mint answering again (walletReady)
@@ -660,9 +660,9 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const labels = () => V().menuItems.map((m) => m.label);
     await openAllMenuSections(A);
     let l = labels();
-    ok(l.indexOf('TOOLS') > l.indexOf('MINTS') && l.indexOf('TOOLS') < l.indexOf('SETTINGS') && l.indexOf('POINT OF SALE') === l.indexOf('TOOLS') + 1
-       && l.indexOf('SPLIT A BILL') === l.indexOf('TOOLS') + 2 && l.indexOf('CASHIER CODE') < 0 && l.indexOf('RESTORE LOST CARD') > l.indexOf('SETTINGS'),
-      'TOOLS, tapped open, between MINTS and SETTINGS: POINT OF SALE, SPLIT A BILL; no CASHIER CODE row (that is the till’s own screen’s); RESTORE LOST CARD is SETTINGS’', l.join(', '));
+    ok(l.indexOf('TOOLS') > l.indexOf('MINTS') && l.indexOf('TOOLS') < l.indexOf('SECURITY') && l.indexOf('SECURITY') < l.indexOf('SETTINGS') && l.indexOf('POINT OF SALE') === l.indexOf('TOOLS') + 1
+       && l.indexOf('SPLIT A BILL') === l.indexOf('TOOLS') + 2 && l.indexOf('CASHIER CODE') < 0 && l.indexOf('RESTORE LOST CARD') > l.indexOf('SECURITY') && l.indexOf('RESTORE LOST CARD') < l.indexOf('SETTINGS'),
+      'TOOLS, tapped open, between MINTS and SECURITY: POINT OF SALE, SPLIT A BILL; no CASHIER CODE row (that is the till’s own screen’s); RESTORE LOST CARD is SECURITY’s', l.join(', '));
     V().menuItems.find((m) => m.label === 'TOOLS').tap(); await settle();
     l = labels();
     ok(l.indexOf('POINT OF SALE') < 0 && l.indexOf('SPLIT A BILL') < 0 && A.state.open0 === true, 'TOOLS tapped shut: its rows go, and the drawer stays', l.join(', '));

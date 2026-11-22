@@ -8239,7 +8239,7 @@ class Component extends DCLogic {
   }
 
   /* Never on one tap: this is the one choice that takes a guard off. */
-  /* Reached from the SECURE FOXY card and from MENU > STOP FACE ID, so it says
+  /* Reached from the SECURE FOXY card and from MENU > SECURITY > FACE ID LOCK, so it says
    * what it costs rather than what to pick. */
   confirmNoProtection() {
     this.blockedCard('noProtection', {
@@ -8247,7 +8247,7 @@ class Component extends DCLogic {
       title: 'NO PROTECTION?',
       reason: 'Anyone holding your phone unlocked will be able to spend what is in '
         + 'Foxy and read your twelve words.',
-      chip: 'MENU \u203a FACE ID LOCK turns it back on.',
+      chip: 'MENU \u203a SECURITY \u203a FACE ID LOCK turns it back on.',
       retry: 'KEEP FACE ID',
       go: () => this.chooseProtection('device'),
       shut: { label: 'TURN IT OFF', tap: () => this.chooseProtection('none') },
@@ -8629,7 +8629,7 @@ class Component extends DCLogic {
           /* Nothing is asked about a face here. It was, once, and the answer
            * was kept where no switch showed it: a face then opened Foxy with
            * the PIN screen never appearing, under a menu that said Face ID
-           * was off. MENU > FACE ID LOCK is the one place a face is turned on
+           * was off. MENU > SECURITY > FACE ID LOCK is the one place a face is turned on
            * or off (faceLock, 22-screen-lock.js). */
           if (onDone) onDone(true);
         } catch (e) {
@@ -17343,7 +17343,8 @@ class Component extends DCLogic {
      *   MINTS:    SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · and, at a mint with two balances, SWAP
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
-     *   SETTINGS: SET PIN · FACE ID LOCK · BACKUP · RESTORE · RESTORE LOST CARD · TEST LOGS
+     *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · BACKUP · RESTORE · RESTORE LOST CARD (keeper, 2026-11-22)
+     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
@@ -17472,10 +17473,20 @@ class Component extends DCLogic {
     /* OFFLINE LIMITS, its own section after SETTINGS: what this phone takes with no route (26j-till-caps.js), PER PERSON
      * and TOTAL, each with its figure. Only while the wallet has limits to show. */
     const capRows = this.tillCapRows ? this.tillCapRows(MENU_ICON.receive, shut) : [];
+    /* SECURITY, its own section before SETTINGS (the keeper, 2026-11-22): what guards the wallet and how it comes back. */
+    const securityRows = /** @type {any[]} */ ([
+      faceRow,
+      pinRow,
+      { label: 'BACKUP', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)) },
+      /* The phone's own screens, straight over home: no Foxy screen before RESTORE A WALLET or after YOUR SEED PHRASE. */
+      { label: 'RESTORE', path: MENU_ICON.restore, tap: shut(() => this.restoreFromMenu()) },
+      /* RESTORE LOST CARD: the money of a card this phone loaded, taken back if the card is lost (26f-flashcard.js
+       * `fcRestoreLost`). Here, not on a card's screens: a lost card cannot be tapped. */
+      { label: 'RESTORE LOST CARD', path: MENU_ICON.cardBack, tap: shut(() => this.fcRestoreLost()) },
+    ]);
     const settingRows = /** @type {any[]} */ ([]).concat(
-      // FACE ID, SET PIN, then BLUETOOTH TAP (the keeper, 2026-11-08). The reminder after 15 days away has no row: it stays as it was
-      // by default, asked once when an Ecash ID is in use (26o-remind.js, `remindMaybeAsk`).
-      [faceRow, pinRow],
+      // BLUETOOTH TAP first (the keeper, 2026-11-08; FACE ID and SET PIN moved to SECURITY 2026-11-22). The reminder after 15 days
+      // away has no row: it stays as it was by default, asked once when an Ecash ID is in use (26o-remind.js, `remindMaybeAsk`).
       /* Whether tap to pay is on: off, nothing goes on the air or listens by itself (26d-tap.js `tapAutoArms`), and only
        * TAP pressed on an invoice or split screen puts that screen on the air. A switch, and the drawer stays open so it
        * can be seen to move. */
@@ -17488,12 +17499,6 @@ class Component extends DCLogic {
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
       [
-        { label: 'BACKUP', path: MENU_ICON.backup, tap: shut(() => this.showSeedOnPhone(false)) },
-        /* The phone's own screens, straight over home: no Foxy screen before RESTORE A WALLET or after YOUR SEED PHRASE. */
-        { label: 'RESTORE', path: MENU_ICON.restore, tap: shut(() => this.restoreFromMenu()) },
-        /* RESTORE LOST CARD: the money of a card this phone loaded, taken back if the card is lost (26f-flashcard.js
-         * `fcRestoreLost`). Here, not on a card's screens: a lost card cannot be tapped. */
-        { label: 'RESTORE LOST CARD', path: MENU_ICON.cardBack, tap: shut(() => this.fcRestoreLost()) },
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of
          * any kind behind it. */
         { label: 'TEST LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
@@ -17516,6 +17521,7 @@ class Component extends DCLogic {
       section('wallet', 'WALLET', MENU_ICON.wallet, walletRows),
       section('mints', 'MINTS', MENU_ICON.mint, mintRows),
       section('tools', 'TOOLS', MENU_ICON.tools, toolRows),
+      section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
     ).map(m => Object.assign({ headTop: '0px', glow: 'none', ringInk: 'transparent',
@@ -28204,7 +28210,7 @@ class Component extends DCLogic {
         reason: /offline/.test(said) ? said + safe : 'Its owner must renew it with their own phone before it can pay.' }),
       'past-date': () => ({ tone: 'warn', title: 'ITS DATE HAS PASSED',
         reason: 'This phone can take this card’s money back with no card.',
-        chip: 'MENU › RESTORE LOST CARD' }),
+        chip: 'MENU › SECURITY › RESTORE LOST CARD' }),
       'empty': () => ({ tone: 'warn', title: 'NO MONEY ON THIS CARD',
         reason: 'It has not been set up, or nothing has been put on it.' }),
       'not-a-card': () => ({ title: 'NOT A FOXY CARD', reason: said }),
@@ -40380,7 +40386,7 @@ class Component extends DCLogic {
     if (own) {
       this.blockedCard('tillOwnCode', {
         tone: 'warn', title: 'THIS PHONE’S OWN CODE',
-        reason: 'A cashier code is for another phone to scan. To take payments on this one, open SETTINGS > POINT OF SALE.',
+        reason: 'A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.',
       });
       return false;
     }

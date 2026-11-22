@@ -234,12 +234,12 @@ needed them.
 you added for testing. Debugger detached and Console.app streaming, as in the
 setup above, unless a step says otherwise.
 
-**Menu paths.** The menu has four sections, each open until tapped shut:
+**Menu paths.** The menu has five sections, each shut until tapped open:
 WALLET (MY ECASH IDS, HISTORY, CONTACTS, HIDE BALANCE), MINTS (SWITCH/ADD MINTS, TRANSFER MONEY), TOOLS (POINT OF SALE, SPLIT A
-BILL) and SETTINGS (BLUETOOTH TAP, SET PIN, FACE ID LOCK, BACKUP,
-RESTORE, RESTORE LOST CARD, TEST LOGS). BACKUP ACCOUNT is at the very top while
+BILL), SECURITY (FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD) and SETTINGS (BLUETOOTH TAP,
+TEST LOGS, TERMS, PRIVACY POLICY). BACKUP ACCOUNT is at the very top while
 the wallet holds money and the words are not verified; BACKUP is always under
-SETTINGS. LOGS is TEST LOGS; SPLIT is SPLIT A BILL; the card is MENU → FOXY CARD
+SECURITY. LOGS is TEST LOGS; SPLIT is SPLIT A BILL; the card is MENU → FOXY CARD
 (home's top-left button is MY ECASH ID, with a head-and-shoulders drawing).
 
 ### A. Tor, the network, and what leaves the phone
@@ -690,7 +690,7 @@ send.
 #### 13d. Restore with a token still out
 
 Send a 20-sat token and do not receive
-it anywhere. Home → MENU → SETTINGS → RESTORE, and enter this wallet's own twelve words.
+it anywhere. Home → MENU → SECURITY → RESTORE, and enter this wallet's own twelve words.
 
 **Pass:** the balance after the restore does not include the 20 sats of the
 token you sent. Receive that token in another wallet: it works.
@@ -1131,7 +1131,7 @@ only**, with its twelve words written down, on the fake-money mint
    or the passcode if asked.
 3. Note the balance. Open MENU → BACKUP: Foxy's own seed screen shows the words.
 4. Receive a small invoice and send a small token, so new counters are reserved.
-5. MENU → SETTINGS → RESTORE with the same twelve words. When it finishes, close Foxy fully
+5. MENU → SECURITY → RESTORE with the same twelve words. When it finishes, close Foxy fully
    and open it again.
 6. If a phone still has a wallet from before the keychain (a build whose words
    are only in the page's storage), repeat steps 1 to 5 there.
@@ -1147,7 +1147,7 @@ passes as above.
 
 #### 13e. Declining a different seed
 
-Home → MENU → SETTINGS → RESTORE, and enter the twelve words of a
+Home → MENU → SECURITY → RESTORE, and enter the twelve words of a
 different test wallet. When iOS asks "Replace this wallet's seed?", tap
 **Cancel**, not Replace.
 
@@ -1242,7 +1242,7 @@ The screens are now drawn by one function
 each. Walk through the home screen, RECEIVE (an invoice, and pasting a
 token), SEND MONEY (an invoice, ecash, a lightning address) up to the confirm
 screen, MENU → HISTORY and one transaction's detail, MENU → CONTACTS, MENU →
-SWITCH, MENU → BACKUP (the recovery phrase), MENU → SETTINGS → RESTORE, MENU → SPLIT A BILL, the PIN
+SWITCH, MENU → BACKUP (the recovery phrase), MENU → SECURITY → RESTORE, MENU → SPLIT A BILL, the PIN
 screen, and a blocked card (receiving a spent token again, 13a, shows one).
 
 **Pass:** nothing is missing, misplaced or blank, and every button still does
@@ -1266,8 +1266,8 @@ with `-FoxyReminderMinutes 2`.
 1. Open MENU → MY ECASH IDS, close it, put Foxy away and bring it back. **Pass:** no card over the code; at the return a card says "Foxy can remind you after 15 days away, so a payment
    waiting for you is not missed." with TURN ON and NOT NOW. (If notifications were already allowed for payments, no
    card: the switch is simply on.)
-2. TURN ON. **Pass:** iOS asks its own notification question once; MENU → SETTINGS has no reminder row (it opens with FACE ID LOCK,
-   SET PIN, BLUETOOTH TAP).
+2. TURN ON. **Pass:** iOS asks its own notification question once; MENU → SETTINGS has no reminder row (it opens with BLUETOOTH TAP;
+   FACE ID LOCK and SET PIN are in SECURITY).
 3. Put Foxy away and wait 2 minutes. **Pass:** a notification "You have not opened Foxy in 15 days. A payment may be waiting
    for you." Tapping it opens Foxy.
 4. Open Foxy, leave it again after one minute, and wait 90 seconds. **Pass:** nothing yet (each coming and going starts the
@@ -1542,7 +1542,7 @@ Two phones each showing an invoice, a hand's width apart, and a third to pay.
    does not say to wait for a payment to finish.
 5. **The mint list.** With more mints than fit, the list scrolls to the last
    tile, ADD A MINT, and its scan button.
-5a. **Adding a mint behind the PIN.** SETTINGS, SET PIN on, FACE ID LOCK
+5a. **Adding a mint behind the PIN.** SECURITY, SET PIN on, FACE ID LOCK
    off. MENU, the mint list, ADD A MINT. **Pass:** ENTER YOUR PIN, "To add a
    mint.", before the address sheet; CANCEL on the pad leaves the list as it
    was; the PIN opens the sheet, and ADD connects with no second ask. The

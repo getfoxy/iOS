@@ -353,7 +353,7 @@
   }
 
   /* Never on one tap: this is the one choice that takes a guard off. */
-  /* Reached from the SECURE FOXY card and from MENU > STOP FACE ID, so it says
+  /* Reached from the SECURE FOXY card and from MENU > SECURITY > FACE ID LOCK, so it says
    * what it costs rather than what to pick. */
   confirmNoProtection() {
     this.blockedCard('noProtection', {
@@ -361,7 +361,7 @@
       title: 'NO PROTECTION?',
       reason: 'Anyone holding your phone unlocked will be able to spend what is in '
         + 'Foxy and read your twelve words.',
-      chip: 'MENU \u203a FACE ID LOCK turns it back on.',
+      chip: 'MENU \u203a SECURITY \u203a FACE ID LOCK turns it back on.',
       retry: 'KEEP FACE ID',
       go: () => this.chooseProtection('device'),
       shut: { label: 'TURN IT OFF', tap: () => this.chooseProtection('none') },
@@ -743,7 +743,7 @@
           /* Nothing is asked about a face here. It was, once, and the answer
            * was kept where no switch showed it: a face then opened Foxy with
            * the PIN screen never appearing, under a menu that said Face ID
-           * was off. MENU > FACE ID LOCK is the one place a face is turned on
+           * was off. MENU > SECURITY > FACE ID LOCK is the one place a face is turned on
            * or off (faceLock, 22-screen-lock.js). */
           if (onDone) onDone(true);
         } catch (e) {

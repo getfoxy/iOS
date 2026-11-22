@@ -1192,7 +1192,7 @@
         reason: /offline/.test(said) ? said + safe : 'Its owner must renew it with their own phone before it can pay.' }),
       'past-date': () => ({ tone: 'warn', title: 'ITS DATE HAS PASSED',
         reason: 'This phone can take this card’s money back with no card.',
-        chip: 'MENU › RESTORE LOST CARD' }),
+        chip: 'MENU › SECURITY › RESTORE LOST CARD' }),
       'empty': () => ({ tone: 'warn', title: 'NO MONEY ON THIS CARD',
         reason: 'It has not been set up, or nothing has been put on it.' }),
       'not-a-card': () => ({ title: 'NOT A FOXY CARD', reason: said }),

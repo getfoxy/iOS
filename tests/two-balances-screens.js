@@ -491,6 +491,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ screen: 'home', stack: [] }); await settle();
     // SETTINGS: no RECEIVE IN or SEND IN rows
     A.setState({ menuSettingsOpen: true, menuSecurityOpen: true });
+    await openMenuSection(A, 'SECURITY');
     await openMenuSection(A, 'SETTINGS');
     const labels = V().menuItems.map((m) => m.label);
     ok(labels.indexOf('SET PIN') >= 0 && labels.indexOf('RECEIVE IN') < 0 && labels.indexOf('SEND IN') < 0,

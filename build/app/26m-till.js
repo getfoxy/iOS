@@ -565,7 +565,7 @@
     if (own) {
       this.blockedCard('tillOwnCode', {
         tone: 'warn', title: 'THIS PHONE’S OWN CODE',
-        reason: 'A cashier code is for another phone to scan. To take payments on this one, open SETTINGS > POINT OF SALE.',
+        reason: 'A cashier code is for another phone to scan. To take payments on this one, open MENU > TOOLS > POINT OF SALE.',
       });
       return false;
     }

@@ -802,7 +802,8 @@ The menu, in this order, every section open until it is tapped shut:
     MINTS             SWITCH/ADD MINTS · TRANSFER MONEY (money at two mints or more) · SWAP and WHAT YOU HOLD
                       (a mint with two balances) · OTHER MINTS (an answer remembered)
     TOOLS             POINT OF SALE · SPLIT A BILL
-    SETTINGS          BLUETOOTH TAP · SET PIN · FACE ID LOCK · BACKUP · RESTORE · RESTORE LOST CARD · TEST LOGS
+    SECURITY          FACE ID LOCK · SET PIN · BACKUP · RESTORE · RESTORE LOST CARD
+    SETTINGS          BLUETOOTH TAP · TEST LOGS · TERMS · PRIVACY POLICY
 
 ## Shops
 

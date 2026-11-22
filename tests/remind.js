@@ -255,11 +255,13 @@ function remindStub(o) {
     for (const st of [{ eligible: true, on: true }, { eligible: true, on: false }, { eligible: false }]) {
       const W = remindStub(st);
       await fresh(W);
+      await openMenuSection(A, 'SECURITY');
       await openMenuSection(A, 'SETTINGS');
       const L = labels();
       ok(L.indexOf(ROW) < 0 && L.indexOf('PUSH NOTIFICATIONS') < 0, 'no REMIND ME AFTER 15 DAYS row (' + JSON.stringify(st) + ')', L.join(', '));
-      const i = L.indexOf('SETTINGS');
-      ok(L[i + 1] === 'FACE ID LOCK' && /^(SET|REMOVE) PIN$/.test(L[i + 2]) && L[i + 3] === 'BLUETOOTH TAP', 'SETTINGS: FACE ID LOCK, SET PIN, BLUETOOTH TAP, then the rest', L.slice(i, i + 6).join(', '));
+      const i = L.indexOf('SECURITY');
+      const j = L.indexOf('SETTINGS');
+      ok(L[i + 1] === 'FACE ID LOCK' && /^(SET|REMOVE) PIN$/.test(L[i + 2]) && L[j + 1] === 'BLUETOOTH TAP', 'SECURITY: FACE ID LOCK, SET PIN; SETTINGS: BLUETOOTH TAP, then the rest', L.slice(i, j + 3).join(', '));
     }
     const W2 = stubWallet();
     await fresh(W2);

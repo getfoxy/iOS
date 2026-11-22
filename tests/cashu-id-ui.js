@@ -742,7 +742,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const ORDER = ['WALLET', 'MY ECASH IDS', 'HISTORY', 'CONTACTS', 'HIDE BALANCE',
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
       'TOOLS', 'POINT OF SALE', 'SPLIT A BILL',
-      'SETTINGS', 'FACE ID LOCK', 'SET PIN', 'BLUETOOTH TAP', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD', 'TEST LOGS',
+      'SECURITY', 'FACE ID LOCK', 'SET PIN', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
+      'SETTINGS', 'BLUETOOTH TAP', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
       'OFFLINE LIMITS', 'PER PERSON', 'TOTAL'];
@@ -760,9 +761,20 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await openAllMenuSections(A);
     ok(JSON.stringify(labels()) === JSON.stringify(ORDER), 'the keeper’s order, every section open', labels().join(', '));
     const items = V().menuItems;
-    const heads = ['WALLET', 'MINTS', 'TOOLS', 'SETTINGS', 'OFFLINE LIMITS'];
+    const heads = ['WALLET', 'MINTS', 'TOOLS', 'SECURITY', 'SETTINGS', 'OFFLINE LIMITS'];
     ok(items.filter((m) => m.hasChev).map((m) => m.label).join() === heads.join()
-       && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'five sections, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
+       && items.filter((m) => m.hasChev).every((m) => m.chevRot === 'rotate(90deg)'), 'six sections, SECURITY just before SETTINGS, OFFLINE LIMITS its own after SETTINGS, each opening and closing, each open');
+    /* SECURITY (the keeper, 2026-11-22): FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD, exactly, in that order, and
+     * SETTINGS holds none of them. */
+    {
+      const L = labels();
+      const sec = L.slice(L.indexOf('SECURITY') + 1, L.indexOf('SETTINGS'));
+      const set = L.slice(L.indexOf('SETTINGS') + 1, L.indexOf('OFFLINE LIMITS'));
+      const moved = ['FACE ID LOCK', 'SET PIN', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD'];
+      ok(JSON.stringify(sec) === JSON.stringify(moved) && moved.every((l) => set.indexOf(l) < 0) && L.filter((l) => moved.indexOf(l) >= 0).length === 5
+         && items.find((m) => m.label === 'SECURITY').section === 'security',
+        'SECURITY holds FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD in that order, and SETTINGS none of them', JSON.stringify([sec, set]));
+    }
     ok(items.filter((m) => !m.hasChev).every((m) => m.indent === '10px')
        && items.filter((m) => heads.indexOf(m.label) >= 0).every((m) => m.indent === '0px'),
       'every row a step in, PER PERSON and TOTAL too', items.map((m) => m.label + ' ' + m.indent).join(', '));
@@ -784,7 +796,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       // the word's own box at Sora's line height (about 1.26), centred in the row: what is under it, then the 6px and the 10px
       const seen = Math.round((rowH - wordPx * 1.26) / 2) + under + gap;
       ok(gap === 10 && under === 6 && rowH === 44 && wordPx === 22 && heads.slice(1).every((h) => gap + top(h) === seen) && top('WALLET') === 0 && top('HISTORY') === 0 && top('PER PERSON') === 0,
-        'drawn: over MINTS, TOOLS, SETTINGS and OFFLINE LIMITS the 24px the eye sees from MENU to WALLET; rows keep the 10px',
+        'drawn: over MINTS, TOOLS, SECURITY, SETTINGS and OFFLINE LIMITS the 24px the eye sees from MENU to WALLET; rows keep the 10px',
         JSON.stringify([gap, under, rowH, wordPx, seen, heads.map(top), top('HISTORY')]));
     }
     const per = items.find((m) => m.label === 'PER PERSON');
@@ -841,7 +853,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(full({ verified: false }), { open0: true, balSats: 0, balUsdCents: 125 });
     ok(V().menuItems[0].label === 'BACKUP ACCOUNT', 'dollars count as money');
     await fresh(full({ verified: false }), { open0: true, balSats: 0, balUsdCents: 0 });
-    ok(V().menuItems[0].label === 'WALLET' && labels().indexOf('BACKUP') > labels().indexOf('SETTINGS'), 'no money: no BACKUP ACCOUNT; BACKUP stays in SETTINGS', labels().slice(0, 2).join());
+    ok(V().menuItems[0].label === 'WALLET' && labels().indexOf('BACKUP') > labels().indexOf('SECURITY'), 'no money: no BACKUP ACCOUNT; BACKUP stays in SECURITY', labels().slice(0, 2).join());
     await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
     ok(V().menuItems[0].label === 'WALLET' && labels().indexOf('BACKUP ACCOUNT') < 0, 'words checked: none');
     // no PUSH NOTIFICATIONS and no PRIVATE LNURL, even from a wallet that still says a wake server is set and the switch is on
@@ -849,7 +861,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     old.wakeView = () => ({ state: 'on', forget: false, server: true });
     old.lnurlView = () => ({ code: 'lnurl1dp68gurn8ghj7', collecting: 0 });
     await fresh(old, { open0: true });
-    ok(labels().indexOf('PUSH NOTIFICATIONS') < 0 && labels().indexOf('PRIVATE LNURL') < 0 && labels().indexOf('SET PIN') === labels().indexOf('SETTINGS') + 2,
+    ok(labels().indexOf('PUSH NOTIFICATIONS') < 0 && labels().indexOf('PRIVATE LNURL') < 0 && labels().indexOf('SET PIN') === labels().indexOf('SECURITY') + 2,
       'no PUSH NOTIFICATIONS and no PRIVATE LNURL rows: Foxy talks to no server run for it', labels().join(', '));
     // and TRANSFER MONEY its own: money at one mint, none
     const one = full({ verified: true });
