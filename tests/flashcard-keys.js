@@ -64,7 +64,7 @@ const OTHER_C = '5a'.repeat(32);
     const added = await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
     ok(added.sats === 2000 && card.balance() === 2000, '2  2,000 sats are put on the card', String(card.balance()));
     const loads = sentLike(card, 'b030');
-    ok(loads.length > 0 && loads.every((a) => a.slice(6, 8) === '03'), '2  every LOAD_PROOF says the pieces are locked to the keys of their date (P2 bit 1)',
+    ok(loads.length > 0 && loads.every((a) => (parseInt(a.slice(6, 8), 16) & 0xf7) === 3), '2  every LOAD_PROOF says the pieces are locked to the keys of their date (P2 bit 1)',
        loads.map((a) => a.slice(0, 8)).join(' '));
     const slots = slotsOf(card);
     D = slots[0].date;

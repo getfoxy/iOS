@@ -197,13 +197,19 @@ async function forgedCard() {
       done = true;
       const lc = parseInt(a.substr(8, 2), 16);
       const data = a.substr(10, lc * 2);
-      const shift = (parseInt(a.substr(6, 2), 16) & 1) ? 2 : 0;
+      const p2 = parseInt(a.substr(6, 2), 16);
+      const shift = (p2 & 1) ? 2 : 0;
       let piece = data.substr(shift, 162);
+      // (3.0, D212's 04 form: C came whole; the stand-in sends the 33-byte form, which the card stores the same)
+      if (p2 & 8) {
+        const w = data.substr(shift + 88, 130);
+        piece = data.substr(shift, 88) + ((parseInt(w.substr(128, 2), 16) & 1) ? '03' : '02') + w.substr(2, 64) + data.substr(shift + 218, 8);
+      }
       nonce = piece.substr(24, 64);
       moved = parseInt(piece.substr(154, 8), 16);
       piece = piece.substr(0, 154) + ('00000000' + D1.toString(16)).slice(-8);
       const body = data.substr(0, shift) + piece;
-      const r = await send0('b03000' + a.substr(6, 2) + ('0' + (body.length / 2).toString(16)).slice(-2) + body + '01');
+      const r = await send0('b03000' + ('0' + (p2 & 0xf7).toString(16)).slice(-2) + ('0' + (body.length / 2).toString(16)).slice(-2) + body + '01');
       return /9000$/.test(r) ? r.slice(0, -4) + '01' + '9000' : r;
     };
     card.tap();

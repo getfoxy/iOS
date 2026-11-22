@@ -48,6 +48,9 @@ const count = (card, ins) => sentOf(card, ins).length;
 // LOAD_PROOF as the page sends it: P2 = 1, the unit (00, sats) first; one piece with its proof (P1 = 1), or pieces plain (P1 = 0)
 // LOAD_PROOF with the mint's proof (P1 = 1), P2 = 3: the pieces locked to the card's keys for their date (2.3), and the unit first
 const PROVED_LOAD = 'b0300103b200';
+// (3.0, D212: the same with the piece's C whole, P2 0B: the unit, 113 bytes, the proof, 210 in all)
+const PROVED_WHOLE = 'b030010bd200';
+const provedLoad = (a) => (a.slice(0, 12) === PROVED_LOAD && a.length === 2 * (4 + 1 + 1 + 177 + 1)) || (a.slice(0, 12) === PROVED_WHOLE && a.length === 2 * (4 + 1 + 1 + 209 + 1));
 const PLAIN_LOAD = 'b0300003';
 const plainLoad = (a) => a.slice(0, 8) === PLAIN_LOAD && a.slice(10, 12) === '00';
 // the places on a card that hold an unspent piece, with each one's nonce
@@ -174,7 +177,7 @@ async function forge(ctx, card, o) {
     const lines = log.done();
     const loads = sentOf(card, '30');
     const here = placed(card);
-    ok(wrote.left === 0 && here.length === made && loads.length === made && loads.every((a) => a.slice(0, 12) === PROVED_LOAD && a.length === 2 * (4 + 1 + 1 + 177 + 1) && a.slice(-2) === '02'),
+    ok(wrote.left === 0 && here.length === made && loads.length === made && loads.every((a) => provedLoad(a) && a.slice(-2) === '02'),
        'every piece goes alone, in a command of its own with P1 = 1: the unit, the 81 bytes of the piece, the 96 of its proof, and two bytes expected back', loads.length + ' loads for ' + here.length + ' pieces');
     ok(here.every((p) => card.state.dleq[p.i] === want[p.nonce]) && here.length === Object.keys(want).length,
        'and the card holds each piece’s proof exactly as the phone made it');
@@ -185,7 +188,7 @@ async function forge(ctx, card, o) {
     for (const p of here) readBack = readBack && (await card.send('b01a' + hx(p.i) + 'ff00')) === '01' + want[p.nonce] + '9000';
     ok(readBack && !card.state.verified && !card.state.grant, 'GET_DLEQ gives each one back: 01 and the 96 bytes, to a reader that has shown no PIN and no grant');
     const wroteLine = lines.filter((l) => /\bwrote \d+ piece\(s\), /.test(l));
-    ok(wroteLine.length === 1 && new RegExp('wrote ' + made + ' piece\\(s\\), ' + made + ' with the mint.s proof \\(' + made + ' kept by the card\\), in \\d+ ms$').test(wroteLine[0]) && !/[0-9a-f]{20}/.test(wroteLine[0]),
+    ok(wroteLine.length === 1 && new RegExp('wrote ' + made + ' piece\\(s\\), ' + made + ' with the mint.s proof \\(' + made + ' kept by the card\\), in \\d+ ms, C (whole \\(04 form\\)|compressed \\(33-byte form\\))$').test(wroteLine[0]) && !/[0-9a-f]{20}/.test(wroteLine[0]),
        'a write leaves one line in the log: how many pieces, how many with the proof, how many the card kept, and the milliseconds; no secret, nonce or point in it', wroteLine.join(' | '));
     const real = realOf(H, card);
     ok(real.length === made && here.every((p) => real.indexOf(p.nonce) >= 0),
@@ -371,7 +374,7 @@ async function forge(ctx, card, o) {
     const lines = log.done();
     const n = placed(card).length;
     const loads = sentOf(card, '30');
-    ok(wrote.left === 0 && n >= 4 && card.state.dleq === null && loads[0].slice(0, 12) === PROVED_LOAD && loads.slice(1).every(plainLoad) && loads.length === 1 + Math.ceil((n - 1) / 3),
+    ok(wrote.left === 0 && n >= 4 && card.state.dleq === null && (loads[0].slice(0, 12) === PROVED_LOAD || loads[0].slice(0, 12) === PROVED_WHOLE) && loads.slice(1).every(plainLoad) && loads.length === 1 + Math.ceil((n - 1) / 3),
        'a card the chip gave no room for proofs stores the piece and answers 00 for its proof: that is no error, and the rest of the write goes plain, three to a command', loads.length + ' loads for ' + n + ' pieces');
     ok(lines.filter((l) => /no room for the mint.s proofs/.test(l)).length === 1 && lines.filter((l) => /\bwrote \d+ piece\(s\), /.test(l)).length === 1
        && lines.filter((l) => /\bwrote \d+ piece\(s\), /.test(l))[0].indexOf('wrote ' + n + ' piece(s), 1 with the mint’s proof (0 kept by the card), in ') >= 0,
