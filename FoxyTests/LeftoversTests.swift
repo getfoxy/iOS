@@ -332,6 +332,24 @@ final class UpgradeRowsTests: XCTestCase {
         }
     }
 
+    // MARK: STR-C5 a cashier's invoice with locked outputs
+
+    /// Build 26 `tillQuoteNote` writes the claim's outputs, random and locked to the keeper, as `tillLocked` on the
+    /// invoice's record before the claim leaves; a lost answer is rebuilt from them alone (`restoreLocked`).
+    func testACashiersInvoiceWithLockedOutputsIsMoneyAndAnIssuedAnswerKeepsItLive() throws {
+        let locked = #"[{"amount":8,"id":"00ab","B_":"02bb","secret":"aa","r":"1f"}]"#
+        let q = #"{"quote":"tq1","mint":"https://m.test","amount":8,"expiry":1,"till":true,"tillLocked":\#(locked)}"#
+        XCTAssertTrue(WebStore.quoteMayBeMoney(try XCTUnwrap(Leftovers.json(q)), nowMs: Double(ms)), "its time ran out, the outputs are on it")
+        XCTAssertTrue(money(Leftovers.quotes, "[" + q + "]"))
+        XCTAssertFalse(WebStore.quoteMayBeMoney(try XCTUnwrap(Leftovers.json(#"{"quote":"tq1","mint":"https://m.test","expiry":1,"tillLocked":[]}"#)), nowMs: Double(ms)))
+        let store = Leftovers.Store(items: [[Leftovers.quotes, "[" + q + "]"]])
+        let ask = Leftovers.Ask.quote(mint: "https://m.test", id: "tq1")
+        XCTAssertEqual(store.asks(now: now).needed, [ask], "asked about, as one that may be money")
+        let facts = Leftovers.quoteFacts([store], ask)
+        XCTAssertTrue(facts.outputs)
+        XCTAssertEqual(Leftovers.quoteVerdict(["state": "ISSUED"], facts: facts, now: now), .live, "ISSUED: the claim's answer may be lost, so it comes in")
+    }
+
     // MARK: STR-H13 foxy.flashcard.swaps and foxy.till.sales
 
     /// Build 26 `cardSwapWrite` writes {id, keyset, counter, amounts, digest, at, unit} with `asked` until the signature

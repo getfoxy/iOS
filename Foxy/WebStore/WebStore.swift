@@ -211,7 +211,8 @@ enum WebStore {
     /// or claimed part way (`outputs`). Anything that is not an invoice's record but null is taken as one that may be.
     static func quoteMayBeMoney(_ e: Any, nowMs ms: Double) -> Bool {
         guard let q = e as? [String: Any] else { return e is NSNull ? false : true }
-        if q["unclaimed"] != nil || q["outputs"] != nil { return true }
+        // (a cashier's claim: its outputs, random and locked to the keeper, are on the record alone; red team 2026-11-22, STR-C5)
+        if q["unclaimed"] != nil || q["outputs"] != nil || nonEmptyList(q["tillLocked"]) { return true }
         let expiry = number(q["expiry"])
         return !(expiry > 0) || expiry * 1000 > ms
     }
@@ -223,6 +224,9 @@ enum WebStore {
         if let a = v as? [Any] { return !a.isEmpty }
         return true
     }
+
+    /// A list with something in it.
+    static func nonEmptyList(_ v: Any?) -> Bool { ((v as? [Any])?.isEmpty == false) }
 
     /// A field there at all: neither absent nor null.
     static func present(_ v: Any?) -> Bool { v != nil && !(v is NSNull) }
@@ -1361,7 +1365,7 @@ enum Leftovers {
             for key in [quotes, quotesOld] {
                 for e in (s.value(key).flatMap(json) as? [Any]) ?? [] where quoteAsk(e) == a {
                     guard let q = e as? [String: Any] else { continue }
-                    if q["outputs"] != nil { f.outputs = true }
+                    if q["outputs"] != nil || WebStore.nonEmptyList(q["tillLocked"]) { f.outputs = true }
                     f.expiry = max(f.expiry, WebStore.number(q["expiry"]))
                 }
             }

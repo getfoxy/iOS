@@ -88,7 +88,7 @@ function holdsPiece(v, d) {
 }
 function quoteMayBeMoney(e, ms) {
   if (!isMap(e)) return e !== null;
-  if (e.unclaimed !== undefined || e.outputs !== undefined) return true;
+  if (e.unclaimed !== undefined || e.outputs !== undefined || (Array.isArray(e.tillLocked) && e.tillLocked.length > 0)) return true;
   const x = num(e.expiry);
   return !(x > 0) || x * 1000 > ms;
 }
@@ -291,7 +291,7 @@ function quoteFacts(s, a) {
   const f = { outputs: false, expiry: 0 };
   [KEYS.quotes, KEYS.quotesOld].forEach((k) => {
     const l = parse(rowOf(s, k) || 'null');
-    (Array.isArray(l) ? l : []).forEach((e) => { if (quoteAsk(e) === a) { if (e.outputs !== undefined) f.outputs = true; f.expiry = Math.max(f.expiry, num(e.expiry)); } });
+    (Array.isArray(l) ? l : []).forEach((e) => { if (quoteAsk(e) === a) { if (e.outputs !== undefined || (Array.isArray(e.tillLocked) && e.tillLocked.length > 0)) f.outputs = true; f.expiry = Math.max(f.expiry, num(e.expiry)); } });
   });
   return f;
 }

@@ -67,7 +67,8 @@ stops when any of them holds money, or anything that may be money
   `foxy.store.bringin`, `.broughtleft`;
 - entry by entry: an invoice in `foxy.cashu.quotes` or `.quotes.old` not yet
   expired, with no expiry, not collected (`unclaimed`) or claimed part way
-  (`outputs`); an address in `foxy.cashu.onchain` in its first week, or one the
+  (`outputs`, or a cashier's `tillLocked`: the claim's outputs, random and locked
+  to the keeper, which nothing but that record can rebuild); an address in `foxy.cashu.onchain` in its first week, or one the
   mint said was paid more than it issued; a note in `foxy.txmeta` that still
   holds a sent token (`token`); a row of `foxy.cid.outbox` not `collected` and
   not `back`; a payout of `foxy.cashu.onchain.out` that still holds `proofs` or
@@ -114,7 +115,7 @@ host already allowed, each question on a circuit of its own, waiting up to
 | leftover | asked | done with | live |
 |---|---|---|---|
 | a token (the last one, a note's) | NUT-07, every piece by its `Y` (NUT-00 hash to the curve, `HashToCurve` in `Foxy/Keychain/NUT13.swift`) | every piece `SPENT` | any piece `UNSPENT` or `PENDING` |
-| an invoice that may be money | NUT-04, `GET /v1/mint/quote/bolt11/<quote>` | `ISSUED` with no claim under way (`outputs`); `UNPAID` five minutes past its expiry (the mint's, or the record's when the mint gives none) | `PAID`; `ISSUED` with a claim under way; `UNPAID` while it can still be paid |
+| an invoice that may be money | NUT-04, `GET /v1/mint/quote/bolt11/<quote>` | `ISSUED` with no claim under way (`outputs`, or a non-empty `tillLocked`); `UNPAID` five minutes past its expiry (the mint's, or the record's when the mint gives none) | `PAID`; `ISSUED` with a claim under way; `UNPAID` while it can still be paid |
 
 An answer that is not clear (no route in time, no answer, a status outside 2xx,
 text that is not the answer, a piece left out, a state not named above) is the

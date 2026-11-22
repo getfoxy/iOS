@@ -169,6 +169,19 @@
    "money": false,
    "carried": true,
    "value": "[{\"mint\":\"https://m.test\",\"proof\":{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}},{\"mint\":\"https://m.test\",\"unit\":\"usd\",\"proof\":{\"amount\":25,\"id\":\"00cd\",\"secret\":\"s2\",\"C\":\"02bb\"}}]"
+  },
+  {
+   "why": "a cashier's invoice whose claim went out (tillQuoteNote: tillLocked, the random locked outputs), its time run out",
+   "key": "foxy.cashu.quotes",
+   "money": true,
+   "value": "[{\"quote\":\"tq1\",\"mint\":\"https://m.test\",\"amount\":8,\"unit\":\"sat\",\"expiry\":1787000000,\"till\":true,\"tillLocked\":[{\"amount\":8,\"id\":\"00ab\",\"B_\":\"02bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"secret\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"r\":\"1f2e\",\"pe\":\"02dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}]}]"
+  },
+  {
+   "why": "a cashier's invoice run out with no locked outputs on it",
+   "key": "foxy.cashu.quotes",
+   "money": false,
+   "value": "[{\"quote\":\"tq1\",\"mint\":\"https://m.test\",\"amount\":8,\"unit\":\"sat\",\"expiry\":1787000000,\"till\":true,\"tillLocked\":[]}]",
+   "carried": true
   }
  ]
 }
