@@ -132,7 +132,7 @@ enum WebStore {
      *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
      *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
      *                            (`Leftovers.carried`, STR-H13). */
-    static let byEntry: Set<String> = ["foxy.cashu.onchain.out"]
+    static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept"]
     static let offList: Set<String> = ["foxy.cashu.convert"]
     static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
     static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
@@ -178,6 +178,14 @@ enum WebStore {
                 guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
                 if holds(r["proofs"]) || holds(r["outputs"]) { return true }
                 return (r["state"] as? String)?.uppercased() != "PAID"
+            }
+        case "foxy.flashcard.kept":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                guard let state = r["state"] as? String else { return true }
+                return state == "kept" || state == "posting"
             }
         case "foxy.cid.outbox":
             guard let parsed else { return !emptyValues.contains(value) }

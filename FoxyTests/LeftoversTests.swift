@@ -332,6 +332,29 @@ final class UpgradeRowsTests: XCTestCase {
         }
     }
 
+    // MARK: STR-C3 foxy.flashcard.kept
+
+    /// Build 26 `cardKeepSigned` writes {state: kept, request: {inputs, outputs}, swap, ...}; `cardKeptSettled` and its
+    /// kin set settled, spent, retired or unwound and keep the signed inputs (secret and C) on the row for 60 days.
+    func testAKeptCardPaymentIsMoneyOnlyWhileKeptOrPosting() {
+        let k = "foxy.flashcard.kept"
+        func row(_ state: String?) -> String {
+            let st = state.map { #""state":"\#($0)","# } ?? ""
+            return #"[{"id":"card-p1","at":\#(oldMs),\#(st)"card":"02cc","mint":"https://m.test","unit":"sat","amount":8,"request":{"inputs":[{"amount":8,"id":"00ab","secret":"[\"P2PK\",{}]","C":"02aa"}],"outputs":[]},"endedAt":\#(oldMs)}]"#
+        }
+        for over in ["settled", "spent", "retired", "unwound"] {
+            XCTAssertFalse(money(k, row(over)), over)
+            XCTAssertFalse(stops([[k, row(over)]]), over)
+        }
+        XCTAssertTrue(money(k, row("kept")))
+        XCTAssertTrue(money(k, row("posting")))
+        XCTAssertTrue(money(k, row(nil)), "no state")
+        XCTAssertTrue(money(k, #"[{"id":"card-p1","state":7}]"#), "a state that is not text")
+        XCTAssertTrue(money(k, #"[7]"#))
+        XCTAssertTrue(money(k, "{not json"))
+        XCTAssertFalse(money(k, "[]"))
+    }
+
     // MARK: STR-C2 foxy.cashu.convert
 
     /// Build 26 `putConvert` keeps one record a payment ({id, hash, mint, at, state, from, to, sats, got, ...}), and

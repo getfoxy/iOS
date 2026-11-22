@@ -73,7 +73,10 @@ stops when any of them holds money, or anything that may be money
   not `back`; a payout of `foxy.cashu.onchain.out` that still holds `proofs` or
   `outputs`, or that the mint has not said is `PAID` (Build 26 keeps up to 30
   settled payouts, `{state: PAID, proofs: [], outputs: []}`, for ever: on the
-  list above, one payout ever made stopped every launch);
+  list above, one payout ever made stopped every launch); a card's payment kept
+  offline in `foxy.flashcard.kept` whose `state` is `kept` or `posting`, or
+  names none (one that is over, `settled`, `spent`, `retired` or `unwound`,
+  keeps its spent inputs on the row for 60 days);
 - any other key of the wallet whose value holds a piece (a secret with its
   signature) or a token anywhere inside it, text that is itself JSON included.
 
