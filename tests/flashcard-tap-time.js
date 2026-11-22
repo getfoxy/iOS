@@ -43,14 +43,14 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   const H = await funded({ realTapCosts: true }, 200000);
   const W = H.W;
   const B = W.cardTapBudget();
-  ok(B.tapMs === 5000 && B.provedPieceMs === 170 && B.pieceMs === 205 && B.payOwnMs === 1500 && B.firstDepth === 1 && B.holdAskMs === 650 && B.holdAskings.claim === 4 && B.holdAskings.history === 7 && B.holdAskings.reset === 24, 'five seconds a tap, budgeted at 170 ms a piece of a load (the mint\u2019s proof kept with it: 157 measured on an iPhone 17 against a J3R180, and a margin) and 205 ms a piece of change, a payment\u2019s own time with no floor in it; a first load one set deep; the held taps 4, 7 and 24 askings', JSON.stringify(B));
+  ok(B.tapMs === 5000 && B.provedPieceMs === 230 && B.pieceMs === 205 && B.payOwnMs === 1500 && B.firstDepth === 1 && B.holdAskMs === 650 && B.holdAskings.claim === 4 && B.holdAskings.history === 7 && B.holdAskings.reset === 24, 'five seconds a tap, budgeted at 230 ms a piece of a load where this phone has not timed the card (the mint\u2019s proof kept with it, measured on a card) and 205 ms a piece of change, a payment\u2019s own time with no floor in it; a first load one set deep; the held taps 4, 7 and 24 askings', JSON.stringify(B));
   // (a change tap: four seconds, the keeper's rule of 2026-11-21)
-  ok(B.load === Math.floor((5000 - B.loadOwnMs) / B.provedPieceMs) && B.load >= 20 && B.load <= 26 && B.changeTapMs === 4000 && B.change === Math.floor((4000 - B.payOwnMs) / B.pieceMs) && B.change >= 10,
+  ok(B.load === Math.floor((5000 - B.loadOwnMs) / B.provedPieceMs) && B.load >= 14 && B.load <= 20 && B.changeTapMs === 4000 && B.change === Math.floor((4000 - B.payOwnMs) / B.pieceMs) && B.change >= 10,
      'a load writes at most what fits after its own read and PIN in five seconds, change what fits after the signing in four', B.load + ' and ' + B.change);
   ok(W.cardTapEstimate('load', B.load) <= 5000 && W.cardTapEstimate('load', B.load + 1) > 5000 && W.cardTapEstimate('change', B.change) <= 4000 && W.cardTapEstimate('change', B.change + 1) > 4000,
      'and those are the most that fit five seconds', String(W.cardTapEstimate('load', B.load)));
   ok(B.teachMs > 0 && B.loadTeaching === Math.floor((5000 - B.loadOwnMs - B.teachMs) / B.provedPieceMs) && W.cardTapEstimate('load', B.loadTeaching) + B.teachMs <= 5000
-     && W.cardTapEstimate('load', B.loadTeaching + 1) + B.teachMs > 5000 && B.loadTeaching >= 15 && B.loadTeaching <= 21,
+     && W.cardTapEstimate('load', B.loadTeaching + 1) + B.teachMs > 5000 && B.loadTeaching >= 10 && B.loadTeaching <= 16,
      'a load that also teaches the card its mint’s keys writes what fits the five seconds after the teaching', B.loadTeaching + ' pieces, ' + B.teachMs + ' ms of teaching');
   ok(B.firstLoad === 45 && B.firstLoad > B.load && W.cardTapEstimate('load', B.firstLoad) > 5000 && W.cardTapEstimate('load', B.firstLoad) < 12000,
      'a card\u2019s first load is the one long tap, up to 45 pieces (about eight seconds), whatever the five seconds hold for the taps after it', B.firstLoad + ' pieces, ' + W.cardTapEstimate('load', B.firstLoad) + ' ms by the budget');
@@ -94,7 +94,7 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   ok(table.slice(1).every((x) => x.wrote <= B.load && x.ms <= 5000) && table[0].wrote <= B.firstLoad, 'every tap after the first writes no more than five seconds of pieces, the first no more than its 45', JSON.stringify(table.map((x) => x.wrote)));
   ok(table[1].sets >= 1 && table[4].sets > table[3].sets && table[3].sets > table[2].sets && table[2].sets > table[1].sets,
      'a whole set deeper with every top-up, as the pieces of a tap allow (a first load of this size is cut too short for a whole set)', JSON.stringify(table.map((x) => x.sets)));
-  ok(JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])) === JSON.stringify([[36, 36, 1], [8, 44, 2], [7, 51, 3], [10, 61, 4], [18, 79, 6]]),
+  ok(JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])) === JSON.stringify([[36, 36, 1], [8, 44, 2], [7, 51, 3], [10, 61, 4], [17, 78, 6]]),
      'the drawer after the first load and four top-ups of $25.00', JSON.stringify(table.map((x) => [x.wrote, x.onCard, x.sets])));
   // the change of a payment, cut into the drawer's gaps, a whole set at a time and the smallest first, within the change's pieces
   const short = [1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1];

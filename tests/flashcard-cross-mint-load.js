@@ -303,9 +303,24 @@ async function world(o) {
     nothingMoved('the wrong PIN');
     card(a).press('CANCEL');
     await settle();
-    /* (another card held up for a later tap of its own for the keys is no case now: the keys are asked in the read's own tap, of the card
-     * read, and the write's tap writes only what was made for that card. k2 stays as it was.) */
-    void k2;
+    // the right PIN, and another card held up at the write's tap: refused before anything is written to it, the money owed to the card read
+    a.setState({ screen: 'home', stack: [], fcXl: null });
+    R.nfc = k;
+    k.tap();
+    a.fcSendCard();
+    keyIn(a, 700);
+    pad(a).type('1357');
+    await confirmed(a);
+    const k2before = k2.balance();
+    const fate1 = R.fate;
+    R.fate = (m) => { const u = new URL(m.url); if (u.origin === MINT2 && u.pathname === '/v1/melt/bolt11') R.nfc = k2; return fate1 ? fate1(m) : null; };
+    spec(a).go();
+    await waitFor(() => !!card(a) && !(a._fcTaps > 0) && /not the card that was read/.test(card(a).all), 40000);
+    await settle();
+    R.fate = fate1;
+    ok(/That is not the card that was read\. Nothing was put on it\./.test(card(a).all) && k2.balance() === k2before && !k2.sent.some((x) => /^b030/.test(x))
+       && R.W.cardOwed().some((r) => r.card === k.key) && !R.W.cardOwed().some((r) => r.card === k2.key),
+       'another card held up for the write: refused, nothing put on it or owed to it, the money owed to the card read', card(a).all);
     booksGood('somebody else’s card, its keys not given', H, R);
   }
 

@@ -22,7 +22,15 @@
  *      sheet up, the second showing the PIN once and writing, with no AUTH (b, c); no grant asked by a phone that is not the card's
  *      holder (d); a load's tap budgeted at 170 ms a piece, the five seconds and the four of change standing (e);
  *   8  a card of 3.0 takes no load by its owner's grant alone: its owner's load without the PIN is refused before anything is written
- *      (`pin-needed`), and with it the PIN is shown and the grant given; a card of 2.3 as it was (f).
+ *      (`pin-needed`), and with it the PIN is shown and the grant given; a card of 2.3 as it was (f);
+ *   9  a pretend card that says the real card's key and replays its PIN key's signature, at the writing tap or the set-up's: refused at its
+ *      AUTH, before anything is written (review M1);
+ *   10 a load's tap budgeted at this card's own time a piece where this phone has timed it (the slowest of its last writes and a tenth),
+ *      else 230 ms; the five seconds hold at a full drawer's 257 ms (review M3);
+ *   11 between the taps the screen says the money is made for this card next and that it is tapped once more; leaving after it is made
+ *      asks first, and its row in the history keeps TAP CARD (review M2);
+ *   12 the wallet's cardAdd and a card's SWAP: the first tap reads and learns the keys, the mint is asked with the card away, the write is
+ *      a tap of its own; the PIN once a tap; an owner's write with a stale PIN on a card of 2.3 sends no PIN.
  */
 const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, pad, card: cardUp, settle, keyIn, welcome, speed, named } = require('./flashcard-ui-kit');
@@ -99,9 +107,9 @@ const diff = (a, b, at) => {
     c.sent.length = 0;
     const set = await R.W.cardSetUpFor(c, { pin: '2468', tapLimit: 3000, noPin: 500, price: 60000, only: c.key });
     const list = insOf(c.sent);
-    ok(list.filter((x) => x === 'a4').length === 1 && !list.includes('15') && list.filter((x) => x === '40').length === 1 && list.filter((x) => x === '38').length === 5
+    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === 1 && list.filter((x) => x === '38').length === 5
        && list[list.length - 1] === '01' && list.filter((x) => x === '01').length === 2 && !list.includes('30'),
-       '2  the set-up’s tap: one SELECT, no AUTH (the first tap’s proof), one VERIFY, its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
+       '2  the set-up’s tap: one SELECT, its own AUTH (a fresh proof, review M1), one VERIFY, its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
     c.tap();
     const short = await R.W.cardLook(c, { short: true });
     /* (what the card says only to the PIN given in its tap, the loads left today, and its table, which a short read does not ask, are the
@@ -124,8 +132,8 @@ const diff = (a, b, at) => {
     const wrote = await R.W.cardWrite(c, { pin: '2468', only: c.key });
     const dl = insOf(c.sent);
     // (GROUP_KEYS: the keys of the load's date held to the card before anything is written, as every load does, `cardWriteKeys`)
-    ok(wrote.amount === 1200 && c.balance() === 1200 && !dl.includes('15') && !dl.includes('38') && dl.filter((x) => x === '40').length === 1,
-       '2  its first deposit: no AUTH, nothing taught, the PIN once, its pieces', dl.join(' '));
+    ok(wrote.amount === 1200 && c.balance() === 1200 && dl.filter((x) => x === '15').length === 1 && !dl.includes('38') && dl.filter((x) => x === '40').length === 1,
+       '2  its first deposit: its own AUTH, nothing taught, the PIN once, its pieces', dl.join(' '));
     other.tap();
     const no2 = await R.W.cardWrite(other, { pin: '2468', only: c.key }).then(() => 'written', (e) => e && e.card);
     ok(no2 === 'wrong-card', '2  and a deposit held to that card refuses another', String(no2));
@@ -177,8 +185,8 @@ const diff = (a, b, at) => {
        JSON.stringify(s) + ' ' + R.trace.slice(from).join(' | '));
     ok(!c.state.owner && c.state.pinState === 1 && c.balance() === 1500 && payer.toasts.indexOf('The card is set up for the person who holds it.') >= 0,
        '3  the card is the holder’s, with no owner, and holds the 1,500');
-    ok(c.sent.slice(0, sentFrom).some((a) => a.slice(2, 4) === '15') && !c.sent.slice(sentFrom).some((a) => a.slice(2, 4) === '15'),
-       '3  the first tap proved the card (AUTH), and neither tap after it asked again', insOf(c.sent.slice(sentFrom)).join(' '));
+    ok(c.sent.slice(0, sentFrom).some((a) => a.slice(2, 4) === '15') && c.sent.slice(sentFrom).filter((a) => a.slice(2, 4) === '15').length === 2,
+       '3  every tap proves the card afresh (AUTH): the read, the set-up and the deposit (review M1)', insOf(c.sent.slice(sentFrom)).join(' '));
 
     // 4: left after the set-up's tap: the deposit's sheet finds no card
     const c2 = newCard(H);
@@ -201,6 +209,9 @@ const diff = (a, b, at) => {
     ok(!!again && again.title === 'TAP AGAIN' && again.has('TAP CARD') && again.has('LATER'), '4  and the screen says TAP AGAIN, with LATER', again && again.all);
     if (again) again.press('LATER');
     await settle();
+    // (LATER asks first, review M2: LEAVE IT)
+    if (cardUp(payer) && cardUp(payer).has('LEAVE IT')) cardUp(payer).press('LEAVE IT');
+    await settle();
 
     // 5: the mint not reached after the set-up's tap
     const c3 = newCard(H);
@@ -211,6 +222,9 @@ const diff = (a, b, at) => {
     R.deaf = false;
     const before = R.trace.length;
     cardUp(payer).press('TRY AGAIN');
+    // (the PIN is not kept by the screen that said so: TRY AGAIN asks it again, review LOW)
+    ok(!!pad(payer) && pad(payer).title === 'CARD PIN', '5  TRY AGAIN asks the PIN again: no screen keeps it');
+    pad(payer).type('8642');
     await until('the money on the card after TRY AGAIN', () => c3.balance() === 1500);
     await settle();
     const t5 = R.trace.slice(before);
@@ -279,14 +293,14 @@ const diff = (a, b, at) => {
     ok(sheets.good && sheets.sheets === 2 && sheets.between > 0, '7b two taps, the mint asked between them and never while a sheet was up', JSON.stringify(sheets));
     ok(tap1.includes('15') && tap1.filter((x) => x === '40').length === 1 && tap1[tap1.length - 1] === '1d' && !tap1.includes('30'),
        '7b the first tap: read, proved (AUTH), its PIN shown once, its keys for the date (GROUP_KEYS) last; nothing written', tap1.join(' '));
-    ok(!tap2.includes('15') && tap2.filter((x) => x === '40').length === 1 && tap2.includes('30') && !tap2.includes('45'),
-       '7b-d the second tap: no AUTH (the first tap’s proof, the PIN sealed to the card’s own key), its PIN once, its pieces, and no grant asked', tap2.join(' '));
+    ok(tap2.filter((x) => x === '15').length === 1 && tap2.filter((x) => x === '40').length === 1 && tap2.includes('30') && !tap2.includes('45'),
+       '7b-d the second tap: its own AUTH (review M1), its PIN once, its pieces, and no grant asked', tap2.join(' '));
     // (d) a write by a phone that is not the card's holder asks no grant
     ok(!insOf(c.sent.slice(at)).includes('45'), '7d no ALLOW_LOAD from a phone that is not the card’s holder', insOf(c.sent.slice(at)).join(' '));
     // (e) the budget of a load's tap
     const B = (await funded({ realTapCosts: true }, 0)).W.cardTapBudget();
-    ok(B.provedPieceMs === 170 && B.load === Math.floor((B.tapMs - B.loadOwnMs) / 170) && B.tapMs === 5000 && B.changeTapMs === 4000,
-       '7e a load’s tap is budgeted at 170 ms a piece (157 measured), in its five seconds; a change tap keeps its four', JSON.stringify([B.provedPieceMs, B.load, B.tapMs, B.changeTapMs]));
+    ok(B.provedPieceMs === 230 && B.load === Math.floor((B.tapMs - B.loadOwnMs) / 230) && B.tapMs === 5000 && B.changeTapMs === 4000,
+       '7e a card this phone has not timed: its load’s tap budgeted at 230 ms a piece, in its five seconds; a change tap keeps its four (review M3)', JSON.stringify([B.provedPieceMs, B.load, B.tapMs, B.changeTapMs]));
   }
 
   /* ---- 8: a card of 3.0, its owner's load ------------------------------------------------------------------------------------- */
@@ -314,6 +328,162 @@ const diff = (a, b, at) => {
       const l = insOf(c.sent);
       ok(l.slice(-2).join(' ') === '44 45' && l.indexOf('45') >= 0, '8  2.3: its owner’s load is asked as it was, by the grant, the card’s answer deciding', r + ' ' + l.join(' '));
     }
+  }
+
+  /* ---- 9: a pretend card with the real card's key ------------------------------------------------------------------------------ */
+  {
+    const H = await funded({}, 20000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 20000);
+    const real = newCard(H);
+    real.tap();
+    await H.W.cardSetUp(real, { pin: '1357', recoverable: true });
+    real.tap();
+    await H.W.cardAdd(real, { sats: 2000, pin: '1357' });
+    // the real card's answers to GET_PUBKEY and to GET_NONCE P1 = 1 (its PIN key and that key's signature), as a reader in its tap saw them
+    real.tap();
+    await real.send('00a404000bf04341534855434152440100');
+    const keyAns = await real.send('b010000000');
+    const pinKeyAns = await real.send('b0440100' + '71');
+    // a pretend: another card for everything else, the real card's key and PIN key, and every VERIFY 'taken'
+    const other = newCard(H);
+    other.tap();
+    await H.W.cardSetUp(other, { pin: '1357', recoverable: true });
+    const fakeOf = (inner) => {
+      const f = Object.create(inner);
+      f.sent = [];
+      f.tap = () => inner.tap();
+      f.send = (apdu) => {
+        f.sent.push(apdu);
+        const ins = apdu.slice(2, 4);
+        if (apdu.slice(0, 4) === 'b010') return Promise.resolve(keyAns);
+        if (apdu.slice(0, 6) === 'b04401') return Promise.resolve(pinKeyAns);
+        if (ins === '40') return Promise.resolve('9000');
+        return inner.send(apdu);
+      };
+      return f;
+    };
+    // the stranger's write to the real card, made for it, with the pretend at the writing tap
+    R.nfc = real;
+    real.tap();
+    const read = await R.W.cardLook(real, { short: true });
+    await R.W.cardKeysAsk(real, read, '1357');
+    await R.W.cardPrepare(read, 500, { only: real.key });
+    const fake = fakeOf(other);
+    fake.tap();
+    const r = await R.W.cardWrite(fake, { pin: '1357', only: real.key }).then(() => 'written', (e) => e && e.card);
+    ok(r === 'not-a-card' && !fake.sent.some((a) => /^b030/.test(a)) && R.W.cardOwed().some((x) => x.card === real.key),
+       '9  a pretend card with the real card’s key and its PIN key’s signature at the writing tap: refused at its AUTH, nothing written, the pieces still owed to the real card',
+       r + ' ' + insOf(fake.sent).join(' '));
+    real.tap();
+    await R.W.cardWrite(real, { pin: '1357', only: real.key });
+    ok(real.balance() === 2500 && !R.W.cardOwed().some((x) => x.card === real.key), '9  and the real card takes them at its next tap');
+    // and at a holder's set-up tap
+    const fresh = newCard(H);
+    fresh.tap();
+    await fresh.send('00a404000bf04341534855434152440100');
+    const freshKey = await fresh.send('b010000000');
+    const blank = newCard(H);
+    const fake2 = (() => { const f = fakeOf(blank); f.send = (apdu) => { f.sent.push(apdu); if (apdu.slice(0, 4) === 'b010') return Promise.resolve(freshKey); return blank.send(apdu); }; return f; })();
+    fake2.tap();
+    const r2 = await R.W.cardSetUpFor(fake2, { pin: '2468', only: freshKey.slice(0, -4) }).then(() => 'set up', (e) => e && e.card);
+    ok(r2 === 'not-a-card' && !fake2.sent.some((a) => /^b0(41|32|33)/.test(a)), '9  a pretend at a holder’s set-up tap: refused at its AUTH, nothing written', r2 + ' ' + insOf(fake2.sent).join(' '));
+  }
+
+  /* ---- 10: a load's budget, by this card's own time ------------------------------------------------------------------------------- */
+  {
+    const H = await funded({ realTapCosts: true }, 20000);
+    const c = newCard(H);
+    c.tap();
+    await H.W.cardSetUp(c, { pin: '1357', recoverable: true });
+    c.tap();
+    const seen = await H.W.cardLook(c, { short: true, mine: true });
+    ok(H.W.cardPieceMs(seen) === 230 && H.W.cardLoadCap(seen) === Math.floor(4000 / 230), '10 not timed yet: 230 ms a piece, ' + Math.floor(4000 / 230) + ' pieces a tap', String(H.W.cardPieceMs(seen)));
+    // timed: the slowest of its last writes and a tenth (a full drawer's 257 ms in the timing study)
+    H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify({ [c.key]: [180, 257, 231] }));
+    const each = H.W.cardPieceMs(seen), cap = H.W.cardLoadCap(seen);
+    ok(each === Math.ceil(257 * 1.1) && cap === Math.floor(4000 / each) && 1000 + cap * 257 <= 5000,
+       '10 timed: the slowest of its writes and a tenth, and the five seconds hold at a full drawer’s 257 ms a piece', JSON.stringify({ each, cap, ms: 1000 + cap * 257 }));
+    H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify({ [c.key]: [40, 50, 60, 70] }));
+    ok(H.W.cardPieceMs(seen) === 170, '10 and never under 170 ms, however quick a stand-in was', String(H.W.cardPieceMs(seen)));
+  }
+
+  /* ---- 11: between the taps, what is said; leaving after the money is made ---------------------------------------------------- */
+  {
+    const H = await funded({}, 20000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 20000);
+    const c = newCard(H);
+    c.tap();
+    await H.W.cardSetUp(c, { pin: '1357', recoverable: true });
+    const a = appOn(R);
+    a.price = 60000;
+    await a.refreshBalance();
+    const melts = [];
+    const showMelt = a.showMelt.bind(a);
+    a.showMelt = (text, ...rest) => { melts.push(String(text)); return showMelt(text, ...rest); };
+    R.nfc = c;
+    c.tap();
+    a.fcSendCard();
+    keyIn(a, 600);
+    R.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) R.nfc = null; return null; };
+    pad(a).type('1357');
+    await until('the deposit’s sheet not answered', () => !(a._fcTaps > 0) && R.W.cardOwed().some((x) => x.card === c.key) && !!cardUp(a));
+    await settle();
+    R.fate = null;
+    ok(melts.some((t) => /^Making ₿ ?600 .*for this card\. Tap the card once more to finish\.$/.test(t) || /for this card\. Tap the card once more to finish\.$/.test(t)),
+       '11 before the swap the screen says the money is made for this card, and that it is tapped once more', JSON.stringify(melts));
+    const again = cardUp(a);
+    ok(!!again && again.title === 'TAP AGAIN' && again.has('TAP CARD') && again.has('LATER'), '11 the card not tapped: TAP AGAIN, TAP CARD', again && again.all);
+    again.press('LATER');
+    await settle();
+    const leave = cardUp(a);
+    ok(!!leave && leave.title === 'LEAVE IT FOR LATER?' && /stays on this phone/.test(leave.reason) && /next tap here/.test(leave.reason) && leave.has('TAP CARD') && leave.has('LEAVE IT'),
+       '11 LATER asks first: the money stays on this phone for this card’s next tap here', leave && leave.all);
+    leave.press('LEAVE IT');
+    await settle();
+    // its row in the history: the one the owed pieces are kept under (16-history-lists.js `loadWaits`), and its detail's line and TAP CARD
+    const row = (await R.W.transactions(20)).find((t) => t.card === c.key && t.dir === 'out');
+    const kept = !!row && R.W.cardOwed().some((x) => x.card === c.key && x.kind === 'load' && (x.forHash === row.hash || x.id === row.hash));
+    const histSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '16-history-lists.js'), 'utf8');
+    const rendSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '26-render-history-and-contacts.js'), 'utf8');
+    const markup = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'markup.html'), 'utf8');
+    ok(kept && /loadWaits: \(\(\) => \{[\s\S]{0,300}r\.kind === 'load'/.test(histSrc) && /txCardLine: tx\.loadWaits\s*\? 'This money is made for the card and waits on this phone/.test(rendSrc)
+       && /txCardTapShow: !!tx\.loadWaits/.test(rendSrc) && /<sc-if value="\{\{ txCardTapShow \}\}"><div sc-camel-on-click="\{\{ txCardTap \}\}"[^>]*>TAP CARD<\/div><\/sc-if>/.test(markup),
+       '11 its row in the history: the money waits on this phone for the card, with TAP CARD', JSON.stringify({ kept }));
+    R.nfc = c;
+    c.tap();
+    await R.W.cardWrite(c, { pin: '1357' });
+    ok(c.balance() === 600 && !R.W.cardOwed().some((x) => x.card === c.key), '11 and the card’s next tap here puts it on');
+  }
+
+  /* ---- 12: cardAdd and SWAP, the card away while the mint is asked ---------------------------------------------------------- */
+  {
+    const H = await funded({}, 20000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 20000);
+    const c = newCard(H);
+    c.tap();
+    await H.W.cardSetUp(c, { pin: '1357', recoverable: true });
+    // a stranger's cardAdd, on the phone's sheets
+    R.nfc = c;
+    const from = R.trace.length;
+    c.sent.length = 0;
+    const r = await R.W.cardSession('Hold the card.', (link) => R.W.cardAdd(link, { sats: 700, pin: '1357' }));
+    await settle();
+    const sh = sheetsOf(R, from);
+    const list = insOf(c.sent);
+    ok(r.amount === 700 && c.balance() === 700 && sh.good && sh.sheets === 2 && sh.between > 0 && list.filter((x) => x === '40').length === 2 && list.filter((x) => x === '15').length === 2,
+       '12 cardAdd: two sheets, the mint asked between them and never while one was up, the PIN once and AUTH once in each', JSON.stringify(sh) + ' ' + list.join(' '));
+    // the owner's own cardAdd on a stand-in: two taps (the card tapped again), one VERIFY each
+    c.tap();
+    c.sent.length = 0;
+    await H.W.cardAdd(c, { sats: 300, pin: '1357' });
+    const l2 = insOf(c.sent);
+    ok(c.balance() === 1000 && l2.filter((x) => x === 'a4').length === 2 && l2.filter((x) => x === '40').length <= 2,
+       '12 the owner’s cardAdd: two taps, the PIN at most once in each', l2.join(' '));
+    // (owner: true with a stale PIN on a 2.3 card: no PIN sent, the grant decides, as it was)
+    c.tap();
+    c.sent.length = 0;
+    await H.W.cardWrite(c, { owner: true, pin: '0000' }).then(() => null, () => null);
+    ok(!insOf(c.sent).includes('40'), '12 an owner’s write with a stale PIN on a card of 2.3 sends no PIN', insOf(c.sent).join(' '));
   }
 
   console.log(failed ? '\n' + failed + ' failed' : '\nall flashcard-setup-holds checks pass');

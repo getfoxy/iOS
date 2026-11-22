@@ -745,7 +745,9 @@
       /* A card's payment taken while this phone was offline: what it is while it waits for the mint, and, where it did
        * not settle, why, in one sentence (the card that said so at the time had more: 11-cards.js, `cardKeptLostCard`).
        * Amber while it waits, red once it failed. No CLAIM NOW: the claim runs by itself whenever there is a route. */
-      txCardLine: tx.cardWaits
+      txCardLine: tx.loadWaits
+        ? 'This money is made for the card and waits on this phone. Only that card can take it. Tap TAP CARD and hold the card to put it on.'
+        : tx.cardWaits
         ? 'A card paid this while this phone was offline. The card signed it over to this phone, and Foxy settles it with '
           + 'the mint the next time this phone is online.'
           + (tx.cardDate > 0 && this.fcDay ? ' Be online before ' + this.fcDay(tx.cardDate) + ': after that the card\u2019s owner can take it back.' : '')
@@ -758,7 +760,10 @@
         : (tx.failed && tx.cardKept === 'retired')
         ? 'The mint changed its keys or its fee after the card paid, and would not take the card\u2019s signature, so it is not in your balance.'
         : '',
-      txCardShow: !!(tx.cardWaits || (tx.failed && /^(spent|unwound|retired)$/.test(String(tx.cardKept || '')))),
+      txCardShow: !!(tx.loadWaits || tx.cardWaits || (tx.failed && /^(spent|unwound|retired)$/.test(String(tx.cardKept || '')))),
+      // (money made for a card and not on it yet: TAP CARD puts it on, with the card's PIN, `fcWriteAsk`)
+      txCardTapShow: !!tx.loadWaits,
+      txCardTap: () => { if (this.fcWriteAsk) this.fcWriteAsk({}); },
       txCardBg: tx.failed ? 'rgba(var(--bad-rgb),.1)' : 'rgba(247,147,26,.1)',
       txCardEdge: tx.failed ? 'rgba(var(--bad-rgb),.45)' : 'rgba(247,147,26,.45)',
       txCardInk: tx.failed ? 'var(--bad)' : 'var(--btc-ink)',

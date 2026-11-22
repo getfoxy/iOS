@@ -4830,9 +4830,33 @@
   var CARD_PIECE_MS = 205;
   /* A piece of a load goes on with the mint's proof kept (the piece, then 96 bytes of proof): 270 ms each on a phone, measured at a first
    * load (21 pieces written in 5,635 ms; 20 in 4,502 ms). Every load's piece is budgeted at this; change keeps CARD_PIECE_MS. */
-  /* (2026-11-21: 170, where it was 230: the measured 157 ms a piece with its proof, CARD_BAR_PIECE_MS, with a margin of about a tenth. The five
-   * seconds of a load and the four of a change tap stand.) */
-  var CARD_PROVED_PIECE_MS = 170;
+  /* (2026-11-21: 230 still where this phone has not timed this card: the timing study's 231 to 257 ms a piece as a drawer fills, and 205 to
+   * 270 ms on phones, leave no room to go lower blind. A card this phone has written to before is budgeted at what its own loads took,
+   * `cardProvedMs(card)`.) */
+  var CARD_PROVED_PIECE_MS = 230;
+  /* A card's own time a piece of a load, from this phone's earlier writes to it (`cardPieceNote`: the milliseconds from a write's first load
+   * command to its last answer over the pieces it wrote, a write of CARD_PIECE_TIMED pieces or more with nothing taught in it, the last
+   * CARD_PIECE_KEPT of them, by the card's key): the slowest of them with a tenth more, never under CARD_PIECE_LEAST nor over
+   * CARD_PIECE_MOST. The slowest, since a drawer that fills writes slower (the study's 231 to 257 ms): the five seconds hold on a full one. */
+  var CARD_PIECE_TIMES = 'foxy.flashcard.piecetimes', CARD_PIECE_TIMED = 4, CARD_PIECE_KEPT = 5, CARD_PIECE_LEAST = 170, CARD_PIECE_MOST = 320;
+  function cardPieceNote(key, ms) {
+    var each = Math.round(Number(ms) || 0);
+    if (!key || !(each > 0)) return;
+    try {
+      var all = load(CARD_PIECE_TIMES, {});
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+      all[key] = (Array.isArray(all[key]) ? all[key] : []).concat([each]).slice(-CARD_PIECE_KEPT);
+      save(CARD_PIECE_TIMES, all);
+    } catch (e) {}
+  }
+  function cardPieceMeasured(key) {
+    try {
+      var all = load(CARD_PIECE_TIMES, {});
+      var list = (all && Array.isArray(all[key])) ? all[key].map(Number).filter(function (n) { return n > 0; }) : [];
+      if (!list.length) return 0;
+      return Math.min(CARD_PIECE_MOST, Math.max(CARD_PIECE_LEAST, Math.ceil(Math.max.apply(null, list) * 1.1)));
+    } catch (e) { return 0; }
+  }
   // (2.3: and the card's keys for the load's date, GROUP_KEYS, asked before the write, `cardWriteKeys`: about 0.16 s on a card)
   // the read and the PIN (about 0.8 s on a phone) and those keys, with a margin
   var CARD_LOAD_OWN_MS = 1000;
@@ -4843,7 +4867,13 @@
   /* (`FoxyWallet._tapCosts`, { loadOwn, provedPiece }: the two costs of a load's tap another way, for the suites whose subject is not the time a tap
    * takes and which cut drawers as they were cut at 110 ms a piece; the page itself never sets it) */
   function cardLoadOwnMs() { var t = /** @type {any} */ (FoxyWallet)._tapCosts; return (t && Number(t.loadOwn) > 0) ? Number(t.loadOwn) : CARD_LOAD_OWN_MS; }
-  function cardProvedMs() { var t = /** @type {any} */ (FoxyWallet)._tapCosts; return (t && Number(t.provedPiece) > 0) ? Number(t.provedPiece) : CARD_PROVED_PIECE_MS; }
+  /** @param {any=} card */
+  function cardProvedMs(card) {
+    var t = /** @type {any} */ (FoxyWallet)._tapCosts;
+    if (t && Number(t.provedPiece) > 0) return Number(t.provedPiece);
+    var mine = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key) : 0;
+    return mine > 0 ? mine : CARD_PROVED_PIECE_MS;
+  }
   /* The held taps (software 1.21 and on), by the card's own count of askings answered 6A98 "keep holding", at about 0.75 s an asking measured: the
    * owner's claim 4 askings (about 3 s), a card with no owner's history 7 (about 4 s), a reset by the PIN 24 in all
    * (about 15 s). A slower card holds longer for the same counts, so these are said as "about". `CARD_RESET_ASKINGS` is the most the phone asks a
@@ -5760,7 +5790,7 @@
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
   function cardTapCap(card, kind) {
     var own = kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs();
-    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs())));
+    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
   }
 
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
@@ -7169,6 +7199,8 @@
       // (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js)
       if (tapRows.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
       out.loadMs = loadMs;
+      // (this card's own time a piece, for its next loads' budget, `cardProvedMs`: a write of enough pieces with nothing taught in it)
+      if (written >= CARD_PIECE_TIMED && !taught && loadMs > 0) cardPieceNote(card.key, loadMs / written);
       out.blind = blindWrote;
       out.cleared = cleared;
       return out;

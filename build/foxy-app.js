@@ -14175,6 +14175,10 @@ class Component extends DCLogic {
            * `cardKept` is how it ended where it did not settle (spent, retired, unwound), and `cardDate` the date it must
            * settle by (0: none). */
           cardWaits: t.cardKept === 'waiting' && t.state !== 'failed',
+          /* Money made for a card and not on it yet (a send whose last tap did not happen, 26f-flashcard.js `fcSendLoad`): kept on this
+           * phone, owed to that card alone, and put on at its next tap here (the detail's TAP CARD). */
+          loadWaits: (() => { try { const Wd = this.fcW && this.fcW(); return !!(t.card && t.dir === 'out' && Wd && Wd.cardOwed
+            && (Wd.cardOwed() || []).some((r) => r && r.card === t.card && (r.forHash === t.hash || r.id === t.hash) && r.kind === 'load')); } catch (e) { return false; } })(),
           cardKept: t.cardKept || '',
           cardDate: Number(t.cardDate) || 0,
           // 'signature' where the mint refused the card's signature, which is said as that
@@ -21150,7 +21154,9 @@ class Component extends DCLogic {
       /* A card's payment taken while this phone was offline: what it is while it waits for the mint, and, where it did
        * not settle, why, in one sentence (the card that said so at the time had more: 11-cards.js, `cardKeptLostCard`).
        * Amber while it waits, red once it failed. No CLAIM NOW: the claim runs by itself whenever there is a route. */
-      txCardLine: tx.cardWaits
+      txCardLine: tx.loadWaits
+        ? 'This money is made for the card and waits on this phone. Only that card can take it. Tap TAP CARD and hold the card to put it on.'
+        : tx.cardWaits
         ? 'A card paid this while this phone was offline. The card signed it over to this phone, and Foxy settles it with '
           + 'the mint the next time this phone is online.'
           + (tx.cardDate > 0 && this.fcDay ? ' Be online before ' + this.fcDay(tx.cardDate) + ': after that the card\u2019s owner can take it back.' : '')
@@ -21163,7 +21169,10 @@ class Component extends DCLogic {
         : (tx.failed && tx.cardKept === 'retired')
         ? 'The mint changed its keys or its fee after the card paid, and would not take the card\u2019s signature, so it is not in your balance.'
         : '',
-      txCardShow: !!(tx.cardWaits || (tx.failed && /^(spent|unwound|retired)$/.test(String(tx.cardKept || '')))),
+      txCardShow: !!(tx.loadWaits || tx.cardWaits || (tx.failed && /^(spent|unwound|retired)$/.test(String(tx.cardKept || '')))),
+      // (money made for a card and not on it yet: TAP CARD puts it on, with the card's PIN, `fcWriteAsk`)
+      txCardTapShow: !!tx.loadWaits,
+      txCardTap: () => { if (this.fcWriteAsk) this.fcWriteAsk({}); },
       txCardBg: tx.failed ? 'rgba(var(--bad-rgb),.1)' : 'rgba(247,147,26,.1)',
       txCardEdge: tx.failed ? 'rgba(var(--bad-rgb),.45)' : 'rgba(247,147,26,.45)',
       txCardInk: tx.failed ? 'var(--bad)' : 'var(--btc-ink)',
@@ -30475,7 +30484,18 @@ class Component extends DCLogic {
       words: after ? this.FC_TAP_WORDS.back + ' ' + this.fcNoPinWords() : this.FC_TAP_WORDS.load,
       chip: { icon: 'lock', text: this.FC_TAP_CHIPS.lock },
       solid: { label: 'TAP CARD', go: () => this.fcWriteAsk(opt) },
-      plain: { label: 'LATER', go: () => this.fcReleaseConfirm('the change is left for later') },
+      plain: { label: 'LATER', go: () => (opt.leaveAsks ? this.fcLeaveAsk(opt, owed, sum.unit) : this.fcReleaseConfirm('the change is left for later')) },
+    });
+  }
+
+  /* LATER on TAP AGAIN after a send's last tap did not happen (`leaveAsks`, `fcSendLoad`): asked first, since the money was made for this
+   * card alone and cannot come back to this phone's balance: it stays here for the card's next tap. TAP CARD is the tap now. */
+  fcLeaveAsk(opt, owed, unit) {
+    this.blockedCard('fc-send-leave', {
+      tone: 'warn', title: 'LEAVE IT FOR LATER?',
+      reason: this.fcPrice(owed, unit) + ' is made for this card and stays on this phone. It goes on at this card’s next tap here, with its PIN. Only this card can take it.',
+      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({}, opt, { leaveAsks: undefined })),
+      shut: { label: 'LEAVE IT', pill: true },
     });
   }
 
@@ -32359,11 +32379,13 @@ class Component extends DCLogic {
       cta: 'TAKE ' + this.fcPrice(total, from) + ' OFF',
     }, (pin) => {
       this.setState({ swapBusy: true, swapErr: '', swapErrAmount: false });
-      let took = 0;
+      let took = 0, seen = null;
       this.fcApprove({ label: 'set-limit', lift: true, card: sc.key }).then(() => this.fcTap({ flow: 'swap', amount: this.stageMoney(total, from), warm: true },
                  (link, on, progress) => W.cardWithdraw(link, { pin, sats: total, unit: from, on, progress, only: sc.key })))
         .then((r) => {
           took = this.fcAmt(r);
+          // (the card as this tap left it, its pieces signed away taken off: what the swap's pieces are cut for, with no second read, `fcSwapOn`)
+          seen = (r && r.card && r.card.key === sc.key) ? r.card : null;
           if (r && r.hash) this.txIsNew(r.hash);
           this.refreshBalance();
           // the swap at the mint, with no card: at the rate shown while it holds, a new one for what came off where not
@@ -32383,17 +32405,17 @@ class Component extends DCLogic {
           this.loadHistory();
           this.setState({ swapBusy: false, swapQuote: null });
           if (sw && sw.state === 'pending') { this.fcSwapPending(sw, took, from); return; }
-          if (!(sw && sw.state === 'done')) { this.fcSwapBack(took, from, pin, sc.key); return; }
+          if (!(sw && sw.state === 'done')) { this.fcSwapBack(took, from, pin, sc.key, seen); return; }
           /* (what the mint's fee reserve did not use came back to this phone in the currency that left: it goes back on the card in the
            * same tap, `back`) */
           const left = Math.max(0, took - Math.round(Number(sw.from && sw.from.amount) || 0));
-          this.fcSwapOn(Math.round(Number(sw.to && sw.to.amount) || 0), to, pin, sw, left > 0 ? { amount: left, unit: from } : null, sc.key);
+          this.fcSwapOn(Math.round(Number(sw.to && sw.to.amount) || 0), to, pin, sw, left > 0 ? { amount: left, unit: from } : null, sc.key, seen);
         }, (e) => {
           this.hideMelt();
           this.setState({ swapBusy: false });
           // nothing came off the card: said as any card's refusal is, and the confirmation stays
           if (!(took > 0)) { this.fcFailed(e, { taken: true, again: () => this.fcSwapGo(q) }); return; }
-          this.fcSwapBack(took, from, pin, sc.key);
+          this.fcSwapBack(took, from, pin, sc.key, seen);
         });
     });
   }
@@ -32419,14 +32441,14 @@ class Component extends DCLogic {
 
   // the swap was not made: what came off the card is in this phone, in the currency it left in, to put back or keep
   // (`key`: the card it came off, which PUT IT BACK puts it on and no other)
-  fcSwapBack(took, unit, pin, key) {
+  fcSwapBack(took, unit, pin, key, seen) {
     this._swapCard = null;
     this.setState({ screen: 'flashcard', stack: [] });
     this.haptic && this.haptic('warning');
     this.blockedCard('fc-swap-back', {
       tone: 'warn', title: 'NOT SWAPPED',
       reason: this.fcBoth(took, unit) + ' came off the card and is in this phone. Put it back on the card, or leave it in this phone.',
-      retry: 'PUT IT BACK', go: () => this.fcSwapOn(took, unit, pin, null, null, key),
+      retry: 'PUT IT BACK', go: () => this.fcSwapOn(took, unit, pin, null, null, key, seen),
       shut: { label: 'LEAVE IT', pill: true },
     });
   }
@@ -32434,33 +32456,82 @@ class Component extends DCLogic {
   // the second tap: what the swap brought (or what came off, put back) onto the card, in its currency
   /* `back`: what the mint's fee reserve did not use, { amount, unit } in the currency that left, put back on in the same tap; where it
    * cannot be made for the card it stays in this phone, and the swap's end says so. */
-  /* `key`: the card the swap is for (the one whose first tap it took from). The second tap is held to it: another card at the reader
-   * is refused by the wallet before anything is made (`wrong-card`, `cardPrepare`'s `only`), so nothing is owed to that card or
-   * written on it, and the screen asks for the right card again. */
-  fcSwapOn(amount, unit, pin, sw, back, key) {
+  /* `key`: the card the swap is for (the one whose first tap it took from). The pieces are made for it alone (`cardPrepare`'s `only`), and
+   * the write is held to it: another card at the reader is refused before anything is written to it (`wrong-card`, `cardWrite`'s `only`),
+   * nothing is owed to that card, and the screen asks for the right card again. */
+  /* The card is never held while the mint is asked (the keeper's rule of 2026-11-21): the pieces are made first, with no card held, for the
+   * card as the swap's first tap left it (`seen`), locked to the keys of the load's date as this phone holds them (the owner's c, or the
+   * card's word in that tap); then one tap writes them, under the PIN, taking the first tap's proof of the card (`only`). With no such read
+   * (PUT IT BACK after a swap not made, a phone that must ask the card its keys), a tap reads the card and asks its keys under the PIN
+   * first, and lets it go (`fcSwapRead`). */
+  fcSwapOn(amount, unit, pin, sw, back, key, seen) {
     const W = this.fcW();
     if (!W || !(amount > 0)) return;
-    let made = null, backOn = 0;
     const only = key || undefined;
     // (nothing of an earlier swap's card is kept for this one's SWAPPED, 26i-swap.js `swapDoneClose`)
     this._fcSwapWrote = null;
-    this.fcTap({ flow: 'swap', amount: this.stageMoney(amount, unit), warm: true }, (link, on) => {
-      on('mint');
-      // (the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them: `cardKeysAsk`)
-      return W.cardLook(link, { short: true }).then((card) => (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => W.cardPrepare(card, amount, { unit, only })).then((m) => {
-        if (!(back && back.amount > 0)) return m;
-        if (m && m.hash) this.txIsNew(m.hash);
-        return W.cardPrepare(card, back.amount, { unit: back.unit, only }).then((b) => {
-          backOn = back.amount;
-          if (b && b.hash) this.txIsNew(b.hash);
-          return m;
-        }, (eB) => { console.warn('[foxy] card: the swap fee’s unused part stays in this phone:', (eB && eB.message) || eB); return m; });
-      })).then((m) => {
-        made = m;
-        if (m && m.hash) this.txIsNew(m.hash);
-        on('writing');
-        return W.cardWrite(link, { pin: pin || undefined, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
+    let backOn = 0;
+    const make = (card) => W.cardPrepare(card, amount, { unit, only }).then((m) => {
+      if (m && m.hash) this.txIsNew(m.hash);
+      if (!(back && back.amount > 0)) return m;
+      return W.cardPrepare(card, back.amount, { unit: back.unit, only }).then((b) => {
+        backOn = back.amount;
+        if (b && b.hash) this.txIsNew(b.hash);
+        return m;
+      }, (eB) => { console.warn('[foxy] card: the swap fee’s unused part stays in this phone:', (eB && eB.message) || eB); return m; });
+    });
+    if (this.showMelt) this.showMelt('Making ' + this.fcBoth(amount, unit) + ' for this card. Tap the card once more to finish.', 0);
+    const ready = (seen && seen.key === key && W.cardLoadKeysKnown)
+      ? Promise.resolve().then(() => W.cardLoadKeysKnown(seen)).then((yes) => (yes ? seen : this.fcSwapRead(pin, key)), () => this.fcSwapRead(pin, key))
+      : this.fcSwapRead(pin, key);
+    ready.then((card) => {
+      if (this.showMelt) this.showMelt('Making ' + this.fcBoth(amount, unit) + ' for this card. Tap the card once more to finish.', 0);
+      return make(card);
+    }).then(() => {
+      if (this.hideMelt) this.hideMelt();
+      this.fcSwapWrite(amount, unit, pin, sw, back, key, () => backOn);
+    }, (e) => {
+      if (this.hideMelt) this.hideMelt();
+      this.refreshBalance();
+      this.loadHistory();
+      this.haptic && this.haptic('warning');
+      // nothing made for the card: what the swap brought is in this phone
+      this.blockedCard('fc-swap-left', {
+        tone: 'warn', title: sw ? 'SWAPPED, NOT ON THE CARD' : 'NOT ON THE CARD',
+        reason: this.fcBoth(amount, unit) + ' is in this phone. Tap the card to put it on, or leave it in this phone.'
+          + ((e && e.message) ? ' ' + String(e.message) : ''),
+        retry: 'TAP CARD', go: () => this.fcSwapOn(amount, unit, pin, sw, back, key, null),
+        shut: { label: 'LEAVE IT', pill: true, tap: () => { this._swapCard = null; } },
       });
+    });
+  }
+
+  /* A tap that reads the swap's card and asks its keys for the load's date under its PIN (`cardKeysAsk`: nothing asked of the card where this
+   * phone holds them), held to that card (`wrong-card`), and lets it go. Resolves the card as read. */
+  fcSwapRead(pin, key) {
+    const W = this.fcW();
+    if (this.hideMelt) this.hideMelt();
+    return this.fcTap({ flow: 'swap' }, (link, on) => {
+      on('reading');
+      return W.cardLook(link, { short: true }).then((card) => {
+        if (key && card.key !== key) {
+          const e = /** @type {any} */ (new Error('That is not the card on the screen. Nothing was put on it.'));
+          e.card = 'wrong-card';
+          throw e;
+        }
+        return (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => card);
+      });
+    });
+  }
+
+  /* The swap's write: one tap, the pieces made for the card (`key`) under its PIN. Another card held up: nothing written to it, A DIFFERENT
+   * CARD, and TAP CARD writes them on the right one. Cut short: they are owed to the card and go on at its next tap. */
+  fcSwapWrite(amount, unit, pin, sw, back, key, backOn) {
+    const W = this.fcW();
+    if (!W) return;
+    this.fcTap({ flow: 'swap', amount: this.stageMoney(amount, unit) }, (link, on, progress) => {
+      on('writing');
+      return W.cardWrite(link, { pin: pin || undefined, progress, only: key || undefined, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
     }).then((r) => {
       this._swapCard = null;
       this.refreshBalance();
@@ -32469,8 +32540,9 @@ class Component extends DCLogic {
       /* The card as the write read it: shown now where the card's screen is up, and kept for SWAPPED's close onto it (26i-swap.js,
        * `swapDoneClose`), which is off the card's screen while this runs and found it stale ("I had to go home and rescan"). */
       if (r && r.card) { this._fcSwapWrote = r.card; this.fcShow(r.card); }
+      const on = backOn();
       if (back && back.amount > 0) {
-        this.toast(backOn > 0 ? this.fcBoth(backOn, back.unit) + ' of the mint’s fee was not used and is back on the card.'
+        this.toast(on > 0 ? this.fcBoth(on, back.unit) + ' of the mint’s fee was not used and is back on the card.'
           : this.fcBoth(back.amount, back.unit) + ' of the mint’s fee was not used. It is in this phone.');
       }
       if (sw) { this.setState({ swapBusy: false, swapResult: sw, screen: 'swapDone', stack: ['flashcard'] }); return; }
@@ -32479,27 +32551,22 @@ class Component extends DCLogic {
     }, (e) => {
       this.refreshBalance();
       this.loadHistory();
-      // made for the card and not written: it goes on at the card's next tap, as anything made for a card does
-      if (made) { this._swapCard = null; this.setState({ screen: 'flashcard', stack: [] }); this.fcStillWaiting({ noPin: !pin }); return; }
       this.haptic && this.haptic('warning');
-      // another card at the second tap: nothing was made for it or put on it; the money is in this phone for the right card
+      // another card at the write: nothing was written to it or owed to it; what was made waits for the card on the screen
       if (e && e.card === 'wrong-card') {
         this.blockedCard('fc-swap-left', {
           tone: 'warn', title: 'A DIFFERENT CARD',
           reason: 'That is not the card on the screen. Nothing was put on it. ' + this.fcBoth(amount, unit)
-            + ' is in this phone. Tap the card on the screen to put it on, or leave it in this phone.',
-          retry: 'TAP CARD', go: () => this.fcSwapOn(amount, unit, pin, sw, back, key),
-          shut: { label: 'LEAVE IT', pill: true, tap: () => { this._swapCard = null; } },
+            + ' waits for the card on the screen. Tap it to put it on.',
+          retry: 'TAP CARD', go: () => this.fcSwapWrite(amount, unit, pin, sw, back, key, backOn),
+          shut: { label: 'LATER', pill: true, tap: () => { this._swapCard = null; } },
         });
         return;
       }
-      this.blockedCard('fc-swap-left', {
-        tone: 'warn', title: sw ? 'SWAPPED, NOT ON THE CARD' : 'NOT ON THE CARD',
-        reason: this.fcBoth(amount, unit) + ' is in this phone. Tap the card to put it on, or leave it in this phone.'
-          + ((e && e.message) ? ' ' + String(e.message) : ''),
-        retry: 'TAP CARD', go: () => this.fcSwapOn(amount, unit, pin, sw, back, key),
-        shut: { label: 'LEAVE IT', pill: true, tap: () => { this._swapCard = null; } },
-      });
+      // made for the card and not written: it goes on at the card's next tap, as anything made for a card does
+      this._swapCard = null;
+      this.setState({ screen: 'flashcard', stack: [] });
+      this.fcStillWaiting({ noPin: !pin });
     });
   }
 
@@ -33718,7 +33785,8 @@ class Component extends DCLogic {
   fcXlWrite(x, made, pin, owner) {
     const W = this.fcW();
     const cu = x.cardUnit;
-    const how = owner ? { owner: true } : { pin: pin || undefined };
+    // (held to the card that was read: another card held up is refused before anything is written, `cardWrite`'s `only`)
+    const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});
     this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu) }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
       .then((r) => {
         this.fcXmHome();
@@ -33851,14 +33919,23 @@ class Component extends DCLogic {
         // the pieces exist and are owed to that card: they go on at its next tap, with its PIN
         if (e && (e.card === 'cancelled' || e.card === 'gone')) {
           this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
-          this.fcStillWaiting({ noPin: !pin });
+          this.fcStillWaiting({ noPin: !pin, leaveAsks: true });
           return;
         }
-        this.fcFailed(e, { again: () => ((e && e.card === 'wrong-pin') ? this.fcWriteAsk({}) : this.fcWriteRun(pin || '', {})), pinAgain: () => this.fcWriteAsk({ pin: true }) });
+        // (the PIN is not kept for a TRY AGAIN: the pad asks it again, and the write is held to this card, `cardWrite`'s `only`)
+        this.fcFailed(e, { again: () => this.fcWriteAsk({ leaveAsks: true }), pinAgain: () => this.fcWriteAsk({ pin: true, leaveAsks: true }) });
         return;
       }
-      // nothing made: the pieces made again, with no card held, and then the write's tap
-      const again = () => this.fcSendLoad(card, sats, unit, alt, pin, o);
+      /* nothing made. The card's keys for the load were not known after all (`keys-needed`): back to a tap that asks them, the PIN asked
+       * again; otherwise the pieces made again with no card held, and then the write's tap */
+      if (e && e.card === 'keys-needed') { pin = ''; this.fcFailed(e, { again: () => this.fcSendAsk(sats, unit, alt) }); return; }
+      /* (the PIN is not held by the screen that says so: TRY AGAIN asks it again, so it lives only until this flow's screen closes) */
+      const again = () => {
+        if (!(card.info && card.info.pinSet)) { this.fcSendLoad(card, sats, unit, alt, '', o); return; }
+        this.fcAskPin({ title: 'CARD PIN', subtitle: 'To put ' + this.fcBoth(sats, unit) + ' on the card.', cta: 'TAP CARD' },
+                      (p2) => this.fcSendLoad(card, sats, unit, alt, p2, o));
+      };
+      pin = '';
       if (e && e.card) { this.fcFailed(e, { again }); return; }
       // (the mint not reached, or its own refusal: said with TRY AGAIN, which the card's own failures have and this one would not)
       this.haptic && this.haptic('error');
@@ -33872,9 +33949,11 @@ class Component extends DCLogic {
 
   /* What the screen says between a send's two taps, while the mint makes the pieces (no card held). The place for the tap animations' own
    * screen (b24/tap-animations): the card read (or set up), and TAP AGAIN once the pieces are made. */
+  /* (said plainly before the swap, the keeper's rule: the money is made for this card next, and the card is tapped once more to finish; no
+   * LATER here. Leaving after it is made asks first, `fcLeaveAsk`, and the history's row of it keeps a TAP CARD, `loadWaits`.) */
   fcSendBetween(card, sats, unit) {
     void card;
-    if (this.showMelt) this.showMelt('Getting ' + this.fcBoth(sats, unit) + ' ready for the card…', 0);
+    if (this.showMelt) this.showMelt('Making ' + this.fcBoth(sats, unit) + ' for this card. Tap the card once more to finish.', 0);
   }
 
 
