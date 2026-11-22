@@ -10,8 +10,9 @@
  *     answer to this phone's own swap, whose proof the library checked;
  *   - every other piece still proved before it is named: a phone with no record of the load reads every proof, and a piece that differs
  *     from the record in its point is read too;
- *   - no GET_LOG in the withdrawal's read (the owner's next look reads it, and says what is new since), and no table of keysets for all
- *     of a card (no change is made in that tap);
+ *   - the card's log (GET_LOG, its receipts) read in the withdrawal's own tap, as before b30 (the keeper's rule of 2026-11-21: deferring
+ *     it to the owner's next look was not worth its tenth of a second), and no table of keysets for all of a card (no change is made in
+ *     that tap);
  *   - six outputs at the most, one OUTPUTS command, for the same amount;
  *   - the lift and put-back of the limit, the PIN, BEGIN and SIGN as they were.
  */
@@ -60,19 +61,19 @@ async function loadedHere() {
        'all ' + n + ' pieces come off, 2,500 into this phone, and the limit of 600 is back on the card', JSON.stringify({ amount: got.amount, left: placed(card).length, limit: card.state.record.limit }));
     ok(!c.GET_DLEQ && lines.some((l) => new RegExp('proved before they are named: ' + n + ' of ' + n + ' proven \\(' + n + ' by this phone’s own record of loading them, ' + n + ' not read\\).*\\(0 more command').test(l)),
        'no GET_DLEQ: every piece is exactly one this phone put on the card, and the log says so', lines.filter((l) => /proved before/.test(l)).join(' | '));
-    ok(!c.GET_LOG && !c['GET_CARD/2'] && c['GET_CARD/0'] === 1, 'no GET_LOG and no table of keysets in the withdrawal’s read; the record read once', JSON.stringify(c));
+    ok(c.GET_LOG >= 1 && !!(got.card && got.card.log) && !c['GET_CARD/2'] && c['GET_CARD/0'] === 1,
+       'the log read in the withdrawal’s own tap (GET_LOG), and no table of keysets; the record read once', JSON.stringify(c));
     ok(c.OUTPUTS === 1 && c.BEGIN === 1 && c.SIGN === 1 && c.VERIFY_PIN === 1 && c.SET_LIMIT_OWNER === 2 && c.ALLOW_LOAD === 1 && c.GET_INFO === 2,
        'one OUTPUTS command (six outputs at the most); the PIN, the lift and its put-back, the grant and the owner’s GET_INFO as ever', JSON.stringify(c));
     const swap = lines.filter((l) => /card: signed in/.test(l)).join(' | ');
     const outs = Number((/, (\d+) outputs /.exec(swap) || [])[1]);
     ok(outs > 0 && outs <= 6, 'the swap is set out with at most six outputs', swap);
     ok(card.sent.length <= 35, 'in no more than 35 commands (the measured tap was 52 for 35 pieces; this card holds ' + n + ')', String(card.sent.length));
-    // the owner's next look reads the log, and says what is new since the look before the withdrawal
+    // the owner's next look reads the log too, as every look of the owner's does
     card.tap();
     card.sent.length = 0;
     const look = await H.W.cardLook(card, { mine: true });
-    ok(counts(card).GET_LOG >= 1 && !!look.log && !!look.log.since && look.log.since.taps >= 1,
-       'the owner’s next look reads the log, with the withdrawal among what is new since', JSON.stringify(look.log && look.log.since));
+    ok(counts(card).GET_LOG >= 1 && !!look.log, 'the owner’s next look reads the log as ever', JSON.stringify(counts(card)));
     await settle();
   }
 

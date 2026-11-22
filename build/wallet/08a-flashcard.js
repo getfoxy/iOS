@@ -3512,12 +3512,10 @@
           return c;
         });
       }).then(function (c) {
-        /* and the card's own log, which the owner's grant opens; not in a holder's own taking-off (`o.noLog`), which has no use for it with
-         * the card held: what the card has done since is read at the owner's next look, the counts and up to sixteen receipts, and
-         * nothing of the money goes by it (GET_LOG twice, about a tenth of a second of a withdrawal's hold, 2026-11-21) */
-        if (o.noLog) return c;
-        return cardLogRead(t, c).then(function (c2) { mark('log'); return c2; });
-      }).then(function (c) { return said(c); });
+        /* and the card's own log, which the owner's grant opens: in every read that gives it, a holder's own taking-off too (its deferral to
+         * the owner's next look was not worth its tenth of a second, the keeper's rule of 2026-11-21) */
+        return cardLogRead(t, c);
+      }).then(function (c) { mark('log'); return said(c); });
     });
   }
 
@@ -12085,8 +12083,7 @@
      * a second, and often two or three, at the start of every withdrawal.)
      * What is on the card is then not written down from this read
      * (`card.proved`); what it signs for is, as it always was. */
-    // (and with no log read: `noLog`, the owner's next look reads it)
-    return cardLook(link, { mine: !!o.lift, noAuth: true, brief: !o.lift && !o.all, noLog: !!o.lift, noTable: !!(o.lift && o.all) }).then(function (c) {
+    return cardLook(link, { mine: !!o.lift, noAuth: true, brief: !o.lift && !o.all, noTable: !!(o.lift && o.all) }).then(function (c) {
       card = c;
       /* `o.only`: the card the screen is for, by its key. Another card held to the phone is said to be another card here, before
        * any PIN or signature is asked of it (paying out of this phone from a card's screen pays from that card and no other). */
