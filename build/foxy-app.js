@@ -14780,6 +14780,14 @@ class Component extends DCLogic {
     clearTimeout(this._spResumeT);
     // the wallet cannot say yet whether a bill is open: come back to it
     if (!W || !W.splitPending) { this.splitWatchLater(); return; }
+    /* A bill paid in full while no split screen was up: its record is let go here. It stays on file only for the
+     * all-paid screen to read, and with no such screen up nothing ever dismissed it, so it sat on file for good. */
+    const rec = W.splitRecord ? W.splitRecord() : null;
+    if (rec && rec.rows.every(r => r.paid) && !/^sp/.test(String(this.state.screen || '')) && W.splitClear) {
+      W.splitClear();
+      console.log('[foxy] a bill paid in full while away is let go');
+      return;
+    }
     const s = W.splitPending();
     /* No bill half-collected needs no timer: one cannot appear on its own,
      * since spStart both makes the invoices and watches them. */

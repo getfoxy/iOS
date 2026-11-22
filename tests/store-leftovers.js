@@ -51,7 +51,7 @@ const EMPTY = ['', '[]', '{}', 'null', '""', '0'];
 const NOT_WALLET = ['foxy.schema', 'foxy.counter.v1.sentToPhone', 'foxy.seed.v1.toPhone'];
 const ALWAYS = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting', 'foxy.cashu.swaps', 'foxy.cashu.move',
   'foxy.cashu.onchain.out', 'foxy.cashu.unitswap', 'foxy.cashu.convert', 'foxy.cashu.carry', 'foxy.cashu.outtoken',
-  'foxy.req.unclaimed', 'foxy.split.pending', 'foxy.flashcard.owed', 'foxy.flashcard.taken', 'foxy.flashcard.swaps',
+  'foxy.req.unclaimed', 'foxy.flashcard.owed', 'foxy.flashcard.taken', 'foxy.flashcard.swaps',
   'foxy.cid.inbox', 'foxy.cid.offers', 'foxy.till.outbox', 'foxy.till.inbox', 'foxy.till.sales',
   'foxy.store.bringin', 'foxy.store.broughtleft']);
 const NEVER = new Set(['foxy.cashu.log', 'foxy.cashu.audit', 'foxy.cashu.quarantine']);
