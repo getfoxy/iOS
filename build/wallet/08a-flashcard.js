@@ -3558,7 +3558,16 @@
       }
       if (!o.mine || !card.info.owner || card.info.locked) return said(card);
       /* Whether this phone is the owner, and a limit it lifted and did not put back */
-      return cardGrant(t, card.key).then(function (yes) {
+      return cardOwnerPart(t, card, cardGrant(t, card.key), o, mark).then(function (c) { mark('log'); return said(c); });
+    });
+  }
+
+  /* What an owner's read adds, its grant asked (`granted`, a promise of the card's yes): the secret held to the card's keys, the limits,
+   * rate, day and no-PIN window the card says to its holder alone, a limit lifted and not put back put back, the visit's rate and limits
+   * (`cardVisitLimits`), REFRESH where due, and the card's own log. `cardLook`'s `mine`, and an owner's write in a tap whose grant is
+   * given already (`cardOwnerAfter`). Resolves the card. */
+  function cardOwnerPart(t, card, granted, o, mark) {
+    return granted.then(function (yes) {
         // (2.3: with the grant, the card's secret this phone holds held to the card's keys, and read where it holds none, `cardSecretCheck`)
         return yes ? cardSecretCheck(t, card).then(function () { return yes; }) : yes;
       }).then(function (yes) {
@@ -3615,7 +3624,26 @@
         /* and the card's own log, which the owner's grant opens: in every read that gives it, a holder's own taking-off too (its deferral to
          * the owner's next look was not worth its tenth of a second, the keeper's rule of 2026-11-21) */
         return cardLogRead(t, c);
-      }).then(function (c) { mark('log'); return said(c); });
+      });
+  }
+
+  /* An owner's write, after it (`FoxyWallet.cardWrite`): the card as `cardAfterWrite` made it from the read before the write (`after`),
+   * and what only its owner is told asked in this same selection under the grant the write gave (`cardOwnerPart`), as the owner's read
+   * again would have it, with no SELECT, record, table, listing or grant asked again. Where the grant was not given in this tap, or the
+   * write taught the card keysets or put a piece of a keyset its table did not list, the card is read again as its owner, as before.
+   * The log says which, and how long. Resolves the card. */
+  function cardOwnerAfter(t, before, after, wrote) {
+    var began = Date.now();
+    var listed = {};
+    (before.keysets || []).forEach(function (e) { if (e && e.keyset) listed[e.keyset] = true; });
+    var newSet = !!before.keysets && (wrote.pieces || []).some(function (p) { return p && !listed[p.keyset]; });
+    if (!before.granted || !before.info.owner || before.info.locked || (Number(wrote.taught) || 0) > 0 || newSet || !before.keysets) {
+      console.log('[foxy] card: after the write, read again as its owner (' + (!before.granted ? 'no grant in this tap' : (Number(wrote.taught) || 0) > 0 ? 'keysets taught' : 'its table changed') + ')');
+      return cardLook(t.link, { mine: true, short: true });
+    }
+    return cardOwnerPart(t, after, Promise.resolve(true), { mine: true, short: true }, function () {}).then(function (c) {
+      console.log('[foxy] card: after the write, as its owner, with no second read: ' + (Date.now() - began) + ' ms');
+      return c;
     });
   }
 

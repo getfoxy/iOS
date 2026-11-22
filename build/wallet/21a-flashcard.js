@@ -1616,8 +1616,13 @@
         wrote = r;
         /* After the write, what the card comes to: from what was read before it and what went on, where that says it for certain
          * (`cardAfterWrite`); otherwise read again, the short way for an owner as for a till. */
-        // (not for the owner's own read after, which asks what only its owner is told: its limits and its rate)
-        var after = asOwner ? null : cardAfterWrite(before, r);
+        var after = cardAfterWrite(before, r);
+        /* (the owner's read after (2026-11-22): what only its owner is told, its limits, rate, day, no-PIN window and log, is asked in
+         * this same selection under the grant this write gave (`cardOwnerPart`), not by reading the card again from SELECT, which drops the
+         * grant and asks for it again: about a third of a second on an iPhone 17. A load changes none of the record, the limits or the
+         * rate; where this write changed what the owner's read shows otherwise (a rate written, a mint repointed, a new keyset in its table,
+         * keysets taught, the card's own change), `cardAfterWrite` says null, or `cardOwnerAfter` does, and the card is read again.) */
+        if (after && asOwner) return cardOwnerAfter(t, before, after, r);
         if (after) return after;
         // (the change tap's read after it asks no proof of the key either, as its read before did not: `how.noAuth`)
         return cardLook(link, asOwner ? { mine: true, short: true } : { short: true, noAuth: !!how.noAuth });

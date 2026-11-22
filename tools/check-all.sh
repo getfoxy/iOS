@@ -297,6 +297,7 @@ check "flashcard refill" 1 node tests/flashcard-refill.js
 check "flashcard release" 1 node tests/flashcard-release.js
 check "flashcard proofs" 1 node tests/flashcard-proofs.js
 check "flashcard whole C (LOAD_PROOF 04 form, D212)" 1 node tests/flashcard-whole-c.js
+check "flashcard owner after a write (no second read)" 1 node tests/flashcard-owner-after.js
 check "flashcard own loads" 1 node tests/flashcard-own-loads.js
 check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 check "flashcard offline" 1 node tests/flashcard-offline.js
