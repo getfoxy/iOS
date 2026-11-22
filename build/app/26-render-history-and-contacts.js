@@ -980,7 +980,9 @@
       ctResults: (function (qq) {
         if (!qq || s.fresh) return [];
         return (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)
-          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint }));
+          // each row pays its own contact: one shared handler paid the first match whichever row was tapped
+          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+            tap: () => this.ctPayOne(c) }));
       }).call(this, (s.ctQuery || '').trim().toLowerCase()),
       ctHasResults: (function (qq) {
         if (!qq || s.fresh) return false;
@@ -1003,23 +1005,22 @@
         const hit = !s.fresh && (s.contacts || []).some(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0);
         return !hit && qq.indexOf('@') < 0;
       })((s.ctQuery || '').trim().toLowerCase()),
-      payContact: () => {
-        // the first match an Ecash ID: paid as one (26o-cashu-id.js)
-        const q0 = (this.state.ctQuery || '').trim().toLowerCase();
-        const first = q0 ? (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(q0) >= 0 || c.handle.toLowerCase().indexOf(q0) >= 0)[0] : null;
-        if (first && first.cid) { this.cidPayStart(first); return; }
-        this.setState(p => {
-          const fresh = { wallet: '', walletAuto: false, walletTapped: false, feeQ: null };
-          const qq = (p.ctQuery || '').trim().toLowerCase();
-          const hit = (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)[0];
-          return {
-            screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
-            recipient: qq ? ((hit && hit.handle) || qq) : '',
-            recipientKind: 'email', ctSearch: false,
-            amount: '', unit: 'USD', asset: '',
-            ...fresh,
-          };
-        });
-      },
+      // the stranger row pays the handle typed, never a saved contact whose handle merely contains it
+      payStranger: () => this.ctPayOne(null, (this.state.ctQuery || '').trim().toLowerCase()),
     };
+  }
+
+  /* One search row's tap: an Ecash ID contact is paid as one (26o-cashu-id.js), a saved handle or the typed stranger
+   * handle goes to the amount. */
+  ctPayOne(c, typed) {
+    if (c && c.cid) { this.cidPayStart(c); return; }
+    const to = c ? c.handle : String(typed || '');
+    if (!to) return;
+    this.setState(p => ({
+      screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
+      recipient: to,
+      recipientKind: 'email', ctSearch: false,
+      amount: '', unit: 'USD', asset: '',
+      wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
+    }));
   }
