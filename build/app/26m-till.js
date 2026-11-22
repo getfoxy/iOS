@@ -483,6 +483,8 @@
     this.setState({ till: null, screen: 'home', stack: [], amount: '', flow: '', wallet: '', walletAuto: false, walletTapped: false });
     this.loadHistory();
     this.refreshBalance();
+    // the cashier's own payments that arrived in the shift, said now (`tillHoldsPaid`)
+    if (this.tillHeldLetGo) this.tillHeldLetGo();
     // a keeper's till run at another of its mints: home to its own, said as a switch is said
     const W = window.FoxyWallet;
     if (wasKeeper && W && W.tillKeeperClose) {
@@ -948,9 +950,52 @@
     if (this.tillTipSync) this.tillTipSync(prevState);
     // a code that ran out in the middle of a payment: out of the till once it is over (`tillTick`)
     if (cashier && this._tillRunOut && !this._tillLeaving && !this.tillMidPayment()) this.tillRunOutGo();
-    if (cashier && s.screen === 'paid' && !s.paidPlace && !s.payOut) {
+    // (only on the till's own money: a row of this phone's own is never said to have gone to the keeper, POS-C4)
+    if (cashier && s.screen === 'paid' && !s.paidPlace && !s.payOut && !this.tillPaidNotTill(s.paidHash)) {
       this.setState({ paidPlace: { label: 'SENT TO', to: 'THE KEEPER' } });
     }
+  }
+
+  /* Whether the history row `hash` is there and is this phone's own, not the till's (the wallet's `tillRowOf`). */
+  tillPaidNotTill(hash) {
+    const W = window.FoxyWallet;
+    const row = hash && W && W.tillRowOf ? W.tillRowOf(String(hash)) : null;
+    return !!row && !row.till && !row.forKeeper;
+  }
+
+  /* A cashier's till raises PAID for the till's money alone. The cashier's own money arriving in the shift (a friend's
+   * payment, an invoice of theirs swept in) raised PAYMENT RECEIVED, SENT TO: THE KEEPER over the till, and the customer
+   * was handed the goods for it (red team 2026-11-22, POS-C4). Such an arrival waits for the end of the shift
+   * (`tillHeldLetGo`). `ev` is a payment as `announcePayment` is asked it, or a history row. */
+  tillHoldsPaid(ev) {
+    if (!ev || this.tillRole() !== 'cashier' || (ev.dir || 'in') !== 'in') return false;
+    if (ev.till || ev.forKeeper) return false;
+    const W = window.FoxyWallet;
+    const hash = String(ev.hash || ev.tokenHash || '');
+    const row = hash && W && W.tillRowOf ? W.tillRowOf(hash) : null;
+    return !(row && (row.till || row.forKeeper));
+  }
+
+  tillHoldPaid(ev) {
+    const held = this._tillHeldPaid = this._tillHeldPaid || [];
+    const hash = String(ev.hash || ev.tokenHash || '');
+    if (hash) {
+      this._seenTx = this._seenTx || {};
+      this._seenTx[hash] = true;
+      this._paidQueue = (this._paidQueue || []).filter((q) => !q || String(q.hash || '') !== hash);
+      if (held.some((q) => String(q.hash || '') === hash)) return;
+    }
+    console.log('[foxy] till: a payment of this phone’s own arrived in the shift; its confirmation waits for the end of it');
+    held.push(Object.assign({}, ev, { dir: 'in', hash: hash, party: ev.to || ev.party || '', ev: Object.assign({}, ev.ev || ev) }));
+  }
+
+  // out of the till: what was held is said, oldest first, as the history pass says what arrived (`nextPaidScreen`)
+  tillHeldLetGo() {
+    const held = this._tillHeldPaid || [];
+    this._tillHeldPaid = [];
+    if (!held.length) return;
+    this._paidQueue = (this._paidQueue || []).concat(held);
+    if (this.nextPaidScreen) this.nextPaidScreen();
   }
 
   /* A till row's word of its sale (08d-till.js `tillSaleMarks`): a payment that is no sale, which the keeper gives back;

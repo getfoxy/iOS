@@ -1155,7 +1155,11 @@
          * mint's whole past, and on the phone every row of it came up as PAYMENT RECEIVED, one after another, for minutes. Marked seen,
          * never raised. */
         const before = !!(this.state.till && this.txWhen(t).getTime() < Number(this.state.till.since || 0));
-        if (this.txIsNew(t.hash) && !before && (!(t.unit && t.unit !== 'sat') || usdHere)) fresh.push(t);
+        /* (and on a cashier's phone, this phone's own money arriving in the shift: held for its end, `tillHoldsPaid`) */
+        if (this.txIsNew(t.hash) && !before && (!(t.unit && t.unit !== 'sat') || usdHere)) {
+          if (this.tillHoldsPaid && this.tillHoldsPaid(t)) this.tillHoldPaid(t);
+          else fresh.push(t);
+        }
       });
       this._seenSeeded = true;
 

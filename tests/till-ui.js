@@ -2626,6 +2626,38 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.tillEnd(); await settle();
   }
 
+  // ---- 22. a cashier's till says PAID for the till's money alone (red team 2026-11-22, POS-C4) -----------------------------
+  {
+    const W = stubWallet({});
+    W.tillRowOf = (h) => { const r = W.rows.find((x) => x.hash === h); return r ? { till: !!r.till, forKeeper: !!r.forKeeper } : null; };
+    await cashierTill(W);
+    W.rows = [];
+    A._seenSeeded = true; A._seededFor = A.mintHost(); delete A._seenTx; A._paidQueue = []; A._tillHeldPaid = [];
+    A.loadHistory(); await settle(); await settle();
+    A.setState({ screen: 'amount', flow: 'receive', amount: '500', stack: [] }); await settle();
+    const now = Date.now();
+    W.rows = [{ hash: 'own-1', dir: 'in', sats: 700, at: new Date(now + 1000).toISOString(), settled: true, mint: KEEPER_MINT, memo: 'from a friend' }];
+    A.loadHistory(); await settle(); await settle(); await wait(200); await settle();
+    ok(A.state.screen === 'amount' && A.state.amount === '500',
+      'a cashier: this phone’s own payment arriving in the shift raises no PAYMENT RECEIVED over the till', JSON.stringify([A.state.screen, A.state.amount, A.state.paidPlace]));
+    const said = A.announcePayment({ dir: 'in', sats: 300, hash: 'own-2', force: true }); await settle();
+    ok(said === 'held' && A.state.screen === 'amount', 'nor one said straight to the screen (a sweep, an Ecash ID payment)', JSON.stringify([said, A.state.screen]));
+    W.rows = W.rows.concat([{ hash: 'sale-1', dir: 'in', sats: 210, at: new Date(now + 2000).toISOString(), settled: true, mint: KEEPER_MINT,
+      memo: 'till', till: true, forKeeper: true, tillSent: false }]);
+    A.loadHistory(); await settle(); await settle(); await wait(200); await settle();
+    ok(A.state.screen === 'paid' && !!A.state.paidPlace && A.state.paidPlace.to === 'THE KEEPER',
+      'the till’s own sale is PAID, SENT TO: THE KEEPER, as ever', JSON.stringify([A.state.screen, A.state.paidPlace]));
+    A.setState(Object.assign(A.homeState(), { paidPlace: null })); await settle();
+    A.setState({ screen: 'paid', stack: ['amount'], paidHash: 'own-1', paidPlace: null, payOut: false }); await settle();
+    ok(!A.state.paidPlace, 'and a PAID for a row of this phone’s own is never stamped SENT TO: THE KEEPER', JSON.stringify(A.state.paidPlace));
+    A.setState(Object.assign(A.homeState(), { paidPlace: null })); await settle();
+    A.tillEnd(); await settle(); await wait(300); await settle();
+    const q = (A._paidQueue || []).map((x) => x.hash);
+    ok(!A.state.till && (A.state.screen === 'paid' || q.indexOf('own-1') >= 0) && !(A.state.paidPlace && A.state.paidPlace.to === 'THE KEEPER'),
+      'out of the till, the payments held in the shift are said', JSON.stringify([A.state.screen, q, A.state.paidPlace]));
+    A._paidQueue = []; A.setState({ screen: 'home', stack: [] }); await settle();
+  }
+
   // ---- 23. no SAVE UNCLAIMED TOKENS over a till (red team 2026-11-22, POS-C3) ------------------------------------------------------
   {
     const W = stubWallet({ pin: '1234' });

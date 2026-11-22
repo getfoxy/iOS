@@ -129,6 +129,15 @@
      * than 2% under a sale asked with no route). */
     tillTakeToken: function (text, o) { return tillTake(text, o); },
 
+    /* Whether the history row `hash` is the till's: { till, forKeeper }, or null where there is no such row. A cashier's
+     * till raises PAID for the till's money alone (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */
+    tillRowOf: function (hash) {
+      var h = String(hash || '');
+      if (!h) return null;
+      var e = (load(K.log, []) || []).filter(function (x) { return x && x.hash === h; })[0];
+      return e ? { till: !!e.till, forKeeper: !!e.forKeeper } : null;
+    },
+
     /* Whether a token is locked to a sale this phone issued as a cashier (`tillIssuedAny`): shown after the till was
      * left, it is taken for that till's keeper (`tillTakeToken`), not as this phone's own. */
     tillLateToken: function (text) {
