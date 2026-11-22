@@ -3061,7 +3061,11 @@
                       sentAt: null, lastSentAt: null, tries: 0, state: 'out' };
           cidOutboxPut(row);
           if (made.hash) {
-            try { amendTx(made.hash, { memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : 'To ' + name, cid: 'out' }); } catch (x) {}
+            var marks = /** @type {any} */ ({ memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : 'To ' + name, cid: 'out' });
+            /* a till's tip passed on (08f-till-tips.js `tipOne`): marked before the screen hears of the row, so it raises no
+             * WITHDRAWAL SENT over the till (red team 2026-11-22, POS-H7) */
+            if (typeof o.tillTipTo === 'string' && o.tillTipTo) { marks.tillTipTo = o.tillTipTo; marks.tillTipSale = String(o.tillTipSale || ''); }
+            try { amendTx(made.hash, marks); } catch (x) {}
           }
           cidHistoryChanged();
           return cidDeliverAll().then(function () {

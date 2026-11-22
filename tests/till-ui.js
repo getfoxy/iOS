@@ -2677,6 +2677,23 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     shutCard();
   }
 
+  // ---- 24. a tip passed on raises no WITHDRAWAL SENT over the till (red team 2026-11-22, POS-H7) ---------------------------------
+  {
+    const W = stubWallet({ pin: '2468' });
+    await keeperTill(W); await noTips();
+    W.rows = [];
+    A._seenSeeded = true; A._seededFor = A.mintHost(); delete A._seenTx; A._paidQueue = [];
+    A.loadHistory(); await settle(); await settle();
+    A.setState({ screen: 'confirm', flow: 'receive', amount: '600', stack: ['amount'] }); await settle();
+    const now = Date.now();
+    W.rows = [{ hash: 'tip-out-1', dir: 'out', sats: 80, at: new Date(now + 1000).toISOString(), settled: true, mint: MINT, memo: 'Tip to Bo', cid: 'out', tillTipTo: 'Bo' }];
+    A.loadHistory(); await settle(); await settle(); await wait(200); await settle();
+    ok(A.state.screen === 'confirm' && A.state.amount === '600' && !/WITHDRAWAL SENT/.test(textOf(w)),
+      'a tip passed on to the tip group raises nothing over the next customer’s code', JSON.stringify([A.state.screen, A.state.amount, A.state.payOut]));
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
   // ---- 26. a card at another of the till's mints: home only after its change tap (red team 2026-11-22, POS-H2a) ------------------
   {
     const B = 'https://second.example.com';
