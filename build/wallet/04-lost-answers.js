@@ -1813,6 +1813,8 @@
         + ' it is on its own entry, to be handed over');
     }
     dropSwap(rec.id);
+    // a payment to an Ecash ID, whose outbox row names this entry: into that row, to be delivered (08e-cashu-id.js `cidMakingFinish`)
+    try { cidMakingFinish(); } catch (eCid) { console.warn('[foxy] ecash id: a rebuilt payment could not go to its outbox row yet:', eCid && eCid.message); }
     return { sats: sats, fee: fee, token: token };
   }
 
@@ -1834,6 +1836,16 @@
    * about). That matters most for a plain send: its outputs are derived from
    * the seed, and a restore of the record's ranges would bring the token's own
    * pieces back into the balance while the token is out. */
+  /* The entry a send writes, named before it is made: a fresh name, or the caller's (`opts.hash`) where the caller wrote it
+   * down first (a payment to an Ecash ID puts it on its outbox row before anything is spent, 08e-cashu-id.js `cidPay`), so
+   * whatever finishes the send (its own write, or `writeLockedSend` after a relaunch) files the token under the name the
+   * row knows. Only a token entry's shape, and never one already in the history. */
+  function sendHashFor(opts) {
+    var h = opts && typeof opts.hash === 'string' ? opts.hash : '';
+    if (/^token-[0-9a-z][0-9a-z-]{3,63}$/.test(h) && !txSeen(h)) return h;
+    return 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
   function swapFinished(rec) {
     if (!rec || rec.kind !== 'send' || typeof rec.hash !== 'string' || !rec.hash) return false;
     var last = load(K.outtok, null);

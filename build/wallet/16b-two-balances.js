@@ -356,7 +356,7 @@
         }
         var made, changeNoteKey = '';
         // the entry this send writes, named now and carried on its swap's record (`swapFinished`, as `sendToken`)
-        var sendHash = 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        var sendHash = sendHashFor(opts);
         /** @type {any} */
         var withLocked = null;
         /** @type {?{ picked: any[], total: number, over: number }} */

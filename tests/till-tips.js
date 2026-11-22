@@ -246,10 +246,12 @@ async function run() {
   K.W.tillTipsSet({ on: true, to: 'one', ids: [{ id: ben.id, name: 'Ben' }] });
   // another mint: waits, no try counted
   fakeSale(K, 'sale-at-home', 30, HOME);
-  const fOther = await K.W.tillTipTaken({ amount: 30, unit: 'sat', mint: HOME, hash: 'sale-at-home' });
+  // (told it was here: the sale's own row says where it landed, and that is where the tip is paid from, red team 2026-11-22 DEP-T1)
+  const fOther = await K.W.tillTipTaken({ amount: 30, unit: 'sat', mint: MINT, hash: 'sale-at-home' });
   await wait(150);
   const away = jobs(K).find((j) => j.sale === 'sale-at-home') || {};
   ok(fOther.jobs === 1 && away.state === 'due' && away.tries === 0, 'a tip landed at another mint waits for the phone to be there, counting nothing', JSON.stringify(away));
+  ok(away.mint === K.W.canonicalMint(HOME), 'and is paid from the mint its sale landed at, whatever mint the caller says', JSON.stringify(away.mint));
   // more than the balance: fails, is tried again, and goes once there is money
   const have = await K.W.balanceSats();
   fakeSale(K, 'sale-big', have + 200);

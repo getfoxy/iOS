@@ -152,7 +152,9 @@ same way, whole, in the round, whatever the mints said (`Leftovers.carried`,
 are still listened for, its end plus seven days), the lock keys
 (`foxy.req.lockkeys`: a row from before the words is the only key that opens a
 late payment), a card's lifted limits and change due (`foxy.flashcard.lifted`,
-`.due`) and `foxy.cid.recover`. They come once for the same old stores: the file's
+`.due`), `foxy.cid.recover`, and the Ecash ID's own rows (`foxy.cid.shown`,
+`foxy.cid.ids`, `foxy.cid.any`: without them the phone listens for none of its
+IDs). They come once for the same old stores: the file's
 meta `carried` names the stores' print once they are written, so a row the wallet
 has emptied since is never brought back while something else of those stores is
 still owed an answer. Such rows alone make a leftovers store that stops nothing

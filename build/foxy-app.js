@@ -2000,7 +2000,10 @@ class Component extends DCLogic {
 
   // an on-chain receive can't settle while you watch: close drops you home, then the
   // pending screen surfaces once the sender has broadcast
-  closeReceive() {
+  /* `paidBy`: the history entry of the payment that closes it, where a payment does (a till's tip goes with that sale alone,
+   * 26p-till-tips.js `tillTipBind`); none is the person leaving, and a tip on the screen leaves with it. */
+  closeReceive(paidBy) {
+    if (this.tillTipBind) this.tillTipBind(typeof paidBy === 'string' ? paidBy : '');
     this.stopReceive();
     clearTimeout(this._slideWait);
     if (this._unlisten) this._unlisten();
@@ -3986,6 +3989,8 @@ class Component extends DCLogic {
         this.toast('That QR is not a Cashu token.', true);
         return;
       }
+      // a till's tip on this screen goes with the token taken for its sale, once its entry is known (26p-till-tips.js `tillTipBind`)
+      const tipDue = this._tillTipDue;
       this.closeReceive();
       this.showMelt('Receiving ecash\u2026');
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
@@ -3993,6 +3998,7 @@ class Component extends DCLogic {
       this._preSettle = this.balNow();
       return W.receiveToken(t).then(r => {
         this.hideMelt();
+        if (tipDue && r && r.hash && !this._tillTipDue) { tipDue.hashes.push(String(r.hash)); this._tillTipDue = tipDue; }
         if (r.switched) this.walletReady({ name: r.host });
         this.tookToken(r);
         this.announceTaken(r);
@@ -10831,7 +10837,8 @@ class Component extends DCLogic {
       return;
     }
     // as a scanned token: the invoice screen closes, and the history pass announces it
-    if (this.state.screen === 'confirm') this.closeReceive();
+    // (named for the entry it wrote, `req-<id>`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
+    if (this.state.screen === 'confirm') this.closeReceive(ev.id ? 'req-' + ev.id : '');
     this.noteReceived();
     /* And small change is made from it. Only a send armed this, so a wallet
      * that had just been paid 8,357 sats in five pieces sat online for twenty
@@ -21406,7 +21413,9 @@ class Component extends DCLogic {
       ctResults: (function (qq) {
         if (!qq || s.fresh) return [];
         return (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)
-          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint }));
+          // each row pays its own contact: one shared handler paid the first match whichever row was tapped
+          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+            tap: () => this.ctPayOne(c) }));
       }).call(this, (s.ctQuery || '').trim().toLowerCase()),
       ctHasResults: (function (qq) {
         if (!qq || s.fresh) return false;
@@ -21429,25 +21438,24 @@ class Component extends DCLogic {
         const hit = !s.fresh && (s.contacts || []).some(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0);
         return !hit && qq.indexOf('@') < 0;
       })((s.ctQuery || '').trim().toLowerCase()),
-      payContact: () => {
-        // the first match an Ecash ID: paid as one (26o-cashu-id.js)
-        const q0 = (this.state.ctQuery || '').trim().toLowerCase();
-        const first = q0 ? (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(q0) >= 0 || c.handle.toLowerCase().indexOf(q0) >= 0)[0] : null;
-        if (first && first.cid) { this.cidPayStart(first); return; }
-        this.setState(p => {
-          const fresh = { wallet: '', walletAuto: false, walletTapped: false, feeQ: null };
-          const qq = (p.ctQuery || '').trim().toLowerCase();
-          const hit = (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)[0];
-          return {
-            screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
-            recipient: qq ? ((hit && hit.handle) || qq) : '',
-            recipientKind: 'email', ctSearch: false,
-            amount: '', unit: 'USD', asset: '',
-            ...fresh,
-          };
-        });
-      },
+      // the stranger row pays the handle typed, never a saved contact whose handle merely contains it
+      payStranger: () => this.ctPayOne(null, (this.state.ctQuery || '').trim().toLowerCase()),
     };
+  }
+
+  /* One search row's tap: an Ecash ID contact is paid as one (26o-cashu-id.js), a saved handle or the typed stranger
+   * handle goes to the amount. */
+  ctPayOne(c, typed) {
+    if (c && c.cid) { this.cidPayStart(c); return; }
+    const to = c ? c.handle : String(typed || '');
+    if (!to) return;
+    this.setState(p => ({
+      screen: 'amount', stack: p.stack.concat([p.screen]), flow: 'send',
+      recipient: to,
+      recipientKind: 'email', ctSearch: false,
+      amount: '', unit: 'USD', asset: '',
+      wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
+    }));
   }
   /* ---- moving money between the mints you already use ----------------------
    *
@@ -28474,6 +28482,7 @@ class Component extends DCLogic {
         if (opt.usd && opt.usd.bolt11) this.fcUsdHush(id);
         if (opt.btc && this.fcUnitOf(row) !== 'usd') opt.btc = null;
         if (opt.btc) this.fcBtcHush(id);
+        if (id) opt.entry = id;
         this.fcMoved(opt);
         // the mint's answer came late, and the change it made waits for the card's second tap (RECEIVE)
         if (opt.paying && row && row.change > 0 && !row.refund) this.fcReceiveNow(row.change, this.fcAmt(row), { unit: this.fcUnitOf(row) });
@@ -28525,7 +28534,8 @@ class Component extends DCLogic {
     if (opt.btc && opt.btc.bolt11) { this.fcBtcPay(opt.btc); return; }
     // a card at another mint: its pieces held there pay this phone's own invoice from there (`fcXmMelt`)
     if (opt.xm && opt.xm.bolt11) { this.fcXmMelt(opt.xm); return; }
-    if (opt.paying && this.state.screen === 'confirm') this.closeReceive();
+    // (named for the card payment's entry, `opt.entry`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
+    if (opt.paying && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
     if (opt.paying && this.noteReceived) this.noteReceived();
     this.refreshBalance();
     this.loadHistory();
@@ -29254,6 +29264,7 @@ class Component extends DCLogic {
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
           if (opt.share) this.fcShareNote(opt.share, r.hash);
+          if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           return;
@@ -29271,6 +29282,7 @@ class Component extends DCLogic {
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
         else if (!receiving) this.fcReleaseConfirm('no change to take');
+        if (r && r.hash) opt.entry = r.hash;
         this.fcMoved(opt);
         /* Made, and not written back in that sheet (it was dismissed, or the
          * phone's minute ran out): the second tap is asked for at once, with
@@ -42430,9 +42442,14 @@ class Component extends DCLogic {
     if (!s.till) { this._tillTipDue = null; return; }
     // the tip buttons fold again for the next sale: at the till's SET AMOUNT, or PAID
     if (s.tillTipOpen && ((s.screen === 'amount' && s.flow === 'receive') || s.screen === 'paid')) this.setState({ tillTipOpen: false });
+    /* Bound to the sale on screen: its invoice's hash here, and the entry of whatever else pays this screen as it closes it
+     * (`tillTipBind`, from `closeReceive`). A PAID for anything else, an Ecash ID payment or another receive, never takes
+     * a tip out of it (red team 2026-11-22, DEP-T1). */
     if (s.screen === 'confirm') {
       const t = this.tillTipNow();
-      this._tillTipDue = t ? { t: Object.assign({}, t), at: Date.now() } : null;
+      const W = window.FoxyWallet;
+      this._tillTipDue = t ? { t: Object.assign({}, t), at: Date.now(), hashes: s.invoiceHash ? [String(s.invoiceHash)] : [],
+        mint: (W && W.mintUrl) || '' } : null;
     }
     if (p.screen === 'confirm' && s.screen === 'amount' && s.flow === 'receive' && s.tillTip) {
       this.setState({ amount: String(s.tillTip.base), tillTip: null });
@@ -42442,20 +42459,31 @@ class Component extends DCLogic {
     if (p.screen !== 'paid' && s.screen === 'paid') this.tillTipPaid();
   }
 
+  /* The receive screen closing (`closeReceive`): by the payment of its sale, `hash` that payment's history entry, which the tip
+   * is then bound to as well; any other way (X, a new screen) and the tip is gone with the screen. */
+  tillTipBind(hash) {
+    const due = this._tillTipDue;
+    if (!due) return;
+    if (!hash) { this._tillTipDue = null; return; }
+    if (due.hashes.indexOf(String(hash)) < 0) due.hashes.push(String(hash));
+  }
+
   // PAID in the keeper's own till: the tip part of what came, to the wallet to pass on; a cashier's goes with its delivery
   tillTipPaid() {
     const W = window.FoxyWallet;
     const s = this.state || {};
     const due = this._tillTipDue;
+    if (!due || Date.now() - due.at > 15 * 60 * 1000) { this._tillTipDue = null; return; }
+    // only the sale's own PAID: another payment's leaves the tip waiting for its sale
+    if (!s.paidHash || due.hashes.indexOf(String(s.paidHash)) < 0) return;
     this._tillTipDue = null;
-    if (!due || Date.now() - due.at > 15 * 60 * 1000) return;
     if (!(this.tillRole && this.tillRole() === 'keeper') || !W || !W.tillTipTaken) return;
     const unit = s.paidUnit === 'usd' ? 'usd' : 'sat';
     const came = Math.floor(Number(s.paidAmount) || 0);
     const tip = Math.min(came, Math.floor(came * Number(due.t.num) / Number(due.t.den)));
     if (!(tip > 0)) return;
     const tips = (s.till && s.till.tips) || {};
-    Promise.resolve(W.tillTipTaken({ amount: tip, unit, hash: String(s.paidHash || ''), mint: W.mintUrl })).then((r) => {
+    Promise.resolve(W.tillTipTaken({ amount: tip, unit, hash: String(s.paidHash || ''), mint: due.mint || W.mintUrl })).then((r) => {
       if (r && r.jobs > 0) this.toast('Tip ' + this.unitFigure(tip, unit) + ' · ' + this.tillTipsWords(tips).replace(/^Tips /, 'goes '));
     }, (e) => console.warn('[foxy] till: the tip could not be passed on:', (e && e.message) || e));
   }

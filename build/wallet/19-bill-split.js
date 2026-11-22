@@ -1559,7 +1559,7 @@
        * token made from pieces already held asks the mint nothing, so two can be
        * made in the same millisecond, and a shared name lost one of them from
        * the books (tests/interleave.js). */
-      var sendHash = 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      var sendHash = sendHashFor(opts);
       /* A send that asks the mint nothing (pieces on hand, or locked ones signed on: every send with no route) still writes
        * its token, its note and its entry: room for those first (`roomFor`), and the last token already on its note
        * (`noteLastToken`), or it is refused here with nothing moved. */

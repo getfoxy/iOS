@@ -8733,6 +8733,8 @@
         + ' it is on its own entry, to be handed over');
     }
     dropSwap(rec.id);
+    // a payment to an Ecash ID, whose outbox row names this entry: into that row, to be delivered (08e-cashu-id.js `cidMakingFinish`)
+    try { cidMakingFinish(); } catch (eCid) { console.warn('[foxy] ecash id: a rebuilt payment could not go to its outbox row yet:', eCid && eCid.message); }
     return { sats: sats, fee: fee, token: token };
   }
 
@@ -8754,6 +8756,16 @@
    * about). That matters most for a plain send: its outputs are derived from
    * the seed, and a restore of the record's ranges would bring the token's own
    * pieces back into the balance while the token is out. */
+  /* The entry a send writes, named before it is made: a fresh name, or the caller's (`opts.hash`) where the caller wrote it
+   * down first (a payment to an Ecash ID puts it on its outbox row before anything is spent, 08e-cashu-id.js `cidPay`), so
+   * whatever finishes the send (its own write, or `writeLockedSend` after a relaunch) files the token under the name the
+   * row knows. Only a token entry's shape, and never one already in the history. */
+  function sendHashFor(opts) {
+    var h = opts && typeof opts.hash === 'string' ? opts.hash : '';
+    if (/^token-[0-9a-z][0-9a-z-]{3,63}$/.test(h) && !txSeen(h)) return h;
+    return 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
   function swapFinished(rec) {
     if (!rec || rec.kind !== 'send' || typeof rec.hash !== 'string' || !rec.hash) return false;
     var last = load(K.outtok, null);
@@ -35234,6 +35246,83 @@
 
   // one payment to a contact at a time: its throwaway keys are handed to the send by the contact's key (`p2bkSources`)
   var cidPaying = null;
+  // the row of the payment being made in this page, which `cidMakingFinish` leaves to it
+  var cidMakingNow = '';
+
+  /* A making row with its token in: E checked against the pieces (blinded, each with its E, none locked to the ID or
+   * the refund key as they are), the mint the token is at, and out. Its history entry says who it went to. */
+  function cidMakingFill(row, token, hash) {
+    var info = FoxyWallet.tokenInfo(token);
+    var proofs = (info && info.proofs) || [];
+    if (!proofs.length || !proofs.every(function (pr) {
+      var lock = String(lockedTo(pr) || '').toLowerCase();
+      return CID_HEX33.test(String(pr.p2pk_e || '').toLowerCase()) && lock !== row.contact && lock !== row.refundPub;
+    })) {
+      console.error('[foxy] ecash id: a payment was made whose pieces are not blinded; it is kept to come back after its locktime');
+    }
+    var E = proofs.some(function (pr) { return String(pr.p2pk_e || '').toLowerCase() === row.E; })
+      ? row.E : String((proofs[0] && proofs[0].p2pk_e) || '').toLowerCase();
+    // the tag was made for the first piece's E: a token without it goes unnamed rather than with a name that does not prove
+    var named = E === row.E;
+    var out = Object.assign({}, row, { token: token, E: E, hash: hash || row.hash, state: 'out',
+      mint: canonicalMint(String((info && info.mint) || row.mint || mintUrl || '')),
+      from: named ? row.from : '', tag: named ? row.tag : '' });
+    delete out.memo;
+    if (out.hash) {
+      try { amendTx(out.hash, { memo: row.memo || ('To ' + row.name), cid: 'out' }); } catch (x) {}
+    }
+    return out;
+  }
+
+  /* A making row whose send made nothing: dropped, with its refund key's row, but never while a swap's record names its
+   * entry (that record can still rebuild the payment, `finishLockedSend`) or its token is on file. `keepKey`: the send
+   * kept its record to rebuild it, so the key stays. */
+  function cidMakingDrop(row, keepKey) {
+    try {
+      if (loadSwaps().some(function (s) { return s && s.hash === row.hash; })) return false;
+      if (cidMadeToken(row.hash)) return false;
+      var left = load(K.cidOutbox, []);
+      if (Array.isArray(left)) save(K.cidOutbox, left.filter(function (r) { return !(r && r.id === row.id); }));
+      if (!keepKey) { try { dropLockKey(row.refundRow); } catch (x) {} }
+      return true;
+    } catch (e) {
+      console.warn('[foxy] ecash id: a payment that was not made could not be let go yet:', (e && e.message) || e);
+      return false;
+    }
+  }
+
+  // the token a send filed under `hash`, from its note or the last-token slot (`keepSentToken`, `writeLockedSend`), or ''
+  function cidMadeToken(hash) {
+    if (!hash) return '';
+    var note = (load('foxy.txmeta', {}) || {})[hash] || {};
+    if (typeof note.token === 'string' && note.token) return note.token;
+    var last = load(K.outtok, null);
+    return last && last.hash === hash && typeof last.token === 'string' ? last.token : '';
+  }
+
+  /* On launch and every catch-up, after the swaps a kill left are rebuilt (`recoverSwaps`, `writeLockedSend` files the
+   * token under the entry the row names): a row still making gets its token and goes out, to be delivered, copied and
+   * taken back as any other; one whose send never happened (no token, no record) goes. Answers how many were finished. */
+  function cidMakingFinish() {
+    var n = 0;
+    var rows = cidOutboxRows().filter(function (r) { return r.state === 'making' && r.id !== cidMakingNow; });
+    rows.forEach(function (r) {
+      try {
+        var token = cidMadeToken(r.hash);
+        if (token) {
+          cidOutboxPut(cidMakingFill(r, token, r.hash));
+          n += 1;
+          console.log('[foxy] ecash id: a payment to a contact that was being made when Foxy closed is in the outbox again');
+          return;
+        }
+        if (cidMakingDrop(r, false)) console.log('[foxy] ecash id: a payment to a contact that was never made is let go; nothing was spent');
+      } catch (e) {
+        console.warn('[foxy] ecash id: a payment being made when Foxy closed could not be finished yet:', (e && e.message) || e);
+      }
+    });
+    if (n) cidHistoryChanged();
+    return n;
+  }
 
   /* `who`: a contact's ID string or its ID key. `amount`: sats, or cents for
    * dollars (`opts.unit`). Resolves { hash, token, sent, name, lockUntil, row }:
@@ -35284,65 +35373,76 @@
       var index = Number((lockKeys()[refundRow] || {}).i);
       if (!Number.isInteger(index) || index < 0) throw new Error('This phone could not set a key for the money to come back to. Nothing was sent.');
       var lockUntil = cidLocktime();
+      /* The outbox row first, then the money (red team 2026-11-22, EID-S2). The row used to be written only once the send
+       * had come back: a kill or a full store between the two left the locked token on a history note alone, never
+       * delivered, never copied to the recovery key and never taken back (a locked token is not reclaimed by hand). So E
+       * and the tag are worked out from the throwaway keys before anything is spent (the first piece's key is known),
+       * the row is written as "making" with the entry the send will write (`sendHashFor`), and only then is the send
+       * made; it is marked out once the token is in it, and a relaunch finishes any row still making
+       * (`cidMakingFinish`). A row that cannot be written spends nothing. */
+      var sendHash = 'token-' + rowId;
       return nativeJson('cashuIdEphemeral', { to: read.id, index: index, locktime: lockUntil }, 60000).then(function (j) {
         var base = String((j && j.base) || '').toLowerCase();
         if (!CID_HEX32.test(base)) throw new Error('The phone did not give the keys for that payment. Nothing was sent.');
-        var j0 = 0;
-        var E0 = '';
-        p2bkSources[read.id] = function () {
-          if (j0 >= CID_PIECES_MAX) throw new Error('That payment needs more pieces than one payment to a contact may carry.');
-          var e = cidPieceKey(base, j0);
-          if (j0 === 0) E0 = cidBlind(read.id, e).E;
-          j0 += 1;
-          return bytesOfHex(e);
-        };
-        var sending = FoxyWallet.sendToken(want, { unit: unit, lockTo: read.id, lockUntil: lockUntil, refundTo: refundPub, blindKeys: true });
-        return sending.then(function (made) {
-          delete p2bkSources[read.id];
-          return { made: made, E0: E0 };
-        }, function (e) { delete p2bkSources[read.id]; throw e; });
-      }).then(function (sent) {
-        var made = sent.made;
-        var info = FoxyWallet.tokenInfo(made.token);
-        var proofs = (info && info.proofs) || [];
-        // every piece blinded, its E on it, and no piece locked to the ID or the refund key as they are
-        if (!proofs.length || !proofs.every(function (pr) {
-          var lock = String(lockedTo(pr) || '').toLowerCase();
-          return CID_HEX33.test(String(pr.p2pk_e || '').toLowerCase()) && lock !== read.id && lock !== refundPub;
-        })) {
-          console.error('[foxy] ecash id: a payment was made whose pieces are not blinded; it is kept to come back after its locktime');
-        }
-        var E = proofs.some(function (pr) { return String(pr.p2pk_e || '').toLowerCase() === sent.E0; })
-          ? sent.E0 : String((proofs[0] && proofs[0].p2pk_e) || '').toLowerCase();
+        var E0 = String(cidBlind(read.id, cidPieceKey(base, 0)).E || '').toLowerCase();
         // the payer's name, proved: only an ID named for this contact, and only where this phone's ID is in use
-        var naming = mine && cidInUse() && CID_HEX33.test(E)
-          ? nativeJson('cashuIdTag', cidTagAsk(read.id, E, payAs), 60000).then(function (t) {
+        var naming = mine && cidInUse() && CID_HEX33.test(E0)
+          ? nativeJson('cashuIdTag', cidTagAsk(read.id, E0, payAs), 60000).then(function (t) {
               var tag = String((t && t.tag) || '').toLowerCase();
               return CID_HEX32.test(tag) ? { from: mine.id, tag: tag } : null;
             }, function () { return null; })
           : Promise.resolve(null);
         return naming.then(function (me) {
-          var row = { id: rowId, to: read.nostr, contact: read.id, name: name, E: E, token: made.token,
-                      mint: canonicalMint(String((info && info.mint) || mintUrl || '')), unit: unit, amount: want,
-                      hash: made.hash || '', at: Date.now(), lockUntil: lockUntil, index: index, refundRow: refundRow, refundPub: refundPub,
+          var row = { id: rowId, to: read.nostr, contact: read.id, name: name, E: E0, token: '',
+                      mint: canonicalMint(String(mintUrl || '')), unit: unit, amount: want,
+                      hash: sendHash, at: Date.now(), lockUntil: lockUntil, index: index, refundRow: refundRow, refundPub: refundPub,
                       from: me ? me.from : '', tag: me ? me.tag : '',
                       note: o.note ? cidCleanName(String(o.note).slice(0, CID_NOTE_MAX)) : '',
-                      sentAt: null, lastSentAt: null, tries: 0, state: 'out' };
-          cidOutboxPut(row);
-          if (made.hash) {
-            try { amendTx(made.hash, { memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : 'To ' + name, cid: 'out' }); } catch (x) {}
+                      memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : '',
+                      sentAt: null, lastSentAt: null, tries: 0, state: 'making' };
+          try {
+            cidOutboxPut(row);
+          } catch (e) {
+            var no = /** @type {any} */ (new Error('This phone could not write the payment down, so nothing was sent. '
+              + ((e && e.storageFull) ? storeFullWay() : 'Try again in a moment.')));
+            throw no;
           }
-          cidHistoryChanged();
-          return cidDeliverAll().then(function () {
-            var now = cidOutboxRows().filter(function (x) { return x.id === rowId; })[0] || row;
-            return { hash: row.hash, token: row.token, sent: !!now.sentAt, name: name, lockUntil: lockUntil, row: rowId };
+          cidMakingNow = rowId;
+          var j0 = 0;
+          p2bkSources[read.id] = function () {
+            if (j0 >= CID_PIECES_MAX) throw new Error('That payment needs more pieces than one payment to a contact may carry.');
+            var e = cidPieceKey(base, j0);
+            j0 += 1;
+            return bytesOfHex(e);
+          };
+          var sending = FoxyWallet.sendToken(want, { unit: unit, lockTo: read.id, lockUntil: lockUntil, refundTo: refundPub, blindKeys: true, hash: sendHash });
+          return sending.then(function (made) {
+            delete p2bkSources[read.id];
+            cidMakingNow = '';
+            return { made: made, row: row };
+          }, function (e) {
+            delete p2bkSources[read.id];
+            cidMakingNow = '';
+            // nothing made, and no swap's record left that could still make it: the row goes too (`cidMakingDrop`)
+            if (!(e && (e.storageFull || e.definite))) cidMakingDrop(row, false);
+            throw e;
           });
+        });
+      }).then(function (sent) {
+        var made = sent.made;
+        var row = cidMakingFill(sent.row, made.token, made.hash || sent.row.hash);
+        cidOutboxPut(row);
+        cidHistoryChanged();
+        return cidDeliverAll().then(function () {
+          var now = cidOutboxRows().filter(function (x) { return x.id === rowId; })[0] || row;
+          return { hash: row.hash, token: row.token, sent: !!now.sentAt, name: name, lockUntil: lockUntil, row: rowId };
         });
       }, function (e) {
         /* The send failed (L5): the refund key's row goes with it, unless the
          * swap's record was kept to rebuild a locked payment the mint may have
          * made and could not write down (`keepSentToken`: storage full), whose refund key must still be found. */
-        if (!(e && (e.storageFull || e.definite))) {
+        /* And never while a row of it is still making: its swap's record can still rebuild it (`cidMakingDrop`). */
+        if (!(e && (e.storageFull || e.definite)) && !cidOutboxRows().some(function (r) { return r.id === rowId; })) {
           try { dropLockKey(refundRow); } catch (x) {}
         }
         throw e;
@@ -35359,6 +35459,7 @@
    * goes, rows out are looked at, and the inbox listens. None waits on another. */
   function cidCatchUp() {
     try {
+      cidMakingFinish();
       var now = Date.now();
       if (cidOutboxRows().some(function (r) { return cidDue(r, now); })) cidDeliverAll().then(null, function () {});
       if (cidOutboxRows().some(function (r) { return cidWatched(r, now); })) cidWatchAll().then(null, function () {});
@@ -35698,6 +35799,9 @@
       return out;
     }
     if (landed >= 0 && amount > landed) amount = Math.floor(landed);
+    /* At the mint the sale landed at, as its row says: the phone may be on another by now, and a tip paid from there would
+     * come out of money that is not the sale's (red team 2026-11-22, DEP-T1). */
+    if (saleRow.mint) mint = canonicalMint(String(saleRow.mint));
     if (!(amount > 0)) return out;
     if (hash) {
       var sales = load(K.tillTipSales, []);
@@ -46814,7 +46918,7 @@
         }
         var made, changeNoteKey = '';
         // the entry this send writes, named now and carried on its swap's record (`swapFinished`, as `sendToken`)
-        var sendHash = 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        var sendHash = sendHashFor(opts);
         /** @type {any} */
         var withLocked = null;
         /** @type {?{ picked: any[], total: number, over: number }} */
@@ -49916,7 +50020,7 @@
        * token made from pieces already held asks the mint nothing, so two can be
        * made in the same millisecond, and a shared name lost one of them from
        * the books (tests/interleave.js). */
-      var sendHash = 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      var sendHash = sendHashFor(opts);
       /* A send that asks the mint nothing (pieces on hand, or locked ones signed on: every send with no route) still writes
        * its token, its note and its entry: room for those first (`roomFor`), and the last token already on its note
        * (`noteLastToken`), or it is refused here with nothing moved. */
@@ -59219,4 +59323,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'db0c47fc9a94b7c425bb1b0eafd2839c66e99809f261aba40899910ae197d268';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '025cbd3849b135389cc9972a8732d92be9a0c9854a2e773409b59619fdc8112c';

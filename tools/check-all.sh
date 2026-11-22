@@ -204,6 +204,7 @@ check "till caps"      1 node tests/till-caps.js
 check "till wallet"    1 node tests/till-wallet.js
 check "till screens"   1 node tests/till-ui.js
 check "till tips"      1 node tests/till-tips.js
+check "till tip bound" 1 node tests/till-tip-bound.js
 check "price difference" 1 node tests/price-difference.js
 check "onchain keypad" 1 node tests/onchain-keypad.js
 check "mint busy"      1 node tests/mint-busy.js
@@ -373,9 +374,11 @@ check "ecash id, other mints" 1 node tests/cashu-id-choice.js
 check "ecash id, screens" 1 node tests/cashu-id-ui.js
 check "ecash id, any wallet" 1 node tests/cashu-id-any.js
 check "ecash id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js
+check "ecash id, written first" 1 node tests/cashu-id-making.js
 # several IDs, a fresh one at every visit: the counter, the classes a listen asks, a restore a thousand deep, the list and its copy
 check "ecash ids" 1 node tests/cashu-ids.js
 check "ecash ids, screens" 1 node tests/cashu-ids-ui.js
+check "contacts search" 1 node tests/contacts-search.js
 # a payout from a shop's payment engine: one delivery it made, taken as any Ecash ID payment; changed three ways, refused
 check "ecash id, engine shares" 1 node tests/engine-share.js
 check "reminder"       1 node tests/remind.js

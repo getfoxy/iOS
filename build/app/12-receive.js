@@ -586,7 +586,8 @@
       return;
     }
     // as a scanned token: the invoice screen closes, and the history pass announces it
-    if (this.state.screen === 'confirm') this.closeReceive();
+    // (named for the entry it wrote, `req-<id>`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
+    if (this.state.screen === 'confirm') this.closeReceive(ev.id ? 'req-' + ev.id : '');
     this.noteReceived();
     /* And small change is made from it. Only a send armed this, so a wallet
      * that had just been paid 8,357 sats in five pieces sat online for twenty
