@@ -418,6 +418,53 @@ async function main() {
     ok(!!keys['till-0123456789abcdef'] && keys['till-0123456789abcdef'].i === 40, 'carried rows: its lock key is in the wallet', JSON.stringify(keys));
   }
 
+  /* A card's own rows, carried from the old store (red team 2026-11-22, STR-C4): joined card by card and piece by piece,
+   * the file's own fields and pieces kept, a card set up again here (another refund key) kept as the file has it. */
+  {
+    store.setMode(3);
+    const K1 = '02' + 'c'.repeat(64), K2 = '02' + 'd'.repeat(64), K3 = '02' + 'f'.repeat(64);
+    const n = (c) => c.repeat(64);
+    const pc = (amount, C) => ({ keyset: '00ab', amount, C, date: 1787000000, k: '02ab', rk: '02ac' });
+    const oldCards = {
+      [K1]: { refundKey: '02' + 'e'.repeat(64), refundIndex: 3, unit: 'sat', seen: 1, pieces: { [n('1')]: pc(8, '02a1'), [n('2')]: pc(4, '02a2') } },
+      [K2]: { refundKey: '02' + 'e'.repeat(64), refundIndex: 4, unit: 'sat', pieces: { [n('3')]: pc(2, '02a3') } },
+      [K3]: { refundKey: '02' + '9'.repeat(64), refundIndex: 5, unit: 'sat', pieces: { [n('5')]: pc(16, '02a5') } },
+    };
+    const fileCards = {
+      [K1]: { refundKey: '02' + 'e'.repeat(64), refundIndex: 3, unit: 'sat', seen: 2, pieces: { [n('2')]: Object.assign(pc(4, '02a2'), { left: true }), [n('4')]: pc(1, '02a4') } },
+      [K3]: { refundKey: '02' + '8'.repeat(64), refundIndex: 9, unit: 'sat', pieces: { [n('6')]: pc(32, '02a6') } },
+    };
+    const lp = (amount, C) => ({ keyset: '00ab', amount, C, date: 1787000000 });
+    const oldLoaded = { [K1]: { at: 10, order: [n('1'), n('2')], pieces: { [n('1')]: lp(8, '02a1'), [n('2')]: lp(4, '02a2') } } };
+    const fileLoaded = { [K1]: { at: 20, order: [n('4')], pieces: { [n('4')]: lp(1, '02a4') } } };
+    const oldSeen = { [K1]: { at: 1, sat: 12, v: '2.3' }, [K2]: { at: 1, sat: 2, v: '2.3' } };
+    const fileSeen = { [K1]: { at: 5, sat: 5, v: '2.3' } };
+    const items = [['foxy.flashcard.cards', JSON.stringify(oldCards)], ['foxy.flashcard.loaded', JSON.stringify(oldLoaded)], ['foxy.flashcard.seen', JSON.stringify(oldSeen)]];
+    const file = Object.assign({}, w.file, {
+      'foxy.flashcard.cards': JSON.stringify(fileCards), 'foxy.flashcard.loaded': JSON.stringify(fileLoaded), 'foxy.flashcard.seen': JSON.stringify(fileSeen),
+      [BRING]: JSON.stringify({ rounds: [{ fp: 'cd'.repeat(16), at: 1700000400, items }] }),
+    });
+    const c = page({ storage: file, mint: w.mint, phone: w.phone });
+    await c.W.connect(MINT, { remember: true });
+    const r = await c.W.bringIn();
+    await settle(50);
+    ok(r && r.done === true, 'card rows: brought in', JSON.stringify(r));
+    const cards = read(c, 'foxy.flashcard.cards', {});
+    ok(!!cards[K2] && JSON.stringify(cards[K2]) === JSON.stringify(oldCards[K2]), 'card rows: a card the file lacked joins whole', JSON.stringify(cards[K2]));
+    const k1 = cards[K1] || {};
+    ok(k1.seen === 2 && Object.keys(k1.pieces || {}).sort().join() === [n('1'), n('2'), n('4')].join(), 'card rows: a card both hold gains the pieces it lacked, by nonce, its own fields kept',
+      JSON.stringify(k1));
+    ok(k1.pieces && k1.pieces[n('2')] && k1.pieces[n('2')].left === true, 'card rows: a piece both hold is the file\'s own', JSON.stringify(k1.pieces && k1.pieces[n('2')]));
+    ok(JSON.stringify(cards[K3]) === JSON.stringify(fileCards[K3]), 'card rows: a card set up again here keeps the file\'s row', JSON.stringify(cards[K3]));
+    const left = read(c, LEFT, {});
+    ok(JSON.stringify(left).indexOf(n('5')) >= 0, 'card rows: and the old set-up\'s row is kept aside', JSON.stringify(left).slice(0, 200));
+    const loaded = read(c, 'foxy.flashcard.loaded', {})[K1] || {};
+    ok(JSON.stringify(loaded.order) === JSON.stringify([n('1'), n('2'), n('4')]) && Object.keys(loaded.pieces || {}).length === 3 && loaded.at === 20,
+      'card rows: what was put on a card joins by nonce, the older first', JSON.stringify(loaded));
+    const seen = read(c, 'foxy.flashcard.seen', {});
+    ok(seen[K1] && seen[K1].at === 5 && seen[K2] && seen[K2].sat === 2, 'card rows: a card as last seen: the file\'s kept, one it lacked joins', JSON.stringify(seen));
+  }
+
   // no native store (a browser): a record is never read as one, nothing written
   {
     store.setMode(0);

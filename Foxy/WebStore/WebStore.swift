@@ -1020,6 +1020,19 @@ enum Leftovers {
     /// The file's meta naming the old stores whose rows carried whole (`carried`) it was given: given once, so a row the
     /// wallet has emptied since is never brought back while something else of those stores is still asked about.
     static let carriedMetaKey = "carried"
+    /* The carry's version, in that meta (`carriedMark`): Build 27 wrote the stores' print alone, which is version 1, and
+     * carried the rows less `carriedSince2`. A file whose mark is version 1 is given those rows once more, alone
+     * (`carriedOwed`): never the rows it was given already, never a money key, and the leftovers are not asked again. */
+    static let carriedVersion = 2
+    static func carriedMark(_ print: String) -> String { "\(carriedVersion):" + print }
+    /// The carried rows a file whose `carried` meta is `mark` still lacks of the old stores `print`: every one (no mark,
+    /// or another stores' mark), those carried since version 2 (Build 27's mark, the print alone), or none.
+    static func carriedOwed(mark: String?, print: String) -> Set<String> {
+        guard !print.isEmpty else { return [] }
+        if mark == carriedMark(print) { return [] }
+        if mark == print { return carriedSince2 }
+        return carried
+    }
     /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
     static let expiryGrace: TimeInterval = 300
 
@@ -1042,10 +1055,14 @@ enum Leftovers {
      * (red team 2026-11-22, EID-S7.2). */
     static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
                                        "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2)
-    /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the keeper's notes of sale keys
-     * (`foxy.till.sales`, STR-H13), which hold no piece and no private key but are what spends a sale delivered and not yet
-     * swapped in. */
-    static let carriedSince2: Set<String> = ["foxy.till.sales"]
+    /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the cards this phone set up
+     * (`foxy.flashcard.cards`: each card's refund key and index and its pieces by nonce, the only record a lost card's
+     * money is taken back by, and without which the phone no longer owns its cards), what it put on each
+     * (`foxy.flashcard.loaded`) and each card as last read (`foxy.flashcard.seen`), STR-C4; and the keeper's notes of sale
+     * keys (`foxy.till.sales`, STR-H13), which hold no piece and no private key but are what spends a sale delivered and
+     * not yet swapped in. The page joins a card's rows card by card and piece by piece, the file's own kept
+     * (09-bring-in.js). */
+    static let carriedSince2: Set<String> = ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen", "foxy.till.sales"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 
@@ -1415,6 +1432,12 @@ enum Leftovers {
 
         func value(_ name: String) -> String? { rows.first { $0[0] == name }?[1] }
 
+        /// Whether a row of `names` here is one a round carries (`round`): something in it, and no money.
+        func carries(_ names: Set<String>, now: Date) -> Bool {
+            rows.contains { names.contains($0[0]) && carried.contains($0[0]) && !WebStore.moneyLike(name: $0[0], value: $0[1], now: now)
+                && kept(name: $0[0], value: $0[1], now: now) }
+        }
+
         /// What one question is about, in words for the stop: "a token you sent for 8 sats", "an invoice for 10 sats"
         /// (nil when this store holds nothing it asks about, or no amount can be read: `plain` names it then).
         func described(_ a: Ask) -> String? {
@@ -1481,7 +1504,7 @@ enum Leftovers {
          * store wrote it. The last token when its token is live; the invoices that are live; the notes
          * whose token is live; and the history entries of those tokens, so each is reached from its entry (RECLAIM).
          * nil when nothing is live. `at`: seconds. */
-        func round(verdicts: [Ask: Verdict], now: Date, at: Int, carried withCarried: Bool = true) -> String? {
+        func round(verdicts: [Ask: Verdict], now: Date, at: Int, carried withCarried: Set<String> = Leftovers.carried) -> String? {
             let ms = now.timeIntervalSince1970 * 1000
             func tokenLive(_ t: String) -> Bool {
                 (Leftovers.tokens(t) ?? []).contains { verdicts[.token(mint: $0.mint, secrets: $0.secrets)] == .live }
@@ -1515,7 +1538,7 @@ enum Leftovers {
                     }
                 default:
                     // a row the file is given whole, whatever the mints said (`carried`), when nothing in it is money
-                    if withCarried, carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
+                    if withCarried.contains(name), carried.contains(name), !WebStore.moneyLike(name: name, value: value, now: now), kept(name: name, value: value, now: now) {
                         items.append(r)
                     }
                 }

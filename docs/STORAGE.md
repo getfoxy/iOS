@@ -171,10 +171,24 @@ late payment), a card's lifted limits and change due (`foxy.flashcard.lifted`,
 IDs), and the keeper's notes of sale keys (`foxy.till.sales`: no piece and no
 private key, but what spends a sale delivered and not yet swapped in; Build 26
 keeps a note whose swap the mint refused, so as money it stopped the keeper's
-launch for good). They come once for the same old stores: the file's
-meta `carried` names the stores' print once they are written, so a row the wallet
-has emptied since is never brought back while something else of those stores is
-still owed an answer. Such rows alone make a leftovers store that stops nothing
+launch for good), and a card's own rows: the cards this phone set up
+(`foxy.flashcard.cards`, each card's refund key and index and its pieces by
+nonce, the only record a lost card's money is taken back by; without it the
+phone no longer owns its cards), what it put on each (`foxy.flashcard.loaded`)
+and each card as last read (`foxy.flashcard.seen`). The page joins a card's rows
+card by card and piece by piece, the file's own fields and pieces kept, and a
+card set up again on the new version keeps its row, the old one kept aside in
+`foxy.store.broughtleft` (09-bring-in.js, `mergeCards`). They come once for the
+same old stores: the file's meta `carried` names the stores' print once they are
+written, so a row the wallet has emptied since is never brought back while
+something else of those stores is still owed an answer. The mark has a version
+(`Leftovers.carriedVersion`, now 2: `2:<print>`). Build 27 wrote the print alone
+(version 1) and carried none of the rows added since (`Leftovers.carriedSince2`:
+the card's three and `foxy.till.sales`). A file with
+that mark whose leftovers are asked already, over old stores that hold any of
+those rows, is given them once more, alone, in a round of their own with
+nothing asked of any mint (`Found.carriedOwed`, the check's `carryOnly`): never
+a row it was given already and never a money key; the mark becomes version 2. Such rows alone make a leftovers store that stops nothing
 (`leftoversLight`). In a store whose text could not be read exactly they are
 money, as everything in it is.
 

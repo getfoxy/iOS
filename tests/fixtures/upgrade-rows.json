@@ -141,6 +141,27 @@
    "money": false,
    "value": "{}",
    "carried": false
+  },
+  {
+   "why": "a card this phone set up (cardRemember): its refund key and index and its pieces by nonce",
+   "key": "foxy.flashcard.cards",
+   "money": false,
+   "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"refundKey\":\"02eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"refundIndex\":3,\"unit\":\"sat\",\"seen\":1787000000000,\"ownerC\":\"claimed\",\"pieces\":{\"1111111111111111111111111111111111111111111111111111111111111111\":{\"keyset\":\"00ab\",\"amount\":8,\"C\":\"02aa\",\"date\":1787000000,\"k\":\"02ab\",\"rk\":\"02ac\",\"unit\":\"sat\"}}}}",
+   "carried": true
+  },
+  {
+   "why": "what this phone put on a card (cardLoadedNote)",
+   "key": "foxy.flashcard.loaded",
+   "money": false,
+   "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"at\":1787000000000,\"order\":[\"1111111111111111111111111111111111111111111111111111111111111111\"],\"pieces\":{\"1111111111111111111111111111111111111111111111111111111111111111\":{\"keyset\":\"00ab\",\"amount\":8,\"C\":\"02aa\",\"date\":1787000000}}}}",
+   "carried": true
+  },
+  {
+   "why": "a card as last read (cardSeenNote)",
+   "key": "foxy.flashcard.seen",
+   "money": false,
+   "value": "{\"02cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\":{\"at\":1787000000000,\"src\":\"phone\",\"usd\":0,\"sat\":8,\"unit\":\"sat\",\"units\":[\"sat\"],\"design\":\"001\",\"blocked\":false,\"locked\":false,\"date\":1787000000,\"v\":\"2.3\"}}",
+   "carried": true
   }
  ]
 }
