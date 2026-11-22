@@ -6854,6 +6854,13 @@
      * and looked for no more, its owner's to give up by hand, `cardGiveUp`. It is still written where the card lists its opening again (a
      * reader that hid it on those taps): left out only of a tap whose card says it owes no change, which costs that tap nothing) */
     var mine = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && !(Array.isArray(r.blind) && (Number(r.looks) || 0) >= CARD_CHANGE_LOOK_TAPS && card.info && card.info.changeOwed === false) && (!Array.isArray(only) || only.indexOf(r.id) >= 0); });
+    /* (this phone's own money for the card that it dropped off, which another phone may have put on and the card spent since: written only
+     * where the mint said UNSPENT for it within CD_HANDOFF_FRESH_MS, asked with no card held right before this sheet, `cdHandOffFresh`) */
+    var staleOff = mine.filter(function (r) { return r.elsewhere && !Array.isArray(r.blind) && !cdHandOffIsFresh(r.freshAt); });
+    if (staleOff.length) {
+      console.log('[foxy] card: ' + staleOff.length + ' row(s) of money dropped off for it are not written in this tap: the mint has not said they are unspent in the last two minutes');
+      mine = mine.filter(function (r) { return staleOff.indexOf(r) < 0; });
+    }
     /* The card's own change goes on with no PIN and anything else wants it: the change first, so that a refusal of a later row for
      * want of the PIN never stops the change from going on. */
     mine = mine.filter(function (r) { return !!r.blind; }).concat(mine.filter(function (r) { return !r.blind; }));

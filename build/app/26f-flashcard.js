@@ -3279,7 +3279,17 @@
 
   /* `opt.owner`: this phone's own proof that it owns the card, and no PIN.
    * `opt.change`: the tap after a payment, which needs none either. */
+  /* (build 3: money dropped off for a card, this phone's own or another's, is written only where the mint said UNSPENT for it in the last two
+   * minutes, asked with no card held right before the sheet: 08j-card-delivery.js `cdHandOffFresh`) */
   fcWriteRun(pin, o) {
+    const W = this.fcW();
+    if (W && W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) {
+      W.cardHandOffFresh('').then(() => this.fcWriteRunNow(pin, o), () => this.fcWriteRunNow(pin, o));
+      return;
+    }
+    this.fcWriteRunNow(pin, o);
+  }
+  fcWriteRunNow(pin, o) {
     const W = this.fcW();
     const opt = o || {};
     const how = opt.owner ? { owner: true } : opt.change ? { change: true } : { pin };
@@ -3565,7 +3575,7 @@
     const W = this.fcW ? this.fcW() : null;
     if (W && W.cardHandOff && W.cardHandOff()) {
       this.blockedCard('fc-send-leave', {
-        tone: 'warn', title: 'LEAVE IT FOR LATER?',
+        tone: 'warn', title: 'NOT ON THE CARD YET',
         reason: 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.',
         retry: 'TRY AGAIN', go: () => this.fcWriteAsk(Object.assign({}, opt, { leaveAsks: undefined })),
         shut: { label: 'PUT ON CARD LATER', pill: true, tap: () => { if (W.cardHandOffPost) W.cardHandOffPost().then(null, () => {}); } },

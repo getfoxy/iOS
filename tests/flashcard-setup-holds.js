@@ -439,7 +439,7 @@ const diff = (a, b, at) => {
     await settle();
     const leave = cardUp(a);
     // (build 3: the money is dropped off for the card, and any Foxy phone puts it on at its next tap with the PIN: tests/card-handback.js)
-    ok(!!leave && leave.title === 'LEAVE IT FOR LATER?' && leave.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
+    ok(!!leave && leave.title === 'NOT ON THE CARD YET' && leave.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
        && leave.has('TRY AGAIN') && leave.has('PUT ON CARD LATER'),
        '11 LATER asks first: the money waits for the card\u2019s next tap on any Foxy phone (TRY AGAIN, PUT ON CARD LATER)', leave && leave.all);
     leave.press('PUT ON CARD LATER');

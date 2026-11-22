@@ -95,6 +95,18 @@
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !on) return;
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
+    /* (dropped off by another phone, and this phone cannot check the pieces are the card's: no amount promised until the PIN tap checks
+     * them, 08j-card-delivery.js `cdHandOffLook`) */
+    if (ev.handoff && !ev.checked) {
+      this.fcFamilyScreen('cardDrop', {
+        screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
+        words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',
+        chip: { icon: 'lock', text: 'Only this card can take it.' },
+        solid: { label: 'CHECK', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also, true) },
+        plain: { label: 'LATER', go: () => {} },
+      });
+      return;
+    }
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
       words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
@@ -109,11 +121,14 @@
     return [this.fcPrice(amount, unit)].concat((also || []).filter((x) => x && x.amount > 0).map((x) => this.fcBoth(x.amount, x.unit))).join(' and ');
   }
 
-  fcPickupRun(key, amount, unit, also) {
+  fcPickupRun(key, amount, unit, also, unchecked) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardPickup) return;
-    this.fcAskPin({ subtitle: 'To put ' + this.fcPriceAll(amount, unit, also) + ' on the card.', cta: 'NEXT' }, (pin) => {
-      this.fcTap({ flow: 'load', amount: this.fcPriceAll(amount, unit, also), warm: true }, (link) => W.cardPickup(link, { pin, card: key })).then((r) => {
+    const said = unchecked ? '' : this.fcPriceAll(amount, unit, also);
+    this.fcAskPin({ subtitle: unchecked ? 'To check it and put it on the card.' : 'To put ' + said + ' on the card.', cta: 'NEXT' }, (pin) => {
+      // (the mint asked again with no card held, right before the sheet: nothing it has not just said is unspent is written, `cdHandOffFresh`)
+      const fresh = (W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) ? W.cardHandOffFresh(key).then(null, () => null) : Promise.resolve(null);
+      fresh.then(() => this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin, card: key }))).then((r) => {
         if (r && r.amount > 0) {
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));

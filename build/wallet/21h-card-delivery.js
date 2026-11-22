@@ -40,7 +40,9 @@
     cardHandOff: function (on) { return cardHandOff(on); },
     cardHandOffPost: function () { return cdHandOffAll(); },
     cardHandOffLook: function (cardKey) { return cdHandOffLook(String(cardKey || '')); },
-    cardHandOffWaiting: function (cardKey) { var d = cdHandOffDrops(String(cardKey || '')); return Object.assign(cdByUnit(d), { drops: d.length }); },
+    cardHandOffWaiting: function (cardKey) { var d = cdHandOffDrops(String(cardKey || ''), true); return Object.assign(cdByUnit(d), { drops: d.length }); },
+    // the mint asked again, with no card held, right before a sheet that writes such money opens (`cdHandOffFresh`)
+    cardHandOffFresh: function (cardKey) { return cdHandOffFresh(cardKey ? String(cardKey) : ''); },
     _cardHandOffBox: function (cardKey, W) { return cdTests() ? cdHandOffBox(cardKey, W) : null; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },

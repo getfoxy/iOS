@@ -66,7 +66,7 @@ const ok = (good, name, detail) => {
     const a = appOn(R, { screen: 'home' });
     a.fcLeaveAsk({}, 500, 'sat');
     const c = card(a) || {};
-    ok(c.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
+    ok(c.title === 'NOT ON THE CARD YET' && c.reason === 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.'
        && c.has && c.has('TRY AGAIN') && c.has('PUT ON CARD LATER'),
        '4  TRY AGAIN / PUT ON CARD LATER, in the keeper\u2019s words', c.all);
   }

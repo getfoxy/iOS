@@ -12,7 +12,9 @@
  *   2. a third phone reads the card in a sheet: nothing is asked of the mint or the relays while the sheet is up; after it, the look finds
  *      the money, checks it with the mint, and says so to the screen; none of it is that phone's (no history, no balance);
  *   3. that phone's next tap with the PIN puts it on (the PIN tap rebuilds every secret under the card's own keys first);
- *   4. a fourth phone that found it too, and the maker's own next tap, write nothing twice: the card refuses a piece it holds;
+ *   4. a fourth phone that found it too, and the maker's own next tap, write nothing twice: the card refuses a piece it holds; and nothing
+ *      dropped off is written unless the mint said UNSPENT for it in the last two minutes, asked with no card held right before the sheet
+ *      (`cardHandOffFresh`): put on elsewhere and spent within the hour, a phone that found it writes nothing;
  *   5. a simple card (undated pieces, no refund key): the same;
  *   6. a message in the box that is not the card's money is never offered.
  */
@@ -68,6 +70,11 @@ const phoneAt = async (words, sats, o) => {
   c.window.__foxyTestHooks = true;
   return c;
 };
+function later(c, ms) {
+  const real = c.window.Date.now.bind(c.window.Date);
+  c.window.Date.now = () => real() + ms;
+  return () => { c.window.Date.now = real; };
+}
 const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).type === 'foxy-card-handoff'; } catch (x) { return false; } });
 // what the hand-offs come to, each token once (every message is posted twice, `cdPostTwice`)
 const handedSum = (W, list) => { const seen = {}; let n = 0; list.forEach((e) => { const t = JSON.parse(e.body).token; if (seen[t]) return; seen[t] = 1; n += W.tokenInfo(t).proofs.reduce((m, p) => m + Number(p.amount), 0); }); return n; };
@@ -139,6 +146,10 @@ async function brokenLoad(S, card, sats) {
   /* ---- 3: the third phone's next tap with the PIN puts it on ---------------------------------------------------------------------- */
   const taps = [];
   for (let i = 0; i < 3 && card.balance() < 500; i++) {
+    // (the mint asked again with no card held, right before the sheet, as the screen does: `cardHandOffFresh`)
+    const f0 = R.trace.length;
+    await R.W.cardHandOffFresh(card.key);
+    if (i === 0) ok(R.trace.slice(f0).some((x) => /^mint .*checkstate/.test(x)), '3  right before the PIN tap\u2019s sheet, the mint is asked again for the pieces\u2019 states, no card held');
     card.tap();
     card.sent.length = 0;
     const got = await R.W.cardPickup(card, { pin: '1234', card: card.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
@@ -151,10 +162,46 @@ async function brokenLoad(S, card, sats) {
   card.tap();
   const twice = await R2.W.cardPickup(card, { pin: '1234', card: card.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
   ok(card.balance() === 500, '4  the fourth phone’s tap puts nothing on twice: the card refuses pieces it holds', JSON.stringify({ twice, card: card.balance() }));
+  // (the maker's own row is written only once the mint has just said its pieces are unspent, asked with no card held)
+  card.tap();
+  const stale = await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+  ok(card.balance() === 500 && S.W.cardOwed().filter((r) => r.card === card.key).length === 1, '4  the maker\u2019s tap with no fresh word from the mint writes nothing of what it dropped off', JSON.stringify({ stale: stale.sats, error: stale.error }));
+  await S.W.cardHandOffFresh(card.key);
   card.tap();
   const again = await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
   ok(card.balance() === 500 && S.W.cardOwed().filter((r) => r.card === card.key).length === 0,
      '4  the maker’s own next tap finds its pieces on the card: nothing twice, and its row ends', JSON.stringify({ again: again.sats, error: again.error, card: card.balance() }));
+
+  /* ---- 4b: put on elsewhere and spent within the hour: a phone that found it writes nothing ---------------------------------------- */
+  {
+    const k4 = newCard(H);
+    await H.W.cardSetUp(k4, { pin: '1234', recoverable: true });
+    await brokenLoad(S, k4, 400);
+    await settle(); await settle();
+    const P = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
+    k4.tap(); await R.W.cardLook(k4);
+    k4.tap(); await P.W.cardLook(k4);
+    await settle(); await settle();
+    ok(R.W.cardHandOffWaiting(k4.key).amount === 400 && P.W.cardHandOffWaiting(k4.key).amount === 400, '4b two phones found the 400');
+    for (let i = 0; i < 3 && k4.balance() < 400; i++) { await R.W.cardHandOffFresh(k4.key); k4.tap(); await R.W.cardPickup(k4, { pin: '1234', card: k4.key }).catch(() => null); }
+    // the card spends it all, online, at another till
+    k4.tap();
+    const spent = await H.W.cardPay(k4, { sats: 400, pin: '1234' }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    await settle();
+    ok(k4.balance() === 0 && spent.sats === 400, '4b another phone put it on, and the card spent it', JSON.stringify({ card: k4.balance(), spent: spent.sats || spent.error }));
+    // the other phone, two minutes later, with no fresh word: nothing handed to its tap
+    const undo = later(P, 2 * 60 * 1000 + 1000);
+    k4.tap();
+    const late = await P.W.cardPickup(k4, { pin: '1234', card: k4.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    undo();
+    ok(k4.balance() === 0 && late.error === 'nothing', '4b two minutes after its look, with no fresh word from the mint, that phone writes nothing', JSON.stringify(late));
+    // and asked again: the mint says spent, so it is let go and never written
+    const fr = await P.W.cardHandOffFresh(k4.key);
+    k4.tap();
+    const after = await P.W.cardPickup(k4, { pin: '1234', card: k4.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    ok(k4.balance() === 0 && fr.dropped >= 1 && fr.fresh === 0 && P.W.cardHandOffWaiting(k4.key).amount === 0 && after.error === 'nothing',
+       '4b asked again, the mint says spent: let go, and the card is never given pieces the mint has spent', JSON.stringify({ fr, after: after.error || after.amount }));
+  }
 
   /* ---- 5: a simple card ---------------------------------------------------------------------------------------------------------- */
   {
@@ -173,6 +220,7 @@ async function brokenLoad(S, card, sats) {
     ok(R.W.cardHandOffWaiting(k2.key).amount === 300, '5  a reader finds it', JSON.stringify(R.W.cardHandOffWaiting(k2.key)));
     const t5 = [];
     for (let i = 0; i < 3 && k2.balance() < 300; i++) {
+      await R.W.cardHandOffFresh(k2.key);
       k2.tap();
       const got = await R.W.cardPickup(k2, { pin: '1234', card: k2.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
       t5.push(got.amount || got.error);
@@ -196,6 +244,7 @@ async function brokenLoad(S, card, sats) {
     await R.W.cardLook(k3);
     await settle(); await settle();
       const w6 = R.W.cardHandOffWaiting(k3.key);
+    await R.W.cardHandOffFresh(k3.key);
     k3.tap();
     const t6 = await R.W.cardPickup(k3, { pin: '1234', card: k3.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
     ok(k3.balance() === 0, '6  money in the card’s box not locked to this card’s keys is never written: its PIN tap rebuilds every secret first', JSON.stringify({ offered: w6.amount, tap: t6.error || t6.amount }));

@@ -30301,7 +30301,17 @@ class Component extends DCLogic {
 
   /* `opt.owner`: this phone's own proof that it owns the card, and no PIN.
    * `opt.change`: the tap after a payment, which needs none either. */
+  /* (build 3: money dropped off for a card, this phone's own or another's, is written only where the mint said UNSPENT for it in the last two
+   * minutes, asked with no card held right before the sheet: 08j-card-delivery.js `cdHandOffFresh`) */
   fcWriteRun(pin, o) {
+    const W = this.fcW();
+    if (W && W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) {
+      W.cardHandOffFresh('').then(() => this.fcWriteRunNow(pin, o), () => this.fcWriteRunNow(pin, o));
+      return;
+    }
+    this.fcWriteRunNow(pin, o);
+  }
+  fcWriteRunNow(pin, o) {
     const W = this.fcW();
     const opt = o || {};
     const how = opt.owner ? { owner: true } : opt.change ? { change: true } : { pin };
@@ -30587,7 +30597,7 @@ class Component extends DCLogic {
     const W = this.fcW ? this.fcW() : null;
     if (W && W.cardHandOff && W.cardHandOff()) {
       this.blockedCard('fc-send-leave', {
-        tone: 'warn', title: 'LEAVE IT FOR LATER?',
+        tone: 'warn', title: 'NOT ON THE CARD YET',
         reason: 'This money is waiting for the card. It goes on at the card\u2019s next tap on any Foxy phone, with its PIN.',
         retry: 'TRY AGAIN', go: () => this.fcWriteAsk(Object.assign({}, opt, { leaveAsks: undefined })),
         shut: { label: 'PUT ON CARD LATER', pill: true, tap: () => { if (W.cardHandOffPost) W.cardHandOffPost().then(null, () => {}); } },
@@ -43884,6 +43894,18 @@ class Component extends DCLogic {
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !on) return;
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
+    /* (dropped off by another phone, and this phone cannot check the pieces are the card's: no amount promised until the PIN tap checks
+     * them, 08j-card-delivery.js `cdHandOffLook`) */
+    if (ev.handoff && !ev.checked) {
+      this.fcFamilyScreen('cardDrop', {
+        screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
+        words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',
+        chip: { icon: 'lock', text: 'Only this card can take it.' },
+        solid: { label: 'CHECK', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also, true) },
+        plain: { label: 'LATER', go: () => {} },
+      });
+      return;
+    }
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
       words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
@@ -43898,11 +43920,14 @@ class Component extends DCLogic {
     return [this.fcPrice(amount, unit)].concat((also || []).filter((x) => x && x.amount > 0).map((x) => this.fcBoth(x.amount, x.unit))).join(' and ');
   }
 
-  fcPickupRun(key, amount, unit, also) {
+  fcPickupRun(key, amount, unit, also, unchecked) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardPickup) return;
-    this.fcAskPin({ subtitle: 'To put ' + this.fcPriceAll(amount, unit, also) + ' on the card.', cta: 'NEXT' }, (pin) => {
-      this.fcTap({ flow: 'load', amount: this.fcPriceAll(amount, unit, also), warm: true }, (link) => W.cardPickup(link, { pin, card: key })).then((r) => {
+    const said = unchecked ? '' : this.fcPriceAll(amount, unit, also);
+    this.fcAskPin({ subtitle: unchecked ? 'To check it and put it on the card.' : 'To put ' + said + ' on the card.', cta: 'NEXT' }, (pin) => {
+      // (the mint asked again with no card held, right before the sheet: nothing it has not just said is unspent is written, `cdHandOffFresh`)
+      const fresh = (W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) ? W.cardHandOffFresh(key).then(null, () => null) : Promise.resolve(null);
+      fresh.then(() => this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin, card: key }))).then((r) => {
         if (r && r.amount > 0) {
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));

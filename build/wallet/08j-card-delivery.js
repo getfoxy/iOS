@@ -449,6 +449,10 @@
   var CD_HANDOFF_AGAIN_MS = 24 * 3600 * 1000;
   // what a look found is put on only this long after it (the mint's UNSPENT is that old at the most)
   var CD_HANDOFF_FOUND_MS = 3600 * 1000;
+  /* and nothing dropped off (or a maker's own row of it) is written unless the mint said UNSPENT for every piece this recently, with no card
+   * held: asked again right before the sheet that writes it opens (`cdHandOffFresh`). Another phone may have put it on and the card spent
+   * it since the look; written again, the card would hold pieces the mint has spent. */
+  var CD_HANDOFF_FRESH_MS = 2 * 60 * 1000;
   function cdHandOffName(cardKey, W) {
     if (!CD_HEX33.test(String(cardKey || '').toLowerCase())) throw new Error('That is not a card key.');
     return hexOf(sha256(cardAscii(CD_HANDOFF_LABEL).concat(cardBytesOf(String(cardKey).toLowerCase()), cardBytesOf(cdU32(W)))));
@@ -549,7 +553,10 @@
       if (Date.now() - (cdHandLookedAt[cardKey] || 0) < CD_LOOK_AGAIN_MS) return;
       cdHandOffLook(cardKey).then(function (r) {
         if (r && r.amount > 0 && typeof FoxyWallet._onCardWaiting === 'function') {
-          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, also: [], drops: r.drops.length, handoff: true }); } catch (e) {}
+          // (`checked`: this phone holds the card's secret and rebuilt every piece from it; otherwise only the PIN tap can say it is the card's)
+          var sc = cdHandSeen[cardKey] && cdHandSeen[cardKey].card;
+          var checked = !!(sc && cardHolderOf(cardKey, sc.record.refundKey));
+          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, also: [], drops: r.drops.length, handoff: true, checked: checked }); } catch (e) {}
         }
       }, function () {});
     }, 0);
@@ -632,7 +639,7 @@
               var mine = list.slice(at, at + d.ps.length);
               at += d.ps.length;
               if (mine.length !== d.ps.length || mine.some(function (y) { return y !== 'UNSPENT'; })) { console.log('[foxy] card: a drop-off for it was left: the mint does not say it is unspent'); return; }
-              var x = Object.assign({}, d);
+              var x = Object.assign({}, d, { freshAt: Date.now() });
               delete x.ps;
               out.push(x);
             });
@@ -656,10 +663,69 @@
     } catch (e) { return false; }
   }
   // what was found for a card and is still fresh, as drops for a tap with the PIN (`cdRowsForTap`)
-  function cdHandOffDrops(cardKey) {
+  function cdHandOffDrops(cardKey, any) {
     var f = cdHandFound[cardKey];
     if (!CARD_HANDOFF || !f || Date.now() - f.at >= CD_HANDOFF_FOUND_MS) return [];
-    return f.drops.slice();
+    // (`any`: what is found, fresh or not, for the screens; a tap is handed only what the mint said UNSPENT for within CD_HANDOFF_FRESH_MS)
+    return f.drops.filter(function (d) { return any || cdHandOffIsFresh(d.freshAt); });
+  }
+  function cdHandOffIsFresh(at) { var a = Number(at) || 0; return a > 0 && a <= Date.now() + 1000 && Date.now() - a < CD_HANDOFF_FRESH_MS; }
+  /* The mint asked again, with no card held, for every piece dropped off for a card (`cardKey`, or every card) and every row of this phone's
+   * own money for a card marked as one another phone may have put on (`elsewhere`): what it says UNSPENT for is fresh for
+   * CD_HANDOFF_FRESH_MS (the sheet that writes it opens now); a drop-off it does not is let go; a row of this phone's whose every piece it
+   * says SPENT is ended (on the card already, or spent from it), and one it says partly spent, or does not answer for, is not written.
+   * Resolves { fresh, dropped, ended }. Asks nothing while a sheet is up. */
+  function cdHandOffFresh(cardKey) {
+    var out = { fresh: 0, dropped: 0, ended: 0 };
+    if (cardSheetUp() || !routeOpen()) return Promise.resolve(out);
+    var keys = cardKey ? [cardKey] : Object.keys(cdHandFound);
+    var jobs = [];
+    keys.forEach(function (k) {
+      var seen = cdHandSeen[k];
+      cdHandOffDrops(k, true).forEach(function (d) { jobs.push({ kind: 'drop', key: k, d: d, mint: (seen && seen.card.record.mint) || '', unit: d.unit, token: d.token }); });
+    });
+    cardStore(CARD_OWED).forEach(function (r) {
+      if (!r || !r.elsewhere || Array.isArray(r.blind) || typeof r.token !== 'string' || (cardKey && r.card !== cardKey)) return;
+      var info = null;
+      try { info = FoxyWallet.tokenInfo(r.token); } catch (e) { info = null; }
+      if (info) jobs.push({ kind: 'row', key: r.card, r: r, mint: canonicalMint(String(info.mint || '')), unit: unitOf(info.unit) || 'sat', token: r.token });
+    });
+    var groups = {};
+    jobs.forEach(function (j) { if (j.mint) (groups[j.mint + '|' + j.unit] = groups[j.mint + '|' + j.unit] || []).push(j); });
+    return Object.keys(groups).reduce(function (chain, g) {
+      return chain.then(function () {
+        var list = groups[g], mint = list[0].mint, u = list[0].unit;
+        var home = !!wallet && mintOf(wallet) === mint;
+        var gw = home ? (u === 'sat' ? Promise.resolve(wallet) : cardWalletFor(u, wallet, false)) : (u === 'sat' ? cardPickupWallet(mint) : Promise.reject(new Error('another unit at another mint')));
+        return gw.then(function (w) {
+          var ps = [];
+          list.forEach(function (j) { j.ps = ((FoxyWallet.tokenInfo(j.token) || {}).proofs || []); ps = ps.concat(j.ps); });
+          return cdStates(w, 'cardhandoff:' + list[0].key.slice(-16), ps).then(function (states) {
+            var at = 0, now = Date.now();
+            list.forEach(function (j) {
+              var mine = states.slice(at, at + j.ps.length);
+              at += j.ps.length;
+              var unspent = mine.length === j.ps.length && mine.every(function (y) { return y === 'UNSPENT'; });
+              var spent = mine.length === j.ps.length && mine.every(function (y) { return y === 'SPENT'; });
+              if (j.kind === 'drop') {
+                var f = cdHandFound[j.key];
+                if (unspent) { j.d.freshAt = now; out.fresh += 1; }
+                else if (f) { f.drops = f.drops.filter(function (x) { return x.id !== j.d.id; }); out.dropped += 1; console.log('[foxy] card: a drop-off found for it is no longer unspent at the mint; let go, never written'); }
+                return;
+              }
+              if (unspent) {
+                out.fresh += 1;
+                mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === j.r.id) ? Object.assign({}, x, { freshAt: now }) : x; }));
+              } else if (spent) {
+                out.ended += 1;
+                mustSave(CARD_OWED, cardStore(CARD_OWED).filter(function (x) { return !(x && x.id === j.r.id); }));
+                console.log('[foxy] card: money this phone dropped off for a card is spent at the mint: put on it elsewhere (or spent from it); no longer owed here');
+              }
+            });
+          });
+        });
+      }).then(null, function () { return null; });
+    }, Promise.resolve()).then(function () { return out; });
   }
   // after a write: what went on (its row done, or every piece landed) is no longer offered
   function cdHandOffWrote(cardKey, rows, wrote) {
