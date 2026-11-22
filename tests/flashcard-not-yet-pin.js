@@ -9,7 +9,10 @@
  *   2  TRY AGAIN with another card held up: A DIFFERENT CARD, nothing sent to that card (no PIN, no piece), the PIN still held for the
  *      screen; TRY AGAIN with the right card then puts it on, no pad;
  *   3  LATER: the PIN dropped, the money owed to the card on this phone; closing the screen any other way drops it too;
- *   4  a new tap begun elsewhere drops a PIN still held; after the flow ends nothing holds it.
+ *   4  a new tap begun elsewhere drops a PIN still held; after the flow ends nothing holds it;
+ *   5  a payment's change tap with two cards owed change: the payment's PIN goes to the payment's card alone;
+ *   6  red team 2026-11-22 M1: the change and the put-back in the same sheet, and a failed load at the card's other mint's TRY AGAIN, send
+ *      another card held up no PIN; NOT ON THE CARD YET waiting behind another card holds none.
  * (A send's load, a card's SWAP and a load at the card's other mint: tests/flashcard-setup-holds.js 11, flashcard-units,
  * flashcard-cross-mint-load; a payment's change tap, CHANGE NOT ON THE CARD YET: tests/flashcard-screens.js.)
  */
@@ -170,6 +173,68 @@ const NOT_YET = 'NOT ON THE CARD YET | The money is made for this card. Tap the 
   ok(true, '5  (and A DIFFERENT CARD said, nothing put on it: section 2)');
   await tryOther({}, 'no card named (two owed change)');
   H.storage.setItem('foxy.flashcard.owed', JSON.stringify(owedNow));
+
+  /* ---- 6: red team 2026-11-22 M1 (p4-pin-leak-other-card.js): a payment's PIN never goes to another card held up --------------- */
+  {
+    const verifies = (k, from) => k.sent.slice(from).filter((x) => x.slice(2, 4) === '40').length;
+    // (A) the change in the same sheet (`fcChangeInSheet`), another card held up at its second tap: refused before its PIN is asked
+    const triesA = other.state.tries;
+    const atA = other.sent.length;
+    const link = { released: false, one: {}, again: async () => { other.tap(); link.one.told = false; link.one.key = ''; link.one.paid = 0; },
+                   send: (apdu) => other.send(apdu), say: async () => {}, release: async () => {} };
+    const r = { hash: 'tx-6a', change: { amount: 200, sats: 200, card: c.key, written: false, unmade: false } };
+    await a.fcChangeInSheet(link, () => {}, () => {}, r, '1234');
+    await settle();
+    ok(verifies(other, atA) === 0 && other.state.tries === triesA && !r.change.written,
+       '6A the change tap in the same sheet, another card held up: no VERIFY to it, no try lost, nothing written', JSON.stringify({ tries: other.state.tries, sent: other.sent.slice(atA).map((x) => x.slice(2, 4)).join(' ') }));
+    // and its put-back twin (`fcPutBackInSheet`), held to the card that paid (`forCard`)
+    const atP = other.sent.length;
+    const e = Object.assign(new Error('refused'), { card: 'putback', owed: 100, forCard: c.key });
+    await a.fcPutBackInSheet(link, () => {}, () => {}, e, '1234').then(() => null, () => null);
+    await settle();
+    ok(verifies(other, atP) === 0 && other.state.tries === triesA, '6A the put-back in the same sheet, another card held up: no VERIFY to it',
+       other.sent.slice(atP).map((x) => x.slice(2, 4)).join(' '));
+
+    // (B) a load at the card's other mint (`fcXlWrite`) that failed: TRY AGAIN keeps no PIN and is held to the card that was read
+    c.tap();
+    const seen = await H.W.cardLook(c, { short: true });
+    await H.W.cardKeysAsk(c, seen, '1234');
+    await H.W.cardPrepare(seen, 500);
+    const realWrite = H.W.cardWrite;
+    let first = true;
+    H.W.cardWrite = async function (...args) {
+      if (first) { first = false; throw Object.assign(new Error('The mint could not be reached.'), { card: 'no-route' }); }
+      return realWrite.apply(this, args);
+    };
+    H.nfc = c;
+    c.tap();
+    a.fcXlWrite({ key: c.key, cardUnit: 'sat', pinSet: true, mint: H.mint.url }, { amount: 500, sats: 500 }, '1234', false);
+    await until('the failure', () => !!card(a) && !(a._fcTaps > 0));
+    await settle();
+    const triesB = other.state.tries;
+    const atB = other.sent.length;
+    H.nfc = other;
+    other.tap();
+    card(a).press('TRY AGAIN');
+    await settle();
+    ok(!!pad(a), '6B TRY AGAIN after a load at the other mint failed: the PIN is asked again, none was kept', card(a) && card(a).all);
+    if (pad(a)) {
+      pad(a).type('1234');
+      await until('that tap over', () => !(a._fcTaps > 0));
+      await settle();
+    }
+    H.W.cardWrite = realWrite;
+    ok(verifies(other, atB) === 0 && other.state.tries === triesB, '6B and with another card held up, nothing goes to it: no VERIFY, no try lost',
+       other.sent.slice(atB).map((x) => x.slice(2, 4)).join(' '));
+    while (card(a)) { const k = card(a); a.dismissCard(a._blockedKind); await settle(); if (card(a) === k) break; }
+
+    // (C) NOT ON THE CARD YET waiting behind another card keeps no PIN
+    a.blockedCard('mintTrouble', { title: 'OTHER MODAL', reason: 'Blocking card', shut: { label: 'OK' } });
+    a.fcNotYet({ only: c.key }, '1234');
+    ok(a._blockedKind === 'mintTrouble' && held(a) === '', '6C NOT ON THE CARD YET queued behind another card holds no PIN', held(a));
+    while (a._blockedEl) { a.dismissCard(a._blockedKind); await settle(); }
+    ok(held(a) === '', '6C and none once it is shown');
+  }
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' flashcard-not-yet-pin check(s) failed' : '\nflashcard-not-yet-pin: all passed');
   process.exit(failed || until.failed ? 1 : 0);

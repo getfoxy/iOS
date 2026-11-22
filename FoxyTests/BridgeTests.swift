@@ -337,6 +337,22 @@ final class CardApprovalTests: XCTestCase {
         XCTAssertTrue(bridge.cardApprovals.isEmpty)
     }
 
+    /// Red team 2026-11-22 M5: a page that is gone (its process ended, or it loads again) leaves no card session open, no card's
+    /// answers and no yes for the next page.
+    func testAPageGoneEndsTheCardSession() throws {
+        let bridge = FoxyBridge()
+        bridge.cardSessionBegan()
+        bridge.cardApprovals.append((try approval(["label": "reset", "value": ""]), nil))
+        bridge.cardSeen.key = [0x02] + [UInt8](repeating: 0x11, count: 32)
+        let tap = bridge.cardTap
+        bridge.pageGone()
+        XCTAssertFalse(bridge.cardSessionOpen)
+        XCTAssertNil(bridge.cardSeen.key)
+        XCTAssertTrue(bridge.cardApprovals.isEmpty, "no yes outlives its page")
+        XCTAssertEqual(bridge.cardTap, tap + 1, "no answer from before reaches the next page")
+        XCTAssertNil(bridge.cardLink)
+    }
+
     func testTheCardsOwnAnswersAreKeptForTheSessionOnly() {
         let bridge = FoxyBridge()
         bridge.cardSessionBegan()

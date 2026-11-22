@@ -576,6 +576,27 @@ final class NUT13Tests: XCTestCase {
         XCTAssertNotNil(CardOwner.signRequest(sign("reset", "07")), "the let-go of opening 7")
         XCTAssertNil(CardOwner.signRequest(sign("reset", "08")), "no opening 8")
         XCTAssertNil(CardOwner.signRequest(sign("reset", "0000")), "one number at a time")
+        /* red team 2026-11-22 H4: a yes to a reset is to the whole reset or one opening's let-go, never to an 80-byte reset (which no
+         * flow asks), and an alert names an opening only for a value of one byte */
+        let header = String(repeating: "04", count: 80)
+        XCTAssertNil(CardOwner.approval(["label": "reset", "value": header], at: 0), "no yes to an 80-byte reset")
+        XCTAssertNotNil(CardOwner.approval(["label": "reset", "value": ""], at: 0))
+        XCTAssertNotNil(CardOwner.approval(["label": "reset", "value": "03"], at: 0))
+        let anchored = CardOwner.Approval(label: "reset", value: [UInt8](repeating: 4, count: 80), mint: nil, units: nil, figures: nil, card: nil, keep: false, at: 0)
+        XCTAssertEqual(CardOwner.question(for: anchored)?.title, "Reset this card?", "80 bytes are a whole reset, never one opening's change")
+        let letGo = CardOwner.Approval(label: "reset", value: [3], mint: nil, units: nil, figures: nil, card: nil, keep: false, at: 0)
+        XCTAssertEqual(CardOwner.question(for: letGo)?.title, "Give up this card's change?")
+        // red team 2026-11-22 M5: a load is signed only for the card held, as it gave its key, in a session open now
+        let held = bytes(secp256k1G)
+        let load = CardOwner.SignRequest(key: held, label: .load, nonce: [UInt8](repeating: 9, count: 16), value: [])
+        var inField = CardOwner.Seen()
+        inField.key = held
+        XCTAssertTrue(CardOwner.loadSigns(load, seen: inField, sessionOpen: true), "the card held, in an open session")
+        XCTAssertFalse(CardOwner.loadSigns(load, seen: inField, sessionOpen: false), "no session open")
+        XCTAssertFalse(CardOwner.loadSigns(load, seen: CardOwner.Seen(), sessionOpen: true), "no card gave its key in this tap")
+        var another = inField
+        another.key = [0x03] + [UInt8](repeating: 0x22, count: 32)
+        XCTAssertFalse(CardOwner.loadSigns(load, seen: another, sessionOpen: true), "another card held")
         XCTAssertNil(CardOwner.signRequest(sign("change-pin", "313233")), "three digits")
         XCTAssertNil(CardOwner.signRequest(sign("change-pin", "3132333g")))
         XCTAssertNil(CardOwner.signRequest(sign("change-pin", "313233343")), "odd")
@@ -1303,6 +1324,23 @@ final class NUT13Tests: XCTestCase {
         var cents = seen
         cents.unit = 0x01
         XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(4) + u32(3) + [7] + u32(1000)), seen: cents, pegs: [peg]), "a dollar card's never move")
+        /* red team 2026-11-22 H3: a peg of 0 (a limit turned off), which an answer nothing proves could have written, never lets a 0
+         * through unasked; a figure the keeper turned off is 0 on the card, which the card's own figure already lets through */
+        let off = CardOwner.Peg(card: key, day: 0, tap: 0, noPin: 0, rate: 1000)
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(0) + u32(0) + u32(0) + [7] + u32(1000)), seen: seen, pegs: [off]),
+                       "every limit turned off, unasked, on a peg of 0 the card does not hold")
+        XCTAssertFalse(CardOwner.signsUnasked(request(u32(1) + u32(0) + u32(3) + [7] + u32(1000)), seen: seen, pegs: [off]), "one figure turned off")
+        var offCard = seen
+        offCard.limits = [.day: 0, .tap: 0, .noPin: 0]
+        XCTAssertTrue(CardOwner.signsUnasked(request(u32(0) + u32(0) + u32(0) + [7] + u32(1000)), seen: offCard, pegs: [off]),
+                      "a card whose limits are off is written off again: its own figures")
+        // and a SET_LIMIT_PIN answered 9000 never replaces a peg kept for the key
+        var setUp = CardOwner.Seen()
+        setUp.key = key
+        setUp.unowned = true
+        XCTAssertTrue(CardOwner.pegsAtSetUp(seen: setUp, pegs: []))
+        XCTAssertTrue(CardOwner.pegsAtSetUp(seen: setUp, pegs: [CardOwner.Peg(card: [0x03] + [UInt8](repeating: 0x22, count: 32))]), "another card's peg")
+        XCTAssertFalse(CardOwner.pegsAtSetUp(seen: setUp, pegs: [peg]), "a peg kept for this card")
         seen.window = nil
         seen.unit = 0x01
         XCTAssertFalse(CardOwner.signsUnasked(request(u32(9) + u32(9) + u32(9) + [7] + u32(0xFFFF_FFFF)), seen: { var s = CardOwner.Seen(); s.unowned = true; return s }()),
@@ -1721,7 +1759,8 @@ final class NUT13Tests: XCTestCase {
             seen.unowned = s[0] as? Bool ?? false
             seen.setUpBefore = s[1] as? Bool ?? false
             switch (s[2] as? NSNumber)?.intValue { case 1: seen.resetSigned = key; case 2: seen.resetSigned = other; default: break }
-            XCTAssertEqual(CardOwner.pegsAtSetUp(seen: seen), s[3] as? Bool, "pegs at the set-up: \(s)")
+            let kept = s.count > 5 && (s[5] as? Bool ?? false) ? [CardOwner.Peg(card: key).with(rate: 555)] : []
+            XCTAssertEqual(CardOwner.pegsAtSetUp(seen: seen, pegs: kept), s[3] as? Bool, "pegs at the set-up: \(s)")
             XCTAssertEqual(CardOwner.dropsAtReset(seen: seen, key: key), s[4] as? Bool, "drops at the reset: \(s)")
         }
         // yeses the phone refuses to ask, as the model refuses to keep them

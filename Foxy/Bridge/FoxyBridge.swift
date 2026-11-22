@@ -1293,6 +1293,16 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         closeCardMail()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()
+        /* and no card session left open for a page that is gone: its sheet is closed, no answer from its card reaches the next page
+         * (`cardTap`), what its card said goes, and the keeper's yeses given for it are not the next page's (red team 2026-11-22 M5) */
+        if let link = cardLink {
+            cardLink = nil
+            link.end(error: nil, text: nil)
+        }
+        cardSelected = false
+        cardTap += 1
+        cardSessionEnded()
+        cardApprovals.removeAll()
     }
 
     private func startPreview(id: String, body: [String: Any]) {
