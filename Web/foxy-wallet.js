@@ -32705,6 +32705,53 @@
     });
   }
 
+  /* Before a claim or a locking swap is asked again, the outputs the last one wrote are put by (`<field>Earlier`, the
+   * newest last), not written over: its request may still reach the mint after this one is made, and be the one the
+   * mint signs, its outputs then on record nowhere (review 2026-11-23, M2). `<field>` keeps the newest, so whatever
+   * asks whether a record holds outputs reads it as before. At most TILL_SETS_KEEP are kept, the oldest going first. */
+  var TILL_SETS_KEEP = 16;
+  function tillSetKey(rows) { return rows.map(function (r) { return String((r && r.B_) || ''); }).join(','); }
+  function tillQuotePutBy(quoteId, field) {
+    var more = field + 'Earlier';
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var list = load(key, []);
+      var hit = false;
+      list.forEach(function (e) {
+        if (!e || e.quote !== quoteId || !Array.isArray(e[field]) || !e[field].length) return;
+        var put = Array.isArray(e[more]) ? e[more].filter(function (s) { return Array.isArray(s) && s.length; }) : [];
+        var k = tillSetKey(e[field]);
+        if (put.some(function (s) { return tillSetKey(s) === k; })) return;
+        put.push(e[field]);
+        e[more] = put.slice(-TILL_SETS_KEEP);
+        hit = true;
+      });
+      if (hit) mustSave(key, list);
+    });
+  }
+  // every set of outputs a record holds for `field`, the newest first, each once
+  function tillQuoteSets(entry, field) {
+    var out = [], seen = /** @type {Object<string, boolean>} */ ({});
+    var add = function (rows) {
+      if (!Array.isArray(rows) || !rows.length) return;
+      var k = tillSetKey(rows);
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(rows);
+    };
+    add(entry && entry[field]);
+    (entry && Array.isArray(entry[field + 'Earlier']) ? entry[field + 'Earlier'] : []).slice().reverse().forEach(add);
+    return out;
+  }
+  // the first of `sets` the mint signed whole (`good`), asked one at a time; null when none
+  function tillRestoreAny(w, sets, good) {
+    var i = 0;
+    var next = function () {
+      if (i >= sets.length) return Promise.resolve(null);
+      return restoreLocked(w, { locked: sets[i++] }).then(function (back) { return good(back) ? back : next(); });
+    };
+    return next();
+  }
+
   /* The claim, with outputs locked to the keeper (cashu-ts: the fourth
    * argument of mintProofsBolt11 is the output type, and a P2PK one names the
    * key; the third carries only the NUT-20 private key). Its outputs are
@@ -32712,6 +32759,7 @@
    * before the request leaves (`watchLockedOutputs`), and a lost answer is
    * rebuilt from them (`restoreLocked`). */
   function tillMintLocked(w, entry, quoteId) {
+    tillQuotePutBy(quoteId, 'tillLocked');
     var stop = watchLockedOutputs(function (made) {
       var rows = made.map(lockedRow);
       if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
@@ -32740,7 +32788,7 @@
      * its secrets, so it is swapped at the mint into ecash locked to the sale's key (`tillRelock`) and goes as any other. */
     if (!fresh.every(function (pr) { return onlyLockedTo(pr, entry.lockPub); })) {
       console.error('[foxy] till: the mint signed an invoice’s ecash that is not all locked to the keeper; locking it now');
-      return tillRelock(w, entry, quoteId, fresh).then(function (locked) {
+      return tillRelock(w, entry, quoteId, fresh, unit).then(function (locked) {
         return tillQuoteLanded(w, entry, quoteId, unit, locked, drop);
       });
     }
@@ -32774,7 +32822,7 @@
    * request leaves (`tillRelocked`), as a claim's are (`tillMintLocked`), and a lost answer is rebuilt from them. A swap
    * that went before and cannot be rebuilt is made again only while the unlocked pieces are still unspent. Ecash locked
    * to some other key or way cannot be swapped by this phone: refused, its record kept. Resolves the locked proofs. */
-  function tillRelock(w, entry, quoteId, fresh) {
+  function tillRelock(w, entry, quoteId, fresh, unit) {
     var pub = String(entry.lockPub || '').toLowerCase();
     var lockedAll = function (ps) {
       return Array.isArray(ps) && ps.length > 0 && ps.every(function (pr) { return onlyLockedTo(pr, pub); });
@@ -32786,10 +32834,11 @@
       return Promise.reject(new Error('The mint did not lock this payment to the keeper, and this phone cannot lock it again. Its record is kept on this phone.'));
     }
     var found = quoteRecord(quoteId);
-    var earlier = found && Array.isArray(found.entry.tillRelocked) && found.entry.tillRelocked.length ? found.entry.tillRelocked : null;
+    var earlier = found ? tillQuoteSets(found.entry, 'tillRelocked') : [];
     var swap = function () {
       var want = sumProofs(fresh) - (Number(swapFeeFor(w, fresh)) || 0);
       if (!(want > 0)) return Promise.reject(new Error('This payment is too small to lock to the keeper. Its record is kept on this phone.'));
+      tillQuotePutBy(quoteId, 'tillRelocked');
       var stop = watchLockedOutputs(function (made) {
         var rows = made.map(lockedRow);
         if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
@@ -32801,20 +32850,26 @@
       } catch (e) { asked = Promise.reject(e); }
       asked.then(stop, stop);
       return asked.then(function (split) {
+        /* Over, unlocked (the mint's fee less than was set aside): this phone's own ecash, into its pile as any swap's
+         * change, never dropped (review 2026-11-23, L1). A pile that cannot be written does not stop the sale. */
         var keep = (split && split.keep) || [];
-        if (keep.length) console.warn('[foxy] till: locking an invoice’s ecash left ' + sumProofs(keep) + ' over, not locked');
+        if (keep.length) {
+          try { addProofs(keep, mintOf(w), w, unit || 'sat'); }
+          catch (eKeep) { console.error('[foxy] till: what was over from locking an invoice’s ecash could not be written:', (eKeep && eKeep.message) || eKeep); }
+          console.warn('[foxy] till: locking an invoice’s ecash left ' + sumProofs(keep) + ' over, kept in this phone’s balance');
+        }
         if (!lockedAll(split && split.send)) throw new Error('The mint did not lock this payment to the keeper. Its record is kept on this phone.');
         console.log('[foxy] till: an invoice’s unlocked ecash was locked to the keeper');
         return split.send;
       });
     };
-    var first = earlier ? restoreLocked(w, { locked: earlier }) : Promise.resolve(null);
+    var first = earlier.length ? tillRestoreAny(w, earlier, lockedAll) : Promise.resolve(null);
     return first.then(function (back) {
       if (lockedAll(back)) {
         console.log('[foxy] till: an invoice’s earlier lock was signed and its answer lost; rebuilt');
         return back;
       }
-      if (!earlier) return swap();
+      if (!earlier.length) return swap();
       return statesOf(w, fresh).then(function (states) {
         if (!states || states.length !== fresh.length || !states.every(function (st) { return st === 'UNSPENT'; })) {
           throw new Error('This payment was being locked to the keeper and the answer was lost; it is asked about again on the next connection.');
@@ -32833,14 +32888,14 @@
       save(K.quotes, load(K.quotes, []).filter(function (q) { return q.quote !== quoteId; }));
       if (archived) save(K.quotesOld, load(K.quotesOld, []).filter(function (q) { return q.quote !== quoteId; }));
     };
-    var earlier = Array.isArray(entry.tillLocked) && entry.tillLocked.length ? entry.tillLocked : null;
-    var first = earlier ? restoreLocked(w, { locked: earlier }) : Promise.resolve(null);
+    var earlier = tillQuoteSets(entry, 'tillLocked');
+    var first = earlier.length ? tillRestoreAny(w, earlier, function (b) { return !!(b && b.length); }) : Promise.resolve(null);
     return first.then(function (back) {
       if (back && back.length) {
         console.log('[foxy] till: an invoice’s earlier claim was signed and its answer lost; rebuilt');
         return back;
       }
-      if (!earlier) return tillMintLocked(w, entry, quoteId);
+      if (!earlier.length) return tillMintLocked(w, entry, quoteId);
       /* A claim went before and nothing could be rebuilt. Asked again only
        * if the mint still says PAID: an ISSUED quote whose outputs could not
        * be read back is asked about on the next connection, not claimed
@@ -32857,13 +32912,13 @@
   // `recoverIssued` for a till invoice: rebuilt from the outputs on its record, or left for the next connection
   function tillRecoverQuote(w, found, quoteId, unit) {
     var entry = found.entry;
-    var rows = Array.isArray(entry.tillLocked) ? entry.tillLocked : [];
-    if (!rows.length) {
+    var sets = tillQuoteSets(entry, 'tillLocked');
+    if (!sets.length) {
       console.log('[foxy] till: an invoice is ISSUED with no outputs on record; dropped');
       dropQuoteRecord(found);
       return Promise.resolve(0);
     }
-    return restoreLocked(w, { locked: rows }).then(function (back) {
+    return tillRestoreAny(w, sets, function (b) { return !!(b && b.length); }).then(function (back) {
       if (!back || !back.length) {
         console.warn('[foxy] till: an issued invoice’s outputs could not be rebuilt yet; asked again on the next connection');
         return 0;
@@ -33395,6 +33450,9 @@
    * the money back. */
   var CID_INBOX_MAX = 50;
   var CID_INBOX_BYTES = 1024 * 1024;
+  // of those, the rows paid to the ID key itself (`cidInboxKeep`'s `bare`)
+  var CID_BARE_INBOX_MAX = 10;
+  var CID_BARE_INBOX_BYTES = 256 * 1024;
   /* Deliveries at a mint this phone does not use are the receiver's to decide
    * (`cidForeign`): brought home, kept there, or sent back. At most five such
    * deliveries an hour make this phone ask a mint it does not use anything, the
@@ -34168,13 +34226,24 @@
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
    * pieces, within a cap, refused past it (the relays still hold it, and the
    * payer sends it again). `mustSave`: this may be the only copy read. */
-  function cidInboxKeep(key, body, mint, drop) {
+  /* `bare`: a delivery paid to the ID key itself (`cidBareKeep`), which anybody holding the ID key can send. Such rows have a share of
+   * their own, CID_BARE_INBOX_MAX rows and CID_BARE_INBOX_BYTES, below the inbox's, so a month of them never leaves a blinded
+   * delivery no room to wait (review of the lows-a fixes, L3). */
+  function cidInboxKeep(key, body, mint, drop, bare) {
     var rows = cidInboxRows();
     if (rows.some(function (r) { return r.key === key; })) return;
+    if (bare) {
+      var theirs = rows.filter(function (r) { return r.bare === true; });
+      if (theirs.length >= CID_BARE_INBOX_MAX) throw new Error('the Ecash ID’s inbox holds ' + CID_BARE_INBOX_MAX + ' paid to the ID key itself already');
+      var bareBytes = theirs.reduce(function (n, r) { return n + r.body.length; }, 0);
+      if (bareBytes + String(body).length > CID_BARE_INBOX_BYTES) throw new Error('the Ecash ID’s inbox holds as much paid to the ID key itself as it keeps');
+    }
     if (rows.length >= CID_INBOX_MAX) throw new Error('the Ecash ID’s inbox holds ' + CID_INBOX_MAX + ' already; the relays still hold this one');
     var bytes = rows.reduce(function (n, r) { return n + r.body.length; }, 0);
     if (bytes + String(body).length > CID_INBOX_BYTES) throw new Error('the Ecash ID’s inbox is full; the relays still hold this one');
-    rows.push({ key: key, body: String(body), at: Date.now(), mint: mint, drop: drop });
+    var row = /** @type {any} */ ({ key: key, body: String(body), at: Date.now(), mint: mint, drop: drop });
+    if (bare) row.bare = true;
+    rows.push(row);
     mustSave(K.cidInbox, rows);
   }
 
@@ -35312,15 +35381,21 @@
 
   /* Kept in the Ecash ID's inbox (`cidInboxKeep`, `foxy.cid.inbox`) to be read again at the next listen (`cidDrain`): until a
    * day before the soonest locktime of its pieces, when its payer may have it back, or for a month where none has one.
-   * Why it cannot be, or '' once it is. */
+   * At most ten at once (`CID_BARE_INBOX_MAX`): past them, one is asked about now (within the twenty asked about at once) but not
+   * kept, as before such deliveries were kept: if the page goes before its receiver answers, it is not asked about again, and
+   * its payer has it back at its locktime. The inbox's room for blinded deliveries is never theirs (L3). Why it cannot be, or '' once it is. */
   var CID_BARE_KEEP_S = 30 * CID_DAY_S;
   function cidBareKeep(key, text, mint, proofs) {
     var times = proofs.map(cidLocktimeOf).filter(function (t) { return t > 0; });
     var drop = times.length ? Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000 : Date.now() + CID_BARE_KEEP_S * 1000;
     if (drop <= Date.now()) return 'its payer can have it back within a day';
-    try { cidInboxKeep(key, text, mint, drop); } catch (e) { return String((e && e.message) || e); }
+    try { cidInboxKeep(key, text, mint, drop, true); } catch (e) { return String((e && e.message) || e); }
     return '';
   }
+
+  // the phone's own mint's keysets read again for such a delivery: { at, ok } by mint, for this page load; at most once a minute
+  var cidKeysAsked = Object.create(null);
+  var CID_KEYS_AGAIN_MS = 60 * 1000;
 
   function cidBareView(w) {
     return { key: w.key, name: w.name, mint: w.mint, host: hostOf(w.mint), unit: w.unit, amount: w.amount, at: w.at, refund: w.refund };
@@ -35368,6 +35443,25 @@
         }, function () {
           cidBackOff(mint);
           return later('the keys of ' + hostOf(mint) + ' can be had');
+        });
+      }
+      /* At the mint this phone is on: its keysets read again (`keysReadAgain`), once a minute at most, and the delivery read again; a
+       * mint that made a new keyset since the phone last read them had such a payment refused for good, with nothing asked (review of
+       * the lows-a fixes, L2). A read that does not come (no route, the mint down) keeps it to be read again; only a read that came and
+       * still does not name its keyset refuses it. */
+      if (here && !d.loaded) {
+        var asked = cidKeysAsked[mint];
+        var lately = !!asked && Date.now() - asked.at < CID_KEYS_AGAIN_MS;
+        if (lately && asked.ok) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets')); }
+        if (lately || !routeOpen() || claimAway) return Promise.resolve(later('this phone can read the keysets of ' + hostOf(mint) + ' again'));
+        cidKeysAsked[mint] = { at: Date.now(), ok: false };
+        var uw = unit !== 'sat' ? unitWalletNow(unit) : null;
+        return keysReadAgain(mint).then(function (fresh) {
+          if (!fresh) return later('this phone can read the keysets of ' + hostOf(mint) + ' again');
+          return Promise.resolve(uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null).then(function () {
+            cidKeysAsked[mint] = { at: Date.now(), ok: true };
+            return cidArriveOne(d.text, o, true);
+          });
         });
       }
       if (here || d.loaded) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets')); }
@@ -37125,6 +37219,13 @@
     var saleUnit = unitOf(sale.unit) || 'sat';
     if (saleUnit === r.unit || sale.convert === 'done') return own;
     if (sale.convert !== 'failed' && sale.convert !== 'kept') return null;
+    /* The row says 'failed' after every try, the last or not (`notNow`): only the record knows a try that will be made
+     * again. One still to be tried (or under way) and the job waits; one swapped after all, and the job's own unit.
+     * No record: a finished one, pruned. */
+    var recs = load(K.convert, []);
+    recs = (Array.isArray(recs) ? recs : []).filter(function (c) { return c && c.hash === sale.hash; });
+    if (recs.some(function (c) { return c.state === 'done'; })) return own;
+    if (recs.some(function (c) { return c.state !== 'failed' && c.state !== 'kept'; })) return null;
     var asked = r.unit === 'usd' ? Number(sale.usdAsked) : Number(sale.satsAsked);
     var landed = saleUnit !== 'sat' ? satsOf(sale.amount) : satsOf(sale.sats != null ? sale.sats : sale.amount);
     var amount = asked > 0 && landed > 0 ? Math.floor(satsOf(r.amount) * landed / asked) : 0;
@@ -37914,7 +38015,10 @@
 
   /* The owner's send: `amount` in the card's unit (cents for dollars), made at the card's mint and filed for pickup. Resolves
    * { id, amount, unit, D, closes, pieces }. Refuses before anything is made: a card not this phone's, handed over, not at this
-   * phone's mint, with no route, or whose secret this phone does not trust now. */
+   * phone's mint, with no route, or whose secret this phone does not trust now, or while another send to the same card is still on
+   * its way (`cdSending`). */
+  // the cards a send for pickup is on its way to: a second send to one is refused until the first settles (review of the lows-a fixes, L4)
+  var cdSending = /** @type {Object<string, boolean>} */ ({});
   function cdSend(cardKey, amount, opts) {
     var o = opts || {};
     if (!CARD_DELIVERY) return Promise.reject(cdOffError('Sending money to a card for pickup is not in this version of Foxy. Nothing was sent.'));
@@ -37938,6 +38042,11 @@
     var want = denominations.reduce(function (a, b) { return a + b; }, 0);
     var R = String(row.refundKey).toLowerCase();
     var D = 0, keys = null;
+    /* (a screen that let its button go after two minutes with no answer, 26v-card-delivery.js `fcDropSend`, cannot make a second
+     * drop-off for the same card while the first may still make one) */
+    if (cdSending[cardKey]) return Promise.reject(cardError('sending', 'Money for this card is still being sent. Nothing more was sent.'));
+    cdSending[cardKey] = true;
+    var done = function () { delete cdSending[cardKey]; };
     return cardSecretsLoad(cardKey).then(function () {
       if (!cardSecretTrusted(cardKey)) throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
       // D: the hold from now, to the second, never a date this phone's own top-ups of the card use
@@ -37971,7 +38080,7 @@
       console.log('[foxy] card: ' + cardSaid(out.amount, unit) + ' sent for pickup, in ' + nonces.length + ' pieces, open until ' + (D - cardDateMargin()));
       setTimeout(function () { cdPostAll().then(null, function () {}); }, 0);
       return { id: out.id, amount: out.amount, unit: unit, D: D, closes: D - cardDateMargin(), pieces: nonces.length };
-    });
+    }).then(function (r) { done(); return r; }, function (e) { done(); throw e; });
   }
 
   // the largest piece a send may hold: the card's day's limit as this phone last read it (a larger piece the card refuses, 6A8F)
@@ -61580,4 +61689,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '926268740000e05369fc85c95990e28c9e17ef17378047c3b733c74046d6bb17';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd4a8ebecce37950995bc856906ff365ebb7a6fd1397a980b89e95922a1016311';

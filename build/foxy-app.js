@@ -45246,8 +45246,8 @@ class Component extends DCLogic {
   fcDropSend(key, sats, unit) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !key) return;
-    // (one send at a time: SEND FOR PICKUP pressed again while this one is on its way sends nothing more, red team P2-M14)
-    if (this._fcDropBusy) return;
+    // (one send at a time: SEND FOR PICKUP pressed again while this one is on its way sends nothing more, and says so, red team P2-M14)
+    if (this._fcDropBusy) { this.toast('Money for this card is still being sent. Nothing more was sent.'); return; }
     /* (this send's own mark, let go when it settles or after FC_DROP_BUSY_MS with no answer, so a send that never answers cannot
      * leave SEND FOR PICKUP doing nothing for good; a send that throws at once settles as one refused) */
     const mine = {};
@@ -45263,6 +45263,8 @@ class Component extends DCLogic {
     }, (e) => {
       free();
       const kind = String((e && e.card) || '');
+      /* (the wallet's own mark: a send to this card past the button's two minutes is still on its way, `cdSend`, L4) */
+      if (kind === 'sending') { this.toast(String(e.message || 'Money for this card is still being sent. Nothing more was sent.')); return; }
       const words = kind === 'too-many' && e.most > 0
         ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
         : String((e && e.message) || 'That did not work. Nothing was sent.');
