@@ -648,6 +648,46 @@ async function run() {
     }
   }
 
+  /* ---- 16: the payer's own locked ecash, signed and handed on --------------
+   * An offline payer with no exact pieces pays out of what arrived locked to it earlier, signed for (SIG_INPUTS,
+   * `exactWithLocked`): bearer ecash, as plain pieces are. Case 15's rule refused it as "locked to a key that is not
+   * this phone's" whenever the receiver was offline too (review of the lows-b fixes, 1). It goes to the card. */
+  {
+    const t = await pair(true);
+    const funder = page({ sharedMint: t.rx.mint,
+      words: 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above' });
+    await funder.W.connect(MINT, null, null, { remember: true });
+    const finv = await funder.W.invoice(500, '');
+    await funder.W.claim(finv.hash);
+    await t.payer.W.primeLocks();
+    const own = t.payer.W.decodeRequest(t.payer.W.paymentRequest(28, { purpose: 'receive' })) || {};
+    t.payer.deaf = true;
+    goOffline(t.payer.W);
+    await t.payer.W.connect(MINT, null, null, { remember: true });
+    const into = await funder.W.sendToken(28, { unit: 'sat', lockTo: own.lockTo });
+    t.payer.W._requestPaid(bodyFor(own, t.payer.W.tokenInfo(into.token)), 'payer-takes-locked', 'tap');
+    await settle();
+    const ask = t.rx.W.decodeRequest(t.rx.W.paymentRequest(28, { purpose: 'receive' })) || {};
+    const made = await t.payer.W.sendToken(28, { unit: 'sat' }).then((r) => r, (e) => ({ why: (e && e.message) || String(e) }));
+    const bits = made.token ? t.rx.W.tokenInfo(made.token) : null;
+    const signed = !!bits && bits.proofs.some((pr) => /^\s*\["P2PK"/.test(String(pr.secret || '')) && !!pr.witness);
+    ok(signed, 'an offline payer with no exact pieces pays with its own locked ecash, signed for', made.why || '');
+    if (signed) {
+      const body = JSON.stringify({
+        id: ask.id, mint: String(bits.mint || '').replace(/\/+$/, ''), unit: 'sat',
+        proofs: bits.proofs.map((pr) => Object.assign({ id: pr.id, amount: pr.amount, secret: pr.secret, C: pr.C },
+          pr.dleq ? { dleq: pr.dleq } : {}, pr.witness ? { witness: pr.witness } : {})),
+      });
+      const before = await t.rx.W.balanceSats();
+      t.rx.W._requestPaid(body, 'signed-own-locked', 'tap');
+      await settle();
+      const said = t.rx.answers;
+      ok(t.cards.length === 1, 'and a receiver that is offline too asks the card, as for plain ecash', JSON.stringify({ cards: t.cards, said }));
+      ok(said.length === 1 && said[0].status === 200 && (await t.rx.W.balanceSats()) === before + 28,
+         'and once accepted it is taken, not refused as locked elsewhere', JSON.stringify(said));
+    }
+  }
+
   /* ---- 14: a payment on its way is not a payment that happened -------------
    *
    * `sendToken` writes a settled entry the moment the token exists, which is

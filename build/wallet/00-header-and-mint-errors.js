@@ -618,6 +618,19 @@
     else save(K.onchainOut, list);
   }
 
+  /* A P2PK piece whose own witness already authorises its spend, one input at a time (SIG_INPUTS), as the claim's
+   * `signedAlready` reads it (19-bill-split.js): a P2PK lock and no other kind, and never a SIG_ALL signature, which is
+   * good only for the outputs it was made over. */
+  function signedForAlready(pr) {
+    var CT = window.CashuTS;
+    if (!pr || !pr.witness || !CT || !CT.isP2PKSpendAuthorised) return false;
+    var kind = '';
+    try { kind = CT.getSecretKind ? CT.getSecretKind(pr.secret) : JSON.parse(pr.secret)[0]; } catch (eK) { kind = ''; }
+    if (kind !== 'P2PK') return false;
+    try { if (CT.isP2PKSigAll && CT.isP2PKSigAll([pr])) return false; } catch (eA) { return false; }
+    try { return CT.isP2PKSpendAuthorised(pr) === true; } catch (e) { return false; }
+  }
+
   /* A confirmed payout whose change restore keeps failing (a wallet that cannot restore, a keyset it cannot load, a mint
    * that never answers): after this many follows, or this long after the first failure, its history line settles and
    * says the change is not collected, rather than reading PENDING for good. The record, its outputs and its proofs stay,

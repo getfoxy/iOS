@@ -2079,6 +2079,11 @@
       var lockedElsewhere = bothOffline && p.proofs.some(function (pr) {
         if (!/^\s*\[/.test(String((pr && pr.secret) || ''))) return false;
         if (lockPub && onlyLockedTo(pr, lockPub)) return false;
+        /* Signed for already (SIG_INPUTS): an offline payer's own locked ecash handed on (`exactWithLocked`,
+         * `forwardLocked`), bearer ecash as a plain piece is, and taken on the card as one (the claim's `signedAlready`,
+         * with its P2PK-only check: an HTLC's key signature says nothing of its preimage). Refused, the stall that pays
+         * out of the morning's takings failed whenever the other phone was offline too (review of the lows-b fixes, 1). */
+        if (signedForAlready(pr)) return false;
         var to = '';
         try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
         return !(to && lockRowFor(to) && onlyLockedTo(pr, to));
