@@ -170,6 +170,25 @@ test('ONC-M1', async () => {
   ok(b.asked.slice(0, 2).join() === 'o1,o2' && b.asked.slice(2).sort().join() === 'x1,x2', 'ONC-M1 the onions down: the exits are asked after them', b.asked.join());
 });
 
+/* ---- SWP-M2: a transfer's quote is counted as out until the quote itself is back, not only its connect --------------- */
+test('SWP-M2', async () => {
+  const src = methodSrc(app('26a-transfer.js'), 'quoteTransfer');
+  const fn = new Function('return ({' + src + '}).quoteTransfer;')();
+  let answer;
+  global.window = { FoxyWallet: { mintUrl: 'https://to.test', transferQuote: () => new Promise((ok) => { answer = ok; }), reason: String } };
+  const self = {
+    state: { trFrom: 'https://from.test', trTo: 'https://to.test', trSats: 100, screen: 'trConfirm' },
+    setState(o) { Object.assign(this.state, typeof o === 'function' ? o(this.state) : o); },
+    moneyBusy() { return false; },
+  };
+  fn.call(self);
+  await new Promise((r) => setTimeout(r, 5));
+  ok(!!self._trQuoteGoing, 'SWP-M2 a quote asked at the mint the phone is on is counted while it is out (a way home waits for it)');
+  answer({ feeSats: 1, net: 100 });
+  await new Promise((r) => setTimeout(r, 5));
+  ok(!self._trQuoteGoing && self.state.trPlan && self.state.trPlan.net === 100, 'SWP-M2 and no longer once it is back', JSON.stringify(self.state.trPlan));
+});
+
 //@@CASES@@
 
 (async () => {
