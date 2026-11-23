@@ -144,6 +144,32 @@ test('STR-M4', () => {
   ok(usd.amount === 350 && usd.sats === undefined, 'STR-M4 in dollars it is `amount`, cents', JSON.stringify(usd));
 });
 
+/* ---- ONC-M1: the block header's clearnet exits are asked only when no onion has answered in time ------------------- */
+test('ONC-M1', async () => {
+  const text = wallet('08b-block-headers.js');
+  // the sources' lists are read by identity, so build them once and pass the same objects
+  const mk = (onionsWork) => {
+    const asked = [];
+    const O = [{ name: 'o1' }, { name: 'o2' }], X = [{ name: 'x1' }, { name: 'x2' }];
+    global.window = { __foxyTestHooks: true };
+    const f = liftAuto(text, ['headerFetch'], {
+      HEADER_SOURCES: O, HEADER_SOURCES_EXIT: X, HEADER_EXIT_AFTER_MS: 4000,
+      FoxyWallet: { _headerExitAfterMs: 30 }, headerSkipped: {}, newCircuitLabel: () => 'c',
+      headerAsk: (src) => { asked.push(src.name); return new Promise((ok, no) => setTimeout(() => (onionsWork || X.indexOf(src) >= 0)
+        ? ok({ source: src.name, header: { hex: 'h', time: 1, hash: 'a' }, height: 1 }) : no(new Error('down')), 5)); },
+      headerProblem: () => '', headerKept: () => null, headerShort: String, save: () => {}, console: { log() {}, warn() {} },
+    });
+    return { f, asked };
+  };
+  const a = mk(true);
+  await a.f.headerFetch();
+  await new Promise((r) => setTimeout(r, 60));
+  ok(a.asked.join() === 'o1,o2', 'ONC-M1 an onion that answers: the exits are never asked', a.asked.join());
+  const b = mk(false);
+  await b.f.headerFetch();
+  ok(b.asked.slice(0, 2).join() === 'o1,o2' && b.asked.slice(2).sort().join() === 'x1,x2', 'ONC-M1 the onions down: the exits are asked after them', b.asked.join());
+});
+
 //@@CASES@@
 
 (async () => {

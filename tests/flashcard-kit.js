@@ -207,6 +207,8 @@ function page(o) {
   /* The headers the suites mine are cheap (`CHEAP`), and so is the least work the page takes from an explorer, as the card model's
    * `floorBits` is; the suite whose subject is that floor asks for the real one (`realHeaderFloor`). */
   if (!opts.realHeaderFloor) ctx.W._headerFloorBits = CHEAP;
+  // every explorer asked at once, as before ONC-M1 (the onions' head start is tested in lowsa-wallet.js)
+  if (ctx.W._headerExitAfterMs == null) ctx.W._headerExitAfterMs = 0;
   ctx.hang = null;
   ctx.nfc = null;
   ctx.sheet = [];
