@@ -54,6 +54,11 @@
 // payment held to a payment's shape, a Nostr send to its size), is a module too, FoxyDeliveryRules: it needs Foundation only.
 // DeliveryRulesTests imports it as FoxyDeliveryRules here and as Foxy in the app.
 //
+// Foxy/Network/JobPool.swift, the rules a job's connection to a host is kept by for its next request (Route.start's `pool`:
+// one circuit and one host to a session, three seconds idle at most, let go when Tor's listener moves, on a failure and when
+// Foxy is put away), is a module too, FoxyJobPool: it needs Foundation only. JobPoolTests imports it as FoxyJobPool here and
+// as Foxy in the app.
+//
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
 // tools/check-all.sh runs this, and GitHub's checks run it on macOS.
@@ -114,9 +119,13 @@ let package = Package(
             name: "FoxyDeliveryRules",
             path: "Sources/FoxyDeliveryRules"
         ),
+        .target(
+            name: "FoxyJobPool",
+            path: "Sources/FoxyJobPool"
+        ),
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules"],
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyJobPool"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -166,6 +175,7 @@ let package = Package(
                 "DeliveryRulesTests.swift",
                 "CardReselectTests.swift",
                 "BackgroundCloseTests.swift",
+                "JobPoolTests.swift",
             ]
         ),
     ]
