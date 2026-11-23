@@ -21,6 +21,21 @@ const section = async (id, name, fn) => {
   try { await fn(); } catch (e) { ok(false, id + ' ' + name + ': threw', (e && e.stack) || String(e)); }
 };
 const PRICE = 100000;
+const fs = require('fs');
+const path = require('path');
+/* One of the app's methods, out of the text of its file, by its first line (as flashcard-units.js lifts them). */
+const liftFrom = (file, sig) => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', file), 'utf8');
+  const at = src.indexOf('\n  ' + sig);
+  if (at < 0) throw new Error('no method ' + sig);
+  let i = src.indexOf('{', at + 3 + sig.length - 1), depth = 0;
+  for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+  return src.slice(at + 3, i + 1);
+};
+const methods = (file, sigs, globals) => {
+  const names = Object.keys(globals || {});
+  return new Function(...names, 'return {' + sigs.map((g) => liftFrom(file, g)).join(',\n') + '}')(...names.map((k) => globals[k]));
+};
 async function fundUsd(c, cents) { return c.W.claim((await c.W.invoice(cents, '', { unit: 'usd' })).hash); }
 async function both(o) {
   const H = await funded({ units: ['sat', 'usd'] }, 50000);
@@ -47,6 +62,17 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     await settle();
     const s = await R.W.balanceSats();
     ok(s === 500, 'the till holds 500 sats, once', String(s));
+  });
+
+  /* ---- CRD-M6: a dollar receive under a cent asks no card for $0.00 ------------------------------------------------------- */
+  await section('m6', 'no dollar ask for 0 cents', async () => {
+    const m = methods('26f-flashcard.js', ['fcAsks(sats, usd, terms, send) {']);
+    const zero = m.fcAsks(40, { cents: 0 });
+    ok(zero.length === 1 && zero[0].unit === 'sat' && zero[0].amount === 40, 'a receive of 0 cents asks the sats alone', JSON.stringify(zero));
+    const some = m.fcAsks(4000, { cents: 400 });
+    ok(some.length === 2 && some[0].unit === 'usd' && some[0].amount === 400 && some[1].amount === 4000, 'a receive of $4.00 asks both, dollars first', JSON.stringify(some));
+    const none = m.fcAsks(0, { cents: 0 });
+    ok(none.length === 1 && none[0].unit === 'sat', 'nothing to ask: one sats ask, as a receive with no dollars has', JSON.stringify(none));
   });
 
   await settle();

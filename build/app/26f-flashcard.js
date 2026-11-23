@@ -1797,8 +1797,10 @@
       return [{ unit: 'usd', amount: Math.round(Number(terms.pay) || 0), terms: kept }];
     }
     if (!usd) return [Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {})];
-    const asks = [{ unit: 'usd', amount: Math.round(Number(usd.cents) || 0) }];
-    if (n > 0) asks.push(Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {}));
+    // (dollars asked only where there are cents to ask: a receive under a cent asks no card for $0.00, which every card refuses, CRD-M6)
+    const cents = Math.max(0, Math.round(Number(usd.cents) || 0));
+    const asks = cents > 0 ? [{ unit: 'usd', amount: cents }] : [];
+    if (n > 0 || !asks.length) asks.push(Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {}));
     return asks;
   }
 
