@@ -217,6 +217,12 @@
      * checked or settled. One refused, or one that never got an entry, does not, and the share can be paid again. */
     splitCardOpen: function (entry) {
       if (!entry) return false;
+      /* Before its entry is written: the card has signed and the mint has not answered (its pieces' row in
+       * foxy.flashcard.taken, not one going back to the card), or it was kept with no route and its swap is still to be
+       * made (foxy.flashcard.kept). A second card would pay the share twice (red team 2026-11-23, SPL-H7b). */
+      var rows = function (key) { var l = load(key, []); return Array.isArray(l) ? l : []; };
+      if (rows('foxy.flashcard.taken').some(function (r) { return r && r.id === entry && !r.refund; })) return true;
+      if (rows('foxy.flashcard.kept').some(function (r) { return r && r.id === entry && (r.state === 'kept' || r.state === 'posting'); })) return true;
       var t = load(K.log, []).filter(function (x) { return x && x.hash === entry; })[0];
       if (!t) return false;
       return t.state !== 'failed' && t.state !== 'refused';

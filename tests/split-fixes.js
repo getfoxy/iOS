@@ -307,6 +307,20 @@ async function h7b() {
   ctx.storage.setItem('foxy.cashu.log', JSON.stringify(log));
   ok(typeof RW.splitCardOpen === 'function' && RW.splitCardOpen('req-c1') === true && RW.splitCardOpen('req-c2') === false
     && RW.splitCardOpen('req-none') === false, 'H7b: the wallet says whether a card payment noted on a share still stands');
+  /* SPL-H7b (red team 2026-11-23): before its entry is written the payment is its pieces' row, signed by the card and not
+   * yet answered by the mint, or the record of one kept with no route. Each stands; a row going back to the card, and a
+   * kept one that is over, do not. */
+  ctx.storage.setItem('foxy.flashcard.taken', JSON.stringify([{ id: 'card-t1', card: 'k1', token: 'x' },
+                                                              { id: 'card-t2', card: 'k1', token: 'x', refund: true }]));
+  ctx.storage.setItem('foxy.flashcard.kept', JSON.stringify([{ id: 'card-k1', state: 'kept' }, { id: 'card-k2', state: 'posting' },
+                                                             { id: 'card-k3', state: 'unwound' }, { id: 'card-k4', state: 'spent' }]));
+  ok(RW.splitCardOpen('card-t1') === true && RW.splitCardOpen('card-t2') === false,
+    'SPL-H7b: a card payment the mint has not answered yet stands; one going back to the card does not');
+  ok(RW.splitCardOpen('card-k1') === true && RW.splitCardOpen('card-k2') === true
+    && RW.splitCardOpen('card-k3') === false && RW.splitCardOpen('card-k4') === false,
+    'SPL-H7b: one kept with no route stands until it is over');
+  ctx.storage.removeItem('foxy.flashcard.taken');
+  ctx.storage.removeItem('foxy.flashcard.kept');
   const rowsWith = (card) => ({ id: 'ee', ways: 2, rows: [{ hash: 'e0', bolt11: 'lnE0', sats: 1000, paid: false, card: card }] });
   const W = billWallet(rowsWith('req-c1'));
   W.splitCardOpen = (e) => RW.splitCardOpen(e);
