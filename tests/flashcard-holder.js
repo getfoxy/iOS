@@ -23,7 +23,11 @@
  * first with the screen's swap to sats, the card sent cents or sats as before. No card in this suite makes change: every payment here
  * is of exact pieces (the change a card makes for itself, mended or given up, is tests/flashcard-mend.js). */
 const crypto = require('crypto');
-const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
+const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX, historyHold } = require('./flashcard-kit');
+// the seconds the line says four limits' worth holds a card: the tap's own work, then the wait past the limit (2.3, 3.0: 13; 3.1: 2 askings a limit's worth past the first, about 4)
+// (a phone with no card read yet says 10 and 4, the 3.0 numbers, as `fcWaitOver` does for a card not read: those lines stay 13)
+const SECS = CARD_V === '3.1' ? 4 : 13;
+const HH = historyHold();
 const { appOn, until, pad, card, vals, settle, keyIn, welcome, limits, speed, named, restore } = require('./flashcard-ui-kit');
 // the card's limit as its face had it, which its HISTORY says now (26f-flashcard.js, `fcLimitWords`, `fcHistNotes`)
 const limitOf = (a) => a.fcLimitWords(a.state.fc);
@@ -108,7 +112,7 @@ function amt(a) {
     const again = [];
     for (let i = 0; i < 4; i++) again.push(await claim());
     // (3.0, the card program's D221: a claim right after the first set-up's record, in its own time in the field, is one asking)
-    if (CARD_V === '3.0') ok(firstThree[0] === '9000' && c.state.owner === key, 'the claim right after the set-up’s record claims at its first asking (3.0, D221)', firstThree.join());
+    if (CARD_V !== '2.3') ok(firstThree[0] === '9000' && c.state.owner === key, 'the claim right after the set-up’s record claims at its first asking (3.0, D221)', firstThree.join());
     else ok(firstThree.every((x) => x === '6a98') && again.slice(0, 3).every((x) => x === '6a98') && again[3] === '9000' && c.state.owner === key,
        'the claim: three askings answer 6A98, keep holding, and the fourth claims (about 3 s); a GET_INFO between begins the count again', again.join());
     ok(sw(await c.send('b0220000' + '01' + '00')) === '6985', 'and no payment follows a claim in its own tap: 6985');
@@ -151,8 +155,8 @@ function amt(a) {
     ok(sw(await c.send('b018000000')) === '6982', 'the history of a card with a PIN and no owner wants its PIN in the tap: 6982');
     await c.send('b0400000' + '04' + hexOf('2468'));
     const askings = [];
-    for (let i = 0; i < 7; i++) askings.push(sw(await c.send('b018000000')));
-    ok(askings.slice(0, 6).every((x) => x === '6a98') && askings[6] === '9000', 'with it, six askings in a row are 6A98, keep holding, and the seventh answers (about 4 s)', askings.join(' '));
+    for (let i = 0; i < HH; i++) askings.push(sw(await c.send('b018000000')));
+    ok(askings.slice(0, HH - 1).every((x) => x === '6a98') && askings[HH - 1] === '9000', 'with it, six askings in a row are 6A98, keep holding, and the seventh answers (about 4 s; 3.1: two, then the third)', askings.join(' '));
     ok(sw(await c.send('b018010000')) === '9000' && sw(await c.send(SELECT)) === '9000' && sw(await c.send('b018000000')) === '6982'
        && sw(await c.send('b0400000' + '04' + hexOf('2468'))) === '9000' && sw(await c.send('b018000000')) === '9000',
        'once answered, the receipts are open in the same tap, and the log after a SELECT with the PIN given again, with no hold');
@@ -161,11 +165,11 @@ function amt(a) {
     c.tap();
     await c.send(SELECT);
     await c.send('b0400000' + '04' + hexOf('2468'));
-    for (let i = 0; i < 4; i++) await c.send('b018000000');
+    for (let i = 0; i < Math.min(4, HH - 1); i++) await c.send('b018000000');
     await c.send('b001010000');
     const after = [];
-    for (let i = 0; i < 7; i++) after.push(sw(await c.send('b018000000')));
-    ok(after.slice(0, 6).every((x) => x === '6a98') && after[6] === '9000', 'another command between askings begins the count again', after.join(' '));
+    for (let i = 0; i < HH; i++) after.push(sw(await c.send('b018000000')));
+    ok(after.slice(0, HH - 1).every((x) => x === '6a98') && after[HH - 1] === '9000', 'another command between askings begins the count again', after.join(' '));
     // a tap that paid shows no history
     c.tap();
     const paid = await G.W.cardPay(c, { sats: 800, pin: '2468' });
@@ -188,7 +192,7 @@ function amt(a) {
     ok(made.info.owner && made.mine === true && c.state.tapLimit === 2000 && c.state.noPinLimit === 400 && c.state.record.limit === 0,
        'set up with its two numbers: its owner is this phone, its limit on one payment 2,000 and its no-PIN allowance 400, and no daily limit');
     const claims = c.sent.filter((a) => /^b0430000/.test(a)).length;
-    ok(tail.slice(0, 5).join() === '41,40,32,33,43' && claims === (CARD_V === '3.0' ? 1 : 4) && held.length === (CARD_V === '3.0' ? 1 : 4),
+    ok(tail.slice(0, CARD_V === '3.1' ? 4 : 5).join() === (CARD_V === '3.1' ? '41,32,33,43' : '41,40,32,33,43') && claims === (CARD_V !== '2.3' ? 1 : 4) && held.length === (CARD_V !== '2.3' ? 1 : 4),
        'in the order PIN, PIN shown, record, SET_LIMIT’s PIN form, then four askings of the claim, each told to the screen', tail.join());
     ok(H.W.cardPaceUsd(c.key) === 1.2 && H.W.cardNoPinUsd(c.key) === 0.25, 'and the dollars they were chosen in are kept, so the sats follow the price');
     const none = card4(H);
@@ -270,7 +274,7 @@ function amt(a) {
     c.tap();
     const asked = [];
     const g = await G.W.cardGuestLook(c, { pin: '5555', onHold: (n) => asked.push(n) });
-    ok(g.guest && g.balance === 1200 && g.log && g.log.last.length >= 1 && g.receipts && g.receipts.guest && asked.length === 7 && g.tap.limit === 300,
+    ok(g.guest && g.balance === 1200 && g.log && g.log.last.length >= 1 && g.receipts && g.receipts.guest && asked.length === HH && g.tap.limit === 300,
        'VIEW AS GUEST: the PIN, seven askings told to the screen, the log, the receipts and the limit on one payment', JSON.stringify([asked.length, g.log.last.length, g.tap.limit]));
     ok(!keptFor(G, c.key), 'and the guest’s phone keeps none of it');
     c.tap();
@@ -405,8 +409,8 @@ function amt(a) {
     s = amt(holder);
     ok(s && s.flow === 'cardSuTap' && s.unit === 'USD' && s.amount === '' && s.line === '' && holder.state.stack.slice(-1)[0] === 'fcSpeed',
        'the figure opens SET AMOUNT for another rate, empty, with no line before a figure', JSON.stringify(s));
-    ok(amt(holder).type('10.00').line === 'It will take 13 seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits holds a card of 2.3: the tap\u2019s own work, then the wait past the limit', amt(holder).line);
-    ok(amt(holder).type('20.00').line === 'It will take 13 seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
+    ok(amt(holder).type('10.00').line === 'It will take ' + SECS + ' seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits holds a card of 2.3: the tap\u2019s own work, then the wait past the limit', amt(holder).line);
+    ok(amt(holder).type('20.00').line === 'It will take ' + SECS + ' seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
     amt(holder).back();
     sp = speed(holder);
     ok(!amt(holder) && sp && sp.mode === 'su' && sp.chosen === '$5' && holder.state.stack.slice(-1)[0] === 'flashcard' && holder.state.flow !== 'cardSuTap',
@@ -422,7 +426,7 @@ function amt(a) {
        'one tap wrote the PIN, the amount without it and the limit on one payment in sats at the price (MAX PER SECOND come back to at its $10 default: $10), and no daily limit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(3 / 60000 * 1e8), unit: 'sat', usd: 3 }) && c.state.noPinLimit !== Math.round(3 / 60000 * 1e8) && c.state.tapLimit !== Math.round(3 / 60000 * 1e8),
        'and NO PIN AMOUNT, $3.00 for one payment, is kept on this phone and not on the card, which has no such figure', JSON.stringify(H.W.cardNoPinTx(c.key)));
-    ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= (CARD_V === '3.0' ? 1 : 4) && holder.toasts.indexOf('The card is set up.') >= 0,
+    ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= (CARD_V !== '2.3' ? 1 : 4) && holder.toasts.indexOf('The card is set up.') >= 0,
        'the sheet said Keep holding at every asking of the claim, and the screen said it is set up', String(H.sheet.filter((x) => x === 'say: Keep holding.').length));
     v = vals(holder);
     ok(v.fcUsable && !v.fcGuest && limitOf(holder) === 'PER SECOND LIMIT $10' && v.fcLimitLine === undefined && !welcome(holder) && v.fcNoPinShown === undefined && /^No PIN up to \$5\.00 · \$[\d,.]+ left$/.test(limitsSub(v)) && v.fcDayShown === undefined,
@@ -707,7 +711,7 @@ function amt(a) {
     cash.tap();
     pad(friend).type('8642');
     await until('the log to be shown', () => card(friend) && /OWN LOG/.test(card(friend).title));
-    ok(G.sheet.filter((x) => x === 'say: Keep holding.').length >= 6 && cash.state.tapRead === true,
+    ok(G.sheet.filter((x) => x === 'say: Keep holding.').length >= HH - 1 && cash.state.tapRead === true,
        'the sheet says Keep holding while the card is held for (seven askings), and the card has read its history out', String(G.sheet.filter((x) => x === 'say: Keep holding.').length));
     ok(/Shown as a guest: nothing of it is kept on this phone\./.test(card(friend).reason) && / put on/.test(card(friend).reason) && !card(friend).has('COPY RECEIPTS'),
        'the card’s own log, said to be shown as a guest, with the money put on and nothing to copy', card(friend).reason);
@@ -744,7 +748,7 @@ function amt(a) {
     pad(friend).type('8642');
     await until('the claim', () => friend.state.fc && friend.state.fc.ownedHere === true);
     v = vals(friend);
-    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= 20 && friend.toasts.indexOf('Connected to this phone.') >= 0
+    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= (CARD_V === '3.1' ? 7 : 20) && friend.toasts.indexOf('Connected to this phone.') >= 0
        && v.fcUsable && !v.fcGuest && friend.state.fc.recoverable,
        'the claim, Keep holding at every asking: this phone owns the card now, with its own key in it, and its screen is an owner’s', friend.toasts.slice(-1)[0]);
   }

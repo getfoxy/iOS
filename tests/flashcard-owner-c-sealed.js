@@ -14,7 +14,7 @@
  *
  * The card is the model (tests/flashcard-card.js); the phone is the harness's native model.
  */
-const { funded, page, newCard, PHONE_WORDS, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, page, newCard, PHONE_WORDS, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
 
 let failed = 0;
@@ -213,8 +213,8 @@ const restoredTakeBack = async (H, card) => {
     card2.send = (apdu) => send2(apdu).then((r) => {
       if (String(apdu).toLowerCase().slice(0, 8) !== 'b0440100') return r;
       nonces += 1;
-      // the third: the seal’s own (after the first PIN’s and the PIN shown’s)
-      if (nonces !== 3 || bent) return r;
+      // the third: the seal’s own (after the first PIN’s and the PIN shown’s); 3.1 shows no PIN after the first (D234), so its second
+      if (nonces !== (CARD_V === '3.1' ? 2 : 3) || bent) return r;
       bent = true;
       const at2 = r.length - 4 - 2;
       return r.slice(0, at2) + ((parseInt(r.slice(at2, at2 + 2), 16) ^ 1).toString(16).padStart(2, '0')) + r.slice(-4);

@@ -9,7 +9,7 @@
  * asking whether each phone's entries account for what it holds
  * (tests/harness.js, the books).
  */
-const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, CHEAP, MINT, OTHER_WORDS, CLAIMS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, CHEAP, MINT, OTHER_WORDS, CLAIMS, waitAskings } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -543,8 +543,8 @@ let L0 = null;
     P.card.tap();
     P.card.sent.length = 0;
     const over = await P.R.W.cardPay(P.card, { sats: 400, pin: '1234' }).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message) }));
-    ok(over.sats === 400 && signs(P.card) === 11 && P.card.balance() === 2000 - 64 - 400,
-       '400 is over it: not refused, the card waits ten askings and then signs', JSON.stringify({ refused: over.refused, signs: signs(P.card) }));
+    ok(over.sats === 400 && signs(P.card) === 1 + waitAskings(400, 300, 0) && P.card.balance() === 2000 - 64 - 400,
+       '400 is over it: not refused, the card waits ten askings (3.1: two) and then signs', JSON.stringify({ refused: over.refused, signs: signs(P.card) }));
 
     // the daily limit beside it, set alone: the payment's is left as it is
     P.card.tap();

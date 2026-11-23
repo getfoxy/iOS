@@ -1173,9 +1173,12 @@ function makeCard(opts) {
           if (gate.sw) return gate.sw;
           const under = underLimits(fig, false);
           if (under.sw) { s.all = null; return under.sw; }
-          const past = waitsFor(fig.net, pay.carry, tapSigned() && !s.grant);
+          const second = tapSigned() && !s.grant;
+          const past = waitsFor(fig.net, pay.carry, second);
           pay.waited = past > 0;
           pay.waits = Math.max(0, past + WAIT_FLOOR - 1 - (V31 ? Math.floor(pay.changes / 2) : Math.floor(2 * pay.changes / 3)));
+          // 3.1 (D231 as amended 2026-11-22): a second payment's two at the least are waited after the change's credit, whatever its change
+          if (V31 && second) pay.waits = Math.max(WAIT_SECOND_31, pay.waits);
         }
         if (pay.waits > 0) {
           pay.waits -= 1;

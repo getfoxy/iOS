@@ -35,15 +35,17 @@ const NOT_RUN = {
   'card-delivery-off': 'holds a read to what Build 27’s own wallet sent, and Build 27 reads no 3.0 card',
 };
 
+/* flashcard-31-runs.js runs this same list with VERSION='3.1' */
+const VERSION = process.env.FOXY_RUNS_VERSION || '3.0';
 const only = process.argv.slice(2);
 const list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
 let bad = 0;
 const began = Date.now();
 for (const name of list) {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: '3.0' }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: VERSION }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const secs = Math.round((Date.now() - t0) / 1000);
-  if (r.status === 0) { console.log('ok    ' + name + ' on a 3.0 card (' + secs + ' s)'); continue; }
+  if (r.status === 0) { console.log('ok    ' + name + ' on a ' + VERSION + ' card (' + secs + ' s)'); continue; }
   bad += 1;
   const out = String(r.stdout || '').split('\n');
   const lines = out.filter((l) => /^FAIL|Error|failed/.test(l)).slice(0, 12);
@@ -52,11 +54,11 @@ for (const name of list) {
   const threw = [];
   out.forEach((l, i) => { if (/^THREW/.test(l)) threw.push(...out.slice(i, i + 6)); });
   const tail = out.filter((l) => l.trim() !== '').slice(-8);
-  console.log('FAIL  ' + name + ' on a 3.0 card (exit ' + r.status + (r.signal ? ', ' + r.signal : '') + ', ' + secs + ' s)\n      ' + lines.join('\n      ')
+  console.log('FAIL  ' + name + ' on a ' + VERSION + ' card (exit ' + r.status + (r.signal ? ', ' + r.signal : '') + ', ' + secs + ' s)\n      ' + lines.join('\n      ')
     + (threw.length ? '\n      THREW:\n      ' + threw.join('\n      ') : '')
     + '\n      last lines:\n      ' + tail.join('\n      ')
     + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
 }
 Object.keys(NOT_RUN).forEach((n) => { if (!only.length) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
-console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a 3.0 card') + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
+console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a ' + VERSION + ' card') + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
 process.exit(bad ? 1 : 0);

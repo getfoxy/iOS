@@ -15,7 +15,7 @@
  * three, then ten for the first limit's worth over and four for each after (7).
  */
 const crypto = require('crypto');
-const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
+const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX, waitAskings } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -519,8 +519,8 @@ async function world(o) {
     const open = w.card.state.openings.map((x) => x.state === 'empty' ? '' : x.nonce);
     const paid = await w.R.W.cardPay(w.card, { sats: 500, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
     const outs = w.card.state.openings.filter((x, k) => x.state !== 'empty' && x.nonce !== open[k]).length;
-    ok(!paid.no && paid.sats === 500 && w.card.state.waited === Math.max(0, 10 + 4 - Math.floor(2 * outs / 3)),
-       'a payment of 500 against a limit of 200: the card waits ten and four, less two for every three outputs of the change it made', (paid.no ? String(paid.no.message) + ' ' : '') + w.card.state.waited + ' waited, ' + outs + ' outputs');
+    ok(!paid.no && paid.sats === 500 && w.card.state.waited === waitAskings(500, 200, outs),
+       'a payment of 500 against a limit of 200: the card waits ten and four, less two for every three outputs of the change it made (3.1: two for each limit past the first, less one for every two)', (paid.no ? String(paid.no.message) + ' ' : '') + w.card.state.waited + ' waited, ' + outs + ' outputs');
     // the wait itself, at the byte: a payment begun and signed against a limit, counted by the answers 0001
     const c = newCard(P);
     await c.send(SEL);
@@ -530,7 +530,7 @@ async function world(o) {
     await c.send('b0220200' + '01' + '00');
     let n = 0;
     for (let k = 0; k < 40; k++) { const r = await c.send('b024000040'); if (r.slice(0, 4) === '0001' && r.length === 8) n += 1; else break; }
-    ok(n === 10, 'at the byte: one limit’s worth over the limit is 10 answers of “not yet”', String(n));
+    ok(n === waitAskings(150, 100, 0), 'at the byte: one limit’s worth over the limit is 10 answers of “not yet” (3.1: 2)', String(n));
     await settle();
   }
 

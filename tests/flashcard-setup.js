@@ -20,7 +20,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { cardOwnerScalar, p256Public } = require('./harness');
-const { funded, newCard, why, MINT, OTHER_WORDS, PHONE_WORDS } = require('./flashcard-kit');
+const { funded, newCard, why, MINT, OTHER_WORDS, PHONE_WORDS, CARD_V, waitAskings } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -123,7 +123,9 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     const at = ins.lastIndexOf('41');
     /* (2.3: and the holder's numbers in SET_LIMIT_PIN, written at every set-up with the no-PIN window off, then the PIN key again for
      * the envelope of the card's c from this phone's words, SET_OWNER P1 = 1, and the claim) */
-    ok(at >= 1 && ins.slice(at - 1, at + 8).join() === '44,41,44,40,32,33,44,43,43', 'in the order PIN, PIN checked, record, numbers, the c, owner, each PIN sealed to the card’s PIN key', ins.slice(at - 1, at + 8).join());
+    /* (3.1, D234: the first SET_PIN stands as the PIN given, so no VERIFY_PIN, and no PIN key's nonce before it, follows) */
+    const wantOrder = CARD_V === '3.1' ? '44,41,32,33,44,43,43' : '44,41,44,40,32,33,44,43,43';
+    ok(at >= 1 && ins.slice(at - 1, at - 1 + wantOrder.split(',').length).join() === wantOrder, 'in the order PIN, PIN checked, record, numbers, the c, owner, each PIN sealed to the card’s PIN key (3.1: the PIN is given by its first SET_PIN)', ins.slice(at - 1, at + 8).join());
     const cmds = card.sent.filter((a) => a.slice(0, 2) === 'b0');
     const until = cmds.slice(0, at + 5).map((a) => a.slice(2, 6));
     ok(!until.some((a) => a.slice(0, 2) === '34' || a.slice(0, 2) === '45' || a === '4400'),
@@ -531,7 +533,8 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     card.tap();
     const read = await R.W.cardLook(card, { mine: true, price: PRICE });
     const i = read.info || {};
-    ok(i.waitFloor === 0 && i.waitMore === 4 && i.waitOver === 10, 'the card says its wait: no floor, 10 for the first limit’s worth past the limit and 4 for each after',
+    const V31 = CARD_V === '3.1';
+    ok(i.waitFloor === 0 && i.waitMore === (V31 ? 2 : 4) && i.waitOver === (V31 ? 2 : 10), 'the card says its wait: no floor, 10 for the first limit’s worth past the limit and 4 for each after (3.1: 2 and 2)',
        JSON.stringify([i.waitFloor, i.waitMore, i.waitOver]));
     // a limit of 2,000 sats on one payment, in the card's own unit
     card.state.tapLimit = 2000;
@@ -544,7 +547,7 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     card.tap();
     const big = await R.W.cardPay(card, { sats: 6000, pin: '1234', price: PRICE }).then((r) => r, (e) => ({ no: e }));
     const w2 = card.state.waited || 0;
-    ok(!big.no && w2 - w1 === 14, 'three limits’ worth waits ten and four: 14', (big.no ? String(big.no.message) : '') + ' waited ' + (w2 - w1));
+    ok(!big.no && w2 - w1 === waitAskings(6000, 2000, 0), 'three limits’ worth waits ten and four: 14 (3.1: 2 × 2 = 4)', (big.no ? String(big.no.message) : '') + ' waited ' + (w2 - w1));
     {
       // the signing loop's "a cheaper set" turn is made at the first wait past the floor, never at the floor's own first "not yet"
       const wsrc = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');

@@ -24,7 +24,7 @@
  *   the screens         the owner's card screen: NEEDS THE CARD’S PIN and FINISH THIS CHANGE where the mint's answer is here,
  *                       GIVE UP THIS CHANGE only where an opening is stuck, and both run through the tap. */
 const crypto = require('crypto');
-const { funded, newCard, binaryLoad, why, OTHER_WORDS, settle } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, OTHER_WORDS, settle, historyHold } = require('./flashcard-kit');
 /* The keeper's rule (2026-11-21): the mint is never asked while the card is held. An owner's read sees the openings, the mint is asked with
  * the card gone, and the next tap has its answer in hand: `seen` is that first tap and the wait for the mint (the card left), and resolves
  * the first tap's read with what the mint then said of each opening. */
@@ -326,9 +326,9 @@ function showFor(ctx, keyset, k, amount, K) {
     const from = two2.c.sent.length;
     const m = await H.W.cardMend(two2.c, { pin: '5555' });
     const order = two2.c.sent.slice(from).map((a) => a.slice(2, 4));
-    ok(m.amount === two2.bad.amount && two2.c.balance() === whole && order.filter((x) => x === '18').length === 7 && order.indexOf('45') < 0
+    ok(m.amount === two2.bad.amount && two2.c.balance() === whole && order.filter((x) => x === '18').length === historyHold() && order.indexOf('45') < 0
        && order.lastIndexOf('18') < order.indexOf('19') && order.indexOf('19') < order.indexOf('38') && order.indexOf('38') < order.indexOf('27'),
-       'cardMend on a card with no owner: VERIFY_PIN, the history held for (seven askings), GET_CHANGE, KEYSET_KEYS, LOAD_CHANGE; no grant', order.join(' '));
+       'cardMend on a card with no owner: VERIFY_PIN, the history held for (seven askings; 3.1: three), GET_CHANGE, KEYSET_KEYS, LOAD_CHANGE; no grant', order.join(' '));
   }
 
   /* ======== the wallet: an opening given up ========================================================================= */
@@ -377,7 +377,7 @@ function showFor(ctx, keyset, k, amount, K) {
     const tail = h.c.sent.slice(from);
     const last = tail.filter((a) => /^b051/.test(a));
     ok(gr.amount === h.bad.amount && h.c.state.openings[h.bad.k].state === 'empty' && last.length === 1 && last[0] === 'b05101' + two(h.bad.k) + '01' + two(h.bad.k)
-       && tail.map((a) => a.slice(2, 4)).filter((x) => x === '18').length === 7,
+       && tail.map((a) => a.slice(2, 4)).filter((x) => x === '18').length === historyHold(),
        'given up on a card with no owner: VERIFY_PIN, the history held for, and then exactly B0 51 01 n 01 n', last.join());
     console.log('      let-go (no owner): ' + last[0]);
   }

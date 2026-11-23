@@ -35,7 +35,7 @@
  *   12 the wallet's cardAdd and a card's SWAP: the first tap reads and learns the keys, the mint is asked with the card away, the write is
  *      a tap of its own; the PIN once a tap; an owner's write with a stale PIN on a card of 2.3 sends no PIN.
  */
-const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { appOn, until, pad, card: cardUp, settle, keyIn, welcome, speed, named } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -110,9 +110,9 @@ const diff = (a, b, at) => {
     c.sent.length = 0;
     const set = await R.W.cardSetUpFor(c, { pin: '2468', tapLimit: 3000, noPin: 500, price: 60000, only: c.key });
     const list = insOf(c.sent);
-    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === 1 && list.filter((x) => x === '38').length === 5
+    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === (CARD_V === '3.1' ? 0 : 1) && list.filter((x) => x === '38').length === 5
        && list[list.length - 1] === '01' && list.filter((x) => x === '01').length === 2 && !list.includes('30'),
-       '2  the set-up’s tap: one SELECT, its own AUTH (a fresh proof, review M1), one VERIFY, its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
+       '2  the set-up’s tap: one SELECT, its own AUTH (a fresh proof, review M1), one VERIFY (3.1: none, its first SET_PIN stands as the PIN given, D234), its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
     c.tap();
     const short = await R.W.cardLook(c, { short: true });
     /* (what the card says only to the PIN given in its tap, the loads left today, and its table, which a short read does not ask, are the
@@ -524,7 +524,8 @@ const diff = (a, b, at) => {
     c.tap();
     c.sent.length = 0;
     await H.W.cardWrite(c, { owner: true, pin: '0000' }).then(() => null, () => null);
-    ok(!insOf(c.sent).includes('40'), '12 an owner’s write with a stale PIN on a card of 2.3 sends no PIN', insOf(c.sent).join(' '));
+    // (a card of 3.0 or 3.1 takes no load by its owner's grant alone: the PIN is shown, and the card refuses a stale one)
+    ok(insOf(c.sent).includes('40') === (CARD_V !== '2.3'), '12 an owner’s write with a stale PIN on a card of 2.3 sends no PIN (3.0, 3.1: the PIN is shown)', insOf(c.sent).join(' '));
   }
 
   console.log(failed ? '\n' + failed + ' failed' : '\nall flashcard-setup-holds checks pass');
