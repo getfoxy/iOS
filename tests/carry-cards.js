@@ -170,8 +170,9 @@ async function run() {
   {
     const rail = (o) => {
       let heard = null;
-      const W = wallet({ mintUrl: HOME, onTapTerms(fn) { heard = fn; }, stuckAtMint() { return o.stuck || null; } });
-      const lifted = new Function('window', 'return {' + [method('tapPayOffer(offer, sats) {'), method('tapAwaitInvoice(offer, sats) {')].join(',\n') + '};')({ FoxyWallet: W });
+      // (a late invoice is taken only for the amount offered: TAP-H3)
+      const W = wallet({ mintUrl: HOME, onTapTerms(fn) { heard = fn; }, stuckAtMint() { return o.stuck || null; }, amountOf(inv) { return /^lnbc5u/.test(inv) ? 500 : 0; } });
+      const lifted = new Function('window', 'return {' + [method('tapPayOffer(offer, sats) {'), method('tapAwaitInvoice(offer, sats) {'), method('tapLateInvoice(inv) {')].join(',\n') + '};')({ FoxyWallet: W });
       const a = Object.assign({
         paidInvoice: '', crossed: 0, stuckAsked: 0, wrong: 0, opened: 0, waits: [], state: {}, gone: [],
         offlineNow() { return !!o.offline; }, setState(x) { Object.assign(this.state, x); }, group(n) { return String(n); },
