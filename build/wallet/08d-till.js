@@ -1871,8 +1871,12 @@
   function tillQuoteLanded(w, entry, quoteId, unit, fresh, drop) {
     var got = sumProofs(fresh);
     var at = mintOf(w);
+    /* Not all locked to the keeper: a mint that does not honour the lock (NUT-11). Sent, the keeper refuses it and the
+     * sale is lost; so it is not sent, and the quote's record stays, with its outputs (`tillLocked`), to be rebuilt and
+     * looked at again (red team 2026-11-22, POS-H1 part 3). */
     if (!fresh.every(function (pr) { return onlyLockedTo(pr, entry.lockPub); })) {
-      console.error('[foxy] till: the mint signed an invoice’s ecash that is not all locked to the keeper; it is sent as it is');
+      console.error('[foxy] till: the mint signed an invoice’s ecash that is not all locked to the keeper; not sent, its record kept');
+      throw new Error('The mint did not lock this payment to the keeper, so it was not sent. Its record is kept on this phone.');
     }
     /* Held while it is written, as a request's and a scan's are (`tillHold`).
      * Held elsewhere, the record is kept and the claim asked about again,
