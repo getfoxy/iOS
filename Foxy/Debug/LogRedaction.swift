@@ -55,9 +55,13 @@ enum LogRedaction {
             try? NSRegularExpression(pattern: p, options: [.caseInsensitive])
         }
         return [
-            (re("cashu[AB][A-Za-z0-9_=-]{20,}"), "cashu token"),
+            // a token or request in standard base64 carries + and / too: the whole of it goes, never the part after the first (P2-M10)
+            (re("cashu[AB][A-Za-z0-9_+/=-]{20,}"), "cashu token"),
             (re("ln(bc|tb|bcrt)[0-9][a-z0-9]{30,}"), "lightning invoice"),
-            (re("creq[A-Za-z0-9_=-]{20,}"), "payment request"),
+            (re("creq[A-Za-z0-9_+/=-]{20,}"), "payment request"),
+            // an LNURL names a payee's service, a Nostr public key a person
+            (re("\\blnurl1[02-9ac-hj-np-z]{20,}"), "lnurl"),
+            (re("\\bnpub1[02-9ac-hj-np-z]{20,}"), "nostr public key"),
             // an Ecash ID (docs/ECASH-ID.md) names a person for as long as they keep it, and so does the nprofile it is delivered to
             (re("(?:ecash|foxy)id1[A-Za-z0-9_-]{20,}"), "ecash id"),
             (re("\\bnprofile1[02-9ac-hj-np-z]{20,}"), "nostr profile"),
