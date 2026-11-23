@@ -1774,7 +1774,10 @@ final class WebHostController: UIViewController {
     static func forgetSeedIfReinstalled() -> InstallCheck? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory,
                                                      in: .userDomainMask).first else { return nil }
-        return forgetSeedIfReinstalled(disk: LiveInstallDisk(), support: support, forget: forgetPreviousInstallation)
+        let check = forgetSeedIfReinstalled(disk: LiveInstallDisk(), support: support) { forgetPreviousInstallation(support: support) }
+        // a sweep the keychain would not list at the first launch is tried again (`SeedStore.sweepPendingName`)
+        if check == .marked { SeedStore.retrySweepIfPending(in: support) }
+        return check
     }
 
     /// What the marker check did, for the log and for FoxyTests.
@@ -1853,7 +1856,8 @@ final class WebHostController: UIViewController {
      * once the seed moved there, so a reinstall offered the old words — and the
      * hosts that installation approved, and its Orbot key. Deleting reads
      * nothing, so it asks for no Face ID. */
-    private static func forgetPreviousInstallation() {
+    private static func forgetPreviousInstallation(support: URL) {
+        let firstRan = Date()
         /* Named first, so each is logged: both seed items, the note that a seed was behind the passcode (which a new wallet
          * must not inherit), the hosts, the Orbot key and the card stores. Then every other item of the app's service in
          * one sweep: a till's Nostr keys, the store's seed note (P2-M5, STR-M7, POS-M6). A card's secret stays, so pieces locked under
@@ -1862,6 +1866,7 @@ final class WebHostController: UIViewController {
         let named = seeds + [SeedStore.heldKey, HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key,
                              CardLifts.key, CardsSetUp.key, CardPegs.key, StoreSeedTag.noteKey]
         let gone = SeedStore.forgetInstallation(named: named)
+        if !gone.swept { SeedStore.noteSweepPending(in: support, since: firstRan) }
         if gone.named.contains(where: { seeds.contains($0) }) { print("[foxy] a seed from a previous installation was removed") }
         for key in gone.named where !seeds.contains(key) && key != SeedStore.heldKey {
             print("[foxy] \(key) from a previous installation was removed")

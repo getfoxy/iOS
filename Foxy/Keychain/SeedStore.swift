@@ -184,15 +184,19 @@ enum SeedStore {
     /// back with it (the keeper, 2026-11-23). Only for an installation that has never run: nothing in the keychain is this
     /// installation's yet. `swept`: false when the names could not be listed or a delete was refused.
     @discardableResult
-    static func forgetInstallation(named keys: [String]) -> (named: [String], swept: Bool) {
+    static func forgetInstallation(named keys: [String], createdBefore: Date? = nil) -> (named: [String], swept: Bool) {
         let gone = keys.filter { !keptOnReinstall($0) && deleteIfPresent(key: $0) }
-        guard let accounts = accountNames() else {
-            print("[foxy] keychain: what a previous installation left could not be listed, so it stays")
+        guard let items = accountItems() else {
+            print("[foxy] keychain: what a previous installation left could not be listed, so it stays for now")
             return (gone, false)
         }
         var swept = true
-        for account in accounts where !keptOnReinstall(account) {
-            let status = calls.delete(query(account) as CFDictionary)
+        for item in items where !keptOnReinstall(item.account) {
+            /* A sweep tried again at a later launch (`retrySweepIfPending`) takes only what was there before this
+             * installation first ran: what this one made since (its own seed) is never touched, and an item whose age
+             * is not known stays. */
+            if let before = createdBefore { guard let made = item.created, made < before else { continue } }
+            let status = calls.delete(query(item.account) as CFDictionary)
             if status != errSecSuccess && status != errSecItemNotFound { swept = false }
         }
         if !swept { print("[foxy] keychain: what a previous installation left could not all be removed") }
@@ -202,9 +206,12 @@ enum SeedStore {
     /// What a new installation keeps of a deleted one's keychain: every card's secret.
     static func keptOnReinstall(_ account: String) -> Bool { account.hasPrefix(CardSecrets.prefix) }
 
-    /// The name of every item of the app's service, its attributes alone (no value, so nothing asks for Face ID); nil when
-    /// the keychain would not answer.
-    static func accountNames() -> [String]? {
+    /// The name of every item of the app's service; nil when the keychain would not answer.
+    static func accountNames() -> [String]? { accountItems()?.map { $0.account } }
+
+    /// Every item of the app's service, by name and when it was made, its attributes alone (no value, so nothing asks
+    /// for Face ID); nil when the keychain would not answer.
+    static func accountItems() -> [(account: String, created: Date?)]? {
         let quiet = LAContext()
         quiet.interactionNotAllowed = true
         let find: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
@@ -213,10 +220,45 @@ enum SeedStore {
         var out: CFTypeRef?
         switch calls.copy(find as CFDictionary, &out) {
         case errSecSuccess:
-            return ((out as? [[String: Any]]) ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
+            return ((out as? [[String: Any]]) ?? []).compactMap { a in
+                (a[kSecAttrAccount as String] as? String).map { ($0, a[kSecAttrCreationDate as String] as? Date) }
+            }
         case errSecItemNotFound: return []
         default: return nil
         }
+    }
+
+    /* A new installation's sweep the keychain would not list (a launch behind a locked phone): the marker is written
+     * already, so without a note the next launch took it for an ordinary one and the leftovers (a till's Nostr keys)
+     * stayed for good. The note, beside the marker, holds the moment this installation first ran; each later launch
+     * tries the sweep again for what was made before it, and the note goes once a sweep is whole (review of lows-a, L7). */
+    static let sweepPendingName = "foxy.install.sweep"
+
+    /// Writes the note that the sweep is still owed, with `since`, the moment this installation first ran.
+    static func noteSweepPending(in folder: URL, since: Date) {
+        let note = folder.appendingPathComponent(sweepPendingName)
+        do {
+            try Data(String(since.timeIntervalSince1970).utf8).write(to: note, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            print("[foxy] keychain: the sweep of a previous installation is tried again at the next launch")
+        } catch {
+            print("[foxy] keychain: the note to sweep again could not be written (\(error))")
+        }
+    }
+
+    /// At a launch that is not the first: the owed sweep tried again, if a note says one is owed. nil: none was owed;
+    /// true: it is done and the note is gone; false: still owed.
+    @discardableResult
+    static func retrySweepIfPending(in folder: URL) -> Bool? {
+        let note = folder.appendingPathComponent(sweepPendingName)
+        guard let data = FileManager.default.contents(atPath: note.path) else { return nil }
+        guard let text = String(data: data, encoding: .utf8), let at = Double(text), at.isFinite else {
+            try? FileManager.default.removeItem(at: note)   // a note that says no moment cannot be swept by safely
+            return nil
+        }
+        guard forgetInstallation(named: [], createdBefore: Date(timeIntervalSince1970: at)).swept else { return false }
+        try? FileManager.default.removeItem(at: note)
+        print("[foxy] keychain: what a previous installation left is removed now")
+        return true
     }
 
     // MARK: The seed behind Face ID or the passcode
