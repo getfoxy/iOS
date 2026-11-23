@@ -585,14 +585,17 @@
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')
         + ', ' + this.cidMoney(v.total, unit) + ' in all: BRING IT HOME brings them together.';
     }
-    const off = !(v.lands > 0);
+    /* Not quoted yet (`unquoted`): nothing has been asked of that mint, and BRING IT HOME asks it the fee first, then
+     * shows this card again with it (`cidDecideGo`). */
+    const off = !(v.lands > 0) && !v.unquoted;
     const lands = v.toUnit && v.toUnit !== unit ? ' \u00b7 lands as ' + this.cidMoney(v.lands, v.toUnit) : '';
     const answer = (choice) => (always) => this.cidDecideGo(v, choice, !!always);
     this.blockedCard('cidOffer-' + v.key, {
       tone: 'ask', title: 'PAID AT ANOTHER MINT', reason: reason,
       tick: { label: 'Always do this for ' + at },
       retry: 'BRING IT HOME', go: (words, always) => this.cidDecideGo(v, 'home', !!always),
-      retryOff: off, retryNote: off ? (v.why || 'It cannot be brought home now.') : 'fee about ' + this.cidMoney(v.fee, unit) + lands,
+      retryOff: off, retryNote: v.unquoted ? 'Foxy asks ' + at + ' for the fee first.'
+        : off ? (v.why || 'It cannot be brought home now.') : 'fee about ' + this.cidMoney(v.fee, unit) + lands,
       /* KEEP IT THERE makes that mint one of this phone's: past the lock first, as a token's KEEP IT THERE is
        * (09-melt-paste-switch.js `mintGate`). Given up, the payment still waits in HISTORY. */
       shut: { label: 'KEEP IT THERE', pill: true, tap: (always) => (this.mintGate
@@ -609,13 +612,16 @@
     if (!W || !W.cashuIdDecide) return;
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'that mint';
     const who = v.name || 'them';
-    this.showMelt(choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
+    this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
+      : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
     Promise.resolve(W.cashuIdDecide(v.key, choice, always)).then((r) => {
       this.hideMelt();
       if (this.refreshBalance) this.refreshBalance();
       this.loadHistory();
       const st = String((r && r.state) || '');
       const why = String((r && r.why) || '');
+      // BRING IT HOME on one not quoted yet: the fee was asked, and the same card shows it before anything is taken
+      if (st === 'waiting' && choice === 'home' && v.unquoted && r && r.view && !r.view.unquoted) { this.cidOfferCard(r.view); return; }
       if (st === 'taken' && choice === 'home') this.toast('It came home from ' + at + '.');
       else if (st === 'away') this.toast('It is yours at ' + at + ' and on its way home. Foxy finishes it when it can.', true);
       else if (st === 'there' && choice === 'back') this.toast('It could not be sent back' + (why ? ' (' + why + ')' : '') + '. It is yours at ' + at + '.', true);

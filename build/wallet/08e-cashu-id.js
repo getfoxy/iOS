@@ -885,7 +885,8 @@
     return { key: r.key, name: String(r.name || ''), mint: r.mint, host: hostOf(r.mint), unit: unit, amount: satsOf(r.amount) || 0,
              at: r.at, drop: Number(r.drop) || 0, back: !!(r.from && cidBackTo(r.from)),
              lands: Math.max(0, Math.round(Number(q.lands) || 0)), toUnit: unitOf(q.toUnit) || unit, fee: Math.max(0, Math.round(Number(q.fee) || 0)),
-             why: String(q.why || (q.lands > 0 ? '' : 'The way home has not been quoted yet.')), small: !!q.small,
+             why: String(q.why || (q.lands > 0 || q.unquoted ? '' : 'The way home has not been quoted yet.')), small: !!q.small,
+             unquoted: !!q.unquoted,
              others: Math.max(0, same.length - 1), total: total, choice: cidChoiceOf(r.mint) };
   }
 
@@ -1417,6 +1418,34 @@
     if (!(drop > Date.now())) return Promise.resolve(refuse('its payer can have it back within the day'));
     var home = canonicalMint(String(load(K.mint, '') || mintUrl || ''));
     if (!home || home === mint) return Promise.resolve(refuse('this phone has no mint of its own to bring it to'));
+    /* Nothing is asked of that mint, or of this phone's own, until its receiver answers (red team EID-P2): with no
+     * answer given and none remembered for that mint, it is written down as it came, unquoted, and the card asks.
+     * A delivery that reached a mint it named at once told whoever runs that mint that this phone had opened Foxy,
+     * and its invoice for the way home named this phone's default mint — for anyone who knows an ID, with no tap. */
+    if (!decided && !cidChoiceOf(mint)) {
+      /* Within the same cap of five an hour, and outside the same backoff, as asking that mint was: a stranger who knows the
+       * ID raises no more cards, and fills no more of the ten places, than it could make this phone ask a mint before. */
+      if (cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
+      if (!cidForeignSpend()) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
+      return cidWho(d.got).then(function (who) {
+        var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
+                    from: who.back ? who.back.id : '', drop: drop,
+                    q: { lands: 0, toUnit: '', fee: 0, why: '', unquoted: true, at: Date.now() } };
+        var kept = false;
+        try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
+        if (!kept) return refuse('it could not be written down to wait for its receiver');
+        console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ', a mint this phone does not use, waits for its receiver;'
+          + ' nothing is asked of that mint until they answer');
+        cidHistoryChanged();
+        if (typeof FoxyWallet._onCashuIdOffer === 'function') {
+          var mine = cidOfferRows().filter(function (r) { return r.key === d.at; })[0];
+          if (mine) { try { FoxyWallet._onCashuIdOffer(cidOfferView(mine)); } catch (x) {} }
+        }
+        return 'waiting';
+      });
+    }
+    // BRING IT HOME on one never quoted asks the way home first, and the card shows its fee before anything is taken
+    var unquoted = decided === 'home' && cidOfferRows().some(function (r) { return r.key === d.at && r.q && r.q.unquoted; });
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('it is at a mint this phone does not use, and cannot be looked at now (the relays still hold it)'));
     if (!decided && cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
     if (!d.loaded) {
@@ -1431,12 +1460,14 @@
     }
     var kw = d.kw;
     var sets = kw ? keysetsOf(mint, kw) : null;
+    // one written down unchecked (above) that its mint's own keys now refuse is let go: it was never money
     if (!kw || !sets || !d.proofs.every(function (pr) { return typeof pr.id === 'string' && !!keysetUnit(mint, pr.id, kw, sets); })) {
       cidBackOff(mint);
+      cidOfferDrop(d.at);
       return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets'));
     }
     var bad = cidMintProblem(mint, unit, kw, sets, d.proofs);
-    if (bad) { cidBackOff(mint); return Promise.resolve(refuse(bad)); }
+    if (bad) { cidBackOff(mint); cidOfferDrop(d.at); return Promise.resolve(refuse(bad)); }
     var item = { text: d.text, got: d.got, proofs: d.proofs, at: d.at, amount: d.amount, opts: o };
     return cidWho(d.got).then(function (who) {
       var choice = decided || cidChoiceOf(mint);
@@ -1481,7 +1512,7 @@
         return 'waiting';
       };
       return cidHomeQuote(mint, home, unit, total, pieces, kw).then(function (q) {
-        if (choice === 'home' && q.lands > 0) return cidBringHome(mint, home, items, unit, q);
+        if (choice === 'home' && q.lands > 0 && !unquoted) return cidBringHome(mint, home, items, unit, q);
         return wait(q);
       }, function (e) {
         cidBackOff(mint);

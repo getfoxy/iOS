@@ -1396,9 +1396,9 @@ and blinded refund key again. What each party learns:
   asked, is checked against the mint's own keys (keysets, DLEQ) before the
   phone is asked to sign, and the phone signs only for pieces locked to the
   ID's blinding by their own E. One at a mint the receiver does not use waits
-  for its receiver's answer (bring it home, keep it there, send it back), or
-  runs the answer remembered for that mint: that mint is asked at most five
-  times an hour (the count kept in storage), not again within its backoff, and
+  for its receiver's answer (bring it home, keep it there, send it back), with
+  no mint asked anything until then, or runs the answer remembered for that
+  mint: at most five such deliveries an hour (the count kept in storage), not again within its backoff, and
   the way home is quoted before anything is signed, so a fake mint ends with
   nothing taken. What waits is listed, at most ten, and nothing is signed for
   it until it is answered. A payer is named only by a tag

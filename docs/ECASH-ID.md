@@ -437,29 +437,37 @@ twice, from three relays or a resend, is one receipt.
 ## Receiving from a mint you don't use
 
 The payer cannot know which mints the receiver uses, so the receiver decides
-(`cidForeign`). With a route, within a cap of five such deliveries an hour that
-make this phone ask a mint it does not use anything (`foxy.cid.foreign`, kept
-across a restart), and outside that mint's backoff:
+(`cidForeign`). Nothing is asked of that mint, or of the receiver's own, until
+the receiver answers: a mint that heard from this phone on arrival would learn
+that Foxy had just opened, and the invoice for the way home would name the
+default mint, for anyone who knows the ID. Within a cap of five such deliveries
+an hour (`foxy.cid.foreign`, kept across a restart), and outside that mint's
+backoff:
 
-1. its keys are fetched and every check above is made by them; a mint whose
-   keys do not come, whose keysets do not hold the pieces or whose DLEQs do not
-   verify (a fake one) is backed off and nothing is taken or kept;
-2. the way home is quoted before anything is signed (`cidHomeQuote`): an
-   invoice of the default mint for what would land, that mint's melt quote for
-   it, and both mints' fees for the pieces, stepped down until the whole cost
-   fits inside the payment (and everything else waiting at that mint in the same
-   unit), with nothing taken;
-3. a card asks (`cidOfferCard`, in the app's card style), and nothing is signed
+1. it is written down as it came, unchecked and unquoted (`foxy.cid.offers`),
+   and a card asks (`cidOfferCard`, in the app's card style). Nothing is signed
    until it is answered:
 
        PAID AT ANOTHER MINT
        Carol sent you 300 sats at forge.flashapp.me, a mint you don't use.
        [ ] Always do this for forge.flashapp.me
        BRING IT HOME
-         fee about 10 sats
+         Foxy asks forge.flashapp.me for the fee first.
        KEEP IT THERE
        SEND IT BACK
        DECIDE LATER
+
+2. with a route, on any answer, its keys are fetched and every check above is
+   made by them; a mint whose keys do not come, whose keysets do not hold the
+   pieces or whose DLEQs do not verify (a fake one) is backed off, and nothing is
+   taken or kept: the card's payment waits no more;
+3. BRING IT HOME on one not quoted yet asks the way home first
+   (`cidHomeQuote`): an invoice of the default mint for what would land, that
+   mint's melt quote for it, and both mints' fees for the pieces, stepped down
+   until the whole cost fits inside the payment (and everything else waiting at
+   that mint in the same unit), with nothing taken. The same card then shows
+   the fee under BRING IT HOME ("fee about 10 sats"), and a second BRING IT
+   HOME takes it.
 
    The amount is in the delivery's unit ("$3.00"), and the name is the
    contact's where the payer proved it (above), "An Ecash ID" otherwise. Under
@@ -503,7 +511,8 @@ across a restart), and outside that mint's backoff:
   `From <name>, kept at <mint>: it could not be sent back`.
 - **The tick** ("Always do this for <mint>") remembers the answer for that mint
   (`foxy.cid.choice.<host>`: `home`, `keep` or `back`), and a remembered answer
-  runs with no card. BRING IT HOME remembered is what every such delivery did
+  runs with no card: that mint (and, for BRING IT HOME, the default mint) is
+  asked as the delivery arrives, because the receiver said so. BRING IT HOME remembered is what every such delivery did
   before there was a card; SEND IT BACK remembered for a payer this phone
   cannot send to asks instead. SETTINGS > OTHER MINTS, there only while an
   answer is remembered, lists them and forgets one, or all: the next payment at
@@ -675,7 +684,7 @@ whole window.
 | who | learns | does not learn |
 |---|---|---|
 | a mint | at each claim, every piece's blinded lock key and blinded refund key (`P′`, `R′`), the locktime to the day and a random second, the amounts; for a refund, `R′` signing | the ID, the refund key, the delivery key, who paid whom, or that two payments went to one ID or came from one payer: no key is seen twice |
-| a mint this phone does not use, paid at | nothing until the receiver answers; then what any mint learns at a claim, and as the payment is brought home, an invoice of this phone's default mint for what lands: so which mint that is (its Lightning node), and when this phone came to collect. Sent back, a fresh payment locked as any to a contact; kept there, this phone as one of its users | the ID, or anything of other payments |
+| a mint this phone does not use, paid at | nothing until the receiver answers (it is not asked anything before; nor is the default mint); then what any mint learns at a claim, and as the payment is brought home, an invoice of this phone's default mint for what lands: so which mint that is (its Lightning node), and when this phone came to collect. Sent back, a fresh payment locked as any to a contact; kept there, this phone as one of its users | the ID, or anything of other payments |
 | a relay | two gift wraps for each payment, to keys of two days, their size and time; for the one picked to listen, when the receiver's phone listens (over Tor) and the 48 keys asked, among them a day's sixteen; within one UTC day, that the listens asking the same keys are one ID's. And wraps for the payer's recovery key at one random moment of each UTC day (or the first open after it): the list copy, whether or not anything changed, and a copy of each payment a relay took since and not collected by then; and when a restored phone listens on that key | what it holds, who sent it (the wrap and seal are signed by keys made for the one message), which payment a copy is of; and, from what is asked, that two days' listens are one ID's (no key is asked on two days), unless it holds the ID string (below) |
 | the payer | the ID, the delivery key, the E, the blinded keys and the amounts of its own payments | anything of the receiver's other payments; it cannot open what it sent before the locktime |
 | the receiver | the token, the E, the amount, the note, and the payer's ID only where the payer named one for this receiver (or sent a payment back) and proved it | the payer's other payments, or its refund key; which of the payer's IDs, if any, it names to others |

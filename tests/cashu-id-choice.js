@@ -4,11 +4,14 @@
  *     node tests/cashu-id-choice.js
  *
  * The payer cannot know which mints the receiver uses, so the receiver decides (build/wallet/08e-cashu-id.js `cidForeign`,
- * docs/ECASH-ID.md "Receiving from a mint you don't use"). The way home is quoted first, and the delivery waits for a card:
+ * docs/ECASH-ID.md "Receiving from a mint you don't use"). The delivery waits for a card, and nothing is asked of any mint
+ * until the receiver answers (red team EID-P2): BRING IT HOME on one not quoted yet asks the way home, and the card shows
+ * the fee before anything is taken; a second BRING IT HOME takes it.
  *
- *   C1  it waits, and the app is told once (`_onCashuIdOffer`) with what the card says: who, how much, where, the fee of
- *       BRING IT HOME, and whether SEND IT BACK can be offered; read again, the mint is not asked again
- *   C2  BRING IT HOME: taken there and crossed to the default mint; its row says the fee
+ *   C1  it waits, unquoted, with no mint asked anything, and the app is told once (`_onCashuIdOffer`) with what the card
+ *       says: who, how much, where, and whether SEND IT BACK can be offered; read again, nothing is asked; BRING IT HOME
+ *       then quotes the way home and takes nothing
+ *   C2  BRING IT HOME again: taken there and crossed to the default mint; its row says the fee
  *   C3  the tick: the answer remembered for that mint (`foxy.cid.choice.<host>`) runs the next one with no card; listed and
  *       cleared (`cashuIdChoices`, `cashuIdChoiceClear`), after which the next one asks again
  *   C4  KEEP IT THERE: taken there, the mint listed as one this phone uses (and off `foxy.cid.brought`), and the next
@@ -101,6 +104,15 @@ const pile = (ctx, url, unit) => (ctx.store('foxy.cashu.proofs.' + url + (unit &
   .reduce((n, p) => n + Number(p.amount || 0), 0);
 const logRows = (ctx) => ctx.store('foxy.cashu.log', []) || [];
 const asked = (ctx, host) => ctx.said.asked.filter((x) => x.url.indexOf(host) >= 0).length;
+/* The first BRING IT HOME on a delivery waiting unquoted: the way home asked, nothing taken, and the card's figures back
+ * (`view`), put in place of the unquoted ones the app was told. */
+const quoted = async (R, got) => {
+  const v = R.offers[R.offers.length - 1];
+  if (got !== 'waiting' || !v || !v.unquoted) return got;
+  const d = await R.W.cashuIdDecide(v.key, 'home', false);
+  if (d.view) R.offers[R.offers.length - 1] = d.view;
+  return d.state;
+};
 
 async function run() {
   // the payer, Carol, at Forge with dollars and sats; her ID in use, and her first ID named for each receiver as she keeps them, so she names herself to them
@@ -143,19 +155,25 @@ async function run() {
     const R = to = await receiver(MINIBITS);
     const body = await pay(C, 300);
     const b0 = Number(await R.W.balanceSats()) || 0;
+    const homeAsked = asked(R, 'minibits.test');
     const got = await R.W._cashuIdArrived(body);
     ok(got === 'waiting', 'C1: a payment at a mint this phone does not use waits for its receiver', got);
-    const v = R.offers[0] || {};
-    ok(R.offers.length === 1 && v.name === 'Carol' && v.amount === 300 && v.host === 'forge.test' && v.unit === 'sat',
+    const v0 = R.offers[0] || {};
+    ok(R.offers.length === 1 && v0.name === 'Carol' && v0.amount === 300 && v0.host === 'forge.test' && v0.unit === 'sat',
       'C1: the app is told once, with who, how much and where', JSON.stringify(R.offers));
+    ok(v0.unquoted === true && v0.lands === 0 && !v0.why && asked(R, 'forge.test') === 0 && asked(R, 'minibits.test') === homeAsked,
+      'C1: nothing is asked of forge.test, nor of the home mint, before the receiver answers (EID-P2)',
+      JSON.stringify({ unquoted: v0.unquoted, forge: asked(R, 'forge.test'), home: asked(R, 'minibits.test') - homeAsked }));
+    ok((await R.W._cashuIdArrived(body)) === 'waiting' && asked(R, 'forge.test') === 0 && R.offers.length === 1,
+      'C1: read again, still nothing is asked and no second card is raised');
+    ok((await quoted(R, 'waiting')) === 'waiting' && asked(R, 'forge.test') > 0 && R.said.sign === 0 && pile(R, FORGE) === 0,
+      'C1: BRING IT HOME on it asks the way home, and takes nothing yet');
+    const v = R.offers[0] || {};
     ok(v.lands > 0 && v.lands < 300 && v.fee > 0 && v.fee === 300 - v.lands && v.toUnit === 'sat' && !v.why,
       'C1: with the way home as quoted: what lands, and the fee', JSON.stringify({ lands: v.lands, fee: v.fee, why: v.why }));
     ok(v.back === true, 'C1: SEND IT BACK can be offered: Carol proved her ID, and she is a contact', String(v.back));
     ok((Number(await R.W.balanceSats()) || 0) === b0 && R.said.sign === 0 && pile(R, FORGE) === 0, 'C1: nothing was signed or taken, and nothing is in the balance');
     ok(R.W.cashuIdWaiting().length === 1 && !('body' in R.W.cashuIdWaiting()[0]), 'C1: listed for HISTORY, with no token');
-    const n = asked(R, 'forge.test');
-    ok((await R.W._cashuIdArrived(body)) === 'waiting' && asked(R, 'forge.test') === n && R.offers.length === 1,
-      'C1: read again, the mint is not asked again and no second card is raised');
     const d = await R.W.cashuIdDecide(v.key, 'home', false);
     ok(d.state === 'taken', 'C2: BRING IT HOME takes it there and brings it home', JSON.stringify(d));
     const landed = (Number(await R.W.balanceSats()) || 0) - b0;
@@ -171,7 +189,7 @@ async function run() {
     /* ---- C3: the tick ---- */
     console.log('\nC3: the tick');
     const body2 = await pay(C, 200);
-    ok((await R.W._cashuIdArrived(body2)) === 'waiting' && R.offers.length === 2, 'C3: the next one at forge.test asks again');
+    ok((await quoted(R, await R.W._cashuIdArrived(body2))) === 'waiting' && R.offers.length === 2, 'C3: the next one at forge.test asks again');
     const d2 = await R.W.cashuIdDecide(R.offers[1].key, 'home', true);
     ok(d2.state === 'taken' && R.store('foxy.cid.choice.forge.test', '') === 'home', 'C3: BRING IT HOME with the tick is remembered for forge.test', JSON.stringify(d2));
     const b1 = Number(await R.W.balanceSats()) || 0;
@@ -331,7 +349,7 @@ async function run() {
   console.log('\nC6: too small to bring home');
   {
     const R = to = await receiver(MINIBITS);
-    const got = await R.W._cashuIdArrived(await pay(C, 6));
+    const got = await quoted(R, await R.W._cashuIdArrived(await pay(C, 6)));
     const v = R.offers[0] || {};
     ok(got === 'waiting' && v.lands === 0 && v.small === true && /Too small to bring home/.test(v.why), 'C6: 6 sats wait, the card raised with BRING IT HOME off and why', JSON.stringify(v));
     ok(v.back === true, 'C6: SEND IT BACK still offered');
@@ -356,7 +374,7 @@ async function run() {
   {
     const R = to = await receiver(MINIBITS);
     deaf['minibits.test'] = ['/v1/mint/quote/bolt11', '/v1/mint/quote/bolt11', '/v1/mint/quote/bolt11'];
-    const got = await R.W._cashuIdArrived(await pay(C, 300));
+    const got = await quoted(R, await R.W._cashuIdArrived(await pay(C, 300)));
     deaf['minibits.test'] = [];
     const v = R.offers[0] || {};
     ok(got === 'waiting' && v.lands === 0 && /could not be quoted/.test(v.why) && R.said.sign === 0, 'C7: the card, BRING IT HOME off, and why; nothing signed', JSON.stringify(v));
@@ -374,7 +392,7 @@ async function run() {
   console.log('\nD1: dollars to sats');
   {
     const R = to = await receiver(MINIBITS);
-    const got = await R.W._cashuIdArrived(await pay(C, 300, 'usd'));
+    const got = await quoted(R, await R.W._cashuIdArrived(await pay(C, 300, 'usd')));
     const v = R.offers[0] || {};
     ok(got === 'waiting' && v.unit === 'usd' && v.amount === 300 && v.toUnit === 'sat', 'D1: $3.00 at forge.test waits, to land as sats', JSON.stringify(v));
     ok(v.lands > 3700 && v.lands < 3902 && v.fee > 0 && v.fee < 20, 'D1: quoted: about 3,9xx sats less the fee, the fee in cents', JSON.stringify({ lands: v.lands, fee: v.fee }));
@@ -395,7 +413,7 @@ async function run() {
   console.log('\nD2: dollars to dollars');
   {
     const R = to = await receiver(MACA);
-    const got = await R.W._cashuIdArrived(await pay(C, 300, 'usd'));
+    const got = await quoted(R, await R.W._cashuIdArrived(await pay(C, 300, 'usd')));
     const v = R.offers[0] || {};
     ok(got === 'waiting' && v.unit === 'usd' && v.toUnit === 'usd' && v.lands > 280 && v.lands < 300 && v.fee === 300 - v.lands,
       'D2: $3.00 at forge.test, to land as dollars at macadamia.test', JSON.stringify(v));
@@ -412,7 +430,7 @@ async function run() {
   {
     // after the take, the melt's quote does not come: `carryResume`
     const R = to = await receiver(MINIBITS);
-    await R.W._cashuIdArrived(await pay(C, 300, 'usd'));
+    await quoted(R, await R.W._cashuIdArrived(await pay(C, 300, 'usd')));
     const v = R.offers[0];
     deafAfter = { host: 'forge.test', after: '/v1/swap', path: '/v1/melt/quote/bolt11', on: false };
     const d = await R.W.cashuIdDecide(v.key, 'home', false);
@@ -430,7 +448,7 @@ async function run() {
   {
     // after the melt, the claim at home does not come: `finishMove`, in dollars
     const R = to = await receiver(MACA);
-    await R.W._cashuIdArrived(await pay(C, 300, 'usd'));
+    await quoted(R, await R.W._cashuIdArrived(await pay(C, 300, 'usd')));
     const v = R.offers[0];
     deaf['macadamia.test'] = ['/v1/mint/bolt11'];
     const d = await R.W.cashuIdDecide(v.key, 'home', false);
@@ -450,7 +468,7 @@ async function run() {
   console.log('\nD4: dollars too small');
   {
     const R = to = await receiver(MINIBITS);
-    const got = await R.W._cashuIdArrived(await pay(C, 2, 'usd'));
+    const got = await quoted(R, await R.W._cashuIdArrived(await pay(C, 2, 'usd')));
     const v = R.offers[0] || {};
     ok(got === 'waiting' && v.unit === 'usd' && v.lands === 0 && v.small && /Too small/.test(v.why), 'D4: $0.02 waits, BRING IT HOME off', JSON.stringify(v));
     const k = await R.W.cashuIdDecide(v.key, 'keep', false);

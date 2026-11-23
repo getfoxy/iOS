@@ -204,6 +204,8 @@ async function f4() {
   ok(!paid.why && L.relay.length >= 1, '(set-up) paid by Ecash ID', paid.why);
   await R.W._cashuIdArrived(L.relay[0].body).then(null, () => null);
   const v = R.W.cashuIdWaiting()[0];
+  // (BRING IT HOME twice: the first asks the way home's fee, as nothing is asked of a mint before the receiver answers; the second takes it)
+  await R.W.cashuIdDecide(v.key, 'home', false).then(null, () => null);
   await R.W.cashuIdDecide(v.key, 'home', false).then(null, () => null);
   for (let i = 0; i < 6; i++) { try { await R.W.carryResume(); } catch (e) { /* none */ } await wait(300); }
   await storeSettled(R); await storeSettled(P);

@@ -2389,6 +2389,11 @@
   "markup": "0ff9e01954b3cd0c2e34e725acfd1640c2390b93b83dda6a60f814ee49ccf880",
   "vals": "b8efc60760f6c6e35e38554ad57b41f12036d29ba7dfa963b52bcd96b07bac94"
  },
+ "card: paid at another mint, not quoted yet": {
+  "file": "805-card-paid-at-another-mint-not-quoted-yet.html",
+  "markup": "f998d202b786ca30889fa5474c0456646260476d59612b24556131bd0d1e6886",
+  "vals": "b8efc60760f6c6e35e38554ad57b41f12036d29ba7dfa963b52bcd96b07bac94"
+ },
  "card: paid at another mint, too small to bring home, from an unnamed payer": {
   "file": "615-card-paid-at-another-mint-too-small-to-bring-home-from-an-unnamed-payer.html",
   "markup": "7f583c924f731ed2509d26f8b92515fdd625e5044db56cc73195ac8ba88432ab",
