@@ -5,7 +5,7 @@
  *     FOXY_CARD_VERSION=3.0 node tests/lowsa-card.js
  *     ONLY=c1 node tests/lowsa-card.js         (one section)
  */
-const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, OTHER_WORDS, MINT, MINT2 } = require('./flashcard-kit');
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
 
@@ -125,6 +125,30 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     await settle();
     ok(cards.indexOf('PAID IN DOLLARS') >= 0 && hidden.indexOf('paidCheck') >= 0 && m.fcUsdHolds('h2') === false,
        'not paid: PAID IN DOLLARS, the VERIFYING over the code taken down, and the code free for a new one', JSON.stringify({ cards, hidden }));
+  });
+
+  /* ---- P2-H9: pieces filed at the mint they are at, and taken back there after the card's record moved on -------------------- */
+  await section('h9', 'per-piece mint on file', async () => {
+    const H = await funded({ second: true }, 6000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 512, pin: '1234' });
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    const all = JSON.parse(H.storage.getItem('foxy.flashcard.cards'));
+    const row = all[card.key];
+    const pcs = Object.keys(row.pieces || {}).map((n) => row.pieces[n]);
+    ok(pcs.length > 0 && pcs.every((x) => String(x.mint).replace(/\/+$/, '') === MINT), 'each piece is filed with the mint it is at', JSON.stringify(pcs.map((x) => x.mint)));
+    // the card's record moved to the other mint (`cardRepointFor`) with these still unspent at the first: the card lost after that
+    row.mint = MINT2;
+    H.storage.setItem('foxy.flashcard.cards', JSON.stringify(all));
+    const real = H.window.Date.now.bind(H.window.Date);
+    H.window.Date.now = () => real() + 366 * 86400000;
+    const hb = await H.W.balanceSats();
+    const back = await H.W.cardTakeBack(card.key).then((r) => r, (e) => ({ refused: (e && e.card) || String(e) }));
+    H.window.Date.now = real;
+    ok(back.sats > 0 && (await H.W.balanceSats()) === hb + back.sats, 'taken back at the mint they are at, though the card’s row names the other', JSON.stringify(back));
   });
 
   await settle();

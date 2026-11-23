@@ -7046,6 +7046,8 @@
       // (one on file already: marked gone from the card, which never signs for it again; spent only by the mint's word, as ever)
       if (seen[x.nonce]) { if (!seen[x.nonce].gone) { seen[x.nonce].gone = at; added += 1; } return; }
       seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C, date: Number(x.date) || 0, gone: at };
+      // (the mint the piece is at: the card's as it was read, kept with the piece once the card's record moves on, P2-H9)
+      if (card.record && card.record.mint) seen[x.nonce].mint = canonicalMint(card.record.mint);
       added += 1;
     });
     if (!added) return;
@@ -11305,7 +11307,12 @@
       }
       // (a read or a finish that does not carry the piece's C never blanks the one on file)
       var hadC = (seen[x.nonce] && seen[x.nonce].C) || '';
+      var hadMint = (seen[x.nonce] && seen[x.nonce].mint) || '';
       seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C || hadC || x.C, date: x.date || 0 };
+      /* (the mint the piece is at: the card's record's as it was read, and once filed never moved, so a card whose record moves to
+       * another mint (`cardRepointFor`) leaves the pieces filed at the old one taken back there, P2-H9) */
+      if (hadMint) seen[x.nonce].mint = hadMint;
+      else if (card.record && card.record.mint) seen[x.nonce].mint = canonicalMint(card.record.mint);
       /* (2.3: the keys its secret names, the card's for its date and its refund key for it, as this phone knew them, so that it can be
        * taken back with no card to ask: `cardFiledProof`, and r + u in `cardTakeBack`. Public keys, kept where a read did not know them.) */
       var had = (row.pieces && row.pieces[x.nonce]) || null;
@@ -11343,6 +11350,11 @@
      * even so, the load's token keeps its text, and the card can still be taken back from that. */
     try { mustSave(CARDS, all); }
     catch (e) { console.warn('[foxy] card: what is on a card could not be written down; the loads\u2019 tokens are kept for its take-back'); }
+  }
+
+  // the mint a filed piece is at: its own, else (filed before pieces said) its card's row's
+  function cardPieceMint(row, x) {
+    return canonicalMint((x && x.mint) || (row && row.mint) || '');
   }
 
   function cardLeft(seen, nonces) {
