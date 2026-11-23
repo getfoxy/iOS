@@ -497,6 +497,8 @@
       var card;
       return cardLook(link, {}).then(function (c) {
         card = c;
+        // `o.only`: the card VIEW AS GUEST began on, by its key; another card is refused before its PIN goes to it (red team 2026-11-23 CRD-C3 3b)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.owner) throw cardError('has-owner', 'This card belongs to a Foxy. Its history is on that phone.');
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
@@ -715,6 +717,8 @@
       };
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // `o.only`: the card CONNECT TO PHONE began on; another card is refused before its PIN or a reset goes to it (CRD-C3 3b)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.locked) throw cardRefused('6986');
         if (card.info.owner) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can change that.');
         if (!card.info.pinSet) throw cardRefused('6984');
@@ -1985,7 +1989,11 @@
       }).then(function () {
         if (typeof o.on === 'function') { try { o.on('writing'); } catch (e) {} }
         // the card is empty: told its new mint with the owner's proof, then written, under its PIN where it has one
-        return FoxyWallet.cardWrite(link, (o.pin === undefined || o.pin === null || o.pin === '') ? { owner: true, progress: o.progress } : { pin: o.pin, progress: o.progress });
+        /* To the card this TRANSFER took the money off and no other (`only`): the same held tap, so another card can only answer
+         * after a 'gone', but its PIN is never sent to one (red team 2026-11-23, CRD-C3). */
+        var onlyKey = o.only || key || undefined;
+        return FoxyWallet.cardWrite(link, Object.assign((o.pin === undefined || o.pin === null || o.pin === '') ? { owner: true, progress: o.progress } : { pin: o.pin, progress: o.progress },
+                                                        onlyKey ? { only: onlyKey } : {}));
       }).then(function (r) {
         console.log('[foxy] card: TRANSFER: the card is at ' + hostOf(to) + ' now and holds ' + cardSaid(r.amount, r.unit));
         return { card: r.card, unit: unit, toUnit: toUnit, amount: amount, lands: r.amount, left: r.left, visit: visit };

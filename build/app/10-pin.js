@@ -863,6 +863,8 @@
       .forEach(n => n.remove());
     // and a card set-up's kept entries, its PIN among them (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
+    // and a card flow's sheet that would come back by itself with its PIN: not over the lock, nor after it (`fcFlowLive`, CRD-C3 3c)
+    this._fcFlowGen = (this._fcFlowGen || 0) + 1;
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
@@ -878,7 +880,11 @@
     // said, so a diary shows the lock: it drew and asked in silence, and a report about it had nothing to go on
     console.log('[foxy] lock: up, ' + (byFaceAlone ? 'a face is the way in' : 'the PIN pad') + (W.faceLock && W.faceLock() ? ', a face is asked' : ''));
     this._unlockWait = new Promise(resolve => { this._unlockDone = resolve; });
+    /* This lock's number: a late yes to an earlier lock (a Face ID answer that lands after the app went away and was locked
+     * again) opens nothing (red team 2026-11-23). */
+    const gen = this._lockGen = (this._lockGen || 0) + 1;
     const unlocked = () => {
+      if (gen !== this._lockGen || !this._pinLocked) return;
       this._pinLocked = false;
       this.pinDismiss();
       // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it

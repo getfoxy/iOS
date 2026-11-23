@@ -3592,6 +3592,8 @@
           /* (2.3: and the day, its count and the no-PIN window's start and the loads left, which the card says to its holder alone: the read
            * before the grant was a stranger's, and said zeros) */
           ['windowStart', 'spentToday', 'noPin', 'noPinStart', 'loadsLeft', 'now'].forEach(function (k) { card.info[k] = again[k]; });
+          // (and its places as it says them now: a CLEAR_SPENT earlier in this tap freed some, red team 2026-11-23 7e315e1a)
+          ['spent', 'empty', 'unspent'].forEach(function (k) { if (again[k] !== undefined) card.info[k] = again[k]; });
           card.day = cardDayOf(card.info);
           card.noPin = cardNoPinOf(card.info);
           card.tap = cardTapOf(card.info);
@@ -7098,7 +7100,8 @@
     mine = mine.concat(tapRows);
     if (!mine.length) {
       var none = { unit: (card.record && card.record.unit) || 'sat', amount: 0, sats: 0, back: 0, change: 0, refund: 0, done: [], left: [], mended: 0, refused: 0,
-                   pieces: [], blind: false, cleared: false, taught: 0 };
+                   // (`cleared`: the used places this tap's CLEAR_SPENT freed before it, `cardFreeSpent`; false kept the old count on the screen)
+                   pieces: [], blind: false, cleared: !!card.spentCleared, taught: 0 };
       // (nothing else to write: refused as the card itself would have refused the first of them, and nothing was sent)
       if (pinWanted) return Promise.reject(pinWanted);
       if (!pinHere) return Promise.resolve(none);
