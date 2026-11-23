@@ -1289,10 +1289,13 @@
         .map(function (e) { return e.proof; }));
       if (!mine.length) return Promise.resolve({ back: 0, stillSpent: 0, elsewhere: elsewhere, unknown: unknown });
       return statesOf(w, mine.map(function (e) { return e.proof; })).then(function (states) {
+        /* Marked confirmed spent only on the mint's SPENT. PENDING (or no word) is the mint still holding the piece: marked,
+         * it let go of what keeps the mint on the list (`mintRemoveHolds`) while the piece could still come back
+         * (review 2026-11-23). Left as it was, to be asked again. */
         var live = [], spent = {};
         mine.forEach(function (e, k) {
           if (states[k] === 'UNSPENT') live.push(e.proof);
-          else spent[e.proof.secret] = true;
+          else if (states[k] === 'SPENT') spent[e.proof.secret] = true;
         });
         // each goes back to the pile of its own unit; `back` stays sats
         var unitOfSecret = {};

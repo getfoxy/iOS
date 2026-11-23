@@ -1938,7 +1938,6 @@
           catch (e) { console.warn('[foxy] request paid listener:', e && e.message); }
         });
       };
-      tell('arrived');
       /* The key this phone put in the request, if it asked for a lock.
        *
        * Kept where it survives a force-quit, because the redeem below is the
@@ -1956,6 +1955,30 @@
        * phone asked for. Hoisted above `keepUnclaimed` because the offline
        * refusal below has to happen before anything is written down. */
       var lockedToUs = !!lockPub && p.proofs.every(function (pr) { return onlyLockedTo(pr, lockPub); });
+      /* Worked out before 'arrived' is told: a held payment that makes no change is kept whole, and 'arrived' and 'paid'
+       * then say the same amount (review of the lows-b fixes, 2). The forged check below still comes first for anything
+       * that is written down; `mintSigned` only reads. */
+      /* Against the keys of the payment's own keyset: a dollar payment's
+       * DLEQ is checked against the dollar keyset this phone keeps for the
+       * mint, and a keyset it does not hold is a no, never a pass. */
+      var held = lockedToUs && mintSigned(dw, p.proofs);
+      /* Change for ecash locked to this phone goes back before the claim, and only for pieces whose lock is a key this
+       * phone holds a row for, which is what the claim signs with (`lockRowFor`; red team 2026-11-23, tap finding 1).
+       * Any other piece makes no change at all: the payment is kept whole, as one at another mint is. Waiting for the
+       * claim to send it instead lost it to any other claim that landed first (`syncClaim`, `claimUnclaimed`): the
+       * change was set aside for good and never made (review 2026-11-23). */
+      var signable = held && p.proofs.every(function (pr) {
+        var to = '';
+        try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+        return !!lockRowFor(to);
+      });
+      if (held && !signable && giveBack > 0) {
+        console.warn('[foxy] a payment locked to this phone is over by ' + said(giveBack)
+          + ', and a piece of it is locked to a key this phone has no row for; kept whole, no change made');
+        giveBack = 0;
+        kept = Math.max(0, satsOf(p.amount) - (Number(p.inFee) || 0));
+      }
+      tell('arrived');
       /* And signed by the mint, or it is not money at all (mintSigned). The
        * lock alone used to decide this, and a payment nobody had signed was
        * answered 200 and shown as paid. */
@@ -1968,10 +1991,6 @@
         answer(422, 'That ecash\u2019s signatures do not match the keys this mint publishes, so it was not taken.');
         return;
       }
-      /* Against the keys of the payment's own keyset: a dollar payment's
-       * DLEQ is checked against the dollar keyset this phone keeps for the
-       * mint, and a keyset it does not hold is a no, never a pass. */
-      var held = lockedToUs && mintSigned(dw, p.proofs);
       if (lockedToUs && !held) {
         console.warn('[foxy] a payment is locked to this phone but its signatures cannot be checked here;'
           + ' it is announced only once the mint has taken it');
@@ -2052,6 +2071,32 @@
         delete FoxyWallet._requestsBeingPaid[p.id];
         tell('failed');
         answer(422, 'This phone is offline, so at ' + hostOf(p.mint) + ' it can only take ecash locked to it.'
+          + ' Try again when either phone is online.');
+        return;
+      }
+      /* Locked to a key that is not this phone's (a stranger's, a bare x-only one no mint takes whole, more than one, a
+       * date): not unlocked ecash, and not this phone's either. Only the person is asked about ecash nobody has locked; a
+       * piece with any condition on it is taken offline only when it is locked to this phone alone (`onlyLockedTo`), by the
+       * request's key or another this phone holds a row for (`lockRowFor`). Refused before anything is asked or written,
+       * so the payer keeps it (review 2026-11-23). */
+      var lockedElsewhere = bothOffline && p.proofs.some(function (pr) {
+        if (!/^\s*\[/.test(String((pr && pr.secret) || ''))) return false;
+        if (lockPub && onlyLockedTo(pr, lockPub)) return false;
+        /* Signed for already (SIG_INPUTS): an offline payer's own locked ecash handed on (`exactWithLocked`,
+         * `forwardLocked`), bearer ecash as a plain piece is, and taken on the card as one (the claim's `signedAlready`,
+         * with its P2PK-only check: an HTLC's key signature says nothing of its preimage). Refused, the stall that pays
+         * out of the morning's takings failed whenever the other phone was offline too (review of the lows-b fixes, 1). */
+        if (signedForAlready(pr)) return false;
+        var to = '';
+        try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+        return !(to && lockRowFor(to) && onlyLockedTo(pr, to));
+      });
+      if (lockedElsewhere) {
+        console.warn('[foxy] a payment arrived with a piece locked to a key that is not this phone\u2019s, and this phone has no route;'
+          + ' refusing it before anyone is asked');
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        tell('failed');
+        answer(422, 'This phone is offline, so it can only take ecash locked to it.'
           + ' Try again when either phone is online.');
         return;
       }
@@ -2317,14 +2362,8 @@
            * pieces ones this phone cannot sign for (a witness the payer filled in, a blinded lock's key) is taken off or
            * refused in `readPayment` (`plainProof`, red team 2026-11-22, TAP-H7). Waiting for the claim instead left the
            * change made after the payer had let the link go (tests/change-leg.js 9). */
-          /* Only for pieces whose lock is a key this phone holds a row for, which is what the claim signs with
-           * (`lockRowFor`). Any other piece's change waits for the claim to land: a payment this phone turns out not to
-           * be able to claim sends nothing back (red team 2026-11-23, tap finding 1). */
-          var signable = p.proofs.every(function (pr) {
-            var to = '';
-            try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
-            return !!lockRowFor(to);
-          });
+          /* Only for pieces whose lock is a key this phone holds a row for (`signable`, above): any other payment was
+           * kept whole, with no change to make. */
           if (!away && signable) changeBack(p, over);
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);
@@ -2360,7 +2399,7 @@
             fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
-          claim().then(function () { if (!away && !signable) changeBack(p, over); }, function (e) {
+          claim().then(null, function (e) {
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first

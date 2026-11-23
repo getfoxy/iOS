@@ -166,6 +166,30 @@ async function main() {
     ok(JSON.stringify(asked) === '[100,30]', '6: a mint with no cap is asked a hundred at a time, as before', JSON.stringify(asked));
   }
 
+  // ---- 6b. BKP-M4 for restores by blinded message: a locked send's and a card's change (review of lows-b, 4) ----------
+  try {
+    const cap = (w) => { const n = Number(w && w.maxArrayLength); return Number.isSafeInteger(n) && n > 0 ? n : 500; };
+    const sizes = [];
+    const mintOf40 = { maxArrayLength: 40, mint: { restore: ({ outputs }) => {
+      sizes.push(outputs.length);
+      return Promise.resolve({ outputs: outputs.map((o) => ({ B_: o.B_ })), signatures: outputs.map((o) => ({ id: o.id, amount: o.amount, C_: 'c' + o.B_ })) });
+    } } };
+    const outs = Array.from({ length: 90 }, (_, i) => ({ amount: 1, B_: 'b' + i, id: '00ab' }));
+    const restoreOutputs = lift(walletSrc, 'restoreOutputs', { withTimeout: (p) => p, mintArrayCap: cap });
+    const res = await restoreOutputs(mintOf40, outs, 'test');
+    ok(JSON.stringify(sizes) === '[40,40,10]' && res.outputs.length === 90 && res.signatures.length === 90
+      && res.outputs.every((o, i) => res.signatures[i].C_ === 'c' + o.B_),
+      '6b: outputs asked back by blinded message keep to a mint capping at 40, each answer beside its own output', JSON.stringify(sizes));
+    sizes.length = 0;
+    const cardRestoreSigsNow = lift(walletSrc, 'cardRestoreSigsNow', { cardHolding: [], cardHeldAsks: [], console,
+      window: { CashuTS: { Amount: { from: (n) => n } } }, restoreOutputs, cardSigOf: (s) => s.C_ });
+    const sigs = await cardRestoreSigsNow(mintOf40, outs, 'test');
+    ok(JSON.stringify(sizes) === '[40,40,10]' && Object.keys(sigs).length === 90 && sigs.b89 === 'cb89',
+      '6b: and a card’s change asked of the mint the same way', JSON.stringify(sizes));
+    ok(/restoreOutputs\(w, outs, 'the locked restore'\)/.test(fnText(walletSrc, 'restoreLocked')),
+      '6b: and a lost locked send’s outputs the same way');
+  } catch (e) { ok(false, '6b: restores by blinded message keep to the mint’s cap (BKP-M4)', String(e && e.message)); }
+
   // ---- 7. SWP-H2: a sat invoice for another amount than asked is refused -----------------------------------------------
   {
     const msatOf = (b) => { const m = /^ln(?:bc|tb|bcrt)(\d+)([munp])1/i.exec(String(b || '')); if (!m) return null;
@@ -295,6 +319,36 @@ async function main() {
     ev.length = 0; phoneAt = 'https://elsewhere.test'; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
     await restore();
     ok(ev.includes('walk') && !ev.includes('file') && !runs.s1.pend.o1.done, '13: and nothing is filed when the phone is on another mint', JSON.stringify(ev));
+    /* At the home mint no visit is taken and the phone is not walked anywhere (review of lows-b, 3); a sale at another
+     * mint beside it still is, in a visit of its own. */
+    ev.length = 0; phoneAt = 'https://shop.test'; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    deps.load = (k, d) => (k === 'mint' ? 'https://shop.test/' : k === 'foxy.shop.runs' ? JSON.parse(JSON.stringify(runs)) : d);
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
+    const restoreHome = lift(walletSrc, 'shopLeftRestore', deps);
+    await restoreHome();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(!ev.includes('visit') && !ev.includes('walk') && !ev.includes('home') && ev.includes('file') && runs.s1.pend.o1.done === true,
+      '13: a sale at the home mint is restored with no visit and no walk', JSON.stringify(ev));
+    // at the home mint with no visit, but the phone is elsewhere (another visit): the counters are asked of no mint
+    ev.length = 0; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    let askedOf = 0;
+    const restoreWas = deps.restoreRanges;
+    deps.restoreRanges = (...a) => { askedOf += 1; return restoreWas(...a); };
+    phoneAt = 'https://elsewhere.test';
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
+    await lift(walletSrc, 'shopLeftRestore', deps)();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(askedOf === 0 && !ev.includes('file') && !runs.s1.pend.o1.done,
+      '13: a home sale taken with no visit while the phone is at another mint asks that mint nothing', JSON.stringify({ askedOf, ev }));
+    deps.restoreRanges = restoreWas; phoneAt = 'https://shop.test';
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
+    ev.length = 0; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    runs.s2 = { pend: { o2: { s: 'm', o: [{ keysetId: '01', start: 1, count: 2 }], g: 'https://other.test|sat' } } };
+    await restoreHome();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(ev.indexOf('visit') > ev.indexOf('file') && ev.filter((x) => x === 'walk').length === 1 && ev.indexOf('end') > ev.indexOf('home'),
+      '13: and a sale at another mint beside it is walked to in a visit, after the home one', JSON.stringify(ev));
+    delete runs.s2;
   } catch (e) { ok(false, '13: a shop sale left part done (FSU-H1)', String(e && e.message)); }
 
   // ---- 14. ONC-M5: an old address with money owed is asked often ------------------------------------------------------

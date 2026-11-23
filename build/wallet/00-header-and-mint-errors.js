@@ -618,6 +618,44 @@
     else save(K.onchainOut, list);
   }
 
+  /* A P2PK piece whose own witness already authorises its spend, one input at a time (SIG_INPUTS), as the claim's
+   * `signedAlready` reads it (19-bill-split.js): a P2PK lock and no other kind, and never a SIG_ALL signature, which is
+   * good only for the outputs it was made over. */
+  function signedForAlready(pr) {
+    var CT = window.CashuTS;
+    if (!pr || !pr.witness || !CT || !CT.isP2PKSpendAuthorised) return false;
+    var kind = '';
+    try { kind = CT.getSecretKind ? CT.getSecretKind(pr.secret) : JSON.parse(pr.secret)[0]; } catch (eK) { kind = ''; }
+    if (kind !== 'P2PK') return false;
+    try { if (CT.isP2PKSigAll && CT.isP2PKSigAll([pr])) return false; } catch (eA) { return false; }
+    try { return CT.isP2PKSpendAuthorised(pr) === true; } catch (e) { return false; }
+  }
+
+  /* A confirmed payout whose change restore keeps failing (a wallet that cannot restore, a keyset it cannot load, a mint
+   * that never answers): after this many follows, or this long after the first failure, its history line settles and
+   * says the change is not collected, rather than reading PENDING for good. The record, its outputs and its proofs stay,
+   * and every follow still tries the restore (review of lows-b, 2). */
+  var ONCHAIN_CHANGE_TRIES = 10;
+  var ONCHAIN_CHANGE_WAIT_MS = 86400000;
+  // and once flagged, followed after a wait that doubles from four minutes to an hour (`changeNextAt`)
+  var ONCHAIN_CHANGE_BACKOFF_FIRST_MS = 240000;
+  var ONCHAIN_CHANGE_BACKOFF_MOST_MS = 3600000;
+
+  /* A restore failure that says "not now", not "never": no route or never sent, an answer lost on the wire, a 5xx, or
+   * 408, 425 or 429. These do not count toward the tries before the change is flagged as not collected. */
+  function onchainChangeFailPasses(e) {
+    if (!e) return false;
+    var status = Number(e.status || (e.response && e.response.status)) || 0;
+    if (status >= 500 || status === 408 || status === 425 || status === 429) return true;
+    if (neverSent(e)) return true;
+    return answerLost(e);
+  }
+
+  // whether a payout is due a follow now: one whose change was flagged waits its turn (`changeNextAt`)
+  function onchainFollowDue(r) {
+    return !(r && r.changeStuck && Number(r.changeNextAt) > Date.now());
+  }
+
   function onchainForgetOut(quoteId) {
     save(K.onchainOut, load(K.onchainOut, []).filter(function (r) { return r.quote !== quoteId; }));
   }

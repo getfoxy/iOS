@@ -257,7 +257,11 @@ function cashuFor(m) {
     restore(start, count, opts) {
       const id = String((opts && opts.keysetId) || '');
       m.restoreAsked.push({ start: start, count: count, keysetId: id });
-      if (m.restoreThrows) return Promise.reject(new Error(m.restoreThrows));
+      if (m.restoreThrows) {
+        const err = new Error(m.restoreThrows);
+        if (m.restoreStatus) err.status = m.restoreStatus;
+        return Promise.reject(err);
+      }
       const row = m.restorable.filter(r => r.keysetId === id
         && start < r.start + r.count && r.start < start + count)[0];
       return Promise.resolve({ proofs: (row && row.proofs) || [] });
@@ -344,7 +348,7 @@ async function page(over, was) {
       m.meltAsked = []; m.sendAsked = []; m.claimAsked = []; m.restoreAsked = [];
       m.meltThrows = null; m.claimThrows = null; m.followThrows = null;
       m.followBody = undefined; m.onMelt = null; m.onSend = null; m.onSendDone = null;
-      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null; m.meltRefusal = null; m.pendingProofs = [];
+      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null; m.restoreStatus = 0; m.meltRefusal = null; m.pendingProofs = [];
       m.statesAsked = 0; m.statesAskedAbout = [];
     },
   };
@@ -1789,6 +1793,14 @@ async function payTwice() {
  * refuses the restore outright (a 4xx) is read as having nothing to give.
  */
 async function changeRestoreFails() {
+  await changeRestoreFailsWith('503 Service Unavailable', 0, '');
+  /* A mint that turns the restore away as busy (429, 408) has not said there is no change: read by `mintRefused` as a
+   * refusal, the counters went and the reserve was booked as fee (review of lows-b, 1). */
+  await changeRestoreFailsWith('Too Many Requests', 429, ' (429)');
+  await changeRestoreFailsWith('Request Timeout', 408, ' (408)');
+}
+
+async function changeRestoreFailsWith(why, status, label) {
   const p = await page({ splitFee: 0 });
   const plan = planFor(p.m, 50000, 1000);
   p.reset(60000);
@@ -1798,15 +1810,102 @@ async function changeRestoreFails() {
   list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
   p.storage.setItem(K.out, JSON.stringify(list));
   p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
-  p.m.restoreThrows = '503 Service Unavailable';
+  p.m.restoreThrows = why;
+  p.m.restoreStatus = status;
   const first = await p.W.onchainFollow('oc-melt-1');
-  check('ONC-H1: a confirmed payout whose change cannot be restored on this pass stays followed',
+  check('ONC-H1: a confirmed payout whose change cannot be restored on this pass stays followed' + label,
     first.state === 'PENDING' && ((p.out('oc-melt-1') || {}).outputs || []).length === 1, JSON.stringify({ first, out: p.out('oc-melt-1') }));
   p.m.restoreThrows = null;
   p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
   const second = await p.W.onchainFollow('oc-melt-1');
-  check('ONC-H1: and the next follow brings the change back',
+  check('ONC-H1: and the next follow brings the change back' + label,
     second.state === 'PAID' && p.pile() === 9000 + 768 && twice(p).length === 0, JSON.stringify({ second, pile: p.pile() }));
+}
+
+/* ---- the change restore can never work here (review of lows-b, 2) -------
+ *
+ * A restore that fails with this wallet's own error (no status: a wallet whose secrets do not come from the phone, a
+ * keyset it cannot load) was thrown again on every follow: the payout read PENDING for good although the mint said PAID.
+ * Past the tries it settles, once, marked change not collected; the record keeps its outputs and proofs, the follows go on
+ * trying, and once the restore works the change comes back and the mark goes.
+ */
+async function changeRestoreNeverWorks() {
+  const p = await page({ splitFee: 0 });
+  const plan = planFor(p.m, 50000, 1000);
+  p.reset(60000);
+  p.m.meltThrows = 'the mint did not answer within 60s.';
+  try { await p.W.onchainPay(plan, 0); } catch (e) {}
+  const list = p.read(K.out, '[]');
+  list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+  p.storage.setItem(K.out, JSON.stringify(list));
+  const heldSats = sum((p.out('oc-melt-1') || {}).proofs);
+  p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+  p.m.restoreThrows = 'A restore needs a wallet whose secrets come from the phone.';
+  const answers = [];
+  for (let i = 0; i < 12; i++) answers.push(await p.W.onchainFollow('oc-melt-1'));
+  const entry = () => p.read(K.log, '[]').filter(e => e.hash === 'onchain-oc-melt-1')[0] || {};
+  const turned = answers.filter(a => a.state === 'PAID');
+  check('a restore that can never work settles the payout once, marked change not collected',
+    turned.length === 1 && turned[0].changeStuck === true && answers.indexOf(turned[0]) === 9,
+    JSON.stringify(answers.map(a => a.state)));
+  check('its history line is settled, and says the change is not collected',
+    entry().settled === true && entry().onchainChange === 'stuck', JSON.stringify(entry()));
+  const rec = p.out('oc-melt-1') || {};
+  check('the record keeps its outputs and proofs, and is still followed',
+    (rec.outputs || []).length === 1 && sum(rec.proofs) === heldSats && rec.state !== 'PAID'
+      && p.W.onchainSending().some(r => r.quote === 'oc-melt-1'), JSON.stringify(rec));
+  check('and the mint cannot be taken off the list while the change is not collected',
+    (p.W.mintRemoveHolds ? p.W.mintRemoveHolds(p.m.url || 'https://m.test') : ['?']).some(w => /change of an on-chain payment/.test(w)),
+    JSON.stringify(p.W.mintRemoveHolds ? p.W.mintRemoveHolds('https://m.test') : null));
+  /* Once flagged it is not asked every two minutes for good: the next follow waits its turn, which doubles from four
+   * minutes to an hour (review of the lows-b fixes, 4). */
+  const waited = p.out('oc-melt-1') || {};
+  const askedBefore = p.m.restoreAsked.length;
+  const early = await p.W.onchainFollow('oc-melt-1');
+  check('a flagged payout is not asked again before its turn',
+    early.state === 'PENDING' && p.m.restoreAsked.length === askedBefore && Number(waited.changeNextAt) > Date.now(),
+    JSON.stringify({ early, asked: p.m.restoreAsked.length - askedBefore, waited }));
+  const due = () => { const l = p.read(K.out, '[]'); l.forEach(r => { if (r.quote === 'oc-melt-1') r.changeNextAt = Date.now() - 1; }); p.storage.setItem(K.out, JSON.stringify(l)); };
+  const waits = [];
+  for (let i = 0; i < 6; i++) { due(); await p.W.onchainFollow('oc-melt-1'); waits.push((p.out('oc-melt-1') || {}).changeWait); }
+  check('and its turn doubles from four minutes to an hour',
+    JSON.stringify(waits) === JSON.stringify([480000, 960000, 1920000, 3600000, 3600000, 3600000])
+      && Number(waited.changeWait) === 240000, JSON.stringify({ first: waited.changeWait, waits }));
+  due();
+  p.m.restoreThrows = null;
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
+  const back = await p.W.onchainFollow('oc-melt-1');
+  check('once the restore works the change comes back and the mark goes',
+    back.state === 'PAID' && back.wasStuck === true && p.pile() === 9000 + 768 && !entry().onchainChange
+      && ((p.out('oc-melt-1') || {}).outputs || []).length === 0 && twice(p).length === 0,
+    JSON.stringify({ back, pile: p.pile(), entry: entry() }));
+}
+
+/* ---- an outage is not a restore that can never work (review of the lows-b fixes, 4) ----
+ *
+ * Twenty minutes of a dropped route, a 5xx or a busy mint flagged the change as not collected: only a failure that is
+ * not "not now" counts toward the tries. */
+async function changeRestoreOutage() {
+  for (const [why, status] of [['the mint did not answer within 60s.', 0], ['Service Unavailable', 503], ['Too Many Requests', 429]]) {
+    const p = await page({ splitFee: 0 });
+    const plan = planFor(p.m, 50000, 1000);
+    p.reset(60000);
+    p.m.meltThrows = 'the mint did not answer within 60s.';
+    try { await p.W.onchainPay(plan, 0); } catch (e) {}
+    const list = p.read(K.out, '[]');
+    list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+    p.storage.setItem(K.out, JSON.stringify(list));
+    p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+    p.m.restoreThrows = why;
+    p.m.restoreStatus = status;
+    const states = [];
+    for (let i = 0; i < 12; i++) states.push((await p.W.onchainFollow('oc-melt-1')).state);
+    const rec = p.out('oc-melt-1') || {};
+    const entry = p.read(K.log, '[]').filter(e => e.hash === 'onchain-oc-melt-1')[0] || {};
+    check('twelve follows through an outage (' + (status || 'no answer') + ') do not flag the change as not collected',
+      states.every(x => x === 'PENDING') && !rec.changeStuck && !entry.onchainChange && (rec.outputs || []).length === 1,
+      JSON.stringify({ states, rec: { tries: rec.changeTries, stuck: rec.changeStuck } }));
+  }
 }
 
 /* ---- a payout followed at a mint whose load never answers (ONC-L3) ------
@@ -1848,6 +1947,8 @@ async function run() {
     ['a payout the mint cannot settle', stuckPayout],
     ['a quote paid at the mint that made it', quotedElsewhere],
     ['a confirmed payout whose change restore fails', changeRestoreFails],
+    ['a confirmed payout whose change restore can never work', changeRestoreNeverWorks],
+    ['a confirmed payout whose change restore meets an outage', changeRestoreOutage],
     ['a payout followed at a silent mint', followAwayOutsideLock],
   ]) {
     await within(5, name, scenario);

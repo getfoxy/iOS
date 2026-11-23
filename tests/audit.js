@@ -88,6 +88,13 @@ const out = (sats, o) => Object.assign({ dir: 'out', sats, hash: 'out-' + Math.r
   ok(r.off === 0, 'a payment whose change is owed cost its gross so far', String(r.off));
   ok(r.dueChange === 22426 && r.dueCount === 1, 'and the change is named as due', r.dueChange + ' / ' + r.dueCount);
   ok(r.flagged.has(owed) && r.flagged.get(owed) === 'Change not collected', 'on the payment it belongs to');
+}
+{
+  // a confirmed on-chain payout whose change restore never worked (16a-onchain.js `changeStuck`): flagged, not counted as owed
+  const chain = out(51000, { hash: 'onchain-q1', onchainChangeStuck: true });
+  const r = audit(0, [chain, inn(51000)]);
+  ok(r.flagged.has(chain) && r.flagged.get(chain) === 'Change not collected', 'an on-chain payout whose change was not collected is flagged');
+  ok(r.off === 0 && r.dueChange === 0 && r.dueCount === 0, 'and moves the books by nothing more', r.off + ' / ' + r.dueChange);
   // collected later by scanning: the payment at its gross, the change as its own row
   const done = [inn(22426), out(23606, { grossSats: 23606, changeSats: 22426, changeState: 'collected' }), inn(23606)];
   const c = audit(22426, done);

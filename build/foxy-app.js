@@ -14077,6 +14077,9 @@ class Component extends DCLogic {
         dueCount += 1;
       }
       if (owedBack > 0 || (t.dir !== 'in' && t.changeState === 'never came' && Number(t.changeSats) > 0)) flagged.set(t, 'Change not collected');
+      /* And an on-chain payout's change the wallet could not collect: flagged as change that never came is, but not counted
+       * as owed, since how much the mint signed back is only known once it is collected (16a-onchain.js `changeStuck`). */
+      else if (t.onchainChangeStuck && t.dir !== 'in') flagged.set(t, 'Change not collected');
       // change made here for a payer and still here, as a code on its payment
       if (t.dir === 'in' && t.changeState === 'not handed' && Number(t.changeSats) > 0 && t.token) {
         flagged.set(t, 'Change to hand over');
@@ -14442,6 +14445,8 @@ class Component extends DCLogic {
            * redeemed: its text is kept until then (forgetClaimedToken). */
           pending: !t.settled || (t.dir === 'out' && meta.to === 'ecash' && !!meta.token),
           failed: t.state === 'failed',
+          // a confirmed on-chain payout whose change could not be collected (16a-onchain.js `changeStuck`)
+          onchainChangeStuck: t.onchainChange === 'stuck',
           /* Taken on trust while both phones were offline, and not swapped in
            * yet: the payer can still spend their copy back. Read off the log
            * entry the arrival wrote, and true only while it is still waiting —
@@ -22964,7 +22969,8 @@ class Component extends DCLogic {
         if (txid) W.tag('onchain-' + record.quote, { txid: txid });
         if (answer.state === 'PAID') {
           this.loadHistory();
-          this.toast('Your ' + this.group(record.sats) + ' sat payment confirmed on chain');
+          // said once, when its change could not be collected (`changeStuck`): not said again when the change comes
+          if (!answer.wasStuck) this.toast('Your ' + this.group(record.sats) + ' sat payment confirmed on chain');
           // change the mint signed only now, restored by the follow: this phone's is in the balance
           if (answer.changeBack > 0) this.refreshBalance();
           /* A card's is held for the card (onchainFollow) and owed to it here,
@@ -42758,7 +42764,8 @@ class Component extends DCLogic {
     const who = v.name || 'them';
     this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
       : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
-    Promise.resolve(W.cashuIdDecide(v.key, choice, always)).then((r) => {
+    // a card that showed no fee says so, and BRING IT HOME asks the fee first whatever another payment's quote wrote
+    Promise.resolve(W.cashuIdDecide(v.key, choice, always, { unquoted: choice === 'home' && !!v.unquoted })).then((r) => {
       this.hideMelt();
       if (this.refreshBalance) this.refreshBalance();
       this.loadHistory();

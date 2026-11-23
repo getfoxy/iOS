@@ -866,6 +866,10 @@
       assertRoute();
       var rec = /** @type {any} */ (null);
       load(K.onchainOut, []).forEach(function (r) { if (r.quote === quoteId) rec = r; });
+      // a payout whose change was flagged as not collected waits its turn (`changeNextAt`): no mint is asked before it
+      if (rec && !onchainFollowDue(rec)) {
+        return Promise.resolve({ state: 'PENDING', outpoint: '', sats: rec.sats || 0, card: rec.card || '', waiting: true });
+      }
       var here = String(mintUrl || '').replace(/\/+$/, '');
       var away = rec && rec.mint && String(rec.mint).replace(/\/+$/, '') !== here ? String(rec.mint).replace(/\/+$/, '') : '';
       if (away) return awayWallet(away).then(function (ow) { return FoxyWallet._onchainFollowWith(ow, quoteId); });
@@ -978,8 +982,9 @@
           ? recoverMeltChange(w, hit.outputs, hit.mint || at).catch(function (e) {
             /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
              * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
-             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give. */
-            if (((q && q.change) || []).length || !mintRefused(e)) throw e;
+             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give: a coded
+             * refusal, or a 400 or 404 with no code. A 408, 425 or 429 is "not now", and is asked again at the next follow. */
+            if (((q && q.change) || []).length || !mintRefusedOutright(e)) throw e;
             return [];
           })
           : Promise.resolve([]);
@@ -1033,17 +1038,49 @@
           }
           /* An answer with no state says nothing; writing it over the record's
            * last known state loses the little that was known. */
-          noteOnchainOut(quoteId, state === 'PAID' ? Object.assign({ state: state, proofs: [], outputs: [] }, cost >= 0 ? { feeSats: cost } : {})
+          noteOnchainOut(quoteId, state === 'PAID' ? Object.assign({ state: state, proofs: [], outputs: [], changeStuck: false, changeNextAt: 0, changeWait: 0 }, cost >= 0 ? { feeSats: cost } : {})
             : state ? { state: state } : {});
+          // change that was shown as not collected, and has now been: the line says nothing more about it
+          if (state === 'PAID' && hit.changeStuck) {
+            var cleared = load(K.log, []);
+            cleared.forEach(function (x) { if (x.hash === 'onchain-' + quoteId) delete x.onchainChange; });
+            save(K.log, cleared);
+          }
           if (state === 'PAID') {
             FoxyWallet.settleTx('onchain-' + quoteId);
             console.log('[foxy] on chain: a payment confirmed');
           }
           return { state: state, outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '',
-                   cardChange: hit.cardOut && back > 0 ? back : 0, changeBack: !hit.cardOut && back > 0 ? back : 0 };
+                   cardChange: hit.cardOut && back > 0 ? back : 0, changeBack: !hit.cardOut && back > 0 ? back : 0,
+                   // said once already (`changeStuck`): the confirmation is not said again
+                   wasStuck: !!hit.changeStuck };
         }, function (e) {
           console.warn('[foxy] on chain: a payment confirmed, but its change could not be restored yet \u2014',
                        (e && e.message) || e, '\u2014 asked again at the next follow');
+          /* Counted, so a restore that can never work (this wallet's own error, with no status) does not keep the line
+           * PENDING for good: past the tries or the wait it settles, marked "change not collected", once. The record keeps
+           * its outputs and proofs, and the next follows go on trying. */
+          /* Only a failure that is not "not now" counts toward the tries: no route, a lost answer, a 5xx, 408, 425 or 429
+           * is an outage, and twenty minutes of one flagged the change as not collected (review of the lows-b fixes, 4).
+           * The day's wait counts every failure. Once flagged, the follow is asked less and less often (`changeNextAt`,
+           * doubling from four minutes to an hour), never every two minutes for good. */
+          var passing = onchainChangeFailPasses(e);
+          var tries = (Number(hit.changeTries) || 0) + (passing ? 0 : 1);
+          var since = Number(hit.changeSince) > 0 ? Number(hit.changeSince) : Date.now();
+          var stuckNow = !hit.changeStuck && (tries >= ONCHAIN_CHANGE_TRIES || Date.now() - since > ONCHAIN_CHANGE_WAIT_MS);
+          var stuckAfter = !!hit.changeStuck || stuckNow;
+          var wait = stuckAfter ? Math.min(ONCHAIN_CHANGE_BACKOFF_MOST_MS, Math.max(ONCHAIN_CHANGE_BACKOFF_FIRST_MS, (Number(hit.changeWait) || 0) * 2)) : 0;
+          noteOnchainOut(quoteId, Object.assign({ changeTries: tries, changeSince: since, changeStuck: stuckAfter },
+            stuckAfter ? { changeWait: wait, changeNextAt: Date.now() + wait } : {}));
+          if (stuckNow) {
+            var marked = load(K.log, []);
+            marked.forEach(function (x) { if (x.hash === 'onchain-' + quoteId) x.onchainChange = 'stuck'; });
+            save(K.log, marked);
+            FoxyWallet.settleTx('onchain-' + quoteId);
+            console.warn('[foxy] on chain: the change of a confirmed payment is not collected after', tries, 'tries \u2014 shown as such');
+            return { state: 'PAID', outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '', cardChange: 0, changeBack: 0,
+                     changeStuck: true };
+          }
           return { state: 'PENDING', outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '' };
         });
       }, function (e) {

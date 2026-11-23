@@ -49,6 +49,20 @@
     return false;
   }
 
+  /* A refusal that means "there is nothing to give back", for a decision that throws away the only note of where money is
+   * (a confirmed payout's change counters, `onchainFollow`). `mintRefused` counts any 4xx without a code, and 408, 425 and
+   * 429 are "not now" (asked too often, too soon, or too slowly), which the wallet tries again everywhere else: read as a
+   * refusal, a restore turned away as busy cleared the counters and booked the whole reserve as fee (review of lows-b, 1).
+   * Here only a coded refusal, the wallet's own definite one, or a 400 or 404 with no code is final. */
+  function mintRefusedOutright(e) {
+    if (!mintRefused(e)) return false;
+    if (e.definite || alreadySigned(e) || badSignatures(e) || mintCodeOf(e)) return true;
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (e.code === 0 || (body && body.code === 0)) return true;
+    var status = Number(e.status || (e.response && e.response.status)) || 0;
+    return status === 400 || status === 404;
+  }
+
   /* What a melt cost beyond its amount: the inputs it spent (with the split's
    * fee, where the split swapped) less the amount and the change kept. The
    * input fee a mint charges on those proofs (NUT-02) is inside that, where
@@ -1428,6 +1442,30 @@
    * The proofs come back locked to the receiver, so this wallet cannot spend
    * them; what it can do is hand the token over, which is what a failed
    * delivery already offers (`payRequest`). */
+  /* A NUT-09 restore by blinded messages (`outs`: what `mint.restore` takes), asked in the mint's own batch size where it is
+   * under a hundred, as `restoreRanges` asks (BKP-M4): sent whole, a list over the mint's cap was refused whole, and the
+   * payment or the card's change it was for was never found (review of lows-b, 4). One batch at a time; the answers are
+   * joined in order, each batch's outputs beside its own signatures. */
+  function restoreOutputs(w, outs, label) {
+    var step = Math.max(1, Math.min(100, mintArrayCap(w)));
+    var all = { outputs: [], signatures: [] };
+    var chain = Promise.resolve();
+    for (var i = 0; i < outs.length; i += step) {
+      (function (part) {
+        chain = chain.then(function () {
+          return withTimeout(Promise.resolve(w.mint.restore({ outputs: part })), 30000, label).then(function (res) {
+            var back = (res && res.outputs) || [], sigs = (res && res.signatures) || [];
+            // a batch whose two lists do not pair is kept to the pairs it has, so no signature is read against another output
+            var n = Math.min(back.length, sigs.length);
+            all.outputs = all.outputs.concat(back.slice(0, n));
+            all.signatures = all.signatures.concat(sigs.slice(0, n));
+          });
+        });
+      })(outs.slice(i, i + step));
+    }
+    return chain.then(function () { return all; });
+  }
+
   function restoreLocked(w, rec) {
     var rows = (rec && Array.isArray(rec.locked) ? rec.locked : []).filter(function (r) {
       return r && r.B_ && r.id && r.secret && r.r && satsOf(r.amount) > 0;
@@ -1438,7 +1476,7 @@
     var outs = rows.map(function (r) {
       return { amount: C.Amount.from(r.amount), B_: r.B_, id: r.id };
     });
-    return withTimeout(Promise.resolve(w.mint.restore({ outputs: outs })), 30000, 'the locked restore')
+    return restoreOutputs(w, outs, 'the locked restore')
       .then(function (res) {
         var sigs = (res && res.signatures) || [];
         var back = (res && res.outputs) || [];

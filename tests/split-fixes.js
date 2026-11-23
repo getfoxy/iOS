@@ -316,9 +316,15 @@ async function h7b() {
                                                              { id: 'card-k3', state: 'unwound' }, { id: 'card-k4', state: 'spent' }]));
   ok(RW.splitCardOpen('card-t1') === true && RW.splitCardOpen('card-t2') === false,
     'SPL-H7b: a card payment the mint has not answered yet stands; one going back to the card does not');
-  ok(RW.splitCardOpen('card-k1') === true && RW.splitCardOpen('card-k2') === true
-    && RW.splitCardOpen('card-k3') === false && RW.splitCardOpen('card-k4') === false,
-    'SPL-H7b: one kept with no route stands until it is over');
+  /* A payment kept with no route is noted under its entry's name, 'req-' and its row's id (08a-flashcard.js, app
+   * 26f-flashcard.js `fcShareNote` with the result's hash), while its record names the row's id bare. */
+  ok(RW.splitCardOpen('req-card-k1') === true && RW.splitCardOpen('req-card-k2') === true
+    && RW.splitCardOpen('req-card-k3') === false && RW.splitCardOpen('req-card-k4') === false,
+    'SPL-H7b: one kept with no route stands until it is over, under the name its entry is written as');
+  ok(RW.splitCardOpen('card-k1') === true && RW.splitCardOpen('card-k3') === false,
+    'SPL-H7b: and under its row\'s bare id, as it was noted while the card was checked');
+  ok(RW.splitCardOpen('req-card-t1') === true && RW.splitCardOpen('req-card-t2') === false,
+    'SPL-H7b: a row the mint has not answered stands under either name');
   ctx.storage.removeItem('foxy.flashcard.taken');
   ctx.storage.removeItem('foxy.flashcard.kept');
   const rowsWith = (card) => ({ id: 'ee', ways: 2, rows: [{ hash: 'e0', bolt11: 'lnE0', sats: 1000, paid: false, card: card }] });

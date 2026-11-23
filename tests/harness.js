@@ -111,9 +111,9 @@ function stubCashu(behaviour) {
     loadMint() { return Promise.resolve(); }
     getKeySets() { return Promise.resolve([{ id: this.keysetId, unit: 'sat' }]); }
     checkProofsStates(ps) {
-      const spent = new Set(b.spent || []);
+      const spent = new Set(b.spent || []), pending = new Set(b.pending || []);
       return Promise.resolve((ps || []).map(
-        p => ({ state: spent.has(p.secret) ? 'SPENT' : 'UNSPENT' })));
+        p => ({ state: spent.has(p.secret) ? 'SPENT' : pending.has(p.secret) ? 'PENDING' : 'UNSPENT' })));
     }
     batchRestore() { return Promise.resolve({ proofs: b.restore || [] }); }
     // an invoice nobody has paid: the sweep leaves it alone

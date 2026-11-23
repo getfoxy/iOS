@@ -58,21 +58,35 @@
     if (!jobs.length) return Promise.resolve();
     /* A visit (`visitTake`), as bringing a payment home is: the walk to each sale's mint and back no longer ran beside
      * another visit, and each sale's pieces go into the pile under the proof lock, only at the mint they were restored
-     * from (red team 2026-11-22 FSU-H1). */
-    return visitTake('carry').then(function (v) {
-      var walked = shopLeftWalk(jobs);
-      walked.then(function () { visitEnd(v); }, function () { visitEnd(v); });
-      return walked;
+     * from (red team 2026-11-22 FSU-H1). Only for the sales at another mint: a sale at the home mint needs no walk, and
+     * holding the visit for it kept mint switches and every other visit waiting for the whole of it, some 30 s a sale over
+     * Tor (review of lows-b, 3). Those are taken where the phone is, and only if it is at their mint. */
+    var home = canonicalMint(load(K.mint, ''));
+    var atHome = jobs.filter(function (j) { return !!home && canonicalMint(j.g.slice(0, j.g.lastIndexOf('|'))) === home; });
+    var away = jobs.filter(function (j) { return atHome.indexOf(j) < 0; });
+    var here = atHome.length ? shopLeftWalk(atHome, true) : Promise.resolve();
+    return here.then(function () {
+      if (!away.length) return;
+      return visitTake('carry').then(function (v) {
+        var walked = shopLeftWalk(away);
+        walked.then(function () { visitEnd(v); }, function () { visitEnd(v); });
+        return walked;
+      });
     });
   }
 
-  function shopLeftWalk(jobs) {
+  /* `stay`: the sales at the home mint, taken with no visit: the phone is not moved, there or back. */
+  function shopLeftWalk(jobs, stay) {
     var home = load(K.mint, '');
     return jobs.reduce(function (chain, j) {
       var mint = j.g.slice(0, j.g.lastIndexOf('|'));
       var unit = unitOf(j.g.slice(j.g.lastIndexOf('|') + 1)) || 'sat';
       return chain.then(function () {
-        return carryVisit(mint).then(function () { return unit === 'sat' ? needLocal() : unitWalletLocal(unit); }).then(function (w) {
+        return (stay ? Promise.resolve() : carryVisit(mint)).then(function () { return unit === 'sat' ? needLocal() : unitWalletLocal(unit); }).then(function (w) {
+          /* Taken with no visit (`stay`), the phone may be wherever another visit took it: the sale's counters are asked
+           * only of the mint they were reserved at, never of another, which would see this seed's blinded messages for
+           * nothing (review of the lows-b fixes, 3). Asked again next time. */
+          if (stay && canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
           return restoreRanges(w, j.o, 'a shop sale left part done').then(function (rows) {
             // the phone moved to another mint under the walk: nothing is filed, and the sale is asked about again next time
             if (canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
@@ -99,7 +113,7 @@
           console.warn('[foxy] a shop sale left part done could not be restored yet:', (e && e.message) || e);
         });
       });
-    }, Promise.resolve()).then(function () { return carryGoHome(home); });
+    }, Promise.resolve()).then(function () { return stay ? undefined : carryGoHome(home); });
   }
 
   /* What the card says: { shops: [names], owed: [{ shop, name, amount, unit, sent }], left: [{ shop, order, amount, unit }],
