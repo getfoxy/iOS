@@ -145,8 +145,8 @@ enum SeedStore {
         let quiet = LAContext()
         quiet.interactionNotAllowed = true
         find[kSecUseAuthenticationContext] = quiet
-        var out: AnyObject?
-        switch SecItemCopyMatching(find as CFDictionary, &out) {
+        var out: CFTypeRef?
+        switch calls.copy(find as CFDictionary, &out) {
         case errSecSuccess, errSecInteractionNotAllowed, errSecAuthFailed: return true
         case errSecItemNotFound: return false
         default: return nil
@@ -868,7 +868,8 @@ enum SeedVault {
     static func write(_ words: String, replace: Bool, keepCandidate: String? = nil,
                       confirmReplace: () -> Bool = { false }) -> String? {
         let ctx = context("Save your wallet's seed")
-        switch writeStep(current: read(ctx), words: words, replace: replace) {
+        let current = read(ctx)
+        switch writeStep(current: current, words: words, replace: replace) {
         case .refuse(let why):
             if why.hasPrefix("A different seed") { print("[foxy] seed write refused: a different seed is already saved") }
             return why
@@ -884,7 +885,7 @@ enum SeedVault {
         // for nothing in front of the seed; the rule above has already run against it
         let attempt = (passcodeSet && protection == .device)
             ? protect(words, ctx)
-            : writePlain(words)
+            : writePlain(words, inForce: { if case .found(let w) = current { return w } else { return nil } }())
         // secrets from the words replaced would be the old wallet's, and a write
         // that failed may still have landed
         forgetNativeSeed(keepingCandidate: keepCandidate)
@@ -906,11 +907,20 @@ enum SeedVault {
     /// finding; the same two-seeds trap `setProtection` documents for its
     /// own failure path). So the copy goes with the write, and a copy that will
     /// not go is a write that did not happen.
-    private static func writePlain(_ words: String) -> String? {
+    ///
+    /// `inForce`: the words read before the write, the seed in force. A copy behind Face ID that will not go leaves
+    /// them in force (`read` asks it first), and the new words just written here had already noted their tag as the
+    /// seed's (StoreSeedTag): the next launch then found the store "different" and stopped the wallet. So the words
+    /// in force are put back here, which notes their tag again; where even that is refused, their tag is noted alone
+    /// (STR-H2). The copy is not deleted before the write: a write that then failed would leave no seed at all.
+    static func writePlain(_ words: String, inForce: String?) -> String? {
         if let problem = SeedStore.writeSeed(words, replace: true) { return problem }
         guard SeedStore.exists(key: SeedStore.protectedKey) != false else { return nil }
         SeedStore.delete(key: SeedStore.protectedKey)
         guard SeedStore.exists(key: SeedStore.protectedKey) == false else {
+            if let inForce, inForce != words, SeedStore.writeSeed(inForce, replace: true) != nil {
+                SeedStore.seedItemWritten?(inForce)
+            }
             return "an older copy of the seed behind Face ID could not be removed, so the saved seed was not changed"
         }
         SeedStore.delete(key: SeedStore.heldKey)
