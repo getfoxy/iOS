@@ -1,0 +1,199 @@
+import XCTest
+
+/// Build 3's fixes from the red team of 2026-11-23 (REPORT-POSTFIX) that live in native code needing a phone, Bluetooth, the
+/// camera or Tor to run (TapLink, the bridge, the web view, the scanners, TorService). Read from the sources, as
+/// RedTeamLowsSourceTests reads them; what each does is said in the comment beside it in the source.
+final class RedTeamPostfixSourceTests: XCTestCase {
+    private func source(_ path: String) throws -> String {
+        try String(contentsOf: repoRoot().appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// The function or block that begins with `signature`, to its closing brace at the same indent.
+    private func body(_ src: String, _ signature: String, indent: String = "    ") -> String {
+        guard let start = src.range(of: signature) else { return "" }
+        let rest = src[start.lowerBound...]
+        guard let end = rest.range(of: "\n" + indent + "}\n") else { return String(rest) }
+        return String(rest[..<end.upperBound])
+    }
+
+    // MARK: TapLink (TAP.md)
+
+    /// P2 `personWait`: a person asked on the other phone who never answers ends the send as lost and lets the link go;
+    /// `retry`, a no-op while linked, is only for a link not made yet.
+    func testAPersonNeverAnsweringEndsTheSendAndLetsTheLinkGo() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        XCTAssertTrue(src.contains("withTimeInterval: Self.personWait,") && src.contains("self?.personNeverCame()"))
+        XCTAssertFalse(src.contains("self?.retry(\"they never came back from asking a person\")"))
+        let gaveUp = body(src, "    private func personNeverCame() {")
+        XCTAssertTrue(gaveUp.contains("guard linked else { retry("), gaveUp)
+        XCTAssertTrue(gaveUp.contains("if sendDone != nil { finishSend(.lost("))
+        XCTAssertTrue(gaveUp.contains("manager?.cancelPeripheralConnection(t)"))
+    }
+
+    /// `sealResult`'s stale path touches the clock and the answer only when the clock is that stale session's own.
+    func testAStaleAnswerLeavesTheCurrentSessionsClockAlone() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        let seal = body(src, "    private func sealResult(_ code: Int, _ why: String, heard: ObjectIdentifier? = nil, from: UUID? = nil) {")
+        guard let stale = seal.range(of: "if let heard, !TapPlace.answerGoesTo("),
+              let clock = seal.range(of: "resultTimer?.invalidate(); resultTimer = nil\n        guard let made = session") else {
+            return XCTFail("sealResult's order: \(seal.prefix(400))")
+        }
+        XCTAssertLessThan(stale.lowerBound, clock.lowerBound, "the stale check comes before the clock is stopped")
+        let path = String(seal[stale.lowerBound..<clock.lowerBound])
+        XCTAssertTrue(path.contains("if clockFor == heard {"), path)
+        XCTAssertTrue(src.contains("clockFor = heard\n                    resultTimer = Timer.scheduledTimer(withTimeInterval: Self.resultWait,"))
+    }
+
+    /// `sendAsking`'s clock answers to its own session and payer, as the payment's does.
+    func testTheAskingClockAnswersItsOwnSession() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        let asking = body(src, "    func sendAsking() -> Bool {")
+        XCTAssertTrue(asking.contains("let heard = ObjectIdentifier(made), heardFrom = talkingTo"))
+        XCTAssertTrue(asking.contains("self?.sealResult(504, \"They did not answer in time.\", heard: heard, from: heardFrom)"))
+    }
+
+    /// P2 `stop(whenIdle:)`: a stop while a person is asked (M9 sent) waits the asking clock, not the payment's 27 s.
+    func testAStopWaitsTheAskingClockOnceAPersonIsAsked() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        let stop = body(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
+        XCTAssertTrue(stop.contains(".now() + (askingSent ? Self.askingWait : Self.resultWait) + 2"), stop)
+        XCTAssertTrue(body(src, "    func sendAsking() -> Bool {").contains("askingSent = true"))
+    }
+
+    // MARK: The lock (NATIVE.md)
+
+    /// F8: a share or export sheet asked for before a trip to the background is not presented after it: the generation is
+    /// taken before the async, and the block refuses unless Foxy is active and the generation unchanged, answering "cancelled".
+    func testASheetAskedBeforeTheBackgroundIsNeverPresentedAfterIt() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        XCTAssertTrue(body(src, "    func closeForBackground() {").contains("backgroundGen += 1"))
+        for signature in ["    private func presentShare(id: String, text: String) {",
+                          "    private func presentTextExport(id: String, text: String, label: String) {"] {
+            let b = body(src, signature)
+            guard let gen = b.range(of: "let gen = backgroundGen\n        DispatchQueue.main.async {"),
+                  let guardAt = b.range(of: "guard UIApplication.shared.applicationState == .active, gen == self.backgroundGen else {"),
+                  let present = b.range(of: "presenter.present(sheet, animated: true)") else {
+                return XCTFail("\(signature): \(b.prefix(300))")
+            }
+            XCTAssertLessThan(gen.lowerBound, guardAt.lowerBound)
+            XCTAssertLessThan(guardAt.lowerBound, present.lowerBound)
+            XCTAssertTrue(b[guardAt.upperBound...].prefix(260).contains("self.resolve(id: id, text: \"cancelled\", error: nil)"), signature)
+        }
+        // the export's file is written only after the check, so a refused one leaves none behind
+        let export = body(src, "    private func presentTextExport(id: String, text: String, label: String) {")
+        if let check = export.range(of: "gen == self.backgroundGen"), let write = export.range(of: "TextExport.write(") {
+            XCTAssertLessThan(check.lowerBound, write.lowerBound)
+        } else { XCTFail("no check or write") }
+    }
+
+    /// LOCK-H2/H3b: going to the background takes the paste button away, and a check in flight places none.
+    func testThePasteButtonGoesWithTheBackgroundAndALateCheckPlacesNone() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        let close = body(src, "    func closeForBackground() {")
+        XCTAssertTrue(close.contains("pasteGen += 1") && close.contains("pasteHost?.removeFromSuperview()") && close.contains("pasteHost = nil"))
+        let start = body(src, "    private func startPasteControl(id: String, body: [String: Any]) {")
+        guard let gen = start.range(of: "let gen = pasteGen\n        PasteAffordance.check("),
+              let check = start.range(of: "guard gen == self.pasteGen else {"),
+              let place = start.range(of: "self.placePasteControl(") else { return XCTFail(String(start.suffix(800))) }
+        XCTAssertLessThan(gen.lowerBound, check.lowerBound)
+        XCTAssertLessThan(check.lowerBound, place.lowerBound)
+    }
+
+    // MARK: Inboxes
+
+    /// P2 NostrInbox `close()`: an open still waiting (one relay at a time, or every relay at once) is answered no, once, on
+    /// the next turn; and `answerInboxOpen` hands the page an onion only while it is still the one the request is paid to.
+    func testAClosedInboxAnswersItsOpenAndAStaleOnionIsNotHandedOver() throws {
+        let nostr = try source("Foxy/Nostr/NostrInbox.swift")
+        let close = body(nostr, "    func close() {")
+        XCTAssertTrue(close.contains("let waiting = answer ?? manyAnswer") && close.contains("manyAnswer = nil")
+                      && close.contains("if let waiting { DispatchQueue.main.async { waiting(false) } }"), close)
+        let open = body(nostr, "    func open(_ done: @escaping (Bool) -> Void) {")
+        XCTAssertTrue(open.contains("manyAnswer = done") && open.contains("let waiting = self.manyAnswer"), "every relay's report goes through the one answer")
+        XCTAssertFalse(open.contains("var answered = false"))
+        let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
+        let answer = body(delivery, "    private func answerInboxOpen(id: String, onion: String?, of onionInbox: OnionInbox? = nil) {")
+        XCTAssertTrue(answer.contains("if let onionInbox, self.inbox !== onionInbox || !onionInbox.isOpen {"), answer)
+        XCTAssertEqual(delivery.components(separatedBy: "answerInboxOpen(id: id, onion: url.absoluteString, of: ").count, 4, "every caller names its inbox")
+    }
+
+    // MARK: The camera and the alerts
+
+    /// LOCK-H2/H3c: the full-screen scanner starts and stops its session on one serial queue, and stops it always, so a
+    /// cancel while the start is still under way does not leave the camera on; no session is set up once it has finished.
+    func testTheScannerAlwaysStopsItsCameraOnTheStartsQueue() throws {
+        let src = try source("Foxy/Scanner/QRScannerViewController.swift")
+        XCTAssertTrue(src.contains("sessionQueue.async { self.session.startRunning() }"))
+        let finish = body(src, "    private func finish(_ result: Result<String, Error>, animated: Bool = true) {")
+        XCTAssertTrue(finish.contains("sessionQueue.async { self.session.stopRunning() }"), finish)
+        XCTAssertFalse(finish.contains("if session.isRunning"))
+        XCTAssertFalse(src.contains("DispatchQueue.global(qos: .userInitiated).async { self.session"))
+        XCTAssertTrue(body(src, "    private func configure() {").contains("guard !finished else { return }"))
+    }
+
+    /// P2 LiveScanner: set up only once the camera's input is in (a first set-up that failed is tried again), and what is
+    /// wanted is read on the work queue behind a lock.
+    func testTheLivePaneIsSetUpAgainAfterAFailureAndItsWishIsLocked() throws {
+        let src = try source("Foxy/Scanner/LiveScanner.swift")
+        let configure = body(src, "    private func configure() {")
+        guard let input = configure.range(of: "session.addInput(input)"), let set = configure.range(of: "configured = true") else {
+            return XCTFail(configure)
+        }
+        XCTAssertLessThan(input.lowerBound, set.lowerBound)
+        XCTAssertTrue(src.contains("private let wantedLock = NSLock()") && src.contains("get { wantedLock.lock(); defer { wantedLock.unlock() }; return wantedValue }"))
+    }
+
+    /// LOCK-H2/H3a: the alerts going down for the background go at once, with no animation over the lock.
+    func testAlertsCancelledForTheBackgroundGoDownAtOnce() throws {
+        let src = try source("Foxy/Bridge/NativePrompts.swift")
+        XCTAssertTrue(body(src, "    func cancelAll() {").contains("(shown.dismissAtOnce ?? shown.dismiss)()"))
+        XCTAssertTrue(src.contains("alert.dismiss(animated: false)"))
+    }
+
+    // MARK: The web view
+
+    /// The cover's 4 s backstop takes away only the cover of its own return, and the store's 0.5 s retry is only its own launch's.
+    func testTheCoversBackstopAndTheStoresRetryAreTheirOwnRunsOnly() throws {
+        let src = try source("Foxy/FoxyWebView.swift")
+        XCTAssertTrue(src.contains("""
+                    let run = parkRun
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                        guard let self, run == self.parkRun else { return }
+                        self.removeCover()
+        """))
+        let open = body(src, "    private func openStore() {")
+        guard let wait = open.range(of: "case .wait:") else { return XCTFail("no wait") }
+        XCTAssertTrue(open[wait.upperBound...].prefix(500).contains("guard let self, run == self.storeRun else { return }"), String(open[wait.upperBound...].prefix(500)))
+        XCTAssertFalse(src.contains("asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openStore() }"))
+    }
+
+    // MARK: Tor
+
+    /// P2 TorService: a control link made again while Foxy is put away keeps Tor off the network and leaves the set-up for the
+    /// return; a set-up on a link clears what waited for one; a set-up with the network there is off for a blackout no longer;
+    /// and an Orbot change during a set-up runs the set-up again instead of applying the old transport under it.
+    func testTorStaysOffWhilePutAwayAndASetUpRunsWithOrbotAsItIs() throws {
+        let src = try source("Foxy/Tor/TorService.swift")
+        XCTAssertTrue(src.contains("""
+                            if setUpPending {
+                                if parked {
+        """) && src.contains("setConf(ctrl, [\"DisableNetwork=1\"], timeout: 4) { _, _ in }\n                        } else {\n                            setUpPending = false"))
+        let setUp = body(src, "    static func setUp(_ reason: String, returning: Bool = false, continuing: Bool = false) {")
+        guard let link = setUp.range(of: "guard let ctrl = controller else {"), let clear = setUp.range(of: "        setUpPending = false\n"),
+              let blackout = setUp.range(of: "if !Route.hasNetwork {"), let off = setUp.range(of: "        offForBlackout = false\n") else {
+            return XCTFail("setUp: \(setUp.prefix(300))")
+        }
+        XCTAssertLessThan(link.lowerBound, clear.lowerBound)
+        XCTAssertLessThan(blackout.lowerBound, off.lowerBound)
+        let reapply = body(src, "    private static func reapply() {")
+        XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            setUp(\"Orbot changed\")\n            return\n        }"), reapply)
+    }
+
+    // MARK: Tools
+
+    /// The pre-push hook runs FoxyTests once: inside check-all when a simulator is named, never again after it.
+    func testThePrePushHookRunsFoxyTestsOnce() throws {
+        let src = try source("tools/hooks/pre-push")
+        XCTAssertFalse(src.contains("sh tools/unit-tests.sh"), "tests/pre-push-hook.js runs the hook itself")
+    }
+}

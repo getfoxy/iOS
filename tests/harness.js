@@ -1398,6 +1398,16 @@ function cardOwnerEnvelope(s, pinKeyHex, eHex) {
   const sealed = Buffer.from(Buffer.from(s).map((v, k) => v ^ b1[k]));
   return Buffer.concat([E, sealed, block(0, sealed).subarray(0, 16)]).toString('hex');
 }
+/* A card of secret `k` (a BigInt) proving its key (AUTH, 0x15), as the page asks it and the card answers: { key, apdu, answer }, for
+ * cardGate's `saw` (CardOwner.authProved). `signer` (default `k`) signs: another makes the answer of a device that cannot. */
+function cardAuthFor(k, signer) {
+  const P = ptMul(k, SECP_G);
+  const key = Buffer.concat([Buffer.from([P[1] & 1n ? 3 : 2]), n32(P[0])]);
+  const mine = Buffer.alloc(16, 0xa5), theirs = Buffer.alloc(16, 0x5a);
+  const tag = sha(Buffer.from('CashuCard/auth'));
+  const sig = schnorrSign(signer || k, sha(tag, tag, mine, theirs, key));
+  return { key: key.toString('hex'), apdu: 'b0150000' + '10' + mine.toString('hex') + '50', answer: theirs.toString('hex') + sig + '9000' };
+}
 // BIP-340 verification of `sigHex` over a 32-byte digest by the x of a compressed key
 function schnorrVerify(keyHex, digest, sigHex) {
   try {
@@ -1459,8 +1469,10 @@ function cardGate() {
   // `setUp`: the card keys seen take an owner (SET_OWNER answered 9000, or limits signed in a set-up), as the phone keeps them (`CardsSetUp`)
   const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [], pegs: [] };
   const fresh = () => ({ limits: null, unowned: false, owned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false, rate: null,
-    said: null, rateSigned: false, resetSigned: null, budget: null, window: null });
+    said: null, rateSigned: false, resetSigned: null, budget: null, window: null, heldPegs: null, proved: false });
   g.seen = fresh();
+  // the card keys proved by AUTH in this run, with when (FoxyBridge.cardProvedAt; CardOwner.provedKeep, 30 minutes)
+  g.provedAt = {};
   /* a limit's rate (17 or 18 bytes, at 13; a shorter limit carries none): within half and twice the rate the card holds as this tap knows
    * it (`seen.rate`: the one it said to its owner's grant, or one signed after it; CardOwner.rateKept), and a price (100,000,000 / rate)
    * within 10% of the price the keeper last agreed to for the card, the card's own included, up or down: rate x 11 >= agreed x 10 and
@@ -1476,21 +1488,27 @@ function cardGate() {
   const rateAgreed = (key, v) => rateOf(v) === null || (agreedOf(key) > 0 ? within(rateOf(v), agreedOf(key)) : rateOf(v) === 0 && g.seen.said === 0);
   const rateHeld = (key, v) => rateKept(v) && rateAgreed(key, v);
   const settingsKept = (v) => (v.length < 13 || v[12] === g.seen.budget) && (v.length !== 18 || v[17] === g.seen.window);
-  // figures the keeper set in dollars on a bitcoin card, re-pegged within half and twice of the sats they were set at (CardOwner.repegged)
+  /* each figure the one kept as the keeper's (the peg), or on a bitcoin card within half and twice of the sats it was kept at; never
+   * merely what the card said in this tap, which a relay can rewrite (CardOwner.repegged, AND-H10) */
   const repegged = (key, v) => {
-    const l = g.seen.limits;
-    if (!l) return false;
-    const peg = g.seen.unit === 0 ? ((g.pegs.find((x) => x.card === key) || {}).figures || {}) : {};
+    if (!g.seen.limits) return false;
+    const found = g.pegs.find((x) => x.card === key) || {};
+    const peg = found.figures || {}, held = found.held || {};
     return Object.entries(figuresOf(v)).every(([f, n]) => {
-      if (l[f] === n) return true;
-      if (peg[f] === undefined) return false;
-      // a figure pegged at 0 (turned off) never passes this way: the card's own 0 already does (red team 2026-11-22 H3)
-      return peg[f] !== 0 && n * 2 >= peg[f] && n <= peg[f] * 2;
+      // a figure kept at 0 (turned off) passes only as 0, to a card that says 0
+      if (peg[f] !== undefined) {
+        if (n === peg[f]) return peg[f] !== 0 || g.seen.limits[f] === 0;
+        return g.seen.unit === 0 && peg[f] !== 0 && n * 2 >= peg[f] && n <= peg[f] * 2;
+      }
+      // held as the card had it at its first owner's read: exactly, never re-pegged
+      if (held[f] === undefined) return false;
+      return n === held[f] && (held[f] !== 0 || g.seen.limits[f] === 0);
     });
   };
   const keepPeg = (key, figs, rate) => {
     const was = g.pegs.find((x) => x.card === key) || {};
     const kept = { card: key, figures: Object.assign({}, was.figures || {}, figs || {}) };
+    if (was.held) kept.held = Object.assign({}, was.held);
     const r = rate > 0 ? rate : (was.rate || 0);
     if (r > 0) kept.rate = r;
     g.pegs = g.pegs.filter((x) => x.card !== key).concat([kept]).slice(-MOST_PEGS);
@@ -1506,6 +1524,21 @@ function cardGate() {
   };
   const seedsAgreed = (key, said, signed) => said > 0 && !signed && !(agreedOf(key) > 0) && g.pegs.length < MOST_PEGS;
   const adopt = (key) => { if (key && seedsAgreed(key, g.seen.said, g.seen.rateSigned)) keepPeg(key, {}, g.seen.said); };
+  /* the figures a card said to its owner's grant, kept as the keeper's where none are kept for them: a card that said it has an owner,
+   * no lift kept for it, nothing signed in the tap, and room in the pegs (CardOwner.figuresAdopted, AND-H10) */
+  const adoptFigures = (key) => {
+    const l = g.seen.limits;
+    if (!key || !l || !g.seen.owned || !g.seen.granted || g.seen.rateSigned || g.seen.key !== key || g.lifts.some((x) => x.card === key)) return;
+    const peg = g.pegs.find((x) => x.card === key);
+    if (!peg && g.pegs.length >= MOST_PEGS) return;
+    const have = Object.assign({}, (peg && peg.held) || {}, (peg && peg.figures) || {});
+    const missing = {};
+    Object.keys(l).forEach((f) => { if (have[f] === undefined) missing[f] = l[f]; });
+    if (!Object.keys(missing).length) return;
+    keepPeg(key, {});
+    const kept = g.pegs.find((x) => x.card === key);
+    kept.held = Object.assign({}, kept.held || {}, missing);
+  };
   const isLift = (asked, seen, value, key) => {
     const l = seen.limits;
     if (!l || !((l.day || 0) > 0 || (l.tap || 0) > 0) || !rateHeld(key, value)) return false;
@@ -1606,8 +1639,10 @@ function cardGate() {
     if (c[1] === 0x01) {
       const l = limitsSeen(body, g.seen.granted);
       if (l) { g.seen.limits = l; settle(l); }
-      if ([29, 30, 42, 43, 51, 55, 59].includes(body.length) && body[16] === 0) g.seen.unowned = true;
-      if ([29, 30, 42, 43, 51, 55, 59].includes(body.length) && body[16] === 1) g.seen.owned = true;
+      // "no owner" and "an owner" never both held (CardOwner.seenAfterInfo)
+      if ([29, 30, 42, 43, 51, 55, 59].includes(body.length) && body[16] === 0) { g.seen.unowned = true; g.seen.owned = false; }
+      if ([29, 30, 42, 43, 51, 55, 59].includes(body.length) && body[16] === 1) { g.seen.owned = true; g.seen.unowned = false; }
+      adoptFigures(g.seen.key);
       // the rate, said to its owner's grant alone
       if (g.seen.granted && (body.length === 51 || body.length === 55 || body.length === 59)) {
         g.seen.rate = u32(body, 44);
@@ -1617,22 +1652,43 @@ function cardGate() {
       }
     } else if (c[1] === 0x10) {
       if (body.length === 33) {
+        // another key in the same tap is another card: nothing the first one said is this one's (AND-H10)
+        if (g.seen.key && g.seen.key !== hex(body)) g.seen = fresh();
         if (g.seen.key !== hex(body)) g.seen.setUpBefore = g.setUp.includes(hex(body));
         g.seen.key = hex(body);
         adopt(g.seen.key);
+        adoptFigures(g.seen.key);
       }
-    } else if (c[1] === 0x43) { if (g.seen.key) keepSetUp(g.seen.key); }
+    } else if (c[1] === 0x15) {
+      // AUTH: the card proved it holds the key it gave, checked here (CardOwner.authProved)
+      if (g.seen.key && c.length >= 21 && c[4] === 16 && body.length === 80) {
+        const tag = sha(Buffer.from('CashuCard/auth'));
+        const digest = sha(tag, tag, c.slice(5, 21), body.slice(0, 16), Buffer.from(g.seen.key, 'hex'));
+        if (schnorrVerify(g.seen.key, digest, hex(body.slice(16, 80)))) { g.seen.proved = true; g.provedAt[g.seen.key] = Date.now(); }
+      }
+    } else if (c[1] === 0x43) {
+      if (g.seen.key) keepSetUp(g.seen.key);
+      /* the claim (P1 = 0): the holder's numbers held from this tap's SET_LIMIT_PIN pegged now, only for a card that proved its key, in
+       * this tap or by AUTH within 30 minutes (CardOwner.pegsAtClaim, red team 2026-11-23 H3); then it is no longer one being set up */
+      if (c[2] === 0) {
+        const key = g.seen.key, v = g.seen.heldPegs;
+        const proved = g.seen.proved || (key && g.provedAt[key] > 0 && Date.now() - g.provedAt[key] < 30 * 60 * 1000);
+        if (key && v && proved && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === key)
+          && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(key, figuresOf(v), rateOf(v) || 0);
+        g.seen.unowned = false; g.seen.heldPegs = null;
+      }
+    }
     else if (c[1] === 0x16) {
       if (body.length >= 107 && body[105] >= 1 && body[105] <= 80 && (body.length === 106 + body[105] || body.length === 109 + body[105])) {
         g.seen.unit = body[2]; g.seen.mint = hex(body.slice(106, 106 + body[105]));
         g.seen.budget = body[77] === 0 ? 7 : body[77]; g.seen.window = body[87];
       }
     } else if (c[1] === 0x33) {
-      /* the holder's numbers at a first set-up, pegged at those sats (CardsPegs): only in the tap that sets the card up, the card having
-       * said no owner and its key never set up here, and never over a peg kept for the key (CardOwner.pegsAtSetUp) */
+      /* the holder's numbers at a first set-up, held for the claim (above) and pegged at those sats there (CardsPegs): only in the tap
+       * that sets the card up, the card having said no owner and its key never set up here, and never over a peg kept for the key
+       * (CardOwner.pegsAtSetUp) */
       const v = c.slice(5, 5 + c[4]);
-      if (g.seen.key && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === g.seen.key)
-        && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(g.seen.key, figuresOf(v), rateOf(v) || 0);
+      if (g.seen.key && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === g.seen.key)) g.seen.heldPegs = v;
     } else if (c[1] === 0x51 && c[2] === 0) {
       // only after this phone signed a reset for the key in this tap (CardOwner.dropsAtReset)
       if (g.seen.key && g.seen.resetSigned === g.seen.key) {
@@ -1687,7 +1743,7 @@ function cardGate() {
       const open = g.approvals.map((x, j) => j).filter((j) => g.approvals[j].session === g.session && g.open);
       const i = open[Number(way.slice(4))];
       // a bitcoin card's figures the keeper set, pegged at the sats signed now
-      if (m.label === 'set-limit' && g.seen.unit === 0 && g.approvals[i].a.numbers && g.approvals[i].a.cents === false) keepPeg(key, g.approvals[i].a.numbers);
+      if (m.label === 'set-limit' && g.approvals[i].a.numbers) keepPeg(key, g.approvals[i].a.numbers);
       // a rate the yes named, written: the rate agreed
       if (m.label === 'set-limit' && g.approvals[i].a.rate != null && rateOf(value) === g.approvals[i].a.rate) keepPeg(key, {}, g.approvals[i].a.rate);
       g.approvals.splice(i, 1);
@@ -2430,7 +2486,7 @@ async function openAllMenuSections(A, ms) {
   for (const l of A.renderVals().menuItems.filter((m) => m.section).map((m) => m.label)) await openMenuSection(A, l, ms);
 }
 
-module.exports = { openMenuSection, openAllMenuSections, cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, unseededSends, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
+module.exports = { openMenuSection, openAllMenuSections, cardAuthFor, cardOwnerS, cardOwnerCOf, cardOwnerEnvelope, schnorrVerify, cardGate, load, proof, stubCashu, connected, loadReal, unseededSends, fakeMint, books, booksWrong, rebook, noBooks, nativePhone, NATIVE_RULES, NATIVE_SAYS, counterSlot, PHONE_WORDS,
                    p2pkParent, p2pkAt, cardOwnerScalar, p256Public, p256Sign, p256Verify, CARD_LABELS,
                    cashuIdKeys, cashuIdOneTime, cashuIdBlind, cashuIdTag, cashuIdPayBase, cashuIdPieceKey, cashuIdBindDigest,
                    p2bkTweak, sharedX, schnorrSign, cashuIdDropTweak, cashuIdAnyTweak, cashuIdDropKey, cashuIdAnyKey, cashuIdMovedSecret,

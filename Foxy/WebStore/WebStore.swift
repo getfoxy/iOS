@@ -1051,7 +1051,9 @@ enum Leftovers {
     /* The carry's version, in that meta (`carriedMark`): Build 27 wrote the stores' print alone, which is version 1, and
      * carried the rows less `carriedSince2`. A file whose mark is version 1 is given those rows once more, alone
      * (`carriedOwed`): never the rows it was given already, never a money key, and the leftovers are not asked again.
-     * Version 3 (build 3) carries `carriedSince3` as well, and a file of version 2's mark is given those alone. */
+     * Version 3 (build 3) carries `carriedSince3` as well, and a file of version 2's mark is given those alone. A version 1
+     * mark was also written by local builds from before the Ecash ID's rows were carried (`carriedCid`): it is given those
+     * too, which a file that has them already keeps as they are (red team 2026-11-23 F2). */
     static let carriedVersion = 3
     static func carriedMark(_ print: String) -> String { "\(carriedVersion):" + print }
     /// The carried rows a file whose `carried` meta is `mark` still lacks of the old stores `print`: every one (no mark,
@@ -1060,7 +1062,7 @@ enum Leftovers {
         guard !print.isEmpty else { return [] }
         if mark == carriedMark(print) { return [] }
         if mark == "2:" + print { return carriedSince3 }
-        if mark == print { return carriedSince2.union(carriedSince3) }
+        if mark == print { return carriedSince2.union(carriedSince3).union(carriedCid) }
         return carried
     }
     /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
@@ -1083,8 +1085,9 @@ enum Leftovers {
      * payment to it), its several IDs (`foxy.cid.ids`, every index below `next` listened to, and their names) and the ANY
      * WALLET codes it showed (`foxy.cid.any`). A file started without them stopped listening for IDs a contact still pays
      * (red team 2026-11-22, EID-S7.2). */
-    static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
-                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2).union(carriedSince3)
+    static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover"])
+        .union(carriedCid).union(carriedSince2).union(carriedSince3)
+    static let carriedCid: Set<String> = ["foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]
     /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the cards this phone set up
      * (`foxy.flashcard.cards`: each card's refund key and index and its pieces by nonce, the only record a lost card's
      * money is taken back by, and without which the phone no longer owns its cards), what it put on each

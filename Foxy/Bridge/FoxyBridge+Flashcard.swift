@@ -117,12 +117,18 @@ extension FoxyBridge {
             let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
                 guard let self else { return }
+                // an answer from before the card was looked for again is not this card's
+                let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 guard let answer else {
+                    /* a SELECT whose answer was lost: the card may have been chosen again and dropped its owner's grant, so this phone
+                     * keeps nothing of the grant or its limits either, and takes the card as not chosen (red team 2026-11-23) */
+                    if choosing, current {
+                        self.cardSelected = false
+                        self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)
+                    }
                     self.resolve(id: id, text: nil, error: (why ?? .lost).words)
                     return
                 }
-                // an answer from before the card was looked for again is not this card's
-                let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
                 if choosing, current {
                     self.cardSelected = CardGate.chosen(answer)

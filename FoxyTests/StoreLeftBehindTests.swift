@@ -1011,7 +1011,9 @@ final class StoreLeftBehindTests: XCTestCase {
         }
         // the carry's mark, by version: Build 27's (the print alone) owes the rows carried since, and only those
         XCTAssertEqual(Leftovers.carriedOwed(mark: nil, print: "ab"), Leftovers.carried)
-        XCTAssertEqual(Leftovers.carriedOwed(mark: "ab", print: "ab"), Leftovers.carriedSince2.union(Leftovers.carriedSince3))
+        XCTAssertEqual(Leftovers.carriedOwed(mark: "ab", print: "ab"), Leftovers.carriedSince2.union(Leftovers.carriedSince3).union(Leftovers.carriedCid))
+        XCTAssertTrue(Leftovers.carriedOwed(mark: "ab", print: "ab").isSuperset(of: ["foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]),
+                      "a version 1 mark from before the Ecash ID's rows were carried is owed them (F2)")
         XCTAssertEqual(Leftovers.carriedOwed(mark: "2:ab", print: "ab"), Leftovers.carriedSince3, "build 2.1's mark owes build 3's rows alone")
         XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("ab"), print: "ab"), [])
         XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("cd"), print: "ab"), Leftovers.carried, "other stores")
@@ -1090,6 +1092,34 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertEqual(kind(again.outcome), "load")
         XCTAssertNil(fileRows()["foxy.store.bringin"])
         XCTAssertEqual(m.asked.count, asked)
+    }
+
+    /// Red team 2026-11-23 F2: a file whose mark is version 1, written by a local build from before the Ecash ID's rows were
+    /// carried, is given `foxy.cid.shown` from the old store at the next launch, and once.
+    func testF2_aVersion1MarkIsGivenTheEcashIDsRows() throws {
+        let now = Date()
+        wire(Mint(), now: now)
+        let shown = "1763000000000"
+        try oldStore(history + [("foxy.req.lockkeys", Self.lockRow), ("foxy.cid.shown", shown)])
+        end(launch(now: now))
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        // as that build left it: the lock key brought in, not the ID's row, and the mark of version 1
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil), NativeStore.Change(key: "foxy.req.lockkeys", value: Self.lockRow as NSString),
+                       NativeStore.Change(key: "foxy.cid.shown", value: nil)], meta: [Leftovers.carriedMetaKey: print])
+            s.close()
+        }
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        let rec = fileRows()["foxy.store.bringin"]
+        XCTAssertEqual(Set(round(rec)), ["foxy.cid.shown"], "the ID's row alone, never the lock key again: \(rec ?? "none")")
+        XCTAssertTrue(rec?.contains(shown) ?? false)
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+        // once
+        if case .good(let s) = NativeStore.open(folder: folder) { try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)]); s.close() }
+        end(launch(now: now))
+        XCTAssertNil(fileRows()["foxy.store.bringin"])
     }
 
     /// A Build 27 file over an old store of history and the card's rows (no leftovers then, so no meta at all): given them

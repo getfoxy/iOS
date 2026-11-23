@@ -24,16 +24,61 @@ enum DeliveryRules {
     /// (NUT-00), as the page makes it (20-helpers.js `serialiseBody(payment)`) and the receiver reads it.
     static func onionPaymentProblem(_ body: Data) -> String? {
         guard !body.isEmpty, body.count <= onionLargest else { return "That payment is too large to send." }
-        guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let proofs = object["proofs"] as? [Any], !proofs.isEmpty, proofs.count <= onionMostProofs,
-              proofs.allSatisfy({ proof in
-                  guard let p = proof as? [String: Any] else { return false }
-                  return p["id"] is String && p["secret"] is String && p["C"] is String
-              }) else {
-            return "That is not a payment Foxy will send."
-        }
-        return nil
+        return onionPaymentBody(body) == nil ? "That is not a payment Foxy will send." : nil
     }
+
+    /// The keys of a payment the page sends to another Foxy's onion (20-helpers.js, the `payment` it hands `serialiseBody`):
+    /// NUT-18's mint, unit, id and memo, and what only another Foxy reads, the payer's name, a key for change and the
+    /// over-payment said out loud. Each with the type the page gives it.
+    static let onionStrings: Set<String> = ["mint", "unit", "id", "memo", "from", "changeTo"]
+    static let onionBools: Set<String> = ["overpaid"]
+
+    /// The payment as it goes on the wire, made again here from what a payment holds and nothing else, or nil when the body
+    /// is not one (red team 2026-11-23 F9): `proofs`, each with its keyset `id` (16 or 66 hex, as the wallet reads one),
+    /// a whole positive `amount`, a `secret`, `C` (a compressed point, 66 hex) and, where it has them, its `witness` and
+    /// `dleq`; and the keys above. Anything else the page put in it, of any size, is not sent.
+    static func onionPaymentBody(_ body: Data) -> Data? {
+        guard !body.isEmpty, body.count <= onionLargest,
+              let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let proofs = object["proofs"] as? [Any], !proofs.isEmpty, proofs.count <= onionMostProofs else { return nil }
+        var kept: [[String: Any]] = []
+        for proof in proofs {
+            guard let p = proof as? [String: Any], let id = p["id"] as? String, matches(id, keysetId),
+                  let amount = p["amount"] as? NSNumber, !isBool(amount), amount.doubleValue >= 1,
+                  amount.doubleValue == amount.doubleValue.rounded(), amount.doubleValue < 9_007_199_254_740_992,
+                  let secret = p["secret"] as? String, !secret.isEmpty,
+                  let c = p["C"] as? String, matches(c, point) else { return nil }
+            var one: [String: Any] = ["id": id, "amount": amount, "secret": secret, "C": c]
+            if let witness = p["witness"] {
+                guard witness is String || witness is [String: Any] else { return nil }
+                one["witness"] = witness
+            }
+            if let dleq = p["dleq"] {
+                guard let d = dleq as? [String: Any], d.values.allSatisfy({ $0 is String }) else { return nil }
+                one["dleq"] = d
+            }
+            kept.append(one)
+        }
+        var out: [String: Any] = ["proofs": kept]
+        for (key, value) in object where key != "proofs" {
+            if onionStrings.contains(key) {
+                guard value is String else { return nil }
+                out[key] = value
+            } else if onionBools.contains(key) {
+                guard let b = value as? NSNumber, isBool(b) else { return nil }
+                out[key] = b
+            }
+        }
+        return try? JSONSerialization.data(withJSONObject: out)
+    }
+
+    /// A keyset id as the wallet reads one (03-seed-counters-logs.js `NATIVE_KEYSET`), and a compressed point.
+    private static let keysetId = "^(00[0-9a-f]{14}|01[0-9a-f]{64})$"
+    private static let point = "^0[23][0-9a-fA-F]{64}$"
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
+    }
+    private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
 
     /// Why a Nostr body is not sent, or nil: anything up to `nostrLargest` bytes (a Foxy ID message is not a payment, so no shape
     /// is asked of it here; the page's own readers hold each kind to its shape).

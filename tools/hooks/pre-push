@@ -7,7 +7,7 @@
 #
 # Install: sh tools/install-hooks.sh
 # Skip once, deliberately: git push --no-verify
-# Also run the Swift tests (needs a simulator build, minutes): FOXY_PUSH_SWIFT=1 git push
+# FOXY_PUSH_SWIFT=1 git push refuses to push unless FoxyTests can run (a simulator, below), which check-all then runs once.
 #
 # FoxyTests (the Xcode unit tests) run inside check-all when FOXY_SIM_UDID names a
 # simulator. Unset, the hook looks for one named "Foxy Test B" (FOXY_TEST_SIM_NAME to
@@ -56,15 +56,9 @@ if [ "${FOXY_PUSH_SWIFT:-}" = "1" ] && [ -z "${FOXY_SIM_UDID:-}" ]; then
     # unit-tests.sh would take the first booted iPhone, which can be a wallet with money in it
     printf '[pre-push] FOXY_PUSH_SWIFT=1 needs FOXY_SIM_UDID or a simulator named "%s" — nothing pushed\n\n' "${FOXY_TEST_SIM_NAME:-Foxy Test B}"
     exit 1
-elif [ "${FOXY_PUSH_SWIFT:-}" = "1" ]; then
-    printf '[pre-push] running tools/unit-tests.sh (simulator build)\n'
-    if ! sh tools/unit-tests.sh > /tmp/foxy-pre-push-swift.log 2>&1; then
-        tail -20 /tmp/foxy-pre-push-swift.log
-        printf '\n[pre-push] the Swift tests failed — nothing pushed.\n'
-        exit 1
-    fi
-    tail -1 /tmp/foxy-pre-push-swift.log
 elif [ -n "${FOXY_SIM_UDID:-}" ]; then
+    # FOXY_PUSH_SWIFT=1 too: check-all has run FoxyTests on this simulator already, and running them again here
+    # (tools/unit-tests.sh) was the same minutes twice (red team 2026-11-23)
     printf '[pre-push] FoxyTests ran inside check-all on %s\n' "$FOXY_SIM_UDID"
 else
     printf '[pre-push] FoxyTests were not run (FOXY_ALLOW_PARTIAL=1)\n'

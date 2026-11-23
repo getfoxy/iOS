@@ -22,7 +22,14 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
      * is. A pane shown in that window skipped its start and was then stopped
      * under itself: a camera pane on screen with nothing behind it. */
     private let work = DispatchQueue(label: "foxy.scanner.session")
-    private var wanted = false
+    /* Written on the main queue and read on `work`, so behind a lock (red team 2026-11-23): a start that a stop has come
+     * after skips itself, and a stop that a start has come after does too. */
+    private let wantedLock = NSLock()
+    private var wantedValue = false
+    private var wanted: Bool {
+        get { wantedLock.lock(); defer { wantedLock.unlock() }; return wantedValue }
+        set { wantedLock.lock(); wantedValue = newValue; wantedLock.unlock() }
+    }
     /// Diary only: when the pane went up, and whether anything has been read since.
     private var shownAt = Date.distantPast
     private var sawAnything = false
@@ -155,11 +162,12 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
     }
 
     private func configure() {
-        configured = true
         guard let device = ScanCamera.pick(),
               let input = try? AVCaptureDeviceInput(device: device),
               session.canAddInput(input) else { print("[scan] no camera could be opened"); return }
         session.addInput(input)
+        // set up once the camera is in: a first set-up that found none is tried again at the next pane (red team 2026-11-23)
+        configured = true
         focusClose(device)
         /* As many pixels as the phone will give, as the full-screen scanner
          * takes (QRScannerViewController). That one was given a preset and a

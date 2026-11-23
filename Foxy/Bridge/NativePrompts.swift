@@ -40,6 +40,9 @@ final class PromptQueue {
     struct Shown {
         let dismiss: () -> Void
         let stillShown: () -> Bool
+        /// Down at once, with no animation: for Foxy going to the background (`cancelAll`), so no alert is still fading
+        /// out over FOXY IS LOCKED. `dismiss` where there is none.
+        var dismissAtOnce: (() -> Void)? = nil
     }
 
     /// Show `prompt`, calling `answer` on a tap; nil when there is nothing to
@@ -147,7 +150,7 @@ final class PromptQueue {
         let all = (current.map { [$0] } ?? []) + waiting
         waiting.removeAll()
         for entry in all {
-            if entry === current { entry.shown?.dismiss() }
+            if entry === current, let shown = entry.shown { (shown.dismissAtOnce ?? shown.dismiss)() }
             answer(entry, false)
         }
     }
@@ -201,6 +204,10 @@ final class PromptQueue {
                 guard let alert, alert.presentingViewController != nil else { return }
                 alert.dismiss(animated: true)
             },
-            stillShown: { [weak alert] in alert?.presentingViewController != nil })
+            stillShown: { [weak alert] in alert?.presentingViewController != nil },
+            dismissAtOnce: { [weak alert] in
+                guard let alert, alert.presentingViewController != nil else { return }
+                alert.dismiss(animated: false)
+            })
     }
 }
