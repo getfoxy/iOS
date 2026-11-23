@@ -978,8 +978,9 @@
           ? recoverMeltChange(w, hit.outputs, hit.mint || at).catch(function (e) {
             /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
              * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
-             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give. */
-            if (((q && q.change) || []).length || !mintRefused(e)) throw e;
+             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give: a coded
+             * refusal, or a 400 or 404 with no code. A 408, 425 or 429 is "not now", and is asked again at the next follow. */
+            if (((q && q.change) || []).length || !mintRefusedOutright(e)) throw e;
             return [];
           })
           : Promise.resolve([]);

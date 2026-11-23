@@ -49,6 +49,20 @@
     return false;
   }
 
+  /* A refusal that means "there is nothing to give back", for a decision that throws away the only note of where money is
+   * (a confirmed payout's change counters, `onchainFollow`). `mintRefused` counts any 4xx without a code, and 408, 425 and
+   * 429 are "not now" (asked too often, too soon, or too slowly), which the wallet tries again everywhere else: read as a
+   * refusal, a restore turned away as busy cleared the counters and booked the whole reserve as fee (review of lows-b, 1).
+   * Here only a coded refusal, the wallet's own definite one, or a 400 or 404 with no code is final. */
+  function mintRefusedOutright(e) {
+    if (!mintRefused(e)) return false;
+    if (e.definite || alreadySigned(e) || badSignatures(e) || mintCodeOf(e)) return true;
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (e.code === 0 || (body && body.code === 0)) return true;
+    var status = Number(e.status || (e.response && e.response.status)) || 0;
+    return status === 400 || status === 404;
+  }
+
   /* What a melt cost beyond its amount: the inputs it spent (with the split's
    * fee, where the split swapped) less the amount and the change kept. The
    * input fee a mint charges on those proofs (NUT-02) is inside that, where

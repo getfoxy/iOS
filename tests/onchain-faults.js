@@ -257,7 +257,11 @@ function cashuFor(m) {
     restore(start, count, opts) {
       const id = String((opts && opts.keysetId) || '');
       m.restoreAsked.push({ start: start, count: count, keysetId: id });
-      if (m.restoreThrows) return Promise.reject(new Error(m.restoreThrows));
+      if (m.restoreThrows) {
+        const err = new Error(m.restoreThrows);
+        if (m.restoreStatus) err.status = m.restoreStatus;
+        return Promise.reject(err);
+      }
       const row = m.restorable.filter(r => r.keysetId === id
         && start < r.start + r.count && r.start < start + count)[0];
       return Promise.resolve({ proofs: (row && row.proofs) || [] });
@@ -344,7 +348,7 @@ async function page(over, was) {
       m.meltAsked = []; m.sendAsked = []; m.claimAsked = []; m.restoreAsked = [];
       m.meltThrows = null; m.claimThrows = null; m.followThrows = null;
       m.followBody = undefined; m.onMelt = null; m.onSend = null; m.onSendDone = null;
-      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null; m.meltRefusal = null; m.pendingProofs = [];
+      m.tookIt = false; m.restorable = []; m.spent = []; m.restoreThrows = null; m.restoreStatus = 0; m.meltRefusal = null; m.pendingProofs = [];
       m.statesAsked = 0; m.statesAskedAbout = [];
     },
   };
@@ -1789,6 +1793,14 @@ async function payTwice() {
  * refuses the restore outright (a 4xx) is read as having nothing to give.
  */
 async function changeRestoreFails() {
+  await changeRestoreFailsWith('503 Service Unavailable', 0, '');
+  /* A mint that turns the restore away as busy (429, 408) has not said there is no change: read by `mintRefused` as a
+   * refusal, the counters went and the reserve was booked as fee (review of lows-b, 1). */
+  await changeRestoreFailsWith('Too Many Requests', 429, ' (429)');
+  await changeRestoreFailsWith('Request Timeout', 408, ' (408)');
+}
+
+async function changeRestoreFailsWith(why, status, label) {
   const p = await page({ splitFee: 0 });
   const plan = planFor(p.m, 50000, 1000);
   p.reset(60000);
@@ -1798,14 +1810,15 @@ async function changeRestoreFails() {
   list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
   p.storage.setItem(K.out, JSON.stringify(list));
   p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
-  p.m.restoreThrows = '503 Service Unavailable';
+  p.m.restoreThrows = why;
+  p.m.restoreStatus = status;
   const first = await p.W.onchainFollow('oc-melt-1');
-  check('ONC-H1: a confirmed payout whose change cannot be restored on this pass stays followed',
+  check('ONC-H1: a confirmed payout whose change cannot be restored on this pass stays followed' + label,
     first.state === 'PENDING' && ((p.out('oc-melt-1') || {}).outputs || []).length === 1, JSON.stringify({ first, out: p.out('oc-melt-1') }));
   p.m.restoreThrows = null;
   p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
   const second = await p.W.onchainFollow('oc-melt-1');
-  check('ONC-H1: and the next follow brings the change back',
+  check('ONC-H1: and the next follow brings the change back' + label,
     second.state === 'PAID' && p.pile() === 9000 + 768 && twice(p).length === 0, JSON.stringify({ second, pile: p.pile() }));
 }
 
