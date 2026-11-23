@@ -38,6 +38,9 @@
   var TIP_IDS_MAX = 8;
   // the smallest share sent on its own: a sat or a cent less than this rides with the next tip to that ID
   var TIP_MIN = { sat: 10, usd: 1 };
+  /* The most of a cashier's sale passed on as its tip: the sale itself, or this much where that is more (the till's
+   * largest tip button is $5). What a delivery says beyond it stays with the keeper (red team 2026-11-22, DEP-T2). */
+  var TIP_CAP_FLOOR = { sat: 5000, usd: 500 };
   var TIP_TRIES_MAX = 10;
   var TIP_RETRY_MS = 60000;
   var TIP_GIVE_UP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -272,7 +275,11 @@
       return 0;
     }
     var landed = came > 0 ? Math.floor(came) : sum;
-    return Math.max(0, Math.min(tip, landed - base));
+    /* Never more than the sale itself, or TIP_CAP_FLOOR where that is more: a cashier who types a sale of $0.01 and a
+     * tip of $99.99 passes on $5.00, and the rest stays with the keeper (DEP-T2). */
+    var most = Math.max(base, TIP_CAP_FLOOR[unit] || 0);
+    if (tip > most) console.warn('[foxy] till: a cashier’s delivery says a tip larger than its sale; ' + tipSaid(most, unit) + ' of it passed on, the rest kept');
+    return Math.max(0, Math.min(tip, most, landed - base));
   }
 
   var tipRunning = null;

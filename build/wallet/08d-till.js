@@ -1081,6 +1081,12 @@
      * more than what came in, and none on a payment that is no sale. */
     var pass = tillPassById(t.pass);
     if (marks.tillNotSale || !pass) return;
+    /* Not on a code the keeper has ended (END THIS CODE): what still comes by it is taken, and its tip stays with the
+     * keeper (red team 2026-11-22, DEP-T2). */
+    if (pass.endedAt) {
+      if (Number(t.tip) > 0) console.log('[foxy] till: a payment by an ended code; its tip is not passed on, it stays here');
+      return;
+    }
     var tip = tillTipOfBody({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
     if (tip > 0 && tillTipsOn(pass)) {
       try { tipForward({ tips: pass.tips, amount: tip, unit: unit, mint: mint, hash: hash, from: 'cashier' }); }

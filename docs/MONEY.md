@@ -2478,9 +2478,12 @@ a code without tips passes on nothing whatever its delivery says.
 
 **The sale and the tip, itemized.** The delivery carries `tip` and `base` (the
 sale itself, the payment less the tip), and the keeper passes the tip on as it
-says: there is no limit on how much of a sale may be tip. What keeps it honest is
+says, up to a limit: never more than the sale itself, or $5.00 (5,000 sats) where
+that is more (`TIP_CAP_FLOOR`); the rest of a larger tip stays with the keeper.
+A code the keeper has ended (END THIS CODE) passes no tip on at all: what still
+comes by it is taken, and its tip stays with the keeper. What keeps it honest is
 the keeper's receipt: the sale's one history row (its amount the whole payment)
-says the two as two figures, `sale ₿ 15 · tip ₿ 9,999` (`tillTipRowText`), and
+says the two as two figures, `sale ₿ 5,014 · tip ₿ 5,000` (`tillTipRowText`), and
 each payment that passed a tip on is a row of its own, "Tip to <name>", so a sale
 that was nearly all tip is plain at a glance. A word beyond what arrived is
 refused, not cut down: a tip over what came in, or a `base` over what came in
@@ -2490,8 +2493,8 @@ word is held to the pieces' sum, which is what the cashier sent; what is passed
 on is the tip less any part of it the keeper's own swap fee took (never more than
 landed less the sale), so at a mint that charges input fees an honest tip still
 goes. The itemized row detects a whole-sale tip, after the fact: the tip has
-already been passed on by then, and nothing takes it back. It does not prevent
-one; a cashier who says tip = payment − 1 and base = 1 sends nearly the whole
+already been passed on by then, and nothing takes it back. The limit bounds it:
+a cashier who says tip = payment − 1 and base = 1 sends at most $5.00 of the
 sale on as a tip. And a tip is passed on only from a sale this phone took in: `tipForward` refuses
 a hash that is not a received row of its own in the history (not a cashier's
 `forKeeper` row, not money paid out; for any caller but the keeper's own
