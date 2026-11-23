@@ -1054,6 +1054,9 @@ final class StoreWriter {
     private let lock = NSLock()
     private var arriving: [Batch] = []
     private var drainScheduled = false
+    /// On `queue`: a retry after a stalled commit is waiting. One chain of retries at a time: each batch that arrived
+    /// during a stall used to start a chain of its own, and they multiplied until the first commit (STR-M1).
+    private var retryScheduled = false
     /// On `queue`: batches of a failed commit, tried again first.
     private var carried: [Batch] = []
     private var stopped = false
@@ -1136,9 +1139,10 @@ final class StoreWriter {
     private func foldIfIdle() {
         foldScheduled = false
         lock.lock()
-        let busy = holdingNow || !arriving.isEmpty || drainScheduled || stopped
+        let isStopped = stopped
+        let busy = holdingNow || !arriving.isEmpty || drainScheduled || isStopped
         lock.unlock()
-        if stopped { return }
+        if isStopped { return }
         let quietFor = Date().timeIntervalSince(lastBatchAt)
         let sinceFold = Date().timeIntervalSince(lastFoldAt)
         if busy || !carried.isEmpty || quietFor < foldIdle || sinceFold < foldEvery {
@@ -1162,7 +1166,8 @@ final class StoreWriter {
     /// whether it could be (not while a commit is stalled or the writer stopped).
     func putAway(_ done: @escaping (Bool) -> Void) {
         queue.async {
-            guard self.carried.isEmpty, !self.stopped else { done(false); return }
+            self.lock.lock(); let isStopped = self.stopped; self.lock.unlock()
+            guard self.carried.isEmpty, !isStopped else { done(false); return }
             self.fold(.truncate)
             done(true)
         }
@@ -1277,6 +1282,16 @@ final class StoreWriter {
         return order.compactMap { latest[$0] }
     }
 
+    /// On `queue`: the stalled group tried again in `retryAfter`, unless a retry is already waiting.
+    private func retryLater() {
+        guard !retryScheduled else { return }
+        retryScheduled = true
+        queue.asyncAfter(deadline: .now() + retryAfter) {
+            self.retryScheduled = false
+            self.drain()
+        }
+    }
+
     private func drain() {
         lock.lock()
         let taken = arriving
@@ -1299,13 +1314,13 @@ final class StoreWriter {
             } else {
                 carried = group
                 callbackQueue.async { self.failed(e, true) }
-                queue.asyncAfter(deadline: .now() + retryAfter) { self.drain() }
+                retryLater()
             }
             return
         } catch {
             carried = group
             callbackQueue.async { self.failed(.sqlite(SQLITE_ERROR, "\(error)"), true) }
-            queue.asyncAfter(deadline: .now() + retryAfter) { self.drain() }
+            retryLater()
             return
         }
         carried = []
