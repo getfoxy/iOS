@@ -138,8 +138,12 @@
     try { going = W.mintUrl === trTo ? null : W.connect(trTo, null, null, { remember: false }); } catch (e0) { going = Promise.reject(e0); }
     const out = () => { if (this._trQuoteGoing === going) this._trQuoteGoing = null; };
     if (going) { this._trQuoteGoing = going; going.then(out, out); }
-    const still = () => this.state.trTo === trTo && this.state.trFrom === trFrom && this.state.trSats === trSats
-      && this.state.screen === 'trConfirm';
+    /* Only the latest ask lands, and only while the screen still shows what it asked for: an earlier ask answering late
+     * would put its own amount under the button. */
+    const run = this._trQuoteRun = (this._trQuoteRun || 0) + 1;
+    const still = () => run === this._trQuoteRun && this.state.trTo === trTo && this.state.trFrom === trFrom
+      && this.state.trSats === trSats && this.state.screen === 'trConfirm';
+    const late = () => { if (run === this._trQuoteRun && this.state.trQuoting) this.setState({ trQuoting: false }); };
     Promise.resolve(going)
       .then(() => {
         // left meanwhile (the back arrow): no quote, and the way home is already on its way
@@ -147,12 +151,14 @@
         return W.transferQuote(trFrom, trSats, this.state.trUnit === 'usd' ? { unit: 'usd' } : undefined);
       })
       .then(plan => {
+        if (!still()) { late(); return; }
         // a removal's dollars, quoted again at the mint's own rate where the first figure left some behind (26s-mint-remove.js)
         if (this.state.mrMint && this.mrQuoted && this.mrQuoted(plan)) return;
         this.setState({ trQuoting: false, trPlan: plan, trFee: plan.feeSats });
       })
       .catch(e => {
         if (e && e.left) { this.setState({ trQuoting: false }); return; }
+        if (!still()) { late(); return; }
         // a removal asks again for what fits, or asks about what is too little to move (26s-mint-remove.js `mrQuoteShort`)
         if (this.state.mrMint && this.mrQuoteShort && this.mrQuoteShort(e)) return;
         // what would have fitted, when the fee is the only thing in the way
@@ -179,6 +185,13 @@
     const W = window.FoxyWallet;
     const plan = this.state.trPlan;
     if (!plan || this.state.trBusy) return;
+    // a quote for another amount than the one on screen is asked again, never run
+    if (plan.net != null && plan.net !== this.state.trSats) {
+      this.setState({ trPlan: null, trFee: null });
+      this.toast('The amount changed. Nothing was moved.', true);
+      this.quoteTransfer();
+      return;
+    }
     // and once more before anything moves, for the same reason
     if (this.refuseSwitchWhileBusy()) return;
     const to = this.mintNameOf(this.state.trTo);

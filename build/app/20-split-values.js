@@ -6,7 +6,17 @@
   // the app's own send scanner.
   spMoney(c) { return '$ ' + this.usd(c / 100); }
   spCents() { return parseInt(this.state.spAmt || '0', 10); }
-  spWaysN() { return this.state.spWays || 4; }
+  spWaysN() { return Number(this.state.spWays) || 4; }
+  /* A bill's name: a few random letters and digits, made when its shares are settled (spSharesNext) and kept on its
+   * record (`splitSave`'s `id`). Never shown, and never sent: a request's purpose stays on this phone. */
+  spNewBill() {
+    const b = new Uint8Array(6);
+    const c = (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto : null;
+    if (c) c.getRandomValues(b); else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+    return Array.from(b, x => x.toString(36).padStart(2, '0')).join('').slice(0, 10);
+  }
+  // what a share's requests are for: its bill and its place on it, as `requestPaidHere` reads it
+  spPurpose(idx) { return 'split:' + (this.state.spBill || 'none') + ':' + (Number(idx) || 0); }
   spOthers() { return this.spWaysN() - 1; }
 
   spEven() {
@@ -43,6 +53,19 @@
     return n.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
   }
 
+  // a new bill's first screen, everything about the last one gone
+  spBeginBill() {
+    this.setState(p => ({
+      screen: 'spAmount', stack: p.stack.concat([p.screen]),
+      spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [], spBill: '',
+      // the network this person asked to start on (FoxyWallet.defaultRail);
+      // on-chain is not a way to collect a share, so it is not one here
+      spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
+        && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
+      spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
+    }));
+  }
+
   splitVals(s, sc) {
     const sh = this.spSharesArr();
     const slots = this.spSlots();
@@ -59,15 +82,14 @@
       spIsPayer: sc === 'spPayer', spIsAssign: sc === 'spAssign',
       spIsWaiting: sc === 'spWaiting', spIsAllPaid: sc === 'spAllPaid',
 
-      goSplit: () => this.setState(p => ({
-        screen: 'spAmount', stack: p.stack.concat([p.screen]),
-        spAmt: '0', spWays: 4, spIdx: 0, spAssigns: [], spPaid: [], spShares: null, spInvoices: [],
-        // the network this person asked to start on (FoxyWallet.defaultRail);
-        // on-chain is not a way to collect a share, so it is not one here
-        spRail: (window.FoxyWallet && window.FoxyWallet.defaultRail
-          && window.FoxyWallet.defaultRail() === 'CASHU') ? 'CASHU' : 'LIGHTNING',
-        spEditIdx: -1, spEditBuf: '', spCopied: -1, spShared: -1, spFromWaiting: false,
-      })),
+      /* A bill still being collected is asked about first (`spAskOpenBill`): starting a new one put it out of
+       * sight without a word, its shares still owed. */
+      goSplit: () => {
+        const W = window.FoxyWallet;
+        const open = W && W.splitPending ? W.splitPending() : null;
+        if (open && this.spAskOpenBill) return this.spAskOpenBill(open);
+        this.spBeginBill();
+      },
       spBack: () => {
         if (sc === 'spPayer' && s.spFromWaiting) return this.setState({ screen: 'spWaiting', spFromWaiting: false });
         if (sc === 'spPayer' && idx > 0) return this.setState({ spIdx: idx - 1 });
@@ -200,7 +222,11 @@
           : 'Every share needs an amount.', true);
         return;
       }
-      this.setState(p => ({ screen: 'spPayer', spIdx: 0, stack: p.stack.concat([p.screen]) }));
+      /* A new bill each time the shares are settled: its own name, which every request for its shares carries
+       * (`spPurpose`). Shares set again after a step back are another bill, and the requests of the one before are
+       * closed: their amounts are not these. */
+      this.spCloseBill();
+      this.setState(p => ({ screen: 'spPayer', spIdx: 0, stack: p.stack.concat([p.screen]), spBill: this.spNewBill() }));
       this.spStart();
     };
 
@@ -223,9 +249,13 @@
     v.spEditCancel = () => this.setState({ spEditIdx: -1, spEditBuf: '' });
     v.spEditStop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
     v.spEditDone = () => {
+      // only before the invoices: once they exist, a share is what its invoice asks
+      if (s.screen !== 'spShares') { this.setState({ spEditIdx: -1, spEditBuf: '' }); return; }
       const a = this.spSharesArr();
       a[s.spEditIdx] = parseInt(s.spEditBuf || '0', 10);
       if (s.spEditIdx !== 0) a[0] = this.spCents() - a.slice(1).reduce((x, y) => x + y, 0);
+      // the rest of the bill is yours, and it cannot be nothing or less
+      if (!(a[0] > 0)) { this.toast('That leaves nothing for your share. Lower this one first.', true); return; }
       this.setState({ spShares: a, spEditIdx: -1, spEditBuf: '' });
     };
 
@@ -242,18 +272,26 @@
     // CASHU: a payment request for this share (railRequest), taken back with SCAN
     const spCashu = s.spRail === 'CASHU' && /^sp/.test(String(s.screen || ''));
     const spInv = (spCashu && spInvoice && window.FoxyWallet)
-      ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), 'split:' + idx) : spInvoice;
+      ? this.railRequest(window.FoxyWallet.amountOf(spInvoice), this.spPurpose(idx)) : spInvoice;
     v.spNetwork = spCashu ? 'CASHU' : 'LIGHTNING';
-    v.spQrBolt = !spCashu;
-    v.spQrEcash = spCashu;
-    v.spQrBolt = !spCashu;
-    v.spQrEcash = spCashu;
+    /* The badge in the middle of the token screen's code reads these two (markup, `tokenOutQr`), and off the split
+     * screens a share is never Cashu: that screen drew a Lightning bolt on an ecash token. Off the split screens it is
+     * the ecash mark. */
+    const onSplit = /^sp/.test(String(s.screen || ''));
+    v.spQrBolt = onSplit && !spCashu;
+    v.spQrEcash = !onSplit || spCashu;
     v.spPickNetwork = () => this.chooseRail(v.spNetwork, rail => this.setState({ spRail: rail }));
     // error correction H, because the template lays a badge over the middle
     v.spQrSrc = (spInv && window.FoxyWallet)
       ? window.FoxyWallet.qr(spInv, { ecc: 'H' })
       : this.qrLoadingSrc();
     v.spInvoiceReady = !!spInv;
+    /* The invoices could not be made: why, and TRY AGAIN, which makes them again (`spStart`). The error was kept and
+     * never shown, and the screen kept waiting for an invoice that was not coming (red team 2026-11-22, SPL-H6). */
+    v.spErrShown = !spInv && !!s.spErr;
+    v.spQrShown = !v.spErrShown;
+    v.spErrText = s.spErr || '';
+    v.spTryAgain = () => this.spStart();
     /* The four digits, over this share's QR, exactly as the receive invoice
      * screen shows them (tapCodeShown). The code arrived and the screen did
      * not draw it: `tapCodeShown` is gated on the confirm screen and its card
@@ -274,7 +312,13 @@
       if (this.copySecret(spInv)) this.setState({ spCopied: idx, spShared: -1 });
       else this.toast('Could not copy', true);
     };
-    v.spShareInv = () => this.setState({ spShared: idx, spCopied: -1 });
+    /* The phone's share sheet, as the receive screen's SHARE opens it. It only said SHARED, and nothing was shared. */
+    v.spShareInv = () => {
+      if (!spInv) { this.toast('That invoice is still being made.', true); return; }
+      const W = window.FoxyWallet;
+      if (!W || !W.share || !W.share(spInv)) { this.toast('Sharing is only available in the app.', true); return; }
+      this.setState({ spShared: idx, spCopied: -1 });
+    };
     v.spScanToken = () => this.spScanToken(idx);
     /* TAP, on a share. The same press as on the receive screen: it is what
      * puts this phone on the air, and nothing here advertises without it
@@ -294,7 +338,9 @@
     v.spCardShown = !paid[idx];
     // five round buttons take more room than the four of a paid share's row, which keeps the width it had
     v.spButtonsW = '300px';   // four buttons, as the receive invoice screen's row: the Bluetooth tap sits in the QR
-    v.spEditPayerAmt = () => this.setState({ spEditIdx: idx + 1, spEditBuf: '0' });
+    /* No pencil on the payer screen: its invoice and requests are made for the amount the shares screen settled, and
+     * a figure changed here changed the screen and nothing the payer was asked for. Amounts are set on the shares
+     * screen only, before a single invoice exists. */
     v.spAssignBtnLabel = isQrSlot ? 'ASSIGN TO A CONTACT' : 'CHANGE CONTACT';
     v.spOpenAssign = () => this.setState({ screen: 'spAssign' });
     v.spCloseAssign = () => this.setState({ screen: 'spPayer' });
@@ -384,11 +430,11 @@
    * next, and a wrong one often enough: the money has arrived, and home is
    * where they can see it. */
   goSendScanFromSplit() {
-    const W = window.FoxyWallet;
-    if (W && W.splitClear) W.splitClear();
+    // every share is paid: nothing left to watch, and the re-watch timer goes with the record (`spStopBill`)
+    this.spStopBill('every share is paid');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [],
+      spPaid: [], spBill: '',
     });
   }

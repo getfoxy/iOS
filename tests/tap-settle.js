@@ -96,6 +96,7 @@ const lifted = new Function('return {'
   + method('fcShareMoved(share, hash) {') + ',\n'
   + method('fcShareNote(share, hash) {') + ',\n'
   + method('splitCardEntries() {') + ',\n'
+  + method('spShareHit(bill, idx, ev) {') + ',\n'
   + method('txIsNew(hash) {') + '}')();
 
 function delivered(req, r) {
@@ -197,8 +198,9 @@ async function run() {
       loadHistory() { seenSplit.push(this.txIsNew('req-abc') ? 'announced' : 'quiet'); },
       spMarkPaid() {}, closeReceive() {}, noteReceived() {},
     }, lifted);
-    global.window = { FoxyWallet: { splitPending: () => ({ rows: [{ paid: false, hash: 'h' }] }) } };
-    app.requestPaidHere({ stage: 'paid', purpose: 'split:0', id: 'abc', sats: 24 });
+    const bill = { id: 'bb', rows: [{ paid: false, hash: 'h', sats: 24 }] };
+    global.window = { FoxyWallet: { splitPending: () => bill, splitRecord: () => bill } };
+    app.requestPaidHere({ stage: 'paid', purpose: 'split:bb:0', id: 'abc', sats: 24 });
     ok(seenSplit[0] === 'quiet', 'a share of a split does not queue a confirmation of its own');
 
     // an ordinary request still does
@@ -334,7 +336,8 @@ async function run() {
       setState() {}, refreshBalance() {}, hideMelt() {}, showMelt() {}, toast() {},
       loadHistory() {}, spMarkPaid() {}, closeReceive() {}, noteReceived() {},
     });
-    global.window = { FoxyWallet: { splitPending: () => ({ rows: [{ paid: false, hash: 'h' }, { paid: false, hash: 'i' }] }) } };
+    const bill2 = { id: 'bb', rows: [{ paid: false, hash: 'h', sats: 24 }, { paid: false, hash: 'i', sats: 24 }] };
+    global.window = { FoxyWallet: { splitPending: () => bill2, splitRecord: () => bill2 } };
     const a = Object.assign(base(), lifted);
     a._creqs = { 'm|1198|receive|$0': { text: 'creqA1' }, 'm|0|receive|$100': { text: 'creqA2' },
                  'tap|m|1198': { text: 'creqA3' } };
@@ -344,9 +347,9 @@ async function run() {
 
     const b = Object.assign(base(), lifted);
     b.state.screen = 'spWaiting';
-    b._creqs = { 'm|24|split:0|$0': { text: 'creqB0' }, 'm|24|split:1|$0': { text: 'creqB1' } };
-    b.requestPaidHere({ stage: 'paid', purpose: 'split:0', id: 'abc', sats: 24 });
-    ok(Object.keys(b._creqs).join() === 'm|24|split:1|$0',
+    b._creqs = { 'm|24|split:bb:0|$0': { text: 'creqB0' }, 'm|24|split:bb:1|$0': { text: 'creqB1' } };
+    b.requestPaidHere({ stage: 'paid', purpose: 'split:bb:0', id: 'abc', sats: 24 });
+    ok(Object.keys(b._creqs).join() === 'm|24|split:bb:1|$0',
       'a paid share goes and the shares still owed keep their requests (' + Object.keys(b._creqs).join(', ') + ')');
 
     // and leaving the receive screen with no address to close: offline

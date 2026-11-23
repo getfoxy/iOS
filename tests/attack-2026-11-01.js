@@ -365,7 +365,8 @@ function sources() {
   const reach = Number((/var HTTPS_REACH_MS = (\d+)/.exec(wsrc) || [])[1]);
   const slack = Number((/var ONION_SLACK_MS = (\d+)/.exec(wsrc) || [])[1]);
   const sw = fs.readFileSync(path.join(ROOT, 'Foxy', 'Bridge', 'FoxyBridge+Delivery.swift'), 'utf8');
-  const fn = sw.slice(sw.indexOf('func handleHttpsPost'), sw.indexOf('\n    }\n', sw.indexOf('func handleHttpsPost')));
+  // (the handler and the post it starts once the website is allowed, `postPayment`: red team 2026-11-22 NET-H2)
+  const fn = sw.slice(sw.indexOf('func handleHttpsPost'), sw.indexOf('\n    }\n', sw.indexOf('func postPayment')));
   const tor = fs.readFileSync(path.join(ROOT, 'Foxy', 'Tor', 'TorService.swift'), 'utf8');
   const torReq = Number((/timeoutIntervalForRequest = (\d+)/.exec(tor.slice(tor.indexOf('static func socksSession'))) || [])[1]);
   ok('E1 the native post honours the page’s timeout', /body\["timeout"\]/.test(fn) && /timeoutInterval = /.test(fn), 'handleHttpsPost never reads it');
@@ -382,6 +383,15 @@ function sources() {
 
   console.log('G. the host checks, and the words on the offer');
   ok('G1 the post’s address meets Route.urlProblem, as a mint’s does', /urlProblem|hostProblem/.test(fn), 'not called in handleHttpsPost');
+  // red team 2026-11-22 NET-H2: a website Foxy has not contacted is asked about (HostApprovals) before the post starts
+  const handler = sw.slice(sw.indexOf('func handleHttpsPost'), sw.indexOf('func postPayment'));
+  ok('G1b handleHttpsPost asks HostApprovals before anything is posted, as a mint request does',
+    /DeliveryRules\.askBeforePosting\(host: host[\s\S]*isApproved: HostApprovals\.isApproved[\s\S]*HostApprovals\.ask\(h, on: self\.presenter/.test(handler) && !/Route\.start\(/.test(handler),
+    'the post starts with no question');
+  const onion = sw.slice(sw.indexOf('func handleOnionPost'), sw.indexOf('\n    }\n', sw.indexOf('func handleOnionPost')));
+  const nostr = sw.slice(sw.indexOf('func handleNostrSend'), sw.indexOf('\n    }\n', sw.indexOf('func handleNostrSend')));
+  ok('G1c onionPost sends one payment and nothing else, nostrSend no more than the page’s largest',
+    /DeliveryRules\.onionPaymentProblem\(payment\)/.test(onion) && /DeliveryRules\.nostrProblem\(payload\)/.test(nostr), 'no shape or size rule');
   const spec = method('requestSpec() {');
   ok('G2 the offer does not say OVER TOR when the open connection would carry it', !/'THEIR WEBSITE, OVER TOR'/.test(spec) || /unprotected/.test(spec),
     'THEIR WEBSITE, OVER TOR is said whatever the route');

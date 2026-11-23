@@ -182,6 +182,14 @@ phone mending at its next tap (`cardMend`), VIEW AS GUEST mending in its held ta
 the owner's proof and under the PIN and the hold, 1.21's "This card’s software cannot do that.", and
 the card screen's FINISH THIS CHANGE and GIVE UP THIS CHANGE, the second only where an opening is stuck.
 
+**`flashcard-whole-c.js`** holds LOAD_PROOF's 04 form (3.0, D212): the model takes a piece with its C whole and stores it as the
+33-byte form does, refuses points off the curve, and answers 6B00 on a chip whose key agreement failed its set-up test; the page sends
+every piece with the mint's proof in that form to a 3.0 card, falls back to the 33-byte form on 6B00 and remembers it per card.
+
+**`flashcard-owner-after.js`** holds an owner's write with no second read: after the load the owner-only facts (limits, rate,
+day, no-PIN window, log) are asked in the same selection under the write's grant, and the card answered is what a fresh owner's read
+says, used places freed or not; a write that taught keysets is read again as before.
+
 **`flashcard-tap-time.js`** holds five seconds a tap: the budget (110 ms a piece and the tap's own
 commands), a first load of one binary set ($25.00 is sixteen pieces), later loads and change deepening
 the drawer a whole set at a time inside the budget (the table of pieces and exact payments), the load

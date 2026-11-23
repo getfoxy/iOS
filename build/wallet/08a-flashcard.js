@@ -1021,7 +1021,10 @@
    * N the limits' worth leaving the card, at least 2 for a `second` payment in the tap with no owner's grant. */
   /* `shape` (the ninth, software 3.1, D228/D229): { second, half }, the card's `info.waitSecond` (the least a second payment waits, `over`
    * where not given, as before) and `info.waitHalf` (the change's credit one asking for every two outputs, where it was two for every three):
-   *     max(0, max(W, second if a second payment) − credit),   W = 0 within the limit, else over + more × (N − 2) = 2 × (N − 1) on 3.1. */
+   *     max(second if a second payment, max(0, W − credit)),   W = 0 within the limit, else over + more × (N − 2) = 2 × (N − 1) on 3.1:
+   * on 3.1 a second payment's least is waited after the change's credit (D231 as amended 2026-11-22, CashuApplet.java's
+   * `if (second && waits < WAIT_SECOND_SIGNS)` after the credit; red team M2); a card of 3.0 or 2.3 that says its least takes the
+   * credit off it, max(0, max(W, second) − credit), as its software does. */
   function cardWaitSigns(limit, leaves, made, second, costed, over, more, floor, shape) {
     var sh = shape || {};
     if (sh.half || Number(sh.second) > 0) {
@@ -1033,8 +1036,9 @@
       var credit = sh.half ? Math.floor(p1 / 2) : costed ? Math.floor(2 * p1 / 3) : p1;
       var u1 = !(l1 > 0) || n1 <= l1 + Math.floor(l1 / 32) ? 1 : Math.min(CARD_WAIT_UNITS, Math.ceil(n1 / l1));
       var w1 = (l1 > 0 && u1 > 1) ? a1 + s1 * (u1 - 2) : 0;
-      if (second) w1 = Math.max(w1, least);
-      return Math.max(0, w1 - credit);
+      // (3.0 and 2.3, which say a second payment's least, take the change's credit off it as before)
+      if (!sh.half) return Math.max(0, (second ? Math.max(w1, least) : w1) - credit);
+      return Math.max(second ? least : 0, Math.max(0, w1 - credit));
     }
     var first = Number(over) > 0 ? Math.round(Number(over)) : CARD_WAIT_OVER;
     var step = Number(more) > 0 ? Math.round(Number(more)) : CARD_WAIT_MORE;
@@ -3560,7 +3564,16 @@
       }
       if (!o.mine || !card.info.owner || card.info.locked) return said(card);
       /* Whether this phone is the owner, and a limit it lifted and did not put back */
-      return cardGrant(t, card.key).then(function (yes) {
+      return cardOwnerPart(t, card, cardGrant(t, card.key), o, mark).then(function (c) { mark('log'); return said(c); });
+    });
+  }
+
+  /* What an owner's read adds, its grant asked (`granted`, a promise of the card's yes): the secret held to the card's keys, the limits,
+   * rate, day and no-PIN window the card says to its holder alone, a limit lifted and not put back put back, the visit's rate and limits
+   * (`cardVisitLimits`), REFRESH where due, and the card's own log. `cardLook`'s `mine`, and an owner's write in a tap whose grant is
+   * given already (`cardOwnerAfter`). Resolves the card. */
+  function cardOwnerPart(t, card, granted, o, mark) {
+    return granted.then(function (yes) {
         // (2.3: with the grant, the card's secret this phone holds held to the card's keys, and read where it holds none, `cardSecretCheck`)
         return yes ? cardSecretCheck(t, card).then(function () { return yes; }) : yes;
       }).then(function (yes) {
@@ -3617,7 +3630,26 @@
         /* and the card's own log, which the owner's grant opens: in every read that gives it, a holder's own taking-off too (its deferral to
          * the owner's next look was not worth its tenth of a second, the keeper's rule of 2026-11-21) */
         return cardLogRead(t, c);
-      }).then(function (c) { mark('log'); return said(c); });
+      });
+  }
+
+  /* An owner's write, after it (`FoxyWallet.cardWrite`): the card as `cardAfterWrite` made it from the read before the write (`after`),
+   * and what only its owner is told asked in this same selection under the grant the write gave (`cardOwnerPart`), as the owner's read
+   * again would have it, with no SELECT, record, table, listing or grant asked again. Where the grant was not given in this tap, or the
+   * write taught the card keysets or put a piece of a keyset its table did not list, the card is read again as its owner, as before.
+   * The log says which, and how long. Resolves the card. */
+  function cardOwnerAfter(t, before, after, wrote) {
+    var began = Date.now();
+    var listed = {};
+    (before.keysets || []).forEach(function (e) { if (e && e.keyset) listed[e.keyset] = true; });
+    var newSet = !!before.keysets && (wrote.pieces || []).some(function (p) { return p && !listed[p.keyset]; });
+    if (!before.granted || !before.info.owner || before.info.locked || (Number(wrote.taught) || 0) > 0 || newSet || !before.keysets) {
+      console.log('[foxy] card: after the write, read again as its owner (' + (!before.granted ? 'no grant in this tap' : (Number(wrote.taught) || 0) > 0 ? 'keysets taught' : 'its table changed') + ')');
+      return cardLook(t.link, { mine: true, short: true });
+    }
+    return cardOwnerPart(t, after, Promise.resolve(true), { mine: true, short: true }, function () {}).then(function (c) {
+      console.log('[foxy] card: after the write, as its owner, with no second read: ' + (Date.now() - began) + ' ms');
+      return c;
     });
   }
 
@@ -6109,7 +6141,7 @@
         return Object.assign({}, r, { blind: r.blind.map(function (x) {
           if (String(x.B_).toLowerCase() !== String(B_).toLowerCase()) return x;
           var y = Object.assign({}, x);
-          delete y.written; delete y.writtenDate; delete y.place; delete y.spentSeen;
+          delete y.written; delete y.writtenDate; delete y.writtenC; delete y.place; delete y.spentSeen;
           return mark ? Object.assign(y, mark) : y;
         }) });
       }));
@@ -6224,7 +6256,7 @@
             /* The card's 9000 is written down against its output at once (`written`, with the piece's date and place): a tap cut short after
              * it leaves the row owed, and the output ends only once the card proves the piece by its r (`cardChangeProve`, below, or at
              * the next tap). */
-            cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, place: place });
+            cardChangeMark(row.id, b.B_, { written: piece.nonce, writtenDate: piece.date, writtenC: piece.C, place: place });
             // (said as written on the screen at once; counted as on the card only once proved, below)
             try { if (typeof writing === 'function') writing(piece); } catch (eWr) {}
             if (other) mended += amount;
@@ -6246,7 +6278,7 @@
       return cardChangeProve(t, card, writ).then(function (proved) {
         proved.forEach(function (x) {
           if (x.ok === true) {
-            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0 };
+            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') };
             pieces.push(piece);
             // proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again
             try {
@@ -6267,7 +6299,7 @@
           // no proof at that place (spent, or never written): kept owed, marked for the mint to be asked after the tap (`cardChangeWrittenPrune`)
           if (x.ok === false) {
             var xs = writ.filter(function (y) { return y.b === x.b; })[0];
-            if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, place: xs.place, noProof: Date.now() });
+            if (xs) cardChangeMark(row.id, x.b.B_, { written: xs.nonce, writtenDate: xs.date, writtenC: x.b.writtenC || (xs.piece && xs.piece.C) || undefined, place: xs.place, noProof: Date.now() });
           }
           stuck.push({ blind: x.b, why: 'unlisted' });
         });
@@ -6526,14 +6558,44 @@
   /* and SPEND_ALL_BEGIN's P1 bit 1, the same word for a payment (`cardSignGroup`); and bit 0, this phone's word that it reads units, said
    * for a payment of the card's other unit, which a card begins only for a reader that says so (6A9B) */
   var CARD_BEGIN_KEYED = 2, CARD_BEGIN_UNITS = 1;
-  function cardLoadApdu(card, p1, body, le, unit) {
+  function cardLoadApdu(card, p1, body, le, unit, whole) {
     var labelled = cardIs123(card);
-    return cardCommand(CARD_INS.load, p1, (labelled ? cardUnitByte(unit) : '') + body, le, CARD_LOAD_KEYED | (labelled ? 1 : 0));
+    return cardCommand(CARD_INS.load, p1, (labelled ? cardUnitByte(unit) : '') + body, le, CARD_LOAD_KEYED | (labelled ? 1 : 0) | (whole ? CARD_LOAD_WHOLE_C : 0));
+  }
+  /* LOAD_PROOF's 04 form (3.0, D212): P2 bit 3, one piece a command, its C whole (04 || x || y, 113 bytes, 209 with the mint's proof),
+   * which the chip holds to the curve by one key agreement (19 ms) in place of the 33-byte form's test of x (116 ms); stored exactly as
+   * the same piece sent compressed. Used for a piece sent with the mint's proof (P1 = 1), one piece a command in either form, where it
+   * is faster on the chip (146 to 160 ms a piece against 226 to 240 ms, D212's figures on a J3R180). Pieces sent plain stay in the
+   * 33-byte form, up to three to a command: there the 04 form would be a command for each, and D212 measured no such case.
+   * A chip whose key agreement did not hold to the curve at its set-up (`curveByAgreement` false) answers 6B00 before reading the
+   * data; that card is then sent the 33-byte form for as long as this page runs (`cardWholeCOff`, by its key), the next taps too. */
+  var CARD_LOAD_WHOLE_C = 8;
+  var cardWholeCOff = /** @type {Object<string, boolean>} */ ({});
+  function cardWholeC(card) { return cardIs30(card) && !cardWholeCOff[String((card && card.key) || '')]; }
+  function cardWholeCRefused(card) {
+    cardWholeCOff[String((card && card.key) || '')] = true;
+    console.log('[foxy] card: this card takes only the 33-byte form of a piece (6B00 to the 04 form): sent that from here on');
+  }
+  // the piece's 81 bytes with its C whole (113): null where C is no point (it goes in the 33-byte form, and the card says what it says)
+  function cardPieceWhole(piece) {
+    var hex = cardPieceBytes(piece);
+    try {
+      var wide = String(window.CashuTS.pointFromHex(String(piece.C).toLowerCase()).toHex(false)).toLowerCase();
+      if (!/^04[0-9a-f]{128}$/.test(wide)) return null;
+      return hex.substr(0, 88) + wide + hex.substr(154);
+    } catch (e) { return null; }
+  }
+  /* One piece with the mint's proof as LOAD_PROOF P1 = 1 sends it: { apdu, whole }, in the 04 form where the card takes it. */
+  function cardProvedApdu(card, piece, unit) {
+    var proof = piece.proof.e + piece.proof.s + piece.proof.r;
+    var wide = cardWholeC(card) ? cardPieceWhole(piece) : null;
+    if (wide) return { apdu: cardLoadApdu(card, 1, wide + proof, 2, unit, true), whole: true };
+    return { apdu: cardLoadApdu(card, 1, cardPieceBytes(piece) + proof, 2, unit, false), whole: false };
   }
   // how many proved pieces go to the phone in one list (`t.many`): about three-quarters of a second of a card held well
   var CARD_BATCH = 8;
-  function cardLoadSend(t, card, p1, body, le, doing, unit) {
-    var apdu = cardLoadApdu(card, p1, body, le, unit);
+  function cardLoadSend(t, card, p1, body, le, doing, unit, ready) {
+    var apdu = ready || cardLoadApdu(card, p1, body, le, unit);
     var tried = { rate: false, hold: false };
     var go = function () {
       return t.want(apdu, doing).then(null, function (e) {
@@ -7073,6 +7135,8 @@
      * and how long the loading took), and for the real store: the nonces of the pieces that went on and are from the mint itself. A card that
      * says it has no room for proofs (`noRoom`, once, as the answer to a load with one) is sent the rest plain, three to a command. */
     var sentWith = 0, kept = 0, noRoom = false, loadBegan = 0, fresh = [], batches = 0, changeWrote = /** @type {any[]} */ ([]);
+    // of the pieces sent with the mint's proof, how many went in the 04 form (D212), and whether the card refused that form in this write
+    var wholeSent = 0, wholeFellBack = false;
     // the place of the first piece the card said it kept no proof for (`noRoom`), asked again before the card is noted as having no room
     var noRoomAt = -1;
     // the card's unspent pieces read whole once in this write, where a 6A94 after a short read asks which piece it is (`onCardNow`)
@@ -7138,6 +7202,9 @@
                                 onCard[piece.nonce] = true; written += 1; sentWith += 1; kept += 1; fresh.push(piece.nonce);
                                 // (its own change, from this phone's own swap: on this phone's record of what it put on the card, `cardLoadedNote`)
                                 changeWrote.push(piece);
+                                /* (and this phone's own card: written down as each piece is proved, so a write that ends early on another output
+                                 * of the row, `unlisted` below, leaves none of it off the list RESTORE LOST CARD is built from; red team M4) */
+                                try { if (card.record && card.record.refundKey && cardsOnFile()[card.key]) cardRemember(card, [piece]); } catch (xL) {}
                                 // (said once a piece: at the card's word where it was said then, `toldAt`)
                                 if (!toldAt[piece.nonce]) tell({ step: 'writing', i: written, n: Math.max(toWrite, written) });
                               }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
@@ -7214,7 +7281,9 @@
           var sendProved = function (piece) {
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
-            return cardLoadSend(t, card, 1, cardPieceBytes(piece) + piece.proof.e + piece.proof.s + piece.proof.r, 2, 'a piece', ru).then(function (d) {
+            var form = cardProvedApdu(card, piece, ru);
+            return cardLoadSend(t, card, 1, '', 2, 'a piece', ru, form.apdu).then(function (d) {
+              if (form.whole) wholeSent += 1;
               // the place, and 01 where the proof was kept or 00 where the card has no room for proofs: the piece is on it either way
               var h = String(d || '').toLowerCase();
               onCard[piece.nonce] = true;
@@ -7229,6 +7298,8 @@
                 console.log('[foxy] card: this card has no room for the mint\u2019s proofs; this write finishes without them, and no more money is put on it');
               }
             }, function (e) {
+              // a chip that takes only the 33-byte form (D212's 6B00, before the data is read): this piece again in that form, and every one after it
+              if (form.whole && e && e.sw === '6b00') { cardWholeCRefused(card); wholeFellBack = true; return sendProved(piece); }
               // a piece the card holds already (a tap cut short wrote it, with its proof), or one its paid list holds (`refusedAt`)
               if (!(e && e.card === 'on-card')) throw e;
               return refusedAt(piece);
@@ -7244,11 +7315,13 @@
             if (some.length < 2 || !t.canMany()) return null;
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
-            var apdus = some.map(function (piece) { return cardLoadApdu(card, 1, cardPieceBytes(piece) + piece.proof.e + piece.proof.s + piece.proof.r, 2, ru); });
+            var forms = some.map(function (piece) { return cardProvedApdu(card, piece, ru); });
+            var apdus = forms.map(function (f) { return f.apdu; });
             return t.many(apdus).then(function (got) {
               if (!got) return null;
               var k = 0;
               for (; k < got.length && got[k].sw === '9000'; k++) {
+                if (forms[k].whole) wholeSent += 1;
                 var h = String(got[k].data || '').toLowerCase();
                 onCard[some[k].nonce] = true;
                 written += 1;
@@ -7267,6 +7340,8 @@
               if (got.lost && k >= got.length) throw cardError('gone', 'Card taken away too soon.');
               // all of them on: on from the next
               if (k >= some.length) return next(from + k);
+              // (the 04 form refused as a form, 6B00: this card is sent the 33-byte form from here, the one refused too)
+              if (k < got.length && got[k].sw === '6b00' && forms[k].whole) { cardWholeCRefused(card); wholeFellBack = true; }
               // one refused (or a proof the card has no room for: the rest go plain): that one alone, as ever, then on
               return (proved(some[k]) ? sendProved(some[k]) : send([some[k]])).then(function () { return next(from + k + 1); });
             });
@@ -7286,7 +7361,20 @@
             if (doubted.length) { left.push(row.id); return; }
             /* (3.0: change the card said it has no opening for, or has already: still owed, as it was, and tried again at its next tap;
              * the card's word ends nothing, `cardKeepsClaims`) */
-            if (prep.stuck.some(function (x) { return x.why === 'unlisted'; })) { left.push(row.id); return; }
+            if (prep.stuck.some(function (x) { return x.why === 'unlisted'; })) {
+              left.push(row.id);
+              /* (what of it did go on, each piece proved and off the row as it was, is on the card: counted in what this tap wrote, as
+               * the rest will be at the tap that puts it on, and on file as it was proved, `landed` above; red team M4) */
+              var on = pieces.reduce(function (n, p) { return n + satsOf(p.amount); }, 0);
+              if (on > 0) {
+                sats += on;
+                byUnit[cardRowUnit(row)] = (byUnit[cardRowUnit(row)] || 0) + on;
+                if (row.kind === 'putback') back += on;
+                if (row.kind === 'change') change += on;
+                if (row.kind === 'refund') refund += on;
+              }
+              return;
+            }
             // what could not be finished stays on file, marked, and is no longer owed: what is promised is what can be done
             var lost = prep.stuck.reduce(function (n, x) { return n + satsOf(x.blind.amount); }, 0);
             var worth = Math.max(0, cardRowAmt(row) - lost);
@@ -7362,7 +7450,8 @@
     function walkEnd() {
       if (written > 0) {
         console.log('[foxy] card: wrote ' + written + ' piece(s), ' + sentWith + ' with the mint\u2019s proof' + (sentWith ? ' (' + kept + ' kept by the card)' : '')
-          + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : ''));
+          + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : '')
+          + (sentWith ? ', C ' + (wholeSent ? (wholeSent === sentWith ? 'whole (04 form)' : 'whole (04 form) for ' + wholeSent) : 'compressed (33-byte form)') + (wholeFellBack ? ', the card refused the 04 form' : '') : ''));
         if (loadBegan) {
           betaStep('card.load.write', loadBegan, stopped ? 'cut' : 'ok',
                    { counts: { pieces: written }, card: betaCardSoftware(card.info && card.info.version) });
@@ -11116,6 +11205,8 @@
     var card;
     return FoxyWallet.cardLook(link, { short: true, mine: true, change: true }).then(function (c) {
       card = c;
+      // `o.only`: the card on the screen, by its key; another card is refused before its PIN or a reset is sent (red team 2026-11-22 CRD-C3)
+      if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
       var info = card.info;
       if (!info.owner) throw cardRefused('6a90');
       // an unlocked card is asked to accept this phone's grant in the read; a locked one is not, and the reset command is the proof
@@ -11203,7 +11294,9 @@
             || mine.date !== (Number(x.date) || 0)) moved += 1;
         x = Object.assign({}, x, { keyset: mine.keyset, amount: mine.amount, C: mine.C, date: mine.date });
       }
-      seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C, date: x.date || 0 };
+      // (a read or a finish that does not carry the piece's C never blanks the one on file)
+      var hadC = (seen[x.nonce] && seen[x.nonce].C) || '';
+      seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C || hadC || x.C, date: x.date || 0 };
       /* (2.3: the keys its secret names, the card's for its date and its refund key for it, as this phone knew them, so that it can be
        * taken back with no card to ask: `cardFiledProof`, and r + u in `cardTakeBack`. Public keys, kept where a read did not know them.) */
       var had = (row.pieces && row.pieces[x.nonce]) || null;
@@ -11990,7 +12083,7 @@
         + ', ' + cardSaid(sumProofs(all) - sats, u) + ' are spent');
       throw cardError('putback', 'The mint refused this payment, and the card had already signed for it, so ' + (u === 'sat' ? sats + ' sats' : moneyWords(sats, u))
         + ' can\u2019t go back onto the card. It comes back to the card\u2019s owner after its date.',
-        { owed: sats, lost: sumProofs(all) - sats, limited: !!row.limited, id: row.id, unit: u, cardUnit: u, noPutBack: true, holder: holder });
+        { owed: sats, lost: sumProofs(all) - sats, limited: !!row.limited, id: row.id, unit: u, cardUnit: u, noPutBack: true, holder: holder, forCard: row.card || '' });
     });
   }
 

@@ -10,12 +10,15 @@ import UIKit
 /// into a message (`build/app/28-field-log.js`).
 ///
 /// It is in EVERY build, which the module's `print` is not. Release builds
-/// stay silent where silence is checked — nothing here reaches NSLog, the
-/// system log or a file (tools/sim/release-silence.sh) — but a person on a
-/// shipped build can still say what went wrong and be believed.
+/// stay silent where silence is checked — nothing here reaches NSLog or the
+/// system log (tools/sim/release-silence.sh) — but a person on a shipped build
+/// can still say what went wrong and be believed.
 ///
-/// Nothing leaves the phone on its own. The buffer is memory only: it is gone
-/// when Foxy is, and the only way out is the person tapping COPY.
+/// Nothing leaves the phone on its own. The buffer is memory, apart from the
+/// connection diary below: the lines of a fixed list, redacted, saved in
+/// Library/Caches/foxy-lastrun.log (at most 3,000, excluded from backups) in
+/// every build, Release included, and deleted when the next launch reads them
+/// back. The only way out is the person tapping COPY.
 enum FieldLog {
 
     /// A line, with when it happened and whether it reads as trouble.
@@ -61,8 +64,9 @@ enum FieldLog {
      *
      * Only these lines, and deliberately only these: Tor's progress, the gate's
      * screens, Orbot and the tunnel check. No mint, no amount, no token, no
-     * invoice, nothing about a payment. The memory-only promise above still
-     * holds for everything else, and this much is a connection diary.
+     * invoice, nothing about a payment's contents (how long its steps took is
+     * kept, below). Everything else stays in memory, and this much is a
+     * connection diary.
      *
      * Read back once at the next launch and deleted on the spot, so it is one
      * run's worth and never accumulates. */

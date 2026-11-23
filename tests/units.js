@@ -580,6 +580,32 @@ const usdProof = (amount) => ({ ...proof(amount), id: USD_ID });
     return eq(history, moved, 'history sats against the sat balance');
   });
 
+  /* BKP-H2. A piece held for a swap whose answer was lost is out of the pile, in K.held. Only a card's rows there were
+   * read as held, so a PUT IT BACK (or a seed replaced) in that window dropped the piece's "imported" mark. Once the
+   * swap was let go and the piece was back in the pile, a RESTORE that replaced the words threw it out as the old seed's
+   * money, and only the old words brought it back. */
+  await test('a swap\u2019s held piece keeps its imported mark through a PUT IT BACK, and a later RESTORE (replace) keeps it', async () => {
+    const own = proof(64), held = proof(32), q = proof(8);
+    const ctx = await wallet({ restore: { [SAT_ID]: { 0: [8] } },
+      storage: {
+        [SAT_PILE]: JSON.stringify([own]),
+        'foxy.cashu.held': JSON.stringify({ 'swap-1': { mint: MINT, unit: 'sat', proofs: [held] } }),
+        'foxy.cashu.imported': JSON.stringify([held.secret, q.secret]),
+        'foxy.cashu.quarantine': JSON.stringify([{ mint: MINT, proof: q }]),
+      },
+    });
+    await ctx.W.unquarantine();
+    const imp = JSON.parse(ctx.storage.getItem('foxy.cashu.imported') || '[]');
+    if (!imp.includes(held.secret)) return 'the held piece lost its imported mark at PUT IT BACK';
+    // the swap let go: the piece back in the pile, the row gone
+    const p = pile(ctx.storage, SAT_PILE); p.push(held); ctx.storage.setItem(SAT_PILE, JSON.stringify(p));
+    ctx.storage.setItem('foxy.cashu.held', '{}');
+    const rows = await scan(ctx);
+    await ctx.W.adoptScan(rows, { overwrite: true });
+    const after = pile(ctx.storage, SAT_PILE).map((x) => x.secret);
+    return after.includes(held.secret) ? null : 'the RESTORE (replace) dropped the piece the swap had held';
+  });
+
   console.log('');
   console.log(passed + ' passed, ' + failures.length + ' failed');
   process.exit(failures.length ? 1 : 0);

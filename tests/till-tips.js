@@ -190,6 +190,13 @@ async function run() {
   await K.W.cashuIdShown();
   ok(K.store('foxy.till.tips', null) && K.store('foxy.till.tips', null).ids[0].id === ana.id, 'in the till’s own storage');
   relay = [];
+  /* Whenever the screen hears the history changed while the tip goes out, its row already says whose tip it is, so the
+   * screen raises no WITHDRAWAL SENT over the till for it (red team 2026-11-22, POS-H7). */
+  const tipRowsHeard = [];
+  const wasHeard = K.W._onHistoryChanged;
+  K.W._onHistoryChanged = () => {
+    (K.store('foxy.cashu.log', []) || []).filter((e) => e && e.dir === 'out' && e.cid === 'out').forEach((e) => tipRowsHeard.push(e.tillTipTo || ''));
+  };
   const bal0 = await K.W.balanceSats();
   const f1 = await K.W.tillTipTaken({ amount: 100, unit: 'sat', mint: MINT, hash: sale.hash });
   ok(f1.jobs === 1 && f1.waiting === 0, 'a tip of 100 to one person is one payment', JSON.stringify(f1));
@@ -201,6 +208,9 @@ async function run() {
   const env1 = deliveredTo(ana.to);
   ok(env1.length === 1 && env1[0].type === 'foxy-cashu-id' && /^cashu/.test(env1[0].token), 'Ana was sent an Ecash ID payment over Nostr', JSON.stringify(env1.map((e) => e.type)));
   ok(env1.length === 1 && !('from' in env1[0]) && !('tag' in env1[0]), 'and it names none of the keeper’s IDs: none is named for Ana', JSON.stringify(Object.keys(env1[0] || {})));
+  K.W._onHistoryChanged = wasHeard;
+  ok(tipRowsHeard.length > 0 && tipRowsHeard.every((n) => n === 'Ana'),
+    'the tip’s row says whose tip it is before the screen hears of it (no WITHDRAWAL SENT over the till)', JSON.stringify(tipRowsHeard));
   const tipRow = logRow(K, j1.payHash) || {};
   ok(tipRow.dir === 'out' && tipRow.memo === 'Tip to Ana' && tipRow.tillTipTo === 'Ana' && tipRow.tillTipSale === sale.hash,
     'its history row says "Tip to Ana" and names the sale', JSON.stringify({ memo: tipRow.memo, to: tipRow.tillTipTo }));
@@ -246,10 +256,12 @@ async function run() {
   K.W.tillTipsSet({ on: true, to: 'one', ids: [{ id: ben.id, name: 'Ben' }] });
   // another mint: waits, no try counted
   fakeSale(K, 'sale-at-home', 30, HOME);
-  const fOther = await K.W.tillTipTaken({ amount: 30, unit: 'sat', mint: HOME, hash: 'sale-at-home' });
+  // (told it was here: the sale's own row says where it landed, and that is where the tip is paid from, red team 2026-11-22 DEP-T1)
+  const fOther = await K.W.tillTipTaken({ amount: 30, unit: 'sat', mint: MINT, hash: 'sale-at-home' });
   await wait(150);
   const away = jobs(K).find((j) => j.sale === 'sale-at-home') || {};
   ok(fOther.jobs === 1 && away.state === 'due' && away.tries === 0, 'a tip landed at another mint waits for the phone to be there, counting nothing', JSON.stringify(away));
+  ok(away.mint === K.W.canonicalMint(HOME), 'and is paid from the mint its sale landed at, whatever mint the caller says', JSON.stringify(away.mint));
   // more than the balance: fails, is tried again, and goes once there is money
   const have = await K.W.balanceSats();
   fakeSale(K, 'sale-big', have + 200);

@@ -28,6 +28,11 @@
 
     this.spStopWatch();
     this.setState({ spInvoices: [], spPaid: [], spErr: '' });
+    /* This run's number. A slower earlier run (TRY AGAIN pressed, or the bill stopped, while its invoices were still
+     * being made) came back later and wrote its invoices, the saved bill and its watchers over this one's (red team
+     * 2026-11-22, SPL-H6): a result or an error of any run but the last is dropped. */
+    const run = this._spRun = (this._spRun || 0) + 1;
+    const stale = () => run !== this._spRun;
 
     const jobs = [];
     for (let i = 0; i < n; i++) {
@@ -36,13 +41,20 @@
     }
 
     Promise.all(jobs).then(list => {
+      if (stale()) { console.log('[foxy] split: invoices of an earlier run came back late and were dropped'); return; }
       // a share already paid by tap while these were being made stays paid
       const paidBy = (this.state.spPaid || []).slice();
       // on disk before anything else: these are payable invoices in other
       // people's hands, and losing track of them is the whole problem
       W.splitSave({
+        // the bill's name, which its shares' requests carry (`spPurpose`)
+        id: this.state.spBill || undefined,
         ways: this.spWaysN(),
-        total: this.state.spTotal,
+        /* The bill and its shares, in cents, so a bill opened again from history shows what each person owes. It
+         * kept `spTotal`, which nothing ever set, and no shares: every amount on a reopened bill read $ 0.00. */
+        total: this.spCents(),
+        amt: String(this.spCents()),
+        shares: sh.slice(),
         at: Date.now(),
         /* The mint that issued these, as the invoices say it. `splitSave`
          * used to fill this in from wherever the wallet was at the moment of
@@ -69,7 +81,9 @@
       // and watched again before that hour is up: a bill on a table outlasts it
       this.splitWatchLater();
     }).catch(e => {
-      this.setState({ spErr: W.reason(e) });
+      if (stale()) return;
+      // shown on the payer screen with TRY AGAIN (`spErrShown`), as well as said once
+      this.setState({ spErr: W.reason(e) || 'The invoices could not be made.' });
       this.toast(W.reason(e), true);
     });
   }
@@ -86,7 +100,20 @@
 
   spMarkPaid(i, hash) {
     const W = window.FoxyWallet;
+    /* An invoice that is not on the bill on file pays nothing on it: a watcher left from a bill stopped or replaced
+     * ticked the new bill's share of the same place. */
+    const rec = hash && W.splitRecord ? W.splitRecord() : null;
+    if (hash && W.splitRecord && !(rec && rec.rows && rec.rows.some(r => r && r.hash === hash))) {
+      console.log('[foxy] split: an invoice of another bill was paid; nothing on this bill is ticked');
+      this.spStopOne(i, hash);
+      this.refreshBalance();
+      this.loadHistory();
+      return;
+    }
     if (hash) W.splitMarkPaid(hash);
+    /* Paid, so its other requests are closed: a second payment to one of them was taken and ticked nothing. */
+    if (W.closeRequests) W.closeRequests(this.spPurpose(i));
+    this.spForget(this.spPurpose(i) + '|');
     /* And its invoice stops being asked about. A share paid in ecash leaves a
      * Lightning invoice nobody will ever pay, and its watcher went on asking
      * the mint every second and a half, over Tor, for an hour — under every
@@ -103,6 +130,36 @@
     if (this.haptic) this.haptic('success');
     this.refreshBalance();
     this.loadHistory();
+  }
+
+  /* The share a payment to `split:<bill>:<idx>` pays, as { idx, row }, or null where it pays none.
+   *
+   * Its bill is the one on file (its row, unpaid, for no less than the row's sats), or the one on screen whose
+   * invoices are still being made (row null, for no less than the share's sats at this phone's price). Anything else
+   * is an ordinary payment: a bill stopped or replaced, a share already paid, a payment short of the share, or one in
+   * dollars, which a share never asks for. */
+  spShareHit(bill, idx, ev) {
+    const W = window.FoxyWallet;
+    if (!bill || !Number.isInteger(idx) || idx < 0) return null;
+    if (ev && ev.unit && ev.unit !== 'sat') return null;
+    const got = Number(ev && ev.sats) || 0;
+    const rec = W && W.splitRecord ? W.splitRecord() : null;
+    if (rec && rec.id === bill) {
+      const row = rec.rows && rec.rows[idx];
+      if (!row || row.paid || !(got >= Number(row.sats))) return null;
+      return { idx: idx, row: row };
+    }
+    const s = this.state;
+    if (bill !== s.spBill || (s.spInvoices || []).length || idx >= this.spOthers() || this.spPaidArr()[idx]) return null;
+    const want = this.spShareSats(idx);
+    return (want > 0 && got >= want) ? { idx: idx, row: null } : null;
+  }
+
+  /* The requests this screen made and keeps (`_creqs`) for a share or a bill, let go: `part` is '<purpose>|' for one
+   * share, or 'split:<bill>:' for a whole bill. */
+  spForget(part) {
+    const all = this._creqs || {};
+    Object.keys(all).forEach(k => { if (k.indexOf('|' + part) >= 0) delete all[k]; });
   }
 
   /* A share paid over the tap while its QR was up: on to the next payer.
@@ -166,9 +223,13 @@
     /* A finished record stays on file until its all-paid screen is dismissed,
      * so it may be an earlier bill's. Only the bill this screen is collecting
      * ticks anything: its rows are these invoices. */
-    const finished = led.rows.every(r => r.paid);
+    /* Whether or not it is finished, the record may be another bill's: one half collected and left on file while a
+     * new bill's invoices are being made. Its ticks were copied onto the new bill, saved there as paid when its
+     * invoices came, and never watched. Only a row whose invoice is the one this screen shows ticks anything, and
+     * while this screen has no invoices nothing is ticked at all. */
     const mine = this.state.spInvoices || [];
-    const here = (r, i) => !finished || (!!r.bolt11 && r.bolt11 === mine[i]);
+    if (!mine.length) return;
+    const here = (r, i) => !!r.bolt11 && r.bolt11 === mine[i];
     const landed = [];
     led.rows.slice(0, n).forEach((r, i) => { if (r.paid && !paid[i] && here(r, i)) { paid[i] = true; landed.push(i); } });
     if (!landed.length) return;
@@ -261,18 +322,59 @@
     });
   }
 
-  spDiscardNow() {
+  /* SPLIT A BILL with a bill still being collected: KEEP COLLECTING opens it, START A NEW BILL stops it (as STOP
+   * COLLECTING does) and starts the new one. */
+  spAskOpenBill(open) {
+    const owed = (open && open.rows ? open.rows.filter(r => !r.paid).length : 0) || 1;
+    this.blockedCard('splitOpenBill', {
+      tone: 'warn',
+      title: 'A BILL IS STILL BEING COLLECTED',
+      reason: owed + ' share' + (owed === 1 ? '' : 's') + ' still owed on it. Pick it up where you left off, or stop '
+        + 'collecting it and start a new bill. Shares already paid stay in your history, and if someone pays their '
+        + 'share later it still reaches your wallet \u2014 you just will not see it here.',
+      retry: 'KEEP COLLECTING',
+      go: () => this.openPendingSplit(),
+      shut: { label: 'START A NEW BILL', tap: () => {
+        this.spStopBill('a new bill was started in its place');
+        this.spBeginBill();
+      } },
+    });
+  }
+
+  /* The bill on file stopped: its watchers, its record and its requests. What STOP COLLECTING does, short of the
+   * screen it leaves. */
+  spStopBill(why) {
     const W = window.FoxyWallet;
+    // invoices still being made for it are dropped when they come back (`spMakeInvoices`)
+    this._spRun = (this._spRun || 0) + 1;
     clearTimeout(this._spResumeT);
+    this.spStopWatch();
     this._spWatching = null;
     this._spWatchedAt = 0;
     if (W && W.splitClear) W.splitClear();
-    console.log('[foxy] the bill being collected was stopped by hand');
+    this.spCloseBill();
+    console.log('[foxy] the bill being collected was stopped: ' + why);
+  }
+
+  spDiscardNow() {
+    /* Its watchers too (`spStopBill`). They were left running for up to an hour, and an invoice of the stopped bill paid
+     * while a new bill was being collected ticked the new bill's share of the same place. The record's requests close
+     * with it (`splitClear`), and any made before its invoices were (`spCloseBill`). */
+    this.spStopBill('by hand');
     this.setState({
       screen: 'home', stack: [], flow: '',
       amount: '', asset: '', unit: 'USD', recipient: '', emailDraft: '',
-      spPaid: [], spInvoices: [], spAssigns: [], spShares: null, spErr: '',
+      spPaid: [], spInvoices: [], spAssigns: [], spShares: null, spErr: '', spBill: '',
     });
+  }
+
+  /* Every request of the bill on screen closed and let go: a payment to one is refused, and nothing is taken. */
+  spCloseBill() {
+    const W = window.FoxyWallet;
+    const bill = this.state.spBill;
+    if (!bill) return;
+    if (W && W.closeRequests) W.closeRequests('split:' + bill + ':');
+    this.spForget('split:' + bill + ':');
   }
 
   resumeSplit(force) {
@@ -310,6 +412,14 @@
     clearTimeout(this._spResumeT);
     // the wallet cannot say yet whether a bill is open: come back to it
     if (!W || !W.splitPending) { this.splitWatchLater(); return; }
+    /* A bill paid in full while no split screen was up: its record is let go here. It stays on file only for the
+     * all-paid screen to read, and with no such screen up nothing ever dismissed it, so it sat on file for good. */
+    const rec = W.splitRecord ? W.splitRecord() : null;
+    if (rec && rec.rows.every(r => r.paid) && !/^sp/.test(String(this.state.screen || '')) && W.splitClear) {
+      W.splitClear();
+      console.log('[foxy] a bill paid in full while away is let go');
+      return;
+    }
     const s = W.splitPending();
     /* No bill half-collected needs no timer: one cannot appear on its own,
      * since spStart both makes the invoices and watches them. */
@@ -368,11 +478,31 @@
     const W = window.FoxyWallet;
     const s = W.splitPending && W.splitPending();
     if (!s) { this.toast('That split is settled.'); this.loadHistory(); return; }
+    // a bill kept before bills had names is given one, so its shares' requests say which bill they are for
+    if (!s.id && W.splitSave) { s.id = this.spNewBill(); W.splitSave(s); }
+    /* Its amounts as they were set (`amt`, `shares`), and a ways that is a number, as the screens compare it. A bill
+     * kept before those were saved has its shares worked out from the sats each invoice asks, at this phone's price,
+     * with nothing known of the collector's own part. */
+    const ways = Number(s.ways) || (s.rows.length + 1);
+    let shares = Array.isArray(s.shares) && s.shares.length === ways ? s.shares.map(x => Math.round(Number(x) || 0)) : null;
+    let amt = shares ? String(shares.reduce((a, b) => a + b, 0)) : '';
+    if (!shares) {
+      const px = this.px ? this.px() : 0;
+      const others = s.rows.map(r => (px > 0 ? Math.round((Number(r.sats) || 0) / 1e8 * px * 100) : 0));
+      const all = Math.round(Number(s.amt || s.total) || 0);
+      const sum = others.reduce((a, b) => a + b, 0);
+      shares = [Math.max(0, all - sum)].concat(others);
+      amt = String(Math.max(all, sum));
+    }
     this.setState(p => ({
+      spBill: s.id,
       screen: 'spWaiting',
       stack: p.stack.concat([p.screen]),
-      spWays: String(s.ways),
-      spTotal: s.total,
+      spWays: ways,
+      spAmt: amt,
+      spShares: shares,
+      spIdx: 0,
+      spFromWaiting: false,
       spInvoices: s.rows.map(r => r.bolt11),
       spPaid: s.rows.map(r => !!r.paid),
     }));
@@ -389,26 +519,58 @@
     const row = split && split.rows && split.rows[idx];
     if (!row) { this.toast('That share\u2019s invoice is still being made.', true); return; }
     if (row.paid) { this.toast('That share is already paid.', true); return; }
+    /* Not with no route. A token taken with no route is taken on trust, and a share ticked on it stayed ticked for
+     * good, even when the mint later said that ecash was spent already. */
+    if (this.offlineNow && this.offlineNow()) {
+      this.toast('A share can be taken as a token only with a connection. Ask them to pay the invoice instead.', true);
+      return;
+    }
+    // the bill's own mint, where its invoices are: not wherever the wallet is now
+    const billMint = String(split.mint || W.mintUrl || '').replace(/\/+$/, '');
     W.scan('Scan an ecash token').then(text => {
       const t = String(text || '').trim();
       if (W.classify(t) !== 'token') { this.toast('That QR is not a Cashu token.', true); return; }
       const info = W.tokenInfo(t);
-      const here = String(W.mintUrl || '').replace(/\/+$/, '');
-      if (!info || String(info.mint || '').replace(/\/+$/, '') !== here) {
+      if (!info || String(info.mint || '').replace(/\/+$/, '') !== billMint
+          || String(W.mintUrl || '').replace(/\/+$/, '') !== billMint) {
         this.toast('That token is from ' + this.mintNameOf(info && info.mint) + '. Ask for one from '
-          + this.mintName() + ', or for the invoice to be paid.', true);
+          + this.mintNameOf(billMint) + ', or for the invoice to be paid.', true);
         return;
       }
-      if ((info.unit && info.unit !== 'sat') || Number(info.sats) !== Number(row.sats)) {
+      /* The share, or the share and the mint's fee on its pieces (a sat a piece at most): what it nets is checked
+       * below. Anything more is another amount, and stays the payer's. */
+      const face = Number(info.sats), want = Number(row.sats);
+      const feeRoom = Array.isArray(info.proofs) ? info.proofs.length : 0;
+      if ((info.unit && info.unit !== 'sat') || !(face >= want) || face > want + feeRoom) {
         this.toast('That token is for ' + this.group(info.sats) + ' sats; this share is '
           + this.group(row.sats) + ' sats.', true);
         return;
       }
+      /* And still owed, by this bill, now the camera has closed: it may have been paid while it was open. */
+      const now = W.splitPending && W.splitPending();
+      const still = now && now.id === split.id && now.rows && now.rows[idx];
+      if (!still || still.hash !== row.hash || still.paid) {
+        this.toast('That share was paid while the camera was open. The token was not taken.', true);
+        return;
+      }
       this.showMelt('Receiving ecash\u2026');
-      return W.receiveToken(t).then(() => {
+      return W.receiveToken(t).then(r => {
         this.hideMelt();
+        const got = Number(r && r.sats) || 0;
+        if (r && r.trusted) {
+          this.toast('The token is taken but not yet checked with the mint, so this share stays owed.', true);
+          return;
+        }
+        if (!(got >= Number(row.sats))) {
+          this.toast('That token came to ' + this.group(got) + ' sats after the mint\u2019s fee; this share is '
+            + this.group(row.sats) + ' sats. It is in your wallet, and the share is still owed.', true);
+          return;
+        }
+        // the share's screens report it: no confirmation of its own
+        if (r && r.hash) this.txIsNew(r.hash);
+        if (this.state.tapArmed) this.setState({ tapArmed: false });
         this.spMarkPaid(idx, row.hash);
-        if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
+        this.spPaidOnScreen(idx, 'by scan');
       });
     }).catch(e => { this.hideMelt(); this.claimFailed(e, () => this.spScanToken(idx)); });
   }

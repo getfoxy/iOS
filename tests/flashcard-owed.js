@@ -16,7 +16,7 @@
  * "The till's phone dies" is its owed row dropped from its storage: what a different phone never had. As every suite that
  * drives the real wallet does, this one ends by asking whether each phone's entries account for what it holds.
  */
-const { funded, binaryLoad, history, settle, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
+const { funded, binaryLoad, history, settle, newCard, MINT, MINT2, OTHER_WORDS, CHANGE_KEPT } = require('./flashcard-kit');
 const { makeCard } = require('./flashcard-card');
 
 let failed = 0;
@@ -454,6 +454,57 @@ function holdRestores(ctx) {
     await binaryLoad(N.H, N.card, 2000, { pin: '1234' });
     const none = await read(N.H, N.card);
     ok(none.owes === undefined && count(N.card, '19') === 1 && restores(N.H).length === 0 && writes(N.card) === 0, 'a card with no openings costs the owner’s read one command', count(N.card, '19') + ' GET_CHANGE');
+    await settle();
+  }
+
+  /* ---- red team 2026-11-22 M4 (p5-partial-blind-write-drops-remember.js): a write of the card's own change that ends early, one output
+   * proved and on the card and the next refused (its opening still listed): the proved one is on this phone's list of the card (what
+   * RESTORE LOST CARD is built from) and counted in what the tap wrote, and the rest stays owed ------------------------------------ */
+  {
+    const H = await funded({ feePpk: 0 }, 20000);
+    const W = H.W;
+    const card = newCard(H);
+    card.tap();
+    await W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    const l0 = await W.cardLook(card, { short: true });
+    await W.cardKeysAsk(card, l0, '1234');
+    await W.cardPrepare(l0, 512);
+    card.tap();
+    await W.cardWrite(card, { pin: '1234' });
+    // the pieces under 64 spent, so a payment of 13 makes 51 of change in four outputs (32, 16, 2, 1)
+    card.tap();
+    await W.cardPay(card, { amount: 63, pin: '1234' });
+    card.tap();
+    await W.cardPay(card, { amount: 1, pin: '1234' });
+    const real = card.send.bind(card);
+    let held = true, puts = 0;
+    // (LOAD_CHANGE, 27: none at the payment's tap; then the first goes on and the second is refused, 6A88)
+    card.send = (apdu) => {
+      if (String(apdu).toLowerCase().slice(2, 4) === '27') { if (held) return Promise.resolve('6a88'); puts += 1; if (puts >= 2) return Promise.resolve('6a88'); }
+      return real(apdu);
+    };
+    card.tap();
+    await W.cardPay(card, { amount: 13, pin: '1234', hold: true });
+    const ls = H.window.localStorage;
+    const row = JSON.parse(ls.getItem('foxy.flashcard.owed') || '[]').find((r) => Array.isArray(r.blind) && r.blind.length >= 2);
+    ok(!!row, 'M4 (a row of the card’s own change of more than one output owed)', row && JSON.stringify(row.blind.map((b) => b.amount)));
+    if (row) {
+      const filed = () => Object.keys((JSON.parse(ls.getItem('foxy.flashcard.cards') || '{}')[card.key] || {}).pieces || {});
+      held = false;
+      card.tap();
+      const w = await W.cardWrite(card, { pin: '1234' });
+      const after = JSON.parse(ls.getItem('foxy.flashcard.owed') || '[]').find((r) => r.id === row.id);
+      const kept = new Set(filed());
+      card.send = real;
+      card.tap();
+      const now = await W.cardLook(card);
+      const missing = now.pieces.filter((p) => !kept.has(p.nonce));
+      ok(missing.length === 0, 'M4 every piece on the card is on this phone’s list of it, the change proved before the write ended among them',
+         JSON.stringify(missing.map((p) => p.amount)));
+      ok(after && after.blind.length === row.blind.length - 1 && w.amount === 32 && w.change === 32 && w.left === 1,
+         'M4 and the 32 that went on is counted in what the tap wrote; the rest stays owed', JSON.stringify({ amount: w.amount, change: w.change, left: w.left, owed: after && after.blind.length }));
+    }
     await settle();
   }
 

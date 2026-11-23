@@ -142,7 +142,9 @@
       moveNotes().forEach(function (n) { if (at(n.from) || at(n.to)) add('A transfer from or to it is still in flight.'); });
       carryJobs().forEach(function (j) { if (at(j.from) || at(j.home)) add('A payment is still being brought home from or to it.'); });
       unitSwaps().forEach(function (r) { if (at(r.mint)) add('A swap between its two balances has not finished.'); });
-      converts().forEach(function (r) { if (at(r.mint)) add('A swap between its two balances has not finished.'); });
+      /* Only one still to be swapped: `converts()` keeps finished ones for thirty days, and one auto-conversion held the
+       * mint on the list for a month after it was done (SWP-H4). */
+      FoxyWallet.convertsOwed().forEach(function (r) { if (at(r.mint)) add('A swap between its two balances has not finished.'); });
       /* An address in its first week, and an address of any age with a key that the mint said, when last asked, was
        * paid more than it has issued: that money is claimed at that mint, so the mint stays until it is in. */
       var watchFrom = now - ONCHAIN_WATCH_DAYS * 86400000;

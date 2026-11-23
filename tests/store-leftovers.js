@@ -36,6 +36,7 @@ const ROOT = path.join(__dirname, '..');
 const BUILD26 = '34b338a6';
 const MINT = 'https://m.test';
 const FIXTURE = path.join(__dirname, 'fixtures', 'leftovers.json');
+const UPGRADE_ROWS = path.join(__dirname, 'fixtures', 'upgrade-rows.json');
 const BRING = 'foxy.store.bringin', BROUGHT = 'foxy.store.broughtin';
 
 let failed = 0, passed = 0;
@@ -49,11 +50,15 @@ const settle = async (n) => { for (let i = 0; i < (n || 300); i++) await new Pro
 
 const EMPTY = ['', '[]', '{}', 'null', '""', '0'];
 const NOT_WALLET = ['foxy.schema', 'foxy.counter.v1.sentToPhone', 'foxy.seed.v1.toPhone'];
-const ALWAYS = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting', 'foxy.cashu.swaps', 'foxy.cashu.move',
+const LISTED = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting', 'foxy.cashu.swaps', 'foxy.cashu.move',
   'foxy.cashu.onchain.out', 'foxy.cashu.unitswap', 'foxy.cashu.convert', 'foxy.cashu.carry', 'foxy.cashu.outtoken',
-  'foxy.req.unclaimed', 'foxy.split.pending', 'foxy.flashcard.owed', 'foxy.flashcard.taken', 'foxy.flashcard.swaps',
+  'foxy.req.unclaimed', 'foxy.flashcard.owed', 'foxy.flashcard.taken', 'foxy.flashcard.swaps',
   'foxy.cid.inbox', 'foxy.cid.offers', 'foxy.till.outbox', 'foxy.till.inbox', 'foxy.till.sales',
   'foxy.store.bringin', 'foxy.store.broughtleft']);
+/* Listed keys judged entry by entry, or taken off (WebStore.swift `byEntry`, `offList`; red team 2026-11-22). */
+const BY_ENTRY = new Set(['foxy.cashu.onchain.out', 'foxy.flashcard.kept', 'foxy.flashcard.swaps', 'foxy.till.outbox']);
+const OFF_LIST = new Set(['foxy.cashu.convert', 'foxy.till.sales']);
+const ALWAYS = new Set([...LISTED].filter((k) => !BY_ENTRY.has(k) && !OFF_LIST.has(k)));
 const NEVER = new Set(['foxy.cashu.log', 'foxy.cashu.audit', 'foxy.cashu.quarantine']);
 const KEYS = { outtoken: 'foxy.cashu.outtoken', quotes: 'foxy.cashu.quotes', quotesOld: 'foxy.cashu.quotes.old', txmeta: 'foxy.txmeta', log: 'foxy.cashu.log' };
 const LEFT = new Set([KEYS.outtoken, KEYS.quotes, KEYS.quotesOld, KEYS.txmeta]);
@@ -83,7 +88,7 @@ function holdsPiece(v, d) {
 }
 function quoteMayBeMoney(e, ms) {
   if (!isMap(e)) return e !== null;
-  if (e.unclaimed !== undefined || e.outputs !== undefined) return true;
+  if (e.unclaimed !== undefined || e.outputs !== undefined || (Array.isArray(e.tillLocked) && e.tillLocked.length > 0)) return true;
   const x = num(e.expiry);
   return !(x > 0) || x * 1000 > ms;
 }
@@ -113,6 +118,29 @@ function moneyLike(name, value, ms) {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
     if (!isMap(p)) return !blank(p);
     return Object.keys(p).some((h) => isMap(p[h]) && typeof p[h].token === 'string' && p[h].token !== '');
+  }
+  // something in a record's field: anything but absent, null or an empty list (WebStore.holds)
+  const holds = (v) => v !== undefined && v !== null && !(Array.isArray(v) && !v.length);
+  if (name === 'foxy.cashu.onchain.out') {
+    if (p === undefined) return EMPTY.indexOf(value) < 0;
+    if (!Array.isArray(p)) return !blank(p);
+    return p.some((r) => (isMap(r) ? holds(r.proofs) || holds(r.outputs) || String(typeof r.state === 'string' ? r.state : '').toUpperCase() !== 'PAID' : r !== null));
+  }
+  if (name === 'foxy.flashcard.kept') {
+    if (p === undefined) return EMPTY.indexOf(value) < 0;
+    if (!Array.isArray(p)) return !blank(p);
+    return p.some((r) => (isMap(r) ? typeof r.state !== 'string' || r.state === 'kept' || r.state === 'posting' : r !== null));
+  }
+  if (name === 'foxy.flashcard.swaps') {
+    if (p === undefined) return EMPTY.indexOf(value) < 0;
+    if (!Array.isArray(p)) return !blank(p);
+    return p.some((r) => (isMap(r) ? (r.asked !== undefined && r.asked !== null) || (r.change !== undefined && r.change !== null) : r !== null));
+  }
+  if (name === 'foxy.till.outbox') {
+    // money while a row is not sent (the wallet's `!r.sentAt`) or is stranded; a sent row's proofs are the keeper's
+    if (p === undefined) return EMPTY.indexOf(value) < 0;
+    if (!Array.isArray(p)) return !blank(p);
+    return p.some((r) => (isMap(r) ? !r.sentAt || (r.stranded !== undefined && r.stranded !== null && r.stranded !== false && r.stranded !== 0) : r !== null));
   }
   if (name === 'foxy.cid.outbox') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
@@ -221,7 +249,9 @@ const rowOf = (s, k) => { const r = s.rows.find((x) => x[0] === k); return r ? r
 /* Rows a new file is given that are not money by the record (WebStore.swift, `Leftovers.kept`): the carried ones with
  * something in them (a cashier code while its sales are listened for), and invoices whose own record says they ran out,
  * which no mint has settled while the record is there. */
-const CARRIED = new Set(['foxy.till.passes', 'foxy.req.lockkeys', 'foxy.flashcard.lifted', 'foxy.flashcard.due', 'foxy.cid.recover']);
+const CARRIED_SINCE_2 = ['foxy.flashcard.cards', 'foxy.flashcard.loaded', 'foxy.flashcard.seen', 'foxy.till.sales', 'foxy.cashu.quarantine'];
+const CARRIED = new Set(['foxy.till.passes', 'foxy.req.lockkeys', 'foxy.flashcard.lifted', 'foxy.flashcard.due', 'foxy.cid.recover',
+  'foxy.cid.shown', 'foxy.cid.ids', 'foxy.cid.any'].concat(CARRIED_SINCE_2));
 function kept(name, value, ms) {
   const p = parse(value);
   if (p === undefined) return false;
@@ -267,7 +297,7 @@ function quoteFacts(s, a) {
   const f = { outputs: false, expiry: 0 };
   [KEYS.quotes, KEYS.quotesOld].forEach((k) => {
     const l = parse(rowOf(s, k) || 'null');
-    (Array.isArray(l) ? l : []).forEach((e) => { if (quoteAsk(e) === a) { if (e.outputs !== undefined) f.outputs = true; f.expiry = Math.max(f.expiry, num(e.expiry)); } });
+    (Array.isArray(l) ? l : []).forEach((e) => { if (quoteAsk(e) === a) { if (e.outputs !== undefined || (Array.isArray(e.tillLocked) && e.tillLocked.length > 0)) f.outputs = true; f.expiry = Math.max(f.expiry, num(e.expiry)); } });
   });
   return f;
 }
@@ -386,6 +416,7 @@ function page(o) {
   if (o.phone) { phone.counters = o.phone.counters; phone.locks = o.phone.locks; }
   let mint = o.mint || null;
   const net = { down: false };
+  const actions = [];
   const answer = (w, id, text, err) => setTimeout(() => w.FoxyWallet && w.FoxyWallet._scanResult(id, text, err), 0);
   store.setMode(o.build26 ? 0 : 3);
   // the stand-in's options are taken by a page on the native store only (Build 26's runs on WebKit's own)
@@ -396,6 +427,8 @@ function page(o) {
     ctx = loadReal({
       storage: o.storage,
       bridge: (w, m) => {
+        actions.push(m.action);
+        if (m.action === 'cashuIdInboxOpen') return answer(w, m.id, '1');
         if (m.action === 'mintRequest') return net.down ? answer(w, m.id, null, 'the mint did not answer') : answer(w, m.id, mint.handle(m));
         if (m.action === 'log') return undefined;
         const got = phone.answer(w, m);
@@ -409,7 +442,7 @@ function page(o) {
   }
   ctx.W._nodeProbeDelay = [86400000, 86400000];
   if (!CT) CT = ctx.window.CashuTS;
-  Object.assign(ctx, { mint, phone, net, native: ctx.window.__foxyNative ? ctx.window.__foxyNative() : null });
+  Object.assign(ctx, { mint, phone, net, actions, native: ctx.window.__foxyNative ? ctx.window.__foxyNative() : null });
   return ctx;
 }
 const every = (ctx) => { const o = {}; for (let i = 0; i < ctx.storage.length; i++) { const k = ctx.storage.key(i); o[k] = ctx.storage.getItem(k); } return o; };
@@ -437,6 +470,8 @@ async function emptied26(o) {
   const sent = await b.W.sendToken(bal, { unit: 'sat' });
   const later = await b.W.invoice(500, '');
   if (o.paid) b.mint.payQuote(later.hash);
+  // MY CASHU ID opened in Build 26: the phone listens for payments to it from then on (`foxy.cid.shown`)
+  if (o.idShown) { await b.W.cashuIdMine(); await b.W.cashuIdShown(); }
   await settle(100);
   if (o.claimed) spendAtMint(b.mint, b.W.tokenInfo(sent.token).proofs.map((p) => ({ id: p.id, amount: Number(p.amount), secret: p.secret, C: p.C })));
   const items = Object.keys(every(b)).sort().map((k) => [k, b.storage.getItem(k)]);
@@ -468,6 +503,16 @@ async function main() {
     unclear: c.unclear !== undefined, verdicts: c.verdicts ? Object.keys(c.verdicts).sort().map((k) => c.verdicts[k]) : null,
     record: c.record === undefined ? null : c.record,
   });
+
+  // 0. rows Build 26 keeps once they are finished, and rows still holding money (tests/fixtures/upgrade-rows.json, which
+  //    FoxyTests UpgradeRowsTests reads too): each read as the Swift reads it (red team 2026-11-22)
+  {
+    const v = JSON.parse(fs.readFileSync(UPGRADE_ROWS, 'utf8'));
+    for (const r of v.rows) {
+      ok(moneyLike(r.key, r.value, v.now) === r.money, 'upgrade rows: ' + r.why + ' (' + r.key + ') is ' + (r.money ? '' : 'not ') + 'money');
+      if (r.carried !== undefined) ok(kept(r.key, r.value, v.now) === r.carried, 'upgrade rows: ' + r.why + ' (' + r.key + ') is ' + (r.carried ? '' : 'not ') + 'carried');
+    }
+  }
 
   // 1. the token claimed, the invoice after it run out: the wallet opens, nothing brought
   {
@@ -632,6 +677,31 @@ async function main() {
     await taker.W.takeBackToken(w.token);
     await settle(50);
     ok(Number(await taker.W.balanceSats()) === w.balance, 'kills: the token is taken back once at the end', String(await taker.W.balanceSats()));
+  }
+
+  // 7. the Ecash ID shown in Build 26: the new file is given when it came into use, and listens for it (red team 2026-11-22, EID-S7.2)
+  {
+    const w = await emptied26({ claimed: true, idShown: true });
+    const ms = Date.now() + 2 * 3600 * 1000;
+    const shown = (w.items.find((i) => i[0] === 'foxy.cid.shown') || [])[1];
+    ok(!!shown, 'ID shown: Build 26 noted when its Ecash ID came into use', String(shown));
+    const c = check(w.items, w.mint.handle, ms);
+    const round = c.record && JSON.parse(c.record).rounds[0];
+    const keys = round ? round.items.map((i) => i[0]) : [];
+    ok(!c.unclear && keys.indexOf('foxy.cid.shown') >= 0 && keys.every((k) => /^foxy\.cid\./.test(k)), 'ID shown: only the Ecash ID’s rows come into the file', keys.join());
+    keep('claimed, the Ecash ID shown', w.items, ms, c);
+    const n = await newWallet(w, c.record);
+    const r = await n.W.bringIn();
+    await settle(50);
+    ok(r.done && n.storage.getItem('foxy.cid.shown') === shown, 'ID shown: brought in as it was', JSON.stringify([r.done, n.storage.getItem('foxy.cid.shown')]));
+    const from = n.actions.length;
+    await n.W.cashuIdListen();
+    ok(n.actions.slice(from).indexOf('cashuIdInboxOpen') >= 0, 'ID shown: and the new wallet listens for payments to its ID', n.actions.slice(from).join());
+    // without the rows (as before): a file that is not told listens for nothing
+    const bare = await newWallet(w, null);
+    const from2 = bare.actions.length;
+    await bare.W.cashuIdListen();
+    ok(bare.actions.slice(from2).indexOf('cashuIdInboxOpen') < 0, 'ID shown: a file not given them would not have listened', bare.actions.slice(from2).join());
   }
 
   // the fixture: written with --write, otherwise each frozen case run again through the stand-in and compared

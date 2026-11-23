@@ -1456,6 +1456,7 @@
         if (opt.usd && opt.usd.bolt11) this.fcUsdHush(id);
         if (opt.btc && this.fcUnitOf(row) !== 'usd') opt.btc = null;
         if (opt.btc) this.fcBtcHush(id);
+        if (id) opt.entry = id;
         this.fcMoved(opt);
         // the mint's answer came late, and the change it made waits for the card's second tap (RECEIVE)
         if (opt.paying && row && row.change > 0 && !row.refund) this.fcReceiveNow(row.change, this.fcAmt(row), { unit: this.fcUnitOf(row) });
@@ -1507,7 +1508,8 @@
     if (opt.btc && opt.btc.bolt11) { this.fcBtcPay(opt.btc); return; }
     // a card at another mint: its pieces held there pay this phone's own invoice from there (`fcXmMelt`)
     if (opt.xm && opt.xm.bolt11) { this.fcXmMelt(opt.xm); return; }
-    if (opt.paying && this.state.screen === 'confirm') this.closeReceive();
+    // (named for the card payment's entry, `opt.entry`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
+    if (opt.paying && this.state.screen === 'confirm') this.closeReceive(opt.entry ? String(opt.entry) : '');
     if (opt.paying && this.noteReceived) this.noteReceived();
     this.refreshBalance();
     this.loadHistory();
@@ -1638,7 +1640,8 @@
     if (!x) return;
     const until = Date.now() + 600000;
     const go = () => {
-      if (this.cardFlowBusy && this.cardFlowBusy() && Date.now() < until) { this._fcTillAwayT = setTimeout(go, 1500); return; }
+      // (and a change tap asked for, in its pause before the sheet: `fcReceiveNow`)
+      if (((this.cardFlowBusy && this.cardFlowBusy()) || this._fcReceiveT) && Date.now() < until) { this._fcTillAwayT = setTimeout(go, 1500); return; }
       this._fcTillAwayT = null;
       this.fcXmHome();
     };
@@ -1971,6 +1974,11 @@
     const sats = row ? Math.round(Number(row.sats) || 0) : 0;
     if (!row || row.bolt11 !== code || !(sats > 0)) { this.toast('That share\u2019s invoice is still being made.', true); return; }
     if (row.paid) { this.toast('That share is already paid.', true); return; }
+    // a card's payment for it is still being checked (`splitNoteCard`): a second card would pay it twice
+    if (row.card && (!W.splitCardOpen || W.splitCardOpen(row.card))) {
+      this.toast('A card is already paying that share. Wait for it to finish.', true);
+      return;
+    }
     this.fcPayBegin(sats, { idx: Number(idx), hash: row.hash });
   }
 
@@ -2211,8 +2219,15 @@
          * mint takes (a dollar code's melt says its own words a moment later, `fcUsdPay`). The paid screen takes it down. */
         // (not where the card is owed change: the next thing is its second tap, said by TAP TO RECEIVE, not a wait)
         const owesChange = !!(r && r.change && this.fcAmt(r.change) > 0);
-        // taken at another of the till's mints: home, once the change (if any) is back on the card (`fcTillAwayHome`)
-        if (away) this.fcTillAwayHome();
+        /* taken at another of the till's mints: home, once the change (if any) is back on the card (`fcTillAwayHome`). Not here: the
+         * change tap, a pickup and a let-go are asked for below, and home before them wrote the card's change at the other mint
+         * (red team 2026-11-22, POS-H2a). After them, and after a pickup's answer. */
+        const awayHome = () => {
+          if (!away) return;
+          const pick = r && r.pickup && typeof r.pickup.then === 'function' ? r.pickup : null;
+          if (pick) pick.then(() => this.fcTillAwayHome(), () => this.fcTillAwayHome());
+          else this.fcTillAwayHome();
+        };
         /* For every card payment of the code on screen (the design's rule: never the code read as unpaid while the mint works): at the
          * card's own mint PAYMENT RECEIVED follows in the next moment and takes it down; a melt (another mint, a dollar card paying
          * sats, sats paying a dollar code) keeps it up until the mint answers. */
@@ -2246,10 +2261,12 @@
          * and is ticked from it, since the entry is settled. */
         if (r && r.kept) {
           if (opt.share) this.fcShareNote(opt.share, r.hash);
+          if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           // (the card made its own change, which this phone posts when it is online: said in the keeper's words, `fcChangeOffline`)
           if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0); return; }
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
+          awayHome();
           return;
         }
         /* The mint has given this phone its own pieces: a share of a bill is paid, and the bill's screens say so
@@ -2265,6 +2282,7 @@
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
         else if (!receiving) this.fcReleaseConfirm('no change to take');
+        if (r && r.hash) opt.entry = r.hash;
         this.fcMoved(opt);
         /* Made, and not written back in that sheet (it was dismissed, or the
          * phone's minute ran out): the second tap is asked for at once, with
@@ -2287,6 +2305,7 @@
         if (back > 0 && !receiving) this.fcReceiveNow(back, paid, { unit });
         // a piece the card signed as it was taken away, whose answer never came: said, quietly
         if (r && r.torn > 0) this.toast(this.fcSats(r.torn, unit) + ' the card signed as it was taken away never reached this phone.', true);
+        awayHome();
       }, (e) => {
         // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
         this._fcPickupNext = false;
@@ -3244,6 +3263,7 @@
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
     this._fcReceiveT = setTimeout(() => {
+      this._fcReceiveT = null;
       const W = this.fcW();
       // written meanwhile (or never owed here): nothing to ask for, and nothing to hold a confirmation for
       if (!W || !this.fcOwedAfterPaying()) {
@@ -3403,6 +3423,8 @@
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
                  sheet: opt.sheet || '',
+                 // (the pieces just made for it, known before the tap: the animation is paced on them, 26h-tap-anim.js `fcAnimFor`)
+                 pieces: Number(opt.pieces) || 0,
                  // what went on stays on: the same sheet asks for the card again for the rest
                  again: (e) => (e && e.card === 'gone') ? (opt.receive || opt.change ? this.FC_STEPS.hold : 'Hold for the rest.') : '' },
                (link, on, progress) => {
@@ -3472,8 +3494,11 @@
      * left part way through has used that tap up, and wants its PIN for the
      * rest: it is given the one typed for this payment, as every tap of the
      * one payment is (`fcResumeNow`), and nobody is asked for it twice. */
-    const put = (withPin) => W.cardWrite(link, withPin ? { pin, progress } : { change: true, progress })
-      .then(null, (e) => { if (!withPin && pin && e && e.card === 'pin-needed') return put(true); throw e; });
+    /* (held to the card that paid, by its key, `ch.card`: another card held up is refused, `wrong-card`, before anything is written
+     * to it or its PIN asked, so the payment's PIN never reaches another card; with no card named, no PIN goes at all; red team M1) */
+    const only = (ch && ch.card) || '';
+    const put = (withPin) => W.cardWrite(link, Object.assign(withPin ? { pin, progress } : { change: true, progress }, only ? { only } : {}))
+      .then(null, (e) => { if (!withPin && pin && only && e && e.card === 'pin-needed') return put(true); throw e; });
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
@@ -3511,9 +3536,10 @@
     // the same ground as a payment's second tap, saying what this one is for
     if (this._fcTapO) this._fcTapO.putBack = true;
     const once = (line) => { this.fcStage('receive'); return ask(line); };
-    // with the payment's own PIN where the card has used up its tap without one (`fcChangeInSheet`)
-    const put = (withPin) => W.cardWrite(link, withPin ? { pin, progress } : { change: true, progress })
-      .then(null, (x) => { if (!withPin && pin && x && x.card === 'pin-needed') return put(true); throw x; });
+    // with the payment's own PIN where the card has used up its tap without one (`fcChangeInSheet`), held to the card that paid (`forCard`)
+    const only = e.forCard || '';
+    const put = (withPin) => W.cardWrite(link, Object.assign(withPin ? { pin, progress } : { change: true, progress }, only ? { only } : {}))
+      .then(null, (x) => { if (!withPin && pin && only && x && x.card === 'pin-needed') return put(true); throw x; });
     const ask = (line) => link.again(line).then(() => {
       on('writing');
       return put(false).then((w) => {
@@ -3717,7 +3743,10 @@
     // the PIN of this flow: this tap's, or a change tap's payment's (`paidPin`, put to the card with no PIN first)
     // (only with the payment's own card named, `opt.only`: a card guessed here from what is owed is never sent the payment's PIN)
     const viaPaid = !pin && change && !!(opt && opt.paidPin) && !!(opt && opt.change) && !!(opt && opt.only) && key === opt.only;
-    const held = { pin: String(pin || (viaPaid ? opt.paidPin : '') || '') };
+    /* (kept only while this screen is up: one that waits behind another card, `blockedCard`'s queue, keeps none, and its TRY AGAIN asks
+     * for the PIN; red team M1) */
+    const shownNow = !this._blockedEl || this._blockedKind === 'fc-not-yet';
+    const held = { pin: shownNow ? String(pin || (viaPaid ? opt.paidPin : '') || '') : '' };
     this._fcNotYetHeld = held;
     const o = Object.assign({}, opt, { notYet: true, other: undefined, paidPin: undefined }, key ? { only: key } : {});
     const other = !!(opt && opt.other);
@@ -4221,11 +4250,19 @@
     }, (pin) => this.fcMendRun(pin));
   }
 
+  /* The card on this screen, by its key, for an owner's flow that asks its PIN here: the wallet refuses any other card held up before
+   * the PIN goes to it (`wrong-card`, A DIFFERENT CARD; red team 2026-11-22 CRD-C3). Undefined where no card is on the screen. */
+  fcOnly() {
+    const fc = this.state.fc;
+    return (fc && fc.key) || undefined;
+  }
+
   fcMendRun(pin) {
     const W = this.fcW();
     if (!W) return;
     if (W.cardChangeAhead) W.cardChangeAhead();
-    this.fcTap({ flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress }); })
+    const only = this.fcOnly();
+    this.fcTap({ flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress, only }); })
       .then((r) => {
         this.fcShow(r.card);
         if (r.amount > 0) {
@@ -4262,9 +4299,10 @@
   fcGiveUpRun(x, pin) {
     const W = this.fcW();
     if (!W) return;
+    const only = this.fcOnly();
     // (change the card no longer lists is given up on this phone alone: no owner's command goes to the card, so none is approved)
     (x.unlisted ? Promise.resolve() : this.fcApprove({ label: 'reset', number: x.number }))
-      .then(() => this.fcTap({ flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing') }); }))
+      .then(() => this.fcTap({ flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing'), only }); }))
       .then((r) => {
         // what the screen said of the card's change, without the one given up
         const card = Object.assign({}, r.card, { owes: x.unlisted ? (this.state.fc && this.state.fc.owes ? Object.assign({}, this.state.fc.owes) : undefined) : this.fcOwesWithout(this.state.fc && this.state.fc.owes, x.number) });
@@ -4684,7 +4722,7 @@
         return;
       }
       // (the sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET, `fcNotYet`, its TRY AGAIN held to this card)
-      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true },
+      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true, pieces: Number(made.pieces) || 0 },
                                          pr.key ? { only: pr.key } : {}, (u === 'usd' || v123) ? { unit: u } : {}));
     }, (e) => {
       if (this._fcAdding === run) this._fcAdding = null;
@@ -4934,6 +4972,7 @@
       });
     };
     const opt = { taken: true, again: () => this.fcWithdraw(), done: (after) => said(after ? { card: after } : null) };
+    const only = this.fcOnly();
     // the keeper's yes to the card's limit lifted for this and put back, before the card is held up (`fcApprove`)
     this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
                  again: (e) => {
@@ -4942,7 +4981,7 @@
                  } },
                // (a card of 1.23: in the currency chosen, `unit`; all of it in that one)
                (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor() },
-                                                                          named ? { unit: u } : {}))
+                                                                          named ? { unit: u } : {}, only ? { only } : {}))
                  .then((r) => this.fcChangeInSheet(link, on, progress, r, pin))))
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
@@ -5578,7 +5617,8 @@
     this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
                                  v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
-      return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more));
+      return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more,
+                                                fcL && fcL.key ? { only: fcL.key } : {}));
     }))
       .then((card) => {
         if (np && tx) this.fcNoPinTxKeep(card && card.key, { noPinTx: tx.n, noPinTxUnit: tx.unit, noPinTxUsd: tx.usd });
@@ -6158,8 +6198,9 @@
       }
       return W.cardVisit(to);
     };
+    const only = this.fcOnly();
     const go = (pin) => visitFor().then((v) => this.fcTap({ flow: 'move' },
-      (link, on, progress) => { on('writing'); return W.cardWrite(link, pin ? { pin, progress } : { owner: true, progress }); })
+      (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign(pin ? { pin, progress } : { owner: true, progress }, only ? { only } : {})); })
       .then((r) => {
         v.end();
         this.fcShow(r.card);
@@ -6260,7 +6301,7 @@
       subtitle: 'Its money is good until ' + this.fcDay(fc.first) + '. Renew it for ' + this.fcHoldDays() + ' days: ' + this.fcWholeWords(fc) + '.',
       cta: 'RENEW',
     }, (pin) => this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
-      (link, on, progress) => W.cardRenew(link, { pin, on, progress })))
+      (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: (fc && fc.key) || undefined })))
       .then((r) => {
         (r.hashes || []).forEach(h => this.txIsNew(h));
         this.fcWrote(r, { renewed: true });
@@ -6479,7 +6520,7 @@
         // the card is held through the money coming off and the reset: the steps that say it may go are not said
         const held = (step, info) => { if (step !== 'done' && step !== 'checking') on(step, info); };
         on('resetting');
-        return W.cardEmptyAndReset(link, { pin: pin || undefined, on: held, progress, dropUnchecked: this.fcDropOkFor() });
+        return W.cardEmptyAndReset(link, { pin: pin || undefined, on: held, progress, dropUnchecked: this.fcDropOkFor(), only: fc.key || undefined });
       }))
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
@@ -7056,7 +7097,7 @@
     const cu = x.cardUnit;
     // (held to the card that was read: another card held up is refused before anything is written, `cardWrite`'s `only`)
     const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});
-    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu) }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
+    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu), pieces: Number(made && made.pieces) || 0 }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
       .then((r) => {
         this.fcXmHome();
         this.fcWrote(r, { rounded: Number(made && made.rounded) || 0, unit: cu });
@@ -7066,7 +7107,11 @@
         this.refreshBalance();
         this.loadHistory();
         if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !x.pinSet, unit: cu, only: x.key || undefined }, owner ? { owner: true } : {}), owner ? '' : pin); return; }
-        this.fcFailed(e, { again: () => ((e && e.card === 'wrong-pin') ? this.fcWriteAsk({ unit: cu }) : this.fcWriteRun(pin || '', owner ? { owner: true, unit: cu } : { unit: cu })) });
+        /* (TRY AGAIN is held to the card that was read, `only`, and keeps no PIN: it is asked again, `fcWriteAsk`, as nothing but NOT ON
+         * THE CARD YET keeps one; red team M1) */
+        const only = x.key ? { only: x.key } : {};
+        this.fcFailed(e, { again: () => (owner && !(e && e.card === 'wrong-pin')) ? this.fcWriteRun('', Object.assign({ owner: true, unit: cu }, only))
+          : this.fcWriteAsk(Object.assign({ unit: cu, here: true, pin: true, noPin: !x.pinSet }, only)) });
       });
   }
 
@@ -7171,7 +7216,7 @@
       // said by this flow, so not announced as a payment sent (16-history-lists.js)
       if (m && m.hash) this.txIsNew(m.hash);
       // the second tap: the pieces alone
-      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on, progress) => {
+      return this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit), pieces: Number(m && m.pieces) || 0 }, (link, on, progress) => {
         on('writing');
         return W.cardWrite(link, { pin: pin || undefined, progress, only: card.key });
       });
@@ -7796,8 +7841,31 @@
     const plan = s.ocPlan;
     const pick = plan ? plan.options.filter(o => o.index === s.ocFee)[0] : null;
     if (!plan || !pick) { this.toast('Foxy is still asking the mint for the fee.', true); return; }
-    // this one already handed to the mint: it is followed, and not paid twice
-    if (s.ocBusy || (W.onchainSending && W.onchainSending().some(r => r && r.quote === plan.id))) { this.showPayPending(); return; }
+    // a quote for another address or amount than the one on screen is asked again, never paid (`ocPlanFits`)
+    if (this.ocPlanFits && !this.ocPlanFits(plan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
+    // this one already handed to the mint (here or at another mint, `onchainOpen`): it is followed, and not paid twice (ONC-X1)
+    let onFile = false;
+    try { onFile = !!(W.onchainOpen ? W.onchainOpen(plan.id) : (W.onchainSending && W.onchainSending().some(r => r && r.quote === plan.id))); } catch (eF) { onFile = false; }
+    if (s.ocBusy || onFile) {
+      this.setState({ ocPlan: null, ocFee: null, ocTo: '', ocSats: 0 });
+      this.showPayPending();
+      return;
+    }
+    // (nor while a new quote is being asked for: NEXT pays the one that lands)
+    if (s.ocQuoting) { this.toast('Foxy is still asking the mint for the fee.', true); return; }
+    /* A payout to this address still going through: asked first, on the same two-button card as from this phone (`ocPay`),
+     * before the card is read. GO AHEAD reads it, for this quote. */
+    const again = this._ocPayAgain === plan;
+    this._ocPayAgain = null;
+    if (!again && this.ocSameAddressOut && this.ocSameAddressOut(plan).length) {
+      this.blockedCard('ocTwice', {
+        tone: 'warn', title: 'PAYMENT PENDING',
+        reason: 'A payment to this address is still going through. Pay it again?',
+        retry: 'GO AHEAD', go: () => { if (this.state.ocPlan === plan) { this._ocPayAgain = plan; this.fcOcNext(); } },
+        shut: { label: 'CANCEL', pill: true, tap: () => {} },
+      });
+      return;
+    }
     const total = W.cardOutTotal ? W.cardOutTotal(plan.sats, pick.fee) : plan.sats + pick.fee;
     if (total > this.fcHeld(fc, 'sat')) { this.fcFailed({ card: 'not-enough', balance: this.fcHeld(fc, 'sat') }, { taken: true }); return; }
     const send = { to: plan.address, key: fc.key, onchain: { plan, fee: pick.index } };
@@ -7848,6 +7916,8 @@
         this.setState({ ocBusy: false });
         if (this.fcOutStillHeld(o)) { this.fcOutBack(o, e); return; }
         o.done = true;
+        // with the mint, its answer lost: the plan goes with it, so nothing on screen can pay that quote again (ONC-X1)
+        this.setState({ ocPlan: null, ocFee: null, ocTo: '', ocSats: 0 });
         this.refreshBalance();
         this.loadHistory();
         this.onchainWatchLater();

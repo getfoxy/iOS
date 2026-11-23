@@ -4266,6 +4266,17 @@ const eq = (got, want, what) =>
       if (!a.hash || !b.hash) return 'no invoices';
     });
 
+    /* These invoices are years old, and a token is made only for one that has not expired (QR-C1): the page's clock is
+     * set to a second after the invoice was made while it is asked. */
+    const atInvoiceTime = (P, inv, ask) => {
+      const t = inv.slice(inv.lastIndexOf('1') + 1);
+      let made = 0;
+      for (let i = 0; i < 7; i++) made = made * 32 + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.indexOf(t[i]);
+      const D = P.window.Date, keep = D.now;
+      D.now = () => made * 1000 + 1000;
+      try { return ask(); } finally { D.now = keep; }
+    };
+
     await test('an invoice names the node that signed it: BOLT11\'s example, and a Nutshell mint\'s', async () => {
       const P = nsPage({});
       const W = P.W;
@@ -4282,8 +4293,9 @@ const eq = (got, want, what) =>
       await W.seedReady();
       await W.connect(NS_MINT);
       P.storage.setItem('foxy.cashu.mint.nodes', JSON.stringify({ [NS_MINT]: '03e7156ae33b0a208d0744199163177e909e80176e55d97a2f221ede0f934dd9ad' }));
-      if (!W.invoiceFromThisMint(bolt11)) return 'the mint\'s own invoice was not recognised';
-      if (W.invoiceFromThisMint(nofee)) return 'another node\'s invoice read as this mint\'s';
+      if (!atInvoiceTime(P, bolt11, () => W.invoiceFromThisMint(bolt11))) return 'the mint\'s own invoice was not recognised';
+      if (W.invoiceFromThisMint(bolt11)) return 'the mint\'s own invoice, long expired, read as one to pay with a token';
+      if (atInvoiceTime(P, nofee, () => W.invoiceFromThisMint(nofee))) return 'another node\'s invoice read as this mint\'s';
     });
 
     await test('a mint whose node is not known is asked for it when an invoice is scanned, on a circuit of its own', async () => {
@@ -4308,7 +4320,7 @@ const eq = (got, want, what) =>
       const mark = log.seen.length;
       const node = await W.learnThisMintNode();
       if (node !== '02aae401c1c1665b563bab29c1bc1cc7088fd4968fc5ee90d29a32ffe57e236c43') return 'learned ' + node;
-      if (!W.invoiceFromThisMint(bolt11)) return 'the mint\'s invoice was not recognised once its node was learned';
+      if (!atInvoiceTime(P, bolt11, () => W.invoiceFromThisMint(bolt11))) return 'the mint\'s invoice was not recognised once its node was learned';
       // the connect's keyset check may land in the same moment; anything else may not
       const asked = log.seen.slice(mark).filter(x => x.path !== '/v1/keysets');
       if (asked.length !== 1 || asked[0].path !== '/v1/mint/quote/bolt11') return 'asked: ' + asked.map(x => x.path).join(', ');
@@ -4992,6 +5004,8 @@ const eq = (got, want, what) =>
       const B = nsPage({ mint: A.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' });
       await B.W.seedReady();
       await B.W.connect(NS_MINT);
+      // the receiver asked for 239: a note is followed only for a request open here (red team 2026-11-22, POS-C2)
+      B.W.paymentRequest(239, { purpose: 'receive' });
       let shown = null;
       B.W.onChangeStuck((x) => { shown = x; });
       const got = await B.W.receiveToken(noted);

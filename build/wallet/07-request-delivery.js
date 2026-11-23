@@ -89,8 +89,38 @@
     try { if (lockKeys()[t]) markLockTaken(t, 'twin:' + id); } catch (e) { /* the open request's mark refuses it all the same */ }
   }
 
-  // why a request cannot be paid now that its twin has been, or ''
+  /* Requests closed by what they were for, not by a payment to them: a share of a bill paid by another road (its
+   * invoice, a card, a scan, another of its requests), or a bill stopped or replaced (19-bill-split.js). `purpose` is
+   * one request's purpose ('split:<bill>:<share>'), or ends in ':' for every request it begins (a whole bill). A payment
+   * to one is refused as nothing taken (`readPayment`, `answerIntent`), and its lock row is marked taken, so a token
+   * scanned for it with no route is refused too. Kept, not dropped, as a twin is (`closeTwin`). Answers how many. */
+  function closeRequests(purpose) {
+    var want = String(purpose || '');
+    if (!want) return 0;
+    var whole = want.charAt(want.length - 1) === ':';
+    var n = 0;
+    Object.keys(openRequests).forEach(function (id) {
+      var r = openRequests[id];
+      var p = String((r && r.purpose) || '');
+      if (!r || r.closed || !(whole ? p.indexOf(want) === 0 : p === want)) return;
+      r.closed = true;
+      n += 1;
+      try { if (lockKeys()[id]) markLockTaken(id, 'closed'); } catch (e) { /* the open request's mark refuses it all the same */ }
+    });
+    if (n) {
+      saveOpenRequests();
+      console.log('[foxy] ' + n + ' request(s) closed: what they asked for is paid, or no longer asked');
+    }
+    return n;
+  }
+
+  // a bill's requests (19-bill-split.js): one share's once it is paid, every one when the bill is stopped or replaced
+  function splitCloseShare(bill, k) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':' + k) : 0; }
+  function splitCloseBill(bill) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':') : 0; }
+
+  // why a request cannot be paid now that its twin has been, or it was closed (`closeRequests`), or ''
   function twinShut(open) {
+    if (open && open.closed) return 'That share has already been paid, or the bill was closed. Nothing was taken.';
     if (!open || typeof open.twin !== 'string' || !open.twin) return '';
     if (open.twinPaid) return 'That request has already been paid on this phone in the other currency. Nothing was taken.';
     if (FoxyWallet._requestsBeingPaid && FoxyWallet._requestsBeingPaid[open.twin]) return 'That request is being paid already.';
@@ -2007,11 +2037,18 @@
     if (!list.length) return '';
     var rows = lockKeys();
     var all = atRiskAll(), hit = '';
+    /* And at the payment's own mint, in its unit, by its label and by its pieces: a token of the same figure at another mint,
+     * worth nothing, locked to the same key, struck the real pieces and rewrote the entry "refused and returned" (red team
+     * 2026-11-22, TAP-C3). `checkRefund`, the link's way in, asks the same. */
+    var at = canonicalMint(String((info && info.mint) || ''));
+    var tu = unitOf(info && info.unit) || String((info && info.unit) || 'sat');
     Object.keys(all).forEach(function (h) {
       var g = all[h];
       var row = g && g.req ? rows['change-' + g.req] : null;
       var pub = row ? lockPubOf(row) : '';
-      if (pub && list.every(function (pr) { return onlyLockedTo(pr, pub); })) hit = h;
+      if (!pub || !g.mint || canonicalMint(String(g.mint)) !== at || tu !== recordUnit(g)) return;
+      if (wallet && wrongUnitPieces(list, at, recordUnit(g), wallet).length) return;
+      if (list.every(function (pr) { return onlyLockedTo(pr, pub); })) hit = h;
     });
     return hit;
   }
@@ -2110,6 +2147,8 @@
         changeHome();
       }, function (e) {
         changeHome();
+        // the mint said no (spent): nothing came back, whatever its lock says (TAP-C2)
+        if (mintRefusedIt(e)) return no('the mint refused it: ' + String((e && e.message) || e));
         // locked to this phone and signed by the mint: kept as it is, and claimed on the next try
         if (!chk.signed) return no('the mint would not swap it and its signatures do not verify');
         try { keepChange(text, chk.amount); kept(', written down to settle later'); } catch (x) { no(String((x && x.message) || x)); }
@@ -2234,7 +2273,7 @@
         seen[pr.secret] = true;
         return true;
       });
-      if (!list.length || list.length > 500 || lockedProofs(list).length) return false;
+      if (!list.length || list.length > PAYMENT_PROOFS_MAX || lockedProofs(list).length) return false;
       if (dleqAudit(wallet, list).invalid) return false;
       /* In the unit it came in, by its pieces as well as its label: a refund
        * of dollars goes back as dollars, by the dollar wallet, and a label
@@ -2539,6 +2578,8 @@
     var notIt = 'it is not ' + (u === 'sat' ? 'sats' : balanceWord(u));
     // the same pieces twice would be taken for twice what they are (`repeatedProof`)
     if (repeatedProof(list)) return no('it names the same ecash more than once');
+    // as the mint made it, with no witness and no blinded lock's key on it (`plainProof`, TAP-H7)
+    if (list.some(addedToProof)) return no('its pieces carry a witness or a key this phone did not ask for');
     if ((unitOf(info.unit) || String(info.unit || 'sat')) !== u) return no(notIt);
     if (wallet && wrongUnitPieces(list, String(info.mint || ''), u, wallet).length) return no(notIt);
     var here = wallet ? mintOf(wallet) : '';
@@ -2791,9 +2832,13 @@
   /* Paid, by whatever road: every row for these keys goes. `dropLockKey`
    * needs the request's id, and a token scanned in has none — its row was
    * left behind, and with it the right to take the same ecash again. */
+  /* By the key's x alone, as `lockRowFor` and `onlyLockedTo` match it (`sameLockKey`): the mint signs for either parity
+   * byte, so a payment locked to the other one was taken online and left its request's row, and the same ecash was then
+   * taken again with no route (red team 2026-11-22, TAP-C2). */
   function dropLockKeysByPub(pubs) {
     var want = {};
-    (pubs || []).forEach(function (k) { if (k) want[String(k).toLowerCase()] = true; });
+    var xOf = function (k) { k = String(k || '').toLowerCase(); return k.length === 66 ? k.slice(2) : k; };
+    (pubs || []).forEach(function (k) { if (k) want[xOf(k)] = true; });
     if (!Object.keys(want).length) return 0;
     var all = lockKeys(), ids = Object.keys(all), gone = 0;
     ids.forEach(function (id) {
@@ -2802,7 +2847,8 @@
       /* nor ANY WALLET's (08e-cashu-id.js, `cidAnyRequest`): its code may be paid again by a second payer, and that
        * payment is found by the row rather than by a walk of the seed; the ID's inbox takes each delivery once (`cidSeenAdd`) */
       if (/^cid-any-/.test(id)) return;
-      if (want[lockPubOf(all[id])]) { delete all[id]; gone += 1; }
+      var pub = lockPubOf(all[id]);
+      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; }
     });
     if (gone) save(LOCK_KEYS, all);
     return gone;
@@ -3027,7 +3073,7 @@
     var shut = twinShut(open);
     /* A cashier's, whose other half is being paid at this moment: not 409 here, but waited for (08d-till.js
      * `tillSaleGroup`), and then taken against the sale as it stands (review 2 of b19/till, R6). */
-    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw open.twinPaid ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
+    if (shut && !(open.purpose === 'till' && !open.twinPaid)) throw (open.twinPaid || open.closed) ? refundable(paymentRefused(422, shut)) : paymentRefused(409, shut);
     var mint = typeof j.mint === 'string' ? j.mint.replace(/\/+$/, '') : '';
     var onHere = !!mint && mint === String(here || '').replace(/\/+$/, '');
     var listed = Array.isArray(open.mints) && open.mints.length >= 1
@@ -3059,7 +3105,7 @@
     if (kw && wrongUnitPieces(proofs.filter(function (x) { return x && typeof x === 'object'; }), mint, paidIn, kw).length) {
       throw paymentRefused(422, notPaidIn);
     }
-    if (!proofs.length || proofs.length > 500) throw paymentRefused(422, 'That payment holds no usable proofs.');
+    if (!proofs.length || proofs.length > PAYMENT_PROOFS_MAX) throw paymentRefused(422, 'That payment holds no usable proofs.');
     // each piece once, or the sum below counts ecash that is not there (`repeatedProof`)
     if (repeatedProof(proofs)) throw refundable(paymentRefused(422, 'That payment names the same ecash more than once.'));
     var amount = 0;
@@ -3072,6 +3118,11 @@
       }
       amount += one;
     }
+    /* Each piece as the mint made it and nothing else: { id, amount, secret, C, dleq }. A key for a blinded lock (`p2pk_e`,
+     * an Ecash ID's alone) or a witness the payer filled in made pieces locked to this phone that this phone could not sign
+     * for, shown paid all the same (red team 2026-11-22, TAP-H7). */
+    if (proofs.some(function (pr) { return pr.p2pk_e != null; })) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
+    proofs = proofs.map(plainProof);
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross
      * sum, so at a mint that charges per piece a payment could add up to the

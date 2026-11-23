@@ -206,6 +206,9 @@
 
     /* `unit`: the unit of the payment the change is for ('sat' when not
      * named); change in any other unit is refused ("it is not dollars"). */
+    // whether a failed receive was the mint's answer, not its silence (`mintRefusedIt`)
+    mintRefusedIt: function (e) { return mintRefusedIt(e); },
+
     checkChange: function (token, owed, unit) {
       return checkChange(String(token || ''), Number(owed) || 0, unit || 'sat');
     },

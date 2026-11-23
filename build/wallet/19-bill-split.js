@@ -15,6 +15,9 @@
       if (obj && !obj.mint) obj.mint = String(mintUrl || '').replace(/\/+$/, '');
       // a bill is collected in sats (hard rule 3: the record says so)
       if (obj && !obj.unit) obj.unit = 'sat';
+      // another bill in its place: the requests of the one it replaces are closed (`splitCloseBill`)
+      var was = load(K.split, null);
+      if (was && was.id && (!obj || obj.id !== was.id)) splitCloseBill(was);
       save(K.split, obj || null);
       return obj;
     },
@@ -94,7 +97,7 @@
          * ends, and nowhere if the bill has gone. */
         var now = load(K.split, null);
         if (!now || !now.rows) return n;
-        now.rows.forEach(function (r) { if (r.hash && marked[r.hash]) r.paid = true; });
+        now.rows.forEach(function (r, k) { if (r.hash && marked[r.hash]) { r.paid = true; splitCloseShare(now, k); } });
         if (now.rows.every(function (r) { return r.paid; })) {
           /* Marked, not deleted.
            *
@@ -179,7 +182,7 @@
       var s = load(K.split, null);
       if (!s || !s.rows) return null;
       var hit = false;
-      s.rows.forEach(function (r) { if (r.hash === hash) { r.paid = true; hit = true; } });
+      s.rows.forEach(function (r, k) { if (r.hash === hash) { r.paid = true; hit = true; splitCloseShare(s, k); } });
       if (!hit) return s;
       if (s.rows.every(function (r) { return r.paid; })) {
         // marked rather than deleted, so the screen watching it keeps its rows
@@ -210,7 +213,20 @@
       return s;
     },
 
-    splitClear: function () { try { FoxyStore.removeItem(K.split); } catch (e) {} },
+    /* Whether a card's payment noted on a share's row (`splitNoteCard`) still stands: its entry in history being
+     * checked or settled. One refused, or one that never got an entry, does not, and the share can be paid again. */
+    splitCardOpen: function (entry) {
+      if (!entry) return false;
+      var t = load(K.log, []).filter(function (x) { return x && x.hash === entry; })[0];
+      if (!t) return false;
+      return t.state !== 'failed' && t.state !== 'refused';
+    },
+
+    splitClear: function () {
+      var was = load(K.split, null);
+      if (was) splitCloseBill(was);
+      try { FoxyStore.removeItem(K.split); } catch (e) {}
+    },
 
     /* Has the seed been written down and checked?
      *
@@ -464,6 +480,32 @@
       return { changeTo: m[1].toLowerCase(), asked: asked };
     },
 
+    /* The open request of this phone's that a token's change note answers: its id, or ''.
+     *
+     * The note is the payer's word, in ecash anybody can make: `foxy:change:<key>:1` on a
+     * 10,000-sat token made 9,999 sats of change locked to a stranger's key out of any receive,
+     * and PAID said 10,000 (red team 2026-11-22, POS-C2). So change is made only for what this
+     * phone asked: a sat request still open here, at the mint the token was taken at, for the
+     * amount the note names — or more, which leaves this phone no less than it asked — and, for
+     * a till's sale asked at a price that may be old, within the till's 2% under it
+     * (08d-till.js `tillNearPrice`). */
+    changeAskOpen: function (asked, mint) {
+      var want = Math.round(Number(asked) || 0);
+      var at = canonicalMint(String(mint || ''));
+      if (!(want > 0) || !at) return '';
+      var ids = Object.keys(openRequests);
+      for (var i = 0; i < ids.length; i++) {
+        var o = openRequests[ids[i]];
+        if (!o || o.twinPaid || recordUnit(o) !== 'sat') continue;
+        var n = amountOfRecord(o);
+        if (!(n > 0)) continue;
+        var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
+        if (!mints.some(function (m) { return canonicalMint(String(m || '')) === at; })) continue;
+        if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
+      }
+      return '';
+    },
+
     /* The change a scanned token asked for, made and shown.
      *
      * The payer had no route and no exact pieces, so it paid over and named a
@@ -475,8 +517,13 @@
     changeForScanned: function (text, got) {
       var changeInHand = FoxyWallet._changeInHand || (FoxyWallet._changeInHand = {});
       var note = FoxyWallet.changeNoteOf(text);
-      var paid = Math.round(Number(got && got.sats) || 0);
+      var paid = Math.round(Number(got && (got.gross != null ? got.gross : got.sats)) || 0);
       if (!note || !got || got.kept || !(Number(got.changeDue) > 0) || !(paid > note.asked) || !routeOpen()) {
+        return Promise.resolve(null);
+      }
+      // from the mint the token was taken at, which is the one this phone is on: never another mint's money (POS-C2)
+      if (!got.mint || canonicalMint(String(got.mint)) !== canonicalMint(String(mintUrl || ''))) {
+        console.warn('[foxy] change for a scanned token was not made: the phone is no longer on the mint it was taken at');
         return Promise.resolve(null);
       }
       var asked = note.asked;
@@ -770,7 +817,7 @@
            * phone's own earlier claim. Both entries were then written "taken
            * back" and the person told the payer had taken money that was in
            * their pile. History is named after the same pieces and knows. */
-          if (FoxyWallet.txSeen('req-' + fp) || takenBefore(tok.proofs)) {
+          if (FoxyWallet.txSeen('req-' + fp) || takenAnyBefore(tok.proofs)) {
             throw new Error('You have already been paid this ecash.');
           }
           /* And within what this phone takes before it settles (`tillRefusal`),
@@ -820,6 +867,12 @@
         /* Locked to this phone, and signed by the mint: both, or it is not
          * final. The lock was the whole test, and a token nobody had signed
          * was counted and written into history as received. */
+        /* And as the mint made it: a witness filled in, or a blinded lock's key, left pieces locked to this phone that it
+         * could not sign for, kept as received (red team 2026-11-22, TAP-H7). */
+        if ((tok.proofs || []).some(addedToProof)) {
+          throw new Error('This phone is offline and cannot check that ecash\u2019s signatures,'
+            + ' so it was not taken. Scan it again when there is a connection.');
+        }
         if (!mintSigned(dw, tok.proofs)) {
           throw new Error('This phone is offline and cannot check that ecash\u2019s signatures,'
             + ' so it was not taken. Scan it again when there is a connection.');
@@ -830,7 +883,10 @@
          * words, has no row, and with no connection there is no telling
          * whether that payment is new. */
         var row = lockRowFor(mine);
-        if (!row) {
+        /* Nor a row that serves every payment to its key — a cashier code's (`till-`, 08d-till.js) or ANY WALLET's
+         * (`cid-any-`, 08e-cashu-id.js): it stays after a payment is swapped in, so with no route it said yes to the same
+         * ecash again, taken online a minute before (red team 2026-11-22, POS-C1). Answered as for no row at all. */
+        if (!row || /^till-/.test(row) || /^cid-any-/.test(row)) {
           throw new Error('This phone is offline and has no open request that ecash answers, so it cannot'
             + ' tell whether it has been paid this before. Take it when there is a connection, or show them a new request.');
         }
@@ -842,6 +898,13 @@
         if (rowUnit !== unit && !(rowUnit === 'both' && (unit === 'sat' || unit === 'usd'))) {
           throw new Error('That ecash is in ' + balanceWord(unit) + ' and the request was for ' + balanceWord(rowUnit)
             + ', so it was not taken. It is still theirs.');
+        }
+        /* And for no less than the request asked (its row's `amount`, in its unit): a payer who paid [price, 1] online
+         * could show [price] again here (TAP-C2). A row with no amount (any amount, or change) asks none. */
+        var rowWants = Math.round(satsOf((lockKeys()[row] || {}).amount) || 0);
+        if (rowWants > 0 && tok.amount < rowWants) {
+          throw new Error(unit === 'sat' ? 'That payment would be ' + tok.amount + ' sats; the request is for ' + rowWants + '.'
+            : 'That payment would be ' + moneyWords(tok.amount, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
         }
         var id = 'scan-' + FoxyWallet.piecesFingerprint(tok.proofs);
         var before = lockTaken(row);
@@ -855,7 +918,8 @@
         /* And one already swapped in. The row goes when it is claimed, so the
          * store above has nothing to say about ecash that has already landed —
          * the history entry does, and it is named after the same fingerprint. */
-        if (FoxyWallet.txSeen('req-' + id)) {
+        // (and one swapped in online, filed under the clock: its pieces were noted as taken, `noteTaken`)
+        if (FoxyWallet.txSeen('req-' + id) || takenAnyBefore(tok.proofs)) {
           throw new Error('You have already been paid this ecash.');
         }
         // and one this phone is already holding under another name
@@ -1132,6 +1196,20 @@
           recorded = Math.max(0, Math.min(recorded, got - Number(opts.changeSats)));
         }
         var noted = (opts && opts.keptSats != null) ? null : FoxyWallet.changeNoteOf(text);
+        /* Only for a request of this phone's, taken into the wallet the phone is on (`changeAskOpen`):
+         * anything else is a plain payment of all that arrived, and its entry says a change request was
+         * not followed (POS-C2). */
+        var noteIgnored = false;
+        if (noted && got > noted.asked) {
+          var homeHere = !(opts && (opts.away || opts.visit)) && !!intoMint
+            && canonicalMint(String(intoMint)) === canonicalMint(String(mintUrl || ''));
+          if (!homeHere || !FoxyWallet.changeAskOpen(noted.asked, intoMint)) {
+            console.warn('[foxy] a scanned token asked for ' + (got - noted.asked) + ' sats of change for '
+              + noted.asked + ', which is no request open here: none is made, and all ' + got + ' is kept');
+            noted = null;
+            noteIgnored = true;
+          }
+        }
         var noteOwed = (noted && got > noted.asked && routeOpen()) ? got - noted.asked : 0;
         if (noteOwed > 0 && !(changeFor(wallet, noteOwed) > 0)) noteOwed = 0;
         if (noted && noteOwed > 0) recorded = noted.asked;
@@ -1157,6 +1235,7 @@
           entry.changeSats = Math.max(0, Number(opts && opts.changeSats) || 0) + toCard;
         }
         if (noteOwed > 0) { entry.grossSats = got; entry.changeSats = noteOwed; }
+        if (noteIgnored) /** @type {any} */ (entry).changeIgnored = true;
         /* What was already charged to this entry stays charged.
          *
          * Ecash locked to this phone is announced first and swapped in after,
@@ -1186,8 +1265,10 @@
         console.log('[foxy] took', got, 'sats of ecash at', hostOf(tok.mint),
                     tok.amount !== got + toCard ? '(' + (tok.amount - got - toCard) + ' to the mint fee)' : '',
                     toCard ? '(' + toCard + ' went to the card\u2019s own change)' : '');
-        return { sats: got, unit: 'sat', amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
-                 hash: entry.hash, changeDue: noteOwed };
+        /* `sats` is what stays here where a note's change goes back, as the entry has it: PAID showed
+         * what arrived, the change in it (POS-C2). `gross` is what arrived. */
+        return { sats: noteOwed > 0 ? recorded : got, gross: got, unit: 'sat', amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
+                 hash: entry.hash, changeDue: noteOwed, changeIgnored: noteIgnored };
       }).then(null, function (e) {
         // spent, and by this phone: marked so the screen can say that, whether the check found it or the swap was refused
         throw mineIfTaken(e, tok.proofs);
@@ -1559,7 +1640,7 @@
        * token made from pieces already held asks the mint nothing, so two can be
        * made in the same millisecond, and a shared name lost one of them from
        * the books (tests/interleave.js). */
-      var sendHash = 'token-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      var sendHash = sendHashFor(opts);
       /* A send that asks the mint nothing (pieces on hand, or locked ones signed on: every send with no route) still writes
        * its token, its note and its entry: room for those first (`roomFor`), and the last token already on its note
        * (`noteLastToken`), or it is refused here with nothing moved. */
@@ -1905,6 +1986,19 @@
       catch (e) { rows = []; }
       if (!rows.length) return false;
       var one = rows[0];
+      /* Part of the change came, well short of what was owed (`opts.short`, TAP-H6): the rest is still owed on the entry,
+       * and what came is beside it (`changeBack`). The entry's own figure, the payment, stays; what is still owed is out
+       * as owed change is, so the books count what left less what came. */
+      if (opts && opts.short && got > 0) {
+        var usdShort = recordUnit(one) !== 'sat';
+        var owedNow = usdShort ? (satsOf(one.changeAmount) || 0) : (Number(one.changeSats) || 0);
+        if (got < owedNow) {
+          amendTx(hash, Object.assign(usdShort ? { changeAmount: owedNow - got } : { changeSats: owedNow - got },
+                                      { changeState: 'owed', changeBack: got }));
+          console.warn('[foxy] part of the change for that payment came back: ' + got + ' of ' + owedNow + '; the rest is still owed');
+          return true;
+        }
+      }
       if (recordUnit(one) !== 'sat') {
         var cu = recordUnit(one);
         var cgross = satsOf(one.grossAmount) || satsOf(one.amount) || 0;

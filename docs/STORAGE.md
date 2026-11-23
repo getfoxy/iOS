@@ -60,22 +60,40 @@ stops when any of them holds money, or anything that may be money
 
 - with anything in it: a pile (`foxy.cashu.proofs`, `.proofs.<mint>`,
   `.proofs.<mint>@<unit>`), words an older install kept (`foxy.seed.v1`),
-  `foxy.cashu.held`, `.melting`, `.swaps`, `.move`, `.onchain.out`,
-  `.unitswap`, `.convert`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
-  `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`, `.swaps`,
-  `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`, `.sales`,
+  `foxy.cashu.held`, `.melting`, `.swaps`, `.move`,
+  `.unitswap`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
+  `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`,
+  `foxy.cid.inbox`, `.offers`, `foxy.till.inbox`,
   `foxy.store.bringin`, `.broughtleft`;
 - entry by entry: an invoice in `foxy.cashu.quotes` or `.quotes.old` not yet
   expired, with no expiry, not collected (`unclaimed`) or claimed part way
-  (`outputs`); an address in `foxy.cashu.onchain` in its first week, or one the
+  (`outputs`, or a cashier's `tillLocked`: the claim's outputs, random and locked
+  to the keeper, which nothing but that record can rebuild); an address in `foxy.cashu.onchain` in its first week, or one the
   mint said was paid more than it issued; a note in `foxy.txmeta` that still
   holds a sent token (`token`); a row of `foxy.cid.outbox` not `collected` and
-  not `back`;
+  not `back`; a payout of `foxy.cashu.onchain.out` that still holds `proofs` or
+  `outputs`, or that the mint has not said is `PAID` (Build 26 keeps up to 30
+  settled payouts, `{state: PAID, proofs: [], outputs: []}`, for ever: on the
+  list above, one payout ever made stopped every launch); a card's payment kept
+  offline in `foxy.flashcard.kept` whose `state` is `kept` or `posting`, or
+  names none (one that is over, `settled`, `spent`, `retired` or `unwound`,
+  keeps its spent inputs on the row for 60 days); a card swap's row in
+  `foxy.flashcard.swaps` with `asked` (a signature awaited) or `change` (the
+  card's own change) on it (a row of outputs alone is made again from its
+  counter, and Build 26 keeps it until a card swap written 35 days and more
+  later); a cashier's payment in `foxy.till.outbox` with no `sentAt` (not yet
+  sent to the keeper) or marked `stranded` (a sent row keeps its proofs, locked
+  to the keeper, until 7 days past its code's end: on the list above, a cashier
+  phone updating in that week was stopped);
 - any other key of the wallet whose value holds a piece (a secret with its
   signature) or a token anywhere inside it, text that is itself JSON included.
 
 The history (`foxy.cashu.log`, `.audit`), the pieces the mint called spent
-(`foxy.cashu.quarantine`) and every setting are never money. A value the wallet
+(`foxy.cashu.quarantine`) and every setting are never money. Nor is a
+conversion's record (`foxy.cashu.convert`): its sats are in a pile, a melt or
+`foxy.req.unclaimed`, each money on its own, and Build 26 keeps the last
+finished record until another conversion is written, so on the list it stopped
+every launch; it is money only where it holds a piece or a token, as any key. A value the wallet
 would never write is taken as money.
 
 **Leftovers.** Four of those keys are money only while a mint says so, and a
@@ -100,7 +118,7 @@ host already allowed, each question on a circuit of its own, waiting up to
 | leftover | asked | done with | live |
 |---|---|---|---|
 | a token (the last one, a note's) | NUT-07, every piece by its `Y` (NUT-00 hash to the curve, `HashToCurve` in `Foxy/Keychain/NUT13.swift`) | every piece `SPENT` | any piece `UNSPENT` or `PENDING` |
-| an invoice that may be money | NUT-04, `GET /v1/mint/quote/bolt11/<quote>` | `ISSUED` with no claim under way (`outputs`); `UNPAID` five minutes past its expiry (the mint's, or the record's when the mint gives none) | `PAID`; `ISSUED` with a claim under way; `UNPAID` while it can still be paid |
+| an invoice that may be money | NUT-04, `GET /v1/mint/quote/bolt11/<quote>` | `ISSUED` with no claim under way (`outputs`, or a non-empty `tillLocked`); `UNPAID` five minutes past its expiry (the mint's, or the record's when the mint gives none) | `PAID`; `ISSUED` with a claim under way; `UNPAID` while it can still be paid |
 
 An answer that is not clear (no route in time, no answer, a status outside 2xx,
 text that is not the answer, a piece left out, a state not named above) is the
@@ -152,10 +170,30 @@ same way, whole, in the round, whatever the mints said (`Leftovers.carried`,
 are still listened for, its end plus seven days), the lock keys
 (`foxy.req.lockkeys`: a row from before the words is the only key that opens a
 late payment), a card's lifted limits and change due (`foxy.flashcard.lifted`,
-`.due`) and `foxy.cid.recover`. They come once for the same old stores: the file's
-meta `carried` names the stores' print once they are written, so a row the wallet
-has emptied since is never brought back while something else of those stores is
-still owed an answer. Such rows alone make a leftovers store that stops nothing
+`.due`), `foxy.cid.recover`, and the Ecash ID's own rows (`foxy.cid.shown`,
+`foxy.cid.ids`, `foxy.cid.any`: without them the phone listens for none of its
+IDs), and the keeper's notes of sale keys (`foxy.till.sales`: no piece and no
+private key, but what spends a sale delivered and not yet swapped in; Build 26
+keeps a note whose swap the mint refused, so as money it stopped the keeper's
+launch for good), and a card's own rows: the cards this phone set up
+(`foxy.flashcard.cards`, each card's refund key and index and its pieces by
+nonce, the only record a lost card's money is taken back by; without it the
+phone no longer owns its cards), what it put on each (`foxy.flashcard.loaded`)
+and each card as last read (`foxy.flashcard.seen`). The page joins a card's rows
+card by card and piece by piece, the file's own fields and pieces kept, and a
+card set up again on the new version keeps its row, the old one kept aside in
+`foxy.store.broughtleft` (09-bring-in.js, `mergeCards`). They come once for the
+same old stores: the file's meta `carried` names the stores' print once they are
+written, so a row the wallet has emptied since is never brought back while
+something else of those stores is still owed an answer. The mark has a version
+(`Leftovers.carriedVersion`, now 2: `2:<print>`). Build 27 wrote the print alone
+(version 1) and carried none of the rows added since (`Leftovers.carriedSince2`:
+the card's three, `foxy.till.sales`, and the pieces set aside,
+`foxy.cashu.quarantine`, dollars and sats, which stay never money). A file with
+that mark whose leftovers are asked already, over old stores that hold any of
+those rows, is given them once more, alone, in a round of their own with
+nothing asked of any mint (`Found.carriedOwed`, the check's `carryOnly`): never
+a row it was given already and never a money key; the mark becomes version 2. Such rows alone make a leftovers store that stops nothing
 (`leftoversLight`). In a store whose text could not be read exactly they are
 money, as everything in it is.
 
@@ -632,7 +670,7 @@ invoices at once, as a connect does (`tests/store-leftovers.js`).
 | which seed the counter, lock-key and reach files count for, and the counter and lock-key files as this build last left them, `{"files": {name: fingerprint}, "seed": "<tag>"}` (the seed's tag, a hash of one public key; a fingerprint is a hash, a size and a time; `SEED-ADOPT-ORDER.md`) | `Application Support/foxy-counters-seed.json` | excluded, set again after every write | `completeUntilFirstUserAuthentication` |
 | how far the old seed was read, moved out of the way while a seed is replaced, put back if it is not | `Application Support/foxy-reach.parked.<tag>.json` | excluded | as above |
 | the staged page and scripts | `Library/Caches/web/` | — | code only, no wallet data |
-| the last run's diary: the lines a bug report rests on, redacted, saved as it goes and read back and deleted at the next launch (`FieldLog`) | `Library/Caches/foxy-lastrun.log` | excluded | `completeUnlessOpen` |
+| the last run's diary: the lines a bug report rests on, from a fixed list, redacted, at most 3,000, saved as it goes in every build, Release included, and read back and deleted at the next launch (`FieldLog`) | `Library/Caches/foxy-lastrun.log` | excluded | `completeUnlessOpen` |
 | last Tor transport that worked, and how long a bridge is remembered (`foxy.tor.transport`, `.since`) | `UserDefaults` | — | — |
 | how the seed is kept, `device` or `none` (`foxy.seed.protection`, `SEED-HANDLING.md`); absent means `device` | `UserDefaults` | — | — |
 | whether `seedMigrate` may still write words from the page (`foxy.seedMigrate.closed`, `SeedMigrationWindow`); closed, it still compares them with a saved seed | `UserDefaults` | — | — |

@@ -564,6 +564,9 @@ enum CardOwner {
             guard let text = body["value"] as? String, text.utf8.count <= 2 * mostValueBytes,
                   let value = try? NUT13.bytes(hex: text), label.accepts(value) else { return nil }
             if label == .setOwner, !isOwnerKey(value) { return nil }
+            /* a yes to a reset is to the whole reset (no value) or to giving up one opening's change (its number): never the 80 bytes a
+             * reset can carry, which no flow asks a yes to and whose alert would name an opening (red team 2026-11-22 H4) */
+            if label == .reset, value.count > 1 { return nil }
             return Approval(label: name, value: value, mint: nil, units: nil, figures: nil, card: card, keep: false, at: at, lift: lift)
         case .setCard:
             guard let text = body["mint"] as? String, (1...77).contains(text.utf8.count),
@@ -692,6 +695,20 @@ enum CardOwner {
         var window: UInt8?
         /// The card said in this tap that it has an owner (GET_INFO byte 16): a REFRESH is signed only for such a card, held.
         var owned = false
+    }
+
+    /// What this phone keeps of a card after a SELECT of its applet (NFC-H1). A card chosen again drops its owner's grant
+    /// (the applet holds it CLEAR_ON_DESELECT) and answers its limit on one payment as 0 to anyone without it, which is "no
+    /// limit" on the card. Kept as granted, that masked 0 was read as the card's own figure (`limitsSeen`), and a SET_LIMIT
+    /// with the limit off then matched it and signed with nobody asked. So the grant and the limits it showed go; the card's
+    /// key stays, since the same card is still in the field and its key is not asked again (`cardLook`). A SELECT the card
+    /// refused leaves nothing of this tap's card.
+    static func seenAfterSelect(_ seen: Seen, chosen: Bool) -> Seen {
+        guard chosen else { return Seen() }
+        var after = seen
+        after.granted = false
+        after.limits = nil
+        return after
     }
 
     /// Whether a GET_INFO answer (29, 30, 42, 43, 51, 55 or 59 bytes) says the card has no owner: byte 16.
@@ -1032,9 +1049,20 @@ enum CardOwner {
     }
 
     /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only
-    /// in a tap where the card said it had no owner and its key was never seen take one here (the tap that sets it up). Any other device
-    /// that answers 9000 to it moves nothing.
-    static func pegsAtSetUp(seen: Seen) -> Bool { seen.unowned && !seen.setUpBefore && seen.key != nil }
+    /// in a tap where the card said it had no owner and its key was never seen take one here (the tap that sets it up), and only where
+    /// nothing is pegged for that key yet. Any other device that answers 9000 to it moves nothing: an answer nothing proves never
+    /// replaces what the keeper agreed to (red team 2026-11-22 H3).
+    static func pegsAtSetUp(seen: Seen, pegs: [Peg]) -> Bool {
+        guard seen.unowned, !seen.setUpBefore, let key = seen.key else { return false }
+        return !pegs.contains(where: { $0.card == key })
+    }
+
+    /// Whether the owner key signs a load (ALLOW_LOAD, every top-up, which needs no yes): only in a card session open now, for the card
+    /// held, as it gave its key in this tap (GET_KEY). Never for a key and nonce with no card in the field (red team 2026-11-22 M5).
+    static func loadSigns(_ request: SignRequest, seen: Seen, sessionOpen: Bool) -> Bool {
+        guard request.label == .load, sessionOpen, let key = seen.key else { return false }
+        return key == request.key
+    }
 
     /// Whether a RESET_CARD (P1 = 0) answered 9000 lets this phone forget `key`'s set-up and its pegs: only after this phone signed a
     /// reset for that key in this tap, against the keeper's yes. A device that answers 9000 to a reset nobody signed moves nothing.
@@ -1105,15 +1133,17 @@ enum CardOwner {
     }
 
     /// Whether every figure a limit carries is the card's own as it said it in this tap, or a figure pegged for this card whose sats
-    /// stay within half and twice of the sats it was pegged at (0 only where it was pegged at 0). Only on a bitcoin card (`seen.unit`
-    /// 0): a dollar card's figures never move.
+    /// stay within half and twice of the sats it was pegged at. A figure pegged at 0 (turned off) never passes this way: a figure the
+    /// keeper turned off stays off on the card, so an honest write of it is the card's own figure, the first check; a 0 that passes
+    /// here could be a peg written by an answer nothing proves, turning every limit off unasked (red team 2026-11-22 H3). Only on a
+    /// bitcoin card (`seen.unit` 0): a dollar card's figures never move.
     static func repegged(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
         guard let limits = seen.limits else { return false }
         let peg = seen.unit == 0x00 ? pegs.first(where: { $0.card == request.key })?.figures ?? [:] : [:]
         return figures(request.value).allSatisfy { figure, n in
             if limits[figure] == n { return true }
             guard let was = peg[figure] else { return false }
-            if was == 0 { return n == 0 }
+            if was == 0 { return false }
             return UInt64(n) * 2 >= UInt64(was) && UInt64(n) <= UInt64(was) * 2
         }
     }
@@ -1268,7 +1298,8 @@ enum CardOwner {
                             message: card + " It will hold \(holds) at \(mint), and money it cannot spend goes back to this phone's own key.",
                             yes: "Move", askOwner: true, reason: "Move a card to another mint")
         case .reset:
-            guard let opening = approval.value?.first else {
+            // the let-go of one opening's change is a value of one byte, its number; anything else is a whole reset
+            guard let value = approval.value, value.count == 1, let opening = value.first else {
                 return Question(title: "Reset this card?",
                                 message: card + " It goes back to how it came, with a new key, and this phone no longer owns it.",
                                 yes: "Reset", askOwner: true, reason: "Reset a card")

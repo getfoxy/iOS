@@ -1474,7 +1474,8 @@ function cardGate() {
     return Object.entries(figuresOf(v)).every(([f, n]) => {
       if (l[f] === n) return true;
       if (peg[f] === undefined) return false;
-      return peg[f] === 0 ? n === 0 : n * 2 >= peg[f] && n <= peg[f] * 2;
+      // a figure pegged at 0 (turned off) never passes this way: the card's own 0 already does (red team 2026-11-22 H3)
+      return peg[f] !== 0 && n * 2 >= peg[f] && n <= peg[f] * 2;
     });
   };
   const keepPeg = (key, figs, rate) => {
@@ -1618,9 +1619,10 @@ function cardGate() {
       }
     } else if (c[1] === 0x33) {
       /* the holder's numbers at a first set-up, pegged at those sats (CardsPegs): only in the tap that sets the card up, the card having
-       * said no owner and its key never set up here (CardOwner.pegsAtSetUp) */
+       * said no owner and its key never set up here, and never over a peg kept for the key (CardOwner.pegsAtSetUp) */
       const v = c.slice(5, 5 + c[4]);
-      if (g.seen.key && g.seen.unowned && !g.seen.setUpBefore && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(g.seen.key, figuresOf(v), rateOf(v) || 0);
+      if (g.seen.key && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === g.seen.key)
+        && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(g.seen.key, figuresOf(v), rateOf(v) || 0);
     } else if (c[1] === 0x51 && c[2] === 0) {
       // only after this phone signed a reset for the key in this tap (CardOwner.dropsAtReset)
       if (g.seen.key && g.seen.resetSigned === g.seen.key) {
@@ -1646,6 +1648,12 @@ function cardGate() {
         && g.seen.limits.day === 0 && (x.from.tap === undefined || g.seen.limits.tap === 0))) return 'putBack';
     const n = yeses.findIndex((a) => !a.lift && matches(r, value, a));
     return n >= 0 ? 'yes:' + n : null;
+  };
+  /* CardOwner.loadSigns: a load is signed only for the card held, as it gave its key in this tap (red team 2026-11-22 M5); a wallet
+   * call a suite makes with the card as its link has no session the phone carried, as for `allows` */
+  g.loadAllows = (m) => {
+    if (!g.open) { g.unwatched = (g.unwatched || 0) + 1; return true; }
+    return !!g.seen.key && g.seen.key === String(m.key).toLowerCase();
   };
   // cardOwnerAllows: true where the phone signs `m` ({ key, label, nonce, value }, a label other than load)
   g.allows = (m) => {
@@ -2177,6 +2185,7 @@ function nativePhone(opts) {
       // a record's refund key, only where it is this phone's own: derived again at the lock-key index the page names
       // (the keeper's yes, where the suite holds the phone to it: NativeSeedBridge.swift `cardOwnerAllows`)
       if (phone.gate && m.label !== 'load' && !phone.gate.allows(m)) return no('Nothing was changed on the card.');
+      if (phone.gate && m.label === 'load' && !phone.gate.loadAllows(m)) return no('Nothing was changed on the card.');
       if (m.label === 'set-card' && !(Number.isInteger(m.refundIndex) && m.refundIndex >= 0)) return no('Nothing was changed on the card.');
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cardOwnerSign', 'read')) return no(SAYS.unreadable);
@@ -2237,6 +2246,8 @@ function nativePhone(opts) {
      * says no (`phone.hooks.cardApprove`); which yes a signature needs is the Swift's to hold (CardOwner.matches, FoxyTests). */
     cardOwnerApprove(m) {
       if (typeof m.label !== 'string' || !CARD_LABELS.includes(m.label) || m.label === 'load') return no(SAYS.bad);
+      // a yes to a reset: the whole reset (no value) or one opening's let-go (one byte), never 80 bytes (CardOwner.approval, red team H4)
+      if (m.label === 'reset' && typeof m.value === 'string' && m.value.length > 2) return no(SAYS.bad);
       // no limit (`off`) only for figures the yes sets, each once (CardOwner.approval)
       if (m.off !== undefined && !(Array.isArray(m.off) && m.label === 'set-limit' && Array.isArray(m.figures)
           && m.off.every((f, i) => m.figures.includes(f) && m.off.indexOf(f) === i))) return no(SAYS.bad);

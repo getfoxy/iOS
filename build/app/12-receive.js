@@ -402,7 +402,7 @@
     const kept = {};
     let let_go = 0;
     keys.forEach(k => {
-      const share = /\|(split:\d+)\|/.exec(k);
+      const share = /\|(split:[^|]+)\|/.exec(k);
       if (share && share[1] !== paid) kept[k] = all[k]; else let_go += 1;
     });
     this._creqs = kept;
@@ -482,7 +482,8 @@
     const W = window.FoxyWallet;
     // the wait is over, whichever way it went
     if (this.hideStage) this.hideStage('waitPayer');
-    const split = /^split:(\d+)$/.exec(String(ev.purpose || ''));
+    // a share of a bill: 'split:<bill>:<share>' (`spPurpose`); one of the older form, 'split:<share>', is an ordinary payment
+    const split = /^split:([0-9a-z]+):(\d+)$/.exec(String(ev.purpose || ''));
     const onIt = split ? /^sp/.test(String(this.state.screen || '')) : this.state.screen === 'confirm';
     /* A payment more than 2% under a sale the till asked for with no route (08d-till.js `tillShortAsk`): the cashier
      * says whether it pays it, the payer waiting on the answer. */
@@ -531,7 +532,7 @@
     /* Answered, so the request it answered is not offered again. Whichever way
      * it went: a refused payment's request may be closed too, and a fresh one
      * costs nothing. */
-    if (this.forgetRequests) this.forgetRequests(split ? 'split:' + split[1] : '');
+    if (this.forgetRequests) this.forgetRequests(split ? split[0] : '');
     if (ev.stage !== 'paid') {
       // short of a sale and NOT PAID: taken for the keeper as no sale, and the sale still asks its whole price
       if (ev.tillNotSale) {
@@ -551,8 +552,15 @@
      * told about (three in a row).
      *
      * Marked seen before the history pass runs, because that pass is what
-     * queues them and it is one line below. */
-    if (split && ev.id) this.txIsNew('req-' + ev.id);
+     * queues them and it is one line below.
+     *
+     * Only a payment that does pay a share (`spShareHit`): of the bill on file or on screen, unpaid, and for at least
+     * its amount. A payment to a request of a bill stopped or replaced, to a share already paid, or for less than the
+     * share was taken all the same and ticked a share it did not pay, with nothing on screen to say it had come. It is
+     * now an ordinary payment, announced as one. */
+    const share = split ? this.spShareHit(split[1], Number(split[2]), ev) : null;
+    if (split && !share) console.log('[foxy] split: a payment to a share\u2019s request pays no share still owed here; it is an ordinary payment');
+    if (share && ev.id) this.txIsNew('req-' + ev.id);
     /* Nor one that is still to be carried home: it is announced when it has
      * landed at this phone's own mint, and not before (`carryHomeNow`). */
     const carrying = /^carry:/.test(String(ev.purpose || '')) && !!this.carryHomeNow;
@@ -568,14 +576,12 @@
       this.carryHomeNow();
       return;
     }
-    if (split) {
-      const idx = Number(split[1]);
-      const pending = W.splitPending && W.splitPending();
-      const row = pending && pending.rows && pending.rows[idx];
-      if (row && !row.paid) {
-        this.spMarkPaid(idx, row.hash);
+    if (share) {
+      const idx = share.idx;
+      if (share.row) {
+        this.spMarkPaid(idx, share.row.hash);
         if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
-      } else if (!pending && !(this.state.spInvoices || []).length) {
+      } else {
         /* Paid by tap before the share's invoice was made, so there is no row
          * yet: the tally is marked, and the rows are written as paid when
          * they arrive (`spMakeInvoices`). */
@@ -586,7 +592,8 @@
       return;
     }
     // as a scanned token: the invoice screen closes, and the history pass announces it
-    if (this.state.screen === 'confirm') this.closeReceive();
+    // (named for the entry it wrote, `req-<id>`, which a till's tip on this screen goes with: 26p-till-tips.js `tillTipBind`)
+    if (this.state.screen === 'confirm') this.closeReceive(ev.id ? 'req-' + ev.id : '');
     this.noteReceived();
     /* And small change is made from it. Only a send armed this, so a wallet
      * that had just been paid 8,357 sats in five pieces sat online for twenty
@@ -1166,6 +1173,9 @@
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+     * would be paid or taken under the lock, out of sight. */
+    if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');
     const kind = W.classify(t);
     /* In the till nothing is paid and nothing is joined: a token is taken, the rest is said no to (26m-till.js, `tillAccept`).
@@ -1301,9 +1311,20 @@
                             recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN' }));
       return true;
     }
-    if (off && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
-      console.log('[foxy] offline, and the invoice is from this mint: paying it with a token');
-      this.payThisMintWithToken(sats);
+    /* To the confirmation first, its amount and "paid as a token" said, and SEND makes the token (QR-C1). The token was
+     * made and put on screen at the scan once: a payee standing there who showed a QR for more than was agreed could scan
+     * it off the screen before the payer had read the amount. One tap more, offline only.
+     *
+     * And only with no connection coming. At every launch, and on a return where Tor connects again, the phone works
+     * offline until it is up (home first), so this came first then too and an online phone made a bearer token at the
+     * scan. With a connection on its way the invoice goes to the ordinary confirmation below, which waits at CHECKING
+     * and pays through the mint. */
+    if (off && !this.connecting() && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
+      console.log('[foxy] offline, and the invoice is from this mint: to the confirmation, to be paid with a token');
+      this.setState(p => ({
+        screen: 'sendConfirm', stack: p.stack.concat([p.screen]), flow: 'send', asset: 'BITCOIN', network: 'LIGHTNING',
+        recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN', payAsToken: t,
+      }));
       return true;
     }
     if (off && !this.connecting()) {
@@ -1367,6 +1388,10 @@
   announcePayment(ev) {
     const W = window.FoxyWallet;
     this.refreshBalance();
+
+    /* A cashier's till says PAID for the till's money alone: this phone's own, arriving in the shift, waits for the end
+     * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */
+    if (this.tillHoldsPaid && this.tillHoldsPaid(ev)) { this.tillHoldPaid(ev); return 'held'; }
 
     /* Change is never a payment received. It is the rest of a payment this
      * phone made, and it was counted when it came back; swapping it in later

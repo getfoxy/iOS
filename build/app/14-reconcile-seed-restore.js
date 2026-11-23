@@ -221,8 +221,13 @@
       document.body.appendChild(back);
     };
 
+    /* An on-chain address given out from this phone has a key only this phone holds: money sent to it after the wipe
+     * cannot be collected, words or not (ONC-H2). Said on the first prompt, with no step added. */
+    let atRisk = 0;
+    try { atRisk = (window.FoxyWallet && window.FoxyWallet.onchainAtRisk) ? window.FoxyWallet.onchainAtRisk() : 0; } catch (e) { atRisk = 0; }
     ask('DELETE ALL DATA',
-        'Are you sure you want to delete the keys and all data on this device?',
+        'Are you sure you want to delete the keys and all data on this device?'
+        + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : ''),
         () => ask('ARE YOU TRIPLE SURE?',
           'Every mint balance on this phone is erased and a new seed phrase is '
           + 'generated. Only this wallet’s twelve words can bring it back.',
@@ -259,9 +264,15 @@
     clearInterval(this._refreshT);
     // nothing waits to keep a choice in a wallet that is gone (10-pin.js, `holdSwapWatchStop`)
     if (this.holdSwapWatchStop) this.holdSwapWatchStop();
+    // nor watches the invoices of a bill that was in it
+    clearTimeout(this._spResumeT);
+    if (this.spStopWatch) this.spStopWatch();
+    this._spWatching = null;
+    this._spWatchedAt = 0;
     this.setState({
       walletLive: false, balSats: null, balUsd: null,
       screen: 'home', stack: [], contacts: [], txs: [],
+      spPaid: [], spInvoices: [], spShares: null, spBill: '',
     });
     console.log('[foxy] device wiped;', res.removed, 'keys removed, new seed generated');
     this.toast('Everything erased. A new seed phrase was generated.');
@@ -300,6 +311,8 @@
       const dy = Math.abs(t.clientY - y0);
       const ms = Date.now() - t0;
       if (dx < TRAVEL || dy > SLOP || ms > 800) return;
+      // nothing under the lock, nor under a PIN pad, which has its own way out
+      if (this._pinLocked || this._pinEl) return;
 
       // the menu is a layer, not a screen: close that first
       if (this.state.open0) { this.setState({ open0: false }); return; }

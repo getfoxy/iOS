@@ -10,6 +10,8 @@
  * A device that repeats a card's public answers and says 9000 to every load is handed nothing it could strike a row off with.
  *
  * The card is the model (tests/flashcard-card.js), at a till that is a second phone.
+ * And (5, red team 2026-11-22 H1) a card held to the same sheet again is asked to prove its key again: a pretend card replaying the
+ * card's key gets no PIN and no piece.
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 
@@ -117,6 +119,41 @@ async function world() {
     const after = owedRows(R);
     ok(loads === 0 && after.some((r) => !r.blind && r.amount === 300 && !r.tried) && w.why === 'pin-needed' && card.balance() === before + paid.change.sats,
        '4  a device that says "no PIN" is still sent no piece: the 300 stays owed, untouched', JSON.stringify(Object.assign({ loads, owed: after }, w)));
+  }
+
+  /* ---- 5: red team 2026-11-22 H1 (p3-link-again-skips-auth.js): a load tap whose card left part way, and the same sheet held to a
+   * pretend card replaying its key: the card is asked to prove its key again (AUTH), and a device that cannot is sent no PIN and no
+   * piece, and nothing is struck off what is owed ------------------------------------------------------------------------------ */
+  {
+    const H = await funded({ feePpk: 0 }, 20000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: false });
+    card.tap();
+    const seen = await H.W.cardLook(card, { short: true });
+    await H.W.cardKeysAsk(card, seen, '1234');
+    card.tap();
+    await H.W.cardPrepare(seen, 5000);
+    const fake = pretend(card);
+    let left = false;
+    H.nfc = {
+      tap: () => { if (!left) card.tap(); },
+      send: (apdu) => {
+        if (left) return fake.send(apdu);
+        if (String(apdu).toLowerCase().slice(2, 4) === '30') { left = true; return Promise.reject(new Error('card lost')); }
+        return card.send(apdu);
+      },
+    };
+    card.tap();
+    const before = card.balance();
+    const w = await H.W.cardSession('Tap card', (link) => H.W.cardWrite(link, { pin: '1234', only: card.key }),
+                                    { again: (e) => (e && e.card === 'gone' ? 'Hold for the rest.' : '') })
+      .then((x) => ({ amount: x.amount, left: x.left }), (e) => ({ error: (e && e.card) || e.message }));
+    H.nfc = null;
+    const fakeSaid = fake.sent.map((a) => a.slice(2, 4));
+    const owed = H.W.cardOwed().filter((r) => r.card === card.key).reduce((n, r) => n + (Number(r.amount) || Number(r.sats) || 0), 0);
+    ok(left && fake.auth > 0 && !fakeSaid.includes('40') && !fakeSaid.includes('30') && card.balance() === before && owed === 5000,
+       '5  the sheet asks for the card again: a device giving its key is asked to prove it, and is sent no PIN and no piece; the 5,000 stays owed',
+       JSON.stringify(Object.assign({ auth: fake.auth, said: fakeSaid.join(' '), owed }, w)));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-change-tap-loads check(s) failed' : 'all flashcard-change-tap-loads checks pass'));

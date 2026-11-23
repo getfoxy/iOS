@@ -135,7 +135,13 @@ enum Route {
         }
         if TorService.isRunning { return startOnce(TorService.socksSession(circuit: circuit), request, redirects: redirects, counted(done)) }
 #endif
-        guard unprotected else { return nil }
+        /* Checked again here, at the moment it would leave in the clear: a caller's check was made before a wait (the person's Allow,
+         * a retry), and Tor may have gone and the open connection been chosen since. An .onion never goes this way, whatever was
+         * checked before: the phone's resolver would be asked for it in the clear. */
+        guard unprotected, clearPathProblem(request.url) == nil else {
+            if unprotected { print("[foxy] route: a request to", LogRedaction.host(request.url?.host), "not sent on the open connection") }
+            return nil
+        }
         let task = clearSession.dataTask(with: request)
         redirectGuard.collect(task, limit: largestAnswer, redirects: redirects, counted(done))
         task.resume()
@@ -428,6 +434,15 @@ enum Route {
             return onionNeedsTor
         }
         return nil
+    }
+
+    /// Whether a request may leave on the open connection (`start`): a URL Foxy asks for at all (`urlProblem`), and never an
+    /// .onion, which only Tor reaches and the phone's resolver would be asked for in the clear.
+    static func clearPathProblem(_ url: URL?) -> String? {
+        guard let url else { return "That is not a mint address Foxy will use." }
+        let host = (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        if host.hasSuffix(".onion") || host == "onion" { return onionNeedsTor }
+        return urlProblem(url)
     }
 
     /// The one refusal a request to an .onion gets only because Tor is not up
@@ -936,7 +951,7 @@ enum HostApprovals {
         asking = h
         let prompt = NativePrompt(
             title: "Allow Foxy to contact \(h)?",
-            message: "Foxy has not contacted this address before. It happens when you add a mint, receive a token from one, or pay a lightning address. If you did not just do one of those, tap Don't Allow. Allowing it also allows addresses under it, such as pay.\(h).",
+            message: "Foxy has not contacted this address before. It happens when you add a mint, receive a token from one, pay a lightning address, or pay a request that names a website. If you did not just do one of those, tap Don't Allow. Allowing it also allows addresses under it, such as pay.\(h).",
             no: "Don't Allow", yes: "Allow", yesStyle: .default)
         NativePrompts.ask(prompt, on: presenter) { allowed in
             guard allowed else {

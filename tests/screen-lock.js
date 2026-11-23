@@ -197,7 +197,7 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
     };
     const body = ['pinOverlay(opts) {', 'pinDismiss() {', 'pinSetup(onDone) {', 'pinSetupPads(onDone) {',
                   'pinConfirmWarning(pin, onDone) {', 'pinTry(pin) {', 'pinLock() {',
-                  'pinUnlocked() {', 'watchWake() {', 'wakeWork() {']
+                  'pinUnlocked() {', 'lockInert(on) {', 'watchWake() {', 'wakeWork() {']
       .filter(sig => sig !== 'wakeWork() {' || src.indexOf('\n  ' + sig) >= 0)
       .map(method).join(',\n');
     /* `face` is what the phone answers when a face is asked: 'yes', 'no' or
@@ -356,6 +356,23 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
       no.app.pinSetup((v) => { said = v; });
       await settle(); await settle();
       ok(!no.root() && said === false && no.W.pinIsSet() === false, 'a face that says no: no pad, no PIN, and the set-up told it was given up');
+    }
+
+    /* ---- how long away locks (LOCK-C1) ---------------------------------
+     *
+     * The native side tells the page a real trip to the background as one second at least, however short
+     * (`TorReturn.pageAway`), and a focus taken and given back (Face ID, Control Center, the card's sheet) as 0. One
+     * second locks; 0 does not. */
+    {
+      const trip = (away) => {
+        const t = mount(realPin({ 'foxy.secure.choice': '"none"' }), 'yes');
+        Object.assign(t.app, { fcSheetGone() {}, setUpAfterReturn() {}, riderWhenSeen() {}, wakeWork() {} });
+        t.app.watchWake();
+        t.app._onWake(away);
+        return t;
+      };
+      ok(trip(1).app._pinLocked === true, 'half a second in the background, told as 1: locked');
+      ok(!trip(0).app._pinLocked, 'a Face ID prompt with no trip to the background, told as 0: not locked');
     }
 
     /* ---- a return's work waits for the lock --------------------------

@@ -800,10 +800,13 @@
     },
 
     /* Was this invoice made by the mint this wallet pays from? True only when
-     * its signing node is that mint's known node (05-paying-this-mint.js). */
+     * its signing node is that mint's known node (05-paying-this-mint.js), the
+     * signature checked against the node it names, and only for a bitcoin
+     * invoice that has not expired (QR-C1): a testnet or regtest invoice, or
+     * one past its time, is not a payment to make with a token. */
     invoiceFromThisMint: function (bolt11) {
       var node = mintUrl ? mintNodeOf(mintUrl) : null;
-      return !!(node && invoicePayee(bolt11) === node);
+      return !!(node && mainnetInvoice(bolt11) && invoiceUnexpired(bolt11) && invoicePayee(bolt11) === node);
     },
 
     /* Back in the foreground: the seed read now, while the person is looking,
@@ -860,7 +863,7 @@
      * given `deliverTo` (an onion address from openInbox), where the payer's
      * wallet posts the payment. Without one, the payer's wallet shows a token
      * and it is scanned here. With no amount the payer chooses it. `purpose`
-     * is told back when it is paid ('receive', or a split's 'split:<n>').
+     * is told back when it is paid ('receive', or a split's 'split:<bill>:<n>').
      * '' when it cannot be made. */
     /* `opts.unit`: 'sat' (as it always was) or 'usd', and `amount` is then
      * in that unit (sats, or cents). '' when the mint does not issue the
@@ -1303,6 +1306,9 @@
      * weigh it against — which the screen has to say. */
     /* The payment reader, for the tests: what `_requestPaid` does first. */
     readPayment: function (body) { return readPayment(body, mintUrl); },
+
+    /* Close the open requests for one share of a bill, or for a whole bill ('split:<bill>:'), 07-request-delivery.js. */
+    closeRequests: function (purpose) { return closeRequests(purpose); },
 
     readQuote: function (text) {
       var got = null;
@@ -2275,6 +2281,10 @@
           delete FoxyWallet._requestsBeingPaid[p.id];
           dropOpenRequest(p.id);
           answer(200, '');
+          /* The change goes back before the claim, as ever, so the payer still on the link gets it: what could make the
+           * pieces ones this phone cannot sign for (a witness the payer filled in, a blinded lock's key) is taken off or
+           * refused in `readPayment` (`plainProof`, red team 2026-11-22, TAP-H7). Waiting for the claim instead left the
+           * change made after the payer had let the link go (tests/change-leg.js 9). */
           if (!away) changeBack(p, over);
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);

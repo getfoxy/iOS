@@ -201,6 +201,9 @@
       return out;
     }
     if (landed >= 0 && amount > landed) amount = Math.floor(landed);
+    /* At the mint the sale landed at, as its row says: the phone may be on another by now, and a tip paid from there would
+     * come out of money that is not the sale's (red team 2026-11-22, DEP-T1). */
+    if (saleRow.mint) mint = canonicalMint(String(saleRow.mint));
     if (!(amount > 0)) return out;
     if (hash) {
       var sales = load(K.tillTipSales, []);
@@ -300,7 +303,8 @@
     if (canonicalMint(mintUrl || '') !== r.mint) return null;
     var pay;
     try {
-      pay = FoxyWallet.cashuIdPay(r.cid, r.amount, { unit: r.unit, read: { id: r.cid, nostr: r.nostr }, name: r.name, memo: 'Tip to ' + r.name });
+      pay = FoxyWallet.cashuIdPay(r.cid, r.amount, { unit: r.unit, read: { id: r.cid, nostr: r.nostr }, name: r.name, memo: 'Tip to ' + r.name,
+                                                     tillTipTo: r.name, tillTipSale: r.sale || '' });
     } catch (e) { pay = Promise.reject(e); }
     return Promise.resolve(pay).then(function (res) {
       tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String((res && res.hash) || ''), relayed: !!(res && res.sent) });

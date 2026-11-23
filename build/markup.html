@@ -88,20 +88,21 @@ html,body{margin:0;height:100%;background:#111214;font-family:SatSymbol,Figtree,
 @keyframes tpArrow{0%,100%{transform:translateY(6px);opacity:.45}50%{transform:translateY(-4px);opacity:1}}
 @media (prefers-reduced-motion:reduce){[data-tp-move]{animation:none!important}[data-tp-fill]{transition:none!important}}
 /* The keeper's card tap animations (build/app/26h-tap-anim.js): SETUP, ADD CASH, PAY (with change, two taps), drawn in the top half of the screen behind the phone's NFC sheet, above where the sheet comes. Every motion is a keyframe of transform or opacity; script sets the stage (`data-fa-key`) at its boundaries only. Under Reduce Motion nothing moves and each stage is drawn as it ends. */
-[data-fa]{display:none;position:absolute;left:0;right:0;top:calc(max(20px, env(safe-area-inset-top)) + 8px);height:calc(46vh - max(20px, env(safe-area-inset-top)) - 8px);flex-direction:column;align-items:center;justify-content:center;padding:0 16px;box-sizing:border-box;pointer-events:none;color:#0B0B0B;font-family:Sora,system-ui,sans-serif;text-align:center;--fa-ch:clamp(104px, calc(46vh - max(20px, env(safe-area-inset-top)) - 158px), 200px)}
+/* The room is from under the status bar to just above the sheet: iOS's NFC sheet is about 402 pt tall (its top at 54% of an iPhone 17 Pro's 874), taken as the same on every phone, so the room ends 412 pt (10 to spare) above the foot. The word's row, the gaps and the card are sized by the room: the card as tall as the room less the word and 100 pt (the gaps, the bars and the amount), 64 to 300 pt, in its own proportions; on a phone of the SE's height everything is smaller and still above the sheet. */
+[data-fa]{display:none;position:absolute;left:0;right:0;--fa-top:calc(max(20px, env(safe-area-inset-top)) + 8px);--fa-room:calc(100vh - 412px - var(--fa-top));top:var(--fa-top);height:var(--fa-room);flex-direction:column;align-items:center;justify-content:center;padding:0 16px;box-sizing:border-box;pointer-events:none;color:#0B0B0B;font-family:Sora,system-ui,sans-serif;text-align:center;--fa-wh:clamp(40px, calc(var(--fa-room) * .145), 56px);--fa-ch:clamp(64px, calc(var(--fa-room) - var(--fa-wh) - 100px), 300px)}
 #foxy-stage[data-anim="1"]>[data-fa],[data-fa-ghost]>[data-fa]{display:flex}
 #foxy-stage[data-anim="1"] [data-tp-body],#foxy-stage[data-anim="1"] [data-tp-hint]{visibility:hidden}
 [data-fa-intro],[data-fa-work]{display:none;flex-direction:column;align-items:center;animation:faIn .35s cubic-bezier(.2,.7,.3,1) both}
 [data-fa][data-fa-key="intro"] [data-fa-intro],[data-fa]:not([data-fa-key="intro"]) [data-fa-work]{display:flex}
 [data-fa-chev] path{stroke:#E2621F;opacity:.15;animation:faChev .72s ease-in-out infinite}
-[data-fa-title]{margin-top:8px;font-weight:800;font-size:clamp(36px,11.5vw,54px);line-height:1;letter-spacing:-.03em;white-space:nowrap}[data-fa-or]{color:#E2621F}
+[data-fa-title]{margin-top:8px;font-weight:800;font-size:min(clamp(36px,11.5vw,54px), calc(var(--fa-room) * .18));line-height:1;letter-spacing:-.03em;white-space:nowrap}[data-fa-or]{color:#E2621F}
 [data-fa-sub]{margin-top:14px;font-weight:600;font-size:15px;line-height:1.3;color:#6E6E73}
-[data-fa-amt]{margin-top:12px;font-weight:800;font-size:22px;letter-spacing:-.01em;white-space:nowrap}[data-fa-amt]:empty{display:none}
-[data-fa-words]{position:relative;height:44px;width:100%;overflow:hidden}
+[data-fa-amt]{margin-top:clamp(4px, calc(var(--fa-room) * .03), 12px);font-weight:800;font-size:22px;letter-spacing:-.01em;white-space:nowrap}[data-fa-amt]:empty{display:none}
+[data-fa-words]{position:relative;height:var(--fa-wh);width:100%;overflow:hidden}
 [data-fa-list]{transition:transform .55s cubic-bezier(.65,0,.35,1)}
-[data-fa-list]>div{height:44px;line-height:44px;font-weight:800;font-size:clamp(20px,6.4vw,34px);letter-spacing:.02em;white-space:nowrap;opacity:0;transform:scale(.85);transition:opacity .35s ease,transform .45s ease}
+[data-fa-list]>div{height:var(--fa-wh);line-height:var(--fa-wh);font-weight:800;font-size:min(clamp(24px,8.6vw,40px), calc(var(--fa-wh) * .72), calc((100vw - 40px) / (var(--fa-len, 14) * .67)));letter-spacing:.02em;white-space:nowrap;opacity:0;transform:scale(.85);transition:opacity .35s ease,transform .45s ease}
 [data-fa-list]>div[data-on]{opacity:1;transform:none}[data-fa-list]>div[data-w="making"],[data-fa-list]>div[data-w="adding"]{color:#B7791F}[data-fa-list]>div[data-w="done"]{color:#1E8A4A}
-[data-fa-cardbox]{position:relative;margin-top:14px;flex:none;height:var(--fa-ch);width:calc(var(--fa-ch) * 54 / 85.6)}
+[data-fa-cardbox]{position:relative;margin-top:clamp(6px, calc(var(--fa-room) * .04), 16px);flex:none;height:var(--fa-ch);width:calc(var(--fa-ch) * 54 / 85.6)}
 [data-fa-card]{position:absolute;inset:0;border-radius:calc(var(--fa-ch) * 3.18 / 85.6);overflow:hidden;background:#1A1B1D;box-shadow:0 0 0 0 rgba(31,175,90,0),0 18px 36px rgba(0,0,0,.22),0 4px 10px rgba(0,0,0,.1);transition:box-shadow .5s ease;animation:faHover 2.86s ease-in-out infinite}
 [data-fa-key="done"] [data-fa-card]{animation:faGrow .8s cubic-bezier(.65,0,.35,1) both;box-shadow:0 0 0 4px #1FAF5A,0 18px 36px rgba(0,0,0,.22),0 4px 10px rgba(0,0,0,.1)}
 [data-fa-art]{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat}
@@ -137,7 +138,7 @@ html,body{margin:0;height:100%;background:#111214;font-family:SatSymbol,Figtree,
 [data-fa-due] i{position:absolute;inset:0;border-radius:50%;background:#F2B544;box-shadow:inset 0 0 0 calc(var(--fa-ch) * .02) #B7791F}
 [data-fa-due] b{position:absolute;right:-12%;top:-12%;width:46%;height:46%;border-radius:50%;background:#0B0B0B;color:#FFFFFF;font-weight:800;font-size:calc(var(--fa-ch) * .1);line-height:calc(var(--fa-ch) * .12);text-align:center}
 [data-fa-key="making"] [data-fa-due]{opacity:1;animation:faPop .6s cubic-bezier(.34,1.56,.64,1) .2s both}[data-fa-key="making"] [data-fa-due] i{animation:faPulse 1.4s ease-in-out .8s infinite}[data-fa-key="making"] [data-fa-cardbox]{animation:faNudge .8s ease-out both}
-[data-fa-bars]{display:flex;gap:8px;width:min(300px,100%);margin-top:16px}[data-fa][data-fa-key="intro"]:not([data-fa-prompt="1"]) [data-fa-bars]{display:none}
+[data-fa-bars]{display:flex;gap:8px;width:min(320px,100%);margin-top:clamp(8px, calc(var(--fa-room) * .045), 18px)}[data-fa][data-fa-key="intro"]:not([data-fa-prompt="1"]) [data-fa-bars]{display:none}
 [data-fa-seg]{position:relative;flex:1 1 0;height:10px;border-radius:5px;background:#1F1F22;overflow:hidden}
 [data-fa-seg] b{position:absolute;inset:0;border-radius:5px;background:#E2621F;transform-origin:0 50%;transform:scaleX(0);transition:transform .35s ease,background-color .4s ease}
 [data-fa-seg][data-s="full"] b{transform:scaleX(1)}[data-fa-seg][data-s="run"] b{animation-name:faRun;animation-timing-function:cubic-bezier(.25,.6,.45,1);animation-fill-mode:both}[data-fa-key="done"] [data-fa-seg] b{background:#1FAF5A}
@@ -712,7 +713,7 @@ img[data-logo-lt]{display:none !important;}
 <sc-if value="{{ ctHasResults }}">
 <div style="flex:none;font-family:SatSymbol,Sora,sans-serif;font-size:14px;font-weight:700;letter-spacing:0.09em;color:rgba(var(--ink-rgb),.45);padding:15px 0 7px">{{ ctCount }}</div>
 <sc-for list="{{ ctResults }}" as="c" hint-placeholder-count="0">
-<div sc-camel-on-click="{{ payContact }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid rgba(var(--ink-rgb),.07)" style-active="opacity:0.6">
+<div sc-camel-on-click="{{ c.tap }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid rgba(var(--ink-rgb),.07)" style-active="opacity:0.6">
 <div style="flex:none;width:44px;height:44px;border-radius:15px;background:{{ c.tint }};display:flex;align-items:center;justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;color:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.16)">{{ c.initial }}</div>
 <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
 <div style="font-size:18px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.name }}</div>
@@ -724,7 +725,7 @@ img[data-logo-lt]{display:none !important;}
 </sc-if>
 <sc-if value="{{ ctStrangerShown }}">
 <div style="flex:none;font-family:SatSymbol,Sora,sans-serif;font-size:14px;font-weight:700;letter-spacing:0.09em;color:rgba(var(--ink-rgb),.45);padding:15px 0 7px">FOUND ON FOXY</div>
-<div sc-camel-on-click="{{ payContact }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer" style-active="opacity:0.6">
+<div sc-camel-on-click="{{ payStranger }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer" style-active="opacity:0.6">
 <div style="flex:none;width:44px;height:44px;border-radius:15px;background:transparent;border:1.5px dashed rgba(var(--acc-rgb),.7);box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;color:var(--acc-ink)">{{ ctStrangerInitial }}</div>
 <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
 <div style="font-size:18px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ ctStrangerHandle }}</div>
@@ -799,7 +800,7 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:none;padding:14px 24px 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;color:var(--ink);text-align:center;text-wrap:pretty">What should we call this card?</div>
 <div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:0 30px">
 
-<div style="min-height:66px;border-radius:20px;border:1.5px solid rgba(var(--acc-rgb),.7);background:var(--surface);display:flex;align-items:center;gap:11px;padding:0 18px;box-sizing:border-box"><sc-if value="{{ showKb }}"><div style="flex:none;width:2px;height:22px;border-radius:1px;background:var(--acc);margin-right:1px;animation:caretBlink 1.06s step-end infinite"></div></sc-if><input type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="48" value="{{ fnDraft }}" sc-camel-on-change="{{ onFnType }}" sc-camel-auto-focus="{{ wantFocus }}" sc-camel-enter-key-hint="done" placeholder="My card" style="width:100%;border:none;outline:none;background:transparent;font-family:SatSymbol,Figtree,system-ui,sans-serif;font-size:18px;font-weight:700;letter-spacing:-0.01em;color:var(--ink);caret-color:var(--acc)"></div>
+<div style="min-height:66px;border-radius:20px;border:1.5px solid rgba(var(--acc-rgb),.7);background:var(--surface);display:flex;align-items:center;gap:11px;padding:0 18px;box-sizing:border-box"><sc-if value="{{ showKb }}"><div style="flex:none;width:2px;height:22px;border-radius:1px;background:var(--acc);margin-right:1px;animation:caretBlink 1.06s step-end infinite"></div></sc-if><input type="text" ref="{{ fnFocusRef }}" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="48" value="{{ fnDraft }}" sc-camel-on-change="{{ onFnType }}" sc-camel-auto-focus="{{ wantFocus }}" sc-camel-enter-key-hint="done" placeholder="My card" style="width:100%;border:none;outline:none;background:transparent;font-family:SatSymbol,Figtree,system-ui,sans-serif;font-size:18px;font-weight:700;letter-spacing:-0.01em;color:var(--ink);caret-color:var(--acc)"></div>
 
 <div style="flex:1;min-height:0"></div>
 <div style="flex:none;margin-top:auto;padding:10px 0 16px;display:flex;flex-direction:column;gap:12px">
@@ -1458,16 +1459,14 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center">
 <div style="flex:none;padding:3px 24px 14px;font-size:22px;font-weight:600;color:var(--ink);text-align:center">{{ spPayerSub }}</div>
 <div style="flex:none;align-self:stretch;height:1px;background:rgba(var(--ink-rgb),.1);margin:0 24px 12px"></div>
-<sc-if value="{{ spPayerIsContact }}"><div sc-camel-on-click="{{ spEditPayerAmt }}" style="flex:none;display:flex;align-items:center;gap:9px;height:56px;padding:0 18px;border-radius:18px;background:var(--chip);border:1.5px solid rgba(var(--ink-rgb),.12);box-sizing:border-box;cursor:pointer" style-active="opacity:0.6">
+<sc-if value="{{ spPayerIsContact }}"><div style="flex:none;display:flex;align-items:center;gap:9px;height:56px;padding:0 18px;border-radius:18px;background:var(--chip);border:1.5px solid rgba(var(--ink-rgb),.12);box-sizing:border-box">
 <div style="font-size:36px;font-weight:800;letter-spacing:-0.04em;color:var(--ink)">{{ spPayerAmtDisp }}</div>
-<svg width="19" height="19" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.5)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.1 2.1 0 0 0-3-3L5 17z"></path></svg>
 </div></sc-if>
 
 <sc-if value="{{ spPayerIsQr }}">
 <div style="align-self:center;width:300px;box-sizing:border-box;margin-top:2px;font-size:18px;font-weight:600;letter-spacing:0.045em;color:rgba(var(--ink-rgb),.45);text-align:center">AMOUNT</div>
-<div sc-camel-on-click="{{ spEditPayerAmt }}" style="align-self:center;margin-top:4px;display:flex;align-items:center;gap:9px;cursor:pointer" style-active="opacity:0.55">
+<div style="align-self:center;margin-top:4px;display:flex;align-items:center;gap:9px">
 <div style="font-size:38px;font-weight:800;letter-spacing:-0.04em;line-height:1.05;color:var(--ink);white-space:nowrap">{{ spPayerAmtDisp }}</div>
-<svg width="19" height="19" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.45)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.4 3.9a2.2 2.2 0 0 1 3.1 3.1L9 17.5l-4.2 1.1 1.1-4.2z"></path></svg>
 </div>
 <div sc-camel-on-click="{{ spPickNetwork }}" style="align-self:center;flex:none;margin-top:10px;display:flex;align-items:center;gap:12px;padding:7px 14px 7px 20px;border-radius:16px;background:var(--chip);border:1.5px solid rgba(var(--ink-rgb),.14);box-sizing:border-box;cursor:pointer" style-active="opacity:0.6">
 <div style="display:flex;flex-direction:column;align-items:center">
@@ -1477,6 +1476,7 @@ img[data-logo-lt]{display:none !important;}
 <svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.55)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
 </div>
 <div style="flex:1;min-height:0;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center">
+<sc-if value="{{ spQrShown }}">
 <div style="align-self:center;width:300px;border-radius:22px;background:var(--bg);padding:15px;box-sizing:border-box;position:relative;box-shadow:0 8px 22px rgba(var(--bg-rgb),.36);flex:none">
 <div style="width:100%;aspect-ratio:1;display:flex"><img src="{{ spQrSrc }}" alt="Payment QR code" style="width:100%;height:100%;display:block;border-radius:6px"></div><sc-if value="{{ spTapArmedShown }}"><div style="position:absolute;inset:0;z-index:3;border-radius:22px;background:var(--acc);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;animation:rcvPop .28s cubic-bezier(.3,0,.5,1) both"><svg width="64" height="64" sc-camel-view-box="0 0 24 24" fill="none" stroke="#050505" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="animation:qrBreath 2.6s ease-in-out infinite"><path d="M7.75 9A3.5 3.5 0 0 1 7.75 15M9.25 6.4A6.5 6.5 0 0 1 9.25 17.6M10.75 3.8A9.5 9.5 0 0 1 10.75 20.2"></path></svg><div style="font-family:SatSymbol,Sora,sans-serif;font-size:30px;font-weight:800;letter-spacing:0.05em;line-height:1;color:#050505">TAP HERE</div><div style="font-size:15px;font-weight:600;color:rgba(5,5,5,.6)">{{ spTapArmedHint }}</div></div></sc-if><sc-if value="{{ spTapCodeShown }}"><div style="position:absolute;inset:0;z-index:3;border-radius:22px;background:var(--acc);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;animation:rcvPop .28s cubic-bezier(.3,0,.5,1) both"><div sc-camel-on-click="{{ spHideTapCode }}" style="position:absolute;top:8px;right:8px;width:44px;height:44px;border-radius:22px;background:rgba(5,5,5,.14);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:4" style-active="opacity:0.5"><svg width="21" height="21" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(5,5,5,.85)" stroke-width="2.8" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"></path></svg></div><div style="font-size:18px;font-weight:700;letter-spacing:0.05em;color:rgba(5,5,5,.6)">CODE</div><div style="font-family:SatSymbol,Sora,sans-serif;font-size:88px;font-weight:800;letter-spacing:0.06em;line-height:1;color:#050505">{{ spTapCode }}</div></div></sc-if>
 <div sc-camel-on-click="{{ spTapArm }}" style="position:absolute;left:50%;top:50%;width:66px;height:66px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;z-index:2;cursor:pointer" style-active="opacity:0.6"><div style="position:relative;width:58px;height:58px;border-radius:50%;background:{{ spTapArmBg }};box-shadow:0 0 0 4px var(--bg);display:flex;align-items:center;justify-content:center;animation:qrGlowBreath 2.6s ease-in-out infinite"><svg width="30" height="30" sc-camel-view-box="0 0 24 24" fill="none" stroke="{{ spTapArmInk }}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="display:block;animation:qrBreath 2.6s ease-in-out infinite"><path d="M7.75 9A3.5 3.5 0 0 1 7.75 15M9.25 6.4A6.5 6.5 0 0 1 9.25 17.6M10.75 3.8A9.5 9.5 0 0 1 10.75 20.2"></path></svg></div></div>
@@ -1487,6 +1487,13 @@ img[data-logo-lt]{display:none !important;}
 <div sc-camel-on-click="{{ spScanToken }}" style="display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer" style-active="opacity:0.5"><div style="width:60px;height:60px;border-radius:50%;background:var(--ink);display:flex;align-items:center;justify-content:center;box-sizing:border-box"><svg width="23" height="23" sc-camel-view-box="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6.2A2.2 2.2 0 0 1 6.2 4H8M16 4h1.8A2.2 2.2 0 0 1 20 6.2V8M20 16v1.8a2.2 2.2 0 0 1-2.2 2.2H16M8 20H6.2A2.2 2.2 0 0 1 4 17.8V16"></path><path d="M7.5 12h9"></path></svg></div><div style="font-size:18px;font-weight:500;letter-spacing:0.02em;color:var(--ink)">SCAN</div></div>
 <sc-if value="{{ spCardShown }}"><div sc-camel-on-click="{{ spCardPay }}" style="display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer" style-active="opacity:0.5"><div style="width:60px;height:60px;border-radius:50%;background:var(--ink);display:flex;align-items:center;justify-content:center;box-sizing:border-box"><svg width="23" height="23" sc-camel-view-box="0 0 24 24" fill="none" stroke="var(--bg)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5.5" width="19" height="13" rx="2.6"></rect><path d="M2.5 10h19"></path><path d="M6 15h4"></path></svg></div><div style="font-size:18px;font-weight:500;letter-spacing:0.02em;color:var(--ink)">CARD</div></div></sc-if>
 </div>
+</sc-if>
+<sc-if value="{{ spErrShown }}">
+<div style="align-self:stretch;flex:none;display:flex;flex-direction:column;gap:14px;padding:0 26px;box-sizing:border-box">
+<div style="flex:none;min-height:22px;max-height:110px;overflow:hidden;font-size:18px;font-weight:600;line-height:1.4;color:#FF5C5C;text-align:center;text-wrap:pretty">{{ spErrText }}</div>
+<div sc-camel-on-click="{{ spTryAgain }}" style="flex:none;height:56px;border-radius:28px;border:1.5px solid rgba(var(--ink-rgb),.18);box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:var(--surface);font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;letter-spacing:0.04em;color:var(--ink);cursor:pointer" style-active="opacity:0.6">TRY AGAIN</div>
+</div>
+</sc-if>
 </div>
 </sc-if>
 
@@ -1500,6 +1507,12 @@ img[data-logo-lt]{display:none !important;}
 <div style="height:32px;padding:0 14px;border-radius:16px;background:rgba(var(--acc-rgb),.16);display:flex;align-items:center;font-family:SatSymbol,Sora,sans-serif;font-size:15px;font-weight:800;letter-spacing:0.05em;color:var(--acc-ink)">REQUEST WILL BE SENT</div>
 </div>
 <div style="flex:none;margin-top:14px;padding:0 32px;font-size:17.5px;font-weight:500;line-height:1.45;color:rgba(var(--ink-rgb),.5);text-align:center;text-wrap:pretty">They get a notification on their phone.<br>No scanning needed.</div>
+<sc-if value="{{ spErrShown }}">
+<div style="align-self:stretch;flex:none;display:flex;flex-direction:column;gap:14px;padding:0 26px;margin-top:14px;box-sizing:border-box">
+<div style="flex:none;min-height:22px;max-height:110px;overflow:hidden;font-size:18px;font-weight:600;line-height:1.4;color:#FF5C5C;text-align:center;text-wrap:pretty">{{ spErrText }}</div>
+<div sc-camel-on-click="{{ spTryAgain }}" style="flex:none;height:56px;border-radius:28px;border:1.5px solid rgba(var(--ink-rgb),.18);box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:var(--surface);font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;letter-spacing:0.04em;color:var(--ink);cursor:pointer" style-active="opacity:0.6">TRY AGAIN</div>
+</div>
+</sc-if>
 </sc-if>
 
 <div style="margin-top:auto"></div>

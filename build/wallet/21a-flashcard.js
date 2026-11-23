@@ -544,6 +544,8 @@
       var card;
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // `o.only`: the card on the screen, by its key; another card held up is refused before its PIN is sent (red team 2026-11-22 CRD-C3)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.locked) throw cardRefused('6986');
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
@@ -611,6 +613,8 @@
       var cannot = function () { return cardError('old-card', 'This card\u2019s software cannot do that.'); };
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // (`o.only`: as `cardMend`, before any PIN; CRD-C3)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.owner) return card.info.locked && pin ? cardVerify(t, card, pin) : null;
         // a card with no owner: its holder's PIN and the held history
         if (!card.info.pinSet) throw cardRefused('6984');
@@ -835,7 +839,7 @@
       return cardResetLook(link, t, Object.assign({}, o, { money: true }), pin).then(function (card) {
         if (!(card.info.unspent > 0)) return null;
         // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
-        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked }).then(function (got) {
+        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked, only: o.only || undefined }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
@@ -877,6 +881,8 @@
        * figures this write carries as the card has them are not the lifted ones, which the phone would not sign) */
       var asOwner = npGiven || Object.keys(cardLiftedAll()).length > 0;
       return cardLook(link, asOwner ? { short: true, mine: true } : { short: true }).then(function (card) {
+        // (`o.only`: as `cardMend`; CRD-C3)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (!card.info.owner) throw cardRefused('6a90');
         if (card.info.locked) throw cardRefused('6986');
         key = card.key;
@@ -918,11 +924,11 @@
         // (not a card of 1.23 that holds both: its money would come off in two units and go back in one)
         if (!(o.tap && !npGiven && sats > 0 && (o.pin || !card.info.pinSet) && card.aboveLimit > 0 && cardIsDeep(card)) || cardBoth(card)) return card;
         var on = function (step) { try { if (typeof o.on === 'function') o.on(step); } catch (e) {} };
-        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: key }).then(function (got) {
           return cardLook(link, { mine: true, short: true }).then(function (c) { return FoxyWallet.cardPrepare(c, got.amount); });
         }).then(function () {
           on('writing');
-          return FoxyWallet.cardWrite(link, o.pin ? { pin: o.pin, progress: o.progress } : { owner: true, progress: o.progress });
+          return FoxyWallet.cardWrite(link, o.pin ? { pin: o.pin, progress: o.progress, only: key } : { owner: true, progress: o.progress, only: key });
         }).then(function (r) {
           var c = r.card;
           c.recut = true;
@@ -1119,7 +1125,7 @@
        * whose proof this phone cannot rebuild; `noKey`, sets of pieces this phone holds no key to unlock (skipped, the rest taken
        * back). What the mint SAYS is spent (NUT-07) is never acted on: such a piece is sent to be swapped all the same, apart from
        * the rest so that it spoils no other, and only a refusal of that swap counts (08a-flashcard.js `cardFiledRefused`). */
-      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0 };
+      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0, dust: 0 };
       var totals = /** @type {Object<string, number>} */ ({}), firstId = '', taken = /** @type {string[]} */ ([]);
       var CT = window.CashuTS;
       /* The take-backs of this card the mint refused as already spent before it gave their outputs back (`unrestored` rows,
@@ -1336,7 +1342,15 @@
                     console.warn('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is locked under a secret of the card\u2019s this phone does not hold; left, and the rest taken back');
                     return null;
                   }
-                  return cardSwapPlan(uw, group).then(function (plan) {
+                  /* (a set worth no more than the mint charges to take it in can never come back: counted as `dust`, and the
+                   * other dates taken back, as `cdTakeBack` does. Nothing was signed or sent for it) */
+                  return cardSwapPlan(uw, group).then(null, function (e) {
+                    if (!(e && e.card === 'not-enough')) throw e;
+                    why.dust += sumProofs(group);
+                    console.log('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is worth no more than the mint charges to take it back: left, and the rest taken back');
+                    return null;
+                  }).then(function (plan) {
+                  if (!plan) return null;
                   // the library's own signer, given the whole message: (proofs, key, logger, message)
                   var by = CT.signP2PKProofs([plan.inputs[0]], gkey, undefined, plan.message)[0];
                   var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
@@ -1663,8 +1677,13 @@
         wrote = r;
         /* After the write, what the card comes to: from what was read before it and what went on, where that says it for certain
          * (`cardAfterWrite`); otherwise read again, the short way for an owner as for a till. */
-        // (not for the owner's own read after, which asks what only its owner is told: its limits and its rate)
-        var after = asOwner ? null : cardAfterWrite(before, r);
+        var after = cardAfterWrite(before, r);
+        /* (the owner's read after (2026-11-22): what only its owner is told, its limits, rate, day, no-PIN window and log, is asked in
+         * this same selection under the grant this write gave (`cardOwnerPart`), not by reading the card again from SELECT, which drops the
+         * grant and asks for it again: about a third of a second on an iPhone 17. A load changes none of the record, the limits or the
+         * rate; where this write changed what the owner's read shows otherwise (a rate written, a mint repointed, a new keyset in its table,
+         * keysets taught, the card's own change), `cardAfterWrite` says null, or `cardOwnerAfter` does, and the card is read again.) */
+        if (after && asOwner) return cardOwnerAfter(t, before, after, r);
         if (after) return after;
         // (the change tap's read after it asks no proof of the key either, as its read before did not: `how.noAuth`)
         return cardLook(link, asOwner ? { mine: true, short: true } : { short: true, noAuth: !!how.noAuth });
@@ -2179,7 +2198,8 @@
       var hashes = [];
       var failed = function (e) { if (e && typeof e === 'object') e.hashes = hashes; throw e; };
       // the card is held for all of it: it is written to as soon as it is empty
-      return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true }).then(function (got) {
+      // (`o.only`: the card on the screen; another card is refused before its PIN is sent, `cardTake`, and the write is held to it: CRD-C3)
+      return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: o.only || undefined }).then(function (got) {
         hashes.push(got.hash);
         if (typeof o.on === 'function') { try { o.on('writing'); } catch (e) {} }
         // in the card's own unit: cents for a dollar card
@@ -2199,7 +2219,7 @@
       }).then(function (made) {
         hashes.push(made.hash);
         // the limit was put back when the money came off, and what it was signed for then is no more than that day's
-        return FoxyWallet.cardWrite(link, { pin: o.pin, progress: o.progress });
+        return FoxyWallet.cardWrite(link, { pin: o.pin, progress: o.progress, only: o.only || undefined });
       }).then(function (r) { return Object.assign({ hashes: hashes }, r); }, failed);
     },
 
@@ -2548,9 +2568,12 @@
         again: function (line) {
           if (link.released) return Promise.reject(cardError('cancelled', 'The card was not tapped.'));
           return bridgeAsk('cardAgain', { text: String(line || 'Tap behind the phone.') }, 63000).then(function () {
-            // a card back in the field is powered up afresh: it has not been told the time this time (its key, if the same card, is proved still)
-            // and it has signed nothing in it (`cardPaid`: a second payment in one time in the field waits)
-            link.one.told = false; link.one.key = ''; link.one.paid = 0;
+            // a card back in the field is powered up afresh: it has not been told the time this time, and it has signed nothing in it
+            // (`cardPaid`: a second payment in one time in the field waits)
+            /* nor is its key proved: the card held now may be another device giving the same key, and a read that asks the proof (AUTH,
+             * about a second, inside a load tap's own time as at a first tap, CARD_LOAD_OWN_MS) asks it again. A change tap asks none, as
+             * before (`noAuth`) (red team 2026-11-22 H1) */
+            link.one.told = false; link.one.key = ''; link.one.paid = 0; link.one.proved = null;
             // and what was read of its places is not known to hold any more: it was out of the field (`cardPlacesNote`)
             delete link.one.places;
           }, function (e) {

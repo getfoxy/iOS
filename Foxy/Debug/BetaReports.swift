@@ -33,9 +33,9 @@ import CryptoKit
 /// Whether this build may keep or send beta reports at all.
 enum BetaGate {
     /// A TestFlight or Xcode install's receipt is named `sandboxReceipt`; an App
-    /// Store install's is `receipt`. Only the first is beta. A binary built for the
-    /// App Store is also built with FOXY_APP_STORE, which turns this off whatever
-    /// the receipt says (BetaReportsApp.swift).
+    /// Store install's is `receipt`. Only the first is beta. This is the whole gate:
+    /// BetaReportsApp.swift also checks a FOXY_APP_STORE compilation condition,
+    /// but no build sets it.
     static func allows(receiptName: String?) -> Bool {
         receiptName == "sandboxReceipt"
     }

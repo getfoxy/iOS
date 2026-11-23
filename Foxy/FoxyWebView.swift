@@ -1409,6 +1409,8 @@ final class WebHostController: UIViewController {
     }
 
     private var backgroundedAt: Date?
+    /// The same moment on a clock that counts sleep and that setting the date cannot move (`TorReturn.secondsAway`).
+    private var backgroundedMono: UInt64?
     /// Foxy has been active in this run before: a focus taken and given back
     /// (the card sheet, Face ID) is then no return from anywhere (`TorReturn.leftKnown`).
     private var everActive = false
@@ -1421,6 +1423,7 @@ final class WebHostController: UIViewController {
 
     @objc private func appEnteredBackground() {
         backgroundedAt = Date()
+        backgroundedMono = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
         // a card's address that comes with the return waits until the page has been told Foxy is back (CardTapDelivery)
         CardTapDelivery.shared.wentToBackground()
         coverScreen()
@@ -1430,6 +1433,8 @@ final class WebHostController: UIViewController {
         SeedVault.putAway()
         // nor does a seed screen stay up, to be found over the PIN lock on return
         SeedScreens.closeAll()
+        // nor a share or export sheet, the scanner, an alert or the live camera (LOCK-H2)
+        bridge.closeForBackground()
         // the store's log folded and this session's door kept for the next report, inside a task that ends when it is done
         if let launch = storeLaunch, launch.link != nil {
             var task = UIBackgroundTaskIdentifier.invalid
@@ -1596,7 +1601,12 @@ final class WebHostController: UIViewController {
         SeedVault.endLeaving()
         Route.openDoor()
         let wentAway = backgroundedAt != nil
-        let away = backgroundedAt.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
+        // on a clock that counts sleep and that setting the date cannot move; a wall clock gone backwards is a long trip (LOCK-C1)
+        let monoNow = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+        let away = backgroundedAt.map {
+            TorReturn.secondsAway(monoLeft: backgroundedMono ?? monoNow, monoNow: monoNow,
+                                  wallLeft: $0.timeIntervalSince1970, wallNow: Date().timeIntervalSince1970)
+        } ?? 0
         /* Whether the time away is known: put away (a time), or in front before in this run (a focus given back, no time
          * away at all); unknown only the first time in front of a run that began long ago, which is a launch in the
          * background for the Bluetooth accessory, suspended since (TorReturn.leftKnown). */
@@ -1623,10 +1633,12 @@ final class WebHostController: UIViewController {
         // a paste alert that was up has been answered; leaving now is leaving
         FoxyBridge.pastePromptUntil = min(FoxyBridge.pastePromptUntil, Date().addingTimeInterval(2))
         backgroundedAt = nil
+        backgroundedMono = nil
         pushUptime()
         // Tor first: a set-up marks it not ready before the page hears of the return
         bridge.torResumed(away: away, leftKnown: leftKnown)
-        webView?.evaluateJavaScript("window.FoxyWallet && window.FoxyWallet._resumed(\(away))")
+        // any real trip to the background locks, however short; a focus taken and given back is 0 (LOCK-C1)
+        webView?.evaluateJavaScript("window.FoxyWallet && window.FoxyWallet._resumed(\(TorReturn.pageAway(wentAway: wentAway, away: away)))")
         /* After the page has been told of the return, and in that order on its side too: it raises its lock on hearing
          * it, and a card tapped on the way back must find the lock up. A card's address that was waiting for this goes
          * now. */
@@ -1636,13 +1648,15 @@ final class WebHostController: UIViewController {
     /// Whether the cover over a return comes off now, with no word from the page.
     ///
     /// The page says when it has the screen (FoxyBridge.pageCovered), and the
-    /// cover waits for that, four seconds at most. But the page is told how
-    /// long Foxy was away in whole seconds and does nothing at all for less
-    /// than one: so a trip to the background and back inside a second, which
-    /// the app switcher makes easy, was a return nobody answered for, and the
-    /// splash sat over a wallet that had never stopped working for all four.
+    /// cover waits for that, four seconds at most. A focus taken and given back
+    /// (Face ID, Control Center, the card's sheet) is no trip at all, and the
+    /// cover comes off at once. A real trip to the background, however short,
+    /// is told to the page as one second at least (`TorReturn.pageAway`), and
+    /// the page locks: the cover waits for the lock, as it does for any trip.
+    /// It came off at once for a trip under a second once, over a wallet the
+    /// page had been told nothing of and left open (LOCK-C1).
     static func coverOffAtOnce(wentAway: Bool, away: Int) -> Bool {
-        !wentAway || away < 1
+        !wentAway
     }
 
     /// Seconds since the phone started, which moving the clock does not change.

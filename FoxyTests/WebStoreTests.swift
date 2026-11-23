@@ -563,7 +563,7 @@ extension WebStoreTests {
         ("foxy.cashu.move", "{\"quote\":\"q\"}"),
         ("foxy.cashu.onchain.out", "[{\"quote\":\"q\"}]"),
         ("foxy.cashu.unitswap", "[{\"id\":\"u\"}]"),
-        ("foxy.cashu.convert", "{\"r\":{\"mint\":\"https://m\"}}"),
+        ("foxy.cashu.convert", "[{\"id\":\"r\",\"state\":\"claimed\",\"proofs\":" + piece + "}]"),
         ("foxy.cashu.carry", "[{\"id\":\"c\",\"state\":\"asked\"}]"),
         ("foxy.cashu.outtoken", "{\"token\":\"" + token + "\"}"),
         ("foxy.req.unclaimed", "{\"r1\":{\"token\":\"" + token + "\"}}"),
@@ -571,15 +571,13 @@ extension WebStoreTests {
         ("foxy.req.unclaimed", "{\"r1\":{\"sats\":21,\"at\":1}}"),
         ("foxy.flashcard.owed", "[{\"card\":\"02ab\",\"B_\":\"02cd\",\"C_\":\"03ef\",\"stuck\":true}]"),
         ("foxy.cashu.outtoken", "{\"sats\":21,\"reminded\":true}"),
-        ("foxy.split.pending", "{\"total\":10}"),
         ("foxy.flashcard.owed", "[{\"token\":\"" + token + "\"}]"),
         ("foxy.flashcard.taken", "[\"" + token + "\"]"),
-        ("foxy.flashcard.swaps", "[{\"at\":1}]"),
+        ("foxy.flashcard.swaps", "[{\"at\":1,\"asked\":{\"card\":\"02ab\"}}]"),
         ("foxy.cid.inbox", "[{\"mint\":\"https://m\"}]"),
         ("foxy.cid.offers", "[{\"mint\":\"https://x\"}]"),
         ("foxy.till.outbox", "[{\"token\":\"" + token + "\"}]"),
         ("foxy.till.inbox", "[{\"t\":1}]"),
-        ("foxy.till.sales", "{\"02ab\":{\"nonce\":\"n\"}}"),
         ("foxy.store.bringin", "{\"rounds\":[]}x"),
         ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":\(Int(nowMs / 1000) + 600)}]"),
         ("foxy.cashu.quotes", "[{\"quote\":\"q\"}]"),
@@ -611,6 +609,10 @@ extension WebStoreTests {
         ("foxy.cashu.quarantine", piece),
         ("foxy.cashu.quotes", "[{\"quote\":\"q\",\"expiry\":\(Int(nowMs / 1000) - 600)}]"),
         ("foxy.cashu.quotes.old", "[]"),
+        // a bill's record holds no money: its invoices' keys are in foxy.cashu.quotes, judged on their own
+        ("foxy.split.pending", "{\"total\":10}"),
+        ("foxy.split.pending", "{\"ways\":3,\"done\":true,\"rows\":[{\"hash\":\"q1\",\"sats\":100,\"paid\":true}]}"),
+        ("foxy.split.pending", "{\"ways\":3,\"rows\":[{\"hash\":\"q1\",\"bolt11\":\"lnbc1\",\"sats\":100,\"paid\":false}]}"),
         ("foxy.cashu.onchain", "[{\"quote\":\"q\",\"privkey\":\"k\",\"at\":1,\"shown\":2,\"paid\":500,\"issued\":500,\"seenIssued\":500}]"),
         ("foxy.txmeta", "{\"h1\":{\"note\":\"lunch\",\"kept\":\"" + token + "\"},\"h2\":{\"note\":\"tip\",\"token\":\"\"}}"),
         ("foxy.cid.outbox", "[{\"id\":\"o\",\"state\":\"collected\",\"token\":\"" + token + "\"},{\"id\":\"p\",\"state\":\"back\"}]"),
@@ -622,6 +624,11 @@ extension WebStoreTests {
         ("foxy.cashu.imported", "[\"s1\"]"),
         ("foxy.flashcard.cards", "{\"02ab\":{\"i\":3,\"pieces\":{\"n\":{\"amount\":8}}}}"),
         ("foxy.pin.v1", "{\"salt\":\"aa\",\"hash\":\"bb\"}"),
+        // a card swap's row of outputs alone, its signature in hand (STR-H13), and a keeper's sale note, carried instead
+        ("foxy.flashcard.swaps", "[{\"id\":\"p\",\"counter\":4,\"amounts\":[8],\"at\":1}]"),
+        ("foxy.till.sales", "{\"02ab\":{\"L\":\"02cd\",\"t\":\"ef\",\"at\":1}}"),
+        // a conversion's record, finished or not: its money is in a pile or a melt (red team 2026-11-22, STR-C2)
+        ("foxy.cashu.convert", "[{\"id\":\"r\",\"state\":\"done\",\"mint\":\"https://m\",\"sats\":100}]"),
     ]
 
     func testEveryKindOfMoneyAnOlderVersionKeptIsMoney() {
@@ -688,7 +695,8 @@ extension WebStoreTests {
 
     func testAStoreOfHistoryAndSettingsAloneIsHistory() throws {
         let root = temp.appendingPathComponent("WebKit")
-        try oldStore(root, "AAAA", Self.notMoney.map { ($0.0, .utf16($0.1)) } + [("foxy.schema", .utf16("2"))])
+        // (rows the new file is given, `Leftovers.carried`, make a store of leftovers that stops nothing: StoreLaunchTests)
+        try oldStore(root, "AAAA", Self.notMoney.filter { !Leftovers.carried.contains($0.0) }.map { ($0.0, .utf16($0.1)) } + [("foxy.schema", .utf16("2"))])
         let old = try look(root)
         XCTAssertEqual(old.kind, "history", "\(old.money)")
         XCTAssertEqual(old.withWallet, 1)

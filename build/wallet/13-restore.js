@@ -42,7 +42,10 @@
       /* Every mint's wallet made and its keysets asked for at once; the walks then go three mints at a time
        * (`SCAN_AT_ONCE`), so a mint that keeps a walk going to the phone's 20,000 holds up no other (review T3). */
       var made = list.map(function (u) {
-        var url = String(u).trim().replace(/\/+$/, '');
+        /* The one name the mint is filed under (`canonicalMint`: case, the default port, a dot at the end, punycode), as `connect`
+         * reads it: a pile written under another spelling is one no screen reads. An address that is no mint's is refused. */
+        var url = canonicalMint(String(u));
+        var bad = mintUrlProblem(url);
         var scanOpts = {
           bip39seed: seed,
           secretsPolicy: 'deterministic',
@@ -51,6 +54,7 @@
         };
         if (target.candidate) scanOpts.foxyCandidate = target.candidate;
         var m = /** @type {any} */ ({ url: url, opts: scanOpts, w: null, loaded: null });
+        if (bad) { m.loaded = Promise.reject(new Error(bad)); m.loaded.then(null, function () {}); return m; }
         try { var mw = newWallet(url, scanOpts); m.w = mw; m.loaded = withTimeout(mw.loadMint(), 25000, hostOf(url)); }
         catch (e) { m.loaded = Promise.reject(e); }
         m.loaded.then(null, function () {});
@@ -498,6 +502,14 @@
       var homes = keysetHomesKnown();
       /* With every row the scan saw, kept or not (`scanSeenRows`): a mint with nothing left there still used its
        * counters, and its next receive was refused (review N2). */
+      /* (each row under the one name its mint is filed under, as `scanSeed` now names it; a row from before, or made elsewhere, in another
+       * spelling would have written its pile where no screen reads it; one whose address is no mint's is not adopted) */
+      rows = (rows || []).map(function (r) {
+        if (!r || !r.url) return r;
+        var cu = canonicalMint(String(r.url));
+        if (mintUrlProblem(cu)) return Object.assign({}, r, { state: 'failed' });
+        return cu === r.url ? r : Object.assign({}, r, { url: cu });
+      });
       var given = (rows || []).map(function (r) { return r && r.url ? canonicalMint(String(r.url)) : ''; });
       var seenRows = scanSeenRows(o.candidate ? String(o.candidate) : null)
         .filter(function (r) { return given.indexOf(canonicalMint(String(r.url))) < 0; });

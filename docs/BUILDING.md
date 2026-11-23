@@ -28,6 +28,17 @@ Install the git hooks once per clone, so the checks run before every push:
 sh tools/install-hooks.sh     # pre-push: tools/check-all.sh, refuses a failing push
 ```
 
+A run of `tools/check-all.sh` that skipped a Swift stage is not a pass. When
+`FOXY_SIM_UDID` is not set, FoxyTests (the Xcode unit tests) do not run, and
+the run ends `PARTIAL: <stages> skipped` and exits 1. `FOXY_ALLOW_PARTIAL=1`
+accepts a partial run on purpose (CI's `checks` job sets it: the Swift tests are
+other jobs'). The hook picks a simulator by its exact name, `Foxy Test B`
+(`FOXY_TEST_SIM_NAME` names another), and never any other one: installing the
+test build replaces that simulator's Foxy. With none found the push is refused.
+`FOXY_CHECK_DRY=1 sh tools/check-all.sh` names every stage and runs none; it
+never exits 0. The hook is a copy, so run `sh tools/install-hooks.sh` again
+after it changes.
+
 CI is three workflows in `.github/workflows` (`checks.yml`, `react.yml` and
 `tor.yml`). Each runs weekly and can be started by hand; none runs on a push.
 
@@ -102,7 +113,8 @@ python3 tools/verify-vendor.py       # the bundled libraries, and the BIP-39 wor
 sh tools/build-iptproxy.sh --check   # build IPtProxy twice; expect IDENTICAL
 ```
 
-All of the tests, with smoke, in one command: `sh tools/check-all.sh`.
+All of the tests, with smoke, in one command: `FOXY_SIM_UDID=<a test simulator> sh tools/check-all.sh`
+(without a simulator it ends PARTIAL, above).
 
 Then read, in this order: `THREAT-MODEL.md` (what it defends against, and what
 it does not), `NETWORK-TEST.md` (what has been seen leaving the phone, and

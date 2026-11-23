@@ -390,6 +390,13 @@ final class StoreLaunch {
         found.leftoversLight = old.kind == "leftovers" && old.leftoversLight
         if case .good? = opened, facts.reached >= 2, !old.leftoverPrint.isEmpty {
             found.leftoversDone = facts.leftovers == old.leftoverPrint
+            /* A file an older carry gave these stores' rows (Build 27: the mark is the print alone) is given the rows
+             * carried since, once, where the stores hold any (STR-C4: a card's own rows). */
+            if found.leftoversDone {
+                let owed = Leftovers.carriedOwed(mark: facts.carried, print: old.leftoverPrint)
+                let now = Self.leftoverNow()
+                found.carriedOwed = !owed.isEmpty && old.leftoverStores.contains { $0.carries(owed, now: now) }
+            }
         }
         found.onchainOwed = old.onchainLive
         if case .good? = opened, facts.reached >= 2, !old.onchain.isEmpty {
@@ -541,13 +548,18 @@ final class StoreLaunch {
          * records alone (a file that is the wallet, not given them: `carryOnchain`). */
         let withLeftovers = found.map { $0.old == "leftovers" && !$0.leftoversDone } ?? true
         let carryOnchain = (found.map { $0.onchainOwed && !$0.onchainDone } ?? false) && !p.newFile
-        let stores = withLeftovers ? oldLeftovers : []
+        // the rows carried since an older carry, alone, for a file whose leftovers are asked already: nothing is asked
+        let carryOnly = !withLeftovers && (found?.carriedOwed ?? false)
+        let stores = withLeftovers || carryOnly ? oldLeftovers : []
         let print = oldLeftoverPrint
+        /* The carried rows this file still lacks of these stores (`Leftovers.carriedOwed`, by the file's `carried` mark): a
+         * file made or set aside now holds none of them. */
+        let carryNow = (p.newFile || p.setAside) ? (print.isEmpty ? [] : Leftovers.carried) : Leftovers.carriedOwed(mark: facts.carried, print: print)
         let onchainValues = oldOnchain
         let onchainGiven = oldOnchainGiven
         let now = Self.leftoverNow()
         var asks: [Leftovers.Ask] = [], extra: [Leftovers.Ask] = []
-        for st in stores {
+        for st in stores where withLeftovers {
             let a = st.asks(now: now)
             a.needed.forEach { if !asks.contains($0) { asks.append($0) } }
             a.extra.forEach { if !extra.contains($0) { extra.append($0) } }
@@ -586,10 +598,11 @@ final class StoreLaunch {
         }
         check = c
         checking?(true)
-        log("asking \(Set((asks + extra).map { $0.mint }).count) mint(s) \(asks.count) question(s) about what the previous version left"
+        if carryOnly { log("the rows carried since an older carry come into the file (\(carryNow.sorted().joined(separator: ", "))), with nothing asked") }
+        else { log("asking \(Set((asks + extra).map { $0.mint }).count) mint(s) \(asks.count) question(s) about what the previous version left"
             + (extra.isEmpty ? "" : ", and \(extra.count) about invoices whose time ran out")
             + (c.known.isEmpty ? "" : "; \(c.known.count) answered at an earlier launch")
-            + (c.giveUpMints.isEmpty ? "" : "; what \(c.giveUpMints.count) mint(s) that have not answered for a day do not answer is left there, as chosen"))
+            + (c.giveUpMints.isEmpty ? "" : "; what \(c.giveUpMints.count) mint(s) that have not answered for a day do not answer is left there, as chosen")) }
         c.run(asks, extra: extra, facts: { Leftovers.quoteFacts(stores, $0) }, now: now) { [weak self] outcome in
             guard let self, self.check === c else { return }
             self.check = nil
@@ -642,9 +655,8 @@ final class StoreLaunch {
                 let broughtNow = verdicts.filter { $0.value == .live && c.known[$0.key] == nil }.map { Answers.id($0.key) }
                     .filter { !carriedNow.contains($0) }
                 let at = Int(now.timeIntervalSince1970)
-                // the rows carried whole come once for these stores (meta `carried`), whatever else is still owed
-                let carriedDone = self.facts.carried == print
-                var rounds = stores.compactMap { $0.round(verdicts: verdicts, now: now, at: at, carried: !carriedDone) }
+                // the rows carried whole come once for these stores (meta `carried`, by version), whatever else is still owed
+                var rounds = stores.compactMap { $0.round(verdicts: verdicts, now: now, at: at, carried: carryNow) }
                 if carryOnchain, let r = Leftovers.onchainRound(onchainValues, at: at) { rounds.append(r) }
                 let live = verdicts.values.filter { $0 == .live }.count
                 /* An answer still owed (a token or an invoice left there as chosen, a mint silent about an invoice whose time
@@ -653,7 +665,7 @@ final class StoreLaunch {
                 self.log("the mints answered: \(live) of \(verdicts.count) still money" + (rounds.isEmpty ? "; nothing is brought in" : "; brought into the file")
                     + (owed.isEmpty ? "" : "; \(owed.count) not answered, asked again at a later launch"))
                 let metaPrint = withLeftovers && owed.isEmpty && !print.isEmpty ? print : nil
-                let carriedPrint = withLeftovers && !print.isEmpty && !carriedDone ? print : nil
+                let carriedPrint = (withLeftovers || carryOnly) && !print.isEmpty && !carryNow.isEmpty ? Leftovers.carriedMark(print) : nil
                 var q = p
                 q.check = false
                 // what this file is given now, in the same transaction as its round (a new file starts from none)

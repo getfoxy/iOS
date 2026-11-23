@@ -347,6 +347,25 @@ async function hold() {
   P.edit((r) => Object.assign({}, r, { at: now - DAY }));
   ok(W.mintRemoveHolds(OTHER).some((h) => /on-chain/i.test(h)), 'while an address in its first week holds it, as before',
     JSON.stringify(W.mintRemoveHolds(OTHER)));
+  /* DELETE ALL DATA says so first when an address money may still arrive at is on file: its key is only on this phone
+   * (ONC-H2). Made in the last month, or paid more than issued. */
+  const wipeSays = () => {
+    const d = P.window.document;
+    const m = new Function('window', 'document', 'return {' + method('askDeleteAll(overlay) {') + '}')(P.window, d);
+    m.askDeleteAll.call({ wipeAndRestart() {} }, null);
+    const text = d.body.textContent;
+    Array.from(d.body.children).forEach((c) => c.remove());
+    return text;
+  };
+  P.edit((r) => Object.assign({}, r, { at: now - DAY, paid: 0, issued: 0 }));
+  ok(W.onchainAtRisk() === 1 && /on-chain addresses work only on this phone/i.test(wipeSays()),
+    'a wipe with an address from the last month says money sent to it after is lost', String(W.onchainAtRisk()));
+  P.edit((r) => Object.assign({}, r, { at: now - 60 * DAY, paid: 30000, issued: 0 }));
+  ok(W.onchainAtRisk() === 1, 'and so does an old one paid and not collected', String(W.onchainAtRisk()));
+  P.edit((r) => Object.assign({}, r, { at: now - 60 * DAY, paid: 0, issued: 0 }));
+  const quiet = wipeSays();
+  ok(W.onchainAtRisk() === 0 && !/on-chain/i.test(quiet) && /delete the keys and all data/i.test(quiet),
+    'an old address nothing waits on adds nothing to the wipe’s words', quiet);
   // removed from the list, its old addresses are still asked about, about weekly: an address there can still be paid
   P.edit((r) => Object.assign({}, r, { at: now - 60 * DAY, paid: 0, issued: 0, checked: now - 2 * DAY, seenAt: now - 2 * DAY }));
   W.removeMint(OTHER);
@@ -402,6 +421,8 @@ function note() {
   ok(/keeps working/i.test(said) && /less often/i.test(said), 'RECEIVE > ON-CHAIN says the address keeps working, checked less often as it ages', said);
   const bare = m.ocReceiveNote.call({ onchainAsk: () => ({ receive: { min: 0 } }), group: String, state: {} });
   ok(/keeps working/i.test(bare), 'and says it with no floor too', bare);
+  // its key is random and on this phone only: the words cannot claim it elsewhere (ONC-H2)
+  ok(/keeps working on this phone/i.test(said) && /on this phone/i.test(bare), 'and says it works on this phone, not anywhere the words go', said);
 }
 
 /* ---- 8. no room: nothing is asked of the mint --------------------------------- */

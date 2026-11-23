@@ -635,6 +635,36 @@ function wire(Rw, Pw, R) {
       await settle();
       eq([seen.checks, seen.acks, seen.kept], [[['sat', 21]], [true], [21]], 'sat change: checked as sats and kept, as before');
     }
+    {
+      /* Change far short of what was owed (red team 2026-11-22, TAP-H6): 21 sats for 9,000 owed is not the change coming
+       * back. Kept, the rest left owed on the entry, and ONLY PART CAME BACK said. */
+      const { Pw, seen, fire } = mk(false);
+      const opts = [];
+      Pw.changeSettled = (hash, n, o) => { seen.settled.push([hash, n]); opts.push(o || null); };
+      await P.fresh(Pw);
+      P.cards.length = 0;
+      P.A._tapHooked = false; P.A.listenWallet();
+      P.A.expectChange(9000, 'pay-sat-2');
+      fire('cashuBsat-change');
+      await settle();
+      const card = P.cards.find((c) => c.kind === 'refunded');
+      eq([seen.acks, seen.kept, seen.settled, opts], [[true], [21], [['pay-sat-2', 21]], [{ short: true }]],
+        'TAP-H6: 21 sats for 9,000 owed is kept, and its entry is told it is short');
+      ok(!!card && card.title === 'ONLY PART CAME BACK' && /21 sats of the 9,000 sats/.test(card.reason || ''),
+        'and ONLY PART CAME BACK is said', JSON.stringify(card || null));
+    }
+    {
+      // TAP-C2: change the mint says is spent is not kept as come back; only no answer from the mint keeps it
+      const { Pw, seen, fire } = mk(true);
+      Pw.receiveToken = () => Promise.reject(Object.assign(new Error('Token already spent.'), { code: 11001 }));
+      Pw.mintRefusedIt = (e) => !!(e && e.code === 11001);
+      await P.fresh(Pw);
+      P.A._tapHooked = false; P.A.listenWallet();
+      P.A.expectChange(21, 'pay-sat-3');
+      fire('cashuBsat-change');
+      await settle();
+      eq([seen.acks, seen.kept], [[false], []], 'TAP-C2: change the mint says is spent is refused, never kept');
+    }
 
     /* The words when a refused payment settles, or is taken back by itself: in its unit. The sat sentences
      * are the ones the app always said. */

@@ -2690,6 +2690,12 @@
    * it was itself: the fingerprint of what it took, the amount and when.
    * No secret is kept (`piecesFingerprint`). Two hundred, thirty days. */
   var TAKEN_KEEP_MS = 30 * 24 * 3600 * 1000;
+  /* The most pieces a payment to this phone may hold (`readPayment`, a refund's `checkRefund`): every piece of one is
+   * noted. */
+  var PAYMENT_PROOFS_MAX = 500;
+  /* And the most piece fingerprints the whole list keeps, newest first (about 17 bytes each, so some 85 KB at most beside
+   * the 200 whole-token rows): past it the oldest rows keep their whole fingerprint and lose their pieces'. */
+  var TAKEN_PIECES_MAX = 5000;
   function takenList() {
     var l = load(K.taken, []);
     var now = Date.now();
@@ -2701,15 +2707,39 @@
     var f = piecesFingerprint(list);
     if (!f || !(Array.isArray(list) && list.length)) return;
     var l = takenList().filter(function (r) { return r.f !== f; });
-    l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)) });
-    // `save`, and a refusal ignored: the money is in the pile either way, and this is only for the wording of a card
-    save(K.taken, l.slice(-200));
+    /* and each piece's own (`p`), so a part of what was taken is known as well (`takenAnyBefore`) */
+    // (every piece, up to the most a payment may hold: a replay's pieces past the 64th were not known, red team 2026-11-22)
+    var each = list.slice(0, PAYMENT_PROOFS_MAX).map(function (pr) { return piecesFingerprint([pr]); }).filter(Boolean);
+    l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)), p: each });
+    l = l.slice(-200);
+    var room = TAKEN_PIECES_MAX;
+    for (var i = l.length - 1; i >= 0; i--) {
+      var n = Array.isArray(l[i].p) ? l[i].p.length : 0;
+      if (n > room) { l[i] = Object.assign({}, l[i], { p: [] }); n = 0; }
+      room -= n;
+    }
+    // `save`, and a refusal ignored: the money is in the pile either way (the store full, only a replay with no route is not caught)
+    save(K.taken, l);
   }
   function takenBefore(list) {
     if (!(Array.isArray(list) && list.length)) return null;
     var f = piecesFingerprint(list);
     return takenList().filter(function (r) { return r.f === f; })[0] || null;
   }
+  /* Whether any of these pieces was swapped in here before, the whole list or a part of it: with no route a token made of
+   * some of the pieces of one already taken was taken again, 36 sats of a spent 64 + 32 + 4 (red team 2026-11-22, TAP-C2).
+   * The record it is in, or null. */
+  function takenAnyBefore(list) {
+    if (!(Array.isArray(list) && list.length)) return null;
+    var whole = takenBefore(list);
+    if (whole) return whole;
+    var mine = {};
+    list.forEach(function (pr) { var f = piecesFingerprint([pr]); if (f) mine[f] = true; });
+    return takenList().filter(function (r) {
+      return Array.isArray(r.p) && r.p.some(function (f) { return mine[f] === true; });
+    })[0] || null;
+  }
+
   /* The same refusal, marked as this phone's own doing when it is.
    *
    * Marked, not reworded: the claim on a reconnect and the request's own

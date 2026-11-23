@@ -113,29 +113,31 @@
     /* The split's payer screen: one share, one code, held up to one phone.
      * The same screen the receive invoice screen is, for one person's part of
      * a bill, so it behaves the same way. Its request
-     * carries `split:<idx>` as its purpose, which is what settles that row
-     * when the payment lands (requestPaidHere). */
+     * carries `split:<bill>:<idx>` as its purpose (`spPurpose`), which is what settles that row
+     * when the payment lands (requestPaidHere). A share that is paid offers nothing. */
     if (s.screen === 'spPayer') {
       const idx = Number(s.spIdx) || 0;
+      if (this.spPaidArr()[idx]) return null;
+      const why = this.spPurpose(idx);
       const inv = String((s.spInvoices || [])[idx] || '');
       const want = W.amountOf(inv) || (this.spShareSats ? this.spShareSats(idx) : 0);
       /* Offered the moment the phones touch, as the receive screen's is: a
        * request with no onion address on it, paid back over this link. It
        * waited on the share's Lightning invoice and then on the address,
        * neither of which another Foxy at this mint needs. */
-      const quick = want > 0 ? (this.tapOnlyRequest(want, 'split:' + idx) || '') : '';
+      const quick = want > 0 ? (this.tapOnlyRequest(want, why) || '') : '';
       // as above: a share whose code is still being made is waiting, not no
       if (!inv) return quick ? { inv: '', req: quick, waiting: false } : { inv: '', req: '', waiting: true };
-      const req = this.railRequest(want, 'split:' + idx) || quick;
+      const req = this.railRequest(want, why) || quick;
       if (cashu(s.spRail)) {
         // the share's invoice goes beside its request on this rail too (see the receive screen above)
         const li = W.classify(inv) === 'invoice' ? inv : '';
         if (req) return { inv: li, req: req, waiting: false };
         return li ? { inv: li, req: '', waiting: false }
-          : { inv: '', req: '', waiting: this.railRequestPending(want, 'split:' + idx) };
+          : { inv: '', req: '', waiting: this.railRequestPending(want, why) };
       }
       if (W.classify(inv) !== 'invoice') return { inv: '', req: '', waiting: true };
-      return { inv: inv, req: req, waiting: !req && this.railRequestPending(want, 'split:' + idx) };
+      return { inv: inv, req: req, waiting: !req && this.railRequestPending(want, why) };
     }
 
     return null;
@@ -786,6 +788,8 @@
     this._crossReady = null;     // and asks its own crossing
     // and no price talked over is left for a later confirmation to show (`requestSpec`)
     if (this.state && this.state.tapQuoteFor) this.setState({ tapQuoteFor: '', tapQuoteRate: 0, tapQuoteAgeMs: 0 });
+    // nor the other phone's price, agreed for a tap that came to nothing (`peerRate`)
+    if (this.state && this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
     if (!this._tapGot && !this._tapKeep) return;
     console.log('[foxy] tap: letting that one go \u2014 ' + (why || 'nothing came of it'));
     this._tapGot = false;
@@ -863,7 +867,8 @@
     this._changeWaitT = setTimeout(() => this.syncTap(), this.CHANGE_WAIT_MS + 250);
   }
 
-  changeArrived(sats) {
+  /* `short`: less came than was owed (15-paid-wake-keyboard.js): the entry keeps the rest owed (`changeSettled`). */
+  changeArrived(sats, short) {
     if (!this._changeDueAt) return;
     this._changeDueAt = 0;
     this._changeOwedSats = 0;
@@ -872,7 +877,7 @@
      * finished rather than a second row appearing for money coming back. */
     const W = window.FoxyWallet;
     if (this._changeForHash && W && W.changeSettled) {
-      W.changeSettled(this._changeForHash, Number(sats) || 0);
+      W.changeSettled(this._changeForHash, Number(sats) || 0, short ? { short: true } : undefined);
       this._changeForHash = '';
     }
     clearTimeout(this._changeWaitT);
@@ -2215,9 +2220,19 @@
     // (never for a request in dollars: dollars paid in dollars need no bitcoin price)
     const inDollars = !!(offer && offer.read && offer.read.unit === 'usd');
     if (offer && offer.theirRate > 0 && this.offlineNow() && !inDollars) {
-      this.setState({ peerRate: offer.theirRate, peerRateAt: offer.theirRateAt || Date.now() });
-      console.log('[foxy] tap: they are online and their bitcoin price is $'
-        + this.group(offer.theirRate) + '; showing theirs while this phone has none');
+      /* Theirs is used only once the person here has said yes to it (`tapAgreeTheirPrice`), never before. And one far from
+       * the last price this phone saw (more than a fifth either way) is not offered to be agreed at all: a phone that
+       * names a price ten times the real one is not mistaken. */
+      const last = (W && W.lastPrice && W.lastPrice()) || null;
+      const myRate = Number(last && last.rate) || 0;
+      if (myRate > 0 && Math.abs(Number(offer.theirRate) - myRate) / myRate > 0.2) {
+        console.log('[foxy] tap: their bitcoin price is $' + this.group(offer.theirRate) + ', more than 20% from the $'
+          + this.group(myRate) + ' this phone last saw; not agreed, nothing sent');
+        this.toast('Their bitcoin price is far from the last one this phone saw. Nothing was sent.', true);
+        const said = W.tapQuote ? W.tapQuote(JSON.stringify({ gaveUp: 'The payer did not agree the price.' })) : Promise.resolve();
+        said.catch(() => {}).then(() => this.tapGaveNothing('their price was too far from this phone\u2019s'));
+        return;
+      }
       /* And it is agreed, not merely displayed.
        *
        * Whoever has no route is trusting the other one's bitcoin price, and
@@ -2603,6 +2618,8 @@
       // and told when it is over, so their screen goes back to the invoice and its code
       if (asked && W.tapQuote) W.tapQuote(JSON.stringify({ deciding: false })).catch(() => {});
       if (!yes) {
+        // (nothing of theirs is kept: the figures go back to this phone's own price)
+        if (this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
         console.log('[foxy] tap: their price was not agreed; nothing was sent');
         /* Said to them, or their phone reads this leaving as a payment lost
          * in flight and puts YOU NEED TO SCAN up. And the link is kept up
@@ -2618,6 +2635,10 @@
         return;
       }
       this.tapTalking(false);
+      /* Agreed: their price is the one the figures are in from here, said to be theirs (`peerRateLabel`), for this tap and
+       * for no longer than `peerRate` keeps it. Its time is this phone's, not the one they sent. */
+      this.setState({ peerRate: theirs, peerRateAt: Date.now() });
+      console.log('[foxy] tap: their bitcoin price of $' + this.group(theirs) + ' was agreed; showing theirs while this phone has none');
       /* On to the mint question, which is where this came from. `_pricedFor`
        * stops it looping back here. */
       this.tapPayOffer(offer, sats);
