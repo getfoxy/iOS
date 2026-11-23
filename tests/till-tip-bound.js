@@ -10,6 +10,7 @@
  *   4  the honest path, a Cashu request: the screen closed by that payment (`req-<id>`), then its PAID: passed on
  *   5  an unrelated PAID first, then the sale's: only the sale's passes a tip on
  *   6  back to SET AMOUNT from the tip's screen: the tip is gone
+ *   7  a dollar sale paid in sats that are swapped into dollars: its tip is passed on in dollars (POS-H10)
  *
  * Red team 2026-11-22, DEP-T1: the tip stayed armed fifteen minutes after X and was applied to any later PAID. */
 const fs = require('fs');
@@ -105,6 +106,16 @@ const home = (a) => a.setState(a.homeState());
   a.setState({ screen: 'amount', flow: 'receive' });   // back, with the tip still in state
   paid(a, 'inv-sale', 1000);
   ok(calls.length === 0 && a._tillTipDue === null, '6 back to SET AMOUNT: the tip is gone', JSON.stringify(calls));
+}
+// 7 (POS-H10) a dollar sale paid in sats that are swapped into dollars: the tip is in dollars, its part of the dollars asked
+{
+  calls.length = 0;
+  const a = app();
+  confirm(a, 'inv-sale');
+  a.setState((p) => ({ screen: 'paid', stack: p.stack.concat([p.screen]), paidUnit: 'sat', paidAmount: 9876, paidHash: 'inv-sale',
+    paidConvert: true, paidAsked: 1000 }));
+  const c = calls[0] || {};
+  ok(calls.length === 1 && c.unit === 'usd' && c.amount === 500, '7 paid in sats swapped into dollars: the $5 tip is passed on in dollars (POS-H10)', JSON.stringify(calls));
 }
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

@@ -174,6 +174,28 @@ test('P2-M11', async () => {
   ok(got === 'taken' && w.calls.reread === 1, 'P2-M11 a new keyset at the phone’s own mint: its keys read again once, and the payment taken', JSON.stringify([got, w.calls]));
 });
 
+/* ---- POS-H10: a dollar sale paid in sats that are swapped into dollars passes its tip on in dollars ------------- */
+test('POS-H10', () => {
+  const jobs = [];
+  const mk = (row) => lift(wallet('08f-till-tips.js'), ['tipForward'], {
+    unitOf: (u) => u, canonicalMint: (m) => m, mintUrl: 'https://m.test', satsOf: (x) => Number(x) || 0,
+    tipSaleRow: () => row, K: {}, load: (k, d) => d, save: () => {}, mustSave: (k, v) => { if (Array.isArray(v)) jobs.push(...v); },
+    amendTx: () => {}, tipsCheck: () => ({ on: true, to: 'one' }), tipSplit: (t, a) => [{ id: 'x', nostr: 'n', name: 'Bo', amount: a }],
+    tipCarryRows: () => ({}), tipJobRows: () => [], tipJobsTidy: (r) => r, tipCarryKey: (a) => a, TIP_MIN: { sat: 10, usd: 1 },
+    TIP_SALES_MAX: 500, hexOf: () => 'abcdef0123', window: { CashuTS: { createRandomSecretKey: () => 0 } },
+    tipSaid: String, tipChanged: () => {}, tipRunSoon: () => {}, console: { log() {}, warn() {} },
+  }).tipForward;
+  const row = { dir: 'in', sats: 9876, usdAsked: 1000, convert: 'claimed', mint: 'https://m.test' };
+  const out = mk(row)({ amount: 500, unit: 'usd', mint: 'https://m.test', hash: 'inv', from: 'till' });
+  ok(out.jobs === 1 && jobs[0] && jobs[0].unit === 'usd' && jobs[0].amount === 500, 'POS-H10 a sale swapped into dollars takes its tip in dollars', JSON.stringify([out, jobs]));
+  jobs.length = 0;
+  const big = mk(row)({ amount: 5000, unit: 'usd', mint: 'https://m.test', hash: 'inv2', from: 'till' });
+  ok(big.jobs === 1 && jobs[0].amount === 1000, 'POS-H10 never more than the dollars the sale asked', JSON.stringify(jobs));
+  jobs.length = 0;
+  const kept = mk(Object.assign({}, row, { convert: 'kept' }))({ amount: 500, unit: 'usd', mint: 'https://m.test', hash: 'inv3', from: 'till' });
+  ok(kept.refused && jobs.length === 0, 'POS-H10 a sale whose sats were kept as sats takes no dollar tip');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

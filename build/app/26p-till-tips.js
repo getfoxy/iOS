@@ -609,8 +609,13 @@
     if (!s.paidHash || due.hashes.indexOf(String(s.paidHash)) < 0) return;
     this._tillTipDue = null;
     if (!(this.tillRole && this.tillRole() === 'keeper') || !W || !W.tillTipTaken) return;
-    const unit = s.paidUnit === 'usd' ? 'usd' : 'sat';
-    const came = Math.floor(Number(s.paidAmount) || 0);
+    /* Paid in the other unit and swapped into the one the keeper holds (`paidConvert`): the tip is in what the money
+     * becomes, its part of what the sale asked in that unit (red team 2026-11-22, POS-H10). */
+    const from = s.paidUnit === 'usd' ? 'usd' : 'sat';
+    const asked = from === 'sat' ? Number(s.paidAsked) : Number(s.paidAskedSats);
+    const conv = !!s.paidConvert && asked > 0;
+    const unit = conv ? (from === 'sat' ? 'usd' : 'sat') : from;
+    const came = Math.floor(conv ? asked : (Number(s.paidAmount) || 0));
     const tip = Math.min(came, Math.floor(came * Number(due.t.num) / Number(due.t.den)));
     if (!(tip > 0)) return;
     const tips = (s.till && s.till.tips) || {};

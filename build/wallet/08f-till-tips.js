@@ -198,7 +198,13 @@
       return out;
     }
     var landed = unitOf(saleRow.unit) && unitOf(saleRow.unit) !== 'sat' ? satsOf(saleRow.amount) : satsOf(saleRow.sats != null ? saleRow.sats : saleRow.amount);
-    if ((unitOf(saleRow.unit) || 'sat') !== unit) {
+    /* A sale paid in the other unit and swapped into the one the keeper holds (`convert`, 08c-units.js): its tip is in
+     * the unit the money becomes, held to what the sale asked in it. Passed on in the unit it came in, the tip waited on
+     * money the swap had already taken (red team 2026-11-22, POS-H10). */
+    var asked = unit === 'usd' ? Number(saleRow.usdAsked) : Number(saleRow.satsAsked);
+    var swapped = (unitOf(saleRow.unit) || 'sat') !== unit && asked > 0 && !!saleRow.convert && saleRow.convert !== 'failed' && saleRow.convert !== 'kept';
+    if (swapped) landed = Math.floor(asked);
+    else if ((unitOf(saleRow.unit) || 'sat') !== unit) {
       console.warn('[foxy] till: a tip in another unit than its sale; nothing passed on');
       out.refused = true;
       return out;
