@@ -815,7 +815,7 @@
           throw new Error('That token has more pieces than ' + hostOf(tok.mint || mintUrl || '') + ' takes at once, so it was not taken. It is still theirs.');
         }
         var inFee = swapFeeFor(dw, tok.proofs || []);
-        var net = Math.round(Number(tok.amount) || 0) - inFee;
+        var net = Math.round(satsOf(tok.amount) || 0) - inFee;
         if (!(net > 0)) {
           throw new Error('That token is worth nothing after ' + hostOf(tok.mint || mintUrl || '') + '\u2019s fee, so it was not taken. It is still theirs.');
         }
