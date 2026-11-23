@@ -425,6 +425,19 @@
    * named). The row says it, so change scanned with no route is held to the
    * unit it was owed in (`receiveToken`, `lockRowUnit`): dollar change for a
    * dollar payment is kept, not refused as "the request was for bitcoin". */
+  /* A fresh name for one payment's change key (`payRequest`, TAP-M6): never the request's id alone. */
+  function changeNonce() {
+    var b = new Uint8Array(6);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    return hexOf(b);
+  }
+
+  /* The change key of one payment is let go once it is done with no change owed: delivered and settled, with nothing
+   * over (TAP-M6). The key itself stays the seed's, and a restore walks to it (`walkForLock`). */
+  function dropChangeKey(ref) {
+    if (ref) dropLockKey('change-' + ref);
+  }
+
   function changeKeyFor(id, unit) {
     if (!id) return '';
     var already = lockPubFor('change-' + id);
@@ -2210,7 +2223,9 @@
     };
     // some of it locked to this phone and signed on: it stays on its entry, and is taken back whole
     if (lockedProofs(list).length) return onEntry();
-    var waited = (req && req.viaTap && req.id) ? waitRefund(req.id, made, paid, u) : Promise.resolve(null);
+    // the payment's change key is kept under its own name (`made.changeRef`), the request's id for one made before that
+    var ref = (made && made.changeRef) || (req && req.id) || '';
+    var waited = (req && req.viaTap && req.id) ? waitRefund(ref, made, paid, u) : Promise.resolve(null);
     return waited.then(function (back) {
       if (back && !back.short) {
         e.foxyRefunded = Object.assign(inUnit(back.net), { short: false, paid: paid });
@@ -2221,7 +2236,7 @@
        * they took less the refund; the rest come back. It used to end the wait, with the pieces the receiver had not
        * spent left for them to redeem whenever they liked. */
       var part = back || null;
-      return atRiskAdd(made, req && req.id, e && e.message, part ? part.net : 0).then(function (flagged) {
+      return atRiskAdd(made, ref, e && e.message, part ? part.net : 0).then(function (flagged) {
         if (!(flagged > 0)) {
           if (part) { e.foxyRefunded = Object.assign(inUnit(part.net), { short: true, paid: paid }); throw e; }
           return onEntry();
