@@ -8,8 +8,8 @@ must accept. The collector is built and running: the app's address for it (`Beta
 ## The rules the app keeps
 
 - **Beta builds only.** A TestFlight or Xcode install (its receipt is `sandboxReceipt`). An App Store install
-  (`receipt`), or a binary built with the `FOXY_APP_STORE` compilation condition, keeps nothing, deletes anything an
-  earlier beta kept, sends nothing and shows no switch.
+  (`receipt`) keeps nothing, deletes anything an earlier beta kept, sends nothing and shows no switch. The receipt's
+  name is the only gate: the code also checks a `FOXY_APP_STORE` compilation condition, but no build sets it.
 - **Told first.** On a beta build, the screen the first launch opens on (`showWarning`, `Web/foxy-tor-gate.js`) says
   that Foxy sends a little data about what worked and what didn't, and never your money, your keys or who you paid.
   Its PROCEED tells the phone the notice was seen (`betaReports` `seen`, `BetaReports.markSeen`); before that nothing

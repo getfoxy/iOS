@@ -670,7 +670,7 @@ invoices at once, as a connect does (`tests/store-leftovers.js`).
 | which seed the counter, lock-key and reach files count for, and the counter and lock-key files as this build last left them, `{"files": {name: fingerprint}, "seed": "<tag>"}` (the seed's tag, a hash of one public key; a fingerprint is a hash, a size and a time; `SEED-ADOPT-ORDER.md`) | `Application Support/foxy-counters-seed.json` | excluded, set again after every write | `completeUntilFirstUserAuthentication` |
 | how far the old seed was read, moved out of the way while a seed is replaced, put back if it is not | `Application Support/foxy-reach.parked.<tag>.json` | excluded | as above |
 | the staged page and scripts | `Library/Caches/web/` | — | code only, no wallet data |
-| the last run's diary: the lines a bug report rests on, redacted, saved as it goes and read back and deleted at the next launch (`FieldLog`) | `Library/Caches/foxy-lastrun.log` | excluded | `completeUnlessOpen` |
+| the last run's diary: the lines a bug report rests on, from a fixed list, redacted, at most 3,000, saved as it goes in every build, Release included, and read back and deleted at the next launch (`FieldLog`) | `Library/Caches/foxy-lastrun.log` | excluded | `completeUnlessOpen` |
 | last Tor transport that worked, and how long a bridge is remembered (`foxy.tor.transport`, `.since`) | `UserDefaults` | — | — |
 | how the seed is kept, `device` or `none` (`foxy.seed.protection`, `SEED-HANDLING.md`); absent means `device` | `UserDefaults` | — | — |
 | whether `seedMigrate` may still write words from the page (`foxy.seedMigrate.closed`, `SeedMigrationWindow`); closed, it still compares them with a saved seed | `UserDefaults` | — | — |

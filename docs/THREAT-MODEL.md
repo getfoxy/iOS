@@ -71,7 +71,7 @@ The bridge exposes exactly these actions:
 - a card's owner key, which never leaves native code: `cardOwnerKey` (its public half), `cardOwnerSign` (a signature for one of seven labels) and `cardOwnerApprove` (the keeper's yes, before the card session, that every label but load and refresh signs against); and a card's c from the words, `cardOwnerC`, whose s never leaves native code either. A card takes no signed time: its clock is the Bitcoin block headers the page fetches over Tor and shows it
 - a card's boxes, looked in once after the card is read (inert while the page's delivery switch is off): `cardMailLook`, which opens one inbox at a relay over Tor on keys the page worked out from what the card said, hands each message to the page, and closes; the keys are not the phone's and are not kept
 - a card's secret c (keys per load), kept in the Keychain for each card whose refund key is this phone's, and given back to the page: `cardSecretKeep`, `cardSecretRead`
-- the native store (NativeStore.swift): `storePut`, one batch of the page's writes, numbered in the order the page made them. Built, tested and not yet used by the page: no launch makes a store until the wallet moves onto it
+- the native store (NativeStore.swift): `storePut`, one batch of the page's writes, numbered in the order the page made them. The wallet lives in it: the page's writes reach the phone's file in these batches, and a launch moves an older version's wallet onto it (`STORAGE.md`, "The native store")
 
 Haptics arrive as a separate `{haptic}` message with no action. The review-era
 `open`, `vpn`, `path` and `torcheck` are gone. `open` handed https links to
@@ -96,10 +96,10 @@ answer for a third of them.
 | `scan` | — | the full-screen camera sheet, from the presenter, with one of Foxy's own prompts. A person has to point it at something |
 | `covered` | — | a nudge with nothing in it: the page saying it has the screen to itself (the launch intro, or CONNECTING TO TOR) so the native splash can come down without the bare home shell showing in between. Carries no data, answers nothing, and the splash lifts on its own timers anyway |
 | `log` | — | the device log in Debug, where it reaches NSLog and a file. In Release it reaches `FieldLog` and nothing else: memory on the phone, for the ERRORS and LOGS screens, and a subset of the lines kept in a file for the next run |
-| `fieldLog` | — | reads back what `FieldLog` holds, for the ERRORS and LOGS screens: the native lines and the page's own, redacted on the way in (tokens, invoices, payment requests, Lightning addresses, onion addresses, keys, long hex), by one list that the Debug file log uses too (`LogRedaction`). The app's own lines name no host in a Release build: a mint, a payee, a redirect's target or a host the person allowed is `host` and the first eight hex characters of the SHA-256 of its name (`LogRedaction.host`), the rule the Tor lines keep for relays, so two lines about one host still match and nobody reading a pasted log learns which; a Debug build names it. The page's own lines are as the page wrote them. The LOGS screen shows it three ways: ALL, ERRORS, and CONNECTION, the connection diary (one line per mint request with its method, host, path with every id masked, six characters of its circuit, milliseconds and outcome; the asks on another circuit; network changes; going to the background; Tor's lines). Memory, apart from a subset of the lines (Tor, tap, screens, payment timing, the network's kind, going to the background) that is also saved to `Library/Caches/foxy-lastrun.log` for the next run, excluded from backups and deleted when read back; nothing is sent anywhere, and it leaves the phone only if the person taps COPY |
+| `fieldLog` | — | reads back what `FieldLog` holds, for the ERRORS and LOGS screens: the native lines and the page's own, redacted on the way in (tokens, invoices, payment requests, Lightning addresses, onion addresses, keys, long hex), by one list that the Debug file log uses too (`LogRedaction`). The app's own lines name no host in a Release build: a mint, a payee, a redirect's target or a host the person allowed is `host` and the first eight hex characters of the SHA-256 of its name (`LogRedaction.host`), the rule the Tor lines keep for relays, so two lines about one host still match and nobody reading a pasted log learns which; a Debug build names it. The page's own lines are as the page wrote them. The LOGS screen shows it three ways: ALL, ERRORS, and CONNECTION, the connection diary (one line per mint request with its method, host, path with every id masked, six characters of its circuit, milliseconds and outcome; the asks on another circuit; network changes; going to the background; Tor's lines). Memory, apart from a subset of the lines (Tor, tap, screens, payment timing, the network's kind, going to the background) that is also saved to `Library/Caches/foxy-lastrun.log` for the next run, excluded from backups and deleted when read back; nothing is sent anywhere, and it leaves the phone only if the person taps COPY. That file is kept in every build, Release included (see Logs, §4) |
 | `fieldLogClear` | — | forgets all of it |
-| `betaStep` | — | one step for the beta reports' queue (`BetaReports.record`): only the fields `step`, `ms`, `outcome`, `code`, `counts`, `mint` and `card`, each value from a fixed list in `BetaReports.swift` or a number that is rounded (a time, to two figures) or banded (a count); one field or value off the lists drops the whole step, so no amount, mint address, key, token, invoice, card id, name or error text can be kept. Nothing at all off a beta build (an App Store receipt, or a binary built with FOXY_APP_STORE), before the notice was seen, or with BETA REPORTS off. Kept in its own file of at most 500 steps, never in the wallet's store |
-| `betaReports` | — | the BETA REPORTS switch (off deletes everything waiting and the week's tag), the notice seen, DELETE, and what is waiting, word for word. Sending is native and needs none of the page: a batch goes only to the onion address in `BetaReports.destination`, which is empty, so nothing is sent; once it is set, only through Tor (OnionPost), never the open connection, even when the person chose to continue without Tor |
+| `betaStep` | — | one step for the beta reports' queue (`BetaReports.record`): only the fields `step`, `ms`, `outcome`, `code`, `counts`, `mint` and `card`, each value from a fixed list in `BetaReports.swift` or a number that is rounded (a time, to two figures) or banded (a count); one field or value off the lists drops the whole step, so no amount, mint address, key, token, invoice, card id, name or error text can be kept. Nothing at all off a beta build (an install whose receipt is not `sandboxReceipt`, which is every App Store install), before the notice was seen, or with BETA REPORTS off. The receipt's name is the only gate: the code also checks a `FOXY_APP_STORE` build condition, but no build sets it. Kept in its own file of at most 500 steps, never in the wallet's store |
+| `betaReports` | — | the BETA REPORTS switch (off deletes everything waiting and the week's tag), the notice seen, DELETE, and what is waiting, word for word. Sending is native and needs none of the page: a batch goes only to the onion address in `BetaReports.destination`, the beta reports collector, set from build 28, and only through Tor (OnionPost), never the open connection, even when the person chose to continue without Tor. A beta build sends only after the first-launch screen has said so, and only while BETA REPORTS is on; it is on from then until the person turns it off (`BETA-REPORTS.md`) |
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one |
@@ -220,7 +220,7 @@ Free at the store's door. Once the wallet runs on the native store (it does not 
 | `shakeStop` | disarms a shake of the phone |
 | `storePut` | the store's own batches |
 
-Every other action is gated. While anything is held, every later message waits behind it, free or gated, except `storePut`, `log` and the haptics. A held action is answered as refused before sending ("Foxy could not save to this phone, so nothing was sent.") half a second before the page's own deadline for it, and whenever the store cannot save; the page reads that as never sent. Until the launch makes a store, nothing is held and every action runs as it always has.
+Every other action is gated. While anything is held, every later message waits behind it, free or gated, except `storePut`, `log` and the haptics. A held action is answered as refused before sending ("Foxy could not save to this phone, so nothing was sent.") half a second before the page's own deadline for it, and whenever the store cannot save; the page reads that as never sent. The page is never started without the store, so the gate is always in force.
 
 Two things the table does not check, and does not pretend to: each action's own
 argument checks (`FoxyTests/NativeSeedTests.swift` and `CounterRangeCheckTests`
@@ -478,10 +478,18 @@ What bounds the bridge:
   keychain, this device only, not UserDefaults, which goes into backups and
   would list the mints and payment domains the person uses. Smoke check 25.
   This stops a script; it does not stop native code already inside the process.
+- **Two ways out do not ask.** `onionPost` and `nostrSend` take no Allow:
+  they rely on checks of the payload's shape and on size caps instead (the
+  action table above), not on `HostApprovals`. And a page that had been got at can
+  melt the wallet's money to an invoice of its own through a mint it already
+  uses, with no new host at all. So approvals stop a script sending what the
+  page holds to a web host of its own; they do not keep the money safe from a
+  page running hostile code.
 - **`unprotected`** can be turned on only by a tap on an iOS alert (§4).
 
-There is no server. There is no account. There is no backend that belongs to
-the author.
+There is no account. No server holds money, words or keys. The one server on
+Foxy's side is the beta reports collector, an onion service that only beta
+builds send to, over Tor, with step timings and no money (`BETA-REPORTS.md`).
 
 ---
 
@@ -655,9 +663,21 @@ would carry another device's guards), and moved out of Caches if found there.
 **Logs.** In release builds:
 
 - Tor logs errors only (`Log err stderr`).
-- Native `print` is a no-op for the whole bridge module.
+- Native `print` reaches neither the system log nor Console. It goes to the
+  field log (`FieldLog`), which is memory, redacted on the way in
+  (`LogRedaction`).
 - The page's `console.log`, `warn`, `info` and `debug` are replaced with no-ops
   before any script runs. `console.error` survives.
+- One file is kept: the connection diary, `Library/Caches/foxy-lastrun.log`.
+  It holds only lines from a fixed list (Tor, the gate screens, the network's
+  kind, going to the background, which screen was up, how long a payment's
+  steps took, the build line), after redaction, and at most 3,000 of them. It
+  is saved every few seconds, excluded from backups, and while the phone is
+  locked it can be opened only by a Foxy that already had it open. The next launch reads it back and
+  deletes it, and keeps those lines for one more run. A TestFlight or Debug
+  build keeps a few more kinds of line (a card's steps, each request, the
+  keychain and seed lines); an App Store build does not. No token, invoice or
+  key is in it. It leaves the phone only if the person copies it.
 
 **Transports.** Direct, then obfs4, then Snowflake, tried automatically. Direct
 gets three goes of five seconds each (twenty seconds on a first set-up, which
@@ -915,9 +935,11 @@ again in about two seconds, and a return onto a different network takes longer.
 **Supply chain of shipped code.** `Web/cashu-ts.js` and
 `Web/bip39.js` rebuild byte for byte from sha512-pinned npm inputs, and every
 file bundled into them is byte-identical to a build of its upstream git tag.
-`Web/qrcode.js`, and the React and ReactDOM inside `Web/index.html`, are
-byte-identical to their npm releases (qrcode also to its git tag), but are not
-rebuilt from source. `Web/index.html`, `Web/foxy-wallet.js` and the app class
+React and ReactDOM inside `Web/index.html` are byte-identical to their npm
+releases and rebuild byte for byte from React's signed tag with React's own
+release script (`tools/vendor/verify-react.sh --rebuild`, and the weekly
+`.github/workflows/react.yml`). `Web/qrcode.js` is byte-identical to its npm
+release and its git tag, but is not rebuilt from source. `Web/index.html`, `Web/foxy-wallet.js` and the app class
 regenerate byte for byte from `build/` in a clean export
 (`tools/verify-shipped.sh`, run by check-all). The page's shell — loader, page
 policy and manifest — is taken from `index.html` and reviewed in place; its
@@ -1488,9 +1510,10 @@ Better to list these than to have them written up as discoveries.
    explains the relationship. `tools/pack-index.py` rebuilds the artifact,
    round-trips byte-for-byte, and recomputes the loader hash in the page
    policy.
-10. **No release process.** No Apple developer enrollment, no TestFlight, no
-    signed builds, no reproducible build story for the app as a whole. The app
-    is installed by cable from Xcode.
+10. **Release.** Builds are signed and reach testers through TestFlight.
+    There is no reproducible build story for the app as a whole: the page, its
+    libraries, Tor and IPtProxy rebuild byte for byte, and the Swift app does
+    not.
 11. **Price and candle data** come over Tor. The price comes from the first of
     mempool.space's onion, Kraken, Bitstamp, blockchain.info, Gemini and
     Coinbase to answer; the candles come from Kraken. The onion is asked first
@@ -1718,7 +1741,7 @@ last four findings differently from the report and dropped the sub-points of
 | 13 | fork residue: the More screen rows, the demo QR, the domain chips, the notification title, the dead sheets | closed. The rows, chips and title went first. Still shipping after that: a "Sign in on another device" sheet whose QR image encoded a company's web address, ten more sheets nothing opened (card read and delete, sign-out, POS exit keypad, PIN, support, delete, ways to receive, higher limits, add bitcoin) with the GET HIGHER LIMITS button, and `renderUnbound`, the fiat prototype's values no markup bound. All removed. A second pass took the confirm-delete sheet (nothing set `askWhat`), POS mode and its test, and 26 methods the prototype left behind — sign-up, the card and bank flows, the map, the layout editor. A third pass took the fiat swap, cash-only mode, and seven screens the app still named but nothing drew |
 | 14 | imported backups fake a balance; one mint under two spellings splits the money | closed; imports are de-duplicated and mint-checked, and mint URLs are canonicalised |
 | 15 | an invisible paste button can be parked over anything | partly open by decision: kept invisible, placement limited to under 90 % of the width, under half the height and the lower two-thirds; seed phrases are never handed to the page through it |
-| 16 | notifications can be faked, amounts show on the lock screen, the log guard is bypassed | closed; two fixed texts, no amounts, rate-limited; the console mirror is Debug-only and native logging is silent in Release |
+| 16 | notifications can be faked, amounts show on the lock screen, the log guard is bypassed | closed; two fixed texts, no amounts, rate-limited; the page's console is silenced in Release and native logging never reaches the system log. Release keeps the field log in memory and a redacted connection diary on disk (Logs, §4) |
 | 17 | a payment request moves the wallet to a strange mint | closed; a card naming the mint in full before connecting, and every switch path refuses while money is moving — including the transfer between mints, which connects to the destination to quote and did not wait until that was fixed |
 | 18 | the embedded runtime's remote-code loader | closed; the runtime was replaced by an in-repo renderer |
 | 19 | two unused helpers, `burn()` and `restoreFromSeed()` | closed; both removed |
