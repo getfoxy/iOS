@@ -1926,6 +1926,53 @@
     });
   }
 
+  /* Before a claim or a locking swap is asked again, the outputs the last one wrote are put by (`<field>Earlier`, the
+   * newest last), not written over: its request may still reach the mint after this one is made, and be the one the
+   * mint signs, its outputs then on record nowhere (review 2026-11-23, M2). `<field>` keeps the newest, so whatever
+   * asks whether a record holds outputs reads it as before. At most TILL_SETS_KEEP are kept, the oldest going first. */
+  var TILL_SETS_KEEP = 16;
+  function tillSetKey(rows) { return rows.map(function (r) { return String((r && r.B_) || ''); }).join(','); }
+  function tillQuotePutBy(quoteId, field) {
+    var more = field + 'Earlier';
+    [K.quotes, K.quotesOld].forEach(function (key) {
+      var list = load(key, []);
+      var hit = false;
+      list.forEach(function (e) {
+        if (!e || e.quote !== quoteId || !Array.isArray(e[field]) || !e[field].length) return;
+        var put = Array.isArray(e[more]) ? e[more].filter(function (s) { return Array.isArray(s) && s.length; }) : [];
+        var k = tillSetKey(e[field]);
+        if (put.some(function (s) { return tillSetKey(s) === k; })) return;
+        put.push(e[field]);
+        e[more] = put.slice(-TILL_SETS_KEEP);
+        hit = true;
+      });
+      if (hit) mustSave(key, list);
+    });
+  }
+  // every set of outputs a record holds for `field`, the newest first, each once
+  function tillQuoteSets(entry, field) {
+    var out = [], seen = /** @type {Object<string, boolean>} */ ({});
+    var add = function (rows) {
+      if (!Array.isArray(rows) || !rows.length) return;
+      var k = tillSetKey(rows);
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(rows);
+    };
+    add(entry && entry[field]);
+    (entry && Array.isArray(entry[field + 'Earlier']) ? entry[field + 'Earlier'] : []).slice().reverse().forEach(add);
+    return out;
+  }
+  // the first of `sets` the mint signed whole (`good`), asked one at a time; null when none
+  function tillRestoreAny(w, sets, good) {
+    var i = 0;
+    var next = function () {
+      if (i >= sets.length) return Promise.resolve(null);
+      return restoreLocked(w, { locked: sets[i++] }).then(function (back) { return good(back) ? back : next(); });
+    };
+    return next();
+  }
+
   /* The claim, with outputs locked to the keeper (cashu-ts: the fourth
    * argument of mintProofsBolt11 is the output type, and a P2PK one names the
    * key; the third carries only the NUT-20 private key). Its outputs are
@@ -1933,6 +1980,7 @@
    * before the request leaves (`watchLockedOutputs`), and a lost answer is
    * rebuilt from them (`restoreLocked`). */
   function tillMintLocked(w, entry, quoteId) {
+    tillQuotePutBy(quoteId, 'tillLocked');
     var stop = watchLockedOutputs(function (made) {
       var rows = made.map(lockedRow);
       if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
@@ -2007,10 +2055,11 @@
       return Promise.reject(new Error('The mint did not lock this payment to the keeper, and this phone cannot lock it again. Its record is kept on this phone.'));
     }
     var found = quoteRecord(quoteId);
-    var earlier = found && Array.isArray(found.entry.tillRelocked) && found.entry.tillRelocked.length ? found.entry.tillRelocked : null;
+    var earlier = found ? tillQuoteSets(found.entry, 'tillRelocked') : [];
     var swap = function () {
       var want = sumProofs(fresh) - (Number(swapFeeFor(w, fresh)) || 0);
       if (!(want > 0)) return Promise.reject(new Error('This payment is too small to lock to the keeper. Its record is kept on this phone.'));
+      tillQuotePutBy(quoteId, 'tillRelocked');
       var stop = watchLockedOutputs(function (made) {
         var rows = made.map(lockedRow);
         if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
@@ -2029,13 +2078,13 @@
         return split.send;
       });
     };
-    var first = earlier ? restoreLocked(w, { locked: earlier }) : Promise.resolve(null);
+    var first = earlier.length ? tillRestoreAny(w, earlier, lockedAll) : Promise.resolve(null);
     return first.then(function (back) {
       if (lockedAll(back)) {
         console.log('[foxy] till: an invoice’s earlier lock was signed and its answer lost; rebuilt');
         return back;
       }
-      if (!earlier) return swap();
+      if (!earlier.length) return swap();
       return statesOf(w, fresh).then(function (states) {
         if (!states || states.length !== fresh.length || !states.every(function (st) { return st === 'UNSPENT'; })) {
           throw new Error('This payment was being locked to the keeper and the answer was lost; it is asked about again on the next connection.');
@@ -2054,14 +2103,14 @@
       save(K.quotes, load(K.quotes, []).filter(function (q) { return q.quote !== quoteId; }));
       if (archived) save(K.quotesOld, load(K.quotesOld, []).filter(function (q) { return q.quote !== quoteId; }));
     };
-    var earlier = Array.isArray(entry.tillLocked) && entry.tillLocked.length ? entry.tillLocked : null;
-    var first = earlier ? restoreLocked(w, { locked: earlier }) : Promise.resolve(null);
+    var earlier = tillQuoteSets(entry, 'tillLocked');
+    var first = earlier.length ? tillRestoreAny(w, earlier, function (b) { return !!(b && b.length); }) : Promise.resolve(null);
     return first.then(function (back) {
       if (back && back.length) {
         console.log('[foxy] till: an invoice’s earlier claim was signed and its answer lost; rebuilt');
         return back;
       }
-      if (!earlier) return tillMintLocked(w, entry, quoteId);
+      if (!earlier.length) return tillMintLocked(w, entry, quoteId);
       /* A claim went before and nothing could be rebuilt. Asked again only
        * if the mint still says PAID: an ISSUED quote whose outputs could not
        * be read back is asked about on the next connection, not claimed
@@ -2078,13 +2127,13 @@
   // `recoverIssued` for a till invoice: rebuilt from the outputs on its record, or left for the next connection
   function tillRecoverQuote(w, found, quoteId, unit) {
     var entry = found.entry;
-    var rows = Array.isArray(entry.tillLocked) ? entry.tillLocked : [];
-    if (!rows.length) {
+    var sets = tillQuoteSets(entry, 'tillLocked');
+    if (!sets.length) {
       console.log('[foxy] till: an invoice is ISSUED with no outputs on record; dropped');
       dropQuoteRecord(found);
       return Promise.resolve(0);
     }
-    return restoreLocked(w, { locked: rows }).then(function (back) {
+    return tillRestoreAny(w, sets, function (b) { return !!(b && b.length); }).then(function (back) {
       if (!back || !back.length) {
         console.warn('[foxy] till: an issued invoice’s outputs could not be rebuilt yet; asked again on the next connection');
         return 0;

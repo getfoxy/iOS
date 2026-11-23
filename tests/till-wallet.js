@@ -432,6 +432,38 @@ async function run() {
     'POS-H1 and the next claim rebuilds the locked ecash for the keeper', String(got6));
   await wait(60);
 
+  /* M2 (review 2026-11-23): a request that reaches the mint late. The first try's request is held on the way (the phone
+   * hears nothing, the mint has not seen it); the next try finds nothing signed and asks again with new outputs; then
+   * the first request lands and is the one signed, and the second is refused. The first try's outputs were written over
+   * by the second's, and the sale reached no one. Every try's outputs are kept, and recovery asks for each. */
+  const lateRace = async (path, amount, plain) => {
+    const inv = await C.W.invoice(amount, '', { unit: 'sat', lockPub: pass.lock });
+    const rec = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv.hash) || {};
+    let held = null, tries = 0;
+    C.fate = (m) => {
+      if (String(m.url || '').indexOf(path) < 0) return null;
+      tries += 1;
+      if (tries === 1) { held = m; return '504\n{"detail":"no answer"}'; }
+      if (tries === 2 && held) mints.main.handle(held);
+      return null;
+    };
+    if (plain) plainOnce();
+    const a1 = await C.W.claim(inv.hash).then(() => '', (e) => e.message || String(e));
+    const a2 = await C.W.claim(inv.hash).then(() => '', (e) => e.message || String(e));
+    C.fate = null;
+    const a3 = await C.W.claim(inv.hash).then((n) => n, (e) => 'refused: ' + (e.message || e));
+    const row = C.store('foxy.till.outbox', []).find((r) => r.hash === inv.hash) || {};
+    return { a1, a2, a3, tries, row, rec };
+  };
+  const raceC = await lateRace('/v1/mint/bolt11', 7, false);
+  ok(raceC.tries >= 2 && !!raceC.a1 && !!raceC.a2 && raceC.a3 === 7 && raceC.row.amount === 7 && (raceC.row.proofs || []).every((pr) => lockOf(pr) === raceC.rec.lockPub),
+    'M2 a claim asked again whose first request the mint signed late: the first try’s outputs are rebuilt for the keeper', JSON.stringify([raceC.a1.slice(0, 40), raceC.a2.slice(0, 40), raceC.a3, raceC.tries]));
+  await wait(60);
+  const raceS = await lateRace('/v1/swap', 9, true);
+  ok(raceS.tries >= 2 && !!raceS.a1 && !!raceS.a2 && raceS.a3 === 9 && raceS.row.amount === 9 && (raceS.row.proofs || []).every((pr) => lockOf(pr) === raceS.rec.lockPub),
+    'M2 a locking swap asked again whose first request the mint signed late: the first swap’s locked ecash is rebuilt for the keeper', JSON.stringify([raceS.a1.slice(0, 40), raceS.a2.slice(0, 40), raceS.a3, raceS.tries]));
+  await wait(60);
+
   /* ---- a token scanned at the till ---------------------------------------- */
   const scanRoot = await P.W.sendToken(9, { unit: 'sat', lockTo: pass.lock });
   const rootNo = await C.W.tillTakeToken(scanRoot.token).then(() => 'taken', (e) => e.message);
