@@ -329,6 +329,19 @@ async function main() {
     await new Promise((r) => setTimeout(r, 5));
     ok(!ev.includes('visit') && !ev.includes('walk') && !ev.includes('home') && ev.includes('file') && runs.s1.pend.o1.done === true,
       '13: a sale at the home mint is restored with no visit and no walk', JSON.stringify(ev));
+    // at the home mint with no visit, but the phone is elsewhere (another visit): the counters are asked of no mint
+    ev.length = 0; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    let askedOf = 0;
+    const restoreWas = deps.restoreRanges;
+    deps.restoreRanges = (...a) => { askedOf += 1; return restoreWas(...a); };
+    phoneAt = 'https://elsewhere.test';
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
+    await lift(walletSrc, 'shopLeftRestore', deps)();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(askedOf === 0 && !ev.includes('file') && !runs.s1.pend.o1.done,
+      '13: a home sale taken with no visit while the phone is at another mint asks that mint nothing', JSON.stringify({ askedOf, ev }));
+    deps.restoreRanges = restoreWas; phoneAt = 'https://shop.test';
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
     ev.length = 0; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
     runs.s2 = { pend: { o2: { s: 'm', o: [{ keysetId: '01', start: 1, count: 2 }], g: 'https://other.test|sat' } } };
     await restoreHome();

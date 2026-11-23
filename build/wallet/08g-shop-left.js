@@ -83,6 +83,10 @@
       var unit = unitOf(j.g.slice(j.g.lastIndexOf('|') + 1)) || 'sat';
       return chain.then(function () {
         return (stay ? Promise.resolve() : carryVisit(mint)).then(function () { return unit === 'sat' ? needLocal() : unitWalletLocal(unit); }).then(function (w) {
+          /* Taken with no visit (`stay`), the phone may be wherever another visit took it: the sale's counters are asked
+           * only of the mint they were reserved at, never of another, which would see this seed's blinded messages for
+           * nothing (review of the lows-b fixes, 3). Asked again next time. */
+          if (stay && canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
           return restoreRanges(w, j.o, 'a shop sale left part done').then(function (rows) {
             // the phone moved to another mint under the walk: nothing is filed, and the sale is asked about again next time
             if (canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
