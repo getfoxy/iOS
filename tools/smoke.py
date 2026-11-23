@@ -1269,7 +1269,7 @@ else:
 # Keychain items outlive the app. Once the seed moved to foxy.seed.v2, a reinstall
 # that deleted only foxy.seed.v1 offered the previous installation's words.
 host28 = open(os.path.join('Foxy', 'FoxyWebView.swift'), encoding='utf8').read()
-forget28 = re.search(r'static func forgetPreviousInstallation\(\)(.*?)\n    }\n', host28, re.S)
+forget28 = re.search(r'static func forgetPreviousInstallation\((?:support: URL)?\)(.*?)\n    }\n', host28, re.S)
 # the marker is written and read back before anything is removed: a write that
 # failed (a full phone) used to leave no marker, and the next launch deleted the
 # seed of a wallet in use
@@ -1295,6 +1295,9 @@ else:
                 'CardPegs.key', 'StoreSeedTag.noteKey', 'SeedStore.forgetInstallation('):
         if key not in body28:
             problems28.append('a reinstall no longer deletes ' + key)
+    # a sweep the keychain would not list is noted and tried again at a later launch (review of lows-a, L7)
+    if 'SeedStore.noteSweepPending(' not in body28 or 'SeedStore.retrySweepIfPending(' not in host28:
+        problems28.append('a sweep the keychain would not list is no longer tried again')
     if 'SeedStore.has(key: SeedStore.protectedKey)' in body28 or 'SeedStore.load(key: SeedStore.protectedKey)' in body28:
         problems28.append('the reinstall check reads the Face ID item, which asks for Face ID')
 if problems28:
