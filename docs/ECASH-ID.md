@@ -422,6 +422,14 @@ delivery:
    a contact; the history row says `From <name>`, otherwise `From an Ecash ID`. A
    payment with no `from` (its payer named no ID for this phone, or its ID is
    not in use) is taken the same way, `From an Ecash ID`.
+   What the tag binds is the pair (`x(d_payer·ID)`) and one `E`, and nothing
+   else of the delivery: not its mint, amount, note or pieces. Whoever has read
+   one tagged delivery (its receiver, or anyone holding the delivery key's
+   secret) could put the same `from` and `tag` on another delivery that uses the
+   same `E`. A forged `from` changes only the name on a history row and the
+   offer of SEND IT BACK; it never moves money, since a delivery is taken only by
+   its pieces' own lock. Binding more would change the wire every earlier build
+   reads, so it is left as it is for now.
 7. Taken in as any locked ecash that arrives signed for (`receiveToken`), with E
    removed: swapped at its own mint, at once. A mint of this phone's that it is
    not on is swapped there by a wallet made for it, the phone staying where it

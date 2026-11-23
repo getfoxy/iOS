@@ -266,6 +266,11 @@
   function cidRestored() {
     cidForget();
     cidMarkInUse();
+    /* And what this phone heard under the seed it had: the last day a listen finished, and the ANY WALLET codes it
+     * showed. Kept, the restored words' ID was asked only from that day on, and the old seed's codes were listened for
+     * under the new one's keys (red team 2026-11-22, EID-S1). These two alone: nothing about money is touched. */
+    try { FoxyStore.removeItem(CID_HEARD); FoxyStore.removeItem(CID_ANY_KEYS); }
+    catch (e) { console.warn('[foxy] ecash id: what the last seed heard could not be let go:', (e && e.message) || e); }
     /* The IDs the words give, a thousand deep: this phone's rows may be another seed's, so they go, and the names come
      * back from the list copy (`cidIdsCopyOne`) while a relay holds one. The next visit shows ID 1000 or later. */
     try {
@@ -378,13 +383,39 @@
     } catch (e) {}
   }
 
-  // whether an ID key is one of this phone's: ID 0, or one it showed here
+  /* Whether an ID key is one of this phone's: ID 0, one it showed here, or, after a restore from the words, one of the
+   * thousand the words may have shown on another phone. Those have no row with a key until one is heard, and an own ID
+   * read as somebody else's (red team 2026-11-22, M9.2). Each is asked of the phone in turn, a batch at a time, until one
+   * matches; a match is noted on its row (`cidNoteKey`), so it is asked once, and the answers stay in memory for the
+   * launch (`cidMine`), so the walk is paid once. */
+  var CID_OWN_BATCH = 25;
   function cidIsOwn(idHex) {
     var id = String(idHex || '').toLowerCase();
     if (!CID_HEX33.test(id)) return Promise.resolve(false);
     var st = cidIdsLoad();
     if (Object.keys(st.rows).some(function (x) { return cidRow(st, x).i === id; })) return Promise.resolve(true);
-    return cidMine(0).then(function (m) { return m.id === id; }, function () { return false; });
+    return cidMine(0).then(function (m) { return m.id === id; }, function () { return false; }).then(function (zero) {
+      if (zero) return true;
+      if (!(st.rd > 0)) return false;
+      var upto = Math.min(st.next, CID_RESTORE_DEPTH);
+      var from = 1;
+      var step = function () {
+        if (from >= upto) return false;
+        var batch = [];
+        for (var k = from; k < Math.min(upto, from + CID_OWN_BATCH); k++) {
+          (function (k) {
+            batch.push(cidMine(k).then(function (m) { return m && m.id === id ? k : -1; }, function () { return -1; }));
+          }(k));
+        }
+        from += CID_OWN_BATCH;
+        return Promise.all(batch).then(function (hits) {
+          var hit = hits.filter(function (k) { return k > 0; })[0];
+          if (hit) { cidNoteKey(hit, id); return true; }
+          return step();
+        });
+      };
+      return step();
+    });
   }
 
   /* The name the keeper gave ID k (KEEP, RENAME): at most forty characters. Named, it is in the list. */
@@ -1217,7 +1248,7 @@
     var me = String(o.me || '').toLowerCase();
     var bare = CID_HEX33.test(me) ? proofs.filter(function (pr) { return cidIsBare(pr, me); }).length : 0;
     if (bare && bare < proofs.length) return Promise.resolve(refuse('it mixes pieces locked to the ID key itself with others'));
-    if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o });
+    if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0 });
     /* ANY WALLET's request answered (`cidAnyRequest`): no E anywhere, every piece locked to one of this seed's lock
      * keys, taken as any locked ecash is (`cidPoolTake`). */
     if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse });
@@ -1304,14 +1335,17 @@
     var held = cidHold(proofs);
     if (!held) return Promise.resolve({ seen: true, why: 'it is being taken already' });
     var free = held;
+    /* Locked to its own blinded key alone, its locktime far enough out to take it now, and nothing else asked of it:
+     * before the phone is asked to sign, not after, so nothing is signed for a delivery that is then refused (red team
+     * 2026-11-22, EID-S5). */
+    if (!proofs.every(function (pr) { return onlyLockedTo(pr, lockedTo(pr), { swapNow: true }); })) {
+      free();
+      return Promise.resolve({ why: 'it is not locked to one key alone, or its time lock is too near', drop: true });
+    }
     var pieces = proofs.map(function (pr) { return { secret: pr.secret, e: String(pr.p2pk_e).toLowerCase() }; });
     return nativeJson('cashuIdSign', cidIndexed({ pieces: pieces }, got.ix), 60000).then(function (signedBy) {
       var sigs = Array.isArray(signedBy && signedBy.sigs) ? signedBy.sigs : [];
       if (sigs.length !== proofs.length) throw new Error('the phone’s signatures were not for what was asked');
-      // locked to its own blinded key alone, its locktime far enough out to take it now, and nothing else asked of it
-      if (!proofs.every(function (pr) { return onlyLockedTo(pr, lockedTo(pr), { swapNow: true }); })) {
-        return { why: 'it is not locked to one key alone, or its time lock is too near', drop: true };
-      }
       var CT = window.CashuTS;
       var signed = cidForMint(proofs, sigs);
       if (!signed.every(function (pr) { try { return CT.isP2PKSpendAuthorised(pr) === true; } catch (e) { return false; } })) {
@@ -1929,6 +1963,8 @@
   var CID_LEFT = 'foxy.cid.left';
   var CID_LEFT_MAX = 500;
   var cidBareWaiting = Object.create(null);
+  // the most such deliveries waiting for the receiver's answer at once: past it, one more is read again later, unasked
+  var CID_BARE_WAITING_MAX = 20;
 
   function cidIsBare(pr, me) {
     var l = String(lockedTo(pr) || '').toLowerCase();
@@ -1959,9 +1995,22 @@
     if (cidSeenAny(proofs)) return Promise.resolve('seen');
     if (cidLeftHas(key)) { console.log('[foxy] ecash id: a delivery paid to the ID key itself, left before, read again'); return Promise.resolve('left'); }
     if (!cidListedMint(mint)) return Promise.resolve(refuse('it is paid to the ID key itself, unblinded, at ' + hostOf(mint) + ', a mint this phone does not use'));
+    /* The mint's own ecash before anybody is asked about it: every piece of a keyset of its unit, every DLEQ verifying,
+     * as a blinded delivery is held to (`cidMintProblem`). The card used to be raised for pieces no mint had signed
+     * (red team 2026-11-22, EID-S5). */
+    var kw = d.kw;
+    var sets = kw ? keysetsOf(mint, kw) : null;
+    if (!kw || !sets) return Promise.resolve(refuse('this phone does not have the keys of ' + hostOf(mint) + ' to check it by'));
+    var badMint = cidMintProblem(mint, unit, kw, sets, proofs);
+    if (badMint) return Promise.resolve(refuse(badMint));
     var amount = proofs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0);
     if (!o.bareOk) {
       if (cidBareWaiting[key]) return Promise.resolve('unblinded');
+      // a bounded number asked about at once: a flood of them is not a flood of cards (EID-S5)
+      if (Object.keys(cidBareWaiting).length >= CID_BARE_WAITING_MAX) {
+        console.warn('[foxy] ecash id: a delivery paid to the ID key itself was not asked about: ' + CID_BARE_WAITING_MAX + ' are waiting already');
+        return Promise.resolve('unblinded');
+      }
       console.warn('[foxy] ecash id: a delivery is locked to the ID key itself, unblinded: nothing signed; its receiver is asked');
       return cidFromName(d.got).then(function (name) {
         var refund = proofs.some(function (x) { return cidLocktimeOf(x) > 0; });
@@ -2298,12 +2347,17 @@
     var j = /** @type {any} */ ({ v: 2, type: 'foxy-cashu-id', token: row.token, E: row.E });
     if (row.from && row.tag) { j.from = row.from; j.tag = row.tag; }
     if (row.note) j.note = String(row.note).slice(0, CID_NOTE_MAX);
+    return cidPadded(j, String(row.token).length);
+  }
+
+  /* An envelope with its filler (`cidPad`), as text: `size` is what the filler is drawn against (a payment's token). */
+  function cidPadded(j, size) {
     // the room left for filler: the send limit less the envelope with an empty `pad`, counted in UTF-8 bytes as the bridge does
     j.pad = '';
     var text = JSON.stringify(j), bare;
     // a lone surrogate cannot be encoded: counted at the most it could take
     try { bare = encodeURIComponent(text).replace(/%[0-9A-F]{2}/g, 'x').length; } catch (e) { bare = text.length * 3; }
-    var pad = cidPad(String(row.token).length, CID_SEND_MAX - bare);
+    var pad = cidPad(size, CID_SEND_MAX - bare);
     // no filler fits: no `pad` at all, so an envelope within its nine bytes of the limit still goes, as before filler
     if (pad) j.pad = pad; else delete j.pad;
     return JSON.stringify(j);
@@ -2520,10 +2574,12 @@
   }
 
   // what goes to the recovery key: the row, everything a restore needs to watch it and bring it back
+  /* With filler of its own, as a payment's envelope has (`cidPadded`): the copies' sizes told a relay watching the
+   * recovery key what each payment was (red team 2026-11-22, EID-P4). The reader takes no notice of `pad`. */
   function cidCopyBody(r) {
-    return JSON.stringify({ v: CID_COPY_V, type: 'foxy-cashu-id-copy', token: r.token, E: r.E, contact: r.contact, to: r.to,
-                            locktime: Number(r.lockUntil), index: Number(r.index), refund: r.refundPub, name: legacyName(r.name || ''),
-                            mint: r.mint, unit: r.unit, amount: r.amount, at: r.at, sentAt: r.sentAt || null });
+    return cidPadded({ v: CID_COPY_V, type: 'foxy-cashu-id-copy', token: r.token, E: r.E, contact: r.contact, to: r.to,
+                       locktime: Number(r.lockUntil), index: Number(r.index), refund: r.refundPub, name: legacyName(r.name || ''),
+                       mint: r.mint, unit: r.unit, amount: r.amount, at: r.at, sentAt: r.sentAt || null }, String(r.token || '').length);
   }
 
   // a row whose copy is still to go: out, taken by a relay (`copyAt` is when), not copied, its locktime ahead
@@ -2698,7 +2754,8 @@
     var j = /** @type {any} */ (cidListBody(st));
     return cidListProof(j).then(function (tag) {
       j.tag = tag;
-      return deliverOverNostr(to, JSON.stringify(j));
+      // with filler, as every copy to the recovery key has (EID-P4); the tag is over the list alone (`cidListProof`)
+      return deliverOverNostr(to, cidPadded(j, JSON.stringify(j.ids).length));
     }).then(function () {
       console.log('[foxy] ecash id: the list of ' + j.ids.length + ' Ecash ID(s) sent to this seed’s recovery key');
       return 1;
