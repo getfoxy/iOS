@@ -229,6 +229,23 @@ final class TorReturnTests: XCTestCase {
         XCTAssertFalse(TorReturn.reconnectsDeadLink(relinked: 2))
     }
 
+    /// A return that finds a listener refused (iOS reclaimed the suspended app's sockets) connects the control link again at
+    /// once, with nothing sent on it and no second of silence waited first (speed: the return probe). Only the first link of a
+    /// return's set-up; a listener not asked, or answering, leaves the link to be tried as before.
+    func testAReturnThatFindsAListenerRefusedConnectsTheLinkAgainAtOnce() {
+        XCTAssertTrue(TorReturn.linkDeadOnReturn(onReturn: true, relinked: 0, socksListener: false, controlListener: nil))
+        XCTAssertTrue(TorReturn.linkDeadOnReturn(onReturn: true, relinked: 0, socksListener: true, controlListener: false))
+        XCTAssertTrue(TorReturn.linkDeadOnReturn(onReturn: true, relinked: 0, socksListener: nil, controlListener: false))
+        XCTAssertFalse(TorReturn.linkDeadOnReturn(onReturn: true, relinked: 0, socksListener: true, controlListener: true),
+                       "both answer: the link is tried, a second given as before")
+        XCTAssertFalse(TorReturn.linkDeadOnReturn(onReturn: true, relinked: 0, socksListener: nil, controlListener: nil),
+                       "not asked is not dead")
+        XCTAssertFalse(TorReturn.linkDeadOnReturn(onReturn: false, relinked: 0, socksListener: false, controlListener: false),
+                       "RETRY, a network back: Tor may be busy, and the three seconds stay")
+        XCTAssertFalse(TorReturn.linkDeadOnReturn(onReturn: true, relinked: 1, socksListener: false, controlListener: false),
+                       "a link connected since is new, not one iOS took")
+    }
+
     // MARK: Direct's patience
 
     func testNoRelayConnectionRestartsAsBefore() {
@@ -291,6 +308,23 @@ final class TorReturnTests: XCTestCase {
             return XCTFail("deadlineExpired no longer asks TorReturn.onDirectDeadline before restarting direct")
         }
         XCTAssertLessThan(rule.lowerBound, restart.lowerBound)
+    }
+
+    /// The return asks both listeners before its set-up, and the set-up asks the rule before it sends anything on the link.
+    func testTheReturnProbesTheListenersAndTheSetUpSendsNothingOnADeadLink() throws {
+        let src = try torService()
+        let resumed = body(src, "static func resumed(away given: TimeInterval")
+        XCTAssertTrue(resumed.contains("socksListenerAnswers()") && resumed.contains("controlListenerAnswers()"),
+                      "a return asks the SOCKS and the control listener over loopback")
+        let setUp = body(src, "static func setUp(_ reason: String")
+        guard let rule = setUp.range(of: "TorReturn.linkDeadOnReturn("),
+              let skip = setUp.range(of: "if deadNow {"),
+              let send = setUp.range(of: "setConf(ctrl, [\"DisableNetwork=1\"], timeout: 4) { _, _ in\n                guard firstAnswer()") else {
+            return XCTFail("setUp no longer asks TorReturn.linkDeadOnReturn before it sends on the link")
+        }
+        XCTAssertLessThan(rule.lowerBound, skip.lowerBound)
+        XCTAssertLessThan(skip.lowerBound, send.lowerBound, "nothing is sent on a link the return found dead")
+        XCTAssertTrue(setUp.contains("(deadNow ? 0 : wait)"), "and it is connected again at once")
     }
 
     func testTheRouteStillOpensOnTorsOwnAnnouncement() throws {

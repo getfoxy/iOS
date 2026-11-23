@@ -365,7 +365,7 @@ ok(/\}, 13000\);/.test(read('build/app/19-update-keypad-balance.js')) && /\}, 13
      'no check page: the page is never started without its store, and the blank page a stopped session is left on runs nothing');
   ok(/guard let folder = NativeStore\.liveFolder\(\), let setup = WebStore\.Setup\.live\(\) else \{[\s\S]{0,200}?showFatal\(StoreLaunch\.stopWords\("cannotOpen"\)\)/.test(view),
      'with no folder for the store the page is not started: the stop, never the page on WebKit\u2019s store');
-  ok(/guard TorReturn\.reconnectsDeadLink\(relinked: deadLinks\) else \{[\s\S]{0,500}?return\s*\}\s*answered = true\s*deadLinks \+= 1[\s\S]{0,600}?keepClock = true[^\n]*\n\s*if deadline == nil \{ armDeadline\(\) \}\s*connectControl\(\)/.test(tor)
+  ok(/guard TorReturn\.reconnectsDeadLink\(relinked: deadLinks\) else \{[\s\S]{0,500}?return\s*\}\s*answered = true\s*deadLinks \+= 1[\s\S]{0,1200}?keepClock = true[^\n]*\n\s*if deadline == nil \{ armDeadline\(\) \}\s*connectControl\(\)/.test(tor)
      && /let wait = TorReturn\.linkAnswerWait\(onReturn: setUpOnReturn, relinked: deadLinks\)/.test(tor)
      && /deadLinks = 0\s*\} else \{[^\n]*\n[^\n]*\n\s*setUpOnReturn = false\s*\}/.test(tor),
      'a silent control link is connected again twice a set-up at most, the set-up’s clock kept, and the new link given the full wait');

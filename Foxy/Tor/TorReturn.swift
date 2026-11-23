@@ -258,6 +258,22 @@ enum TorReturn {
     /// again at one second each, on every return.
     static func linkAnswerWait(onReturn: Bool, relinked: Int = 0) -> TimeInterval { onReturn && relinked == 0 ? 1 : 3 }
 
+    /// Is the control link taken for dead on a return before anything is sent
+    /// on it, with no second waited (`linkAnswerWait`)?
+    ///
+    /// The return asks over loopback whether Tor's SOCKS listener and its
+    /// control listener still answer a connect (TorService.resumed): the
+    /// kernel says at once. One that refuses is the mark iOS leaves when it
+    /// has reclaimed a suspended app's sockets, and it reclaims them all: the
+    /// control link, a socket like the others, went with it. The set-up used
+    /// to send its first command on that link and wait a second for an answer
+    /// that could not come before connecting it again. Now it connects again
+    /// at once. Not asked (`nil`) is not dead: the link is tried as before.
+    /// Only the first link of a set-up on a return: one connected since is new.
+    static func linkDeadOnReturn(onReturn: Bool, relinked: Int, socksListener: Bool?, controlListener: Bool?) -> Bool {
+        onReturn && relinked == 0 && (socksListener == false || controlListener == false)
+    }
+
     /// A set-up connects a silent control link again at most this many times;
     /// after that it waits on the link it has (the set-up's clock still runs),
     /// rather than switching Tor's network off again on each new link.
