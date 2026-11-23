@@ -1134,7 +1134,15 @@
       || (Array.isArray(chainOuts) && chainOuts.some(function (r) {
         return !!r && String(r.state || '').toUpperCase() !== 'PAID' && Array.isArray(r.outputs) && r.outputs.length > 0;
       }));
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain;
+    /* An invoice whose claim answer was lost: its record keeps the outputs the claim asked the mint to sign, and only this
+     * seed's counters find what the mint signed (`recoverIssued`), in the invoice lists or a crossing's note alike (SPL-M4). */
+    var claimOut = function (r) { return !!r && Array.isArray(r.outputs) && r.outputs.length > 0; };
+    var claims = [load(K.quotes, []), load(K.quotesOld, [])].some(function (l) { return Array.isArray(l) && l.some(claimOut); })
+      || moveNotes().some(claimOut);
+    /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
+     * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
+    var inboxes = tillInboxWaiting() > 0 || cidInboxWaiting() > 0;
+    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || inboxes;
   }
 
   function refuseWhileSettling(candidate) {

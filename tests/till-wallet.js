@@ -2111,6 +2111,70 @@ async function run() {
       'R4: the mint list, the choices and the saved mint are in each mint’s own spelling, each once, as the page opens', JSON.stringify(listY));
   }
 
+  /* ---- POS-H16: a sale too large for one delivery goes in parts ----
+   * A cashier takes a payment of up to 500 pieces (`readPayment`), the phone sends at most 32,767 bytes over Nostr, and the
+   * keeper reads at most 100 pieces in one delivery. A sale past either was refused on every try and sat on the cashier's
+   * phone, locked to the keeper. Now it goes in parts, each within both, and the keeper takes every part. */
+  {
+    const K2 = page('zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong');
+    const C2 = page('scissors invite lock maple supreme raw rapid void congress muscle digital elegant little brisk hair mango congress clump');
+    const P2 = page('vessel ladder alter error federal sibling chat ability sun glass valve picture');
+    noBooks(C2, 'a cashier’s till rows are the keeper’s money (forKeeper)');
+    await K2.W.connect(MINT, { remember: true });
+    await C2.W.connect(HOME, { remember: true });
+    await P2.W.connect(MINT, { remember: true });
+    await K2.W.primeLocks();
+    await P2.W.claim((await P2.W.invoice(400, '')).hash);
+    const made2 = await K2.W.tillPassMake();
+    const pass2 = K2.W.tillDecode(made2.text);
+    const sale = saleOf(pass2);
+    // 130 pieces of one sat, each locked to the sale's key, as a payer's wallet of small change would pay
+    let pieces = [];
+    for (let i = 0; i < 130; i++) pieces = pieces.concat(proofsOf(P2, (await P2.W.sendToken(1, { unit: 'sat', lockTo: sale.key })).token));
+    const wholeBody = bodyFor('till:' + pass2.id + ':1', pieces, { n: sale.n });
+    ok(pieces.length === 130 && wholeBody.length > 32767, '(set-up) a sale of 130 pieces, too large for one Nostr delivery', pieces.length + ' pieces, ' + wholeBody.length + ' characters');
+    C2.storage.setItem('foxy.till.outbox', JSON.stringify([{ n: 1, passId: pass2.id, to: pass2.to, mint: MINT, unit: 'sat', amount: 130,
+      proofs: pieces, hash: 'h-big', exp: pass2.exp, at: Date.now(), sentAt: null, tries: 0, nonce: sale.n, tip: 40, base: 90, ecash: true }]));
+    const relayAt = relay.length;
+    // the relay takes the first part, then answers nobody: only what is left is sent on the next try
+    let taken = 0;
+    relayDown = false;
+    const realPush = relay.push.bind(relay);
+    relay.push = (x) => { taken += 1; if (taken === 1) relayDown = true; return realPush(x); };
+    await C2.W.tillDeliver();
+    relay.push = realPush;
+    const rowHalf = C2.store('foxy.till.outbox', [])[0] || {};
+    ok(!rowHalf.sentAt && rowHalf.partsSent === 1, 'a try that stops part way: the row is not sent, and the part a relay took is marked', JSON.stringify({ sentAt: rowHalf.sentAt, parts: rowHalf.partsSent }));
+    relayDown = false;
+    await C2.W.tillDeliver();
+    const parts = relay.slice(relayAt).filter((x) => x.target === pass2.to).map((x) => x.body);
+    const rowSent = C2.store('foxy.till.outbox', [])[0] || {};
+    const partsJ = parts.map((b) => JSON.parse(b));
+    const secrets = new Set();
+    partsJ.forEach((j) => j.proofs.forEach((p) => secrets.add(p.secret)));
+    ok(!!rowSent.sentAt && parts.length >= 2, 'and the next sends the rest: the row is sent, in parts', parts.length + ' parts, sentAt ' + rowSent.sentAt);
+    ok(parts.every((b) => b.length <= 32767) && partsJ.every((j) => j.proofs.length <= 100 && j.n === sale.n),
+      'each part within the phone’s 32,767 bytes and the keeper’s 100 pieces, naming the sale', JSON.stringify(partsJ.map((j, k) => [parts[k].length, j.proofs.length])));
+    const sentPieces = partsJ.reduce((n, j) => n + j.proofs.length, 0);
+    ok(secrets.size === 130 && sentPieces === 130, 'every piece goes, once', secrets.size + ' distinct of ' + sentPieces);
+    const tips = partsJ.reduce((n, j) => n + (j.tip || 0), 0), bases = partsJ.reduce((n, j) => n + (j.base != null ? j.base : j.proofs.reduce((m, p) => m + Number(p.amount), 0) - (j.tip || 0)), 0);
+    ok(tips === 40 && bases === 90 && partsJ.every((j) => !j.tip || j.base > 0), 'the tip and the sale said across the parts add up to the row’s (a part that says no sale is all sale), no part all tip', JSON.stringify(partsJ.map((j) => [j.tip, j.base])));
+    const kb = await K2.W.balanceSats();
+    const got = [];
+    for (const b of parts) got.push(await K2.W._tillArrived(pass2.id, b));
+    ok(got.every((g) => g === 'taken') && (await K2.W.balanceSats()) === kb + 130, 'the keeper takes every part: all 130 sats', JSON.stringify(got) + ' ' + ((await K2.W.balanceSats()) - kb));
+    ok((await K2.W._tillArrived(pass2.id, parts[0])) === 'seen', 'a part read again is taken once');
+    // a sale that fits is one delivery, as it always was
+    const small = proofsOf(P2, (await P2.W.sendToken(5, { unit: 'sat', lockTo: saleOf(pass2).key })).token);
+    C2.storage.setItem('foxy.till.outbox', JSON.stringify([{ n: 2, passId: pass2.id, to: pass2.to, mint: MINT, unit: 'sat', amount: 5,
+      proofs: small, hash: 'h-small', exp: pass2.exp, at: Date.now(), sentAt: null, tries: 0, nonce: sale.n }]));
+    const at2 = relay.length;
+    await C2.W.tillDeliver();
+    const one = relay.slice(at2).filter((x) => x.target === pass2.to);
+    ok(one.length === 1 && JSON.parse(one[0].body).id === 'till:' + pass2.id + ':2' && !('partsSent' in (C2.store('foxy.till.outbox', [])[0] || {})),
+      'a sale that fits goes in one delivery, under its own id', JSON.stringify(one.map((x) => JSON.parse(x.body).id)));
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   if (failed) process.exitCode = 1;
 }

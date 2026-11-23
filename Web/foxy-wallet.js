@@ -5269,7 +5269,15 @@
       || (Array.isArray(chainOuts) && chainOuts.some(function (r) {
         return !!r && String(r.state || '').toUpperCase() !== 'PAID' && Array.isArray(r.outputs) && r.outputs.length > 0;
       }));
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain;
+    /* An invoice whose claim answer was lost: its record keeps the outputs the claim asked the mint to sign, and only this
+     * seed's counters find what the mint signed (`recoverIssued`), in the invoice lists or a crossing's note alike (SPL-M4). */
+    var claimOut = function (r) { return !!r && Array.isArray(r.outputs) && r.outputs.length > 0; };
+    var claims = [load(K.quotes, []), load(K.quotesOld, [])].some(function (l) { return Array.isArray(l) && l.some(claimOut); })
+      || moveNotes().some(claimOut);
+    /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
+     * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
+    var inboxes = tillInboxWaiting() > 0 || cidInboxWaiting() > 0;
+    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || inboxes;
   }
 
   function refuseWhileSettling(candidate) {
@@ -30676,6 +30684,11 @@
   // the most one delivery may be, in text and in pieces, before anything is read out of it
   var TILL_BODY_MAX = 64 * 1024;
   var TILL_PROOFS_MAX = 100;
+  /* The most one delivery over Nostr may be: what the phone sends (DeliveryRules.swift `nostrLargest`, half of NIP-44's
+   * longest message). A cashier takes a payment of up to 500 pieces (`readPayment`), so a sale larger than this, or of more
+   * pieces than the keeper reads in one (`TILL_PROOFS_MAX`), goes in parts (`tillParts`): sent whole it was refused by
+   * the phone or the keeper on every try, and sat on the cashier's phone, locked to the keeper (POS-H16). */
+  var TILL_SEND_MAX = 32767;
   /* The relays are asked for wraps from the oldest listened code's start,
    * less NIP-59's two days of backdating; and never more than twelve days
    * back, which is what the phone takes (FoxyBridge+Till.swift `tillSince`):
@@ -31326,6 +31339,16 @@
   function tillInboxRows() {
     var l = load(K.tillInbox, []);
     return Array.isArray(l) ? l.filter(function (r) { return r && typeof r.pass === 'string' && typeof r.body === 'string'; }) : [];
+  }
+
+  /* Kept rows still to be taken: of a cashier code of this phone's whose window is open (`tillArriveOne` takes nothing
+   * after it). Locked to this seed's keys, so a seed replacement waits for them (`settling`). */
+  function tillInboxWaiting() {
+    var now = Date.now();
+    return tillInboxRows().filter(function (r) {
+      var pass = tillPassById(String(r.pass || ''));
+      return !!pass && Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS > now;
+    }).length;
   }
 
   function tillInboxKey(passId, j) {
@@ -32103,21 +32126,19 @@
             return null;
           }
           if (!routeOpen()) { tillTried(r); return null; }
-          var sends = { id: 'till:' + r.passId + ':' + r.n, mint: r.mint, unit: r.unit, proofs: r.proofs, memo: 'till' };
-          // and how much of it was a tip, for the keeper to pass on (`tillTipOfBody`)
-          if (Number(r.tip) > 0) { sends.tip = Math.round(Number(r.tip)); sends.base = Math.max(0, Math.round(Number(r.base != null ? r.base : r.amount - r.tip) || 0)); }
-          // the sale's nonce: the keeper moves the code's key by it to find the key this ecash is locked to
-          if (typeof r.nonce === 'string' && TILL_NONCE.test(r.nonce)) sends.n = r.nonce;
-          // and, for the keeper's books, a payment that is no sale, or the sale's unit it was counted toward and at what price
-          if (r.notSale) sends.notSale = true;
-          /* and how it was paid, for the keeper's QUICK CODE: the invoice's payment hash, or `codeOf: 'pieces'` for the
-           * payer's own pieces. A keeper that reads neither (a body from a cashier before this) shows no code. Fields an
-           * older keeper does not read are passed over by it (`tillArriveOne` reads each field by name). */
-          if (typeof r.payHash === 'string' && /^[0-9a-f]{64}$/.test(r.payHash)) sends.payHash = r.payHash;
-          else if (r.ecash === true) sends.codeOf = 'pieces';
-          if (Number(r.rate) > 0 && (r.forUnit === 'usd' || r.forUnit === 'sat')) { sends.forUnit = r.forUnit; sends.value = Math.floor(Number(r.value) || 0); sends.rate = Number(r.rate); }
-          var body = JSON.stringify(sends);
-          return deliverOverNostr(r.to, body).then(function () {
+          var parts = tillParts(r);
+          var from = Math.max(0, Math.min(parts.length, Math.floor(Number(r.partsSent) || 0)));
+          // one part after another, each marked once a relay took it: a try that fails part way sends only what is left
+          return parts.slice(from).reduce(function (c, body, k) {
+            return c.then(function () {
+              return deliverOverNostr(r.to, body).then(function () {
+                if (parts.length < 2) return;
+                var rows = tillOutboxRows();
+                rows.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.partsSent = from + k + 1; });
+                mustSave(K.tillOutbox, rows);
+              });
+            });
+          }, Promise.resolve()).then(function () {
             var rows = tillOutboxRows();
             rows.forEach(function (x) { if (x.passId === r.passId && x.n === r.n) x.sentAt = Date.now(); });
             mustSave(K.tillOutbox, tillOutboxTidy(rows));
@@ -32138,6 +32159,72 @@
     var done = function () { if (tillSending === run) tillSending = null; };
     run.then(done, done);
     return run;
+  }
+
+  /* What a row says to the keeper, with `proofs` and the figures of its part: `part` is { proofs, tip, base, value }, or
+   * null for the whole row. */
+  function tillBodyOf(r, part) {
+    var sends = /** @type {any} */ ({ id: 'till:' + r.passId + ':' + r.n, mint: r.mint, unit: r.unit, proofs: part ? part.proofs : r.proofs, memo: 'till' });
+    // a part of a row sent in parts: its own id, the same sale (`n`)
+    if (part) sends.id += '.' + part.k;
+    // and how much of it was a tip, for the keeper to pass on (`tillTipOfBody`)
+    if (part) {
+      if (part.tip > 0) { sends.tip = part.tip; sends.base = part.base; }
+    } else if (Number(r.tip) > 0) { sends.tip = Math.round(Number(r.tip)); sends.base = Math.max(0, Math.round(Number(r.base != null ? r.base : r.amount - r.tip) || 0)); }
+    // the sale's nonce: the keeper moves the code's key by it to find the key this ecash is locked to
+    if (typeof r.nonce === 'string' && TILL_NONCE.test(r.nonce)) sends.n = r.nonce;
+    // and, for the keeper's books, a payment that is no sale, or the sale's unit it was counted toward and at what price
+    if (r.notSale) sends.notSale = true;
+    /* and how it was paid, for the keeper's QUICK CODE: the invoice's payment hash, or `codeOf: 'pieces'` for the
+     * payer's own pieces. A keeper that reads neither (a body from a cashier before this) shows no code. Fields an
+     * older keeper does not read are passed over by it (`tillArriveOne` reads each field by name). */
+    if (typeof r.payHash === 'string' && /^[0-9a-f]{64}$/.test(r.payHash)) sends.payHash = r.payHash;
+    else if (r.ecash === true) sends.codeOf = 'pieces';
+    if (Number(r.rate) > 0 && (r.forUnit === 'usd' || r.forUnit === 'sat')) {
+      sends.forUnit = r.forUnit;
+      sends.value = part ? part.value : Math.floor(Number(r.value) || 0);
+      sends.rate = Number(r.rate);
+    }
+    return JSON.stringify(sends);
+  }
+
+  /* The bodies a row is sent in: one, as it always was, where it fits (`TILL_SEND_MAX`, `TILL_PROOFS_MAX`); else parts in
+   * the row's own order, each within both, so the keeper takes each as it takes any delivery. The figures said beside the
+   * pieces are shared out so the parts add up to the row's: the tip goes on the first parts, each keeping some of the sale
+   * (the keeper passes on no tip from a part that says it is all tip), and what the sale was counted as across units in
+   * proportion. The same row always gives the same parts, so a try that stopped part way sends the rest (`partsSent`). */
+  function tillParts(r) {
+    var whole = tillBodyOf(r, null);
+    var all = r.proofs || [];
+    if (whole.length <= TILL_SEND_MAX && all.length <= TILL_PROOFS_MAX) return [whole];
+    // what a body holds besides its pieces, with the row's own figures, which no part's exceed
+    var room = TILL_SEND_MAX - tillBodyOf(r, { k: 9999, proofs: [], tip: Math.round(Number(r.tip) || 0),
+      base: Math.round(Number(r.amount) || 0), value: Math.floor(Number(r.value) || 0) }).length;
+    var groups = [], cur = [], used = 0;
+    all.forEach(function (p) {
+      var size = JSON.stringify(p).length + 1;
+      if (cur.length && (cur.length >= TILL_PROOFS_MAX || used + size > room)) { groups.push(cur); cur = []; used = 0; }
+      cur.push(p);
+      used += size;
+    });
+    if (cur.length) groups.push(cur);
+    var total = sumProofs(all);
+    var tipLeft = Math.max(0, Math.round(Number(r.tip) || 0));
+    // what the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in turn
+    var over = Math.max(0, total - Math.round(Number(r.amount) || 0));
+    var value = Math.floor(Number(r.value) || 0), valueLeft = value;
+    return groups.map(function (g, k) {
+      var sum = sumProofs(g);
+      var tip = Math.min(tipLeft, Math.max(0, sum - 1));
+      tipLeft -= tip;
+      var base = sum - tip;
+      var off = Math.min(over, Math.max(0, base - (tip > 0 ? 1 : 0)));
+      over -= off;
+      base -= off;
+      var v = k === groups.length - 1 ? valueLeft : (total > 0 ? Math.floor(value * sum / total) : 0);
+      valueLeft -= v;
+      return tillBodyOf(r, { k: k, proofs: g, tip: tip, base: base, value: Math.max(0, v) });
+    });
   }
 
   function tillRetryArm() {
@@ -33805,6 +33892,12 @@
       console.log('[foxy] ecash id: ' + (rows.length - left.length) + ' kept deliveries let go, a day before their locktime');
     }
     return left;
+  }
+
+  /* Kept deliveries not yet let go, read without letting any go: locked to this seed's keys (`settling`). */
+  function cidInboxWaiting() {
+    var now = Date.now();
+    return cidRowsOf(K.cidInbox).filter(function (r) { return Number(r.drop) > now; }).length;
   }
 
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
@@ -60850,4 +60943,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0e7438233cbf561ba7b4782ea73c8f5db42a279c6aee210a398ab7ea0ce3b746';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '15801d143dea9b8da38b83a64aa76eb6fb8537139d536a21ffe1ae038028e673';
