@@ -272,6 +272,25 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
        'TRY AGAIN opens the TRANSFER confirmation for the same mint, over the card’s screen, and asks its fee', JSON.stringify({ screen: state.screen, to: state.fcMove && state.fcMove.to, quoted, stack: state.stack }));
   });
 
+  /* ---- CRD-M5: RESTORE says a lost card is ready only once its take-back would go ------------------------------------------------ */
+  await section('m5', 'cardsList due with the day’s margin', async () => {
+    const H = await funded({}, 6000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 128, pin: '1234' });
+    const row = H.W.cardsList().filter((r) => r.key === card.key)[0];
+    const real = H.window.Date.now.bind(H.window.Date);
+    H.window.Date.now = () => (row.first + 3600) * 1000;
+    const early = H.W.cardsList().filter((r) => r.key === card.key)[0];
+    const tried = await H.W.cardTakeBack(card.key).then(() => 'taken', (e) => (e && e.card) || String(e));
+    H.window.Date.now = () => (row.first + 2 * 86400) * 1000;
+    const later = H.W.cardsList().filter((r) => r.key === card.key)[0];
+    H.window.Date.now = real;
+    ok(early.due === false && tried === 'too-soon', 'an hour past its date: not ready, as the take-back itself refuses', JSON.stringify({ due: early.due, tried }));
+    ok(later.due === true, 'two days past it: ready', JSON.stringify({ due: later.due }));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

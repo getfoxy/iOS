@@ -1013,7 +1013,8 @@
         });
         return { key: key, mint: row.mint || '', at: row.at || 0, seen: row.seen || 0, unit: unit, amount: sats, sats: unit === 'sat' ? sats : 0,
                  // `first` the soonest of its pieces' dates, when the first of it can be taken back (`due` from then)
-                 date: last, first: first, due: !!first && first <= now, takenBack: row.takenBack || 0,
+                 // (from a day after it, as the take-back itself waits, `cardTakeBackAfter`: RESTORE said Ready a day early, then refused, CRD-M5)
+                 date: last, first: first, due: !!first && first + cardTakeBackAfter() <= now, takenBack: row.takenBack || 0,
                  sent: sent, sentAt: sentAt, sentDue: sent > 0 && sentAt <= now,
                  /* a take-back the mint refused as already spent, kept and asked again at every RESTORE, given up or not (`unrestored`
                   * rows): the row keeps its press for it, whatever its figure says */
@@ -1036,11 +1037,10 @@
       if (!row || row.takenBack) return Promise.resolve(null);
       var w;
       try { w = need(); } catch (e) { return Promise.resolve(null); }
+      if (canonicalMint(row.mint) !== mintOf(w) || !routeOpen()) return Promise.resolve(null);
       var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
-      // (asked of this mint about the pieces filed at it alone: one at the mint the card's record left is asked there, P2-H9)
+      // (and only about the pieces filed at it: one left at a mint the card's record moved from is not this mint's to answer, P2-H9)
       var hereMint = mintOf(w);
-      var anyHere = Object.keys(pieces).some(function (n) { return pieces[n] && !pieces[n].gone && !pieces[n].spent && cardPieceMint(row, pieces[n]) === hereMint; });
-      if ((canonicalMint(row.mint) !== hereMint && !anyHere) || !routeOpen()) return Promise.resolve(null);
       var asked = [], nonces = [];
       var unit = unitOf(row.unit) || 'sat';
       // (pieces whose proof this phone cannot rebuild are not asked about, and are said: `unknown`)
