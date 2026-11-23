@@ -1522,7 +1522,7 @@
     var nowS = Math.floor(Date.now() / 1000);
     var fixed = 0;
     log.forEach(function (e) {
-      if (!e || e.dir !== 'in' || !(Number(e.changeSats) > 0)) return;
+      if (!e || e.dir !== 'in' || !(changeOfRecord(e) > 0)) return;
       /* Anything not known to have been handed over. Nothing used to
        * record that it had been, so an entry from before says `making`, or
        * nothing, either way. A day's worth: a token shown again to the person
@@ -1539,7 +1539,7 @@
         if (!when || Math.abs(Math.floor(Number(when[1]) / 1000) - Number(e.at)) > 120) return false;
         var info = null;
         try { info = FoxyWallet.tokenInfo(m.token); } catch (x) { info = null; }
-        return !!info && satsOf(info.amount) === Math.round(Number(e.changeSats));
+        return !!info && (unitOf(info.unit) || 'sat') === recordUnit(e) && satsOf(info.amount) === changeOfRecord(e);
       })[0];
       if (!hit) return;
       owedChangeOnEntry(e.hash, meta[hit].token);
@@ -1624,7 +1624,7 @@
   function recheckGivenBack(log, meta, nowS) {
     if (!routeOpen()) return;
     log.forEach(function (e) {
-      if (!e || e.dir !== 'in' || !(Number(e.changeSats) > 0)) return;
+      if (!e || e.dir !== 'in' || !(changeOfRecord(e) > 0)) return;
       if (e.changeState !== 'given back' || e.changeKept) return;
       if (givenBackAsked[e.hash]) return;
       var age = nowS - (Number(e.at) || 0);
@@ -1636,7 +1636,7 @@
         if (!when || Math.abs(Math.floor(Number(when[1]) / 1000) - Number(e.at)) > 120) return false;
         var info = null;
         try { info = FoxyWallet.tokenInfo(m.token); } catch (x) { info = null; }
-        return !!info && satsOf(info.amount) === Math.round(Number(e.changeSats));
+        return !!info && (unitOf(info.unit) || 'sat') === recordUnit(e) && satsOf(info.amount) === changeOfRecord(e);
       })[0];
       if (!hit) return;
       givenBackAsked[e.hash] = true;
@@ -1653,7 +1653,7 @@
           amendTx(e.hash, { changeKept: true });
           return;
         }
-        console.warn('[foxy] change of ' + e.changeSats + ' sats was written down as given back and the mint says '
+        console.warn('[foxy] change of ' + (recordUnit(e) === 'sat' ? changeOfRecord(e) + ' sats' : moneyWords(changeOfRecord(e), recordUnit(e))) + ' was written down as given back and the mint says '
           + 'nobody has taken it; it is on its payment\u2019s entry to be shown');
         owedChangeOnEntry(e.hash, token);
         if (typeof FoxyWallet._onHistoryChanged === 'function') {
@@ -1684,9 +1684,10 @@
     log.forEach(function (e) { if (e && e.changeFrom) used[e.changeFrom] = true; });
     var done = 0;
     log.forEach(function (e) {
-      if (!e || e.dir !== 'out' || !(Number(e.changeSats) > 0)) return;
+      if (!e || e.dir !== 'out' || !(changeOfRecord(e) > 0)) return;
       if (e.changeState !== 'owed' && e.changeState !== 'never came') return;
-      var want = Math.round(Number(e.changeSats));
+      var eu = recordUnit(e);
+      var want = changeOfRecord(e);
       var near = function (n) { var s = Math.round(Number(n)); return s >= want - changeAllowance(want) && s <= want + changeAllowance(want); };
       /* A code that was scanned or pasted, and no other kind of receive.
        * Change collected later is the receiver's code taken in by hand, which
@@ -1697,14 +1698,15 @@
       var byCode = function (r) { return /^(token-|req-scan-)/.test(String(r.hash || '')); };
       var got = log.filter(function (r) {
         return r && r.dir === 'in' && r.hash !== e.hash && !used[r.hash] && !r.failed
-          && byCode(r) && near(r.sats) && Number(r.at) >= Number(e.at)
+          && byCode(r) && recordUnit(r) === eu && near(amountOfRecord(r)) && Number(r.at) >= Number(e.at)
           && Number(r.at) - Number(e.at) < 7 * 86400;
       })[0];
       if (!got) return;
       used[got.hash] = true;
-      var gross = Number(e.grossSats) || (Number(e.sats) + want);
-      amendTx(e.hash, { sats: gross, changeState: 'collected', changeFrom: got.hash });
-      console.log('[foxy] the change for a payment was collected later, as a payment of its own: ' + want + ' sats');
+      var gross = eu === 'sat' ? (Number(e.grossSats) || (Number(e.sats) + want))
+        : (Number(e.grossAmount) || (amountOfRecord(e) + want));
+      amendTx(e.hash, amountFields(eu, gross, { changeState: 'collected', changeFrom: got.hash }));
+      console.log('[foxy] the change for a payment was collected later, as a payment of its own: ' + (eu === 'sat' ? want + ' sats' : moneyWords(want, eu)));
       done += 1;
     });
     try { done += dropScannedTwice(); } catch (x) {}

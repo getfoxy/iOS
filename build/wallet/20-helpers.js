@@ -3063,7 +3063,7 @@
                  * the card said DOES NOT ADD UP by the 20 (tests/crossings.js
                  * 6, by the books). */
                 var owedOn = (load(K.log, []) || []).some(function (e) {
-                  return e && e.hash === g.hash && e.changeState === 'owed' && Number(e.changeSats) > 0;
+                  return e && e.hash === g.hash && e.changeState === 'owed' && changeOfRecord(e) > 0;
                 });
                 amendTx(g.hash, amountFields(gu, took - back, Object.assign({ state: 'success', settled: true, highRisk: false, taken: true,
                                                 memo: back ? 'ecash, refused and partly returned' : 'ecash, taken after a refusal' },
