@@ -1804,13 +1804,16 @@ final class WebHostController: UIViewController {
      * hosts that installation approved, and its Orbot key. Deleting reads
      * nothing, so it asks for no Face ID. */
     private static func forgetPreviousInstallation() {
+        /* Named first, so each is logged: both seed items, the note that a seed was behind the passcode (which a new wallet
+         * must not inherit), the hosts, the Orbot key and the card stores. Then every other item of the app's service in
+         * one delete: a card's secret, a till's Nostr keys, the store's seed note (P2-M5, STR-M7, POS-M6). */
         let seeds = [SeedStore.protectedKey, SeedStore.mnemonicKey]
-            .map { SeedStore.deleteIfPresent(key: $0) }
-        if seeds.contains(true) { print("[foxy] a seed from a previous installation was removed") }
-        // and its note that a seed was behind the passcode, which a new wallet must not inherit
-        SeedStore.deleteIfPresent(key: SeedStore.heldKey)
-        for key in [HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key, CardLifts.key, CardsSetUp.key] {
-            if SeedStore.deleteIfPresent(key: key) { print("[foxy] \(key) from a previous installation was removed") }
+        let named = seeds + [SeedStore.heldKey, HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key,
+                             CardLifts.key, CardsSetUp.key, CardPegs.key, StoreSeedTag.noteKey]
+        let gone = SeedStore.forgetInstallation(named: named)
+        if gone.named.contains(where: { seeds.contains($0) }) { print("[foxy] a seed from a previous installation was removed") }
+        for key in gone.named where !seeds.contains(key) && key != SeedStore.heldKey {
+            print("[foxy] \(key) from a previous installation was removed")
         }
 
         /* And nothing stands in front of a new wallet until its user puts it

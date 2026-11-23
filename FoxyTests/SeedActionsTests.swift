@@ -845,6 +845,17 @@ final class SeedActionsTests: XCTestCase {
                       "the same indices under another seed give other keys, which the page's row check catches")
     }
 
+    /// STR-M7: an ERASE's new wallet starts with nothing in front of its seed, as a new installation's does, and before
+    /// the new seed is written.
+    func testAWipeResetsWhatStandsInFrontOfTheSeed() {
+        var order: [String] = []
+        env.resetProtection = { order.append("reset") }
+        let write = env.write
+        env.write = { w, r, k, c in order.append("write"); return write(w, r, k, c) }
+        XCTAssertEqual(run(SeedActions.wipe(env)).text, #"{"created":true,"wiped":true}"#)
+        XCTAssertEqual(order, ["reset", "write"])
+    }
+
     /// A wipe takes them too: the new seed's lock keys start at zero.
     func testAWipeTakesTheLockIndex() {
         run(SeedActions.p2pkReserve(count: 5, env: env))

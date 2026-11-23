@@ -32,6 +32,9 @@ struct SeedEnvironment {
     var protection: () -> SeedVault.Protection = { SeedVault.protection }
     /// SeedVault.setProtection: nil when the seed is where the mode says.
     var setProtection: (_ mode: SeedVault.Protection) -> String? = { SeedVault.setProtection($0) }
+    /// An ERASE's new wallet starts as a new installation's does, with nothing in front of its seed (SeedVault.protection
+    /// `.none`): the page, wiped too, offers SECURE FOXY again, and kept at `.device` the phone said otherwise (STR-M7).
+    var resetProtection: () -> Void = { SeedVault.protection = .none }
     /// CounterStore.moveAside, for a seed that has just been replaced. FoxyTests
     /// stands in one that fails, which is the case `adopt` must survive.
     var setCountersAside: (_ store: CounterStore) throws -> Void = { try $0.moveAside() }
@@ -1039,6 +1042,7 @@ enum SeedActions {
         env.step(stepDeleted)
         SeedEnvironment.seedChanged?(nil)
         env.candidates.forgetAll()
+        env.resetProtection()
         do {
             try env.counters.moveAside()
         } catch {

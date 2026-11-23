@@ -28,10 +28,13 @@ enum SeedStore {
                                    delete: { SecItemDelete($0) }, copy: { SecItemCopyMatching($0, $1) })
     static var calls = systemCalls
 
+    /// The service every item of this app is kept under.
+    static let service = "io.getfoxi.foxy"
+
     private static func query(_ key: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "io.getfoxi.foxy",
+            kSecAttrService: service,
             kSecAttrAccount: key,
         ]
     }
@@ -171,6 +174,22 @@ enum SeedStore {
         let gone = calls.delete(query(key) as CFDictionary) == errSecSuccess
         if gone && isSeedItem(key) { seedItemDeleted?() }
         return gone
+    }
+
+    /// Every item a deleted installation left in this app's keychain: `named` first, one by one (the names deleted come
+    /// back, to be logged), then every other item of the app's service in one delete, which reads nothing and so asks for
+    /// no Face ID: a card's secret (`foxy.card.secret.v1.<card>`), a till's Nostr key (`till.nostr.<code>`), the store's
+    /// seed note, the card pegs, and anything a later build keeps there (P2-M5, STR-M7, POS-M6). Only for an installation
+    /// that has never run: nothing in the keychain is this installation's yet. `swept`: false when the sweep was refused.
+    @discardableResult
+    static func forgetInstallation(named keys: [String]) -> (named: [String], swept: Bool) {
+        let gone = keys.filter { deleteIfPresent(key: $0) }
+        let all: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service]
+        let status = calls.delete(all as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            print("[foxy] keychain: what a previous installation left could not all be removed (\(status))")
+        }
+        return (gone, status == errSecSuccess || status == errSecItemNotFound)
     }
 
     // MARK: The seed behind Face ID or the passcode

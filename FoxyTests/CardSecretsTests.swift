@@ -35,7 +35,16 @@ final class CardSecretsTests: XCTestCase {
                     self.items[k] = d
                     return errSecSuccess
                 },
-                delete: { q in self.items.removeValue(forKey: account(q)) == nil ? errSecItemNotFound : errSecSuccess },
+                delete: { q in
+                    // no account named: every item of the service (SeedStore.forgetInstallation)
+                    if (q as NSDictionary)[kSecAttrAccount as String] == nil {
+                        guard (q as NSDictionary)[kSecAttrService as String] as? String == SeedStore.service else { return errSecParam }
+                        if self.items.isEmpty { return errSecItemNotFound }
+                        self.items.removeAll()
+                        return errSecSuccess
+                    }
+                    return self.items.removeValue(forKey: account(q)) == nil ? errSecItemNotFound : errSecSuccess
+                },
                 copy: { q, out in
                     if self.stuck { return errSecIO }
                     guard let d = self.items[account(q)] else { return errSecItemNotFound }
@@ -258,6 +267,21 @@ final class CardSecretsTests: XCTestCase {
             keychain.stuck = false
             XCTAssertTrue(SeedStore.save("not a list", key: key))
             XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list reads as none, as before")
+        }
+    }
+
+    /// P2-M5, STR-M7, POS-M6: a new installation removes everything a deleted one left in the keychain: the items it names,
+    /// and with them every card's secret, a till's Nostr keys and the store's seed note, which no list named.
+    func testANewInstallationRemovesEveryItemALastOneLeft() {
+        withKeychain { keychain in
+            for k in ["foxy.seed.v1", "foxy.card.pegs", "foxy.store.seedtag", "till.nostr.abc", CardSecrets.account(card)] {
+                keychain.items[k] = Data("x".utf8)
+            }
+            let gone = SeedStore.forgetInstallation(named: ["foxy.seed.v1", "foxy.seed.v2", "foxy.card.pegs"])
+            XCTAssertEqual(gone.named, ["foxy.seed.v1", "foxy.card.pegs"], "the named items there, deleted one by one")
+            XCTAssertTrue(gone.swept)
+            XCTAssertTrue(keychain.items.isEmpty, "and every other item: \(keychain.items.keys.sorted())")
+            XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept, "nothing left is no failure")
         }
     }
 }

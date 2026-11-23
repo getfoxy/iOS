@@ -1290,7 +1290,9 @@ if not forget28:
     problems28.append('forgetSeedIfReinstalled is gone')
 else:
     body28 = forget28.group(1)
-    for key in ('SeedStore.protectedKey', 'SeedStore.mnemonicKey', 'HostApprovals.storeKey', 'HostApprovals.carriedKey', 'OrbotLink.tokenKey'):
+    # and every other item of the app's service with them: a card's secret, a till's Nostr keys (P2-M5, STR-M7, POS-M6)
+    for key in ('SeedStore.protectedKey', 'SeedStore.mnemonicKey', 'HostApprovals.storeKey', 'HostApprovals.carriedKey', 'OrbotLink.tokenKey',
+                'CardPegs.key', 'StoreSeedTag.noteKey', 'SeedStore.forgetInstallation('):
         if key not in body28:
             problems28.append('a reinstall no longer deletes ' + key)
     if 'SeedStore.has(key: SeedStore.protectedKey)' in body28 or 'SeedStore.load(key: SeedStore.protectedKey)' in body28:
