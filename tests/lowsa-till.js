@@ -203,6 +203,32 @@ test('POS-H10', () => {
   ok(kept.refused && jobs.length === 0, 'POS-H10 a sale whose sats were kept as sats takes no dollar tip');
 });
 
+/* ---- POS-H10 part 2: a dollar tip job waits for its sale's swap, and goes in sats if the swap did not happen -------- */
+test('POS-H10 part 2', async () => {
+  const paid = [], failed = [];
+  let sale = null;
+  const job = () => ({ id: 'j1', cid: 'c', nostr: 'n', name: 'Bo', unit: 'usd', mint: 'https://m.test', amount: 200, sale: 'inv', at: Date.now(), tries: 0, state: 'due' });
+  const T = liftAuto(wallet('08f-till-tips.js'), ['tipOne', 'tipUnitNow'], {
+    TIP_GIVE_UP_MS: 7 * 86400000, TIP_TRIES_MAX: 10, wallet: {}, routeOpen: () => true, mintUrl: 'https://m.test',
+    canonicalMint: (m) => m, unitOf: (u) => u, satsOf: (x) => Number(x) || 0, K: { log: 'log' },
+    load: (k, d) => (k === 'log' ? [sale] : d), tipJobAmend: (id, f) => Object.assign(job(), f),
+    tipFail: (r, why) => { failed.push([r, why]); return null; }, tipSaid: String, tipChanged: () => {}, amendTx: () => {},
+    FoxyWallet: { cashuIdPay: (cid, amount, o) => { paid.push({ amount, unit: o.unit }); return Promise.resolve({ hash: 'h' }); } },
+    console: { log() {}, warn() {} },
+  });
+  const base = { hash: 'inv', dir: 'in', sats: 9876, usdAsked: 1000 };
+  sale = Object.assign({}, base, { convert: 'claimed' });
+  await T.tipOne(job());
+  ok(paid.length === 0 && failed.length === 0, 'POS-H10 a dollar tip waits while its sale’s swap is under way', JSON.stringify(paid));
+  sale = Object.assign({}, base, { convert: 'done' });
+  await T.tipOne(job());
+  ok(paid.length === 1 && paid[0].unit === 'usd' && paid[0].amount === 200, 'POS-H10 and goes in dollars once the swap is done', JSON.stringify(paid));
+  sale = Object.assign({}, base, { convert: 'failed' });
+  await T.tipOne(job());
+  ok(paid.length === 2 && paid[1].unit === 'sat' && paid[1].amount === Math.floor(200 * 9876 / 1000),
+    'POS-H10 a sale not swapped after all: its tip goes in sats, its part of what landed', JSON.stringify(paid));
+});
+
 /* ---- POS-H9: a tip on a request asked in dollars, and the code for the amount before a tip ---------------------- */
 test('POS-H9', () => {
   const T = new Function('return class { ' + methodSrc(app('26p-till-tips.js'), 'tillTipOpt') + methodSrc(app('26p-till-tips.js'), 'tillTipPartOf') + ' }')();

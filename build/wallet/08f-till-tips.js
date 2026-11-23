@@ -342,11 +342,34 @@
     return null;
   }
 
+  /* A job in another unit than its sale's (a sale swapped into the unit the keeper holds, `tipForward`) is paid only
+   * once the swap is done: written while it was under way, the tip waited on money a swap that then failed never made,
+   * and was paid out of the keeper's other balance (red team 2026-11-22, POS-H10). Under way: null, and the job waits.
+   * Not swapped after all: the job in the sale's own unit, its part of what landed. Otherwise the job's own unit. */
+  function tipUnitNow(r) {
+    var own = { unit: r.unit };
+    if (!r.sale) return own;
+    var sale = (load(K.log, []) || []).filter(function (e) { return e && e.hash === r.sale; })[0];
+    if (!sale) return own;
+    var saleUnit = unitOf(sale.unit) || 'sat';
+    if (saleUnit === r.unit || sale.convert === 'done') return own;
+    if (sale.convert !== 'failed' && sale.convert !== 'kept') return null;
+    var asked = r.unit === 'usd' ? Number(sale.usdAsked) : Number(sale.satsAsked);
+    var landed = saleUnit !== 'sat' ? satsOf(sale.amount) : satsOf(sale.sats != null ? sale.sats : sale.amount);
+    var amount = asked > 0 && landed > 0 ? Math.floor(Number(r.amount) * landed / asked) : 0;
+    console.log('[foxy] till: a tip’s sale was not swapped after all; the tip goes in ' + (saleUnit === 'usd' ? 'dollars' : 'sats'));
+    return { unit: saleUnit, amount: Math.min(amount, landed) };
+  }
+
   function tipOne(r) {
     if (Date.now() - Number(r.at) > TIP_GIVE_UP_MS) return tipFail(r, 'not sent within a week');
     // waits, counting nothing: no route, or the phone at another mint than the one the sale landed at
     if (!wallet || !routeOpen()) return null;
     if (canonicalMint(mintUrl || '') !== r.mint) return null;
+    var unitNow = tipUnitNow(r);
+    if (!unitNow) return null;
+    if (unitNow.unit !== r.unit) r = tipJobAmend(r.id, unitNow) || Object.assign({}, r, unitNow);
+    if (!(r.amount > 0)) return tipFail(r, 'too little in ' + (r.unit === 'usd' ? 'dollars' : 'sats'));
     var pay;
     try {
       pay = FoxyWallet.cashuIdPay(r.cid, r.amount, { unit: r.unit, read: { id: r.cid, nostr: r.nostr }, name: r.name, memo: 'Tip to ' + r.name,
