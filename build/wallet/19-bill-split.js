@@ -271,11 +271,29 @@
        * the case this function exists to handle. getTokenMetadata reads the
        * mint and the amounts without needing any of it.
        */
-      var d = null;
+      /* A v3 token's keyset ids as written, before the decoder reads them: it widens a short id to whichever of the wallet's
+       * keysets begins with it, so `01` was taken for a whole keyset (red team FSV-M4). An id is 8 or 33 bytes, or an old
+       * 12-character one, or the token is not read. (A v4 token's ids are bytes the decoder alone reads; the mint checks the
+       * id at the swap.) */
+      if (/^cashuA/.test(t)) {
+        var rawIds = [];
+        try {
+          var j3 = JSON.parse(decodeURIComponent(escape(atob(t.slice(6).replace(/-/g, '+').replace(/_/g, '/')))));
+          (Array.isArray(j3 && j3.token) ? j3.token : []).forEach(function (part) {
+            (Array.isArray(part && part.proofs) ? part.proofs : []).forEach(function (pr) { rawIds.push(pr && pr.id); });
+          });
+        } catch (eRaw) { rawIds = []; }
+        if (rawIds.some(function (id) { return typeof id !== 'string' || !(/^[0-9a-f]{16}$|^[0-9a-f]{66}$/i.test(id) || /^[A-Za-z0-9+/]{12}$/.test(id)); })) {
+          console.warn('[foxy] token names a keyset id no mint has (not 8 or 33 bytes)');
+          return null;
+        }
+      }
+      var d = null, fromMeta = false;
       try {
         d = window.CashuTS.getDecodedToken(t, keysetIdsFor(wallet));
       } catch (e1) {
         try {
+          fromMeta = true;
           var meta = window.CashuTS.getTokenMetadata(t);
           d = {
             mint: meta.mint,
@@ -319,6 +337,28 @@
       });
       if (badAmount || !Number.isSafeInteger(sumProofs(proofs))) {
         console.warn('[foxy] token holds an amount no mint issues');
+        return null;
+      }
+      /* And every proof the shape a mint signs: a secret of text, C a compressed point (33 bytes), a keyset id of 8 or 33 bytes
+       * (or an old 12-character one), and where they are given a DLEQ of three 32-byte numbers and a blinding key of 33 bytes.
+       * A v3 token is decoded with no type checks at all: `secret: null` read as an ordinary 5,000, and the checks after this
+       * one passed over a proof with no secret as if it were not there (red team FSV-H2, FSV-M4). */
+      var HEX32 = /^[0-9a-f]{64}$/i, POINT = /^0[23][0-9a-f]{64}$/i;
+      var badShape = proofs.some(function (pr) {
+        if (!pr || typeof pr.secret !== 'string' || !pr.secret || pr.secret.length > 10000) return true;
+        if (typeof pr.C !== 'string' || !POINT.test(pr.C)) return true;
+        // (read by `getTokenMetadata`, a token of a mint whose keysets are not here: its proofs come with no id, read again at the take)
+        if (!(fromMeta && pr.id == null)
+            && (typeof pr.id !== 'string' || !(/^[0-9a-f]{16}$|^[0-9a-f]{66}$/i.test(pr.id) || /^[A-Za-z0-9+/]{12}$/.test(pr.id)))) return true;
+        if (pr.dleq != null) {
+          if (typeof pr.dleq !== 'object' || !HEX32.test(String(pr.dleq.e)) || !HEX32.test(String(pr.dleq.s))) return true;
+          if (pr.dleq.r != null && !HEX32.test(String(pr.dleq.r))) return true;
+        }
+        if (pr.p2pk_e != null && !(typeof pr.p2pk_e === 'string' && POINT.test(pr.p2pk_e))) return true;
+        return false;
+      });
+      if (badShape || typeof (mint == null ? '' : mint) !== 'string') {
+        console.warn('[foxy] token holds a proof no mint signs (its secret, C, keyset id or DLEQ is not one)');
         return null;
       }
       var amount = sumProofs(proofs);
@@ -668,6 +708,11 @@
         } catch (e) { return false; }
         return locked.every(function (pr) {
           if (!pr || !pr.witness) return false;
+          /* A P2PK lock, and only that: the verifier checks the signature of an HTLC's key too and not its preimage, so an HTLC
+           * proof signed by its own key passed, and the phone swapped what the mint then refused (red team FSV-M2). */
+          var kind = '';
+          try { kind = CT.getSecretKind ? CT.getSecretKind(pr.secret) : JSON.parse(pr.secret)[0]; } catch (eK) { kind = ''; }
+          if (kind !== 'P2PK') return false;
           try { return CT.isP2PKSpendAuthorised(pr); } catch (e) { return false; }
         });
       })();

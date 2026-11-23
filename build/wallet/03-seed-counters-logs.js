@@ -1343,9 +1343,11 @@
     return JSON.stringify(body);
   }
 
+  /* Strict: a key said twice is refused, not read as whichever came last (a hostile mint's answer, or a delivery
+   * `{"amount":1,"amount":999999}`; red team FSV-M3). */
   function parseBody(text) {
     var C = window.CashuTS;
-    if (C && C.JSONInt && C.JSONInt.parse) return C.JSONInt.parse(text);
+    if (C && C.JSONInt && C.JSONInt.parse) return C.JSONInt.parse(text, undefined, { strict: true });
     return JSON.parse(text);
   }
 

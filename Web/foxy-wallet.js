@@ -5478,9 +5478,11 @@
     return JSON.stringify(body);
   }
 
+  /* Strict: a key said twice is refused, not read as whichever came last (a hostile mint's answer, or a delivery
+   * `{"amount":1,"amount":999999}`; red team FSV-M3). */
   function parseBody(text) {
     var C = window.CashuTS;
-    if (C && C.JSONInt && C.JSONInt.parse) return C.JSONInt.parse(text);
+    if (C && C.JSONInt && C.JSONInt.parse) return C.JSONInt.parse(text, undefined, { strict: true });
     return JSON.parse(text);
   }
 
@@ -50200,11 +50202,29 @@
        * the case this function exists to handle. getTokenMetadata reads the
        * mint and the amounts without needing any of it.
        */
-      var d = null;
+      /* A v3 token's keyset ids as written, before the decoder reads them: it widens a short id to whichever of the wallet's
+       * keysets begins with it, so `01` was taken for a whole keyset (red team FSV-M4). An id is 8 or 33 bytes, or an old
+       * 12-character one, or the token is not read. (A v4 token's ids are bytes the decoder alone reads; the mint checks the
+       * id at the swap.) */
+      if (/^cashuA/.test(t)) {
+        var rawIds = [];
+        try {
+          var j3 = JSON.parse(decodeURIComponent(escape(atob(t.slice(6).replace(/-/g, '+').replace(/_/g, '/')))));
+          (Array.isArray(j3 && j3.token) ? j3.token : []).forEach(function (part) {
+            (Array.isArray(part && part.proofs) ? part.proofs : []).forEach(function (pr) { rawIds.push(pr && pr.id); });
+          });
+        } catch (eRaw) { rawIds = []; }
+        if (rawIds.some(function (id) { return typeof id !== 'string' || !(/^[0-9a-f]{16}$|^[0-9a-f]{66}$/i.test(id) || /^[A-Za-z0-9+/]{12}$/.test(id)); })) {
+          console.warn('[foxy] token names a keyset id no mint has (not 8 or 33 bytes)');
+          return null;
+        }
+      }
+      var d = null, fromMeta = false;
       try {
         d = window.CashuTS.getDecodedToken(t, keysetIdsFor(wallet));
       } catch (e1) {
         try {
+          fromMeta = true;
           var meta = window.CashuTS.getTokenMetadata(t);
           d = {
             mint: meta.mint,
@@ -50248,6 +50268,28 @@
       });
       if (badAmount || !Number.isSafeInteger(sumProofs(proofs))) {
         console.warn('[foxy] token holds an amount no mint issues');
+        return null;
+      }
+      /* And every proof the shape a mint signs: a secret of text, C a compressed point (33 bytes), a keyset id of 8 or 33 bytes
+       * (or an old 12-character one), and where they are given a DLEQ of three 32-byte numbers and a blinding key of 33 bytes.
+       * A v3 token is decoded with no type checks at all: `secret: null` read as an ordinary 5,000, and the checks after this
+       * one passed over a proof with no secret as if it were not there (red team FSV-H2, FSV-M4). */
+      var HEX32 = /^[0-9a-f]{64}$/i, POINT = /^0[23][0-9a-f]{64}$/i;
+      var badShape = proofs.some(function (pr) {
+        if (!pr || typeof pr.secret !== 'string' || !pr.secret || pr.secret.length > 10000) return true;
+        if (typeof pr.C !== 'string' || !POINT.test(pr.C)) return true;
+        // (read by `getTokenMetadata`, a token of a mint whose keysets are not here: its proofs come with no id, read again at the take)
+        if (!(fromMeta && pr.id == null)
+            && (typeof pr.id !== 'string' || !(/^[0-9a-f]{16}$|^[0-9a-f]{66}$/i.test(pr.id) || /^[A-Za-z0-9+/]{12}$/.test(pr.id)))) return true;
+        if (pr.dleq != null) {
+          if (typeof pr.dleq !== 'object' || !HEX32.test(String(pr.dleq.e)) || !HEX32.test(String(pr.dleq.s))) return true;
+          if (pr.dleq.r != null && !HEX32.test(String(pr.dleq.r))) return true;
+        }
+        if (pr.p2pk_e != null && !(typeof pr.p2pk_e === 'string' && POINT.test(pr.p2pk_e))) return true;
+        return false;
+      });
+      if (badShape || typeof (mint == null ? '' : mint) !== 'string') {
+        console.warn('[foxy] token holds a proof no mint signs (its secret, C, keyset id or DLEQ is not one)');
         return null;
       }
       var amount = sumProofs(proofs);
@@ -50597,6 +50639,11 @@
         } catch (e) { return false; }
         return locked.every(function (pr) {
           if (!pr || !pr.witness) return false;
+          /* A P2PK lock, and only that: the verifier checks the signature of an HTLC's key too and not its preimage, so an HTLC
+           * proof signed by its own key passed, and the phone swapped what the mint then refused (red team FSV-M2). */
+          var kind = '';
+          try { kind = CT.getSecretKind ? CT.getSecretKind(pr.secret) : JSON.parse(pr.secret)[0]; } catch (eK) { kind = ''; }
+          if (kind !== 'P2PK') return false;
           try { return CT.isP2PKSpendAuthorised(pr); } catch (e) { return false; }
         });
       })();
@@ -59893,8 +59940,8 @@
           return new Promise(function (go) { setTimeout(go, 1500); }).then(function () { return ask(''); }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
-        var parsed = null;
-        try { parsed = raw ? parseBody(raw) : null; } catch (e) {}
+        var parsed = null, unread = false;
+        try { parsed = raw ? parseBody(raw) : null; } catch (e) { unread = true; }
         // any answer is a mint that is there; 502-504 is a proxy saying it is
         // not. Counted in 98-mint-health.js. (Not for what is not a mint: a record is kept for each address
         // asked, and a block explorer's has the block's hash in it, so every block would add one.)
@@ -59924,6 +59971,9 @@
           /* `foxyText`: the answer as it came, for the few things asked of this road that are not a mint's JSON (a block
            * explorer's hex: build/wallet/08b-block-headers.js). Nothing of a mint's is read out of it. */
           if (o.foxyText) return raw;
+          /* A 2xx whose answer cannot be read (not JSON, or a key said twice) is no answer: it was handed on as null, and a caller
+           * that reads null as "nothing to say" went on (red team FSV-M3). */
+          if (unread) throw new Error('The mint\u2019s answer could not be read, so it was not used.');
           // keys this phone will not use are refused before they are cached
           var badKey = mintKeysProblem(parsed);
           if (badKey) { console.warn('[foxy]', badKey); throw new Error(badKey); }
@@ -61022,4 +61072,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '49aad8b9aece42c4a6965fa8764a94aa1c100f14d49895490227d7dce02617e2';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '69cd5381918b705fb6672ade49252632f9192ddfa90943f5d5eef5bf355edefc';

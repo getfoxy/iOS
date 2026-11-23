@@ -205,6 +205,33 @@ else if (unserved.length) {
   fail('the page asks for actions no bridge serves: ' + unserved.join(' '));
 } else ok('the page asks for ' + asked.length + ' actions, every one of them served');
 
+/*
+ * And the doors past those two (red team FSG-H4): a message posted straight to the bridge, `FoxyStore.post({ action: … })`
+ * or `postMessage({ action: … })`, from the screens (build/app) and the page's own scripts in Web/ as well as the wallet,
+ * read with the comments taken out, so a name in a comment is not counted as asked and a call commented out is not either.
+ */
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').split('\n')
+  .filter((line) => !/^\s*\/\//.test(line)).join('\n');
+const PAGE_FILES = [
+  ...fs.readdirSync(path.join(ROOT, 'build', 'wallet')).filter((f) => f.endsWith('.js')).map((f) => path.join('build', 'wallet', f)),
+  ...fs.readdirSync(path.join(ROOT, 'build', 'app')).filter((f) => f.endsWith('.js')).map((f) => path.join('build', 'app', f)),
+  ...fs.readdirSync(path.join(ROOT, 'Web')).filter((f) => /^foxy-.*\.js$/.test(f) && f !== 'foxy-wallet.js').map((f) => path.join('Web', f)),
+];
+const PAGE_SRC = PAGE_FILES.map((f) => stripComments(read(f))).join('\n');
+const posted = [...new Set([
+  ...[...PAGE_SRC.matchAll(/(?:FoxyStore\.post|postMessage)\(\s*\{[^{}]*?\baction:\s*'([A-Za-z][A-Za-z0-9]*)'/g)].map((m) => m[1]),
+  ...[...PAGE_SRC.matchAll(/bridgeAsk\(\s*'([A-Za-z][A-Za-z0-9]*)'/g)].map((m) => m[1]),
+  ...[...PAGE_SRC.matchAll(/nativeJson\(\s*'([A-Za-z][A-Za-z0-9]*)'/g)].map((m) => m[1]),
+])].sort();
+const postedUnserved = posted.filter((a) => !handlers[a]);
+const postedOnly = posted.filter((a) => asked.indexOf(a) < 0);
+if (!posted.length) fail('no direct posts to the bridge found in the page — the page side is not being read');
+else if (postedUnserved.length) fail('the page posts actions no bridge serves: ' + postedUnserved.join(' '));
+else ok('the page, screens and scripts included, comments left out, posts ' + posted.length + ' actions, every one of them served'
+  + (postedOnly.length ? ' (' + postedOnly.length + ' beyond bridgeAsk and nativeJson: ' + postedOnly.join(' ') + ')' : ''));
+// a name only in a comment is not asked: checked on a sample, so the stripping cannot quietly stop working
+if (stripComments("// bridgeAsk('ghostAction')\n/* nativeJson('ghost2') */\nx").indexOf('ghost') >= 0) fail('comments are not taken out before the page is read');
+
 /* And the seed half of the bridge routes every action its own table names. */
 const SEED_LISTED = [...(/nativeSeedActions: Set<String> = \[([^\]]*)\]/.exec(SEED) || ['', ''])[1]
   .matchAll(/"([A-Za-z][A-Za-z0-9]*)"/g)].map((m) => m[1]).sort();
