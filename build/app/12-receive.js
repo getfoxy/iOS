@@ -400,9 +400,9 @@
     let till = !!(this.state && this.state.till);
     if (!till) { try { till = !!(W && W.tillPasses && W.tillPasses().length > 0); } catch (e) { till = false; } }
     if (!till) return 0;
-    const b = new Uint32Array(1);
+    const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
-    return 5000 + (b[0] % 55001);
+    return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
   }
 
   /* A request is for one payment, so one that has been answered is let go.

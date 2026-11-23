@@ -319,9 +319,9 @@
   var tipSoonT = /** @type {any} */ (null);
   function tipSoonMs() {
     if (CID_TESTS && FoxyWallet._tillTipSoonMs != null && Number(FoxyWallet._tillTipSoonMs) >= 0) return Number(FoxyWallet._tillTipSoonMs);
-    var b = new Uint32Array(1);
+    var b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
-    return 5000 + (b[0] % 55001);
+    return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
   }
   function tipRunSoon() {
     if (tipSoonT) return;
