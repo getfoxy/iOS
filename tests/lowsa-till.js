@@ -99,9 +99,10 @@ test('POS-H1 part 3', async () => {
 test('POS-C8', () => {
   const g = liftAuto(wallet('04-lost-answers.js'), ['swapGuard'], {
     mintOf: () => 'https://m.test', unitOf: (u) => u, satsOf: (x) => Number(x) || 0, w: null,
-  }).swapGuard(null, 'receive', { unit: 'sat', amount: 10, till: { pass: 'abcdef0123456789', tip: 2, base: 8, sum: 10, notSale: false, across: null } });
+  }).swapGuard(null, 'receive', { unit: 'sat', amount: 10, till: { pass: 'abcdef0123456789', tip: 2, base: 8, sum: 10, notSale: false, across: null, at: 1790000000 } });
   const t = g && g.record && g.record.till;
   ok(!!t && t.pass === 'abcdef0123456789' && t.tip === 2 && t.base === 8 && t.sum === 10, 'POS-C8 the swap record keeps what the cashier said of its sale', JSON.stringify(t));
+  ok(!!t && t.at === 1790000000, 'DEP-T2 and when the cashier says the sale was made, for a late tip after END', JSON.stringify(t));
   const amended = [], tipped = [];
   const T = lift(wallet('08d-till.js'), ['tillSaleRec', 'tillSaleFiled', 'tillSaleMarks'], {
     sumProofs: (ps) => ps.reduce((n, p) => n + Number(p.amount), 0), amendTx: (h, m) => amended.push([h, m]),

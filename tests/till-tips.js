@@ -351,6 +351,7 @@ async function run() {
   const sent = JSON.parse((relay.find((r) => r.target === pass.to) || {}).body || '{}');
   ok(sent.tip === 10 && sent.base === 50 && sent.memo === 'till' && sent.proofs.length > 0 && /^[0-9a-f]{32}$/.test(String(sent.n)),
     'and the delivery to the keeper carries tip: 10, base: 50 and the sale’s nonce', JSON.stringify({ tip: sent.tip, base: sent.base }));
+  ok(sent.at === Math.floor(outRow.at / 1000), 'and when the sale was taken, in seconds (DEP-T2)', JSON.stringify({ at: sent.at, row: outRow.at }));
 
   // the keeper takes it and passes the tip on by its own row of the code
   relay = [];
@@ -439,6 +440,20 @@ async function run() {
   const got5 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':21', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay5.token), memo: 'till', n: s5.n, tip: 20, base: 20 }));
   await wait(100);
   ok(got5 === 'taken' && jobs(K).length === jobsBefore, 'a tip by a code the keeper ended is not passed on; the payment is taken (DEP-T2)', JSON.stringify([got5, jobs(K).length - jobsBefore]));
+  // DEP-T2 (lows): a sale made before END whose payment arrives late passes its tip on; one said to be made after does not
+  const endedAt = (K.store('foxy.till.passes', []).find((r) => r.id === pass.id) || {}).endedAt;
+  const s6 = saleOf(pass);
+  const pay6 = await P.W.sendToken(40, { unit: 'sat', lockTo: s6.key });
+  const jobs6 = jobs(K).length;
+  const got6 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':22', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay6.token), memo: 'till', n: s6.n, tip: 20, base: 20, at: Math.floor(endedAt / 1000) - 60 }));
+  await wait(100);
+  ok(got6 === 'taken' && jobs(K).length > jobs6, 'a tip for a sale made before END, arriving after it, is still passed on (DEP-T2)', JSON.stringify([got6, jobs(K).length - jobs6]));
+  const s7 = saleOf(pass);
+  const pay7 = await P.W.sendToken(40, { unit: 'sat', lockTo: s7.key });
+  const jobs7 = jobs(K).length;
+  const got7 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':23', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay7.token), memo: 'till', n: s7.n, tip: 20, base: 20, at: Math.floor(endedAt / 1000) + 5 }));
+  await wait(100);
+  ok(got7 === 'taken' && jobs(K).length === jobs7, 'and one for a sale made after END is not (DEP-T2)', JSON.stringify([got7, jobs(K).length - jobs7]));
   // run out: PAST, expired
   const pr = K.store('foxy.till.passes', []);
   pr.forEach((r) => { if (r.id === noTips.id) r.exp = Math.floor(Date.now() / 1000) - 60; });

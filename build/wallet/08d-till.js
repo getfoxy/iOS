@@ -1102,7 +1102,7 @@
     var whole = function (x) { var n = Number(x); return Math.floor(n) === n && n >= 0 ? n : null; };
     return { pass: String(passId || ''), notSale: j.notSale === true,
       across: (j.forUnit === 'usd' || j.forUnit === 'sat') && j.forUnit !== unit ? { unit: j.forUnit, value: Number(j.value) || 0, rate: Number(j.rate) || 0 } : null,
-      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0 };
+      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0, at: whole(j.at) };
   }
 
   /* A cashier's payment, filed under `hash` (taken at once, or found by a recovery after a kill): what the cashier says
@@ -1123,10 +1123,13 @@
      * more than what came in, and none on a payment that is no sale. */
     var pass = tillPassById(t.pass);
     if (marks.tillNotSale || !pass) return;
-    /* Not on a code the keeper has ended (END THIS CODE): what still comes by it is taken, and its tip stays with the
-     * keeper (red team 2026-11-22, DEP-T2). */
-    if (pass.endedAt) {
-      if (Number(t.tip) > 0) console.log('[foxy] till: a payment by an ended code; its tip is not passed on, it stays here');
+    /* Not for a sale made after the keeper ended the code (END THIS CODE): what still comes by it is taken, and its tip
+     * stays with the keeper (red team 2026-11-22, DEP-T2). A sale made before, whose payment arrives late, passes its tip
+     * on as any other: the time is the cashier's (`at`, in seconds, never later than now); a cashier's payment that does
+     * not say it is taken as made after. */
+    var soldAt = Number(t.at) > 0 ? Number(t.at) * 1000 : 0;
+    if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now())) {
+      if (Number(t.tip) > 0) console.log('[foxy] till: a payment for a sale after its code was ended; its tip is not passed on, it stays here');
       return;
     }
     var tip = tillTipOfBody({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
@@ -1576,6 +1579,8 @@
           var sends = { id: 'till:' + r.passId + ':' + r.n, mint: r.mint, unit: r.unit, proofs: r.proofs, memo: 'till' };
           // and how much of it was a tip, for the keeper to pass on (`tillTipOfBody`)
           if (Number(r.tip) > 0) { sends.tip = Math.round(Number(r.tip)); sends.base = Math.max(0, Math.round(Number(r.base != null ? r.base : r.amount - r.tip) || 0)); }
+          // when the sale was taken, in seconds: a tip earned before the keeper ended the code still goes once it arrives (`tillSaleFiled`)
+          if (Number(r.at) > 0) sends.at = Math.floor(Number(r.at) / 1000);
           // the sale's nonce: the keeper moves the code's key by it to find the key this ecash is locked to
           if (typeof r.nonce === 'string' && TILL_NONCE.test(r.nonce)) sends.n = r.nonce;
           // and, for the keeper's books, a payment that is no sale, or the sale's unit it was counted toward and at what price
