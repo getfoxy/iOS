@@ -2161,8 +2161,9 @@
             var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
             if (!ps.length) return null;
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
-              // (no answer for a piece: nothing of that row is taken back now)
-              if (states.some(function (x) { return !x; })) return null;
+              // (no answer for a piece, or a piece PENDING, which is in a payment being made and is no word either way: nothing of that row
+              // is taken back now, nor is it marked as on the card, which would let its token go, DEP-C3)
+              if (states.some(function (x) { return !x || x === 'PENDING'; })) return null;
               /* (pieces this phone's own read saw on the card, under this row or any other of the card's, as a twin of a piece another
                * drop-off put on it, are the card's: taken back, if ever, as the card's, `cardTakeBack`, never here as well) */
               var onIt = cdOnCardNonces(r.card);
