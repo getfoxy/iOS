@@ -11035,9 +11035,18 @@
    * [{ spec, signed }]. A signature that is not to be had (the card has signed
    * for something else since) leaves pieces nobody can spend until their date,
    * as a piece lost in the air always has. */
-  function cardAskedBack(t, card, pinHex) {
+  /* (`unit`, where given: only payments asked in that unit are asked back at this tap. A payment asked in the card's other unit is
+   * taken up at a tap in that unit, never made into a token of this one, CRD-C1.) */
+  // the unit a swap row was asked in: its own word, else its pieces' keyset's; where neither is known, the unit asked for (as before units)
+  function cardAskedUnit(r, mint) {
+    if (r && r.unit) return cardRowUnit(r);
+    var p0 = r && r.asked && (r.asked.proofs || [])[0];
+    var ku = p0 && p0.id ? keysetUnit(mint || mintUrl, p0.id) : '';
+    return ku || '';
+  }
+  function cardAskedBack(t, card, pinHex, unit) {
     if (!cardIsAll(card)) return Promise.resolve([]);
-    var mine = cardStore(CARD_SWAPS).filter(function (r) { return r && r.asked && r.asked.card === card.key; });
+    var mine = cardStore(CARD_SWAPS).filter(function (r) { return r && r.asked && r.asked.card === card.key && (!unit || [unit, ''].indexOf(cardAskedUnit(r, card.record && card.record.mint)) >= 0); });
     if (!mine.length) return Promise.resolve([]);
     if (cardAsksByDigest(card)) return cardClaimsAsked(t, card, pinHex, mine);
     var onCard = {};
@@ -12212,8 +12221,14 @@
    * makes the signed pieces this phone's to post (`cardSwapFor`). */
   function cardKeepSigned(row, signed, card, w, o) {
     var opts = o || {};
-    if (dleqAudit(w, signed).invalid) {
+    var audit = dleqAudit(w, signed);
+    if (audit.invalid) {
       throw cardError('bad-pieces', 'The card gave pieces the mint did not sign. Nothing was taken.', { id: row.id });
+    }
+    /* A piece from a keyset this phone does not hold is not checked at all, so it is not kept as money in hand: the TAKEN row stays,
+     * and is posted to the mint as any card payment once there is a route (CRD-C1). */
+    if (audit.unknown > 0) {
+      throw cardError('bad-pieces', 'The card gave pieces this phone cannot check against the mint’s keys. Nothing is counted yet.', { id: row.id });
     }
     var planId = String(row.id).slice(5);
     var copy = row.swapCopy || null;
@@ -13113,7 +13128,7 @@
        * (`cardPaidBefore`). Before anything is asked of the card. */
       return cardPaidBefore(card, want, cu, o, memo, offline).then(function (before) {
         if (before) { var paid = /** @type {any} */ (new Error('paid already')); paid.cardAlready = before; throw paid; }
-        return cardAskedBack(t, card, pin);
+        return cardAskedBack(t, card, pin, cu);
       }).then(function (found) {
         found.forEach(function (f) {
           var a = f.spec.asked, id = 'card-' + f.spec.id;
@@ -13129,7 +13144,7 @@
               ? Object.assign({ id: id, token: token, worth: Math.max(0, sum - cost), over: 0, all: true, card: card.key,
                                 memo: a.memo || memo, at: Date.now(), partial: true }, cardFig(cu, Math.max(0, sum - cost)))
               : Object.assign({ id: id, token: token, worth: sum, over: sum, all: false, card: card.key, memo: 'card, not completed',
-                                at: Number(a.at) || Date.now(), refund: true, resume: { want: a.want, proved: !!a.proved }, cardChange: madeBy }, cardFig(cu, 0));
+                                at: Number(a.at) || Date.now(), refund: true, resume: { want: a.want, unit: cu, proved: !!a.proved }, cardChange: madeBy }, cardFig(cu, 0));
             mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).concat([kept]));
             if (a.all && (o.all || o.lift) && !offline) moreRows.push(kept);
           }
@@ -13209,7 +13224,8 @@
        * rows, and one let go a tap leaves the other held for good. The one for this amount, fresh, is taken up; all the others are
        * let go once this payment is done. */
       if (!o.lift && !o.all) {
-        var heldAll = cardStore(CARD_TAKEN).filter(function (r) { return r && r.resume && r.card === card.key; });
+        // (held in this payment's unit only: one held in the card's other unit is taken up, or let go, by a tap in that unit, CRD-C1)
+        var heldAll = cardStore(CARD_TAKEN).filter(function (r) { return r && r.resume && r.card === card.key && cardRowUnit(r) === cu; });
         held = heldAll.filter(function (r) { return cardHeldFresh(r) && Number(r.resume.want) === want; })[0] || null;
         letGoAfter = heldAll.filter(function (r) { return r !== held; });
         heldProofs = held ? cardHeldProofs(held) : [];
@@ -13695,7 +13711,7 @@
                      sats: 0, worth: sumProofs(holding), over: sumProofs(holding), all: false, card: card.key,
                      memo: 'card, not completed', at: Date.now(), refund: true,
                      // proved here with no route, all of it: this tap's pieces, and those held from before
-                     resume: { want: want, torn: torn, proved: !!(offline && (!heldProofs.length || (held && held.resume && held.resume.proved))) } };
+                     resume: { want: want, unit: cu, torn: torn, proved: !!(offline && (!heldProofs.length || (held && held.resume && held.resume.proved))) } };
         mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && held && x.id === held.id); }).concat([keep]));
         console.warn('[foxy] card: the card signed for ' + some.length + ' of ' + picked.length + ' pieces and left; '
           + sumProofs(holding) + ' of ' + cardSaid(want, cu) + ' are held for its next tap, which signs the rest');

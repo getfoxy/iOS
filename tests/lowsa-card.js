@@ -1,0 +1,55 @@
+'use strict';
+/* lowsa-card.js: the card fixes of build 3's lows-a list (red team 2026-11-22), one section each.
+ *
+ *     node tests/lowsa-card.js                 (a card of 2.3)
+ *     FOXY_CARD_VERSION=3.0 node tests/lowsa-card.js
+ *     ONLY=c1 node tests/lowsa-card.js         (one section)
+ */
+const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
+require('./flashcard-kit').deepFirstLoads(8);
+require('./flashcard-kit').uncappedTaps();
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (!good) failed += 1;
+};
+const ONLY = String(process.env.ONLY || '').split(',').filter(Boolean);
+const want = (n) => !ONLY.length || ONLY.indexOf(n) >= 0;
+const section = async (id, name, fn) => {
+  if (!want(id)) return;
+  try { await fn(); } catch (e) { ok(false, id + ' ' + name + ': threw', (e && e.stack) || String(e)); }
+};
+const PRICE = 100000;
+async function fundUsd(c, cents) { return c.W.claim((await c.W.invoice(cents, '', { unit: 'usd' })).hash); }
+async function both(o) {
+  const H = await funded({ units: ['sat', 'usd'] }, 50000);
+  await fundUsd(H, 20000);
+  const R = await funded({ units: ['sat', 'usd'], sharedMint: H.mint, words: OTHER_WORDS }, 0);
+  const card = newCard(H);
+  await H.W.cardSetUp(card, Object.assign({ pin: '1234', unit: 'sat', price: PRICE }, (o && o.setUp) || {}));
+  card.tap(); await H.W.cardAdd(card, { amount: 3000, unit: 'sat', pin: '1234', price: PRICE });
+  card.tap(); await H.W.cardAdd(card, { amount: 2000, unit: 'usd', pin: '1234', price: PRICE });
+  return { H, R, card };
+}
+const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) then(card); return R.W.cardPay(card, Object.assign({ pin: '1234' }, o)).then((r) => r, (e) => ({ refused: (e && e.card) || (e && e.message), error: e })); };
+
+(async () => {
+  /* ---- CRD-C1: a payment held in one unit is not taken up by a payment in the other ---------------------------------------- */
+  await section('c1', 'held payment and unit', async () => {
+    const { R, card } = await both();
+    const t1 = await pay(R, card, { sats: 500 }, (c) => c.loseSignature(1));
+    ok(!!t1.refused, 'tap 1 (500 sats) is cut short with the answer lost', JSON.stringify(t1.refused));
+    const t2 = await pay(R, card, { asks: [{ unit: 'usd', amount: 500 }], from: 'usd' });
+    ok(t2.unit === 'usd' && t2.amount === 500, 'tap 2 ($5.00) pays in dollars: the sats payment held is not made into a dollar token', JSON.stringify(t2.refused || [t2.unit, t2.amount]));
+    const t3 = await pay(R, card, { sats: 500 });
+    ok(t3.unit === 'sat' && t3.amount === 500, 'tap 3 (500 sats) pays', JSON.stringify(t3.refused || [t3.unit, t3.amount]));
+    await settle();
+    const s = await R.W.balanceSats();
+    ok(s === 500, 'the till holds 500 sats, once', String(s));
+  });
+
+  await settle();
+  console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+  process.exit(failed ? 1 : 0);
+})();
