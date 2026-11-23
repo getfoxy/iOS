@@ -385,9 +385,13 @@
 
   /* Codes past the time anything sent by them can still be read, dropped with
    * their keys. Answers what is left. */
+  /* Not a code whose deliveries the inbox still keeps (no route, or no keys, when they came): they came inside its week and
+   * are taken by it (`tillArriveOne`). Dropped with it, they waited in the inbox for good (red team 2026-11-22, POS-H13). */
   function tillPrune() {
     var rows = tillPassRows(), now = Date.now();
-    var keep = rows.filter(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now; });
+    var waiting = {};
+    tillInboxRows().forEach(function (r) { waiting[r.pass] = true; });
+    var keep = rows.filter(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now || waiting[r.id] === true; });
     if (keep.length === rows.length) return rows;
     if (!save(K.tillPasses, keep)) return rows;
     rows.forEach(function (r) { if (keep.indexOf(r) < 0) tillForget(r); });
@@ -912,8 +916,10 @@
     var id = String(passId || '');
     var pass = TILL_ID.test(id) ? tillPassById(id) : null;
     if (!pass) return refuse('no cashier code of this phone’s has that id');
-    if (Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= Date.now()) return refuse('that cashier code ended too long ago');
     var text = typeof body === 'string' ? body : (body && typeof body === 'object' ? JSON.stringify(body) : '');
+    // (a delivery kept in the inbox came inside the code's week, and is taken whenever it can be: `tillPrune` keeps its code)
+    if (Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= Date.now()
+      && !tillInboxRows().some(function (r) { return r.pass === id && r.body === text; })) return refuse('that cashier code ended too long ago');
     if (text.length > TILL_BODY_MAX) return refuse('it is larger than any payment (' + text.length + ' characters)');
     var j = null;
     try { j = JSON.parse(text); } catch (e) { j = null; }

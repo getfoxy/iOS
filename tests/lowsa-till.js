@@ -158,7 +158,7 @@ function arriveWorld(o) {
     wallet: {}, mintUrl: (o && o.here) || 'https://m.test', routeOpen: () => true, claimAway: false, hostOf: (m) => m,
     keysReadAgain: () => { calls.reread += 1; fresh = true; return Promise.resolve(true); },
     tillMintLoad: (m, again) => { calls.mintLoad.push([m, again]); fresh = true; return Promise.resolve(); },
-    unitWalletNow: () => null, tillInboxKeep: () => { calls.kept += 1; }, tillInboxDrop: () => {}, tillInboxKey: (id) => id,
+    unitWalletNow: () => null, tillInboxKeep: () => { calls.kept += 1; }, tillInboxDrop: () => {}, tillInboxKey: (id) => id, tillInboxRows: () => [],
     dleqAudit: () => ({ invalid: 0 }), mintSigned: () => true, tillSeenList: () => [], encodeToken: () => 'cashuB',
     tillSeenAdd: () => {}, tillSaleRec: () => ({}), tillSaleFiled: () => {},
     FoxyWallet: { receiveToken: () => { calls.taken += 1; return Promise.resolve({ hash: 'h' }); } },
@@ -246,6 +246,25 @@ test('POS-H15', async () => {
   c.tillWake();
   await new Promise((r) => setTimeout(r, 0));
   ok(joins === 2, 'POS-H15 a till a relaunch could not reach is tried again on the next wake', String(joins));
+});
+
+/* ---- POS-H13 part 4: a code is kept while the inbox still keeps what came by it, and that is taken --------------- */
+test('POS-H13 part 4', async () => {
+  const old = { id: 'abcdef0123456789', exp: Math.floor(Date.now() / 1000) - 9 * 86400 };
+  const live = { id: '0123456789abcdef', exp: Math.floor(Date.now() / 1000) + 3600 };
+  const gone = { id: 'fedcba9876543210', exp: Math.floor(Date.now() / 1000) - 9 * 86400 };
+  let saved = null; const forgot = [];
+  const P = lift(wallet('08d-till.js'), ['tillPrune'], Object.assign(consts(wallet('08d-till.js'), 'TILL_'), {
+    tillPassRows: () => [old, live, gone], tillInboxRows: () => [{ pass: old.id, body: '{}' }], save: (k, v) => { saved = v; return true; },
+    K: { tillPasses: 'p' }, tillForget: (r) => forgot.push(r.id), console: { log() {} },
+  }));
+  const kept = P.tillPrune().map((r) => r.id);
+  ok(kept.indexOf(old.id) >= 0 && kept.indexOf(gone.id) < 0 && forgot.join() === gone.id, 'POS-H13 an ended code whose payments wait in the inbox is kept; one with none goes', JSON.stringify(kept));
+  const w = arriveWorld({ pass: { exp: old.exp }, deps: { keysetUnit: () => 'sat' } });
+  const text = JSON.stringify(w.body);
+  const w2 = arriveWorld({ pass: { exp: old.exp }, deps: { keysetUnit: () => 'sat', tillInboxRows: () => [{ pass: w.pass.id, body: text }] } });
+  ok((await w2.T.tillArriveOne(w2.pass.id, text)) === 'taken', 'POS-H13 a payment kept in the inbox inside its week is taken after it');
+  ok((await w.T.tillArriveOne(w.pass.id, text)) === 'refused', 'POS-H13 one that was not kept, after the week, is still refused');
 });
 
 (async () => {
