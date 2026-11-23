@@ -69,11 +69,18 @@
    * count kept in storage so a restart does not reset it (`K.cidForeign`). What
    * waits for an answer, or is smaller than its crossing's fee, waits
    * (`K.cidOffers`), unasked again: at most ten, the oldest dropped, a quarter
-   * of a megabyte in all. */
+   * of a megabyte in all. Of those, one written down as it came, unchecked by
+   * any mint (`unchecked`: no answer given or remembered for its mint), is one
+   * of at most three, with five such an hour of their own
+   * (`CID_FOREIGN_UNCHECKED`): past either a new one is refused (the relays
+   * still hold it), and it never pushes a checked one off the list nor counts
+   * against the five that ask a mint. */
   var CID_OFFERS_MAX = 10;
+  var CID_OFFERS_UNCHECKED = 3;
   var CID_OFFERS_BYTES = 256 * 1024;
   var CID_OFFER_RATE = 5;
   var CID_OFFER_RATE_MS = 60 * 60 * 1000;
+  var CID_FOREIGN_UNCHECKED = 'foxy.cid.foreign.unchecked';
   /* A copy of each payment to a contact goes to this phone's own recovery key
    * (m/129373'/20'/3'/0'/0') once a relay has taken the payment, between one and
    * thirty minutes later at a random second (`cidCopyDelay`), so the relays do not
@@ -847,19 +854,41 @@
 
   /* A waiting row written, or one already there given its newer quote: the
    * newest last, the oldest dropped past ten or a quarter of a megabyte.
-   * `mustSave`: it may be the only copy read. */
+   * One written down unchecked (`row.unchecked`) is refused where three such
+   * wait already or where only a checked one could make room for it; a checked
+   * one makes room by letting the oldest unchecked one go first. A row checked
+   * since it was written down is unchecked no more. `mustSave`: it may be the
+   * only copy read. */
   function cidOfferKeep(row) {
     var rows = cidOfferRows();
     var had = rows.filter(function (r) { return r.key === row.key; })[0];
     if (had) {
       Object.assign(had, { q: row.q || had.q, from: row.from || had.from || '', name: row.name || had.name || '' });
+      if (!row.unchecked) delete had.unchecked;
+      mustSave(K.cidOffers, rows);
+      return true;
+    }
+    var size = function () { return rows.reduce(function (n, r) { return n + r.body.length; }, 0); };
+    if (row.unchecked) {
+      if (rows.filter(function (r) { return r.unchecked; }).length >= CID_OFFERS_UNCHECKED) return false;
+      if (rows.length >= CID_OFFERS_MAX || size() + row.body.length > CID_OFFERS_BYTES) return false;
+      rows.push(row);
       mustSave(K.cidOffers, rows);
       return true;
     }
     rows.push(row);
-    while (rows.length > CID_OFFERS_MAX) rows.shift();
-    while (rows.length > 1 && rows.reduce(function (n, r) { return n + r.body.length; }, 0) > CID_OFFERS_BYTES) rows.shift();
-    if (rows.reduce(function (n, r) { return n + r.body.length; }, 0) > CID_OFFERS_BYTES) return false;
+    // the oldest unchecked first, then the oldest checked; never the one just written
+    var shed = function () {
+      var i = -1;
+      for (var j = 0; j < rows.length - 1; j++) { if (rows[j].unchecked) { i = j; break; } }
+      if (i < 0) i = rows.length > 1 ? 0 : -1;
+      if (i < 0) return false;
+      rows.splice(i, 1);
+      return true;
+    };
+    while (rows.length > CID_OFFERS_MAX && shed()) {}
+    while (size() > CID_OFFERS_BYTES && shed()) {}
+    if (size() > CID_OFFERS_BYTES) return false;
     mustSave(K.cidOffers, rows);
     return true;
   }
@@ -966,14 +995,16 @@
 
   /* Whether this phone may ask one more mint it does not use about a delivery
    * this hour, and if so, counted. Five an hour, kept in storage so that
-   * starting Foxy again does not start the count again. */
-  function cidForeignSpend() {
+   * starting Foxy again does not start the count again. `key`: another count
+   * of five an hour, for deliveries written down unchecked (`cidForeign`). */
+  function cidForeignSpend(key) {
+    var at = key || K.cidForeign;
     var now = Date.now();
-    var l = load(K.cidForeign, []);
+    var l = load(at, []);
     var times = (Array.isArray(l) ? l : []).map(Number).filter(function (t) { return t > now - CID_OFFER_RATE_MS && t <= now + 60000; });
     if (times.length >= CID_OFFER_RATE) return false;
     times.push(now);
-    save(K.cidForeign, times);
+    save(at, times);
     return true;
   }
 
@@ -1429,13 +1460,15 @@
      * A delivery that reached a mint it named at once told whoever runs that mint that this phone had opened Foxy,
      * and its invoice for the way home named this phone's default mint — for anyone who knows an ID, with no tap. */
     if (!decided && !cidChoiceOf(mint)) {
-      /* Within the same cap of five an hour, and outside the same backoff, as asking that mint was: a stranger who knows the
-       * ID raises no more cards, and fills no more of the ten places, than it could make this phone ask a mint before. */
+      /* Outside the same backoff as asking that mint, within a cap of five an hour of its own, and in at most three of the
+       * ten places, never taking a checked one's (`cidOfferKeep`): nothing has checked it is money, and a stranger who knows
+       * the ID, with no mint at all, could otherwise push every real payment waiting off the list, or use up the five an
+       * hour a payment at a mint with a remembered answer asks it by. */
       if (cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
-      if (!cidForeignSpend()) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
+      if (!cidForeignSpend(CID_FOREIGN_UNCHECKED)) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
       return cidWho(d.got).then(function (who) {
         var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
-                    from: who.back ? who.back.id : '', drop: drop,
+                    from: who.back ? who.back.id : '', drop: drop, unchecked: true,
                     q: { lands: 0, toUnit: '', fee: 0, why: '', unquoted: true, at: Date.now() } };
         var kept = false;
         try { kept = cidOfferKeep(row); } catch (e) { kept = false; }

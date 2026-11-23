@@ -757,14 +757,16 @@ async function run() {
   const j0 = await A.W._cashuIdArrived(junk(0, false));
   ok(j0 === 'refused' && deadHosts().size === 0, 'L2: forged pieces with no DLEQ are dropped before any mint is asked');
   const answers = [];
+  const shared0 = A.store('foxy.cid.foreign', []).length;
   for (let i = 1; i <= 12; i++) answers.push(await A.W._cashuIdArrived(junk(i, true)));
-  /* (no mint is asked on arrival any more, EID-P2: the first waits for its receiver, unchecked, and the cap of five an hour, four
-   * spent above, refuses the rest unasked and unstored) */
-  ok(answers[0] === 'waiting' && answers.slice(1).every((x) => x === 'refused'),
-    'H1: of forged pieces at mints that do not answer, one waits for its receiver, the rest are refused', answers.join(','));
+  /* (no mint is asked on arrival any more, EID-P2: they wait for their receiver, unchecked, at most three of them, within a
+   * count of five an hour of their own; the rest are refused unasked and unstored) */
+  ok(answers.slice(0, 3).every((x) => x === 'waiting') && answers.slice(3).every((x) => x === 'refused'),
+    'H1: of forged pieces at mints that do not answer, three wait for their receiver, the rest are refused', answers.join(','));
   ok(deadHosts().size === 0, 'H1: and none of those mints is asked', JSON.stringify([...deadHosts()]));
-  ok(A.W.cashuIdWaiting().length === 1 && A.store('foxy.cid.offers', []).length === 1 && A.store('foxy.cid.inbox', []).length === 0, 'H1: only the one that waits is stored');
-  ok(A.store('foxy.cid.foreign', []).length === 5, 'H1: the hour’s count is in storage');
+  ok(A.W.cashuIdWaiting().length === 3 && A.store('foxy.cid.offers', []).length === 3 && A.store('foxy.cid.inbox', []).length === 0, 'H1: only the ones that wait are stored');
+  ok(A.store('foxy.cid.foreign.unchecked', []).length === 5 && A.store('foxy.cid.foreign', []).length === shared0,
+    'H1: the hour’s count of them is in storage, apart from the count that asks a mint');
 
   /* ---- H2: a mint this phone uses whose keys will not come: fetched once, then backed off ---- */
   {
