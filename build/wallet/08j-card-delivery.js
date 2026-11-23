@@ -922,7 +922,8 @@
         }
         var nonces = ps.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
         // (a drop-off's copy comes back as one: checked when it was filed, never posted from here, and kept off the card where it was then)
-        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
+        // (what its pieces come to, never the figure the copy says: P2-H12)
+        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: sumProofs(ps),
                 D: j.D, at: Number(j.at) || 0, weeks: j.incoming === true ? [] : cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
                 state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || ''),
                 checks: 0, nextCheck: 0 });
