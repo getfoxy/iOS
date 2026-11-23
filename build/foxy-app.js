@@ -25061,7 +25061,9 @@ class Component extends DCLogic {
          * that is not going to be made. */
         if (this.tapOfflineCross && this.tapOfflineCross(offer)) return;
         if (offer.asksUsd) { this.tapQuoteTheirDollars(offer); return; }
-        this.tapPayOffer(offer);
+        /* With the request's own sat figure, so an invoice that comes after the offer is held to it (`tapInvoiceFits`,
+         * red team 2026-11-22, TAP-H3): passed nothing, a late invoice for any amount was this tap's. */
+        this.tapPayOffer(offer, offer.read && offer.read.unit !== 'usd' ? (Number(offer.read.sats) || 0) : 0);
       }, 900);
     }, e => {
       if (this._tapPaying !== run) return;
@@ -25880,7 +25882,11 @@ class Component extends DCLogic {
       W.onTapTerms(text => {
         let said = null;
         try { said = JSON.parse(String(text || '')); } catch (e) { said = null; }
-        if (said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv)) finish(said.inv);
+        if (!(said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv))) return;
+        // for the request's amount, or it is not this payment's invoice (TAP-H3): left, and the wait goes on
+        const why = this.tapInvoiceFits(offer, said.inv, 0);
+        if (why) { console.warn('[foxy] tap: ' + why + '; not taken'); return; }
+        finish(said.inv);
       });
     }
     t = setTimeout(() => finish(''), 5000);
@@ -25966,6 +25972,31 @@ class Component extends DCLogic {
     });
   }
 
+  /* Whether an invoice that came after the offer is for the payment offered: '' when it is, else why not (red team
+   * 2026-11-22, TAP-H3). A request in sats: the invoice asks exactly its sats (`sats` where the price leg agreed them, the
+   * request's own otherwise), and a request with no figure takes no late invoice. A request in dollars: the invoice's sats
+   * are within a fifth of what the cents make at this phone's price (`quoteFor`), the bound the price talk keeps
+   * (`tapPayOffer`); with no current price here it is left to the confirmation, which shows the figure before anything
+   * moves. */
+  tapInvoiceFits(offer, inv, sats) {
+    const W = window.FoxyWallet;
+    const read = (offer && offer.read) || null;
+    const asks = W && W.amountOf ? Math.round(Number(W.amountOf(inv)) || 0) : 0;
+    if (read && read.unit === 'usd') {
+      const q = W && W.quoteFor ? W.quoteFor(read) : null;
+      const near = q && Number(q.sats) > 0 ? Math.round(Number(q.sats)) : 0;
+      if (!near) return '';
+      if (!(asks > 0) || Math.abs(asks - near) / near > 0.2) {
+        return 'their late invoice asks ' + asks + ' sats, far from the ' + near + ' this phone makes of what they asked';
+      }
+      return '';
+    }
+    const want = Math.round(Number(sats) || Number(read && read.sats) || 0);
+    if (!(want > 0)) return 'their late invoice came for a request with no amount';
+    if (asks !== want) return 'their late invoice asks ' + asks + ' sats, not the ' + want + ' offered';
+    return '';
+  }
+
   /* Their invoice, come after the offer (M11): the one this tap pays, as an invoice in the offer is (`tapStartPay`). The
    * confirmation shows the four digits beside it, and a Lightning send of it marks the offer paid (`tapPaidByLightning`).
    * Neither was set for a late one (red team 2026-11-22, TAP-H3). */
@@ -26004,12 +26035,8 @@ class Component extends DCLogic {
         if (!(said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv))) return;
         /* For the amount offered, or it is not this payment's invoice (red team 2026-11-22, TAP-H3): one for another
          * figure is left, and the wait goes on as if it had not come. */
-        const want = Math.round(Number(sats) || 0);
-        const asks = W.amountOf ? Math.round(Number(W.amountOf(said.inv)) || 0) : 0;
-        if (want > 0 && asks !== want) {
-          console.warn('[foxy] tap: their late invoice asks ' + asks + ' sats, not the ' + want + ' offered; not taken');
-          return;
-        }
+        const why = this.tapInvoiceFits(offer, said.inv, sats);
+        if (why) { console.warn('[foxy] tap: ' + why + '; not taken'); return; }
         finish(said.inv);
       });
     }
@@ -41916,6 +41943,8 @@ class Component extends DCLogic {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
         const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
+        // and, not sent and held here for the keeper, amber as a row still waiting is, not green as one done (POS-M5)
+        const held = cashier && !t.tillSent && !!t.tillStranded;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
         const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
@@ -41936,8 +41965,8 @@ class Component extends DCLogic {
           name: ((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'Received',
           initial: String(((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
-          tileBg: waiting ? amber : ok,
-          stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',
+          tileBg: waiting || held ? amber : ok,
+          stroke: waiting || held ? amber : 'rgba(var(--ok-rgb),.7)',
           amtColor: 'var(--ok-ink)',
           amtText: '+' + (t.unit ? this.unitMoney(t.amount, t.unit)
             : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
@@ -41945,7 +41974,7 @@ class Component extends DCLogic {
           balText: '',
           line2: rail || (t.time + where(t) + (tipWords ? ' · ' + tipWords : '')),
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
-          line2Color: rail ? (waiting ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
+          line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
           line2Weight: rail ? '600' : '500',
           open: () => {},
         };
@@ -42601,8 +42630,10 @@ class Component extends DCLogic {
     if (!v || !v.key) return;
     const W = window.FoxyWallet;
     const who = v.name || 'Someone';
-    const leave = () => { if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
+    let said = false;
+    const leave = () => { said = true; if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
     const take = () => {
+      said = true;
       if (!W || !W.cashuIdUnblinded) return;
       this.showMelt('Taking it\u2026');
       Promise.resolve(W.cashuIdUnblinded(v.key, true)).then((r) => {
@@ -42623,6 +42654,8 @@ class Component extends DCLogic {
       reason: who + ' paid you without blinding the key. Taking it would let the mint link your payments together.',
       retry: 'LEAVE IT', go: leave,
       shut: { label: 'TAKE IT ANYWAY', pill: true, tap: take },
+      // a tap outside: asked again at a later listen, neither left nor taken; a tick later, so a button pressed has spoken first
+      onClose: () => setTimeout(() => { if (!said && W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, null)).catch(() => {}); }, 0),
     });
   }
 
@@ -45215,15 +45248,20 @@ class Component extends DCLogic {
     if (!W || !key) return;
     // (one send at a time: SEND FOR PICKUP pressed again while this one is on its way sends nothing more, red team P2-M14)
     if (this._fcDropBusy) return;
-    this._fcDropBusy = true;
-    W.cardDropSend(key, sats, { unit }).then((r) => {
-      this._fcDropBusy = false;
+    /* (this send's own mark, let go when it settles or after FC_DROP_BUSY_MS with no answer, so a send that never answers cannot
+     * leave SEND FOR PICKUP doing nothing for good; a send that throws at once settles as one refused) */
+    const mine = {};
+    this._fcDropBusy = mine;
+    const free = () => { clearTimeout(t); if (this._fcDropBusy === mine) this._fcDropBusy = null; };
+    const t = setTimeout(free, this.FC_DROP_BUSY_MS || 120000);
+    Promise.resolve().then(() => W.cardDropSend(key, sats, { unit })).then((r) => {
+      free();
       this.fcLeaveAmount();
       this.toast(this.fcBoth(r.amount, r.unit) + ' sent for pickup. It goes on at the card’s next tap with its PIN.');
       if (this.haptic) this.haptic('success');
       this.setState({});
     }, (e) => {
-      this._fcDropBusy = false;
+      free();
       const kind = String((e && e.card) || '');
       const words = kind === 'too-many' && e.most > 0
         ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
