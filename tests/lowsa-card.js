@@ -213,6 +213,32 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     b.fcDropSend('k', 500, 'sat');
     await settle();
     ok(sends === 2, 'and once it is over, the next press sends', String(sends));
+    done({ amount: 500, unit: 'sat' }); await settle();
+    // a send that throws at once: said as refused, and SEND FOR PICKUP sends on the next press
+    const blocked = [];
+    const c = methods('26v-card-delivery.js', ['fcDropSend(key, sats, unit) {'], { window: { FoxyWallet: W } });
+    Object.assign(c, { fcW: () => W, toast: () => {}, fcLeaveAmount: () => {}, fcBoth: (n) => String(n), setState: () => {},
+      blockedCard: (id, o) => blocked.push(o && o.title), FC_DROP_BUSY_MS: 2500 });
+    const sendReal = W.cardDropSend;
+    W.cardDropSend = () => { sends += 1; throw new Error('No room to save it.'); };
+    let threw = null;
+    try { c.fcDropSend('k', 500, 'sat'); } catch (e) { threw = e; }
+    await settle();
+    ok(!threw && blocked[0] === 'NOT SENT', 'a send that throws at once: NOT SENT, nothing thrown at the button', JSON.stringify([threw && threw.message, blocked]));
+    W.cardDropSend = sendReal;
+    sends = 0;
+    c.fcDropSend('k', 500, 'sat');
+    await settle();
+    ok(sends === 1, 'and the next press sends', String(sends));
+    // a send that never answers: the next press waits while it might, and sends once FC_DROP_BUSY_MS has passed with no answer
+    c.fcDropSend('k', 500, 'sat');
+    await settle();
+    ok(sends === 1, 'pressed again while it is on its way: nothing more sent', String(sends));
+    await new Promise((r) => setTimeout(r, 2600));
+    c.fcDropSend('k', 500, 'sat');
+    await settle();
+    ok(sends === 2, 'no answer within its time: SEND FOR PICKUP is not stuck, the next press sends', String(sends));
+    done({ amount: 500, unit: 'sat' }); await settle();
   });
 
   /* ---- CRD-H11: a card's payment out of this phone that is pending keeps its hold ---------------------------------------------- */

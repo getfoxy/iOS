@@ -49,15 +49,20 @@
     if (!W || !key) return;
     // (one send at a time: SEND FOR PICKUP pressed again while this one is on its way sends nothing more, red team P2-M14)
     if (this._fcDropBusy) return;
-    this._fcDropBusy = true;
-    W.cardDropSend(key, sats, { unit }).then((r) => {
-      this._fcDropBusy = false;
+    /* (this send's own mark, let go when it settles or after FC_DROP_BUSY_MS with no answer, so a send that never answers cannot
+     * leave SEND FOR PICKUP doing nothing for good; a send that throws at once settles as one refused) */
+    const mine = {};
+    this._fcDropBusy = mine;
+    const free = () => { clearTimeout(t); if (this._fcDropBusy === mine) this._fcDropBusy = null; };
+    const t = setTimeout(free, this.FC_DROP_BUSY_MS || 120000);
+    Promise.resolve().then(() => W.cardDropSend(key, sats, { unit })).then((r) => {
+      free();
       this.fcLeaveAmount();
       this.toast(this.fcBoth(r.amount, r.unit) + ' sent for pickup. It goes on at the card’s next tap with its PIN.');
       if (this.haptic) this.haptic('success');
       this.setState({});
     }, (e) => {
-      this._fcDropBusy = false;
+      free();
       const kind = String((e && e.card) || '');
       const words = kind === 'too-many' && e.most > 0
         ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
