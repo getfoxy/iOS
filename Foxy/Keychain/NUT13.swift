@@ -1238,7 +1238,9 @@ enum CardOwner {
         let peg = pegs.first(where: { $0.card == card })
         guard peg != nil || pegs.count < mostPegs else { return nil }
         let have = (peg?.figures ?? [:]).merging(peg?.heldFigures ?? [:]) { set, _ in set }
-        let missing = limits.filter { have[$0.key] == nil }
+        /* A figure of 0 (off) or of 0x7FFFFFFF and over (no limit) is never taken as the keeper's at a read: a card that says it has no
+         * limit is kept as one with no figures, so a routine update to it asks (review of 2026-11-23, AND-H10). */
+        let missing = limits.filter { have[$0.key] == nil && $0.value != 0 && $0.value < 0x7FFF_FFFF }
         return missing.isEmpty ? nil : missing
     }
 

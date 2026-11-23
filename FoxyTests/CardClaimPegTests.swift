@@ -200,6 +200,11 @@ final class CardClaimPegTests: XCTestCase {
         XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: signed, pegs: [], lifted: false))
         let full = (0..<CardOwner.mostPegs).map { n in CardOwner.Peg(card: [0x02, UInt8(n >> 8), UInt8(n & 0xff)] + [UInt8](repeating: 0x33, count: 30)) }
         XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: s, pegs: full, lifted: false), "never once the pegs kept are full")
+        // a figure that is off (0) or no limit (0x7FFFFFFF and over) is not taken as the keeper's: kept as none, so an update asks
+        var open = s; open.limits = [.day: 0, .tap: 0x7FFF_FFFF, .noPin: 7]
+        XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: open, pegs: [], lifted: false), [.noPin: 7])
+        var allOpen = s; allOpen.limits = [.day: 0, .tap: 0xFFFF_FFFF, .noPin: 0]
+        XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: allOpen, pegs: [], lifted: false), "a card of no limits adopts nothing")
         // the bridge adopts at GET_INFO and at GET_KEY, keeps a yes's figures on either unit, and starts afresh on another key
         let src = (try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)) ?? ""
         XCTAssertTrue(src.contains("if let key = cardSeen.key { adoptFigures(key) }") && src.contains("adoptRate(body)\n            adoptFigures(body)"))
