@@ -1645,9 +1645,12 @@ enum TorService {
         guard let ctrl = controller, let dir = conf?.dataDirectory else { return }
         /* A set-up in flight is run again instead: its later steps would apply the transport as it was before Orbot changed, and
          * stopping them alone (its generation) would leave Tor's network as the set-up had switched it. setUp bumps `setUpGen`
-         * and goes the whole way with Orbot as it is now (red team 2026-11-23). */
+         * and goes the whole way with Orbot as it is now (red team 2026-11-23). The same set-up (`continuing`), with the transports it
+         * has tried kept: an Orbot flap does not start the fallback over from the first transport (review of 2026-11-23). */
         if !ready, deadline != nil, !parked {
-            setUp("Orbot changed")
+            let wasTried = tried
+            setUp("Orbot changed", continuing: true)
+            tried.formUnion(wasTried)
             return
         }
         #if canImport(IPtProxy)

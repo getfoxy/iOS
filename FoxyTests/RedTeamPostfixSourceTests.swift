@@ -186,7 +186,7 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertLessThan(link.lowerBound, clear.lowerBound)
         XCTAssertLessThan(blackout.lowerBound, off.lowerBound)
         let reapply = body(src, "    private static func reapply() {")
-        XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            setUp(\"Orbot changed\")\n            return\n        }"), reapply)
+        XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            let wasTried = tried\n            setUp(\"Orbot changed\", continuing: true)\n            tried.formUnion(wasTried)\n            return\n        }"), reapply)
     }
 
     // MARK: Tools
