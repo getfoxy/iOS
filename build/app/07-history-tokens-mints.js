@@ -642,6 +642,14 @@
       }
       // a till's tip on this screen goes with the token taken for its sale, once its entry is known (26p-till-tips.js `tillTipBind`)
       const tipDue = this._tillTipDue;
+      /* A keeper's till takes a token as a scan anywhere in it does (26m-till.js `tillAccept`): at another of its mints there
+       * (`tillTakeAway`), and at a mint it does not take, refused. It went the way of a paste, which offered a new mint the
+       * till then closed, and the payment was dropped (red team 2026-11-22, POS-H3). */
+      if (this.state.till && this.tillAccept && (this.tillAwayToken(t) || !this.tillTakesTokenMint(t))) {
+        this.closeReceive();
+        this.tillAccept(t, 'token');
+        return;
+      }
       this.closeReceive();
       this.showMelt('Receiving ecash\u2026');
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
@@ -2516,6 +2524,9 @@
     const W = window.FoxyWallet;
     const info = this.state.nmInfo;
     if (!info) return;
+    /* Only while its screen is up: one closed before its fee was asked (the till closes it at once, 26m-till.js `syncTill`)
+     * asks a mint nobody is looking at (red team 2026-11-22, POS-H3). */
+    if (this.state.screen !== 'newMint') return;
     // nothing to price: another unit is kept where it is, not moved
     if (info.unit && info.unit !== 'sat') {
       this.setState({ nmPlan: null, nmStage: '', nmErr: '' });

@@ -757,6 +757,8 @@
     if (kind === 'token') {
       if (this.tillRole() === 'cashier') this.tillTokenIn(text);
       else if (this.tillAwayToken(text)) this.tillTakeAway(text);
+      // at a mint the till does not take: refused, the payer keeps it (red team 2026-11-22, POS-H3)
+      else if (!this.tillTakesTokenMint(text)) { this.toast('This till does not take ecash from that mint.', true); return false; }
       else this.takeTokenFromPaste(text);
       return true;
     }
@@ -777,6 +779,19 @@
     const canon = (u) => (W.canonicalMint ? W.canonicalMint(u) : String(u || '').replace(/\/+$/, ''));
     const at = canon(info.mint);
     return at !== canon(W.mintUrl) && this.tillMintsNow().some((m) => canon(m) === at);
+  }
+
+  /* Whether a token is at one of the keeper's till's mints (or the one the phone is on): a scan at a mint the till does not
+   * take went the paste's way, which offered a new mint the till closed at once (POS-H3). True outside a keeper's till. */
+  tillTakesTokenMint(text) {
+    const W = window.FoxyWallet;
+    if (this.tillRole() !== 'keeper' || !W || !W.tokenInfo) return true;
+    let info = null;
+    try { info = W.tokenInfo(text); } catch (e) { info = null; }
+    if (!info || !info.mint) return true;
+    const canon = (u) => (W.canonicalMint ? W.canonicalMint(u) : String(u || '').replace(/\/+$/, ''));
+    const at = canon(info.mint);
+    return at === canon(W.mintUrl) || this.tillMintsNow().some((m) => canon(m) === at);
   }
 
   /* A token at another of the till's mints, taken there by the wallet without the phone moving (`receiveToken` with

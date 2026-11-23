@@ -267,6 +267,46 @@ test('POS-H13 part 4', async () => {
   ok((await w.T.tillArriveOne(w.pass.id, text)) === 'refused', 'POS-H13 one that was not kept, after the week, is still refused');
 });
 
+/* ---- POS-H3: a keeper's receive SCAN takes a token at another till mint there, and refuses one at a mint it does not take */
+test('POS-H3', async () => {
+  const m07 = app('07-history-tokens-mints.js'), m26 = app('26m-till.js');
+  const names = [];
+  const has = (src, n) => { try { methodSrc(src, n); return true; } catch (e) { return false; } };
+  const body = [[m07, 'scanTokenToReceive'], [m07, 'nmQuote'], [m26, 'tillAccept'], [m26, 'tillAwayToken'], [m26, 'tillTakesTokenMint']]
+    .filter(([src, n]) => has(src, n)).map(([src, n]) => { names.push(n); return methodSrc(src, n); }).join('\n');
+  const C = new Function('return class { ' + body + ' }')();
+  const run = async (mint) => {
+    const did = [];
+    let scanned = '';
+    global.window = { FoxyWallet: { mintUrl: 'https://a.test', scan: () => Promise.resolve(scanned), classify: () => 'token',
+      tokenInfo: () => ({ mint }), receiveToken: () => { did.push('receiveToken'); return Promise.resolve({}); },
+      sweepQuote: () => { did.push('sweepQuote'); return Promise.resolve({}); } } };
+    const c = new C();
+    c.state = { till: { role: 'keeper' }, screen: 'confirm' };
+    c.tillRole = () => 'keeper'; c.tillMintsNow = () => ['https://a.test', 'https://b.test'];
+    c.closeReceive = () => {}; c.showMelt = () => {}; c.hideMelt = () => {};
+    c.offerNewMint = () => { did.push('offerNewMint'); return true; }; c.tokenSwitchRefused = () => false;
+    c.tillTakeAway = () => did.push('tillTakeAway'); c.takeTokenFromPaste = () => did.push('paste');
+    c.toast = (m) => did.push('toast:' + m); c.balNow = () => 0; c.claimFailed = () => {};
+    scanned = 'cashuB' + mint;
+    await c.scanTokenToReceive();
+    await new Promise((r) => setTimeout(r, 0));
+    return did;
+  };
+  const away = await run('https://b.test');
+  ok(away.indexOf('tillTakeAway') >= 0 && away.indexOf('offerNewMint') < 0, 'POS-H3 a token at another of the till’s mints is taken there', JSON.stringify(away));
+  const other = await run('https://c.test');
+  ok(other.indexOf('offerNewMint') < 0 && other.indexOf('receiveToken') < 0 && other.some((x) => /^toast:/.test(x)),
+    'POS-H3 a token at a mint the till does not take is refused, nothing asked of it', JSON.stringify(other));
+  const n = new C();
+  n.state = { nmInfo: { mint: 'https://evil.test', sats: 5, unit: 'sat' }, screen: 'home' };
+  const asked = [];
+  global.window = { FoxyWallet: { sweepQuote: () => { asked.push(1); return Promise.resolve({}); } } };
+  n.setState = () => {}; n.foxUp = () => true; n.movingUp = () => true; n.MELT_PATIENCE_MS = 1;
+  try { n.nmQuote(); } catch (e) {}
+  ok(asked.length === 0, 'POS-H3 the fee is not asked of a new mint whose screen has closed');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
