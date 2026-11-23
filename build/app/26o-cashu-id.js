@@ -298,8 +298,10 @@
     if (!v || !v.key) return;
     const W = window.FoxyWallet;
     const who = v.name || 'Someone';
-    const leave = () => { if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
+    let said = false;
+    const leave = () => { said = true; if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
     const take = () => {
+      said = true;
       if (!W || !W.cashuIdUnblinded) return;
       this.showMelt('Taking it\u2026');
       Promise.resolve(W.cashuIdUnblinded(v.key, true)).then((r) => {
@@ -320,6 +322,8 @@
       reason: who + ' paid you without blinding the key. Taking it would let the mint link your payments together.',
       retry: 'LEAVE IT', go: leave,
       shut: { label: 'TAKE IT ANYWAY', pill: true, tap: take },
+      // a tap outside: asked again at a later listen, neither left nor taken; a tick later, so a button pressed has spoken first
+      onClose: () => setTimeout(() => { if (!said && W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, null)).catch(() => {}); }, 0),
     });
   }
 

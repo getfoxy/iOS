@@ -17,9 +17,12 @@
     cashuIdAnyRequest: function (opts) { return cidAnyRequest(opts || {}); },
 
     /* PAID TO YOUR ID KEY answered: `take` true (TAKE IT ANYWAY) has the ID key sign for that delivery alone and takes
-     * it; false (LEAVE IT) drops it. Resolves { state, why }; never rejects. `_onCashuIdUnblinded(view)` raises the card:
-     * { key, name, mint, host, unit, amount, at, refund }. */
-    cashuIdUnblinded: function (key, take) { return cidBareDecide(String(key || ''), !!take); },
+     * it; false (LEAVE IT) drops it; null (the card shut with neither) asks again at a later listen. Resolves { state, why };
+     * never rejects. `_onCashuIdUnblinded(view)` raises the card: { key, name, mint, host, unit, amount, at, refund }. */
+    cashuIdUnblinded: function (key, take) {
+      if (take == null) return cidBareRelease(String(key || ''));
+      return cidBareDecide(String(key || ''), !!take);
+    },
 
     /* One of this phone's IDs: { text, id, nostr, sig, index }, from the seed's keys; ID 0 when no index is named. */
     cashuIdMine: function (index) { return cidMine(index); },

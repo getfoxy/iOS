@@ -6,7 +6,14 @@
  *
  *   A1  at a mint this phone uses but has no keys of yet: the keys are fetched and the receiver is asked
  *   A2  the same with that mint not answering: kept, and asked about at the next listen once it answers
+ *   B1  the twenty-first waiting at once is kept, and asked about once one of the twenty is answered
+ *   B2  a page closed before the answer: the next page asks again
+ *   B3  a card shut with neither button: asked again at the next listen, not left
+ *   B4  LEAVE IT and TAKE IT ANYWAY take it out of the inbox
+ *   B5  the card shut with neither button tells the wallet so (26o-cashu-id.js `cidBareCard`)
  */
+const fs = require('fs');
+const path = require('path');
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 
 const MINT = 'https://m.test';
@@ -58,6 +65,7 @@ const payload = (mint, proofs) => JSON.stringify({ id: '', memo: 'x', mint, unit
 // the app's hooks are called once the store has saved (98z-store-doors.js)
 const settle = () => new Promise((r) => setTimeout(r, 100));
 const inbox = (P) => { try { return JSON.parse(P.storage.getItem('foxy.cid.inbox') || '[]'); } catch (e) { return []; } };
+const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { const k = P.storage.key(i); o[k] = P.storage.getItem(k); } return o; };
 
 (async () => {
   const A = page(PHONE_WORDS);
@@ -106,6 +114,80 @@ const inbox = (P) => { try { return JSON.parse(P.storage.getItem('foxy.cid.inbox
       'A2: and its receiver is asked at the next listen once the mint answers', 'cards ' + (cards.length - before));
   }
 
+  // B: twenty-one waiting at MINT (two are waiting already from A1 and A2)
+  cards = [];
+  const keys = [];
+  for (let i = 0; i < 18; i++) {
+    await A.W._cashuIdArrived(await bareFrom(B, MINT, 2 + i));
+    await settle();
+  }
+  keys.push(...cards.map((c) => c.key));
+  const lastBody = await bareFrom(B, MINT, 40);
+  const lastGot = await A.W._cashuIdArrived(lastBody);
+    await settle();
+  ok(cards.length === 18 && lastGot === 'unblinded' && inbox(A).length === 21,
+    'B1: past twenty waiting, one more is kept in the inbox to be asked about later', 'cards ' + cards.length + ', inbox ' + inbox(A).length);
+  // B4 LEAVE IT takes it out of the inbox; the next listen asks about the one kept
+  {
+    const left = await A.W.cashuIdUnblinded(keys[0], false);
+    ok(left.state === 'left' && !inbox(A).some((r) => r.key === keys[0]), 'B4: LEAVE IT takes it out of the inbox', left.state);
+    const before = cards.length;
+    await A.W.cashuIdListen();
+    await settle();
+    ok(cards.length === before + 1, 'B1: once one is answered, the next listen asks about the one kept', 'new cards ' + (cards.length - before));
+  }
+  // B3 shut with neither button: asked again, not left
+  {
+    const k = keys[1];
+    const r = await A.W.cashuIdUnblinded(k, null);
+    const stillKept = inbox(A).some((x) => x.key === k);
+    const before = cards.length;
+    await A.W.cashuIdListen();
+    await settle();
+    ok(stillKept && cards.slice(before).some((c) => c.key === k),
+      'B3: a card shut with neither button is asked about again at the next listen', (r && r.state) + ', kept ' + stillKept);
+  }
+  // B4 TAKE IT ANYWAY takes it out of the inbox
+  {
+    const k = keys[2];
+    const r = await A.W.cashuIdUnblinded(k, true);
+    ok(r.state === 'taken' && !inbox(A).some((x) => x.key === k), 'B4: TAKE IT ANYWAY takes it out of the inbox', r.state + ' ' + (r.why || ''));
+  }
+  // B2 a page closed before the answer: the next asks again
+  {
+    const waiting = inbox(A).length;
+    const A2 = page(PHONE_WORDS, all(A));
+    await A2.W.connect(MINT, { remember: true });
+    const again = [];
+    A2.W._onCashuIdUnblinded = (v) => again.push(v);
+    await A2.W.cashuIdListen();
+    await settle();
+    ok(waiting === 19 && again.length === waiting, 'B2: a page closed before the answers: the next page asks again', 'waiting ' + waiting + ', asked ' + again.length);
+  }
+
+  // B5 the card: shut with neither button, the wallet is told to ask again later (not LEAVE IT)
+  {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build/app/26o-cashu-id.js'), 'utf8');
+    const m = /^(\s*)cidBareCard\(v\) \{/m.exec(src);
+    const end = src.indexOf('\n' + m[1] + '}', m.index);
+    const body = src.slice(m.index, end + m[1].length + 2).replace(/^\s*cidBareCard\(v\) \{/, 'function cidBareCard(v) {');
+    const calls = [];
+    const window = { FoxyWallet: { cashuIdUnblinded: (k, t) => { calls.push([k, t]); return Promise.resolve({ state: 'later' }); } } };
+    let spec = null;
+    const self = { blockedCard: (kind, s) => { spec = s; }, showMelt() {}, hideMelt() {}, toast() {}, loadHistory() {} };
+    const fn = new Function('window', 'return ' + body)(window);
+    fn.call(self, { key: 'cid:x', name: 'Bob' });
+    if (spec && spec.onClose) spec.onClose();
+    await new Promise((r) => setTimeout(r, 20));
+    const shut = calls.length === 1 && calls[0][0] === 'cid:x' && calls[0][1] == null;
+    calls.length = 0;
+    fn.call(self, { key: 'cid:y', name: 'Bob' });
+    if (spec && spec.onClose) spec.onClose();
+    if (spec && spec.go) spec.go();
+    await new Promise((r) => setTimeout(r, 20));
+    const leave = calls.length === 1 && calls[0][1] === false;
+    ok(shut && leave, 'B5: the card shut with neither button asks again later; LEAVE IT is still LEAVE IT', JSON.stringify(calls));
+  }
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -1956,7 +1956,7 @@
    *
    * A payer that locks to the ID as it is (a wallet handed the ID's key with no word to blind it) shows the mint the
    * ID at the claim: every such payment linked there, to this ID. The phone signs nothing for it by itself. The
-   * receiver is asked, once a page load for each delivery (`_onCashuIdUnblinded`, the card PAID TO YOUR ID KEY):
+   * receiver is asked, once a page load for each delivery until answered (`_onCashuIdUnblinded`, the card PAID TO YOUR ID KEY):
    * LEAVE IT, the default, drops it (`foxy.cid.left`) and, where it carried a locktime and a refund key, its payer
    * has it back then; TAKE IT ANYWAY has the ID key itself sign for this delivery alone (`cashuIdSignUnblinded`,
    * logged on the phone) and takes it as any receipt, "From <name>, unblinded". Only at a mint this phone uses. */
@@ -2004,8 +2004,12 @@
     }
     if (repeatedProof(proofs)) return Promise.resolve(refuse('it names the same ecash more than once'));
     var key = 'cid:' + piecesFingerprint(proofs);
-    if (cidSeenAny(proofs)) return Promise.resolve('seen');
-    if (cidLeftHas(key)) { console.log('[foxy] ecash id: a delivery paid to the ID key itself, left before, read again'); return Promise.resolve('left'); }
+    if (cidSeenAny(proofs)) { cidInboxDrop(key); return Promise.resolve('seen'); }
+    if (cidLeftHas(key)) {
+      cidInboxDrop(key);
+      console.log('[foxy] ecash id: a delivery paid to the ID key itself, left before, read again');
+      return Promise.resolve('left');
+    }
     if (!cidListedMint(mint)) return Promise.resolve(refuse('it is paid to the ID key itself, unblinded, at ' + hostOf(mint) + ', a mint this phone does not use'));
     /* The mint's own ecash before anybody is asked about it: every piece of a keyset of its unit, every DLEQ verifying,
      * as a blinded delivery is held to (`cidMintProblem`). The card used to be raised for pieces no mint had signed
@@ -2041,10 +2045,17 @@
     if (badMint) { cidInboxDrop(key); return Promise.resolve(refuse(badMint)); }
     var amount = proofs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0);
     if (!o.bareOk) {
+      /* Kept until its receiver answers, to be read again at the next listen (`cidBareKeep`, `cidDrain`): the relays' copy is
+       * not read again once the phone has handed it over, and what waits here in memory goes with the page. So one past
+       * the twenty, one whose card was shut with neither button (`cidBareRelease`) and one whose page closed first are
+       * all asked about again. */
+      var notKept = cidBareKeep(key, d.text, mint, proofs);
+      if (notKept) console.warn('[foxy] ecash id: a delivery paid to the ID key itself is not kept to be asked about again: ' + notKept);
       if (cidBareWaiting[key]) return Promise.resolve('unblinded');
       // a bounded number asked about at once: a flood of them is not a flood of cards (EID-S5)
       if (Object.keys(cidBareWaiting).length >= CID_BARE_WAITING_MAX) {
-        console.warn('[foxy] ecash id: a delivery paid to the ID key itself was not asked about: ' + CID_BARE_WAITING_MAX + ' are waiting already');
+        console.warn('[foxy] ecash id: a delivery paid to the ID key itself was not asked about yet: ' + CID_BARE_WAITING_MAX + ' are waiting already'
+          + (notKept ? '' : '; asked about at a later listen'));
         return Promise.resolve('unblinded');
       }
       console.warn('[foxy] ecash id: a delivery is locked to the ID key itself, unblinded: nothing signed; its receiver is asked');
@@ -2081,6 +2092,7 @@
         return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away }).then(function (r) {
           cidSeenAdd(proofs);
           delete cidBareWaiting[key];
+          cidInboxDrop(key);
           if (r && r.hash) {
             try { amendTx(r.hash, { memo: memo, cid: 'bare', cidIx: cidIndexOf(d.got.ix) }); } catch (x) {}
             var note = d.got.note ? cidCleanName(String(d.got.note).slice(0, CID_NOTE_MAX)) : '';
@@ -2099,6 +2111,7 @@
             if (!gone) return refuse('it was not taken (' + why.slice(0, 120) + ')');
             cidSeenAdd(proofs);
             delete cidBareWaiting[key];
+            cidInboxDrop(key);
             return refuse('the mint has it as spent already');
           });
         });
@@ -2116,12 +2129,22 @@
     if (!take) {
       delete cidBareWaiting[key];
       cidLeftAdd(key);
+      cidInboxDrop(key);
       console.log('[foxy] ecash id: a delivery paid to the ID key itself was left' + (w.refund ? '; its payer has it back after its locktime' : ''));
       return Promise.resolve({ state: 'left', why: '' });
     }
     var o = /** @type {any} */ ({ bareOk: true });
     return cidArrived(w.text, o).then(function (state) { return { state: state, why: String(o.said || '') }; },
       function (e) { return { state: 'refused', why: String((e && e.message) || e) }; });
+  }
+
+  /* PAID TO YOUR ID KEY shut with neither button: no longer waiting in memory, and asked about again the next time it is
+   * read (it is in the inbox, `cidBareKeep`). Neither left nor taken. Resolves { state: 'later' } or { state: 'gone' }. */
+  function cidBareRelease(key) {
+    if (!cidBareWaiting[key]) return Promise.resolve({ state: 'gone', why: '' });
+    delete cidBareWaiting[key];
+    console.log('[foxy] ecash id: a delivery paid to the ID key itself was not answered; asked about again at a later listen');
+    return Promise.resolve({ state: 'later', why: '' });
   }
 
   /* ---- listening ---- */

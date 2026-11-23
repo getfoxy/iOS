@@ -115,6 +115,10 @@ async function run() {
   const parentA = p2pkParent(seedOf(A, PHONE_WORDS));
   let unblinded = [];
   A.W._onCashuIdUnblinded = (v) => unblinded.push(v);
+  /* A delivery to the ID key itself is kept in the inbox until it is answered, and its card raised once the store has
+   * saved that (98z-store-doors.js): a moment after the delivery's own answer. */
+  const arrivedNow = A.W._cashuIdArrived;
+  A.W._cashuIdArrived = async (...a) => { const r = await arrivedNow.apply(A.W, a); await new Promise((res) => setTimeout(res, 100)); return r; };
 
   /* ---- 1 the request -------------------------------------------------------- */
   const r1 = await A.W.cashuIdAnyRequest({ unit: 'sat' });
