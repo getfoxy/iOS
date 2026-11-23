@@ -1,9 +1,19 @@
 import XCTest
+#if canImport(FoxyTap)
+@testable import FoxyTap
+#else
 @testable import Foxy
+#endif
 
 /// The whole conversation, both sides run against each other in memory.
 /// No radio, so this is where the protocol is actually proved.
 final class TapSessionTests: XCTestCase {
+
+    /// The offer and a payment across, so what comes after a payment (the result, change) is in its place.
+    private func paid(_ payer: TapSession, _ receiver: TapSession) throws {
+        guard case .offer = payer.received(try XCTUnwrap(receiver.sealOffer("{\"v\":2,\"req\":\"creqA\"}"))) else { return XCTFail("no offer") }
+        guard case .payment = receiver.received(try XCTUnwrap(payer.sealPayment("{\"proofs\":[]}"))) else { return XCTFail("no payment") }
+    }
 
     /// Carries one side's output to the other, and hands back what it said.
     private func hand(_ step: TapSession.Step, to other: TapSession) -> TapSession.Step {
@@ -285,6 +295,8 @@ final class TapSessionTests: XCTestCase {
         let m2 = hand(payer.begin(), to: receiver)
         let m3 = hand(m2, to: payer)
         _ = hand(m3, to: receiver)
+        // change comes back for a payment that went (TapOrderTests)
+        try paid(payer, receiver)
 
         let big = "cashuB" + String(repeating: "y", count: 3000)
         let m7 = try XCTUnwrap(receiver.sealChange(big), "large change was refused")
@@ -308,6 +320,7 @@ final class TapSessionTests: XCTestCase {
         let m2 = hand(payer.begin(), to: receiver)
         let m3 = hand(m2, to: payer)
         _ = hand(m3, to: receiver)
+        try paid(payer, receiver)
 
         let most = "cashuB" + String(repeating: "z", count: TapCrypto.partBody - 6)
         XCTAssertEqual(most.utf8.count, TapCrypto.partBody)
@@ -656,14 +669,15 @@ final class TapSessionTests: XCTestCase {
         let offer = try XCTUnwrap(receiver.sealOffer("{\"v\":2,\"req\":\"creqA\"}"))
         guard case .offer = payer.received(offer) else { return XCTFail("no offer") }
 
-        // the payer asks to hear it again (M12); on the air it becomes "I kept the change" (M8)
+        // the payer asks to hear it again (M12); on the air it becomes "this many bytes are coming" (a kind the receiver
+        // expects here, so it is the seal that refuses it, not the order)
         var asked = try XCTUnwrap(payer.sealAgain())
         XCTAssertEqual(asked[0], 0x0C)
-        asked[0] = 0x08
+        asked[0] = 0x0E
         if case .stop(let why) = receiver.received(asked) {
             XCTAssertTrue(why.contains("would not open"), why)
         } else {
-            XCTFail("a question relabelled as a receipt for change was believed")
+            XCTFail("a question relabelled as a payment's size was believed")
         }
     }
 

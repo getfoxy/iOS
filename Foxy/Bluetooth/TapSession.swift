@@ -116,6 +116,36 @@ final class TapSession {
 
     /// What has arrived of a payment that is coming in parts.
     private var gathered = Data()
+
+    /* How far the conversation has got, on this side: what each sealed kind is
+     * held to (`expected`). Every sealed message needs the agreed keys and the
+     * running counter, but those say nothing of order: change with no payment,
+     * or a result before the payment went, would reach the page as if they
+     * belonged (red team 2026-11-23, TapSession.received). */
+    private var offerSent = false, offerHeard = false
+    private var quoteSent = false, termsHeard = false
+    private var paymentSent = false, paymentHeard = false
+    private var resultHeard = false
+    private var changeSent = false
+
+    /// Whether a sealed kind is one this side can hear now, by where the conversation has got. The payer hears the offer once
+    /// and before it pays; terms only after its quote; a person deciding and the result only after its payment went, and the
+    /// result once; change only after its payment went. The receiver hears a quote and a payment (its size and parts too) only
+    /// after its offer went and before a payment arrived; a change receipt only after its change went. A repeat asked for needs
+    /// only the keys: it repeats what this side sealed, if anything.
+    private func expected(_ kind: Kind) -> Bool {
+        switch (role, kind) {
+        case (.payer, .offer): return !offerHeard && !paymentSent
+        case (.payer, .terms): return quoteSent && !termsHeard && !paymentSent
+        case (.payer, .asking): return paymentSent && !resultHeard
+        case (.payer, .result): return paymentSent && !resultHeard
+        case (.payer, .change): return paymentSent
+        case (.receiver, .quote), (.receiver, .paymentSize), (.receiver, .paymentPart), (.receiver, .payment):
+            return offerSent && !paymentHeard
+        case (.receiver, .changeTaken): return changeSent
+        default: return true
+        }
+    }
     /// Whether a byte is the kind of a message that carries payment.
     static func carriesPayment(_ kind: UInt8?) -> Bool {
         kind == Kind.payment.rawValue || kind == Kind.paymentPart.rawValue
@@ -178,6 +208,8 @@ final class TapSession {
             return .stop("a message of no kind Foxy knows")
         }
         let rest = Data(body.dropFirst())
+        // a sealed kind that does not belong where the conversation is: the link stops, as for any message out of place
+        guard keys == nil || expected(kind) else { return .stop("a \(kind) out of order") }
         switch (role, kind) {
 
         case (.receiver, .commit):
@@ -277,6 +309,7 @@ final class TapSession {
             }
             note("a payment arrived, sealed (\(rest.count) bytes on the wire"
                  + (whole.count > body.count ? ", \(whole.count) in all" : "") + ")")
+            paymentHeard = true
             return .payment(joined)
 
         case (.receiver, .paymentPart):
@@ -315,6 +348,7 @@ final class TapSession {
             }
             heardCounter += 1
             note("the offer arrived, sealed (\(rest.count) bytes on the wire)")
+            offerHeard = true
             codeShown = true
             return .offer(text, code: k.code)
 
@@ -374,6 +408,7 @@ final class TapSession {
                 return .stop("terms that would not open")
             }
             heardCounter += 1
+            termsHeard = true
             note("they agreed the price; the request arrived, sealed (\(rest.count) bytes on the wire)")
             return .terms(text)
 
@@ -397,6 +432,7 @@ final class TapSession {
                 return .stop("a result that would not open")
             }
             heardCounter += 1
+            resultHeard = true
             note("the receiver answered")
             return .result(text)
 
@@ -412,14 +448,18 @@ final class TapSession {
             note("the offer is too big to hand over (\(text.utf8.count) bytes)")
             return nil
         }
-        return sealed(.offer, padded, with: k.receiverToPayer)
+        let out = sealed(.offer, padded, with: k.receiverToPayer)
+        if out != nil { offerSent = true }
+        return out
     }
 
     /// M10: the payer's price, and the sats it makes of the dollar amount.
     func sealQuote(_ text: String) -> Data? {
         guard role == .payer, let k = keys,
               let padded = TapCrypto.pad(Data(text.utf8), to: TapCrypto.resultSize) else { return nil }
-        return sealed(.quote, padded, with: k.payerToReceiver)
+        let out = sealed(.quote, padded, with: k.payerToReceiver)
+        if out != nil { quoteSent = true }
+        return out
     }
 
     /// M11: the receiver agreed to that price; here is the request, in sats.
@@ -440,7 +480,9 @@ final class TapSession {
             return nil
         }
         note("handing the payment over, padded to \(padded.count) bytes")
-        return sealed(.payment, padded, with: k.payerToReceiver)
+        let out = sealed(.payment, padded, with: k.payerToReceiver)
+        if out != nil { paymentSent = true }
+        return out
     }
 
     /// The same payment as the messages it takes: one, or parts and a last.
@@ -465,6 +507,7 @@ final class TapSession {
             at = end
         }
         note("handing the payment over, \(body.count) bytes in \(frames.count) parts")
+        paymentSent = true
         return frames
     }
 
@@ -534,7 +577,9 @@ final class TapSession {
         if padded.count != TapCrypto.changeSize {
             note("the change is large, so it goes in \(padded.count) bytes")
         }
-        return sealed(.change, padded, with: k.receiverToPayer)
+        let out = sealed(.change, padded, with: k.receiverToPayer)
+        if out != nil { changeSent = true }
+        return out
     }
 
     /// M9: a person on this phone is being asked about the payment.
