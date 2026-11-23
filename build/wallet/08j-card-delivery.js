@@ -2162,6 +2162,9 @@
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
               // (no answer for a piece: nothing of that row is taken back now)
               if (states.some(function (x) { return !x; })) return null;
+              /* (a piece PENDING is no word at all, as a check reads it: the row is left as it is, its token kept, and asked again at the
+               * next take-back. Read as spent, the row went 'oncard' and its token was wiped while the mint still held the piece, P2-H10) */
+              if (states.some(function (x) { return x === 'PENDING'; })) return null;
               /* (pieces this phone's own read saw on the card, under this row or any other of the card's, as a twin of a piece another
                * drop-off put on it, are the card's: taken back, if ever, as the card's, `cardTakeBack`, never here as well) */
               var onIt = cdOnCardNonces(r.card);

@@ -378,6 +378,15 @@ async function run() {
     a.mrTrash(MINT);
     ok(a.state.mrMint === MINT, 'a code that has ended holds nothing');
     a.trCancel(); clear('foxy.till.passes');
+    /* FSU-H3: a piece from there set aside as spent, not yet confirmed spent: PUT IT BACK asks that mint, so it stays; one
+     * the mint has confirmed spent, or another mint's, holds nothing */
+    const aside = { amount: 8, id: '00ab', secret: 'aside-1', C: '02' + 'a'.repeat(64) };
+    put('foxy.cashu.quarantine', [{ mint: MINT, unit: 'sat', proof: aside }]);
+    refused(a, /set aside can still be put back/, 'money from there set aside, still to be put back');
+    put('foxy.cashu.quarantine', [{ mint: MINT, unit: 'sat', proof: aside, confirmedSpent: 1 }, { mint: MINT2, unit: 'sat', proof: aside }]);
+    a.mrTrash(MINT);
+    ok(a.state.mrMint === MINT, 'a piece the mint confirmed spent, or another mint’s, holds nothing', JSON.stringify((a.cards[a.cards.length - 1] || {}).reason));
+    a.trCancel(); clear('foxy.cashu.quarantine');
     a._sendRun = true;
     refused(a, /moving money right now/, 'something else moving money');
     a._sendRun = false;

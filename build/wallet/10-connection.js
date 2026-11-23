@@ -155,6 +155,11 @@
       });
       (load(K.onchainOut, []) || []).forEach(function (r) { if (r && at(r.mint)) add('An on-chain payment from there has not confirmed.'); });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
+      /* Pieces from there set aside as spent that the mint has not confirmed spent: PUT IT BACK asks the mint they came from
+       * (`unquarantine`), and a mint taken off the list could not be asked (FSU-H3). */
+      (load(K.quarantine, []) || []).forEach(function (r) {
+        if (r && r.proof && !r.confirmedSpent && at(r.mint)) add('Money from there that was set aside can still be put back.');
+      });
       var till = tillKeeperNow();
       if (till && till.mints.some(at)) add('Your till is open at it.');
       (load(K.tillPasses, []) || []).forEach(function (r) {
