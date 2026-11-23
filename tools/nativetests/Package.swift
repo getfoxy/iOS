@@ -176,6 +176,7 @@ let package = Package(
                 "BackgroundCloseTests.swift",
                 "ParsersTests.swift",
                 "RedTeamLowsSourceTests.swift",
+                "CardClaimPegTests.swift",
             ]
         ),
     ]

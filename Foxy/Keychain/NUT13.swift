@@ -695,6 +695,12 @@ enum CardOwner {
         var window: UInt8?
         /// The card said in this tap that it has an owner (GET_INFO byte 16): a REFRESH is signed only for such a card, held.
         var owned = false
+        /// The holder's numbers a SET_LIMIT_PIN answered 9000 in this tap's set-up (its value, the phone's own command), held here and
+        /// pegged only once the card takes this phone as its owner, and only for a card that proved its key (`pegsAtClaim`). A device
+        /// that gives another card's key and says "no owner" pegs nothing for that card (red team 2026-11-23 H3).
+        var heldPegs: [UInt8]?
+        /// The card proved in this tap that it holds `key` (AUTH answered, its signature checked here: `authProved`).
+        var proved = false
     }
 
     /// What this phone keeps of a card after a SELECT of its applet (NFC-H1). A card chosen again drops its owner's grant
@@ -1046,6 +1052,50 @@ enum CardOwner {
         if kept.contains(key) { return kept.filter { $0 != key } + [key] }
         guard kept.count < mostSetUp else { return kept }
         return kept + [key]
+    }
+
+    /// What a GET_INFO answered 9000 says of whether the card has an owner, kept in `seen`: "no owner" and "an owner" are never both held,
+    /// so a card that says it has one is no longer taken as one being set up.
+    static func seenAfterInfo(_ seen: Seen, _ answer: [UInt8]) -> Seen {
+        var after = seen
+        if unownedSeen(answer) { after.unowned = true; after.owned = false }
+        if ownedSeen(answer) { after.owned = true; after.unowned = false }
+        return after
+    }
+
+    /// The card has taken this phone as its owner (SET_OWNER P1 = 0 answered 9000): it no longer has no owner, and the numbers held at
+    /// its set-up have been dealt with (`pegsAtClaim`, asked first).
+    static func seenAfterClaim(_ seen: Seen) -> Seen {
+        var after = seen
+        after.unowned = false
+        after.heldPegs = nil
+        return after
+    }
+
+    /// How long a card's key proved by AUTH stands for a later tap of the same card in this run of the app: the page's own
+    /// `CARD_PROVED_KEEP`, after which it asks the card to prove its key again before a set-up.
+    static let provedKeep: TimeInterval = 30 * 60
+
+    /// The AUTH label: the card signs SHA-256(SHA-256(label) || SHA-256(label) || the phone's 16 bytes || its own 16 || its key).
+    static let authLabel = Array("CashuCard/auth".utf8)
+
+    /// Whether an AUTH answered 9000 proves the card holds `key`: the command carries the phone's sixteen random bytes, the answer
+    /// (status bytes taken off) the card's own sixteen and its BIP-340 signature, checked here as the page checks it.
+    static func authProved(command c: [UInt8], answer: [UInt8], key: [UInt8]) -> Bool {
+        guard c.count >= 21, c[1] == 0x15, c[4] == 16, answer.count == 80, key.count == 33 else { return false }
+        let tag = Array(SHA256.hash(data: authLabel))
+        let said = tag + tag + Array(c[5..<21]) + Array(answer[0..<16]) + key
+        let digest = Array(SHA256.hash(data: said))
+        return (try? NUT13.withContext { NUT13.schnorrVerified(digest: digest, key: key, sig: Array(answer[16..<80]), $0) }) ?? false
+    }
+
+    /// The holder's numbers to peg for the card when it takes this phone as its owner (SET_OWNER P1 = 0 answered 9000), or nil: only
+    /// numbers held at this tap's set-up (`heldPegs`, `pegsAtSetUp` when SET_LIMIT_PIN answered), only for a card that proved its key
+    /// (`proved`: in this tap, or by AUTH earlier in this run of the app within `provedKeep`, which is what lets the page skip asking
+    /// again at the set-up), and never over a peg kept for its key since (red team 2026-11-23 H3).
+    static func pegsAtClaim(seen: Seen, pegs: [Peg], proved: Bool) -> [UInt8]? {
+        guard let held = seen.heldPegs, let key = seen.key, proved, seen.unowned, !seen.setUpBefore else { return nil }
+        return pegs.contains(where: { $0.card == key }) ? nil : held
     }
 
     /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only

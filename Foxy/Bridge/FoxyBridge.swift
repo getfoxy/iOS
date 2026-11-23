@@ -250,6 +250,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cardSession = 0
     var cardSessionOpen = false
     var cardSeen = CardOwner.Seen()
+    /// The card keys proved by AUTH in this run of the app, with when (memory only): a set-up the page begins on a card proved at its
+    /// first scan does not ask again, and its numbers are pegged at the claim only for such a key (CardOwner.pegsAtClaim).
+    var cardProvedAt: [[UInt8]: Date] = [:]
 
     /// A yes or no to deleting or replacing the seed, from an alert iOS draws,
     /// in the one queue every native question waits in (NativePrompts). No,

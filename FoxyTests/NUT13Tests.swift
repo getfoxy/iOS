@@ -1761,6 +1761,11 @@ final class NUT13Tests: XCTestCase {
             switch (s[2] as? NSNumber)?.intValue { case 1: seen.resetSigned = key; case 2: seen.resetSigned = other; default: break }
             let kept = s.count > 5 && (s[5] as? Bool ?? false) ? [CardOwner.Peg(card: key).with(rate: 555)] : []
             XCTAssertEqual(CardOwner.pegsAtSetUp(seen: seen, pegs: kept), s[3] as? Bool, "pegs at the set-up: \(s)")
+            // held at the set-up and pegged at the claim of a card that proved its key (red team 2026-11-23 H3)
+            var held = seen
+            if CardOwner.pegsAtSetUp(seen: seen, pegs: kept) { held.heldPegs = [0, 0, 0, 0] }
+            XCTAssertEqual(CardOwner.pegsAtClaim(seen: held, pegs: kept, proved: true) != nil, s[3] as? Bool, "pegs at the claim: \(s)")
+            XCTAssertNil(CardOwner.pegsAtClaim(seen: held, pegs: kept, proved: false), "never for a key not proved: \(s)")
             XCTAssertEqual(CardOwner.dropsAtReset(seen: seen, key: key), s[4] as? Bool, "drops at the reset: \(s)")
         }
         // yeses the phone refuses to ask, as the model refuses to keep them
