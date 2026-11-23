@@ -1,0 +1,1 @@
+../../../../Foxy/Bridge/NameFieldRules.swift

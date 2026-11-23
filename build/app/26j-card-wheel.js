@@ -827,6 +827,121 @@
     this.fcNameOpen('rename', fc.key, null, this.fcNameKept(fc.key));
   }
 
+  /* ---- NAME CARD's keyboard ----------------------------------------------------------------------------------------------
+   *
+   * The keeper (2026-11-23): the field ready and the keyboard up as soon as NAME CARD shows, with no tap. A web view raises its
+   * keyboard only for a field focused inside a person's touch, and NAME CARD comes after the touch has ended (the card's sheet, the
+   * welcome's SET UP CARD), so the page's field took the focus (`autoFocus`) and no keyboard came. On a phone the field typed into is
+   * the phone's own, laid over the page's and drawn as it is (the wallet's `startNameField`, Foxy/Bridge/NameFieldHost.swift), its
+   * keyboard up at once; what is typed comes back to the page's field (`fcNameType`, the page's draft stays the one that counts), and
+   * RETURN is NEXT. It is laid once the screen has slid in, again wherever the field moves, and taken away when the screen goes or
+   * anything is drawn over it: the lock, the connection's gate, a stage, a card (`syncNameField`, asked with `syncPreview`). Where there
+   * is no phone (a browser, the suites with no bridge), or the phone would not lay it, the page's own field is focused as before. */
+  fcNameRef(el) {
+    const W = /** @type {any} */ (window).FoxyWallet;
+    const phone = !this.props.startStatic && !!(W && W.nameFieldAvailable && W.nameFieldAvailable());
+    if (!phone) { this.autoFocus('fn', el); return; }
+    // a turn of the phone, or anything else that sizes the page again, lays it again where the field now is
+    if (!this._fnResize && typeof window !== 'undefined' && window.addEventListener) {
+      this._fnResize = () => this.syncNameField();
+      window.addEventListener('resize', this._fnResize);
+    }
+    if (el) setTimeout(() => this.syncNameField(), 0);
+  }
+
+  // whatever is drawn over the screen, on which the phone's field must not sit
+  fcNameCovered() {
+    const w = /** @type {any} */ (window);
+    const G = w.FoxyGate, R = w.FoxyReceiving, M = w.FoxyMoving;
+    const doc = typeof document !== 'undefined' ? document : null;
+    return !!(G && G.visible && G.visible()) || !!this._pinLocked || !!this._blockedEl || !!this._takingToken
+      || !!(R && R.visible && R.visible()) || !!(M && M.visible && M.visible())
+      || !!(doc && (doc.getElementById('foxy-stage') || doc.getElementById('foxy-connecting')));
+  }
+
+  syncNameField() {
+    const W = /** @type {any} */ (window).FoxyWallet;
+    if (!W || !W.startNameField || !W.nameFieldAvailable || !W.nameFieldAvailable() || this.props.startStatic) return;
+    const doc = typeof document !== 'undefined' ? document : null;
+    const el = this.state.screen === 'fcName' && !this.fcNameCovered() && doc
+      ? /** @type {HTMLElement | null} */ (doc.querySelector('[data-foxy-name="1"]')) : null;
+    if (!el) { this.fcNameNativeOff(); return; }
+    // a screen sliding in is measured where it lands (`syncSlide`)
+    const left = (this._slideUntil || 0) - Date.now();
+    if (left > 0) { clearTimeout(this._fnWait); this._fnWait = setTimeout(() => this.syncNameField(), left + 20); return; }
+    const box = el.closest('[data-foxy-name-box="1"]');
+    const r = el.getBoundingClientRect(), b = box ? box.getBoundingClientRect() : null;
+    const wide = (typeof window !== 'undefined' && window.innerWidth) || 0;
+    if (!b || r.width < 30 || r.left < 0 || (wide && r.left + r.width > wide + 1)) {
+      clearTimeout(this._fnWait);
+      this._fnWait = setTimeout(() => this.syncNameField(), 120);
+      return;
+    }
+    const key = [r.left, r.top, r.width, r.height, b.left, b.top, b.width, b.height].map(Math.round).join(':');
+    if (this._fnOn && this._fnKey === key) return;
+    this._fnOn = true;
+    this._fnKey = key;
+    // counted as typing at once: the phone's keyboard can be told to the page before the phone's answer (`kbTyping`)
+    this._fnNative = true;
+    el.setAttribute('aria-hidden', 'true');
+    el.tabIndex = -1;
+    const laid = W.startNameField(el, {
+      max: this.FC_NAME_MAX,
+      onText: (t) => { if (this.state.screen === 'fcName') this.fcNameType({ target: { value: t } }); },
+      onDone: () => this.fcNameNext(),
+      /* taken down by the phone: Foxy going to the background (laid again on the way back, `watchWake`, or once the lock is down), or
+       * a screen of the phone's coming up over the page (a seed screen, an alert, a sheet): asked again in a moment (`fcNameAgain`) */
+      onGone: () => { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, false); this.fcNameAgainSoon(); },
+      /* Refused (a screen of the phone's up, Foxy away, the page's answer after a stop): the page's own field in reach and focused the
+       * first time, and the phone asked again in a moment, so the keyboard comes back on this screen once it may (review 2026-11-23). */
+      onRefused: (why) => {
+        console.warn('[foxy] name card: the phone kept its own field off (' + why + '); asked again in a moment');
+        this._fnOn = false;
+        this._fnKey = '';
+        this._fnNative = false;
+        this.fcNamePageField(el, !this._fnRefusedOnce);
+        this._fnRefusedOnce = true;
+        this.fcNameAgainSoon();
+      },
+    });
+    if (!laid) { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, true); }
+    if (this.kbMeasure) this.kbMeasure();
+  }
+
+  // the phone asked again for its field in a moment, while NAME CARD is up; a few times a visit, then the page's own field stays
+  fcNameAgainSoon() {
+    if (this.state.screen !== 'fcName' || (this._fnTries || 0) >= this.FC_NAME_TRIES) return;
+    this._fnTries = (this._fnTries || 0) + 1;
+    clearTimeout(this._fnWait);
+    this._fnWait = setTimeout(() => this.syncNameField(), this.FC_NAME_AGAIN_MS);
+  }
+  FC_NAME_AGAIN_MS = 800;
+  FC_NAME_TRIES = 20;
+
+  // the page's own field back in reach, and focused where `focus` (the phone would not lay its own)
+  fcNamePageField(el, focus) {
+    if (el) { el.removeAttribute('aria-hidden'); el.removeAttribute('tabindex'); }
+    if (focus && el) { this._af_fn = false; this.autoFocus('fn', el); }
+    if (this.kbMeasure) this.kbMeasure();
+  }
+
+  fcNameNativeOff() {
+    clearTimeout(this._fnWait);
+    // a new visit to NAME CARD asks afresh
+    this._fnTries = 0;
+    this._fnRefusedOnce = false;
+    if (!this._fnOn) return;
+    this._fnOn = false;
+    this._fnKey = '';
+    this._fnNative = false;
+    const W = /** @type {any} */ (window).FoxyWallet;
+    if (W && W.stopNameField) W.stopNameField();
+    const doc = typeof document !== 'undefined' ? document : null;
+    const el = doc && doc.querySelector('[data-foxy-name="1"]');
+    if (el) this.fcNamePageField(el, false);
+    else if (this.kbMeasure) this.kbMeasure();
+  }
+
   /** @param {RenderContext} c */
   renderCardName(c) {
     const { s, sc } = c;
@@ -838,8 +953,9 @@
       fnTitle: n && n.mode === 'rename' ? 'RENAME CARD' : 'NAME CARD',
       fnDraft: on ? String(s.fcNameDraft || '') : '',
       onFnType: (e) => this.fcNameType(e),
-      // the field focused on arrival and the keyboard up, as the note's and the contacts' search are (19-update-keypad-balance.js `autoFocus`)
-      fnFocusRef: this._refFn || (this._refFn = (el) => this.autoFocus('fn', el)),
+      // the field ready and the keyboard up on arrival: the phone's own field over it (`syncNameField`), or, with no phone, the page's focused
+      // as the note's and the contacts' search are (19-update-keypad-balance.js `autoFocus`)
+      fnFocusRef: this._refFn || (this._refFn = (el) => this.fcNameRef(el)),
       fnSkipShown: !!n && n.mode === 'su',
       fnSkip: () => this.fcNameSkip(),
       fnNext: () => this.fcNameNext(),

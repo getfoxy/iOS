@@ -3273,9 +3273,14 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
 
     /* The keeper (2026-11-22): NAME CARD opens with its field focused and the keyboard up, ready to type. The field is focused as the
      * note's and the contacts' search are (19-update-keypad-balance.js `autoFocus`): at once, and again after the screen's own arrival
-     * (60, 200, 420, 700 ms), which a phone's keyboard needs; and not where the page is drawn still (`startStatic`, the snapshots). */
+     * (60, 200, 420, 700 ms); and not where the page is drawn still (`startStatic`, the snapshots). That is the page with no phone
+     * under it: on a phone the field typed into is the phone's own, laid over this one with its keyboard up (2026-11-23,
+     * tests/name-keyboard.js), and this is what is left where the phone would not lay it. */
     ok(/ref="\{\{ fnFocusRef \}\}"/.test(inputOf(nameBlock)), 'NAME CARD’s field takes the focusing ref, as the note’s field does', inputOf(nameBlock));
     {
+      // a page with no phone under it (`nameFieldAvailable`)
+      const phoneSide = H.window.webkit;
+      H.window.webkit = undefined;
       const keypad = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '19-update-keypad-balance.js'), 'utf8');
       const sig = '\n  autoFocus(key, el) {';
       const from = keypad.indexOf(sig) + 3;
@@ -3308,6 +3313,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       still.remove();
       a._refFn = null;
       a.fcNameLeave();
+      H.window.webkit = phoneSide;
     }
   }
   /* ---- 2026-11-03: a card's unit rows are its own mint's, not the connected one's ------------------------------------------

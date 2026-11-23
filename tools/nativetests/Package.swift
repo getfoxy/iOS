@@ -67,6 +67,10 @@
 // Foxy is put away), is a module too, FoxyJobPool: it needs Foundation only. JobPoolTests imports it as FoxyJobPool here and
 // as Foxy in the app.
 //
+// Foxy/Bridge/NameFieldRules.swift, where NAME CARD's field of the phone's own may go over the page's, how it is drawn from the
+// page's styles and what it takes, is a module too, FoxyNameField: it needs Foundation and CoreGraphics only. NameFieldRulesTests
+// imports it as FoxyNameField here and as Foxy in the app (NameFieldHostTests, the view itself, runs in the app's tests only).
+//
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
 // tools/check-all.sh runs this, and GitHub's checks run it on macOS.
@@ -139,16 +143,20 @@ let package = Package(
             name: "FoxyJobPool",
             path: "Sources/FoxyJobPool"
         ),
+        .target(
+            name: "FoxyNameField",
+            path: "Sources/FoxyNameField"
+        ),
         .testTarget(
             name: "FoxyTests",
             dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyParsers",
-                           "FoxyTap", "FoxyJobPool"],
+                           "FoxyTap", "FoxyJobPool", "FoxyNameField"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
                 "AnswerCapTests.swift", "BridgeTests.swift", "CounterRangeCheckTests.swift", "NativeSeedTests.swift",
                 "NativeRulesBridgeTests.swift",
-                "PromptQueueTests.swift", "RouteTests.swift",
+                "PromptQueueTests.swift", "RouteTests.swift", "NameFieldHostTests.swift",
             ],
             sources: [
                 "RepoRoot.swift",
@@ -195,6 +203,7 @@ let package = Package(
                 "CardReselectTests.swift",
                 "BackgroundCloseTests.swift",
                 "ParsersTests.swift",
+                "NameFieldRulesTests.swift",
                 "RedTeamLowsSourceTests.swift",
                 "CardClaimPegTests.swift",
                 "TapCryptoTests.swift",

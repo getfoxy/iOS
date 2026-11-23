@@ -81,6 +81,76 @@
       if (FoxyWallet._onPaste) FoxyWallet._onPaste(String(text || ''));
     },
 
+    /* ---- NAME CARD's field, typed into with the phone's own keyboard ---------------------------------------------------------
+     *
+     * A web view raises its keyboard only for a field focused inside a person's touch, and NAME CARD comes up after one has ended
+     * (the card's sheet, the welcome's SET UP CARD), so the page's field took the focus and no keyboard came. The phone lays a
+     * field of its own over the page's, drawn the same, with its keyboard up (Foxy/Bridge/NameFieldHost.swift). The page stays
+     * the field's owner: every change typed there comes back here (`_nameTyped`), RETURN is the screen's own NEXT (`_nameDone`),
+     * and the phone says when it took its field away by itself, going to the background (`_nameGone`).
+     *
+     * `el` is the page's field (`data-foxy-name="1"`), inside its box (`data-foxy-name-box="1"`); `o.max`, how many characters it
+     * takes, counted as the page counts them. False where there is no phone (a browser, the suites with none): the page focuses
+     * its own field, as it always did. `o.onRefused` is told where the phone would not lay it there. */
+    nameFieldAvailable: function () {
+      return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+    },
+
+    startNameField: function (el, o) {
+      var opts = o || {};
+      if (!FoxyWallet.nameFieldAvailable() || !el || !el.closest) return false;
+      var box = el.closest('[data-foxy-name-box="1"]');
+      if (!box) return false;
+      var r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+      if (r.width < 30 || r.height < 10 || b.width < r.width || b.height < r.height) return false;
+      var turn = (FoxyWallet._nameTurn || 0) + 1;
+      FoxyWallet._nameTurn = turn;
+      FoxyWallet._onNameTyped = opts.onText || null;
+      FoxyWallet._onNameDone = opts.onDone || null;
+      FoxyWallet._onNameGone = opts.onGone || null;
+      bridgeAsk('nameFieldStart', {
+        x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+        bx: Math.round(b.left), by: Math.round(b.top), bw: Math.round(b.width), bh: Math.round(b.height),
+        max: Math.max(1, Math.min(256, Number(opts.max) || 24)),
+      }, 5000).then(null, function (e) {
+        // a later ask, or a stop, has the say
+        if (FoxyWallet._nameTurn !== turn) return;
+        if (opts.onRefused) opts.onRefused(String((e && e.message) || ''));
+      });
+      return true;
+    },
+
+    stopNameField: function () {
+      FoxyWallet._nameTurn = (FoxyWallet._nameTurn || 0) + 1;
+      FoxyWallet._onNameTyped = null;
+      FoxyWallet._onNameDone = null;
+      FoxyWallet._onNameGone = null;
+      if (FoxyWallet.nameFieldAvailable()) bridgeAsk('nameFieldStop', {}, 5000).then(null, function () {});
+    },
+
+    // which ask is the latest: a refusal of an older one is not this screen's
+    _nameTurn: 0,
+    /** @type {?function(string): void} */
+    _onNameTyped: null,
+    /** @type {?function(): void} */
+    _onNameDone: null,
+    /** @type {?function(): void} */
+    _onNameGone: null,
+    _nameTyped: function (text) {
+      if (FoxyWallet._onNameTyped) FoxyWallet._onNameTyped(String(text == null ? '' : text));
+    },
+    _nameDone: function () {
+      if (FoxyWallet._onNameDone) FoxyWallet._onNameDone();
+    },
+    _nameGone: function () {
+      var gone = FoxyWallet._onNameGone;
+      FoxyWallet._nameTurn = (FoxyWallet._nameTurn || 0) + 1;
+      FoxyWallet._onNameTyped = null;
+      FoxyWallet._onNameDone = null;
+      FoxyWallet._onNameGone = null;
+      if (gone) gone();
+    },
+
     onResume: function (fn) { FoxyWallet._onResume = fn || null; },
     /** @type {?function(number): void} */
     _onResume: null,

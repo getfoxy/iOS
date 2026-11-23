@@ -43,6 +43,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// Counted up when the paste button is taken away for the background (`closeForBackground`): a check that was asked for
     /// before it places nothing after it. Main queue only.
     private var pasteGen = 0
+    /// NAME CARD's field, the phone's own laid over the page's (NameFieldHost.swift), where the page's box was when it was laid,
+    /// and the watch on the page's scrolling that keeps it there. Main queue only.
+    private var nameHost: NameFieldHost?
+    private var nameScrollAt = CGPoint.zero
+    private var nameBox = CGRect.null
+    private var nameScroll: NSKeyValueObservation?
+    /// Raised by every stop and close: a check of the page that answers after one lays nothing (review 2026-11-23).
+    private var nameTurn = NameFieldRules.Turn()
 
     /// The onion address the Cashu request on screen is paid to, and the
     /// payments waiting on the page's answer (FoxyBridge+Delivery.swift).
@@ -501,6 +509,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "previewStop": FoxyBridge.handlePreviewStop,
         "pasteStart": FoxyBridge.startPasteControl,
         "pasteStop": FoxyBridge.handlePasteStop,
+        // NAME CARD's field, the phone's own over the page's, with its keyboard up and no tap (NameFieldHost.swift)
+        "nameFieldStart": FoxyBridge.startNameField,
+        "nameFieldStop": FoxyBridge.handleNameFieldStop,
         "notify": FoxyBridge.notify,
         // the reminder after fifteen days away, made on the phone (Reminder.swift)
         "reminder": FoxyBridge.handleReminder,
@@ -1263,6 +1274,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func presentScanner(id: String, prompt: String) {
+        // nothing of NAME CARD's field of the phone's own under a native screen (review 2026-11-23)
+        closeNameField(tellPage: true)
         guard let presenter else {
             resolve(id: id, text: nil, error: "Nothing to present the scanner from.")
             return
@@ -1287,6 +1300,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     func closeForBackground() {
         backgroundGen += 1
         live?.stop()
+        // and NAME CARD's field of the phone's own, with its keyboard: laid again by the page once Foxy is back and any lock is down
+        closeNameField(tellPage: true)
         NativePrompts.shared.cancelAll()
         scannerOpen?.cancelForBackground()
         scannerOpen = nil
@@ -1324,6 +1339,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         live?.stop()
         pasteHost?.removeFromSuperview()
         pasteHost = nil
+        closeNameField(tellPage: false)
         // and no seed kept for its secrets, and no typed words (SeedVault drops them)
         SeedVault.forgetNativeSeed()
         // and no seed screen of Foxy's left for a page that is not there
@@ -1523,6 +1539,111 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         resolve(id: id, text: "ok", error: nil)
     }
 
+    /// NAME CARD's field: the phone's own, laid over the page's and drawn as it is, its keyboard up at once (NameFieldRules.swift
+    /// says why). Laid again, keeping what is typed and the keyboard, wherever the page measures its field anew.
+    ///
+    /// Only over the page's own name field: the rectangles are held to a field's box inside the web view, and what is drawn at the
+    /// middle of the field is asked of the page in a world its scripts cannot change, as for the paste control. Not while Foxy is in
+    /// the background, where it would be found above FOXY IS LOCKED on the way back. A field already up that is refused goes.
+    private func startNameField(id: String, body: [String: Any]) {
+        guard let presenter, let webView else {
+            resolve(id: id, text: nil, error: "Nothing to lay the field over.")
+            return
+        }
+        func num(_ k: String) -> CGFloat { CGFloat((body[k] as? NSNumber)?.doubleValue ?? .nan) }
+        let field = CGRect(x: num("x"), y: num("y"), width: num("w"), height: num("h"))
+        let box = CGRect(x: num("bx"), y: num("by"), width: num("bw"), height: num("bh"))
+        // never above a card's name, whatever the page asks (NameFieldRules.longest)
+        let max = NameFieldRules.limit(body["max"])
+        func refuse(_ why: String) {
+            print("[foxy] name field refused: \(why)")
+            closeNameField(tellPage: false)
+            resolve(id: id, text: nil, error: why)
+        }
+        let sane = NameFieldRules.sane(field: field, box: box, bounds: webView.bounds)
+        guard sane else { refuse("That is not where a name field goes."); return }
+        guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+        /* Never under a native screen: a seed screen is a page sheet, and a field laid under it still takes the keyboard from the
+         * words' own field, and hands what is typed to the page (review 2026-11-23). */
+        guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
+        // a stop or a close while the page is asked: its answer lays nothing
+        let turn = nameTurn
+        webView.evaluateJavaScript(NameFieldRules.script(field: field, box: box), in: nil, in: .defaultClient) { [weak self] result in
+            guard let self else { return }
+            guard self.nameTurn == turn else {
+                print("[foxy] name field: the page's answer came after a stop; nothing laid")
+                self.resolve(id: id, text: nil, error: "Stopped.")
+                return
+            }
+            guard case .success(let answer) = result, let look = NameFieldRules.look(answer, field: field, box: box) else {
+                refuse("No name field of the page's is there.")
+                return
+            }
+            guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+            guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
+            self.layNameField(field: field, box: box, max: max, look: look, on: presenter, over: webView)
+            self.resolve(id: id, text: "ok", error: nil)
+        }
+    }
+
+    private func layNameField(field: CGRect, box: CGRect, max: Int, look: NameFieldRules.Look,
+                              on presenter: UIViewController, over webView: WKWebView) {
+        let fresh: Bool
+        let host: NameFieldHost
+        if let kept = nameHost, kept.superview != nil {
+            host = kept
+            fresh = false
+        } else {
+            nameHost?.close()
+            host = NameFieldHost(max: max, mayFocus: { [weak presenter] in
+                presenter != nil && !NameFieldGuard.nativeScreenUp(presenter)
+            }, onText: { [weak self] text in
+                self?.evaluate("window.FoxyWallet && window.FoxyWallet._nameTyped(\(Self.literalStatic(text)))")
+            }, onDone: { [weak self] in
+                self?.evaluate("window.FoxyWallet && window.FoxyWallet._nameDone()")
+            })
+            presenter.view.insertSubview(host, aboveSubview: webView)
+            nameHost = host
+            fresh = true
+            // any native screen on its way up takes it down first (SeedScreens.present, NativePrompts.alert)
+            NameFieldGuard.close = { [weak self] in self?.closeNameField(tellPage: true) }
+        }
+        host.lay(box: box, fieldRect: field, look: look, fresh: fresh)
+        nameBox = box
+        nameScrollAt = webView.scrollView.contentOffset
+        // the page keeps itself still under a keyboard, but where iOS moves it the field moves with it
+        nameScroll = webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
+            DispatchQueue.main.async {
+                guard let self, let host = self.nameHost, !self.nameBox.isNull else { return }
+                let now = scroll.contentOffset
+                host.frame = NameFieldRules.followed(self.nameBox, scrolledBy: CGPoint(x: now.x - self.nameScrollAt.x, y: now.y - self.nameScrollAt.y))
+            }
+        }
+        if fresh {
+            print("[foxy] name field laid at \(box)")
+            host.focus()
+        }
+    }
+
+    private func handleNameFieldStop(id: String, body: [String: Any]) {
+        closeNameField(tellPage: false)
+        resolve(id: id, text: "", error: nil)
+    }
+
+    /// The phone's name field down, its keyboard with it. `tellPage`: the page did not ask, so it is told (`_nameGone`), and lays it
+    /// again when it may.
+    func closeNameField(tellPage: Bool) {
+        nameTurn.next()
+        NameFieldGuard.close = nil
+        nameScroll?.invalidate()
+        nameScroll = nil
+        nameBox = .null
+        guard let host = nameHost else { return }
+        nameHost = nil
+        host.close()
+        if tellPage { evaluate("window.FoxyWallet && window.FoxyWallet._nameGone()") }
+    }
+
     /// A local notification for a payment.
     ///
     /// This only fires while the app is running or freshly backgrounded — the
@@ -1618,6 +1739,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 
     /// The system share sheet, with whatever text the page handed over.
     private func presentShare(id: String, text: String) {
+        closeNameField(tellPage: true)
         guard let presenter, !text.isEmpty else {
             resolve(id: id, text: "", error: "Nothing to share.")
             return
@@ -1661,6 +1783,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// Copy is left out of the sheet; the file is deleted when the sheet closes. Logged by
     /// its length alone.
     private func presentTextExport(id: String, text: String, label: String) {
+        closeNameField(tellPage: true)
         guard let presenter else {
             resolve(id: id, text: "", error: "Nothing to show the sheet on.")
             return
