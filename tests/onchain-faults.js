@@ -1822,6 +1822,50 @@ async function changeRestoreFailsWith(why, status, label) {
     second.state === 'PAID' && p.pile() === 9000 + 768 && twice(p).length === 0, JSON.stringify({ second, pile: p.pile() }));
 }
 
+/* ---- the change restore can never work here (review of lows-b, 2) -------
+ *
+ * A restore that fails with this wallet's own error (no status: a wallet whose secrets do not come from the phone, a
+ * keyset it cannot load) was thrown again on every follow: the payout read PENDING for good although the mint said PAID.
+ * Past the tries it settles, once, marked change not collected; the record keeps its outputs and proofs, the follows go on
+ * trying, and once the restore works the change comes back and the mark goes.
+ */
+async function changeRestoreNeverWorks() {
+  const p = await page({ splitFee: 0 });
+  const plan = planFor(p.m, 50000, 1000);
+  p.reset(60000);
+  p.m.meltThrows = 'the mint did not answer within 60s.';
+  try { await p.W.onchainPay(plan, 0); } catch (e) {}
+  const list = p.read(K.out, '[]');
+  list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+  p.storage.setItem(K.out, JSON.stringify(list));
+  const heldSats = sum((p.out('oc-melt-1') || {}).proofs);
+  p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+  p.m.restoreThrows = 'A restore needs a wallet whose secrets come from the phone.';
+  const answers = [];
+  for (let i = 0; i < 12; i++) answers.push(await p.W.onchainFollow('oc-melt-1'));
+  const entry = () => p.read(K.log, '[]').filter(e => e.hash === 'onchain-oc-melt-1')[0] || {};
+  const turned = answers.filter(a => a.state === 'PAID');
+  check('a restore that can never work settles the payout once, marked change not collected',
+    turned.length === 1 && turned[0].changeStuck === true && answers.indexOf(turned[0]) === 9,
+    JSON.stringify(answers.map(a => a.state)));
+  check('its history line is settled, and says the change is not collected',
+    entry().settled === true && entry().onchainChange === 'stuck', JSON.stringify(entry()));
+  const rec = p.out('oc-melt-1') || {};
+  check('the record keeps its outputs and proofs, and is still followed',
+    (rec.outputs || []).length === 1 && sum(rec.proofs) === heldSats && rec.state !== 'PAID'
+      && p.W.onchainSending().some(r => r.quote === 'oc-melt-1'), JSON.stringify(rec));
+  check('and the mint cannot be taken off the list while the change is not collected',
+    (p.W.mintRemoveHolds ? p.W.mintRemoveHolds(p.m.url || 'https://m.test') : ['?']).some(w => /change of an on-chain payment/.test(w)),
+    JSON.stringify(p.W.mintRemoveHolds ? p.W.mintRemoveHolds('https://m.test') : null));
+  p.m.restoreThrows = null;
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
+  const back = await p.W.onchainFollow('oc-melt-1');
+  check('once the restore works the change comes back and the mark goes',
+    back.state === 'PAID' && back.wasStuck === true && p.pile() === 9000 + 768 && !entry().onchainChange
+      && ((p.out('oc-melt-1') || {}).outputs || []).length === 0 && twice(p).length === 0,
+    JSON.stringify({ back, pile: p.pile(), entry: entry() }));
+}
+
 /* ---- a payout followed at a mint whose load never answers (ONC-L3) ------
  *
  * The follow of a payout made at another mint made that mint's wallet inside
@@ -1861,6 +1905,7 @@ async function run() {
     ['a payout the mint cannot settle', stuckPayout],
     ['a quote paid at the mint that made it', quotedElsewhere],
     ['a confirmed payout whose change restore fails', changeRestoreFails],
+    ['a confirmed payout whose change restore can never work', changeRestoreNeverWorks],
     ['a payout followed at a silent mint', followAwayOutsideLock],
   ]) {
     await within(5, name, scenario);

@@ -171,7 +171,8 @@
       (load(K.onchainOut, []) || []).forEach(function (r) {
         if (!r || !at(r.mint)) return;
         var done = String(r.state || '').toUpperCase() === 'PAID' && !(r.proofs || []).length && !(r.outputs || []).length;
-        if (!done) add('An on-chain payment from there has not confirmed.');
+        // a confirmed one whose change could not be collected (`changeStuck`) says so: its counters are the only way to it
+        if (!done) add(r.changeStuck ? 'The change of an on-chain payment from there is not collected yet.' : 'An on-chain payment from there has not confirmed.');
       });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       /* Pieces from there set aside as spent that the mint has not confirmed spent: PUT IT BACK asks the mint they came from

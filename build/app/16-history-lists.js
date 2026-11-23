@@ -572,6 +572,9 @@
         dueCount += 1;
       }
       if (owedBack > 0 || (t.dir !== 'in' && t.changeState === 'never came' && Number(t.changeSats) > 0)) flagged.set(t, 'Change not collected');
+      /* And an on-chain payout's change the wallet could not collect: flagged as change that never came is, but not counted
+       * as owed, since how much the mint signed back is only known once it is collected (16a-onchain.js `changeStuck`). */
+      else if (t.onchainChangeStuck && t.dir !== 'in') flagged.set(t, 'Change not collected');
       // change made here for a payer and still here, as a code on its payment
       if (t.dir === 'in' && t.changeState === 'not handed' && Number(t.changeSats) > 0 && t.token) {
         flagged.set(t, 'Change to hand over');
@@ -937,6 +940,8 @@
            * redeemed: its text is kept until then (forgetClaimedToken). */
           pending: !t.settled || (t.dir === 'out' && meta.to === 'ecash' && !!meta.token),
           failed: t.state === 'failed',
+          // a confirmed on-chain payout whose change could not be collected (16a-onchain.js `changeStuck`)
+          onchainChangeStuck: t.onchainChange === 'stuck',
           /* Taken on trust while both phones were offline, and not swapped in
            * yet: the payer can still spend their copy back. Read off the log
            * entry the arrival wrote, and true only while it is still waiting —

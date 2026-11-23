@@ -618,6 +618,13 @@
     else save(K.onchainOut, list);
   }
 
+  /* A confirmed payout whose change restore keeps failing (a wallet that cannot restore, a keyset it cannot load, a mint
+   * that never answers): after this many follows, or this long after the first failure, its history line settles and
+   * says the change is not collected, rather than reading PENDING for good. The record, its outputs and its proofs stay,
+   * and every follow still tries the restore (review of lows-b, 2). */
+  var ONCHAIN_CHANGE_TRIES = 10;
+  var ONCHAIN_CHANGE_WAIT_MS = 86400000;
+
   function onchainForgetOut(quoteId) {
     save(K.onchainOut, load(K.onchainOut, []).filter(function (r) { return r.quote !== quoteId; }));
   }

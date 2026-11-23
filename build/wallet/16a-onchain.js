@@ -1034,17 +1034,41 @@
           }
           /* An answer with no state says nothing; writing it over the record's
            * last known state loses the little that was known. */
-          noteOnchainOut(quoteId, state === 'PAID' ? Object.assign({ state: state, proofs: [], outputs: [] }, cost >= 0 ? { feeSats: cost } : {})
+          noteOnchainOut(quoteId, state === 'PAID' ? Object.assign({ state: state, proofs: [], outputs: [], changeStuck: false }, cost >= 0 ? { feeSats: cost } : {})
             : state ? { state: state } : {});
+          // change that was shown as not collected, and has now been: the line says nothing more about it
+          if (state === 'PAID' && hit.changeStuck) {
+            var cleared = load(K.log, []);
+            cleared.forEach(function (x) { if (x.hash === 'onchain-' + quoteId) delete x.onchainChange; });
+            save(K.log, cleared);
+          }
           if (state === 'PAID') {
             FoxyWallet.settleTx('onchain-' + quoteId);
             console.log('[foxy] on chain: a payment confirmed');
           }
           return { state: state, outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '',
-                   cardChange: hit.cardOut && back > 0 ? back : 0, changeBack: !hit.cardOut && back > 0 ? back : 0 };
+                   cardChange: hit.cardOut && back > 0 ? back : 0, changeBack: !hit.cardOut && back > 0 ? back : 0,
+                   // said once already (`changeStuck`): the confirmation is not said again
+                   wasStuck: !!hit.changeStuck };
         }, function (e) {
           console.warn('[foxy] on chain: a payment confirmed, but its change could not be restored yet \u2014',
                        (e && e.message) || e, '\u2014 asked again at the next follow');
+          /* Counted, so a restore that can never work (this wallet's own error, with no status) does not keep the line
+           * PENDING for good: past the tries or the wait it settles, marked "change not collected", once. The record keeps
+           * its outputs and proofs, and the next follows go on trying. */
+          var tries = (Number(hit.changeTries) || 0) + 1;
+          var since = Number(hit.changeSince) > 0 ? Number(hit.changeSince) : Date.now();
+          var stuckNow = !hit.changeStuck && (tries >= ONCHAIN_CHANGE_TRIES || Date.now() - since > ONCHAIN_CHANGE_WAIT_MS);
+          noteOnchainOut(quoteId, { changeTries: tries, changeSince: since, changeStuck: !!hit.changeStuck || stuckNow });
+          if (stuckNow) {
+            var marked = load(K.log, []);
+            marked.forEach(function (x) { if (x.hash === 'onchain-' + quoteId) x.onchainChange = 'stuck'; });
+            save(K.log, marked);
+            FoxyWallet.settleTx('onchain-' + quoteId);
+            console.warn('[foxy] on chain: the change of a confirmed payment is not collected after', tries, 'tries \u2014 shown as such');
+            return { state: 'PAID', outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '', cardChange: 0, changeBack: 0,
+                     changeStuck: true };
+          }
           return { state: 'PENDING', outpoint: q.outpoint || '', sats: hit.sats || 0, card: hit.card || '' };
         });
       }, function (e) {

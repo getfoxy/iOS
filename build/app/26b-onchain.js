@@ -608,7 +608,8 @@
         if (txid) W.tag('onchain-' + record.quote, { txid: txid });
         if (answer.state === 'PAID') {
           this.loadHistory();
-          this.toast('Your ' + this.group(record.sats) + ' sat payment confirmed on chain');
+          // said once, when its change could not be collected (`changeStuck`): not said again when the change comes
+          if (!answer.wasStuck) this.toast('Your ' + this.group(record.sats) + ' sat payment confirmed on chain');
           // change the mint signed only now, restored by the follow: this phone's is in the balance
           if (answer.changeBack > 0) this.refreshBalance();
           /* A card's is held for the card (onchainFollow) and owed to it here,
