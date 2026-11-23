@@ -258,6 +258,8 @@ final class StoreBridgeTests: XCTestCase {
             """, arguments: [:], in: nil, in: .page) { _ in aEnded = true }
         until("native broke and made the next page's gen") { reloaded }
         XCTAssertEqual(r.link.gate.gen, genA + 1)
+        // P2-M8: a damaged file is said, so the host opens the store again rather than loading against the same connection
+        XCTAssertTrue(r.link.brokenByDamage)
         until("page A's run ended") { aEnded }
         until("A-melt was answered") { r.router.refused.contains("A-melt") || r.router.ran.contains("A-melt") || r.link.gate.heldCount > 0 }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))

@@ -587,7 +587,7 @@ final class WebHostController: UIViewController {
                     switch outcome {
                     case .load:
                         self.bridge.storeLink = launch.link
-                        launch.link?.onBroken = { [weak self] _ in self?.reloadFromFile() }
+                        launch.link?.onBroken = { [weak self] _ in self?.storeBroke() }
                         launch.preparePage(webView: self.webView, server: self.pageServer)
                         self.loadStaged()
                     case .wait:
@@ -711,6 +711,39 @@ final class WebHostController: UIViewController {
                 self.fatalViews = []
                 self.openStore()
             })
+    }
+
+    /// Times this app launch loaded the page again or opened the store again after the store broke (P2-M8).
+    private var brokenAgain = 0
+
+    /// The store went down broken (StoreLink.afterBroken): the page loaded again from the file; a file SQLite calls
+    /// damaged opened again, so the launch finds the damage and shows its stop instead of a page against the same
+    /// connection; and after StoreLink.mostAgain of either, this launch stops and says so, never loading forever.
+    private func storeBroke() {
+        guard let launch = storeLaunch, let link = launch.link, bridge.storeLink === link else { return }
+        let next = StoreLink.afterBroken(damaged: link.brokenByDamage, times: brokenAgain)
+        if next != .stop { brokenAgain += 1 }
+        switch next {
+        case .reload:
+            reloadFromFile()
+        case .reopen, .stop:
+            // the page is still up until the blank page replaces it: its gated actions are refused, never run ungated
+            bridge.storeShut = true
+            bridge.storeLink = nil
+            bridge.pageGone()
+            webView.stopLoading()
+            webView.load(PageNavigation.request(WebStore.blankURL))
+            if next == .reopen {
+                print("[foxy] store: the file is damaged; the store is opened again")
+                openStore()
+            } else {
+                print("[foxy] store: THE SESSION IS STOPPED: the store broke again after \(brokenAgain) reloads")
+                storeRun += 1
+                storeLaunch?.abandon()
+                storeLaunch = nil
+                showFatal(StoreLaunch.stopWords("cannotOpen"))
+            }
+        }
     }
 
     /// The store went down broken. The page is loaded again from the file, which is where the wallet's

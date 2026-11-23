@@ -321,4 +321,18 @@ final class StoreGateTests: XCTestCase {
         t = 10_000; link.tick()
         if case .stalled = link.gate.down {} else { XCTFail("not stalled") }
     }
+
+    /// P2-M8: a store that goes down broken is loaded again, a damaged file opened again, and never more than
+    /// StoreLink.mostAgain times in an app launch: then the stop.
+    func testABrokenStoreIsLoadedAgainAtMostThreeTimes() {
+        XCTAssertEqual(StoreLink.afterBroken(damaged: false, times: 0), .reload)
+        XCTAssertEqual(StoreLink.afterBroken(damaged: true, times: 0), .reopen)
+        XCTAssertEqual(StoreLink.afterBroken(damaged: true, times: 2), .reopen)
+        XCTAssertEqual(StoreLink.afterBroken(damaged: false, times: StoreLink.mostAgain), .stop)
+        XCTAssertEqual(StoreLink.afterBroken(damaged: true, times: StoreLink.mostAgain), .stop)
+        XCTAssertTrue(NativeStore.PutError.sqlite(11, "x").isDamage)
+        XCTAssertTrue(NativeStore.PutError.sqlite(26, "x").isDamage)
+        XCTAssertFalse(NativeStore.PutError.sqlite(13, "full").isDamage)
+        XCTAssertFalse(NativeStore.PutError.ceiling("x").isDamage)
+    }
 }

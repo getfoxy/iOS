@@ -235,6 +235,11 @@ final class NativeStore {
             case .sqlite(let c, _): let p = c & 0xff; return p == SQLITE_CORRUPT || p == SQLITE_NOTADB
             }
         }
+        /// SQLite's word that the file itself is damaged or not a database: a connection that met it meets it again.
+        var isDamage: Bool {
+            if case .sqlite(let c, _) = self { let p = c & 0xff; return p == SQLITE_CORRUPT || p == SQLITE_NOTADB }
+            return false
+        }
     }
 
     let folder: URL
