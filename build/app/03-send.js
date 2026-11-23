@@ -817,7 +817,8 @@
         this.fcOutBack(card, e);
         return;
       }
-      if (card) this.fcOutSettled(card, false);
+      // (a pending one keeps its hold: `fcOutFailedSettle`, CRD-H11)
+      if (card) this.fcOutFailedSettle(card, e);
       // stopped by the person before it was made: they are home already
       if (e && e.foxyStopped) return;
       // held, not failed: the pending card, never TRY AGAIN

@@ -7854,6 +7854,28 @@
     else if (o.changeLater > 0) this.fcChangeLater(o.changeLater, 0, o.unit);
   }
 
+  /* The sats a card holds, as its screen read it: a card of 1.23's bitcoin balance, a bitcoin card's balance, and none on a dollar card
+   * (whose `balance` is cents). What a payment on chain from the card is held to (26b-onchain.js, red team CRD-M8). */
+  fcSatsHeld(fc) {
+    if (!fc) return 0;
+    if (fc.bal && typeof fc.bal === 'object') return Math.max(0, Math.round(Number(fc.bal.sat) || 0));
+    return fc.unit === 'usd' ? 0 : Math.max(0, Math.round(Number(fc.balance) || 0));
+  }
+
+  /* A payment from the card that did not end paid (03-send.js, `startSendNow`): one pending with the mint keeps its hold marked in use
+   * (its melt holds the pieces, and the mint's answer settles it, as any pending payment), and is over for the screen; anything else is
+   * over as not made (`fcOutSettled`). The pending check came after the settling, which let the hold go (red team CRD-H11). */
+  fcOutFailedSettle(o, e) {
+    if (!o) return;
+    if (e && e.pending) {
+      if (o.done) return;
+      o.done = true;
+      this._fcPaidOff = null;
+      return;
+    }
+    this.fcOutSettled(o, false);
+  }
+
   /* A bitcoin address read in card mode (12-receive.js, `acceptTarget`). Whether this mint pays on chain at all is asked of it
    * first (its NUT-30 melt, `onchainLimits`, once a mint): one that does not is said in the card's words, and nothing moves.
    * A mint that could not be asked has not said no: the address goes to the confirmation, which asks it for the fee and

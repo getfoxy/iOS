@@ -194,6 +194,32 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(sends === 2, 'and once it is over, the next press sends', String(sends));
   });
 
+  /* ---- CRD-H11: a card's payment out of this phone that is pending keeps its hold ---------------------------------------------- */
+  await section('h11', 'pending card send keeps its hold', async () => {
+    const done = [];
+    const W = { cardOutDone: (id) => done.push(id) };
+    const m = methods('26f-flashcard.js', ['fcOutSettled(o, paid) {', 'fcOutFailedSettle(o, e) {']);
+    Object.assign(m, { fcW: () => W, fcOwedAfterPaying: () => false, _fcPaidOff: { x: 1 } });
+    const send = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '03-send.js'), 'utf8');
+    ok(/fcOutFailedSettle\(card, e\)/.test(send) && !/if \(card\) this\.fcOutSettled\(card, false\);/.test(send), 'a failed send from the card settles through the pending check');
+    const p = { held: 'cardout-1' };
+    m.fcOutFailedSettle(p, { pending: true });
+    ok(done.length === 0 && p.done === true && m._fcPaidOff === null, 'pending: the hold stays in use, and the screen is over with it', JSON.stringify(done));
+    const q = { held: 'cardout-2' };
+    m.fcOutFailedSettle(q, { message: 'refused' });
+    ok(done.length === 1 && done[0] === 'cardout-2', 'refused: the hold is let go as before', JSON.stringify(done));
+  });
+
+  /* ---- CRD-M8: a payment on chain from a card is held to the card's sats ----------------------------------------------------------- */
+  await section('m8', 'on-chain from a card compares sats with sats', async () => {
+    const m = methods('26f-flashcard.js', ['fcSatsHeld(fc) {']);
+    ok(m.fcSatsHeld({ unit: 'usd', balance: 50000 }) === 0, 'a dollar card’s 50,000 cents are no sats');
+    ok(m.fcSatsHeld({ unit: 'usd', balance: 500, bal: { usd: 500, sat: 1200 } }) === 1200, 'a card of both: its bitcoin balance');
+    ok(m.fcSatsHeld({ unit: 'sat', balance: 900 }) === 900, 'a bitcoin card: its balance');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26b-onchain.js'), 'utf8');
+    ok(!/fc\.balance\)/.test(src) && (src.match(/fcSatsHeld\(/g) || []).length === 2, 'the on-chain screens read the card’s sats, never its record’s balance');
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
