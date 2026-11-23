@@ -870,6 +870,8 @@
    * signs it to this phone), so a card row (`card`) is left out of `payerHeld`. */
   var TILL_PAYER_CENTS = 5000;
   var TILL_HOLD_CENTS = 30000;
+  // the highest bitcoin price Foxy believes, in dollars (`_rateFetch`, `lastPriceBack`): with none known, sats are counted at it
+  var PRICE_TOP = 1000000;
 
   function tillStored() {
     var o = load(K.tillCaps, {});
@@ -1039,6 +1041,11 @@
     if (!(amt > 0)) return '';
     var holdCap = m === 'usd' ? caps.holdCents : caps.holdSats;
     var payerCap = m === 'usd' ? caps.payerCents : caps.payerSats;
+    /* No figure to hold sats to (no bitcoin price ever known, and none set in sats): the dollar defaults, read at the
+     * highest price Foxy believes (`PRICE_TOP`, the sane band's top), so the fewest sats they could be. Sats were held to
+     * no cap at all (POS-M4); now never to more than the defaults' dollars, whatever the price turns out to be. */
+    if (m === 'sat' && !(holdCap > 0)) holdCap = centsAsSats(TILL_HOLD_CENTS, PRICE_TOP);
+    if (m === 'sat' && !(payerCap > 0)) payerCap = centsAsSats(TILL_PAYER_CENTS, PRICE_TOP);
     var held = unsettledHeld(r, m);
     if (holdCap > 0 && held + amt > holdCap) {
       console.warn('[foxy] till cap: ' + (held + amt) + ' ' + m + ' would be held unsettled, over ' + holdCap + '; refused');
@@ -1049,7 +1056,6 @@
       console.warn('[foxy] till cap: one payer would have ' + (theirs + amt) + ' ' + m + ' unsettled here, over ' + payerCap + '; refused');
       return 'This phone takes up to ' + tillMoney(payerCap, r, m) + ' from one payer while it is offline, so it cannot take this until it connects.';
     }
-    if (!(holdCap > 0)) console.log('[foxy] till cap: no bitcoin price and no figure set in sats, so these sats are held to no cap');
     return '';
   }
 
