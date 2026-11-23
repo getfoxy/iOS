@@ -207,12 +207,12 @@ test('POS-H10', () => {
 /* ---- POS-H10 part 2: a dollar tip job waits for its sale's swap, and goes in sats if the swap did not happen -------- */
 test('POS-H10 part 2', async () => {
   const paid = [], failed = [];
-  let sale = null;
+  let sale = null, convs = [];
   const job = () => ({ id: 'j1', cid: 'c', nostr: 'n', name: 'Bo', unit: 'usd', mint: 'https://m.test', amount: 200, sale: 'inv', at: Date.now(), tries: 0, state: 'due' });
   const T = liftAuto(wallet('08f-till-tips.js'), ['tipOne', 'tipUnitNow'], {
     TIP_GIVE_UP_MS: 7 * 86400000, TIP_TRIES_MAX: 10, wallet: {}, routeOpen: () => true, mintUrl: 'https://m.test',
-    canonicalMint: (m) => m, unitOf: (u) => u, satsOf: (x) => Number(x) || 0, K: { log: 'log' },
-    load: (k, d) => (k === 'log' ? [sale] : d), tipJobAmend: (id, f) => Object.assign(job(), f),
+    canonicalMint: (m) => m, unitOf: (u) => u, satsOf: (x) => Number(x) || 0, K: { log: 'log', convert: 'convert' },
+    load: (k, d) => (k === 'log' ? [sale] : k === 'convert' ? convs : d), tipJobAmend: (id, f) => Object.assign(job(), f),
     tipFail: (r, why) => { failed.push([r, why]); return null; }, tipSaid: String, tipChanged: () => {}, amendTx: () => {},
     FoxyWallet: { cashuIdPay: (cid, amount, o) => { paid.push({ amount, unit: o.unit }); return Promise.resolve({ hash: 'h' }); } },
     console: { log() {}, warn() {} },
@@ -228,6 +228,20 @@ test('POS-H10 part 2', async () => {
   await T.tipOne(job());
   ok(paid.length === 2 && paid[1].unit === 'sat' && paid[1].amount === Math.floor(200 * 9876 / 1000),
     'POS-H10 a sale not swapped after all: its tip goes in sats, its part of what landed', JSON.stringify(paid));
+  // M1 (review 2026-11-23): the row says 'failed' after a try that is not the last; the record, still 'claimed', is tried
+  // again. The tip waits, and once that later try swaps the sale it goes in dollars, never in the sale's sats.
+  convs = [{ id: 'q1', hash: 'inv', state: 'claimed', tries: 1 }];
+  sale = Object.assign({}, base, { convert: 'failed' });
+  await T.tipOne(job());
+  ok(paid.length === 2 && failed.length === 0, 'POS-H10 a failed try that will be made again: the tip waits, nothing paid in sats', JSON.stringify(paid));
+  convs = [{ id: 'q1', hash: 'inv', state: 'done', tries: 2 }];
+  sale = Object.assign({}, base, { convert: 'done' });
+  await T.tipOne(job());
+  ok(paid.length === 3 && paid[2].unit === 'usd' && paid[2].amount === 200, 'POS-H10 and once a later try swaps it, the tip goes in dollars', JSON.stringify(paid));
+  convs = [{ id: 'q1', hash: 'inv', state: 'failed', tries: 3 }];
+  sale = Object.assign({}, base, { convert: 'failed' });
+  await T.tipOne(job());
+  ok(paid.length === 4 && paid[3].unit === 'sat', 'POS-H10 the last try failed (the record says failed): the tip goes in sats', JSON.stringify(paid));
 });
 
 /* ---- POS-H9: a tip on a request asked in dollars, and the code for the amount before a tip ---------------------- */

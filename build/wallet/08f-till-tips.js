@@ -354,6 +354,13 @@
     var saleUnit = unitOf(sale.unit) || 'sat';
     if (saleUnit === r.unit || sale.convert === 'done') return own;
     if (sale.convert !== 'failed' && sale.convert !== 'kept') return null;
+    /* The row says 'failed' after every try, the last or not (`notNow`): only the record knows a try that will be made
+     * again. One still to be tried (or under way) and the job waits; one swapped after all, and the job's own unit.
+     * No record: a finished one, pruned. */
+    var recs = load(K.convert, []);
+    recs = (Array.isArray(recs) ? recs : []).filter(function (c) { return c && c.hash === sale.hash; });
+    if (recs.some(function (c) { return c.state === 'done'; })) return own;
+    if (recs.some(function (c) { return c.state !== 'failed' && c.state !== 'kept'; })) return null;
     var asked = r.unit === 'usd' ? Number(sale.usdAsked) : Number(sale.satsAsked);
     var landed = saleUnit !== 'sat' ? satsOf(sale.amount) : satsOf(sale.sats != null ? sale.sats : sale.amount);
     var amount = asked > 0 && landed > 0 ? Math.floor(satsOf(r.amount) * landed / asked) : 0;
