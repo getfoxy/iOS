@@ -1012,13 +1012,19 @@ final class StoreLeftBehindTests: XCTestCase {
         // the carry's mark, by version: Build 27's (the print alone) owes the rows carried since, and only those
         XCTAssertEqual(Leftovers.carriedOwed(mark: nil, print: "ab"), Leftovers.carried)
         XCTAssertEqual(Leftovers.carriedOwed(mark: "ab", print: "ab"), Leftovers.carriedSince2.union(Leftovers.carriedSince3))
-        XCTAssertEqual(Leftovers.carriedOwed(mark: "2:ab", print: "ab"), Leftovers.carriedSince3, "version 2's mark")
+        XCTAssertEqual(Leftovers.carriedOwed(mark: "2:ab", print: "ab"), Leftovers.carriedSince3, "build 2.1's mark owes build 3's rows alone")
+        // build 3's rows, both halves (b30/money's two and lows-a's five): a version-2 mark is owed all seven
+        XCTAssertEqual(Leftovers.carriedOwed(mark: "2:ab", print: "ab"), ["foxy.cashu.onchain.out", "foxy.flashcard.swaps", "foxy.shops",
+                                                                         "foxy.shop.runs", "foxy.till.issued", "foxy.till.tips.jobs",
+                                                                         "foxy.till.tips.carry"])
         XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("ab"), print: "ab"), [])
         XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("cd"), print: "ab"), Leftovers.carried, "other stores")
         XCTAssertEqual(Leftovers.carriedOwed(mark: nil, print: ""), [])
         XCTAssertTrue(Leftovers.carriedSince2.isSubset(of: Leftovers.carried))
         XCTAssertFalse(Leftovers.carriedSince2.contains("foxy.req.lockkeys"), "nothing Build 27 carried is carried twice")
         XCTAssertTrue(Leftovers.carriedSince2.isDisjoint(with: WebStore.alwaysMoney), "and no money key")
+        XCTAssertTrue(Leftovers.carriedSince3.isSubset(of: Leftovers.carried) && Leftovers.carriedSince3.isDisjoint(with: Leftovers.carriedSince2))
+        XCTAssertTrue(Leftovers.carriedSince3.isDisjoint(with: WebStore.alwaysMoney), "judged entry by entry, never always money")
         // the decision: a file that is the wallet, its leftovers asked already, is checked again only for what is owed
         var f = StoreStages.Found(file: .good)
         f.reached = 3; f.hint = 3; f.seedTag = "same"; f.old = "leftovers"; f.leftoversLight = true; f.leftoversDone = true
@@ -1185,5 +1191,57 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
         XCTAssertEqual(Set(round(fileRows()["foxy.store.bringin"])), Set(rows.map { $0.0 }), "given once more")
         XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+    }
+
+    // MARK: Build 3. A PAID payout still naming its change's outputs, and a card's swap row with its own change, are carried
+
+    private let build3Rows: [(String, String)] = [
+        ("foxy.cashu.onchain.out", "[{\"quote\":\"oq1\",\"state\":\"PAID\",\"proofs\":[],\"outputs\":[{\"amount\":0,\"id\":\"00ab\",\"B_\":\"02bb\"}],\"sats\":5000,\"at\":1}]"),
+        ("foxy.flashcard.swaps", "[{\"id\":\"sw1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8],\"digest\":\"ff\",\"at\":1,\"unit\":\"sat\",\"change\":{\"card\":\"02cc\",\"forHash\":\"h1\",\"date\":1787000000,\"mint\":\"https://m.test\",\"outs\":[{\"amount\":2,\"B_\":\"02cd\"}]}}]"),
+    ]
+
+    /// They stopped the launch ("your money is in the previous version"), the card's row for 35 days and more. Now the launch
+    /// goes on and the new file is given both, with the carry's version-3 mark; a file build 2.1 made (version 2's mark) is
+    /// given them once more, alone, with no mint asked.
+    func testBuild3_aPaidPayoutsOutputsAndACardsOwnChangeAreCarriedNotAStop() throws {
+        let now = Date()
+        let m = Mint()
+        wire(m, now: now)
+        try oldStore(history + build3Rows)
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(r.old.kind, "leftovers")
+        XCTAssertEqual(Set(round(fileRows()["foxy.store.bringin"])), ["foxy.cashu.onchain.out", "foxy.flashcard.swaps"])
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+        XCTAssertTrue(Leftovers.carriedMark(print).hasPrefix("3:"))
+        // a file build 2.1 made over the same stores: the mark of version 2, and none of these rows
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)], meta: [Leftovers.carriedMetaKey: "2:" + print])
+            s.close()
+        }
+        let asked = m.asked.count
+        let again = launch(now: now)
+        end(again)
+        XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
+        XCTAssertEqual(Set(round(fileRows()["foxy.store.bringin"])), ["foxy.cashu.onchain.out", "foxy.flashcard.swaps"], "given once more")
+        XCTAssertEqual(m.asked.count, asked, "no mint asked")
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+        // and once: the next launch gives nothing
+        if case .good(let s) = NativeStore.open(folder: folder) { try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)]); s.close() }
+        end(launch(now: now))
+        XCTAssertNil(fileRows()["foxy.store.bringin"])
+    }
+
+    /// A card's swap row whose signature is still awaited stays money: the launch stops, as before.
+    func testBuild3_aCardSwapRowAwaitingASignatureStillStops() throws {
+        let now = Date()
+        wire(Mint(), now: now)
+        try oldStore(history + [("foxy.flashcard.swaps", "[{\"id\":\"sw1\",\"counter\":4,\"asked\":{\"card\":\"02cc\"},\"change\":{\"card\":\"02cc\"}}]")])
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(r.old.kind, "money")
+        XCTAssertNotEqual(kind(r.outcome), "load", "\(r.lines)")
     }
 }

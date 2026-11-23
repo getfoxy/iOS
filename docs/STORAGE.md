@@ -191,9 +191,13 @@ something else of those stores is still owed an answer. The mark has a version
 the card's three, `foxy.till.sales`, and the pieces set aside,
 `foxy.cashu.quarantine`, dollars and sats, which stay never money). Version 2
 (`2:<print>`) carried none of the rows added in version 3
-(`Leftovers.carriedSince3`: a shop's `foxy.shops` and `foxy.shop.runs`, a
-cashier's sale keys `foxy.till.issued`, and the tips still to pass on,
-`foxy.till.tips.jobs` and `foxy.till.tips.carry`; none holds a piece). A file
+(`Leftovers.carriedSince3`: an on-chain payout the mint said PAID that still
+names its change's outputs, `foxy.cashu.onchain.out`, and a card's swap row with
+the card's own change and no signature awaited, `foxy.flashcard.swaps`, each
+carried whole while one of its rows is such a row and joined by its quote or id;
+a shop's `foxy.shops` and `foxy.shop.runs`, a cashier's sale keys
+`foxy.till.issued`, and the tips still to pass on, `foxy.till.tips.jobs` and
+`foxy.till.tips.carry`, none of which holds a piece). A file
 with an older mark whose leftovers are asked already, over old stores that hold
 any of the rows added since, is given them once more, alone, in a round of their
 own with nothing asked of any mint (`Found.carriedOwed`, the check's
