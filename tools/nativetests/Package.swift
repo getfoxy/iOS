@@ -189,6 +189,7 @@ let package = Package(
                 "TapCryptoTests.swift",
                 "TapSessionTests.swift",
                 "TapOrderTests.swift",
+                "RedTeamPostfixSourceTests.swift",
             ]
         ),
     ]

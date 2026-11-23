@@ -249,6 +249,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
      * does not hold the payer's link open all afternoon. */
     static let askingWait: TimeInterval = 90
     private var resultTimer: Timer?
+    /// The session the answer's clock (`resultTimer`) runs for: a stale answer stops only its own session's clock.
+    private var clockFor: ObjectIdentifier?
     private var resultSent = false
     /// A payment has been handed to the page. One per receiver, whatever the
     /// clock is doing.
@@ -396,9 +398,12 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
          * long enough to read it and still short enough that a phone put in a
          * pocket does not hold the payer for ever. */
         resultTimer?.invalidate()
+        // to this session and this payer only, as the payment's own clock is (`answerGoesTo`)
+        let heard = ObjectIdentifier(made), heardFrom = talkingTo
+        clockFor = heard
         resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait,
                                            repeats: false) { [weak self] _ in
-            self?.sealResult(504, "They did not answer in time.")
+            self?.sealResult(504, "They did not answer in time.", heard: heard, from: heardFrom)
         }
         push(sealed, to: central)
         print("[tap] receive: telling the payer a person is deciding")
@@ -801,6 +806,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     let heard = ObjectIdentifier(made), heardFrom = talkingTo
                     // the page's word drives M6; nothing is sealed until it comes
                     resultTimer?.invalidate()
+                    clockFor = heard
                     resultTimer = Timer.scheduledTimer(withTimeInterval: Self.resultWait,
                                                        repeats: false) { [weak self] _ in
                         self?.sealResult(504, "Their wallet did not answer in time.", heard: heard, from: heardFrom)
@@ -877,18 +883,23 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private func sealResult(_ code: Int, _ why: String, heard: ObjectIdentifier? = nil, from: UUID? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !resultSent else { return }
+        /* A payment's answer, to the session that heard it and that payer: another session since is somebody else, and told
+         * "paid" it would let go of money this phone never received. Nor does a stale answer touch the clock or the answer of the
+         * session there is now: those are its own (red team 2026-11-23, TapLink sealResult). */
+        if let heard, !TapPlace.answerGoesTo(heard: heard, from: from, now: session.map { ObjectIdentifier($0) }, talkingTo: talkingTo) {
+            print("[tap] receive: the page answered \(code) for a payer whose session is over; nobody else is told")
+            // its own clock, still standing, stops with it (`busy` reads it); the clock of a session since is that session's
+            if clockFor == heard {
+                resultTimer?.invalidate(); resultTimer = nil
+                resultSent = true
+            }
+            return
+        }
         /* The clock stops whether or not there is anybody left to tell. A payer
          * that had gone left the fired timer standing, and `busy` reads the
          * timer — so this phone refused to go back on the air, "that payment is
          * still going through", for as long as the stop's own fuse took to burn. */
         resultTimer?.invalidate(); resultTimer = nil
-        /* A payment's answer, to the session that heard it and that payer: another session since is somebody else, and told
-         * "paid" it would let go of money this phone never received. */
-        if let heard, !TapPlace.answerGoesTo(heard: heard, from: from, now: session.map { ObjectIdentifier($0) }, talkingTo: talkingTo) {
-            resultSent = true
-            print("[tap] receive: the page answered \(code) for a payer whose session is over; nobody else is told")
-            return
-        }
         guard let made = session, let who = talkingTo,
               let central = subscribed.first(where: { $0.identifier == who }) else {
             resultSent = true
@@ -1590,6 +1601,17 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         p.setNotifyValue(true, for: out)
     }
 
+    /* The other phone asked a person (M9) and never said what became of the payment. `retry` does nothing on a link, so the
+     * send waited on with nobody to answer it: the payment is told lost, as for a receiver that went, and the link is let go
+     * (red team 2026-11-23, P2 `personWait`). Not linked: looked for again, as before. */
+    private func personNeverCame() {
+        giveUp?.invalidate(); giveUp = nil
+        guard linked else { retry("they never came back from asking a person"); return }
+        print("[tap] pay: they never came back from asking a person; letting the link go")
+        if sendDone != nil { finishSend(.lost("That phone went away before it said what became of the payment.")) }
+        if let t = target { manager?.cancelPeripheralConnection(t) }
+    }
+
     private func retry(_ why: String) {
         guard !finished, !linked, !paused else { return }
         /* Quiet when nothing had been said. A warm link that comes to nothing
@@ -1848,7 +1870,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 giveUp?.invalidate()
                 giveUp = Timer.scheduledTimer(withTimeInterval: Self.personWait,
                                               repeats: false) { [weak self] _ in
-                    self?.retry("they never came back from asking a person")
+                    self?.personNeverCame()
                 }
                 onStage(.asking)
             case .stop(let why):
