@@ -227,7 +227,11 @@
        * be the pass that stops asking. */
       function again(ms) {
         if (done || halted) return;
-        timer = setTimeout(poll, ms || nextDelay());
+        var wait = ms || nextDelay();
+        /* `o.jitter`: each wait a quarter longer or shorter at random, so the invoices of one bill, made together, are
+         * not asked about in step (red team 2026-11-22, SPL-H11). */
+        if (o.jitter && !ms) wait = Math.round(wait * (0.75 + Math.random() * 0.5));
+        timer = setTimeout(poll, wait);
       }
 
       /* The screen's own callbacks, kept out of the mint's promise chain.
@@ -729,7 +733,12 @@
                * never while the swap it is the second leg of still has its
                * payment with the mint (`swapRun`). */
               var legHeld = !!entry.swap && load(K.melting, []).some(function (m) { return m && m.swap === entry.swap; });
-              if (expires && expires + 300 < nowS && q.state === 'UNPAID' && !legHeld) {
+              /* Nor while an unpaid share of the bill being collected is this invoice: the collecting screen still
+               * shows it and watches it, and its record holds the only key that claims it (NUT-20). Dropped, a share
+               * paid late at a lenient mint could never be collected (red team 2026-11-22, SPL-H2). The bill's end
+               * (`splitClear`, or a paid share) lets it go on the next pass. */
+              var shareHeld = splitHoldsQuote(entry.quote);
+              if (expires && expires + 300 < nowS && q.state === 'UNPAID' && !legHeld && !shareHeld) {
                 var gone = function (p) { return p.quote !== entry.quote; };
                 save(K.quotes, load(K.quotes, []).filter(gone));
                 save(K.quotesOld, load(K.quotesOld, []).filter(gone));

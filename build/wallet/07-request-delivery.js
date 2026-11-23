@@ -117,6 +117,12 @@
   // a bill's requests (19-bill-split.js): one share's once it is paid, every one when the bill is stopped or replaced
   function splitCloseShare(bill, k) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':' + k) : 0; }
   function splitCloseBill(bill) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':') : 0; }
+  /* Whether an unpaid share of the bill on file is this invoice (`sweepQuotes` keeps its record while one is). */
+  function splitHoldsQuote(quote) {
+    if (!quote) return false;
+    var bill = load(K.split, null);
+    return !!(bill && Array.isArray(bill.rows) && bill.rows.some(function (r) { return r && !r.paid && r.hash === quote; }));
+  }
 
   // why a request cannot be paid now that its twin has been, or it was closed (`closeRequests`), or ''
   function twinShut(open) {
@@ -419,6 +425,19 @@
    * named). The row says it, so change scanned with no route is held to the
    * unit it was owed in (`receiveToken`, `lockRowUnit`): dollar change for a
    * dollar payment is kept, not refused as "the request was for bitcoin". */
+  /* A fresh name for one payment's change key (`payRequest`, TAP-M6): never the request's id alone. */
+  function changeNonce() {
+    var b = new Uint8Array(6);
+    (window.crypto || window.msCrypto).getRandomValues(b);
+    return hexOf(b);
+  }
+
+  /* The change key of one payment is let go once it is done with no change owed: delivered and settled, with nothing
+   * over (TAP-M6). The key itself stays the seed's, and a restore walks to it (`walkForLock`). */
+  function dropChangeKey(ref) {
+    if (ref) dropLockKey('change-' + ref);
+  }
+
   function changeKeyFor(id, unit) {
     if (!id) return '';
     var already = lockPubFor('change-' + id);
@@ -1516,7 +1535,7 @@
     var nowS = Math.floor(Date.now() / 1000);
     var fixed = 0;
     log.forEach(function (e) {
-      if (!e || e.dir !== 'in' || !(Number(e.changeSats) > 0)) return;
+      if (!e || e.dir !== 'in' || !(changeOfRecord(e) > 0)) return;
       /* Anything not known to have been handed over. Nothing used to
        * record that it had been, so an entry from before says `making`, or
        * nothing, either way. A day's worth: a token shown again to the person
@@ -1533,7 +1552,7 @@
         if (!when || Math.abs(Math.floor(Number(when[1]) / 1000) - Number(e.at)) > 120) return false;
         var info = null;
         try { info = FoxyWallet.tokenInfo(m.token); } catch (x) { info = null; }
-        return !!info && satsOf(info.amount) === Math.round(Number(e.changeSats));
+        return !!info && (unitOf(info.unit) || 'sat') === recordUnit(e) && satsOf(info.amount) === changeOfRecord(e);
       })[0];
       if (!hit) return;
       owedChangeOnEntry(e.hash, meta[hit].token);
@@ -1618,7 +1637,7 @@
   function recheckGivenBack(log, meta, nowS) {
     if (!routeOpen()) return;
     log.forEach(function (e) {
-      if (!e || e.dir !== 'in' || !(Number(e.changeSats) > 0)) return;
+      if (!e || e.dir !== 'in' || !(changeOfRecord(e) > 0)) return;
       if (e.changeState !== 'given back' || e.changeKept) return;
       if (givenBackAsked[e.hash]) return;
       var age = nowS - (Number(e.at) || 0);
@@ -1630,7 +1649,7 @@
         if (!when || Math.abs(Math.floor(Number(when[1]) / 1000) - Number(e.at)) > 120) return false;
         var info = null;
         try { info = FoxyWallet.tokenInfo(m.token); } catch (x) { info = null; }
-        return !!info && satsOf(info.amount) === Math.round(Number(e.changeSats));
+        return !!info && (unitOf(info.unit) || 'sat') === recordUnit(e) && satsOf(info.amount) === changeOfRecord(e);
       })[0];
       if (!hit) return;
       givenBackAsked[e.hash] = true;
@@ -1647,7 +1666,7 @@
           amendTx(e.hash, { changeKept: true });
           return;
         }
-        console.warn('[foxy] change of ' + e.changeSats + ' sats was written down as given back and the mint says '
+        console.warn('[foxy] change of ' + (recordUnit(e) === 'sat' ? changeOfRecord(e) + ' sats' : moneyWords(changeOfRecord(e), recordUnit(e))) + ' was written down as given back and the mint says '
           + 'nobody has taken it; it is on its payment\u2019s entry to be shown');
         owedChangeOnEntry(e.hash, token);
         if (typeof FoxyWallet._onHistoryChanged === 'function') {
@@ -1678,9 +1697,10 @@
     log.forEach(function (e) { if (e && e.changeFrom) used[e.changeFrom] = true; });
     var done = 0;
     log.forEach(function (e) {
-      if (!e || e.dir !== 'out' || !(Number(e.changeSats) > 0)) return;
+      if (!e || e.dir !== 'out' || !(changeOfRecord(e) > 0)) return;
       if (e.changeState !== 'owed' && e.changeState !== 'never came') return;
-      var want = Math.round(Number(e.changeSats));
+      var eu = recordUnit(e);
+      var want = changeOfRecord(e);
       var near = function (n) { var s = Math.round(Number(n)); return s >= want - changeAllowance(want) && s <= want + changeAllowance(want); };
       /* A code that was scanned or pasted, and no other kind of receive.
        * Change collected later is the receiver's code taken in by hand, which
@@ -1691,14 +1711,15 @@
       var byCode = function (r) { return /^(token-|req-scan-)/.test(String(r.hash || '')); };
       var got = log.filter(function (r) {
         return r && r.dir === 'in' && r.hash !== e.hash && !used[r.hash] && !r.failed
-          && byCode(r) && near(r.sats) && Number(r.at) >= Number(e.at)
+          && byCode(r) && recordUnit(r) === eu && near(amountOfRecord(r)) && Number(r.at) >= Number(e.at)
           && Number(r.at) - Number(e.at) < 7 * 86400;
       })[0];
       if (!got) return;
       used[got.hash] = true;
-      var gross = Number(e.grossSats) || (Number(e.sats) + want);
-      amendTx(e.hash, { sats: gross, changeState: 'collected', changeFrom: got.hash });
-      console.log('[foxy] the change for a payment was collected later, as a payment of its own: ' + want + ' sats');
+      var gross = eu === 'sat' ? (Number(e.grossSats) || (Number(e.sats) + want))
+        : (Number(e.grossAmount) || (amountOfRecord(e) + want));
+      amendTx(e.hash, amountFields(eu, gross, { changeState: 'collected', changeFrom: got.hash }));
+      console.log('[foxy] the change for a payment was collected later, as a payment of its own: ' + (eu === 'sat' ? want + ' sats' : moneyWords(want, eu)));
       done += 1;
     });
     try { done += dropScannedTwice(); } catch (x) {}
@@ -2202,7 +2223,9 @@
     };
     // some of it locked to this phone and signed on: it stays on its entry, and is taken back whole
     if (lockedProofs(list).length) return onEntry();
-    var waited = (req && req.viaTap && req.id) ? waitRefund(req.id, made, paid, u) : Promise.resolve(null);
+    // the payment's change key is kept under its own name (`made.changeRef`), the request's id for one made before that
+    var ref = (made && made.changeRef) || (req && req.id) || '';
+    var waited = (req && req.viaTap && req.id) ? waitRefund(ref, made, paid, u) : Promise.resolve(null);
     return waited.then(function (back) {
       if (back && !back.short) {
         e.foxyRefunded = Object.assign(inUnit(back.net), { short: false, paid: paid });
@@ -2213,7 +2236,7 @@
        * they took less the refund; the rest come back. It used to end the wait, with the pieces the receiver had not
        * spent left for them to redeem whenever they liked. */
       var part = back || null;
-      return atRiskAdd(made, req && req.id, e && e.message, part ? part.net : 0).then(function (flagged) {
+      return atRiskAdd(made, ref, e && e.message, part ? part.net : 0).then(function (flagged) {
         if (!(flagged > 0)) {
           if (part) { e.foxyRefunded = Object.assign(inUnit(part.net), { short: true, paid: paid }); throw e; }
           return onEntry();
@@ -3295,16 +3318,33 @@
         if (code === 200) return true;
         var said = '';
         try { said = String((JSON.parse(s.slice(nl + 1)) || {}).error || ''); } catch (e) {}
-        if (code === 404 || code === 410) throw new Error('That request is no longer open on their phone.');
-        /* A 422 is their no, in words, after they had the pieces: a refusal, as one over the tap is (`tapSend`), and
-         * `payRequest` deals with it as one (`afterRefusal`). It was read as a delivery that failed: the token screen,
-         * "Show them this token instead", and a watch that later said it was taken (review 2 of b19/till, R1). Their
-         * till's mark (`TILL_KEPT_MARK`) says its keeper has the money, taken as no sale. */
-        var kept = said.indexOf(TILL_KEPT_MARK) === 0;
+        /* A 5xx is no answer about the payment: their phone had the pieces and may have taken them. The token stays
+         * as it is and its claim watch decides, as for a website that did not answer (`foxyMaybeSent`). */
+        if (code >= 500) {
+          var maybe = /** @type {any} */ (new Error(HTTPS_MAYBE));
+          maybe.foxyMaybeSent = true;
+          throw maybe;
+        }
+        /* Any other 4xx but a 409 is their no after they had the pieces: a refusal, as one over the tap is (`tapSend`),
+         * and `payRequest` deals with it as one (`afterRefusal`), which swaps the pieces back at once. Only a 422 was,
+         * and a 400, 404 or 410 left plain ecash they had seen in a token on screen (red team 2026-11-22, TAP-H9).
+         * A 422 used to be read as a delivery that failed: the token screen, "Show them this token instead", and a
+         * watch that later said it was taken (review 2 of b19/till, R1). A 409 says the request is being paid at
+         * this moment, which the tap reads as unconfirmed: the token and its watch, as before. */
+        var refused = code >= 400 && code < 500 && code !== 409;
+        if (code === 404 || code === 410) {
+          var gone = /** @type {any} */ (new Error('That request is no longer open on their phone.'));
+          gone.foxyRefused = true;
+          throw gone;
+        }
+        /* Their till's mark (`TILL_KEPT_MARK`) says its keeper has the money, taken as no sale: only on a 422, and said
+         * in Foxy's own words, their text after "They said:" (red team 2026-11-22, TAP-M12). */
+        var kept = code === 422 && said.indexOf(TILL_KEPT_MARK) === 0;
         if (kept) said = said.slice(TILL_KEPT_MARK.length);
-        var e = /** @type {any} */ (new Error(said ? (kept ? said.slice(0, 200) : 'Their wallet did not take the payment: ' + said.slice(0, 200))
+        var e = /** @type {any} */ (new Error(kept ? TILL_KEPT_SAY
+          : said ? 'Their wallet did not take the payment: ' + said.slice(0, 200)
           : 'Their wallet did not take the payment (' + code + ').'));
-        if (code === 422) { e.foxyRefused = true; if (kept) e.foxyKept = true; }
+        if (refused) { e.foxyRefused = true; if (kept) { e.foxyKept = true; if (said) e.theySaid = said.slice(0, 200); } }
         throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);

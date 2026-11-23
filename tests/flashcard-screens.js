@@ -2753,6 +2753,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       RB.W.splitClear();
       watched.length = 0;
       bill.setState({ screen: 'spShares', stack: ['home'], spAmt: '300', spWays: 3, spIdx: 0, spPaid: [], spInvoices: [], spAssigns: [], spFromWaiting: false });
+      bill.spInvoiceGapMs = 0;
       bill.spMakeInvoices();
       await until('the bill’s two invoices to be made', () => (bill.state.spInvoices || []).length === 2);
       bill.setState({ screen: 'spPayer', spIdx: 0 });

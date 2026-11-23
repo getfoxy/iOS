@@ -182,7 +182,7 @@ async function run() {
       tapTerms: (t) => { terms.push(JSON.parse(t)); return Promise.resolve('ok'); },
       readQuote: () => null,
     } };
-    const a = Object.assign(lift(['tapPriceOffered(text) {', 'offlineCrossCard(theirMint) {']), {
+    const a = Object.assign(lift(['tapPriceOffered(text) {', 'offlineCrossCard(theirMint) {', 'tapGaveUpLine(text) {', 'shortForReceiver() {']), {
       OFFLINE_CROSS: opts.allowed === true,
       state: { tapArmed: true }, setState() {},
       waitingForPayer() {}, tapTalking(on) { this.talking = on; }, hideStage() {}, toast() {},
