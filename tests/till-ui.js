@@ -2754,6 +2754,43 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.tillEnd(); await settle();
   }
 
+  // ---- 26b. a card at another of the till's mints: its change goes on from home, and a dollar card there does not go round (POS-H2 2b, 2c) --
+  {
+    const B = 'https://second.example.com';
+    const W = stubWallet({ pin: '1234' });
+    W.cardOnline = () => true; W.pendingMelts = () => [];
+    W.cardOwed = () => [{ id: 'r1', card: 'k1', mint: B, amount: 100, sats: 100, unit: 'sat', kind: 'change', blind: [{}] }];
+    await keeperTill(W); await noTips();
+    A.setState({ till: Object.assign({}, A.state.till, { mint: MINT, mints: [MINT, B] }), screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-x', recvRail: 'LIGHTNING' }); await settle();
+    W.mintUrl = MINT;
+    const wasFcW = A.fcW; A.fcW = () => W;
+    const wasGo = A.fcXmGo, wasWR = A.fcWriteRun, wasTap = A.fcTap, wasBegin = A.fcXmBegin;
+    A._fcXmAt = {};
+    // 2b: taken at B, and home again before its change tap
+    A.fcXmGo = () => {};
+    A.fcTillAway({ card: 'other-mint', mint: B, cardUnit: 'sat', key: 'k1' }, 500, undefined);
+    A._fcTillAway = null;
+    const wrote = [];
+    A.fcWriteRun = (pin, o) => { wrote.push(o || {}); };
+    shutCard();
+    A.fcWriteAsk({ paid: 500, receive: true });
+    await settle();
+    ok(wrote.length === 1 && !/A DIFFERENT MINT/.test(card()), 'POS-H2 2b: change owed at the till’s other mint goes on at the change tap from home, not A DIFFERENT MINT and SWITCH MINT',
+       JSON.stringify({ wrote: wrote.length, card: card() }));
+    // 2c: a dollar card at B, the till in bitcoin, agreed to in dollars at home: refused as at a different mint, not sent round to B again
+    const begun = [];
+    A.fcXmBegin = (e) => { begun.push(e); };
+    A.fcTap = () => Promise.reject(Object.assign(new Error('This card’s money is at another mint.'), { card: 'other-mint', mint: B, cardUnit: 'usd', key: 'k2' }));
+    shutCard();
+    try { A.fcPayRun(500, '', false, false, null, null, undefined, { payUnit: 'usd', pay: 50, sats: 500, rate: 100000 }); } catch (e) { begun.push('threw ' + (e && e.message)); }
+    await settle();
+    ok(begun.length === 0 && /A DIFFERENT MINT/.test(card()), 'POS-H2 2c: a payment agreed in dollars refused at a till mint is not sent round again, and says so', JSON.stringify({ begun, card: card() }));
+    A.fcXmGo = wasGo; A.fcWriteRun = wasWR; A.fcTap = wasTap; A.fcXmBegin = wasBegin; A.fcW = wasFcW; A._fcXmAt = {};
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
   // ---- 27. a shake copies no logs in the till (red team 2026-11-22, POS-H5) ----------------------------------------------------------
   {
     const W = stubWallet({ pin: '1234' });

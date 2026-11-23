@@ -1627,6 +1627,9 @@
     const ask = (usd && !usd.both) ? { cents: Math.round(Number(usd.cents) || 0), bolt11: '', hash: '', sats: 0 } : usd;
     const n = (usd && !usd.both) ? 0 : sats;
     this._fcTillAway = x;
+    /* (the card's change or put-back owed at that mint goes on from here too, whatever mint this phone is at by then, `fcWriteAsk`:
+     * a change tap dismissed and asked again from home was A DIFFERENT MINT and SWITCH MINT, which the till throws out, POS-H2) */
+    this._fcXmAt = Object.assign({}, this._fcXmAt || {}, { [x.mint]: true });
     console.log('[foxy] card: its money is at ' + x.mint + ', one of the till’s mints; taken there');
     this.fcXmGo(x, () => this.fcPayStart(n, false, null, null, ask));
   }
@@ -2330,7 +2333,12 @@
         this.fcDropConfirm();
         /* A card at another mint than this phone's, at a receive (not a share of a bill, nor a card paying out of this phone): it pays
          * this phone's own invoice from its mint, online, with the charge shown first (`fcXmBegin`); with no route it is refused. */
-        if (e && e.card === 'other-mint' && !send && !share && !xm) { this.fcXmBegin(e, sats, offline, usd); return; }
+        /* (Not a payment in the card's other currency already agreed to, `cross`, of a card at another of the keeper's till's mints: sent
+         * there again it was asked as at first, said "other currency" again, and agreed to again, round and round: a dollar card at a
+         * till's other mint, the till in bitcoin, POS-H2. It is refused as at a different mint, and nothing is taken.) */
+        const atTillMint = !!(e && e.mint && this.tillRole && this.tillRole() === 'keeper'
+          && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === this.fcMintKey(e.mint)));
+        if (e && e.card === 'other-mint' && !send && !share && !xm && !(cross && atTillMint)) { this.fcXmBegin(e, sats, offline, usd); return; }
         /* Taken at another of the till's mints, and not paid: home, except for a PIN's second tap, which is at the same mint (its
          * pad's back comes home, `fcPayAsk`), or a tap left part way, taken up there (`fcTillAwayHome` waits for it). */
         if (away && !(e && e.card === 'pin-needed' && !pin) && !(e && e.card === 'waiting')) this.fcTillAwayHome();
