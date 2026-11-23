@@ -42,7 +42,7 @@ const lift = (src, sig) => {
 };
 const HISTORY_SIGS = ['loadHistory() {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'arrivingNow() {', 'arrivingBucket(unit, mint) {',
                       'topUpFeeSats(mint) {', 'recoveringSats(mint) {', 'txTotalOut(t) {', 'txTotalUnit(t) {', 'txWhen(t) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
-                      'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txWhoPlain(t, meta) {', 'txCardName(t) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {'];
+                      'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txWhoPlain(t, meta) {', 'txCardName(t) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histOfCard(st) {', 'histCardHas(t, card) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {'];
 const RENDER_SIGS = ['renderHistory(c) {', 'renderTxDetail(c) {', 'histRowTwo(', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {'];
 // a stored name or memo as shown (26o-cashu-id.js), which txWho and renderTxDetail read through, as the app does: it asks the page's wallet
 const NAME_SIGS = ['legacyName(text) {'];

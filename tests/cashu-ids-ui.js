@@ -415,7 +415,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     // the rows read for the screen, with their hashes: the ID's own while it shows one, else the whole list
     const raw = () => (Number.isInteger(A.state.histCid) ? A.state.histCidRows || [] : A.state.history || []).reduce((a, g) => a.concat(g.items), []);
     const rawHashes = () => raw().map((t) => t.hash).sort().join(',');
-    ok(A.state.screen === 'history' && v.histTitle === 'ECASH ID 7' && v.histTitlePlain && !v.histMintPick && !v.histFilterShown && v.histClearVis === 'hidden',
+    ok(A.state.screen === 'history' && v.histTitle === 'ECASH ID 7' && v.histTitlePlain && !v.histMintPick && !v.histFabs && v.histClearVis === 'hidden',
       '7: a tap opens HISTORY with the ID\'s name at the top, as its title, with no filters', v.histTitle);
     const hashes = rawHashes();
     ok(hashes === 'a7,b7', '7: only the receives that came to ID 7, from every mint: not ID 4\'s, ID 0\'s, a payment out, a Lightning receive, one waiting, nor the walk home', hashes);
@@ -452,7 +452,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     v.histAuditGo();
     await settle();
     v = V();
-    ok(A.state.screen === 'history' && v.histTitle !== 'BOB' && v.histFilterShown && raw().some((t) => t.hash === 'o1') && raw().some((t) => t.hash === 'ln1'),
+    ok(A.state.screen === 'history' && v.histTitle !== 'BOB' && v.histFabs && raw().some((t) => t.hash === 'o1') && raw().some((t) => t.hash === 'ln1'),
       '7: ALL PAYMENTS is the whole list again', v.histTitle);
     A.cidIdHistory(4);
     await settle();
@@ -462,13 +462,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(A.state.screen !== 'history' && A.state.histCid == null, '7: back off an ID\'s HISTORY lets its filter go', String(A.state.histCid));
     A.go('history');
     await settle();
-    ok(A.state.histCid == null && V().histFilterShown, '7: and HISTORY opened again is the whole list');
+    ok(A.state.histCid == null && V().histFabs, '7: and HISTORY opened again is the whole list');
     // a filter left behind by any other way out is no filter at the next way in
     A.setState({ screen: 'home', stack: [], histCid: 4 });
     await settle();
     A.go('history');
     await settle();
-    ok(A.state.histCid == null && V().histFilterShown && V().histTitle !== 'TIP JAR', '7: HISTORY from anywhere is the whole list', V().histTitle);
+    ok(A.state.histCid == null && V().histFabs && V().histTitle !== 'TIP JAR', '7: HISTORY from anywhere is the whole list', V().histTitle);
     const z = several({ list: LIST, log: LOG });
     await fresh(z);
     A.cidIdHistory(0);

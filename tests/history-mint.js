@@ -190,7 +190,7 @@ const names = (v) => [].concat(...(v.historyGroups || []).map((g) => g.items.map
     ok(v.histTitle === 'HISTORY' && v.histMintPick === false && v.histTitlePlain === true, 'titled HISTORY, with no chevron', v.histTitle);
     ok(!w.document.querySelector('[aria-label="Change mint"]'), 'no mint chevron is drawn');
     eq(names(v).sort(), ['Forge dollars', 'Forge lunch', 'Forge rent', 'Minibits coffee', 'Minibits tip'], 'every mint’s rows, in one list');
-    ok(v.histTabsShown === false, 'no tabs: the currency is a part of the filter');
+    ok(!v.histTabsShown && !w.document.querySelector('[aria-label="DOLLARS"]'), 'no tabs: the currency is a part of the filter');
     eq(names({ historyGroups: A.state.history }).sort(), ['Forge dollars', 'Forge lunch', 'Forge rent'], 'the wallet’s own list still holds Forge’s rows only');
   }
 
@@ -345,8 +345,8 @@ const names = (v) => [].concat(...(v.historyGroups || []).map((g) => g.items.map
     A.setState({ screen: 'history', stack: ['home', 'flashcard'], histCard: 'K1', fc: { key: 'K1', unit: 'sat' }, histFilter: 'all' });
     await settle();
     v = V();
-    ok(v.histTitle === 'CARD HISTORY' && v.histMintPick === false && !w.document.querySelector('[aria-label="Change mint"]') && v.histFabs === false,
-       'a card’s own HISTORY: CARD HISTORY, no chevron, no FILTER or SEARCH', JSON.stringify([v.histTitle, v.histMintPick, v.histFabs]));
+    ok(v.histTitle === 'CARD HISTORY' && v.histMintPick === false && !w.document.querySelector('[aria-label="Change mint"]') && v.histFabs === true && v.histFMintsShown === false,
+       'a card’s own HISTORY: CARD HISTORY, no chevron; HISTORY’s FILTER and SEARCH, with no MINTS (BACKLOG 458)', JSON.stringify([v.histTitle, v.histMintPick, v.histFabs, v.histFMintsShown]));
     ok(!v.histAuditShown, 'and no books there, as before');
     A.setState({ screen: 'home', stack: [], histCard: '', fc: null });
   }

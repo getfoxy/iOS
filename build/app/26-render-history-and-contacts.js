@@ -11,6 +11,9 @@
      * from a flag left behind, so the ordinary history can never come up
      * filtered. */
     const ofCard = (sc === 'history' && s.histCard && (s.stack || [])[(s.stack || []).length - 1] === 'flashcard') ? String(s.histCard) : '';
+    /* HISTORY and a card's own list have the FILTER and the SEARCH (the keeper, 2026-11-22: a card's history matches HISTORY,
+     * with no MINTS); an Ecash ID's own list (`cidAll`) and the till's have neither. */
+    const findable = !!ofCard || !s.cidAll;
     /* One Ecash ID's receives, opened from MY IDS (26o-cashu-id.js, `cidIdHistory`): the rows `loadHistory` read for it from
      * every mint (`histCidRows`, by the wallet's `cashuIdRowIndex`, the rule MY IDS counts by), with no tabs, filters or
      * books; ALL PAYMENTS, or any other way into HISTORY, is the whole list again. */
@@ -27,8 +30,9 @@
      * The list, the running balance on each row and the card at the top all
      * follow it, each in its own unit. A swap between them is two rows, one
      * in each tab, each with the other leg's figure under it. */
-    /* A dollar card's own list is in dollars: its entries are dollar rows, and its books are the dollar books. A card of one kind
-     * has no tabs; a card of software 1.23 that holds both has them, DOLLARS or BITCOIN, each line in its own unit (`cardTwo`). */
+    /* A dollar card's own list is in dollars: its entries are dollar rows, and its books are the dollar books. A card of software
+     * 1.23 that holds both (`cardTwo`) has both in one list, each row in its own unit with its currency on its tile, as HISTORY
+     * has them; the filter's CURRENCY picks one (the keeper, 2026-11-22: no tabs). */
     const cardTwo = !!ofCard && !!(s.fc && s.fc.key === ofCard && s.fc.v123 && s.fc.bal && this.fcTwoUnits && this.fcTwoUnits(s.fc));
     /* HISTORY is every mint's activity in one list, newest first (`histRowsAll`, 16-history-lists.js; the keeper, 2026-11-12):
      * its rows, their books and the filter's parts are every mint's. A card's own list is the card's, as it was, and so is one
@@ -40,9 +44,9 @@
     const W1 = window.FoxyWallet;
     const atMint = undefined;
     const rowsAll = s.fresh ? [] : (allMode && this.histRowsAll) ? this.histRowsAll(s) : (s.history || []);
-    /* the DOLLARS and BITCOIN tabs stay a card's of both currencies; on HISTORY the currency is a part of the filter. An ID's
-     * own list (`cidHistoryVals`, `cidAll`) has no tabs either: what came to it in either unit, in one list */
-    const two = cardTwo;
+    /* No list has DOLLARS and BITCOIN tabs: on HISTORY and on a card's own list the currency is a part of the filter. An ID's
+     * own list (`cidHistoryVals`, `cidAll`) has none either: what came to it in either unit, in one list */
+    const two = false;
     const usdCard = !!ofCard && !cardTwo && !!(s.fc && s.fc.key === ofCard && s.fc.unit === 'usd');
     // another mint's first tab: what was chosen to be held there, dollars unless that is bitcoin
     const firstTab = () => {
@@ -51,14 +55,18 @@
     };
     const tab = two ? (s.histUnit === 'usd' || s.histUnit === 'sat' ? s.histUnit : firstTab()) : usdCard ? 'usd' : 'sat';
     const A = ((two || usdCard) && this.histAuditIn) ? this.histAuditIn(tab, src) : usdCard && this.histAuditUsd ? this.histAuditUsd() : this.histAudit(src);
+    // (a card of both: the rows the dollar books pick out as well as the bitcoin ones, both in its one list)
+    const Ausd = (cardTwo && this.histAuditUsd) ? this.histAuditUsd(src) : null;
     const balOf = A.balOf, balNow = A.balNow, run = A.run;
     const dueChange = A.dueChange, dueCount = A.dueCount;
     const W0bw = this.histBookWords(A, tab, atMint, rowsAll.length > 0, s);
     let auditTitle = W0bw.title, auditBody = W0bw.body, auditAction = W0bw.action, showChange = W0bw.showChange, auditShow = A.toShow;
     /* HISTORY's filter and search (16-history-lists.js). The search looks at every row, whatever the filter leaves out: a
      * receipt the wallet found (`histFind`), or words in a row's note, name or address. */
-    const F = (allMode && this.histFilterNow) ? this.histFilterNow(s) : { mintsOff: [], curOff: [], netOff: [], from: '', to: '', kind: hf };
-    const findText = allMode && s.histSearch ? String(s.histFindText || '').trim() : '';
+    const F = (findable && this.histFilterNow) ? this.histFilterNow(s) : { mintsOff: [], curOff: [], netOff: [], from: '', to: '', kind: hf, card: '' };
+    // (a card that holds both currencies offers CURRENCY whatever its rows are: `histFindVals`)
+    F.both = cardTwo;
+    const findText = findable && s.histSearch ? String(s.histFindText || '').trim() : '';
     const looking = !!findText;
     const findHashes = new Set(looking && s.histFind ? (s.histFind.hashes || []) : []);
     const receipt = looking && !!s.histFind && s.histFind.kind && s.histFind.kind !== 'id';
@@ -69,7 +77,8 @@
      * currency, and the card under the list says them all. */
     const books = (allMode && this.histBooks) ? this.histBooks(rowsAll, s) : [];
     const balRow = allMode ? new Map() : balOf;
-    const flagged = allMode ? new Map() : A.flagged;
+    const flagged = allMode ? new Map() : new Map(A.flagged);
+    if (Ausd) Ausd.flagged.forEach((v, t) => { if (!flagged.has(t)) flagged.set(t, v); });
     const twoAt = new Map();
     books.forEach((b) => {
       twoAt.set(b.mint, b.two);
@@ -160,7 +169,7 @@
     // the other leg of a swap, by the swap they share: its figure goes under this one
     const unitOf = (t) => (t.unit === 'usd' ? 'usd' : 'sat');
     const legOf = new Map();
-    if (two || allMode) rowsAll.forEach(g => g.items.forEach(t => { if (t.kind === 'swap' && t.swap) legOf.set(t.swap + '|' + unitOf(t), t); }));
+    if (two || allMode || cardTwo) rowsAll.forEach(g => g.items.forEach(t => { if (t.kind === 'swap' && t.swap) legOf.set(t.swap + '|' + unitOf(t), t); }));
     const legFigure = (t) => {
       const u = unitOf(t) === 'usd' ? 'sat' : 'usd';
       const o = legOf.get(t.swap + '|' + u);
@@ -187,9 +196,11 @@
      * an amount or reads home. */
     const histGroups = (sc !== 'history' ? [] : ofCard ? (s.fresh ? [] : (s.history || [])) : rowsAll).map(g => ({
       label: g.label,
-      items: g.items.filter(t => (!allMode ? inTab(t) && (hf === 'all' || dirOf(t) === hf) && inList(t)
-        : looking ? found(t)
-        : (hf === 'all' || dirOf(t) === hf) && inList(t) && (!F.mintsOff.length || F.mintsOff.indexOf(this.histMintKey(t)) < 0)
+      /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
+       * reads the row: on a card's own list, as it was to the card) */
+      items: g.items.filter(t => (!findable ? inTab(t) && (hf === 'all' || dirOf(t) === hf) && inList(t)
+        : looking ? found(t) && (!ofCard || inList(t))
+        : (F.kind === 'all' || dirOf(t) === F.kind) && inList(t) && (!F.mintsOff.length || F.mintsOff.indexOf(this.histMintKey(t)) < 0)
           && F.curOff.indexOf(unitOf(t)) < 0 && (!F.netOff.length || F.netOff.indexOf(this.histNetOf(t)) < 0)
           && this.histInRange(t, F.from, F.to))).map(t => Object.assign({
         // HIDE only masks balances on the home screen — history stays readable
@@ -275,25 +286,29 @@
       }, two ? this.histRowTwo(t, tab, balOf, legFigure, legOf)
         // a row at a mint of two currencies, in its own: its figure, and its mint's balance in that currency after it
         : (allMode && books.length && twoAt.get(this.histMintKey(t))) ? this.histRowTwo(t, unitOf(t), balRow, legFigure, legOf) : {},
-      /* On a card of both currencies its list has the tabs, and each row the figure in its own unit (`histRowTwo`), signed as the
-       * card saw it and with no wallet balance beside it, as on a card of one. */
-      cardTwo ? { amtText: (unfinished(t) ? '' : dirOf(t) === 'in' ? '+ ' : '- ') + this.unitFigure(t.unit === 'usd' ? Math.round(Number(t.amount) || 0) : Math.round(Number(t.sats) || 0), unitOf(t)),
-                  balText: '' } : {},
-      // (a swap's row as well: on HISTORY every tile says its currency)
-      allMode ? { initial: unitOf(t) === 'usd' ? '$' : '\u20bf' } : {})).map(r => Object.assign(r, {
+      /* On a card of both currencies each row has the figure in its own unit (`histRowTwo`), signed as the card saw it and with no
+       * wallet balance beside it, as on a card of one. */
+      cardTwo ? Object.assign(this.histRowTwo(t, unitOf(t), balOf, legFigure, legOf), {
+                  amtText: (unfinished(t) ? '' : dirOf(t) === 'in' ? '+ ' : '- ') + this.unitFigure(t.unit === 'usd' ? Math.round(Number(t.amount) || 0) : Math.round(Number(t.sats) || 0), unitOf(t)),
+                  balText: '' }) : {},
+      /* (a swap's row as well: on HISTORY every tile says its currency, and on a card's own list too, a dollar card's every row in
+       * dollars) */
+      allMode || ofCard ? { initial: (usdCard || unitOf(t) === 'usd') ? '$' : '\u20bf' } : {})).map(r => Object.assign(r, {
         line2: r.metaRail || r.metaTime,
         line3: r.metaRail ? r.metaTime : '',
         line2Color: r.metaRail ? r.metaColor : 'rgba(var(--ink-rgb),.45)',
         line2Weight: r.metaRail ? '600' : '500',
       })),
     })).filter(g => g.items.length);
-    const tabLook = (u) => this.segLook(u === tab, u === 'usd' ? 'frost' : 'fur');
     /* A card's own list opens with what its screen does not say (26f-flashcard.js, `fcHistNotes`): what the mint says is already
      * spent, in red; money waiting to go onto a card, in amber, which a press puts on; how fresh the mint's word is and the card's
      * limits, in grey. Rows of this list's own kind, above the payments. */
     const notes = (ofCard && s.fc && s.fc.key === ofCard && typeof this.fcHistNotes === 'function') ? this.fcHistNotes(s.fc) : [];
+    /* (the card's rows, whatever the filter leaves out: what its filter's CURRENCY and NETWORK offer) */
+    const cardRows = ofCard ? [].concat(...(s.fresh ? [] : (s.history || [])).map((g) => g.items)).filter(inList) : null;
+    const cardFiltered = !!ofCard && !!this.histFilterCount && this.histFilterCount(s) > 0;
     return {
-      historyEmptySub: ofCard ? 'Nothing has been done with this card on this phone yet.'
+      historyEmptySub: (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
         : s.fresh ? 'Your transactions will show up here.' : 'No transactions match this filter.',
       isHistory: sc === 'history',
       // the mint's name, as the mint list names it, in the place of HISTORY; a chevron after it to change mints (`goHistMints`)
@@ -302,8 +317,6 @@
       histMintPick: false,
       histTitlePlain: true,
       histMintGo: () => (this.goHistMints ? this.goHistMints() : null),
-      // ALL, RECEIVED and SENT; the till's list has none (26m-till.js)
-      histFilterShown: !looking && !(allMode && s.histSearch),
       // clearing history is the whole wallet's, not one card's
       histClearVis: ofCard ? 'hidden' : 'visible',
       historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
@@ -312,27 +325,16 @@
       goSwitchFromHistory: () => this.goSwitchMint({ mintReturn: 'history' }),
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
-      fAllBg: hf === 'all' ? 'var(--acc)' : 'transparent',
-      fAllFg: hf === 'all' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
-      fInBg: hf === 'in' ? 'var(--acc)' : 'transparent',
-      fInFg: hf === 'in' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
-      fOutBg: hf === 'out' ? 'var(--acc)' : 'transparent',
-      fOutFg: hf === 'out' ? CTA_INK(s) : 'rgba(var(--ink-rgb),.5)',
-      filterAll: () => this.setState({ histFilter: 'all' }),
-      filterIn: () => this.setState({ histFilter: 'in' }),
-      filterOut: () => this.setState({ histFilter: 'out' }),
       historyGroups: histGroups,
+      /* (a card's own rows at the top, its books: what the mint says, money owed, its limits. Never hidden by its filter or its
+       * search: they are no payment, and say what no filter should take away) */
       histNotes: notes,
-      histTabsShown: two,
-      ...((allMode && this.histFindVals) ? this.histFindVals(allMode, looking, histGroups, F, rowsAll, s, mintsKnown, mintLabel) : this.HIST_FIND_NONE),
-      histTabs: two ? ['usd', 'sat'].map(u => Object.assign(tabLook(u), {
-        label: this.unitWord(u), sym: u === 'usd' ? '$' : '\u20bf',
-        tap: () => this.setState({ histUnit: u }),
-      })) : [],
+      ...((findable && this.histFindVals) ? this.histFindVals(true, looking, histGroups, F, ofCard ? [{ label: '', items: cardRows }] : rowsAll, s,
+        ofCard ? [] : mintsKnown, mintLabel) : this.HIST_FIND_NONE),
       // (a card's list with rows of its own at the top is not empty: NOTHING TO SEE YET! is not said under them)
       // (and another mint's rows still being read are not nothing)
       // (a search says what it found under its own box: `histFindLine`)
-      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(allMode && s.histSearch),
+      historyEmpty: histGroups.length === 0 && notes.length === 0 && !(findable && s.histSearch),
       histAuditShown: !!auditTitle && (hf === 'all' || allMode) && !ofCard && !looking,
       /* Where the books sit (the keeper, 2026-11-06: "If audit adds up put it at the end of the history screen. If it doesn't
        * then it's above."): above the first row when they do not add up, or ask for something to be done (change to collect
@@ -351,14 +353,16 @@
     };
   }
 
-  // a card's own list has no FILTER and no SEARCH: nothing of either is drawn
+  // an Ecash ID's own list has no FILTER and no SEARCH: nothing of either is drawn
   HIST_FIND_NONE = { histFabs: false, histFilterOpen: false, histFilterBadge: false, histFilterCount: '', histFilterAria: 'Filter', histActiveShown: false,
-    histSearchOpen: false, histFindCountShown: false, histFindLineShown: false, histFMintsShown: false, histFCurShown: false,
+    histSearchOpen: false, histFindCountShown: false, histFindLineShown: false, histFMintsShown: false, histFCurShown: false, histFNetsShown: false,
     histFMints: [], histFKinds: [], histFCur: [], histFNets: [], histFindText: '', histFindCount: '', histFindLine: '',
     histFindHasText: false, histFindNoText: false };
 
   /* HISTORY's FILTER and SEARCH, for the template: the two buttons over the list, the filter's panel and its parts, the
-   * line that says a filter is on, and the search's box and what it found. `allMode` is HISTORY (not a card's own list). */
+   * line that says a filter is on, and the search's box and what it found. `allMode`: a list that has them (HISTORY, or a
+   * card's own list, whose card is `F.card`: no MINTS, CURRENCY where the card holds both or its rows are of both, NETWORK
+   * where its rows moved on more than one; `rowsAll` is then the card's rows). */
   histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {
     const s = st || this.state || {};
     const W = window.FoxyWallet;
@@ -371,9 +375,15 @@
     // the mints in the list, in the order they first come
     // every mint HISTORY knows of, rows or money (`histMintsKnown`), so a mint left out always has its button to come back
     const mints = Array.isArray(known) ? known.slice() : this.histMintsKnown(rowsAll);
-    const anyUsd = rowsAll.some((g) => g.items.some((t) => t.unit === 'usd'))
-      || mints.some((m) => { try { return !!(W && W.twoUnits && W.twoUnits(m)); } catch (e) { return false; } });
-    const nets = [['cashu', 'CASHU'], ['ln', 'LIGHTNING'], ['chain', 'ON CHAIN']];
+    const card = !!(F && F.card);
+    const anyUsd = card
+      ? !!F.both || (rowsAll.some((g) => g.items.some((t) => t.unit === 'usd')) && rowsAll.some((g) => g.items.some((t) => t.unit !== 'usd')))
+      : rowsAll.some((g) => g.items.some((t) => t.unit === 'usd'))
+        || mints.some((m) => { try { return !!(W && W.twoUnits && W.twoUnits(m)); } catch (e) { return false; } });
+    const netsAll = [['cashu', 'CASHU'], ['ln', 'LIGHTNING'], ['chain', 'ON CHAIN']];
+    // a card's list offers the networks its rows moved on (and any it has left out, so it can be put back)
+    const netsHad = card ? new Set([].concat(...rowsAll.map((g) => g.items.map((t) => this.histNetOf(t)))).concat(F.netOff || [])) : null;
+    const nets = card ? netsAll.filter((n) => netsHad.has(n[0])) : netsAll;
     const shown = histGroups.reduce((n, g) => n + g.items.length, 0);
     const find = s.histFind || null;
     const taken = looking && !shown && find && find.taken ? find.taken : null;
@@ -404,6 +414,7 @@
       histFFromSet: !!F.from, histFToSet: !!F.to,
       histFDateNote: String(s.histDateNote || ''), histFDateNoteShown: !!s.histDateNote,
       histFNets: nets.map((n) => pill(n[1], F.netOff.indexOf(n[0]) < 0, () => this.histFilterFlip('net', n[0], nets.map((x) => x[0])))),
+      histFNetsShown: !card || nets.length > 1,
       // over the list while a filter is on: that some payments are hidden, and CLEAR
       histActiveShown: allMode && count > 0 && !searching,
       // the search: its box in place of the title, what it found under it
@@ -419,6 +430,7 @@
       histFindCount: looking && shown > 0 ? (shown === 1 ? '1 MATCH' : shown + ' MATCHES') : '',
       histFindCountShown: looking && shown > 0,
       histFindLine: !looking || shown > 0 ? ''
+        : card ? 'Nothing in this card\u2019s history matches that.'
         : taken ? 'You received this ecash on ' + this.txStamp(new Date(taken.at)) + '.'
         : 'No payment in your history matches that.',
       histFindLineShown: looking && shown === 0,

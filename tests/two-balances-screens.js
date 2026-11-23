@@ -1046,7 +1046,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(V().cfWalletWord, 'BITCOIN', 'and its WALLET button reads BITCOIN');
     // history has no tabs: it opens on everything, and the currency is a part of its filter
     A.setState({ screen: 'history', stack: ['home'], histUnit: '', histOffCur: [] }); await settle();
-    eq([V().histTabsShown, V().histFilterCount], [false, ''], 'history opens on every currency, with no tabs');
+    eq([!!V().histTabsShown, V().histFilterCount], [false, ''], 'history opens on every currency, with no tabs');
   }
   {
     // Both: two pills, and every receive and send asks
@@ -1208,7 +1208,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(W.rec.quotes.length === 0 && v.cfStack[0].sub === '', 'one balance: no dollar line, and no quote of both');
     eq(V().sentFromShown, false, 'one balance: the sent screen has no FROM line');
     A.setState({ screen: 'history', stack: ['home'] }); await settle();
-    eq([V().histTabsShown, V().histTabs.length], [false, 0], 'one balance: history has no DOLLARS / BITCOIN tab');
+    eq([!!V().histTabsShown, (V().histTabs || []).length], [false, 0], 'one balance: history has no DOLLARS / BITCOIN tab');
     A.setState({ screen: 'home', stack: [] }); await settle();
   }
 

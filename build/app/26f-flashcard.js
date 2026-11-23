@@ -6457,10 +6457,16 @@
   /* What has been done with this card, as this phone knows it: the history
    * screen, with only the entries that name it. A card keeps no list of its
    * own, so a payment it made at somebody else's phone is not here. */
-  fcHistory() {
+  /* Its FILTER and SEARCH are HISTORY's (16-history-lists.js), with no MINTS: the filter is the card's own (`histCard*`), cleared
+   * each time the list is opened, and HISTORY's is left as it was. `unit` ('usd' or 'sat'): opened from one of the pills of a card
+   * that holds both, that currency's rows, by the filter's CURRENCY, as home's pills open HISTORY (`goHistoryIn`). */
+  fcHistory(unit) {
     const fc = this.state.fc;
     if (!fc || !fc.key) return;
-    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCard: fc.key, histFilter: 'all', histCid: null }));
+    const both = (unit === 'usd' || unit === 'sat') && !!(fc.v123 && fc.bal && this.fcTwoUnits && this.fcTwoUnits(fc));
+    this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histCard: fc.key, histCid: null,
+      histCardKind: 'all', histCardOffCur: both ? [unit === 'usd' ? 'sat' : 'usd'] : [], histCardOffNet: [], histCardFrom: '', histCardTo: '',
+      histCardDateNote: '', histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }));
     this.loadHistory();
   }
 
@@ -8342,7 +8348,7 @@
         big: this.usd(fc.bal.usd / 100),
         small: (sat1 || !(fc.bal.usd > 0)) ? '\u20bf ' + this.group(sat1 ? Math.round(fc.bal.usd / 100 / sat1) : 0) : '',
         glow: '0 10px 24px rgba(0,0,0,.3)',
-        tap: () => this.fcHistory(),
+        tap: () => this.fcHistory('usd'),
         badge: false,
       }, {
         ...this.BTC_PILL,
@@ -8350,7 +8356,7 @@
         big: this.group(fc.bal.sat),
         small: (px > 0 || !(fc.bal.sat > 0)) ? '$' + this.usd(px > 0 ? (fc.bal.sat / 1e8) * px : 0) + ' USD' : '',
         glow: '0 10px 24px rgba(0,0,0,.3)',
-        tap: () => this.fcHistory(),
+        tap: () => this.fcHistory('sat'),
         badge: false,
       }] : (fc && fc.hasRecord && usdCard) ? [{
         ...this.USD_PILL,

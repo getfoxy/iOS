@@ -252,6 +252,33 @@ function histFindViews() {
   return v;
 }
 
+/* A card's own HISTORY as HISTORY has it (the keeper, 2026-11-22, BACKLOG 458 and 459b): a card of both currencies, both in one list
+ * with each tile its currency and no tabs; its books at the top; its FILTER on (dollars alone), the books still there; the filter's
+ * panel with no MINTS; a search. Last, so that the views before keep their numbers. */
+function cardHistViews() {
+  const v = [];
+  const add = (label, view) => v.push([label, view]);
+  const KEY = '02' + 'a1'.repeat(30) + 'c3d4';
+  const fc = { key: KEY, balance: 1700, count: 12, room: 52, pin: 'set', locked: false, hasRecord: true, setUp: true, pinSet: true, limit: 0,
+    day: null, owner: true, ownedHere: true, mint: MINT, recoverable: true, mine: true, first: 4102444800, last: 4102444800,
+    checkedAt: 4102358400000, tap: { known: true, limited: true, paced: true, limit: 3000, left: 3000, turns: 0 },
+    v123: true, units: ['usd', 'sat'], bal: { usd: 250, sat: 1700 } };
+  const rows = [{ label: 'TODAY', items: [
+    Object.assign({}, TX_IN, { card: KEY, memo: 'card', name: 'card payment', note: 'Bakery', net: 'cashu', hash: 'hc-1', token: '', party: '' }),
+    { name: 'card', dir: 'in', time: '9:10', unit: 'usd', amount: 250, sats: 0, memo: 'from card', card: KEY, net: 'cashu', hash: 'hc-2' },
+    Object.assign({}, TX_OUT, { card: KEY, memo: 'to card', name: 'card', pending: false, net: 'cashu', hash: 'hc-3' }),
+    Object.assign({}, TX_OUT, { name: 'shop', fromCard: KEY, pending: false, hash: 'hc-4' }),
+  ] }];
+  const base = { stack: ['home', 'flashcard'], histCard: KEY, fc, historyComplete: true, history: rows };
+  const w = { wallet: { cardSession: () => Promise.resolve(), cardsList: () => [], cardOwed: () => [] } };
+  add('history, a card\u2019s own of both currencies, no tabs', at('history', base, w));
+  add('history, a card\u2019s own, a filter on: dollars alone, its books kept', at('history', Object.assign({}, base, { histCardOffCur: ['sat'] }), w));
+  add('history, a card\u2019s own, its filter panel', at('history', Object.assign({}, base, { histFilterOpen: true }), w));
+  add('history, a card\u2019s own, a search', at('history', Object.assign({}, base, { histSearch: true, histFindText: 'bakery',
+    histFind: { kind: 'id', hashes: [], taken: null } }), w));
+  return v;
+}
+
 /* Removing a mint from the list (26s-mint-remove.js): SWITCH MINT in edit mode, a bin on each tile and the tick at the top
  * right; the removal's TO WHICH MINT?; TRANSFER's confirmation for all of it with the removal's words; and HISTORY's mint list
  * with a removed mint, greyed, REMOVED. Last, so that the views before keep their numbers. */
@@ -1644,7 +1671,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

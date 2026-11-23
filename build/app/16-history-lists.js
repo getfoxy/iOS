@@ -312,19 +312,44 @@
     return n > 1;
   }
 
-  /* The filter as it stands: what each part leaves out. Empty is everything; the kind is `histFilter`, the same state the
-   * ALL, RECEIVED and SENT row above the list sets. */
+  /* A card's own HISTORY (26f-flashcard.js, `fcHistory`): the card's key while the screen shown is that card's list, opened
+   * from its screen, and '' on every other HISTORY. Read from where it was opened, never from a flag left behind. */
+  histOfCard(st) {
+    const s = st || this.state || {};
+    const stack = s.stack || [];
+    return (s.screen === 'history' && s.histCard && stack[stack.length - 1] === 'flashcard') ? String(s.histCard) : '';
+  }
+
+  /* Whether a row is in a card's own list: the rows that name the card (its loads, withdrawals and the two taps of a swap)
+   * and what it paid from its own screen (`fromCard`); never a swap's legs, which are this phone's. */
+  histCardHas(t, card) {
+    return !!t && !!card && t.kind !== 'swap' && (t.card === card || t.fromCard === card);
+  }
+
+  /* Where each part of the filter is kept: HISTORY's own, or a card's (`histCard*`), which is its own filter, cleared each
+   * time a card's list is opened, so a card's list and HISTORY never leave a filter on each other. A card has no MINTS. */
+  histFilterKeys(card) {
+    return card
+      ? { kind: 'histCardKind', mints: '', cur: 'histCardOffCur', net: 'histCardOffNet', from: 'histCardFrom', to: 'histCardTo', note: 'histCardDateNote' }
+      : { kind: 'histFilter', mints: 'histOffMints', cur: 'histOffCur', net: 'histOffNet', from: 'histFrom', to: 'histTo', note: 'histDateNote' };
+  }
+
+  /* The filter as it stands: what each part leaves out. Empty is everything; the kind is 'all', 'in' or 'out' (RECEIVED and
+   * SENT in the filter's KIND). `card` is the card whose list it is, '' for HISTORY's (`histOfCard`). */
   histFilterNow(st) {
     const s = st || this.state || {};
+    const card = this.histOfCard ? this.histOfCard(s) : '';
+    const K = this.histFilterKeys ? this.histFilterKeys(card) : { kind: 'histFilter', mints: 'histOffMints', cur: 'histOffCur', net: 'histOffNet', from: 'histFrom', to: 'histTo' };
     const list = (v) => (Array.isArray(v) ? v.slice() : []);
-    let from = this.histDayOf(s.histFrom), to = this.histDayOf(s.histTo);
+    let from = this.histDayOf(s[K.from]), to = this.histDayOf(s[K.to]);
     if (from && to && from > to) { const x = from; from = to; to = x; }
     /* A mint left out that HISTORY no longer knows of (no row, no money) has no button to turn it back on: it is no part of
      * the filter, so the filter's count and its strip say only what can be undone. */
-    const known = this.histMintsKnown(this.histRowsAll(s));
-    const mintsOff = list(s.histOffMints).map((m) => this.histCanon(m)).filter((m, i, a) => known.indexOf(m) >= 0 && a.indexOf(m) === i);
-    return { mintsOff: mintsOff, curOff: list(s.histOffCur), netOff: list(s.histOffNet),
-             from: from, to: to, kind: s.histFilter || 'all' };
+    const known = card ? [] : this.histMintsKnown(this.histRowsAll(s));
+    const mintsOff = card ? [] : list(s[K.mints]).map((m) => this.histCanon(m)).filter((m, i, a) => known.indexOf(m) >= 0 && a.indexOf(m) === i);
+    const kind = s[K.kind] === 'in' || s[K.kind] === 'out' ? s[K.kind] : 'all';
+    return { mintsOff: mintsOff, curOff: list(s[K.cur]), netOff: list(s[K.net]),
+             from: from, to: to, kind: kind, card: card };
   }
 
   /// How many parts of the filter are on: what FILTER's button says.
@@ -362,21 +387,23 @@
   /* FROM or TO picked (`which` is 'from' or 'to'; an empty value takes the day away). When FROM lands after TO the two change
    * places and the panel says so: the person most likely meant the span between them, and an empty list would say nothing. */
   histDateSet(which, value) {
-    const key = which === 'to' ? 'histTo' : 'histFrom';
-    const other = which === 'to' ? 'histFrom' : 'histTo';
+    const K = this.histFilterKeys(this.histOfCard(this.state));
+    const key = which === 'to' ? K.to : K.from;
+    const other = which === 'to' ? K.from : K.to;
     let mine = this.histDayOf(value), theirs = this.histDayOf(this.state[other]);
     let note = '';
     if (mine && theirs) {
       const from = which === 'to' ? theirs : mine, to = which === 'to' ? mine : theirs;
       if (from > to) { mine = which === 'to' ? from : to; theirs = which === 'to' ? to : from; note = 'FROM came after TO, so the two dates changed places.'; }
     }
-    this.setState({ [key]: mine, [other]: theirs, histDateNote: note });
+    this.setState({ [key]: mine, [other]: theirs, [K.note]: note });
   }
 
   /* One choice of the filter turned on or off. A part keeps one choice at least: an empty list is never a choice. `options`
    * is every choice the part shows. */
   histFilterFlip(part, value, options) {
-    const key = { mints: 'histOffMints', cur: 'histOffCur', net: 'histOffNet' }[part];
+    const K = this.histFilterKeys(this.histOfCard(this.state));
+    const key = { mints: K.mints, cur: K.cur, net: K.net }[part];
     if (!key) return;
     const off = Array.isArray(this.state[key]) ? this.state[key].slice() : [];
     const at = off.indexOf(value);
@@ -391,16 +418,20 @@
 
   /// RECEIVED or SENT turned on or off: the kind, which keeps one of the two on.
   histKindFlip(dir) {
-    const hf = this.state.histFilter || 'all';
+    const k = this.histFilterKeys(this.histOfCard(this.state)).kind;
+    const hf = this.state[k] || 'all';
     const inOn = hf !== 'out', outOn = hf !== 'in';
-    if (dir === 'in') { if (inOn && !outOn) return; this.setState({ histFilter: inOn ? 'out' : 'all' }); return; }
+    if (dir === 'in') { if (inOn && !outOn) return; this.setState({ [k]: inOn ? 'out' : 'all' }); return; }
     if (outOn && !inOn) return;
-    this.setState({ histFilter: outOn ? 'in' : 'all' });
+    this.setState({ [k]: outOn ? 'in' : 'all' });
   }
 
   /// CLEAR: every part of the filter back to everything.
   histFilterClear() {
-    this.setState({ histOffMints: [], histOffCur: [], histOffNet: [], histFrom: '', histTo: '', histDateNote: '', histFilter: 'all' });
+    const card = this.histOfCard(this.state);
+    this.setState(card
+      ? { histCardOffCur: [], histCardOffNet: [], histCardFrom: '', histCardTo: '', histCardDateNote: '', histCardKind: 'all' }
+      : { histOffMints: [], histOffCur: [], histOffNet: [], histFrom: '', histTo: '', histDateNote: '', histFilter: 'all' });
   }
 
   /* SEARCH: the box at the top of HISTORY. What is typed or pasted is held in memory while the box is open and nowhere
@@ -424,7 +455,10 @@
     /* (A QUICK CODE is listed, never opened: it names a payment and proves none, and two payments can share one, so the
      * person tells it from its amount and date: 09a-payment-words.js.) */
     if (hits.length === 1 && kind !== 'id' && kind !== 'words') {
-      const rows = [].concat(...this.histRowsAll().map((g) => g.items));
+      /* (on a card's own list, only a payment in that list: a receipt of the wallet's other payments is not the card's) */
+      const card = this.histOfCard(this.state);
+      const rows = [].concat(...(card ? (this.state.history || []) : this.histRowsAll()).map((g) => g.items))
+        .filter((x) => !card || this.histCardHas(x, card));
       const one = rows.filter((x) => x && x.hash === hits[0])[0];
       /* Its detail, opened as a tap opens it but without `receiptCheck`, which asks the mint about a locked payment's pieces:
        * a search asks no mint and no network (red team 2026-11-20 P1). A tap on its card afterwards is the person's own. */

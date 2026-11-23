@@ -23,7 +23,7 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      B4 the filter: its button, each part, combined, said while on, cleared
  *      B5 the search: a receipt pasted opens its payment, several are listed, none is said; notes and addresses
  *      B6 the books across mints, and one mint's books as they were
- *      B7 a card's own history as it was
+ *      B7 a card's own history matches HISTORY: no tabs, the same entries, FILTER (no MINTS) and SEARCH, its books never hidden
  *      B8 a payment's detail names its own mint
  *      B10 the red team's findings of 2026-11-20: books for every balance, under any filter; one mint written two ways;
  *          two mints of one name; a receipt opened with no mint asked; the search forgotten on leaving; a gone mint filtered
@@ -446,7 +446,7 @@ async function partB() {
     eq(names(v), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip', 'Forge lunch'], 'every mint’s rows, in one list, newest first');
     ok(v.histTitle === 'HISTORY' && v.histTitlePlain === true && v.histMintPick === false, 'the title is HISTORY, with no chevron to a mint', JSON.stringify([v.histTitle, v.histMintPick]));
     ok(!w.document.querySelector('[aria-label="Change mint"]'), 'no mint chevron is drawn');
-    ok(v.histTabsShown === false, 'no DOLLARS and BITCOIN tabs: the currency is a filter now');
+    ok(!v.histTabsShown && !w.document.querySelector('[aria-label="DOLLARS"]'), 'no DOLLARS and BITCOIN tabs: the currency is a filter now');
     ok(A.histAudit().balNow === 25066 && A.state.history.every((g) => g.items.every((t) => !t.mint || t.mint === FORGE)),
        'the wallet’s own list and books (home’s ring) are still the connected mint’s');
   }
@@ -707,17 +707,124 @@ async function partB() {
     await settle();
   }
 
-  console.log('\nB7. a card’s own history as it was');
+  console.log('\nB7. a card’s own history matches HISTORY (the keeper, 2026-11-22: BACKLOG 458, 459b)');
   {
-    A.setState({ screen: 'history', stack: ['home', 'flashcard'], histCard: 'cardkey', fc: { key: 'cardkey', unit: 'sat' },
-      history: [{ label: 'TODAY', items: [Object.assign({}, A.state.history[0].items[0], { card: 'cardkey', memo: 'to card', name: 'card', hash: 'c1' })] }] });
+    /* A card of both currencies: what was put on it in bitcoin, a till it paid, dollars taken off it, a Lightning payment from its own
+     * screen; and the wallet's own rows beside them, which are not the card's. Its books (the rows at the top, `fcHistNotes`) stand in. */
+    const base = A.state.history[0].items[0];
+    const mainRows = [].concat(...A.state.history.map((g) => g.items));
+    const day = (d) => Date.UTC(2026, 10, d, 12);
+    const cardRow = (o) => Object.assign({}, base, { pending: false, failed: false, note: '', fp: '', payHash: '', bolt11: '', mint: FORGE, unit: undefined, amount: undefined }, o);
+    const cardRows = [
+      cardRow({ hash: 'c1', dir: 'out', sats: 5000, memo: 'to card', name: 'card', card: 'cardkey', atMs: day(20), net: 'cashu' }),
+      cardRow({ hash: 'c2', dir: 'in', sats: 1200, memo: 'card', name: 'card payment', card: 'cardkey', atMs: day(18), net: 'cashu', note: 'Bakery' }),
+      cardRow({ hash: 'c3', dir: 'in', sats: 0, unit: 'usd', amount: 250, memo: 'from card', name: 'card', card: 'cardkey', atMs: day(15), net: 'cashu' }),
+      cardRow({ hash: 'c4', dir: 'out', sats: 300, memo: '', name: 'shop', fromCard: 'cardkey', payHash: rnd(), atMs: day(10), net: 'ln' }),
+    ];
+    const notesAre = [{ kind: 'limit', name: 'Limit on one tap', initial: '—', amtText: '$ 20.00', amtColor: 'var(--ink)', amtSub: '', line2: '', line3: '', balText: '',
+      line2Weight: '500', line2Color: 'grey', cardEdge: '1.5px', cardSpin: 'none', cardBg: 'var(--surface)', tileBg: 'grey', stroke: 'grey', open: () => {} }];
+    const keepNotes = A.fcHistNotes, keepLoad = A.loadHistory;
+    A.fcHistNotes = () => notesAre;
+    // HISTORY's own filter, on before the card's list is opened: the card's list must neither use it nor clear it
+    A.setState({ histFilter: 'in', histOffCur: ['usd'], histOffNet: ['chain'], histFrom: '2020-01-01' });
+    A.setState({ screen: 'flashcard', stack: ['home'], fc: { key: 'cardkey', unit: 'sat', v123: true, bal: { usd: 250, sat: 3500 }, units: ['usd', 'sat'] },
+      histCardKind: 'out', histCardOffCur: ['sat'], histCardFrom: '2026-01-01' });
+    A.loadHistory = () => {};
+    A.fcHistory();
+    A.loadHistory = keepLoad;
+    A.setState({ history: [{ label: 'NOVEMBER', items: cardRows.concat(mainRows) }] });
     await settle();
-    const v = V();
-    ok(v.histTitle === 'CARD HISTORY' && v.histFabs === false && v.histSearchOpen === false, 'CARD HISTORY: its title, no FILTER and no SEARCH', JSON.stringify([v.histTitle, v.histFabs]));
-    ok(rowsOf(v).length === 1 && rowsOf(v)[0].initial === rowsOf(v)[0].name.charAt(0) && !/[$\u20bf]/.test(rowsOf(v)[0].initial), 'its rows named and lettered for the card, as before', JSON.stringify(rowsOf(v).map((t) => [t.name, t.initial])));
-    A.setState({ histCard: '', stack: ['home'] });
+    let v = V();
+    ok(v.histTitle === 'CARD HISTORY' && A.state.histCard === 'cardkey', 'a card’s list opened from its screen: CARD HISTORY', v.histTitle);
+    ok(A.state.histCardKind === 'all' && A.state.histCardOffCur.length === 0 && A.state.histCardFrom === '',
+       'opening it clears the card’s own filter, left from before', JSON.stringify([A.state.histCardKind, A.state.histCardOffCur, A.state.histCardFrom]));
+    ok(A.state.histFilter === 'in' && A.state.histOffCur.join() === 'usd' && A.state.histFrom === '2020-01-01', 'and leaves HISTORY’s filter as it was');
+    eq(names(v), ['Added', 'Paid', 'Withdrawn', 'Paid'], 'every row of the card’s, in both currencies, in one list, and none of the wallet’s');
+    eq(rowsOf(v).map((t) => t.initial), ['₿', '₿', '$', '₿'], 'each tile says its currency, as HISTORY’s');
+    ok(rowsOf(v)[2].amtText === '- $2.50' || /2\.50/.test(rowsOf(v)[2].amtText), 'a dollar row is said in dollars', rowsOf(v)[2].amtText);
+    ok(!v.histTabsShown && !/\bALL\b/.test(textOf(w).replace(/ALL PAYMENTS/g, '')) && !w.document.querySelector('[aria-label="DOLLARS"]'),
+       'no ALL / RECEIVED / SENT row and no DOLLARS / BITCOIN tabs');
+    ok(v.histFabs === true && !!w.document.querySelector('[aria-label="Search"]') && !!w.document.querySelector('[aria-label="Filter"]'),
+       'the SEARCH and FILTER buttons, as on HISTORY');
+    ok(v.histFilterCount === '' && v.histActiveShown === false && v.histNotes.length === 1, 'nothing filtered to begin with; its books at the top');
+    v.histFilterGo();
+    await settle();
+    v = V();
+    ok(v.histFilterOpen && v.histFMintsShown === false && !/MINTS/.test(textOf(w)), 'its FILTER has no MINTS: a card has one mint');
+    eq(v.histFKinds.map((c) => c.label), ['RECEIVED', 'SENT'], 'KIND: received and sent');
+    ok(v.histFCurShown === true && v.histFCur.map((c) => c.label).join() === 'DOLLARS,BITCOIN', 'CURRENCY: the card holds both');
+    ok(v.histFNetsShown === true && v.histFNets.map((c) => c.label).join() === 'CASHU,LIGHTNING' && !/ON CHAIN/.test(textOf(w)),
+       'NETWORK: only the networks its rows moved on', v.histFNets.map((c) => c.label).join());
+    ok(/DATE/.test(textOf(w)) && /FROM/.test(textOf(w)), 'DATE: from and to');
+    v.histFKinds[0].tap();       // RECEIVED off: SENT alone
+    await settle();
+    v = V();
+    ok(A.state.histCardKind === 'out' && A.state.histFilter === 'in', 'KIND is the card’s own, and HISTORY’s is untouched', JSON.stringify([A.state.histCardKind, A.state.histFilter]));
+    v.histFilterDone();
+    await settle();
+    v = V();
+    eq(names(v), ['Paid', 'Withdrawn', 'Paid'], 'SENT: what left the card, as the card saw it');
+    ok(v.histFilterCount === '1' && v.histActiveShown === true && v.histNotes.length === 1 && /Limit on one tap/.test(textOf(w)),
+       'the filter is said, and the card’s books stay at the top, never hidden by it');
+    v.histFilterClear();
+    await settle();
+    A.histFilterFlip('cur', 'sat', ['usd', 'sat']);
+    await settle();
+    v = V();
+    eq(names(v), ['Withdrawn'], 'CURRENCY dollars alone: the dollar row');
+    ok(v.histNotes.length === 1, 'and the books are still there');
+    A.histFilterClear();
+    A.histFilterFlip('net', 'cashu', ['cashu', 'ln']);
+    await settle();
+    eq(names(V()), ['Paid'], 'NETWORK Lightning alone: the payment from the card’s screen');
+    A.histFilterClear();
+    A.histDateSet('from', '2026-11-16');
+    await settle();
+    eq(names(V()), ['Added', 'Paid'], 'DATE from the 16th: the two rows since');
+    A.histFilterClear();
+    A.histKindFlip('out');
+    await settle();
+    eq(names(V()), ['Added'], 'RECEIVED alone: what came onto the card');
+    A.histFilterFlip('cur', 'sat', ['usd', 'sat']);
+    await settle();
+    v = V();
+    eq(names(v), [], 'RECEIVED in dollars: nothing');
+    ok(v.historyEmpty === false && v.histNotes.length === 1, 'the books keep the list from reading as empty');
+    A.fcHistNotes = () => [];
+    await settle();
+    v = V();
+    ok(v.historyEmpty === true && v.historyEmptySub === 'No transactions match this filter.', 'with no books and no row: the filter is said, not that nothing was done', v.historyEmptySub);
+    A.fcHistNotes = () => notesAre;
+    A.histFilterClear();
+    ok(A.state.histFilter === 'in' && A.state.histOffCur.join() === 'usd', 'CLEAR on the card’s list clears the card’s filter alone');
+    // the SEARCH (its rows put back: the stand-in wallet's own list came in again meanwhile)
+    V().histSearchGo();
+    A.setState({ history: [{ label: 'NOVEMBER', items: cardRows.concat(mainRows) }] });
+    await settle();
+    A.histFindSet('bakery');
+    await settle();
+    v = V();
+    eq(names(v), ['Paid'], 'SEARCH: a note on the card’s row is found');
+    ok(v.histFindCount === '1 MATCH' && v.histNotes.length === 1, 'counted, with the books still at the top');
+    A.histFindSet('coffee');
+    await settle();
+    v = V();
+    ok(names(v).length === 0 && v.histFindLine === 'Nothing in this card’s history matches that.', 'a note on the wallet’s own row is not the card’s', v.histFindLine);
+    A.histFindSet('inv-forge');      // the wallet's receipt of a payment that is not the card's: listed nowhere, opened nowhere
+    await settle();
+    ok(A.state.screen === 'history' && names(V()).length === 0, 'a receipt of the wallet’s own payment opens nothing from the card’s list', A.state.screen);
+    A.histSearchClose();
+    await settle();
+    // a card of one currency: no CURRENCY; a card whose rows moved on one network: no NETWORK
+    A.setState({ fc: { key: 'cardkey', unit: 'sat' }, history: [{ label: 'NOVEMBER', items: cardRows.slice(0, 2).concat(mainRows) }] });
+    await settle();
+    v = V();
+    ok(v.histFCurShown === false && v.histFNetsShown === false, 'a bitcoin card with Cashu rows only: no CURRENCY and no NETWORK in its filter', JSON.stringify([v.histFCurShown, v.histFNetsShown]));
+    A.fcHistNotes = keepNotes;
+    A.setState({ histCard: '', stack: ['home'], screen: 'history', histFilter: 'all', histOffCur: [], histOffNet: [], histFrom: '' });
     A.loadHistory();
     await settle();
+    ok(!/\bALL\b/.test(textOf(w)) && !/RECEIVED/.test(textOf(w).replace(/Received/g, '')), 'HISTORY: no ALL / RECEIVED / SENT row at the top');
   }
 
   console.log('\nB8. a payment’s detail names its own mint');

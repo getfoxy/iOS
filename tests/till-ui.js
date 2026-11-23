@@ -781,7 +781,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const rows = v.historyGroups.reduce((a, g) => a.concat(g.items), []);
     // 1,200 and 700 sats at $ 80,000: $ 0.96 and $ 0.56
     eq(rows.map((r) => r.amtText.replace(/[^0-9.]/g, '')).sort(), ['0.56', '0.96'],'the keeper’s session: money in since it opened, nothing before, nothing out');
-    eq([v.histTitle, v.histFilterShown, v.histAuditShown, v.histTabsShown, v.histClearVis], ['THIS SESSION', false, false, false, 'hidden'],
+    eq([v.histTitle, !!v.histFabs, v.histAuditShown, !!v.histTabsShown, v.histClearVis], ['THIS SESSION', false, false, false, 'hidden'],
       'THIS SESSION: no filters, no books, no tabs, no clearing');
     ok(rows.every((r) => r.balText === ''), 'no running balance on a row');
     const before = JSON.stringify([A.state.screen, A.state.stack]);
