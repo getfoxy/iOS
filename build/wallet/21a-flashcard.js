@@ -1240,8 +1240,9 @@
           var x = pieces[nonce];
           if (!x || !x.date || x.spent) return;
           if (inFlight[nonce] || x.givenUp) return;
-          // (a piece at another mint is taken back there: counted as left, so the card is not marked taken back, P2-H9)
-          if (cardPieceMint(row, x) !== hereMint) { elsewhere += satsOf(x.amount); return; }
+          /* (a piece at another mint is taken back there: counted as left, so the card is not marked taken back, P2-H9; one gone from
+           * the card is not, as `later` counts none) */
+          if (cardPieceMint(row, x) !== hereMint) { if (!x.gone) elsewhere += satsOf(x.amount); return; }
           if (taken.indexOf(nonce) >= 0) return;
           if (x.date + after > now) {
             if (!x.gone) { later += satsOf(x.amount); soonest = soonest ? Math.min(soonest, x.date) : x.date; }

@@ -151,6 +151,27 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(back.sats > 0 && (await H.W.balanceSats()) === hb + back.sats, 'taken back at the mint they are at, though the card’s row names the other', JSON.stringify(back));
   });
 
+  /* ---- P2-H9: a piece at another mint already gone from the card is not counted as left there --------------------------------- */
+  await section('h9g', 'gone piece at another mint not counted as left', async () => {
+    const H = await funded({ second: true }, 6000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 512, pin: '1234' });
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    // (a piece filed at the other mint that a later read found gone from the card: nothing of it is left to take back there)
+    const all = JSON.parse(H.storage.getItem('foxy.flashcard.cards'));
+    all[card.key].pieces.ee01 = { keyset: '00aa', amount: 64, C: '02' + '11'.repeat(32), date: 1, mint: MINT2, gone: 1 };
+    H.storage.setItem('foxy.flashcard.cards', JSON.stringify(all));
+    const real = H.window.Date.now.bind(H.window.Date);
+    H.window.Date.now = () => real() + 366 * 86400000;
+    const back = await H.W.cardTakeBack(card.key).then((r) => r, (e) => ({ refused: (e && e.card) || String(e) }));
+    H.window.Date.now = real;
+    const row = JSON.parse(H.storage.getItem('foxy.flashcard.cards'))[card.key];
+    ok(back.sats === 512 && row.takenBack > 0, 'all of it taken back here: the card is marked taken back, the gone piece at the other mint not counted as left', JSON.stringify([back.sats || back.refused, row.takenBack]));
+  });
+
   /* ---- CRD-L1: pieces gone from the card and taken back by this phone are dropped from its file; nothing else is ----------------- */
   await section('l1', 'filed pieces pruned only when gone and taken back', async () => {
     const H = await funded({}, 6000);
