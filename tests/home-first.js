@@ -1059,19 +1059,36 @@ const USUAL_LAUNCH = ['[foxy] tor gate: the route is open, through Tor'];
     ok(app.meltQuotes() === 1, 'asked once', String(app.meltQuotes()));
   }
   {
-    /* The mint's own invoice needs no connection to be paid with a token. It goes to the confirmation first, which says it
-     * is paid as a token, and SEND makes it (QR-C1): the token was made at the scan once, and a payee could scan it off
-     * the screen for more than was agreed before the payer had read the amount. */
+    /* A connection on its way (every launch, and a return where Tor connects again): the mint's own invoice goes to the
+     * ordinary confirmation like any other, which waits at CHECKING and pays through the mint. No token is made: an online
+     * phone made a bearer token at the scan here once (QR-C1, the red team's rebuttal). */
     const app = await phoneAt(coming);
     app.ctx.W.invoiceFromThisMint = () => true;
+    ok(app.connecting() === true, '(a connection is on its way)');
+    app.acceptTarget(PRICED);
+    await wait(60);
+    const spec = app.confirmSpec();
+    ok(app.log.tokens.length === 0 && app.state.screen === 'sendConfirm' && !app.log.cards.length
+       && spec.cta === 'CHECKING…' && !(spec.stack || []).some((x) => x.label === 'PAID AS'),
+       'the mint\u2019s own invoice, scanned while the connection is on its way, goes to the ordinary confirmation at CHECKING, and no token is made',
+       JSON.stringify(app.log.tokens) + ' / ' + app.state.screen + ' / ' + spec.cta);
+  }
+  {
+    /* No connection and none coming: the mint's own invoice is paid with a token, which needs none. The confirmation comes
+     * first, saying it is paid as a token, and SEND makes it (QR-C1): the token was made at the scan once, and a payee
+     * could scan it off the screen for more than was agreed before the payer had read the amount. */
+    const app = await phoneAt(coming);
+    gaveUp(app.ctx.W);
+    app.ctx.W.invoiceFromThisMint = () => true;
+    ok(app.connecting() === false && app.offlineNow() === true, '(offline, and no connection coming)');
     app.acceptTarget(PRICED);
     await wait(60);
     ok(app.log.tokens.length === 0 && app.state.screen === 'sendConfirm' && !app.log.cards.length,
-       'an invoice from the mint this phone is on goes to the confirmation, and no token is made yet', JSON.stringify(app.log.tokens) + ' / ' + app.state.screen);
+       'offline, an invoice from the mint this phone is on goes to the confirmation, and no token is made yet', JSON.stringify(app.log.tokens) + ' / ' + app.state.screen + ' / ' + app.log.cards.map((c) => c.kind));
     const spec = app.confirmSpec();
     const paidAs = (spec.stack || []).find((x) => x.label === 'PAID AS');
     ok(spec.cta === 'SEND ₿ 17' && !spec.ctaBusy && paidAs && paidAs.value === 'A TOKEN',
-       'which says the amount and that it is paid as a token, and offers SEND, with no connection waited for', spec.cta + ' / ' + JSON.stringify(paidAs));
+       'which says the amount and that it is paid as a token, and offers SEND', spec.cta + ' / ' + JSON.stringify(paidAs));
     ok(app.meltQuotes() === 0, 'nothing is asked of the mint');
     spec.go();
     ok(app.log.tokens.length === 1 && app.log.tokens[0] === 17, 'SEND makes the token for the invoice\u2019s amount', JSON.stringify(app.log.tokens));

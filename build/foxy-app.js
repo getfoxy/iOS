@@ -378,13 +378,14 @@ class Component extends DCLogic {
     return this.shortId(s.recipient || '');
   }
 
-  /* The send confirmation is for a token, not Lightning: offline, for the invoice from this phone's own mint that the scan
-   * sent here (`acceptTarget`). Back online, the same invoice is the ordinary confirmation again, paid by Lightning. */
+  /* The send confirmation is for a token, not Lightning: offline with no connection coming, for the invoice from this
+   * phone's own mint that the scan sent here (`acceptTarget`). Back online, or with a connection on its way, the same
+   * invoice is the ordinary confirmation again, paid through the mint. */
   /** @returns {boolean} */
   payingAsToken() {
     const s = this.state;
     return s.screen === 'sendConfirm' && s.recipientKind === 'invoice' && !!s.payAsToken && s.payAsToken === s.recipient
-      && !!(this.offlineNow && this.offlineNow());
+      && !!(this.offlineNow && this.offlineNow()) && !(this.connecting && this.connecting());
   }
 
   /* Offline, an invoice from this phone's own mint (QR-C1): the amount, that it is paid as a token they scan off this
@@ -11682,8 +11683,13 @@ class Component extends DCLogic {
     }
     /* To the confirmation first, its amount and "paid as a token" said, and SEND makes the token (QR-C1). The token was
      * made and put on screen at the scan once: a payee standing there who showed a QR for more than was agreed could scan
-     * it off the screen before the payer had read the amount. One tap more, offline only. */
-    if (off && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
+     * it off the screen before the payer had read the amount. One tap more, offline only.
+     *
+     * And only with no connection coming. At every launch, and on a return where Tor connects again, the phone works
+     * offline until it is up (home first), so this came first then too and an online phone made a bearer token at the
+     * scan. With a connection on its way the invoice goes to the ordinary confirmation below, which waits at CHECKING
+     * and pays through the mint. */
+    if (off && !this.connecting() && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
       console.log('[foxy] offline, and the invoice is from this mint: to the confirmation, to be paid with a token');
       this.setState(p => ({
         screen: 'sendConfirm', stack: p.stack.concat([p.screen]), flow: 'send', asset: 'BITCOIN', network: 'LIGHTNING',

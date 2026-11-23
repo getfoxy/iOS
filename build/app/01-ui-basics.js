@@ -376,13 +376,14 @@ class Component extends DCLogic {
     return this.shortId(s.recipient || '');
   }
 
-  /* The send confirmation is for a token, not Lightning: offline, for the invoice from this phone's own mint that the scan
-   * sent here (`acceptTarget`). Back online, the same invoice is the ordinary confirmation again, paid by Lightning. */
+  /* The send confirmation is for a token, not Lightning: offline with no connection coming, for the invoice from this
+   * phone's own mint that the scan sent here (`acceptTarget`). Back online, or with a connection on its way, the same
+   * invoice is the ordinary confirmation again, paid through the mint. */
   /** @returns {boolean} */
   payingAsToken() {
     const s = this.state;
     return s.screen === 'sendConfirm' && s.recipientKind === 'invoice' && !!s.payAsToken && s.payAsToken === s.recipient
-      && !!(this.offlineNow && this.offlineNow());
+      && !!(this.offlineNow && this.offlineNow()) && !(this.connecting && this.connecting());
   }
 
   /* Offline, an invoice from this phone's own mint (QR-C1): the amount, that it is paid as a token they scan off this

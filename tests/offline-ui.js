@@ -511,11 +511,11 @@ densityDrives();
     'the card is the same one, from the same function');
   /* To the confirmation first, which says it is paid as a token, and SEND makes it (QR-C1): no token is made at the scan,
    * which put one on screen for a payee to scan before the payer had read the amount. */
-  check('the mint\'s own invoice goes to the token confirmation first, coming or not, and no token is made at the scan',
-    accept.search(/if \(off && W\.invoiceFromThisMint && W\.invoiceFromThisMint\(t\)\) \{[\s\S]{0,400}screen: 'sendConfirm'[\s\S]{0,300}payAsToken: t/) >= 0
+  check('the mint\'s own invoice goes to the token confirmation first when no connection is coming, and no token is made at the scan',
+    accept.search(/if \(off && !this\.connecting\(\) && W\.invoiceFromThisMint && W\.invoiceFromThisMint\(t\)\) \{[\s\S]{0,400}screen: 'sendConfirm'[\s\S]{0,300}payAsToken: t/) >= 0
     && !/payThisMintWithToken/.test(accept)
-    && accept.search(/off && W\.invoiceFromThisMint/) < accept.search(/off && !this\.connecting\(\)/),
-    'a token needs no connection to make, and SEND on the confirmation makes it');
+    && accept.search(/off && !this\.connecting\(\) && W\.invoiceFromThisMint/) < accept.search(/if \(off && !this\.connecting\(\)\) \{/),
+    'only with no connection coming (one on its way goes to the ordinary confirmation), and SEND on the confirmation makes it');
   check('and that confirmation\'s SEND is what makes the token',
     /payAsTokenSpec\(\) \{[\s\S]{0,900}go: \(\) => this\.payThisMintWithToken\(sats\)/.test(app)
     && /'PAID AS', value: 'A TOKEN'/.test(app),

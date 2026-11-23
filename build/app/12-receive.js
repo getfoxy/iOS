@@ -1307,8 +1307,13 @@
     }
     /* To the confirmation first, its amount and "paid as a token" said, and SEND makes the token (QR-C1). The token was
      * made and put on screen at the scan once: a payee standing there who showed a QR for more than was agreed could scan
-     * it off the screen before the payer had read the amount. One tap more, offline only. */
-    if (off && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
+     * it off the screen before the payer had read the amount. One tap more, offline only.
+     *
+     * And only with no connection coming. At every launch, and on a return where Tor connects again, the phone works
+     * offline until it is up (home first), so this came first then too and an online phone made a bearer token at the
+     * scan. With a connection on its way the invoice goes to the ordinary confirmation below, which waits at CHECKING
+     * and pays through the mint. */
+    if (off && !this.connecting() && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
       console.log('[foxy] offline, and the invoice is from this mint: to the confirmation, to be paid with a token');
       this.setState(p => ({
         screen: 'sendConfirm', stack: p.stack.concat([p.screen]), flow: 'send', asset: 'BITCOIN', network: 'LIGHTNING',
