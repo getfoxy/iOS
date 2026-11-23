@@ -77,14 +77,16 @@
         if (t && t.dir === 'in' && t.settled && t.hash) paid[t.hash] = true;
       });
       var n = 0;
-      // the rows this walk marked, by the names of their invoices (see `finish`)
+      /* The rows this walk marked, by the names of their invoices (see `finish`): `true` for one marked by its own
+       * invoice, or the name of the card's payment that marked it. */
       var marked = {};
-      function mark(r) { r.paid = true; if (r.hash) marked[r.hash] = true; n++; }
+      function mark(r, card) { r.paid = true; if (r.hash) marked[r.hash] = card || true; n++; }
       s.rows.forEach(function (r) {
         /* Paid by its invoice's own entry, or by a card's payment, which is an entry of its own and is noted on the
          * row as soon as it has a name (`splitNoteCard`). Only an entry that has settled counts, so a payment taken
          * on trust ticks nothing until it has been swapped. */
-        if (!r.paid && ((r.hash && paid[r.hash]) || (r.card && paid[r.card]))) mark(r);
+        if (!r.paid && r.hash && paid[r.hash]) mark(r);
+        else if (!r.paid && r.card && paid[r.card]) mark(r, r.card);
       });
 
       function finish() {
@@ -97,7 +99,25 @@
          * ends, and nowhere if the bill has gone. */
         var now = load(K.split, null);
         if (!now || !now.rows) return n;
-        now.rows.forEach(function (r, k) { if (r.hash && marked[r.hash]) { r.paid = true; splitCloseShare(now, k); } });
+        /* A row marked by a card's payment is ticked only while that payment still stands: on the row as it is now,
+         * and settled in the history as it is now. The walk can take a while, and a card's payment kept offline can
+         * end unsettled under it (`cardKeptEnd` opens its share again and marks its entry failed): ticking the row
+         * from what the walk read at its start said that share was paid with the money gone (red team 2026-11-22,
+         * SPL-H1). */
+        var settledNow = {};
+        load(K.log, []).forEach(function (t) {
+          if (t && t.dir === 'in' && t.settled && t.hash) settledNow[t.hash] = true;
+        });
+        now.rows.forEach(function (r, k) {
+          var how = r.hash && marked[r.hash];
+          if (!how) return;
+          if (how !== true && !(r.card === how && settledNow[how])) {
+            console.warn('[foxy] split: a card\u2019s payment that marked a share no longer stands \u2014 the share stays owed');
+            n -= 1;
+            return;
+          }
+          r.paid = true; splitCloseShare(now, k);
+        });
         if (now.rows.every(function (r) { return r.paid; })) {
           /* Marked, not deleted.
            *
@@ -160,10 +180,22 @@
               });
             }
             if (state === 'PAID') {
+              /* Not a quote Foxy has given up on, as the sweep and the watcher hold it (15-receiving.js): each claim
+               * reserves counters the mint may never sign, and this walk runs on every history load. A refused claim
+               * is filed as paid and not collected (`noteClaimTrouble`), so its card offers TRY AGAIN by hand (red
+               * team 2026-11-22, SPL-H3). */
+              var onFile = load(K.quotes, []).concat(load(K.quotesOld, []))
+                .filter(function (e) { return e && e.quote === r.hash; })[0];
+              var u = onFile && onFile.unclaimed;
+              if (u && (u.gaveUp || u.badSignatures || u.refused >= 3)) {
+                console.log('[foxy] split: a share\u2019s invoice Foxy gave up claiming is left for its card');
+                return;
+              }
               // paid and never claimed: the money is at the mint waiting
               return FoxyWallet.claim(r.hash).then(function () {
                 mark(r);
               }).catch(function (e) {
+                noteClaimTrouble(r.hash, e);
                 console.warn('[foxy] split: claim of', r.hash, 'failed —', FoxyWallet.reason(e));
               });
             }

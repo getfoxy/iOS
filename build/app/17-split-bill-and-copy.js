@@ -37,7 +37,8 @@
     const jobs = [];
     for (let i = 0; i < n; i++) {
       const sats = Math.round((sh[i + 1] / 100) / px * 1e8);
-      jobs.push(W.invoice(sats, 'Split ' + (i + 2) + ' of ' + this.spWaysN(), W.expiry.split));
+      // (no third argument: `invoice` takes options, never an expiry, and the mint sets the window; red team SPL-H2)
+      jobs.push(W.invoice(sats, 'Split ' + (i + 2) + ' of ' + this.spWaysN()));
     }
 
     Promise.all(jobs).then(list => {

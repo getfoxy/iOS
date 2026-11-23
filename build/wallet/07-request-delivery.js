@@ -117,6 +117,12 @@
   // a bill's requests (19-bill-split.js): one share's once it is paid, every one when the bill is stopped or replaced
   function splitCloseShare(bill, k) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':' + k) : 0; }
   function splitCloseBill(bill) { return (bill && bill.id) ? closeRequests('split:' + bill.id + ':') : 0; }
+  /* Whether an unpaid share of the bill on file is this invoice (`sweepQuotes` keeps its record while one is). */
+  function splitHoldsQuote(quote) {
+    if (!quote) return false;
+    var bill = load(K.split, null);
+    return !!(bill && Array.isArray(bill.rows) && bill.rows.some(function (r) { return r && !r.paid && r.hash === quote; }));
+  }
 
   // why a request cannot be paid now that its twin has been, or it was closed (`closeRequests`), or ''
   function twinShut(open) {
