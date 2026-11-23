@@ -54,6 +54,11 @@
 // payment held to a payment's shape, a Nostr send to its size), is a module too, FoxyDeliveryRules: it needs Foundation only.
 // DeliveryRulesTests imports it as FoxyDeliveryRules here and as Foxy in the app.
 //
+// Foxy/Nostr (the inbox and the delivery) is a module too, FoxyNostr: it needs nothing of the app but its Route,
+// MintCircuit and LogRedaction, which PackageStubs.swift stands in for here (no socket opens), and Foxy/Keychain's
+// NUT13.wipe, copied there. LowsaNostrTests imports it here and Foxy in the app; LowsaSourceTests reads the files
+// that need the app (the bridge).
+//
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
 // tools/check-all.sh runs this, and GitHub's checks run it on macOS.
@@ -114,9 +119,16 @@ let package = Package(
             name: "FoxyDeliveryRules",
             path: "Sources/FoxyDeliveryRules"
         ),
+        .target(
+            name: "FoxyNostr",
+            dependencies: ["CSecp256k1"],
+            path: "Sources/FoxyNostr"
+        ),
+
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules"],
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules",
+                           "FoxyNostr"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -166,6 +178,8 @@ let package = Package(
                 "DeliveryRulesTests.swift",
                 "CardReselectTests.swift",
                 "BackgroundCloseTests.swift",
+                "LowsaNostrTests.swift",
+                "LowsaSourceTests.swift",
             ]
         ),
     ]

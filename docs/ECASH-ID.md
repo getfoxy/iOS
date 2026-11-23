@@ -197,13 +197,21 @@ instant. A payer whose clock is a day behind posts to
 yesterday's and today's keys, and is still heard; one a day ahead is heard a
 day late.
 
-**One relay a listen.** The REQs go to one relay of the three, picked at random,
-on a circuit of its own; one that fails, drops the socket, refuses a REQ
-(CLOSED), sends a NOTICE before ending them, or leaves thirty seconds without
-ending the next of them or sending a wrap (`relayDeadline`, counted from the
-first REQ having gone, so a slow circuit is not counted) is let go and the next
-is tried. A payment is still posted to all
-three, so the one asked holds it.
+**Two relays a listen, one at a time.** The REQs go to one relay of the three,
+picked at random, on a circuit of its own; once it has ended every REQ, the
+same REQs go to a second (`cashuIdRelaysWanted`). A payer's wrap can sit at one
+relay of the three, and a day one relay answered empty was never asked again.
+One that fails, drops the socket, refuses a REQ (CLOSED), sends a NOTICE before
+ending them, or leaves thirty seconds without ending the next of them or
+sending a wrap (`relayDeadline`, counted from the first REQ having gone, so a
+slow circuit is not counted) is let go and the next is tried. A payment is
+still posted to all three.
+
+**A REQ cut short is not heard.** A relay answers at most 500 wraps a page,
+and a REQ is read back eight pages. A REQ whose answer was cut (its last page
+full with older wraps before it, a full page all in one second, one that
+reached its `since`, or a page filled by wraps too large to read) is not
+handed back as heard, and the listen answers "0": its days are asked again.
 
 **`Q` itself is never asked for.** It is all a relay needs to work out every
 day's keys, past and future, so a single REQ naming it would undo the drop
@@ -261,7 +269,10 @@ ID always was (`cashuIdInboxOpen {ids, any}`, `CashuID.listenAsks`). Each ID's
 sixteen keys of each of its days fall in the window's eleven three-day groups;
 a group gets one REQ when it holds none, otherwise the next power of two at or
 above the REQs its keys fill, 48 keys a REQ (three days of one ID, or one day
-of three), the rest filler made for that REQ, its `since` two days before its
+of three), the rest filler worked out for that REQ from its own keys' secrets
+and a secret of the day made from the seed, so the same listen asked twice in
+one day is the same REQs (two laid side by side leave no real key alone) and
+the next day's are others, its `since` two days before its
 group's oldest day. One ID alone is the eleven REQs above. At most sixteen REQs
 are open at once: the rest wait, and each that ends is closed (`CLOSE`) for the
 next while any wait. They are sent oldest group first and today's last, the

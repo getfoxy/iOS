@@ -1,0 +1,63 @@
+import XCTest
+@testable import Foxy
+
+/// The red team's lows of 2026-11-22 in files that need the whole app (the bridge, OrbotLink, TorService), read as
+/// source here, and the one hand-off between queues that carries a secret to its wipe (M9.3), run. In
+/// tools/nativetests and FoxyTests alike.
+final class LowsaSourceTests: XCTestCase {
+
+    private func source(_ path: String) throws -> String {
+        try String(contentsOf: repoRoot().appendingPathComponent(path), encoding: .utf8)
+    }
+
+    private func base(_ bytes: [UInt8]) -> UnsafeRawPointer? {
+        bytes.withUnsafeBytes { $0.baseAddress }
+    }
+
+    /// A wipe of an array another holder shares zeroes a copy: the original lives on (what M9.3 found). A value taken
+    /// out of a `HandOff` is the only holder, so its wipe zeroes the bytes where they are.
+    func testAHandedOffSecretIsWipedWhereItIs() throws {
+        var shared: [UInt8] = (1...32).map { UInt8($0) }
+        let kept = shared
+        let at = base(shared)
+        NUT13.wipe(&shared)
+        XCTAssertNotEqual(base(shared), at, "the wipe of a shared array zeroed the bytes in place")
+        XCTAssertFalse(NUT13.isZero(kept), "the other holder's bytes are untouched: the hazard the hand-off avoids")
+
+        var made: [UInt8]? = (1...32).map { UInt8($0) }
+        let hand = HandOff(Result<[UInt8], Error>.success(made!))
+        let original = base(made!)
+        made = nil
+        var secret: [UInt8] = []
+        switch hand.take() {
+        case .success(let bytes)?: secret = bytes
+        default: XCTFail("nothing handed over")
+        }
+        XCTAssertEqual(base(secret), original, "taken, the bytes moved")
+        NUT13.wipe(&secret)
+        XCTAssertEqual(base(secret), original, "the wipe zeroed a copy: another holder kept the bytes")
+        XCTAssertTrue(NUT13.isZero(secret))
+        XCTAssertNil(hand.take(), "handed over twice")
+    }
+
+    /// The Ecash ID's inbox: secrets carried in a HandOff, stable fillers worked out from a secret of the day, two
+    /// relays, and "1" (every ID heard) only for a listen nothing cut (red team EID-P3, EID-S3, M9.1/EID-S4, M9.3).
+    func testTheEcashIDsListenIsHeardOnlyWhole() throws {
+        let text = try source("Foxy/Bridge/FoxyBridge+CashuID.swift")
+        XCTAssertTrue(text.contains("stablePads: true, padSalt: wanted.salt"), "the ID's fillers are fresh each listen")
+        XCTAssertTrue(text.contains("inbox.relaysWanted = Self.cashuIdRelaysWanted"))
+        XCTAssertTrue(text.contains("static let cashuIdRelaysWanted = 2"))
+        XCTAssertTrue(text.contains("cutShort: inbox.cutShort"), "a cut listen answers 1")
+        XCTAssertTrue(text.contains("let hand = HandOff(read)"), "the day's secrets ride in a captured Result")
+        XCTAssertTrue(text.contains("HandOff(Result { try SeedActions.cashuIdRecoverySecret(.live) })"))
+        XCTAssertFalse(text.contains("switch read {"), "a secret is read out of a Result still held")
+    }
+
+    /// A till code dropped is let go of in the one inbox, whose name in `open` is never a code's (red team DEP-T8.2).
+    func testADroppedTillCodeIsLetGoOfInTheOpenInbox() throws {
+        let text = try source("Foxy/Bridge/FoxyBridge+Till.swift")
+        XCTAssertTrue(text.contains("inbox.forget(key)"))
+        XCTAssertFalse(text.contains("open.removeValue(forKey: id)"), "the code's id looked up where only \"codes\" is")
+        XCTAssertFalse(text.contains("made[\"codes\"]"))
+    }
+}

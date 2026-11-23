@@ -244,12 +244,20 @@ final class NostrInboxTests: XCTestCase {
         // no relay: the socket is a test's (nothing is opened over Tor or anywhere else)
         inbox.connect = { _, _ in nil }
         let boxes = FoxyBridge.TillInboxes()
-        boxes.start(["codes": inbox], codes: [ka: "aaaaaaaaaaaaaaaa", kb: "bbbbbbbbbbbbbbbb"]) { _ in }
+        boxes.start([FoxyBridge.TillInboxes.combined: inbox], codes: [ka: "aaaaaaaaaaaaaaaa", kb: "bbbbbbbbbbbbbbbb"]) { _ in }
         XCTAssertEqual(boxes.code(for: ka), "aaaaaaaaaaaaaaaa")
         XCTAssertEqual(boxes.code(for: kb.uppercased()), "bbbbbbbbbbbbbbbb", "a key is read in either case")
         boxes.drop("aaaaaaaaaaaaaaaa")
         XCTAssertNil(boxes.code(for: ka), "a dropped code still had its payments handed on")
         XCTAssertEqual(boxes.code(for: kb), "bbbbbbbbbbbbbbbb", "dropping one code took another off")
+        // the dropped code's secret goes from the one inbox now, not at the next open (red team DEP-T8.2)
+        XCTAssertFalse(inbox.holds(ka), "a dropped code's key stayed in the open inbox")
+        XCTAssertTrue(inbox.holds(kb))
+        XCTAssertNotNil(boxes.open[FoxyBridge.TillInboxes.combined], "the other code stopped being listened on")
+        // and with no code left, the inbox closes
+        boxes.drop("bbbbbbbbbbbbbbbb")
+        XCTAssertFalse(inbox.holds(kb))
+        XCTAssertNil(boxes.open[FoxyBridge.TillInboxes.combined])
         boxes.close()
         XCTAssertNil(boxes.code(for: kb))
     }
