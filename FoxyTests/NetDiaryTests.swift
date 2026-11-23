@@ -127,6 +127,21 @@ final class NetDiaryTests: XCTestCase {
         XCTAssertTrue(kept.contains("<cashu token,") && kept.contains("<lightning invoice,") && kept.contains("<hex, 64 chars"), kept)
     }
 
+    /// An LNURL, a bitcoin address, a Nostr public key and a BOLT12 offer name a payee or a person too (red team 2026-11-22
+    /// NET-M2): none reaches the log, and an ordinary line with a keyset id and a count is left as it was.
+    func testRedactionTakesOutTheOtherPayeeShapes() {
+        let lnurl = "lnurl1dp68gurn8ghj7um9wfmxjcm99e3k7mf0v9cxj0m385ekvcenxc6r2c35xvukxefcv5mkvv34x5ekzd3ev56nyd3hxqurzepexejxxepnxscrvwfnv9nxzcn9xq6xyefhvgcxxcmyxymnserxfq5fns"
+        let segwit = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        let legacy = "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"
+        let npub = "npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6"
+        let offer = "lno1pg257enxv4ezqcneype82um50ynhxgrwdajx283qfwdpl28qqmc78ymlvhmxcsywdk5wrjnj36jryg488qwlrnzyjczlqs85ck65ycmkdk92smwt9zuewdzfe7v4aavvaz5kgv9mkk63v3s0ge0f099kssh3yc95qztx504hu92hnx8ctzhtt08pgk0texz0509tk"
+        let kept = LogRedaction.redact("[foxy] to \(lnurl) \(segwit) \(legacy) \(npub) \(offer)")
+        for shape in [lnurl, segwit, legacy, npub, offer] { XCTAssertFalse(kept.contains(shape), kept) }
+        XCTAssertTrue(kept.contains("<lnurl,") && kept.contains("<bitcoin address,") && kept.contains("<nostr key,") && kept.contains("<bolt12 offer,"), kept)
+        let plain = "[foxy] mint m.test | keyset 00b4cd27d8861a44 | 12 proofs | took 1320 ms"
+        XCTAssertEqual(LogRedaction.redact(plain), plain)
+    }
+
     /// A Lightning address names a person: the whole of it goes, the host after the at-sign with the name before it, and the
     /// key names that carry an at-sign before a unit (a pile "...@usd") are not mistaken for one.
     func testRedactionTakesOutALightningAddress() {
