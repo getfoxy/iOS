@@ -60,4 +60,31 @@ final class LowsaSourceTests: XCTestCase {
         XCTAssertFalse(text.contains("open.removeValue(forKey: id)"), "the code's id looked up where only \"codes\" is")
         XCTAssertFalse(text.contains("made[\"codes\"]"))
     }
+
+    /// Orbot's key is kept only on an answer that passed the checks: a VPN up, and Orbot's JSON (red team P2-M6).
+    func testOrbotsKeyIsKeptOnlyAfterTheChecks() throws {
+        let text = try source("Foxy/Network/OrbotLink.swift")
+        let save = try XCTUnwrap(text.range(of: "SeedStore.save(trying, key: tokenKey)"))
+        let vpn = try XCTUnwrap(text.range(of: "!vpnActive()"))
+        XCTAssertLessThan(vpn.lowerBound, save.lowerBound, "the key is stored before the VPN is checked")
+        XCTAssertTrue(text.contains("KeyAnswer.after(code: code, isOrbot: doubt == nil && next != .absent)"))
+    }
+
+    /// An onion address Tor makes after its ten seconds is ended, not left up detached (red team TAP-M11).
+    func testALateOnionAddressIsEnded() throws {
+        let text = try source("Foxy/Tor/TorService.swift")
+        let add = try XCTUnwrap(text.components(separatedBy: "static func addOnion(").dropFirst().first)
+        let late = try XCTUnwrap(add.components(separatedBy: "late: {").dropFirst().first)
+        XCTAssertTrue(late.prefix(700).contains("removeOnion(id)"), "a late ServiceID is left up")
+        XCTAssertTrue(text.contains("if once.claimByTimeout() { done([], []) }"))
+        XCTAssertTrue(text.contains("if let late, once.timedOut {"))
+    }
+
+    /// The onion post fails on an error or a short body rather than reading what came (red team TAP-M9).
+    func testAnOnionPostReadsNoBrokenAnswer() throws {
+        let text = try source("Foxy/Network/OnionPost.swift")
+        let collect = try XCTUnwrap(text.components(separatedBy: "private func collect(").dropFirst().first)
+        XCTAssertFalse(collect.prefix(2000).contains("if complete || error != nil {"), "an answer is read on an error")
+        XCTAssertTrue(collect.prefix(2000).contains("HTTPAnswer.parse(buffer, lengthNeeded: true)"))
+    }
 }

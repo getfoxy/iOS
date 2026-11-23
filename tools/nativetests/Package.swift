@@ -54,10 +54,11 @@
 // payment held to a payment's shape, a Nostr send to its size), is a module too, FoxyDeliveryRules: it needs Foundation only.
 // DeliveryRulesTests imports it as FoxyDeliveryRules here and as Foxy in the app.
 //
-// Foxy/Nostr (the inbox and the delivery) is a module too, FoxyNostr: it needs nothing of the app but its Route,
-// MintCircuit and LogRedaction, which PackageStubs.swift stands in for here (no socket opens), and Foxy/Keychain's
-// NUT13.wipe, copied there. LowsaNostrTests imports it here and Foxy in the app; LowsaSourceTests reads the files
-// that need the app (the bridge).
+// Foxy/Nostr (the inbox and the delivery, FoxyNostr) and Foxy/Network's onion inbox, onion post and loopback
+// request (FoxyOnion) are modules too: they need nothing of the app but its Route, MintCircuit and LogRedaction, which
+// each module's PackageStubs.swift stands in for here (no socket opens), and Foxy/Keychain's NUT13.wipe, copied
+// there. LowsaNostrTests and LowsaOnionTests import them here and Foxy in the app; LowsaSourceTests reads the files
+// that need the app (OrbotLink, TorService, the bridge).
 //
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
@@ -124,11 +125,15 @@ let package = Package(
             dependencies: ["CSecp256k1"],
             path: "Sources/FoxyNostr"
         ),
+        .target(
+            name: "FoxyOnion",
+            path: "Sources/FoxyOnion"
+        ),
 
         .testTarget(
             name: "FoxyTests",
             dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules",
-                           "FoxyNostr"],
+                           "FoxyNostr", "FoxyOnion"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -179,6 +184,7 @@ let package = Package(
                 "CardReselectTests.swift",
                 "BackgroundCloseTests.swift",
                 "LowsaNostrTests.swift",
+                "LowsaOnionTests.swift",
                 "LowsaSourceTests.swift",
             ]
         ),
