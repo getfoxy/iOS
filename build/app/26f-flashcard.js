@@ -5708,8 +5708,21 @@
            * name no card: in the card's history it is the two taps. The quote the swap screen asked is marked here, a new one is asked with it. */
           if (fresh) q.card = sc.key;
           // a new one asked as the figure was typed (`mode` on `asked`), so what arrives is still that figure
-          const again = q.mode ? W.swapQuote(from, to, q.asked, { card: sc.key, [q.mode]: true }) : W.swapQuote(from, to, took, { card: sc.key });
-          this._swapRun = (fresh ? Promise.resolve(q) : again).then((q2) => W.swapRun(q2, (stage) => console.log('[foxy] card: swap ' + stage)));
+          /* What the swap spends is held to what came off the card (CRD-H8): a quote asked again that would spend more is asked once more
+           * for what came off, and one still over is not run (what came off is in this phone, NOT SWAPPED puts it back). */
+          const spends = (x) => Math.round(Number(x && (x.spend || x.total)) || 0);
+          const capped = (x) => {
+            if (spends(x) <= took) return x;
+            console.log('[foxy] card: the swap asked again would spend ' + spends(x) + ', more than the ' + took + ' that came off; asked for what came off');
+            return W.swapQuote(from, to, took, { card: sc.key }).then((x2) => {
+              if (spends(x2) <= took) return x2;
+              const over = /** @type {any} */ (new Error('The swap now costs more than came off the card. Nothing was swapped.'));
+              over.swapOver = true;
+              throw over;
+            });
+          };
+          const again = () => (q.mode ? W.swapQuote(from, to, q.asked, { card: sc.key, [q.mode]: true }) : W.swapQuote(from, to, took, { card: sc.key })).then(capped);
+          this._swapRun = (fresh ? Promise.resolve(q) : again()).then((q2) => W.swapRun(q2, (stage) => console.log('[foxy] card: swap ' + stage)));
           return this._swapRun.then((sw) => { this._swapRun = null; return sw; }, (e) => { this._swapRun = null; throw e; });
         })
         .then((sw) => {
@@ -5726,6 +5739,12 @@
         }, (e) => {
           this.hideMelt();
           this.setState({ swapBusy: false });
+          // (a tap cut short after part came off: that part is in this phone, and is put back or kept as any that came off, CRD-H8)
+          if (!(took > 0) && e && e.card === 'partial' && this.fcAmt(e) > 0) {
+            took = this.fcAmt(e);
+            if (e.hash) this.txIsNew(e.hash);
+            this.refreshBalance();
+          }
           // nothing came off the card: said as any card's refusal is, and the confirmation stays
           if (!(took > 0)) { this.fcFailed(e, { taken: true, again: () => this.fcSwapGo(q) }); return; }
           this.fcSwapBack(took, from, pin, sc.key, seen);

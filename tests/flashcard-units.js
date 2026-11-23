@@ -1202,6 +1202,88 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
          'and its screen shows both', JSON.stringify(v.fcPillRows.map((x) => x.big)));
       await settle();
     }
+    /* CRD-H8: a card's swap whose quote ran out while the card was held is asked again, and what it spends is held to what came off
+     * the card. A quote asked again "for what arrives" that would spend more is asked once more for what came off; one still over
+     * is not run, and NOT SWAPPED offers what came off back. */
+    for (const still of [false, true]) {
+      const a = screens();
+      const c = newCard(H, undefined, {});
+      await setUpAs(a, c, 2);
+      await add(H, c, 1000, 'usd');
+      c.tap();
+      a.fcRead();
+      await until('the card read with its dollars', () => !(a._fcTaps > 0) && a.state.fc && a.state.fc.bal && a.state.fc.bal.usd === 1000);
+      await uiSettle();
+      a.offlineNow = () => false;
+      Object.assign(a, new Function('return {' + [['26i-swap.js', 'swapUnits() {'], ['26i-swap.js', 'swapComing(u) {'], ['26i-swap.js', 'swapHave(u) {']]
+        .map(([f, sig]) => liftFrom(f, sig)).join(',\n') + '}')());
+      a.swapProbe = () => {};
+      vals(a).fcMenuItems.find((x) => x.label === 'SWAP').tap();
+      await uiSettle();
+      const q = await H.W.swapQuote('usd', 'sat', 400, a.swapComing('usd'));
+      // (run out, and asked "for what arrives": the swap screen's GET mode)
+      const stale = Object.assign({}, q, { expiresAt: Date.now() - 1000, mode: 'get', asked: q.get });
+      const real = H.W.swapQuote, asked = [];
+      H.W.swapQuote = (f, t, n, o) => {
+        asked.push([n, !!(o && o.get)]);
+        return real.call(H.W, f, t, n, o).then((x) => ((o && o.get) || still ? Object.assign({}, x, { spend: (Number(x.spend) || x.total) + 50 }) : x));
+      };
+      c.tap();
+      a.fcSwapGo(stale);
+      await until('the PIN pad', () => !!pad(a));
+      pad(a).type('1234');
+      await until('the swap to be asked or refused', () => a.state.screen === 'swapDone' || !!cardUp(a));
+      if (!still) {
+        c.tap();
+        await until('the second tap', () => !(a._fcTaps > 0) && (a.state.screen === 'swapDone' || !!cardUp(a)));
+      }
+      await uiSettle();
+      H.W.swapQuote = real;
+      if (still) {
+        ok(!!cardUp(a) && cardUp(a).title === 'NOT SWAPPED' && asked.length === 2 && asked[1][1] === false && asked[1][0] === q.spend,
+           'CRD-H8: still dearer than what came off when asked for that: not swapped, and what came off is offered back', JSON.stringify([cardUp(a) && cardUp(a).title, asked]));
+      } else {
+        ok(a.state.screen === 'swapDone' && asked.length === 2 && asked[1][1] === false && asked[1][0] === q.spend,
+           'CRD-H8: the swap asked again for what arrives would spend more than came off: asked for what came off, and swapped', JSON.stringify([a.state.screen, asked, q.spend]));
+      }
+      if (cardUp(a)) cardUp(a).press(cardUp(a).has('LEAVE IT') ? 'LEAVE IT' : (cardUp(a).has('DONE') ? 'DONE' : 'CLOSE'));
+      a.setState({ screen: 'flashcard', stack: [] });
+      await settle();
+    }
+    /* CRD-H8: the swap's first tap cut short after part came off: that part is in this phone, and NOT SWAPPED says so and offers it
+     * back; never "Nothing was taken". (The wallet's answer stood in for: part of it taken, the card gone.) */
+    {
+      const a = screens();
+      const c = newCard(H, undefined, {});
+      await setUpAs(a, c, 2);
+      await add(H, c, 1000, 'usd');
+      c.tap();
+      a.fcRead();
+      await until('the card read with its dollars', () => !(a._fcTaps > 0) && a.state.fc && a.state.fc.bal && a.state.fc.bal.usd === 1000);
+      await uiSettle();
+      a.offlineNow = () => false;
+      Object.assign(a, new Function('return {' + [['26i-swap.js', 'swapUnits() {'], ['26i-swap.js', 'swapComing(u) {'], ['26i-swap.js', 'swapHave(u) {']]
+        .map(([f, sig]) => liftFrom(f, sig)).join(',\n') + '}')());
+      a.swapProbe = () => {};
+      vals(a).fcMenuItems.find((x) => x.label === 'SWAP').tap();
+      await uiSettle();
+      const q = await H.W.swapQuote('usd', 'sat', 400, a.swapComing('usd'));
+      const realW = H.W.cardWithdraw;
+      H.W.cardWithdraw = () => Promise.reject(Object.assign(new Error('The card was taken away part way.'), { card: 'partial', amount: 200, unit: 'usd', cardUnit: 'usd', left: 199 }));
+      c.tap();
+      a.fcSwapGo(q);
+      await until('the PIN pad', () => !!pad(a));
+      pad(a).type('1234');
+      await until('the card over the screen', () => !!cardUp(a));
+      await uiSettle();
+      H.W.cardWithdraw = realW;
+      const k = cardUp(a);
+      ok(!!k && k.title === 'NOT SWAPPED' && /2\.00/.test(JSON.stringify(k.all || k)) && !/Nothing was taken/.test(JSON.stringify(k.all || k)),
+         'CRD-H8: part of it came off before the card left: NOT SWAPPED with that part, never "Nothing was taken"', JSON.stringify(k && (k.all || k.title)));
+      if (cardUp(a)) cardUp(a).press(cardUp(a).has('LEAVE IT') ? 'LEAVE IT' : 'CLOSE');
+      a.setState({ screen: 'flashcard', stack: [] });
+      await settle();
+    }
 
     /* The swap's second tap is held to the card on the screen (`fcSwapOn`'s key, the wallet's `only`): another card at the reader, with
      * the same PIN, is refused before anything is made for it; nothing goes on it or is owed to it, and TAP CARD on the right card puts the
@@ -1510,8 +1592,11 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const off21 = log21.filter((e) => e.memo === 'from card' && e.card === c.key && e.unit === 'usd')[0];
       if (!lapsed) ok(off21 && Number(off21.amount) === q.spend, tag + 'what came off the card is SPENDING, the fee on its pieces with it', JSON.stringify(off21 && off21.amount) + ' / ' + q.spend);
       if (lapsed) {
-        ok(asks.length === 1 && asks[0][2] === 400 && asks[0][3].worth === true && asks[0][3].card === c.key,
-           tag + 'asked again as it was typed: $ 4.00 of bitcoin, for this card', JSON.stringify(asks));
+        /* (and where that would spend more than came off the card, which the fee on the phone's own pieces can make it, asked once more
+         * for what came off and no more, CRD-H8) */
+        ok(asks.length >= 1 && asks.length <= 2 && asks[0][2] === 400 && asks[0][3].worth === true && asks[0][3].card === c.key
+           && (asks.length === 1 || (asks[1][2] === q.spend && !asks[1][3].worth && asks[1][3].card === c.key)),
+           tag + 'asked again as it was typed: $ 4.00 of bitcoin, for this card (or for what came off, where that costs more)', JSON.stringify(asks));
       } else {
         // (the shown quote is run while it holds; the taps can outlast it under load, and then it is asked again the same way)
         ok(asks.every((x) => x[2] === 400 && x[3].worth === true), tag + 'the quote shown is run, or one asked as it was typed', JSON.stringify(asks));
