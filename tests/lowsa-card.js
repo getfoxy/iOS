@@ -239,6 +239,39 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     await settle();
     ok(sends === 2, 'no answer within its time: SEND FOR PICKUP is not stuck, the next press sends', String(sends));
     done({ amount: 500, unit: 'sat' }); await settle();
+    // (L4) and the screen says so when the wallet refuses a second send to the card while the first is still on its way
+    const said = [];
+    const d = methods('26v-card-delivery.js', ['fcDropSend(key, sats, unit) {'], { window: { FoxyWallet: W } });
+    const shown = [];
+    Object.assign(d, { fcW: () => W, toast: (t) => said.push(t), fcLeaveAmount: () => {}, fcBoth: (n) => String(n), setState: () => {},
+      blockedCard: (id, o) => shown.push(o && o.title) });
+    W.cardDropSend = () => Promise.reject(Object.assign(new Error('Money for this card is still being sent. Nothing more was sent.'), { card: 'sending' }));
+    d.fcDropSend('k', 500, 'sat');
+    await settle();
+    d._fcDropBusy = {};
+    d.fcDropSend('k', 500, 'sat');
+    ok(shown.length === 0 && said.length === 2 && said.every((t) => /still being sent/.test(t)),
+       'L4: still sending, by the wallet’s mark or the button’s: the screen says so, and nothing is said NOT SENT', JSON.stringify([said, shown]));
+    W.cardDropSend = sendReal;
+
+    /* (L4) the wallet's own mark: a second send to the same card while the first is on its way is refused, whatever the screen let
+     * through after its two minutes; once the first settles, the next sends */
+    const H = await funded({ feePpk: 0 }, 20000);
+    if (H.W._cardDelivery) H.W._cardDelivery(true);
+    if (H.W.cardHandOff) H.W.cardHandOff(false);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    const as = (p) => p.then((x) => ({ x }), (e) => ({ e: (e && e.card) || String(e) }));
+    const rows0 = H.W.cardDropRows().length;
+    const first = as(H.W.cardDropSend(card.key, 300));
+    const second = await as(H.W.cardDropSend(card.key, 300));
+    const one = await first;
+    ok(one.x && one.x.amount === 300 && second.e === 'sending' && H.W.cardDropRows().length === rows0 + 1,
+       'L4: a second send to the card while the first is on its way is refused, and one drop-off is made', JSON.stringify([one.e || one.x.amount, second.e || 'sent', H.W.cardDropRows().length - rows0]));
+    const third = await as(H.W.cardDropSend(card.key, 200));
+    ok(third.x && third.x.amount === 200 && H.W.cardDropRows().length === rows0 + 2, 'L4: once it has settled, the next send goes', JSON.stringify(third.e || third.x.amount));
   });
 
   /* ---- CRD-H11: a card's payment out of this phone that is pending keeps its hold ---------------------------------------------- */

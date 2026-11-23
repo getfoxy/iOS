@@ -284,7 +284,10 @@
 
   /* The owner's send: `amount` in the card's unit (cents for dollars), made at the card's mint and filed for pickup. Resolves
    * { id, amount, unit, D, closes, pieces }. Refuses before anything is made: a card not this phone's, handed over, not at this
-   * phone's mint, with no route, or whose secret this phone does not trust now. */
+   * phone's mint, with no route, or whose secret this phone does not trust now, or while another send to the same card is still on
+   * its way (`cdSending`). */
+  // the cards a send for pickup is on its way to: a second send to one is refused until the first settles (review of the lows-a fixes, L4)
+  var cdSending = /** @type {Object<string, boolean>} */ ({});
   function cdSend(cardKey, amount, opts) {
     var o = opts || {};
     if (!CARD_DELIVERY) return Promise.reject(cdOffError('Sending money to a card for pickup is not in this version of Foxy. Nothing was sent.'));
@@ -308,6 +311,11 @@
     var want = denominations.reduce(function (a, b) { return a + b; }, 0);
     var R = String(row.refundKey).toLowerCase();
     var D = 0, keys = null;
+    /* (a screen that let its button go after two minutes with no answer, 26v-card-delivery.js `fcDropSend`, cannot make a second
+     * drop-off for the same card while the first may still make one) */
+    if (cdSending[cardKey]) return Promise.reject(cardError('sending', 'Money for this card is still being sent. Nothing more was sent.'));
+    cdSending[cardKey] = true;
+    var done = function () { delete cdSending[cardKey]; };
     return cardSecretsLoad(cardKey).then(function () {
       if (!cardSecretTrusted(cardKey)) throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
       // D: the hold from now, to the second, never a date this phone's own top-ups of the card use
@@ -341,7 +349,7 @@
       console.log('[foxy] card: ' + cardSaid(out.amount, unit) + ' sent for pickup, in ' + nonces.length + ' pieces, open until ' + (D - cardDateMargin()));
       setTimeout(function () { cdPostAll().then(null, function () {}); }, 0);
       return { id: out.id, amount: out.amount, unit: unit, D: D, closes: D - cardDateMargin(), pieces: nonces.length };
-    });
+    }).then(function (r) { done(); return r; }, function (e) { done(); throw e; });
   }
 
   // the largest piece a send may hold: the card's day's limit as this phone last read it (a larger piece the card refuses, 6A8F)
