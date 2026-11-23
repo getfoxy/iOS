@@ -258,6 +258,30 @@ async function main() {
       ok(again.done === false && JSON.stringify(every(c)) === snap, M + ': run again, nothing changes');
     }
 
+    /* a file with no token record of its own, and the old store's holding a piece the file holds: the record is kept
+     * aside whole, never put in the file field by field with its token taken out (STR-M3) */
+    {
+      const storage = await withRecord(w);
+      delete storage['foxy.cashu.outtoken'];
+      const rec = JSON.parse(storage[BRING]);
+      const enc = (ps) => w.payer.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat',
+        proofs: ps.map((p) => ({ id: p.id, amount: Number(p.amount), secret: p.secret, C: p.C })) });
+      const oldOut = { token: enc([w.both]), sats: Number(w.both.amount), unit: 'sat', mint: MINT, hash: 'old-sent-both', at: 1 };
+      rec.rounds.forEach((r) => { r.items = r.items.map((it) => (it[0] === 'foxy.cashu.outtoken' ? [it[0], JSON.stringify(oldOut)] : it)); });
+      storage[BRING] = JSON.stringify(rec);
+      const c = page({ storage, mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      const r = await c.W.bringIn();
+      await settle(50);
+      ok(r && r.done === true, M + ', STR-M3 blank file: brought in', JSON.stringify(r));
+      const out = c.storage.getItem('foxy.cashu.outtoken');
+      const keptRows = (read(c, LEFT, {})[FP] || {}).rows || {};
+      const kept = keptRows['foxy.cashu.outtoken'] || [];
+      ok(out === null && kept.length === 1 && kept[0].hash === 'old-sent-both' && kept[0].token === oldOut.token,
+        M + ', STR-M3 blank file: a token record holding a piece the file holds is kept aside whole, nothing of it put',
+        'file: ' + String(out).slice(0, 80) + '; aside: ' + JSON.stringify(Object.keys(keptRows).filter((k) => /outtoken/.test(k))));
+    }
+
     // a mint that does not answer: nothing written, and the next try (the mint back) finishes
     {
       const c = page({ storage: await withRecord(w), mint: w.mint, phone: w.phone });

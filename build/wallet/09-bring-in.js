@@ -206,6 +206,12 @@
     var mergeRow = function (key, more, text) {
       var have = now(key);
       if (bringBlank(have) || (typeof have === 'string' && BRING_EMPTY[have] === 1)) {
+        /* One record (BRING_WHOLE): put whole, or kept aside whole when it holds a piece this wallet holds; split field
+         * by field, its token went aside and its sats, mint and hash stood in the file as a record of nothing (STR-M3). */
+        if (BRING_WHOLE[key] === 1 && bringIsMap(more)) {
+          if (hits(more)) keepAside(key, more); else put(key, more, text);
+          return;
+        }
         if (Array.isArray(more)) {
           var l = joinList(key, key, [], more, key === K.log);
           if (l) put(key, l, key !== K.log && l.length === more.length ? text : undefined);
