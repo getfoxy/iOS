@@ -1687,7 +1687,9 @@
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;
-    try { cw = onCircuit(dw, 'till:check') || dw; } catch (e) { cw = dw; }
+    /* On a circuit of its own (`onCircuit` with no key makes a new label): one circuit for every check linked each customer's
+     * payment at the till to the next, at the mint (red team 2026-11-22, NET-M1, POS-M1). */
+    try { cw = onCircuit(dw, '') || dw; } catch (e) { cw = dw; }
     return statesOf(cw, list).then(function (states) {
       if (allUnspent(states)) return '';
       if (states.indexOf('PENDING') >= 0) return 'That ecash is being spent right now, so it was not taken.';

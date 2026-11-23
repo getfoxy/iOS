@@ -363,6 +363,16 @@ test('POS-L1', () => {
   ok(app('06-wallet-boot-and-restore.js').indexOf('c.away && c.awayAt && !(c.till && !this.state.till) &&') > 0, 'POS-L1 and the page raises no PAYMENT RECEIVED for it outside the till');
 });
 
+/* ---- NET-M1 (POS-M1): each till check of a token on a circuit of its own ------------------------------------------- */
+test('NET-M1', () => {
+  const t = wallet('08d-till.js');
+  ok(t.indexOf("'till:check'") < 0 && /onCircuit\(dw, ''\)/.test(fnSrc(t, 'tillAccept')), 'NET-M1 a till’s check of a token asks on a fresh circuit');
+  const labels = new Set();
+  const C = lift(wallet('03-seed-counters-logs.js'), ['circuitFor', 'newCircuitLabel'], { circuitByKey: {}, circuitKeys: [], hexOf: (b) => Buffer.from(b).toString('hex'), window: { crypto: globalThis.crypto } });
+  for (let i = 0; i < 5; i++) labels.add(C.circuitFor(''));
+  ok(labels.size === 5, 'NET-M1 and an empty key is a new circuit each time');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
