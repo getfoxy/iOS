@@ -1726,6 +1726,21 @@
     // a card at another mint paying this very code from there (`fcXmPay`): kept until that payment is over
     const x = this._fcXmLive;
     if (x && hash && x.hash === hash) return true;
+    /* Its melt at the card's mint pending, with this phone home again: kept until the mint answers it (the wallet's own asking settles
+     * it), then twenty seconds for the watch, as a card's sats paying a dollar code (POS-L2). */
+    const xp = this._fcXmPending;
+    if (xp && hash && xp.hash === hash) {
+      if (this.fcUsdInFlight(xp)) return true;
+      if (!xp.until) xp.until = Date.now() + 20000;
+      if (Date.now() < xp.until) return true;
+      this._fcXmPending = null;
+    }
+    /* A dollar card's cents paying this very bitcoin code (`fcBtcPay`): kept while they melt, and while that melt is with the mint
+     * unanswered (CRD-L4). */
+    const b = this._fcBtcLive;
+    if (b && hash && b.hash === hash && !b.done) {
+      if (b.melting || this.fcUsdInFlight(b)) return true;
+    }
     const u = this._fcUsd;
     if (!u || !hash || u.hash !== hash || u.done) return false;
     /* Its sats' payment with the mint, unanswered: the code is the one being paid, and stays until the mint answers
@@ -2324,7 +2339,10 @@
         /* (And the card wanting its PIN, whose pad comes up next: the tap after it is at the same mint, and backing out of the pad comes
          * home, `fcPayAsk`.) */
         if (xm) {
-          const goesOn = (e && e.card === 'interrupted' && e.resumable) || (e && e.card === 'waiting') || (e && e.card === 'pin-needed' && !pin);
+          /* (and a wrong PIN or a card gone before it signed, whose TRY AGAIN is a tap at the same mint for the same code: the visit and the
+           * code's hold stay for it, CRD-H10, POS-L2) */
+          const goesOn = (e && e.card === 'interrupted' && e.resumable) || (e && e.card === 'waiting') || (e && e.card === 'pin-needed' && !pin)
+            || (e && (e.card === 'wrong-pin' || e.card === 'gone'));
           if (goesOn) this.fcXmStay(); else this.fcXmHome();
         }
         // the unit of the card read, for TRY AGAIN's pad: a dollar card is asked its PIN for the cents it pays
@@ -2761,6 +2779,8 @@
       return;
     }
     btc.melting = true;
+    // (the code it pays is held while the cents melt into it, `fcUsdHolds`)
+    this._fcBtcLive = btc;
     const end = (paid) => {
       btc.melting = false;
       btc.done = true;
@@ -2810,6 +2830,8 @@
     const W = this.fcW();
     const said = String(plain || (e ? (W && W.reason ? W.reason(e) : e.message) : '') || '').trim();
     console.log('[foxy] card: the bitcoin invoice was not paid; the card’s cents stay in dollars — ' + said);
+    // (nothing is being checked now: the VERIFYING over the code goes, CRD-L4)
+    if (this.hideStage) this.hideStage('paidCheck');
     this.haptic && this.haptic('error');
     this.blockedCard('fc-btc-kept', {
       tone: 'warn', title: 'PAID IN DOLLARS',
@@ -3130,6 +3152,8 @@
     /* The mint has not said yet: the wallet's own asking settles the melt (from home as well), and the invoice lands when it is paid;
      * the melt's change, and the whole of a melt found not to have gone, are the card's, owed to it at its mint (`cardAwayLeft`). */
     const waiting = () => {
+      // (the code it pays is held until the mint answers, home or not: `fcUsdHolds`)
+      if (xm.hash && xm.bolt11) this._fcXmPending = { hash: xm.hash, bolt11: xm.bolt11 };
       this.fcXmHome();
       console.log('[foxy] card: the payment from the card’s mint is pending');
       this.toast('The card’s mint has not answered yet. The payment lands when it does.', true);

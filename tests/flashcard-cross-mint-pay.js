@@ -256,6 +256,38 @@ function booksGood(name, ...pages) {
     booksGood('a card with a PIN at another mint', H, R);
   }
 
+  /* ---- 2w: a wrong PIN: the code on screen is held for TRY AGAIN, and the visit stays (CRD-H10, POS-L2) ---------------- */
+  {
+    const { H, R, till } = await world();
+    const k = await satCard(H, 3000, '2468');
+    R.nfc = k;
+    const q = await bitcoinReceive(till, R, 900);
+    const cardBefore = k.balance();
+    k.tap();
+    till.payByCard();
+    await until('the confirmation', () => till.state.screen === 'fcXmConfirm' && !!(till.state.fcXm && till.state.fcXm.quote));
+    spec(till).go();
+    await until('the PIN pad', () => !!pad(till));
+    k.tap();
+    pad(till).type('1111');
+    await until('the wrong PIN said', () => !(till._fcTaps > 0) && !!card(till));
+    await settle();
+    ok(!!till._fcXmLive && till.fcUsdHolds(q.hash) === true, '2w a wrong PIN: the code on screen is held for TRY AGAIN, not given up for a new one',
+       JSON.stringify({ live: !!till._fcXmLive, holds: till.fcUsdHolds(q.hash), card: card(till).all }));
+    ok(card(till).has('TRY AGAIN'), '2w and TRY AGAIN is offered', card(till).all);
+    card(till).press('TRY AGAIN');
+    await until('the PIN pad again', () => !!pad(till));
+    k.tap();
+    pad(till).type('2468');
+    await until('the invoice to be paid at B', () => R.mint2.quotes[q.hash].state === 'PAID');
+    await tapDone(till, R);
+    await home(R);
+    await settle();
+    ok(cardBefore - k.balance() === 910, '2w TRY AGAIN with the right PIN pays that same code', String(cardBefore - k.balance()));
+    await R.W.claim(q.hash);
+    booksGood('a wrong PIN at another mint', H, R);
+  }
+
   /* ---- 3: offline ------------------------------------------------------------------------------------------------ */
   {
     const { H, R, till } = await world();
@@ -404,6 +436,7 @@ function booksGood(name, ...pages) {
     await settle();
     ok(till.toasts.indexOf('The card’s mint has not answered yet. The payment lands when it does.') >= 0, 'said as waiting, and the phone is home',
        JSON.stringify(till.toasts));
+    ok(till.fcUsdHolds(q.hash) === true, 'home again with the melt unanswered, the code it pays is still held (POS-L2)');
     const held = R.W.pendingMelts()[0];
     ok(!!held && bare(held.mint) === MINT && held.bolt11 === q.bolt11, 'the melt is held at the card’s mint as any unanswered payment is', JSON.stringify(held && { mint: held.mint }));
     H.mint.settleMelt(held.quote, 'paid');
@@ -411,6 +444,8 @@ function booksGood(name, ...pages) {
     await R.W.sweepMelts();
     await settle();
     ok(!R.W.pendingMelts().length && bare(R.W.mintUrl) === MINT2, 'the wallet’s own sweep settles it from home, with a wallet made for the card’s mint');
+    if (till._fcXmPending) till._fcXmPending.until = Date.now() - 1;
+    ok(till.fcUsdHolds(q.hash) === false, 'answered, and its twenty seconds for the watch over: the code is held no longer (POS-L2)');
     await R.W.claim(q.hash);
     booksGood('the melt unanswered', H, R);
   }

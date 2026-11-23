@@ -99,6 +99,34 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(b.moved.length === 0 && b.asked.length === 3 && /not moved/.test(b.toasts.join(' ')), 'still over after two smaller asks: nothing moves, and the money is said to be in this phone', JSON.stringify(b));
   });
 
+  /* ---- CRD-L4: a dollar card's cents paying a bitcoin code: the code held while they melt, VERIFYING gone when they did not -------- */
+  await section('l4', 'bitcoin code held while a card’s cents melt', async () => {
+    let melts = [], payAnswer = null;
+    const W = { pendingMelts: () => melts, pay: () => payAnswer, cardOutKeep: () => Promise.resolve(null), reason: (e) => String(e && e.message) };
+    const m = methods('26f-flashcard.js', ['fcUsdHolds(hash) {', 'fcUsdInFlight(usd) {', 'fcBtcPay(btc) {', 'fcBtcKept(btc, e, plain) {', 'fcBtcWaiting() {', 'fcBtcLand(btc) {'],
+      { window: { FoxyWallet: W } });
+    const hidden = [], cards = [];
+    Object.assign(m, { fcW: () => W, refreshBalance: () => {}, loadHistory: () => {}, txIsNew: () => {}, toast: () => {}, hideStage: (n) => hidden.push(n),
+      blockedCard: (k, sp) => cards.push(sp.title), fcFig: (n) => '$' + (n / 100).toFixed(2), cardFlowBusy: () => false, stageUp: () => false, _fcUsd: null });
+    const btc = { hash: 'h1', bolt11: 'lnbc1', pay: 300, held: '' };
+    let answer;
+    payAnswer = new Promise((r) => { answer = r; });
+    m.fcBtcPay(btc);
+    ok(m.fcUsdHolds('h1') === true, 'the bitcoin code is held while the card’s cents melt into it');
+    melts = [{ bolt11: 'lnbc1' }];
+    answer({ pending: true });
+    await settle();
+    ok(m.fcUsdHolds('h1') === true, 'and while that melt is with the mint unanswered');
+    melts = [];
+    ok(m.fcUsdHolds('h1') === false, 'answered: held no longer');
+    const btc2 = { hash: 'h2', bolt11: 'lnbc2', pay: 300, held: '' };
+    payAnswer = Promise.reject(new Error('no route'));
+    m.fcBtcPay(btc2);
+    await settle();
+    ok(cards.indexOf('PAID IN DOLLARS') >= 0 && hidden.indexOf('paidCheck') >= 0 && m.fcUsdHolds('h2') === false,
+       'not paid: PAID IN DOLLARS, the VERIFYING over the code taken down, and the code free for a new one', JSON.stringify({ cards, hidden }));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
