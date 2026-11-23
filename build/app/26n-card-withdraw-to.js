@@ -261,9 +261,21 @@
     // the fox, the figure following the quote and the move's own stages (26r-fox-wait.js); the melt loader where it cannot be drawn
     const fox = !!(this.foxUp && this.foxUp('wdMove', 'move', { forMs: this.MELT_PATIENCE_MS }));
     if (!fox) this.showMelt('Moving it to ' + name + '…', 0, { mint: name });
+    /* What leaves this phone (`gross`, in the card's unit) is held to what came off the card: a quote that costs more is asked again
+     * smaller, twice at most, and never draws on what the phone held there before (CRD-H7). */
+    let over = 2;
     const ask = (n, left) => {
       if (!(n > 0)) return Promise.reject(new Error('What came off the card is too little to cross: the fees would take it all.'));
-      return W.transferQuote(from, n, how).then(null, (e) => {
+      return W.transferQuote(from, n, how).then((plan) => {
+        const gross = Math.round(Number(plan && plan.gross) || 0);
+        if (!(gross > got)) return plan;
+        if (!(over > 0)) throw new Error('Crossing it costs more than came off the card.');
+        over -= 1;
+        // smaller by what it is over, in sats (in dollars, by the same share)
+        const less = u === 'sat' ? n - (gross - got) : Math.floor(n * got / gross);
+        console.log('[foxy] card: WITHDRAW TO: the crossing comes to ' + this.unitFigure(gross, u) + ', more than the ' + this.unitFigure(got, u) + ' that came off; asked again smaller');
+        return ask(Math.min(less, n - 1), left);
+      }, (e) => {
         if (!(left > 0)) throw e;
         const fits = Math.round(Number(e && e.foxyFits) || 0);
         if (u === 'sat' && fits > 0 && fits < n) return ask(fits, left - 1);

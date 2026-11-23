@@ -75,6 +75,30 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(none.length === 1 && none[0].unit === 'sat', 'nothing to ask: one sats ask, as a receive with no dollars has', JSON.stringify(none));
   });
 
+  /* ---- CRD-H7: WITHDRAW TO another mint never sends more than came off the card ------------------------------------------------ */
+  await section('h7', 'withdraw-to crossing capped at what came off', async () => {
+    const run = async (grossOf) => {
+      const asked = [], moved = [], toasts = [];
+      const W = { mintUrl: 'https://a.test', reason: (e) => String(e && e.message),
+        transferQuote: (from, n) => { asked.push(n); return Promise.resolve({ gross: grossOf(n), net: n }); },
+        moveRun: (plan) => { moved.push(plan); return Promise.resolve({ sats: plan.net }); }, connect: () => Promise.resolve() };
+      const m = methods('26n-card-withdraw-to.js', ['fcWdLand(n, unit) {', 'fcWdCross(got, unit) {'], { window: { FoxyWallet: W } });
+      Object.assign(m, { _fcWdTo: 'https://b.test', _fcWd: { card: 'https://a.test', unit: 'sat' }, _fcWdFee: 10,
+        mintNameOf: (u) => u, showMelt: () => {}, hideMelt: () => {}, unitFigure: (n) => String(n), refreshBalance: () => {}, loadHistory: () => {},
+        toast: (t) => toasts.push(t) });
+      m.fcWdCross(1000, 'sat');
+      await settle();
+      return { asked, moved, toasts };
+    };
+    // the fee came out at 40 where the list said 10: 990 asked costs 1,030
+    const a = await run((n) => n + 40);
+    ok(a.moved.length === 1 && a.moved[0].gross <= 1000, 'a higher fee: asked again smaller, and what leaves is within the 1,000 that came off', JSON.stringify(a));
+    // a fee that grows each time it is asked: refused, nothing moved, and said
+    let k = 0;
+    const b = await run((n) => n + 40 + 100 * (k++));
+    ok(b.moved.length === 0 && b.asked.length === 3 && /not moved/.test(b.toasts.join(' ')), 'still over after two smaller asks: nothing moves, and the money is said to be in this phone', JSON.stringify(b));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
