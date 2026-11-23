@@ -135,6 +135,15 @@
 
   function tillTipsSet(t) {
     var clean = tipsCheck(t);
+    /* Tips passed on to an Ecash ID are payments locked to it (NUT-11), made at the mint each sale lands at: a till at a mint
+     * that does not honour a lock had every tip fail ten times and stay (red team 2026-11-22, POS-M9). Refused here, so the
+     * keeper keeps them or opens the till elsewhere. */
+    if (clean.on && clean.to !== 'self') {
+      var open = tillKeeperNow();
+      var at = open && open.mints && open.mints.length ? open.mints : [mintUrl];
+      var no = at.filter(function (m) { return !tillMintLocks(m); })[0];
+      if (no !== undefined) throw new Error(hostOf(no) + ' does not lock payments to a key, so tips cannot be passed on from it. Keep them yourself, or open the till at another mint.');
+    }
     mustSave(K.tillTips, clean);
     console.log('[foxy] till: tips ' + (!clean.on ? 'off' : clean.to === 'self' ? 'on, kept by this phone'
       : clean.to === 'one' ? 'on, to one Ecash ID' : 'on, split among ' + clean.ids.length + ' Ecash IDs'));

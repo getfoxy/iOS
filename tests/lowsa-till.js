@@ -491,6 +491,25 @@ test('POS-M8', () => {
   ok(r.dueChange === 75 && r.dueCount === 1 && r.flagged.size === 1, 'POS-M8 the dollar books say change still owed', JSON.stringify([r.dueChange, r.dueCount]));
 });
 
+/* ---- POS-M9: offline on a run-out dollar invoice, a stale paid title, tips at a mint with no lock -------------------- */
+test('POS-M9', () => {
+  const a = appWith([['12-receive.js', 'recvRequote']], { state: { recvExpiresAt: 1, recvRail: 'LIGHTNING' }, offlineNow: () => true, _invoiceRun: 3, _requoting: false });
+  a.setState = function (x) { this.state = Object.assign({}, this.state, x); };
+  global.window = { FoxyWallet: {} };
+  a.recvRequote(3);
+  ok(a.state.recvRail === 'CASHU' && a.state.recvExpiresAt === null, 'POS-M9 a dollar invoice run out offline: the screen goes to the Cashu request', JSON.stringify(a.state));
+  ok(/paidSays: '', paidPlace: null/.test(methodSrc(app('24-render-receive-and-send.js'), 'paidDismiss')), 'POS-M9 PAID dismissed forgets its title');
+  const T = lift(wallet('08f-till-tips.js'), ['tillTipsSet'], {
+    tipsCheck: (t) => t, tillKeeperNow: () => ({ mints: ['https://nolock.test'] }), mintUrl: 'https://nolock.test',
+    tillMintLocks: () => false, hostOf: (m) => m.replace(/^https:\/\//, ''), mustSave: () => {}, K: {}, console: { log() {} },
+  });
+  let threw = '';
+  try { T.tillTipsSet({ on: true, to: 'one', ids: [] }); } catch (e) { threw = e.message; }
+  let self = true;
+  try { T.tillTipsSet({ on: true, to: 'self' }); } catch (e) { self = false; }
+  ok(/nolock\.test does not lock payments/.test(threw) && self, 'POS-M9 tips to an Ecash ID are refused at a mint with no lock; kept by the keeper they are not', threw);
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

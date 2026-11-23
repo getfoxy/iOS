@@ -1120,7 +1120,9 @@
     const W = window.FoxyWallet;
     const s = this.state;
     if (this._requoting || mine !== this._invoiceRun) return;
-    if (this.offlineNow()) { this.setState({ recvExpiresAt: null }); return; }
+    /* Offline, no new invoice can be had: the screen goes to the Cashu request, which needs no mint (as `openUsdReceive` does
+     * offline). It stayed on the Lightning code that had run out, and NETWORK is shut offline (red team 2026-11-22, POS-M9). */
+    if (this.offlineNow()) { this.setState({ recvExpiresAt: null, recvRail: 'CASHU' }); return; }
     this._requoting = true;
     console.log('[foxy] receive: the dollar code ran out; asking for a new one');
     // (a cashier's till: the new code is locked to the keeper's key as the first was, `openUsdReceive`)
