@@ -32508,13 +32508,16 @@ class Component extends DCLogic {
     const opt = { taken: true, again: () => this.fcWithdraw(), done: (after) => said(after ? { card: after } : null) };
     const only = this.fcOnly();
     // the keeper's yes to the card's limit lifted for this and put back, before the card is held up (`fcApprove`)
-    this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
+    /* (WITHDRAW ALL: the mint's word on the card's pieces first, with no card held, and never asked while it is held: `noHeldAsk`; M3, the
+     * keeper's yes of 2026-11-23) */
+    const all = !ask;
+    ((all && !again) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
                  again: (e) => {
                    if (e && e.card === 'partial' && Number(e.left) > 0) { absorb(e); return 'Hold for the rest.'; }
                    return (e && e.card === 'gone') ? 'Tap behind the phone.' : '';
                  } },
                // (a card of 1.23: in the currency chosen, `unit`; all of it in that one)
-               (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor() },
+               (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor(), noHeldAsk: true },
                                                                           named ? { unit: u } : {}, only ? { only } : {}))
                  .then((r) => this.fcChangeInSheet(link, on, progress, r, pin))))
       .then((r) => {
@@ -32526,6 +32529,7 @@ class Component extends DCLogic {
         const ch = r && r.change;
         if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
       }, (e) => {
+        if (this.fcCheckFirst(e, () => this.fcWithdrawRun(sats, pin, before, again, unit))) return;
         absorb(e);
         /* The sheet looked for the card again and was dismissed, or a sheet for
          * the rest read no card: the TAP CARD card, with what came off so far. */
@@ -32857,7 +32861,7 @@ class Component extends DCLogic {
         amount: this.fcSpeedText(sats, U, usd) + ' / sec', amountSub: '', rows: [],
         warn: 'This card pays up to ' + L + ' straight away, change or no change. Over it, the card has to be held about ' + this.fcHoldSecs(2) + ' seconds, and ' + (this.fcHoldSecs(3) - this.fcHoldSecs(2)) + (this.fcHoldSecs(3) - this.fcHoldSecs(2) === 1 ? ' second' : ' seconds') + ' more for every ' + L + ' beyond that. '
           + (usd > 0 ? 'It is kept at this many dollars: this phone sets the card again when the price has moved. ' : '')
-          + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (fc && fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit: the card is tapped twice. ' : '')
+          + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (fc && fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit, in two taps of the card. ' : '')
           + this.fcAboveKept(this._fcCard, sats, U)
           + 'Only this phone, or a phone restored from its seed phrase, can change or remove it.',
         secondary, cta: 'CONFIRM', ctaTone: 'go',
@@ -32877,7 +32881,7 @@ class Component extends DCLogic {
         ? 'This card will pay up to this straight away, change or no change. Over it, the card has to be held about ' + this.fcHoldSecs(2) + ' seconds, and ' + (this.fcHoldSecs(3) - this.fcHoldSecs(2)) + (this.fcHoldSecs(3) - this.fcHoldSecs(2) === 1 ? ' second' : ' seconds') + ' more for every limit\u2019s worth beyond that. '
         : 'This card will pay up to this straight away when it pays exactly. With change, or over the limit, it has to be held 3 seconds for every limit\u2019s worth. ')
         + (((this.state.fcLimit || {}).usd > 0) ? 'It is kept at this many dollars: this phone sets the card again when the price has moved. ' : '')
-        + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (this.state.fc && this.state.fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit: the card is tapped twice. ' : '')
+        + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (this.state.fc && this.state.fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit, in two taps of the card. ' : '')
         + this.fcAboveKept(this._fcCard, sats, U)
         + 'Only this phone, or a phone restored from its seed phrase, can change or remove it.',
       secondary, cta: 'CONFIRM', ctaTone: 'go',
@@ -41737,7 +41741,8 @@ class Component extends DCLogic {
     const land = this.fcWdLand(w.amount, w.unit);
     if (!(land > 0)) { put({ state: 'no', why: 'There is no price to work out what the dollars come to.' }); return; }
     Promise.resolve()
-      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
+      // (`notWhileHeld`: each of its questions to a mint waits while a card is held, the withdrawal's tap among them; M3)
+      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
       .then((plan) => {
         // the fee in the card's own unit: sats over what lands, or the dollar quote's cents over what the invoice cost
         const fee = w.unit === 'usd' ? Math.max(0, Math.round(Number(plan.feeUnit) || 0)) : Math.max(0, Math.round(Number(plan.feeSats) || 0));

@@ -299,10 +299,17 @@
        * there afterwards is the whole of what was asked for. */
       var pad = 0;
       var issue = want;
-      return Promise.all([
-        withTimeout(src.loadMint(), 25000, hostOf(from)),
-        withTimeout(dest.loadMint(), 25000, hostOf(to)),
-      ])
+      /* (`o.notWhileHeld`: a quote for a list on screen, WITHDRAW TO's and TRANSFER TO's, whose questions may still be on their way when
+       * a card is held up: each waits until no card is held, `cardWhenFree`, so no mint is asked while one is (the keeper's rule of
+       * 2026-11-21; M3). Never for a quote a card's own flow asks while it holds the card, which would wait on itself.) */
+      var free = function (v) { return opts.notWhileHeld ? cardWhenFree(function () { return v; }) : v; };
+      return Promise.resolve(free(null)).then(function () {
+        return Promise.all([
+          withTimeout(src.loadMint(), 25000, hostOf(from)),
+          withTimeout(dest.loadMint(), 25000, hostOf(to)),
+        ]);
+      })
+        .then(function () { return free(null); })
         .then(function () {
           if (tu !== 'sat') {
             var sets = [];
@@ -392,6 +399,7 @@
             return mq;
           }, function () { return shared[key] && shared[key] !== had ? shared[key] : mine(); });
         })
+        .then(free)
         .then(function (mq) {
           return withTimeout(onRoad(src, srcRoad).createMeltQuoteBolt11(mq.request), 25000,
                              hostOf(from) + ' melt quote').then(function (xq) {

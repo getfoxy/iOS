@@ -16,9 +16,12 @@
  *   4  RESET is one tap: the card signs all it holds, is reset, and only then, let go, is the money swapped in;
  *   5  a RESET cut short after the card signed: the money is swapped in all the same, and the next tap resets the empty card;
  *   6  a limit's re-cut is two taps: the limit and the signatures in the first, the pieces cut under it written in the second;
- *   7  TRANSFER is two taps: the first signs and lets go, the Lightning crossing and the new pieces with no card held, the second writes.
+ *   7  TRANSFER is two taps: the first signs and lets go, the Lightning crossing and the new pieces with no card held, the second writes;
+ *   8  WITHDRAW ALL from the card's screen: the mint's word had before the tap, and nothing asked while the card is held;
+ *   9  WITHDRAW TO another mint: the list's quotes still on their way when the card is tapped wait until it is let go, and the crossing after.
  */
-const { funded, newCard, wordFirst, MINT2 } = require('./flashcard-kit');
+const { funded, newCard, wordFirst, MINT, MINT2 } = require('./flashcard-kit');
+const { appOn, until, settle } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -42,6 +45,26 @@ async function world(sats, second) {
 const onCard = async (W, card) => { card.tap(); const c = await W.cardLook(card, { mine: true }); return c.balance; };
 // the mint's word on the card's pieces, with no card held, as the card's screen asks it after its read
 const wordAhead = async (W, card) => { card.tap(); const c = await W.cardLook(card, { mine: true }); return W.cardWordAhead(c); };
+
+/* WITHDRAW TO's methods (26n-card-withdraw-to.js), which the screens' kit does not carry, put on the app under test as they are written. */
+function withdrawTo(a, H) {
+  const fs = require('fs'), path = require('path');
+  const text = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26n-card-withdraw-to.js'), 'utf8');
+  const lift = (sig) => {
+    const at = text.indexOf('\n  ' + sig);
+    if (at < 0) throw new Error('no method ' + sig);
+    let i = text.indexOf('{', at + 3 + sig.length - 1), depth = 0;
+    for (; i < text.length; i++) { if (text[i] === '{') depth++; else if (text[i] === '}') { depth--; if (depth === 0) break; } }
+    return text.slice(at + 3, i + 1);
+  };
+  const body = ['fcWdToAsk(go) {', 'fcWdLand(n, unit) {', 'fcWdQuote(to, run) {', 'fcWdCross(got, unit) {'].map(lift).join('\n');
+  const Parts = new Function('window', 'return class {\n' + body + '\n};')(H.window);
+  const proto = Parts.prototype;
+  Object.getOwnPropertyNames(proto).filter((k) => k !== 'constructor').forEach((k) => { a[k] = proto[k].bind(a); });
+  if (!a.goSwitchMint) a.goSwitchMint = () => {};
+  if (!a.unitFigure) a.unitFigure = (n) => String(n);
+  if (!a.mintNameOf) a.mintNameOf = (u) => String(u || '').replace(/^https?:\/\//, '');
+}
 
 (async () => {
   console.log('card software ' + VERSION);
@@ -189,6 +212,48 @@ const wordAhead = async (W, card) => { card.tap(); const c = await W.cardLook(ca
     const w = await W.cardWrite(card, { pin: '1234' });
     await r.visit.end();
     ok(H.heldMint.length === 0 && card.state.record.mint === MINT2 && card.balance() === q.lands && w.left === 0, '7: the second tap tells it its new mint and puts it on', JSON.stringify(H.heldMint));
+  }
+
+  /* ---- 8 and 9: WITHDRAW ALL from the card's screen, to this mint and to another --------------------------------------------- */
+  for (const to of ['', MINT2]) {
+    const n = to ? '9' : '8';
+    const { H, W, card } = await world(2000, true);
+    const a = appOn(H, { screen: 'home' });
+    a.offlineNow = () => false;
+    a.blockedCard = () => {};
+    a.tillMints = () => [{ url: MINT }, { url: MINT2 }];
+    withdrawTo(a, H);
+    H.nfc = card;
+    card.tap();
+    a.setState({ fc: null, screen: 'flashcard', stack: ['home'] });
+    a.fcRead();
+    await until('the card to be read', () => a.state.fc && a.state.fc.key === card.key && !(a._fcTaps > 0));
+    await settle();
+    // (an hour on from that read, as far as the mint's word goes: the tap must not be the one to ask it)
+    W._cardWroteClear();
+    const phone = await W.balanceSats();
+    H.heldMint.length = 0;
+    H.trace.length = 0;
+    if (to) {
+      // WITHDRAW TO's list asks each other mint what the crossing costs; the card is tapped before they have answered
+      a.fcWdToAsk(() => {});
+      a._fcWdTo = MINT2;
+      a._fcWdFee = 0;
+      a.setState({ wdPick: false, screen: 'flashcard', stack: ['home'] });
+    }
+    card.tap();
+    a.fcWithdrawRun(0, '1234');
+    await until('everything to come off', () => card.balance() === 0 && !(a._fcTaps > 0));
+    if (to) await until('the crossing to be made', () => a.toasts.some((t) => /^Moved /.test(t) || /not moved to/.test(t)));
+    await settle();
+    ok(card.balance() === 0 && H.heldMint.length === 0, n + ': WITHDRAW ALL' + (to ? ' TO another mint' : '') + ': all of it off, and no mint asked while the card was held',
+       JSON.stringify({ held: H.heldMint, card: card.balance() }));
+    if (to) {
+      ok(H.trace.some((t) => /melt\/quote/.test(t)) && H.trace.some((t) => /mint\/quote/.test(t)) && a.toasts.some((t) => /^Moved /.test(t)),
+         n + ': the list\u2019s quotes and the crossing were made all the same, with the card let go', JSON.stringify(a.toasts.slice(-2)));
+    } else {
+      ok((await W.balanceSats()) > phone, n + ': the money is in this phone', String((await W.balanceSats()) - phone));
+    }
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

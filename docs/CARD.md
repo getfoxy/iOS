@@ -1750,7 +1750,7 @@ follows is the one a card has now.
   nothing larger than the largest power of two under the limit (*Adding
   money*). A limit set lower than pieces the card already holds asks the PIN
   at CONFIRMATION (`It holds $X in pieces larger than that: with your PIN
-  they are recut under the new limit: the card is tapped twice`): the first
+  they are recut under the new limit, in two taps of the card`): the first
   tap sets the limit and takes the money off, it is swapped at the mint with
   the card let go, and the second tap puts it back cut under the limit,
   which at a mint that charges for inputs costs what a withdrawal and a top-up
@@ -2164,8 +2164,12 @@ limit that re-cuts the money and TRANSFER are two taps as well, and RESET of a c
   still on a card*) is asked before the tap with no card held (`cardWordAhead`). Where it is not fresh at the tap, nothing is
   signed: the tap is refused `check-first`, the mint is asked once the card is let go (`e.checking`), and TAP AGAIN goes on.
 - The suites count every request a mint is sent while a call holds a card's link (`tests/flashcard-kit.js`, `heldMint`), and
-  `tests/flashcard-two-tap.js` holds these flows to none, on cards of 2.3, 3.0 and 3.1. A plain WITHDRAW ALL still asks the
-  mint's word with the card held where the screen's is stale (*Limits of the asking*).
+  `tests/flashcard-two-tap.js` holds these flows to none, on cards of 2.3, 3.0 and 3.1.
+- **WITHDRAW ALL** from the card's screen keeps the same rule (the keeper's yes of 2026-11-23): its word is had before the tap, and
+  a tap without it signs nothing (`check-first`). WITHDRAW TO's list of other mints asks each what the crossing costs before the
+  tap; a question of it still on its way when the card is held up waits until the card is let go (`transferQuote`'s
+  `notWhileHeld`), and the crossing itself is made after. (A wallet caller that does not ask for this, `noHeldAsk`, still has the
+  mint asked with the card held, at most twelve seconds: *Limits of the asking*.)
 
 ## Used places, freed on the mint's word
 
