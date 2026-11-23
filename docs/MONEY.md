@@ -2456,7 +2456,8 @@ unit (`tillTip`: `num / den`), so the tip part of whatever lands is
   The rest are one payment each, each a "Tip to <name>" row.
 
 Each payment to an Ecash ID is a job (`foxy.till.tips.jobs`), made from the
-keeper's balance at the mint the sale landed at, one at a time. No route, or the
+keeper's balance at the mint the sale landed at, one at a time, 5 to 60 seconds
+after the sale at random, so the tips do not go out in one burst with it. No route, or the
 phone at another mint, and it waits, counting no try. A failure is tried again a
 minute later, and at once when the route comes back; ten failures, or a week
 waiting, and it gives up: the money stays in the keeper's balance and the sale's

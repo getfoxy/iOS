@@ -373,6 +373,30 @@ test('NET-M1', () => {
   ok(labels.size === 5, 'NET-M1 and an empty key is a new circuit each time');
 });
 
+/* ---- DEP-T5, POS-M2 part 2: the Ecash ID's inbox and a till's tips are not opened or sent in the same moment --------- */
+test('DEP-T5 POS-M2', async () => {
+  const R = new Function('return class { ' + methodSrc(app('12-receive.js'), 'inboxWake') + (app('12-receive.js').indexOf('cidWakeWait()') > 0 ? methodSrc(app('12-receive.js'), 'cidWakeWait') : '') + ' }')();
+  const r = new R();
+  const order = [];
+  global.window = { FoxyWallet: { tillPasses: () => [{ id: 'x' }] }, crypto: globalThis.crypto };
+  r.state = { till: null };
+  r.syncInbox = () => {}; r.tillWake = () => order.push('till'); r.cidWake = () => order.push('cid');
+  r.inboxWake();
+  ok(order.join() === 'till' && !!r._cidWakeT, 'DEP-T5 a phone with cashier codes opens its Ecash ID’s inbox later, not with the till’s', order.join());
+  clearTimeout(r._cidWakeT);
+  const w = r.cidWakeWait ? (() => { const v = []; for (let i = 0; i < 50; i++) v.push(r.cidWakeWait()); return v; })() : [];
+  ok(w.length && w.every((x) => x >= 5000 && x <= 60000) && new Set(w).size > 5, 'DEP-T5 between 5 and 60 seconds, at random');
+  global.window.FoxyWallet.tillPasses = () => [];
+  order.length = 0; r.inboxWake();
+  ok(order.join() === 'till,cid', 'DEP-T5 with no till codes, the Ecash ID’s inbox opens at once as before', order.join());
+  // tips: sent 5 to 60 seconds after they are due, not at once
+  const T = lift(wallet('08f-till-tips.js'), ['tipRunSoon', 'tipSoonMs'].filter((n) => { try { fnSrc(wallet('08f-till-tips.js'), n); return true; } catch (e) { return false; } }),
+    { CID_TESTS: false, tipSoonT: null, FoxyWallet: {}, window: { crypto: globalThis.crypto }, tipRun: () => Promise.resolve(), setTimeout: (f, ms) => { T_ms.push(ms); return 1; } });
+  const T_ms = [];
+  T.tipRunSoon();
+  ok(T_ms.length === 1 && T_ms[0] >= 5000 && T_ms[0] <= 60000, 'POS-M2 a tip waits 5 to 60 seconds before it is sent', JSON.stringify(T_ms));
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

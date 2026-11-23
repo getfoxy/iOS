@@ -384,7 +384,25 @@
     // and the till's inbox and outbox, which the phone closed with the rest (26m-till.js, `tillWake`)
     if (this.tillWake) this.tillWake();
     // and the Ecash ID's, closed the same way (26o-cashu-id.js, `cidWake`)
-    if (this.cidWake) this.cidWake();
+    if (this.cidWake) {
+      /* Not in the same moment as the till's where this phone listens on cashier codes: the two inboxes opened together tie the
+       * codes to this phone's own Ecash ID at the relays. 5 to 60 seconds later, at random (red team 2026-11-22, DEP-T5). */
+      const wait = this.cidWakeWait();
+      clearTimeout(this._cidWakeT);
+      if (wait > 0) this._cidWakeT = setTimeout(() => { this._cidWakeT = null; this.cidWake(); }, wait);
+      else this.cidWake();
+    }
+  }
+
+  // how long the Ecash ID's inbox waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
+  cidWakeWait() {
+    const W = window.FoxyWallet;
+    let till = !!(this.state && this.state.till);
+    if (!till) { try { till = !!(W && W.tillPasses && W.tillPasses().length > 0); } catch (e) { till = false; } }
+    if (!till) return 0;
+    const b = new Uint32Array(1);
+    window.crypto.getRandomValues(b);
+    return 5000 + (b[0] % 55001);
   }
 
   /* A request is for one payment, so one that has been answered is let go.

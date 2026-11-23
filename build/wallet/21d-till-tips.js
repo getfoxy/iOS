@@ -36,3 +36,5 @@
     tillTips: tillTips,
     // for the suites: the wait between a failed tip payment and the next try (ms), on a test page only
     _tillTipRetryMs: 0,
+    // for the suites: how long a tip waits before it is sent (`tipRunSoon`; 5 to 60 seconds at random otherwise)
+    _tillTipSoonMs: 0,

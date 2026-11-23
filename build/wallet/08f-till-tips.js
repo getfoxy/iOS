@@ -304,7 +304,20 @@
 
   function tipRetryMs() { return CID_TESTS && Number(FoxyWallet._tillTipRetryMs) > 0 ? Number(FoxyWallet._tillTipRetryMs) : TIP_RETRY_MS; }
 
-  function tipRunSoon() { setTimeout(function () { tipRun().then(null, function () {}); }, 0); }
+  /* Not at once: between 5 and 60 seconds later, at random. Sent the moment a sale landed (or the phone came back), the tips
+   * went out in a burst that tied the sale, and the till, to every Ecash ID they went to (red team 2026-11-22, POS-M2, DEP-T5).
+   * The suites set their own wait (`_tillTipSoonMs`). One wait at a time: a second call while one is set adds nothing. */
+  var tipSoonT = /** @type {any} */ (null);
+  function tipSoonMs() {
+    if (CID_TESTS && FoxyWallet._tillTipSoonMs != null && Number(FoxyWallet._tillTipSoonMs) >= 0) return Number(FoxyWallet._tillTipSoonMs);
+    var b = new Uint32Array(1);
+    window.crypto.getRandomValues(b);
+    return 5000 + (b[0] % 55001);
+  }
+  function tipRunSoon() {
+    if (tipSoonT) return;
+    tipSoonT = setTimeout(function () { tipSoonT = null; tipRun().then(null, function () {}); }, tipSoonMs());
+  }
 
   // a job given up: the money stays in this phone's balance, and the sale's row says so
   function tipFail(r, why) {
