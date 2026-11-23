@@ -300,6 +300,37 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
        'WITHDRAW TO, HISTORY’s mints and the till’s set count as a list being picked from; the plain mint list does not');
   });
 
+  /* ---- CRD-L2, CRD-L3, CRD-L5: small screen fixes ------------------------------------------------------------------------------ */
+  await section('l2', 'not on the card yet in the unit of the pieces made', async () => {
+    const m = methods('26f-flashcard.js', ['fcSendLoad(card, sats, unit, alt, pin, o) {']);
+    let asked = null;
+    Object.assign(m, { fcW: () => ({}), fcSendBetween: () => {}, fcSendPrepare: () => Promise.resolve({ unit: 'sat', amount: 5000, sats: 5000, hash: 'h', pieces: 3 }),
+      hideMelt: () => {}, txIsNew: () => {}, stageMoney: () => '', refreshBalance: () => {}, loadHistory: () => {}, setState: () => {},
+      fcTap: () => Promise.reject(Object.assign(new Error('cancelled'), { card: 'cancelled' })), fcNotYet: (opt) => { asked = opt; } });
+    m.fcSendLoad({ key: 'k' }, 500, 'usd', { have: 9000 }, '1234');
+    await settle();
+    ok(!!asked && asked.unit !== 'usd', 'a bitcoin card’s load typed in dollars, left: NOT ON THE CARD YET in sats, the pieces’ unit', JSON.stringify(asked));
+  });
+  await section('l3', 'switch to this mint for ADD FUNDS opens SET AMOUNT fresh', async () => {
+    const m = methods('26f-flashcard.js', ['fcOtherMint(doing) {']);
+    let go = null, opened = null;
+    Object.assign(m, { state: { fc: { mint: 'https://m.test', ownedHere: true, owner: true } }, mintNameOf: (u) => u, mintName: () => 'n.test',
+      blockedCard: (k, sp) => { go = sp.go; }, fcAmount: (f) => { opened = [f, m._fcFlowUnit, m._fcAddFirst]; }, _fcFlowUnit: 'usd', _fcAddFirst: true });
+    m.fcOtherMint('Adding funds');
+    if (go) go();
+    ok(!!opened && opened[0] === 'cardAdd' && opened[1] === null && opened[2] === false, 'SWITCH TO: SET AMOUNT with no currency left from an earlier flow', JSON.stringify(opened));
+  });
+  await section('l5', 'a card tile pressed twice opens once', async () => {
+    const m = methods('26u-my-cards.js', ['myCardOpen(key) {']);
+    let reads = 0;
+    const state = { screen: 'myCards', stack: ['home'] };
+    const key = '02' + 'ab'.repeat(32);
+    Object.assign(m, { state, fcW: () => ({ cardsMine: () => [{ key, seen: { at: 1 } }] }), myCardFc: () => ({ key, handed: 0 }),
+      setState: (x, cb) => { const v = typeof x === 'function' ? x(state) : x; if (v) Object.assign(state, v); if (cb) cb(); }, fcRead: () => { reads += 1; } });
+    m.myCardOpen(key); m.myCardOpen(key);
+    ok(reads === 1 && state.stack.join() === 'home,myCards' && state.screen === 'flashcard', 'one card screen and one sheet', JSON.stringify({ reads, stack: state.stack }));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

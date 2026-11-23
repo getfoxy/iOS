@@ -4458,7 +4458,8 @@
       this.blockedCard('fc-other-mint', {
         tone: 'warn', title: 'A DIFFERENT MINT',
         reason: 'This card holds nothing, and is set up at ' + at + '. This phone is at ' + here + '.',
-        retry: 'SWITCH TO ' + String(here).toUpperCase(), go: () => this.fcAmount('cardAdd'), shut: { label: 'CANCEL' },
+        // (the currency of no earlier flow carried in: SET AMOUNT as ADD FUNDS opens it fresh, red team CRD-L3)
+        retry: 'SWITCH TO ' + String(here).toUpperCase(), go: () => { this._fcFlowUnit = null; this._fcAddFirst = false; this.fcAmount('cardAdd'); }, shut: { label: 'CANCEL' },
       });
       return;
     }
@@ -7310,7 +7311,9 @@
         if (e && (e.card === 'cancelled' || e.card === 'gone')) {
           this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
           // (`dropOff`: a send's money, dropped off for the card where it is left: PUT ON CARD LATER, `fcNotYet`)
-          this.fcNotYet(Object.assign({ noPin: !pin, only: card.key, dropOff: true }, unit === 'usd' ? { unit } : {}), pin);
+          // (in the unit of the pieces made: a bitcoin card's load typed in dollars is sats, red team CRD-L2)
+          const madeUnit = made.unit === 'usd' ? 'usd' : made.unit ? 'sat' : unit;
+          this.fcNotYet(Object.assign({ noPin: !pin, only: card.key, dropOff: true }, madeUnit === 'usd' ? { unit: 'usd' } : {}), pin);
           return;
         }
         // (the PIN is not kept for a TRY AGAIN: the pad asks it again, and the write is held to this card, `cardWrite`'s `only`)
