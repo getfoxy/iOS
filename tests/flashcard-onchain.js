@@ -642,7 +642,12 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     const before = c.balance();
     await toConfirm(uri(10000));
     holder.confirmSpec().go();
-    await until('the card to refuse', () => !!card(holder));
+    /* An earlier payout to this address is still PENDING: asked first, before the card is read (ONC-X1), and GO AHEAD reads it */
+    await until('the ask about the payout still going through', () => !!card(holder));
+    ok(card(holder).title === 'PAYMENT PENDING' && sending().some((r) => r.state === 'PENDING'),
+       'a payout to an address with one still going through asks first, before the card is read', card(holder).title);
+    card(holder).press('GO AHEAD');
+    await until('the card to refuse', () => !!card(holder) && card(holder).title !== 'PAYMENT PENDING');
     ok(/PER TAP LIMIT/.test(card(holder).title) && c.balance() === before && outsHeld().length === 0 && !H.W.cardOwed().length,
        'a payment of fifteen limits’ worth: OVER THE CARD’S PER TAP LIMIT, and nothing taken', card(holder).title);
     closeCards(holder);

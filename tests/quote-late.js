@@ -162,6 +162,50 @@ const B = 'bc1qaddressbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   a.ocPay();
   await settle();
   check('one going through to another address asks nothing', paid.length === 1 && !cards.length, JSON.stringify({ paid: paid.length, cards }));
+  // ---- the same from a card (26f-flashcard.js `fcOcNext`, `fcOcPay`) ----
+  const saved = {};
+  ['fcW', 'fcOutMode', 'fcReady', 'fcUnit', 'fcHeld', 'fcPayRun', 'fcOutStillHeld', 'fcOutBack', 'fcOutSettled'].forEach((k) => { saved[k] = a[k]; });
+  const runs = [];
+  a.fcW = () => W; a.fcOutMode = () => true; a.fcReady = () => true; a.fcUnit = () => 'sat'; a.fcHeld = () => 1e6;
+  a.fcPayRun = (total, x1, x2, x3, x4, send) => runs.push(send.onchain.plan.id);
+  const realCardTotal = W.cardOutTotal; W.cardOutTotal = (sats, fee) => sats + fee;
+  const wasConnected = W.connected; try { W.connected = true; } catch (eC) {}
+  const cardPlan = (id) => Object.assign({}, lostPlan, { id });
+  const onCard = (id) => a.setState({ screen: 'ocConfirm', fc: { key: 'k', balance: 1e6 }, ocTo: B, ocSats: 50000, ocBusy: false, ocQuoting: false,
+    ocErr: '', ocPlan: cardPlan(id), ocFee: 0 });
+  W.onchainSending = () => []; W.onchainSendingAway = () => [];
+  // a lost answer from the card's payout, the pieces with the mint: PAYMENT PENDING, the plan cleared
+  pendingShown = 0;
+  a.fcOutStillHeld = () => false;
+  W.onchainPay = () => Promise.reject(new Error('the mint did not answer within 60s.'));
+  onCard('q-card-lost');
+  a.fcOcPay({ held: 'h1', card: 'c1' }, { onchain: { plan: a.state.ocPlan, fee: 0 } });
+  await settle();
+  check('a card payout whose answer was lost shows PAYMENT PENDING and clears the plan', pendingShown === 1 && !a.state.ocPlan && !a.state.ocTo && !a.state.ocSats,
+    JSON.stringify({ pendingShown, plan: a.state.ocPlan, to: a.state.ocTo }));
+  // NEXT on a quote already on file reads no card
+  onFile['q-card-lost'] = true;
+  runs.length = 0; pendingShown = 0;
+  onCard('q-card-lost');
+  a.fcOcNext();
+  await settle();
+  check('NEXT on a quote already with the mint reads no card, and says it is pending', runs.length === 0 && pendingShown === 1 && !a.state.ocPlan,
+    JSON.stringify({ runs, pendingShown }));
+  // a new payout to an address with one going through: asked first, then GO AHEAD reads the card
+  cards.length = 0; runs.length = 0;
+  W.onchainSending = () => [{ quote: 'q-card-lost', address: B, sats: 50000, state: 'UNKNOWN' }];
+  onCard('q-card-new');
+  a.fcOcNext();
+  await settle();
+  const cardTwice = cards.filter((c) => c.kind === 'ocTwice')[0];
+  check('from a card, a new payout to an address with one going through is asked first', runs.length === 0 && !!cardTwice
+    && cardTwice.over.retry === 'GO AHEAD', JSON.stringify({ runs, cards: cards.map((c) => c.kind) }));
+  if (cardTwice) cardTwice.over.go();
+  await settle();
+  check('and GO AHEAD reads the card for it', runs.length === 1 && runs[0] === 'q-card-new', JSON.stringify(runs));
+  Object.keys(saved).forEach((k) => { a[k] = saved[k]; });
+  W.cardOutTotal = realCardTotal; try { W.connected = wasConnected; } catch (eC) {}
+
   W.onchainOpen = realOpen; W.onchainSending = realSending; W.onchainSendingAway = realAway;
   a.blockedCard = realCard;
 
