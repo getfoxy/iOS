@@ -9,6 +9,8 @@
  *       at most three wait unchecked, and none takes a checked one's place (08e-cashu-id.js `cidOfferKeep`)
  *   E2  and they do not use up the five an hour a payment at a mint with a remembered answer asks that mint by: they have
  *       a count of their own (`foxy.cid.foreign.unchecked`)
+ *   E3  a remembered SEND IT BACK for a payer that did not prove who it is: written down unquoted, and nothing is asked of
+ *       that mint or of this phone's own until the receiver answers
  *
  * Pages on harness.js's fake mints, as tests/cashu-id-choice.js runs them. */
 const H = require('./harness');
@@ -181,6 +183,22 @@ async function run() {
     const got = await R.W._cashuIdArrived(await pay(C, 300));
     ok(got === 'taken' && (Number(await R.W.balanceSats()) || 0) > b0,
       'E2: after six forgeries in the hour, a real payment at a mint with BRING IT HOME remembered still comes home', JSON.stringify({ said, got }));
+  }
+
+  /* ---- E3: a remembered SEND IT BACK that cannot be used asks no mint ---- */
+  console.log('\nE3: a remembered SEND IT BACK for an unproved payer');
+  {
+    const R = to = await receiver();
+    R.put('foxy.cid.choice.forge.test', 'back');
+    const home0 = asked(R, 'minibits.test');
+    const got = await R.W._cashuIdArrived(await pay(D, 240));
+    const v = R.offers[R.offers.length - 1] || {};
+    ok(got === 'waiting' && R.offers.length === 1 && v.unquoted === true && v.back === false, 'E3: it waits for its receiver, unquoted, with the card', JSON.stringify({ got, v }));
+    ok(asked(R, 'forge.test') === 0 && asked(R, 'minibits.test') === home0,
+      'E3: nothing is asked of forge.test, nor of the home mint, until a tap', JSON.stringify({ forge: asked(R, 'forge.test'), home: asked(R, 'minibits.test') - home0 }));
+    // a payer that proved who it is is still sent back with no card
+    const gotC = await R.W._cashuIdArrived(await pay(C, 260));
+    ok(gotC === 'back' && R.offers.length === 1, 'E3: one from a payer that proved who it is is still sent back by itself', gotC);
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

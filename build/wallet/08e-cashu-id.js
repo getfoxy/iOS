@@ -1459,14 +1459,21 @@
      * answer given and none remembered for that mint, it is written down as it came, unquoted, and the card asks.
      * A delivery that reached a mint it named at once told whoever runs that mint that this phone had opened Foxy,
      * and its invoice for the way home named this phone's default mint — for anyone who knows an ID, with no tap. */
-    if (!decided && !cidChoiceOf(mint)) {
+    /* A remembered SEND IT BACK for a payer that did not prove who it is, or that this phone cannot send to, is no answer:
+     * learnt first, on the phone (`cidWho`), so it is written down unquoted as one with none, and no mint is asked. */
+    if (!decided && !d.who && cidChoiceOf(mint) === 'back') {
+      return cidWho(d.got).then(function (who) { d.who = who; return cidForeign(d); });
+    }
+    var remembered = decided ? '' : cidChoiceOf(mint);
+    if (remembered === 'back' && d.who && !d.who.back) remembered = '';
+    if (!decided && !remembered) {
       /* Outside the same backoff as asking that mint, within a cap of five an hour of its own, and in at most three of the
        * ten places, never taking a checked one's (`cidOfferKeep`): nothing has checked it is money, and a stranger who knows
        * the ID, with no mint at all, could otherwise push every real payment waiting off the list, or use up the five an
        * hour a payment at a mint with a remembered answer asks it by. */
       if (cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
       if (!cidForeignSpend(CID_FOREIGN_UNCHECKED)) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
-      return cidWho(d.got).then(function (who) {
+      return (d.who ? Promise.resolve(d.who) : cidWho(d.got)).then(function (who) {
         var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
                     from: who.back ? who.back.id : '', drop: drop, unchecked: true,
                     q: { lands: 0, toUnit: '', fee: 0, why: '', unquoted: true, at: Date.now() } };
