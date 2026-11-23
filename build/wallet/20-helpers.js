@@ -2844,8 +2844,9 @@
               : ' (not locked, exact change: the mint was not asked)') + ', delivered over '
             + over + (confirmed ? '' : ' (nobody has confirmed it)')
             + ' in ' + (Date.now() - madeAt) + ' ms, ' + (Date.now() - began) + ' ms in all');
-          /* Done, with no change owed: taken and settled, and nothing over. Its change key's row goes (TAP-M6); one with
-           * change on its way keeps it, for the change to be found by. */
+          /* Done, with no change owed: taken and settled, and nothing over. Its change key's row is marked done and goes a
+           * week later (TAP-M6, `dropChangeKey`), for a refund from a receiver at another mint; one with change on its way
+           * keeps it, for the change to be found by. */
           if (confirmed && !(Number(made.over) > 0)) { try { dropChangeKey(changeRef); } catch (x) {} }
           // a copy, so the type check is not asked about a field sendToken never had
           /* `website`: delivered to a web address, whose 2xx is no promise the

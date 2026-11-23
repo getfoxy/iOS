@@ -433,9 +433,24 @@
   }
 
   /* The change key of one payment is let go once it is done with no change owed: delivered and settled, with nothing
-   * over (TAP-M6). The key itself stays the seed's, and a restore walks to it (`walkForLock`). */
+   * over (TAP-M6). The key itself stays the seed's, and a restore walks to it (`walkForLock`).
+   *
+   * Not at once: the row is marked done and kept for a week (`CHANGE_KEY_KEEP_MS`). A receiver at another mint that
+   * carries the payment home and cannot sends it back locked to this same key (04-lost-answers.js, `carryArrived` keeps
+   * it as the job's `payerKey`), and with no row an offline phone has nothing to take that refund on (`lockRowFor`).
+   * Rows done more than a week ago go here, on the next payment that finishes; the row's shape is unchanged, `done`
+   * beside it. */
+  var CHANGE_KEY_KEEP_MS = 7 * 24 * 3600 * 1000;
   function dropChangeKey(ref) {
-    if (ref) dropLockKey('change-' + ref);
+    var all = lockKeys(), now = Date.now(), changed = false;
+    var id = ref ? 'change-' + ref : '';
+    if (id && all[id] && typeof all[id] === 'object' && !(Number(all[id].done) > 0)) { all[id].done = now; changed = true; }
+    Object.keys(all).forEach(function (k) {
+      if (!/^change-/.test(k) || !all[k] || typeof all[k] !== 'object') return;
+      var done = Number(all[k].done) || 0;
+      if (done > 0 && now - done > CHANGE_KEY_KEEP_MS) { delete all[k]; changed = true; }
+    });
+    if (changed) save(LOCK_KEYS, all);
   }
 
   function changeKeyFor(id, unit) {

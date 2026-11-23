@@ -5,7 +5,8 @@
  *
  * The key a payment asks its change to be locked to (`changeTo`) was kept under the request's id alone, so two payments
  * to one request id named the same key and could be tied together, and the rows were never dropped. Now each payment's
- * key is kept under the request's id and a fresh nonce, and its row goes once the payment is settled with nothing over. */
+ * key is kept under the request's id and a fresh nonce, and its row is marked done once the payment is settled with nothing
+ * over, and goes a week after that (a refund from a receiver at another mint is locked to it). */
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 
 const MINT = 'https://m.test';
@@ -43,8 +44,22 @@ const ok = (good, what, detail) => {
   for (let i = 0; i < 2; i++) await W.payRequest(W.decodeRequest(text), () => {});
   const to = bodies.map((b) => { try { return JSON.parse(b).changeTo || ''; } catch (e) { return ''; } });
   ok(to.length === 2 && to[0] && to[1] && to[0] !== to[1], 'TAP-M6: two payments to one request id ask for change to two different keys', JSON.stringify(to));
-  const left = Object.keys(JSON.parse(ctx.storage.getItem('foxy.req.lockkeys') || '{}')).filter((k) => /^change-/.test(k));
-  ok(left.length === 0, 'TAP-M6: a payment settled with nothing over leaves no change key row behind', JSON.stringify(left));
+  /* Kept a week, marked done: a receiver at another mint that cannot carry the payment home sends it back locked to
+   * this key (04-lost-answers.js), and an offline phone takes that only on a row (`lockRowFor`). */
+  const rows = () => JSON.parse(ctx.storage.getItem('foxy.req.lockkeys') || '{}');
+  const changeIds = () => Object.keys(rows()).filter((k) => /^change-/.test(k));
+  const x = (k) => String(k || '').toLowerCase().slice(-64);
+  const kept = changeIds().map((k) => rows()[k]);
+  ok(kept.length === 2 && to.every((k) => kept.some((r) => x(r.pub) === x(k) && Number(r.done) > 0)),
+    'TAP-M6: a payment settled with nothing over keeps its change key row, marked done, for a refund to find', JSON.stringify(kept));
+  // a week and a day on, the next payment that finishes takes those rows away, and keeps its own
+  const all = rows();
+  changeIds().forEach((k) => { all[k].done = Date.now() - 8 * 24 * 3600 * 1000; });
+  ctx.storage.setItem('foxy.req.lockkeys', JSON.stringify(all));
+  await W.payRequest(W.decodeRequest(text), () => {});
+  const left = changeIds();
+  const third = (() => { try { return JSON.parse(bodies[bodies.length - 1]).changeTo || ''; } catch (e) { return ''; } })();
+  ok(left.length === 1 && x(rows()[left[0]].pub) === x(third), 'TAP-M6: rows done more than a week ago go; the newest stays', JSON.stringify(left));
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
