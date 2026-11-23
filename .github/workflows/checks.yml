@@ -61,10 +61,11 @@ jobs:
       # jsdom and its dependencies, exactly as package-lock.json pins them
       # (npm ci checks each tarball's sha512). Test-only; nothing here ships.
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      # the Swift tests are the native job's
+      # the Swift tests are the native job's (and FoxyTests the simulator job's): a partial run, on purpose
       - run: sh tools/check-all.sh
         env:
           FOXY_NATIVE_TESTS: skip
+          FOXY_ALLOW_PARTIAL: '1'
       - run: sh tools/verify-shipped.sh
 
   native:

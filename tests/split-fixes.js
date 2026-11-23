@@ -18,6 +18,7 @@
  *   H8  a share is not ticked on a scan taken with no route, nor on a token that nets less than the share
  *   M1  SHARE opens the share sheet, and says SHARED only once it has
  *   H5  STOP COLLECTING and leaving the all-paid screen stop the watchers
+ *   H6  a slow earlier run of the invoices is dropped; a failure is shown on the payer screen with TRY AGAIN
  */
 const fs = require('fs');
 const path = require('path');
@@ -398,6 +399,72 @@ async function h5() {
   ok(r.before === 3 && r.after === 0 && !r.timer, 'H5: and so does erasing the wallet', JSON.stringify(r));
 }
 
+async function h6() {
+  // run 1's invoices are slow; TRY AGAIN starts run 2, which comes back first; run 1 comes back after it
+  const W = billWallet(null);
+  const gates = [];
+  let k = 0;
+  W.invoice = (sats) => {
+    const n = k++, run = n < 2 ? 1 : 2;
+    let release = null;
+    const g = new Promise((r) => { release = r; });
+    gates.push(release);
+    return g.then(() => ({ hash: 'r' + run + '-' + n, bolt11: 'lnR' + run + '-' + n, sats: sats, mint: MINT }));
+  };
+  const watched = [];
+  W.watch = (h) => { watched.push(h); return () => {}; };
+  W.expiry = { split: 900 }; W.reason = (e) => String(e && e.message || e);
+  const a = app(W, { screen: 'spPayer', spIdx: 0, spBill: 'ee', spWays: 3, spAmt: '300', spShares: null, spInvoices: [], spPaid: [] });
+  a.spMakeInvoices();             // run 1: invoices 0 and 1
+  a.spMakeInvoices();             // run 2: invoices 2 and 3
+  gates[2](); gates[3]();
+  await settle(20);
+  gates[0](); gates[1]();
+  await settle(20);
+  clearTimeout(a._spResumeT);
+  const rows = (W.rec && W.rec.rows) || [];
+  ok(a.state.spInvoices.join() === 'lnR2-2,lnR2-3' && rows.map(r => r.hash).join() === 'r2-2,r2-3'
+      && watched.join() === 'r2-2,r2-3' && String(a._spWatching) === 'r2-2,r2-3',
+    'H6: invoices of an earlier run that come back late overwrite neither the screen, the saved bill nor the watchers',
+    JSON.stringify({ shown: a.state.spInvoices, saved: rows.map(r => r.hash), watched: watched }));
+
+  // a failure: the payer screen says why and offers TRY AGAIN, which makes the invoices again
+  const F = billWallet(null);
+  let fail = true, asked = 0;
+  F.invoice = (sats) => { asked += 1; return fail ? Promise.reject(new Error('The mint did not answer.')) : Promise.resolve({ hash: 'f' + asked, bolt11: 'lnF' + asked, sats: sats, mint: MINT }); };
+  F.watch = () => () => {}; F.expiry = { split: 900 }; F.reason = (e) => String(e && e.message || e); F.connected = true;
+  const b = app(F, { screen: 'spPayer', spIdx: 0, spBill: 'ff', spWays: 3, spAmt: '300', spShares: null, spInvoices: [], spPaid: [] });
+  b.spMakeInvoices();
+  await settle(20);
+  let v = b.splitVals(b.state, 'spPayer');
+  ok(v.spErrShown === true && v.spQrShown === false && v.spErrText === 'The mint did not answer.' && typeof v.spTryAgain === 'function',
+    'H6: invoices that could not be made are shown on the payer screen, with why', JSON.stringify({ err: b.state.spErr, shown: v.spErrShown }));
+  const at = MARKUP.indexOf('{{ spPayerTitle }}');
+  const payer = at > 0 ? MARKUP.slice(at, MARKUP.indexOf('{{ spPayerNext }}', at)) : '';
+  ok(/\{\{ spErrShown \}\}[\s\S]*\{\{ spErrText \}\}[\s\S]*sc-camel-on-click="\{\{ spTryAgain \}\}"[^>]*>TRY AGAIN</.test(payer),
+    'H6: the payer screen’s markup has the error line and a TRY AGAIN button');
+  fail = false;
+  v.spTryAgain();
+  await settle(20);
+  clearTimeout(b._spResumeT);
+  v = b.splitVals(b.state, 'spPayer');
+  ok(!b.state.spErr && v.spErrShown === false && b.state.spInvoices.length === 2 && v.spInvoiceReady,
+    'H6: TRY AGAIN makes the invoices, and the error goes', JSON.stringify({ err: b.state.spErr, inv: b.state.spInvoices }));
+  // a run stopped with its bill comes back to nothing
+  const S = billWallet(null);
+  let rel = null;
+  S.invoice = (sats) => new Promise((r) => { rel = r; }).then(() => ({ hash: 's0', bolt11: 'lnS0', sats: sats, mint: MINT }));
+  S.watch = () => () => {}; S.expiry = { split: 900 }; S.reason = (e) => String(e);
+  const c = app(S, { screen: 'spPayer', spIdx: 0, spBill: 'gg', spWays: 2, spAmt: '200', spShares: null, spInvoices: [], spPaid: [] });
+  c.spMakeInvoices();
+  c.spStopBill('test');
+  rel();
+  await settle(20);
+  clearTimeout(c._spResumeT);
+  ok(!(c.state.spInvoices || []).length && !(S.rec && S.rec.id === 'gg'), 'H6: invoices of a bill stopped while they were made are dropped',
+    JSON.stringify({ inv: c.state.spInvoices, rec: S.rec }));
+}
+
 async function l3() {
   const a = app(billWallet(null), { screen: 'tokenOut', spInvoices: [] });
   const v = a.splitVals(a.state, 'tokenOut');
@@ -416,6 +483,7 @@ async function run() {
   await h8();
   await m1();
   await h5();
+  await h6();
   await l3();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);

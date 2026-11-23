@@ -97,9 +97,9 @@ Three exceptions leave Foxy's Tor:
   through Foxy's own Tor. Orbot hands Foxy an access key through the
   clipboard; Foxy reads it once you have asked Orbot for it, clears the
   clipboard and stores the key in the keychain.
-- The links that open an exchange's site (Cash App, Strike and River) open in your
-  iPhone's browser, outside Foxy. Those companies' own privacy policies apply
-  there.
+- The links that open a company's site (Cash App, Strike, River and Flash) or
+  Foxy's own page about the card (getfoxy.io) open in your iPhone's browser,
+  outside Foxy. Those sites' own privacy policies apply there.
 
 ## What stays on your iPhone
 

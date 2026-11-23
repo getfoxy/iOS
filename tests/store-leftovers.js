@@ -56,7 +56,7 @@ const LISTED = new Set(['foxy.seed.v1', 'foxy.cashu.held', 'foxy.cashu.melting',
   'foxy.cid.inbox', 'foxy.cid.offers', 'foxy.till.outbox', 'foxy.till.inbox', 'foxy.till.sales',
   'foxy.store.bringin', 'foxy.store.broughtleft']);
 /* Listed keys judged entry by entry, or taken off (WebStore.swift `byEntry`, `offList`; red team 2026-11-22). */
-const BY_ENTRY = new Set(['foxy.cashu.onchain.out', 'foxy.flashcard.kept', 'foxy.flashcard.swaps']);
+const BY_ENTRY = new Set(['foxy.cashu.onchain.out', 'foxy.flashcard.kept', 'foxy.flashcard.swaps', 'foxy.till.outbox']);
 const OFF_LIST = new Set(['foxy.cashu.convert', 'foxy.till.sales']);
 const ALWAYS = new Set([...LISTED].filter((k) => !BY_ENTRY.has(k) && !OFF_LIST.has(k)));
 const NEVER = new Set(['foxy.cashu.log', 'foxy.cashu.audit', 'foxy.cashu.quarantine']);
@@ -135,6 +135,12 @@ function moneyLike(name, value, ms) {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
     if (!Array.isArray(p)) return !blank(p);
     return p.some((r) => (isMap(r) ? (r.asked !== undefined && r.asked !== null) || (r.change !== undefined && r.change !== null) : r !== null));
+  }
+  if (name === 'foxy.till.outbox') {
+    // money while a row is not sent (the wallet's `!r.sentAt`) or is stranded; a sent row's proofs are the keeper's
+    if (p === undefined) return EMPTY.indexOf(value) < 0;
+    if (!Array.isArray(p)) return !blank(p);
+    return p.some((r) => (isMap(r) ? !r.sentAt || (r.stranded !== undefined && r.stranded !== null && r.stranded !== false && r.stranded !== 0) : r !== null));
   }
   if (name === 'foxy.cid.outbox') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;

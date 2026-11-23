@@ -14560,6 +14560,11 @@ class Component extends DCLogic {
 
     this.spStopWatch();
     this.setState({ spInvoices: [], spPaid: [], spErr: '' });
+    /* This run's number. A slower earlier run (TRY AGAIN pressed, or the bill stopped, while its invoices were still
+     * being made) came back later and wrote its invoices, the saved bill and its watchers over this one's (red team
+     * 2026-11-22, SPL-H6): a result or an error of any run but the last is dropped. */
+    const run = this._spRun = (this._spRun || 0) + 1;
+    const stale = () => run !== this._spRun;
 
     const jobs = [];
     for (let i = 0; i < n; i++) {
@@ -14568,6 +14573,7 @@ class Component extends DCLogic {
     }
 
     Promise.all(jobs).then(list => {
+      if (stale()) { console.log('[foxy] split: invoices of an earlier run came back late and were dropped'); return; }
       // a share already paid by tap while these were being made stays paid
       const paidBy = (this.state.spPaid || []).slice();
       // on disk before anything else: these are payable invoices in other
@@ -14607,7 +14613,9 @@ class Component extends DCLogic {
       // and watched again before that hour is up: a bill on a table outlasts it
       this.splitWatchLater();
     }).catch(e => {
-      this.setState({ spErr: W.reason(e) });
+      if (stale()) return;
+      // shown on the payer screen with TRY AGAIN (`spErrShown`), as well as said once
+      this.setState({ spErr: W.reason(e) || 'The invoices could not be made.' });
       this.toast(W.reason(e), true);
     });
   }
@@ -14869,6 +14877,8 @@ class Component extends DCLogic {
    * screen it leaves. */
   spStopBill(why) {
     const W = window.FoxyWallet;
+    // invoices still being made for it are dropped when they come back (`spMakeInvoices`)
+    this._spRun = (this._spRun || 0) + 1;
     clearTimeout(this._spResumeT);
     this.spStopWatch();
     this._spWatching = null;
@@ -17221,6 +17231,12 @@ class Component extends DCLogic {
       ? window.FoxyWallet.qr(spInv, { ecc: 'H' })
       : this.qrLoadingSrc();
     v.spInvoiceReady = !!spInv;
+    /* The invoices could not be made: why, and TRY AGAIN, which makes them again (`spStart`). The error was kept and
+     * never shown, and the screen kept waiting for an invoice that was not coming (red team 2026-11-22, SPL-H6). */
+    v.spErrShown = !spInv && !!s.spErr;
+    v.spQrShown = !v.spErrShown;
+    v.spErrText = s.spErr || '';
+    v.spTryAgain = () => this.spStart();
     /* The four digits, over this share's QR, exactly as the receive invoice
      * screen shows them (tapCodeShown). The code arrived and the screen did
      * not draw it: `tapCodeShown` is gated on the confirm screen and its card

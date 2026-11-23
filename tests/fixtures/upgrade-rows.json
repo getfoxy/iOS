@@ -182,6 +182,30 @@
    "money": false,
    "value": "[{\"quote\":\"tq1\",\"mint\":\"https://m.test\",\"amount\":8,\"unit\":\"sat\",\"expiry\":1787000000,\"till\":true,\"tillLocked\":[]}]",
    "carried": true
+  },
+  {
+   "why": "a cashier's payment sent to the keeper (tillDeliverAll: sentAt set, its proofs kept 7 days past the code's end)",
+   "key": "foxy.till.outbox",
+   "money": false,
+   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":1794400100000,\"tries\":1}]"
+  },
+  {
+   "why": "a cashier's payment not yet sent to the keeper (tillOutboxAdd: sentAt null)",
+   "key": "foxy.till.outbox",
+   "money": true,
+   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":null,\"tries\":0}]"
+  },
+  {
+   "why": "a cashier's payment that could not be sent (stranded)",
+   "key": "foxy.till.outbox",
+   "money": true,
+   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":null,\"tries\":5,\"stranded\":true}]"
+  },
+  {
+   "why": "a cashier's outbox with one payment sent and one not",
+   "key": "foxy.till.outbox",
+   "money": true,
+   "value": "[{\"n\":1,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h1\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":1794400100000,\"tries\":1},{\"n\":2,\"passId\":\"pass-1\",\"to\":\"02ee\",\"mint\":\"https://m.test\",\"unit\":\"sat\",\"amount\":8,\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"[\\\"P2PK\\\",{\\\"nonce\\\":\\\"n1\\\",\\\"data\\\":\\\"02dd\\\"}]\",\"C\":\"02aa\"}],\"hash\":\"h2\",\"exp\":1794500000,\"at\":1794400000000,\"sentAt\":null,\"tries\":0}]"
   }
  ]
 }

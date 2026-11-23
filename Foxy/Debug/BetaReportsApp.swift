@@ -10,8 +10,8 @@ import Security
  * nothing for this: no Tor, no batch. */
 extension BetaReports {
 
-    /// A beta build: TestFlight or Xcode, never the App Store (BetaGate). A
-    /// binary built for the App Store sets FOXY_APP_STORE and has none of it.
+    /// A beta build: TestFlight or Xcode, never the App Store (BetaGate, by the
+    /// receipt). FOXY_APP_STORE would turn it off as well, but no build sets it.
     static var isBetaBuild: Bool {
         #if FOXY_APP_STORE
         return false

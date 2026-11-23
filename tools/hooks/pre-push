@@ -9,6 +9,13 @@
 # Skip once, deliberately: git push --no-verify
 # Also run the Swift tests (needs a simulator build, minutes): FOXY_PUSH_SWIFT=1 git push
 #
+# FoxyTests (the Xcode unit tests) run inside check-all when FOXY_SIM_UDID names a
+# simulator. Unset, the hook looks for one named "Foxy Test B" (FOXY_TEST_SIM_NAME to
+# name another) and uses it: installing the test build replaces that simulator's
+# Foxy, so it never takes any other one (a booted simulator can be a wallet with
+# money in it). With none found, check-all ends PARTIAL and the push is refused;
+# FOXY_ALLOW_PARTIAL=1 git push accepts a run without them, deliberately.
+#
 # What runs is tools/check-all.sh: the joined sources against their parts, the
 # shipped files against a clean regeneration, smoke, both type checks, every
 # wallet and app suite, the render snapshots and the spec vectors — about a
@@ -18,16 +25,38 @@ set -e
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+# the project's test simulator, by its exact name only, never a guess
+if [ -z "${FOXY_SIM_UDID:-}" ]; then
+    want="${FOXY_TEST_SIM_NAME:-Foxy Test B}"
+    found=$(xcrun simctl list devices available 2>/dev/null | grep -F "    $want (" \
+        | grep -o '[0-9A-F]\{8\}-\([0-9A-F]\{4\}-\)\{3\}[0-9A-F]\{12\}' | head -1)
+    if [ -n "$found" ]; then
+        FOXY_SIM_UDID="$found"; export FOXY_SIM_UDID
+        printf '[pre-push] FoxyTests on the simulator "%s" (%s)\n' "$want" "$found"
+    else
+        printf '[pre-push] no simulator named "%s": FoxyTests cannot run\n' "$want"
+    fi
+fi
+
 printf '\n[pre-push] running tools/check-all.sh\n'
 if ! sh tools/check-all.sh > /tmp/foxy-pre-push.log 2>&1; then
     tail -30 /tmp/foxy-pre-push.log
-    printf '\n[pre-push] the checks failed — nothing pushed. Full output: /tmp/foxy-pre-push.log\n'
-    printf '[pre-push] to push anyway, deliberately: git push --no-verify\n\n'
+    if grep -q '^PARTIAL: ' /tmp/foxy-pre-push.log; then
+        printf '\n[pre-push] a stage was skipped, so this is not a pass — nothing pushed. Full output: /tmp/foxy-pre-push.log\n'
+        printf '[pre-push] set FOXY_SIM_UDID to a test simulator, or accept a partial run deliberately: FOXY_ALLOW_PARTIAL=1 git push\n\n'
+    else
+        printf '\n[pre-push] the checks failed — nothing pushed. Full output: /tmp/foxy-pre-push.log\n'
+        printf '[pre-push] to push anyway, deliberately: git push --no-verify\n\n'
+    fi
     exit 1
 fi
 tail -1 /tmp/foxy-pre-push.log
 
-if [ "${FOXY_PUSH_SWIFT:-}" = "1" ]; then
+if [ "${FOXY_PUSH_SWIFT:-}" = "1" ] && [ -z "${FOXY_SIM_UDID:-}" ]; then
+    # unit-tests.sh would take the first booted iPhone, which can be a wallet with money in it
+    printf '[pre-push] FOXY_PUSH_SWIFT=1 needs FOXY_SIM_UDID or a simulator named "%s" — nothing pushed\n\n' "${FOXY_TEST_SIM_NAME:-Foxy Test B}"
+    exit 1
+elif [ "${FOXY_PUSH_SWIFT:-}" = "1" ]; then
     printf '[pre-push] running tools/unit-tests.sh (simulator build)\n'
     if ! sh tools/unit-tests.sh > /tmp/foxy-pre-push-swift.log 2>&1; then
         tail -20 /tmp/foxy-pre-push-swift.log
@@ -35,8 +64,10 @@ if [ "${FOXY_PUSH_SWIFT:-}" = "1" ]; then
         exit 1
     fi
     tail -1 /tmp/foxy-pre-push-swift.log
+elif [ -n "${FOXY_SIM_UDID:-}" ]; then
+    printf '[pre-push] FoxyTests ran inside check-all on %s\n' "$FOXY_SIM_UDID"
 else
-    printf '[pre-push] the Swift unit tests were not run; to run them: FOXY_PUSH_SWIFT=1 git push\n'
+    printf '[pre-push] FoxyTests were not run (FOXY_ALLOW_PARTIAL=1)\n'
 fi
 
 printf '[pre-push] green; pushing\n\n'

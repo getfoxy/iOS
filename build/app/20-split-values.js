@@ -286,6 +286,12 @@
       ? window.FoxyWallet.qr(spInv, { ecc: 'H' })
       : this.qrLoadingSrc();
     v.spInvoiceReady = !!spInv;
+    /* The invoices could not be made: why, and TRY AGAIN, which makes them again (`spStart`). The error was kept and
+     * never shown, and the screen kept waiting for an invoice that was not coming (red team 2026-11-22, SPL-H6). */
+    v.spErrShown = !spInv && !!s.spErr;
+    v.spQrShown = !v.spErrShown;
+    v.spErrText = s.spErr || '';
+    v.spTryAgain = () => this.spStart();
     /* The four digits, over this share's QR, exactly as the receive invoice
      * screen shows them (tapCodeShown). The code arrived and the screen did
      * not draw it: `tapCodeShown` is gated on the confirm screen and its card

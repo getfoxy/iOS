@@ -9,9 +9,11 @@ import Foundation
 #if !DEBUG
 /// Silent, but not forgetful: the line still goes to FieldLog, which is memory
 /// on this phone and reaches nobody unless the person taps COPY on the LOGS
-/// screen. Nothing here reaches the system log or a file, which is what "a
-/// Release build says nothing" has always meant, and what smoke check 35 and
-/// tools/sim/release-silence.sh hold it to. And the lines that would name a
+/// screen. Nothing here reaches the system log, which is what "a Release build
+/// says nothing" has always meant, and what smoke check 35 and
+/// tools/sim/release-silence.sh hold it to. One file does: FieldLog keeps the
+/// lines of a fixed list, redacted, in Library/Caches/foxy-lastrun.log (at most
+/// 3,000, excluded from backups, deleted when the next launch reads them). And the lines that would name a
 /// host name it here only as a short hash (LogRedaction.host), since a copied
 /// field log goes into messages.
 @inline(__always)
