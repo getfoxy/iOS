@@ -770,6 +770,9 @@
       };
       // nor one dollars cannot use, said the same way
       if (notDollars) Object.assign(row, { off: true, offWhy: notDollars, makeDefault: null });
+      /* Nor in a till: the default is the phone owner's for every receive, and whoever holds the till may not be them (red team
+       * 2026-11-22, POS-M7). The network is still picked for this sale. */
+      if (this.state && this.state.till) Object.assign(row, { isDefault: false, makeDefault: null });
       return row;
     }));
   }

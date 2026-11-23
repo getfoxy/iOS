@@ -448,6 +448,18 @@ test('POS-M5', () => {
   ok(/NOT SENT · KEPT FOR THE KEEPER/.test(JSON.stringify(c)) && !/SENDING…/.test(JSON.stringify(c)), 'POS-M5 a cashier’s stranded row says it was not sent and is kept, not SENDING…');
 });
 
+/* ---- POS-M7 part 2: no SET DEFAULT in a till's NETWORK sheet ------------------------------------------------------- */
+test('POS-M7', () => {
+  let rows = [];
+  const a = appWith([['12-receive.js', 'chooseRail']], {
+    state: { till: { role: 'keeper' }, invoice: '' }, ocCan: () => false, ocReceiveBlocked: () => false, walletNow: () => 'sat',
+    chooseFrom: (t, f) => { rows = f(); }, toast: () => {},
+  });
+  global.window = { FoxyWallet: { amountOf: () => 0, defaultRail: () => 'LIGHTNING' } };
+  a.chooseRail('LIGHTNING', () => {});
+  ok(rows.length > 0 && rows.every((r) => !r.makeDefault && !r.isDefault), 'POS-M7 in a till, NETWORK offers no SET DEFAULT', JSON.stringify(rows.map((r) => [r.label, !!r.makeDefault, r.isDefault])));
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
