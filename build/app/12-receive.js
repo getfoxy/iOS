@@ -371,6 +371,9 @@
    * them go, and the next render opens a fresh address and writes a fresh
    * request naming it. */
   inboxWake() {
+    /* and an open still on its way from before is not this one's: its answer names an address the phone just closed
+     * (`_inboxGen`, red team 2026-11-23) */
+    this._inboxGen = (this._inboxGen || 0) + 1;
     this._inboxUrl = null;
     this._inboxOpening = null;
     this._inboxLeftAt = 0;
@@ -436,8 +439,11 @@
       if (!this._inboxUrl && !this._inboxOpening && rested && W && W.openInbox) {
         const opening = W.openInbox();
         this._inboxOpening = opening;
-        opening.then(url => { this._inboxOpening = null; this._inboxFailedAt = 0; this._inboxUrl = url; },
-          () => { this._inboxOpening = null; this._inboxFailedAt = Date.now(); });
+        // (an answer from before a trip to the background is dropped: `inboxWake` moved `_inboxGen` on)
+        const gen = this._inboxGen || 0;
+        const mine = () => gen === (this._inboxGen || 0) && this._inboxOpening === opening;
+        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this._inboxUrl = url; },
+          () => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = Date.now(); });
       }
       return;
     }
@@ -1343,6 +1349,8 @@
       unit: 'SATS',
       amount: String(sats),
       payFrom: 'BITCOIN',
+      // (paid through the mint: no mark left from an earlier scan makes it a token, `payingAsToken`)
+      payAsToken: '',
     }));
     /* A connection on its way: straight to the confirmation. Whether the
      * invoice is the mint's own is answered from what is on file above; asking
