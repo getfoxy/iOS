@@ -332,12 +332,21 @@ final class SecondsAwayTests: XCTestCase {
         XCTAssertTrue(active.contains("TorReturn.secondsAway("), "the time away the page is told comes from secondsAway")
         XCTAssertTrue(active.contains("CLOCK_MONOTONIC_RAW"), "on the clock that counts sleep")
         XCTAssertFalse(active.contains("max(0, Int(Date().timeIntervalSince"), "not the wall clock held at 0")
+        XCTAssertTrue(active.contains("_resumed(\\(TorReturn.pageAway(wentAway: wentAway, away: away)))"),
+                      "the page is told a real trip as one second at least")
+        XCTAssertTrue(src.contains("static func coverOffAtOnce(wentAway: Bool, away: Int) -> Bool {\n        !wentAway\n    }"),
+                      "the cover comes off at once only where Foxy never left")
         XCTAssertTrue(src.contains("backgroundedMono = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)"), "the moment Foxy left, on that clock")
     }
 
-    func testTheUnderASecondGraceIsKept() {
-        // through the app switcher and back inside a second: 0, which the page lets by (Face ID, Control Center, the card sheet)
-        XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: s * 9 / 10, wallLeft: 100, wallNow: 100.9), 0)
+    func testAnyRealTripLocksAndAFocusGivenBackDoesNot() {
+        // half a second in the background, through the app switcher: the page is told 1, and locks
+        let half = TorReturn.secondsAway(monoLeft: 0, monoNow: s / 2, wallLeft: 100, wallNow: 100.5)
+        XCTAssertEqual(half, 0)
+        XCTAssertEqual(TorReturn.pageAway(wentAway: true, away: half), 1, "a real trip under a second locks")
+        XCTAssertEqual(TorReturn.pageAway(wentAway: true, away: 600), 600)
+        // a Face ID prompt (or Control Center, the card's sheet): no background at all, told 0, which the page lets by
+        XCTAssertEqual(TorReturn.pageAway(wentAway: false, away: 0), 0, "a focus taken and given back does not lock")
         XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: s, wallLeft: 100, wallNow: 101), 1)
     }
 }

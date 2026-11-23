@@ -1637,7 +1637,8 @@ final class WebHostController: UIViewController {
         pushUptime()
         // Tor first: a set-up marks it not ready before the page hears of the return
         bridge.torResumed(away: away, leftKnown: leftKnown)
-        webView?.evaluateJavaScript("window.FoxyWallet && window.FoxyWallet._resumed(\(away))")
+        // any real trip to the background locks, however short; a focus taken and given back is 0 (LOCK-C1)
+        webView?.evaluateJavaScript("window.FoxyWallet && window.FoxyWallet._resumed(\(TorReturn.pageAway(wentAway: wentAway, away: away)))")
         /* After the page has been told of the return, and in that order on its side too: it raises its lock on hearing
          * it, and a card tapped on the way back must find the lock up. A card's address that was waiting for this goes
          * now. */
@@ -1647,13 +1648,15 @@ final class WebHostController: UIViewController {
     /// Whether the cover over a return comes off now, with no word from the page.
     ///
     /// The page says when it has the screen (FoxyBridge.pageCovered), and the
-    /// cover waits for that, four seconds at most. But the page is told how
-    /// long Foxy was away in whole seconds and does nothing at all for less
-    /// than one: so a trip to the background and back inside a second, which
-    /// the app switcher makes easy, was a return nobody answered for, and the
-    /// splash sat over a wallet that had never stopped working for all four.
+    /// cover waits for that, four seconds at most. A focus taken and given back
+    /// (Face ID, Control Center, the card's sheet) is no trip at all, and the
+    /// cover comes off at once. A real trip to the background, however short,
+    /// is told to the page as one second at least (`TorReturn.pageAway`), and
+    /// the page locks: the cover waits for the lock, as it does for any trip.
+    /// It came off at once for a trip under a second once, over a wallet the
+    /// page had been told nothing of and left open (LOCK-C1).
     static func coverOffAtOnce(wentAway: Bool, away: Int) -> Bool {
-        !wentAway || away < 1
+        !wentAway
     }
 
     /// Seconds since the phone started, which moving the clock does not change.

@@ -159,12 +159,22 @@ enum TorReturn {
     /// an hour would come back a few seconds away). It was the wall clock once, held at 0 when it went backwards: somebody
     /// holding the unlocked phone set the date back while Foxy was in the background and came back to an open wallet, the
     /// lock never raised. The wall clock (`wallLeft`/`wallNow`, seconds) is the backstop only: one that went backwards is
-    /// a long trip, whatever the other says. The page's under-a-second grace (Face ID, Control Center, the card's sheet)
-    /// is left as it was: a trip that short still reads 0.
+    /// a long trip, whatever the other says. A trip shorter than a second reads 0 here; what the page is told of it is
+    /// `pageAway`, which makes any real trip at least one.
     static func secondsAway(monoLeft: UInt64, monoNow: UInt64, wallLeft: TimeInterval, wallNow: TimeInterval) -> Int {
         let mono = monoNow >= monoLeft ? Int((monoNow - monoLeft) / 1_000_000_000) : Int(upLeftAlone)
         if wallNow < wallLeft { return max(mono, Int(upLeftAlone)) }
         return mono
+    }
+
+    /// What the page is told of a return (`_resumed`), which raises the lock for one second or more (LOCK-C1).
+    ///
+    /// Any real trip to the background is at least one: there was a grace under a second once, and through the app
+    /// switcher and back inside it the wallet came back open. It was never needed for what it was said to be for. Face ID,
+    /// Control Center, the card's sheet, a share sheet, the camera's and the paste's prompts and the document picker take
+    /// the focus without the background (`wentAway` false), and are told 0, which the page lets by as before.
+    static func pageAway(wentAway: Bool, away: Int) -> Int {
+        wentAway ? max(1, away) : 0
     }
 
     /// The time away a return reckons with.
