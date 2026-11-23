@@ -883,6 +883,11 @@
           atMs: d.getTime(),
           till: !!t.till,
           tillSent: !!t.tillSent,
+          // a cashier's not sent within the week after its code ended: kept here, locked to the keeper (08d-till.js)
+          tillStranded: !!t.tillStranded,
+          /* this phone's own money by a way no till takes (its Ecash ID, on chain, a lost card's take-back, its own money moving
+           * between mints): left out of a keeper's till's list (26m-till.js `tillHistory`) */
+          ownWay: !!t.cid || t.network === 'ON-CHAIN' || /^onchain-/.test(String(t.hash || '')) || !!t.lost || !!t.leg,
           // and a cashier's: the keeper's money, which this phone's books leave out (`histAudit`)
           forKeeper: !!t.forKeeper,
           // a row another version of Foxy wrote, brought in with its money: shown, never counted (`histAudit`)

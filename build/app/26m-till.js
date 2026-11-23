@@ -1077,12 +1077,16 @@
       label: g.label,
       /* (and on the keeper's, a tip passed on, "Tip to <name>", out: 26p-till-tips.js) */
       items: (g.items || []).filter((t) => t && (t.dir === 'in' || (!cashier && t.dir === 'out' && !!t.tillTipTo)) && !t.split && !t.changeRow
-        && (Number(t.atMs) || 0) >= t0 && (!cashier || t.till)).map((t) => {
+        /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
+         * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
+         * 2026-11-22, POS-M5) */
+        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay)).map((t) => {
         const tipOut = t.dir === 'out';
-        const waiting = cashier ? !t.tillSent : !!t.pending && !tipOut;
+        // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
+        const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
-        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
         if (tipOut) {
           return {
             name: 'Tip to ' + t.tillTipTo, initial: String(t.tillTipTo || 'T').slice(0, 1).toUpperCase(),

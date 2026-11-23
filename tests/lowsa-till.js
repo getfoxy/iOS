@@ -426,6 +426,28 @@ test('POS-H11', () => {
   ok(/this\.tillRowWords\(t\)\) \? this\.tillRowWords\(t\)/.test(app('26-render-history-and-contacts.js')), 'POS-H11 HISTORY’s row shows them');
 });
 
+/* An app object with `methods` of the app's files, every other method it calls answering '' (or {} for `money`). */
+function appWith(methods, own) {
+  const src = methods.map(([f, n]) => methodSrc(app(f), n)).join('\n');
+  const C = new Function('return class { ' + src + ' }')();
+  const o = Object.assign(new C(), own || {});
+  return new Proxy(o, { get: (t, k) => (k in t ? t[k] : (typeof k === 'string' ? (k === 'money' ? () => ({ main: '', sub: '' }) : () => '') : undefined)) });
+}
+
+/* ---- POS-M5: the keeper's till lists no personal receives, and a cashier's stranded row says so ------------------ */
+test('POS-M5', () => {
+  const now = Date.now();
+  const row = (x) => Object.assign({ dir: 'in', atMs: now, sats: 10, time: 'now', name: 'x', hash: 'h' + Math.random() }, x);
+  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'keeper', tillMintsNow: () => [] });
+  const k = keeper.tillHistory({ s: { till: { since: now - 1000 }, history: [{ label: 'TODAY', items: [row({ name: 'sale' }), row({ name: 'alice', ownWay: true })] }] }, sc: {} });
+  const names = JSON.stringify(k).match(/"name":"[^"]*"/g) || [];
+  ok(names.some((n) => /sale/.test(n)) && !names.some((n) => /alice/.test(n)), 'POS-M5 the keeper’s till lists its sales, not a payment to its own Ecash ID', JSON.stringify(names));
+  ok(/ownWay: !!t\.cid \|\|/.test(app('16-history-lists.js')) && /tillStranded: !!t\.tillStranded/.test(app('16-history-lists.js')), 'POS-M5 HISTORY’s rows carry both marks');
+  const cashier = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
+  const c = cashier.tillHistory({ s: { till: { since: now - 1000 }, history: [{ label: 'TODAY', items: [row({ till: true, tillStranded: true })] }] }, sc: {} });
+  ok(/NOT SENT · KEPT FOR THE KEEPER/.test(JSON.stringify(c)) && !/SENDING…/.test(JSON.stringify(c)), 'POS-M5 a cashier’s stranded row says it was not sent and is kept, not SENDING…');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
