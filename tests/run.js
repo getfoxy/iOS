@@ -2761,6 +2761,25 @@ const eq = (got, want, what) =>
     return eq(await ctx.W.balanceSats(), 8, 'balance after the recovery');
   });
 
+  await test('STR-H11: an invoice quoted at another amount is restored at the amount the mint signed; an empty restore keeps its record twice', async () => {
+    const a = proof(4), b = proof(4);
+    const { ctx, mint, read } = await lostCtx({}, {
+      'foxy.cashu.quotes': JSON.stringify([{ quote: 'q1', amount: 7, quoted: 8, mint: 'https://m.test', memo: 'lunch',
+                                             outputs: [{ keysetId: KS, start: 10, count: 2 }],
+                                             outputsMint: 'https://m.test' }]),
+    });
+    mint.quoteState = 'ISSUED';
+    // nothing at the counters yet: kept, twice; the third time it is let go
+    if (await ctx.W.recoverIssued('q1') !== 0) return 'an empty restore added something';
+    if (!read('foxy.cashu.quotes', '[]').length) return 'the record was dropped on the first empty restore';
+    if (await ctx.W.recoverIssued('q1') !== 0) return 'the second empty restore added something';
+    if (!read('foxy.cashu.quotes', '[]').length) return 'the record was dropped on the second empty restore';
+    mint.signed[10] = a; mint.signed[11] = b;
+    const got = await ctx.W.recoverIssued('q1');
+    if (got !== 8) return 'restored ' + got + ', not the 8 the mint signed';
+    return eq(await ctx.W.balanceSats(), 8, 'balance after the recovery');
+  });
+
   await test('a move whose claim answer was lost is restored from the counters on its note', async () => {
     /* The far mint issued and the answer never came. A move has no invoice
      * row; its note is the only record there is, so the counters the claim

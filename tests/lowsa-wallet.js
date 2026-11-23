@@ -101,6 +101,31 @@ test('P2-M13', async () => {
     JSON.stringify({ filed, noted }));
 });
 
+/* ---- STR-H8: change rebuilt after a relaunch whose note the store refuses keeps its swap record ---------------------- */
+test('STR-H8', () => {
+  const calls = [];
+  const f = liftAuto(wallet('04-lost-answers.js'), ['writeLockedSend'], {
+    encodeToken: () => 'cashuBtoken', sumProofs: (ps) => ps.reduce((n, p) => n + p.amount, 0), swapFeeFor: () => 0,
+    addProofs: () => calls.push('addProofs'), dropInputsOf: () => calls.push('dropInputs'), releaseHeld: () => calls.push('release'),
+    dropSwap: () => calls.push('dropSwap'), owedChangeOnEntry: () => calls.push('owed'), settleChangeMade: () => calls.push('settle'),
+    FoxyWallet: { tag: (h, m, must) => { if (must) throw new Error('store full'); } },
+    console: { log() {}, warn() {} },
+  });
+  let threw = false;
+  try { f.writeLockedSend(null, { id: 'send-1', mint: 'https://m.test', unit: 'sat', pay: { purpose: 'change', forHash: 'pay-1', owed: 5 } }, [{ amount: 4 }], []); }
+  catch (e) { threw = true; }
+  ok(threw && calls.indexOf('dropSwap') < 0, 'STR-H8 a refused write of the change token stops before the swap record goes', JSON.stringify({ threw, calls }));
+});
+
+/* ---- STR-H9: the held pieces go back before the swap record is dropped, at every "never made" site ------------------- */
+test('STR-H9', () => {
+  const lost = wallet('04-lost-answers.js'), recv = wallet('15-receiving.js');
+  const bad = /dropSwap\((rec|r)\.id\);\s*\n\s*releaseHeld\(\1\.id, true\);/;
+  ok(!bad.test(lost) && !bad.test(recv), 'STR-H9 no site drops a record before putting its held pieces back');
+  ok((recv.match(/releaseHeld\(r\.id, true\);\s*\n\s*dropSwap\(r\.id\);/g) || []).length === 2
+    && /releaseHeld\(rec\.id, true\);\s*\n\s*dropSwap\(rec\.id\);/.test(lost), 'STR-H9 the three sites put the pieces back first');
+});
+
 //@@CASES@@
 
 (async () => {

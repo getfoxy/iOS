@@ -2096,6 +2096,11 @@
     return Number.isSafeInteger(n) && n > 0 ? n : asked;
   }
 
+  /* How many restores of an ISSUED invoice's outputs in a row held nothing of it (`recoverIssued`), by quote id; its
+   * record is let go at the third. In memory: a relaunch asks three more times. */
+  var issuedMisses = /** @type {Object<string, number>} */ ({});
+  var ISSUED_MISSES_MAX = 3;
+
   // `lock` is anything carrying { pubkey, privkey } — a stored invoice, a move note — and maybe `quoted` (`mintAmountOf`)
   function mintQuoteProofs(w, amount, quoteId, lock) {
     var n = mintAmountOf(lock, amount);
@@ -7739,7 +7744,8 @@
       var pendingSwap = loadSwaps().some(function (r) { return r && r.pay && r.pay.forHash === job.hash; });
       if (pendingSwap) return Promise.resolve({ state: 'waiting', job: job });
       // never made: the entry goes back to what it said, and it is tried from the top
-      try { amendTx(job.hash, { sats: Number(job.was) || 0, changeSats: 0, changeState: '', refund: false, memo: 'ecash' }); } catch (x) {}
+      // in the job's own unit: a dollar entry's figure is cents in `amount`, never written into `sats` (STR-M4)
+      try { amendTx(job.hash, amountFields(job.unit, Number(job.was) || 0, { changeSats: 0, changeState: '', refund: false, memo: 'ecash' })); } catch (x) {}
       job.state = 'paid'; putCarryJob(job);
     }
     if (job.state === 'moving' || job.state === 'waiting') {
@@ -8743,8 +8749,9 @@
             console.warn('[foxy] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept');
             return { state: 'kept' };
           }
-          dropSwap(rec.id);
+          // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
           releaseHeld(rec.id, true);
+          dropSwap(rec.id);
           console.log('[foxy] a locked payment that never answered was never made by the mint: its pieces are unspent and back in the balance');
           return { state: 'never' };
         });
@@ -8788,8 +8795,10 @@
     var fee = swapFeeFor(w, rec.inputs || []);
     var pay = rec.pay || {};
     if (pay.purpose === 'change' && pay.forHash) {
+      /* The token is the change's only lasting copy once the record below goes: written with mustSave, and a refused
+       * write throws here, before `dropSwap`, so the record stays to write it again (red team 2026-11-22, STR-H8). */
+      FoxyWallet.tag(pay.forHash, { changeToken: token }, true);
       owedChangeOnEntry(pay.forHash, token);
-      try { FoxyWallet.tag(pay.forHash, { changeToken: token }); } catch (e) {}
       settleChangeMade(pay.forHash, Math.round(Number(pay.owed) || 0) || (sats + fee), { sats: sats, fee: fee });
       console.log('[foxy] change of ' + (unit === 'sat' ? sats + ' sats' : moneyWords(sats, unit)) + ' that was being made when Foxy closed is on its payment\u2019s entry, to be shown');
     } else {
@@ -45563,10 +45572,21 @@
           dropQuoteRecord(rec0);
           return 0;
         }
-        var amount = satsOf(entry.amount) || 0;
+        /* What the mint was asked to sign: the amount it quoted where that differs from the one asked (`mintAmountOf`),
+         * as the claim itself asks (red team 2026-11-22, STR-H11). */
+        var amount = mintAmountOf(entry, satsOf(entry.amount) || 0);
         return restoreRanges(w, entry.outputs, 'the claim restore', 64).then(function (rows) {
           var theirs = rows.filter(function (r) { return r.proofs.length && sumProofs(r.proofs) === amount; });
           if (!theirs.length) {
+            /* A mint slow to answer a restore, or one answering it short, is asked again on later passes: the record is
+             * let go only after the third answer in a row that holds nothing of it. */
+            var misses = (issuedMisses[quoteId] = (issuedMisses[quoteId] || 0) + 1);
+            if (misses < ISSUED_MISSES_MAX) {
+              console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
+                JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount, '— kept, asked again later');
+              return 0;
+            }
+            delete issuedMisses[quoteId];
             console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
               JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount,
               '— dropped; a seed restore finds it');
@@ -45867,8 +45887,9 @@
                       return (st && (st.state || st.State)) === 'UNSPENT';
                     });
                     if (!unspent) return;
-                    dropSwap(r.id);
+                    // the pieces back before the record goes: a refused write leaves the record, never held pieces with none (STR-H9)
                     releaseHeld(r.id, true);
+                    dropSwap(r.id);
                     console.log('[foxy] a ' + r.kind + ' swap that never answered was never made, and its pieces are unspent: back in the balance after ' + age + 's');
                   });
                 }
@@ -45880,8 +45901,8 @@
                    * unspent, it was never made; any spent or pending, or no answer, the record and the hold stay and
                    * the next asking tries the restore again. A record with no inputs to ask about goes as before. */
                   var gone = function () {
-                    dropSwap(r.id);
                     releaseHeld(r.id, true);
+                    dropSwap(r.id);
                     console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');
                   };
                   if (!(r.inputs && r.inputs.length)) {
@@ -61311,4 +61332,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1460baa488e84a69e35a7a50dcbbc6776dc673e183989f532ec6c762172b6f69';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'dfea9ea2b28531d64595c4da47ca65df44575e7543a0c16dc31998ec854ac4f4';

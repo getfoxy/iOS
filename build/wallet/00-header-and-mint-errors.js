@@ -2095,6 +2095,11 @@
     return Number.isSafeInteger(n) && n > 0 ? n : asked;
   }
 
+  /* How many restores of an ISSUED invoice's outputs in a row held nothing of it (`recoverIssued`), by quote id; its
+   * record is let go at the third. In memory: a relaunch asks three more times. */
+  var issuedMisses = /** @type {Object<string, number>} */ ({});
+  var ISSUED_MISSES_MAX = 3;
+
   // `lock` is anything carrying { pubkey, privkey } — a stored invoice, a move note — and maybe `quoted` (`mintAmountOf`)
   function mintQuoteProofs(w, amount, quoteId, lock) {
     var n = mintAmountOf(lock, amount);

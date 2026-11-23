@@ -857,10 +857,21 @@
           dropQuoteRecord(rec0);
           return 0;
         }
-        var amount = satsOf(entry.amount) || 0;
+        /* What the mint was asked to sign: the amount it quoted where that differs from the one asked (`mintAmountOf`),
+         * as the claim itself asks (red team 2026-11-22, STR-H11). */
+        var amount = mintAmountOf(entry, satsOf(entry.amount) || 0);
         return restoreRanges(w, entry.outputs, 'the claim restore', 64).then(function (rows) {
           var theirs = rows.filter(function (r) { return r.proofs.length && sumProofs(r.proofs) === amount; });
           if (!theirs.length) {
+            /* A mint slow to answer a restore, or one answering it short, is asked again on later passes: the record is
+             * let go only after the third answer in a row that holds nothing of it. */
+            var misses = (issuedMisses[quoteId] = (issuedMisses[quoteId] || 0) + 1);
+            if (misses < ISSUED_MISSES_MAX) {
+              console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
+                JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount, '— kept, asked again later');
+              return 0;
+            }
+            delete issuedMisses[quoteId];
             console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
               JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount,
               '— dropped; a seed restore finds it');
@@ -1161,8 +1172,9 @@
                       return (st && (st.state || st.State)) === 'UNSPENT';
                     });
                     if (!unspent) return;
-                    dropSwap(r.id);
+                    // the pieces back before the record goes: a refused write leaves the record, never held pieces with none (STR-H9)
                     releaseHeld(r.id, true);
+                    dropSwap(r.id);
                     console.log('[foxy] a ' + r.kind + ' swap that never answered was never made, and its pieces are unspent: back in the balance after ' + age + 's');
                   });
                 }
@@ -1174,8 +1186,8 @@
                    * unspent, it was never made; any spent or pending, or no answer, the record and the hold stay and
                    * the next asking tries the restore again. A record with no inputs to ask about goes as before. */
                   var gone = function () {
-                    dropSwap(r.id);
                     releaseHeld(r.id, true);
+                    dropSwap(r.id);
                     console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');
                   };
                   if (!(r.inputs && r.inputs.length)) {
