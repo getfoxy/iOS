@@ -11,6 +11,9 @@
  *   B3  a card shut with neither button: asked again at the next listen, not left
  *   B4  LEAVE IT and TAKE IT ANYWAY take it out of the inbox
  *   B5  the card shut with neither button tells the wallet so (26o-cashu-id.js `cidBareCard`)
+ *   C1  at the phone's own mint, in a keyset newer than its copy: the keysets are read again and the receiver is asked (L2)
+ *   C2  the same with the mint not answering: kept, and asked about at the next listen once it answers (L2)
+ *   C3  a keyset the mint does not list, after a fresh read: refused (L2)
  */
 const fs = require('fs');
 const path = require('path');
@@ -19,6 +22,7 @@ const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 const MINT = 'https://m.test';
 const M2 = 'https://m2.test';
 const M3 = 'https://m3.test';
+const M4 = 'https://m4.test';
 const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -29,6 +33,7 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 600000).unref();
 
 const mints = {};
 let m3Down = false;
+let m4Down = false;
 function page(words, storage) {
   const phone = nativePhone({ words });
   const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
@@ -38,7 +43,8 @@ function page(words, storage) {
       if (m.action === 'mintRequest') {
         const url = String(m.url || '');
         if (url.indexOf('m3.test') >= 0 && m3Down) return setTimeout(() => w.FoxyWallet._scanResult(m.id, null, 'did not answer'), 5);
-        const at = url.indexOf('m2.test') >= 0 ? mints.m2 : url.indexOf('m3.test') >= 0 ? mints.m3 : mints.main;
+        if (url.indexOf('m4.test') >= 0 && m4Down) return setTimeout(() => w.FoxyWallet._scanResult(m.id, null, 'did not answer'), 5);
+        const at = url.indexOf('m2.test') >= 0 ? mints.m2 : url.indexOf('m3.test') >= 0 ? mints.m3 : url.indexOf('m4.test') >= 0 ? mints.m4 : mints.main;
         return reply(w, m.id, at.handle(m));
       }
       if (m.action === 'nostrSend') return reply(w, m.id, '3');
@@ -53,6 +59,7 @@ function page(words, storage) {
       if (!mints.main) mints.main = fakeMint(w, { p2pk: true });
       if (!mints.m2) mints.m2 = fakeMint(w, { p2pk: true, fill: 9 });
       if (!mints.m3) mints.m3 = fakeMint(w, { p2pk: true, fill: 11 });
+      if (!mints.m4) mints.m4 = fakeMint(w, { p2pk: true, fill: 13 });
     },
   });
   ctx.W._nodeProbeDelay = [86400000, 86400000];
@@ -187,6 +194,60 @@ const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { 
     await new Promise((r) => setTimeout(r, 20));
     const leave = calls.length === 1 && calls[0][1] === false;
     ok(shut && leave, 'B5: the card shut with neither button asks again later; LEAVE IT is still LEAVE IT', JSON.stringify(calls));
+  }
+  /* C: L2, at the mint the phone is on, a keyset newer than the phone's copy */
+  {
+    const C = page(PHONE_WORDS);
+    await C.W.connect(M4, { remember: true });
+    const cmine = await C.W.cashuIdMine();
+    C.storage.setItem('foxy.cid.shown', String(Date.now()));
+    const ccards = [];
+    C.W._onCashuIdUnblinded = (v) => ccards.push(v);
+    const payer = async () => {
+      const P = page(OTHER_WORDS);
+      await P.W.connect(M4, { remember: true });
+      await P.W.claim((await P.W.invoice(500, '')).hash);
+      return P;
+    };
+    const bareAt = async (P, amount) => payload(M4, plain(P.W.tokenInfo((await P.W.sendToken(amount, { unit: 'sat', lockTo: cmine.id })).token).proofs));
+    // C1
+    const newId = mints.m4.rotate();
+    const P1 = await payer();
+    const body1 = await bareAt(P1, 7);
+    const onNew = JSON.parse(body1).proofs.every((x) => x.id === newId);
+    const got1 = await C.W._cashuIdArrived(body1);
+    await settle();
+    ok(onNew && got1 === 'unblinded' && ccards.length === 1 && ccards[0].amount === 7,
+      'C1: at the phone’s own mint, in a keyset newer than its copy: the keysets are read again and the receiver is asked', got1 + ', cards ' + ccards.length);
+    // C2
+    const realNow = C.window.Date.now;
+    let ahead = 2 * 60000;
+    C.window.Date.now = () => realNow.call(C.window.Date) + ahead;
+    try {
+      mints.m4.rotate();
+      const P2 = await payer();
+      const body2 = await bareAt(P2, 6);
+      m4Down = true;
+      const before = ccards.length;
+      const got2 = await C.W._cashuIdArrived(body2);
+      await settle();
+      m4Down = false;
+      const row = inbox(C).filter((r) => r.mint === M4 && r.body === body2)[0];
+      ok(got2 === 'kept' && !!row && ccards.length === before,
+        'C2: with the mint not answering the read, it is kept in the inbox, not refused', got2 + ', row ' + !!row);
+      ahead = 2 * 3600000;
+      await C.W.cashuIdListen();
+      await settle();
+      ok(ccards.length === before + 1 && ccards[ccards.length - 1].amount === 6,
+        'C2: and its receiver is asked at the next listen once the mint answers', 'cards ' + (ccards.length - before));
+      // C3 a keyset the mint does not list, after a fresh read
+      ahead = 3 * 3600000;
+      const P3 = await payer();
+      const ps = JSON.parse(await bareAt(P3, 5)).proofs.map((x) => Object.assign({}, x, { id: '00ffffffffffffff' }));
+      const got3 = await C.W._cashuIdArrived(payload(M4, ps));
+      await settle();
+      ok(got3 === 'refused', 'C3: a keyset the mint does not list, after a fresh read of its keysets: refused', got3);
+    } finally { C.window.Date.now = realNow; }
   }
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

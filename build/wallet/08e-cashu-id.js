@@ -1990,6 +1990,10 @@
     return '';
   }
 
+  // the phone's own mint's keysets read again for such a delivery: { at, ok } by mint, for this page load; at most once a minute
+  var cidKeysAsked = Object.create(null);
+  var CID_KEYS_AGAIN_MS = 60 * 1000;
+
   function cidBareView(w) {
     return { key: w.key, name: w.name, mint: w.mint, host: hostOf(w.mint), unit: w.unit, amount: w.amount, at: w.at, refund: w.refund };
   }
@@ -2036,6 +2040,25 @@
         }, function () {
           cidBackOff(mint);
           return later('the keys of ' + hostOf(mint) + ' can be had');
+        });
+      }
+      /* At the mint this phone is on: its keysets read again (`keysReadAgain`), once a minute at most, and the delivery read again; a
+       * mint that made a new keyset since the phone last read them had such a payment refused for good, with nothing asked (review of
+       * the lows-a fixes, L2). A read that does not come (no route, the mint down) keeps it to be read again; only a read that came and
+       * still does not name its keyset refuses it. */
+      if (here && !d.loaded) {
+        var asked = cidKeysAsked[mint];
+        var lately = !!asked && Date.now() - asked.at < CID_KEYS_AGAIN_MS;
+        if (lately && asked.ok) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets')); }
+        if (lately || !routeOpen() || claimAway) return Promise.resolve(later('this phone can read the keysets of ' + hostOf(mint) + ' again'));
+        cidKeysAsked[mint] = { at: Date.now(), ok: false };
+        var uw = unit !== 'sat' ? unitWalletNow(unit) : null;
+        return keysReadAgain(mint).then(function (fresh) {
+          if (!fresh) return later('this phone can read the keysets of ' + hostOf(mint) + ' again');
+          return Promise.resolve(uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null).then(function () {
+            cidKeysAsked[mint] = { at: Date.now(), ok: true };
+            return cidArriveOne(d.text, o, true);
+          });
         });
       }
       if (here || d.loaded) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets')); }
