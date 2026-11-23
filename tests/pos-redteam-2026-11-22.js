@@ -7,7 +7,8 @@
  *   C2  a token's note `foxy:change:<key>:<asked>` makes change only for a request open on this phone, at the mint the
  *       token was taken at: a stranger's note on a plain payment, a note asking less than the request, a request at
  *       another mint, and a token taken away from the phone's own mint make none, and all that arrived is kept; the
- *       entry says the note was not followed. The offline payer's honest change (asked = the open request) is still
+ *       entry says the note was not followed. A token from another of the keeper's mints, taken away or on a visit,
+ *       makes none from the home mint either. The offline payer's honest change (asked = the open request) is still
  *       made, and what is returned for PAID is what stayed, not what arrived.
  *   C1  with no route, a token locked to a cashier code's key (`till-`) or ANY WALLET's (`cid-any-`) is refused:
  *       those rows stay after a payment, so the same token, taken online a minute before, was taken again; and a token
@@ -122,6 +123,25 @@ async function c2() {
     const r = await rx2.W.receiveToken(tok);
     await settle(1500);
     ok(!made && r.changeDue === 0, 'C2 a request open for 100 at another mint: no change for a token here', JSON.stringify({ made: !!made, due: r.changeDue }));
+  }
+  // ---- a token from another of the keeper's mints: taken away (a till's other mint), or on a visit ---------
+  for (const how of ['away', 'visit']) {
+    const { payer, rx } = await pair();
+    rx.W.paymentRequest(1, { purpose: 'receive' });
+    // the payer's ecash at the other mint (one fake mint answers both addresses)
+    await payer.W.connect(OTHER, null, null, { remember: true });
+    await payer.W.claim((await payer.W.invoice(12000, '')).hash);
+    const tok = await noted(payer, 10000, STRANGER, 1);
+    let made = null;
+    rx.W.onChangeMaking((x) => { made = x; });
+    const homeBefore = rx.W.balanceAt(MINT);
+    const r = await rx.W.receiveToken(tok, how === 'away' ? { away: true } : { visit: true }).then((x) => x, (e) => ({ why: e.message }));
+    await settle(1500);
+    const e = logOf(rx).find((x) => x.hash === r.hash) || {};
+    ok(!made && r.changeDue === 0 && rx.W.balanceAt(MINT) === homeBefore,
+      'C2 a token from another mint taken ' + (how === 'away' ? 'away (a till’s other mint)' : 'on a visit') + ' with a note asking 1: no change from the home mint',
+      JSON.stringify({ made: !!made, due: r.changeDue, why: r.why, home: [homeBefore, rx.W.balanceAt(MINT)] }));
+    ok(r.sats === 10000 && e.sats === 10000, 'and PAID is told the 10,000 kept, as its entry says', JSON.stringify({ sats: r.sats, entry: e.sats }));
   }
   // ---- control: the offline payer's honest change, asked = the open request --------------------------------
   {
