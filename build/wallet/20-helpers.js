@@ -1938,7 +1938,6 @@
           catch (e) { console.warn('[foxy] request paid listener:', e && e.message); }
         });
       };
-      tell('arrived');
       /* The key this phone put in the request, if it asked for a lock.
        *
        * Kept where it survives a force-quit, because the redeem below is the
@@ -1956,18 +1955,9 @@
        * phone asked for. Hoisted above `keepUnclaimed` because the offline
        * refusal below has to happen before anything is written down. */
       var lockedToUs = !!lockPub && p.proofs.every(function (pr) { return onlyLockedTo(pr, lockPub); });
-      /* And signed by the mint, or it is not money at all (mintSigned). The
-       * lock alone used to decide this, and a payment nobody had signed was
-       * answered 200 and shown as paid. */
-      var forged = dleqAudit(dw, p.proofs).invalid;
-      if (forged) {
-        console.error('[foxy] a payment for a request carries ' + forged
-          + ' piece(s) this mint did not sign; refusing it');
-        delete FoxyWallet._requestsBeingPaid[p.id];
-        tell('failed');
-        answer(422, 'That ecash\u2019s signatures do not match the keys this mint publishes, so it was not taken.');
-        return;
-      }
+      /* Worked out before 'arrived' is told: a held payment that makes no change is kept whole, and 'arrived' and 'paid'
+       * then say the same amount (review of the lows-b fixes, 2). The forged check below still comes first for anything
+       * that is written down; `mintSigned` only reads. */
       /* Against the keys of the payment's own keyset: a dollar payment's
        * DLEQ is checked against the dollar keyset this phone keeps for the
        * mint, and a keyset it does not hold is a no, never a pass. */
@@ -1987,6 +1977,19 @@
           + ', and a piece of it is locked to a key this phone has no row for; kept whole, no change made');
         giveBack = 0;
         kept = Math.max(0, satsOf(p.amount) - (Number(p.inFee) || 0));
+      }
+      tell('arrived');
+      /* And signed by the mint, or it is not money at all (mintSigned). The
+       * lock alone used to decide this, and a payment nobody had signed was
+       * answered 200 and shown as paid. */
+      var forged = dleqAudit(dw, p.proofs).invalid;
+      if (forged) {
+        console.error('[foxy] a payment for a request carries ' + forged
+          + ' piece(s) this mint did not sign; refusing it');
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        tell('failed');
+        answer(422, 'That ecash\u2019s signatures do not match the keys this mint publishes, so it was not taken.');
+        return;
       }
       if (lockedToUs && !held) {
         console.warn('[foxy] a payment is locked to this phone but its signatures cannot be checked here;'

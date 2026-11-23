@@ -832,6 +832,8 @@ async function run() {
       try { return real.apply(this, arguments); } finally { t.rx.window.__noLockRows = false; }
     };
     const rxBefore = await t.rx.W.balanceSats();
+    const stages = [];
+    t.rx.W.onRequestPaid((ev) => { if (ev && (ev.stage === 'arrived' || ev.stage === 'paid')) stages.push(ev.stage + ' ' + ev.sats); });
     // the claim that would make the change after it is refused, and a later one lands the payment
     t.rx.swapFate = 'refused';
     const ask = t.rx.W.decodeRequest(t.rx.W.paymentRequest(100, { purpose: 'receive' })) || {};
@@ -850,6 +852,7 @@ async function run() {
     ok(t.L.log.filter((l) => l === 'M7 change').length === 0, 'no change is made for it', said);
     ok(t.rx.W._changeLeavingSats() === 0 && rise === 128, 'nothing is left set aside, and the balance is all 128', said);
     ok(Number(row.sats) === 128 && row.changeState !== 'making', 'and its entry says 128 kept, with no change being made', said);
+    ok(stages.join(',') === 'arrived 128,paid 128', 'and arrived and paid say the same 128 (review of the lows-b fixes, 2)', stages.join(','));
   }
 
   console.log('\n' + (failed ? failed + ' change-leg check(s) failed'
