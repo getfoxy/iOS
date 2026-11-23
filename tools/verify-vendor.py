@@ -75,6 +75,15 @@ ASSETS = {
     'Web/foxy-intro-last.png':  (71955,   '137a597ceaad06f1e22817d037b390973e38e03b5869b08f625d8949cedcd725'),
     'Web/img/foxy-wait.mp4':    (1198649, '4e517b5c3513f55fb3432d3517af156e08a3d16d093950bcb9390f2a50d3ca0d'),
     'Web/img/foxy-wait-first.png': (52880, '8886855ab558c96d8b387390292d58f90894e55fabaca41d2c7754cafae0d08c'),
+    # the card designs the card screens and the tap animation draw (REL-M5: they were the eight files not pinned)
+    'Web/img/card-el1-beaker.png':   (62049, '19837624bef45274cd097abbce709dbba4bba0ad671de36b9fa1a0c492a0adc2'),
+    'Web/img/card-fx1-portrait.jpg': (125864, 'aae7288429d5aed7b9f4c5c9a5d0282f125b0b641013e141f4ba70b38c00ad5b'),
+    'Web/img/card-fx1.png':          (580351, 'd54d41aace15dd816412def6f4807faef219ceb989b1575fbf5a998d1f57c07e'),
+    'Web/img/card-obp-back.jpg':     (191217, '8534c17f64ddefe0e7fc6bc236c1bb4696e2c70aa790ed5bccbd0e709c27a224'),
+    'Web/img/card-obp-portrait.jpg': (170836, '6d5a75cf6c71752bd3b46ad0b52a585ea30e4945a7f3a43f81cc3ddb0d2753ff'),
+    'Web/img/card-obp.png':          (716587, 'b551aaf1313e8716bc98b1dd12b3d5ef271274c6b17ee62a209e5622331216c1'),
+    'Web/img/card-ocean.jpg':        (86363, '7818c366cc5672c0d6f0326f4397514c07ff6b05951d72871e2783e4f556b425'),
+    'Web/img/card-retro.jpg':        (27371, 'f9b9c9d39eecdf2e457e536db006f86490ab1dc0dba691839de8b2d4800c0e1c'),
     'Web/foxy-splash-still.png': (61988,  'd21b711786d81aa20cb79b3aa823178230eb66b71fceb7478da12c6af6626144'),
     'Web/foxy-sheet.webp':      (1751366, 'fb38cb859810c60efda24f7f1e4ce3c49b321fcd85dc13fcd3cafd2d1b4c10a9'),
     'Web/foxy-fur.webp':        (65776,   'b9a1c1e11785c5a45a58e6098418e16ee01afaefadc1b3e109ecf3a6e26d4684'),
@@ -98,7 +107,7 @@ ASSETS = {
     'tools/acorn/dist/bin.js':      (3329,   'fffd9df1d9158c4580068ad17c3176c34fe46f59021b8cd5780454994764dc30'),
     'tools/acorn/package.json':     (1067,   '5c1ed7259579a7899b303f514b0194adcb9fe474fc7d136a84c6a45f10eefc84'),
 }
-BINARY = ('.webp', '.jpg', '.jpeg', '.png', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf')
+BINARY = ('.webp', '.jpg', '.jpeg', '.png', '.gif', '.svg', '.ico', '.woff', '.woff2', '.ttf', '.otf', '.mp4', '.mp3', '.mov')
 
 fail = 0
 
@@ -115,10 +124,13 @@ for rel, (size, digest) in sorted(ASSETS.items()):
     if raw is None or len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
         bad_assets.append('%s (%s)' % (rel, 'missing' if raw is None else '%d bytes, sha256 %s' % (len(raw), hashlib.sha256(raw).hexdigest()[:16])))
 unlisted = []
+# every folder under them, not their top level alone: Web/img/ was never looked in (REL-M5, FSG-H2)
 for folder in ('Web', os.path.join('build', 'shell', 'assets')):
-    for n in sorted(os.listdir(os.path.join(HERE, folder))):
-        if n.lower().endswith(BINARY) and os.path.join(folder, n) not in ASSETS:
-            unlisted.append(os.path.join(folder, n))
+    for d, _, names in os.walk(os.path.join(HERE, folder)):
+        for n in sorted(names):
+            rel = os.path.relpath(os.path.join(d, n), HERE)
+            if n.lower().endswith(BINARY) and rel not in ASSETS:
+                unlisted.append(rel)
 for d, _, names in os.walk(os.path.join(HERE, 'tools', 'acorn')):
     for n in names:
         rel = os.path.relpath(os.path.join(d, n), HERE)
@@ -329,8 +341,10 @@ if os.path.exists(idx):
     extra = [k for k in man if k not in EMBEDDED
              and man[k].get('mime') == 'text/javascript']
     if extra:
-        print('NOTE %d embedded script(s) not on the list: %s'
+        # a script in the page that nothing pins is a failure, not a note (REL-M5, FSV-M5)
+        print('FAIL %d embedded script(s) not on the list: %s'
               % (len(extra), ', '.join(k[:8] for k in extra)))
+        fail += len(extra)
 
 # The docs and comments that say which cashu-ts ships name the one that is pinned
 # (tools/vendor/package.json). After the 4.13.1 update, nine of them still said

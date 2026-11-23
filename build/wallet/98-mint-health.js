@@ -72,6 +72,14 @@
       var t = typeof now === 'number' ? now : Date.now();
       var mint = mintOfEndpoint(endpoint);
       if (!mint || (outcome !== 'ok' && outcome !== 'fail')) return null;
+      /* Only a mint's own address (<mint>/v1/...) is kept on the record. An LNURL or bank callback came through here with
+       * its whole address (amount, comment, name) as the key, one row per payment, never pruned, and a failure could raise
+       * MINT NOT ANSWERING for something that is not a mint (red team 2026-11-22 NET-M3). Its answer still shows Tor is
+       * carrying traffic. */
+      if (String(endpoint || '').indexOf('/v1/') <= 0) {
+        if (outcome === 'ok') answeredAt[mint] = t;
+        return null;
+      }
       /* A mint that did not answer, or whose proxy said it was not there, is
        * asked what it is on the next connect, not answered from this session's
        * copy (`INFO_TTL_MS`): that connect is how a trip home waits for a mint

@@ -1527,7 +1527,7 @@ if nostr30e < 0 or post30e < 0:
     problems30c.append('a payment request no longer offers both a Nostr key and an onion')
 elif nostr30e > post30e:
     problems30c.append('a payment request offers the onion before Nostr, which loses a browser wallet its money')
-if 'static func nprofile(pubkey:' not in open(os.path.join('Foxy', 'Nostr', 'NostrEvent.swift'), encoding='utf8').read():
+if 'static func nprofile(pubkey:' not in open(os.path.join('Foxy', 'Nostr', 'Bech32.swift'), encoding='utf8').read():
     problems30c.append('nothing writes the nprofile a request names')
 
 for needle30d, why30d in (

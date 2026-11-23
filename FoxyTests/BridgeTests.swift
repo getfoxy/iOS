@@ -182,7 +182,9 @@ final class BridgeTests: XCTestCase {
     func testContinueWithoutTorNamesOrbotOnlyWithAKeyAndABypass() {
         let bypass = OrbotLink.State.bypass(port: 9150, onionOnly: false)
         XCTAssertTrue(FoxyBridge.unprotectedMessage(orbot: bypass, keyStored: true).contains("Orbot"))
-        for (state, key) in [(bypass, false), (.needsAccess, true), (.needsAccess, false), (.absent, true), (.absent, false)] as [(OrbotLink.State, Bool)] {
+        // an Orbot that carries onions only does not carry the rest through Tor (red team 2026-11-22 NET-H4)
+        let onionOnly = OrbotLink.State.bypass(port: 9150, onionOnly: true)
+        for (state, key) in [(bypass, false), (onionOnly, true), (.needsAccess, true), (.needsAccess, false), (.absent, true), (.absent, false)] as [(OrbotLink.State, Bool)] {
             let text = FoxyBridge.unprotectedMessage(orbot: state, keyStored: key)
             XCTAssertFalse(text.contains("Orbot"), "\(state), key \(key): \(text)")
             XCTAssertTrue(text.contains("will see this phone's IP address"))

@@ -640,6 +640,10 @@
       : age < ONCHAIN_DAILY_DAYS * day ? day             // up to a month: a day
       : 7 * day;                                         // after that: a week
     if ((Number(r && r.checked) || 0) > (Number(r && r.seenAt) || 0)) every = Math.min(every, day);
+    /* Money the mint holds for it and this wallet has not got (a deposit above the mint's ceiling, claimed a chunk at a
+     * time, or a claim whose answer was lost): asked every quarter hour until it is in, whatever the address's age. An old
+     * address took a day, then a week, a chunk (red team 2026-11-22 ONC-M5). */
+    if (onchainOwed(r) || onchainClaimOpen(r)) every = Math.min(every, 900000);
     return every;
   }
 
@@ -2072,6 +2076,19 @@
        * ecash. */
       var unit = 'sat';
       try { unit = unitOf(w && w.unit) || 'sat'; } catch (e) {}
+      /* A sat invoice is for the sats asked, past a sat of rounding. The quote's own amount is checked above, but the
+       * invoice is what a payer, or this phone's own transfer from another mint, pays: one made out for more than the
+       * quote mints would take the difference from whoever pays it (SWP-H2). An invoice with no amount in it says
+       * nothing here, and the paying mint's quote reads it. */
+      if (unit === 'sat') {
+        var msat = null;
+        try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
+        if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
+          console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
+          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+            + ' asked for. Nothing was paid.');
+        }
+      }
       try { learnMintNode(mintOf(w), q && q.request, unit); } catch (e) {}
       // the dollar price this mint is quoting, held in memory for the screens (`mintRate`)
       if (unit === 'usd') { try { noteMintRate(mintOf(w), q && q.request, amount); } catch (e) {} }

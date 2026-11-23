@@ -21,7 +21,7 @@ UNPROTECTED. CONTINUE UNPROTECTED opens an iOS alert, and only a tap there lets
 requests go out without Tor. Foxy keeps trying Tor and moves onto it when it
 connects. Until then a row across the app reads *IP ADDRESS EXPOSED*. If
 Orbot is running, **ORBOT DETECTED** asks you to allow Foxy in Orbot. The default
-mint is `mint.minibits.cash`.
+mint is `forge.flashapp.me`.
 
 ## How it reaches the network
 
@@ -83,10 +83,11 @@ The details, and the limits, are in `THREAT-MODEL.md` §4.
 - **Receive ordinary ecash offline.** A token is not filed until it has been
   swapped at the mint, because until then the sender holds the same secrets.
   An offline receiver takes only ecash locked to its own key, for a request
-  still open on it (`MONEY.md` §14). The one exception is a card: a card
-  payment with no route to the mint is taken on trust, if the person says yes:
-  an exact set of pieces, kept as HIGH RISK and never shown as paid until the
-  mint has swapped it (`CARD.md`).
+  still open on it (`MONEY.md` §14). The one exception is a card: with no
+  route to the mint, a card can still pay an exact set of pieces, each checked
+  first against the mint's own proof that it signed it (NUT-12) and its date.
+  The phone asks no question first, and the payment counts in the balance
+  marked *settles online* until the mint has swapped it (`CARD.md`).
 - **Export proofs from a button.** An export is bearer money in plain text.
   Seed restore is verified against the default mint; `FoxyWallet.exportProofs()`
   exists in the console for the rare case that needs it.

@@ -122,6 +122,9 @@
         var at = mintOf(w);
         var address = q && q.request;
         if (!address) throw new Error('The mint did not give an address.');
+        /* Only an address, by its own checksum, goes on a QR (ONC-M2): what the mint sends there is drawn as it is, and a
+         * URI or anything else in its place would carry its own amount or fields to the payer's wallet. */
+        if (typeof address !== 'string' || !bitcoinAddress(address)) throw new Error('The mint did not give a bitcoin address.');
         var pending = load(K.onchain, []);
         pending.unshift({
           quote: q.quote, address: address, at: Date.now(), mint: at,
@@ -969,12 +972,14 @@
          * melt whose answer was lost. Restored from the counters its outputs were made at (`outputs`, written as cashu-ts
          * reserved them), as a Lightning melt's lost change is (`recoverMeltChange`), and only what the mint calls UNSPENT
          * and nothing here holds. A card's goes into a hold of its own for the card, never this phone's pile, and the
-         * caller owes it to the card (`cardOutsLeft`); this phone's goes back to its pile. A restore that fails where the
-         * mint says it signed change leaves the record as it is, for the next follow: dropped, the counters were the only
-         * note of where it is. */
+         * caller owes it to the card (`cardOutsLeft`); this phone's goes back to its pile. A restore that fails leaves the
+         * record as it is, for the next follow: dropped, the counters were the only note of where it is. */
         var restoring = state === 'PAID' && (hit.outputs || []).length
           ? recoverMeltChange(w, hit.outputs, hit.mint || at).catch(function (e) {
-            if (((q && q.change) || []).length) throw e;
+            /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
+             * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
+             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give. */
+            if (((q && q.change) || []).length || !mintRefused(e)) throw e;
             return [];
           })
           : Promise.resolve([]);
@@ -1057,7 +1062,8 @@
     /* BIP-21, so a payer's wallet fills the amount in for them. */
     bip21: function (address, sats) {
       var to = String(address || '').trim();
-      if (!to) return '';
+      // an address alone, never a URI of someone else's making with fields of its own (ONC-M2)
+      if (!to || !bitcoinAddress(to)) return '';
       var n = Math.round(Number(sats) || 0);
       if (!(n > 0)) return 'bitcoin:' + to;
       var btc = (n / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');

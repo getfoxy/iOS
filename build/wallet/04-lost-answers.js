@@ -158,16 +158,18 @@
                count: Math.min(max, Number(r && r.count) || 0) };
     }).filter(function (r) { return r.id && r.start >= 0 && r.count > 0; });
     var rows = [];
+    // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
+    var step = Math.max(1, Math.min(100, mintArrayCap(w)));
     return ranges.reduce(function (chain, r) {
       var row = { range: r, proofs: [] };
       rows.push(row);
-      for (var at = r.start; at < r.start + r.count; at += 100) {
+      for (var at = r.start; at < r.start + r.count; at += step) {
         (function (from, n) {
           chain = chain.then(function () {
             return withTimeout(restoreFrom(w, from, n, r.id), 30000, label)
               .then(function (res) { row.proofs = row.proofs.concat((res && res.proofs) || []); });
           });
-        })(at, Math.min(100, r.start + r.count - at));
+        })(at, Math.min(step, r.start + r.count - at));
       }
       return chain;
     }, Promise.resolve()).then(function () { return rows; });

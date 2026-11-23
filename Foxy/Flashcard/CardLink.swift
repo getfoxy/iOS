@@ -215,6 +215,9 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
             print("[card] sheet: iOS said nothing of its end in \(Int(Self.keptFor)) s")
             self.writeClock(seen: false)
             self.kept = nil
+            /* and the sheet is no longer taken to be up: with iOS silent, the app-switcher cover was skipped for this link until
+             * the next sheet opened (red team 2026-11-22 NFC-M4) */
+            if Self.openLink === self { Self.openLink = nil }
         }
         if let error, !error.isEmpty {
             onProgress?("end", error)

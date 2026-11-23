@@ -442,7 +442,8 @@ final class NostrInbox {
 
     /// A subscription's name: 16 hex characters, fresh for each REQ and unrelated to any key.
     private static func newSubscription() -> String {
-        NostrEvent.hex((try? NostrCrypto.newKey())?.prefix(8).map { $0 } ?? [0, 1, 2, 3])
+        // never one fixed name for every subscription: the system's own generator where the key's fails (NOSTR-L2)
+        NostrEvent.hex((try? NostrCrypto.newKey())?.prefix(8).map { $0 } ?? (0..<8).map { _ in UInt8.random(in: 0...255) })
     }
 
     /// What the payment request names: this inbox's key and its relays.

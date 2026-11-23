@@ -65,6 +65,13 @@ enum LogRedaction {
             (re("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+"), "lightning address"),
             (re("\\b[a-z2-7]{55,56}\\.onion\\b"), "onion address"),
             (re("\\bnsec1[02-9ac-hj-np-z]{20,}"), "nostr key"),
+            // and the other shapes that name a payee or a person (red team 2026-11-22 NET-M2): an LNURL, a bitcoin address, a
+            // Nostr public key, a BOLT12 offer
+            (re("\\blnurl1[02-9ac-hj-np-z]{20,}"), "lnurl"),
+            (re("\\b(?:bc|tb|bcrt)1[02-9ac-hj-np-z]{20,}"), "bitcoin address"),
+            (re("\\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\\b"), "bitcoin address"),
+            (re("\\bnpub1[02-9ac-hj-np-z]{20,}"), "nostr key"),
+            (re("\\blno1[02-9ac-hj-np-z]{20,}"), "bolt12 offer"),
             (re("\\b[0-9a-f]{64,}\\b"), "hex"),
         ].compactMap { pair in pair.0.map { ($0, pair.1) } }
     }()

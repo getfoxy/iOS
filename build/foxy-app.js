@@ -5905,6 +5905,9 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const info = this.state.nmInfo;
     if (!info) return;
+    /* One fee quote at a time, and none while the move runs: a tap on the grey MOVE TO YOUR MINT while the fee was still
+     * being asked asked a second time, and the wait flickered (red team 2026-11-22 FST-M4). */
+    if (this._nmQuoting || this.state.nmBusy) return;
     // nothing to price: another unit is kept where it is, not moved
     if (info.unit && info.unit !== 'sat') {
       this.setState({ nmPlan: null, nmStage: '', nmErr: '' });
@@ -5934,11 +5937,14 @@ class Component extends DCLogic {
       return new Promise(r => setTimeout(r, 2500)).then(() => ask(tries - 1));
     });
 
+    this._nmQuoting = true;
     ask(2).then(plan => {
+      this._nmQuoting = false;
       // the figures are on screen and REDEEM is live: nothing left to wait for
       if (fox) this.foxEnd('nmMove', true); else this.movingDown();
       this.setState({ nmPlan: plan, nmStage: '' });
     }).catch(e => {
+      this._nmQuoting = false;
       if (fox) this.foxEnd('nmMove', false); else this.movingDown();
       // too small to move: keeping it at its mint, or leaving it, is what is left
       const tooSmall = /more than the token is worth/i.test(String((e && e.message) || e));
@@ -6787,11 +6793,12 @@ class Component extends DCLogic {
     const sats = Number(opts.sats) > 0 ? this.group(Math.round(opts.sats)) : '';
     const mintName = String(opts.mint || (this.mintNameOf && this.mintNameOf(W && W.mintUrl)) || '');
     const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // replaced by functions: a mint named with $' or $& in it no longer had those read as replacement patterns (FST-M2)
     root.innerHTML = this.loaderVerifying()
-      .replace('{{TITLE}}', esc(title))
-      .replace('{{SATS}}', esc(sats))
-      .replace('{{MINT}}', esc(mintName.toUpperCase()))
-      .replace('{{CANCEL}}', '');
+      .replace('{{TITLE}}', () => esc(title))
+      .replace('{{SATS}}', () => esc(sats))
+      .replace('{{MINT}}', () => esc(mintName.toUpperCase()))
+      .replace('{{CANCEL}}', () => '');
 
     /* The caption the old overlay carried, kept: `meltSays` writes to it while
      * a wait goes on, and several callers do. Under the dots, quiet. */
@@ -6948,7 +6955,8 @@ class Component extends DCLogic {
       const t = String(text || '').trim();
       console.log('[foxy] clipboard:', t.length, 'chars, starts',
                   JSON.stringify(t.slice(0, 24)), '| classify', W.classify(t));
-      if (!t) { this.toast('Nothing on the clipboard.', true); return; }
+      // the clipboard's wait comes down with each of these, not 45 s later (QR-L3)
+      if (!t) { this.hideMelt(); this.toast('Nothing on the clipboard.', true); return; }
       if (W.classify(t) !== 'token') {
         this.hideMelt();
         console.log('[foxy] clipboard rejected:', t.length, 'chars, starts',
@@ -6956,7 +6964,7 @@ class Component extends DCLogic {
         this.toast('That is not a Cashu token.', true);
         return;
       }
-      if (this.offerNewMint(t)) return;
+      if (this.offerNewMint(t)) { this.hideMelt(); return; }
       if (this.tokenSwitchRefused(t)) { this.hideMelt(); return; }
       const info = W.tokenInfo(t);
       // the figure before the claim, for the count-up
@@ -22379,8 +22387,10 @@ class Component extends DCLogic {
     const limitsIn = this.onchainAsk ? !!this.onchainAsk() : true;
     if (this._ocAddr && this._ocAddr.mint === W.mintUrl) return limitsIn ? this._ocAddr.address : '';
     if (this._ocMaking) return '';
-    /* A store without room is told once a visit: asking again at every redraw would only be refused again. */
-    if (this._ocFull) return '';
+    /* A store without room is told once a visit: asking again at every redraw would only be refused again. So is any other
+     * failure: each redraw asked the mint for a new address, with a toast, for as long as the screen was open (red team
+     * 2026-11-22 ONC-L1). The next visit asks again. */
+    if (this._ocFull || this._ocFailed) return '';
     if (this._homeGoing) {
       if (this._ocAddrWait !== this._homeGoing) {
         const trip = this._homeGoing;
@@ -22399,6 +22409,7 @@ class Component extends DCLogic {
     }, e => {
       this._ocMaking = false;
       if (e && e.storageFull) this._ocFull = true;
+      else this._ocFailed = true;
       this.setState({ ocErr: W.reason(e) });
       this.toast(W.reason(e), true);
     });
@@ -22410,7 +22421,7 @@ class Component extends DCLogic {
    * the watcher goes on asking about it. After every update (19-update-keypad-balance.js). */
   syncOcAddr() {
     const s = this.state || {};
-    if (!(s.screen === 'confirm' && s.recvRail === 'ON-CHAIN')) { this._ocAddr = null; this._ocFull = false; }
+    if (!(s.screen === 'confirm' && s.recvRail === 'ON-CHAIN')) { this._ocAddr = null; this._ocFull = false; this._ocFailed = false; }
   }
 
   /* What the receive screen shows under the QR on this network. */
@@ -44961,7 +44972,10 @@ class Component extends DCLogic {
     try {
       const end = Date.now() - g.t0;
       const s = (ms) => (ms / 1000).toFixed(2);
-      const how = e ? 'stopped (' + String((e && (e.card || e.message)) || e).slice(0, 80) + ')' : 'done';
+      /* one line, and no long hex in it: a line break or a key cut short by the slice got past the log's redaction
+       * (red team 2026-11-22 NFC-L1) */
+      const why = String((e && (e.card || e.message)) || e).replace(/[\r\n]+/g, ' ').replace(/[0-9a-fA-F]{32,}/g, '…');
+      const how = e ? 'stopped (' + why.slice(0, 80) + ')' : 'done';
       const fieldEnd = g.released || end;
       let line = '[foxy] card: tap ' + g.flow + (g.paying ? ' (paying)' : '') + ' ' + how + ' in ' + s(end) + ' s';
       if (g.found) line += ': card found ' + s(g.found) + ' s after the sheet, in the field ' + s(Math.max(0, fieldEnd - g.found)) + ' s';

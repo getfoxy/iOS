@@ -53,7 +53,20 @@
         seedReplaced = null;
         seedError = null;
         console.log('[foxy] wiped', gone.length, 'keys; the phone made a new seed');
-        return { removed: gone.length, created: j.created === true };
+        var result = { removed: gone.length, created: j.created === true };
+        /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
+         * after fifteen days, which went on reminding about a wallet that was erased, is cancelled; and the seed's
+         * protection, which stays as it was on the phone (the new seed is behind Face ID if the old one was), is written
+         * back as this wallet's choice, so the menu's FACE ID LOCK says what the phone does. With none, the page asks, as
+         * on a new install. */
+        var after = [
+          bridgeAsk('reminder', { cancel: true }, 20000).then(null, function () {}),
+          // the phone's own answer only: no answer writes nothing, and the page asks as on a new install
+          nativeJson('seedProtection', {}).then(function (m) {
+            if (m && m.mode === 'device') FoxyWallet.secureChoice('device');
+          }, function () {}),
+        ];
+        return Promise.all(after).then(function () { return result; }, function () { return result; });
       });
     },
 
@@ -151,9 +164,15 @@
       (load(K.onchain, []) || []).forEach(function (r) {
         if (!r || !at(r.mint)) return;
         if (onchainSince(r) > watchFrom) add('An on-chain address there is still watched.');
-        if (r.privkey && onchainOwed(r)) add('An on-chain payment there is not collected yet.');
+        if (r.privkey && (onchainOwed(r) || onchainClaimOpen(r))) add('An on-chain payment there is not collected yet.');
       });
-      (load(K.onchainOut, []) || []).forEach(function (r) { if (r && at(r.mint)) add('An on-chain payment from there has not confirmed.'); });
+      /* A payout that has confirmed and holds nothing more (no proofs, no change to rebuild) is kept on file for history
+       * only: up to thirty of them held the mint on the list for good (ONC-M4). */
+      (load(K.onchainOut, []) || []).forEach(function (r) {
+        if (!r || !at(r.mint)) return;
+        var done = String(r.state || '').toUpperCase() === 'PAID' && !(r.proofs || []).length && !(r.outputs || []).length;
+        if (!done) add('An on-chain payment from there has not confirmed.');
+      });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       /* Pieces from there set aside as spent that the mint has not confirmed spent: PUT IT BACK asks the mint they came from
        * (`unquarantine`), and a mint taken off the list could not be asked (FSU-H3). */

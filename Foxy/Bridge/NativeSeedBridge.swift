@@ -807,8 +807,10 @@ extension FoxyBridge {
             cardSeen.key = body
             // the rate the card said before its key, where a tap asked them in that order
             adoptRate(body)
-        // the card took an owner (SET_OWNER): its key is kept as one that has, for good
-        case 0x43:
+        /* the card took an owner (SET_OWNER P1 = 0, the claim): its key is kept as one that has, for good. Not the c seal sent
+         * just before it as SET_OWNER P1 = 1: a card pulled away after that 9000 had no owner, and was listed as one that had
+         * (red team 2026-11-22 NFC-M5) */
+        case 0x43 where c[2] == 0x00:
             if let key = cardSeen.key, !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
         case 0x16:
             if let record = CardOwner.recordSeen(body) {

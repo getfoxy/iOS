@@ -56,7 +56,9 @@
     * while a claim was at the mint, it was erased by that claim's save. */
    /* And a claim at another mint (`onchainClaimAway`): it writes the same list, and its proofs to the same store.
     * The inner one, with the wallet for that mint already made outside the lock (`_onchainClaimAwayWith`). */
-   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', 'onchainFollow', 'onchainAddress',
+   /* A payout followed at another mint, the same: its wallet made outside the lock (`onchainFollow`), and the follow itself
+    * inside it (`_onchainFollowWith`); made under the lock, a silent mint held it for the wallet's load (ONC-L3). */
+   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', '_onchainFollowWith', 'onchainAddress',
    /* And bringing in what another version of Foxy left (17a-bring-in.js): it works out the piles, asks the mints, then
     * writes them, the same read-then-write. */
    'bringIn'].forEach(function (name) {

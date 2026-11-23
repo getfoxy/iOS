@@ -641,6 +641,10 @@
       : age < ONCHAIN_DAILY_DAYS * day ? day             // up to a month: a day
       : 7 * day;                                         // after that: a week
     if ((Number(r && r.checked) || 0) > (Number(r && r.seenAt) || 0)) every = Math.min(every, day);
+    /* Money the mint holds for it and this wallet has not got (a deposit above the mint's ceiling, claimed a chunk at a
+     * time, or a claim whose answer was lost): asked every quarter hour until it is in, whatever the address's age. An old
+     * address took a day, then a week, a chunk (red team 2026-11-22 ONC-M5). */
+    if (onchainOwed(r) || onchainClaimOpen(r)) every = Math.min(every, 900000);
     return every;
   }
 
@@ -2073,6 +2077,19 @@
        * ecash. */
       var unit = 'sat';
       try { unit = unitOf(w && w.unit) || 'sat'; } catch (e) {}
+      /* A sat invoice is for the sats asked, past a sat of rounding. The quote's own amount is checked above, but the
+       * invoice is what a payer, or this phone's own transfer from another mint, pays: one made out for more than the
+       * quote mints would take the difference from whoever pays it (SWP-H2). An invoice with no amount in it says
+       * nothing here, and the paying mint's quote reads it. */
+      if (unit === 'sat') {
+        var msat = null;
+        try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
+        if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
+          console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
+          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+            + ' asked for. Nothing was paid.');
+        }
+      }
       try { learnMintNode(mintOf(w), q && q.request, unit); } catch (e) {}
       // the dollar price this mint is quoting, held in memory for the screens (`mintRate`)
       if (unit === 'usd') { try { noteMintRate(mintOf(w), q && q.request, amount); } catch (e) {} }
@@ -7153,16 +7170,18 @@
                count: Math.min(max, Number(r && r.count) || 0) };
     }).filter(function (r) { return r.id && r.start >= 0 && r.count > 0; });
     var rows = [];
+    // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
+    var step = Math.max(1, Math.min(100, mintArrayCap(w)));
     return ranges.reduce(function (chain, r) {
       var row = { range: r, proofs: [] };
       rows.push(row);
-      for (var at = r.start; at < r.start + r.count; at += 100) {
+      for (var at = r.start; at < r.start + r.count; at += step) {
         (function (from, n) {
           chain = chain.then(function () {
             return withTimeout(restoreFrom(w, from, n, r.id), 30000, label)
               .then(function (res) { row.proofs = row.proofs.concat((res && res.proofs) || []); });
           });
-        })(at, Math.min(100, r.start + r.count - at));
+        })(at, Math.min(step, r.start + r.count - at));
       }
       return chain;
     }, Promise.resolve()).then(function () { return rows; });
@@ -30114,13 +30133,16 @@
     };
     var until = wait();
     var every = Number(FoxyWallet._swapPollMs) > 0 ? Number(FoxyWallet._swapPollMs) : 2000;
+    /* Claimed with the swap's own wallet, at the mint the invoice is from: the person may have moved to another mint inside
+     * the half minute, and a claim with the connected wallet then went there, was refused and waited for the sweep (SWP-M3). */
+    var own = tw ? { w: tw } : undefined;
     var ask = function () {
       if (!routeOpen()) return Promise.resolve(false);
       var w = tw ? onCircuit(tw, 'quote:' + quoteId) : null;
       if (!w) return Promise.resolve(false);
       return withTimeout(w.checkMintQuoteBolt11(quoteId), 20000, 'the swap’s invoice').then(function (st) {
         var s = String((st && st.state) || '').toUpperCase();
-        if (s === 'PAID') return FoxyWallet.claim(quoteId).then(function () { return true; });
+        if (s === 'PAID') return FoxyWallet.claim(quoteId, own).then(function () { return true; });
         if (s === 'ISSUED') return FoxyWallet.recoverIssued(quoteId).then(function () { return !quoteRecord(quoteId); });
         return null;
       }).then(function (done) {
@@ -30136,7 +30158,7 @@
     };
     if (!paidHere) return ask();
     if (!routeOpen()) return Promise.resolve(false);
-    return FoxyWallet.claim(quoteId).then(function () { return true; }, function (e) {
+    return FoxyWallet.claim(quoteId, own).then(function () { return true; }, function (e) {
       if (quoteNotPaidYet(e)) {
         console.log('[foxy] swap: the mint has not marked its invoice paid yet (' + FoxyWallet.reason(e) + ') — asking until it has');
         // the half minute starts now: a slow refusal over Tor does not eat into it
@@ -30510,8 +30532,8 @@
    * own FROM row, comes off the pile every later claim in that unit saw.
    * Those claims counted this payment's money as not theirs, and with it
    * gone that share is smaller by as much. Earlier claims never counted it
-   * and are left alone, and so are claims of the other unit, whose pile it
-   * never was. A record whose swap is not found is left alone too: the
+   * and are left alone, and so are claims of the other unit, or at another
+   * mint, whose pile it never was. A record whose swap is not found is left alone too: the
    * share then stays larger, and a later payment swaps less, never more. */
   function convertSpent(rec) {
     var u = convertUnits(rec).from;
@@ -30525,6 +30547,8 @@
     converts().forEach(function (r) {
       if (r.id === rec.id || !(Number(r.seq) > Number(rec.seq)) || typeof r.pileAt !== 'number') return;
       if (convertUnits(r).from !== u) return;
+      // a pile is one mint's: a swap at one mint never made another mint's pile smaller (SWP-H5)
+      if (canonicalMint(String(r.mint || '')) !== canonicalMint(String(rec.mint || ''))) return;
       if (['claimed', 'quoting', 'swapping'].indexOf(r.state) < 0) return;
       r.pileAt = Math.max(0, r.pileAt - n);
       putConvert(r);
@@ -36925,6 +36949,17 @@
       });
     });
     if (!jobs.length) return Promise.resolve();
+    /* A visit (`visitTake`), as bringing a payment home is: the walk to each sale's mint and back no longer ran beside
+     * another visit, and each sale's pieces go into the pile under the proof lock, only at the mint they were restored
+     * from (red team 2026-11-22 FSU-H1). */
+    return visitTake('carry').then(function (v) {
+      var walked = shopLeftWalk(jobs);
+      walked.then(function () { visitEnd(v); }, function () { visitEnd(v); });
+      return walked;
+    });
+  }
+
+  function shopLeftWalk(jobs) {
     var home = load(K.mint, '');
     return jobs.reduce(function (chain, j) {
       var mint = j.g.slice(0, j.g.lastIndexOf('|'));
@@ -36932,21 +36967,26 @@
       return chain.then(function () {
         return carryVisit(mint).then(function () { return unit === 'sat' ? needLocal() : unitWalletLocal(unit); }).then(function (w) {
           return restoreRanges(w, j.o, 'a shop sale left part done').then(function (rows) {
+            // the phone moved to another mint under the walk: nothing is filed, and the sale is asked about again next time
+            if (canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
             var found = [];
             rows.forEach(function (r) { found = found.concat(r.proofs || []); });
-            return liveUnheld(w, found);
-          }).then(function (live) {
-            var n = sumProofs(live);
-            if (n > 0) {
-              addProofs(live, mintOf(w), w, unit === 'sat' ? undefined : unit);
-              logTx(Object.assign({ dir: 'in', feeSats: 0, settled: true, state: 'success', hash: 'shop-left-' + j.sid + '-' + j.order,
-                mint: mintOf(w), memo: 'Shop order ' + String(j.order).slice(0, 40) + ' back whole: its collaborators’ shares are in it' },
-              unit === 'sat' ? { sats: n } : { unit: unit, amount: n, sats: 0 }));
-              console.log('[foxy] a shop sale left part done: restored', n, unit, 'from its counters');
-            }
-            var now = shopRunsLeft();
-            var q = now[j.sid] && now[j.sid].pend && now[j.sid].pend[j.order];
-            if (q) { q.done = true; q.back = n; save(SHOP_RUNS, now); }
+            // what is already held is read, and the rest filed, inside the proof lock
+            return withProofs('shopLeft', function () {
+              return liveUnheld(w, found).then(function (live) {
+                var n = sumProofs(live);
+                if (n > 0) {
+                  addProofs(live, mintOf(w), w, unit === 'sat' ? undefined : unit);
+                  logTx(Object.assign({ dir: 'in', feeSats: 0, settled: true, state: 'success', hash: 'shop-left-' + j.sid + '-' + j.order,
+                    mint: mintOf(w), memo: 'Shop order ' + String(j.order).slice(0, 40) + ' back whole: its collaborators’ shares are in it' },
+                  unit === 'sat' ? { sats: n } : { unit: unit, amount: n, sats: 0 }));
+                  console.log('[foxy] a shop sale left part done: restored', n, unit, 'from its counters');
+                }
+                var now = shopRunsLeft();
+                var q = now[j.sid] && now[j.sid].pend && now[j.sid].pend[j.order];
+                if (q) { q.done = true; q.back = n; save(SHOP_RUNS, now); }
+              });
+            });
           });
         }).then(null, function (e) {
           console.warn('[foxy] a shop sale left part done could not be restored yet:', (e && e.message) || e);
@@ -41445,7 +41485,20 @@
         seedReplaced = null;
         seedError = null;
         console.log('[foxy] wiped', gone.length, 'keys; the phone made a new seed');
-        return { removed: gone.length, created: j.created === true };
+        var result = { removed: gone.length, created: j.created === true };
+        /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
+         * after fifteen days, which went on reminding about a wallet that was erased, is cancelled; and the seed's
+         * protection, which stays as it was on the phone (the new seed is behind Face ID if the old one was), is written
+         * back as this wallet's choice, so the menu's FACE ID LOCK says what the phone does. With none, the page asks, as
+         * on a new install. */
+        var after = [
+          bridgeAsk('reminder', { cancel: true }, 20000).then(null, function () {}),
+          // the phone's own answer only: no answer writes nothing, and the page asks as on a new install
+          nativeJson('seedProtection', {}).then(function (m) {
+            if (m && m.mode === 'device') FoxyWallet.secureChoice('device');
+          }, function () {}),
+        ];
+        return Promise.all(after).then(function () { return result; }, function () { return result; });
       });
     },
 
@@ -41543,9 +41596,15 @@
       (load(K.onchain, []) || []).forEach(function (r) {
         if (!r || !at(r.mint)) return;
         if (onchainSince(r) > watchFrom) add('An on-chain address there is still watched.');
-        if (r.privkey && onchainOwed(r)) add('An on-chain payment there is not collected yet.');
+        if (r.privkey && (onchainOwed(r) || onchainClaimOpen(r))) add('An on-chain payment there is not collected yet.');
       });
-      (load(K.onchainOut, []) || []).forEach(function (r) { if (r && at(r.mint)) add('An on-chain payment from there has not confirmed.'); });
+      /* A payout that has confirmed and holds nothing more (no proofs, no change to rebuild) is kept on file for history
+       * only: up to thirty of them held the mint on the list for good (ONC-M4). */
+      (load(K.onchainOut, []) || []).forEach(function (r) {
+        if (!r || !at(r.mint)) return;
+        var done = String(r.state || '').toUpperCase() === 'PAID' && !(r.proofs || []).length && !(r.outputs || []).length;
+        if (!done) add('An on-chain payment from there has not confirmed.');
+      });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       /* Pieces from there set aside as spent that the mint has not confirmed spent: PUT IT BACK asks the mint they came from
        * (`unquarantine`), and a mint taken off the list could not be asked (FSU-H3). */
@@ -47054,6 +47113,9 @@
         var at = mintOf(w);
         var address = q && q.request;
         if (!address) throw new Error('The mint did not give an address.');
+        /* Only an address, by its own checksum, goes on a QR (ONC-M2): what the mint sends there is drawn as it is, and a
+         * URI or anything else in its place would carry its own amount or fields to the payer's wallet. */
+        if (typeof address !== 'string' || !bitcoinAddress(address)) throw new Error('The mint did not give a bitcoin address.');
         var pending = load(K.onchain, []);
         pending.unshift({
           quote: q.quote, address: address, at: Date.now(), mint: at,
@@ -47901,12 +47963,14 @@
          * melt whose answer was lost. Restored from the counters its outputs were made at (`outputs`, written as cashu-ts
          * reserved them), as a Lightning melt's lost change is (`recoverMeltChange`), and only what the mint calls UNSPENT
          * and nothing here holds. A card's goes into a hold of its own for the card, never this phone's pile, and the
-         * caller owes it to the card (`cardOutsLeft`); this phone's goes back to its pile. A restore that fails where the
-         * mint says it signed change leaves the record as it is, for the next follow: dropped, the counters were the only
-         * note of where it is. */
+         * caller owes it to the card (`cardOutsLeft`); this phone's goes back to its pile. A restore that fails leaves the
+         * record as it is, for the next follow: dropped, the counters were the only note of where it is. */
         var restoring = state === 'PAID' && (hit.outputs || []).length
           ? recoverMeltChange(w, hit.outputs, hit.mint || at).catch(function (e) {
-            if (((q && q.change) || []).length) throw e;
+            /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
+             * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
+             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give. */
+            if (((q && q.change) || []).length || !mintRefused(e)) throw e;
             return [];
           })
           : Promise.resolve([]);
@@ -47989,7 +48053,8 @@
     /* BIP-21, so a payer's wallet fills the amount in for them. */
     bip21: function (address, sats) {
       var to = String(address || '').trim();
-      if (!to) return '';
+      // an address alone, never a URI of someone else's making with fields of its own (ONC-M2)
+      if (!to || !bitcoinAddress(to)) return '';
       var n = Math.round(Number(sats) || 0);
       if (!(n > 0)) return 'bitcoin:' + to;
       var btc = (n / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
@@ -52248,8 +52313,12 @@
 
     unwrap: function (text) {
       var t = String(text || '').trim();
-      var m = /[?&]token=([A-Za-z0-9\-_=+/]+)/.exec(t);
-      if (m) return decodeURIComponent(m[1]);
+      /* A bitcoin: or lightning: URI is a payment to make, and is read as one, whatever else it carries: a `token=` field in
+       * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
+      if (/^(bitcoin|lightning):/i.test(t)) return t;
+      // a link's token= field, where it holds a token or a request
+      var m = /[?&]token=((?:cashu|creq)[AB][A-Za-z0-9\-_=+/]+)/.exec(t);
+      if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
       // Wallets share tokens inside a sentence, behind an emoji, or with a
@@ -52750,17 +52819,18 @@
 
     clearHistory: function (opts) {
       var after = FoxyWallet._historyAfterClear();
-      save(K.log, after.log);
+      // false where a write was refused: the history is then not cleared, whatever was said before (BKP-L2)
+      var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too
       save(K.audit, []);
-      save('foxy.txmeta', after.notes);
+      wrote = save('foxy.txmeta', after.notes) !== false && wrote;
       /* `forgetToken`: the last-token slot goes, its token on its note first (`noteLastToken`); where that note cannot be
        * written, the slot stays. */
       if (opts && opts.forgetToken) {
         try { noteLastToken(); FoxyStore.removeItem(K.outtok); }
         catch (e) { console.warn('[foxy] the last token is kept: it could not be put on its note first'); }
       }
-      return true;
+      return wrote;
     },
 
     /* Sent tokens whose text is still on this phone: the notes and the last token. */
@@ -60449,6 +60519,14 @@
       var t = typeof now === 'number' ? now : Date.now();
       var mint = mintOfEndpoint(endpoint);
       if (!mint || (outcome !== 'ok' && outcome !== 'fail')) return null;
+      /* Only a mint's own address (<mint>/v1/...) is kept on the record. An LNURL or bank callback came through here with
+       * its whole address (amount, comment, name) as the key, one row per payment, never pruned, and a failure could raise
+       * MINT NOT ANSWERING for something that is not a mint (red team 2026-11-22 NET-M3). Its answer still shows Tor is
+       * carrying traffic. */
+      if (String(endpoint || '').indexOf('/v1/') <= 0) {
+        if (outcome === 'ok') answeredAt[mint] = t;
+        return null;
+      }
       /* A mint that did not answer, or whose proxy said it was not there, is
        * asked what it is on the next connect, not answered from this session's
        * copy (`INFO_TTL_MS`): that connect is how a trip home waits for a mint
@@ -60713,7 +60791,9 @@
     * while a claim was at the mint, it was erased by that claim's save. */
    /* And a claim at another mint (`onchainClaimAway`): it writes the same list, and its proofs to the same store.
     * The inner one, with the wallet for that mint already made outside the lock (`_onchainClaimAwayWith`). */
-   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', 'onchainFollow', 'onchainAddress',
+   /* A payout followed at another mint, the same: its wallet made outside the lock (`onchainFollow`), and the follow itself
+    * inside it (`_onchainFollowWith`); made under the lock, a silent mint held it for the wallet's load (ONC-L3). */
+   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', '_onchainFollowWith', 'onchainAddress',
    /* And bringing in what another version of Foxy left (17a-bring-in.js): it works out the piles, asks the mints, then
     * writes them, the same read-then-write. */
    'bringIn'].forEach(function (name) {
@@ -60968,4 +61048,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8066655c5b1a25ae5760b4a1245fe85be96427dfbabed44a0dfcb386b1aea460';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5dd170897d02e42a497a5000d540ab778430e250b2cab1759359b2b6c340d637';

@@ -40,6 +40,9 @@ cd "$(dirname "$0")/.." || exit 1
 # file it writes meanwhile in STAGE_WATCH, and growth there counts as well.
 # the stages this run skipped, which keep it from ending "all checks pass"
 skipped=""
+# the stages that passed but said they skipped part of themselves (a stage with no FOXY_LIBS, say): named at the end, so a
+# pass is never read as more than it was (red team 2026-11-22 FSG-H7)
+noted=""
 skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; }
 check() {
   name="$1"; lines="$2"; shift 2
@@ -91,6 +94,7 @@ check() {
     exit 1
   fi
   tail -"$lines" "$log"
+  if grep -qiE "(^|: )skipped \(|^SKIP" "$log"; then noted="${noted:+$noted, }$name"; fi
   rm -f "$log"
 }
 
@@ -332,6 +336,7 @@ check "transfer quote"  1 node tests/transfer-quote.js
 check "transfer dollars" 1 node tests/transfer-dollars.js
 check "on-chain flow"  1 node tests/onchain-flow.js
 check "on-chain faults"  1 node tests/onchain-faults.js
+check "lows-b (red team build 3)" 1 node tests/lows-b.js
 check "on-chain old address" 1 node tests/onchain-old-address.js
 check "on-chain watch"  1 node tests/onchain-watch.js
 check "on-chain receipt" 1 node tests/onchain-receipt.js
@@ -464,6 +469,7 @@ else
   check "FoxyTests (simulator)" 4 xcode_tests
   STAGE_WATCH=""
 fi
+if [ -n "$noted" ]; then printf '\nstages that passed with a part skipped: %s\n' "$noted"; fi
 # a skipped stage is never "all checks pass" (red team 2026-11-22, FSG-C1)
 if [ -n "$skipped" ]; then
   printf '\nPARTIAL: %s skipped\n' "$skipped"

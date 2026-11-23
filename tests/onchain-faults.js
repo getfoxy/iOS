@@ -182,7 +182,8 @@ function cashuFor(m) {
         return () => { m.reserved = m.reserved.filter((x) => x !== fn); };
       } };
     }
-    loadMint() { return Promise.resolve(); }
+    // a mint whose load never answers, for the follow made away (ONC-L3)
+    loadMint() { return m.loadHangs && this.mintUrl !== MINT ? new Promise(() => {}) : Promise.resolve(); }
     getKeySets() { return Promise.resolve([{ id: this.keysetId, unit: 'sat' }]); }
     getMintInfo() { return { isSupported: () => ({ supported: true }) }; }
     /* NUT-07. `m.spent` is the secrets the mint has already taken — what a
@@ -1778,6 +1779,56 @@ async function payTwice() {
   check('and the split’s pieces are back in the pile', q.pile() === 120000, String(q.pile()));
 }
 
+/* ---- the change of a confirmed payout, its restore failing (ONC-H1) ------
+ *
+ * A melt whose answer was lost confirms with no change in the mint's answer. The
+ * change is rebuilt from the counters its outputs were made at (NUT-09). A
+ * restore that fails on that pass (a 5xx, a dropped circuit) was read as "no
+ * change": the counters were cleared and the unused reserve booked as fee. It
+ * now leaves the record for the next follow, which finds it; only a mint that
+ * refuses the restore outright (a 4xx) is read as having nothing to give.
+ */
+async function changeRestoreFails() {
+  const p = await page({ splitFee: 0 });
+  const plan = planFor(p.m, 50000, 1000);
+  p.reset(60000);
+  p.m.meltThrows = 'the mint did not answer within 60s.';
+  try { await p.W.onchainPay(plan, 0); } catch (e) {}
+  const list = p.read(K.out, '[]');
+  list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+  p.storage.setItem(K.out, JSON.stringify(list));
+  p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+  p.m.restoreThrows = '503 Service Unavailable';
+  const first = await p.W.onchainFollow('oc-melt-1');
+  check('ONC-H1: a confirmed payout whose change cannot be restored on this pass stays followed',
+    first.state === 'PENDING' && ((p.out('oc-melt-1') || {}).outputs || []).length === 1, JSON.stringify({ first, out: p.out('oc-melt-1') }));
+  p.m.restoreThrows = null;
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
+  const second = await p.W.onchainFollow('oc-melt-1');
+  check('ONC-H1: and the next follow brings the change back',
+    second.state === 'PAID' && p.pile() === 9000 + 768 && twice(p).length === 0, JSON.stringify({ second, pile: p.pile() }));
+}
+
+/* ---- a payout followed at a mint whose load never answers (ONC-L3) ------
+ *
+ * The follow of a payout made at another mint made that mint's wallet inside
+ * the proof lock: a silent mint held the lock for the wallet's load, up to
+ * 25 s every pass, and every payment waited behind it. The wallet is made
+ * outside now, and only the follow itself is locked.
+ */
+async function followAwayOutsideLock() {
+  const p = await page({ splitFee: 0 });
+  p.reset(60000);
+  p.storage.setItem(K.out, JSON.stringify([{ quote: 'oc-away-1', address: 'bc1qpayee', sats: 50000, feeSats: 0, splitFee: 0,
+    proofs: [], at: Date.now(), mint: 'https://other.test', state: 'UNKNOWN' }]));
+  p.m.loadHangs = true;
+  p.W.onchainFollow('oc-away-1').catch(() => {});
+  await new Promise((r) => setTimeout(r, 30));
+  check('ONC-L3: a follow waiting on another mint’s load does not hold the proof lock',
+    p.W.proofLockHolder() === null, JSON.stringify(p.W.proofLockHolder()));
+  p.m.loadHangs = false;
+}
+
 async function run() {
   /* Each scenario races a five-second clock. Nothing here does real work, so a
    * scenario that takes longer is not slow, it is stuck — and a stuck suite
@@ -1796,6 +1847,8 @@ async function run() {
     ['one quote paid twice', payTwice],
     ['a payout the mint cannot settle', stuckPayout],
     ['a quote paid at the mint that made it', quotedElsewhere],
+    ['a confirmed payout whose change restore fails', changeRestoreFails],
+    ['a payout followed at a silent mint', followAwayOutsideLock],
   ]) {
     await within(5, name, scenario);
   }

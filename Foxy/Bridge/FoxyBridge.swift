@@ -342,8 +342,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// on the phone can answer 403 on Orbot's port while any VPN is up, and that
     /// used to make the alert say this traffic goes through Orbot's Tor
     /// (audit I5). Otherwise it says what happens without Tor.
+    ///
+    /// Not when Orbot says it carries onions only: the rest of its traffic does not go through Tor, and the alert said it did
+    /// (red team 2026-11-22 NET-H4).
     static func unprotectedMessage(orbot: OrbotLink.State, keyStored: Bool) -> String {
-        if case .bypass = orbot, keyStored {
+        if case .bypass(_, let onionOnly) = orbot, !onionOnly, keyStored {
             return "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects."
         }
         return "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects."
@@ -870,11 +873,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
             // the pair key varies (XXBTZUSD), so take the first array value
             let series = result.values.compactMap { $0 as? [[Any]] }.first ?? []
+            // finite numbers only: one "NaN" here made JSONSerialization raise, and the app ended (FSU-H2)
             let rows: [[Double]] = series.compactMap { row in
-                guard row.count > 4,
-                      let t = (row[0] as? NSNumber)?.doubleValue,
-                      let c = Double(String(describing: row[4])) else { return nil }
-                return [t, c]
+                guard row.count > 4 else { return nil }
+                return PriceRules.candle(time: (row[0] as? NSNumber)?.doubleValue, close: Double(String(describing: row[4])))
             }
             guard let out = try? JSONSerialization.data(withJSONObject: rows),
                   let text = String(data: out, encoding: .utf8) else {
@@ -1318,6 +1320,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // 2026-11-20 (c), Android 493f87b). A call still waiting is answered "0" to an id the next page never made.
         closeCashuIdInbox()
         closeCardMail()
+        // and no Receive QR's Nostr inbox and no till's, which went on listening for a page that was gone until the next
+        // open or the background (red team 2026-11-22 NOSTR-L1): the next page opens its own (`inboxOpen`, `tillListen`)
+        nostrInbox?.close()
+        nostrInbox = nil
+        closeTillInboxes()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()
         /* and no card session left open for a page that is gone: its sheet is closed, no answer from its card reaches the next page
@@ -2027,7 +2034,7 @@ private final class PriceWalk {
         }
         if let data,
            let json = try? JSONSerialization.jsonObject(with: data),
-           let price = sources[i].1(json), price > 0 {
+           let price = sources[i].1(json), PriceRules.usable(price) {
             print("[foxy] price", price, "from", sources[i].0,
                   String(format: "in %.1fs", Date().timeIntervalSince(began)))
             guard agree else { end(price, ""); return }
