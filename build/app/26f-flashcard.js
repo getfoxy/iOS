@@ -4764,7 +4764,7 @@
     const u = unit === 'usd' ? 'usd' : 'sat';
     const fc = this.state.fc;
     this._fcDep = { key: String((fc && fc.key) || ''), amount: Math.round(Number(amount) || 0), unit: u,
-                    flowUnit: this._fcFlowUnit || null, hash: '', arrived: false };
+                    flowUnit: this._fcFlowUnit || null, hash: '', arrived: false, codes: [] };
     console.log('[foxy] card: a deposit of ' + this.fcBoth(amount, u) + ' is more than this phone holds; asking for it by invoice');
     this.setState(p => ({
       screen: 'confirm', stack: p.screen === 'amount' ? p.stack : p.stack.concat([p.screen]),
@@ -4783,14 +4783,18 @@
     const d = this._fcDep;
     if (!d || d.arrived) return;
     const s = this.state;
+    /* The deposit's own invoices, as RECEIVE shows them (a code that ran out is replaced by another): only one of those paid is the
+     * deposit, never another payment that comes in meanwhile of the same currency and amount (CRD-H6). */
+    if (!Array.isArray(d.codes)) d.codes = [];
+    if (s.screen === 'confirm' && s.flow === 'receive' && s.invoiceHash && d.codes.indexOf(String(s.invoiceHash)) < 0) d.codes.push(String(s.invoiceHash));
     if (s.screen === 'paid' && !s.payOut && (!prev || prev.screen !== 'paid')) {
       const u = s.paidUnit === 'usd' ? 'usd' : 'sat';
-      if (u !== d.unit || !(Math.round(Number(s.paidAmount) || 0) >= d.amount)) {
+      if (!s.paidHash || d.codes.indexOf(String(s.paidHash)) < 0 || u !== d.unit || !(Math.round(Number(s.paidAmount) || 0) >= d.amount)) {
         console.log('[foxy] card: money came in that is not the deposit asked for; the card is not asked');
         return;
       }
       d.arrived = true;
-      d.hash = String(s.invoiceHash || '');
+      d.hash = String(s.paidHash);
       setTimeout(() => this.fcDepArrived(d), 0);
       return;
     }
