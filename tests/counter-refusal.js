@@ -597,6 +597,37 @@ async function run() {
       && t.payer.W.mintRefusedIt({ code: 11001, detail: 'Token already spent.' }) === true && t.payer.W.mintRefusedIt(new Error('Load failed')) === false;
     ok(refused, 'and only no answer from the mint is a reason to keep it for later');
   }
+  {
+    /* TAP-C3: a refund code at another mint, worth nothing, locked to the payer's key for that payment, struck the real
+     * pieces at the payer's mint and said "refused and returned". */
+    const t = await pair({ refundWaitMs: 300 });
+    goOffline(t.payer);
+    const first = await t.pay(128);
+    await settle();
+    t.L.cutAfterM6 = true;
+    await t.pay(128, { text: first.text, req: { asks: false } });
+    await settle(900);
+    const flagged = t.payer.W.atRisk();
+    const st = JSON.parse(t.payer.storage.getItem('foxy.cashu.atrisk') || '{}');
+    const g = flagged[0] || {};
+    const reqId = (st[g.hash] || {}).req;
+    const row = JSON.parse(t.payer.storage.getItem('foxy.req.lockkeys') || '{}')['change-' + reqId] || {};
+    ok(flagged.length === 1 && !!row.pub, 'set-up: a refused payment at risk, and its key for a refund', JSON.stringify({ n: flagged.length, row: !!row.pub }));
+    const THEIR = 'https://testnut.test';
+    const atk = page({ words: OTHER_WORDS });
+    await atk.W.connect(THEIR, null, null, { remember: true });
+    await atk.W.claim((await atk.W.invoice(500, '')).hash);
+    const fake = await atk.W.sendToken(g.sats, { unit: 'sat', lockTo: row.pub });
+    goOnline(t.payer);
+    const homeBefore = t.payer.W.balanceAt(MINT);
+    await t.payer.W.receiveToken(fake.token).then((x) => x, (e) => ({ why: e.message }));
+    await settle(900);
+    const entry = history(t.payer).filter((e) => e.hash === g.hash)[0] || {};
+    ok(t.payer.W.atRisk().length === 1 && t.payer.W.balanceAt(MINT) === homeBefore && !entry.refunded,
+      'TAP-C3: a "refund" at another mint strikes nothing at this one, and the payment is not said to have come back',
+      JSON.stringify({ atRisk: t.payer.W.atRisk().length, home: [homeBefore, t.payer.W.balanceAt(MINT)], memo: entry.memo }));
+  }
+
   console.log(failed ? '\n' + failed + ' counter-refusal check(s) failed' : '\nall counter-refusal checks pass');
   process.exit(failed ? 1 : 0);
 }

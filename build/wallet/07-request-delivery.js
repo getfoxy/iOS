@@ -2007,11 +2007,18 @@
     if (!list.length) return '';
     var rows = lockKeys();
     var all = atRiskAll(), hit = '';
+    /* And at the payment's own mint, in its unit, by its label and by its pieces: a token of the same figure at another mint,
+     * worth nothing, locked to the same key, struck the real pieces and rewrote the entry "refused and returned" (red team
+     * 2026-11-22, TAP-C3). `checkRefund`, the link's way in, asks the same. */
+    var at = canonicalMint(String((info && info.mint) || ''));
+    var tu = unitOf(info && info.unit) || String((info && info.unit) || 'sat');
     Object.keys(all).forEach(function (h) {
       var g = all[h];
       var row = g && g.req ? rows['change-' + g.req] : null;
       var pub = row ? lockPubOf(row) : '';
-      if (pub && list.every(function (pr) { return onlyLockedTo(pr, pub); })) hit = h;
+      if (!pub || !g.mint || canonicalMint(String(g.mint)) !== at || tu !== recordUnit(g)) return;
+      if (wallet && wrongUnitPieces(list, at, recordUnit(g), wallet).length) return;
+      if (list.every(function (pr) { return onlyLockedTo(pr, pub); })) hit = h;
     });
     return hit;
   }
