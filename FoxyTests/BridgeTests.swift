@@ -483,7 +483,10 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 0, tap: 0, noPin: 50)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "after that, nothing")
+        /* The card is found lifted with no lift kept for it: put back to the figures kept as the keeper's (adopted at its first owner's
+         * read, 1000 and 200), unasked, as a limit back to kept figures is (AND-H10, b30/postfix decision 4). Nothing else is. */
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "after that, only back to the figures kept")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 200, 50, 97_000)), "and to no other figures")
         bridge.cardSessionEnded()
     }
 
@@ -816,7 +819,8 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSaw(Data([0xB0, 0x01, 0x04, 0x00, 0x00]), Data(info + [0x90, 0x00]))
         XCTAssertTrue(bridge.cardSeen.unowned)
         bridge.cardSaw(pin(1_000), Data([0x90, 0x00]))
-        XCTAssertEqual(CardPegs.rate(card: key), 1_000, "the set-up's rate is the one agreed")
+        // a set-up's numbers are pegged only once the card takes this phone as its owner and proves its key (H3, CardClaimPegTests)
+        XCTAssertEqual(CardPegs.rate(card: key), 0, "the set-up's rate waits for its claim")
         bridge.cardSessionEnded()
         // a reset this phone signed in the tap, then the card's 9000: forgotten
         try given(bridge, ["label": "reset", "value": ""])

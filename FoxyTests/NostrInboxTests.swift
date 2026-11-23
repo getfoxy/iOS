@@ -587,7 +587,8 @@ final class NostrInboxTests: XCTestCase {
         early.close()
         early.took("[\"EOSE\",\"\(early.asks.last!.subscription)\"]", relay: 0)
         drain()
-        XCTAssertNil(answer, "closed first: never answered (the bridge answers 0)")
+        // (a close while the open waits answers it no, once: 9274f963, NostrInbox close)
+        XCTAssertEqual(answer, false, "closed first: answered no, never listening (the bridge answers 0)")
         // the relay drops the socket after half: the next relay is asked all eleven, and its ends answer
         made = []
         answer = nil
