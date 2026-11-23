@@ -12641,7 +12641,9 @@
     return reread.then(function () {
       var cached = false;
       try { cached = FoxyWallet.fromCache(); } catch (eC) { cached = false; }
-      if (!cached && cardKeptChanged(rec, wallet, keysetSaid)) return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
+      /* (the fee alone, whatever the mint said: the outputs' keyset gone from its keys is no ending, since the same signed swap is posted on the
+       * keyset active then, `cardSwapFixed`, red team P2-M12) */
+      if (!cached && cardKeptChanged(rec, wallet, true)) return cardKeptEnd(id, rec, 'retired', 'the mint\u2019s keys or fee changed: ' + why);
       /* (a refusal for the keyset is never an ending, however long or near its date: the same signed swap is posted on the keyset
        * active at the next connection, and a card's owner taking the pieces back after their date ends it as spent, `unwound`) */
       if (due && near && !keysetSaid) {
