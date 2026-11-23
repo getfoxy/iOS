@@ -768,7 +768,7 @@
      * answer, so that is what is written — function names and nothing else. */
     try {
       var incoming = (list || []).filter(function (p) {
-        return p && typeof p.secret === 'string' && p.secret.charAt(0) === '[';
+        return p && typeof p.secret === 'string' && p.secret.replace(/^\s+/, '').charAt(0) === '[';
       });
       if (incoming.length) {
         var had = {};

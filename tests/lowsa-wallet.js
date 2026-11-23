@@ -1,0 +1,93 @@
+'use strict';
+/* lowsa-wallet.js — the wallet core’s LOW findings of the red team of 2026-11-22, fixed in build 3.
+ *
+ *     node tests/lowsa-wallet.js
+ *
+ * Each case lifts the functions it is about out of the sources (build/wallet, build/app) and runs them against stubs,
+ * so a case names exactly what it holds the code to. The finding's ID is at the head of each case. */
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+
+// LOWSA_AT=<commit>: the sources as they were at that commit, to see a case fail before its fix
+const read = (rel) => (process.env.LOWSA_AT
+  ? require('child_process').execFileSync('git', ['show', process.env.LOWSA_AT + ':' + rel], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 })
+  : fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+/* A function's source by its name: from `function name(` to the closing brace at the same indent. */
+function fnSrc(text, name) {
+  const re = new RegExp('^([ \\t]*)function ' + name + '\\s*\\(', 'm');
+  const m = re.exec(text);
+  if (!m) throw new Error('no function ' + name);
+  const ind = m[1];
+  const from = m.index;
+  const end = text.indexOf('\n' + ind + '}', from);
+  if (end < 0) throw new Error('no end of ' + name);
+  return text.slice(from, end + ind.length + 2);
+}
+/* A method's source in an app file (`  name(args) {` … `  }`). */
+function methodSrc(text, name) {
+  const re = new RegExp('^([ \\t]*)(async )?' + name + '\\s*\\([^)]*\\)\\s*\\{', 'm');
+  const m = re.exec(text);
+  if (!m) throw new Error('no method ' + name);
+  const ind = m[1];
+  const end = text.indexOf('\n' + ind + '}', m.index);
+  return text.slice(m.index, end + ind.length + 2);
+}
+/* The functions `names` of `text`, made with `deps` in scope; answers an object of them. */
+function lift(text, names, deps) {
+  const d = deps || {};
+  const body = names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};';
+  return new Function(...Object.keys(d), body)(...Object.values(d));
+}
+/* As `lift`, with every name the functions use and `deps` does not give answered by a do-nothing function (globals
+ * stay globals), for a function with more helpers around it than a case cares about. */
+function liftAuto(text, names, deps) {
+  const d = deps || {};
+  const own = new Set(names);
+  const scope = new Proxy(d, {
+    has: (t, k) => typeof k === 'string' && !own.has(k) && (k in t || !(k in globalThis)),
+    get: (t, k) => (k in t ? t[k] : (k in globalThis ? globalThis[k] : () => undefined)),
+  });
+  const body = 'with (scope) {\n' + names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};\n}';
+  return new Function('scope', body)(scope);
+}
+/* The one-line `var NAME = …;` constants of a wallet file whose names start with `prefix`, as an object. */
+function consts(text, prefix) {
+  const lines = text.split('\n').filter((l) => new RegExp('^  var ' + prefix + '[A-Z_]* = .*;$').test(l));
+  const names = lines.map((l) => l.match(/var ([A-Z_]+)/)[1]);
+  return new Function(lines.join('\n') + '\nreturn {' + names.join(',') + '};')();
+}
+const W = {};
+const wallet = (f) => W[f] || (W[f] = read('build/wallet/' + f));
+const app = (f) => read('build/app/' + f);
+
+const cases = [];
+const test = (name, fn) => cases.push([name, fn]);
+
+/* ---- P2-M1 / TAP-H8: a NUT-10 secret with a space before its bracket is read as locked, as cashu-ts reads it ---- */
+test('P2-M1', () => {
+  const f = liftAuto(wallet('00-header-and-mint-errors.js'), ['lockedProofs', 'lockedTo'], {});
+  const sec = ' ["P2PK",{"nonce":"00","data":"02' + 'b'.repeat(64) + '","tags":[]}]';
+  ok(f.lockedProofs([{ secret: sec }]).length === 1, 'P2-M1 lockedProofs: a leading space is still a locked proof');
+  ok(f.lockedTo({ secret: sec }) === '02' + 'b'.repeat(64), 'P2-M1 lockedTo: reads the key behind a leading space');
+  ok(f.lockedProofs([{ secret: 'abc' }]).length === 0, 'P2-M1 a plain secret is still plain');
+  ok(/p\.secret\.replace\(\/\^\\s\+\/, ''\)\.charAt\(0\) === '\['/.test(wallet('01-storage-and-piles.js'))
+    && /p\.secret\.replace\(\/\^\\s\+\/, ''\)\.charAt\(0\) === '\['/.test(wallet('04-lost-answers.js')), 'P2-M1 the pile check and the token tidy trim too');
+});
+
+//@@CASES@@
+
+(async () => {
+  for (const [name, fn] of cases) {
+    if (process.env.ONLY && name.indexOf(process.env.ONLY) < 0) continue;
+    try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
+  }
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})();

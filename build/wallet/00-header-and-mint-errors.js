@@ -1694,7 +1694,7 @@
   function lockedProofs(list) {
     return (list || []).filter(function (p) {
       var raw = p && p.secret;
-      if (typeof raw !== 'string' || raw.charAt(0) !== '[') return false;
+      if (typeof raw !== 'string' || raw.replace(/^\s+/, '').charAt(0) !== '[') return false;
       try { var j = JSON.parse(raw); return Array.isArray(j) && typeof j[0] === 'string'; } catch (e) { return false; }
     });
   }
@@ -1725,7 +1725,7 @@
    * payment request can be claimed while a stranger's is still turned away. */
   function lockedTo(proof) {
     var raw = proof && proof.secret;
-    if (typeof raw !== 'string' || raw.charAt(0) !== '[') return '';
+    if (typeof raw !== 'string' || raw.replace(/^\s+/, '').charAt(0) !== '[') return '';
     try {
       var j = JSON.parse(raw);
       if (!Array.isArray(j) || j[0] !== 'P2PK') return '';
@@ -1755,7 +1755,7 @@
    * which is never treated as ours. */
   function spendableBy(proof) {
     var raw = proof && proof.secret;
-    if (typeof raw !== 'string' || raw.charAt(0) !== '[') return null;
+    if (typeof raw !== 'string' || raw.replace(/^\s+/, '').charAt(0) !== '[') return null;
     /* P2PK and nothing else. This only looked at the leading bracket, and
      * `getP2PKExpectedWitnessPubkeys` reads a NUT-14 HTLC's `pubkeys` tag
      * happily — so an HTLC naming this phone was accepted as locked to us

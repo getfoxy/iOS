@@ -2003,7 +2003,7 @@
       try { info = FoxyWallet.tokenInfo(m.token); } catch (e) { info = null; }
       if (!info || !info.proofs || !info.proofs.length || canonicalMint(info.mint || '') !== here) return;
       // plain pieces only: a locked one's secret is a JSON array (NUT-10)
-      if (info.proofs.some(function (p) { return !p || typeof p.secret !== 'string' || p.secret.charAt(0) === '['; })) return;
+      if (info.proofs.some(function (p) { return !p || typeof p.secret !== 'string' || p.secret.replace(/^\s+/, '').charAt(0) === '['; })) return;
       asks.push({ hash: h, token: m.token, proofs: info.proofs });
     });
     if (!asks.length) return Promise.resolve(0);
