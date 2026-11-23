@@ -46,15 +46,15 @@ enum DeliveryRules {
             guard let p = proof as? [String: Any], let id = p["id"] as? String, matches(id, keysetId),
                   let amount = p["amount"] as? NSNumber, !isBool(amount), amount.doubleValue >= 1,
                   amount.doubleValue == amount.doubleValue.rounded(), amount.doubleValue < 9_007_199_254_740_992,
-                  let secret = p["secret"] as? String, !secret.isEmpty,
+                  let secret = p["secret"] as? String, isSecret(secret),
                   let c = p["C"] as? String, matches(c, point) else { return nil }
             var one: [String: Any] = ["id": id, "amount": amount, "secret": secret, "C": c]
             if let witness = p["witness"] {
-                guard witness is String || witness is [String: Any] else { return nil }
+                guard isWitness(witness) else { return nil }
                 one["witness"] = witness
             }
             if let dleq = p["dleq"] {
-                guard let d = dleq as? [String: Any], d.values.allSatisfy({ $0 is String }) else { return nil }
+                guard let d = dleq as? [String: Any], isDleq(d) else { return nil }
                 one["dleq"] = d
             }
             kept.append(one)
@@ -62,7 +62,9 @@ enum DeliveryRules {
         var out: [String: Any] = ["proofs": kept]
         for (key, value) in object where key != "proofs" {
             if onionStrings.contains(key) {
-                guard value is String else { return nil }
+                guard let text = value as? String else { return nil }
+                if key == "memo" && text.count > onionLongestMemo { return nil }
+                if key == "changeTo" && !matches(text, point) { return nil }
                 out[key] = value
             } else if onionBools.contains(key) {
                 guard let b = value as? NSNumber, isBool(b) else { return nil }
@@ -70,6 +72,42 @@ enum DeliveryRules {
             }
         }
         return try? JSONSerialization.data(withJSONObject: out)
+    }
+
+    /// The longest `memo` a payment over an onion carries (review of 2026-11-23).
+    static let onionLongestMemo = 200
+    /// The most signatures one proof's witness carries.
+    static let onionMostSignatures = 16
+
+    /// A proof's `secret` (review of 2026-11-23): 64 hex, or NUT-10's shape, a JSON list of a kind and an object whose `nonce` and
+    /// `data` are strings and whose `tags`, where there are any, are lists of strings.
+    static func isSecret(_ secret: String) -> Bool {
+        if matches(secret, "^[0-9a-fA-F]{64}$") { return true }
+        guard secret.count <= 4096, let list = (try? JSONSerialization.jsonObject(with: Data(secret.utf8))) as? [Any], list.count == 2,
+              let kind = list[0] as? String, !kind.isEmpty, kind.count <= 16, let body = list[1] as? [String: Any],
+              body["nonce"] is String, body["data"] is String,
+              Set(body.keys).isSubset(of: ["nonce", "data", "tags"]) else { return false }
+        if let tags = body["tags"] {
+            guard let rows = tags as? [Any], rows.allSatisfy({ ($0 as? [Any])?.allSatisfy({ $0 is String }) == true }) else { return false }
+        }
+        return true
+    }
+
+    /// A proof's `witness`: `{"signatures": [128 hex, ...]}`, as an object or as its JSON in a string (NUT-11), and nothing else.
+    static func isWitness(_ witness: Any) -> Bool {
+        var object = witness as? [String: Any]
+        if let text = witness as? String {
+            guard text.count <= 4096 else { return false }
+            object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+        }
+        guard let w = object, Set(w.keys) == ["signatures"], let sigs = w["signatures"] as? [Any], sigs.count <= onionMostSignatures else { return false }
+        return sigs.allSatisfy { ($0 as? String).map { matches($0, "^[0-9a-fA-F]{128}$") } ?? false }
+    }
+
+    /// A proof's `dleq` (NUT-12): `e` and `s`, and `r` where it has one, each 64 hex, and nothing else.
+    static func isDleq(_ d: [String: Any]) -> Bool {
+        guard d["e"] != nil, d["s"] != nil, Set(d.keys).isSubset(of: ["e", "s", "r"]) else { return false }
+        return d.values.allSatisfy { ($0 as? String).map { matches($0, "^[0-9a-fA-F]{64}$") } ?? false }
     }
 
     /// A keyset id as the wallet reads one (03-seed-counters-logs.js `NATIVE_KEYSET`), and a compressed point.

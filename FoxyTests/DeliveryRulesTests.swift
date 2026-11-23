@@ -108,10 +108,23 @@ final class DeliveryRulesTests: XCTestCase {
             proof(0).merging(["amount": "1"]) { $1 },
             proof(0).merging(["secret": ""]) { $1 },
             proof(0).merging(["dleq": "e"]) { $1 },
+            // review of 2026-11-23: each field held to its shape
+            proof(0).merging(["secret": String(repeating: "z", count: 5000)]) { $1 },
+            proof(0).merging(["secret": "[\"P2PK\",{\"nonce\":\"n\",\"data\":\"d\",\"extra\":\"x\"}]"]) { $1 },
+            proof(0).merging(["witness": "{\"signatures\":[\"zz\"]}"]) { $1 },
+            proof(0).merging(["witness": ["signatures": [], "extra": String(repeating: "x", count: 100)]]) { $1 },
+            proof(0).merging(["dleq": ["e": String(repeating: "1", count: 64), "s": "not hex"]]) { $1 },
+            proof(0).merging(["dleq": ["e": String(repeating: "1", count: 64), "s": String(repeating: "2", count: 64), "x": "1"]]) { $1 },
         ] {
             XCTAssertEqual(DeliveryRules.onionPaymentProblem(body(["proofs": [bad]])), "That is not a payment Foxy will send.", "\(bad)")
         }
         XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": 5])), "a key of a payment with another type")
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "memo": String(repeating: "m", count: 201)])), "a memo over 200")
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "changeTo": "02abc"])), "a change key that is not a point")
+        // what the page sends: a NUT-10 secret, a witness of one signature as its JSON, a dleq of e, s and r
+        let locked = proof(0).merging(["secret": "[\"P2PK\",{\"nonce\":\"aa\",\"data\":\"02bb\",\"tags\":[[\"sigflag\",\"SIG_INPUTS\"]]}]",
+                                        "witness": "{\"signatures\":[\"" + String(repeating: "f", count: 128) + "\"]}"]) { $1 }
+        XCTAssertNotNil(DeliveryRules.onionPaymentBody(body(["proofs": [locked], "memo": String(repeating: "m", count: 200)])))
     }
 
     func testAnOnionPostIsNoLargerThanTheReceiversInbox() {
