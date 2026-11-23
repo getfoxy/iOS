@@ -46,6 +46,8 @@ const methods = new Function('return {' + [
   // what the native side says as a tap goes: the code arriving is what used to
   // disarm the screen and take the receiver down under a live payer
   'tapHeard(ev) {',
+  // the split payer screen names its share's bill and offers nothing for a paid share (20-split-values.js)
+  'spPurpose(idx) {',
 ].map(method).join(',\n') + '}')();
 
 const results = [];
@@ -102,6 +104,8 @@ function app(over) {
    * stops a tap waiting on the Lightning invoice (12-receive.js). */
   a.tapOnlyRequest = () => a.creq || '';
   a.wantedSats = () => a.want || 0;
+  // which shares are paid; the page pads this to the bill's size (spPaidArr), the cases name it outright
+  a.spPaidArr = () => (a.state.spPaid || []).slice();
   // the loader both phones show between the first buzz and the link (26e-loaders.js)
   a.showConnecting = () => { a.connecting = true; };
   a.hideConnecting = () => { a.connecting = false; };
@@ -439,6 +443,11 @@ function run(a) {
   try { body2 = JSON.parse(said2[0].slice('receive '.length)); } catch (e) {}
   check('a share whose invoice is still being made is offered as a request at once',
     said2.length === 1 && !!body2 && !body2.inv && body2.req === empty.creq, JSON.stringify(said2));
+
+  // A share already paid offers nothing: a second payer is never handed its code.
+  const paidShare = app({ state: { screen: 'spPayer', spIdx: 0, spInvoices: [INVOICE], spPaid: [true], spRail: 'LIGHTNING' } });
+  paidShare.creq = 'creqA' + 'p'.repeat(30);
+  check('a share already paid offers nothing', paidShare.tapOffering() === null, JSON.stringify(paidShare.tapOffering()));
 
   /* And what really cannot be tapped still cannot. An on-chain address is not
    * a thing to hand over a Bluetooth link, and it is a `null` offering rather
