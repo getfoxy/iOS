@@ -278,10 +278,12 @@ async function l5() {
     return asks().slice(before).filter((r) => r.at - from < 7500).length;
   };
   const home = await count(false);
-  ok('L5 (control) at home, a mint answering 429 to each question is asked at most three times in 7.5 s', home > 0 && home <= 3, String(home));
+  /* Two questions in 7.5 s, five seconds apart, each asked once more on another circuit after its 429: four askings at most. (Three
+   * when the asking again waited 1.5 s; it waits 300 to 500 ms since build 3, speed 2.4, and the pace between questions is the same.) */
+  ok('L5 (control) at home, a mint answering 429 to each question is asked at most four times in 7.5 s (two questions)', home > 0 && home <= 4, String(home));
   const n = await count(true);
   ok('L5 the away watch waits as long between questions once their mint says "too many" as a watch at home does',
-    n > 0 && n <= 3,
+    n > 0 && n <= 4 && n <= home,
     n + ' questions in 7.5 s (at home: ' + home + '): `nextDelay` and `kick` ask `mintBusy(mintUrl)`, the mint the phone is on, '
       + 'not `madeAt`');
 }

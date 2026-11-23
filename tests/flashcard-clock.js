@@ -527,7 +527,7 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       F.explorer = tooMany;
       r = await FW.headerRefresh();
       ok(r.fetched && FW.headerKept().hex === fresh429, 'a source that answers 429 does not stop another being taken', last());
-      /* (the lower layer asks a 429 once more on another circuit, 1.5 s on, before it gives up: its note comes after the winner's. Waited
+      /* (the lower layer asks a 429 once more on another circuit, 300 to 500 ms on, before it gives up: its note comes after the winner's. Waited
        * on, not timed: until that second asking has been made and its answer has had its turns, not a fixed 1,800 ms that a busy machine
        * overran, red team 2026-11-22 section 5) */
       const mempoolAsks = () => F.explored.filter((x) => x.host === EXPLORERS.mempool && x.path === '/api/blocks/tip/hash').length;

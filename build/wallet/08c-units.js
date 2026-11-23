@@ -493,7 +493,13 @@
       if (key) console.log('[foxy] invoice: signed quote (NUT-20), a one-time key');
       // (asked once there: this is the asking again, `createQuote`'s `once`)
       return createQuote(via, amount, memo || '', key, true).then(function (made) { return { q: made, lock: key }; });
-    }).then(function (won) { return { q: won.got.q, lock: won.got.lock, w: won.w }; });
+    }).then(function (won) {
+      /* The invoice's questions and its claim go on the circuit that made it (`bindCircuit`): the quote id joins them at
+       * the mint anyway, and that circuit has just been shown to reach it, where one of their own was built for them
+       * after the invoice was on screen. */
+      if (won.w && won.w.foxyCircuit && won.got.q && won.got.q.quote) bindCircuit('quote:' + won.got.q.quote, won.w.foxyCircuit);
+      return { q: won.got.q, lock: won.got.lock, w: won.w };
+    });
   }
 
   /* The quote's record, in foxy.cashu.quotes, with its unit (hard rule 3)

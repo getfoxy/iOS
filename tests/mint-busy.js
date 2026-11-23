@@ -102,7 +102,8 @@ async function run() {
     const asks = quotes(c);
     ok(!inv.err && !!inv.hash, 'a request turned away once (429, a web page) is asked again and goes through', inv.err || 'in ' + (Date.now() - t0) + ' ms');
     ok(asks.length === 2 && asks[1].circuit === '', 'once more, and on a circuit of its own', JSON.stringify(asks.map((x) => x.circuit || '(its own)')));
-    ok(Date.now() - t0 >= 1400, 'after a pause, not at once', (Date.now() - t0) + ' ms');
+    // 300 to 500 ms (build 3, speed 2.4), not the 1.5 s it was: another exit is asked, so the pause is only so the two are no burst
+    ok(Date.now() - t0 >= 290 && Date.now() - t0 < 1400, 'after a pause of 300 to 500 ms, not at once and not 1.5 s', (Date.now() - t0) + ' ms');
   }
   {
     const c = page();

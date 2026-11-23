@@ -2181,6 +2181,20 @@
     return circuitByKey[k];
   }
 
+  /* `key` from now on on circuit `label`, the one its job began on: a quote's questions and claim on the circuit that
+   * made the quote (08c-units.js `askQuote`), or a quote's questions on the circuit that answered when the one they were on
+   * went quiet (15-receiving.js `watch`). A label made for that job alone, never another job's: what the mint could join
+   * by the key itself, and nothing more. */
+  function bindCircuit(key, label) {
+    if (key == null || key === '' || !label) return;
+    var k = String(key);
+    if (!circuitByKey[k]) {
+      circuitKeys.push(k);
+      if (circuitKeys.length > 500) delete circuitByKey[/** @type {string} */ (circuitKeys.shift())];
+    }
+    circuitByKey[k] = String(label);
+  }
+
   function onCircuit(w, key) {
     return w ? onLabel(w, circuitFor(key)) : w;
   }

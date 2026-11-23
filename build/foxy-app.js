@@ -4036,7 +4036,7 @@ class Component extends DCLogic {
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
       if (this.tokenSwitchRefused(t)) { this.hideMelt(); return; }
       this._preSettle = this.balNow();
-      return W.receiveToken(t).then(r => {
+      return W.receiveToken(t, { now: true }).then(r => {
         this.hideMelt();
         if (tipDue && r && r.hash && !this._tillTipDue) { tipDue.hashes.push(String(r.hash)); this._tillTipDue = tipDue; }
         if (r.switched) this.walletReady({ name: r.host });
@@ -6182,7 +6182,7 @@ class Component extends DCLogic {
       // something moving between the paste and the payment landing.
       // The full screen when it is there, the small loader when it is not.
       this.receivingUp('VERIFYING ECASH');
-      return W.receiveToken(text).then(r => {
+      return W.receiveToken(text, { now: true }).then(r => {
         this.receivingDown();
         this.walletReady({ name: r.host });
         this.tookToken(r);
@@ -6268,7 +6268,7 @@ class Component extends DCLogic {
       if (this.tokenSwitchRefused(t)) { this.receivingDown(); return; }
       // the figure before the claim, for the count-up
       this._preSettle = this.balNow();
-      return W.receiveToken(t).then(r => {
+      return W.receiveToken(t, { now: true }).then(r => {
         this.receivingDown();
         this.walletReady({ name: r.host });
         this.tookToken(r);
@@ -6964,7 +6964,7 @@ class Component extends DCLogic {
       if (info && info.mint) {
         console.log('[foxy] token for', info.unit && info.unit !== 'sat' ? this.unitMoney(info.amount, info.unit) : this.group(info.sats) + ' sats', 'from', info.mint);
       }
-      return W.receiveToken(t).then(r => {
+      return W.receiveToken(t, { now: true }).then(r => {
         this.hideMelt();
         this.walletReady({ name: r.host });
         this.tookToken(r);
@@ -15221,7 +15221,7 @@ class Component extends DCLogic {
         return;
       }
       this.showMelt('Receiving ecash\u2026');
-      return W.receiveToken(t).then(r => {
+      return W.receiveToken(t, { now: true }).then(r => {
         this.hideMelt();
         const got = Number(r && r.sats) || 0;
         if (r && r.trusted) {

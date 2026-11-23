@@ -554,7 +554,7 @@
         return;
       }
       this.showMelt('Receiving ecash\u2026');
-      return W.receiveToken(t).then(r => {
+      return W.receiveToken(t, { now: true }).then(r => {
         this.hideMelt();
         const got = Number(r && r.sats) || 0;
         if (r && r.trusted) {

@@ -145,6 +145,7 @@
 
       function stop() {
         if (timer) { clearTimeout(timer); timer = null; }
+        if (hedgeStop) { hedgeStop(); hedgeStop = null; }
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         if (FoxyWallet._watches && FoxyWallet._watches[quoteId] === mine) delete FoxyWallet._watches[quoteId];
       }
@@ -158,6 +159,9 @@
        * that never slows down again. */
       var fastUntil = 0;
       var asking = false;
+      /* The question out now, asked once more on a circuit of its own when it has said nothing for eight seconds
+       * (`hedge`, below): a quote's state is a read, and two of them change nothing. Let go with the watch. */
+      var hedgeStop = /** @type {?function(): void} */ (null);
       /* A kick on the word of the mint itself (`watchKick`'s `paid`): the next thing this watch does is the claim, not
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
@@ -318,8 +322,19 @@
           /* By the wallet of the invoice's unit: cashu-ts reads a quote's
            * amount in its wallet's unit, and a sat wallet asked about a usd
            * quote finds the invoice "does not match" its cents. */
-          asked = unitQ === 'sat' ? w.checkMintQuoteBolt11(quoteId)
-            : unitWalletOn(w, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
+          var askOn = function (view) {
+            return unitQ === 'sat' ? view.checkMintQuoteBolt11(quoteId)
+              : unitWalletOn(view, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
+          };
+          var base = awayFor() ? awayW : wallet;
+          asked = hedge(function () { return askOn(w); }, function () {
+            var label = newCircuitLabel();
+            return Promise.resolve().then(function () { return askOn(onLabel(base, label)); }).then(function (q) {
+              // the circuit that answered is the invoice's from now on: its next questions and its claim go on it
+              bindCircuit('quote:' + quoteId, label);
+              return q;
+            });
+          });
         } catch (e) {
           /* A throw on the way to the mint, rather than an answer from it: a
            * wallet object the switch left half-built, a keyset cashu-ts will
@@ -359,6 +374,33 @@
           asking = false;
           if (sure) { settle(true); return; }
           again();
+        });
+      }
+
+      /* `first()`, and `second()` beside it when the first has said nothing in eight seconds (`_pollHedgeMs` for a suite):
+       * whichever answers first is the answer. The invoice poll's question over a circuit that went nowhere sat there until
+       * the phone gave up on it, sixty seconds, while the payer waited to see it paid. Not while the mint is saying "too
+       * many", nor with no route, nor once the watch has stopped; a first that fails before then is the failure it was. */
+      function hedge(first, second) {
+        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : 8000;
+        return new Promise(function (ok, no) {
+          var settled = false, out = 1, clock = null;
+          var end = function () { settled = true; if (clock) { clearTimeout(clock); clock = null; } if (hedgeStop === letGo) hedgeStop = null; };
+          var letGo = function () { if (clock) { clearTimeout(clock); clock = null; } };
+          var yes = function (q) { if (settled) return; end(); ok(q); };
+          var bad = function (e) { out -= 1; if (settled || out > 0 || clock) return; end(); no(e); };
+          var fail1 = function (e) { if (clock) { clearTimeout(clock); clock = null; } bad(e); };
+          if (hedgeStop) hedgeStop();
+          hedgeStop = letGo;
+          clock = setTimeout(function () {
+            clock = null;
+            if (settled) return;
+            if (done || halted || !routeOpen() || mintBusy(askedMint())) return;
+            console.log('[foxy] watch: the invoice’s question has not been answered in ' + Math.round(wait / 1000) + ' s; asking it on another circuit');
+            out += 1;
+            Promise.resolve().then(second).then(yes, bad);
+          }, wait);
+          Promise.resolve().then(first).then(yes, fail1);
         });
       }
 
