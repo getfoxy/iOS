@@ -33776,11 +33776,13 @@ class Component extends DCLogic {
     if (!m || !m.quote || m.busy) return;
     if (this.refuseSwitchWhileBusy && this.refuseSwitchWhileBusy()) return;
     const what = this.fcMoveFig(m.have, m.unit).main;
+    // the card on the screen as the pad opens: the PIN goes to it, whatever card's screen is up when it is typed (`fcFlowStart`, CRD-C3)
+    const key = (this.state.fc && this.state.fc.key) || undefined;
     this.fcPinOr({
       title: 'CARD PIN',
       subtitle: 'To transfer this card to ' + this.mintNameOf(m.to) + '.',
       cta: 'TRANSFER ' + what,
-    }, (pin) => this.fcMoveRun(pin));
+    }, (pin) => this.fcMoveRun(pin, this.fcFlowStart(pin, key)));
   }
 
   /* Two taps, and the card never held while the mint is asked (the keeper's rule of 2026-11-21; M3): the first takes it all off and lets
@@ -33967,7 +33969,8 @@ class Component extends DCLogic {
       // across already: nothing more to agree to, the new mint's own fee aside, and the tap is the write
       const q = { fee: Number.MAX_SAFE_INTEGER, toUnit: note.toUnit === 'usd' ? 'usd' : 'sat', lands: Math.round(Number(note.land) || 0) };
       this.setState({ fcMove: Object.assign(base, { quote: q, lands: q.lands }) });
-      this.fcPinOr({ title: 'CARD PIN', subtitle: 'To finish moving this card to ' + this.mintNameOf(base.to) + '.', cta: 'FINISH' }, (pin) => this.fcMoveRun(pin));
+      // (the card whose TRANSFER this is, taken as the pad opens, `fcFlowStart`)
+      this.fcPinOr({ title: 'CARD PIN', subtitle: 'To finish moving this card to ' + this.mintNameOf(base.to) + '.', cta: 'FINISH' }, (pin) => this.fcMoveRun(pin, this.fcFlowStart(pin, fc.key)));
       return;
     }
     this.setState(p => ({ screen: 'fcMoveConfirm', stack: p.stack.concat([p.screen]),
@@ -34319,7 +34322,8 @@ class Component extends DCLogic {
         : this.fcAnyMoney(fc) ? 'To take ' + this.fcWholeWords(fc) + ' off the card and reset it.'
         : fc.spentOn ? 'To clear what the mint says is spent and reset the card.' : 'To reset the card. It is locked.',
       cta: 'RESET CARD',
-    }, (pin) => this.fcResetRun(pin));
+      // (the card on the screen as the pad opens: the PIN goes to it, whatever card's screen is up when it is typed, `fcFlowStart`)
+    }, (pin) => this.fcResetRun(pin, this.fcFlowStart(pin, fc.key || undefined)));
   }
 
   /* (`flow`: RESET's ActiveCardFlow where this is its TAP AGAIN, `fcCheckFirst`: the PIN goes to the card it began on alone, CRD-C3) */

@@ -10,6 +10,7 @@
  *   7e315e1a   an owner's write with nothing owed after CLEAR_SPENT says the places it freed
  *   CRD-L3     the currency a card's flow chose is not left for another card shown next
  *   M3 + C3    RENEW, RESET, WITHDRAW ALL and TRANSFER (two taps, build 3 merge): second taps and TAP AGAIN go to the card the flow began on
+ *   review 3   RESET, TRANSFER and its resume take their card as the PIN pad opens
  *   review 2   PUT ON CARD under the PIN for money owed to the card on the screen names that card, from every way in
  */
 const { funded, newCard, binaryLoad } = require('./flashcard-kit');
@@ -283,6 +284,38 @@ async function run() {
     H.W.cardOwed = realOwed; H.W.cardWrite = realW2; a.fcAskPin = realAsk; a.fcCardPinFirst = realPinFirst; a.fcFailed = realFailed;
     await clearCards();
   }
+
+  /* ---- RESET, TRANSFER and a TRANSFER taken up again take their card when the PIN is asked, not when it is typed (review of the post-fix
+   * follow-ups, 3): another card's screen coming up while the pad is open does not move the PIN to that card ---- */
+  for (const [name, fn, go] of [
+    ['RESET', 'cardEmptyAndReset', () => { a.setState({ fc: Object.assign({}, a.state.fc, { locked: true }) }); a.fcResetGo(); }],
+    ['TRANSFER', 'cardTransfer', () => { a.setState({ fcMove: { to: 'https://m2.test', from: 'https://m.test', have: 100, sats: 100, unit: 'sat', quote: { fee: 0 } } }); a.fcMoveGo(); }],
+    ['TRANSFER taken up again', 'cardTransfer', () => {
+      const realT = H.W.cardTransfers;
+      H.W.cardTransfers = () => ({ [c.key]: { from: 'https://m.test', to: 'https://m2.test', unit: 'sat', amount: 100, stage: 'paid', land: 100 } });
+      a.fcMoveResume();
+      H.W.cardTransfers = realT;
+    }],
+  ]) {
+    await clearCards(); unstub(); await open(); stub();
+    const realFn = H.W[fn], realPinOr = a.fcPinOr, realOff = a.offlineNow, realBusy = a.refuseSwitchWhileBusy;
+    a.offlineNow = () => false; a.refuseSwitchWhileBusy = () => false;
+    let typed = null;
+    a.fcPinOr = (o, then) => { typed = then; };
+    const asked = [];
+    H.W[fn] = (l, o) => { asked.push(o && o.only); return Promise.reject(Object.assign(new Error('stop'), { card: 'cancelled' })); };
+    go();
+    await settle();
+    // the pad is up; another card's screen comes up behind it (`fcShow` from a read), and only then is the PIN typed
+    toOther();
+    if (typed) typed('1234');
+    await settle(); await settle();
+    H.W[fn] = realFn; a.fcPinOr = realPinOr; a.offlineNow = realOff; a.refuseSwitchWhileBusy = realBusy;
+    ok(!!typed && asked.length >= 1 && asked.every((k) => k === c.key), name + ': the PIN goes to the card on the screen when it was asked for',
+       JSON.stringify(asked.map((k) => k === c.key ? 'that card' : k === other.key ? 'the other' : String(k))));
+    a.setState({ fcMove: null });
+  }
+  await clearCards(); unstub();
 
   // ---- CRD-L3: the currency a flow chose stays with its card ----
   await open();
