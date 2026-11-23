@@ -1850,6 +1850,22 @@
    * more away is no threat — the lock is gone with the swap. Anywhere the
    * proofs would be KEPT on the strength of the lock (offline, handed on, held
    * before the mint has answered) a locktime is refused as before. */
+  /* A piece as the mint signed it, and nothing a payer added: { id, amount, secret, C } and its DLEQ (`dleq`: e, s, r) where
+   * it has one. A witness is this phone's to write when it spends the piece, and a blinded lock's key (`p2pk_e`) belongs to
+   * an Ecash ID's payment alone (TAP-H7). */
+  function plainProof(pr) {
+    var out = /** @type {any} */ ({ id: pr.id, amount: pr.amount, secret: pr.secret, C: pr.C });
+    var d = pr.dleq;
+    if (d && typeof d === 'object' && typeof d.e === 'string' && typeof d.s === 'string') {
+      out.dleq = typeof d.r === 'string' ? { e: d.e, s: d.s, r: d.r } : { e: d.e, s: d.s };
+    }
+    return out;
+  }
+  /* Whether a piece carries what a payer should not have put on it: a witness, or a blinded lock's key (`plainProof`). */
+  function addedToProof(pr) {
+    return !!pr && (pr.p2pk_e != null || pr.witness != null);
+  }
+
   function onlyLockedTo(proof, pub, opts) {
     var keys = spendableBy(proof);
     if (!keys || keys.length !== 1 || !sameLockKey(keys[0], pub)) return false;

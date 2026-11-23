@@ -13,9 +13,10 @@
  *       those rows stay after a payment, so the same token, taken online a minute before, was taken again; and a token
  *       swapped in online is known by its pieces (`takenBefore`) even where its row is still there.
  *
- *   TAP-C2 (the same red team, the tap): a payment locked to the other parity byte of a request's key lets its row go;
- *       with no route, a part of pieces swapped in before is refused, as is less than the request asked. Its change and
- *       refund are in tests/counter-refusal.js D and tests/usd-tap-screens.js 7.
+ *   TAP-C2 and TAP-H7 (the same red team, the tap): a payment locked to the other parity byte of a request's key lets its
+ *       row go; with no route, a part of pieces swapped in before is refused, as is less than the request asked; pieces
+ *       carry nothing a payer added (no blinded lock's key outside an Ecash ID, no witness), in a payment, offline and as
+ *       change. TAP-C2's change and refund, and TAP-C3, are in tests/counter-refusal.js D and tests/usd-tap-screens.js 7.
  *
  * Every case but the controls fails on f0bfc7b2. Pages on harness.js's fake mints. */
 require('./page-store');
@@ -223,6 +224,27 @@ async function tap() {
     const r = await rx.W.receiveToken(tok.token).then((x) => ({ took: x.sats }), (e) => ({ why: e.message }));
     ok(!r.took && r.why === 'That payment would be 36 sats; the request is for 100.', 'TAP-C2 offline, 36 sats locked to a request for 100: refused',
       JSON.stringify(r));
+  }
+  // ---- TAP-H7: pieces as the mint made them --------------------------------------------------------------
+  {
+    const { payer, rx, req, pub } = await asking(100);
+    const tok = await payer.W.sendToken(100, { unit: 'sat', lockTo: pub });
+    const proofs = rx.W.tokenInfo(tok.token).proofs.map((p) => Object.assign({}, p, { amount: Number(p.amount) }));
+    const body = (list) => JSON.stringify({ id: req.id, mint: MINT, unit: 'sat', proofs: list });
+    const E = '02' + 'c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5';
+    let why = '';
+    try { rx.W.readPayment(body(proofs.map((p) => Object.assign({}, p, { p2pk_e: E })))); } catch (e) { why = e.message; }
+    ok(/cannot read/.test(why), 'TAP-H7 a payment with a blinded lock’s key on its pieces is refused outside an Ecash ID', why);
+    const junk = JSON.stringify({ signatures: ['00'.repeat(64)] });
+    const read = rx.W.readPayment(body(proofs.map((p) => Object.assign({}, p, { witness: junk }))));
+    ok(read && read.proofs.every((p) => !('witness' in p) && Object.keys(p).every((k) => ['id', 'amount', 'secret', 'C', 'dleq'].indexOf(k) >= 0)),
+      'TAP-H7 and a witness the payer filled in is dropped: each piece is { id, amount, secret, C, dleq }', JSON.stringify(read && Object.keys(read.proofs[0])));
+    const withWitness = rx.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: proofs.map((p) => Object.assign({}, p, { witness: junk })) });
+    goOffline(rx.W);
+    const off = await rx.W.receiveToken(withWitness).then((x) => ({ took: x.sats }), (e) => ({ why: e.message }));
+    ok(!off.took && /cannot check that ecash/.test(String(off.why || '')), 'TAP-H7 offline, locked pieces with a witness on them are not taken', JSON.stringify(off));
+    const chk = rx.W.checkChange(withWitness, 100, 'sat');
+    ok(chk.ok === false && /witness/.test(chk.why), 'TAP-H7 nor taken as change', chk.why);
   }
 }
 

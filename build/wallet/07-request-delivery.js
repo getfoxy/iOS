@@ -2548,6 +2548,8 @@
     var notIt = 'it is not ' + (u === 'sat' ? 'sats' : balanceWord(u));
     // the same pieces twice would be taken for twice what they are (`repeatedProof`)
     if (repeatedProof(list)) return no('it names the same ecash more than once');
+    // as the mint made it, with no witness and no blinded lock's key on it (`plainProof`, TAP-H7)
+    if (list.some(addedToProof)) return no('its pieces carry a witness or a key this phone did not ask for');
     if ((unitOf(info.unit) || String(info.unit || 'sat')) !== u) return no(notIt);
     if (wallet && wrongUnitPieces(list, String(info.mint || ''), u, wallet).length) return no(notIt);
     var here = wallet ? mintOf(wallet) : '';
@@ -3086,6 +3088,11 @@
       }
       amount += one;
     }
+    /* Each piece as the mint made it and nothing else: { id, amount, secret, C, dleq }. A key for a blinded lock (`p2pk_e`,
+     * an Ecash ID's alone) or a witness the payer filled in made pieces locked to this phone that this phone could not sign
+     * for, shown paid all the same (red team 2026-11-22, TAP-H7). */
+    if (proofs.some(function (pr) { return pr.p2pk_e != null; })) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
+    proofs = proofs.map(plainProof);
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross
      * sum, so at a mint that charges per piece a payment could add up to the

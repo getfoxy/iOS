@@ -851,6 +851,12 @@
         /* Locked to this phone, and signed by the mint: both, or it is not
          * final. The lock was the whole test, and a token nobody had signed
          * was counted and written into history as received. */
+        /* And as the mint made it: a witness filled in, or a blinded lock's key, left pieces locked to this phone that it
+         * could not sign for, kept as received (red team 2026-11-22, TAP-H7). */
+        if ((tok.proofs || []).some(addedToProof)) {
+          throw new Error('This phone is offline and cannot check that ecash\u2019s signatures,'
+            + ' so it was not taken. Scan it again when there is a connection.');
+        }
         if (!mintSigned(dw, tok.proofs)) {
           throw new Error('This phone is offline and cannot check that ecash\u2019s signatures,'
             + ' so it was not taken. Scan it again when there is a connection.');

@@ -2275,7 +2275,11 @@
           delete FoxyWallet._requestsBeingPaid[p.id];
           dropOpenRequest(p.id);
           answer(200, '');
-          if (!away) changeBack(p, over);
+          /* The change goes back once the pieces are this phone's at the mint, not before: pieces locked here that this
+           * phone could not sign for were paid change out of its own pile for money it never had (red team 2026-11-22,
+           * TAP-H7). The claim is the one below; a claim this phone made first by another road counts the same. */
+          var changeOnce = false;
+          var changeNow = function () { if (!changeOnce && !away) { changeOnce = true; changeBack(p, over); } };
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);
           /* In history at once, at the moment it arrived.
@@ -2310,7 +2314,7 @@
             fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
-          claim().catch(function (e) {
+          claim().then(changeNow, function (e) {
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first
@@ -2324,7 +2328,12 @@
             var gone = takenAlready(e, /already spent|nothing to take/i);
             // owed a swap into dollars: taken by this phone's other claim, or by nobody here (`convertGone`)
             if (gone && pu === 'sat' && convertGone(p.id, p.proofs, p.mint)) convertTell(p.id);
-            if (gone) { dropUnclaimed(p.id); dropLockKey(p.id); return; }
+            if (gone) {
+              dropUnclaimed(p.id); dropLockKey(p.id);
+              // taken by this phone's own other claim: the pieces are here, and the change is due as ever
+              if (takenBefore(p.proofs)) changeNow();
+              return;
+            }
             /* "Could not be verified", after the payer was told it was paid: one answer. Kept, marked, asked again at the
              * next walk with the mint's keysets read again (`unclaimedNotVerified`, review 2026-11-20 H1). */
             if (notIssued(e)) return unclaimedNotVerified(p.id, null, e);

@@ -1851,6 +1851,22 @@
    * more away is no threat — the lock is gone with the swap. Anywhere the
    * proofs would be KEPT on the strength of the lock (offline, handed on, held
    * before the mint has answered) a locktime is refused as before. */
+  /* A piece as the mint signed it, and nothing a payer added: { id, amount, secret, C } and its DLEQ (`dleq`: e, s, r) where
+   * it has one. A witness is this phone's to write when it spends the piece, and a blinded lock's key (`p2pk_e`) belongs to
+   * an Ecash ID's payment alone (TAP-H7). */
+  function plainProof(pr) {
+    var out = /** @type {any} */ ({ id: pr.id, amount: pr.amount, secret: pr.secret, C: pr.C });
+    var d = pr.dleq;
+    if (d && typeof d === 'object' && typeof d.e === 'string' && typeof d.s === 'string') {
+      out.dleq = typeof d.r === 'string' ? { e: d.e, s: d.s, r: d.r } : { e: d.e, s: d.s };
+    }
+    return out;
+  }
+  /* Whether a piece carries what a payer should not have put on it: a witness, or a blinded lock's key (`plainProof`). */
+  function addedToProof(pr) {
+    return !!pr && (pr.p2pk_e != null || pr.witness != null);
+  }
+
   function onlyLockedTo(proof, pub, opts) {
     var keys = spendableBy(proof);
     if (!keys || keys.length !== 1 || !sameLockKey(keys[0], pub)) return false;
@@ -13116,6 +13132,8 @@
     var notIt = 'it is not ' + (u === 'sat' ? 'sats' : balanceWord(u));
     // the same pieces twice would be taken for twice what they are (`repeatedProof`)
     if (repeatedProof(list)) return no('it names the same ecash more than once');
+    // as the mint made it, with no witness and no blinded lock's key on it (`plainProof`, TAP-H7)
+    if (list.some(addedToProof)) return no('its pieces carry a witness or a key this phone did not ask for');
     if ((unitOf(info.unit) || String(info.unit || 'sat')) !== u) return no(notIt);
     if (wallet && wrongUnitPieces(list, String(info.mint || ''), u, wallet).length) return no(notIt);
     var here = wallet ? mintOf(wallet) : '';
@@ -13654,6 +13672,11 @@
       }
       amount += one;
     }
+    /* Each piece as the mint made it and nothing else: { id, amount, secret, C, dleq }. A key for a blinded lock (`p2pk_e`,
+     * an Ecash ID's alone) or a witness the payer filled in made pieces locked to this phone that this phone could not sign
+     * for, shown paid all the same (red team 2026-11-22, TAP-H7). */
+    if (proofs.some(function (pr) { return pr.p2pk_e != null; })) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
+    proofs = proofs.map(plainProof);
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross
      * sum, so at a mint that charges per piece a payment could add up to the
@@ -49160,6 +49183,12 @@
         /* Locked to this phone, and signed by the mint: both, or it is not
          * final. The lock was the whole test, and a token nobody had signed
          * was counted and written into history as received. */
+        /* And as the mint made it: a witness filled in, or a blinded lock's key, left pieces locked to this phone that it
+         * could not sign for, kept as received (red team 2026-11-22, TAP-H7). */
+        if ((tok.proofs || []).some(addedToProof)) {
+          throw new Error('This phone is offline and cannot check that ecash\u2019s signatures,'
+            + ' so it was not taken. Scan it again when there is a connection.');
+        }
         if (!mintSigned(dw, tok.proofs)) {
           throw new Error('This phone is offline and cannot check that ecash\u2019s signatures,'
             + ' so it was not taken. Scan it again when there is a connection.');
@@ -52895,7 +52924,11 @@
           delete FoxyWallet._requestsBeingPaid[p.id];
           dropOpenRequest(p.id);
           answer(200, '');
-          if (!away) changeBack(p, over);
+          /* The change goes back once the pieces are this phone's at the mint, not before: pieces locked here that this
+           * phone could not sign for were paid change out of its own pile for money it never had (red team 2026-11-22,
+           * TAP-H7). The claim is the one below; a claim this phone made first by another road counts the same. */
+          var changeOnce = false;
+          var changeNow = function () { if (!changeOnce && !away) { changeOnce = true; changeBack(p, over); } };
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);
           /* In history at once, at the moment it arrived.
@@ -52930,7 +52963,7 @@
             fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
-          claim().catch(function (e) {
+          claim().then(changeNow, function (e) {
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first
@@ -52944,7 +52977,12 @@
             var gone = takenAlready(e, /already spent|nothing to take/i);
             // owed a swap into dollars: taken by this phone's other claim, or by nobody here (`convertGone`)
             if (gone && pu === 'sat' && convertGone(p.id, p.proofs, p.mint)) convertTell(p.id);
-            if (gone) { dropUnclaimed(p.id); dropLockKey(p.id); return; }
+            if (gone) {
+              dropUnclaimed(p.id); dropLockKey(p.id);
+              // taken by this phone's own other claim: the pieces are here, and the change is due as ever
+              if (takenBefore(p.proofs)) changeNow();
+              return;
+            }
             /* "Could not be verified", after the payer was told it was paid: one answer. Kept, marked, asked again at the
              * next walk with the mint's keysets read again (`unclaimedNotVerified`, review 2026-11-20 H1). */
             if (notIssued(e)) return unclaimedNotVerified(p.id, null, e);
@@ -59247,4 +59285,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '24a7035c0d2cbad771acdb49745313c7d24471bbec8968e5a112d368f9c046c4';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'aebfa2828f360569737cb9be8e52db5ea53f4de8a53079c70532d463ede38fa2';
