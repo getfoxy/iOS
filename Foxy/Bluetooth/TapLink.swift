@@ -251,6 +251,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private var resultTimer: Timer?
     /// The session the answer's clock (`resultTimer`) runs for: a stale answer stops only its own session's clock.
     private var clockFor: ObjectIdentifier?
+    /// M9 went: the answer may take `askingWait`, and a stop waits that long for it (`stop(whenIdle:)`).
+    private var askingSent = false
     private var resultSent = false
     /// A payment has been handed to the page. One per receiver, whatever the
     /// clock is doing.
@@ -401,6 +403,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         // to this session and this payer only, as the payment's own clock is (`answerGoesTo`)
         let heard = ObjectIdentifier(made), heardFrom = talkingTo
         clockFor = heard
+        askingSent = true
         resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait,
                                            repeats: false) { [weak self] _ in
             self?.sealResult(504, "They did not answer in time.", heard: heard, from: heardFrom)
@@ -458,7 +461,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         if busy, !stopping {
             stopping = true
             print("[tap] receive: a payment is crossing; the link stays until it is answered")
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.resultWait + 2) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (askingSent ? Self.askingWait : Self.resultWait) + 2) { [weak self] in
                 self?.reallyStop()
                 whenIdle?()
             }

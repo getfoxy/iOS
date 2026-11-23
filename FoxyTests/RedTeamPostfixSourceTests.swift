@@ -51,4 +51,12 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(asking.contains("let heard = ObjectIdentifier(made), heardFrom = talkingTo"))
         XCTAssertTrue(asking.contains("self?.sealResult(504, \"They did not answer in time.\", heard: heard, from: heardFrom)"))
     }
+
+    /// P2 `stop(whenIdle:)`: a stop while a person is asked (M9 sent) waits the asking clock, not the payment's 27 s.
+    func testAStopWaitsTheAskingClockOnceAPersonIsAsked() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        let stop = body(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
+        XCTAssertTrue(stop.contains(".now() + (askingSent ? Self.askingWait : Self.resultWait) + 2"), stop)
+        XCTAssertTrue(body(src, "    func sendAsking() -> Bool {").contains("askingSent = true"))
+    }
 }
