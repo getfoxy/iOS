@@ -260,6 +260,14 @@ final class StoreLink {
         guard times < mostAgain else { return .stop }
         return damaged ? .reopen : .reload
     }
+    /// How long the store must stay up before its breaks start counting from none again: `mostAgain` counted every break
+    /// of the app's launch, so a phone left open for days stopped at its fourth, however far apart they came.
+    static let quietReset: TimeInterval = 600
+    /// The times counted before a break at `now`, the last having come at `last`: none again after `quietReset` of quiet.
+    static func timesBefore(_ times: Int, last: Date?, now: Date) -> Int {
+        guard let last, now.timeIntervalSince(last) < quietReset, now >= last else { return 0 }
+        return times
+    }
     /// Milliseconds since 1970: the page's `dl` is on the same clock.
     var now: () -> Double = { Date().timeIntervalSince1970 * 1000 }
 

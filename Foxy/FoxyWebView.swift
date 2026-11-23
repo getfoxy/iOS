@@ -715,12 +715,17 @@ final class WebHostController: UIViewController {
 
     /// Times this app launch loaded the page again or opened the store again after the store broke (P2-M8).
     private var brokenAgain = 0
+    /// When the store last broke: after `StoreLink.quietReset` of quiet the count starts again (P2-M8).
+    private var brokenLast: Date?
 
     /// The store went down broken (StoreLink.afterBroken): the page loaded again from the file; a file SQLite calls
     /// damaged opened again, so the launch finds the damage and shows its stop instead of a page against the same
     /// connection; and after StoreLink.mostAgain of either, this launch stops and says so, never loading forever.
     private func storeBroke() {
         guard let launch = storeLaunch, let link = launch.link, bridge.storeLink === link else { return }
+        let now = Date()
+        brokenAgain = StoreLink.timesBefore(brokenAgain, last: brokenLast, now: now)
+        brokenLast = now
         let next = StoreLink.afterBroken(damaged: link.brokenByDamage, times: brokenAgain)
         if next != .stop { brokenAgain += 1 }
         switch next {
