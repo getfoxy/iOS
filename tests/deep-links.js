@@ -367,7 +367,7 @@ function link(hash, opts) {
   ok(hooks.every((i) => i > 0 && !inDebug(i)) && recvs.every((i) => i > 0 && !inDebug(i)),
     'a Release build takes a universal link both ways SwiftUI hands one over, as a URL and as a browsing-web activity');
   const delivery = read('Foxy', 'Flashcard', 'CardTapDelivery.swift');
-  ok(/func received\(_ url: URL\?\) \{\s*if CardAddress\.isCard\(url\) \{\s*unread = firstRun \? nil : url\s*route = \.plain\s*if !arrive\(\.card\) \{ cardTapped\(\) \}\s*return\s*\}\s*guard firstRun, let url else \{ return \}/.test(delivery),
+  ok(/func received\(_ url: URL\?\) \{\s*if CardAddress\.isCard\(url\) \{\s*unread = url\s*route = \.plain\s*if !arrive\(\.card\) \{ cardTapped\(\) \}\s*return\s*\}\s*guard firstRun, let url else \{ return \}/.test(delivery),
     'and both end where the card\'s address is the only thing let through (a tap, or on a first run an arrival), and anything else is dropped without a word off a first run');
 
   // the entitlement that lets iOS hand the address over
