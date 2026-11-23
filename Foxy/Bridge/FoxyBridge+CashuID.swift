@@ -86,14 +86,14 @@ extension FoxyBridge {
     /// time, as a card box's look after a restore asks.
     static let cashuIdRelaysWanted = 2
 
-    /// The secret the day's filler keys are worked out from with each REQ's own (`NostrInbox` `padSalt`): ID 0's
-    /// delivery secret and the day, hashed. The same listen asked twice in one day is the same REQs, fillers and all, so
-    /// two of them laid side by side tell a relay nothing (red team EID-P3: fresh fillers each listen left only the real
-    /// keys in both); the next day's are others, and nobody without the seed can work any of them out.
-    static func cashuIdPadSalt(base: [UInt8], today: Int) -> [UInt8] {
-        var data = Data("foxy-cid-pad-v1".utf8)
+    /// The secret the filler keys are worked out from with each REQ's own secrets and its own day (`NostrInbox` `padSalt`):
+    /// ID 0's delivery secret, hashed. A REQ asked again is the same REQ, fillers and all, on any day it
+    /// is asked, so two of them laid side by side tell a relay nothing (red team EID-P3: fresh fillers each listen left
+    /// only the real keys in both; and the day it was asked on, not its own, did the same to a REQ for an earlier day asked
+    /// the next day). Nobody without the seed can work any of them out.
+    static func cashuIdPadSalt(base: [UInt8]) -> [UInt8] {
+        var data = Data("foxy-cid-pad-v2".utf8)
         data.append(contentsOf: base)
-        withUnsafeBytes(of: UInt32(truncatingIfNeeded: today).bigEndian) { data.append(contentsOf: $0) }
         defer { data.resetBytes(in: 0..<data.count) }
         return [UInt8](SHA256.hash(data: data))
     }
@@ -201,7 +201,7 @@ extension FoxyBridge {
                 }
                 // the ANY WALLET codes are keys moved from ID 0's delivery key, and the day's fillers are worked out from it
                 guard let zero = at[0] else { throw CashuID.Failure.badPoint }
-                let salt = Self.cashuIdPadSalt(base: keys[zero], today: today)
+                let salt = Self.cashuIdPadSalt(base: keys[zero])
                 // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
                 let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
                 let lasting = stride(from: 0, to: secrets.count, by: NostrInbox.askKeys).map {

@@ -395,6 +395,13 @@ final class NostrInbox {
         var material = [UInt8]()
         if stable {
             material.append(contentsOf: salt)
+            /* With a salt, the REQ's own day after it, never the day it is asked on: a REQ for an earlier day asked again
+             * the next day kept its real keys and took other fillers, and the two laid side by side showed a relay which
+             * keys were real (review of lows-a, EID-P3). */
+            if !salt.isEmpty {
+                let day = one.since >= 0 ? one.since / 86_400 : 0
+                withUnsafeBytes(of: UInt32(truncatingIfNeeded: day).bigEndian) { material.append(contentsOf: $0) }
+            }
             for i in keys.indices.sorted(by: { NostrEvent.hex(keys[$0]) < NostrEvent.hex(keys[$1]) }) {
                 material.append(contentsOf: one.secrets[i])
             }

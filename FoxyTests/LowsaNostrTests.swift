@@ -186,6 +186,32 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertTrue(Set(bare1[1]).isDisjoint(with: Set(bare2[1])), "fillers worked out from nothing secret")
     }
 
+    /// A salted REQ's fillers are worked out with its own day (its `since`), not the day it is asked on: the REQ for an
+    /// earlier day asked again the next day is the same REQ, so the two laid side by side show a relay nothing; and the
+    /// Ecash ID's salt itself names no day (review of lows-a, EID-P3).
+    func testASaltedREQsFillersFollowItsOwnDay() throws {
+        let real = try (0..<3).map { _ in try NostrCrypto.newKey() }
+        let salt = [UInt8](repeating: 7, count: 32)
+        let dayD = 20_000 * 86_400
+        func keys(_ asks: [NostrInbox.Wanted], _ at: Int) throws -> Set<String> {
+            let inbox = try XCTUnwrap(NostrInbox(asks: asks, label: "test", stablePads: true, padSalt: salt, onPayment: { _ in }))
+            defer { inbox.close() }
+            return Set(inbox.asks[at].pubkeys.map { NostrEvent.hex($0) })
+        }
+        let other = try (0..<2).map { _ in try NostrCrypto.newKey() }
+        // day D's REQ asked on day D, and again on day D + 1 beside that day's own REQ: the same keys
+        let onD = try keys([NostrInbox.Wanted(secrets: real, since: dayD)], 0)
+        let onNext = try keys([NostrInbox.Wanted(secrets: other, since: dayD + 86_400), NostrInbox.Wanted(secrets: real, since: dayD)], 1)
+        XCTAssertEqual(onD, onNext, "the same REQ asked the next day took other fillers")
+        // another second of the same day: the same; another day: other fillers
+        XCTAssertEqual(onD, try keys([NostrInbox.Wanted(secrets: real, since: dayD + 3_600)], 0))
+        let nextDay = try keys([NostrInbox.Wanted(secrets: real, since: dayD + 86_400)], 0)
+        XCTAssertEqual(nextDay.intersection(onD).count, 3, "only the real keys in both")
+        let text = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+CashuID.swift"), encoding: .utf8)
+        XCTAssertTrue(text.contains("let salt = Self.cashuIdPadSalt(base: keys[zero])"), "the ID's salt names the day it is asked on")
+        XCTAssertFalse(text.contains("cashuIdPadSalt(base: keys[zero], today:"))
+    }
+
     /// The till's stable fillers are worked out as before: from the REQ's own secrets in their keys' order.
     func testTheTillsStableFillersAreUnchanged() throws {
         let real = try (0..<2).map { _ in try NostrCrypto.newKey() }
