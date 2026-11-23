@@ -68,5 +68,17 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
   ok(/FoxyBridge\.pastePromptUntil = min\(FoxyBridge\.pastePromptUntil, Date\(\)\)/.test(touched), 'STR-L3: the cut ends the window now');
 }
 
+// ---- M5 part 3: the card sheet's link lets go of the cover when Foxy ends it; a sheet that never opened ends its session --
+{
+  const link = read('Foxy/Flashcard/CardLink.swift');
+  const end = (link.match(/func end\(error: String\?, text: String\?, reason: CardLinkError\) \{([\s\S]*?)\n    \}\n/) || [])[1] || '';
+  const clear = end.indexOf('if Self.openLink === self { Self.openLink = nil }');
+  ok(clear >= 0 && clear < end.indexOf('guard let session else'), 'M5: an end clears the open sheet first, on every way through');
+  const bridge = read('Foxy/Bridge/FoxyBridge+Flashcard.swift');
+  const failedBegin = (bridge.match(/link\.begin\(text:[\s\S]*?if let why \{([\s\S]*?)return\n\s*\}/) || [])[1] || '';
+  ok(/self\.cardSessionEnded\(\)/.test(failedBegin) && failedBegin.indexOf('cardSessionEnded') < failedBegin.indexOf('self.resolve('),
+    'M5: a sheet that did not open (or met no card) ends the card session begun for it');
+}
+
 if (failed) { console.log(failed + ' failed'); process.exit(1); }
 console.log('all lowsa-swift-static checks pass');

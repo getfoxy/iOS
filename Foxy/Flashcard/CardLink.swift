@@ -189,6 +189,10 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
 
     /// `reason`: what a page still waiting for a card is told. Foxy being put away is `.interrupted`, not the person's own cancel.
     func end(error: String?, text: String?, reason: CardLinkError) {
+        /* Ended by Foxy: from here no sheet of this link is up as far as the app-switcher cover is concerned
+         * (`sessionOpen`). Waiting for iOS's word that it has gone (or `keptFor`) left the cover off for up to six
+         * seconds after the tap (red team 2026-11-22 M5). */
+        if Self.openLink === self { Self.openLink = nil }
         guard let session else {
             // closed between a refusal and the sheet opened again: it is not opened again, and the wait ends
             if let tell = found { found = nil; tell(reason) }
