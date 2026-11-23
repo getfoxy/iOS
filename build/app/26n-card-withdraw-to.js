@@ -57,7 +57,8 @@
     const land = this.fcWdLand(w.amount, w.unit);
     if (!(land > 0)) { put({ state: 'no', why: 'There is no price to work out what the dollars come to.' }); return; }
     Promise.resolve()
-      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
+      // (`notWhileHeld`: each of its questions to a mint waits while a card is held, the withdrawal's tap among them; M3)
+      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
       .then((plan) => {
         // the fee in the card's own unit: sats over what lands, or the dollar quote's cents over what the invoice cost
         const fee = w.unit === 'usd' ? Math.max(0, Math.round(Number(plan.feeUnit) || 0)) : Math.max(0, Math.round(Number(plan.feeSats) || 0));

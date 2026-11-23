@@ -14,7 +14,7 @@
  * whether each phone's entries account for what it holds.
  */
 const crypto = require('crypto');
-const { funded, binaryLoad, why, history, settle, MINT, OTHER_WORDS, PHONE_WORDS, CARD_V, CLAIMS, CHANGE_KEPT, BY_DIGEST } = require('./flashcard-kit');
+const { funded, binaryLoad, why, history, settle, recutTaps, MINT, OTHER_WORDS, PHONE_WORDS, CARD_V, CLAIMS, CHANGE_KEPT, BY_DIGEST } = require('./flashcard-kit');
 // (a first load cut eight deep and written in one tap, as before 2026-11-06: this suite's drawers are such a load's; flashcard-tap-time.js holds the defaults)
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
@@ -1154,11 +1154,11 @@ async function world(feePpk, sats, make) {
     ok(put.card.pieces.every((x) => x.amount <= 512) && [1, 2, 4, 8, 16, 32, 64, 128, 256].every((a) => sizes[a] >= 8),
        'with a limit of 1,000 on one tap, a top-up of 20,000 cuts nothing larger than 512, eight deep below it', JSON.stringify(sizes));
     ok(D.H.W.cardAboveLimit(put.card) === 0 && (put.card.aboveLimit || 0) === 0, 'and nothing of it is above the limit');
-    D.card.tap();
     D.card.sent.length = 0;
-    const low = await D.H.W.cardSetLimit(D.card, { sats: 300, tap: true, pin: '1234' });
+    // (two taps, M3: the limit and the money off in the first, the pieces cut under it put on in the second)
+    const low = await recutTaps(D.H.W, D.card, { sats: 300, tap: true, pin: '1234' });
     ok(low.recut === true && low.balance === 20000 && low.pieces.every((x) => x.amount <= 256) && low.aboveLimit === 0 && count(D.card, '24') === signsFor(0),
-       'set lower, with the PIN, the card\u2019s money comes off in one signature and goes back cut under the new limit, in the same tap',
+       'set lower, with the PIN, the card\u2019s money comes off in one signature and goes back cut under the new limit, at the next tap',
        low.pieces.length + ' pieces, ' + low.balance + ' sats, ' + count(D.card, '24') + ' SIGN');
     D.card.tap();
     const told = await D.H.W.cardSetLimit(D.card, { sats: 100, tap: true });
@@ -1167,8 +1167,7 @@ async function world(feePpk, sats, make) {
        'set lower with no PIN, the card is left as it is, and says what it holds in pieces above the limit', told.aboveLimit + ' of ' + told.balance);
     /* (2.3: a card takes 300 pieces a day, its own change counted in them. This card has taken over two hundred today, so the next cut of all of it
      * goes on only in part: the card refuses the rest for the day, and what did not go on is owed to it for a later tap, never lost.) */
-    D.card.tap();
-    const full = await D.H.W.cardSetLimit(D.card, { sats: 20, tap: true, pin: '1234' }).then((x) => x, (e) => e);
+    const full = await recutTaps(D.H.W, D.card, { sats: 20, tap: true, pin: '1234' }).then((x) => x, (e) => e);
     await settle();
     const owedFull = D.H.W.cardOwed().reduce((n, r) => n + r.sats, 0);
     ok(full && full.card === 'loads-today' && /pieces it takes in a day/.test(full.message) && owedFull === 20000 && D.card.balance() > 0 && D.card.balance() < 20000,
@@ -1177,8 +1176,7 @@ async function world(feePpk, sats, make) {
     const D2 = await world(0, 60000);
     D2.card.tap();
     await D2.H.W.cardAdd(D2.card, { sats: 20000, pin: '1234' });
-    D2.card.tap();
-    const tiny = await D2.H.W.cardSetLimit(D2.card, { sats: 20, tap: true, pin: '1234' });
+    const tiny = await recutTaps(D2.H.W, D2.card, { sats: 20, tap: true, pin: '1234' });
     const under = tiny.pieces.filter((x) => x.amount <= 16).length;
     const over = tiny.pieces.filter((x) => x.amount > 20).reduce((n, x) => n + x.amount, 0);
     ok(tiny.recut === true && tiny.balance === 20000 && tiny.aboveLimit === over && over > 0 && under >= 64 && tiny.pieces.length <= 128,

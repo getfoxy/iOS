@@ -481,8 +481,8 @@
  },
  "fcMoveConfirm, with its cost": {
   "file": "257-fcmoveconfirm-with-its-cost.html",
-  "markup": "923859b481e1573d88bc0a5d7df7880d6e59477b6d1199a9d9699c7aeb716463",
-  "vals": "36e1afe010c94c1378719eaac22c64733335fd9dbb279836eec40166347f3ebd"
+  "markup": "0e22222b22abfa07253a9b177eaeb51dbaf879ebf4cfab841e131271005252ac",
+  "vals": "148074888a59064a1c913a632dea4691f0c0fbab00d30c61fbddf7533dd5868a"
  },
  "fcMoveConfirm, too little to move": {
   "file": "258-fcmoveconfirm-too-little-to-move.html",
@@ -3101,8 +3101,8 @@
  },
  "fcMoveConfirm, a dollar card to a mint with dollars": {
   "file": "592-fcmoveconfirm-a-dollar-card-to-a-mint-with-dollars.html",
-  "markup": "bfdf070070d23dc2bacff80604d78ef042dbb45c58925038a3f424dea954b2ac",
-  "vals": "998f75a17b61482c719efb05f5bd674559aee0a9a776836ed924bcd997222fa3"
+  "markup": "9fe68f8db02a273942dd7fcb75ac592a3a55954bee52169bcd40cce932af511d",
+  "vals": "48c177e3548bffc950ae541626366c3c6f02cf04b083e76947e8b28c82fc2d45"
  },
  "paid, CARD MOVED, NOW AT the new mint": {
   "file": "593-paid-card-moved-now-at-the-new-mint.html",

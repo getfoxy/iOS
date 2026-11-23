@@ -11,7 +11,7 @@
  * all of a card.
  */
 const crypto = require('crypto');
-const { funded, page, newCard, settle, binaryLoad, OTHER_WORDS, PHONE_WORDS } = require('./flashcard-kit');
+const { funded, page, newCard, settle, binaryLoad, wordFirst, OTHER_WORDS, PHONE_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
 
 let failed = 0;
@@ -95,6 +95,8 @@ async function forgedCard() {
   }
   {
     const { H, card } = await noRoomCard();
+    // (the mint's word on its pieces first, with no card held: M3)
+    await wordFirst(H.W, card);
     card.tap();
     const r = await res(H.W.cardEmptyAndReset(card, { pin: '1234' }));
     ok(r.reset === true && r.withdrew === 1000, 'R1  EMPTY+RESET of such a card on the phone that loaded it', JSON.stringify({ reset: r.reset, withdrew: r.withdrew, refused: r.card }));
@@ -153,6 +155,7 @@ async function forgedCard() {
   }
   {
     const { H, card } = await forgedCard();
+    await wordFirst(H.W, card);
     card.tap();
     const q = await res(H.W.cardEmptyAndReset(card, { pin: '1234' }));
     card.tap();

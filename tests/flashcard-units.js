@@ -54,7 +54,7 @@
  * Every page ends with its books per unit off by 0. */
 const fs = require('fs');
 const path = require('path');
-const { funded, page, newCard, settle, why, OTHER_WORDS, MINT, MINT2, CARD_V_HEX } = require('./flashcard-kit');
+const { funded, page, newCard, settle, why, renewTaps, OTHER_WORDS, MINT, MINT2, CARD_V_HEX } = require('./flashcard-kit');
 // (a first load cut eight deep and written in one tap, as before 2026-11-06: this suite's drawers are such a load's; flashcard-tap-time.js holds the defaults)
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
@@ -372,16 +372,16 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     ok(empty.units.sat.balance === 0 && empty.units.usd.balance === 0, 'the card is empty');
     await settle();
     booksGood('swap', H);
-    // RENEW: each currency off and on again in its own unit, in the one tap
+    // RENEW: each currency off and on again in its own unit, in two taps (M3: both signed in the first, the card let go, then swapped)
     const w2 = await world({});
     await add(w2.H, w2.card, 2000, 'sat');
     await add(w2.H, w2.card, 400, 'usd');
-    w2.card.tap();
-    const rn = await w2.H.W.cardRenew(w2.card, { pin: '1234' });
+    w2.H.heldMint.length = 0;
+    const rn = await renewTaps(w2.H.W, w2.card, { pin: '1234' });
     w2.card.tap();
     const after = await w2.H.W.cardLook(w2.card, { mine: true, price: PRICE });
-    ok(after.units.sat.balance > 1990 && after.units.sat.balance <= 2000 && after.units.usd.balance > 390 && after.units.usd.balance <= 400 && rn.hashes.length === 3,
-       'RENEW of a card of both: each currency back on in its own unit, less the mint\u2019s fees', JSON.stringify([after.units.sat.balance, after.units.usd.balance, rn.hashes.length]));
+    ok(after.units.sat.balance > 1990 && after.units.sat.balance <= 2000 && after.units.usd.balance > 390 && after.units.usd.balance <= 400 && rn.hashes.length === 4 && w2.H.heldMint.length === 0,
+       'RENEW of a card of both: each currency back on in its own unit, less the mint\u2019s fees, and the mint never asked with the card held', JSON.stringify([after.units.sat.balance, after.units.usd.balance, rn.hashes.length, w2.H.heldMint]));
     await settle();
     booksGood('renew', w2.H);
   }
@@ -555,8 +555,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(wd.unit === 'usd' && wd.amount === 1500, 'review 1: WITHDRAW of all from a sats card holding dollars alone takes the dollars', JSON.stringify(wd));
       await settle();
       w = await mk();
-      w.card.tap();
-      const rn = await w.H.W.cardRenew(w.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: e.card, msg: e.message }));
+      const rn = await renewTaps(w.H.W, w.card, { pin: '1234' }).then((x) => x, (e) => ({ refused: e.card, msg: e.message }));
       w.card.tap();
       const after = await w.H.W.cardLook(w.card, { mine: true, price: PRICE });
       ok(!rn.refused && after.units.usd.balance > 1490 && after.units.usd.balance <= 1500 && after.units.sat.balance === 0,

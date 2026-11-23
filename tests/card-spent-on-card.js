@@ -27,7 +27,7 @@
  *
  * The card is the model (tests/flashcard-card.js) of a Cashu Card 2.3, which signs once for a payment; the mint is the test mint.
  */
-const { page, funded, newCard, why, settle, history, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
+const { page, funded, newCard, why, settle, history, wordFirst, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
 const { appOn, until, pad, card: cardOf, vals } = require('./flashcard-ui-kit');
 
@@ -193,6 +193,8 @@ async function asked(H, card) {
     ok(refused === 'has-money', 'a plain RESET is refused, as it was: the card counts what it lists', refused);
     card.tap();
     const before = await bal(H);
+    await wordFirst(H.W, card);
+    card.tap();
     const done = await H.W.cardEmptyAndReset(card, { pin: '1234' });
     ok(done.reset === true && done.withdrew === 0 && (await bal(H)) === before && card.state.owner === null,
        'RESET (taking the money off first) takes nothing, lets the spent pieces go, and resets the card in the same tap', JSON.stringify(done));
@@ -202,6 +204,8 @@ async function asked(H, card) {
     const t3 = W3.card.copy();
     t3.tap();
     await W3.H.W.cardWithdraw(t3, { pin: '1234' });
+    W3.card.tap();
+    await wordFirst(W3.H.W, W3.card);
     W3.card.tap();
     const noPin = await why(W3.H.W.cardEmptyAndReset(W3.card));
     ok(noPin === 'pin-needed' && W3.card.balance() === 1000 && W3.card.state.owner !== null, 'with no PIN given, the card lets nothing go and is not reset', noPin);
@@ -218,6 +222,8 @@ async function asked(H, card) {
     ok(back.sats === 2000 && card.balance() === 2000, 'a month on the phone takes the card’s 2,000 back by its own key; the card, found again, still lists it', String(back.sats));
     const { check } = await asked(H, card);
     ok(check.spent === 2000 && check.left === 0, 'the mint says all of it is spent', JSON.stringify(check));
+    card.tap();
+    await wordFirst(H.W, card);
     card.tap();
     const done = await H.W.cardEmptyAndReset(card, { pin: '1234' });
     ok(done.reset === true && done.withdrew === 0 && card.state.owner === null, 'and RESET clears it and resets the card', JSON.stringify(done));
@@ -361,6 +367,8 @@ async function asked(H, card) {
     ok(e && e.card === 'partial' && e.amount === 2000 - gone && e.left === 0 && e.spentLeft === gone && (await bal(H)) - before === 2000 - gone
        && /is still on the card: WITHDRAW ALL or RESET clears it\./.test(e.message) && !/tap it again for the rest/.test(e.message),
        'all the money is in the phone; the words say the spent part is still on the card, and nothing of the money is left', e && JSON.stringify({ card: e.card, amount: e.amount, left: e.left, spentLeft: e.spentLeft, message: e.message }));
+    card.tap();
+    await wordFirst(H.W, card);
     card.tap();
     const done = await H.W.cardEmptyAndReset(card, { pin: '1234' });
     ok(done.reset === true && done.withdrew === 0, 'and the next RESET lets it go and resets the card', JSON.stringify(done));
@@ -513,8 +521,8 @@ async function asked(H, card) {
   }
 
   /* The holder's own withdrawal: this phone's swap of the card's pieces is the mint's word that they are spent, so the next write frees
-   * the places at once. In the same time in the field (a renew: the money off and back on in one tap), what was read of each place
-   * says which piece is in it, and the card is asked nothing more for that. */
+   * the places at once. A renew is two taps (M3: the card is never held while the mint is asked): its write frees the places its own
+   * taking-off used, reading each used place once in its own time in the field. */
   {
     const { H, R, card } = await world(2000);
     card.tap();
@@ -527,18 +535,23 @@ async function asked(H, card) {
     await settle();
     ok(used > 0 && clears(card) === 1 && usedOf(card) === 0, 'after the holder\u2019s own withdrawal the next top-up frees the used places at once',
        JSON.stringify({ used, clears: clears(card), left: usedOf(card) }));
+    await wordFirst(H.W, card);
     card.sent.length = 0;
     H.nfc = card;
     card.tap();
-    const renewed = await H.W.cardSession('Hold the card to the top of the phone', (link) => H.W.cardRenew(link, { pin: '1234' }));
+    H.heldMint.length = 0;
+    const first = await H.W.cardSession('Hold the card to the top of the phone', (link) => H.W.cardRenew(link, { pin: '1234' }));
+    const signs = card.sent.filter((a) => /^b02[045]/.test(a)).length;
+    const usedBefore = usedOf(card);
+    card.tap();
+    card.sent.length = 0;
+    const renewed = await H.W.cardWrite(card, { pin: '1234' });
     await settle();
-    // after the card's last signature in the tap: what it is asked of its places before the write
-    const signs = card.sent.map((a, i) => (/^b02[045]/.test(a) ? i : -1)).filter((i) => i >= 0);
-    const after = card.sent.slice(signs.length ? signs[signs.length - 1] + 1 : 0);
-    const reread = after.filter((a) => a.slice(0, 4) === 'b013' || (a.slice(0, 4) === 'b017' && a.slice(6, 8) === '02'));
-    ok(!!renewed && clears(card) === 1 && card.balance() > 0, 'a renew in one tap frees the places its own withdrawal used', JSON.stringify({ clears: clears(card), holds: card.balance() }));
-    ok(signs.length > 0 && reread.length === 0, 'and asks the card for no place it read whole in the same time in the field',
-       JSON.stringify({ signs: signs.length, reread }));
+    const reread = card.sent.filter((a) => a.slice(0, 4) === 'b013' || (a.slice(0, 4) === 'b017' && a.slice(6, 8) === '02'));
+    ok(!!first && !!renewed && clears(card) === 1 && card.balance() > 0 && H.heldMint.length === 0, 'a renew\u2019s second tap frees the places its own withdrawal used, and the mint is never asked with the card held',
+       JSON.stringify({ clears: clears(card), holds: card.balance(), held: H.heldMint }));
+    ok(signs > 0 && usedBefore > 0 && reread.length <= usedBefore, 'and reads each used place at most once in its own time in the field',
+       JSON.stringify({ signs, used: usedBefore, reread: reread.length }));
     booksGood('the holder\u2019s own withdrawal', H, R);
   }
 

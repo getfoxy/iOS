@@ -9,7 +9,7 @@
  * asking whether each phone's entries account for what it holds
  * (tests/harness.js, the books).
  */
-const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, CHEAP, MINT, OTHER_WORDS, CLAIMS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, why, history, settle, tipIs, mineHeader, renewTaps, CHEAP, MINT, OTHER_WORDS, CLAIMS } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -516,7 +516,8 @@ let L0 = null;
     L.card.tap();
     await L.H.W.cardSetLimit(L.card, { sats: 77 });
     L.card.tap();
-    const renewed = await L.H.W.cardRenew(L.card, { pin: '1234' });
+    // (two taps, M3: all of it off, then on again)
+    const renewed = await renewTaps(L.H.W, L.card, { pin: '1234' });
     ok(limit(L.card) === 77 && L.card.balance() >= 120, 'a card renewed has the limit it had, though its money was signed off and back on', JSON.stringify({ left: limit(L.card), card: L.card.balance() }));
     await settle();
   }

@@ -4974,13 +4974,16 @@
     const opt = { taken: true, again: () => this.fcWithdraw(), done: (after) => said(after ? { card: after } : null) };
     const only = this.fcOnly();
     // the keeper's yes to the card's limit lifted for this and put back, before the card is held up (`fcApprove`)
-    this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
+    /* (WITHDRAW ALL: the mint's word on the card's pieces first, with no card held, and never asked while it is held: `noHeldAsk`; M3, the
+     * keeper's yes of 2026-11-23) */
+    const all = !ask;
+    ((all && !again) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
                  again: (e) => {
                    if (e && e.card === 'partial' && Number(e.left) > 0) { absorb(e); return 'Hold for the rest.'; }
                    return (e && e.card === 'gone') ? 'Tap behind the phone.' : '';
                  } },
                // (a card of 1.23: in the currency chosen, `unit`; all of it in that one)
-               (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor() },
+               (link, on, progress) => W.cardWithdraw(link, Object.assign(ask ? { pin, sats: ask, on, progress, keepSheet: true } : { pin, on, progress, keepSheet: true, dropUnchecked: this.fcDropOkFor(), noHeldAsk: true },
                                                                           named ? { unit: u } : {}, only ? { only } : {}))
                  .then((r) => this.fcChangeInSheet(link, on, progress, r, pin))))
       .then((r) => {
@@ -4992,6 +4995,7 @@
         const ch = r && r.change;
         if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
       }, (e) => {
+        if (this.fcCheckFirst(e, () => this.fcWithdrawRun(sats, pin, before, again, unit))) return;
         absorb(e);
         /* The sheet looked for the card again and was dismissed, or a sheet for
          * the rest read no card: the TAP CARD card, with what came off so far. */
@@ -5323,7 +5327,7 @@
         amount: this.fcSpeedText(sats, U, usd) + ' / sec', amountSub: '', rows: [],
         warn: 'This card pays up to ' + L + ' straight away, change or no change. Over it, the card has to be held about ' + this.fcHoldSecs(2) + ' seconds, and ' + (this.fcHoldSecs(3) - this.fcHoldSecs(2)) + (this.fcHoldSecs(3) - this.fcHoldSecs(2) === 1 ? ' second' : ' seconds') + ' more for every ' + L + ' beyond that. '
           + (usd > 0 ? 'It is kept at this many dollars: this phone sets the card again when the price has moved. ' : '')
-          + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (fc && fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit in the same tap. ' : '')
+          + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (fc && fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit, in two taps of the card. ' : '')
           + this.fcAboveKept(this._fcCard, sats, U)
           + 'Only this phone, or a phone restored from its seed phrase, can change or remove it.',
         secondary, cta: 'CONFIRM', ctaTone: 'go',
@@ -5343,7 +5347,7 @@
         ? 'This card will pay up to this straight away, change or no change. Over it, the card has to be held about ' + this.fcHoldSecs(2) + ' seconds, and ' + (this.fcHoldSecs(3) - this.fcHoldSecs(2)) + (this.fcHoldSecs(3) - this.fcHoldSecs(2) === 1 ? ' second' : ' seconds') + ' more for every limit\u2019s worth beyond that. '
         : 'This card will pay up to this straight away when it pays exactly. With change, or over the limit, it has to be held 3 seconds for every limit\u2019s worth. ')
         + (((this.state.fcLimit || {}).usd > 0) ? 'It is kept at this many dollars: this phone sets the card again when the price has moved. ' : '')
-        + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (this.state.fc && this.state.fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit in the same tap. ' : '')
+        + (this.fcAbove(this._fcCard, sats, U, true) > 0 ? 'It holds ' + this.fcPrice(this.fcAbove(this._fcCard, sats, U, true), (this.state.fc && this.state.fc.unit) || U) + ' in pieces larger than that: with your PIN they are recut under the new limit, in two taps of the card. ' : '')
         + this.fcAboveKept(this._fcCard, sats, U)
         + 'Only this phone, or a phone restored from its seed phrase, can change or remove it.',
       secondary, cta: 'CONFIRM', ctaTone: 'go',
@@ -5614,8 +5618,9 @@
       return;
     }
     // (a card of 1.23: and the rate written with it, which the phone's alert says in dollars for one bitcoin)
-    this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
-                                 v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {})).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
+    // (a re-cut takes all of the card off: the mint's word on its pieces first, with no card held; M3)
+    (recut ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
+                                 v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {}))).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
       on('writing');
       return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more,
                                                 fcL && fcL.key ? { only: fcL.key } : {}));
@@ -5624,8 +5629,23 @@
         if (np && tx) this.fcNoPinTxKeep(card && card.key, { noPinTx: tx.n, noPinTxUnit: tx.unit, noPinTxUsd: tx.usd });
         this.fcShow(card);
         this.haptic && this.haptic('success');
-        this.toast((np ? 'No PIN maximum ' : (this.fcPacedNow && this.fcPacedNow()) ? 'Per second limit ' : 'Per tap limit ') + (sats > 0 ? 'set.' : 'removed.') + (card && card.recut ? ' The card\u2019s money is recut under it.' : ''));
+        /* A re-cut is two taps (M3): the limit set and the money taken off in the first, the pieces cut under it made with the card let go,
+         * and the second, its sheet up by itself, puts them on (NOT ON THE CARD YET where it is cancelled, `fcNotYet`). */
+        const owedNow = (card && card.recut === 'owed') ? (card.owed || []).reduce((n, x) => n + (Math.round(Number(String(x.amount))) || 0), 0) : 0;
+        this.toast((np ? 'No PIN maximum ' : (this.fcPacedNow && this.fcPacedNow()) ? 'Per second limit ' : 'Per tap limit ') + (sats > 0 ? 'set.' : 'removed.')
+          + (owedNow > 0 ? ' Tap the card again to put its money back on, recut under it.' : ''));
+        if (owedNow > 0) {
+          const key = card.key;
+          const unit = card.record && card.record.unit === 'usd' ? { unit: 'usd' } : {};
+          this.fcWriteRun(pin || '', Object.assign({ notYet: true, only: key, sats: owedNow }, (card.write && card.write.owner) ? { owner: true } : {}, unit));
+        }
       }, (e) => {
+        if (e && e.withdrew > 0 && e.limitSet) {
+          this.refreshBalance();
+          this.loadHistory();
+          this.fcOffNotOn(e, pin, fcL && fcL.key);
+          return;
+        }
         this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx),
                            // (a wrong PIN for the recut: the pad again, not the same PIN)
                            pinAgain: pin ? () => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To recut its money under the new limit' }, (p2) => this.fcLimitRun(typedSats, tap, usd, p2, answer, typedTx)) : undefined });
@@ -6061,7 +6081,8 @@
       title: 'CONFIRMATION', amountLabel: 'MOVING THIS CARD',
       amount: what.main, amountSub: what.sub, rows,
       subtitle: !q ? '' : q.converts ? this.mintNameOf(m.to) + ' has no dollars, so the money becomes bitcoin.'
-        : 'Tap your card once. Its money moves to ' + this.mintNameOf(m.to) + '.',
+        // (two taps: the money off, then, once it has crossed, onto the card at its new mint; M3)
+        : 'Tap your card, then tap it again when asked. Its money moves to ' + this.mintNameOf(m.to) + '.',
       secondary: cancel,
       cta: m.busy ? 'MOVING…' : !q ? 'CHECKING THE FEE…' : 'TRANSFER ' + what.main,
       ctaTone: 'go', ctaBusy: !!m.busy || !q,
@@ -6086,7 +6107,10 @@
     }, (pin) => this.fcMoveRun(pin));
   }
 
-  /* The one tap: off the card, across, the card told its new mint, and on again (the wallet's `cardTransfer`). */
+  /* Two taps, and the card never held while the mint is asked (the keeper's rule of 2026-11-21; M3): the first takes it all off and lets
+   * the card go, the money crosses and is made for the card at the new mint with no card held (the wallet's `cardTransfer`); the second,
+   * its sheet up by itself in the visit the crossing left open (`fcMoveHold`), tells the card its new mint and puts the money on
+   * (`fcMoveWrite`). One yes before the first tap covers both: the lift, and the move kept for the card until it takes its record. */
   fcMoveRun(pin) {
     const W = this.fcW();
     const m = this.state.fcMove;
@@ -6104,17 +6128,43 @@
     // the keeper's yes to the mint and currency it goes to, kept for this card until the card takes its record (`fcApprove`)
     // (in the currency it is turned into, where the quote says it changes; otherwise the one its record holds)
     // (and, where the money is still on the card, its limits lifted for it to come off and put back: not on a TRANSFER taken up again)
-    this.fcApprove(Object.assign({ label: 'set-card', mint: m.to, keep: true }, m.quote && m.quote.toUnit ? { units: [m.quote.toUnit] } : {}, m.resume ? {} : { lift: true }))
+    // (the mint's word on the card's pieces first, with no card held, where its money is still on it)
+    (m.resume ? Promise.resolve() : this.fcWordFirst())
+      .then(() => this.fcApprove(Object.assign({ label: 'set-card', mint: m.to, keep: true }, m.quote && m.quote.toUnit ? { units: [m.quote.toUnit] } : {}, m.resume ? {} : { lift: true })))
       .then(() => this.fcTap({ flow: 'move', amount: this.stageMoney(m.have, m.unit), warm: true },
         (link, on, progress) => W.cardTransfer(link, { pin, on, progress, to: m.to, most: m.quote.fee, toUnit: m.quote.toUnit, unit: m.unit,
                                                        only: fc && fc.key, resume: !!m.resume })))
       .then((r) => {
+        if (r && r.write) {
+          // the second tap, at once, in the visit the crossing left open: TAP THE CARD AGAIN where it does not happen (`fcMoveWrite`)
+          const held = this.fcMoveHold(m.to, r.visit);
+          this.fcMoveEnd(null, held.over);
+          /* (the card taken away, or the sheet closed: TAP THE CARD AGAIN, with TAP CARD and LATER, as for any TRANSFER whose money waits at
+           * the new mint, `fcMoveCut`) */
+          this.fcMoveWrite(m.to, pin, (e, p) => {
+            if (!(e && (e.card === 'gone' || e.card === 'cancelled')) || held.ended) return false;
+            // the visit stays open for TAP CARD, as a cut-short TRANSFER's does (`fcMoveCut`); LATER, any other close or two minutes end it
+            this._fcMoveHeld = held;
+            clearTimeout(this._fcMoveHoldT);
+            this._fcMoveHoldT = setTimeout(() => held.end(), 120000);
+            this.haptic && this.haptic('warning');
+            this.blockedCard('fc-move-tap', {
+              tone: 'warn', title: 'TAP THE CARD AGAIN',
+              reason: 'Its money is at ' + this.mintNameOf(m.to) + ', waiting to go onto this card.',
+              retry: 'TAP CARD', go: () => this.fcMoveWrite(m.to, p), shut: { label: 'LATER', tap: () => held.end() },
+              onClose: () => setTimeout(() => { if (this._fcMoveHeld === held) held.end(); }, 0),
+            });
+            return true;
+          });
+          return;
+        }
         const end = r.visit ? r.visit.end() : Promise.resolve();
         this.fcMoveEnd(r.card, end);
         this.haptic && this.haptic('success');
         this.fcMovedScreen(m.to, r.lands, r.toUnit);
       }, (e) => {
         busy(false);
+        if (this.fcCheckFirst(e, () => this.fcMoveRun(pin))) return;
         this.fcMoveCut(m, e, pin);
       });
   }
@@ -6182,7 +6232,8 @@
 
   /* What a TRANSFER left owed to the card at its new mint, written: the phone visits that mint for the tap (the wallet's `cardVisit`),
    * the card is told its new mint and the pieces go on, under its PIN where it wants one for every load (software 1.21). */
-  fcMoveWrite(to, pin0) {
+  /* (`failed`: what a failed write does instead of the plain failure, a TRANSFER's own second tap, `fcMoveRun`) */
+  fcMoveWrite(to, pin0, failed) {
     const W = this.fcW();
     if (!W) return;
     // the visit the crossing left open for this tap, where there is one: the write is made in it, with no second visit (`fcMoveHold`)
@@ -6208,7 +6259,7 @@
         this.loadHistory();
         this.haptic && this.haptic('success');
         this.fcMovedScreen(to, r.amount, r.unit);
-      }, (e) => { v.end(); this.fcFailed(e, { again: () => this.fcMoveWrite(to, pin), pinAgain: ask }); }),
+      }, (e) => { if (failed && failed(e, pin)) return; v.end(); this.fcFailed(e, { again: () => this.fcMoveWrite(to, pin), pinAgain: ask }); }),
     (e) => this.fcFailed(e, { again: () => this.fcMoveWrite(to, pin), pinAgain: ask }));
     const ask = () => this.fcAskPin({ title: 'CARD PIN', subtitle: 'To put its money on the card at ' + this.mintNameOf(to) + '.', cta: 'TAP CARD' }, go);
     if (pin0 || !this.fcKnownPinFirst()) { go(pin0 || ''); return; }
@@ -6300,17 +6351,79 @@
       title: 'CARD PIN',
       subtitle: 'Its money is good until ' + this.fcDay(fc.first) + '. Renew it for ' + this.fcHoldDays() + ' days: ' + this.fcWholeWords(fc) + '.',
       cta: 'RENEW',
-    }, (pin) => this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
+    }, (pin) => this.fcWordFirst().then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
       (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: (fc && fc.key) || undefined })))
       .then((r) => {
         (r.hashes || []).forEach(h => this.txIsNew(h));
-        this.fcWrote(r, { renewed: true });
+        this.refreshBalance();
+        this.loadHistory();
+        /* Two taps, and the card never held while the mint is asked (the keeper's rule of 2026-11-21; M3): the first took it all off and the
+         * new pieces were made with the card let go; the second puts them on, its sheet up by itself, NOT ON THE CARD YET where it is
+         * cancelled (`fcNotYet`), TRY AGAIN or LATER, as any money made for a card before its sheet. */
+        const key = (r.card && r.card.key) || (fc && fc.key) || '';
+        const owed = (r.owed || []).reduce((n, x) => n + (Math.round(Number(String(x.amount))) || 0), 0);
+        this.fcWriteRun(pin, Object.assign({ notYet: true, renewed: true, sats: owed || r.amount }, key ? { only: key } : {}, r.unit === 'usd' ? { unit: 'usd' } : {}));
       }, (e) => {
         ((e && e.hashes) || []).forEach(h => this.txIsNew(h));
         this.refreshBalance();
         this.loadHistory();
+        if (this.fcCheckFirst(e, () => this.fcRenew())) return;
+        // the money came off and nothing was made for the card: it is in this phone, to put back on or leave
+        if (e && e.withdrew > 0) { this.fcOffNotOn(e, pin, fc && fc.key); return; }
         this.fcFailed(e, { again: () => this.fcRenew() });
       }));
+  }
+
+  /* Before a tap that takes all of a card off (RENEW, RESET, a limit's re-cut): the mint's word on the pieces its last read showed, asked
+   * now with no card held where it is not fresh (the wallet's `cardWordAhead`), so the tap never waits on the mint (the keeper's rule of
+   * 2026-11-21; M3). Never rejects. */
+  fcWordFirst() {
+    const W = this.fcW();
+    const fc = this.state.fc;
+    const c = this._fcCard;
+    if (!W || !W.cardWordAhead || !c || !fc || c.key !== fc.key) {
+      console.log('[foxy] card: the mint\u2019s word on its pieces not asked before the tap: ' + (!c ? 'no read of it kept' : !fc ? 'no card on the screen' : 'another card read last'));
+      return Promise.resolve(false);
+    }
+    const shown = setTimeout(() => { if (this.showMelt) this.showMelt('Checking the card\u2019s money with the mint\u2026', 30000); }, 400);
+    const done = (v) => {
+      clearTimeout(shown);
+      if (this.hideMelt) this.hideMelt();
+      console.log('[foxy] card: the mint\u2019s word on its pieces before the tap: ' + (v ? 'in hand' : 'not had (' + (c.bare ? 'a short read' : 'no answer') + ')'));
+      return v;
+    };
+    return W.cardWordAhead(c).then(done, () => done(false));
+  }
+
+  /* A tap refused `check-first`: nothing was taken off the card, and the mint is being asked about its money with the card let go (`e.checking`).
+   * Once it has answered: TAP AGAIN, which runs the flow again (`again`), or LATER. Whether it was that refusal. */
+  fcCheckFirst(e, again) {
+    if (!(e && e.card === 'check-first')) return false;
+    const up = () => {
+      this.haptic && this.haptic('warning');
+      this.blockedCard('fc-check-first', {
+        tone: 'warn', title: 'TAP AGAIN',
+        reason: 'Nothing was taken off the card. The mint has now said what its money is. Tap the card again to go on.',
+        retry: 'TAP CARD', go: again,
+        shut: { label: 'LATER' },
+      });
+    };
+    Promise.resolve(e.checking).then(up, up);
+    return true;
+  }
+
+  /* The money came off the card (`e.withdrew`, in `e.unit`, and `e.also` on a card of both) and nothing was made for it: it is in this phone.
+   * TAP CARD makes it for the card and puts it on (`fcSwapOn`: a tap that reads the card for its keys first where this phone needs them),
+   * LEAVE IT keeps it here. */
+  fcOffNotOn(e, pin, key) {
+    const unit = e.unit === 'usd' ? 'usd' : 'sat';
+    this.haptic && this.haptic('warning');
+    this.blockedCard('fc-swap-left', {
+      tone: 'warn', title: 'NOT ON THE CARD',
+      reason: this.fcBoth(e.withdrew, unit) + ' came off the card and is in this phone. Tap the card to put it back on, or leave it in this phone.',
+      retry: 'TAP CARD', go: () => this.fcSwapOn(e.withdrew, unit, pin, null, null, key || undefined, (e.after && e.after.key === key) ? e.after : null),
+      shut: { label: 'LEAVE IT', pill: true },
+    });
   }
 
   /* Its owner's phone, online, reads a card whose money has under FC_RENEW_DAYS left: it is offered the renewal at once,
@@ -6521,7 +6634,9 @@
     if (!W || !fc) return;
     const money = this.fcAnyMoney(fc);
     // (the money, or the spent pieces, come off under its limits lifted and put back: the one yes says so)
-    this.fcApprove(Object.assign({ label: 'reset' }, (money || fc.spentOn) ? { lift: true } : {})).then(() => this.fcTap({ flow: 'reset', amount: (money && fc.check !== 'asking') ? this.fcWholeStage(fc) : '', warm: money || !!fc.spentOn },
+    /* (the mint's word on the card's pieces first, with no card held: the tap signs them all, resets the card, and only then, the card let go,
+     * is what it signed swapped into this phone; M3) */
+    ((money || fc.spentOn) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove(Object.assign({ label: 'reset' }, (money || fc.spentOn) ? { lift: true } : {}))).then(() => this.fcTap({ flow: 'reset', amount: (money && fc.check !== 'asking') ? this.fcWholeStage(fc) : '', warm: money || !!fc.spentOn },
       (link, on, progress) => {
         // the card is held through the money coming off and the reset: the steps that say it may go are not said
         const held = (step, info) => { if (step !== 'done' && step !== 'checking') on(step, info); };
@@ -6535,8 +6650,10 @@
         this._fcCard = null;
         this.setState({ fc: null, screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
         this.haptic && this.haptic('success');
-        this.toast('The card is reset.');
+        // (the swap of what came off, made once the card was let go, not answered yet: it lands when the mint answers)
+        this.toast(r && r.swapWaiting ? 'The card is reset. Its money comes into this phone when the mint answers.' : 'The card is reset.');
       }, (e) => {
+        if (this.fcCheckFirst(e, () => this.fcResetRun(pin))) return;
         /* The money came off and the reset did not: the card is empty and this phone has the money. The next tap finishes it. */
         if (e && e.withdrew > 0) {
           if (e.hash) this.txIsNew(e.hash);

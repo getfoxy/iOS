@@ -4717,6 +4717,7 @@
       added += 1;
     });
     if (!added) return;
+    cardWroteNote(cardKey, pieces.map(function (x) { return String((x && x.nonce) || '').toLowerCase(); }));
     while (order.length > CARD_LOADED_MOST) delete map[order.shift()];
     all[cardKey] = { at: Date.now(), order: order, pieces: map };
     var files = cardsOnFile();
@@ -11482,6 +11483,17 @@
   /* The mint's last word on a card's pieces, by card, kept in memory: when (`at`), the secrets it was asked about and those it said
    * are spent. A card's screen asks as it opens (`cardCheck`), and its holder's WITHDRAW ALL or RESET a moment later uses that
    * answer where it is fresh and covers every piece now on the card, rather than asking again with the card held. */
+  /* The pieces this phone has itself just written to a card, by card and nonce, with when (`cardWroteNote`, from `cardLoadedNote`): made of the
+   * mint's own signatures moments before, they are unspent, and count as asked about for a minute, in the two-tap flows (`cardSpentOnCard`).
+   * In memory only. */
+  var cardWroteHere = /** @type {Object<string, Object<string, number>>} */ ({});
+  var CARD_WROTE_FRESH = 60 * 1000;
+  function cardWroteNote(key, nonces) {
+    if (!key) return;
+    var m = cardWroteHere[key] || (cardWroteHere[key] = {});
+    var now = Date.now();
+    nonces.forEach(function (n) { if (n) m[String(n).toLowerCase()] = now; });
+  }
   var cardMintWords = /** @type {Object<string, { at: number, asked: Object<string, boolean>, spent: Object<string, boolean> }>} */ ({});
   var CARD_WORD_FRESH = 10 * 60 * 1000;
   /* (by each piece's secret, which names its nonce and its date both: a piece put on again with another date is another piece) */
@@ -11508,17 +11520,31 @@
   /* Which of the pieces on a card the mint says are spent, as { nonce: true }: from the mint's last word where it is fresh and was
    * about every piece now on the card, else asked now (one request, on the card's own circuit). Rejects where the mint does not
    * answer. Spent pieces of a card this phone can take back are stamped on its row (`cardFiledSpent`). */
-  function cardSpentOnCard(w, card) {
+  function cardSpentOnCard(w, card, noHeldAsk) {
     var got = cardMintProofs(w, card);
     if (!got.proofs.length) return Promise.resolve({});
     // (a mint that does not say it answers NUT-07 is not asked: null, and the taking-off goes on with the card's own figure)
     if (!cardMintSaysStates(w)) return Promise.resolve(null);
     var secrets = got.proofs.map(function (p) { return String(p.secret); });
     var word = cardMintWords[card.key];
-    if (word && Date.now() - word.at < CARD_WORD_FRESH && secrets.every(function (x) { return word.asked[x]; })) {
+    var wordOk = !!word && Date.now() - word.at < CARD_WORD_FRESH;
+    /* (`noHeldAsk` only: a piece this phone itself wrote to the card in the last minute, of the mint's own signatures moments before, that the
+     * word does not cover, is taken as unspent: the owner's change a RESET's own read puts on in the same tap, `cardWroteNote`. The mint's
+     * word, where it has one on a piece, always decides.) */
+    var wrote = cardWroteHere[card.key] || {};
+    var wroteNow = function (n) { var t = Number(wrote[String(n).toLowerCase()]); return !!noHeldAsk && t > 0 && Date.now() - t < CARD_WROTE_FRESH; };
+    if (secrets.every(function (x, i) { return (wordOk && word.asked[x]) || wroteNow(got.nonces[i]); })) {
       var known = /** @type {Object<string, boolean>} */ ({});
-      got.nonces.forEach(function (n, i) { if (word.spent[secrets[i]]) known[n] = true; });
+      got.nonces.forEach(function (n, i) { if (wordOk && word.asked[secrets[i]] && word.spent[secrets[i]]) known[n] = true; });
       return Promise.resolve(known);
+    }
+    /* (`noHeldAsk`, the two-tap flows: RENEW, RESET, a limit's re-cut and TRANSFER, under the keeper's rule of 2026-11-21. With no fresh
+     * word the mint is not asked with the card held: nothing is signed, the card is let go, and the mint is asked once it is
+     * (`cardCheck`, `e.checking`); the next tap has the word in hand. M3 of the red team's report of 2026-11-22) */
+    if (noHeldAsk) {
+      var first = cardError('check-first', 'The mint is being asked about the card\u2019s money first. Nothing was taken off it. Tap it again in a moment.');
+      first.checking = cardWhenFree(function () { return FoxyWallet.cardCheck(card); }).then(function (r) { return r; }, function () { return null; });
+      return Promise.reject(first);
     }
     return cardFiledStates(w, card.key, got.proofs, CARD_SPENT_ASK_MOST, true).then(function (states) {
       var spent = /** @type {Object<string, boolean>} */ ({}), list = [];
@@ -12913,6 +12939,8 @@
     var spentSlots = /** @type {Object<string, boolean>|null} */ (null), burnPieces = /** @type {any[]} */ ([]), burnGroups = /** @type {any[][]} */ ([]), spentOff = 0;
     // (a card of 1.23 that holds both units, all of it taken off: the unit still to take, `result.more`)
     var allOther = '';
+    // (its swaps, made once the card is let go, where `o.swapLater` holds them back)
+    var swapLater = /** @type {any} */ (null);
     // a one-signature card (format 4): the signatures it is asked for, and rows beside this payment's own to swap with it
     var all4 = false, groups = [], moreRows = [], cheaper = null;
     // a card that makes a payment's change itself (software 1.12): it is asked to, for a payment made online (`cardOwnChangeCut`)
@@ -13077,7 +13105,9 @@
         if (o.all && !o.from && !o.unit && card.units[otherU].balance > 0) {
           allOther = otherU;
           // the card is kept for that, in the same tap
-          o = Object.assign({}, o, { hold: true });
+          /* (`noHeldAsk`: and this unit's swap waits until the other has been signed for and the card let go, `swapLater` on the result,
+           * which `cardWithdraw` runs: the mint is never asked with the card held) */
+          o = Object.assign({}, o, { hold: true }, o.noHeldAsk ? { swapLater: true } : {});
         }
         card = cardInUnit(card, pu.unit);
       }
@@ -13162,7 +13192,7 @@
        * refused after the card had signed (and the rest put back on it at a later tap), so it is not chosen. Nothing has been asked of
        * the card yet: a mint that does not answer refuses the taking-off here, as having no route does. */
       if (!(o.lift && cardIsAll(card) && !offline && !card.bare)) return null;
-      return cardSpentOnCard(w, card).then(function (spent) {
+      return cardSpentOnCard(w, card, !!o.noHeldAsk).then(function (spent) {
         if (spent === null) {
           console.log('[foxy] card: this mint does not say which pieces are spent (NUT-07); what the card holds is taken as the card says it');
           return;
@@ -13185,7 +13215,8 @@
           console.log('[foxy] card: the mint says ' + cardSaid(sumProofs(burnPieces.length ? burnPieces : (card.pieces || []).filter(function (x) { return x && slots[String(x.i)]; })), cu)
             + ' of what is on it is spent; that is not taken' + (burnPieces.length ? ', and the card is asked to let it go' : ''));
         }
-      }, function () {
+      }, function (e) {
+        if (e && e.card === 'check-first') throw e;
         throw cardError('no-route', 'The mint did not answer, so the card was not asked for anything.');
       });
     }).then(function pickNow() {
@@ -13654,6 +13685,23 @@
         /* `change`: something is coming back to the card in this sheet, so its holder is told the second tap is on its way
          * (26f-flashcard.js: three buzzes), as the sheet is kept open for it. */
         on(released ? 'checking' : 'mint', { hash: row.id, change: changeComing });
+        /* (`swapLater`: all of a card that holds both units, kept for the other's signatures: this one's swaps are made once the card is let
+         * go, `cardWithdraw`. The row is written down already, so a phone closed before then swaps it as any row left, `cardSettle`.) */
+        if (o.swapLater && row.all) {
+          var laterRows = moreRows.slice();
+          moreRows = [];
+          swapLater = function () {
+            return cardSwapTaken(row, false).then(function (g0) {
+              cardConvertOnline(row, cu, keepOpts, g0, w);
+              return laterRows.reduce(function (chain, r) {
+                return chain.then(function (sum) {
+                  return cardSwapTaken(r, false).then(function (g) { return cardGot(cu, (sum.amount || 0) + ((g && g.amount) || 0)); });
+                });
+              }, Promise.resolve(g0));
+            });
+          };
+          return cardGot(cu, 0);
+        }
         return cardSwapTaken(row, false).then(function (got) { cardConvertOnline(row, cu, keepOpts, got, w); return got; });
       }).then(function (got) {
         // the other signatures of a whole card taken off, each its own swap
@@ -13669,6 +13717,9 @@
        * holder's, written down already (`cardSignAll`). It is swapped in, and
        * the next tap takes the rest. */
       var doneRows = (e && Array.isArray(e.rows)) ? e.rows : [];
+      /* (`noHeldAsk`: a card taken away part way is not held any more, and what it signed is swapped below as the card's gone: the link is
+       * counted free first, so the mint is asked as after any let-go, `cardWhenFree`) */
+      if (o.noHeldAsk && e && e.card === 'gone' && link && (doneRows.length || ((e && e.signed) || []).length)) cardHeldClose(link, true);
       if (doneRows.length) {
         var donePieces = (e && e.signedAll) || [];
         if (own) cardSpentHere(card.key, donePieces.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; }));
@@ -13778,6 +13829,7 @@
       if (spentOff > 0) result.spentOff = spentOff;
       if (afterCard) result.card = afterCard;
       if (allOther) result.more = allOther;
+      if (swapLater) result.swapLater = swapLater;
       /* Paying out of this phone: the pieces the swap gave for the payment, held to one side (`cardOutHold`), by the name the
        * payment asks for them by (`pay`, `opts.held`). Marked as being in hand, so the sweep for ones left behind leaves them. */
       if (row.send) {

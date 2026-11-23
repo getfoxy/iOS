@@ -1,12 +1,13 @@
 'use strict';
-/* flashcard-transfer.js — TRANSFER: a whole card moved to another mint in one tap, and the screens that do it.
+/* flashcard-transfer.js — TRANSFER: a whole card moved to another mint in two taps, and the screens that do it.
  *
  *     node tests/flashcard-transfer.js
  *
  * The card's MENU has TRANSFER, above RESET. It opens the mint list (TO WHICH MINT?), then the confirmation with the three fees
- * (the card's mint's, the Lightning route's, the new mint's) and what arrives on the card, then one tap: the money comes off the
- * card, crosses by Lightning, the empty card is told its new mint with the owner's proof, and the new pieces are written, all in
- * that tap. It ends on the orange success screen, CARD MOVED, NOW AT the new mint, DONE.
+ * (the card's mint's, the Lightning route's, the new mint's) and what arrives on the card, then two taps, and the card is never held
+ * while a mint is asked (the keeper's rule of 2026-11-21; M3): the first takes the money off and lets the card go; it crosses by
+ * Lightning and is made for the card at the new mint; the second tells the empty card its new mint with the owner's proof and writes
+ * the new pieces. It ends on the orange success screen, CARD MOVED, NOW AT the new mint, DONE.
  *
  * What is held to here:
  *   - the quote is asked before the card is touched and says the three fees; the money pays its own way, and the phone's own
@@ -23,7 +24,7 @@
  *
  * Two test mints, with a Lightning payment between them that is paid when it is made: a reserve of 10, of which 2 are spent.
  */
-const { funded, newCard, why, MINT, MINT2 } = require('./flashcard-kit');
+const { funded, newCard, why, wordFirst, transferTaps, MINT, MINT2 } = require('./flashcard-kit');
 const { appOn, until, pad, card: face, vals, settle } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -53,11 +54,12 @@ const at = (c, mint, unit) => {
        'asked before the card is touched: what lands, and the three fees (the Lightning reserve is 10)', JSON.stringify(q));
     ok(card.balance() === 2000, 'and nothing was taken off the card by asking');
     const mine = at(H, MINT);
-    card.tap();
-    const r = await W.cardTransfer(card, { pin: '1234', to: MINT2, most: q.fee });
+    H.heldMint.length = 0;
+    const r = await transferTaps(W, card, { pin: '1234', to: MINT2, most: q.fee });
     await r.visit.end();
     ok(card.state.record.mint === MINT2 && card.balance() === q.lands && r.lands === q.lands && r.left === 0,
-       'one tap: the card names its new mint and holds what was quoted to land', JSON.stringify([card.state.record.mint, card.balance(), q.lands]));
+       'two taps: the card names its new mint and holds what was quoted to land', JSON.stringify([card.state.record.mint, card.balance(), q.lands]));
+    ok(H.heldMint.length === 0 && H.trace.some((t) => t === 'mint /v1/melt/bolt11'), 'and no mint was asked while the card was held, the crossing included', JSON.stringify(H.heldMint));
     ok(!W.cardOwed().length && !Object.keys(W.cardTransfers()).length, 'nothing is left owed to it, and no TRANSFER is noted');
     ok(at(H, MINT) >= mine && at(H, MINT) <= mine + 10 && at(H, MINT2) === 0,
        'the phone’s own money was not dipped into: at the old mint it holds what it held and the reserve’s unused part, at the new nothing',
@@ -77,10 +79,14 @@ const at = (c, mint, unit) => {
     await W.cardAdd(card, { sats: 1500, pin: '1234' });
     card.tap();
     const q = await W.cardTransferQuote(await W.cardLook(card, { mine: true }), MINT2);
+    await wordFirst(W, card);
     card.tap();
-    // the card leaves just before it would have been told its new mint
+    const first = await W.cardTransfer(card, { pin: '1234', to: MINT2, most: q.fee });
+    // the second tap: the card leaves just before it would have been told its new mint
+    card.tap();
     card.leaveBefore('32', 1);
-    const e = await W.cardTransfer(card, { pin: '1234', to: MINT2, most: q.fee }).then(() => null, (x) => x);
+    const cut = await W.cardWrite(card, { pin: '1234' }).then(() => null, (x) => x);
+    const e = Object.assign({}, first, { card: cut && cut.card });
     const owed = W.cardOwed();
     ok(e && e.card === 'gone' && e.stage === 'owed' && card.balance() === 0 && card.state.record.mint === MINT && owed.length === 1 && owed[0].mint === MINT2,
        'cut off after the pieces were made at the new mint: the card empty at its old one, the pieces owed to it at the new', JSON.stringify([e && e.card, e && e.stage, owed.length]));
@@ -102,17 +108,17 @@ const at = (c, mint, unit) => {
     card.tap();
     await W.cardAdd(card, { sats: 1200, pin: '1234' });
     const mine = at(H, MINT);
+    await wordFirst(W, card);
     card.tap();
     // agreed to fees of nothing: the crossing's fee is over that, and it stops with the money off the card
     const e = await W.cardTransfer(card, { pin: '1234', to: MINT2, most: 0 }).then(() => null, (x) => x);
     const note = W.cardTransfers()[card.key];
     ok(e && e.card === 'fee-up' && e.stage === 'off' && card.balance() === 0 && at(H, MINT) === mine + 1200 && note && note.stage === 'off' && note.amount === 1200,
        'a fee over what was agreed stops it: the money in this phone at the old mint, and the TRANSFER noted', JSON.stringify([e && e.card, e && e.stage, note]));
-    card.tap();
-    const r = await W.cardTransfer(card, { pin: '1234', to: MINT2, resume: true });
+    const r = await transferTaps(W, card, { pin: '1234', to: MINT2, resume: true });
     await r.visit.end();
     ok(card.state.record.mint === MINT2 && card.balance() > 1150 && !Object.keys(W.cardTransfers()).length && at(H, MINT) <= mine + 10,
-       'finished from the note in one tap: nothing taken off the card, the money moved and written', JSON.stringify([card.balance(), at(H, MINT) - mine]));
+       'finished from the note: a read, the money moved with the card let go, then written', JSON.stringify([card.balance(), at(H, MINT) - mine]));
   }
 
   /* ---- a dollar card: as dollars where the new mint has them, as bitcoin where it has none -------------------------------- */
@@ -130,8 +136,7 @@ const at = (c, mint, unit) => {
     ok(q.unit === 'usd' && q.toUnit === (dollars ? 'usd' : 'sat') && q.converts === !dollars && q.lands > 0,
        dollars ? 'a dollar card going to a mint with dollars lands in dollars' : 'a dollar card going to a mint with none lands in bitcoin, and the quote says it converts',
        JSON.stringify(q));
-    card.tap();
-    const r = await W.cardTransfer(card, { pin: '1234', to: MINT2, most: q.fee, toUnit: q.toUnit });
+    const r = await transferTaps(W, card, { pin: '1234', to: MINT2, most: q.fee, toUnit: q.toUnit });
     await r.visit.end();
     ok(card.state.record.mint === MINT2 && card.state.record.unit === (dollars ? 1 : 0) && card.balance() === r.lands && r.lands > 0 && r.toUnit === q.toUnit,
        dollars ? 'moved, its record still dollars' : 'moved, its record bitcoin now, the money on it in sats', JSON.stringify([card.state.record.unit, card.balance(), r.toUnit]));

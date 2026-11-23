@@ -15,7 +15,7 @@
  * three, then ten for the first limit's worth over and four for each after (7).
  */
 const crypto = require('crypto');
-const { funded, newCard, why, settle, binaryLoad, history, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
+const { funded, newCard, why, settle, binaryLoad, history, wordFirst, MINT, OTHER_WORDS, CARD_V, CARD_V_HEX } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -60,6 +60,8 @@ async function world(o) {
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   if (opts.sats !== 0) { await H.W.cardAdd(card, { sats: opts.sats || 2000, pin: '1234' }); card.tap(); }
+  // (the mint's word on the card's pieces, as its screen has it before RESET: the tap never asks the mint with the card held, M3)
+  if (opts.sats !== 0) { await wordFirst(H.W, card); card.tap(); }
   return { H, R, card };
 }
 
@@ -486,6 +488,8 @@ async function world(o) {
     W.card.tap();
     // with the road back, the owner’s phone fetches the change and puts it on, so there is money to take off: has-money for cardReset, and cardEmptyAndReset takes it all
     const total = W.card.balance();
+    await wordFirst(W.H.W, W.card);
+    W.card.tap();
     const collected = await W.H.W.cardEmptyAndReset(W.card, { pin: '1234' }).then((r) => r, (e) => ({ no: e }));
     ok(!collected.no && collected.reset === true && collected.withdrew > 0 && W.card.state.owner === null && W.card.balance() === 0 && W.card.state.openings.every((x) => x.state === 'empty'),
        'with the mint in reach, cardEmptyAndReset fetches the change too, puts it on, takes all of it off and resets the card', 'withdrew ' + collected.withdrew + ' of ' + (total + ((paid.change && paid.change.sats) || 0)));

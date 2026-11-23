@@ -42,7 +42,7 @@
  * another unit, and no dollar row, entry or result with a figure under a sats name. The card is the model
  * (tests/flashcard-card.js); the mint is the test mint with a sat and a usd keyset, which holds SIG_ALL as CDK and
  * Nutshell do and refuses a swap of two units. */
-const { page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
+const { page, funded, newCard, binaryLoad, settle, history, why, wordFirst, renewTaps, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
 // (a first load cut eight deep and written in one tap, as before 2026-11-06: this suite's drawers are such a load's; flashcard-tap-time.js holds the defaults)
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
@@ -443,16 +443,18 @@ async function pay(R, card, asks, o) {
        '10: a withdrawal of 500 cents lands in the dollar pile', JSON.stringify({ unit: some.unit, amount: some.amount, pile: sum(usdPile(H)) - usd0 }));
     const entry = entryOf(H, some.hash);
     ok(entry.unit === 'usd' && entry.dir === 'in' && entry.amount === 500 && tag(H, some.hash).to === 'card', '10: its entry is a dollar receipt from the card, not a payment', JSON.stringify({ unit: entry.unit, to: tag(H, some.hash).to }));
-    card.tap();
-    const renewed = await H.W.cardRenew(card, { pin: '1234' });
+    // (two taps, M3)
+    const renewed = await renewTaps(H.W, card, { pin: '1234' });
     const dates = Array.from(new Set(card.state.slots.filter((x) => x.status === 1).map((x) => parseInt(x.data.substr(154, 8), 16))));
     ok(renewed.unit === 'usd' && card.balance() > 0 && card.balance() <= onCard - 500 && dates.length === 1 && Math.abs(dates[0] - (Date.now() / 1000 + 14 * 86400)) < 600,
-       '10: renewed in one tap: its dollars back on with a date fourteen days off', JSON.stringify({ balance: card.balance(), dates }));
+       '10: renewed in two taps: its dollars back on with a date fourteen days off', JSON.stringify({ balance: card.balance(), dates }));
     card.tap();
     const all = await H.W.cardWithdraw(card, { pin: '1234' });
     ok(all.unit === 'usd' && all.amount > 0 && all.sats === 0 && card.balance() === 0, '10: all of it off', JSON.stringify({ amount: all.amount }));
     card.tap();
     await H.W.cardAdd(card, { amount: 300, unit: 'usd', pin: '1234' });
+    // (the mint's word on its pieces first, with no card held: M3)
+    await wordFirst(H.W, card);
     card.tap();
     const reset = await H.W.cardEmptyAndReset(card, { pin: '1234' });
     ok(reset.reset === true && reset.unit === 'usd' && reset.withdrew > 0 && reset.withdrew <= 300 && card.state.record.set === false,
