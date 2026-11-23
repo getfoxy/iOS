@@ -23,6 +23,11 @@
 # finding A8). A smoke check that could not look (IPtProxy or Tor not built
 # here, as on CI) says SKIP, and smoke's last lines count them.
 #
+# A run that skipped a Swift stage (the native tests, or FoxyTests with no FOXY_SIM_UDID) is not a
+# pass: it ends "PARTIAL: <stages> skipped" and exits 1, unless FOXY_ALLOW_PARTIAL=1 says a partial
+# run is wanted (as on CI, where another job runs them), and then it ends "partial checks pass".
+# FOXY_CHECK_DRY=1 names each stage and runs none (to see which would run); it never exits 0.
+#
 # Each step's exit status decides, not its last line. Piping a step through
 # `tail` used to hide it: a test that crashed printed a stack trace's last line
 # and this still ended "all checks pass".
@@ -33,11 +38,15 @@ cd "$(dirname "$0")/.." || exit 1
 # is killed with everything it started and fails as hung. A stage that keeps printing
 # is never cut short, however long it runs. A stage that prints only at its end names the
 # file it writes meanwhile in STAGE_WATCH, and growth there counts as well.
+# the stages this run skipped, which keep it from ending "all checks pass"
+skipped=""
+skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; }
 check() {
   name="$1"; lines="$2"; shift 2
   silent="${FOXY_STAGE_SILENT:-900}"
   watch="${STAGE_WATCH:-}"
   printf '\n== %s\n' "$name"
+  if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf 'DRY: not run\n'; return 0; fi
   log="$(mktemp)"
   rm -f "$log.hung"
   # job control gives the stage its own process group, so one kill reaches its children too
@@ -416,7 +425,7 @@ native_tests() {
   return $code
 }
 if [ "${FOXY_NATIVE_TESTS:-}" = "skip" ]; then
-  printf '\n== native Swift tests\nSKIP: FOXY_NATIVE_TESTS=skip (another job runs swift test --package-path tools/nativetests)\n'
+  skip "native Swift tests" 'FOXY_NATIVE_TESTS=skip (another job runs swift test --package-path tools/nativetests)'
 elif command -v swift >/dev/null 2>&1; then
   NATIVE_LOG="$(mktemp)"
   STAGE_WATCH="$NATIVE_LOG"
@@ -424,12 +433,12 @@ elif command -v swift >/dev/null 2>&1; then
   STAGE_WATCH=""
   rm -f "$NATIVE_LOG"
 else
-  printf '\n== native Swift tests\nSKIP: swift is not installed here, so NUT13.swift, BIP39.swift and the counter rules were not tested\n'
+  skip "native Swift tests" 'swift is not installed here, so NUT13.swift, BIP39.swift and the counter rules were not tested'
 fi
 # FoxyTests on the simulator, after the native tests. Only when FOXY_SIM_UDID names a simulator that exists: the first one booted is not
 # always one that may have its Foxy replaced (installing the test build does that), so it is never guessed here. The whole of
 # FoxyTests runs (about 600 tests, under a minute once built, so no subset is needed); FOXY_CHECK_CLASSES="CardGateTests ..." narrows it.
-# Without a simulator the line below says SKIP: a skipped step is a step whose Swift went untested.
+# Without a simulator the line below says SKIP: a skipped step is a step whose Swift went untested, and the run ends PARTIAL.
 FOXY_CHECK_CLASSES="${FOXY_CHECK_CLASSES:-}"
 xcode_tests() {
   out="$(FOXY_ONLY="$FOXY_CHECK_CLASSES" sh tools/unit-tests.sh 2>&1)"
@@ -438,13 +447,26 @@ xcode_tests() {
   return $code
 }
 if [ -z "${FOXY_SIM_UDID:-}" ]; then
-  printf '\n== FoxyTests (simulator)\nSKIP: FOXY_SIM_UDID not set, FoxyTests not run\n'
+  skip "FoxyTests (simulator)" 'FOXY_SIM_UDID not set, FoxyTests not run'
 elif ! xcrun simctl list devices 2>/dev/null | grep -q "$FOXY_SIM_UDID"; then
-  printf '\n== FoxyTests (simulator)\nSKIP: FOXY_SIM_UDID %s is not a simulator on this Mac, FoxyTests not run\n' "$FOXY_SIM_UDID"
+  skip "FoxyTests (simulator)" "FOXY_SIM_UDID $FOXY_SIM_UDID is not a simulator on this Mac, FoxyTests not run"
 else
   # tools/unit-tests.sh keeps xcodebuild's output in build/test-dd.log and prints at the end
   STAGE_WATCH="build/test-dd.log"
   check "FoxyTests (simulator)" 4 xcode_tests
   STAGE_WATCH=""
 fi
+# a skipped stage is never "all checks pass" (red team 2026-11-22, FSG-C1)
+if [ -n "$skipped" ]; then
+  printf '\nPARTIAL: %s skipped\n' "$skipped"
+  if [ "${FOXY_ALLOW_PARTIAL:-}" != "1" ]; then
+    printf 'not a pass: set FOXY_SIM_UDID to a test simulator, or FOXY_ALLOW_PARTIAL=1 to accept a partial run\n'
+    exit 1
+  fi
+  if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf 'dry run: nothing was checked\n'; exit 3; fi
+  printf 'partial checks pass (FOXY_ALLOW_PARTIAL=1)\n'
+  exit 0
+fi
+if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf '\ndry run: nothing was checked\n'; exit 3; fi
 printf '\nall checks pass\n'
+
