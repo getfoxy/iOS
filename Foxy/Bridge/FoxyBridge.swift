@@ -43,6 +43,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private var nameScrollAt = CGPoint.zero
     private var nameBox = CGRect.null
     private var nameScroll: NSKeyValueObservation?
+    /// Raised by every stop and close: a check of the page that answers after one lays nothing (review 2026-11-23).
+    private var nameTurn = NameFieldRules.Turn()
 
     /// The onion address the Cashu request on screen is paid to, and the
     /// payments waiting on the page's answer (FoxyBridge+Delivery.swift).
@@ -1263,6 +1265,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func presentScanner(id: String, prompt: String) {
+        // nothing of NAME CARD's field of the phone's own under a native screen (review 2026-11-23)
+        closeNameField(tellPage: true)
         guard let presenter else {
             resolve(id: id, text: nil, error: "Nothing to present the scanner from.")
             return
@@ -1527,6 +1531,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         func num(_ k: String) -> CGFloat { CGFloat((body[k] as? NSNumber)?.doubleValue ?? .nan) }
         let field = CGRect(x: num("x"), y: num("y"), width: num("w"), height: num("h"))
         let box = CGRect(x: num("bx"), y: num("by"), width: num("bw"), height: num("bh"))
+        // never above a card's name, whatever the page asks (NameFieldRules.longest)
         let max = NameFieldRules.limit(body["max"])
         func refuse(_ why: String) {
             print("[foxy] name field refused: \(why)")
@@ -1536,13 +1541,24 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         let sane = NameFieldRules.sane(field: field, box: box, bounds: webView.bounds)
         guard sane else { refuse("That is not where a name field goes."); return }
         guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+        /* Never under a native screen: a seed screen is a page sheet, and a field laid under it still takes the keyboard from the
+         * words' own field, and hands what is typed to the page (review 2026-11-23). */
+        guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
+        // a stop or a close while the page is asked: its answer lays nothing
+        let turn = nameTurn
         webView.evaluateJavaScript(NameFieldRules.script(field: field, box: box), in: nil, in: .defaultClient) { [weak self] result in
             guard let self else { return }
+            guard self.nameTurn == turn else {
+                print("[foxy] name field: the page's answer came after a stop; nothing laid")
+                self.resolve(id: id, text: nil, error: "Stopped.")
+                return
+            }
             guard case .success(let answer) = result, let look = NameFieldRules.look(answer, field: field, box: box) else {
                 refuse("No name field of the page's is there.")
                 return
             }
             guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+            guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
             self.layNameField(field: field, box: box, max: max, look: look, on: presenter, over: webView)
             self.resolve(id: id, text: "ok", error: nil)
         }
@@ -1557,7 +1573,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             fresh = false
         } else {
             nameHost?.close()
-            host = NameFieldHost(max: max, onText: { [weak self] text in
+            host = NameFieldHost(max: max, mayFocus: { [weak presenter] in
+                presenter != nil && !NameFieldGuard.nativeScreenUp(presenter)
+            }, onText: { [weak self] text in
                 self?.evaluate("window.FoxyWallet && window.FoxyWallet._nameTyped(\(Self.literalStatic(text)))")
             }, onDone: { [weak self] in
                 self?.evaluate("window.FoxyWallet && window.FoxyWallet._nameDone()")
@@ -1565,6 +1583,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             presenter.view.insertSubview(host, aboveSubview: webView)
             nameHost = host
             fresh = true
+            // any native screen on its way up takes it down first (SeedScreens.present, NativePrompts.alert)
+            NameFieldGuard.close = { [weak self] in self?.closeNameField(tellPage: true) }
         }
         host.lay(box: box, fieldRect: field, look: look, fresh: fresh)
         nameBox = box
@@ -1591,6 +1611,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// The phone's name field down, its keyboard with it. `tellPage`: the page did not ask, so it is told (`_nameGone`), and lays it
     /// again when it may.
     func closeNameField(tellPage: Bool) {
+        nameTurn.next()
+        NameFieldGuard.close = nil
         nameScroll?.invalidate()
         nameScroll = nil
         nameBox = .null
@@ -1695,6 +1717,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 
     /// The system share sheet, with whatever text the page handed over.
     private func presentShare(id: String, text: String) {
+        closeNameField(tellPage: true)
         guard let presenter, !text.isEmpty else {
             resolve(id: id, text: "", error: "Nothing to share.")
             return
@@ -1730,6 +1753,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// Copy is left out of the sheet; the file is deleted when the sheet closes. Logged by
     /// its length alone.
     private func presentTextExport(id: String, text: String, label: String) {
+        closeNameField(tellPage: true)
         guard let presenter else {
             resolve(id: id, text: "", error: "Nothing to show the sheet on.")
             return

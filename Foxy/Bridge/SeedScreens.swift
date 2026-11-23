@@ -284,10 +284,14 @@ enum SeedScreens {
 
     /// The seed screen up now, if any: there is only ever one.
     private static weak var current: SeedScreenController?
+    /// Whether one is up (NAME CARD's field of the phone's own is never laid or focused under it, NameFieldGuard).
+    static var isOpen: Bool { current != nil }
 
     /// Over whatever is on top. Main queue.
     static func present(_ screen: SeedScreenController, on presenter: UIViewController) {
         dispatchPrecondition(condition: .onQueue(.main))
+        // NAME CARD's field of the phone's own goes first: under a sheet it could still take the words' keyboard (review 2026-11-23)
+        NameFieldGuard.nativeScreenComing()
         var top = presenter
         while let shown = top.presentedViewController { top = shown }
         current = screen

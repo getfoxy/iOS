@@ -20,8 +20,26 @@ enum NameFieldRules {
     static let registered = "1"
     /// How far, in points, a box may be from the rectangle asked for: the page rounds what it measures.
     static let slack: CGFloat = 2
-    /// The most characters the page may ask the field to take.
-    static let longest = 256
+    /// The most characters the field ever takes: a card's name (the page's FC_NAME_MAX, 26j-card-wheel.js). The page's number is
+    /// never taken above it, so a page that had been got at cannot make the field long enough for twelve recovery words.
+    static let longest = 24
+    /// What is read from the page's styles, held to what a name field draws with.
+    static let kernRange: ClosedRange<CGFloat> = -2...4
+    static let paddingMost: CGFloat = 40
+
+    /// Whether the field may be laid or hold the keyboard now: never while any native screen is over the page (a seed screen, an
+    /// alert, the share or export sheet, the scanner), where it would take the keyboard from that screen's own field (the recovery
+    /// words) and hand what is typed to the page. Any doubt is a no.
+    static func mayShow(screenPresented: Bool, seedScreenOpen: Bool, alertShowing: Bool) -> Bool {
+        !screenPresented && !seedScreenOpen && !alertShowing
+    }
+
+    /// Which lay of the field the bridge is on. Raised by every stop and close; an answer from the page's check that comes back
+    /// after one is not laid (it would put a field and its keyboard over whatever came next).
+    struct Turn: Equatable {
+        private(set) var n = 0
+        mutating func next() { n &+= 1 }
+    }
 
     /// What the page's field looks like, read from the page.
     struct Look: Equatable {
@@ -49,9 +67,9 @@ enum NameFieldRules {
         var r: Double, g: Double, b: Double, a: Double
     }
 
-    /// How many characters the field takes: the page's number, held to 1...256 (24 where it said nothing usable).
+    /// How many characters the field takes: the page's number, held to 1...24 (24 where it said nothing usable).
     static func limit(_ asked: Any?) -> Int {
-        guard let n = (asked as? NSNumber)?.intValue, n > 0 else { return 24 }
+        guard let n = (asked as? NSNumber)?.intValue, n > 0 else { return longest }
         return min(n, longest)
     }
 
@@ -134,13 +152,13 @@ enum NameFieldRules {
             label: oneLine(str("label")),
             fontSize: min(max(size, 8), 64),
             weight: weight(str("fontWeight")),
-            kern: px(str("letterSpacing")) ?? 0,
+            kern: min(max(px(str("letterSpacing")) ?? 0, kernRange.lowerBound), kernRange.upperBound),
             color: color(str("color")),
             caret: color(str("caret")),
             placeholderColor: color(str("placeholderColor")),
             background: color(str("background")),
-            paddingLeft: max(0, px(str("paddingLeft")) ?? 0),
-            paddingRight: max(0, px(str("paddingRight")) ?? 0),
+            paddingLeft: min(max(0, px(str("paddingLeft")) ?? 0), paddingMost),
+            paddingRight: min(max(0, px(str("paddingRight")) ?? 0), paddingMost),
             centred: str("textAlign") == "center",
             capitals: str("capitals").lowercased())
     }

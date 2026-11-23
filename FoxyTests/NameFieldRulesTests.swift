@@ -77,10 +77,42 @@ final class NameFieldRulesTests: XCTestCase {
         XCTAssertEqual(NameFieldRules.cut("", max: 24), "")
         XCTAssertEqual(NameFieldRules.oneLine("Gym\ncard\r"), "Gymcard")
         XCTAssertEqual(NameFieldRules.limit(24), 24)
-        XCTAssertEqual(NameFieldRules.limit(10_000), 256)
+        XCTAssertEqual(NameFieldRules.limit(10_000), 24)
         XCTAssertEqual(NameFieldRules.limit(0), 24)
         XCTAssertEqual(NameFieldRules.limit("24"), 24)
         XCTAssertEqual(NameFieldRules.limit(nil), 24)
+    }
+
+    /// Review 2026-11-23 (1): the page's number was taken up to 256, long enough for twelve recovery words typed into a field the
+    /// page had laid. Never above a card's name, 24, whatever the page asks.
+    func testTheFieldNeverTakesMoreThanACardsName() {
+        XCTAssertEqual(NameFieldRules.limit(256), 24)
+        XCTAssertEqual(NameFieldRules.limit(25), 24)
+        XCTAssertEqual(NameFieldRules.limit(12), 12)
+        XCTAssertEqual(NameFieldRules.longest, 24)
+    }
+
+    /// Review 2026-11-23: the spacing and padding read from the page are a name field's, not whatever the page says.
+    func testSpacingAndPaddingFromThePageAreHeldToAFieldsOwn() throws {
+        let look = try XCTUnwrap(NameFieldRules.look(answer(["letterSpacing": "-400px", "paddingLeft": "300px", "paddingRight": "-5px"]),
+                                                     field: field, box: box))
+        XCTAssertEqual(look.kern, -2)
+        XCTAssertEqual(look.paddingLeft, 40)
+        XCTAssertEqual(look.paddingRight, 0)
+        let wide = try XCTUnwrap(NameFieldRules.look(answer(["letterSpacing": "90px"]), field: field, box: box))
+        XCTAssertEqual(wide.kern, 4)
+    }
+
+    /// Review 2026-11-23 (1): never while a native screen is over the page.
+    func testNoFieldWhileANativeScreenIsUp() {
+        XCTAssertTrue(NameFieldRules.mayShow(screenPresented: false, seedScreenOpen: false, alertShowing: false))
+        XCTAssertFalse(NameFieldRules.mayShow(screenPresented: true, seedScreenOpen: false, alertShowing: false), "a sheet, the scanner")
+        XCTAssertFalse(NameFieldRules.mayShow(screenPresented: false, seedScreenOpen: true, alertShowing: false), "a seed screen")
+        XCTAssertFalse(NameFieldRules.mayShow(screenPresented: false, seedScreenOpen: false, alertShowing: true), "an alert")
+        var t = NameFieldRules.Turn()
+        let asked = t
+        t.next()
+        XCTAssertNotEqual(asked, t, "a stop between the ask and the page's answer is seen")
     }
 
     func testCSSIsReadAsWebKitWritesIt() {
@@ -213,5 +245,17 @@ final class NameFieldRulesTests: XCTestCase {
         XCTAssertTrue(body("private func startNameField(").contains("applicationState != .background"), "and none is laid while Foxy is away")
         XCTAssertTrue(body("private func handleNameFieldStop(").contains("closeNameField(tellPage: false)"))
         XCTAssertFalse(src.contains("NSSelectorFromString") || src.contains("method_exchange"), "public API only")
+        // review 2026-11-23 (1, 2): the check's answer is dropped after a stop, and nothing is laid or focused under a native screen
+        let start = body("private func startNameField(")
+        XCTAssertTrue(start.contains("let turn = nameTurn") && start.contains("self.nameTurn == turn"), "an answer after a stop is dropped")
+        XCTAssertTrue(start.components(separatedBy: "nativeScreenUp(").count >= 3, "a native screen is looked for before the check and after it")
+        XCTAssertTrue(body("func closeNameField(tellPage: Bool)").contains("nameTurn.next()"), "every close raises the turn")
+        for sig in ["private func presentScanner(", "private func presentShare(", "private func presentTextExport("] {
+            XCTAssertTrue(body(sig).contains("closeNameField(tellPage: true)"), "\(sig) closes the field first")
+        }
+        let seed = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/SeedScreens.swift"), encoding: .utf8)
+        XCTAssertTrue(seed.contains("NameFieldGuard.nativeScreenComing()\n        var top = presenter"), "a seed screen closes the field before it is shown")
+        let prompts = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativePrompts.swift"), encoding: .utf8)
+        XCTAssertTrue(prompts.contains("NameFieldGuard.nativeScreenComing()\n        guard var top = presenter"), "and so does an alert")
     }
 }

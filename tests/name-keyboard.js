@@ -179,12 +179,19 @@ function app(ctx) {
 
     // the phone would not lay it: the page's own field, focused as before
     answer = 'No name field of the page\'s is there.';
+    a.FC_NAME_AGAIN_MS = 60;
     a.fcNameOpen('rename', 'k3', null, 'Lunch');
     a.syncNameField();
     await tick(40);
     ok(ctx.window.document.activeElement === field && field.getAttribute('aria-hidden') === null && a._fnNative === false,
        'refused by the phone: the page’s own field is focused, in reach of VoiceOver, as it was before', String(ctx.window.document.activeElement && ctx.window.document.activeElement.tagName));
+    // review 2026-11-23 (3): a refusal (Foxy away as it was laid, a screen of the phone's up) is not the end of it on this screen
+    ok(!a._fnOn && a._fnKey === '', 'a refusal leaves nothing believed laid', String(a._fnOn));
     answer = 'ok';
+    const tried = asked.length;
+    await tick(a.FC_NAME_AGAIN_MS + 120);
+    ok(asked.length > tried && asked.slice(-1)[0].action === 'nameFieldStart' && a._fnOn && a.kbTyping() === true,
+       'and the phone is asked again in a moment: the keyboard comes back on the same screen once it may', JSON.stringify(asked.slice(-1)[0]));
     a.fcNameLeave();
     a.syncNameField();
     a._af_fn = false;

@@ -12,15 +12,18 @@ import UIKit
 /// yet typed (the page says why). Public API only: no WebKit selector, nothing swizzled.
 final class NameFieldHost: UIView, UITextFieldDelegate {
 
-    let field = UITextField()
+    let field = NameTextField()
     private let cover = UIView()
     private let max: Int
+    /// Whether it may hold the keyboard now: never under a native screen (NameFieldGuard.nativeScreenUp).
+    private let mayFocus: () -> Bool
     private let onText: (String) -> Void
     private let onDone: () -> Void
     private var activeWatch: NSObjectProtocol?
 
-    init(max: Int, onText: @escaping (String) -> Void, onDone: @escaping () -> Void) {
-        self.max = max
+    init(max: Int, mayFocus: @escaping () -> Bool, onText: @escaping (String) -> Void, onDone: @escaping () -> Void) {
+        self.max = min(max, NameFieldRules.longest)
+        self.mayFocus = mayFocus
         self.onText = onText
         self.onDone = onDone
         super.init(frame: .zero)
@@ -46,8 +49,10 @@ final class NameFieldHost: UIView, UITextFieldDelegate {
          * come. It is asked for again as Foxy has the focus back, for as long as the field is up and does not have it. */
         activeWatch = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, self.window != nil, !self.field.isFirstResponder else { return }
-            self.field.becomeFirstResponder()
+            guard let self, self.window != nil else { return }
+            // Face ID, Control Center or the card's sheet gone: never back over a native screen that came up meanwhile
+            guard self.mayFocus() else { self.field.resignFirstResponder(); return }
+            if !self.field.isFirstResponder { self.field.becomeFirstResponder() }
         }
     }
 
@@ -91,7 +96,11 @@ final class NameFieldHost: UIView, UITextFieldDelegate {
     /// The keyboard up, now; false where iOS would not (asked again as Foxy has the focus back).
     @discardableResult
     func focus() -> Bool {
-        field.isFirstResponder || field.becomeFirstResponder()
+        guard mayFocus() else {
+            field.resignFirstResponder()
+            return false
+        }
+        return field.isFirstResponder || field.becomeFirstResponder()
     }
 
     /// Down and gone: the keyboard with it.
@@ -136,6 +145,36 @@ final class NameFieldHost: UIView, UITextFieldDelegate {
         case ..<900: return .heavy
         default: return .black
         }
+    }
+}
+
+/// The field itself: a paste goes through the same check as the paste control's (SeedPasteboard.forPage), so recovery words on
+/// the pasteboard never reach the page through it.
+final class NameTextField: UITextField {
+    override func paste(_ sender: Any?) {
+        guard let text = UIPasteboard.general.string else { return }
+        let given = SeedPasteboard.forPage(text, from: "name field")
+        guard !given.isEmpty else { return }
+        insertText(given)
+    }
+}
+
+/// What the rest of the app knows of NAME CARD's field of the phone's own: whether it may be up, and taking it down as a native
+/// screen comes up. Main queue only.
+enum NameFieldGuard {
+    /// Set by the bridge while a field is laid (FoxyBridge.layNameField), cleared as it goes.
+    static var close: (() -> Void)?
+
+    /// A native screen is about to be shown (a seed screen, an alert): the field and its keyboard go first, and the page is told.
+    static func nativeScreenComing() {
+        let shut = close
+        shut?()
+    }
+
+    /// Whether a native screen is over the page now.
+    static func nativeScreenUp(_ presenter: UIViewController?) -> Bool {
+        !NameFieldRules.mayShow(screenPresented: presenter?.presentedViewController != nil,
+                                seedScreenOpen: SeedScreens.isOpen, alertShowing: NativePrompts.shared.isShowing)
     }
 }
 

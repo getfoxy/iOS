@@ -889,17 +889,34 @@
       max: this.FC_NAME_MAX,
       onText: (t) => { if (this.state.screen === 'fcName') this.fcNameType({ target: { value: t } }); },
       onDone: () => this.fcNameNext(),
-      // gone with Foxy into the background: laid again on the way back (`watchWake`), or once the lock is down
-      onGone: () => { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, false); },
+      /* taken down by the phone: Foxy going to the background (laid again on the way back, `watchWake`, or once the lock is down), or
+       * a screen of the phone's coming up over the page (a seed screen, an alert, a sheet): asked again in a moment (`fcNameAgain`) */
+      onGone: () => { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, false); this.fcNameAgainSoon(); },
+      /* Refused (a screen of the phone's up, Foxy away, the page's answer after a stop): the page's own field in reach and focused the
+       * first time, and the phone asked again in a moment, so the keyboard comes back on this screen once it may (review 2026-11-23). */
       onRefused: (why) => {
-        console.warn('[foxy] name card: the phone kept its own field off (' + why + '); the page\'s is focused');
+        console.warn('[foxy] name card: the phone kept its own field off (' + why + '); asked again in a moment');
+        this._fnOn = false;
+        this._fnKey = '';
         this._fnNative = false;
-        this.fcNamePageField(el, true);
+        this.fcNamePageField(el, !this._fnRefusedOnce);
+        this._fnRefusedOnce = true;
+        this.fcNameAgainSoon();
       },
     });
     if (!laid) { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, true); }
     if (this.kbMeasure) this.kbMeasure();
   }
+
+  // the phone asked again for its field in a moment, while NAME CARD is up; a few times a visit, then the page's own field stays
+  fcNameAgainSoon() {
+    if (this.state.screen !== 'fcName' || (this._fnTries || 0) >= this.FC_NAME_TRIES) return;
+    this._fnTries = (this._fnTries || 0) + 1;
+    clearTimeout(this._fnWait);
+    this._fnWait = setTimeout(() => this.syncNameField(), this.FC_NAME_AGAIN_MS);
+  }
+  FC_NAME_AGAIN_MS = 800;
+  FC_NAME_TRIES = 20;
 
   // the page's own field back in reach, and focused where `focus` (the phone would not lay its own)
   fcNamePageField(el, focus) {
@@ -910,6 +927,9 @@
 
   fcNameNativeOff() {
     clearTimeout(this._fnWait);
+    // a new visit to NAME CARD asks afresh
+    this._fnTries = 0;
+    this._fnRefusedOnce = false;
     if (!this._fnOn) return;
     this._fnOn = false;
     this._fnKey = '';

@@ -188,6 +188,7 @@ final class PromptQueue {
     /// The real thing: a UIAlertController on the topmost screen.
     static func alert(_ prompt: NativePrompt, _ presenter: UIViewController?,
                       _ answer: @escaping (Bool) -> Void) -> Shown? {
+        NameFieldGuard.nativeScreenComing()
         guard var top = presenter else { return nil }
         while let shown = top.presentedViewController { top = shown }
         let alert = UIAlertController(title: prompt.title, message: prompt.message, preferredStyle: .alert)
