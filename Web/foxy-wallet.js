@@ -33320,11 +33320,18 @@
    * count kept in storage so a restart does not reset it (`K.cidForeign`). What
    * waits for an answer, or is smaller than its crossing's fee, waits
    * (`K.cidOffers`), unasked again: at most ten, the oldest dropped, a quarter
-   * of a megabyte in all. */
+   * of a megabyte in all. Of those, one written down as it came, unchecked by
+   * any mint (`unchecked`: no answer given or remembered for its mint), is one
+   * of at most three, with five such an hour of their own
+   * (`CID_FOREIGN_UNCHECKED`): past either a new one is refused (the relays
+   * still hold it), and it never pushes a checked one off the list nor counts
+   * against the five that ask a mint. */
   var CID_OFFERS_MAX = 10;
+  var CID_OFFERS_UNCHECKED = 3;
   var CID_OFFERS_BYTES = 256 * 1024;
   var CID_OFFER_RATE = 5;
   var CID_OFFER_RATE_MS = 60 * 60 * 1000;
+  var CID_FOREIGN_UNCHECKED = 'foxy.cid.foreign.unchecked';
   /* A copy of each payment to a contact goes to this phone's own recovery key
    * (m/129373'/20'/3'/0'/0') once a relay has taken the payment, between one and
    * thirty minutes later at a random second (`cidCopyDelay`), so the relays do not
@@ -34098,19 +34105,41 @@
 
   /* A waiting row written, or one already there given its newer quote: the
    * newest last, the oldest dropped past ten or a quarter of a megabyte.
-   * `mustSave`: it may be the only copy read. */
+   * One written down unchecked (`row.unchecked`) is refused where three such
+   * wait already or where only a checked one could make room for it; a checked
+   * one makes room by letting the oldest unchecked one go first. A row checked
+   * since it was written down is unchecked no more. `mustSave`: it may be the
+   * only copy read. */
   function cidOfferKeep(row) {
     var rows = cidOfferRows();
     var had = rows.filter(function (r) { return r.key === row.key; })[0];
     if (had) {
       Object.assign(had, { q: row.q || had.q, from: row.from || had.from || '', name: row.name || had.name || '' });
+      if (!row.unchecked) delete had.unchecked;
+      mustSave(K.cidOffers, rows);
+      return true;
+    }
+    var size = function () { return rows.reduce(function (n, r) { return n + r.body.length; }, 0); };
+    if (row.unchecked) {
+      if (rows.filter(function (r) { return r.unchecked; }).length >= CID_OFFERS_UNCHECKED) return false;
+      if (rows.length >= CID_OFFERS_MAX || size() + row.body.length > CID_OFFERS_BYTES) return false;
+      rows.push(row);
       mustSave(K.cidOffers, rows);
       return true;
     }
     rows.push(row);
-    while (rows.length > CID_OFFERS_MAX) rows.shift();
-    while (rows.length > 1 && rows.reduce(function (n, r) { return n + r.body.length; }, 0) > CID_OFFERS_BYTES) rows.shift();
-    if (rows.reduce(function (n, r) { return n + r.body.length; }, 0) > CID_OFFERS_BYTES) return false;
+    // the oldest unchecked first, then the oldest checked; never the one just written
+    var shed = function () {
+      var i = -1;
+      for (var j = 0; j < rows.length - 1; j++) { if (rows[j].unchecked) { i = j; break; } }
+      if (i < 0) i = rows.length > 1 ? 0 : -1;
+      if (i < 0) return false;
+      rows.splice(i, 1);
+      return true;
+    };
+    while (rows.length > CID_OFFERS_MAX && shed()) {}
+    while (size() > CID_OFFERS_BYTES && shed()) {}
+    if (size() > CID_OFFERS_BYTES) return false;
     mustSave(K.cidOffers, rows);
     return true;
   }
@@ -34121,11 +34150,17 @@
     if (left.length !== rows.length) save(K.cidOffers, left);
   }
 
-  // the way home, quoted for the whole of what waits at one mint in one unit, written on each of those rows
-  function cidOfferQuoteAll(mint, unit, q) {
+  /* The way home, quoted for the whole of what waits at one mint in one unit, written on each of those rows; one not
+   * quoted yet but for `key`'s stays so (`unquoted`): its own card has not shown the fee, and its BRING IT HOME asks it
+   * first. */
+  function cidOfferQuoteAll(mint, unit, q, key) {
     var rows = cidRowsOf(K.cidOffers);
     var hit = false;
-    rows.forEach(function (r) { if (r.mint === mint && (unitOf(r.unit) || 'sat') === unit) { r.q = q; hit = true; } });
+    rows.forEach(function (r) {
+      if (r.mint !== mint || (unitOf(r.unit) || 'sat') !== unit) return;
+      r.q = r.key !== key && r.q && r.q.unquoted ? Object.assign({}, q, { unquoted: true }) : q;
+      hit = true;
+    });
     if (hit) save(K.cidOffers, rows);
   }
 
@@ -34217,14 +34252,16 @@
 
   /* Whether this phone may ask one more mint it does not use about a delivery
    * this hour, and if so, counted. Five an hour, kept in storage so that
-   * starting Foxy again does not start the count again. */
-  function cidForeignSpend() {
+   * starting Foxy again does not start the count again. `key`: another count
+   * of five an hour, for deliveries written down unchecked (`cidForeign`). */
+  function cidForeignSpend(key) {
+    var at = key || K.cidForeign;
     var now = Date.now();
-    var l = load(K.cidForeign, []);
+    var l = load(at, []);
     var times = (Array.isArray(l) ? l : []).map(Number).filter(function (t) { return t > now - CID_OFFER_RATE_MS && t <= now + 60000; });
     if (times.length >= CID_OFFER_RATE) return false;
     times.push(now);
-    save(K.cidForeign, times);
+    save(at, times);
     return true;
   }
 
@@ -34679,14 +34716,23 @@
      * answer given and none remembered for that mint, it is written down as it came, unquoted, and the card asks.
      * A delivery that reached a mint it named at once told whoever runs that mint that this phone had opened Foxy,
      * and its invoice for the way home named this phone's default mint — for anyone who knows an ID, with no tap. */
-    if (!decided && !cidChoiceOf(mint)) {
-      /* Within the same cap of five an hour, and outside the same backoff, as asking that mint was: a stranger who knows the
-       * ID raises no more cards, and fills no more of the ten places, than it could make this phone ask a mint before. */
+    /* A remembered SEND IT BACK for a payer that did not prove who it is, or that this phone cannot send to, is no answer:
+     * learnt first, on the phone (`cidWho`), so it is written down unquoted as one with none, and no mint is asked. */
+    if (!decided && !d.who && cidChoiceOf(mint) === 'back') {
+      return cidWho(d.got).then(function (who) { d.who = who; return cidForeign(d); });
+    }
+    var remembered = decided ? '' : cidChoiceOf(mint);
+    if (remembered === 'back' && d.who && !d.who.back) remembered = '';
+    if (!decided && !remembered) {
+      /* Outside the same backoff as asking that mint, within a cap of five an hour of its own, and in at most three of the
+       * ten places, never taking a checked one's (`cidOfferKeep`): nothing has checked it is money, and a stranger who knows
+       * the ID, with no mint at all, could otherwise push every real payment waiting off the list, or use up the five an
+       * hour a payment at a mint with a remembered answer asks it by. */
       if (cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
-      if (!cidForeignSpend()) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
-      return cidWho(d.got).then(function (who) {
+      if (!cidForeignSpend(CID_FOREIGN_UNCHECKED)) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
+      return (d.who ? Promise.resolve(d.who) : cidWho(d.got)).then(function (who) {
         var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
-                    from: who.back ? who.back.id : '', drop: drop,
+                    from: who.back ? who.back.id : '', drop: drop, unchecked: true,
                     q: { lands: 0, toUnit: '', fee: 0, why: '', unquoted: true, at: Date.now() } };
         var kept = false;
         try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
@@ -34701,8 +34747,10 @@
         return 'waiting';
       });
     }
-    // BRING IT HOME on one never quoted asks the way home first, and the card shows its fee before anything is taken
-    var unquoted = decided === 'home' && cidOfferRows().some(function (r) { return r.key === d.at && r.q && r.q.unquoted; });
+    /* BRING IT HOME on one never quoted asks the way home first, and the card shows its fee before anything is taken: as
+     * its row says, or as the card pressed said (`o.unquoted`, the view the app showed), whatever another's quote wrote. */
+    var unquoted = decided === 'home' && (o.unquoted === true
+      || cidOfferRows().some(function (r) { return r.key === d.at && r.q && r.q.unquoted; }));
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('it is at a mint this phone does not use, and cannot be looked at now (the relays still hold it)'));
     if (!decided && cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
     if (!d.loaded) {
@@ -34757,7 +34805,7 @@
         var kept = false;
         try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
         if (!kept) return refuse('it could not be written down to wait for its receiver');
-        cidOfferQuoteAll(mint, unit, q);
+        cidOfferQuoteAll(mint, unit, q, d.at);
         console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ', a mint this phone does not use, waits'
           + (q.lands > 0 ? ' for its receiver to choose' : ' (' + q.why + ')'));
         cidHistoryChanged();
@@ -35020,7 +35068,7 @@
    * delivery `key`, remembered for its mint with `always`. One at a time, with
    * the deliveries (`cidArrived`). Resolves { state, why }: the states of
    * `cidArriveOne`, and 'gone' for one no longer waiting. Never rejects. */
-  function cidDecide(key, choice, always) {
+  function cidDecide(key, choice, always, how) {
     var run = cidArriving.then(function () {
       var row = cidOfferRows().filter(function (r) { return r.key === key; })[0];
       if (!row) return { state: 'gone', why: 'That payment is no longer waiting.' };
@@ -35031,6 +35079,8 @@
       if (!wallet || !routeOpen()) return { state: 'later', why: 'This needs a connection. It waits until there is one.' };
       if (always) cidChoiceSet(row.mint, choice);
       var o = /** @type {any} */ ({ choice: choice });
+      // the card pressed showed no fee: BRING IT HOME asks it first, whatever the row says now
+      if (choice === 'home' && how && how.unquoted === true) o.unquoted = true;
       return cidArriveOne(row.body, o).then(function (state) {
         cidHistoryChanged();
         var still = cidOfferRows().filter(function (r) { return r.key === key; })[0];
@@ -41811,8 +41861,32 @@
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       /* Pieces from there set aside as spent that the mint has not confirmed spent: PUT IT BACK asks the mint they came from
        * (`unquarantine`), and a mint taken off the list could not be asked (FSU-H3). */
+      /* And rows from before the mint was recorded (a bare proof, or one with no mint): theirs when the proof's keyset is
+       * one this mint issues, by its keys on file (`K.mintCache`) or the wallet connected to it. Keyset ids come from a
+       * mint's own keys, so one found under this mint is this mint's; `unquarantine` asks only the mint whose keyset it
+       * is. One whose keyset is on file for no mint here cannot be placed, and holds none. */
+      var keysetsHere = null;
+      var keysetIsHere = function (id) {
+        if (!id) return false;
+        if (!keysetsHere) {
+          keysetsHere = {};
+          try {
+            var cache = load(K.mintCache, {}) || {};
+            Object.keys(cache).forEach(function (u) {
+              if (!at(u)) return;
+              var sets = cache[u] && cache[u].keys && cache[u].keys.keysets;
+              (Array.isArray(sets) ? sets : []).forEach(function (k) { if (k && k.id) keysetsHere[String(k.id)] = true; });
+            });
+          } catch (eC) {}
+        }
+        if (keysetsHere[String(id)]) return true;
+        try { return !!wallet && at(mintOf(wallet)) && keysetHere(wallet, id); } catch (eW) { return false; }
+      };
       (load(K.quarantine, []) || []).forEach(function (r) {
-        if (r && r.proof && !r.confirmedSpent && at(r.mint)) add('Money from there that was set aside can still be put back.');
+        if (!r || r.confirmedSpent) return;
+        if (r.proof && r.mint) { if (at(r.mint)) add('Money from there that was set aside can still be put back.'); return; }
+        var pr = r.proof || r;
+        if (pr && pr.secret && keysetIsHere(pr.id)) add('Money from there that was set aside can still be put back.');
       });
       var till = tillKeeperNow();
       if (till && till.mints.some(at)) add('Your till is open at it.');
@@ -46035,10 +46109,13 @@
         .map(function (e) { return e.proof; }));
       if (!mine.length) return Promise.resolve({ back: 0, stillSpent: 0, elsewhere: elsewhere, unknown: unknown });
       return statesOf(w, mine.map(function (e) { return e.proof; })).then(function (states) {
+        /* Marked confirmed spent only on the mint's SPENT. PENDING (or no word) is the mint still holding the piece: marked,
+         * it let go of what keeps the mint on the list (`mintRemoveHolds`) while the piece could still come back
+         * (review 2026-11-23). Left as it was, to be asked again. */
         var live = [], spent = {};
         mine.forEach(function (e, k) {
           if (states[k] === 'UNSPENT') live.push(e.proof);
-          else spent[e.proof.secret] = true;
+          else if (states[k] === 'SPENT') spent[e.proof.secret] = true;
         });
         // each goes back to the pile of its own unit; `back` stays sats
         var unitOfSecret = {};
@@ -50485,9 +50562,13 @@
       /* Before its entry is written: the card has signed and the mint has not answered (its pieces' row in
        * foxy.flashcard.taken, not one going back to the card), or it was kept with no route and its swap is still to be
        * made (foxy.flashcard.kept). A second card would pay the share twice (red team 2026-11-23, SPL-H7b). */
+      /* By either name the payment is noted under: its pieces' row id while the card is checked (`hash: row.id`), and the
+       * entry a payment kept with no route is written as, `'req-' + row.id` (08a-flashcard.js), which the kept record names
+       * bare. Read by the bare id alone, a kept payment never stood (review 2026-11-23). */
+      var named = function (r) { return !!r && (r.id === entry || 'req-' + r.id === entry); };
       var rows = function (key) { var l = load(key, []); return Array.isArray(l) ? l : []; };
-      if (rows('foxy.flashcard.taken').some(function (r) { return r && r.id === entry && !r.refund; })) return true;
-      if (rows('foxy.flashcard.kept').some(function (r) { return r && r.id === entry && (r.state === 'kept' || r.state === 'posting'); })) return true;
+      if (rows('foxy.flashcard.taken').some(function (r) { return named(r) && !r.refund; })) return true;
+      if (rows('foxy.flashcard.kept').some(function (r) { return named(r) && (r.state === 'kept' || r.state === 'posting'); })) return true;
       var t = load(K.log, []).filter(function (x) { return x && x.hash === entry; })[0];
       if (!t) return false;
       return t.state !== 'failed' && t.state !== 'refused';
@@ -54622,6 +54703,22 @@
        * DLEQ is checked against the dollar keyset this phone keeps for the
        * mint, and a keyset it does not hold is a no, never a pass. */
       var held = lockedToUs && mintSigned(dw, p.proofs);
+      /* Change for ecash locked to this phone goes back before the claim, and only for pieces whose lock is a key this
+       * phone holds a row for, which is what the claim signs with (`lockRowFor`; red team 2026-11-23, tap finding 1).
+       * Any other piece makes no change at all: the payment is kept whole, as one at another mint is. Waiting for the
+       * claim to send it instead lost it to any other claim that landed first (`syncClaim`, `claimUnclaimed`): the
+       * change was set aside for good and never made (review 2026-11-23). */
+      var signable = held && p.proofs.every(function (pr) {
+        var to = '';
+        try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+        return !!lockRowFor(to);
+      });
+      if (held && !signable && giveBack > 0) {
+        console.warn('[foxy] a payment locked to this phone is over by ' + said(giveBack)
+          + ', and a piece of it is locked to a key this phone has no row for; kept whole, no change made');
+        giveBack = 0;
+        kept = Math.max(0, satsOf(p.amount) - (Number(p.inFee) || 0));
+      }
       if (lockedToUs && !held) {
         console.warn('[foxy] a payment is locked to this phone but its signatures cannot be checked here;'
           + ' it is announced only once the mint has taken it');
@@ -54702,6 +54799,27 @@
         delete FoxyWallet._requestsBeingPaid[p.id];
         tell('failed');
         answer(422, 'This phone is offline, so at ' + hostOf(p.mint) + ' it can only take ecash locked to it.'
+          + ' Try again when either phone is online.');
+        return;
+      }
+      /* Locked to a key that is not this phone's (a stranger's, a bare x-only one no mint takes whole, more than one, a
+       * date): not unlocked ecash, and not this phone's either. Only the person is asked about ecash nobody has locked; a
+       * piece with any condition on it is taken offline only when it is locked to this phone alone (`onlyLockedTo`), by the
+       * request's key or another this phone holds a row for (`lockRowFor`). Refused before anything is asked or written,
+       * so the payer keeps it (review 2026-11-23). */
+      var lockedElsewhere = bothOffline && p.proofs.some(function (pr) {
+        if (!/^\s*\[/.test(String((pr && pr.secret) || ''))) return false;
+        if (lockPub && onlyLockedTo(pr, lockPub)) return false;
+        var to = '';
+        try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+        return !(to && lockRowFor(to) && onlyLockedTo(pr, to));
+      });
+      if (lockedElsewhere) {
+        console.warn('[foxy] a payment arrived with a piece locked to a key that is not this phone\u2019s, and this phone has no route;'
+          + ' refusing it before anyone is asked');
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        tell('failed');
+        answer(422, 'This phone is offline, so it can only take ecash locked to it.'
           + ' Try again when either phone is online.');
         return;
       }
@@ -54957,14 +55075,8 @@
            * pieces ones this phone cannot sign for (a witness the payer filled in, a blinded lock's key) is taken off or
            * refused in `readPayment` (`plainProof`, red team 2026-11-22, TAP-H7). Waiting for the claim instead left the
            * change made after the payer had let the link go (tests/change-leg.js 9). */
-          /* Only for pieces whose lock is a key this phone holds a row for, which is what the claim signs with
-           * (`lockRowFor`). Any other piece's change waits for the claim to land: a payment this phone turns out not to
-           * be able to claim sends nothing back (red team 2026-11-23, tap finding 1). */
-          var signable = p.proofs.every(function (pr) {
-            var to = '';
-            try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
-            return !!lockRowFor(to);
-          });
+          /* Only for pieces whose lock is a key this phone holds a row for (`signable`, above): any other payment was
+           * kept whole, with no change to make. */
           if (!away && signable) changeBack(p, over);
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);
@@ -55000,7 +55112,7 @@
             fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
-          claim().then(function () { if (!away && !signable) changeBack(p, over); }, function (e) {
+          claim().then(null, function (e) {
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first
@@ -59570,8 +59682,11 @@
     cashuIdWaiting: function () { return cidOfferRows().map(cidOfferView); },
 
     /* The card's answer for waiting delivery `key`: 'home' (BRING IT HOME), 'keep' (KEEP IT THERE) or 'back' (SEND IT
-     * BACK), remembered for its mint with `always`. Resolves { state, why, view } (`cidDecide`); never rejects. */
-    cashuIdDecide: function (key, choice, always) { return cidDecide(String(key || ''), String(choice || ''), !!always); },
+     * BACK), remembered for its mint with `always`; `how.unquoted`: the card pressed showed no fee, so BRING IT HOME asks it
+     * first. Resolves { state, why, view } (`cidDecide`); never rejects. */
+    cashuIdDecide: function (key, choice, always, how) {
+      return cidDecide(String(key || ''), String(choice || ''), !!always, { unquoted: !!(how && how.unquoted === true) });
+    },
 
     /* The answers remembered by the card's tick, by host: [{ host, choice }]. `cashuIdChoiceClear(host)` forgets one, and
      * with no host every one: the next payment at that mint asks again. */
@@ -61506,4 +61621,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '7e9d2546f0558a1b56df7f030b10112ab69afbe4a64288818c6ee015b5bfb222';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '50d242a9763ab855ea70236c43a60d6d4ff5fa1f51d5e914ea29af90cad6da87';
