@@ -278,7 +278,8 @@
       if (/^cashuA/.test(t)) {
         var rawIds = [];
         try {
-          var j3 = JSON.parse(decodeURIComponent(escape(atob(t.slice(6).replace(/-/g, '+').replace(/_/g, '/')))));
+          var bin3 = atob(t.slice(6).replace(/-/g, '+').replace(/_/g, '/'));
+          var j3 = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin3, function (ch) { return ch.charCodeAt(0); })));
           (Array.isArray(j3 && j3.token) ? j3.token : []).forEach(function (part) {
             (Array.isArray(part && part.proofs) ? part.proofs : []).forEach(function (pr) { rawIds.push(pr && pr.id); });
           });
