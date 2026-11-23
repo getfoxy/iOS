@@ -71,7 +71,7 @@ The bridge exposes exactly these actions:
 - a card's owner key, which never leaves native code: `cardOwnerKey` (its public half), `cardOwnerSign` (a signature for one of seven labels) and `cardOwnerApprove` (the keeper's yes, before the card session, that every label but load and refresh signs against); and a card's c from the words, `cardOwnerC`, whose s never leaves native code either. A card takes no signed time: its clock is the Bitcoin block headers the page fetches over Tor and shows it
 - a card's boxes, looked in once after the card is read (inert while the page's delivery switch is off): `cardMailLook`, which opens one inbox at a relay over Tor on keys the page worked out from what the card said, hands each message to the page, and closes; the keys are not the phone's and are not kept
 - a card's secret c (keys per load), kept in the Keychain for each card whose refund key is this phone's, and given back to the page: `cardSecretKeep`, `cardSecretRead`
-- the native store (NativeStore.swift): `storePut`, one batch of the page's writes, numbered in the order the page made them. The wallet lives in it: the page's writes reach the phone's file in these batches, and a launch moves an older version's wallet onto it (`STORAGE.md`, "The native store")
+- the native store (NativeStore.swift): `storePut`, one batch of the page's writes, numbered in the order the page made them. The wallet lives in it: the page's writes reach the phone's file in these batches, and a launch moves an older version's wallet onto it (STORAGE.md, "The native store")
 
 Haptics arrive as a separate `{haptic}` message with no action. The review-era
 `open`, `vpn`, `path` and `torcheck` are gone. `open` handed https links to
