@@ -56,6 +56,17 @@
       });
     });
     if (!jobs.length) return Promise.resolve();
+    /* A visit (`visitTake`), as bringing a payment home is: the walk to each sale's mint and back no longer ran beside
+     * another visit, and each sale's pieces go into the pile under the proof lock, only at the mint they were restored
+     * from (red team 2026-11-22 FSU-H1). */
+    return visitTake('carry').then(function (v) {
+      var walked = shopLeftWalk(jobs);
+      walked.then(function () { visitEnd(v); }, function () { visitEnd(v); });
+      return walked;
+    });
+  }
+
+  function shopLeftWalk(jobs) {
     var home = load(K.mint, '');
     return jobs.reduce(function (chain, j) {
       var mint = j.g.slice(0, j.g.lastIndexOf('|'));
@@ -63,21 +74,26 @@
       return chain.then(function () {
         return carryVisit(mint).then(function () { return unit === 'sat' ? needLocal() : unitWalletLocal(unit); }).then(function (w) {
           return restoreRanges(w, j.o, 'a shop sale left part done').then(function (rows) {
+            // the phone moved to another mint under the walk: nothing is filed, and the sale is asked about again next time
+            if (canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
             var found = [];
             rows.forEach(function (r) { found = found.concat(r.proofs || []); });
-            return liveUnheld(w, found);
-          }).then(function (live) {
-            var n = sumProofs(live);
-            if (n > 0) {
-              addProofs(live, mintOf(w), w, unit === 'sat' ? undefined : unit);
-              logTx(Object.assign({ dir: 'in', feeSats: 0, settled: true, state: 'success', hash: 'shop-left-' + j.sid + '-' + j.order,
-                mint: mintOf(w), memo: 'Shop order ' + String(j.order).slice(0, 40) + ' back whole: its collaborators’ shares are in it' },
-              unit === 'sat' ? { sats: n } : { unit: unit, amount: n, sats: 0 }));
-              console.log('[foxy] a shop sale left part done: restored', n, unit, 'from its counters');
-            }
-            var now = shopRunsLeft();
-            var q = now[j.sid] && now[j.sid].pend && now[j.sid].pend[j.order];
-            if (q) { q.done = true; q.back = n; save(SHOP_RUNS, now); }
+            // what is already held is read, and the rest filed, inside the proof lock
+            return withProofs('shopLeft', function () {
+              return liveUnheld(w, found).then(function (live) {
+                var n = sumProofs(live);
+                if (n > 0) {
+                  addProofs(live, mintOf(w), w, unit === 'sat' ? undefined : unit);
+                  logTx(Object.assign({ dir: 'in', feeSats: 0, settled: true, state: 'success', hash: 'shop-left-' + j.sid + '-' + j.order,
+                    mint: mintOf(w), memo: 'Shop order ' + String(j.order).slice(0, 40) + ' back whole: its collaborators’ shares are in it' },
+                  unit === 'sat' ? { sats: n } : { unit: unit, amount: n, sats: 0 }));
+                  console.log('[foxy] a shop sale left part done: restored', n, unit, 'from its counters');
+                }
+                var now = shopRunsLeft();
+                var q = now[j.sid] && now[j.sid].pend && now[j.sid].pend[j.order];
+                if (q) { q.done = true; q.back = n; save(SHOP_RUNS, now); }
+              });
+            });
           });
         }).then(null, function (e) {
           console.warn('[foxy] a shop sale left part done could not be restored yet:', (e && e.message) || e);

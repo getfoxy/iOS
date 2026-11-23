@@ -20,6 +20,9 @@
  *  10  FST-M2   a mint named with $' or $& in it is written on the wait screen as it is spelled
  *  11  QR-L3    PASTE with an empty clipboard, or a token from another mint, takes READING THE CLIPBOARD down at once
  *  12  NET-M3   an LNURL callback's answer keeps no row in the mint health record; a mint's still does
+ *  13  FSU-H1   a shop sale left part done is restored inside a visit, under the proof lock, and only at its own mint
+ *  14  ONC-M5   an old address the mint still owes money on is asked every quarter hour, not once a week
+ *  15  ONC-L1   RECEIVE > ON-CHAIN asks the mint once a visit when the address fails, not at every redraw
  */
 process.env.TZ = 'UTC';
 const fs = require('fs');
@@ -262,6 +265,61 @@ async function main() {
     const rec = JSON.parse(R.storage.getItem('foxy.mint.health') || '{}');
     ok(Object.keys(rec).length === 1 && /m\.test/.test(Object.keys(rec)[0]),
       '12: an LNURL callback keeps no row in the mint health record, a mint does (NET-M3)', JSON.stringify(Object.keys(rec)));
+  }
+
+  // ---- 13. FSU-H1: a shop sale left part done, restored in a visit --------------------------------------------------
+  {
+    const ev = [];
+    const runs = { s1: { pend: { o1: { s: 'm', o: [{ keysetId: '00', start: 1, count: 2 }], g: 'https://shop.test|sat' } } } };
+    let phoneAt = 'https://shop.test';
+    const deps = {
+      load: (k, d) => (k === 'foxy.shop.runs' ? JSON.parse(JSON.stringify(runs)) : d), K: { mint: 'mint' },
+      shopRunsLeft: () => runs, unitOf: (u) => u, canonicalMint, mintOf: () => phoneAt,
+      carryVisit: () => { ev.push('walk'); return Promise.resolve(); }, needLocal: () => ({}), unitWalletLocal: () => ({}),
+      restoreRanges: () => Promise.resolve([{ proofs: [{ amount: 8, secret: 's1' }] }]),
+      liveUnheld: (w, f) => { ev.push('read'); return Promise.resolve(f); }, sumProofs: (l) => l.reduce((a, p) => a + p.amount, 0),
+      addProofs: () => ev.push('file'), logTx: () => {}, save: () => {}, SHOP_RUNS: 'foxy.shop.runs',
+      withProofs: (l, fn) => { ev.push('lock'); return Promise.resolve().then(fn).then((r) => { ev.push('unlock'); return r; }); },
+      carryGoHome: () => { ev.push('home'); return Promise.resolve(); }, console: { log: () => {}, warn: () => {} },
+      visitTake: () => { ev.push('visit'); return Promise.resolve({}); }, visitEnd: () => ev.push('end'),
+    };
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
+    const restore = lift(walletSrc, 'shopLeftRestore', deps);
+    await restore();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(ev[0] === 'visit' && ev.indexOf('end') > ev.indexOf('home') && ev.indexOf('lock') < ev.indexOf('read') && ev.indexOf('file') < ev.indexOf('unlock'),
+      '13: a shop sale left part done is restored inside a visit, read and filed under the proof lock (FSU-H1)', JSON.stringify(ev));
+    ev.length = 0; phoneAt = 'https://elsewhere.test'; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    await restore();
+    ok(ev.includes('walk') && !ev.includes('file') && !runs.s1.pend.o1.done, '13: and nothing is filed when the phone is on another mint', JSON.stringify(ev));
+  }
+
+  // ---- 14. ONC-M5: an old address with money owed is asked often ------------------------------------------------------
+  {
+    const day = 86400000, now = Date.now();
+    const owed = (r) => (Number(r.paid) || 0) > Math.max(Number(r.issued) || 0, Number(r.seenIssued) || 0);
+    const every = lift(walletSrc, 'onchainEvery', { onchainSince: (r) => r.at, ONCHAIN_WATCH_DAYS: 7, ONCHAIN_DAILY_DAYS: 30,
+      onchainOwed: owed, onchainClaimOpen: () => false });
+    const old = { at: now - 60 * day, checked: now - 1000, seenAt: now - 1000 };
+    ok(every(old, now) === 7 * day && every(Object.assign({ paid: 300000, issued: 100000 }, old), now) === 900000,
+      '14: an old address the mint owes money on is asked every quarter hour; one with nothing owed weekly (ONC-M5)',
+      JSON.stringify([every(old, now), every(Object.assign({ paid: 300000, issued: 100000 }, old), now)]));
+  }
+
+  // ---- 15. ONC-L1: one failed address a visit ---------------------------------------------------------------------
+  {
+    let asked = 0, toasts = 0;
+    const a = Object.assign({ state: { screen: 'confirm', recvRail: 'ON-CHAIN' }, setState(o) { Object.assign(this.state, o); },
+      toast: () => toasts++, onchainAsk: () => true, onchainWatchLater: () => {} }, appMethods(['ocReceiveAddress', 'syncOcAddr']));
+    const had = global.window;
+    global.window = { FoxyWallet: { mintUrl: 'https://m.test', reason: (e) => String(e.message), onchainAddress: () => { asked++; return Promise.reject(new Error('mint down')); } } };
+    try {
+      for (let i = 0; i < 5; i++) { a.ocReceiveAddress(); await new Promise((r) => setTimeout(r, 1)); }
+      const once = asked;
+      a.state.screen = 'home'; a.syncOcAddr(); a.state.screen = 'confirm';
+      a.ocReceiveAddress(); await new Promise((r) => setTimeout(r, 1));
+      ok(once === 1 && toasts === 2 && asked === 2, '15: a failed address is asked once a visit, and again on the next visit (ONC-L1)', JSON.stringify({ once, toasts, asked }));
+    } finally { global.window = had; }
   }
 
   console.log('\n' + passed + ' ok, ' + failed + ' failed');

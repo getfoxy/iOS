@@ -641,6 +641,10 @@
       : age < ONCHAIN_DAILY_DAYS * day ? day             // up to a month: a day
       : 7 * day;                                         // after that: a week
     if ((Number(r && r.checked) || 0) > (Number(r && r.seenAt) || 0)) every = Math.min(every, day);
+    /* Money the mint holds for it and this wallet has not got (a deposit above the mint's ceiling, claimed a chunk at a
+     * time, or a claim whose answer was lost): asked every quarter hour until it is in, whatever the address's age. An old
+     * address took a day, then a week, a chunk (red team 2026-11-22 ONC-M5). */
+    if (onchainOwed(r) || onchainClaimOpen(r)) every = Math.min(every, 900000);
     return every;
   }
 
@@ -36846,6 +36850,17 @@
       });
     });
     if (!jobs.length) return Promise.resolve();
+    /* A visit (`visitTake`), as bringing a payment home is: the walk to each sale's mint and back no longer ran beside
+     * another visit, and each sale's pieces go into the pile under the proof lock, only at the mint they were restored
+     * from (red team 2026-11-22 FSU-H1). */
+    return visitTake('carry').then(function (v) {
+      var walked = shopLeftWalk(jobs);
+      walked.then(function () { visitEnd(v); }, function () { visitEnd(v); });
+      return walked;
+    });
+  }
+
+  function shopLeftWalk(jobs) {
     var home = load(K.mint, '');
     return jobs.reduce(function (chain, j) {
       var mint = j.g.slice(0, j.g.lastIndexOf('|'));
@@ -36853,21 +36868,26 @@
       return chain.then(function () {
         return carryVisit(mint).then(function () { return unit === 'sat' ? needLocal() : unitWalletLocal(unit); }).then(function (w) {
           return restoreRanges(w, j.o, 'a shop sale left part done').then(function (rows) {
+            // the phone moved to another mint under the walk: nothing is filed, and the sale is asked about again next time
+            if (canonicalMint(mintOf(w)) !== canonicalMint(mint)) throw new Error('the phone was on another mint');
             var found = [];
             rows.forEach(function (r) { found = found.concat(r.proofs || []); });
-            return liveUnheld(w, found);
-          }).then(function (live) {
-            var n = sumProofs(live);
-            if (n > 0) {
-              addProofs(live, mintOf(w), w, unit === 'sat' ? undefined : unit);
-              logTx(Object.assign({ dir: 'in', feeSats: 0, settled: true, state: 'success', hash: 'shop-left-' + j.sid + '-' + j.order,
-                mint: mintOf(w), memo: 'Shop order ' + String(j.order).slice(0, 40) + ' back whole: its collaborators’ shares are in it' },
-              unit === 'sat' ? { sats: n } : { unit: unit, amount: n, sats: 0 }));
-              console.log('[foxy] a shop sale left part done: restored', n, unit, 'from its counters');
-            }
-            var now = shopRunsLeft();
-            var q = now[j.sid] && now[j.sid].pend && now[j.sid].pend[j.order];
-            if (q) { q.done = true; q.back = n; save(SHOP_RUNS, now); }
+            // what is already held is read, and the rest filed, inside the proof lock
+            return withProofs('shopLeft', function () {
+              return liveUnheld(w, found).then(function (live) {
+                var n = sumProofs(live);
+                if (n > 0) {
+                  addProofs(live, mintOf(w), w, unit === 'sat' ? undefined : unit);
+                  logTx(Object.assign({ dir: 'in', feeSats: 0, settled: true, state: 'success', hash: 'shop-left-' + j.sid + '-' + j.order,
+                    mint: mintOf(w), memo: 'Shop order ' + String(j.order).slice(0, 40) + ' back whole: its collaborators’ shares are in it' },
+                  unit === 'sat' ? { sats: n } : { unit: unit, amount: n, sats: 0 }));
+                  console.log('[foxy] a shop sale left part done: restored', n, unit, 'from its counters');
+                }
+                var now = shopRunsLeft();
+                var q = now[j.sid] && now[j.sid].pend && now[j.sid].pend[j.order];
+                if (q) { q.done = true; q.back = n; save(SHOP_RUNS, now); }
+              });
+            });
           });
         }).then(null, function (e) {
           console.warn('[foxy] a shop sale left part done could not be restored yet:', (e && e.message) || e);
@@ -60639,7 +60659,9 @@
     * while a claim was at the mint, it was erased by that claim's save. */
    /* And a claim at another mint (`onchainClaimAway`): it writes the same list, and its proofs to the same store.
     * The inner one, with the wallet for that mint already made outside the lock (`_onchainClaimAwayWith`). */
-   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', 'onchainFollow', 'onchainAddress',
+   /* A payout followed at another mint, the same: its wallet made outside the lock (`onchainFollow`), and the follow itself
+    * inside it (`_onchainFollowWith`); made under the lock, a silent mint held it for the wallet's load (ONC-L3). */
+   'onchainPay', 'onchainClaim', '_onchainClaimAwayWith', '_onchainFollowWith', 'onchainAddress',
    /* And bringing in what another version of Foxy left (17a-bring-in.js): it works out the piles, asks the mints, then
     * writes them, the same read-then-write. */
    'bringIn'].forEach(function (name) {
@@ -60894,4 +60916,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5623ad24c0abc38bf755af134472f51907936f6afbc194c24cdfb2157a1a8550';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a3fb33bd1ce9b53d6f35a3755d7f29591a0f32064117f36c1ced5d53d702d8e5';

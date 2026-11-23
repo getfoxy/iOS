@@ -22335,8 +22335,10 @@ class Component extends DCLogic {
     const limitsIn = this.onchainAsk ? !!this.onchainAsk() : true;
     if (this._ocAddr && this._ocAddr.mint === W.mintUrl) return limitsIn ? this._ocAddr.address : '';
     if (this._ocMaking) return '';
-    /* A store without room is told once a visit: asking again at every redraw would only be refused again. */
-    if (this._ocFull) return '';
+    /* A store without room is told once a visit: asking again at every redraw would only be refused again. So is any other
+     * failure: each redraw asked the mint for a new address, with a toast, for as long as the screen was open (red team
+     * 2026-11-22 ONC-L1). The next visit asks again. */
+    if (this._ocFull || this._ocFailed) return '';
     if (this._homeGoing) {
       if (this._ocAddrWait !== this._homeGoing) {
         const trip = this._homeGoing;
@@ -22355,6 +22357,7 @@ class Component extends DCLogic {
     }, e => {
       this._ocMaking = false;
       if (e && e.storageFull) this._ocFull = true;
+      else this._ocFailed = true;
       this.setState({ ocErr: W.reason(e) });
       this.toast(W.reason(e), true);
     });
@@ -22366,7 +22369,7 @@ class Component extends DCLogic {
    * the watcher goes on asking about it. After every update (19-update-keypad-balance.js). */
   syncOcAddr() {
     const s = this.state || {};
-    if (!(s.screen === 'confirm' && s.recvRail === 'ON-CHAIN')) { this._ocAddr = null; this._ocFull = false; }
+    if (!(s.screen === 'confirm' && s.recvRail === 'ON-CHAIN')) { this._ocAddr = null; this._ocFull = false; this._ocFailed = false; }
   }
 
   /* What the receive screen shows under the QR on this network. */

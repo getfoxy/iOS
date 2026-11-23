@@ -640,6 +640,10 @@
       : age < ONCHAIN_DAILY_DAYS * day ? day             // up to a month: a day
       : 7 * day;                                         // after that: a week
     if ((Number(r && r.checked) || 0) > (Number(r && r.seenAt) || 0)) every = Math.min(every, day);
+    /* Money the mint holds for it and this wallet has not got (a deposit above the mint's ceiling, claimed a chunk at a
+     * time, or a claim whose answer was lost): asked every quarter hour until it is in, whatever the address's age. An old
+     * address took a day, then a week, a chunk (red team 2026-11-22 ONC-M5). */
+    if (onchainOwed(r) || onchainClaimOpen(r)) every = Math.min(every, 900000);
     return every;
   }
 
