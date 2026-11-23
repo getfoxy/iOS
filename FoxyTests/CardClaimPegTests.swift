@@ -132,4 +132,78 @@ final class CardClaimPegTests: XCTestCase {
         XCTAssertTrue(path.contains("self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)"))
         XCTAssertEqual(CardOwner.seenAfterSelect({ var s = CardOwner.Seen(); s.granted = true; s.key = [2]; return s }(), chosen: false), CardOwner.Seen())
     }
+
+    // MARK: AND-H10 (2026-11-23): a limit signed with nobody asked is held to the keeper's kept figures, never to GET_INFO's
+
+    private func limit(_ d: UInt32, _ t: UInt32, _ n: UInt32, _ r: UInt32) -> [UInt8] {
+        var v: [UInt8] = u32(d)
+        v += u32(t); v += u32(n); v.append(7); v += u32(r); v.append(1)
+        return v
+    }
+
+    func testAND_H10_aRelayedGetInfoSignsNoLimitUnasked() {
+        let key: [UInt8] = [0x02] + [UInt8](repeating: 0xAB, count: 32)
+        func req(_ v: [UInt8]) -> CardOwner.SignRequest {
+            CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 1, count: CardOwner.nonceLength), value: v)
+        }
+        let pegs = [CardOwner.Peg(card: key).with(CardOwner.figures(limit(100_000, 5_000, 2_000, 1_000))).with(rate: 1_000)]
+        for unit: UInt8 in [0x00, 0x01] {
+            var s = CardOwner.Seen()
+            s.key = key; s.owned = true; s.granted = true; s.unit = unit
+            s.rate = 1_000; s.said = 1_000; s.budget = 7; s.window = 1
+            s.limits = [.day: 0, .tap: 0, .noPin: 0]
+            XCTAssertFalse(CardOwner.signsUnasked(req(limit(0, 0, 0, 1_020)), seen: s, pegs: pegs), "unit \(unit): the relay's zeros")
+            s.limits = [.day: 0x7FFF_FFFF, .tap: 0x7FFF_FFFF, .noPin: 0x7FFF_FFFF]
+            XCTAssertFalse(CardOwner.signsUnasked(req(limit(0x7FFF_FFFF, 0x7FFF_FFFF, 0x7FFF_FFFF, 1_020)), seen: s, pegs: pegs), "unit \(unit): 0x7FFFFFFF")
+            s.limits = [.day: 100_000, .tap: 5_000, .noPin: 2_000]
+            XCTAssertTrue(CardOwner.signsUnasked(req(limit(100_000, 5_000, 2_000, 1_020)), seen: s, pegs: pegs), "unit \(unit): the routine rate update")
+            XCTAssertFalse(CardOwner.signsUnasked(req(limit(100_000, 5_000, 2_000, 1_020)), seen: s, pegs: [CardOwner.Peg(card: key).with(rate: 1_000)]),
+                           "unit \(unit): with no figures kept, the card's own figures ask the keeper")
+        }
+        // the same with the figures held as the card had them at its first owner's read (`held`): exact on either unit
+        let held = [CardOwner.Peg(card: key).with(rate: 1_000).holding([.day: 100_000, .tap: 5_000, .noPin: 2_000])]
+        for unit: UInt8 in [0x00, 0x01] {
+            var s = CardOwner.Seen()
+            s.key = key; s.owned = true; s.granted = true; s.unit = unit
+            s.rate = 1_000; s.said = 1_000; s.budget = 7; s.window = 1
+            s.limits = [.day: 0, .tap: 0, .noPin: 0]
+            XCTAssertFalse(CardOwner.signsUnasked(req(limit(0, 0, 0, 1_020)), seen: s, pegs: held), "unit \(unit), held: the relay's zeros")
+            s.limits = [.day: 100_000, .tap: 9_000, .noPin: 2_000]
+            XCTAssertFalse(CardOwner.signsUnasked(req(limit(100_000, 9_000, 2_000, 1_020)), seen: s, pegs: held), "unit \(unit), held: never re-pegged")
+            s.limits = [.day: 100_000, .tap: 5_000, .noPin: 2_000]
+            XCTAssertTrue(CardOwner.signsUnasked(req(limit(100_000, 5_000, 2_000, 1_020)), seen: s, pegs: held), "unit \(unit), held: the routine update")
+        }
+        // a bitcoin card's re-peg band still holds around the sats a figure was set at; a dollar card's figures never move
+        var btc = CardOwner.Seen()
+        btc.key = key; btc.owned = true; btc.granted = true; btc.unit = 0x00; btc.rate = 1_000; btc.said = 1_000; btc.budget = 7; btc.window = 1
+        btc.limits = [.day: 100_000, .tap: 5_000, .noPin: 2_000]
+        XCTAssertTrue(CardOwner.repegged(req(limit(100_000, 9_000, 2_000, 1_000)), seen: btc, pegs: pegs))
+        XCTAssertFalse(CardOwner.repegged(req(limit(100_000, 10_001, 2_000, 1_000)), seen: btc, pegs: pegs))
+        var usd = btc; usd.unit = 0x01
+        XCTAssertFalse(CardOwner.repegged(req(limit(100_000, 5_001, 2_000, 1_000)), seen: usd, pegs: pegs))
+    }
+
+    func testAND_H10_theFirstOwnersReadKeepsTheCardsFigures() {
+        let key: [UInt8] = [0x03] + [UInt8](repeating: 0x44, count: 32)
+        var s = CardOwner.Seen()
+        s.key = key; s.owned = true; s.granted = true
+        s.limits = [.day: 9, .tap: 8, .noPin: 7]
+        XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: s, pegs: [], lifted: false), [.day: 9, .tap: 8, .noPin: 7])
+        let some = [CardOwner.Peg(card: key, day: 1, tap: nil, noPin: nil, rate: 1_000)]
+        XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: s, pegs: some, lifted: false), [.tap: 8, .noPin: 7], "only figures none is kept for")
+        XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: s, pegs: [], lifted: true), "a lifted card's figures are not the keeper's")
+        var notGranted = s; notGranted.granted = false
+        XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: notGranted, pegs: [], lifted: false))
+        var unowned = s; unowned.owned = false
+        XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: unowned, pegs: [], lifted: false))
+        var signed = s; signed.rateSigned = true
+        XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: signed, pegs: [], lifted: false))
+        let full = (0..<CardOwner.mostPegs).map { n in CardOwner.Peg(card: [0x02, UInt8(n >> 8), UInt8(n & 0xff)] + [UInt8](repeating: 0x33, count: 30)) }
+        XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: s, pegs: full, lifted: false), "never once the pegs kept are full")
+        // the bridge adopts at GET_INFO and at GET_KEY, keeps a yes's figures on either unit, and starts afresh on another key
+        let src = (try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)) ?? ""
+        XCTAssertTrue(src.contains("if let key = cardSeen.key { adoptFigures(key) }") && src.contains("adoptRate(body)\n            adoptFigures(body)"))
+        XCTAssertTrue(src.contains("if let held = cardSeen.key, held != body { cardSeen = CardOwner.Seen() }"))
+        XCTAssertTrue(src.contains("if request.label == .setLimit, let numbers = cardApprovals[i].approval.numbers, !CardPegs.keep(card: request.key, numbers) {"))
+    }
 }

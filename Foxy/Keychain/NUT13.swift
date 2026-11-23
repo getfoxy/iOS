@@ -1133,6 +1133,26 @@ enum CardOwner {
         var tap: UInt32?
         var noPin: UInt32?
         var rate: UInt32?
+        /// Figures kept as the card held them at its first owner's read here (`figuresAdopted`), by name: the keeper's as they
+        /// stand, which a limit with nobody asked writes exactly, never re-pegged (red team 2026-11-23 AND-H10). Nil in a peg kept
+        /// before this was. A figure in `figures` is the keeper's set one, and wins.
+        var held: [String: UInt32]?
+
+        var heldFigures: [Figure: UInt32] {
+            var out: [Figure: UInt32] = [:]
+            for (name, n) in held ?? [:] { if let figure = Figure(rawValue: name) { out[figure] = n } }
+            return out
+        }
+
+        /// This peg with `figures` held as the card holds them (`held`), over what it held.
+        func holding(_ figures: [Figure: UInt32]) -> Peg {
+            guard !figures.isEmpty else { return self }
+            var out = self
+            var kept = held ?? [:]
+            for (figure, n) in figures { kept[figure.rawValue] = n }
+            out.held = kept
+            return out
+        }
 
         var figures: [Figure: UInt32] {
             var out: [Figure: UInt32] = [:]
@@ -1182,20 +1202,39 @@ enum CardOwner {
         return agreedRate(card, pegs: pegs) == 0 && pegs.count < mostPegs
     }
 
-    /// Whether every figure a limit carries is the card's own as it said it in this tap, or a figure pegged for this card whose sats
-    /// stay within half and twice of the sats it was pegged at. A figure pegged at 0 (turned off) never passes this way: a figure the
-    /// keeper turned off stays off on the card, so an honest write of it is the card's own figure, the first check; a 0 that passes
-    /// here could be a peg written by an answer nothing proves, turning every limit off unasked (red team 2026-11-22 H3). Only on a
-    /// bitcoin card (`seen.unit` 0): a dollar card's figures never move.
+    /// Whether every figure a limit carries is the figure kept for this card (the keeper's, `Peg`: set at its set-up or by a yes,
+    /// `figures`, or held as the card had it at the first owner's read that found none, `held`), or, on a bitcoin card (`seen.unit`
+    /// 0), a set figure whose sats stay within half and twice of the sats it was set at (a re-peg at today's price). Never merely because the card said it
+    /// in this tap: GET_INFO's figures are an answer nothing proves, and a relay that rewrote them had a routine rate update sign
+    /// every limit off, or each at 0x7FFFFFFF, with nobody asked (red team 2026-11-23 AND-H10). A figure kept at 0 (turned off)
+    /// passes only as 0, to a card that says 0. A dollar card's figures never move. Anything else asks the keeper.
     static func repegged(_ request: SignRequest, seen: Seen, pegs: [Peg]) -> Bool {
         guard let limits = seen.limits else { return false }
-        let peg = seen.unit == 0x00 ? pegs.first(where: { $0.card == request.key })?.figures ?? [:] : [:]
+        let peg = pegs.first(where: { $0.card == request.key })
+        let set = peg?.figures ?? [:], held = peg?.heldFigures ?? [:]
         return figures(request.value).allSatisfy { figure, n in
-            if limits[figure] == n { return true }
-            guard let was = peg[figure] else { return false }
-            if was == 0 { return false }
-            return UInt64(n) * 2 >= UInt64(was) && UInt64(n) <= UInt64(was) * 2
+            // a figure kept at 0 is written 0 again only to a card that says it holds 0 (red team 2026-11-22 H3)
+            if let was = set[figure] {
+                if n == was { return was != 0 || limits[figure] == 0 }
+                guard seen.unit == 0x00, was != 0 else { return false }
+                return UInt64(n) * 2 >= UInt64(was) && UInt64(n) <= UInt64(was) * 2
+            }
+            guard let was = held[figure] else { return false }
+            return n == was && (was != 0 || limits[figure] == 0)
         }
+    }
+
+    /// The figures a card said to its owner's grant in this tap (GET_INFO), taken as the keeper's (`Peg`) where none is kept for
+    /// them yet: a card set up before figures were kept, or on a phone restored from the words. As the rate is at its first owner's
+    /// read (`seedsAgreed`): only a card that said it has an owner, under the grant, with no lift kept for it (its figures are lifted
+    /// then, not the keeper's), before anything was signed in the tap, and only while the pegs kept have room. Nil for none.
+    static func figuresAdopted(card: [UInt8], seen: Seen, pegs: [Peg], lifted: Bool) -> [Figure: UInt32]? {
+        guard seen.owned, seen.granted, !lifted, !seen.rateSigned, seen.key == card, let limits = seen.limits else { return nil }
+        let peg = pegs.first(where: { $0.card == card })
+        guard peg != nil || pegs.count < mostPegs else { return nil }
+        let have = (peg?.figures ?? [:]).merging(peg?.heldFigures ?? [:]) { set, _ in set }
+        let missing = limits.filter { have[$0.key] == nil }
+        return missing.isEmpty ? nil : missing
     }
 
     /// What signs with nobody asked, because it changes nothing the keeper chose:

@@ -654,10 +654,10 @@ extension FoxyBridge {
                 print("[foxy] card: set-limit not signed: a lift kept for the card could not be let go")
                 return false
             }
-            /* a bitcoin card's figures the keeper set: pegged at the sats signed now, which a re-peg at a later price is held near
-             * (CardOwner.repegged); not on a dollar card, whose figures never move */
-            if request.label == .setLimit, cardSeen.unit == 0x00, let numbers = cardApprovals[i].approval.numbers,
-               cardApprovals[i].approval.cents == false, !CardPegs.keep(card: request.key, numbers) {
+            /* the figures the keeper set, kept as theirs, in the card's own unit (`matches` holds cents to a dollar card): what a
+             * limit written with nobody asked is held to (CardOwner.repegged), on a bitcoin card within a re-peg at a later price,
+             * on a dollar card exactly (AND-H10) */
+            if request.label == .setLimit, let numbers = cardApprovals[i].approval.numbers, !CardPegs.keep(card: request.key, numbers) {
                 print("[foxy] card: set-limit not signed: the sats the keeper's figures were set at could not be kept on the phone")
                 return false
             }
@@ -794,6 +794,8 @@ extension FoxyBridge {
             }
             // "no owner" and "an owner" never both held (CardOwner.seenAfterInfo)
             cardSeen = CardOwner.seenAfterInfo(cardSeen, body)
+            // the figures it said, kept as the keeper's where none are kept yet (CardOwner.figuresAdopted, AND-H10)
+            if let key = cardSeen.key { adoptFigures(key) }
             // the rate the card said to its owner in this tap, which a rate written with nobody asked is held near
             if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) {
                 cardSeen.rate = rate
@@ -802,11 +804,14 @@ extension FoxyBridge {
             }
         case 0x10:
             guard body.count == 33 else { break }
+            // another key in the same tap is another card: nothing the first one said is this one's (AND-H10, GET_KEY mid-tap)
+            if let held = cardSeen.key, held != body { cardSeen = CardOwner.Seen() }
             // whether this key has taken an owner before, as it stood when the card first gave it in this tap
             if cardSeen.key != body { cardSeen.setUpBefore = CardsSetUp.has(body) }
             cardSeen.key = body
             // the rate the card said before its key, where a tap asked them in that order
             adoptRate(body)
+            adoptFigures(body)
         // the card proved it holds the key it gave (AUTH), checked here: what a claim in this tap may peg (CardOwner.pegsAtClaim)
         case 0x15:
             if let key = cardSeen.key, CardOwner.authProved(command: c, answer: body, key: key) {
@@ -867,6 +872,14 @@ extension FoxyBridge {
             }
         default: break
         }
+    }
+
+    /// A card's figures said to its owner's grant in this tap, kept as the keeper's where none are kept for it (CardOwner.figuresAdopted):
+    /// what a limit written with nobody asked is held to (CardOwner.repegged), never the figures said in the tap itself (AND-H10).
+    func adoptFigures(_ key: [UInt8]) {
+        let lifted = CardLifts.kept().contains { $0.card == key }
+        guard let figures = CardOwner.figuresAdopted(card: key, seen: cardSeen, pegs: CardPegs.kept(), lifted: lifted) else { return }
+        if !CardPegs.keep(card: key, holding: figures) { print("[foxy] card: the figures it holds could not be kept on the phone as the keeper's") }
     }
 
     /* A card this phone kept no agreed rate for (one set up before it was kept): the rate it said in this tap is taken as the one agreed,
@@ -1225,6 +1238,13 @@ enum CardPegs {
     static func keep(card: [UInt8], _ figures: [CardOwner.Figure: UInt32]) -> Bool {
         let list = kept()
         let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(figures)
+        return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
+    }
+
+    /// Whether the card's peg now holds `figures` as the card held them at its first owner's read here (CardOwner.figuresAdopted).
+    static func keep(card: [UInt8], holding figures: [CardOwner.Figure: UInt32]) -> Bool {
+        let list = kept()
+        let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).holding(figures)
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
     }
 
