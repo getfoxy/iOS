@@ -124,7 +124,8 @@ function moneyLike(name, value, ms) {
   if (name === 'foxy.cashu.onchain.out') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
     if (!Array.isArray(p)) return !blank(p);
-    return p.some((r) => (isMap(r) ? holds(r.proofs) || holds(r.outputs) || String(typeof r.state === 'string' ? r.state : '').toUpperCase() !== 'PAID' : r !== null));
+    // (PAID with its change's outputs still on it: carried, build 3)
+    return p.some((r) => (isMap(r) ? holds(r.proofs) || String(typeof r.state === 'string' ? r.state : '').toUpperCase() !== 'PAID' : r !== null));
   }
   if (name === 'foxy.flashcard.kept') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
@@ -134,7 +135,8 @@ function moneyLike(name, value, ms) {
   if (name === 'foxy.flashcard.swaps') {
     if (p === undefined) return EMPTY.indexOf(value) < 0;
     if (!Array.isArray(p)) return !blank(p);
-    return p.some((r) => (isMap(r) ? (r.asked !== undefined && r.asked !== null) || (r.change !== undefined && r.change !== null) : r !== null));
+    // (the card's own change with no signature awaited: carried, build 3)
+    return p.some((r) => (isMap(r) ? (r.asked !== undefined && r.asked !== null) : r !== null));
   }
   if (name === 'foxy.till.outbox') {
     // money while a row is not sent (the wallet's `!r.sentAt`) or is stranded; a sent row's proofs are the keeper's
@@ -250,13 +252,18 @@ const rowOf = (s, k) => { const r = s.rows.find((x) => x[0] === k); return r ? r
  * something in them (a cashier code while its sales are listened for), and invoices whose own record says they ran out,
  * which no mint has settled while the record is there. */
 const CARRIED_SINCE_2 = ['foxy.flashcard.cards', 'foxy.flashcard.loaded', 'foxy.flashcard.seen', 'foxy.till.sales', 'foxy.cashu.quarantine'];
+const CARRIED_SINCE_3 = ['foxy.cashu.onchain.out', 'foxy.flashcard.swaps'];
 const CARRIED = new Set(['foxy.till.passes', 'foxy.req.lockkeys', 'foxy.flashcard.lifted', 'foxy.flashcard.due', 'foxy.cid.recover',
-  'foxy.cid.shown', 'foxy.cid.ids', 'foxy.cid.any'].concat(CARRIED_SINCE_2));
+  'foxy.cid.shown', 'foxy.cid.ids', 'foxy.cid.any'].concat(CARRIED_SINCE_2, CARRIED_SINCE_3));
 function kept(name, value, ms) {
   const p = parse(value);
   if (p === undefined) return false;
   if (name === KEYS.quotes || name === KEYS.quotesOld) return Array.isArray(p) && p.some((e) => !!quoteAsk(e));
   if (name === 'foxy.till.passes') return Array.isArray(p) && p.some((r) => isMap(r) && num(r.exp) + 7 * 86400 > ms / 1000);
+  // build 3: a PAID payout that still names its change's outputs; a card's swap row with the card's own change
+  if (name === 'foxy.cashu.onchain.out') return Array.isArray(p) && p.some((r) => isMap(r) && String(typeof r.state === 'string' ? r.state : '').toUpperCase() === 'PAID'
+    && r.outputs !== undefined && r.outputs !== null && !(Array.isArray(r.outputs) && !r.outputs.length));
+  if (name === 'foxy.flashcard.swaps') return Array.isArray(p) && p.some((r) => isMap(r) && r.change !== undefined && r.change !== null);
   return CARRIED.has(name) && !blank(p);
 }
 

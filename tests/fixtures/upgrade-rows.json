@@ -6,6 +6,7 @@
    "why": "a payout the mint says confirmed (onchainFollow: PAID, proofs and outputs cleared)",
    "key": "foxy.cashu.onchain.out",
    "money": false,
+   "carried": false,
    "value": "[{\"quote\":\"q1\",\"address\":\"bc1qx\",\"sats\":5000,\"feeSats\":312,\"splitFee\":0,\"proofs\":[],\"at\":1787000000000,\"mint\":\"https://m.test\",\"state\":\"PAID\",\"outputs\":[]}]"
   },
   {
@@ -45,9 +46,10 @@
    "value": "[{\"id\":\"r3\",\"state\":\"claimed\",\"proofs\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\",\"C\":\"02aa\"}]}]"
   },
   {
-   "why": "a payout PAID whose change outputs were not cleared",
+   "why": "a payout PAID whose change outputs were not cleared (onchainPay: PAID in the melt's answer with no change in hand); carried, build 3",
    "key": "foxy.cashu.onchain.out",
-   "money": true,
+   "money": false,
+   "carried": true,
    "value": "[{\"quote\":\"q5\",\"proofs\":[],\"outputs\":[{\"amount\":0,\"id\":\"00ab\",\"B_\":\"02bb\"}],\"state\":\"PAID\"}]"
   },
   {
@@ -102,6 +104,7 @@
    "why": "a card swap's row once its signature is in hand (cardSwapSettled: the outputs and nothing else)",
    "key": "foxy.flashcard.swaps",
    "money": false,
+   "carried": false,
    "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\"}]"
   },
   {
@@ -117,9 +120,10 @@
    "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\",\"asked\":{\"card\":\"02cc\",\"pieces\":[{\"amount\":8,\"id\":\"00ab\",\"secret\":\"s1\"}],\"forHash\":\"h1\"}}]"
   },
   {
-   "why": "a card swap's row with the card's own change",
+   "why": "a card swap's row with the card's own change and no signature awaited (kept 35 days and more); carried, build 3",
    "key": "foxy.flashcard.swaps",
-   "money": true,
+   "money": false,
+   "carried": true,
    "value": "[{\"id\":\"p1\",\"keyset\":\"00ab\",\"counter\":4,\"amounts\":[8,2],\"digest\":\"ff\",\"at\":1787000000000,\"unit\":\"sat\",\"change\":{\"card\":\"02cc\",\"forHash\":\"h1\",\"date\":1787000000,\"mint\":\"https://m.test\",\"outs\":[{\"amount\":2,\"B_\":\"02bb\"}]}}]"
   },
   {
