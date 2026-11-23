@@ -63,7 +63,8 @@ const B = 'bc1qaddressbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     JSON.stringify({ paid, asks: asks.map((x) => x.sats) }));
   // and one for another address
   asks.length = 0;
-  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 6000, ocBusy: false,
+  // (the ask SEND made just above is still out: a plan on screen while it is cannot be paid, so this one is set as landed)
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 6000, ocBusy: false, ocQuoting: false,
     ocPlan: { id: 'q-old', address: A, sats: 6000, options: [{ index: 0, fee: 10, blocks: 1 }] }, ocFee: 0 });
   a.ocPay();
   await settle();
@@ -86,6 +87,83 @@ const B = 'bc1qaddressbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const row = spec && spec.rows && spec.rows.filter((r) => r && JSON.stringify(r).indexOf('DELIVERED TO') >= 0)[0];
   check('the confirmation names the quote\'s address and amount', !!spec && !!row && JSON.stringify(row).indexOf(A.slice(0, 12)) >= 0
     && String(spec.amount).indexOf('9') >= 0 && String(spec.amount).indexOf('7') < 0, JSON.stringify(spec).slice(0, 600));
+
+  // ---- asking again (ONC-C1) ----
+  asks.length = 0; paid.length = 0;
+  const oldPlan = { id: 'q-again', address: B, sats: 8000, options: [{ index: 0, fee: 10, blocks: 1 }] };
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 8000, ocBusy: false, ocQuoting: false, ocErr: 'x', ocPlan: oldPlan, ocFee: 0 });
+  a.ocQuote();
+  check('asking again clears the plan on screen at once', !a.state.ocPlan && a.state.ocFee == null && a.state.ocQuoting === true,
+    JSON.stringify({ plan: a.state.ocPlan, fee: a.state.ocFee }));
+  a.setState({ ocPlan: oldPlan, ocFee: 0 });
+  a.ocPay();
+  await settle();
+  check('and SEND pays nothing while the new quote is out', paid.length === 0, JSON.stringify(paid));
+  asks[0].res(planOf(asks[0], 10));
+  await settle();
+  a.ocPay();
+  await settle();
+  check('once it lands, SEND pays the new one', paid.length === 1 && paid[0].id === 'q-8000', JSON.stringify(paid.map((x) => x.id)));
+  W.onchainPay = (plan) => { paid.push(plan); return Promise.resolve({ state: 'PAID', outpoint: '', sats: plan.sats, quote: plan.id }); };
+
+  // ---- a payout whose answer was lost (ONC-X1) ----
+  const cards = [];
+  const realCard = a.blockedCard;
+  a.blockedCard = (kind, over) => cards.push({ kind, over });
+  let pendingShown = 0;
+  a.showPayPending = () => { pendingShown++; };
+  a.hideMelt = () => {}; a.showMelt = () => {}; a.meltSays = () => {};
+  a.refreshBalance = () => {}; a.loadHistory = () => {}; a.onchainWatchLater = () => {};
+  const realOpen = W.onchainOpen, realSending = W.onchainSending, realAway = W.onchainSendingAway;
+  const onFile = {};
+  W.onchainOpen = (id) => !!onFile[id];
+  W.onchainSending = () => []; W.onchainSendingAway = () => [];
+  paid.length = 0; asks.length = 0;
+  W.onchainPay = (plan) => { paid.push(plan); onFile[plan.id] = true; return Promise.reject(new Error('the mint did not answer within 60s.')); };
+  const lostPlan = { id: 'q-lost', address: B, sats: 50000, options: [{ index: 0, fee: 500, blocks: 1 }] };
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 50000, ocBusy: false, ocErr: '', ocPlan: lostPlan, ocFee: 0 });
+  a.ocPay();
+  await settle();
+  check('a lost payout answer shows the pending screen, not TRY AGAIN',
+    pendingShown === 1 && !a.state.ocErr && a.state.screen === 'home', JSON.stringify({ pendingShown, err: a.state.ocErr, screen: a.state.screen }));
+  check('and clears the plan, so nothing on screen can pay that quote again',
+    !a.state.ocPlan && !a.state.ocTo && !a.state.ocSats, JSON.stringify({ plan: a.state.ocPlan, to: a.state.ocTo, sats: a.state.ocSats }));
+  a.ocQuote();
+  a.ocPay();
+  await settle();
+  check('after it, neither asking again nor SEND pays anything', paid.length === 1 && asks.length === 0,
+    JSON.stringify({ paid: paid.length, asks: asks.length }));
+  // a refusal before anything was sent still offers TRY AGAIN
+  paid.length = 0; pendingShown = 0;
+  W.onchainPay = (plan) => { paid.push(plan); return Promise.reject(new Error('That is more than your balance.')); };
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 50000, ocBusy: false, ocErr: '', ocPlan: Object.assign({}, lostPlan, { id: 'q-short' }), ocFee: 0 });
+  a.ocPay();
+  await settle();
+  check('a refusal with nothing on file still says why, with TRY AGAIN', pendingShown === 0 && /balance/.test(a.state.ocErr || ''),
+    JSON.stringify({ pendingShown, err: a.state.ocErr }));
+  // a second payout to an address that has one going through: asked first
+  paid.length = 0; cards.length = 0;
+  W.onchainPay = (plan) => { paid.push(plan); return Promise.resolve({ state: 'PENDING', outpoint: '', sats: plan.sats, quote: plan.id }); };
+  a.announcePayment = () => {};
+  W.onchainSending = () => [{ quote: 'q-lost', address: B.toUpperCase(), sats: 50000, state: 'UNKNOWN' }];
+  const second = Object.assign({}, lostPlan, { id: 'q-new' });
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 50000, ocBusy: false, ocErr: '', ocPlan: second, ocFee: 0 });
+  a.ocPay();
+  await settle();
+  const twiceCard = cards.filter((c) => c.kind === 'ocTwice')[0];
+  check('a new payout to an address with one still going through is asked first', paid.length === 0 && !!twiceCard
+    && twiceCard.over.retry === 'GO AHEAD' && twiceCard.over.shut && twiceCard.over.shut.label === 'CANCEL', JSON.stringify({ paid: paid.length, cards }));
+  if (twiceCard) twiceCard.over.go();
+  await settle();
+  check('and GO AHEAD pays it', paid.length === 1 && paid[0].id === 'q-new', JSON.stringify(paid.map((x) => x.id)));
+  W.onchainSending = () => [{ quote: 'q-lost', address: A, sats: 50000, state: 'UNKNOWN' }];
+  paid.length = 0; cards.length = 0;
+  a.setState({ screen: 'ocConfirm', ocTo: B, ocSats: 50000, ocBusy: false, ocErr: '', ocPlan: Object.assign({}, lostPlan, { id: 'q-third' }), ocFee: 0 });
+  a.ocPay();
+  await settle();
+  check('one going through to another address asks nothing', paid.length === 1 && !cards.length, JSON.stringify({ paid: paid.length, cards }));
+  W.onchainOpen = realOpen; W.onchainSending = realSending; W.onchainSendingAway = realAway;
+  a.blockedCard = realCard;
 
   // ---- between mints ----
   const trAsks = [];

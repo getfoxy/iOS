@@ -1265,6 +1265,8 @@
       pile.forEach(function (p) { if (p && p.secret) have[p.secret] = true; });
       var add = h.proofs.filter(function (p) { return p && p.secret && !have[p.secret] && !(skip && skip[p.secret]); });
       if (add.length) setProofs(pile.concat(add), h.mint, null, h.unit);
+      // a pile with money in it again is never under a mint hidden from the list (as `addProofs` does, SWP-H4)
+      if (add.length && mintHidden(h.mint)) unhideMint(h.mint, true);
       console.log('[foxy] ' + formatAmount(sumProofs(h.proofs), h.unit || 'sat') + ' held back for a swap the mint never made is in the pile again');
     }
     all = load(K.held, {});

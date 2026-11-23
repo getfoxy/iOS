@@ -95,10 +95,15 @@ async function run() {
     ok(c.W.heldSats() === held, 'asked straight away, it is still held: the answer may only be late', String(c.W.heldSats()));
 
     // twenty seconds on, the mint has made nothing and the piece is unspent
+    /* (and the mint was taken off the list meanwhile: the piece that comes back puts it on again, as money landing in a pile
+     * does, SWP-H4) */
+    c.storage.setItem('foxy.cashu.mints.hidden', JSON.stringify([MINT]));
     age(c, 30);
     await c.W.recoverSwaps();
     await settle();
     ok(c.W.heldSats() === 0, 'half a minute on, a swap the mint never made lets its piece go', String(c.W.heldSats()));
+    ok(!c.W.mintHidden(MINT), 'and a mint removed while it was held is on the list again, with the piece back in its pile',
+      JSON.stringify(c.W.mintsHidden()));
     ok((await c.W.balanceSats()) === whole, 'and the balance is whole again', String(await c.W.balanceSats()) + ' of ' + whole);
     ok(swaps(c).length === 0, 'with the record dropped');
   }
