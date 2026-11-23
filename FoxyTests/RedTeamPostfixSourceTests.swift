@@ -166,4 +166,27 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(open[wait.upperBound...].prefix(500).contains("guard let self, run == self.storeRun else { return }"), String(open[wait.upperBound...].prefix(500)))
         XCTAssertFalse(src.contains("asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openStore() }"))
     }
+
+    // MARK: Tor
+
+    /// P2 TorService: a control link made again while Foxy is put away keeps Tor off the network and leaves the set-up for the
+    /// return; a set-up on a link clears what waited for one; a set-up with the network there is off for a blackout no longer;
+    /// and an Orbot change during a set-up runs the set-up again instead of applying the old transport under it.
+    func testTorStaysOffWhilePutAwayAndASetUpRunsWithOrbotAsItIs() throws {
+        let src = try source("Foxy/Tor/TorService.swift")
+        XCTAssertTrue(src.contains("""
+                            if setUpPending {
+                                if parked {
+        """) && src.contains("setConf(ctrl, [\"DisableNetwork=1\"], timeout: 4) { _, _ in }\n                        } else {\n                            setUpPending = false"))
+        let setUp = body(src, "    static func setUp(_ reason: String, returning: Bool = false, continuing: Bool = false) {")
+        guard let link = setUp.range(of: "guard let ctrl = controller else {"), let clear = setUp.range(of: "        setUpPending = false\n"),
+              let blackout = setUp.range(of: "if !Route.hasNetwork {"), let off = setUp.range(of: "        offForBlackout = false\n") else {
+            return XCTFail("setUp: \(setUp.prefix(300))")
+        }
+        XCTAssertLessThan(link.lowerBound, clear.lowerBound)
+        XCTAssertLessThan(blackout.lowerBound, off.lowerBound)
+        let reapply = body(src, "    private static func reapply() {")
+        XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            setUp(\"Orbot changed\")\n            return\n        }"), reapply)
+    }
+
 }
