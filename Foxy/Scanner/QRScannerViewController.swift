@@ -19,6 +19,9 @@ final class QRScannerViewController: UIViewController {
     private let prompt: String
     private let done: (Result<String, Error>) -> Void
     private let session = AVCaptureSession()
+    /// The one serial queue the session is started and stopped on, so a stop asked while the start is still under way runs
+    /// after it and the camera never stays on (red team 2026-11-23, LOCK-H2/H3c).
+    private let sessionQueue = DispatchQueue(label: "foxy.scanner.session", qos: .userInitiated)
     private var preview: AVCaptureVideoPreviewLayer?
     private var finished = false
     /// A token shown as an animated QR code (cashu.me) arrives a frame at a time.
@@ -54,6 +57,8 @@ final class QRScannerViewController: UIViewController {
     }
 
     private func configure() {
+        // cancelled, or gone to the background, while the camera's permission was asked: no session is set up for it
+        guard !finished else { return }
         guard let device = ScanCamera.pick(),
               let input = try? AVCaptureDeviceInput(device: device),
               session.canAddInput(input) else {
@@ -91,7 +96,7 @@ final class QRScannerViewController: UIViewController {
         preview = layer
 
         // starting the session blocks, so keep it off the main thread
-        DispatchQueue.global(qos: .userInitiated).async { self.session.startRunning() }
+        sessionQueue.async { self.session.startRunning() }
     }
 
     /* Focus on something close, which is where the codes are.
@@ -184,9 +189,8 @@ final class QRScannerViewController: UIViewController {
     private func finish(_ result: Result<String, Error>, animated: Bool = true) {
         guard !finished else { return }        // a steady hand fires this twice
         finished = true
-        if session.isRunning {
-            DispatchQueue.global(qos: .userInitiated).async { self.session.stopRunning() }
-        }
+        // always, on the start's own queue: a start still under way (`isRunning` false yet) is stopped once it is done
+        sessionQueue.async { self.session.stopRunning() }
         dismiss(animated: animated) { self.done(result) }
     }
 }

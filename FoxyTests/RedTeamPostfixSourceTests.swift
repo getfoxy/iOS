@@ -116,4 +116,37 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(answer.contains("if let onionInbox, self.inbox !== onionInbox || !onionInbox.isOpen {"), answer)
         XCTAssertEqual(delivery.components(separatedBy: "answerInboxOpen(id: id, onion: url.absoluteString, of: ").count, 4, "every caller names its inbox")
     }
+
+    // MARK: The camera and the alerts
+
+    /// LOCK-H2/H3c: the full-screen scanner starts and stops its session on one serial queue, and stops it always, so a
+    /// cancel while the start is still under way does not leave the camera on; no session is set up once it has finished.
+    func testTheScannerAlwaysStopsItsCameraOnTheStartsQueue() throws {
+        let src = try source("Foxy/Scanner/QRScannerViewController.swift")
+        XCTAssertTrue(src.contains("sessionQueue.async { self.session.startRunning() }"))
+        let finish = body(src, "    private func finish(_ result: Result<String, Error>, animated: Bool = true) {")
+        XCTAssertTrue(finish.contains("sessionQueue.async { self.session.stopRunning() }"), finish)
+        XCTAssertFalse(finish.contains("if session.isRunning"))
+        XCTAssertFalse(src.contains("DispatchQueue.global(qos: .userInitiated).async { self.session"))
+        XCTAssertTrue(body(src, "    private func configure() {").contains("guard !finished else { return }"))
+    }
+
+    /// P2 LiveScanner: set up only once the camera's input is in (a first set-up that failed is tried again), and what is
+    /// wanted is read on the work queue behind a lock.
+    func testTheLivePaneIsSetUpAgainAfterAFailureAndItsWishIsLocked() throws {
+        let src = try source("Foxy/Scanner/LiveScanner.swift")
+        let configure = body(src, "    private func configure() {")
+        guard let input = configure.range(of: "session.addInput(input)"), let set = configure.range(of: "configured = true") else {
+            return XCTFail(configure)
+        }
+        XCTAssertLessThan(input.lowerBound, set.lowerBound)
+        XCTAssertTrue(src.contains("private let wantedLock = NSLock()") && src.contains("get { wantedLock.lock(); defer { wantedLock.unlock() }; return wantedValue }"))
+    }
+
+    /// LOCK-H2/H3a: the alerts going down for the background go at once, with no animation over the lock.
+    func testAlertsCancelledForTheBackgroundGoDownAtOnce() throws {
+        let src = try source("Foxy/Bridge/NativePrompts.swift")
+        XCTAssertTrue(body(src, "    func cancelAll() {").contains("(shown.dismissAtOnce ?? shown.dismiss)()"))
+        XCTAssertTrue(src.contains("alert.dismiss(animated: false)"))
+    }
 }
