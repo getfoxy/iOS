@@ -49616,6 +49616,61 @@
       var usdSaid = said ? Number(said[1]) : 0, rateSaid = saidRate ? Number(saidRate[1]) : 0;
       if (reqUnit === 'sat' && amount > 0 && usdSaid > 0
           && !(rateSaid > 0 && Math.abs(amount - Math.ceil(usdSaid * 1e6 / rateSaid)) <= 1)) { usdSaid = 0; rateSaid = 0; saidAt = null; }
+      /* The lock a request asks for (NUT-10 inside NUT-18), read whole or refused whole.
+       *
+       * Foxy makes one shape of lock (`sendToken`): one compressed key, with or
+       * without a date and one refund key after it, with or without the
+       * one-signature flag. A request asking for that is paid with exactly
+       * that lock. Anything else — another kind (HTLC), a key that is not a
+       * compressed point on the curve, more keys or more signatures, a tag
+       * Foxy does not know, a tag said twice, a refund key with no date — is
+       * refused, never paid as the part of it that could be read. */
+      var lockRead = (function (n10) {
+        if (n10 == null) return null;
+        var NO = 'That request asks for a lock Foxy can\u2019t make. Nothing was sent.';
+        var KEY = /^0[23][0-9a-f]{64}$/;
+        var onCurve = function (k) {
+          if (typeof k !== 'string' || !KEY.test(k.toLowerCase())) return false;
+          try { CT.pointFromHex(k.toLowerCase()); return true; } catch (eK) { return false; }
+        };
+        if (typeof n10 !== 'object' || n10.kind !== 'P2PK' || !onCurve(n10.data)) return { refused: NO };
+        var out = { key: String(n10.data).toLowerCase(), until: 0, refund: '', sigAll: false };
+        var tags = n10.tags == null ? [] : n10.tags;
+        if (!Array.isArray(tags)) return { refused: NO };
+        var seen = {}, refunds = 0, refundSigs = '';
+        for (var i = 0; i < tags.length; i++) {
+          var tg = tags[i];
+          if (!Array.isArray(tg) || typeof tg[0] !== 'string') return { refused: NO };
+          var name = tg[0], vals = tg.slice(1);
+          if (vals.some(function (v) { return typeof v !== 'string'; })) return { refused: NO };
+          if (seen[name]) return { refused: NO };
+          seen[name] = true;
+          if (name === 'sigflag') {
+            if (vals.length !== 1 || (vals[0] !== 'SIG_INPUTS' && vals[0] !== 'SIG_ALL')) return { refused: NO };
+            out.sigAll = vals[0] === 'SIG_ALL';
+          } else if (name === 'n_sigs') {
+            if (vals.length !== 1 || vals[0] !== '1') return { refused: NO };
+          } else if (name === 'pubkeys') {
+            if (vals.length) return { refused: NO };          // a second key: Foxy locks to one
+          } else if (name === 'locktime') {
+            if (vals.length !== 1 || !/^[1-9][0-9]{0,11}$/.test(vals[0])) return { refused: NO };
+            out.until = Number(vals[0]);
+          } else if (name === 'refund') {
+            if (vals.length !== 1 || !onCurve(vals[0])) return { refused: NO };
+            out.refund = vals[0].toLowerCase();
+            refunds = 1;
+          } else if (name === 'n_sigs_refund') {
+            if (vals.length !== 1) return { refused: NO };
+            refundSigs = vals[0];
+          } else {
+            return { refused: NO };
+          }
+        }
+        // a refund key works only after a date, and Foxy names one refund key and asks one signature of it
+        if (refunds && !out.until) return { refused: NO };
+        if (refundSigs && (refundSigs !== '1' || !refunds)) return { refused: NO };
+        return out;
+      })(r.nut10);
       return {
         id: str(r.id),
         unit: reqUnit,
@@ -49623,12 +49678,18 @@
         sats: reqUnit === 'sat' ? amount : null,
         /* The key the payer must lock its ecash to, if this request asks for
          * one. Checked for shape here so nothing downstream has to wonder: a
-         * compressed secp256k1 point and nothing else. */
-        lockTo: (function () {
-          var n10 = r.nut10;
-          if (!n10 || n10.kind !== 'P2PK' || typeof n10.data !== 'string') return '';
-          return /^0[23][0-9a-f]{64}$/i.test(n10.data) ? n10.data : '';
-        })(),
+         * compressed secp256k1 point on the curve and nothing else. */
+        lockTo: lockRead && lockRead.key ? lockRead.key : '',
+        /* The whole lock, as Foxy will make it (`lockTo` above, and what goes
+         * with it: a date after which a refund key may take it back, and the
+         * one-signature flag), or null where none was asked for. */
+        lock: lockRead && lockRead.key ? lockRead : null,
+        /* Why the lock asked for cannot be made, or ''. A lock Foxy read in
+         * part was paid as the part it read: an HTLC or an x-only key paid
+         * with no lock at all, and a 2-of-2 lock paid to one of its keys with
+         * the rest dropped (red team FSV-H1). Such a request is now refused
+         * whole, by `payRequest` and by the screen that opens it. */
+        lockRefused: lockRead && lockRead.refused ? lockRead.refused : '',
         /* Text only: a crafted request carried numbers and byte arrays here.
          * In the wallet's own spelling (`canonicalMint`), so a mint written
          * with capitals or :443 is the mint it is, wherever it is compared. */
@@ -52126,6 +52187,23 @@
      * Both for ecash taken with no route, where the mint cannot be asked
      * whether these proofs have been through here before (19-bill-split.js). */
     piecesFingerprint: function (list) { return piecesFingerprint(list); },
+
+    /* What `sendToken` is told to make a request's lock with: the key, and
+     * where the request asked for them (`decodeRequest` `lock`) its date, its
+     * refund key and its one-signature flag. `base` is the rest of the send's
+     * options. Used by `payRequest` and by the screen that makes a token for
+     * a request, so both make the same lock. */
+    requestLockOpts: function (lockTo, lock, base) {
+      var o = Object.assign({}, base || {}, { lockTo: lockTo });
+      if (lock && lock.key === lockTo) {
+        if (lock.until > 0) {
+          o.lockUntil = lock.until;
+          if (lock.refund) o.refundTo = lock.refund;
+        }
+        if (lock.sigAll) o.sigAll = true;
+      }
+      return o;
+    },
     txSeen: function (hash) { return txSeen(hash); },
 
     unwrap: function (text) {
@@ -54590,6 +54668,8 @@
        * request's unit. A request that names none is in sats. */
       var reqUnit = unitOf((req && req.unit) || 'sat') || String((req && req.unit) || '');
       if (reqUnit !== 'sat' && reqUnit !== 'usd') return Promise.reject(new Error('That request is not for sats or dollars.'));
+      /* A lock Foxy cannot make exactly is refused, before anything (`decodeRequest` `lockRefused`, red team FSV-H1). */
+      if (req && req.lockRefused) return Promise.reject(new Error(String(req.lockRefused)));
       var want = Math.round(Number(reqUnit === 'sat' ? (req.sats != null ? req.sats : req.amount) : req.amount) || 0);
       /* Whether the lock the request asked for can be made is decided by the
        * route, once, a few lines down. A route two seconds off is waited for
@@ -54633,6 +54713,9 @@
        * only by the phone that asked, so a token taken off the air or off a
        * relay is worthless. Without a lock it is what it always was. */
       var lockTo = typeof req.lockTo === 'string' ? req.lockTo : '';
+      // and the rest of the lock, made as asked: a date with its refund key, the one-signature flag (`decodeRequest` `lock`)
+      var lockMore = (lockTo && req.lock && req.lock.key === lockTo) ? req.lock : null;
+      var lockExtra = !!(lockMore && (lockMore.until > 0 || lockMore.refund || lockMore.sigAll));
       /* A lock this phone cannot make is dropped, not failed on.
        *
        * Locking means swapping at the mint, which needs a route. A request
@@ -54652,6 +54735,12 @@
        *
        * The link itself is not the exposure a lock guards against: the tap is
        * sealed and the four digits are on both screens. */
+      /* Only a plain lock, one key and nothing else. A lock with a date, a
+       * refund key or the one-signature flag says more than who may spend it,
+       * so it is made as asked or not at all. */
+      if (lockExtra && !routeOpen()) {
+        return Promise.reject(new Error('A locked payment needs the mint, and this phone is offline. Nothing was sent.'));
+      }
       if (lockTo && !routeOpen()) {
         console.log('[foxy] this phone has no route, so the lock the request asked for'
           + ' is dropped and the exact amount is paid from pieces on hand');
@@ -54778,7 +54867,7 @@
             + ' while it was being made, from ' + (boundAt || 'no mint'));
           throw new Error('The phone moved to another mint while this payment was being made, so it was stopped. Nothing was sent.');
         }
-        return FoxyWallet.sendToken(want, lockTo ? { unit: reqUnit, lockTo: lockTo, inflight: true }
+        return FoxyWallet.sendToken(want, lockTo ? FoxyWallet.requestLockOpts(lockTo, lockMore, { unit: reqUnit, inflight: true })
                                                  : { unit: reqUnit, cover: !!req.viaTap,
                                                      inflight: true, changeKey: changeKeyEarly,
                                                      overpayOk: !!(opts && opts.overpayOk) });
@@ -60850,4 +60939,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0e7438233cbf561ba7b4782ea73c8f5db42a279c6aee210a398ab7ea0ce3b746';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'aef6b4ef810eb571a818974478da339c635fa72c56f014ae83bd5eef2df92ff0';

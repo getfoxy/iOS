@@ -155,6 +155,7 @@ check "reclaim after kill" 1 node tests/reclaim-kill.js
 check "split doors"    1 node tests/split-doors.js
 check "split issued"   1 node tests/split-issued.js
 check "p2pk round trip" 1 node tests/p2pk-round-trip.js
+check "request locks"  1 node tests/request-locks.js
 check "offline accept" 1 node tests/offline-accept.js
 check "claimed once"   1 node tests/claimed-once.js
 check "net of fee"     1 node tests/net-of-fee.js

@@ -4200,6 +4200,14 @@ class Component extends DCLogic {
      * set is a stale one. */
     this.setState({ reqBusy: false });
     if (!req) { this.toast('That request could not be read.', true); return; }
+    /* A lock Foxy cannot make exactly (an HTLC, an x-only key, two keys): refused here, before any screen, and the
+     * other phone of a tap is told (`decodeRequest` `lockRefused`, red team FSV-H1). */
+    if (req.lockRefused) {
+      console.warn('[foxy] request: it asks for a lock Foxy cannot make, so it is refused');
+      if (opts && opts.viaTap && W.tapQuote) W.tapQuote(JSON.stringify({ gaveUp: req.lockRefused })).catch(() => {});
+      this.toast(req.lockRefused, true);
+      return;
+    }
     /* A request in dollars is paid in dollar ecash, from the dollar balance,
      * at the mint that issues it, with no price anywhere. Only at the mint this
      * phone is on, and only where that mint holds dollars: dollar ecash is not
@@ -4928,8 +4936,12 @@ class Component extends DCLogic {
        * cannot make exactly is covered and the difference is change, which is
        * the person's to agree to first. It used to fall through to a swap and
        * say "this needs a connection" about a payment that needed none. */
-      : W.sendToken(amt, (req.lockTo && !(this.offlineNow && this.offlineNow()))
-          ? { unit: req.unit || 'sat', lockTo: req.lockTo }
+      /* A lock with more than a key (a date, a refund key, the one-signature flag) is made as asked or not at all:
+       * offline, `sendToken` refuses it rather than drop it. */
+      : W.sendToken(amt, (req.lockTo && (!(this.offlineNow && this.offlineNow())
+            || (req.lock && (req.lock.until > 0 || req.lock.refund || req.lock.sigAll))))
+          ? (W.requestLockOpts ? W.requestLockOpts(req.lockTo, req.lock, { unit: req.unit || 'sat' })
+            : { unit: req.unit || 'sat', lockTo: req.lockTo })
           : ((this.offlineNow && this.offlineNow())
             ? { unit: req.unit || 'sat', cover: true, overpayOk: !!(go && go.overpayOk) }
             : { unit: req.unit || 'sat' }))).then(r => {

@@ -8,6 +8,23 @@
      * Both for ecash taken with no route, where the mint cannot be asked
      * whether these proofs have been through here before (19-bill-split.js). */
     piecesFingerprint: function (list) { return piecesFingerprint(list); },
+
+    /* What `sendToken` is told to make a request's lock with: the key, and
+     * where the request asked for them (`decodeRequest` `lock`) its date, its
+     * refund key and its one-signature flag. `base` is the rest of the send's
+     * options. Used by `payRequest` and by the screen that makes a token for
+     * a request, so both make the same lock. */
+    requestLockOpts: function (lockTo, lock, base) {
+      var o = Object.assign({}, base || {}, { lockTo: lockTo });
+      if (lock && lock.key === lockTo) {
+        if (lock.until > 0) {
+          o.lockUntil = lock.until;
+          if (lock.refund) o.refundTo = lock.refund;
+        }
+        if (lock.sigAll) o.sigAll = true;
+      }
+      return o;
+    },
     txSeen: function (hash) { return txSeen(hash); },
 
     unwrap: function (text) {
@@ -2472,6 +2489,8 @@
        * request's unit. A request that names none is in sats. */
       var reqUnit = unitOf((req && req.unit) || 'sat') || String((req && req.unit) || '');
       if (reqUnit !== 'sat' && reqUnit !== 'usd') return Promise.reject(new Error('That request is not for sats or dollars.'));
+      /* A lock Foxy cannot make exactly is refused, before anything (`decodeRequest` `lockRefused`, red team FSV-H1). */
+      if (req && req.lockRefused) return Promise.reject(new Error(String(req.lockRefused)));
       var want = Math.round(Number(reqUnit === 'sat' ? (req.sats != null ? req.sats : req.amount) : req.amount) || 0);
       /* Whether the lock the request asked for can be made is decided by the
        * route, once, a few lines down. A route two seconds off is waited for
@@ -2515,6 +2534,9 @@
        * only by the phone that asked, so a token taken off the air or off a
        * relay is worthless. Without a lock it is what it always was. */
       var lockTo = typeof req.lockTo === 'string' ? req.lockTo : '';
+      // and the rest of the lock, made as asked: a date with its refund key, the one-signature flag (`decodeRequest` `lock`)
+      var lockMore = (lockTo && req.lock && req.lock.key === lockTo) ? req.lock : null;
+      var lockExtra = !!(lockMore && (lockMore.until > 0 || lockMore.refund || lockMore.sigAll));
       /* A lock this phone cannot make is dropped, not failed on.
        *
        * Locking means swapping at the mint, which needs a route. A request
@@ -2534,6 +2556,12 @@
        *
        * The link itself is not the exposure a lock guards against: the tap is
        * sealed and the four digits are on both screens. */
+      /* Only a plain lock, one key and nothing else. A lock with a date, a
+       * refund key or the one-signature flag says more than who may spend it,
+       * so it is made as asked or not at all. */
+      if (lockExtra && !routeOpen()) {
+        return Promise.reject(new Error('A locked payment needs the mint, and this phone is offline. Nothing was sent.'));
+      }
       if (lockTo && !routeOpen()) {
         console.log('[foxy] this phone has no route, so the lock the request asked for'
           + ' is dropped and the exact amount is paid from pieces on hand');
@@ -2660,7 +2688,7 @@
             + ' while it was being made, from ' + (boundAt || 'no mint'));
           throw new Error('The phone moved to another mint while this payment was being made, so it was stopped. Nothing was sent.');
         }
-        return FoxyWallet.sendToken(want, lockTo ? { unit: reqUnit, lockTo: lockTo, inflight: true }
+        return FoxyWallet.sendToken(want, lockTo ? FoxyWallet.requestLockOpts(lockTo, lockMore, { unit: reqUnit, inflight: true })
                                                  : { unit: reqUnit, cover: !!req.viaTap,
                                                      inflight: true, changeKey: changeKeyEarly,
                                                      overpayOk: !!(opts && opts.overpayOk) });
