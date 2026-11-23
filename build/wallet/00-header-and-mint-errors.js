@@ -2095,10 +2095,14 @@
     return Number.isSafeInteger(n) && n > 0 ? n : asked;
   }
 
-  /* How many restores of an ISSUED invoice's outputs in a row held nothing of it (`recoverIssued`), by quote id; its
-   * record is let go at the third. In memory: a relaunch asks three more times. */
-  var issuedMisses = /** @type {Object<string, number>} */ ({});
+  /* How many restores of an ISSUED invoice's outputs in a row held nothing of it (`recoverIssued`), by quote id, and
+   * when the last was counted; its record is let go at the third. A watch, a sweep on connect and one on the route
+   * coming up can all ask within seconds, and three of those are one slow mint, not three: a miss counts once per
+   * ISSUED_MISS_GAP_MS, so the record is let go no sooner than ten minutes after the first (red team 2026-11-22,
+   * STR-H11). A restore that holds it clears the count. In memory: a relaunch asks three more times. */
+  var issuedMisses = /** @type {Object<string, {n: number, at: number}>} */ ({});
   var ISSUED_MISSES_MAX = 3;
+  var ISSUED_MISS_GAP_MS = 5 * 60 * 1000;
 
   // `lock` is anything carrying { pubkey, privkey } — a stored invoice, a move note — and maybe `quoted` (`mintAmountOf`)
   function mintQuoteProofs(w, amount, quoteId, lock) {

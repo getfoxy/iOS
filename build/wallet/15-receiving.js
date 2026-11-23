@@ -865,7 +865,15 @@
           if (!theirs.length) {
             /* A mint slow to answer a restore, or one answering it short, is asked again on later passes: the record is
              * let go only after the third answer in a row that holds nothing of it. */
-            var misses = (issuedMisses[quoteId] = (issuedMisses[quoteId] || 0) + 1);
+            var was = issuedMisses[quoteId];
+            var nowMs = Date.now();
+            var misses = was ? was.n : 0;
+            // a clock set back restarts the wait rather than counting
+            if (was && nowMs < was.at) was.at = nowMs;
+            else if (!was || nowMs - was.at >= ISSUED_MISS_GAP_MS) {
+              misses += 1;
+              issuedMisses[quoteId] = { n: misses, at: nowMs };
+            }
             if (misses < ISSUED_MISSES_MAX) {
               console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
                 JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount, '— kept, asked again later');
@@ -878,6 +886,7 @@
             dropQuoteRecord(rec0);
             return 0;
           }
+          delete issuedMisses[quoteId];
           var signed = [];
           theirs.forEach(function (r) { signed = signed.concat(r.proofs); });
           return liveUnheld(w, signed).then(function (live) {

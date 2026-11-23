@@ -2780,6 +2780,35 @@ const eq = (got, want, what) =>
     return eq(await ctx.W.balanceSats(), 8, 'balance after the recovery');
   });
 
+  await test('STR-H11: misses asked within minutes of each other count once; the record goes at the third miss minutes apart', async () => {
+    const realNow = Date.now;
+    let skew = 0;
+    Date.now = () => realNow() + skew;
+    try {
+      const { ctx, mint, read } = await lostCtx({}, {
+        'foxy.cashu.quotes': JSON.stringify([{ quote: 'q1', amount: 8, mint: 'https://m.test', memo: 'lunch',
+                                               outputs: [{ keysetId: KS, start: 10, count: 2 }],
+                                               outputsMint: 'https://m.test' }]),
+      });
+      mint.quoteState = 'ISSUED';
+      // the page's own clock (the wallet runs in its window)
+      ctx.window.Date.now = () => realNow() + skew;
+      // a watch, a connect sweep and a route sweep, seconds apart: one miss, not three
+      for (let i = 0; i < 5; i++) {
+        skew += 2000;
+        await ctx.W.recoverIssued('q1');
+        if (!read('foxy.cashu.quotes', '[]').length) return 'the record was dropped after ' + (i + 1) + ' askings seconds apart';
+      }
+      skew += 5 * 60 * 1000;
+      await ctx.W.recoverIssued('q1');
+      if (!read('foxy.cashu.quotes', '[]').length) return 'the record was dropped at the second miss minutes apart';
+      skew += 5 * 60 * 1000;
+      await ctx.W.recoverIssued('q1');
+      if (read('foxy.cashu.quotes', '[]').length) return 'the record was kept after a third miss minutes apart';
+      return null;
+    } finally { Date.now = realNow; }
+  });
+
   await test('a move whose claim answer was lost is restored from the counters on its note', async () => {
     /* The far mint issued and the answer never came. A move has no invoice
      * row; its note is the only record there is, so the counters the claim
