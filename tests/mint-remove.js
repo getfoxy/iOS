@@ -387,6 +387,20 @@ async function run() {
     a.mrTrash(MINT);
     ok(a.state.mrMint === MINT, 'a piece the mint confirmed spent, or another mint’s, holds nothing', JSON.stringify((a.cards[a.cards.length - 1] || {}).reason));
     a.trCancel(); clear('foxy.cashu.quarantine');
+    /* A row from before the mint was recorded (a bare proof): this mint's when its keyset is one this mint issues, by the keys
+     * on file. It went uncounted, and the mint could be removed with a piece only it can put back (review 2026-11-23). One whose
+     * keyset no mint here issues cannot be placed and holds nothing. */
+    const cache = JSON.parse(R.storage.getItem('foxy.cashu.mint.cache') || '{}');
+    const ksHere = ((((cache[MINT] || {}).keys || {}).keysets) || []).map((k) => k && k.id).filter(Boolean);
+    ok(ksHere.length > 0, 'set up: this mint’s keysets are on file', Object.keys(cache).join(', '));
+    put('foxy.cashu.quarantine', [{ amount: 8, id: ksHere[0], secret: 'aside-bare', C: '02' + 'b'.repeat(64) }]);
+    refused(a, /set aside can still be put back/, 'a bare piece set aside from before the mint was recorded, on this mint’s keyset');
+    put('foxy.cashu.quarantine', [{ unit: 'sat', proof: { amount: 8, id: ksHere[0], secret: 'aside-nomint', C: '02' + 'c'.repeat(64) } }]);
+    refused(a, /set aside can still be put back/, 'one with no mint written, on this mint’s keyset');
+    put('foxy.cashu.quarantine', [{ amount: 8, id: '00ffffffffffffff', secret: 'aside-nowhere', C: '02' + 'd'.repeat(64) }]);
+    a.mrTrash(MINT);
+    ok(a.state.mrMint === MINT, 'a bare piece on a keyset no mint here issues holds nothing', JSON.stringify((a.cards[a.cards.length - 1] || {}).reason));
+    a.trCancel(); clear('foxy.cashu.quarantine');
     a._sendRun = true;
     refused(a, /moving money right now/, 'something else moving money');
     a._sendRun = false;

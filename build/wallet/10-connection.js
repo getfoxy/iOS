@@ -177,8 +177,32 @@
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       /* Pieces from there set aside as spent that the mint has not confirmed spent: PUT IT BACK asks the mint they came from
        * (`unquarantine`), and a mint taken off the list could not be asked (FSU-H3). */
+      /* And rows from before the mint was recorded (a bare proof, or one with no mint): theirs when the proof's keyset is
+       * one this mint issues, by its keys on file (`K.mintCache`) or the wallet connected to it. Keyset ids come from a
+       * mint's own keys, so one found under this mint is this mint's; `unquarantine` asks only the mint whose keyset it
+       * is. One whose keyset is on file for no mint here cannot be placed, and holds none. */
+      var keysetsHere = null;
+      var keysetIsHere = function (id) {
+        if (!id) return false;
+        if (!keysetsHere) {
+          keysetsHere = {};
+          try {
+            var cache = load(K.mintCache, {}) || {};
+            Object.keys(cache).forEach(function (u) {
+              if (!at(u)) return;
+              var sets = cache[u] && cache[u].keys && cache[u].keys.keysets;
+              (Array.isArray(sets) ? sets : []).forEach(function (k) { if (k && k.id) keysetsHere[String(k.id)] = true; });
+            });
+          } catch (eC) {}
+        }
+        if (keysetsHere[String(id)]) return true;
+        try { return !!wallet && at(mintOf(wallet)) && keysetHere(wallet, id); } catch (eW) { return false; }
+      };
       (load(K.quarantine, []) || []).forEach(function (r) {
-        if (r && r.proof && !r.confirmedSpent && at(r.mint)) add('Money from there that was set aside can still be put back.');
+        if (!r || r.confirmedSpent) return;
+        if (r.proof && r.mint) { if (at(r.mint)) add('Money from there that was set aside can still be put back.'); return; }
+        var pr = r.proof || r;
+        if (pr && pr.secret && keysetIsHere(pr.id)) add('Money from there that was set aside can still be put back.');
       });
       var till = tillKeeperNow();
       if (till && till.mints.some(at)) add('Your till is open at it.');

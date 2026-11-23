@@ -1200,6 +1200,26 @@ const eq = (got, want, what) =>
     return eq(W.quarantinedSats(), 16, 'still offered (the confirmed-spent entry is not)');
   });
 
+  await test('putting ecash back marks spent only what the mint calls SPENT, never PENDING', async () => {
+    /* A piece the mint calls PENDING is one it still holds: marked confirmed spent, it stopped holding the mint on the list
+     * (`mintRemoveHolds`) while it could still come back (review 2026-11-23). Left as it was, to be asked again. */
+    const pend = proof(8), spent = proof(2);
+    const { W, storage } = await connected({ behaviour: { spent: [spent.secret], pending: [pend.secret] }, storage: {
+      'foxy.cashu.quarantine': JSON.stringify([{ mint: 'https://m.test', proof: pend }, { mint: 'https://m.test', proof: spent }]),
+    } });
+    const r = await W.unquarantine();
+    if (r.back !== 0) return 'put back ' + r.back + ', wanted 0';
+    if (r.stillSpent !== 2) return 'still spent ' + r.stillSpent + ', wanted 2 (the PENDING piece is not spent)';
+    const rows = JSON.parse(storage.getItem('foxy.cashu.quarantine') || '[]');
+    const row = rows.filter(x => x && x.proof && x.proof.secret === pend.secret)[0];
+    if (!row) return 'the PENDING piece left the quarantine';
+    if (row.confirmedSpent) return 'the PENDING piece was marked confirmed spent';
+    if (!W.mintRemoveHolds('https://m.test').some(x => /set aside can still be put back/.test(x))) {
+      return 'the PENDING piece no longer holds its mint on the list: ' + JSON.stringify(W.mintRemoveHolds('https://m.test'));
+    }
+    return eq(W.quarantinedSats(), 8, 'still offered (the PENDING piece, not the spent one)');
+  });
+
   await test('putting ecash back waits for a payment holding the proof lock', async () => {
     const { stubCashu } = require('./harness');
     const cashu = stubCashu();
