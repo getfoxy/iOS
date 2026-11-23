@@ -300,6 +300,7 @@ check "flashcard under the keeper's yes" 1 node tests/flashcard-gate.js
 check "flashcard take back" 1 node tests/flashcard-takeback.js
 check "flashcard take back, the mint's word" 1 node tests/flashcard-takeback-word.js
 check "flashcard screens" 1 node tests/flashcard-screens.js
+check "name card keyboard" 1 node tests/name-keyboard.js
 check "card headers"    1 node tests/card-headers.js
 check "card spin"       1 node tests/card-spin.js
 check "card cancel" 1 node tests/card-cancel.js

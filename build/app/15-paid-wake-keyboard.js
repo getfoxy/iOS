@@ -474,6 +474,8 @@
           // after the lock below, which is up by then where there is one
           setTimeout(() => { if (this.syncPreview) this.syncPreview(); }, 0);
         }
+        // and so did NAME CARD's field of its own (`_nameGone`): laid again the same way, over the screen if it is still up
+        if (this.syncNameField && this.state.screen === 'fcName') setTimeout(() => this.syncNameField(), 0);
         /* Face ID and Control Center take focus without the background: Foxy never left. So does the phone's card sheet, and its going is the page
          * coming back with no time away: the screen behind the sheet can stop telling a person to remove a card that is long gone. */
         if (away < 1) { this.fcSheetGone(); return; }
@@ -683,6 +685,8 @@
   /* Whether a field of the page has the focus: a text input, a text area or editable text. The keyboard primer's
    * field (armKeyboardPrimer) is hidden from reading and never counts. */
   kbTyping() {
+    // NAME CARD's field is the phone's own while it is laid over the page's (26j-card-wheel.js `syncNameField`): typed into all the same
+    if (this._fnNative) return true;
     const el = /** @type {HTMLInputElement | null} */ (document.activeElement);
     if (!el || el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
     if (el.isContentEditable) return true;
@@ -800,6 +804,9 @@
   }
 
   syncPreview() {
+    /* NAME CARD's field, the phone's own laid over the page's (26j-card-wheel.js `syncNameField`): asked with the camera and the paste
+     * control, by everything that draws over the page or takes something off it (the lock, a card, a stage, the gate). */
+    if (this.syncNameField) this.syncNameField();
     const W = window.FoxyWallet;
     if (!W || !W.startPreview) return;
     const sc = this.state.screen;
