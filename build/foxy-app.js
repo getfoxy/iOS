@@ -2463,6 +2463,8 @@ class Component extends DCLogic {
           // a PAID, NOT COLLECTED YET card says "retrying" only with a route
           this.stuckInvoiceRoute();
         });
+        // what another version left that asks no mint goes in now, with or without a route (STR-M2)
+        this.bringInNow();
         // a mint switched to at once has answered, or has not (09-melt-paste-switch.js)
         if (W.onMintConnected) W.onMintConnected((ev) => this.mintConnected(ev));
         // A mint whose signatures do not match the keys it publishes is broken
@@ -2931,6 +2933,25 @@ class Component extends DCLogic {
    * second they can. Asked on every route change, which is cheap — the claim
    * answers at once when the list is empty — and guarded so a flapping route
    * cannot stack them. */
+  /* Money another version of Foxy left on this phone, which the launch put in the file (09-bring-in.js), brought in: each
+   * mint is asked about its pieces first, so that part waits for a route as a claim does; rows with nothing to ask (carried
+   * notes) go in with none (red team 2026-11-22, STR-M2). Nothing to do on a phone with none. Answers the work, or null. */
+  bringInNow() {
+    const W = window.FoxyWallet;
+    if (this._bringingIn || !W || !W.bringInWaiting || !W.bringInWaiting()) return null;
+    this._bringingIn = true;
+    console.log('[foxy] money another version of Foxy left waits to be brought in');
+    return W.bringIn().then((r) => {
+      this._bringingIn = false;
+      if (r && r.done) {
+        this.refreshBalance(); this.loadHistory();
+        this.broughtInSay(r);
+        // an invoice that came with it is asked about now, as at a connect, so a paid one is collected
+        if ((r.invoices || r.oldInvoices) && W.sweepQuotes) W.sweepQuotes().then(() => { this.refreshBalance(); this.loadHistory(); }, () => {});
+      }
+    }, () => { this._bringingIn = false; });
+  }
+
   claimWhenRouteReturns() {
     const W = window.FoxyWallet;
     if (!W || !W.claimUnclaimed || !W.connected) return;
@@ -2954,19 +2975,8 @@ class Component extends DCLogic {
     const work = [];
     /* And money another version of Foxy left on this phone, which the launch put in the file (09-bring-in.js): each mint is
      * asked about its pieces first, so it waits for a route as a claim does. Nothing to do on a phone with none. */
-    if (!this._bringingIn && W.bringInWaiting && W.bringInWaiting()) {
-      this._bringingIn = true;
-      console.log('[foxy] a route is up and money another version of Foxy left waits to be brought in');
-      work.push(W.bringIn().then((r) => {
-        this._bringingIn = false;
-        if (r && r.done) {
-          this.refreshBalance(); this.loadHistory();
-          this.broughtInSay(r);
-          // an invoice that came with it is asked about now, as at a connect, so a paid one is collected
-          if ((r.invoices || r.oldInvoices) && W.sweepQuotes) W.sweepQuotes().then(() => { this.refreshBalance(); this.loadHistory(); }, () => {});
-        }
-      }, () => { this._bringingIn = false; }));
-    }
+    const brought = this.bringInNow();
+    if (brought) work.push(brought);
     // home, where a come-home after a crossing could not connect (`crossComeHome`)
     if (this.comeHomeOwed) this.comeHomeOwed();
     /* And what was left between two mints, which needs a route just as much:
@@ -3240,6 +3250,7 @@ class Component extends DCLogic {
       : this.knownMints();
     if (!urls.length) return;
 
+    this._rsAdoptedNow = false;
     this.setState(p => ({
       rsBusy: true, rsErr: '', rsKept: '', rsAdopted: false,
       rsRows: onlyFailed ? (p.rsRows || []).filter(r => r.state !== 'failed' && !r.partial) : [],
@@ -3250,7 +3261,7 @@ class Component extends DCLogic {
       // The seed may already have been adopted while this was still running —
       // a mint that answers now still belongs to it, so it is written here
       // rather than being dropped when the screen goes away.
-      if (this.state.rsAdopted && row.state === 'done' && (row.sats > 0 || this.rowUnits(row).length || this.rowAside(row))) {
+      if ((this.state.rsAdopted || this._rsAdoptedNow) && row.state === 'done' && this.rsRowKeeps(row)) {
         /* Merged, not overwritten. The words were adopted a moment ago, so
          * the pile at this mint may still hold proofs from the seed they
          * replaced. An overwrite with no words counted those as rebuildable
@@ -3307,6 +3318,15 @@ class Component extends DCLogic {
       Promise.resolve().then(() => W.forgetSeedCandidate(id))
         .catch(e => console.warn('[foxy] the phone did not forget restore words:', W.reason(e)));
     });
+  }
+
+  /* A row of the scan worth writing once the words are adopted: money, other units, pieces set aside, or none of those but
+   * counters or walk ends of its own, which move this phone's counters past what the words already used there (STR-H3). */
+  rsRowKeeps(row) {
+    if (!row) return false;
+    if (row.sats > 0 || this.rowUnits(row).length || this.rowAside(row)) return true;
+    const some = (o) => !!o && typeof o === 'object' && Object.keys(o).length > 0;
+    return some(row.counters) || some(row.walkEnds);
   }
 
   /* A row was tapped. Nothing is written yet — this only stages the choice
@@ -3367,7 +3387,17 @@ class Component extends DCLogic {
       W.adoptScan(keep, candidate ? { overwrite: true, candidate: candidate } : { overwrite: true })
     ).then(() => {
       console.log('[foxy] adopted', keep.length, 'mints,', total, 'sats');
-      return W.connect(row.url);
+      /* The words are this phone's from here: a mint answering from now on is written as it lands (above), and one that
+       * answered between the choice and now (the Replace question, Face ID) is written now. Before, both waited for the
+       * connect below, and a row that landed in that gap was never written (red team 2026-11-22, STR-H3). */
+      this._rsAdoptedNow = true;
+      this.setState({ rsAdopted: true });
+      const taken = new Set(keep.map(r => r.url));
+      const since = (this.state.rsRows || []).filter(r => r && r.state === 'done' && !taken.has(r.url) && this.rsRowKeeps(r));
+      if (!since.length) return W.connect(row.url);
+      return Promise.resolve().then(() => W.adoptScan(since, { merge: true })).then(null, (e) => {
+        console.warn('[foxy] a mint that answered while the words were adopted was not written:', W.reason(e));
+      }).then(() => W.connect(row.url));
     }).then(w => {
       // rsAdopted keeps the scan writing as later mints answer; the rows are
       // left alone so a scan in flight still has somewhere to land

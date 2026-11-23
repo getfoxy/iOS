@@ -149,6 +149,8 @@ async function twoWallets() {
   put('foxy.cashu.held', JSON.stringify({ 'h-old': { mint: MINT, unit: 'sat', proofs: [both], kind: 'swap' } }));
   // the same for an entry of a list (a melt the old wallet had under way, with that piece)
   put('foxy.cashu.melting', JSON.stringify([{ quote: 'q-old', mint: MINT, unit: 'sat', proofs: [both], at: 1 }]));
+  // and the old store's own token not handed over: one record, kept aside whole, never joined field by field into the file's (STR-M3)
+  put('foxy.cashu.outtoken', JSON.stringify({ token: 'cashuBold', sats: 7, unit: 'sat', mint: MINT, hash: 'old-sent', at: 1, note: 'old only' }));
   const record = { rounds: [{ fp: FP, at: 1700000100, items }] };
   // what the one wallet must hold: every piece of either the mint honours, once
   const want = new Map();
@@ -218,6 +220,9 @@ function judge(name, ctx, w) {
   ok(JSON.stringify(keptRows['foxy.rail.default']) === JSON.stringify(['onchain']), name + ': the other value is kept aside');
   const heldNow = read(ctx, 'foxy.cashu.held', {});
   ok(!heldNow['h-old'] && !!keptRows['foxy.cashu.held/h-old'], name + ': a record holding a piece the file holds is kept aside, not carried');
+  const out = read(ctx, 'foxy.cashu.outtoken', {});
+  ok(out.hash === 'sent-not-handed' && out.note === undefined && keptRows['foxy.cashu.outtoken'] && keptRows['foxy.cashu.outtoken'][0].hash === 'old-sent',
+    name + ': STR-M3 a token record stays whole, the other kept aside whole', JSON.stringify(out).slice(0, 120));
   const melts = read(ctx, 'foxy.cashu.melting', []);
   ok(!melts.some((m) => m && m.quote === 'q-old') && (keptRows['foxy.cashu.melting'] || []).some((m) => m.quote === 'q-old'),
     name + ': and an entry of a list holding one', JSON.stringify(melts).slice(0, 80));

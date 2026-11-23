@@ -15,7 +15,8 @@
     bringIn: function () {
       if (!bringRecord()) return Promise.resolve({ done: false, why: 'there is nothing to bring in' });
       if (storageNewer) return Promise.resolve({ done: false, why: 'a newer Foxy wrote this store' });
-      if (!routeOpen()) return Promise.resolve({ done: false, why: 'no route to the mints' });
+      /* A route is needed only for pieces to ask a mint about: rows with nothing to ask (carried notes, on-chain records)
+       * are written with no route, and wait for none (red team 2026-11-22, STR-M2). */
       var states = {};
       var step = function (tries) {
         var rec = bringRecord();
@@ -23,6 +24,7 @@
         var plan = bringPlan(rec, states);
         if (plan.wait) return { done: false, why: plan.wait };
         if (plan.ask) {
+          if (!routeOpen()) return { done: false, why: 'no route to the mints' };
           // a piece first seen after the mints answered (the file changed meanwhile) is asked about too, a few times
           if (tries <= 0) return { done: false, why: 'the wallet kept changing while the mints were asked' };
           return bringAsk(plan.ask, states).then(function () { return step(tries - 1); });

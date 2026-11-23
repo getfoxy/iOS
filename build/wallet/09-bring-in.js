@@ -33,6 +33,8 @@
   var BRING_MEMO = 'Brought in from another version of Foxy';
   // a card's own rows (08a-flashcard.js CARDS and CARD_LOADED), joined card by card and piece by piece (`mergeCards`)
   var BRING_BY_CARD = { 'foxy.flashcard.cards': 1, 'foxy.flashcard.loaded': 1 };
+  // stores that are one record, joined whole or not at all (STR-M3)
+  var BRING_WHOLE = { 'foxy.cashu.outtoken': 1 };
 
   function bringSkipped(k) {
     return typeof k !== 'string' || k.indexOf('foxy.') !== 0 || k.indexOf('foxy.store.') === 0 || BRING_SKIP[k] === 1;
@@ -228,6 +230,10 @@
         if (joined) put(key, joined);
         return;
       }
+      /* One record, not a map of rows (`foxy.cashu.outtoken`: a token, its sats, mint and hash; BRING_WHOLE). Joined
+       * field by field it became a third record, one piece's token beside another's mint; the file's stays whole, and the
+       * other is kept aside whole (red team 2026-11-22, STR-M3). */
+      if (BRING_WHOLE[key] === 1 && bringIsMap(have) && bringIsMap(more)) { keepAside(key, more); return; }
       if (bringIsMap(have) && bringIsMap(more)) {
         var next = null;
         Object.keys(more).forEach(function (n) {
