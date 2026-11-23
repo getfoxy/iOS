@@ -166,6 +166,30 @@ async function main() {
     ok(JSON.stringify(asked) === '[100,30]', '6: a mint with no cap is asked a hundred at a time, as before', JSON.stringify(asked));
   }
 
+  // ---- 6b. BKP-M4 for restores by blinded message: a locked send's and a card's change (review of lows-b, 4) ----------
+  try {
+    const cap = (w) => { const n = Number(w && w.maxArrayLength); return Number.isSafeInteger(n) && n > 0 ? n : 500; };
+    const sizes = [];
+    const mintOf40 = { maxArrayLength: 40, mint: { restore: ({ outputs }) => {
+      sizes.push(outputs.length);
+      return Promise.resolve({ outputs: outputs.map((o) => ({ B_: o.B_ })), signatures: outputs.map((o) => ({ id: o.id, amount: o.amount, C_: 'c' + o.B_ })) });
+    } } };
+    const outs = Array.from({ length: 90 }, (_, i) => ({ amount: 1, B_: 'b' + i, id: '00ab' }));
+    const restoreOutputs = lift(walletSrc, 'restoreOutputs', { withTimeout: (p) => p, mintArrayCap: cap });
+    const res = await restoreOutputs(mintOf40, outs, 'test');
+    ok(JSON.stringify(sizes) === '[40,40,10]' && res.outputs.length === 90 && res.signatures.length === 90
+      && res.outputs.every((o, i) => res.signatures[i].C_ === 'c' + o.B_),
+      '6b: outputs asked back by blinded message keep to a mint capping at 40, each answer beside its own output', JSON.stringify(sizes));
+    sizes.length = 0;
+    const cardRestoreSigsNow = lift(walletSrc, 'cardRestoreSigsNow', { cardHolding: [], cardHeldAsks: [], console,
+      window: { CashuTS: { Amount: { from: (n) => n } } }, restoreOutputs, cardSigOf: (s) => s.C_ });
+    const sigs = await cardRestoreSigsNow(mintOf40, outs, 'test');
+    ok(JSON.stringify(sizes) === '[40,40,10]' && Object.keys(sigs).length === 90 && sigs.b89 === 'cb89',
+      '6b: and a card’s change asked of the mint the same way', JSON.stringify(sizes));
+    ok(/restoreOutputs\(w, outs, 'the locked restore'\)/.test(fnText(walletSrc, 'restoreLocked')),
+      '6b: and a lost locked send’s outputs the same way');
+  } catch (e) { ok(false, '6b: restores by blinded message keep to the mint’s cap (BKP-M4)', String(e && e.message)); }
+
   // ---- 7. SWP-H2: a sat invoice for another amount than asked is refused -----------------------------------------------
   {
     const msatOf = (b) => { const m = /^ln(?:bc|tb|bcrt)(\d+)([munp])1/i.exec(String(b || '')); if (!m) return null;

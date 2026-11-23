@@ -1442,6 +1442,30 @@
    * The proofs come back locked to the receiver, so this wallet cannot spend
    * them; what it can do is hand the token over, which is what a failed
    * delivery already offers (`payRequest`). */
+  /* A NUT-09 restore by blinded messages (`outs`: what `mint.restore` takes), asked in the mint's own batch size where it is
+   * under a hundred, as `restoreRanges` asks (BKP-M4): sent whole, a list over the mint's cap was refused whole, and the
+   * payment or the card's change it was for was never found (review of lows-b, 4). One batch at a time; the answers are
+   * joined in order, each batch's outputs beside its own signatures. */
+  function restoreOutputs(w, outs, label) {
+    var step = Math.max(1, Math.min(100, mintArrayCap(w)));
+    var all = { outputs: [], signatures: [] };
+    var chain = Promise.resolve();
+    for (var i = 0; i < outs.length; i += step) {
+      (function (part) {
+        chain = chain.then(function () {
+          return withTimeout(Promise.resolve(w.mint.restore({ outputs: part })), 30000, label).then(function (res) {
+            var back = (res && res.outputs) || [], sigs = (res && res.signatures) || [];
+            // a batch whose two lists do not pair is kept to the pairs it has, so no signature is read against another output
+            var n = Math.min(back.length, sigs.length);
+            all.outputs = all.outputs.concat(back.slice(0, n));
+            all.signatures = all.signatures.concat(sigs.slice(0, n));
+          });
+        });
+      })(outs.slice(i, i + step));
+    }
+    return chain.then(function () { return all; });
+  }
+
   function restoreLocked(w, rec) {
     var rows = (rec && Array.isArray(rec.locked) ? rec.locked : []).filter(function (r) {
       return r && r.B_ && r.id && r.secret && r.r && satsOf(r.amount) > 0;
@@ -1452,7 +1476,7 @@
     var outs = rows.map(function (r) {
       return { amount: C.Amount.from(r.amount), B_: r.B_, id: r.id };
     });
-    return withTimeout(Promise.resolve(w.mint.restore({ outputs: outs })), 30000, 'the locked restore')
+    return restoreOutputs(w, outs, 'the locked restore')
       .then(function (res) {
         var sigs = (res && res.signatures) || [];
         var back = (res && res.outputs) || [];

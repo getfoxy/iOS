@@ -6439,7 +6439,8 @@
     if (cardHolding.length) { cardHeldAsks.push(String(label || '')); console.warn('[foxy] card: the mint was asked of a card\u2019s change while a card was held: ' + String(label || '')); }
     var CT = window.CashuTS;
     var asked = outs.map(function (o) { return { amount: CT.Amount.from(o.amount), B_: o.B_, id: o.id }; });
-    return withTimeout(Promise.resolve(w.mint.restore({ outputs: asked })), 30000, label).then(function (res) {
+    // in the mint's own batch size (`restoreOutputs`, BKP-M4)
+    return restoreOutputs(w, asked, label).then(function (res) {
       var back = (res && res.outputs) || [], list = (res && res.signatures) || [], sigs = {};
       back.forEach(function (o, i) { if (o && o.B_ && list[i]) sigs[String(o.B_).toLowerCase()] = cardSigOf(list[i]); });
       return sigs;
