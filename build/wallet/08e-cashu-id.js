@@ -1248,7 +1248,7 @@
     var me = String(o.me || '').toLowerCase();
     var bare = CID_HEX33.test(me) ? proofs.filter(function (pr) { return cidIsBare(pr, me); }).length : 0;
     if (bare && bare < proofs.length) return Promise.resolve(refuse('it mixes pieces locked to the ID key itself with others'));
-    if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0 });
+    if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0, loaded: !!loaded });
     /* ANY WALLET's request answered (`cidAnyRequest`): no E anywhere, every piece locked to one of this seed's lock
      * keys, taken as any locked ecash is (`cidPoolTake`). */
     if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse });
@@ -1978,6 +1978,18 @@
     save(CID_LEFT, l.concat([key]).slice(-CID_LEFT_MAX));
   }
 
+  /* Kept in the Ecash ID's inbox (`cidInboxKeep`, `foxy.cid.inbox`) to be read again at the next listen (`cidDrain`): until a
+   * day before the soonest locktime of its pieces, when its payer may have it back, or for a month where none has one.
+   * Why it cannot be, or '' once it is. */
+  var CID_BARE_KEEP_S = 30 * CID_DAY_S;
+  function cidBareKeep(key, text, mint, proofs) {
+    var times = proofs.map(cidLocktimeOf).filter(function (t) { return t > 0; });
+    var drop = times.length ? Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000 : Date.now() + CID_BARE_KEEP_S * 1000;
+    if (drop <= Date.now()) return 'its payer can have it back within a day';
+    try { cidInboxKeep(key, text, mint, drop); } catch (e) { return String((e && e.message) || e); }
+    return '';
+  }
+
   function cidBareView(w) {
     return { key: w.key, name: w.name, mint: w.mint, host: hostOf(w.mint), unit: w.unit, amount: w.amount, at: w.at, refund: w.refund };
   }
@@ -2000,9 +2012,33 @@
      * (red team 2026-11-22, EID-S5). */
     var kw = d.kw;
     var sets = kw ? keysetsOf(mint, kw) : null;
-    if (!kw || !sets) return Promise.resolve(refuse('this phone does not have the keys of ' + hostOf(mint) + ' to check it by'));
+    var known = !!sets && proofs.every(function (x) { return typeof x.id === 'string' && !!keysetUnit(mint, x.id, kw, sets); });
+    /* No keys to check it by yet (a mint whose keys this phone has not fetched, a keyset newer than its copy): fetched, as a
+     * blinded delivery's are, or kept to be read again once they can be (`cidBareKeep`, `cidDrain`). It used to be refused
+     * for good, and the phone, told it was read, did not hand it over again. */
+    if (!kw || !known) {
+      var here = !!wallet && canonicalMint(mintUrl || '') === mint;
+      var later = function (why) {
+        var no = cidBareKeep(key, d.text, mint, proofs);
+        if (no) return refuse('this phone does not have the keys of ' + hostOf(mint) + ' to check it by, and it cannot be kept for later (' + no + ')');
+        console.log('[foxy] ecash id: a delivery paid to the ID key itself is kept until ' + why);
+        return 'kept';
+      };
+      // a mint's keys are fetched for a delivery at a mint this phone uses, and never in a backoff
+      if (!d.loaded && !here && wallet && routeOpen() && !cidBackedOff(mint)) {
+        return tillMintLoad(mint, !!kw).then(function () {
+          delete cidBackoff[mint];
+          return cidArriveOne(d.text, o, true);
+        }, function () {
+          cidBackOff(mint);
+          return later('the keys of ' + hostOf(mint) + ' can be had');
+        });
+      }
+      if (here || d.loaded) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets')); }
+      return Promise.resolve(later('this phone can fetch the keys of ' + hostOf(mint)));
+    }
     var badMint = cidMintProblem(mint, unit, kw, sets, proofs);
-    if (badMint) return Promise.resolve(refuse(badMint));
+    if (badMint) { cidInboxDrop(key); return Promise.resolve(refuse(badMint)); }
     var amount = proofs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0);
     if (!o.bareOk) {
       if (cidBareWaiting[key]) return Promise.resolve('unblinded');
