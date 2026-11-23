@@ -397,6 +397,19 @@ test('DEP-T5 POS-M2', async () => {
   ok(T_ms.length === 1 && T_ms[0] >= 5000 && T_ms[0] <= 60000, 'POS-M2 a tip waits 5 to 60 seconds before it is sent', JSON.stringify(T_ms));
 });
 
+/* ---- POS-H14: WORK THE TILL? names every mint the code takes ------------------------------------------------------- */
+test('POS-H14', () => {
+  const C = new Function('return class { ' + methodSrc(app('26m-till.js'), 'tillJoinAsk') + ' }')();
+  const c = new C();
+  const cards = [];
+  const pass = { id: 'abcdef0123456789', mint: 'https://a.test', mints: ['https://a.test', 'https://b.test/', 'https://c.test'], exp: Math.floor(Date.now() / 1000) + 3600 };
+  global.window = { FoxyWallet: { tillDecode: () => pass, tillPasses: () => [], tillCashier: () => null } };
+  c.blockedCard = (k, o) => cards.push([k, o]); c.tillExpiresText = () => 'soon'; c.state = {};
+  c.tillJoinAsk('https://getfoxy.io/till#x');
+  const card = (cards.find((x) => x[0] === 'tillJoin') || [])[1] || {};
+  ok(/^a\.test, b\.test, c\.test\n/.test(String(card.reason)), 'POS-H14 WORK THE TILL? names every mint of the code', JSON.stringify(card.reason));
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

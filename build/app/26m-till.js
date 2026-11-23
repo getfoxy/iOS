@@ -592,7 +592,10 @@
       });
       return false;
     }
-    const host = String(pass.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    /* Every mint the code takes, the default first: the cashier works at each of them, and named only the first the others were
+     * news to them (red team 2026-11-22, POS-H14). */
+    const hostOf = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const host = (Array.isArray(pass.mints) && pass.mints.length ? pass.mints : [pass.mint]).map(hostOf).filter(Boolean).join(', ');
     this.blockedCard('tillJoin', {
       tone: 'ask', title: 'WORK THE TILL?',
       reason: host + '\nMoney you take is locked to the keeper and sent to them. This phone never holds it.'
