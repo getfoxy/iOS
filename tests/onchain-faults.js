@@ -1857,6 +1857,21 @@ async function changeRestoreNeverWorks() {
   check('and the mint cannot be taken off the list while the change is not collected',
     (p.W.mintRemoveHolds ? p.W.mintRemoveHolds(p.m.url || 'https://m.test') : ['?']).some(w => /change of an on-chain payment/.test(w)),
     JSON.stringify(p.W.mintRemoveHolds ? p.W.mintRemoveHolds('https://m.test') : null));
+  /* Once flagged it is not asked every two minutes for good: the next follow waits its turn, which doubles from four
+   * minutes to an hour (review of the lows-b fixes, 4). */
+  const waited = p.out('oc-melt-1') || {};
+  const askedBefore = p.m.restoreAsked.length;
+  const early = await p.W.onchainFollow('oc-melt-1');
+  check('a flagged payout is not asked again before its turn',
+    early.state === 'PENDING' && p.m.restoreAsked.length === askedBefore && Number(waited.changeNextAt) > Date.now(),
+    JSON.stringify({ early, asked: p.m.restoreAsked.length - askedBefore, waited }));
+  const due = () => { const l = p.read(K.out, '[]'); l.forEach(r => { if (r.quote === 'oc-melt-1') r.changeNextAt = Date.now() - 1; }); p.storage.setItem(K.out, JSON.stringify(l)); };
+  const waits = [];
+  for (let i = 0; i < 6; i++) { due(); await p.W.onchainFollow('oc-melt-1'); waits.push((p.out('oc-melt-1') || {}).changeWait); }
+  check('and its turn doubles from four minutes to an hour',
+    JSON.stringify(waits) === JSON.stringify([480000, 960000, 1920000, 3600000, 3600000, 3600000])
+      && Number(waited.changeWait) === 240000, JSON.stringify({ first: waited.changeWait, waits }));
+  due();
   p.m.restoreThrows = null;
   p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
   const back = await p.W.onchainFollow('oc-melt-1');
@@ -1864,6 +1879,33 @@ async function changeRestoreNeverWorks() {
     back.state === 'PAID' && back.wasStuck === true && p.pile() === 9000 + 768 && !entry().onchainChange
       && ((p.out('oc-melt-1') || {}).outputs || []).length === 0 && twice(p).length === 0,
     JSON.stringify({ back, pile: p.pile(), entry: entry() }));
+}
+
+/* ---- an outage is not a restore that can never work (review of the lows-b fixes, 4) ----
+ *
+ * Twenty minutes of a dropped route, a 5xx or a busy mint flagged the change as not collected: only a failure that is
+ * not "not now" counts toward the tries. */
+async function changeRestoreOutage() {
+  for (const [why, status] of [['the mint did not answer within 60s.', 0], ['Service Unavailable', 503], ['Too Many Requests', 429]]) {
+    const p = await page({ splitFee: 0 });
+    const plan = planFor(p.m, 50000, 1000);
+    p.reset(60000);
+    p.m.meltThrows = 'the mint did not answer within 60s.';
+    try { await p.W.onchainPay(plan, 0); } catch (e) {}
+    const list = p.read(K.out, '[]');
+    list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+    p.storage.setItem(K.out, JSON.stringify(list));
+    p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+    p.m.restoreThrows = why;
+    p.m.restoreStatus = status;
+    const states = [];
+    for (let i = 0; i < 12; i++) states.push((await p.W.onchainFollow('oc-melt-1')).state);
+    const rec = p.out('oc-melt-1') || {};
+    const entry = p.read(K.log, '[]').filter(e => e.hash === 'onchain-oc-melt-1')[0] || {};
+    check('twelve follows through an outage (' + (status || 'no answer') + ') do not flag the change as not collected',
+      states.every(x => x === 'PENDING') && !rec.changeStuck && !entry.onchainChange && (rec.outputs || []).length === 1,
+      JSON.stringify({ states, rec: { tries: rec.changeTries, stuck: rec.changeStuck } }));
+  }
 }
 
 /* ---- a payout followed at a mint whose load never answers (ONC-L3) ------
@@ -1906,6 +1948,7 @@ async function run() {
     ['a quote paid at the mint that made it', quotedElsewhere],
     ['a confirmed payout whose change restore fails', changeRestoreFails],
     ['a confirmed payout whose change restore can never work', changeRestoreNeverWorks],
+    ['a confirmed payout whose change restore meets an outage', changeRestoreOutage],
     ['a payout followed at a silent mint', followAwayOutsideLock],
   ]) {
     await within(5, name, scenario);

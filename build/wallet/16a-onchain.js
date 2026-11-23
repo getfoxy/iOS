@@ -866,6 +866,10 @@
       assertRoute();
       var rec = /** @type {any} */ (null);
       load(K.onchainOut, []).forEach(function (r) { if (r.quote === quoteId) rec = r; });
+      // a payout whose change was flagged as not collected waits its turn (`changeNextAt`): no mint is asked before it
+      if (rec && !onchainFollowDue(rec)) {
+        return Promise.resolve({ state: 'PENDING', outpoint: '', sats: rec.sats || 0, card: rec.card || '', waiting: true });
+      }
       var here = String(mintUrl || '').replace(/\/+$/, '');
       var away = rec && rec.mint && String(rec.mint).replace(/\/+$/, '') !== here ? String(rec.mint).replace(/\/+$/, '') : '';
       if (away) return awayWallet(away).then(function (ow) { return FoxyWallet._onchainFollowWith(ow, quoteId); });
@@ -1034,7 +1038,7 @@
           }
           /* An answer with no state says nothing; writing it over the record's
            * last known state loses the little that was known. */
-          noteOnchainOut(quoteId, state === 'PAID' ? Object.assign({ state: state, proofs: [], outputs: [], changeStuck: false }, cost >= 0 ? { feeSats: cost } : {})
+          noteOnchainOut(quoteId, state === 'PAID' ? Object.assign({ state: state, proofs: [], outputs: [], changeStuck: false, changeNextAt: 0, changeWait: 0 }, cost >= 0 ? { feeSats: cost } : {})
             : state ? { state: state } : {});
           // change that was shown as not collected, and has now been: the line says nothing more about it
           if (state === 'PAID' && hit.changeStuck) {
@@ -1056,10 +1060,18 @@
           /* Counted, so a restore that can never work (this wallet's own error, with no status) does not keep the line
            * PENDING for good: past the tries or the wait it settles, marked "change not collected", once. The record keeps
            * its outputs and proofs, and the next follows go on trying. */
-          var tries = (Number(hit.changeTries) || 0) + 1;
+          /* Only a failure that is not "not now" counts toward the tries: no route, a lost answer, a 5xx, 408, 425 or 429
+           * is an outage, and twenty minutes of one flagged the change as not collected (review of the lows-b fixes, 4).
+           * The day's wait counts every failure. Once flagged, the follow is asked less and less often (`changeNextAt`,
+           * doubling from four minutes to an hour), never every two minutes for good. */
+          var passing = onchainChangeFailPasses(e);
+          var tries = (Number(hit.changeTries) || 0) + (passing ? 0 : 1);
           var since = Number(hit.changeSince) > 0 ? Number(hit.changeSince) : Date.now();
           var stuckNow = !hit.changeStuck && (tries >= ONCHAIN_CHANGE_TRIES || Date.now() - since > ONCHAIN_CHANGE_WAIT_MS);
-          noteOnchainOut(quoteId, { changeTries: tries, changeSince: since, changeStuck: !!hit.changeStuck || stuckNow });
+          var stuckAfter = !!hit.changeStuck || stuckNow;
+          var wait = stuckAfter ? Math.min(ONCHAIN_CHANGE_BACKOFF_MOST_MS, Math.max(ONCHAIN_CHANGE_BACKOFF_FIRST_MS, (Number(hit.changeWait) || 0) * 2)) : 0;
+          noteOnchainOut(quoteId, Object.assign({ changeTries: tries, changeSince: since, changeStuck: stuckAfter },
+            stuckAfter ? { changeWait: wait, changeNextAt: Date.now() + wait } : {}));
           if (stuckNow) {
             var marked = load(K.log, []);
             marked.forEach(function (x) { if (x.hash === 'onchain-' + quoteId) x.onchainChange = 'stuck'; });
