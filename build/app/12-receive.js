@@ -603,7 +603,8 @@
       const idx = share.idx;
       if (share.row) {
         this.spMarkPaid(idx, share.row.hash);
-        if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
+        // (not over a till: the split's screen is the owner's, and it took the till's sale off the screen, SPL-H10)
+        if (this.state.spFromWaiting && !this.state.till) this.setState({ screen: 'spWaiting', spFromWaiting: false });
       } else {
         /* Paid by tap before the share's invoice was made, so there is no row
          * yet: the tally is marked, and the rows are written as paid when

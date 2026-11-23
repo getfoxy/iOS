@@ -1073,6 +1073,14 @@
     const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
     const tillMints = this.tillMintsNow ? this.tillMintsNow() : [];
     const where = (t) => (tillMints.length > 1 && t.mint && strip(t.mint) !== strip(tillMints[0]) ? ' \u00b7 ' + this.mintNameOf(t.mint) : '');
+    /* A share of a bill this phone is splitting, paid while the till is open: the phone owner's, not the shop's (red team
+     * 2026-11-22, SPL-H10). By the split's own rows, and by the words its invoices are made with. */
+    let spHashes = new Set();
+    try {
+      const sp = window.FoxyWallet && window.FoxyWallet.splitPending ? window.FoxyWallet.splitPending() : null;
+      spHashes = new Set(((sp && sp.rows) || []).map((r) => String((r && r.hash) || '')).filter(Boolean));
+    } catch (e) { spHashes = new Set(); }
+    const splitShare = (t) => spHashes.has(String(t.hash || '')) || /^Split \d+ of \d+$/.test(String(t.memo || ''));
     const groups = (s.fresh ? [] : (s.history || [])).map((g) => ({
       label: g.label,
       /* (and on the keeper's, a tip passed on, "Tip to <name>", out: 26p-till-tips.js) */
@@ -1080,7 +1088,7 @@
         /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
          * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
          * 2026-11-22, POS-M5) */
-        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay)).map((t) => {
+        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t))).map((t) => {
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
         const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;

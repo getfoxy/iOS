@@ -542,6 +542,19 @@ test('POS-L3', () => {
   ok(read('build/wallet/21b-till.js').indexOf('this answers that one again, for every cashier') < 0, 'POS-L3 the till’s API words say every call makes a new code');
 });
 
+/* ---- SPL-H10: a split's share paid while the till is open is not the shop's, and does not take the till's screen ---- */
+test('SPL-H10', () => {
+  const k = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'keeper', tillMintsNow: () => [] });
+  global.window = { FoxyWallet: { splitPending: () => ({ rows: [{ hash: 'req-sp1' }] }) } };
+  const h = k.tillHistory({ s: { till: { since: 0 }, history: [{ label: 'TODAY', items: [
+    { dir: 'in', atMs: 1, name: 'sale', hash: 'inv1', time: 'now' },
+    { dir: 'in', atMs: 1, name: 'shareA', hash: 'req-sp1', time: 'now' },
+    { dir: 'in', atMs: 1, name: 'shareB', hash: 'inv9', memo: 'Split 2 of 4', time: 'now' }] }] }, sc: {} });
+  const j = JSON.stringify(h);
+  ok(/"name":"sale"/.test(j) && !/shareA|shareB/.test(j), 'SPL-H10 the till’s THIS SESSION leaves out a bill split’s shares', j.match(/"name":"[^"]*"/g));
+  ok(/this\.state\.spFromWaiting && !this\.state\.till\)/.test(app('12-receive.js')), 'SPL-H10 a share paid over the till does not open the split’s screen');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
