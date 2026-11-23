@@ -855,11 +855,20 @@
    *    more over than the need itself, so a mint that kept what it owed could
    *    never take most of a balance in one payment.
    *
-   * Other payments are cut as they always were. Never past what the mint
-   * takes in one request (`mintArrayCap`). Returns { path: 'exact' | 'change',
-   * send, keep, over } (`keep` the pile less `send`, `over` what comes back
-   * beyond the reserve's change), or null: the pile is cut as before. */
-  function meltAsIs(w, pile, owed, quote) {
+   * Every other Lightning payment takes the first case alone (`exactOnly`,
+   * 16-sending.js `pay`): pieces of the pile that come to the invoice, the
+   * reserve and their own fee to the sat go to the melt as they are, with no
+   * split in front of it, a whole round trip over Tor (1.5 to 2.5 s) off the
+   * payment. The melt is the very one the split would have sent: the same
+   * reserve, the same blanks for its change, the same hold before it leaves
+   * and the same counters reserved on it. Paying over the need is for a swap
+   * alone, at a mint trusted with the change (P2-H5).
+   *
+   * Never past what the mint takes in one request (`mintArrayCap`). Returns
+   * { path: 'exact' | 'change', send, keep, over } (`keep` the pile less
+   * `send`, `over` what comes back beyond the reserve's change), or null: the
+   * pile is cut as before. */
+  function meltAsIs(w, pile, owed, quote, exactOnly) {
     var all = (pile || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
     if (!w || !all.length || !(owed > 0) || all.length !== (pile || []).length) return null;
     // a piece locked to a key goes to no melt as it is: it would need a signature the melt does not carry
@@ -874,6 +883,7 @@
     };
     var exact = exactPieces(w, have, owed);
     if (exact && exact.length && exact.length <= cap) return answer('exact', exact, 0);
+    if (exactOnly) return null;
     if (typeof w.selectProofsToSend !== 'function' || !meltChangeTrusted(w)) return null;
     var picked = [];
     try { picked = (w.selectProofsToSend(have, owed, true) || {}).send || []; } catch (e) { picked = []; }

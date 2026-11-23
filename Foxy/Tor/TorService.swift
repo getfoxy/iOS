@@ -479,6 +479,12 @@ enum TorService {
     static func socksListenerAnswers() -> Bool? {
         let port = socksPort
         guard port != 0 else { return nil }
+        return loopbackAnswers(port)
+    }
+
+    /// A non-blocking TCP connect to 127.0.0.1:`port`: true accepted, false
+    /// refused, nil no answer in a quarter of a second or no socket.
+    private static func loopbackAnswers(_ port: UInt16) -> Bool? {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
@@ -580,7 +586,43 @@ enum TorService {
             step("Foxy came back after \(Int(away))s; this set-up is left to finish")
             return
         }
+        /* And the control listener, the same way: a listener iOS took says the control link went with it, and the set-up
+         * connects it again at once rather than after a second of silence on it (`TorReturn.linkDeadOnReturn`). */
+        let controlUp = controlListenerAnswers()
+        if controlUp == false { print("[foxy] tor: back; the control listener does not answer (iOS reclaims a suspended app's sockets)") }
+        returnProbe = (socks: listenerUp, control: controlUp)
         setUp("back after \(Int(away))s", returning: true)
+    }
+
+    /// What the return found over loopback (`resumed`), for the set-up it starts; used once.
+    private static var returnProbe: (socks: Bool?, control: Bool?)?
+
+    /// Does Tor's control listener answer a connect over loopback right now?
+    ///
+    /// As `socksListenerAnswers`, for the listener the control link was made
+    /// to: the socket Tor opened after a recovery, or its TCP port. `nil` when
+    /// there is nothing to ask or no answer in a quarter of a second.
+    static func controlListenerAnswers() -> Bool? {
+        if let socketURL = controlSocketURL {
+            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard fd >= 0 else { return nil }
+            defer { close(fd) }
+            var addr = sockaddr_un()
+            addr.sun_family = sa_family_t(AF_UNIX)
+            let path = Array(socketURL.path.utf8)
+            guard path.count < MemoryLayout.size(ofValue: addr.sun_path) else { return nil }
+            withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+                for (i, b) in path.enumerated() { raw[i] = b }
+                raw[path.count] = 0
+            }
+            let r = withUnsafePointer(to: &addr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            }
+            if r == 0 { return true }
+            return errno == ECONNREFUSED || errno == ENOENT ? false : nil
+        }
+        guard let file = conf?.controlPortFile, let port = readControlPort(file)?.1 else { return nil }
+        return loopbackAnswers(port)
     }
 
     /// A private connection set up on the daemon that is already running — Tor
@@ -618,6 +660,9 @@ enum TorService {
             return
         }
         guard thread != nil else { start(); return }
+        // what the return found over loopback (`resumed`): for this set-up only, and only for a return's
+        let probe = returning ? returnProbe : nil
+        returnProbe = nil
         setUpGen += 1
         let gen = setUpGen
         if !continuing || setUpBegan == nil {
@@ -695,7 +740,14 @@ enum TorService {
             answered = true
             return true
         }
-        if alreadyOff {
+        let wait = TorReturn.linkAnswerWait(onReturn: setUpOnReturn, relinked: deadLinks)
+        /* A listener the return found refused: the link went with it, and nothing is sent on it. It is connected again
+         * at once, where it was given a second of silence first (`TorReturn.linkDeadOnReturn`). */
+        let deadNow = TorReturn.linkDeadOnReturn(onReturn: setUpOnReturn, relinked: deadLinks,
+                                                 socksListener: probe?.socks, controlListener: probe?.control)
+        if deadNow {
+            // nothing sent on it
+        } else if alreadyOff {
             step("Tor has been off the network since Foxy was put away; straight to its settings")
             networkOff(gen, ctrl, firstAnswer: firstAnswer)
         } else {
@@ -705,8 +757,7 @@ enum TorService {
                 networkOff(gen, ctrl)
             }
         }
-        let wait = TorReturn.linkAnswerWait(onReturn: setUpOnReturn, relinked: deadLinks)
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (deadNow ? 0 : wait)) {
             guard gen == setUpGen, !answered else { return }
             /* Connected again twice already in this set-up: the link is slow, not dead. It is waited on (its answer, when it
              * comes, goes on with the set-up), under the set-up's clock, rather than torn down and Tor's network switched
@@ -718,8 +769,13 @@ enum TorService {
             }
             answered = true
             deadLinks += 1
-            print("[foxy] tor: the control link is not answering — connecting it again; Tor thread \(threadState(thread))")
-            step("the control link said nothing in \(String(format: "%.1f", wait)) s; connecting it again")
+            if deadNow {
+                print("[foxy] tor: a listener iOS reclaimed says the control link went with it — connecting it again at once; Tor thread \(threadState(thread))")
+                step("a listener did not answer on the return; the control link is connected again at once")
+            } else {
+                print("[foxy] tor: the control link is not answering — connecting it again; Tor thread \(threadState(thread))")
+                step("the control link said nothing in \(String(format: "%.1f", wait)) s; connecting it again")
+            }
             controller = nil                      // first: its observers now answer for nothing
             closeLink(ctrl)                       // the link only; Tor keeps running
             setUpPending = true
@@ -1993,7 +2049,11 @@ enum TorService {
             guard ready, !parked, let ctrl = controller else { return false }
             control(ctrl, "SIGNAL", ["NEWNYM"], timeout: 4, claims: { c, _ in
                 c.count == 1 && (c[0] == 250 || c[0] >= 500)
-            }, done: { c, _ in done(c.first == 250) })
+            }, done: { c, _ in
+                // the jobs' kept connections ride circuits Tor has just retired: let go, never cut (Route.letJobsGo)
+                if c.first == 250 { Route.letJobsGo() }
+                done(c.first == 250)
+            })
             return true
         }
         r.told = { took in
@@ -2174,7 +2234,7 @@ enum TorService {
                                 done: @escaping (_ ok: Bool, _ message: String) -> Void) {
         /* Tor's network going off closes every connection through it: the spare's kept connection to the mint (Route's warm
          * session) is let go with it, so the route coming back opens a new one instead of handing a job one Tor dropped. */
-        if args.contains("DisableNetwork=1") { Route.dropWarm() }
+        if args.contains("DisableNetwork=1") { Route.dropAllForNetworkOff() }
         control(ctrl, "SETCONF", args, timeout: timeout, claims: { c, l in
             c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
         }, done: { c, l in

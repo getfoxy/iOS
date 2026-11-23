@@ -1695,7 +1695,9 @@
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;
-    try { cw = onCircuit(dw, 'till:check') || dw; } catch (e) { cw = dw; }
+    /* On a circuit of this payment's own, named by its pieces: one label for every customer's check ('till:check') put every
+     * customer's check on one circuit, and with a job's connection kept a few seconds (Route.startPooled) on one connection. */
+    try { cw = onCircuit(dw, 'till:check:' + FoxyWallet.piecesFingerprint(list)) || dw; } catch (e) { cw = dw; }
     return statesOf(cw, list).then(function (states) {
       if (allUnspent(states)) return '';
       if (states.indexOf('PENDING') >= 0) return 'That ecash is being spent right now, so it was not taken.';

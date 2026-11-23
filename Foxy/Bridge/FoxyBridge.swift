@@ -1816,7 +1816,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
          * kept for the job that takes the circuit (Route.start `warm`), and a
          * return's diary says when it was asked and when the mint answered. */
         let warm = (body["warm"] as? Bool) == true && body["circuit"] as? String == circuit
-        let sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm)
+        /* A job's own label, the page's (`onCircuit`): its connection to this host is kept a few seconds for its next
+         * request (Route.start `pool`). A label made here, for a request that came with none, is nobody's job. */
+        let job = body["circuit"] as? String == circuit
+        let sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job)
         #if canImport(Tor)
         if warm { TorService.spareAsked(circuit) }
         #endif
@@ -1834,6 +1837,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         let mark: String?
         /// The page's spare circuit being opened.
         var warm = false
+        /// The circuit is a job's, the page's own label (Route.start `pool`).
+        var job = false
 
         /// The diary's line for this request, in every build (NetDiary).
         func diary(_ outcome: String) {
@@ -1871,7 +1876,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
      * reached the mint, and those are the page's to reason about. */
     private func sendMintRequest(id: String, _ mreq: URLRequest, sent: Sent, triesLeft: Int) {
         let url = sent.url
-        let mintTask = Route.start(mreq, circuit: sent.circuit, warm: sent.warm) { data, response, error in
+        let mintTask = Route.start(mreq, circuit: sent.circuit, warm: sent.warm, pool: sent.job) { data, response, error in
             // the session stopped reading at Route.largestAnswer (RedirectGuard)
             if error is AnswerTooLarge {
                 sent.diary("failed: too large")

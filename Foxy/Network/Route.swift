@@ -119,9 +119,13 @@ enum Route {
     /// the same host (a payment posted to a website: a 301, 302 or 303 turns
     /// a POST into a GET with no body, and that GET's 200 used to read as the
     /// payment taken). The task then completes with the redirect itself.
+    ///
+    /// `pool`: `circuit` is a job's, the page's own label (FoxyBridge): the
+    /// job's connection to this host is kept a few seconds after the answer
+    /// for its next request (`jobs`, JobPool), and a kept one is taken.
     @discardableResult
     static func start(_ request: URLRequest, circuit: String? = nil, warm: Bool = false,
-                      redirects: Bool = true,
+                      redirects: Bool = true, pool: Bool = false,
                       _ done: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask? {
         // Foxy is being put away: nothing new leaves (the door, below)
         guard !shut() else {
@@ -131,6 +135,7 @@ enum Route {
 #if canImport(Tor)
         if TorService.isRunning, let circuit {
             if warm { return startWarm(request, circuit: circuit, counted(done)) }
+            if pool { return startPooled(request, circuit: circuit, redirects: redirects, counted(done)) }
             if let kept = takeWarm(circuit: circuit, host: request.url?.host) { return startOnce(kept, request, redirects: redirects, counted(done)) }
         }
         if TorService.isRunning { return startOnce(TorService.socksSession(circuit: circuit), request, redirects: redirects, counted(done)) }
@@ -199,6 +204,10 @@ enum Route {
 #if canImport(Tor)
         // and the spare's connection, which a suspended app would lose anyway
         dropWarm()
+        /* And every job's kept connection, out of the pool, each let go once what it has out is over: a melt, a swap or a
+         * claim still out as Foxy is put away is the request Tor is held on the network for (`holding`), and is never cut
+         * here. Only Tor's network going off cancels them (`dropWarm`'s caller, TorService.setConf). */
+        letJobsGo()
 #endif
     }
     static func openDoor() {
@@ -356,10 +365,76 @@ enum Route {
         return taken?.session
     }
 
-    /// Let go of the kept session: Foxy is being put away, or Tor's network is
-    /// going off (TorService.setConf).
+    /// Let go of the kept session: Foxy is being put away (`shutDoor`), or
+    /// Tor's network is going off (TorService.setConf).
     static func dropWarm() {
         warm.exchange { _ in nil }?.session.invalidateAndCancel()
+    }
+
+    /// Tor's network is going off (TorService.setConf, DisableNetwork=1):
+    /// every connection through Tor goes with it, so the spare's and every
+    /// job's kept session are cancelled now.
+    static func dropAllForNetworkOff() {
+        dropWarm()
+        jobs.drain().forEach { $0.invalidateAndCancel() }
+    }
+
+    /// Every job's kept connection out of the pool, each session let go once
+    /// what it has out is over (`finishTasksAndInvalidate`): a request in
+    /// flight is never cut. Foxy put away (`shutDoor`), and Tor asked for new
+    /// circuits (TorService's NEWNYM): a job's next request then opens a
+    /// stream on a new circuit rather than riding one Tor has retired.
+    static func letJobsGo() {
+        jobs.drain().forEach { $0.finishTasksAndInvalidate() }
+    }
+
+    /* A job's connection to a host, kept three seconds after each answer for
+     * the job's next request (speed 1A; the rules are JobPool's). One circuit
+     * and one host to a session: never another job's, never across circuits,
+     * and each session `.ephemeral` and its own (TorService.socksSession). */
+    static let jobs = JobPool<URLSession>(idle: 3, most: 6)
+
+    /// The pool's key for a request on `circuit`: its scheme, host and port.
+    static func jobKey(circuit: String, url: URL?) -> JobPool<URLSession>.Key {
+        let scheme = (url?.scheme ?? "").lowercased()
+        let host = (url?.host ?? "").lowercased()
+        let port = url?.port.map(String.init) ?? (scheme == "http" ? "80" : "443")
+        return JobPool<URLSession>.Key(circuit: circuit, host: "\(scheme)://\(host):\(port)")
+    }
+
+    /// A job's request: on its kept connection to this host, or on a session
+    /// made for it (the spare's, when the spare's circuit is this one), kept
+    /// for the job afterwards. A request no host answered is not kept: its
+    /// session finishes what it has out and goes. One whose answer leaves it
+    /// idle goes `idle` later, unless the job asks again first.
+    private static func startPooled(_ request: URLRequest, circuit: String, redirects: Bool,
+                                    _ done: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
+        let key = jobKey(circuit: circuit, url: request.url)
+        let port = TorService.socksPort
+        let now = ProcessInfo.processInfo.systemUptime
+        let found = jobs.take(key, port: port, now: now)
+        found.drop.forEach { $0.finishTasksAndInvalidate() }
+        let session: URLSession
+        if let kept = found.session {
+            session = kept
+        } else {
+            let made = takeWarm(circuit: circuit, host: request.url?.host) ?? TorService.socksSession(circuit: circuit)
+            jobs.put(key, made, port: port, now: now).forEach { $0.finishTasksAndInvalidate() }
+            session = made
+        }
+        let task = session.dataTask(with: request)
+        redirectGuard.collect(task, limit: largestAnswer, redirects: redirects) { data, response, error in
+            let answered = error == nil && response is HTTPURLResponse
+            jobs.end(key, session, ok: answered, now: ProcessInfo.processInfo.systemUptime).forEach { $0.finishTasksAndInvalidate() }
+            if answered {
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + jobs.idle + 0.1) {
+                    jobs.expire(now: ProcessInfo.processInfo.systemUptime).forEach { $0.finishTasksAndInvalidate() }
+                }
+            }
+            done(data, response, error)
+        }
+        task.resume()
+        return task
     }
 #endif
 

@@ -647,6 +647,28 @@ reaches a SOCKS server as a username/password login, and a new URLSession
 resumes no TLS session from another, so connections share nothing but timing.
 What a mint can still link, and why, is in MINT-PRIVACY.md.
 
+**A job's connection is kept a few seconds, for that job alone** (build 3).
+A job's requests to one host reuse its connection while it is fresh: a fee
+quote and then its melt, a proof check and then the swap, an invoice and then
+its polls and claim (`Route.startPooled`, `JobPool`). The kept session belongs
+to one circuit label and one scheme, host and port; it is never handed to
+another label, it is `.ephemeral` like every Tor session, and it is let go
+three seconds after the job's last answer (under the five seconds a mint's
+server may keep an idle connection), on any failure, when Tor's SOCKS port
+moves, when Tor is asked for new circuits (NEWNYM), and at once when Foxy is
+put away or Tor's network goes off. Put away or on new circuits, a request
+still out finishes on it (a payment is never cut there); only the network
+going off cancels. Only a label the page made for a job is pooled, and a job
+label is never shared by two people's payments: a till's check of a
+customer's ecash is labelled by that payment's pieces (`till:check:` and
+their fingerprint), not one label for every customer. What the host sees is the job's
+requests on one connection from the job's one exit, which it saw already.
+An invoice's polls and claim go on the circuit that made the invoice
+(`bindCircuit`); a poll that has said nothing for eight seconds is asked once
+on another circuit, which is then the invoice's. A lightning address's
+callback, at the same host as its well-known request, goes on the circuit that
+request was answered on; at another host, on one of its own.
+
 **Failing closed.** The session uses a SOCKSv5 `ProxyConfiguration` with
 `allowFailover = false`, so a request that cannot reach Tor fails. That API
 exists from iOS 17, and Foxy requires iOS 17: the iOS 16

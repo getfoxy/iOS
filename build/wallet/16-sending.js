@@ -256,7 +256,11 @@
           if (!(over >= 0)) return null;
           return { path: over === 0 ? 'exact' : 'change', send: planned, keep: unplanned, over: over };
         };
-        var asIs = (heldId || !swapId) ? null
+        /* Any other payment pays with exact pieces as they are, when the pile holds them (`meltAsIs`, `exactOnly`): the
+         * invoice, the reserve and the pieces' own fee to the sat, so the melt is the one the split would have sent, one round
+         * trip sooner. Otherwise it is split as before. (`_meltExactOff`: a suite that measures what this saves.) */
+        var asIs = heldId ? null
+          : !swapId ? (FoxyWallet._meltExactOff ? null : meltAsIs(w, have, owed, quote, true))
           : planned ? (plan.path !== 'cut' ? asIsPlanned() : null)
           : meltAsIs(w, have, owed, quote);
         var path = heldId ? 'card' : asIs ? (asIs.path === 'exact' ? 'exact pieces' : 'change on the melt') : 'shaped';
@@ -609,7 +613,14 @@
              * refusal does (`retryWithoutSpent`). The swap is not made again:
              * its rate was for this melt, and the screen asks for a new one. */
             if (!asIs || !(x && x.definite) || !inputsSpent(refusedWith)) throw x;
-            return dropSpentInputs(w, split.send || []).then(function () { throw x; }, function () { throw x; });
+            /* A payment that is no swap, paid with exact pieces, is made again from what is left, on the quote the mint left
+             * unpaid when it is the one the confirmation showed (`foxyAgain`: the proof lock makes it once more, inside the
+             * same turn, as for a split refused for spent pieces, `retryWithoutSpent`). Never a swap: its rate was for this
+             * melt, and the screen asks for a new one. */
+            return dropSpentInputs(w, split.send || []).then(function (gone) {
+              if (gone && !swapId) x.foxyAgain = true;
+              throw x;
+            }, function () { throw x; });
           });
         });
       });
@@ -703,12 +714,23 @@
        * first one to come back is looked at, paid or not: the others lapse at
        * the server by themselves. The deadline stays the cap on all of them,
        * and says the same words when none of them answers. */
+      /* The callback goes on the circuit that answered the well-known request when both are at one host (`via`): that
+       * server has just shown it reaches it, the two are one lookup it joins by their order anyway, and a circuit of its
+       * own was a second circuit built in front of the invoice. At another host, a circuit of its own, as ever: a host
+       * the address points to learns nothing of the first. (`_lnurlSameRoadOff`: a suite that measures what this saves.) */
+      var road = { host: '', label: '' };
+      var hostIn = function (u) { try { return new URL(u).host.toLowerCase(); } catch (e) { return ''; } };
       var get = function (u, label) {
         if (bridged()) {
+          var here = hostIn(u);
+          var first = (!FoxyWallet._lnurlSameRoadOff && road.label && here && here === road.host) ? road.label : newCircuitLabel();
           // `foxyNoPace`: an address's server is no mint, and its answer times pace none (`askAgainWait`)
-          var asked = askedAgain('', label, function (circuit) {
+          var asked = askedAgain(first, label, function (circuit) {
             return FoxyWallet.nativeRequest({ endpoint: u, method: 'GET', foxyCircuit: circuit, foxyNoPace: true });
-          }, newCircuitLabel, REACH_MS).then(function (won) { return won.got; });
+          }, newCircuitLabel, REACH_MS).then(function (won) {
+            road = { host: here, label: String(won.w || '') };
+            return won.got;
+          });
           return withTimeout(asked, REACH_MS, label);
         }
         return withTimeout(fetch(u), REACH_MS, label).then(function (r) {

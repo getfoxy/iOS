@@ -6390,6 +6390,20 @@
     return circuitByKey[k];
   }
 
+  /* `key` from now on on circuit `label`, the one its job began on: a quote's questions and claim on the circuit that
+   * made the quote (08c-units.js `askQuote`), or a quote's questions on the circuit that answered when the one they were on
+   * went quiet (15-receiving.js `watch`). A label made for that job alone, never another job's: what the mint could join
+   * by the key itself, and nothing more. */
+  function bindCircuit(key, label) {
+    if (key == null || key === '' || !label) return;
+    var k = String(key);
+    if (!circuitByKey[k]) {
+      circuitKeys.push(k);
+      if (circuitKeys.length > 500) delete circuitByKey[/** @type {string} */ (circuitKeys.shift())];
+    }
+    circuitByKey[k] = String(label);
+  }
+
   function onCircuit(w, key) {
     return w ? onLabel(w, circuitFor(key)) : w;
   }
@@ -7916,11 +7930,20 @@
    *    more over than the need itself, so a mint that kept what it owed could
    *    never take most of a balance in one payment.
    *
-   * Other payments are cut as they always were. Never past what the mint
-   * takes in one request (`mintArrayCap`). Returns { path: 'exact' | 'change',
-   * send, keep, over } (`keep` the pile less `send`, `over` what comes back
-   * beyond the reserve's change), or null: the pile is cut as before. */
-  function meltAsIs(w, pile, owed, quote) {
+   * Every other Lightning payment takes the first case alone (`exactOnly`,
+   * 16-sending.js `pay`): pieces of the pile that come to the invoice, the
+   * reserve and their own fee to the sat go to the melt as they are, with no
+   * split in front of it, a whole round trip over Tor (1.5 to 2.5 s) off the
+   * payment. The melt is the very one the split would have sent: the same
+   * reserve, the same blanks for its change, the same hold before it leaves
+   * and the same counters reserved on it. Paying over the need is for a swap
+   * alone, at a mint trusted with the change (P2-H5).
+   *
+   * Never past what the mint takes in one request (`mintArrayCap`). Returns
+   * { path: 'exact' | 'change', send, keep, over } (`keep` the pile less
+   * `send`, `over` what comes back beyond the reserve's change), or null: the
+   * pile is cut as before. */
+  function meltAsIs(w, pile, owed, quote, exactOnly) {
     var all = (pile || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
     if (!w || !all.length || !(owed > 0) || all.length !== (pile || []).length) return null;
     // a piece locked to a key goes to no melt as it is: it would need a signature the melt does not carry
@@ -7935,6 +7958,7 @@
     };
     var exact = exactPieces(w, have, owed);
     if (exact && exact.length && exact.length <= cap) return answer('exact', exact, 0);
+    if (exactOnly) return null;
     if (typeof w.selectProofsToSend !== 'function' || !meltChangeTrusted(w)) return null;
     var picked = [];
     try { picked = (w.selectProofsToSend(have, owed, true) || {}).send || []; } catch (e) { picked = []; }
@@ -30174,7 +30198,13 @@
       if (key) console.log('[foxy] invoice: signed quote (NUT-20), a one-time key');
       // (asked once there: this is the asking again, `createQuote`'s `once`)
       return createQuote(via, amount, memo || '', key, true).then(function (made) { return { q: made, lock: key }; });
-    }).then(function (won) { return { q: won.got.q, lock: won.got.lock, w: won.w }; });
+    }).then(function (won) {
+      /* The invoice's questions and its claim go on the circuit that made it (`bindCircuit`): the quote id joins them at
+       * the mint anyway, and that circuit has just been shown to reach it, where one of their own was built for them
+       * after the invoice was on screen. */
+      if (won.w && won.w.foxyCircuit && won.got.q && won.got.q.quote) bindCircuit('quote:' + won.got.q.quote, won.w.foxyCircuit);
+      return { q: won.got.q, lock: won.got.lock, w: won.w };
+    });
   }
 
   /* The quote's record, in foxy.cashu.quotes, with its unit (hard rule 3)
@@ -32514,7 +32544,9 @@
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;
-    try { cw = onCircuit(dw, 'till:check') || dw; } catch (e) { cw = dw; }
+    /* On a circuit of this payment's own, named by its pieces: one label for every customer's check ('till:check') put every
+     * customer's check on one circuit, and with a job's connection kept a few seconds (Route.startPooled) on one connection. */
+    try { cw = onCircuit(dw, 'till:check:' + FoxyWallet.piecesFingerprint(list)) || dw; } catch (e) { cw = dw; }
     return statesOf(cw, list).then(function (states) {
       if (allUnspent(states)) return '';
       if (states.indexOf('PENDING') >= 0) return 'That ecash is being spent right now, so it was not taken.';
@@ -45030,6 +45062,7 @@
 
       function stop() {
         if (timer) { clearTimeout(timer); timer = null; }
+        if (hedgeStop) { hedgeStop(); hedgeStop = null; }
         if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
         if (FoxyWallet._watches && FoxyWallet._watches[quoteId] === mine) delete FoxyWallet._watches[quoteId];
       }
@@ -45043,6 +45076,9 @@
        * that never slows down again. */
       var fastUntil = 0;
       var asking = false;
+      /* The question out now, asked once more on a circuit of its own when it has said nothing for eight seconds
+       * (`hedge`, below): a quote's state is a read, and two of them change nothing. Let go with the watch. */
+      var hedgeStop = /** @type {?function(): void} */ (null);
       /* A kick on the word of the mint itself (`watchKick`'s `paid`): the next thing this watch does is the claim, not
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
@@ -45203,8 +45239,19 @@
           /* By the wallet of the invoice's unit: cashu-ts reads a quote's
            * amount in its wallet's unit, and a sat wallet asked about a usd
            * quote finds the invoice "does not match" its cents. */
-          asked = unitQ === 'sat' ? w.checkMintQuoteBolt11(quoteId)
-            : unitWalletOn(w, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
+          var askOn = function (view) {
+            return unitQ === 'sat' ? view.checkMintQuoteBolt11(quoteId)
+              : unitWalletOn(view, unitQ).then(function (uw) { return uw.checkMintQuoteBolt11(quoteId); });
+          };
+          var base = awayFor() ? awayW : wallet;
+          asked = hedge(function () { return askOn(w); }, function () {
+            var label = newCircuitLabel();
+            return Promise.resolve().then(function () { return askOn(onLabel(base, label)); }).then(function (q) {
+              // the circuit that answered is the invoice's from now on: its next questions and its claim go on it
+              bindCircuit('quote:' + quoteId, label);
+              return q;
+            });
+          });
         } catch (e) {
           /* A throw on the way to the mint, rather than an answer from it: a
            * wallet object the switch left half-built, a keyset cashu-ts will
@@ -45244,6 +45291,33 @@
           asking = false;
           if (sure) { settle(true); return; }
           again();
+        });
+      }
+
+      /* `first()`, and `second()` beside it when the first has said nothing in eight seconds (`_pollHedgeMs` for a suite):
+       * whichever answers first is the answer. The invoice poll's question over a circuit that went nowhere sat there until
+       * the phone gave up on it, sixty seconds, while the payer waited to see it paid. Not while the mint is saying "too
+       * many", nor with no route, nor once the watch has stopped; a first that fails before then is the failure it was. */
+      function hedge(first, second) {
+        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : 8000;
+        return new Promise(function (ok, no) {
+          var settled = false, out = 1, clock = null;
+          var end = function () { settled = true; if (clock) { clearTimeout(clock); clock = null; } if (hedgeStop === letGo) hedgeStop = null; };
+          var letGo = function () { if (clock) { clearTimeout(clock); clock = null; } };
+          var yes = function (q) { if (settled) return; end(); ok(q); };
+          var bad = function (e) { out -= 1; if (settled || out > 0 || clock) return; end(); no(e); };
+          var fail1 = function (e) { if (clock) { clearTimeout(clock); clock = null; } bad(e); };
+          if (hedgeStop) hedgeStop();
+          hedgeStop = letGo;
+          clock = setTimeout(function () {
+            clock = null;
+            if (settled) return;
+            if (done || halted || !routeOpen() || mintBusy(askedMint())) return;
+            console.log('[foxy] watch: the invoice’s question has not been answered in ' + Math.round(wait / 1000) + ' s; asking it on another circuit');
+            out += 1;
+            Promise.resolve().then(second).then(yes, bad);
+          }, wait);
+          Promise.resolve().then(first).then(yes, fail1);
         });
       }
 
@@ -46769,7 +46843,11 @@
           if (!(over >= 0)) return null;
           return { path: over === 0 ? 'exact' : 'change', send: planned, keep: unplanned, over: over };
         };
-        var asIs = (heldId || !swapId) ? null
+        /* Any other payment pays with exact pieces as they are, when the pile holds them (`meltAsIs`, `exactOnly`): the
+         * invoice, the reserve and the pieces' own fee to the sat, so the melt is the one the split would have sent, one round
+         * trip sooner. Otherwise it is split as before. (`_meltExactOff`: a suite that measures what this saves.) */
+        var asIs = heldId ? null
+          : !swapId ? (FoxyWallet._meltExactOff ? null : meltAsIs(w, have, owed, quote, true))
           : planned ? (plan.path !== 'cut' ? asIsPlanned() : null)
           : meltAsIs(w, have, owed, quote);
         var path = heldId ? 'card' : asIs ? (asIs.path === 'exact' ? 'exact pieces' : 'change on the melt') : 'shaped';
@@ -47122,7 +47200,14 @@
              * refusal does (`retryWithoutSpent`). The swap is not made again:
              * its rate was for this melt, and the screen asks for a new one. */
             if (!asIs || !(x && x.definite) || !inputsSpent(refusedWith)) throw x;
-            return dropSpentInputs(w, split.send || []).then(function () { throw x; }, function () { throw x; });
+            /* A payment that is no swap, paid with exact pieces, is made again from what is left, on the quote the mint left
+             * unpaid when it is the one the confirmation showed (`foxyAgain`: the proof lock makes it once more, inside the
+             * same turn, as for a split refused for spent pieces, `retryWithoutSpent`). Never a swap: its rate was for this
+             * melt, and the screen asks for a new one. */
+            return dropSpentInputs(w, split.send || []).then(function (gone) {
+              if (gone && !swapId) x.foxyAgain = true;
+              throw x;
+            }, function () { throw x; });
           });
         });
       });
@@ -47216,12 +47301,23 @@
        * first one to come back is looked at, paid or not: the others lapse at
        * the server by themselves. The deadline stays the cap on all of them,
        * and says the same words when none of them answers. */
+      /* The callback goes on the circuit that answered the well-known request when both are at one host (`via`): that
+       * server has just shown it reaches it, the two are one lookup it joins by their order anyway, and a circuit of its
+       * own was a second circuit built in front of the invoice. At another host, a circuit of its own, as ever: a host
+       * the address points to learns nothing of the first. (`_lnurlSameRoadOff`: a suite that measures what this saves.) */
+      var road = { host: '', label: '' };
+      var hostIn = function (u) { try { return new URL(u).host.toLowerCase(); } catch (e) { return ''; } };
       var get = function (u, label) {
         if (bridged()) {
+          var here = hostIn(u);
+          var first = (!FoxyWallet._lnurlSameRoadOff && road.label && here && here === road.host) ? road.label : newCircuitLabel();
           // `foxyNoPace`: an address's server is no mint, and its answer times pace none (`askAgainWait`)
-          var asked = askedAgain('', label, function (circuit) {
+          var asked = askedAgain(first, label, function (circuit) {
             return FoxyWallet.nativeRequest({ endpoint: u, method: 'GET', foxyCircuit: circuit, foxyNoPace: true });
-          }, newCircuitLabel, REACH_MS).then(function (won) { return won.got; });
+          }, newCircuitLabel, REACH_MS).then(function (won) {
+            road = { host: here, label: String(won.w || '') };
+            return won.got;
+          });
           return withTimeout(asked, REACH_MS, label);
         }
         return withTimeout(fetch(u), REACH_MS, label).then(function (r) {
@@ -51485,7 +51581,10 @@
         if (keptAlready && keptAlready.kept) return keptAlready;
         /* On the circuit kept ready when the caller is a person's wait
          * (`opts.now`: a card's payment, whose swap is the last thing between
-         * a till and "paid"). */
+         * a till and "paid"; and a token the person pasted or scanned, a
+         * circuit already built to the mint, about a second off the wait).
+         * Its spent check (`refuseSpent`) and its swap both go on it: one job.
+         * Sweeps and late claims, nobody's wait, never take it. */
         // (at another mint, a wallet made for it on a circuit of its own, below)
         if (awayAt) assertRoute();
         var connected = awayAt ? null : (opts && opts.now) ? needNow() : need();
@@ -60643,11 +60742,17 @@
          * exit was still refused two seconds later (mint survey).
          * A refusal at the door did nothing, so the request is asked once
          * more — on a circuit of its own, which is another exit. */
+        /* After 300 to 500 ms, not a second and a half: the exit that was
+         * turned away is not the one asked, so the wait is not for the mint
+         * to calm down, only so the two are not one burst at it. Once, as
+         * before; a second 429 is the answer (`_busyPauseMs` for a suite). */
         if (code === 429) noteMintBusy(String(o.endpoint || ''));
         if (code === 429 && !busyOnce) {
           busyOnce = true;
-          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on another circuit');
-          return new Promise(function (go) { setTimeout(go, 1500); }).then(function () { return ask(''); }).then(answered);
+          var busyPause = Number(FoxyWallet._busyPauseMs) >= 0 && FoxyWallet._busyPauseMs !== undefined && FoxyWallet._busyPauseMs !== null
+            ? Number(FoxyWallet._busyPauseMs) : 300 + Math.floor(Math.random() * 201);
+          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on another circuit in ' + busyPause + ' ms');
+          return new Promise(function (go) { setTimeout(go, busyPause); }).then(function () { return ask(''); }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
         var parsed = null, unread = false;
@@ -61754,4 +61859,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'eaf5f5d33da48991157c44f5a077721465cd36524a7b7a7e57993c46c158b692';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b8851f6cd0996a9bc6c16ec76b9eeaa72b8e1495c4449d2b384af9a598252f66';

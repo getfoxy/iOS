@@ -1066,7 +1066,10 @@
         if (keptAlready && keptAlready.kept) return keptAlready;
         /* On the circuit kept ready when the caller is a person's wait
          * (`opts.now`: a card's payment, whose swap is the last thing between
-         * a till and "paid"). */
+         * a till and "paid"; and a token the person pasted or scanned, a
+         * circuit already built to the mint, about a second off the wait).
+         * Its spent check (`refuseSpent`) and its swap both go on it: one job.
+         * Sweeps and late claims, nobody's wait, never take it. */
         // (at another mint, a wallet made for it on a circuit of its own, below)
         if (awayAt) assertRoute();
         var connected = awayAt ? null : (opts && opts.now) ? needNow() : need();

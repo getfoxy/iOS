@@ -209,7 +209,7 @@
       if (info && info.mint) {
         console.log('[foxy] token for', info.unit && info.unit !== 'sat' ? this.unitMoney(info.amount, info.unit) : this.group(info.sats) + ' sats', 'from', info.mint);
       }
-      return W.receiveToken(t).then(r => {
+      return W.receiveToken(t, { now: true }).then(r => {
         this.hideMelt();
         this.walletReady({ name: r.host });
         this.tookToken(r);

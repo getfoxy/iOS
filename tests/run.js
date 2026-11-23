@@ -1900,7 +1900,8 @@ const eq = (got, want, what) =>
     if (!found || found.pr !== GOOD() || found.addr !== 'alice@addr.test' || found.sats !== 10 || !(found.at > 0)) return 'the lookup: ' + JSON.stringify(found);
     const asks = t.of(/\/\.well-known\//).map((a) => a.circuit);
     if (asks.length !== 3) return 'the address was asked ' + asks.length + ' time(s)';
-    if (asks[0] !== '' || !asks[1] || !asks[2] || asks[1] === asks[2]) return 'the askings were not on circuits of their own: ' + JSON.stringify(asks);
+    // each on a circuit of its own, the first one too: a label the page made for it (build 3: the callback may ride the one that answers)
+    if (!asks[0] || !asks[1] || !asks[2] || new Set(asks).size !== 3) return 'the askings were not on circuits of their own: ' + JSON.stringify(asks);
     return eq(t.of(/\/cb\?/).length, 1, 'askings of the callback, which answered at once');
   });
 
@@ -1912,6 +1913,34 @@ const eq = (got, want, what) =>
     const asks = t.of(/\/cb\?/);
     if (asks.length !== 2 || !asks[1].circuit) return 'the callback was asked ' + asks.length + ' time(s)';
     return eq(t.of(/\/\.well-known\//).length, 1, 'askings of the well-known request, which answered at once');
+  });
+
+  await test('the callback goes on the circuit the well-known request was answered on when both are at one host, and on one of its own at another host (speed 1F)', async () => {
+    const same = addressCtx((url) => (isWell(url) ? WELL() : reply200({ pr: GOOD() })));
+    same.ctx.W._askAgainMs = 5000;
+    await same.ctx.W.lookupLnurl('alice@addr.test', 10);
+    const w1 = same.of(/\/\.well-known\//), c1 = same.of(/\/cb\?/);
+    if (w1.length !== 1 || c1.length !== 1) return 'askings: ' + w1.length + ' and ' + c1.length;
+    if (!w1[0].circuit || c1[0].circuit !== w1[0].circuit) return 'the callback at the same host did not ride the circuit that answered: ' + JSON.stringify([w1[0].circuit, c1[0].circuit]);
+    // the well-known request answered on its second circuit: the callback rides that one, not the one that went nowhere
+    const second = addressCtx((url, n) => (isWell(url) ? (n === 1 ? 'hang' : WELL()) : reply200({ pr: GOOD() })));
+    second.ctx.W._askAgainMs = 30;
+    await second.ctx.W.lookupLnurl('alice@addr.test', 10);
+    const w2 = second.of(/\/\.well-known\//), c2 = second.of(/\/cb\?/);
+    if (w2.length < 2 || c2[0].circuit !== w2[1].circuit || c2[0].circuit === w2[0].circuit) return 'after a silent circuit: ' + JSON.stringify([w2.map((a) => a.circuit), c2[0] && c2[0].circuit]);
+    // a callback at another host: a circuit of its own, as ever
+    const otherHost = addressCtx((url) => (isWell(url) ? reply200({ tag: 'payRequest', callback: 'https://pay.other.test/cb', minSendable: 1000, maxSendable: 100000000, metadata: META })
+      : reply200({ pr: GOOD() })));
+    otherHost.ctx.W._askAgainMs = 5000;
+    await otherHost.ctx.W.lookupLnurl('alice@addr.test', 10);
+    const w3 = otherHost.of(/\/\.well-known\//), c3 = otherHost.of(/\/cb\?/);
+    if (!c3[0] || !c3[0].circuit || c3[0].circuit === w3[0].circuit) return 'a callback at another host rode the first host\u2019s circuit';
+    // and off (`_lnurlSameRoadOff`), as before: a circuit of its own
+    const off = addressCtx((url) => (isWell(url) ? WELL() : reply200({ pr: GOOD() })));
+    off.ctx.W._askAgainMs = 5000;
+    off.ctx.W._lnurlSameRoadOff = true;
+    await off.ctx.W.lookupLnurl('alice@addr.test', 10);
+    return off.of(/\/cb\?/)[0].circuit !== off.of(/\/\.well-known\//)[0].circuit ? null : 'off, the callback still rode the first circuit';
   });
 
   await test('an address that answers at once is asked once each, and one that is refused at once is refused at once', async () => {

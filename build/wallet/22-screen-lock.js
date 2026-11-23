@@ -581,11 +581,17 @@
          * exit was still refused two seconds later (mint survey).
          * A refusal at the door did nothing, so the request is asked once
          * more — on a circuit of its own, which is another exit. */
+        /* After 300 to 500 ms, not a second and a half: the exit that was
+         * turned away is not the one asked, so the wait is not for the mint
+         * to calm down, only so the two are not one burst at it. Once, as
+         * before; a second 429 is the answer (`_busyPauseMs` for a suite). */
         if (code === 429) noteMintBusy(String(o.endpoint || ''));
         if (code === 429 && !busyOnce) {
           busyOnce = true;
-          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on another circuit');
-          return new Promise(function (go) { setTimeout(go, 1500); }).then(function () { return ask(''); }).then(answered);
+          var busyPause = Number(FoxyWallet._busyPauseMs) >= 0 && FoxyWallet._busyPauseMs !== undefined && FoxyWallet._busyPauseMs !== null
+            ? Number(FoxyWallet._busyPauseMs) : 300 + Math.floor(Math.random() * 201);
+          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on another circuit in ' + busyPause + ' ms');
+          return new Promise(function (go) { setTimeout(go, busyPause); }).then(function () { return ask(''); }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
         var parsed = null, unread = false;

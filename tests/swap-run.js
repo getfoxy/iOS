@@ -286,8 +286,8 @@ async function swap(c, cents) {
       '3: a plain payment without exact pieces is cut first, to its need', pathOf(d) + ' ' + asked.join(', '));
     ok(booksClose(d, fromD), '3: and its books close', JSON.stringify(booksMove(d, fromD)));
 
-    /* and with exact pieces it is cut all the same: only a swap between units pays as it is, so a payment, a move
-     * between mints (which pays the same way) and an LNURL payment ask the mint exactly what they always did */
+    /* and with exact pieces it pays with them as they are (build 3, speed 1B): its quote and the melt, no cut. Exact only: a
+     * payment is never paid over its need with the rest back as change, which stays a swap between units' own (P2-H5) */
     const e = page();
     await e.W.connect(MINT, { remember: true });
     await fund(e, 710, 'sat');
@@ -297,8 +297,8 @@ async function swap(c, cents) {
     const atE = e.reqs.length;
     const paid2 = await e.W.pay(inv2.bolt11);
     const askedE = after(e, atE);
-    ok(paid2 && !paid2.pending && pathOf(e) === 'shaped' && JSON.stringify(askedE) === JSON.stringify(['POST /v1/melt/quote/bolt11', POST_SWAP, POST_MELT]),
-      '3: a plain payment, even with exact pieces, is its quote, the cut and the melt, as before', pathOf(e) + ' ' + askedE.join(', '));
+    ok(paid2 && !paid2.pending && pathOf(e) === 'exact pieces' && JSON.stringify(askedE) === JSON.stringify(['POST /v1/melt/quote/bolt11', POST_MELT]),
+      '3: a plain payment with exact pieces is its quote and the melt, with no cut', pathOf(e) + ' ' + askedE.join(', '));
     ok(e.W.balanceOf('sat') === 1010 - 700 - paid2.fee && booksClose(e, fromE), '3: and its books close',
       e.W.balanceOf('sat') + ' ' + JSON.stringify(booksMove(e, fromE)));
   }

@@ -593,7 +593,9 @@ socks_uses = [l.strip() for l in code_all.splitlines()
               # Route.startSocket: one session for one relay socket, invalidated by its caller
               and 'let session = TorService.socksSession(circuit: circuit)' not in l
               # Route.startWarm: the spare circuit's session, kept for one request (checked below)
-              and 'let warmSession = TorService.socksSession(circuit: circuit)' not in l]
+              and 'let warmSession = TorService.socksSession(circuit: circuit)' not in l
+              # Route.startPooled: a job's session, kept for its circuit and host a few seconds (checked below)
+              and 'let made = takeWarm(circuit: circuit, host: request.url?.host) ?? TorService.socksSession(circuit: circuit)' not in l]
 # The spare's session (Route.startWarm) is the one kept past its task: for the
 # first request of the job that takes its circuit, which starts it through
 # startOnce and so lets it go. It must also be let go when a newer spare
@@ -603,6 +605,10 @@ warm_fn = re.search(r'private static func startWarm\((.*?)\n    \}', route_src, 
 take_fn = re.search(r'private static func takeWarm\((.*?)\n    \}', route_src, re.S)
 shut_fn = re.search(r'static func shutDoor\((.*?)\n    \}', route_src, re.S)
 start_fn = re.search(r'static func start\(_ request: URLRequest(.*?)\n    \}', route_src, re.S)
+pooled_fn = re.search(r'private static func startPooled\((.*?)\n    \}', route_src, re.S)
+drop_fn = re.search(r'static func dropWarm\(\)(.*?)\n    \}', route_src, re.S)
+letgo_fn = re.search(r'static func letJobsGo\(\)(.*?)\n    \}', route_src, re.S)
+netoff_fn = re.search(r'static func dropAllForNetworkOff\(\)(.*?)\n    \}', route_src, re.S)
 task_files = sorted(p for p in swift_files
                     if '.dataTask(' in swift_code(open(p, encoding='utf8').read()) and not p.endswith('Route.swift'))
 needs = [
@@ -626,6 +632,25 @@ needs = [
      "the spare's kept session outlives Foxy being put away"),
     (not re.search(r'clearSession\.(finishTasksAndInvalidate|invalidateAndCancel)', code_all),
      "the open connection's shared session is invalidated: every later unprotected request would fail"),
+    # A job's session (Route.startPooled, speed 1A): kept for one circuit and one host, three seconds idle at most (under the
+    # five a mint's server may keep an idle connection), let go on a failure, when it expires, when Tor's listener moves and
+    # when Foxy is put away or Tor's network goes off (dropWarm). Only for a job's own label (FoxyBridge `pool: sent.job`).
+    (bool(pooled_fn) and 'jobKey(circuit: circuit, url: request.url)' in pooled_fn.group(1)
+     and 'jobs.take(key, port: port' in pooled_fn.group(1)
+     and re.search(r'jobs\.end\(key, session, ok: answered', pooled_fn.group(1))
+     and 'jobs.expire(now:' in pooled_fn.group(1)
+     and re.search(r'static let jobs = JobPool<URLSession>\(idle: [345](\.\d+)?, most: \d+\)', route_src),
+     "a job's kept session is shared beyond its circuit and host, kept past a failure, or idle longer than five seconds"),
+    # Put away (and Tor's NEWNYM): out of the pool, each let go once what it has out is over, never cancelled: a melt still out
+    # is what Tor is held on the network for. Only Tor's network going off cancels them.
+    (bool(shut_fn) and 'letJobsGo()' in shut_fn.group(1)
+     and bool(letgo_fn) and 'jobs.drain().forEach { $0.finishTasksAndInvalidate() }' in letgo_fn.group(1)
+     and 'invalidateAndCancel' not in letgo_fn.group(1)
+     and bool(netoff_fn) and 'jobs.drain().forEach { $0.invalidateAndCancel() }' in netoff_fn.group(1)
+     and 'jobs.' not in (drop_fn.group(1) if drop_fn else ''),
+     "a job's kept session outlives Foxy being put away or Tor's network going off, or a request still out is cut when Foxy is put away"),
+    ('pool: sent.job' in bridge_src and 'let job = body["circuit"] as? String == circuit' in bridge_src,
+     "a request with no label of the page's own is pooled: a circuit made for it alone is nobody's job"),
 ]
 broken = [msg for good, msg in needs if not good]
 if broken:
