@@ -796,11 +796,18 @@
          * never counted as sats. Only a unit the mint issues, and of that
          * unit in fact: a token that says one unit and holds another's pieces
          * is refused, whatever it says. The giver still holds it. */
+        var mine = key ? FoxyWallet._lockPubOf(key) : '';
+        /* Whose it is, refused: a payer's own plain ecash is still theirs, and ecash locked to this phone is no longer
+         * anybody else's to spend (red team 2026-11-22, TAP-H10). */
+        var lockedHere = !!mine && locked.filter(function (pr) { return sameLockKey(lockedTo(pr), mine); }).length;
+        var whose = !lockedHere ? ' It is still theirs.'
+          : lockedHere === (tok.proofs || []).length ? ' It is locked to this phone, so only this phone can spend it.'
+          : ' Part of it is locked to this phone, so only this phone can spend that part.';
         var unitNo = unitRefusal(unit, tok.mint || mintUrl);
         if (unitNo) throw unitNo;
         if (wrongUnitPieces(tok.proofs, tok.mint || mintUrl, unit, wallet).length) {
           throw new Error('That token says ' + (unit === 'sat' ? 'sats' : balanceWord(unit))
-            + ' but holds another unit’s ecash, so it was not taken. It is still theirs.');
+            + ' but holds another unit’s ecash, so it was not taken.' + whose);
         }
         // the key chain the signatures are checked against: the unit's own wallet when it has been built
         var dw = unit === 'sat' ? wallet : (unitWalletNow(unit) || wallet);
@@ -812,14 +819,13 @@
          * the next connect (red team 2026-11-22, TAP-H10). More pieces than the mint takes in one swap could never be
          * swapped in at all. */
         if ((tok.proofs || []).length > mintArrayCap(dw)) {
-          throw new Error('That token has more pieces than ' + hostOf(tok.mint || mintUrl || '') + ' takes at once, so it was not taken. It is still theirs.');
+          throw new Error('That token has more pieces than ' + hostOf(tok.mint || mintUrl || '') + ' takes at once, so it was not taken.' + whose);
         }
         var inFee = swapFeeFor(dw, tok.proofs || []);
         var net = Math.round(satsOf(tok.amount) || 0) - inFee;
         if (!(net > 0)) {
-          throw new Error('That token is worth nothing after ' + hostOf(tok.mint || mintUrl || '') + '\u2019s fee, so it was not taken. It is still theirs.');
+          throw new Error('That token is worth nothing after ' + hostOf(tok.mint || mintUrl || '') + '\u2019s fee, so it was not taken.' + whose);
         }
-        var mine = key ? FoxyWallet._lockPubOf(key) : '';
         var oursAlone = !!mine && !!locked.length && locked.length === tok.proofs.length
           && tok.proofs.every(function (pr) { return onlyLockedTo(pr, mine); });
         /* Signed by the mint, before anything else is weighed. A piece whose
@@ -942,7 +948,7 @@
         var rowUnit = lockRowUnit(row);
         if (rowUnit !== unit && !(rowUnit === 'both' && (unit === 'sat' || unit === 'usd'))) {
           throw new Error('That ecash is in ' + balanceWord(unit) + ' and the request was for ' + balanceWord(rowUnit)
-            + ', so it was not taken. It is still theirs.');
+            + ', so it was not taken.' + whose);
         }
         /* And for no less than the request asked (its row's `amount`, in its unit): a payer who paid [price, 1] online
          * could show [price] again here (TAP-C2). A row with no amount (any amount, or change) asks none. */

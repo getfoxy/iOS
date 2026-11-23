@@ -355,7 +355,7 @@ async function run() {
       JSON.stringify({ kept: rx.W.keptIn('usd'), sats: rx.W.unclaimedSats() }));
     ok(rx.W.balanceOf('usd') === 250 && rx.W.balanceOf('sat') === 0, 'and counted in the dollar balance alone');
     const wrong = await rx.W.receiveToken(toSat.token).then((r) => r, (e) => ({ why: e && e.message }));
-    ok(!wrong.kept && wrong.why === 'That ecash is in dollars and the request was for bitcoin, so it was not taken. It is still theirs.',
+    ok(!wrong.kept && wrong.why === 'That ecash is in dollars and the request was for bitcoin, so it was not taken. It is locked to this phone, so only this phone can spend it.',
       'dollars locked to a sat request are refused with no route, in words', JSON.stringify(wrong));
     const loose = await rx.W.receiveToken(plain.token).then((r) => r, (e) => ({ why: e && e.message }));
     ok(!loose.kept && /only take ecash locked to it/.test(String(loose.why)), 'and so are dollars locked to nobody', JSON.stringify(loose));

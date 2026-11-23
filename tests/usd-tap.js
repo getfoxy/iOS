@@ -542,7 +542,7 @@ async function run() {
     const satReq = t.rx.W.decodeRequest(t.rx.W.paymentRequest(50, { unit: 'sat' })) || {};
     const tok = await t.payer.W.sendToken(50, { unit: 'usd', lockTo: satReq.lockTo });
     const said = await why(() => t.rx.W.receiveToken(tok.token));
-    ok(said === 'That ecash is in dollars and the request was for bitcoin, so it was not taken. It is still theirs.',
+    ok(said === 'That ecash is in dollars and the request was for bitcoin, so it was not taken. It is locked to this phone, so only this phone can spend it.',
       'dollars locked to a sat request are refused offline, in words', said);
     ok(t.rx.W.keptIn('usd') === 0 && t.rx.W.unclaimedSats() === 0, 'and nothing is kept');
     noBooks(t.payer, 'a locked token left with a phone that would not take it');

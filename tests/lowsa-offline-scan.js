@@ -74,6 +74,19 @@ const online = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true, unpro
   const t = oneText ? await W.receiveToken(oneText).then((r) => r, (e) => ({ why: e && e.message })) : { why: 'no 1-sat piece' };
   ok(!t.kept && /worth nothing/.test(String(t.why)) && asked.length === n,
     'TAP-H10: a token worth nothing after the fee is refused before anyone is asked', JSON.stringify(t));
+
+  /* a token locked to this phone that is refused is not "still theirs": only this phone can spend it */
+  online(W);
+  await W.primeLocks();
+  const ask1 = W.decodeRequest(W.paymentRequest(1, { purpose: 'receive' })) || {};
+  const lockedOne = ask1.lockTo ? await W.sendToken(1, { unit: 'sat', lockTo: ask1.lockTo }).then((r) => r, () => null) : null;
+  // one 1-sat piece of it: worth nothing after the 1-sat fee
+  const lockedPiece = lockedOne && W.tokenInfo(lockedOne.token).proofs.filter((p) => Number(p.amount) === 1)[0];
+  const lockedText = lockedPiece && ctx.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: [lockedPiece] });
+  offline(W);
+  const lt = lockedText ? await W.receiveToken(lockedText).then((r) => r, (e) => ({ why: e && e.message })) : { why: 'no locked token made' };
+  ok(!lt.kept && /worth nothing/.test(String(lt.why)) && !/still theirs/.test(String(lt.why)) && /locked to this phone/.test(String(lt.why)),
+    'TAP-H10: a token locked to this phone refused as worth nothing after the fee does not say it is still theirs', JSON.stringify(lt));
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
