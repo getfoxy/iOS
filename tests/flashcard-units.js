@@ -1552,7 +1552,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
     };
-    for (const lapsed of [false, true]) {
+    /* (`dearer`: lapsed, and asked again as typed it spends 50 more than came off, so it is asked once more for what came off: at
+     * this mint, which charges for pieces, that one is run and SWAPPED, never refused as dearer every time) */
+    for (const lapsed of [false, true, 'dearer']) {
       const a = screens();
       const c = newCard(H, undefined, {});
       await setUpAs(a, c, 2);
@@ -1569,13 +1571,21 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       await uiSettle();
       const onCard = a.state.fc.bal.usd;
       const q = await H.W.swapQuote('usd', 'sat', 400, Object.assign({ worth: true }, a.swapComing('usd')));
-      const tag = lapsed ? 'a lapsed rate: ' : 'at a fee mint: ';
+      const tag = lapsed === 'dearer' ? 'a lapsed rate, dearer asked again: ' : lapsed ? 'a lapsed rate: ' : 'at a fee mint: ';
       ok(q && q.amount === 400 && q.inputFee > 0 && q.spend === q.total + q.inputFee && q.spend <= onCard,
          tag + 'the card’s $ 4.00 of bitcoin is quoted with the fee on its pieces on top', JSON.stringify(q && [q.amount, q.total, q.inputFee, q.spend, onCard]));
       if (lapsed) q.expiresAt = Date.now() + 12000;
       const asks = [];
       const real = H.W.swapQuote;
-      H.W.swapQuote = function (f, t, n, o) { asks.push([f, t, n, Object.assign({}, o || {})]); return real.apply(this, arguments); };
+      const answers = [];
+      H.W.swapQuote = function (f, t, n, o) {
+        asks.push([f, t, n, Object.assign({}, o || {})]);
+        return real.apply(this, arguments).then((x) => {
+          const y = lapsed === 'dearer' && answers.length === 0 ? Object.assign({}, x, { total: x.total + 50, spend: x.spend + 50 }) : x;
+          answers.push(y);
+          return y;
+        });
+      };
       c.tap();
       a.fcSwapGo(q);
       await until('the PIN pad', () => !!pad(a));
@@ -1590,13 +1600,28 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const log21 = await H.W.transactions(500);
       const legs = log21.filter((e) => e.kind === 'swap' && e.dir === 'in');
       const off21 = log21.filter((e) => e.memo === 'from card' && e.card === c.key && e.unit === 'usd')[0];
+      // (what the swap's melt took, its fees with it, is no more than came off the card: none of it from this phone's own dollars)
+      const out21 = log21.filter((e) => e.kind === 'swap' && e.dir === 'out')[0];
+      const melted = out21 ? Math.round(Number(out21.amount) || 0) + Math.round(Number(out21.fee) || 0) : -1;
+      ok(melted > 0 && melted <= q.spend, tag + 'the swap spent no more than came off the card, its fees with it', JSON.stringify([out21, q.spend]));
       if (!lapsed) ok(off21 && Number(off21.amount) === q.spend, tag + 'what came off the card is SPENDING, the fee on its pieces with it', JSON.stringify(off21 && off21.amount) + ' / ' + q.spend);
       if (lapsed) {
         /* (and where that would spend more than came off the card, which the fee on the phone's own pieces can make it, asked once more
          * for what came off and no more, CRD-H8) */
-        ok(asks.length >= 1 && asks.length <= 2 && asks[0][2] === 400 && asks[0][3].worth === true && asks[0][3].card === c.key
-           && (asks.length === 1 || (asks[1][2] === q.spend && !asks[1][3].worth && asks[1][3].card === c.key)),
-           tag + 'asked again as it was typed: $ 4.00 of bitcoin, for this card (or for what came off, where that costs more)', JSON.stringify(asks));
+        ok(asks.length >= 1 && asks[0][2] === 400 && asks[0][3].worth === true && asks[0][3].card === c.key,
+           tag + 'asked again as it was typed: $ 4.00 of bitcoin, for this card', JSON.stringify(asks));
+        /* Which branch ran: asked as typed, and run where what that spends fits what came off; else asked once more for what came
+         * off (CRD-H8). A quote asked for a figure, as that one is, counts no fee on the pieces (`inputFee` 0), so it spends no more
+         * than came off even at this mint, and is run. */
+        const a0 = answers[0];
+        if (lapsed !== 'dearer' && a0.spend <= q.spend) {
+          ok(asks.length === 1, tag + 'what it spends fits what came off: run as asked, not asked again', JSON.stringify(asks.map((x) => x[2])));
+        } else {
+          ok(a0.spend > q.spend && asks.length === 2 && asks[1][2] === q.spend && !asks[1][3].worth && !asks[1][3].get && asks[1][3].card === c.key
+             && answers[1].spend <= q.spend && answers[1].total === answers[1].spend,
+             tag + 'it spends more than came off: asked once more for what came off, which at this mint spends no more, and is run',
+             JSON.stringify([asks.map((x) => x[2]), q.spend, answers.map((x) => [x.amount, x.total, x.spend])]));
+        }
       } else {
         // (the shown quote is run while it holds; the taps can outlast it under load, and then it is asked again the same way)
         ok(asks.every((x) => x[2] === 400 && x[3].worth === true), tag + 'the quote shown is run, or one asked as it was typed', JSON.stringify(asks));
