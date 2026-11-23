@@ -102,12 +102,12 @@ enum WebStore {
      * answer never came; a melt still routing; swaps whose answer has not arrived; a transfer between mints, an
      * on-chain payout, a swap between two balances, a conversion or a payment being brought home, mid-flight; the last
      * token made; ecash arrived and not swapped in; ecash owed to a card, signed by a card and not swapped, and a card's
-     * swap rows; Ecash ID payments waiting to be taken; the till's outbox, inbox and sale
-     * keys; a bring-in record and what one kept aside.
+     * swap rows; Ecash ID payments waiting to be taken; the till's inbox; a bring-in record and what one kept aside.
      *
      * Entry by entry, where finished entries are kept: an invoice not yet expired, not collected, or claimed part way;
      * an on-chain address in its first week, or one the mint said was paid more than it issued; a note that still holds
-     * a sent token's text (nobody is known to have claimed it); a payment to an Ecash ID not collected and not come back.
+     * a sent token's text (nobody is known to have claimed it); a payment to an Ecash ID not collected and not come back;
+     * a cashier's payment for the keeper not yet sent, or stranded.
      *
      * A bill being collected (`foxy.split.pending`) is not on the list: it holds the bill's rows and no money and no key.
      * The keys of its invoices are in `foxy.cashu.quotes`, judged entry by entry above, so an unpaid share with a live
@@ -135,8 +135,11 @@ enum WebStore {
      *   foxy.cashu.convert       a conversion between the two balances: the record of a choice, never money (its sats are
      *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
      *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
-     *                            (`Leftovers.carried`, STR-H13). */
-    static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept", "foxy.flashcard.swaps"]
+     *                            (`Leftovers.carried`, STR-H13).
+     *   foxy.till.outbox         a cashier's payments for the keeper: money while a row has no `sentAt` (not yet sent),
+     *                            or is `stranded` (POS-H13). A sent row keeps its proofs, locked to the keeper, for 7
+     *                            days past its code's end (`tillOutboxTidy`): they are the keeper's now, not this phone's. */
+    static let byEntry: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.kept", "foxy.flashcard.swaps", "foxy.till.outbox"]
     static let offList: Set<String> = ["foxy.cashu.convert", "foxy.till.sales"]
     static let alwaysMoney: Set<String> = listedMoney.subtracting(byEntry).subtracting(offList)
     static let neverMoney: Set<String> = ["foxy.cashu.log", "foxy.cashu.audit", "foxy.cashu.quarantine"]
@@ -197,6 +200,16 @@ enum WebStore {
             return list.contains { e in
                 guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
                 return present(r["asked"]) || present(r["change"])
+            }
+        case "foxy.till.outbox":
+            guard let parsed else { return !emptyValues.contains(value) }
+            guard let list = parsed as? [Any] else { return !blank(parsed) }
+            return list.contains { e in
+                guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
+                // not sent, as the wallet's `!r.sentAt` reads it: absent, null, 0 or empty text
+                let sent = r["sentAt"]
+                if !present(sent) || (sent as? NSNumber)?.doubleValue == 0 || (sent as? String)?.isEmpty == true { return true }
+                return present(r["stranded"]) && (r["stranded"] as? Bool) != false
             }
         case "foxy.cid.outbox":
             guard let parsed else { return !emptyValues.contains(value) }

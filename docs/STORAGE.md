@@ -63,7 +63,7 @@ stops when any of them holds money, or anything that may be money
   `foxy.cashu.held`, `.melting`, `.swaps`, `.move`,
   `.unitswap`, `.carry`, `.outtoken`, `foxy.req.unclaimed`,
   `foxy.split.pending`, `foxy.flashcard.owed`, `.taken`,
-  `foxy.cid.inbox`, `.offers`, `foxy.till.outbox`, `.inbox`,
+  `foxy.cid.inbox`, `.offers`, `foxy.till.inbox`,
   `foxy.store.bringin`, `.broughtleft`;
 - entry by entry: an invoice in `foxy.cashu.quotes` or `.quotes.old` not yet
   expired, with no expiry, not collected (`unclaimed`) or claimed part way
@@ -81,7 +81,10 @@ stops when any of them holds money, or anything that may be money
   `foxy.flashcard.swaps` with `asked` (a signature awaited) or `change` (the
   card's own change) on it (a row of outputs alone is made again from its
   counter, and Build 26 keeps it until a card swap written 35 days and more
-  later);
+  later); a cashier's payment in `foxy.till.outbox` with no `sentAt` (not yet
+  sent to the keeper) or marked `stranded` (a sent row keeps its proofs, locked
+  to the keeper, until 7 days past its code's end: on the list above, a cashier
+  phone updating in that week was stopped);
 - any other key of the wallet whose value holds a piece (a secret with its
   signature) or a token anywhere inside it, text that is itself JSON included.
 
