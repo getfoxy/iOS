@@ -47,6 +47,13 @@ final class CardSecretsTests: XCTestCase {
                 },
                 copy: { q, out in
                     if self.stuck { return errSecIO }
+                    // no account named: the name of every item of the service (SeedStore.accountNames)
+                    if (q as NSDictionary)[kSecAttrAccount as String] == nil {
+                        guard (q as NSDictionary)[kSecAttrService as String] as? String == SeedStore.service else { return errSecParam }
+                        if self.items.isEmpty { return errSecItemNotFound }
+                        out?.pointee = self.items.keys.map { [kSecAttrAccount as String: $0] } as CFArray
+                        return errSecSuccess
+                    }
                     guard let d = self.items[account(q)] else { return errSecItemNotFound }
                     out?.pointee = d as CFData
                     return errSecSuccess
@@ -271,17 +278,27 @@ final class CardSecretsTests: XCTestCase {
     }
 
     /// P2-M5, STR-M7, POS-M6: a new installation removes everything a deleted one left in the keychain: the items it names,
-    /// and with them every card's secret, a till's Nostr keys and the store's seed note, which no list named.
-    func testANewInstallationRemovesEveryItemALastOneLeft() {
+    /// and with them a till's Nostr keys and the store's seed note, which no list named. A card's secret stays (the keeper,
+    /// 2026-11-23): pieces locked under a secret from before a reset are still taken back with it.
+    func testANewInstallationRemovesEveryItemALastOneLeftButACardsSecret() {
         withKeychain { keychain in
             for k in ["foxy.seed.v1", "foxy.card.pegs", "foxy.store.seedtag", "till.nostr.abc", CardSecrets.account(card)] {
                 keychain.items[k] = Data("x".utf8)
             }
-            let gone = SeedStore.forgetInstallation(named: ["foxy.seed.v1", "foxy.seed.v2", "foxy.card.pegs"])
-            XCTAssertEqual(gone.named, ["foxy.seed.v1", "foxy.card.pegs"], "the named items there, deleted one by one")
+            let gone = SeedStore.forgetInstallation(named: ["foxy.seed.v1", "foxy.seed.v2", "foxy.card.pegs", CardSecrets.account(card)])
+            XCTAssertEqual(gone.named, ["foxy.seed.v1", "foxy.card.pegs"], "the named items there, deleted one by one; never a card's secret")
             XCTAssertTrue(gone.swept)
-            XCTAssertTrue(keychain.items.isEmpty, "and every other item: \(keychain.items.keys.sorted())")
+            XCTAssertEqual(keychain.items.keys.sorted(), [CardSecrets.account(card)], "every other item goes, the card's secret stays")
+            XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept, "a card's secret alone left is no failure")
+            XCTAssertEqual(keychain.items.keys.sorted(), [CardSecrets.account(card)])
+            keychain.items.removeAll()
             XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept, "nothing left is no failure")
+            // a keychain that will not list its names: nothing more is deleted, and the sweep says so
+            keychain.items["till.nostr.abc"] = Data("x".utf8)
+            keychain.stuck = true
+            XCTAssertFalse(SeedStore.forgetInstallation(named: []).swept)
+            keychain.stuck = false
+            XCTAssertNotNil(keychain.items["till.nostr.abc"])
         }
     }
 }

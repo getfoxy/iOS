@@ -1851,7 +1851,8 @@ final class WebHostController: UIViewController {
     private static func forgetPreviousInstallation() {
         /* Named first, so each is logged: both seed items, the note that a seed was behind the passcode (which a new wallet
          * must not inherit), the hosts, the Orbot key and the card stores. Then every other item of the app's service in
-         * one delete: a card's secret, a till's Nostr keys, the store's seed note (P2-M5, STR-M7, POS-M6). */
+         * one sweep: a till's Nostr keys, the store's seed note (P2-M5, STR-M7, POS-M6). A card's secret stays, so pieces locked under
+         * one from before a reset are still taken back (the keeper, 2026-11-23). */
         let seeds = [SeedStore.protectedKey, SeedStore.mnemonicKey]
         let named = seeds + [SeedStore.heldKey, HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key,
                              CardLifts.key, CardsSetUp.key, CardPegs.key, StoreSeedTag.noteKey]
