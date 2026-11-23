@@ -509,10 +509,17 @@ densityDrives();
   check('an invoice is turned away offline only when no connection is coming',
     /if \(off && !this\.connecting\(\)\) \{[\s\S]{0,260}this\.offlineInvoiceCard\(\);\s*return true;/.test(accept),
     'the card is the same one, from the same function');
-  check('the mint\'s own invoice is paid with a token first, as it was, coming or not',
-    accept.search(/if \(off && W\.invoiceFromThisMint && W\.invoiceFromThisMint\(t\)\) \{[\s\S]{0,200}payThisMintWithToken/) >= 0
+  /* To the confirmation first, which says it is paid as a token, and SEND makes it (QR-C1): no token is made at the scan,
+   * which put one on screen for a payee to scan before the payer had read the amount. */
+  check('the mint\'s own invoice goes to the token confirmation first, coming or not, and no token is made at the scan',
+    accept.search(/if \(off && W\.invoiceFromThisMint && W\.invoiceFromThisMint\(t\)\) \{[\s\S]{0,400}screen: 'sendConfirm'[\s\S]{0,300}payAsToken: t/) >= 0
+    && !/payThisMintWithToken/.test(accept)
     && accept.search(/off && W\.invoiceFromThisMint/) < accept.search(/off && !this\.connecting\(\)/),
-    'a token needs no connection to make');
+    'a token needs no connection to make, and SEND on the confirmation makes it');
+  check('and that confirmation\'s SEND is what makes the token',
+    /payAsTokenSpec\(\) \{[\s\S]{0,900}go: \(\) => this\.payThisMintWithToken\(sats\)/.test(app)
+    && /'PAID AS', value: 'A TOKEN'/.test(app),
+    'the amount, PAID AS A TOKEN, and SEND');
   check('one that is coming goes to the confirmation, and nothing in acceptTarget asks the mint anything any more',
     /if \(off\) \{[^}]{0,200}overLightning\(\);\s*return true;\s*\}/.test(accept)
     && !/learnThisMintNode|mintNodeKnown/.test(accept),

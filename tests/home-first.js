@@ -829,7 +829,7 @@ const USUAL_LAUNCH = ['[foxy] tor gate: the route is open, through Tor'];
    * its componentDidUpdate makes. */
   const LIFTED = ['connecting() {', 'offlineNow() {', 'acceptTarget(text) {', 'offlineInvoiceCard() {', 'openRequest(text, opts) {',
     'reqMints(req) {', 'reqCanon(u) {', 'reqPayMint(req) {', 'reqHeldAt(req, amount) {', 'requestNeedsRoute(req) {', 'requestHere(req) {', 'tellPayerShort(req) {', 'shortForReceiver() {', 'saidToReceiver(why) {', 'wantedSats() {', 'typedSats() {', 'sendSatsNow() {', 'sendAsk() {', 'sendToAsk() {', 'quoteSendFee() {',
-    'syncSend() {', 'notOnlineCard() {', 'toConfirm() {', 'toAmount() {', 'confirmSpec() {', 'requestSpec() {', 'cfRow(label, value, opt) {',
+    'syncSend() {', 'notOnlineCard() {', 'toConfirm() {', 'toAmount() {', 'confirmSpec() {', 'payingAsToken() {', 'payAsTokenSpec() {', 'requestSpec() {', 'cfRow(label, value, opt) {',
     'sendToText() {', 'shortId(v) {', 'sendAmountText() {', 'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'satUsd() {',
     'px() {', 'peerRate() {', 'peerRateLabel() {', 'peerRateRow() {', 'heldBlocks(shortBy) {', 'heldNote() {',
     'unitLabel(unit) {', 'startSend() {', 'feeQuotesLeft() {', 'feeQuotesAgain() {', 'startSendNow(to, o) {', 'torBannerVals() {'];
@@ -1059,11 +1059,22 @@ const USUAL_LAUNCH = ['[foxy] tor gate: the route is open, through Tor'];
     ok(app.meltQuotes() === 1, 'asked once', String(app.meltQuotes()));
   }
   {
-    // the mint's own invoice needs no connection to be paid with a token, as it did not
+    /* The mint's own invoice needs no connection to be paid with a token. It goes to the confirmation first, which says it
+     * is paid as a token, and SEND makes it (QR-C1): the token was made at the scan once, and a payee could scan it off
+     * the screen for more than was agreed before the payer had read the amount. */
     const app = await phoneAt(coming);
     app.ctx.W.invoiceFromThisMint = () => true;
     app.acceptTarget(PRICED);
-    ok(app.log.tokens.length === 1 && app.state.screen === 'home', 'an invoice from the mint this phone is on is still paid with a token at once', JSON.stringify(app.log.tokens) + ' / ' + app.state.screen);
+    await wait(60);
+    ok(app.log.tokens.length === 0 && app.state.screen === 'sendConfirm' && !app.log.cards.length,
+       'an invoice from the mint this phone is on goes to the confirmation, and no token is made yet', JSON.stringify(app.log.tokens) + ' / ' + app.state.screen);
+    const spec = app.confirmSpec();
+    const paidAs = (spec.stack || []).find((x) => x.label === 'PAID AS');
+    ok(spec.cta === 'SEND ₿ 17' && !spec.ctaBusy && paidAs && paidAs.value === 'A TOKEN',
+       'which says the amount and that it is paid as a token, and offers SEND, with no connection waited for', spec.cta + ' / ' + JSON.stringify(paidAs));
+    ok(app.meltQuotes() === 0, 'nothing is asked of the mint');
+    spec.go();
+    ok(app.log.tokens.length === 1 && app.log.tokens[0] === 17, 'SEND makes the token for the invoice\u2019s amount', JSON.stringify(app.log.tokens));
   }
   {
     // an invoice with no amount: the keypad, as ever; the confirmation is held for the route, and has no quote to wait for

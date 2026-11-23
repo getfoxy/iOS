@@ -401,6 +401,9 @@
       this._sendWaited = null;
       return;
     }
+    /* Offline, paid with a token (`payingAsToken`): no fee to quote and no connection waited for, and no card for being
+     * offline over its own confirmation. Back online, the same invoice is quoted as any other. */
+    if (this.payingAsToken && this.payingAsToken()) { this._sendWaited = null; return; }
     const key = String(s.recipient || '');
     // a Lightning payment, an invoice or an address: the others (on chain) need a connection their own way
     const lightning = s.recipientKind === 'invoice' || s.recipientKind === 'email';

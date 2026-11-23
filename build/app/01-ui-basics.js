@@ -376,6 +376,38 @@ class Component extends DCLogic {
     return this.shortId(s.recipient || '');
   }
 
+  /* The send confirmation is for a token, not Lightning: offline, for the invoice from this phone's own mint that the scan
+   * sent here (`acceptTarget`). Back online, the same invoice is the ordinary confirmation again, paid by Lightning. */
+  /** @returns {boolean} */
+  payingAsToken() {
+    const s = this.state;
+    return s.screen === 'sendConfirm' && s.recipientKind === 'invoice' && !!s.payAsToken && s.payAsToken === s.recipient
+      && !!(this.offlineNow && this.offlineNow());
+  }
+
+  /* Offline, an invoice from this phone's own mint (QR-C1): the amount, that it is paid as a token they scan off this
+   * screen, and SEND, which makes the token (`payThisMintWithToken`). Nothing is made before it. */
+  /** @returns {ConfirmSpec} */
+  payAsTokenSpec() {
+    const s = this.state;
+    const W = window.FoxyWallet;
+    const sats = (W && W.amountOf && W.amountOf(s.recipient)) || Math.round(parseFloat(s.amount) || 0);
+    const m = this.money(sats);
+    const spec = {
+      title: 'CONFIRMATION', amountLabel: 'SENDING', amount: m.main, rows: [],
+      cta: 'SEND ' + m.main, ctaTone: 'go', go: () => this.payThisMintWithToken(sats),
+      stack: [
+        { label: 'RECEIVER GETS', value: m.main, sub: m.sub || '' },
+        { label: 'PAID AS', value: 'A TOKEN', small: true, sub: 'You\u2019re offline, so they scan it from your screen.' },
+        { label: 'PAYING', value: m.main, big: true, ink: 'var(--acc)' },
+        { label: 'RECEIVER', value: this.sendToText(), small: true },
+      ],
+      from: { word: String(s.payFrom || 'BITCOIN'), go: null },
+      close: () => this.setState({ screen: 'home', stack: [] }),
+    };
+    return spec;
+  }
+
   /** @typedef {{ label: string, go: () => void, filled?: boolean }} ConfirmSecondary */
   /** @typedef {{ title?: string, titleInk?: string, subtitle?: string, code?: string, amountLabel?: string,
    *    amount?: string, amountInk?: string, amountSub?: string, rows?: any[], warn?: string,
@@ -418,6 +450,8 @@ class Component extends DCLogic {
     if (s.screen === 'cidConfirm') return this.cidSpec();
     // sendConfirm
     const W = window.FoxyWallet;
+    // offline, an invoice from this phone's own mint: paid with a token, made once SEND is pressed (`payAsTokenSpec`)
+    if (this.payingAsToken && this.payingAsToken()) return this.payAsTokenSpec();
     // paid from another mint than this phone's, chosen on PAY FROM: that mint's quote and its own confirmation (26l-pay-from.js)
     if (s.screen === 'sendConfirm' && (s.recipientKind === 'invoice' || s.recipientKind === 'email')
         && this.pfAway && this.pfAway('send') && !(this.cardSendNow && this.cardSendNow())) return this.payAwaySpec();

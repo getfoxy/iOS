@@ -677,7 +677,7 @@
     if (this._lockWatch) { this._lockWatch.disconnect(); this._lockWatch = null; }
     if (on) {
       Array.from(body.children).forEach(shut);
-      const was = doc.activeElement;
+      const was = /** @type {HTMLElement | null} */ (doc.activeElement);
       if (was && was !== body && typeof was.blur === 'function' && !(this._pinEl && this._pinEl.contains(was))) was.blur();
       const Watch = (doc.defaultView && doc.defaultView.MutationObserver) || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
       if (Watch) {

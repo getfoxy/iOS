@@ -1305,9 +1305,15 @@
                             recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN' }));
       return true;
     }
+    /* To the confirmation first, its amount and "paid as a token" said, and SEND makes the token (QR-C1). The token was
+     * made and put on screen at the scan once: a payee standing there who showed a QR for more than was agreed could scan
+     * it off the screen before the payer had read the amount. One tap more, offline only. */
     if (off && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
-      console.log('[foxy] offline, and the invoice is from this mint: paying it with a token');
-      this.payThisMintWithToken(sats);
+      console.log('[foxy] offline, and the invoice is from this mint: to the confirmation, to be paid with a token');
+      this.setState(p => ({
+        screen: 'sendConfirm', stack: p.stack.concat([p.screen]), flow: 'send', asset: 'BITCOIN', network: 'LIGHTNING',
+        recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN', payAsToken: t,
+      }));
       return true;
     }
     if (off && !this.connecting()) {
