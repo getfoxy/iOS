@@ -157,16 +157,18 @@ if [ "$FROM_SOURCE" = "1" ]; then
   ' "$WORK/build/meta.json" > "$WORK/inputs.txt" || bad "esbuild read a file outside node_modules/@scope/pkg"
   while read -r pkg rels; do
     case "$pkg" in
-      @cashu/cashu-ts) repo="https://github.com/cashubtc/cashu-ts.git"; tag="$UPSTREAM_TAG"; build="npm run compile" ;;
-      @noble/curves)   repo="https://github.com/paulmillr/noble-curves.git"; tag="2.4.0"; build="npm run build" ;;
-      @noble/hashes)   repo="https://github.com/paulmillr/noble-hashes.git"; tag="2.4.0"; build="npm run build" ;;
-      @scure/base)     repo="https://github.com/paulmillr/scure-base.git";   tag="2.4.0"; build="npm run build" ;;
-      @scure/bip32)    repo="https://github.com/paulmillr/scure-bip32.git";  tag="2.4.0"; build="npm run build" ;;
+      @cashu/cashu-ts) repo="https://github.com/cashubtc/cashu-ts.git"; tag="$UPSTREAM_TAG"; pin="$UPSTREAM_COMMIT"; build="npm run compile" ;;
+      @noble/curves)   repo="https://github.com/paulmillr/noble-curves.git"; tag="2.4.0"; pin="656c4364dffa44c64aa0c49914b8000b278b67a9"; build="npm run build" ;;
+      @noble/hashes)   repo="https://github.com/paulmillr/noble-hashes.git"; tag="2.4.0"; pin="663c2aeeffc308ac0cded59bd32f7c212adacfc2"; build="npm run build" ;;
+      @scure/base)     repo="https://github.com/paulmillr/scure-base.git";   tag="2.4.0"; pin="d93da4f8fbd7146c3af51c72d65945af72193a7c"; build="npm run build" ;;
+      @scure/bip32)    repo="https://github.com/paulmillr/scure-bip32.git";  tag="2.4.0"; pin="ab00d7f78d067422898fc0adb8a7ef740b79386a"; build="npm run build" ;;
       *) bad "$pkg is bundled but has no source recipe here"; continue ;;
     esac
     dir="$WORK/src-${pkg//\//-}"
     printf '        %s  %s@%s  (%s)\n' "$pkg" "${repo#https://github.com/}" "$tag" "$build"
     git clone -q --depth 1 --branch "$tag" "$repo" "$dir" </dev/null 2>/dev/null || { bad "$pkg: clone failed"; continue; }
+    # the tag is a name its owner can move: the commit it pointed at when this was checked is pinned (REL-M6)
+    [ "$(git -C "$dir" rev-parse HEAD)" = "$pin" ] || { bad "$pkg: tag $tag is $(git -C "$dir" rev-parse HEAD), expected $pin"; continue; }
     ( cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund </dev/null >/dev/null 2>&1 && CI=true $build </dev/null >/dev/null 2>&1 ) \
       || { bad "$pkg: build failed"; continue; }
     for rel in $rels; do

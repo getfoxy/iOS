@@ -462,7 +462,9 @@ What bounds the bridge:
   request to it (`HostApprovals`). Otherwise any script that ran in
   the page could send what the page holds (its proofs and, before the seed left
   the page, the seed) to an address of its own over Tor, silently. Approved
-  without asking: the five mints Foxy lists by default (two of them test mints),
+  without asking: the six mints in `HostApprovals.builtIn` and any host under
+  one (the mints Foxy lists by default, the default mint `forge.flashapp.me`,
+  and the ones that were on that list once, two of them test mints),
   the two block explorers a card's clock is fetched from, at their onion
   addresses and, when neither onion answered, by their ordinary names through a
   Tor exit (`HostApprovals.explorers`; the page asks them on its own, with nobody
@@ -1005,7 +1007,7 @@ the app rather than a proxy setting.
 
 ## 5. Trust in the mint
 
-Cashu mints are custodians. The default is `mint.minibits.cash/Bitcoin`, chosen
+Cashu mints are custodians. The default is `forge.flashapp.me`, chosen
 because it works, not because it has been vetted.
 
 **Foxy trusts the mint to:**
@@ -1231,6 +1233,14 @@ Face ID or Touch ID when the device has it and the person turns it on.
 and spend. That is the realistic case the review ranked first: a thief, a
 border officer, a family member.
 
+**What it guards is the way back in.** The PIN (or Face ID) is asked when Foxy
+opens and when it comes back from the background. Inside a wallet that is
+already open, BACKUP and RESTORE ask for no PIN or Face ID of their own: that is
+a choice, so the person can always reach their words and a restore. Words kept
+under Face ID protection still ask for a face before they are shown
+(`SEED-HANDLING.md`). So someone handed the phone with Foxy open and unlocked
+can reach BACKUP; the lock is for the phone picked up later.
+
 **What it does not protect.** It gates the app; it encrypts nothing. A person
 with the unlocked device and forensic tooling can read the web store, which
 holds the proofs — the money — without ever seeing this screen. The seed is in
@@ -1254,7 +1264,8 @@ Failed attempts on the phone are limited:
 
 That is about the phone in a hand, not about an attacker with the file.
 
-**POS mode** has been removed: nothing in the shipped page opened it.
+**POS mode**, the old keypad-only screen, has been removed. POINT OF SALE under
+TOOLS is the till (`MONEY.md`), a part of the wallet like any other.
 
 **Adding a mint** asks the same lock where one is set: Face ID where FACE ID
 LOCK is on, else the PIN (`mintGate`). Someone holding the unlocked phone with
