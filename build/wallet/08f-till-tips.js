@@ -208,16 +208,23 @@
      * come out of money that is not the sale's (red team 2026-11-22, DEP-T1). */
     if (saleRow.mint) mint = canonicalMint(String(saleRow.mint));
     if (!(amount > 0)) return out;
+    var sales = /** @type {any} */ (null);
     if (hash) {
-      var sales = load(K.tillTipSales, []);
+      sales = load(K.tillTipSales, []);
       if (!Array.isArray(sales)) sales = [];
       if (sales.indexOf(hash) >= 0) { out.seen = true; return out; }
+    }
+    /* The sale is marked passed on (`K.tillTipSales`, its row's `tillTip`) only once its jobs are on disk: marked first,
+     * a refused write of the jobs lost the tip and left the sale saying it was passed on (red team 2026-11-22, DEP-T8). */
+    var marked = function () {
+      if (!hash) return;
       save(K.tillTipSales, sales.concat([hash]).slice(-TIP_SALES_MAX));
       try { amendTx(hash, { tillTip: amount, tillTipUnit: unit }); } catch (x) {}
-    }
+    };
     var tips;
     try { tips = tipsCheck(o && o.tips); } catch (e) { tips = tipsCheck(null); console.warn('[foxy] till: a tip’s answer could not be read; the tip stays here:', e.message); }
     if (!tips.on || tips.to === 'self') {
+      marked();
       out.kept = amount;
       console.log('[foxy] till: a tip of ' + tipSaid(amount, unit) + ', kept by this phone');
       tipChanged();
@@ -243,7 +250,11 @@
       out.jobs += 1;
     });
     mustSave(K.tillTipJobs, rows);
-    save(K.tillTipCarry, carry);
+    /* The carry with it, refused said: with the jobs on disk the sale is marked whatever happens here, or a retry made
+     * them twice. A carry that could not be written leaves the old one, a few sats or cents too many at most. */
+    try { mustSave(K.tillTipCarry, carry); }
+    catch (eC) { console.warn('[foxy] till: what a tip left too small to send could not be written down:', (eC && eC.message) || eC); }
+    marked();
     console.log('[foxy] till: a tip of ' + tipSaid(amount, unit) + ' to pass on: ' + out.jobs + ' payment(s)'
       + (out.waiting ? ', ' + tipSaid(out.waiting, unit) + ' too small to send yet' : ''));
     tipChanged();

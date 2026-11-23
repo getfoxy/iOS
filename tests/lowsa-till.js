@@ -15,7 +15,10 @@ const ok = (good, name, detail) => {
   if (good) passed += 1; else failed += 1;
 };
 
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+// LOWSA_AT=<commit>: the sources as they were at that commit, to see a case fail before its fix
+const read = (rel) => (process.env.LOWSA_AT
+  ? require('child_process').execFileSync('git', ['show', process.env.LOWSA_AT + ':' + rel], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 })
+  : fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 /* A function's source by its name: from `function name(` to the closing brace at the same indent. */
 function fnSrc(text, name) {
   const re = new RegExp('^([ \\t]*)function ' + name + '\\s*\\(', 'm');
@@ -105,6 +108,35 @@ test('POS-C8', () => {
     'POS-C8 a recovery writes the till row and files the sale (recoverSwaps swapEntry)');
   ok(/till: \(opts && opts\.till && opts\.tillRec\)/.test(wallet('19-bill-split.js')) && /tillRec: tillRec/.test(wallet('08d-till.js')),
     'POS-C8 receiveToken hands the till record to its swap guard');
+});
+
+/* ---- DEP-T8 part 1: a tip's sale is marked passed on only once its jobs are on disk --------------------------- */
+test('DEP-T8 part 1', () => {
+  const run = (refuse) => {
+    const store = { 'k.sales': [], 'k.jobs': [], 'k.carry': {} }, amended = [];
+    const F = lift(wallet('08f-till-tips.js'), ['tipForward'], {
+      unitOf: (u) => u, canonicalMint: (m) => m, mintUrl: 'https://m.test', satsOf: (x) => Number(x) || 0,
+      tipSaleRow: () => ({ dir: 'in', unit: 'sat', sats: 100, mint: 'https://m.test' }),
+      K: { tillTipSales: 'k.sales', tillTipJobs: 'k.jobs', tillTipCarry: 'k.carry' },
+      load: (k, d) => (k in store ? JSON.parse(JSON.stringify(store[k])) : d), save: (k, v) => { store[k] = v; },
+      mustSave: (k, v) => { if (refuse === k) throw new Error('store full'); store[k] = v; },
+      amendTx: (h, m) => amended.push(h), tipsCheck: () => ({ on: true, to: 'one' }),
+      tipSplit: (t, a) => [{ id: 'x', nostr: 'n', name: 'Bo', amount: a }], tipCarryRows: () => store['k.carry'],
+      tipJobRows: () => store['k.jobs'], tipJobsTidy: (r) => r, tipCarryKey: (a, b, c) => a + b + c, TIP_MIN: { sat: 10, usd: 1 },
+      TIP_SALES_MAX: 500, hexOf: () => 'abcdef0123', window: { CashuTS: { createRandomSecretKey: () => 0 } },
+      tipSaid: String, tipChanged: () => {}, tipRunSoon: () => {}, console: { log() {}, warn() {} },
+    });
+    let threw = false;
+    try { F.tipForward({ amount: 20, unit: 'sat', mint: 'https://m.test', hash: 'h1', from: 'cashier' }); } catch (e) { threw = true; }
+    return { threw, store, amended };
+  };
+  const bad = run('k.jobs');
+  ok(bad.threw && bad.store['k.sales'].length === 0 && bad.amended.length === 0, 'DEP-T8 the jobs refused by the store: the sale is not marked passed on',
+    JSON.stringify({ sales: bad.store['k.sales'], amended: bad.amended }));
+  const carryBad = run('k.carry');
+  ok(!carryBad.threw && carryBad.store['k.jobs'].length === 1 && carryBad.store['k.sales'][0] === 'h1', 'DEP-T8 the carry refused: the jobs stand and the sale is marked once');
+  const good = run('');
+  ok(good.store['k.jobs'].length === 1 && good.store['k.sales'][0] === 'h1' && good.amended[0] === 'h1', 'DEP-T8 the usual road: one job, the sale marked');
 });
 
 (async () => {
