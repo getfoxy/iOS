@@ -759,8 +759,10 @@ async function run() {
     const kept = rx.storage.getItem('foxy.cashu.taken') || '';
     const secrets = (seed.W.tokenInfo(made.token).proofs || []).map((pr) => String(pr.secret));
     const rows = read(rx, 'foxy.cashu.taken', []);
-    ok(rows.length === 1 && Object.keys(rows[0]).sort().join() === 'at,f,sats' && secrets.length > 0 && !secrets.some((x) => kept.indexOf(x) >= 0),
-       'what is remembered is a fingerprint, an amount and a time, and no secret', kept.slice(0, 80));
+    // (and each piece's own fingerprint, `p`, so a part of it is known too: red team 2026-11-22, TAP-C2)
+    ok(rows.length === 1 && Object.keys(rows[0]).sort().join() === 'at,f,p,sats' && rows[0].p.length === secrets.length
+       && rows[0].p.every((x) => /^[0-9a-z]{14}$/.test(x)) && secrets.length > 0 && !secrets.some((x) => kept.indexOf(x) >= 0),
+       'what is remembered is a fingerprint, its pieces’ fingerprints, an amount and a time, and no secret', kept.slice(0, 80));
     // somebody else's doing is not this phone's
     const other = page({ mints: seed.mints, words: 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above' });
     await other.W.connect(HOME, null, null, { remember: true });

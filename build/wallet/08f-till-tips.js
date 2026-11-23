@@ -303,7 +303,8 @@
     if (canonicalMint(mintUrl || '') !== r.mint) return null;
     var pay;
     try {
-      pay = FoxyWallet.cashuIdPay(r.cid, r.amount, { unit: r.unit, read: { id: r.cid, nostr: r.nostr }, name: r.name, memo: 'Tip to ' + r.name });
+      pay = FoxyWallet.cashuIdPay(r.cid, r.amount, { unit: r.unit, read: { id: r.cid, nostr: r.nostr }, name: r.name, memo: 'Tip to ' + r.name,
+                                                     tillTipTo: r.name, tillTipSale: r.sale || '' });
     } catch (e) { pay = Promise.reject(e); }
     return Promise.resolve(pay).then(function (res) {
       tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String((res && res.hash) || ''), relayed: !!(res && res.sent) });

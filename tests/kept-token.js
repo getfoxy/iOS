@@ -117,7 +117,7 @@ ok(/if TorReturn\.returnFindsRouteUp\(ready: ready, wasParked: wasParked, away: 
 {
   const paid = read('build/app/15-paid-wake-keyboard.js');
   const at = (s) => paid.indexOf(s);
-  ok(at('const told = W.tapChangeKept(true);') > 0 && at('const told = W.tapChangeKept(true);') < at('this.changeArrived(net);'),
+  ok(at('const told = W.tapChangeKept(true);') > 0 && at('const told = W.tapChangeKept(true);') < at('this.changeArrived(net, changeShort);'),
      'the receiver is told the change was kept before the link is let go');
   ok(/if \(this\._ackHold && Date\.now\(\) < this\._ackHold\) return true;/.test(read('build/app/26d-tap.js')),
      'and the link is held while that word goes out');

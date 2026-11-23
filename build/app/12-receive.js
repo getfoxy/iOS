@@ -1389,6 +1389,10 @@
     const W = window.FoxyWallet;
     this.refreshBalance();
 
+    /* A cashier's till says PAID for the till's money alone: this phone's own, arriving in the shift, waits for the end
+     * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */
+    if (this.tillHoldsPaid && this.tillHoldsPaid(ev)) { this.tillHoldPaid(ev); return 'held'; }
+
     /* Change is never a payment received. It is the rest of a payment this
      * phone made, and it was counted when it came back; swapping it in later
      * is bookkeeping. It was announced as ₿ 29 RECEIVED when the phone next

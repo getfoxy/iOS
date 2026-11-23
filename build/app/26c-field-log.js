@@ -164,6 +164,8 @@
   shakenForLogs() {
     const W = window.FoxyWallet;
     if (this._pinLocked) { console.log('[foxy] shaken under the lock; the logs stay'); return; }
+    // nor in the till, whose holder may be the cashier (red team 2026-11-22, POS-H5)
+    if (this.state && this.state.till) { console.log('[foxy] shaken in the till; the logs stay'); return; }
     if (!W || !W.fieldLog) return;
     this.blockedCard('shakeLogs', {
       tone: 'ask',

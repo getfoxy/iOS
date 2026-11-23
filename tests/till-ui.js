@@ -49,6 +49,9 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      in either currency, and one at another mint of the till is taken there
  *   21 the till's receive screen: no NOTE, COPY, SCAN or CARD; PAY WITH FOXY CARD in SHARE's place, doing what CARD did and
  *      greyed where CARD was not offered; the ordinary receive unchanged
+ *   22-27 the red team's point of sale findings (2026-11-22): a cashier's PAID for the till's money alone, its own held to the
+ *      end of the shift (C4); no SAVE UNCLAIMED TOKENS in the till (C3); a tip passed on raises no WITHDRAWAL SENT (H7); PRICE
+ *      CONFIRM stays (H12); a card at another of the till's mints goes home after its change tap (H2a); no logs on a shake (H5)
  *   19 the road to the mint opened ahead (the wallet's `warm`): as the till opens, at each PAID back to SET AMOUNT, at SEND's
  *      keypad reaching an amount (once), at a receive's amount screen and at a card's screen
  *
@@ -2639,6 +2642,130 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.payByCard = wasPay; W.share = wasShare;
     A.setState(A.homeState()); await settle();
     A.tillEnd(); await settle();
+  }
+
+  // ---- 22. a cashier's till says PAID for the till's money alone (red team 2026-11-22, POS-C4) -----------------------------
+  {
+    const W = stubWallet({});
+    W.tillRowOf = (h) => { const r = W.rows.find((x) => x.hash === h); return r ? { till: !!r.till, forKeeper: !!r.forKeeper } : null; };
+    await cashierTill(W);
+    W.rows = [];
+    A._seenSeeded = true; A._seededFor = A.mintHost(); delete A._seenTx; A._paidQueue = []; A._tillHeldPaid = [];
+    A.loadHistory(); await settle(); await settle();
+    A.setState({ screen: 'amount', flow: 'receive', amount: '500', stack: [] }); await settle();
+    const now = Date.now();
+    W.rows = [{ hash: 'own-1', dir: 'in', sats: 700, at: new Date(now + 1000).toISOString(), settled: true, mint: KEEPER_MINT, memo: 'from a friend' }];
+    A.loadHistory(); await settle(); await settle(); await wait(200); await settle();
+    ok(A.state.screen === 'amount' && A.state.amount === '500',
+      'a cashier: this phone’s own payment arriving in the shift raises no PAYMENT RECEIVED over the till', JSON.stringify([A.state.screen, A.state.amount, A.state.paidPlace]));
+    const said = A.announcePayment({ dir: 'in', sats: 300, hash: 'own-2', force: true }); await settle();
+    ok(said === 'held' && A.state.screen === 'amount', 'nor one said straight to the screen (a sweep, an Ecash ID payment)', JSON.stringify([said, A.state.screen]));
+    W.rows = W.rows.concat([{ hash: 'sale-1', dir: 'in', sats: 210, at: new Date(now + 2000).toISOString(), settled: true, mint: KEEPER_MINT,
+      memo: 'till', till: true, forKeeper: true, tillSent: false }]);
+    A.loadHistory(); await settle(); await settle(); await wait(200); await settle();
+    ok(A.state.screen === 'paid' && !!A.state.paidPlace && A.state.paidPlace.to === 'THE KEEPER',
+      'the till’s own sale is PAID, SENT TO: THE KEEPER, as ever', JSON.stringify([A.state.screen, A.state.paidPlace]));
+    A.setState(Object.assign(A.homeState(), { paidPlace: null })); await settle();
+    A.setState({ screen: 'paid', stack: ['amount'], paidHash: 'own-1', paidPlace: null, payOut: false }); await settle();
+    ok(!A.state.paidPlace, 'and a PAID for a row of this phone’s own is never stamped SENT TO: THE KEEPER', JSON.stringify(A.state.paidPlace));
+    A.setState(Object.assign(A.homeState(), { paidPlace: null })); await settle();
+    A.tillEnd(); await settle(); await wait(300); await settle();
+    const q = (A._paidQueue || []).map((x) => x.hash);
+    ok(!A.state.till && (A.state.screen === 'paid' || q.indexOf('own-1') >= 0) && !(A.state.paidPlace && A.state.paidPlace.to === 'THE KEEPER'),
+      'out of the till, the payments held in the shift are said', JSON.stringify([A.state.screen, q, A.state.paidPlace]));
+    A._paidQueue = []; A.setState({ screen: 'home', stack: [] }); await settle();
+  }
+
+  // ---- 23. no SAVE UNCLAIMED TOKENS over a till (red team 2026-11-22, POS-C3) ------------------------------------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    let exported = 0;
+    W.exportText = () => { exported += 1; return Promise.resolve('saved'); };
+    W.unclaimedTokensText = () => 'cashuBunclaimed';
+    const full = { sentCount: 2, sent: 2048, cardLoadCount: 1, cardLoads: 1024, clearable: 0, money: 0, cards: 0, other: 0, words: 'Free some room.' };
+    await keeperTill(W); await noTips();
+    shutCard();
+    A.storageFullCard(full); await settle();
+    ok(/PHONE STORAGE FULL/.test(card()) && !/SAVE UNCLAIMED TOKENS/.test(card()), 'in the till, PHONE STORAGE FULL offers no SAVE UNCLAIMED TOKENS', card().slice(0, 160));
+    press(A._blockedEl, 'SAVE UNCLAIMED TOKENS'); await settle();
+    ok(exported === 0, 'and nothing is handed to the share sheet', String(exported));
+    shutCard(); A.tillEnd(); await settle(); shutCard();
+    A.storageFullCard(full); await settle();
+    ok(/SAVE UNCLAIMED TOKENS/.test(card()), 'control: out of the till it is offered as before', card().slice(0, 160));
+    shutCard();
+  }
+
+  // ---- 24. a tip passed on raises no WITHDRAWAL SENT over the till (red team 2026-11-22, POS-H7) ---------------------------------
+  {
+    const W = stubWallet({ pin: '2468' });
+    await keeperTill(W); await noTips();
+    W.rows = [];
+    A._seenSeeded = true; A._seededFor = A.mintHost(); delete A._seenTx; A._paidQueue = [];
+    A.loadHistory(); await settle(); await settle();
+    A.setState({ screen: 'confirm', flow: 'receive', amount: '600', stack: ['amount'] }); await settle();
+    const now = Date.now();
+    W.rows = [{ hash: 'tip-out-1', dir: 'out', sats: 80, at: new Date(now + 1000).toISOString(), settled: true, mint: MINT, memo: 'Tip to Bo', cid: 'out', tillTipTo: 'Bo' }];
+    A.loadHistory(); await settle(); await settle(); await wait(200); await settle();
+    ok(A.state.screen === 'confirm' && A.state.amount === '600' && !/WITHDRAWAL SENT/.test(textOf(w)),
+      'a tip passed on to the tip group raises nothing over the next customer’s code', JSON.stringify([A.state.screen, A.state.amount, A.state.payOut]));
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
+  // ---- 25. the price a payer's tap asks the till to agree to stays up (red team 2026-11-22, POS-H12) ------------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    A.setState({ screen: 'confirm', stack: ['amount'], flow: 'receive' }); await settle();
+    let answered = 'pending';
+    A.priceTermsCard({ differsPct: 3, sats: 1234, usd: 100, theirRate: 81000, side: 'recv' }).then((y) => { answered = y; });
+    await settle(); await settle();
+    ok(A.state.screen === 'priceConfirm', 'a keeper’s till keeps PRICE CONFIRM (an offline payment in dollars to a till in sats)', 'screen ' + A.state.screen);
+    A.priceAnswer(true); await settle();
+    ok(answered === true, 'and its answer goes back to the tap', String(answered));
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
+  // ---- 26. a card at another of the till's mints: home only after its change tap (red team 2026-11-22, POS-H2a) ------------------
+  {
+    const B = 'https://second.example.com';
+    const W = stubWallet({ pin: '1234' });
+    W.cardOnline = () => true; W.cardOwed = () => [{ id: 'r1', card: 'k1', mint: B, amount: 100, sats: 100, unit: 'sat', kind: 'change', blind: [{}] }]; W.pendingMelts = () => [];
+    await keeperTill(W); await noTips();
+    A.setState({ till: Object.assign({}, A.state.till, { mint: MINT, mints: [MINT, B] }), screen: 'confirm', stack: ['amount'], invoice: 'lnbcsat-x', recvRail: 'LIGHTNING' }); await settle();
+    W.mintUrl = B;
+    const order = [];
+    const wasFcW = A.fcW; A.fcW = () => W;
+    const wasTap = A.fcTap;
+    A._fcTillAway = { mint: A.fcMintKey(B), tillAway: true };
+    A._fcXmVisit = { mint: B, end: () => { order.push('home'); W.mintUrl = MINT; return Promise.resolve(); } };
+    A.fcTap = () => Promise.resolve({ amount: 400, sats: 400, unit: 'sat', hash: 'h1', change: { amount: 100, sats: 100, unit: 'sat', card: 'k1' } });
+    const wasWR = A.fcWriteRun;
+    A.fcWriteRun = function () { order.push('change tap at ' + W.mintUrl); };
+    try { A.fcPayRun(500, '', false, false, null, null, undefined, undefined); } catch (e) { order.push('threw ' + (e && e.message)); }
+    await wait(3200); await settle();
+    const iHome = order.indexOf('home'), iTap = order.findIndex((x) => /^change tap/.test(x));
+    ok(iTap >= 0 && order[iTap] === 'change tap at ' + B && (iHome < 0 || iHome > iTap),
+      'the change tap is asked at the mint the card paid at, and the till goes home only after it', JSON.stringify(order));
+    A.fcWriteRun = wasWR; A.fcW = wasFcW; A.fcTap = wasTap; A.hideStage();
+    w.clearTimeout(A._fcTillAwayT); A._fcTillAwayT = null; A._fcXmVisit = null;
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle();
+  }
+
+  // ---- 27. a shake copies no logs in the till (red team 2026-11-22, POS-H5) ----------------------------------------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    W.fieldLog = () => 'the log';
+    await keeperTill(W); await noTips();
+    shutCard();
+    A.shakenForLogs(); await settle();
+    ok(!/COPY YOUR LOGS/.test(card()), 'in the till, a shake asks nothing and copies nothing', card().slice(0, 80));
+    shutCard(); A.tillEnd(); await settle(); shutCard();
+    A.shakenForLogs(); await settle();
+    ok(/COPY YOUR LOGS/.test(card()), 'control: out of the till a shake still offers the logs', card().slice(0, 80));
+    shutCard();
   }
 
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));

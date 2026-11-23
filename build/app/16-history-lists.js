@@ -1128,6 +1128,10 @@
          * taken from a card is not this: it is tagged apart and announced like
          * any other. */
         if (tags.to === 'card') { this.txIsNew(t.hash); return; }
+        /* A till's tip passed on to a person in the tip group (08f-till-tips.js `tipOne`): the till's own work, in the
+         * background. Raised, every tip was a WITHDRAWAL SENT over the till, and its DISMISS took the next customer's
+         * QR with it (red team 2026-11-22, POS-H7). In the list, never announced. */
+        if (t.tillTipTo) { this.txIsNew(t.hash); return; }
         /* A card's payment of a share of a split bill, which the bill's row
          * names: the bill's own screens report it, as they report a share paid
          * over the tap, so it is not announced as well, however late it
@@ -1155,7 +1159,11 @@
          * mint's whole past, and on the phone every row of it came up as PAYMENT RECEIVED, one after another, for minutes. Marked seen,
          * never raised. */
         const before = !!(this.state.till && this.txWhen(t).getTime() < Number(this.state.till.since || 0));
-        if (this.txIsNew(t.hash) && !before && (!(t.unit && t.unit !== 'sat') || usdHere)) fresh.push(t);
+        /* (and on a cashier's phone, this phone's own money arriving in the shift: held for its end, `tillHoldsPaid`) */
+        if (this.txIsNew(t.hash) && !before && (!(t.unit && t.unit !== 'sat') || usdHere)) {
+          if (this.tillHoldsPaid && this.tillHoldsPaid(t)) this.tillHoldPaid(t);
+          else fresh.push(t);
+        }
       });
       this._seenSeeded = true;
 

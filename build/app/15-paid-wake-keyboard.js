@@ -356,7 +356,20 @@
             this._ackHold = Date.now() + 700;
             const told = W.tapChangeKept(true);
             setTimeout(() => this.syncTap(), 750);
-            this.changeArrived(net);
+            /* Change well short of what was owed (more than a mint's fee for making it, the refund's measure below) is not the
+             * change coming back: 1 sat for 9,000 owed was marked came back (red team 2026-11-22, TAP-H6). What came is kept,
+             * the rest stays owed on the entry, and it is said. */
+            const changeShort = !refund && owed > 0 && net < owed - Math.max(6, Math.ceil(owed / 100));
+            this.changeArrived(net, changeShort);
+            if (changeShort) {
+              const said = (n) => (owedIn === 'usd' ? this.unitMoney(n, 'usd') : this.group(n) + ' sats');
+              this.blockedCard('refunded', {
+                tone: 'warn',
+                title: 'ONLY PART CAME BACK',
+                reason: 'They sent back ' + said(net) + ' of the ' + said(owed) + ' of change you were owed.',
+                chip: said(owed - net) + ' of change did not come back.',
+              });
+            }
             if (refund) {
               // the payment's own entry says it came back, as it does for change
               this._carriedPay = null;
@@ -400,6 +413,12 @@
                 /* The swap failed but the ecash is still locked to this phone, so
                  * it is kept rather than dropped and claimed on the next try. */
                 console.warn('[foxy] change could not be swapped in yet:', e && e.message);
+                /* The mint said no (spent): it did not come back, and is not kept as if it had (red team 2026-11-22, TAP-C2).
+                 * Only no answer from the mint keeps it to be taken later. */
+                if (W.mintRefusedIt && W.mintRefusedIt(e)) {
+                  console.warn('[foxy] change refused: the mint would not take it');
+                  return W.tapChangeKept(false);
+                }
                 // kept without the swap only when the mint's signature on it verifies here
                 if (!chk.signed) {
                   console.warn('[foxy] change refused: the mint would not swap it and its signatures do not verify');

@@ -2988,7 +2988,9 @@
       from: named ? row.from : '', tag: named ? row.tag : '' });
     delete out.memo;
     if (out.hash) {
-      try { amendTx(out.hash, { memo: row.memo || ('To ' + row.name), cid: 'out' }); } catch (x) {}
+      var marks = /** @type {any} */ ({ memo: row.memo || ('To ' + row.name), cid: 'out' });
+      if (row.tillTipTo) { marks.tillTipTo = row.tillTipTo; marks.tillTipSale = String(row.tillTipSale || ''); }
+      try { amendTx(out.hash, marks); } catch (x) {}
     }
     return out;
   }
@@ -3118,6 +3120,10 @@
                       from: me ? me.from : '', tag: me ? me.tag : '',
                       note: o.note ? cidCleanName(String(o.note).slice(0, CID_NOTE_MAX)) : '',
                       memo: o.memo ? String(o.memo).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 80) : '',
+                      /* a till's tip passed on (08f-till-tips.js `tipOne`): kept on the row, so `cidMakingFill` marks the history
+                       * row before the screen hears of it and it raises no WITHDRAWAL SENT over the till (red team 2026-11-22, POS-H7) */
+                      tillTipTo: (typeof o.tillTipTo === 'string' && o.tillTipTo) ? o.tillTipTo : '',
+                      tillTipSale: (typeof o.tillTipTo === 'string' && o.tillTipTo) ? String(o.tillTipSale || '') : '',
                       sentAt: null, lastSentAt: null, tries: 0, state: 'making' };
           try {
             cidOutboxPut(row);

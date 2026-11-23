@@ -5004,6 +5004,8 @@ const eq = (got, want, what) =>
       const B = nsPage({ mint: A.mint, words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' });
       await B.W.seedReady();
       await B.W.connect(NS_MINT);
+      // the receiver asked for 239: a note is followed only for a request open here (red team 2026-11-22, POS-C2)
+      B.W.paymentRequest(239, { purpose: 'receive' });
       let shown = null;
       B.W.onChangeStuck((x) => { shown = x; });
       const got = await B.W.receiveToken(noted);

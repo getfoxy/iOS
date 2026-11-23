@@ -2281,6 +2281,10 @@
           delete FoxyWallet._requestsBeingPaid[p.id];
           dropOpenRequest(p.id);
           answer(200, '');
+          /* The change goes back before the claim, as ever, so the payer still on the link gets it: what could make the
+           * pieces ones this phone cannot sign for (a witness the payer filled in, a blinded lock's key) is taken off or
+           * refused in `readPayment` (`plainProof`, red team 2026-11-22, TAP-H7). Waiting for the claim instead left the
+           * change made after the payer had let the link go (tests/change-leg.js 9). */
           if (!away) changeBack(p, over);
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);

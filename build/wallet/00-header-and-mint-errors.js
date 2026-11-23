@@ -1100,6 +1100,12 @@
     if (mintCodeOf(e)) return mintKind(e) === 'spent';
     return wide.test(String((e && (e.message || e.detail)) || e || ''));
   }
+  /* The mint answered, and its answer was no (spent above all): not "no answer", the one failure after which ecash locked
+   * to this phone is kept to be taken later. Change or a refund the mint says is spent was kept as if it had come back
+   * (red team 2026-11-22, TAP-C2). */
+  function mintRefusedIt(e) {
+    return takenAlready(e, /already spent|token already|already claimed/i) || mintSaid(e).definite;
+  }
 
   /* "Outputs have already been signed" (NUT error 10002).
    *
@@ -1844,6 +1850,32 @@
    * more away is no threat — the lock is gone with the swap. Anywhere the
    * proofs would be KEPT on the strength of the lock (offline, handed on, held
    * before the mint has answered) a locktime is refused as before. */
+  /* A piece as the mint signed it, and nothing a payer added: { id, amount, secret, C } and its DLEQ (`dleq`: e, s, r) where
+   * it has one. A witness on a piece locked to a key of this phone's is this phone's to write when it spends it, and is
+   * dropped; on a piece locked to someone else it is theirs, signing it over (ecash handed on locked, `forwardLocked`),
+   * and is kept. A blinded lock's key (`p2pk_e`) belongs to an Ecash ID's payment alone (TAP-H7). */
+  function plainProof(pr) {
+    var out = /** @type {any} */ ({ id: pr.id, amount: pr.amount, secret: pr.secret, C: pr.C });
+    var d = pr.dleq;
+    if (d && typeof d === 'object' && typeof d.e === 'string' && typeof d.s === 'string') {
+      out.dleq = typeof d.r === 'string' ? { e: d.e, s: d.s, r: d.r } : { e: d.e, s: d.s };
+    }
+    if (pr.witness != null && !ownLockWitness(pr)) out.witness = pr.witness;
+    return out;
+  }
+  // a witness on a piece locked to a key this phone holds a row for: one the payer wrote, never this phone
+  function ownLockWitness(pr) {
+    if (!pr || pr.witness == null) return false;
+    var to = '';
+    try { to = String(lockedTo(pr) || ''); } catch (e) { to = ''; }
+    return !!to && !!lockRowFor(to);
+  }
+  /* Whether a piece carries what a payer should not have put on it: a blinded lock's key, or a witness on a piece locked
+   * to this phone (`plainProof`). */
+  function addedToProof(pr) {
+    return !!pr && (pr.p2pk_e != null || ownLockWitness(pr));
+  }
+
   function onlyLockedTo(proof, pub, opts) {
     var keys = spendableBy(proof);
     if (!keys || keys.length !== 1 || !sameLockKey(keys[0], pub)) return false;

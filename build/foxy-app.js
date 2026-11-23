@@ -9592,7 +9592,9 @@ class Component extends DCLogic {
       'History, which clearing frees: ' + mb(r.clearable),
       'Your ecash and its records: ' + mb(r.money),
       'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
-    const save = (sent || loads) && W && W.exportText && W.unclaimedTokensText;
+    /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
+     * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
+    const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;
     this.blockedCard('storageFull', Object.assign({
       tone: 'warn',
       title: 'PHONE STORAGE FULL',
@@ -11765,6 +11767,10 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     this.refreshBalance();
 
+    /* A cashier's till says PAID for the till's money alone: this phone's own, arriving in the shift, waits for the end
+     * of it (26m-till.js `tillHoldsPaid`, red team 2026-11-22, POS-C4). */
+    if (this.tillHoldsPaid && this.tillHoldsPaid(ev)) { this.tillHoldPaid(ev); return 'held'; }
+
     /* Change is never a payment received. It is the rest of a payment this
      * phone made, and it was counted when it came back; swapping it in later
      * is bookkeeping. It was announced as ₿ 29 RECEIVED when the phone next
@@ -12886,7 +12892,20 @@ class Component extends DCLogic {
             this._ackHold = Date.now() + 700;
             const told = W.tapChangeKept(true);
             setTimeout(() => this.syncTap(), 750);
-            this.changeArrived(net);
+            /* Change well short of what was owed (more than a mint's fee for making it, the refund's measure below) is not the
+             * change coming back: 1 sat for 9,000 owed was marked came back (red team 2026-11-22, TAP-H6). What came is kept,
+             * the rest stays owed on the entry, and it is said. */
+            const changeShort = !refund && owed > 0 && net < owed - Math.max(6, Math.ceil(owed / 100));
+            this.changeArrived(net, changeShort);
+            if (changeShort) {
+              const said = (n) => (owedIn === 'usd' ? this.unitMoney(n, 'usd') : this.group(n) + ' sats');
+              this.blockedCard('refunded', {
+                tone: 'warn',
+                title: 'ONLY PART CAME BACK',
+                reason: 'They sent back ' + said(net) + ' of the ' + said(owed) + ' of change you were owed.',
+                chip: said(owed - net) + ' of change did not come back.',
+              });
+            }
             if (refund) {
               // the payment's own entry says it came back, as it does for change
               this._carriedPay = null;
@@ -12930,6 +12949,12 @@ class Component extends DCLogic {
                 /* The swap failed but the ecash is still locked to this phone, so
                  * it is kept rather than dropped and claimed on the next try. */
                 console.warn('[foxy] change could not be swapped in yet:', e && e.message);
+                /* The mint said no (spent): it did not come back, and is not kept as if it had (red team 2026-11-22, TAP-C2).
+                 * Only no answer from the mint keeps it to be taken later. */
+                if (W.mintRefusedIt && W.mintRefusedIt(e)) {
+                  console.warn('[foxy] change refused: the mint would not take it');
+                  return W.tapChangeKept(false);
+                }
                 // kept without the swap only when the mint's signature on it verifies here
                 if (!chk.signed) {
                   console.warn('[foxy] change refused: the mint would not swap it and its signatures do not verify');
@@ -14574,6 +14599,10 @@ class Component extends DCLogic {
          * taken from a card is not this: it is tagged apart and announced like
          * any other. */
         if (tags.to === 'card') { this.txIsNew(t.hash); return; }
+        /* A till's tip passed on to a person in the tip group (08f-till-tips.js `tipOne`): the till's own work, in the
+         * background. Raised, every tip was a WITHDRAWAL SENT over the till, and its DISMISS took the next customer's
+         * QR with it (red team 2026-11-22, POS-H7). In the list, never announced. */
+        if (t.tillTipTo) { this.txIsNew(t.hash); return; }
         /* A card's payment of a share of a split bill, which the bill's row
          * names: the bill's own screens report it, as they report a share paid
          * over the tap, so it is not announced as well, however late it
@@ -14601,7 +14630,11 @@ class Component extends DCLogic {
          * mint's whole past, and on the phone every row of it came up as PAYMENT RECEIVED, one after another, for minutes. Marked seen,
          * never raised. */
         const before = !!(this.state.till && this.txWhen(t).getTime() < Number(this.state.till.since || 0));
-        if (this.txIsNew(t.hash) && !before && (!(t.unit && t.unit !== 'sat') || usdHere)) fresh.push(t);
+        /* (and on a cashier's phone, this phone's own money arriving in the shift: held for its end, `tillHoldsPaid`) */
+        if (this.txIsNew(t.hash) && !before && (!(t.unit && t.unit !== 'sat') || usdHere)) {
+          if (this.tillHoldsPaid && this.tillHoldsPaid(t)) this.tillHoldPaid(t);
+          else fresh.push(t);
+        }
       });
       this._seenSeeded = true;
 
@@ -23035,6 +23068,8 @@ class Component extends DCLogic {
   shakenForLogs() {
     const W = window.FoxyWallet;
     if (this._pinLocked) { console.log('[foxy] shaken under the lock; the logs stay'); return; }
+    // nor in the till, whose holder may be the cashier (red team 2026-11-22, POS-H5)
+    if (this.state && this.state.till) { console.log('[foxy] shaken in the till; the logs stay'); return; }
     if (!W || !W.fieldLog) return;
     this.blockedCard('shakeLogs', {
       tone: 'ask',
@@ -23923,7 +23958,8 @@ class Component extends DCLogic {
     this._changeWaitT = setTimeout(() => this.syncTap(), this.CHANGE_WAIT_MS + 250);
   }
 
-  changeArrived(sats) {
+  /* `short`: less came than was owed (15-paid-wake-keyboard.js): the entry keeps the rest owed (`changeSettled`). */
+  changeArrived(sats, short) {
     if (!this._changeDueAt) return;
     this._changeDueAt = 0;
     this._changeOwedSats = 0;
@@ -23932,7 +23968,7 @@ class Component extends DCLogic {
      * finished rather than a second row appearing for money coming back. */
     const W = window.FoxyWallet;
     if (this._changeForHash && W && W.changeSettled) {
-      W.changeSettled(this._changeForHash, Number(sats) || 0);
+      W.changeSettled(this._changeForHash, Number(sats) || 0, short ? { short: true } : undefined);
       this._changeForHash = '';
     }
     clearTimeout(this._changeWaitT);
@@ -29138,7 +29174,8 @@ class Component extends DCLogic {
     if (!x) return;
     const until = Date.now() + 600000;
     const go = () => {
-      if (this.cardFlowBusy && this.cardFlowBusy() && Date.now() < until) { this._fcTillAwayT = setTimeout(go, 1500); return; }
+      // (and a change tap asked for, in its pause before the sheet: `fcReceiveNow`)
+      if (((this.cardFlowBusy && this.cardFlowBusy()) || this._fcReceiveT) && Date.now() < until) { this._fcTillAwayT = setTimeout(go, 1500); return; }
       this._fcTillAwayT = null;
       this.fcXmHome();
     };
@@ -29706,8 +29743,15 @@ class Component extends DCLogic {
          * mint takes (a dollar code's melt says its own words a moment later, `fcUsdPay`). The paid screen takes it down. */
         // (not where the card is owed change: the next thing is its second tap, said by TAP TO RECEIVE, not a wait)
         const owesChange = !!(r && r.change && this.fcAmt(r.change) > 0);
-        // taken at another of the till's mints: home, once the change (if any) is back on the card (`fcTillAwayHome`)
-        if (away) this.fcTillAwayHome();
+        /* taken at another of the till's mints: home, once the change (if any) is back on the card (`fcTillAwayHome`). Not here: the
+         * change tap, a pickup and a let-go are asked for below, and home before them wrote the card's change at the other mint
+         * (red team 2026-11-22, POS-H2a). After them, and after a pickup's answer. */
+        const awayHome = () => {
+          if (!away) return;
+          const pick = r && r.pickup && typeof r.pickup.then === 'function' ? r.pickup : null;
+          if (pick) pick.then(() => this.fcTillAwayHome(), () => this.fcTillAwayHome());
+          else this.fcTillAwayHome();
+        };
         /* For every card payment of the code on screen (the design's rule: never the code read as unpaid while the mint works): at the
          * card's own mint PAYMENT RECEIVED follows in the next moment and takes it down; a melt (another mint, a dollar card paying
          * sats, sats paying a dollar code) keeps it up until the mint answers. */
@@ -29744,6 +29788,7 @@ class Component extends DCLogic {
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
+          awayHome();
           return;
         }
         /* The mint has given this phone its own pieces: a share of a bill is paid, and the bill's screens say so
@@ -29782,6 +29827,7 @@ class Component extends DCLogic {
         if (back > 0 && !receiving) this.fcReceiveNow(back, paid, { unit });
         // a piece the card signed as it was taken away, whose answer never came: said, quietly
         if (r && r.torn > 0) this.toast(this.fcSats(r.torn, unit) + ' the card signed as it was taken away never reached this phone.', true);
+        awayHome();
       }, (e) => {
         // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
         this._fcPickupNext = false;
@@ -30692,6 +30738,7 @@ class Component extends DCLogic {
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
     this._fcReceiveT = setTimeout(() => {
+      this._fcReceiveT = null;
       const W = this.fcW();
       // written meanwhile (or never owed here): nothing to ask for, and nothing to hold a confirmation for
       if (!W || !this.fcOwedAfterPaying()) {
@@ -40808,6 +40855,8 @@ class Component extends DCLogic {
     this.setState({ till: null, screen: 'home', stack: [], amount: '', flow: '', wallet: '', walletAuto: false, walletTapped: false });
     this.loadHistory();
     this.refreshBalance();
+    // the cashier's own payments that arrived in the shift, said now (`tillHoldsPaid`)
+    if (this.tillHeldLetGo) this.tillHeldLetGo();
     // a keeper's till run at another of its mints: home to its own, said as a switch is said
     const W = window.FoxyWallet;
     if (wasKeeper && W && W.tillKeeperClose) {
@@ -41264,7 +41313,9 @@ class Component extends DCLogic {
     // (and the till's own lists, CASHIER CODES among them, the tip's SET AMOUNT, and ACCEPT TIPS? while it asks: 26p-till-tips.js)
     const kept = (this.TILL_SCREENS.indexOf(s.screen) >= 0 && (s.screen !== 'amount' || s.flow === 'receive' || s.flow === 'tillTip'))
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
-    if (!kept && !(s.till.role === 'keeper' && s.screen === 'fcXmConfirm') && s.screen !== 'fcOuConfirm') {
+    /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
+     * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
+    if (!kept && !(s.till.role === 'keeper' && s.screen === 'fcXmConfirm') && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
       console.log('[foxy] till: ' + s.screen + ' is not a screen the till has; back to its SET AMOUNT');
       this.setState(this.homeState());
       return;
@@ -41273,9 +41324,52 @@ class Component extends DCLogic {
     if (this.tillTipSync) this.tillTipSync(prevState);
     // a code that ran out in the middle of a payment: out of the till once it is over (`tillTick`)
     if (cashier && this._tillRunOut && !this._tillLeaving && !this.tillMidPayment()) this.tillRunOutGo();
-    if (cashier && s.screen === 'paid' && !s.paidPlace && !s.payOut) {
+    // (only on the till's own money: a row of this phone's own is never said to have gone to the keeper, POS-C4)
+    if (cashier && s.screen === 'paid' && !s.paidPlace && !s.payOut && !this.tillPaidNotTill(s.paidHash)) {
       this.setState({ paidPlace: { label: 'SENT TO', to: 'THE KEEPER' } });
     }
+  }
+
+  /* Whether the history row `hash` is there and is this phone's own, not the till's (the wallet's `tillRowOf`). */
+  tillPaidNotTill(hash) {
+    const W = window.FoxyWallet;
+    const row = hash && W && W.tillRowOf ? W.tillRowOf(String(hash)) : null;
+    return !!row && !row.till && !row.forKeeper;
+  }
+
+  /* A cashier's till raises PAID for the till's money alone. The cashier's own money arriving in the shift (a friend's
+   * payment, an invoice of theirs swept in) raised PAYMENT RECEIVED, SENT TO: THE KEEPER over the till, and the customer
+   * was handed the goods for it (red team 2026-11-22, POS-C4). Such an arrival waits for the end of the shift
+   * (`tillHeldLetGo`). `ev` is a payment as `announcePayment` is asked it, or a history row. */
+  tillHoldsPaid(ev) {
+    if (!ev || this.tillRole() !== 'cashier' || (ev.dir || 'in') !== 'in') return false;
+    if (ev.till || ev.forKeeper) return false;
+    const W = window.FoxyWallet;
+    const hash = String(ev.hash || ev.tokenHash || '');
+    const row = hash && W && W.tillRowOf ? W.tillRowOf(hash) : null;
+    return !(row && (row.till || row.forKeeper));
+  }
+
+  tillHoldPaid(ev) {
+    const held = this._tillHeldPaid = this._tillHeldPaid || [];
+    const hash = String(ev.hash || ev.tokenHash || '');
+    if (hash) {
+      this._seenTx = this._seenTx || {};
+      this._seenTx[hash] = true;
+      this._paidQueue = (this._paidQueue || []).filter((q) => !q || String(q.hash || '') !== hash);
+      if (held.some((q) => String(q.hash || '') === hash)) return;
+    }
+    console.log('[foxy] till: a payment of this phone’s own arrived in the shift; its confirmation waits for the end of it');
+    held.push(Object.assign({}, ev, { dir: 'in', hash: hash, party: ev.to || ev.party || '', ev: Object.assign({}, ev.ev || ev) }));
+  }
+
+  // out of the till: what was held is said, oldest first, as the history pass says what arrived (`nextPaidScreen`)
+  tillHeldLetGo() {
+    const held = this._tillHeldPaid || [];
+    this._tillHeldPaid = [];
+    if (!held.length) return;
+    this._paidQueue = (this._paidQueue || []).concat(held);
+    if (this.nextPaidScreen) this.nextPaidScreen();
   }
 
   /* A till row's word of its sale (08d-till.js `tillSaleMarks`): a payment that is no sale, which the keeper gives back;

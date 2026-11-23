@@ -251,7 +251,7 @@ async function run() {
     /* A refund for a payment the receiver could not bring home, checked by
      * the payer's phone: it has a ceiling (no more than was paid). Does it
      * have a floor? */
-    const hook = SRC.slice(SRC.indexOf('W.onTapChange(token => {'), SRC.indexOf('W.onTapChange(token => {') + 6000);
+    const hook = SRC.slice(SRC.indexOf('W.onTapChange(token => {'), SRC.indexOf('W.onTapChange(token => {') + 9000);
     const floor = /refund[\s\S]{0,400}(net|chk\.sats|sats)\s*<\s*[\s\S]{0,60}carried\.sats/.test(hook) || /carried\.sats[\s\S]{0,80}(>|>=)\s*(net|chk\.sats)/.test(hook);
     ok(floor, 'a refund far smaller than what was paid is not announced as the payment coming back',
        floor ? '' : 'the card says YOUR PAYMENT CAME BACK for any amount up to what was paid; the figure under it is the true one');
