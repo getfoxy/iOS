@@ -460,6 +460,37 @@ test('POS-M7', () => {
   ok(rows.length > 0 && rows.every((r) => !r.makeDefault && !r.isDefault), 'POS-M7 in a till, NETWORK offers no SET DEFAULT', JSON.stringify(rows.map((r) => [r.label, !!r.makeDefault, r.isDefault])));
 });
 
+/* ---- POS-M8: clearing history keeps the rows of payments still arriving and of tips still to send; dollar change owed */
+test('POS-M8', () => {
+  const t = wallet('20-helpers.js');
+  const at = t.indexOf('_historyAfterClear: function () {');
+  const end = t.indexOf('\n    },', at);
+  const body = t.slice(at + '_historyAfterClear: function () {'.length, end);
+  const store = {
+    'foxy.txmeta': {}, 'k.log': [
+      { hash: 'req-abc', dir: 'in', sats: 50, settled: false, state: 'pending', mint: 'https://m.test' },
+      { hash: 'sale-1', dir: 'in', sats: 100, settled: true, state: 'success', mint: 'https://m.test' },
+      { hash: 'other', dir: 'in', sats: 7, settled: true, state: 'success', mint: 'https://m.test' }],
+    'k.jobs': [{ id: 'tip1', sale: 'sale-1', state: 'due' }],
+  };
+  const deps = { load: (k, d) => (k in store ? store[k] : d), K: { outtok: 'k.outtok', log: 'k.log', held: 'k.held', melting: 'k.melting', topUpFees: 'k.fees', tillTipJobs: 'k.jobs' },
+    unitOf: (u) => u, piles: () => [{ mint: 'https://m.test', unit: 'sat' }], proofs: () => [{ amount: 107 }], sumProofs: (ps) => ps.reduce((n, p) => n + p.amount, 0),
+    recordUnit: () => 'sat', mintUrl: 'https://m.test', satsOf: (x) => Number(x) || 0, rateNow: () => 0, unclaimed: () => ({ abc: { amount: 50 } }) };
+  const f = new Function(...Object.keys(deps), 'return function () {' + body + '\n};')(...Object.values(deps));
+  const out = f();
+  const hashes = out.log.map((e) => e.hash);
+  ok(hashes.indexOf('req-abc') >= 0 && hashes.indexOf('sale-1') >= 0 && hashes.indexOf('other') < 0,
+    'POS-M8 a cleared history keeps the row of a payment still arriving and of a sale whose tip is still to send', JSON.stringify(hashes));
+  const open = out.log.find((e) => e.memo === 'opening') || {};
+  ok(open.sats === 7, 'POS-M8 and its opening row is what the kept rows leave of what is held', JSON.stringify(open));
+  // the dollar books say change owed, as the bitcoin books do
+  const a = appWith([['16-history-lists.js', 'histAuditUsd']], { state: { history: [{ items: [{ dir: 'out', unit: 'usd', amount: 500, changeState: 'owed', changeAmount: 75 }] }], balUsdCents: 0 },
+    arrivingBucket: () => ({ byHash: new Map(), amount: 0, count: 0 }), meltingIn: () => 0 });
+  global.window = { FoxyWallet: {} };
+  const r = a.histAuditUsd();
+  ok(r.dueChange === 75 && r.dueCount === 1 && r.flagged.size === 1, 'POS-M8 the dollar books say change still owed', JSON.stringify([r.dueChange, r.dueCount]));
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

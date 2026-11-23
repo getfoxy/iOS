@@ -616,11 +616,26 @@
     // dollars arriving, set aside with their entries as in the bitcoin books (`histAudit`)
     const arriving = this.arrivingBucket ? this.arrivingBucket('usd', at) : { byHash: new Map(), amount: 0, count: 0 };
     let run = balNow, arrivingSeen = 0;
+    // change owed and change to hand over, as the bitcoin books say them (`histAudit`); they were always none (POS-M8)
+    let dueChange = 0, dueCount = 0, toShow = null, toShowSats = 0, toShowCount = 0;
+    const flagged = new Map();
     rows.forEach(g => g.items.forEach(t => {
       balOf.set(t, run);
       // (nor a cashier's till row, which is the keeper's: `histAudit`)
       if (t.forKeeper) return;
       if (t.unit !== 'usd') return;
+      const due = Math.max(0, Math.round(Number(t.changeAmount) || 0));
+      if (t.dir !== 'in' && (t.changeState === 'owed' || t.changeState === 'never came') && due > 0) {
+        dueChange += due;
+        dueCount += 1;
+        flagged.set(t, 'Change not collected');
+      }
+      if (t.dir === 'in' && t.changeState === 'not handed' && due > 0 && t.token) {
+        flagged.set(t, 'Change to hand over');
+        if (!toShow) toShow = t;
+        toShowSats += due;
+        toShowCount += 1;
+      }
       const coming = t.dir === 'in' ? arriving.byHash.get(String(t.hash || '')) : undefined;
       if (coming !== undefined) { run -= coming; arrivingSeen += coming; return; }
       /* Change that came back over the link has a row of its own, and the
@@ -648,8 +663,8 @@
       console.log('[foxy] audit (dollars): balance ' + balNow + ' cents, off by ' + off + '; arriving ' + arriving.amount + ' cents'
         + '; with the mint in a melt ' + melting + ' cents');
     }
-    return { balOf, balNow, run, whole, off, held, back, melting, arriving: arriving.amount, dueChange: 0, dueCount: 0, toShow: null, toShowSats: 0,
-      toShowCount: 0, flagged: new Map() };
+    return { balOf, balNow, run, whole, off, held, back, melting, arriving: arriving.amount, dueChange, dueCount, toShow, toShowSats,
+      toShowCount, flagged };
   }
 
   txTotalOut(t) {

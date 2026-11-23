@@ -460,6 +460,19 @@
       var kept = {};
       Object.keys(keep).forEach(function (h) { kept[h] = true; });
       if (last && last.hash) kept[last.hash] = true;
+      /* And a payment taken with no route and not yet swapped in (`unclaimed`): its row is finished when it is, and the
+       * books count it as arriving by that row. Gone, the books were off by it (red team 2026-11-22, POS-M8). So is a sale
+       * whose tip is still to be sent: the tip's job marks that row when it is sent or given up. */
+      try {
+        var waiting = unclaimed() || {};
+        Object.keys(waiting).forEach(function (id) {
+          kept['req-' + id] = true;
+          if (waiting[id] && typeof waiting[id].hash === 'string' && waiting[id].hash) kept[waiting[id].hash] = true;
+        });
+      } catch (eU) {}
+      try {
+        (load(K.tillTipJobs, []) || []).forEach(function (j) { if (j && j.state === 'due' && j.sale) kept[String(j.sale)] = true; });
+      } catch (eJ) {}
       var rows = (load(K.log, []) || []).filter(function (e) { return e && e.hash && kept[e.hash]; });
       /* What is left beside them is one row per mint and unit: the balance carried forward. The history screen audits
        * the balance back to nothing (`histAudit`), and a list that starts after the money arrived would say DOES NOT ADD
