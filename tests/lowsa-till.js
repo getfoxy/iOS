@@ -410,6 +410,22 @@ test('POS-H14', () => {
   ok(/^a\.test, b\.test, c\.test\n/.test(String(card.reason)), 'POS-H14 WORK THE TILL? names every mint of the code', JSON.stringify(card.reason));
 });
 
+/* ---- POS-H11: a till sale's tip and give-it-back words on the keeper's own HISTORY ------------------------------------ */
+test('POS-H11', () => {
+  const m = app('26m-till.js');
+  const has = (n) => { try { methodSrc(m, n); return true; } catch (e) { return false; } };
+  const C = new Function('return class { ' + ['tillRowWords', 'tillSaleRowText'].filter(has).map((n) => methodSrc(m, n)).join('\n')
+    + methodSrc(app('26p-till-tips.js'), 'tillTipRowText') + ' }')();
+  const c = new C();
+  c.tillRole = () => ''; c.unitFigure = (n, u) => (u === 'usd' ? '$' + (n / 100).toFixed(2) : n + ' sats');
+  const words = c.tillRowWords ? c.tillRowWords({ till: true, sats: 1200, tillTip: 200, tillTipUnit: 'sat' }) : '';
+  const back = c.tillRowWords ? c.tillRowWords({ till: true, sats: 500, tillNotSale: true }) : '';
+  const theirs = c.tillRowWords ? c.tillRowWords({ till: true, forKeeper: true, sats: 500, tillNotSale: true }) : 'x';
+  ok(words === 'sale 1000 sats \u00b7 tip 200 sats' && back === 'not a sale, give it back' && theirs === '',
+    'POS-H11 out of the till, a keeper’s sale row says its tip and a no-sale says give it back', JSON.stringify([words, back, theirs]));
+  ok(/this\.tillRowWords\(t\)\) \? this\.tillRowWords\(t\)/.test(app('26-render-history-and-contacts.js')), 'POS-H11 HISTORY’s row shows them');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

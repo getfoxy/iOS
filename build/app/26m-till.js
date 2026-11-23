@@ -1049,6 +1049,15 @@
     return '';
   }
 
+  /* The same words on the keeper's own HISTORY, out of the till (26-render-history-and-contacts.js): a sale's tip beside it,
+   * and a payment that is no sale, to give back. They were said only in the till's own HISTORY, so a keeper looking back after
+   * it closed saw neither (red team 2026-11-22, POS-H11). Its own rows only, never a cashier's held for the keeper. */
+  tillRowWords(t) {
+    if (!t || !t.till || t.forKeeper) return '';
+    const sale = t.tillNotSale ? 'not a sale, give it back' : this.tillSaleRowText(t);
+    return [sale, this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' \u00b7 ');
+  }
+
   /* HISTORY in the till: this session's money in, and nothing else. Rows from `since` on, received only; a cashier's only
    * the till's own (`till`), each saying whether it has reached the keeper yet. No running balance, no books, no tabs and
    * no filters, and a row opens nothing: its detail screen has COPY TOKEN, SHOW QR and REDEEM on it. Returns every key
