@@ -98,4 +98,22 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertLessThan(gen.lowerBound, check.lowerBound)
         XCTAssertLessThan(check.lowerBound, place.lowerBound)
     }
+
+    // MARK: Inboxes
+
+    /// P2 NostrInbox `close()`: an open still waiting (one relay at a time, or every relay at once) is answered no, once, on
+    /// the next turn; and `answerInboxOpen` hands the page an onion only while it is still the one the request is paid to.
+    func testAClosedInboxAnswersItsOpenAndAStaleOnionIsNotHandedOver() throws {
+        let nostr = try source("Foxy/Nostr/NostrInbox.swift")
+        let close = body(nostr, "    func close() {")
+        XCTAssertTrue(close.contains("let waiting = answer ?? manyAnswer") && close.contains("manyAnswer = nil")
+                      && close.contains("if let waiting { DispatchQueue.main.async { waiting(false) } }"), close)
+        let open = body(nostr, "    func open(_ done: @escaping (Bool) -> Void) {")
+        XCTAssertTrue(open.contains("manyAnswer = done") && open.contains("let waiting = self.manyAnswer"), "every relay's report goes through the one answer")
+        XCTAssertFalse(open.contains("var answered = false"))
+        let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
+        let answer = body(delivery, "    private func answerInboxOpen(id: String, onion: String?, of onionInbox: OnionInbox? = nil) {")
+        XCTAssertTrue(answer.contains("if let onionInbox, self.inbox !== onionInbox || !onionInbox.isOpen {"), answer)
+        XCTAssertEqual(delivery.components(separatedBy: "answerInboxOpen(id: id, onion: url.absoluteString, of: ").count, 4, "every caller names its inbox")
+    }
 }
